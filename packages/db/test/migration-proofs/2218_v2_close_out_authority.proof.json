@@ -1,0 +1,6 @@
+{
+  "migration": "2218_v2_close_out_authority.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

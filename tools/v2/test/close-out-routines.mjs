@@ -1,4 +1,4 @@
-// Q74 V2-G6A: main's close-out routines that 2201 (Final Check and invoice) re-installs in the V2 database only.
+// Q74 V2-G6A: main's close-out routines that 2218 (Final Check and invoice) re-installs in the V2 database only.
 // Each body is main's latest, read from main's own migration files, with only its database-name predicate widened
 // to the V2 database and there only to the shared practice tenant. The parity tests and the migrations both lean
 // on this list, so neither can drift from main without a test failing.
@@ -6,7 +6,7 @@ import { mainDefinition } from "./main-routines.mjs";
 
 const practice = "'11111111-1111-4111-8111-111111111111'::uuid";
 /** A V2 close-out transaction: the signed-in person's own linked credential, set only by V2's close-out commands,
- * is a live credential of this transaction's firm held by an owner (app.v2_close_out_owner, 2201). Main's commands
+ * is a live credential of this transaction's firm held by an owner (app.v2_close_out_owner, 2218). Main's commands
  * never set it. */
 export const v2CloseOutOwner = "app.v2_close_out_owner()";
 /**
@@ -23,7 +23,7 @@ const refuse = (tenant, { distinct = false, session = true } = {}) => {
 const allow = ["current_database()='jobguard_synthetic_demo'",
   `(current_database()='jobguard_synthetic_demo' OR (current_database()='jobguard_v2_local' AND ${v2CloseOutOwner}))`];
 
-/** 2201: what the final account, its lock, Final Check and the final invoice reach. */
+/** 2218: what the final account, its lock, Final Check and the final invoice reach. */
 export const finalCheckRoutines = {
   "app.answer_job_proof_statement": refuse("t"),
   "app.company_final_check_authority": refuse("t", { distinct: true }),
@@ -32,7 +32,7 @@ export const finalCheckRoutines = {
   "app.issue_practice_customer_invoice": allow,
   "app.issue_lock_bound_customer_invoice": allow,
 };
-/** 2201's one change to job_proof_authority: the session digest comes from V2's resolver, never from lp6. */
+/** 2218's one change to job_proof_authority: the session digest comes from V2's resolver, never from lp6. */
 export const proofAuthority = { name: "app.job_proof_authority",
   pair: ["app.job_proof_session_digest()", "app.v2_job_proof_session_digest()"], count: 2 };
 

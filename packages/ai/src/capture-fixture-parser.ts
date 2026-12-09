@@ -1,3 +1,4 @@
+import { openUnsureProposal, type UnsureSpan } from "./unsure-figures.js";
 import { fixedLinesMatchTotal, suggestCapturePartyClause, type JobRecordProposal, type NamedPriceBinding } from "@jobguard/core";
 import { namedPriceRecap, repeatedSummaryItems, unverifiedNamedPrice } from "./named-price-recap.js";
 import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, roomLead, roomOnly, roomPart } from "./room-words.js";
@@ -285,6 +286,73 @@ const amountToken = new RegExp(`(?:${priceLiteral.source})|(?:${spokenAmount.sou
 const spokenAmountAll = new RegExp(spokenAmount.source, "giu");
 const cappedRunBefore = new RegExp(`\\b(?:${numberWord}|hundred|hunner|thousand|a)[\\s-]+$`, "iu");
 const partialSpokenBefore = /(?<=(?:\d|\b(?:point|million|billion|trillion|grand))[\s-]*)/iuy;
+// Q137 (Ben: "builder won't say pounds"): "Fit new toilet, one hundred and fifty." is £150. A spoken amount said
+// bare is pounds only where nothing else fits: after a comma that follows a priced-work phrase, ending its sentence.
+// No look-behind: one scanned at every place in a long run of spaces is quadratic (RT-FIX-21 item 6).
+const bareClauseAmount = new RegExp(`,\\s+((?:a|${numberWord})(?:[\\s-]+(?:${spokenJoin}\\s+)?(?:${numberWord}|${hundredWord}|thousand)){0,12})(?=\\s*(?:[.;!?\\n]|$))`, "giu");
+// A count, another figure or things priced one by one ("Paint the radiators, forty five": each or all?) leave it open.
+const bareCountOrFigure = new RegExp(`\\d|£|(?<![\\p{L}])(?:${numberWord}|hundred|thousand|dozen|pair|couple|each|per|every|several|few|some|all|both`
+  + `|(?:socket|radiator|rad|tap|sink|basin|door|lock|gate|fan|unit|window|screen|light|downlight|spotlight|hinge|valve|pump|panel|spindle|slate|tile|alarm|pole|blind|picture|post|step|stair)s|switches|latches|shelves)(?![\\p{L}])`, "iu");
+// A note that changes its prices as a whole ("call it eighty for the lot", "ten percent off", "or was it six eighty")
+// leaves every bare amount open: without "pounds" said, which figure is the row's price is the builder's to say.
+const bareNoteAdjusts = /(?<![\p{L}])(?:off|call (?:it|that|the)|the lot|lot for|all in|altogether|in total|total|totals?|round(?:ed|ing)?|mates'? rates|discount|knock|percent|per cent|honour|or was it|or is it|comes to|so that'?s|that'?s|which is|makes|odd|about|around|roughly|ish|maybe|probably|check|or so)(?![\p{L}])/iu;
+/** Where the sentence holding `at` starts. Walks back only to the last stop: one bare amount ends each sentence. */
+function bareSentenceStart(text: string, at: number): number {
+  let start = at;
+  while (start > 0 && !".;!?\n".includes(text[start - 1]!)) start--;
+  return start;
+}
+// Q137 pre-review P1: a small bare number is more often a size, a time or shorthand than pounds. Under £20 is a clock
+// time or "fifteen" for fifteen hundred; under £100 on measured work is square metres, metres, rolls or boards; under
+// £100 on a big job ("Fit new kitchen, twelve") is thousands. Each stays open.
+const bareMeasuredWork = /(?<![\p{L}])(?:til(?:e|es|ed|ing)|floor(?:s|ing)?|walls?|ceilings?|laminate|carpet(?:s|ing)?|vinyl|lino|skirting|coving|architraves?|deck(?:ing)?|patio|paving|turf|lawn|fenc(?:e|es|ing)|gutter(?:s|ing)?|wallpaper(?:ing)?|paper|plaster(?:ing)?|skim(?:ming)?|render(?:ing)?|board(?:s|ing)?|insulat(?:e|ion|ing)|felt(?:ing)?|screed|driveway|drive|path|tarmac|concrete|brick(?:s|work)?|block(?:s|work)?|slabs?|roof(?:ing)?|cladding|hedge|grass|loft)(?![\p{L}])/iu;
+const bareBigWork = /(?<![\p{L}])(?:kitchen|bathroom|en-?suite|suite|boiler|combi|heat pump|extension|rewire|re-?wiring|roof|re-?roof|conservatory|loft conversion|central heating|heating system|staircase|stairs|wet ?room|underfloor(?:\s+heating)?)(?![\p{L}])/iu;
+// Q137 re-check P1: fitted items are named by their size. A round hundred from 300 to 3,600 on a tray, bath, radiator,
+// window, door or worktop is millimetres (a 900 tray,
+// a 1700 bath, a 3000 worktop); under £100 on a boiler, charger, shower or TV is kW or inches; 90 to 300 on a cylinder
+// or tank is litres. A year ("two thousand and ten", "nineteen ninety") is when it was fitted. Each stays open.
+const bareSizedItem = /(?<![\p{L}])(?:trays?|enclosures?|screens?|baths?|radiators?|rads?|worktops?|windows?|doors?)(?![\p{L}])/iu;
+const bareKwItem = /(?<![\p{L}])(?:boilers?|combi|chargers?|showers?|tv|telly|televisions?)(?![\p{L}])/iu;
+const bareLitreItem = /(?<![\p{L}])(?:cylinders?|tanks?)(?![\p{L}])/iu;
+function barePoundsFit(work: string, pounds: number, said: string): boolean {
+  if (pounds < 20) return false;
+  if (pounds < 100 && (bareMeasuredWork.test(work) || bareBigWork.test(work) || bareKwItem.test(work))) return false;
+  if (pounds >= 1950 && pounds <= 2035 && /^\s*(?:two thousand|nineteen|twenty)\b/iu.test(said)) return false;
+  if (pounds >= 300 && pounds <= 3600 && pounds % 100 === 0 && bareSizedItem.test(work)) return false;
+  if (pounds >= 90 && pounds <= 300 && bareLitreItem.test(work)) return false;
+  return true;
+}
+const bareKey = (said: string) => said.toLowerCase().replace(/[\s-]+/gu, " ").trim();
+let bareSaid: ReadonlySet<string> | null = null;
+/** The bare spoken amounts in a whole note that are prices, by their words. One phrase said bare somewhere it isn't
+ * a price ("Two bedrooms, three.") leaves that phrase open everywhere in the note. */
+function bareAmountsOf(text: string): ReadonlySet<string> {
+  const yes = new Set<string>(), no = new Set<string>();
+  if (bareNoteAdjusts.test(text)) return yes;
+  for (const match of text.matchAll(bareClauseAmount)) {
+    const said = match[1]!, end = match.index + match[0].length, at = end - said.length, key = bareKey(said);
+    const work = text.slice(bareSentenceStart(text, at), at).replace(/,\s*$/u, "").trim();
+    const pounds = spokenPounds(said);
+    const ok = !!work && !bareCountOrFigure.test(work) && captureWorkClause(work) && !/^\s*\.\./u.test(text.slice(end))
+      && pounds !== null && barePoundsFit(work, pounds, said);
+    (ok ? yes : no).add(key);
+  }
+  for (const key of no) yes.delete(key);
+  return yes;
+}
+/** True when a saved price cites a bare spoken amount (no "pounds") that this note's reading accepted. */
+export function bareAmountPrice(said: string): boolean {
+  return !!bareSaid?.size && /^[\p{L}\s'’-]+$/u.test(said) && bareSaid.has(bareKey(said));
+}
+/** Q137 pre-review round 3: a bare amount is pre-filled as pounds but never saved silently; the builder confirms it. */
+export const bareAmountQuestion = (said: string, pence: number, description: string) =>
+  `You said “${said.trim().slice(0, 80)}” with no pounds. Is that £${String(Math.round(pence / 100)).replace(/\B(?=(\d{3})+(?!\d))/gu, ",")} for “${description.trim().slice(0, 300)}”?`;
+/** Runs a reader with the note's bare spoken prices known to amounts(), which reads slices of the note. */
+export function withBareAmounts<T>(text: string, read: () => T): T {
+  const before = bareSaid;
+  bareSaid = bareAmountsOf(text);
+  try { return read(); } finally { bareSaid = before; }
+}
 export function amounts(said: string): Amount[] {
   // "Bedroom two £500": a numbered room's ordinal is never part of an amount nor beside one (V2-SQ-L). Same length.
   const value = hideRoomNumbers(said);
@@ -305,6 +373,15 @@ export function amounts(said: string): Amount[] {
     found.push({ text: match[0], index: match.index,
       pence: partial || pounds === null || pence === null || pence > 99 ? null : pounds * 100 + pence });
   }
+  // Q137: a bare spoken amount the whole note marks as a price (withBareAmounts), still after a work phrase here.
+  if (bareSaid?.size) for (const match of value.matchAll(bareClauseAmount)) {
+    const said = match[1]!, end = match.index + match[0].length, at = end - said.length;
+    if (!bareSaid.has(bareKey(said)) || found.some(amount => amount.index < end && at < amount.index + amount.text.length)) continue;
+    const work = value.slice(bareSentenceStart(value, at), at).replace(/,\s*$/u, "").trim();
+    const pounds = spokenPounds(said);
+    if (!work || bareCountOrFigure.test(work) || pounds === null || !barePoundsFit(work, pounds, said)) continue;
+    found.push({ text: said, index: at, pence: pounds * 100 });
+  }
   // "half a thousand pounds", "between 400 and 500 pounds", "four to five hundred pounds": only part of what was said is an amount.
   // Unread number guard: "one thousand and a hundred pounds", "fifty pounds and five": a number said next to the amount
   // but outside it means the amount was read in part, so it has no price.
@@ -314,7 +391,8 @@ export function amounts(said: string): Amount[] {
 // A fraction, multiplier or range word right before an amount. The price stays open; the parser never works out the figure.
 const fractionOrRange = new RegExp(`(?:\\b(?:half|halves|quarters?|thirds?|couple|few)(?:\\s+of)?(?:\\s+an?)?|\\bbetween\\b[^.;!?]{0,60}?\\band|(?:\\d|£|\\b(?:${numberWord}|hundred|hunner|thousand|grand|k))\\s*(?:-|–|—|to|or))\\s*$`, "iu");
 // Desktop review #1307 round 4: the dialect join "an'" guards like "an" ("one thousand an' a hunner pounds" stays open).
-const unreadBefore = new RegExp(`${unreadNumber}(?:[\\s-]+(?:and|a|an['’]?|of))*[\\s-]*$`, "iu");
+// Q136-F1: a recogniser's "and" heard as "in" or "'n'" ("two hundred in fifty pounds") is the same join.
+const unreadBefore = new RegExp(`${unreadNumber}(?:[\\s-]+(?:and|a|an['’]?|of|in|['’]?n['’]?))*[\\s-]*$`, "iu");
 const unreadAfter = new RegExp(`^(?:[\\s-]+(?:and|a|an['’]?|of)(?![\\p{L}]))*[\\s-]+${unreadNumber}`, "iu");
 // Sticky lookbehind starts at the amount and reads its suffix guards backwards. The old
 // unanchored forward searches retried every earlier position for each price in a long note.
@@ -1790,7 +1868,12 @@ function sameUnit(unit: string, perWord: string): boolean {
  * action in a record is evaluated. Additional grammar is opt-in QTY:/UNIT:/RATE:.
  * Legacy ITEM recipes retain their visibly defaulted one-item quantity/unit.
  */
-export function parseCaptureFixture(sourceId: string, text: string): JobRecordProposal {
+export function parseCaptureFixture(sourceId: string, text: string, options?: { unsure?: readonly UnsureSpan[] }): JobRecordProposal {
+  const proposal = withBareAmounts(text, () => parseCaptureNote(sourceId, text));
+  return options?.unsure?.length ? openUnsureProposal(text, proposal, options.unsure) : proposal;
+}
+
+function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
   if (!sourceId || sourceId.length > 128 || !text.trim() || text.length > 50_000) {
     throw new CaptureFixtureError("INVALID_FIXTURE_SOURCE");
   }
@@ -2138,6 +2221,11 @@ export function parseCaptureFixture(sourceId: string, text: string): JobRecordPr
     const line = lines[index]!;
     lines[index] = { ...line, unitPricePence: { value: null, provenance: defaulted("An allowance, estimate or range was said; confirm the price") } };
     questions.push(question(estimatedPriceQuestion(said, line.description.value)));
+  }
+  for (const line of lines) {
+    const price = line.unitPricePence, span = price.provenance.kind === "extracted" ? price.provenance.span : null;
+    if (price.value !== null && span && bareAmountPrice(text.slice(span.start, span.end)))
+      questions.push(question(bareAmountQuestion(text.slice(span.start, span.end), price.value, line.description.value)));
   }
   return {
     title: titleValue && title

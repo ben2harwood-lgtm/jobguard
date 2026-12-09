@@ -22,6 +22,8 @@ import { FirmProfileRepository, QuoteDeliveryRepository, QuoteDocumentRepository
 import { FactReminderRepository } from "../../packages/db/dist/index.js";
 import { daysBefore, londonEight } from "../../packages/db/dist/v2-fact-reminder-policy.js";
 import { FactReminderApplication } from "../../apps/api/dist/workspace/index.js";
+// V2-G1
+import { SnagRepository, practiceMaterialPool } from "../../packages/db/dist/index.js";
 import { embeddedSystemId, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { migrationUrl, validateSettings } from "./settings.mjs";
 
@@ -4879,9 +4881,9 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   // the bootstrap always runs 2184 after 2106. Rerun it here as the bootstrap would, and the resolver is unchanged.
   await admin.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
   assert.equal(await firmResolver(), resolver);
-  // Q74 B1's 2207 adds the terms-acceptance arm to 2106's v2_audit_event_hidden, so a rerun of 2106 alone takes it
+  // Q74 B1's 2219 adds the terms-acceptance arm to 2106's v2_audit_event_hidden, so a rerun of 2106 alone takes it
   // back out (every firm then loses its own Final Check terms events); rerun it as the bootstrap would.
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2207_v2_terms_event_firm.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2219_v2_terms_event_firm.sql", import.meta.url), "utf8"));
   assert.equal(await hiddenRule(), hidden);
   assert.doesNotMatch(before[0].q, /SELECT app\.current_firm_profile_key\(\)/u, "2135 review: the firm key is a live call per row, not cached");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
@@ -6678,6 +6680,141 @@ test("audit-chain: packages/db/src/v2-fact-reminder-repository.ts#FactReminderRe
   await replyChain(context.tenantId);
 });
 
+// V2-DF-7 (Q138, migration 2212): questions from a confirmed spoken quote are offered as draft open facts.
+// The builder confirms each one (an E1 log with a source) or sets it aside; nothing is created by itself.
+const df7Said = "Fit six doors for £600 including handles. Paint the hall for £300.";
+async function df7Job() {
+  const owner = await signIn("builder");
+  const app = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId });
+  const captureId = randomUUID();
+  const saved = await app.capture.create({ contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId,
+    fixtureId: "v2-df7-spoken-questions", source: { kind: "text", text: df7Said } });
+  const questions = saved.proposal.questions.map(({ question }, index) => ({ id: randomUUID(), question: question.value,
+    blocking: true, disposition: "answered", answer: index === 0 ? "Skip on the drive, customer to confirm" : "Checked on site" }));
+  const review = await app.capture.save(saved.jobId, { contractVersion: "proposal_review_command_v1", expectedRevision: 0,
+    review: { version: "proposal_review_v1", jobId: saved.jobId, proposalId: saved.proposalId, reviewId: saved.reviewId, revision: 0,
+      questions, lines: saved.proposal.lines.map(line => ({ id: line.id, scopeItemId: line.scopeItemId, origin: "proposal",
+        description: line.description.value, room: "Hall", category: /door/iu.test(line.description.value) ? "Joinery" : "Decorating",
+        quantity: line.quantity.value, unit: line.unit.value, unitPricePence: line.unitPricePence.value, disposition: "accepted",
+        dismissalReason: null, parentScopeItemIds: [], sourceExcerpt: line.sourceExcerpt })) } });
+  return { owner, app, captureId, saved, confirm: () => app.capture.confirm(saved.jobId, {
+    contractVersion: "proposal_review_confirm_v1", commandId: randomUUID(), expectedRevision: review.review.revision }) };
+}
+const df7Confirm = (proposalId, questionIndex, fields = {}) => logFact({ owner: { kind: "customer" }, neededBy: "2026-12-18",
+  detail: { kind: "customer_choice", question: "Which door handles?", mayChangePrice: true },
+  source: { kind: "spoken_quote", proposalId, questionIndex }, ...fields });
+const df7Dismiss = (proposalId, questionIndex, commandId = randomUUID()) =>
+  ({ version: "v2-spoken-question-command.v1", action: "dismiss", commandId, proposalId, questionIndex });
+const df7Events = async (job, type) => (await admin.query(`SELECT actor_ref AS "actorRef", payload FROM app.audit_event
+  WHERE subject_type = 'job' AND subject_ref = $1 AND event_type = $2 ORDER BY sequence`, [job, type])).rows;
+let df7Fixture;
+
+test("V2-DF-7: a confirmed spoken quote's questions are offered, and only the builder's press adds or sets one aside", async () => {
+  const { owner, app, captureId, saved, confirm } = await df7Job();
+  const job = saved.jobId, proposalId = saved.proposalId;
+  const factCount = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_open_fact WHERE job_id = $1", [job])).rows[0].n;
+  // Nothing is offered before the review is confirmed, and confirming it creates no fact.
+  assert.deepEqual(await app.openFacts.spokenOffers(job), []);
+  await confirm();
+  assert.equal(await factCount(), 0);
+  const offers = await app.openFacts.spokenOffers(job);
+  assert.deepEqual(offers.map(offer => [offer.proposalId, offer.captureId, offer.questionIndex, offer.question]),
+    saved.proposal.questions.map(({ question }, index) => [proposalId, captureId, index, question.value]));
+  assert.equal(offers.length, 3);
+  assert.equal(offers[0].reviewAnswer, "Skip on the drive, customer to confirm");
+  assert.equal(offers[0].said, null);
+  assert.deepEqual(offers[2].said, { start: 0, end: 13, text: "Fit six doors" });
+  assert.equal(df7Said.slice(offers[2].said.start, offers[2].said.end), "Fit six doors");
+  assert.equal(await factCount(), 0);
+
+  // Confirm: an exact retry, even at the same moment, is one fact with one audit event.
+  const add = df7Confirm(proposalId, 2);
+  const [first, again] = await Promise.all([app.openFacts.command(job, add), app.openFacts.command(job, add)]);
+  assert.deepEqual(again, first);
+  assert.deepEqual(await app.openFacts.command(job, add), first);
+  await assert.rejects(app.openFacts.command(job, { ...add, neededBy: "2026-12-19" }), { code: "OPEN_FACT_COMMAND_CONFLICT" });
+  await assert.rejects(app.openFacts.command(job, df7Confirm(proposalId, 2)), { code: "OPEN_FACT_OFFER_CLOSED" });
+  await assert.rejects(app.openFacts.dismissSpoken(job, df7Dismiss(proposalId, 2)), { code: "OPEN_FACT_OFFER_CLOSED" });
+  const [fact] = await app.openFacts.read(job, { ...factQuery, factId: add.commandId });
+  assert.equal(fact.source, "spoken_quote");
+  assert.deepEqual(fact.spokenSource, { proposalId, captureId, questionIndex: 2, span: { start: 0, end: 13 } });
+  assert.deepEqual(fact.detail, add.detail);
+  assert.deepEqual([fact.owner, fact.neededBy, fact.status, fact.version], [{ kind: "customer" }, "2026-12-18", "open", 1]);
+  // It is an ordinary open question: the replies card can ask for it.
+  assert.ok((await app.factReplies.read(job)).facts.some(entry => entry.id === add.commandId));
+
+  // Refused: not a customer choice, a question that isn't there, or another job's proposal.
+  await assert.rejects(app.openFacts.command(job, df7Confirm(proposalId, 0, { detail: { kind: "access", need: "Side gate" } })),
+    { code: "OPEN_FACT_INVALID_COMMAND" });
+  await assert.rejects(app.openFacts.command(job, df7Confirm(proposalId, 3)), { code: "OPEN_FACT_REFERENCE_INVALID" });
+  const { rows: [elsewhere] } = await admin.query("SELECT id FROM app.job_record_proposal WHERE job_id = $1 LIMIT 1", [jobId]);
+  await assert.rejects(app.openFacts.command(job, df7Confirm(elsewhere.id, 0)), { code: "OPEN_FACT_REFERENCE_INVALID" });
+  await assert.rejects(app.openFacts.dismissSpoken(job, df7Dismiss(elsewhere.id, 0)), { code: "OPEN_FACT_REFERENCE_INVALID" });
+  await assert.rejects(app.openFacts.dismissSpoken(job, { ...df7Dismiss(proposalId, 1), questionIndex: 200 }), { code: "OPEN_FACT_INVALID_COMMAND" });
+
+  // Set aside: exact retries are one row; a changed retry conflicts; the question can't then be added.
+  const aside = df7Dismiss(proposalId, 1);
+  const [put, putAgain] = await Promise.all([app.openFacts.dismissSpoken(job, aside), app.openFacts.dismissSpoken(job, aside)]);
+  assert.deepEqual(putAgain, put);
+  assert.deepEqual([put.proposalId, put.questionIndex, put.commandId], [proposalId, 1, aside.commandId]);
+  await assert.rejects(app.openFacts.dismissSpoken(job, { ...aside, questionIndex: 0 }), { code: "OPEN_FACT_COMMAND_CONFLICT" });
+  await assert.rejects(app.openFacts.dismissSpoken(job, df7Dismiss(proposalId, 1)), { code: "OPEN_FACT_OFFER_CLOSED" });
+  await assert.rejects(app.openFacts.command(job, df7Confirm(proposalId, 1)), { code: "OPEN_FACT_OFFER_CLOSED" });
+  assert.deepEqual((await app.openFacts.spokenOffers(job)).map(offer => offer.questionIndex), [0]);
+  assert.equal(await factCount(), 1);
+
+  // Pre-review P2s: at the same moment, two different confirms, or a confirm and a set-aside, for one question:
+  // the question's lock lets exactly one through and the other is told the offer is closed.
+  const raceJob = await df7Job();
+  await raceJob.confirm();
+  const raceProposal = raceJob.saved.proposalId;
+  const settle = async runs => (await Promise.allSettled(runs)).map(result => result.status === "fulfilled" ? "ok" : result.reason.code).sort();
+  assert.deepEqual(await settle([raceJob.app.openFacts.command(raceJob.saved.jobId, df7Confirm(raceProposal, 0)),
+    raceJob.app.openFacts.command(raceJob.saved.jobId, df7Confirm(raceProposal, 0))]), ["OPEN_FACT_OFFER_CLOSED", "ok"]);
+  assert.deepEqual(await settle([raceJob.app.openFacts.command(raceJob.saved.jobId, df7Confirm(raceProposal, 1)),
+    raceJob.app.openFacts.dismissSpoken(raceJob.saved.jobId, df7Dismiss(raceProposal, 1))]), ["OPEN_FACT_OFFER_CLOSED", "ok"]);
+  const raced = (await admin.query(`SELECT (SELECT count(*)::int FROM app.v2_open_fact WHERE job_id = $1) AS facts,
+    (SELECT count(*)::int FROM app.v2_spoken_question_dismissal WHERE job_id = $1) AS dismissals`, [raceJob.saved.jobId])).rows[0];
+  assert.equal(raced.facts + raced.dismissals, 2);
+  assert.deepEqual((await raceJob.app.openFacts.spokenOffers(raceJob.saved.jobId)).map(offer => offer.questionIndex), [2]);
+
+  // The chain names references only: never the question or the words said.
+  const logged = await df7Events(job, "v2_open_fact.log");
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0].actorRef, `membership:${owner.membershipId}`);
+  assert.deepEqual(ownReferences(logged[0]), { commandId: add.commandId, factId: add.commandId, factVersion: "1", status: "open",
+    kind: "customer_choice", source: "spoken_quote", proposalId, questionIndex: "2" });
+  const set = await df7Events(job, "v2_spoken_question.dismiss");
+  assert.equal(set.length, 1);
+  assert.deepEqual(ownReferences(set[0]), { commandId: aside.commandId, proposalId, questionIndex: "1" });
+  for (const event of [...logged, ...set]) assert.doesNotMatch(JSON.stringify(event.payload), /door|handle|hall|Fit six/iu);
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  await verifyTenantChain(context.tenantId);
+  df7Fixture = { owner, job, proposalId };
+});
+
+test("V2-DF-7: the Work-tab route offers and confirms for the builder, and the second firm can't read or change them", async () => {
+  const { owner, job, proposalId } = df7Fixture;
+  const listed = await json(await request(`/api/jobs/${job}/spoken-questions`, { cookies: owner.cookies }));
+  assert.equal(listed.version, "v2-spoken-questions.v1");
+  assert.deepEqual(listed.offers.map(offer => offer.questionIndex), [0]);
+  // Only a spoken-question confirm or set-aside comes through this route.
+  const plain = await json(await request(`/api/jobs/${job}/spoken-questions`, { cookies: owner.cookies,
+    body: logFact({ owner: { kind: "customer" }, neededBy: "2026-12-18", detail: { kind: "customer_choice", question: "Any?", mayChangePrice: false } }) }), 400);
+  assert.equal(plain.code, "OPEN_FACT_INVALID_COMMAND");
+  const outsider = await signIn("second-builder");
+  const other = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  await assert.rejects(other.openFacts.spokenOffers(job), { code: "NOT_FOUND" });
+  await assert.rejects(other.openFacts.command(job, df7Confirm(proposalId, 0)), { code: "NOT_FOUND" });
+  await assert.rejects(other.openFacts.dismissSpoken(job, df7Dismiss(proposalId, 0)), { code: "NOT_FOUND" });
+  const foreign = await request(`/api/jobs/${job}/spoken-questions`, { cookies: outsider.cookies });
+  assert.equal(foreign.status, 404);
+  const added = await json(await request(`/api/jobs/${job}/spoken-questions`, { cookies: owner.cookies,
+    body: df7Confirm(proposalId, 0, { detail: { kind: "customer_choice", question: "Where does the skip go?", mayChangePrice: false } }) }));
+  assert.equal(added.status, "open");
+  assert.deepEqual((await json(await request(`/api/jobs/${job}/spoken-questions`, { cookies: owner.cookies }))).offers, []);
+});
+
 // V2-FL (Q35 to Q39): the firm-lock guard, then every slice's firm A/B checks in name order.
 
 test("FL guard: every job-bound table runtime can touch is firm-locked or named in a pending slice", async () => {
@@ -8063,6 +8200,445 @@ test("V2-K2A rule 29: the calendar link reads only its own copy and is never a b
   });
   assert.equal((await feeds.list(draftJob)).feeds.find(feed => feed.feedId === live.feedId).revoked, false);
   await feeds.command(draftJob, feedCommand("revoke", live.feedId, 1));
+});
+
+// ---- V2 b1a walk session record ----
+const { createWorkspaceApplication: walkWorkspace } = await import("../../apps/api/dist/workspace/index.js");
+const walkId = () => globalThis.crypto.randomUUID();
+const walkQuery = { version: "v2-walk-query.v1" };
+let walkFixture;
+
+// The existing upload path accepts photos only on live jobs, and no seeded job is live. These
+// fixture rows stand in for an upload with the same ID so the walk can read its verification.
+async function walkFixtureSql(sql, params) {
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SET LOCAL session_replication_role = replica");
+    await admin.query(sql, params);
+    await admin.query("COMMIT");
+  } catch (error) {
+    await admin.query("ROLLBACK");
+    throw error;
+  }
+}
+
+async function walkUpload(tenantId, uploadJobId, id = walkId()) {
+  await walkFixtureSql(`INSERT INTO app.evidence_upload (id, tenant_id, job_id, object_key, expected_sha256,
+    expected_content_type, maximum_bytes, retention_class, device_captured_at, expires_at)
+    VALUES ($1, $2, $3, $4, repeat('a', 64), 'image/jpeg', 1000000, 'transient_upload', now() - interval '3 days',
+      now() + interval '1 day')`, [id, tenantId, uploadJobId, `tenants/${tenantId}/uploads/${id}/original`]);
+  return id;
+}
+
+async function walkDraftJob(sessionId, title) {
+  const { capture } = walkWorkspace({ pool: runtime, sessionId });
+  const saved = await capture.create({
+    contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: walkId(),
+    fixtureId: "v2-b1a-walk-" + walkId(),
+    source: { kind: "text", text: `JOB: ${title}\nITEM: Paint a fictional door | QTY: 1 | UNIT: item | RATE: £40.00` },
+  });
+  return saved.jobId;
+}
+
+function walkSetup() {
+  walkFixture ??= (async () => {
+    process.env.JOBGUARD_LOCAL_V2 = "1";
+    const owner = await signIn("builder");
+    const outsider = await signIn("second-builder");
+    const { context: ownerContext } = await authenticatePracticeSession(runtime, owner.sessionId);
+    const { context: outsiderContext } = await authenticatePracticeSession(runtime, outsider.sessionId);
+    const otherJob = await walkDraftJob(owner.sessionId, "A second fictional job in the same firm");
+    const outsiderJob = await walkDraftJob(outsider.sessionId, "The second firm's fictional job");
+    return {
+      owner, outsider, ownerContext, outsiderContext, otherJob, outsiderJob,
+      walk: walkWorkspace({ pool: runtime, sessionId: owner.sessionId }).walk,
+      outsiderWalk: walkWorkspace({ pool: runtime, sessionId: outsider.sessionId }).walk,
+    };
+  })();
+  return walkFixture;
+}
+
+const entryCommand = (sessionId, captureOrder, entry, deviceCapturedAt, extra = {}) => ({
+  version: "v2-walk-entry-command.v1", sessionId, commandId: walkId(), captureOrder, expectedVersion: 0,
+  deviceCapturedAt: deviceCapturedAt.toISOString(), entry, ...extra,
+});
+
+async function walkScript(walk, deviceOffset, { order = [1, 2, 3, 4, 5, 6], sameTime = false } = {}) {
+  const sessionId = walkId();
+  const start = new Date(Date.now() + deviceOffset);
+  await walk.start(jobId, { version: "v2-walk-session-command.v1", sessionId, deviceStartedAt: start.toISOString() });
+  // Photo IDs come from the phone, in the evidence upload ID space.
+  const kitchenPhoto = walkId();
+  const hallPhoto = walkId();
+  const entries = [
+    { kind: "room", room: "Kitchen" },
+    { kind: "photo", photoId: kitchenPhoto },
+    { kind: "note", text: "Splashback runs the full worktop length." },
+    { kind: "room", room: "Hall" },
+    { kind: "measurement", quantity: "14.5", unit: "m²", text: "Walls only." },
+    { kind: "photo", photoId: hallPhoto, text: "Scuffed skirting by the door." },
+  ];
+  const commands = entries.map((entry, index) => entryCommand(sessionId, index + 1, entry,
+    new Date(start.getTime() + (sameTime ? 0 : index * 60_000))));
+  for (const position of order) await walk.record(jobId, commands[position - 1]);
+  return { sessionId, commands, kitchenPhoto, hallPhoto };
+}
+
+const links = session => session.entries.map(entry => [entry.captureOrder, entry.kind, entry.linkedRoom, entry.link]);
+const expectedLinks = [
+  [1, "room", "Kitchen", "room"], [2, "photo", "Kitchen", "linked"], [3, "note", "Kitchen", "linked"],
+  [4, "room", "Hall", "room"], [5, "measurement", "Hall", "linked"], [6, "photo", "Hall", "linked"],
+];
+
+test("walk room links are identical with the device clock 24 hours wrong either way, and the difference is flagged", async () => {
+  const { walk } = await walkSetup();
+  const sessions = [];
+  for (const offset of [0, 24 * HOUR, -24 * HOUR]) {
+    const { sessionId } = await walkScript(walk, offset);
+    const [session] = await walk.read(jobId, { ...walkQuery, sessionId });
+    assert.deepEqual(links(session), expectedLinks);
+    sessions.push(session);
+  }
+  assert.ok(sessions[0].entries.every(entry => !entry.clock.flagged));
+  for (const [session, sign] of [[sessions[1], -1], [sessions[2], 1]]) {
+    for (const entry of session.entries) {
+      assert.equal(entry.clock.flagged, true);
+      assert.equal(Math.sign(entry.clock.differenceSeconds), sign);
+      assert.ok(Math.abs(Math.abs(entry.clock.differenceSeconds) - 24 * 3600) < 3600);
+    }
+  }
+});
+
+test("walk entries out of order with identical device times keep each photo with its room, and an exact retry adds nothing", async () => {
+  const { walk } = await walkSetup();
+  const { sessionId, commands, kitchenPhoto, hallPhoto } = await walkScript(walk, 0, { order: [6, 2, 5], sameTime: true });
+  const [early] = await walk.read(jobId, { ...walkQuery, sessionId });
+  assert.deepEqual(links(early), [[2, "photo", null, "waiting"], [5, "measurement", null, "waiting"], [6, "photo", null, "waiting"]]);
+  // Once the Hall marker arrives, entries after it are settled even though earlier numbers are still missing.
+  await walk.record(jobId, commands[3]);
+  const [hall] = await walk.read(jobId, { ...walkQuery, sessionId });
+  assert.deepEqual(links(hall), [[2, "photo", null, "waiting"], [4, "room", "Hall", "room"],
+    [5, "measurement", "Hall", "linked"], [6, "photo", "Hall", "linked"]]);
+  for (const position of [1, 3]) await walk.record(jobId, commands[position - 1]);
+  const count = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_walk_entry WHERE session_id = $1",
+    [sessionId])).rows[0].n;
+  assert.equal(await count(), 6);
+  const first = await walk.read(jobId, { ...walkQuery, sessionId });
+  assert.deepEqual(links(first[0]), expectedLinks);
+  assert.equal(first[0].entries.find(entry => entry.photoId === kitchenPhoto).linkedRoom, "Kitchen");
+  assert.equal(first[0].entries.find(entry => entry.photoId === hallPhoto).linkedRoom, "Hall");
+  assert.equal(new Set(first[0].entries.map(entry => entry.deviceCapturedAt.getTime())).size, 1);
+
+  const retried = await Promise.all([walk.record(jobId, commands[1]), walk.record(jobId, commands[1])]);
+  assert.deepEqual(retried[0], retried[1]);
+  assert.equal(retried[0].commandId, commands[1].commandId);
+  assert.equal(await count(), 6);
+  assert.equal((await walkAudit("v2_walk.entry_recorded", sessionId)).length, 6);
+  assert.deepEqual(await walk.read(jobId, { ...walkQuery, sessionId }), first);
+});
+
+test("a walk photo from another job in the same firm, or from another firm, is refused", async () => {
+  const { walk, outsiderWalk, otherJob, outsiderJob, ownerContext } = await walkSetup();
+  const now = new Date();
+  const begin = async (app, walkJob) => {
+    const sessionId = walkId();
+    await app.start(walkJob, { version: "v2-walk-session-command.v1", sessionId, deviceStartedAt: now.toISOString() });
+    await app.record(walkJob, entryCommand(sessionId, 1, { kind: "room", room: "Kitchen" }, now));
+    return sessionId;
+  };
+  const sessionId = await begin(walk, jobId);
+  // Filed on another job of the same firm, uploaded for another job, and filed by the second firm.
+  const sameFirm = walkId();
+  await walk.record(otherJob, entryCommand(await begin(walk, otherJob), 2, { kind: "photo", photoId: sameFirm }, now));
+  const uploadedElsewhere = await walkUpload(DEMO_TENANT_ID, otherJob);
+  const otherFirm = walkId();
+  await outsiderWalk.record(outsiderJob,
+    entryCommand(await begin(outsiderWalk, outsiderJob), 2, { kind: "photo", photoId: otherFirm }, now));
+  // Uploaded first by the second firm, before any walk files it: the firm lock hides it from this firm.
+  const otherFirmUpload = await walkUpload(DEMO_TENANT_ID, outsiderJob);
+  assert.equal((await withTenant(runtime, ownerContext, db => db.$client.query(
+    "SELECT 1 FROM app.evidence_upload WHERE id = $1", [otherFirmUpload]))).rowCount, 0, "this firm cannot see the upload");
+  for (const photoId of [sameFirm, uploadedElsewhere, otherFirm, otherFirmUpload]) {
+    await assert.rejects(walk.record(jobId, entryCommand(sessionId, 2, { kind: "photo", photoId }, now)),
+      { code: "WALK_PHOTO_REFUSED" });
+  }
+  // The table refuses them too, whatever path writes them.
+  const { rows: [{ actor }] } = await admin.query("SELECT actor_membership_id AS actor FROM app.v2_walk_session WHERE id = $1", [sessionId]);
+  for (const [photoId, code] of [[sameFirm, "23505"], [uploadedElsewhere, "23514"], [otherFirm, "23505"], [otherFirmUpload, "23514"]]) {
+    await assert.rejects(withTenant(runtime, ownerContext, db => db.$client.query(`INSERT INTO app.v2_walk_entry
+      (tenant_id, job_id, session_id, capture_order, expected_version, command_id, kind, photo_id, device_captured_at, actor_membership_id)
+      VALUES ($1, $2, $3, 2, 0, $4, 'photo', $5, now(), $6)`, [DEMO_TENANT_ID, jobId, sessionId, walkId(), photoId, actor])),
+    { code });
+  }
+  const filed = walkId();
+  await walk.record(jobId, entryCommand(sessionId, 2, { kind: "photo", photoId: filed }, now));
+  await assert.rejects(walk.record(jobId, entryCommand(sessionId, 3, { kind: "photo", photoId: filed }, now)),
+    { code: "WALK_PHOTO_ALREADY_FILED" });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_walk_entry WHERE session_id = $1", [sessionId])).rows[0].n, 2);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_walk_entry WHERE photo_id = ANY($1)",
+    [[sameFirm, uploadedElsewhere, otherFirm, otherFirmUpload]])).rows[0].n, 2);
+});
+
+// Lane C P2: a photo entry filed before its upload binds the upload to the walk's job, in either order and concurrently.
+test("an upload for a walk photo filed first must begin on the walk's job, including a concurrent upload", async () => {
+  const { walk, outsiderWalk, otherJob, outsiderJob, ownerContext } = await walkSetup();
+  const now = new Date();
+  // Walks run on the draft job; uploads begin only on a live job, so the upload goes to the suite's live job.
+  const begin = async walkJob => {
+    const sessionId = walkId();
+    await walk.start(walkJob, { version: "v2-walk-session-command.v1", sessionId, deviceStartedAt: now.toISOString() });
+    await walk.record(walkJob, entryCommand(sessionId, 1, { kind: "room", room: "Kitchen" }, now));
+    return sessionId;
+  };
+  // Uploads begin only on a live job with open work, which these fixture jobs are not. The test administrator
+  // inserts in replica mode, which turns the other upload guards off; this guard is enabled ALWAYS, so it still runs.
+  const uploads = new Pool({ connectionString: migrationUrl, max: 2 });
+  const insertUpload = async (id, uploadJobId) => {
+    const client = await uploads.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(`INSERT INTO app.evidence_upload (id, tenant_id, job_id,
+        object_key, expected_sha256, expected_content_type, maximum_bytes, retention_class, device_captured_at, expires_at)
+        VALUES ($1, $2, $3, $4, repeat('a', 64), 'image/jpeg', 1000000, 'transient_upload', now(), now() + interval '1 day')`,
+      [id, DEMO_TENANT_ID, uploadJobId, `tenants/${DEMO_TENANT_ID}/uploads/${id}/original`]);
+    } finally { await client.query("ROLLBACK"); client.release(); }
+  };
+  const elsewhere = await begin(otherJob);
+  const filedFirst = walkId();
+  await walk.record(otherJob, entryCommand(elsewhere, 2, { kind: "photo", photoId: filedFirst }, now));
+  await assert.rejects(insertUpload(filedFirst, jobId),
+    { code: "23514", message: "V2_WALK_PHOTO_OTHER_JOB" });
+  // Another firm's walk in the same practice tenant: the guard runs as its owner and still sees that entry.
+  const outsiderSession = walkId();
+  await outsiderWalk.start(outsiderJob, { version: "v2-walk-session-command.v1", sessionId: outsiderSession, deviceStartedAt: now.toISOString() });
+  await outsiderWalk.record(outsiderJob, entryCommand(outsiderSession, 1, { kind: "room", room: "Hall" }, now));
+  const otherFirmPhoto = walkId();
+  await outsiderWalk.record(outsiderJob, entryCommand(outsiderSession, 2, { kind: "photo", photoId: otherFirmPhoto }, now));
+  assert.equal((await withTenant(runtime, ownerContext, db => db.$client.query(
+    "SELECT 1 FROM app.v2_walk_entry WHERE photo_id = $1", [otherFirmPhoto]))).rowCount, 0, "the uploading firm cannot see it");
+  await assert.rejects(insertUpload(otherFirmPhoto, jobId), { code: "23514", message: "V2_WALK_PHOTO_OTHER_JOB" });
+  const { rows: [guard] } = await admin.query(`SELECT p.prosecdef AS definer, p.proowner::regrole::text AS owner, t.tgenabled AS enabled,
+    (SELECT polcmd FROM pg_policy WHERE polrelid = 'app.v2_walk_entry'::regclass AND polname = 'v2_walk_entry_photo_guard') AS policy
+    FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+    WHERE t.tgrelid = 'app.evidence_upload'::regclass AND t.tgname = 'v2_walk_photo_upload_guard'`);
+  assert.deepEqual(guard, { definer: true, owner: "jobguard_migration", enabled: "A", policy: "r" });
+  // The owner role reads the other firm's photo entry through the read-only policy, and cannot write.
+  const owner = await uploads.connect();
+  try {
+    await owner.query("BEGIN");
+    await owner.query("SET LOCAL ROLE jobguard_migration");
+    assert.equal((await owner.query("SELECT 1 FROM app.v2_walk_entry WHERE photo_id = $1", [otherFirmPhoto])).rowCount, 1);
+    assert.equal((await owner.query("UPDATE app.v2_walk_entry SET note_text = note_text WHERE photo_id = $1", [otherFirmPhoto])).rowCount, 0);
+  } finally { await owner.query("ROLLBACK"); owner.release(); }
+  // A pending upload on the walk's own job still begins.
+  const own = await begin(jobId);
+  const pending = walkId();
+  await walk.record(jobId, entryCommand(own, 2, { kind: "photo", photoId: pending }, now));
+  await insertUpload(pending, jobId);
+  // Concurrent: the entry's transaction is open when the other job's upload starts; the upload waits, then is refused.
+  const racing = walkId();
+  const { rows: [{ actor }] } = await admin.query("SELECT actor_membership_id AS actor FROM app.v2_walk_session WHERE id = $1", [elsewhere]);
+  let release, inserted;
+  const held = new Promise(resolve => { release = resolve; });
+  const entryWritten = new Promise(resolve => { inserted = resolve; });
+  const entry = withTenant(runtime, ownerContext, async db => {
+    await db.$client.query(`INSERT INTO app.v2_walk_entry (tenant_id, job_id, session_id, capture_order, expected_version,
+      command_id, kind, photo_id, device_captured_at, actor_membership_id)
+      VALUES ($1, $2, $3, 3, 0, $4, 'photo', $5, now(), $6)`, [DEMO_TENANT_ID, otherJob, elsewhere, walkId(), racing, actor]);
+    inserted();
+    await held;
+  });
+  await entryWritten;
+  const upload = insertUpload(racing, jobId);
+  const outcome = await Promise.race([upload.then(() => "done", () => "refused"),
+    new Promise(resolve => setTimeout(() => resolve("waiting"), 500))]);
+  assert.equal(outcome, "waiting", "the upload waits for the open walk entry");
+  release();
+  await entry;
+  await assert.rejects(upload, { code: "23514", message: "V2_WALK_PHOTO_OTHER_JOB" });
+  await uploads.end();
+});
+
+test("walk device claim, server receipt and photo verification stay distinct in every stored row", async () => {
+  const { walk } = await walkSetup();
+  const claimed = new Date(Date.now() - 6 * HOUR);
+  const before = new Date();
+  const { sessionId, commands, hallPhoto } = await walkScript(walk, -6 * HOUR);
+  const after = new Date();
+  const { rows } = await admin.query(`SELECT capture_order, device_captured_at, server_received_at
+    FROM app.v2_walk_entry WHERE session_id = $1 ORDER BY capture_order`, [sessionId]);
+  assert.equal(rows.length, 6);
+  for (const row of rows) {
+    const sent = new Date(commands[row.capture_order - 1].deviceCapturedAt);
+    assert.equal(row.device_captured_at.getTime(), sent.getTime());
+    assert.ok(row.server_received_at >= before && row.server_received_at <= after);
+    assert.notEqual(row.device_captured_at.getTime(), row.server_received_at.getTime());
+    assert.ok(Math.abs(sent - claimed) < 10 * 60_000);
+  }
+  const photo = async () => (await walk.read(jobId, { ...walkQuery, sessionId }))[0].entries.find(entry => entry.photoId === hallPhoto);
+  assert.deepEqual((await photo()).photo, { state: "not_uploaded", verifiedAt: null });
+  await walkUpload(DEMO_TENANT_ID, jobId, hallPhoto);
+  const pending = await photo();
+  assert.deepEqual(pending.photo, { state: "pending", verifiedAt: null });
+
+  await walkFixtureSql(`UPDATE app.evidence_upload SET state = 'verified', object_version_id = 'fixture-v1',
+    server_verified_at = clock_timestamp() WHERE id = $1`, [hallPhoto]);
+  const verified = await photo();
+  assert.equal(verified.photo.state, "verified");
+  assert.ok(verified.photo.verifiedAt > verified.serverReceivedAt);
+  assert.equal(verified.deviceCapturedAt.getTime(), pending.deviceCapturedAt.getTime());
+  assert.equal(verified.serverReceivedAt.getTime(), pending.serverReceivedAt.getTime());
+  const { rows: [upload] } = await admin.query("SELECT device_captured_at, server_received_at, server_verified_at FROM app.evidence_upload WHERE id = $1", [hallPhoto]);
+  assert.equal(new Set([upload.device_captured_at, upload.server_received_at, upload.server_verified_at, verified.deviceCapturedAt]
+    .map(value => value.getTime())).size, 4);
+});
+
+const walkAudit = async (eventType, sessionId) => (await admin.query(`SELECT actor_ref AS "actorRef", payload
+  FROM app.audit_event WHERE subject_type = 'job' AND subject_ref = $1 AND event_type = $2
+    AND payload->'references'->>'sessionId' = $3 ORDER BY sequence`, [jobId, eventType, sessionId])).rows;
+
+test("a replayed walk entry is recorded once, and a stale version or changed retry is refused", async () => {
+  const { walk, owner } = await walkSetup();
+  const now = new Date();
+  const sessionId = walkId();
+  const start = { version: "v2-walk-session-command.v1", sessionId, deviceStartedAt: now.toISOString() };
+  const session = await walk.start(jobId, start);
+  assert.deepEqual(await walk.start(jobId, start), session);
+  const started = await walkAudit("v2_walk.session_started", sessionId);
+  assert.equal(started.length, 1);
+  assert.equal(started[0].actorRef, `membership:${owner.membershipId}`);
+  await assert.rejects(walk.start(jobId, { ...start, deviceStartedAt: new Date(now.getTime() + 1000).toISOString() }),
+    { code: "WALK_SESSION_CONFLICT" });
+
+  const note = entryCommand(sessionId, 1, { kind: "note", text: "Check the boiler cupboard." }, now);
+  const saved = await walk.record(jobId, note);
+  assert.deepEqual(await walk.record(jobId, note), saved);
+  await assert.rejects(walk.record(jobId, { ...note, entry: { kind: "note", text: "Something else." } }),
+    { code: "WALK_COMMAND_CONFLICT" });
+  await assert.rejects(walk.record(jobId, { ...note, commandId: walkId() }), { code: "WALK_VERSION_CONFLICT" });
+
+  const revisions = [1, 2].map(index => ({ ...note, commandId: walkId(), expectedVersion: 1,
+    entry: { kind: "note", text: `Check the boiler cupboard, revision ${index}.` } }));
+  const raced = await Promise.allSettled(revisions.map(command => walk.record(jobId, command)));
+  assert.equal(raced.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal(raced.find(result => result.status === "rejected").reason.code, "WALK_VERSION_CONFLICT");
+  await assert.rejects(walk.record(jobId, { ...note, commandId: walkId(), expectedVersion: 1 }), { code: "WALK_VERSION_CONFLICT" });
+  await assert.rejects(walk.record(jobId, { ...note, commandId: walkId(), expectedVersion: 2, entry: { kind: "room", room: "Hall" } }),
+    { code: "WALK_ENTRY_KIND_FIXED" });
+
+  // One audit event per stored revision, none for replays or refusals, and no note words in the chain.
+  const recorded = await walkAudit("v2_walk.entry_recorded", sessionId);
+  assert.equal(recorded.length, 2);
+  assert.deepEqual(recorded.map(event => [event.payload.references.commandId, event.payload.references.entryVersion,
+    event.payload.references.captureOrder, event.payload.references.kind]),
+  [[note.commandId, "1", "1", "note"], [raced.find(result => result.status === "fulfilled").value.commandId, "2", "1", "note"]]);
+  assert.ok(recorded.every(event => event.actorRef === `membership:${owner.membershipId}`));
+  assert.ok(!JSON.stringify(recorded).includes("boiler"));
+  assert.equal((await walkAudit("v2_walk.session_started", sessionId)).length, 1);
+
+  const [read] = await walk.read(jobId, { ...walkQuery, sessionId });
+  assert.equal(read.entries.length, 1);
+  assert.equal(read.entries[0].version, 2);
+  const { rows } = await admin.query(`SELECT expected_version, note_text FROM app.v2_walk_entry
+    WHERE session_id = $1 ORDER BY expected_version`, [sessionId]);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].note_text, "Check the boiler cupboard.");
+  assert.equal(read.entries[0].text, rows[1].note_text);
+  await assert.rejects(walk.record(jobId, { ...note, version: "v2-walk-entry-command.v0" }), { code: "WALK_INVALID_COMMAND" });
+  await assert.rejects(walk.record(jobId, { ...note, commandId: walkId(), entry: { kind: "audio", clip: "x" } }), { code: "WALK_INVALID_COMMAND" });
+});
+
+test("forced walk policies hide sessions and entries and reject every change from the second firm", async () => {
+  const { walk, outsiderWalk, outsider, outsiderContext, ownerContext } = await walkSetup();
+  const outboxRows = async () => (await admin.query("SELECT count(*)::int AS n FROM app.action_outbox")).rows[0].n;
+  const outboxBefore = await outboxRows();
+  const { sessionId, commands } = await walkScript(walk, 0);
+  await assert.rejects(outsiderWalk.read(jobId, walkQuery), { code: "NOT_FOUND" });
+  await assert.rejects(outsiderWalk.start(jobId, { version: "v2-walk-session-command.v1", sessionId: walkId(),
+    deviceStartedAt: new Date().toISOString() }), { code: "NOT_FOUND" });
+  await assert.rejects(outsiderWalk.record(jobId, { ...commands[2], commandId: walkId(), expectedVersion: 1 }), { code: "NOT_FOUND" });
+
+  for (const table of ["app.v2_walk_session", "app.v2_walk_entry"]) {
+    const { rows: [acl] } = await admin.query(`SELECT
+      relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+      has_table_privilege('jobguard_runtime', oid, 'SELECT') AS can_read,
+      has_table_privilege('jobguard_runtime', oid, 'INSERT') AS can_insert,
+      has_table_privilege('jobguard_runtime', oid, 'UPDATE,DELETE,TRUNCATE') AS can_mutate,
+      has_table_privilege('jobguard_identity', oid, 'SELECT,INSERT,UPDATE,DELETE') AS identity_access,
+      has_table_privilege('jobguard_worker', oid, 'SELECT,INSERT,UPDATE,DELETE') AS worker_access,
+      has_table_privilege('jobguard_infrastructure', oid, 'SELECT,INSERT,UPDATE,DELETE') AS infra_access
+      FROM pg_class WHERE oid = $1::regclass`, [table]);
+    assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false,
+      identity_access: false, worker_access: false, infra_access: false }, table);
+  }
+  const { rows: [{ actor }] } = await admin.query("SELECT actor_membership_id AS actor FROM app.v2_walk_session WHERE id = $1", [sessionId]);
+  const query = (scope, sql, params) => withTenant(runtime, scope, db => db.$client.query(sql, params));
+  assert.equal((await query(ownerContext, "SELECT * FROM app.v2_walk_entry WHERE session_id = $1", [sessionId])).rowCount, 6);
+  for (const scope of [outsider.realContext, outsiderContext]) {
+    for (const table of ["app.v2_walk_session", "app.v2_walk_entry"]) {
+      const column = table.endsWith("session") ? "id" : "session_id";
+      assert.equal((await query(scope, `SELECT * FROM ${table} WHERE ${column} = $1`, [sessionId])).rowCount, 0);
+      await assert.rejects(query(scope, `UPDATE ${table} SET job_id = job_id WHERE ${column} = $1`, [sessionId]), { code: "42501" });
+      await assert.rejects(query(scope, `DELETE FROM ${table} WHERE ${column} = $1`, [sessionId]), { code: "42501" });
+    }
+    await assert.rejects(query(scope, `INSERT INTO app.v2_walk_session (tenant_id, job_id, id, actor_membership_id, device_started_at)
+      VALUES ($1, $2, $3, $4, now())`, [DEMO_TENANT_ID, jobId, walkId(), actor]), { code: "42501", message: /row-level security policy/u });
+    await assert.rejects(query(scope, `INSERT INTO app.v2_walk_entry (tenant_id, job_id, session_id, capture_order, expected_version,
+      command_id, kind, note_text, device_captured_at, actor_membership_id)
+      VALUES ($1, $2, $3, 7, 0, $4, 'note', 'Not theirs.', now(), $5)`, [DEMO_TENANT_ID, jobId, sessionId, walkId(), actor]),
+    { code: "42501", message: /row-level security policy/u });
+  }
+  assert.equal((await runtime.query("SELECT * FROM app.v2_walk_entry WHERE session_id = $1", [sessionId])).rowCount, 0);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_walk_entry WHERE session_id = $1", [sessionId])).rows[0].n, 6);
+  // A walk sends nothing.
+  assert.equal(await outboxRows(), outboxBefore);
+});
+
+// Q32 / V2-B1B: the web adapter uses B1A's two commands unchanged.
+// Force a failure AFTER the audit append as well as the business insert, in the same transaction.
+const b1bRollbackPool = pool => ({
+  query: (...args) => pool.query(...args),
+  async connect() {
+    const client = await pool.connect();
+    const query = client.query.bind(client);
+    client.query = async (sql, ...args) => {
+      const result = await query(sql, ...args);
+      if (typeof sql === "string" && sql.includes("app.append_audit(")) {
+        throw Object.assign(new Error("B1B forced failure after audit append"), { code: "B1B_FORCED" });
+      }
+      return result;
+    };
+    const release = client.release.bind(client);
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  },
+});
+
+test("B1B start and record append once, exact replays append nothing, and rows and events roll back together", async () => {
+  const { owner, walk } = await walkSetup();
+  const failingWalk = walkWorkspace({ pool: b1bRollbackPool(runtime), sessionId: owner.sessionId }).walk;
+  const sessionId = walkId();
+  const start = { version: "v2-walk-session-command.v1", sessionId, deviceStartedAt: new Date().toISOString() };
+  await assert.rejects(failingWalk.start(jobId, start), { code: "B1B_FORCED" });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_walk_session WHERE id = $1", [sessionId])).rows[0].n, 0);
+  assert.equal((await walkAudit("v2_walk.session_started", sessionId)).length, 0);
+  const session = await walk.start(jobId, start);
+  assert.deepEqual(await walk.start(jobId, start), session);
+  assert.equal((await walkAudit("v2_walk.session_started", sessionId)).length, 1);
+
+  const note = entryCommand(sessionId, 1, { kind: "note", text: "Fictional B1B walk rollback proof" }, new Date());
+  await assert.rejects(failingWalk.record(jobId, note), { code: "B1B_FORCED" });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_walk_entry WHERE session_id = $1", [sessionId])).rows[0].n, 0);
+  assert.equal((await walkAudit("v2_walk.entry_recorded", sessionId)).length, 0);
+  const saved = await walk.record(jobId, note);
+  assert.deepEqual(await walk.record(jobId, note), saved);
+  const events = await walkAudit("v2_walk.entry_recorded", sessionId);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].payload.references.commandId, note.commandId);
+  assert.equal(events[0].actorRef, `membership:${owner.membershipId}`);
+  assert.ok(!JSON.stringify(events).includes(note.entry.text));
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_walk_entry WHERE session_id = $1", [sessionId])).rows[0].n, 1);
 });
 
 // must stay the last test: it signs the cached builder out
@@ -11204,6 +11780,232 @@ test("K3 leak pair: a hidden finding changes neither the saved content nor the s
   assert.doesNotMatch(messages[1], /hidden marker|98765|£|GBP/u);
 });
 
+// V2-G1 (Q112, migrations 2193 and 2194): main's QW-4 snag list with a V2-local job check, then the snag register
+// (crew owner, who fixed and who checked, never the same; agreed outstanding). Cases run on one fresh live job.
+let g1Live;
+const g1Job = async () => (await (g1Live ??= pxLiveJob())).jobId;
+const g1ListTables = ["app.snag_command", "app.snag", "app.snag_revision", "app.snag_event", "app.snag_photo", "app.snag_photo_upload"];
+const g1Tables = ["app.v2_snag_owner", "app.v2_snag_event_person", "app.v2_snag_agreed"];
+const g1Seen = async (scope, table, job) => (await withTenant(runtime, scope, db =>
+  db.$client.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [job]))).rows[0].n;
+const g1 = {
+  path: job => `/api/jobs/${job}/snag-register`,
+  async crew(owner, displayName, trade) {
+    return createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId }).crewContacts.record({ version: "crew-contact.v1",
+      commandId: randomUUID(), crewId: randomUUID(), expectedRevision: 0, displayName, trade, phone: `07700 900${String(Math.floor(Math.random() * 900) + 100)}`,
+      email: `${displayName.toLowerCase().replace(/\W+/gu, ".")}@crew.jobguard-v2.invalid` });
+  },
+  async add(owner, job, title, fields = {}) {
+    const snagId = randomUUID();
+    await json(await request(`/api/jobs/${job}/snags`, { cookies: owner.cookies, csrf: owner.csrfToken,
+      body: { version: "snag.v1", action: "add", commandId: randomUUID(), snagId, title, ...fields } }));
+    return snagId;
+  },
+  post: (owner, job, body, status = 200) => request(g1.path(job), { cookies: owner.cookies, csrf: owner.csrfToken, body }).then(response => json(response, status)),
+  event: (snagId, action, person, commandId = randomUUID()) => ({ version: "v2-snag-event-command.v1", commandId, snagId, action, person }),
+  snag: (register, snagId) => register.snags.find(row => row.id === snagId),
+  mainEvents: async snagId => (await admin.query("SELECT sequence, kind FROM app.snag_event WHERE snag_id=$1 ORDER BY sequence", [snagId])).rows,
+};
+
+test("G1 snag list on a live Ultimate job: add, revise, fixed, checked and a photo; the second firm reads and writes none of it", async () => {
+  const job = await g1Job(), owner = await signIn("builder"), second = await signIn("second-builder");
+  const path = `/api/jobs/${job}/snags`, snagId = await g1.add(owner, job, "Fictional loose hall skirting", { dueOn: "2026-12-04" });
+  await json(await request(path, { cookies: owner.cookies, csrf: owner.csrfToken,
+    body: { version: "snag.v1", action: "revise", commandId: randomUUID(), snagId, expectedRevision: 1,
+      title: "Fictional loose hall skirting by the door", location: "Hall", assigneeLabel: "Dave (sparky)", dueOn: null } }));
+  const begun = await json(await request(`${path}/${snagId}/photos`, { cookies: owner.cookies, csrf: owner.csrfToken,
+    body: { version: "snag-photo.v1", action: "begin", commandId: randomUUID(), fixture: "completion-photo" } }));
+  const photo = await json(await request(`${path}/${snagId}/photos`, { cookies: owner.cookies, csrf: owner.csrfToken,
+    body: { version: "snag-photo.v1", action: "finalize", commandId: randomUUID(), uploadId: begun.uploadId, objectVersionId: begun.objectVersionId } }));
+  for (const action of ["mark_fixed", "mark_checked"]) {
+    await json(await request(`${path}/${snagId}/events`, { cookies: owner.cookies, csrf: owner.csrfToken,
+      body: { version: "snag-event.v1", commandId: randomUUID(), action } }));
+  }
+  const listed = (await json(await request(path, { cookies: owner.cookies }))).snags.find(snag => snag.id === snagId);
+  assert.deepEqual([listed.title, listed.location, listed.assigneeLabel, listed.revision, listed.state], ["Fictional loose hall skirting by the door", "Hall", "Dave (sparky)", 2, "checked"]);
+  assert.deepEqual(listed.photos.map(row => row.evidenceId), [photo.evidenceId]);
+  const audit = (await admin.query(`SELECT event_type FROM app.audit_event WHERE subject_ref=$1 AND event_type LIKE 'snag.%'
+    AND payload->'references'->>'snagId'=$2 ORDER BY sequence`, [job, snagId])).rows.map(row => row.event_type);
+  assert.deepEqual(audit, ["snag.add", "snag.revise", "snag.photo_attached", "snag.fixed", "snag.checked"]);
+
+  // The second firm: refused at the route, and at the snag routines themselves (the V2-local job check), with nothing written.
+  assert.equal((await json(await request(path, { cookies: second.cookies }), 404)).code, "NOT_FOUND");
+  assert.equal((await json(await request(path, { cookies: second.cookies, csrf: second.csrfToken,
+    body: { version: "snag.v1", action: "add", commandId: randomUUID(), snagId: randomUUID(), title: "Fictional intruding snag" } }), 404)).code, "NOT_FOUND");
+  const before = await Promise.all(g1ListTables.map(table => admin.query(`SELECT count(*)::int AS n FROM ${table}`).then(r => r.rows[0].n)));
+  const secondAuth = await authenticatePracticeSession(runtime, second.sessionId);
+  const direct = new SnagRepository(practiceMaterialPool(runtime, secondAuth.digest));
+  await assert.rejects(direct.add(secondAuth.context, job, { version: "snag.v1", action: "add", commandId: randomUUID(), snagId: randomUUID(),
+    title: "Fictional intruding snag", location: null, assigneeLabel: null, dueOn: null }), { code: "SNAG_NOT_FOUND" });
+  await assert.rejects(direct.recordEvent(secondAuth.context, job, snagId, { version: "snag-event.v1", commandId: randomUUID(), action: "reopen" }),
+    { code: "SNAG_NOT_FOUND" });
+  assert.deepEqual(await Promise.all(g1ListTables.map(table => admin.query(`SELECT count(*)::int AS n FROM ${table}`).then(r => r.rows[0].n))), before);
+  const { context: ownerContext } = await authenticatePracticeSession(runtime, owner.sessionId);
+  for (const table of g1ListTables) {
+    assert.ok(await g1Seen(ownerContext, table, job) > 0, `${table}: the owning firm reads its rows`);
+    for (const scope of [secondAuth.context, second.realContext]) assert.equal(await g1Seen(scope, table, job), 0, `${table}: hidden from the second firm`);
+  }
+});
+
+test("G1 snag list refuses a job that is not live yet", async () => {
+  const { draftJob } = await draftForPlan();
+  const owner = await signIn("builder");
+  const refused = await request(`/api/jobs/${draftJob}/snags`, { cookies: owner.cookies, csrf: owner.csrfToken,
+    body: { version: "snag.v1", action: "add", commandId: randomUUID(), snagId: randomUUID(), title: "Fictional early snag" } });
+  assert.equal((await json(refused, 409)).code, "JOB_NOT_LIVE");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.snag WHERE job_id=$1", [draftJob])).rows[0].n, 0);
+});
+
+test("G1 done when: crew owner and due date; fixed by Jordan; Jordan refused as checker with no main event; Sam checks", async () => {
+  const job = await g1Job(), owner = await signIn("builder");
+  const jordan = await g1.crew(owner, "Jordan Fictional", "joiner"), sam = await g1.crew(owner, "Sam Fictional", "decorator");
+  const snagId = await g1.add(owner, job, "Refit the hall door stop", { dueOn: "2026-12-04" });
+  await g1.post(owner, job, { version: "v2-snag-owner-command.v1", commandId: randomUUID(), snagId, crewId: jordan.crewId });
+  await g1.post(owner, job, g1.event(snagId, "mark_fixed", { kind: "crew", crewId: jordan.crewId }));
+  const refused = await g1.post(owner, job, g1.event(snagId, "mark_checked", { kind: "crew", crewId: jordan.crewId }), 409);
+  assert.equal(refused.code, "V2_SNAG_CHECKER_IS_FIXER");
+  assert.deepEqual(await g1.mainEvents(snagId), [{ sequence: 1, kind: "fixed" }], "the refused check left no main event");
+  const register = await g1.post(owner, job, g1.event(snagId, "mark_checked", { kind: "crew", crewId: sam.crewId }));
+  const snag = g1.snag(register, snagId);
+  assert.deepEqual([snag.title, snag.dueOn, snag.state], ["Refit the hall door stop", "2026-12-04", "checked"]);
+  assert.deepEqual(snag.owner, { crewId: jordan.crewId, name: "Jordan Fictional", trade: "joiner" });
+  assert.deepEqual([snag.people[1].name, snag.people[2].name], ["Jordan Fictional", "Sam Fictional"]);
+  const reread = g1.snag(await json(await request(g1.path(job), { cookies: owner.cookies })), snagId);
+  assert.deepEqual(reread, snag);
+  const events = (await admin.query(`SELECT event_type FROM app.audit_event WHERE subject_ref=$1 AND event_type LIKE 'v2.snag.%'
+    AND payload->'references'->>'snagId'=$2 ORDER BY sequence`, [job, snagId])).rows.map(row => row.event_type);
+  assert.deepEqual(events, ["v2.snag.owner_set", "v2.snag.event_person", "v2.snag.event_person"]);
+});
+
+test("G1 agreed outstanding reads back and clears; a checked snag cannot be agreed; owner refusals and fallback", async () => {
+  const job = await g1Job(), owner = await signIn("builder"), second = await signIn("second-builder");
+  const snagId = await g1.add(owner, job, "Touch up the hall skirting", { assigneeLabel: "Dave (sparky)" });
+  let register = await g1.post(owner, job, { version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId, agreed: true, note: "visit agreed with Alex" });
+  assert.equal(g1.snag(register, snagId).agreed.note, "visit agreed with Alex");
+  register = await g1.post(owner, job, { version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId, agreed: false, note: null });
+  assert.equal(g1.snag(register, snagId).agreed, null);
+  // Owner: another firm's crew record and an unknown id are refused; clearing falls back to main's label.
+  const foreign = await g1.crew(second, "Other Firm Crew", "tiler");
+  for (const crewId of [foreign.crewId, randomUUID()]) {
+    assert.equal((await g1.post(owner, job, { version: "v2-snag-owner-command.v1", commandId: randomUUID(), snagId, crewId }, 409)).code, "V2_SNAG_CREW_UNAVAILABLE");
+  }
+  const mine = await g1.crew(owner, "Riley Fictional", "painter");
+  register = await g1.post(owner, job, { version: "v2-snag-owner-command.v1", commandId: randomUUID(), snagId, crewId: mine.crewId });
+  assert.equal(g1.snag(register, snagId).owner.name, "Riley Fictional");
+  register = await g1.post(owner, job, { version: "v2-snag-owner-command.v1", commandId: randomUUID(), snagId, crewId: null });
+  assert.deepEqual([g1.snag(register, snagId).owner, g1.snag(register, snagId).assigneeLabel], [null, "Dave (sparky)"]);
+  // The builder fixes, a crew member checks: then nothing is outstanding.
+  await g1.post(owner, job, g1.event(snagId, "mark_fixed", { kind: "builder" }));
+  assert.equal((await g1.post(owner, job, g1.event(snagId, "mark_checked", { kind: "builder" }), 409)).code, "V2_SNAG_CHECKER_IS_FIXER");
+  await g1.post(owner, job, g1.event(snagId, "mark_checked", { kind: "crew", crewId: mine.crewId }));
+  assert.equal((await g1.post(owner, job, { version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId, agreed: true, note: "late" }, 409)).code,
+    "V2_SNAG_NOTHING_OUTSTANDING");
+  // A mark made before a later reopen does not carry over.
+  const later = await g1.add(owner, job, "Fictional loose tile in the hall");
+  register = await g1.post(owner, job, { version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId: later, agreed: true, note: "agreed at walk-round" });
+  assert.equal(g1.snag(register, later).agreed.note, "agreed at walk-round");
+  await g1.post(owner, job, g1.event(later, "mark_fixed", { kind: "builder" }));
+  await g1.post(owner, job, g1.event(later, "reopen", { kind: "builder" }));
+  register = await json(await request(g1.path(job), { cookies: owner.cookies }));
+  assert.equal(g1.snag(register, later).agreed, null, "the reopen clears the earlier agreement");
+});
+
+test("G1 replay and conflict; main's own event route still works and shows person not recorded", async () => {
+  const job = await g1Job(), owner = await signIn("builder");
+  const sam = await g1.crew(owner, "Sam Replay", "decorator");
+  const snagId = await g1.add(owner, job, "Fictional sticking drawer");
+  const fixed = g1.event(snagId, "mark_fixed", { kind: "builder" });
+  const first = await g1.post(owner, job, fixed);
+  assert.deepEqual(await g1.post(owner, job, fixed), first);
+  assert.equal((await g1.post(owner, job, { ...fixed, person: { kind: "crew", crewId: sam.crewId } }, 409)).code, "V2_SNAG_COMMAND_CONFLICT");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_snag_event_person WHERE snag_id=$1", [snagId])).rows[0].n, 1);
+  // One command identity across owner, event and agreed records.
+  const ownerSet = { version: "v2-snag-owner-command.v1", commandId: randomUUID(), snagId, crewId: sam.crewId };
+  await g1.post(owner, job, ownerSet);
+  assert.equal((await g1.post(owner, job, { version: "v2-snag-agreed-command.v1", commandId: ownerSet.commandId, snagId, agreed: true, note: "Customer agreed" }, 409)).code,
+    "V2_SNAG_COMMAND_CONFLICT");
+  assert.equal((await g1.post(owner, job, { ...ownerSet, commandId: fixed.commandId }, 409)).code, "V2_SNAG_COMMAND_CONFLICT");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_snag_agreed WHERE snag_id=$1", [snagId])).rows[0].n, 0);
+  // Main's snag add replays exactly and refuses a changed request under the same command id.
+  const add = { version: "snag.v1", action: "add", commandId: randomUUID(), snagId: randomUUID(), title: "Fictional replayed snag" };
+  const added = await json(await request(`/api/jobs/${job}/snags`, { cookies: owner.cookies, csrf: owner.csrfToken, body: add }));
+  assert.deepEqual(await json(await request(`/api/jobs/${job}/snags`, { cookies: owner.cookies, csrf: owner.csrfToken, body: add })), added);
+  assert.equal((await json(await request(`/api/jobs/${job}/snags`, { cookies: owner.cookies, csrf: owner.csrfToken,
+    body: { ...add, title: "Fictional changed snag" } }), 409)).code, "SNAG_COMMAND_CONFLICT");
+  // Reopen and fix again through main's own route: no person row, and the register says so.
+  await g1.post(owner, job, g1.event(snagId, "reopen", { kind: "builder" }));
+  await json(await request(`/api/jobs/${job}/snags/${snagId}/events`, { cookies: owner.cookies, csrf: owner.csrfToken,
+    body: { version: "snag-event.v1", commandId: randomUUID(), action: "mark_fixed" } }));
+  const snag = g1.snag(await json(await request(g1.path(job), { cookies: owner.cookies })), snagId);
+  assert.deepEqual(snag.people[3], { kind: "unknown" });
+  assert.equal(snag.state, "fixed");
+});
+
+test("G1 tables are forced, append only, firm-locked; person rows bind their own snag; 2193 and 2194 rerun without change", async () => {
+  const job = await g1Job(), owner = await signIn("builder"), second = await signIn("second-builder");
+  const snagId = await g1.add(owner, job, "Fictional loose tile");
+  const other = await g1.add(owner, job, "Fictional cracked tile");
+  await g1.post(owner, job, { version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId, agreed: true, note: "agreed" });
+  await g1.post(owner, job, { version: "v2-snag-owner-command.v1", commandId: randomUUID(), snagId, crewId: null });
+  await g1.post(owner, job, g1.event(snagId, "mark_fixed", { kind: "builder" }));
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const { context: shared } = await authenticatePracticeSession(runtime, second.sessionId);
+  const query = (scope, sql, args) => withTenant(runtime, scope, db => db.$client.query(sql, args));
+  for (const table of g1Tables) {
+    const { rows: [acl] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+      has_table_privilege('jobguard_runtime',oid,'SELECT,INSERT') AS can_write,
+      has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate FROM pg_class WHERE oid=$1::regclass`, [table]);
+    assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_write: true, can_mutate: false });
+    assert.ok(await g1Seen(context, table, job) > 0, `${table}: the owning firm reads its rows`);
+    for (const scope of [shared, second.realContext]) assert.equal(await g1Seen(scope, table, job), 0, `${table}: hidden from the second firm`);
+    for (const sql of [`UPDATE ${table} SET job_id=job_id WHERE job_id=$1`, `DELETE FROM ${table} WHERE job_id=$1`]) {
+      await assert.rejects(query(context, sql, [job]), { code: "42501" });
+      await assert.rejects(admin.query(sql, [job]));
+    }
+  }
+  // The snag list's own tables: forced, runtime reads only, the firm lock on every one.
+  for (const table of g1ListTables) {
+    const { rows: [acl] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+      has_table_privilege('jobguard_runtime',oid,'SELECT') AS can_read,
+      has_table_privilege('jobguard_runtime',oid,'INSERT,UPDATE,DELETE,TRUNCATE') AS can_write,
+      EXISTS (SELECT FROM pg_policy p WHERE p.polrelid=c.oid AND p.polname='v2_practice_firm' AND NOT p.polpermissive) AS firm_lock
+      FROM pg_class c WHERE c.oid=$1::regclass`, [table]);
+    assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_write: false, firm_lock: true }, table);
+  }
+  // A person row for another snag's event (no such event on that snag) is refused.
+  await assert.rejects(admin.query(`INSERT INTO app.v2_snag_event_person (tenant_id, job_id, snag_id, event_sequence, person_kind, firm_key, command_id)
+    SELECT tenant_id, job_id, $2, event_sequence, person_kind, firm_key, $3 FROM app.v2_snag_event_person WHERE snag_id = $1`,
+  [snagId, other, randomUUID()]));
+  // The actor check is V2's own: no pilot final-check binding, only the V2 database.
+  const { rows: [actor] } = await admin.query("SELECT pg_get_functiondef('app.snag_practice_actor(uuid,uuid)'::regprocedure) AS def");
+  assert.doesNotMatch(actor.def, /final_check_bound_practice|final_check_practice_owns_job|jobguard_synthetic_demo/u);
+  assert.match(actor.def, /jobguard_v2_local/u);
+  assert.match(actor.def, /v2_firm_owns_imported_job/u);
+  // Both migrations rerun without changing a routine, a column, a policy or a trigger.
+  const catalog = async () => (await admin.query(`SELECT
+    (SELECT jsonb_agg(pg_get_functiondef(p.oid) ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace='app'::regnamespace AND (p.proname LIKE 'snag\\_%' OR p.proname LIKE 'v2\\_snag\\_%')) functions,
+    (SELECT jsonb_agg(c.relname || '.' || a.attname || ':' || format_type(a.atttypid, a.atttypmod) ORDER BY c.relname, a.attnum)
+      FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid WHERE c.relnamespace='app'::regnamespace AND (c.relname LIKE 'snag%' OR c.relname LIKE 'v2\\_snag%')
+      AND c.relkind='r' AND a.attnum > 0 AND NOT a.attisdropped) columns,
+    (SELECT jsonb_agg(c.relname || ':' || p.polname || ':' || pg_get_expr(p.polqual, p.polrelid) ORDER BY c.relname, p.polname) FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid
+      WHERE c.relname LIKE 'snag%' OR c.relname LIKE 'v2\\_snag%') policies,
+    (SELECT jsonb_agg(c.relname || ':' || t.tgname ORDER BY c.relname, t.tgname) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+      WHERE NOT t.tgisinternal AND (t.tgname LIKE '%snag%')) triggers`)).rows[0];
+  const before = await catalog();
+  assert.ok(before.functions.length >= 10 && before.policies.length >= 18, JSON.stringify([before.functions.length, before.policies.length]));
+  for (const file of ["2193_v2_snag_list.sql", "2194_v2_snag_register.sql"]) {
+    await admin.query(readFileSync(new URL(`../../packages/db/migrations/${file}`, import.meta.url), "utf8"));
+  }
+  assert.deepEqual(await catalog(), before, "2193 and 2194 rerun without change");
+  // GET refuses no session, an invalid session and the second firm.
+  const typed = async cookies => { const response = await request(g1.path(job), cookies ? { cookies } : {});
+    return [response.status, (await response.json()).code]; };
+  assert.deepEqual(await typed(), [401, "UNAUTHENTICATED"]);
+  const invalid = await typed(`jg_session=${randomUUID()}`);
+  assert.ok(["UNAUTHENTICATED", "NOT_FOUND"].includes(invalid[1]) && invalid[0] >= 401 && invalid[0] <= 404, String(invalid));
+  assert.equal((await json(await request(g1.path(job), { cookies: second.cookies }), 404)).code, "NOT_FOUND");
+});
+
 // V2-K10: read-only profit, leak pair and access boundaries. Reuse suite sign-in.
 async function k10PricedJob() {
   const { draftJob, lines, save } = await draftForPlan();
@@ -11401,11 +12203,11 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
     "refused reads write nothing");
 });
 
-// Q74 V2-G6A (2201): a V2 builder closes the account through main's own final account, proof statement, terms,
+// Q74 V2-G6A (2218): a V2 builder closes the account through main's own final account, proof statement, terms,
 // dispositions, lock and Final Check request, reached through V2's close-out route with V2's own authority.
 const { finalCheckRoutines: q74Routines, proofAuthority: q74Proof, expectedCloseOutBody } = await import("./test/close-out-routines.mjs");
-const q74Sql = readFileSync(new URL("../../packages/db/migrations/2201_v2_close_out_authority.sql", import.meta.url), "utf8");
-// Main's owner, SECURITY DEFINER, config and grants for the seven, read from the live catalog before 2201 (7 Dec).
+const q74Sql = readFileSync(new URL("../../packages/db/migrations/2218_v2_close_out_authority.sql", import.meta.url), "utf8");
+// Main's owner, SECURITY DEFINER, config and grants for the seven, read from the live catalog before 2218 (7 Dec).
 const q74Authority = {
   "app.answer_job_proof_statement": ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp", "TimeZone=UTC"],
     "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"],
@@ -11485,7 +12287,7 @@ test("Q74 parity: the live V2 catalog holds main's bodies with only the predicat
     ["search_path=pg_catalog, pg_temp"], "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"]);
 });
 
-test("Q74: 2201 does nothing outside the V2 database and is safe to run twice", async () => {
+test("Q74: 2218 does nothing outside the V2 database and is safe to run twice", async () => {
   const names = [...Object.keys(q74Routines), q74Proof.name, "app.v2_job_proof_session_digest", "app.v2_close_out_owner"];
   const before = await Promise.all(names.map(q74Catalog));
   await admin.query(q74Sql);
@@ -11657,7 +12459,7 @@ test("Q74 a revoked or expired builder link is refused on the close-out route an
     "restored, the lock goes through");
 });
 
-// 2207: main's terms acceptance event names only the tenant; it is read by the firm whose acceptance wrote it.
+// 2219: main's terms acceptance event names only the tenant; it is read by the firm whose acceptance wrote it.
 test("Q74 terms event: the Final Check terms event is read by the firm that accepted and by no other", async () => {
   await q74ReadyToLock();
   const firms = await Promise.all(["builder", "second-builder"].map(async localPart => {
@@ -11676,8 +12478,8 @@ test("Q74 terms event: the Final Check terms event is read by the firm that acce
   assert.deepEqual(own.events, await owned(own.key));
   assert.deepEqual(other.events, await owned(other.key));
   assert.deepEqual(other.events.filter(id => own.events.includes(id)), []);
-  // 2207 is a no-op outside the V2 database and safe to run twice.
-  const sql = readFileSync(new URL("../../packages/db/migrations/2207_v2_terms_event_firm.sql", import.meta.url), "utf8");
+  // 2219 is a no-op outside the V2 database and safe to run twice.
+  const sql = readFileSync(new URL("../../packages/db/migrations/2219_v2_terms_event_firm.sql", import.meta.url), "utf8");
   await admin.query(sql);
   await admin.query(sql);
   const { rows: [fn] } = await admin.query(`SELECT p.prosecdef, p.proowner::regrole::text AS owner,

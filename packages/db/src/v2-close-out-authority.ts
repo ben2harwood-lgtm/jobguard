@@ -3,14 +3,14 @@ import type { Pool, PoolClient } from "pg";
 /**
  * Q74 V2-G6A (jobguard_v2_local only). V2's close-out runs main's own final-account, proof, lock and Final Check
  * code. The only thing it adds to main's transactions is the signed-in person's own linked credential, as the
- * transaction-local setting `app.v2_practice_credential`, which migration 2201's V2 bodies require (through
+ * transaction-local setting `app.v2_practice_credential`, which migration 2218's V2 bodies require (through
  * app.v2_work_plan_editor) where main's require the demo database. Main's commands never set it.
  */
 const CREDENTIAL = /^[0-9a-f]{64}$/u;
 const TENANT_SETUP = "SELECT set_config('app.tenant_id', $1, true)";
 
 /**
- * A pool whose transactions carry `credential` for 2201, set beside withTenant's own tenant setup (after the
+ * A pool whose transactions carry `credential` for 2218, set beside withTenant's own tenant setup (after the
  * request binding). On any database but jobguard_v2_local the setting is empty, so it changes nothing there.
  */
 export function v2CloseOutPool(pool: Pool, credential: string): Pool {
@@ -40,7 +40,7 @@ export function v2CloseOutPool(pool: Pool, credential: string): Pool {
 
 /**
  * On jobguard_v2_local, main's final-account lock, lock-bound invoice and Final Check request refuse (42501) unless
- * the transaction carries a live linked credential of this firm held by an owner (app.v2_close_out_owner, 2201),
+ * the transaction carries a live linked credential of this firm held by an owner (app.v2_close_out_owner, 2218),
  * which only V2's close-out sets. On any other database it never
  * refuses and runs nothing but `current_database()`.
  */

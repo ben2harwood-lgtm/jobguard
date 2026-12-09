@@ -2,6 +2,8 @@ export * from "./application.js";
 export * from "./work-plan.application.js";
 export * from "./measurement.application.js";
 export * from "./materials.application.js";
+// V2 b1a walk session record
+export * from "./walk.application.js";
 export * from "./crew-contact.application.js";
 export * from "./accounts-export.application.js";
 export * from "./crew-brief.application.js";
@@ -32,6 +34,9 @@ export * from "../decisions/contracts.js";
 export * from "../decisions/decisions.application.js";
 
 export * from "../proof/contracts.js";
+// QW-4 snag list and the V2-G1 snag register.
+export * from "../snag.application.js";
+export * from "./snag-register.application.js";
 export * from "../proof/proof.application.js";
 export * from "./fee-illustration.contracts.js";
 export * from "./fee-illustration.application.js";
