@@ -32,6 +32,9 @@ export * from "./v2-fact-reply-repository.js";
 export * from "./v2-fact-reminder-repository.js";
 export * from "./v2-spoken-question.js";
 export * from "./v2-spoken-question-repository.js";
+// V2 b1a walk session record
+export * from "./v2-walk-repository.js";
+export * from "./v2-swap-tell-repository.js";
 export * from "./quote-document-repository.js";
 export * from "./acceptance-repository.js";
 export * from "./activation-repository.js";
@@ -298,3 +301,4 @@ export * from "./v2-stock-repository.js";
 export * from "./v2-diary-share-repository.js";
 // V2-DF-11: accounts CSV export for Xero or QuickBooks.
 export * from "./v2-accounts-export.js";
+export { AiSpendLedger } from "./ai-spend-repository.js";
