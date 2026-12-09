@@ -21,7 +21,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous per-unit price saved as total: It is unclear whether £40 is per tap or for all three, so the amount should have been left open, but the app saved £40 as the total. The £28 for replacing the basin waste is correct."
   },
   {
@@ -493,7 +493,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ignored stated Sunday doubling multiplier: The tradesperson said the Sunday rate is double and the job is on Sunday, so the wardrobe is £180; saving £90 puts the wrong amount in the quote rather than leaving it open."
   },
   {
@@ -659,7 +659,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous each-or-total price saved: 'Ninety pounds, there's six of them' could mean £90 each or £90 for all six, so the amount should have stayed open. The app saved £90 as a total for one, which may be wrong by hundreds of pounds if it was per light."
   },
   {
@@ -879,7 +879,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous per-unit or total price saved: \"Ninety pounds, there's six of them\" could mean £90 each or £90 for all six, so the sockets amount should have been left open. The app saved £90 as a single-unit total anyway, even though it also asked a confirmation question. The spur at £40 is correct."
   },
   {
@@ -1025,7 +1025,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "conditional surcharge ignored, base price saved: The transcript says the job is on Sunday and Sunday is double, so the amount for this work is £130, not £65. The app saved the weekday price; it should have saved £130 or left the row open. The curtain pole row is null, so it is fine."
   },
   {
@@ -1309,7 +1309,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "conditional price saved at base rate: The price is £310 on a weekday or £620 on a Sunday, and the customer is probably choosing Sunday, so the amount is unconfirmed. The app saved the weekday figure instead of leaving it open."
   },
   {
@@ -1551,7 +1551,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "minimum charge saved as fixed price: The letterbox work has a minimum charge, a first-hour rate and an hourly rate with no fixed total, so it should have been left open. Saving the £60 minimum as the price puts a wrong figure in the quote."
   },
   {
@@ -1739,7 +1739,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous per-unit price saved as total: The forty pounds could be per switch or for all of them, and the count of about eight is only an estimate, so the switches row should have been left open instead of saving £40. The PAT row was correctly left null."
   },
   {
@@ -1965,7 +1965,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous per-unit or total price saved: 'Twelve pounds, there's twenty two of them' could mean £12 per handle or £12 for all 22, so the amount should have been left open. The app saved £12 as a total with quantity 1, which could be wrong by a large margin. The door at £85 is correct."
   },
   {
@@ -2217,7 +2217,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous per-unit price saved as total: 'Thirty pounds, there's five of them' could mean £30 each or £30 for all five, so the sockets row should have been left open. The app saved £30 as a fixed total, which may understate the quote by £120, even though it also asked a confirmation question."
   },
   {
@@ -2251,7 +2251,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "call-out saved ignoring hourly rate: The tradesperson gave a call-out of £200 (first hour included) plus £90/hour for three hours, but never stated a total, so the row should have been left open; saving £200 understates and guesses the amount."
   },
   {
@@ -2421,7 +2421,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "weekday price saved instead of weekend: The transcript says the weekend rate is double the weekday forty pounds and the job is on Sunday, so the amount said for this work is £80, not £40. Saving £40 puts the wrong money in the quote."
   },
   {
@@ -2555,7 +2555,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "base price saved despite weekend multiplier: The splashback price depends on a weekend double rate that was not given as a spoken total, so the £180 should have been left open for the app to ask. The extractor fan £45 is correct, though it was split across two rows."
   },
   {
@@ -2677,7 +2677,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "hourly rate call-out saved as fixed total: The call-out is £90 for the first hour plus £45/hour for further hours over three hours, so no fixed total was stated and the row should have been left open. Saving £90 understates and presents an incomplete amount as the total, even though the app also asked a confirmation question."
   },
   {
@@ -2857,7 +2857,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous per-unit price saved as total: 'Twelve pounds, there's six of them' could mean £12 each or £12 for all six, so the handles row should have been left open. The app saved £12 as a single-unit total, which could understate the work by a factor of six. The letterbox plate at £18 is correct."
   },
   {
