@@ -141,6 +141,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2212_v2_open_fact_spoken_quote.sql", import.meta.url), "utf8"));
   // V2-B1A walk session record (2217), after DF-7 2212; its firm lock follows FL-1's rule.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2217_v2_walk_record.sql", import.meta.url), "utf8"));
+  // V2-E6: the applied-swap record (2220), after E2 whose reply request it makes.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2220_v2_swap_tell.sql", import.meta.url), "utf8"));
   // Q74 V2-G6A (2222): main's close-out routines, with only their database-name predicate widened, and V2's proof resolver.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2222_v2_close_out_authority.sql", import.meta.url), "utf8"));
   // Q74 V2-G6A (2223): main's Final Check terms event is read by the firm whose acceptance wrote it, and no other.
