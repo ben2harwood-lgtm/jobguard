@@ -1,3 +1,4 @@
+import { openUnsureUnderstanding, type UnsureSpan } from "./unsure-figures.js";
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
 import { excludedWorkLines, excludedWorkQuestion, retainedScheduledWork, documentRevision, CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, detachedOfferCondition, dictatedSpokenOffer, dictatedOfferMoney, correctionWorkClauses, correctionWorkQuestion, discountedLines, discountQuestion, wholeQuoteDiscountQuestion, estimatedPriceLines, estimatedPriceQuestion, revisedPriceLines, revisedPriceQuestion, withBareAmounts, bareAmountPrice, bareAmountQuestion } from "./capture-fixture-parser.js";
@@ -643,8 +644,9 @@ function structuredTitleTotal(sourceId: string, text: string): JobUnderstanding 
   });
 }
 
-export function readSpokenJob(sourceId: string, text: string): JobUnderstanding & { timeline: Timeline } {
-  return withBareAmounts(text, () => readSpokenNote(sourceId, text));
+export function readSpokenJob(sourceId: string, text: string, options?: { unsure?: readonly UnsureSpan[] }): JobUnderstanding & { timeline: Timeline } {
+  const understanding = withBareAmounts(text, () => readSpokenNote(sourceId, text));
+  return options?.unsure?.length ? openUnsureUnderstanding(text, understanding, options.unsure) : understanding;
 }
 
 function readSpokenNote(sourceId: string, text: string): JobUnderstanding & { timeline: Timeline } {
