@@ -141,6 +141,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2212_v2_open_fact_spoken_quote.sql", import.meta.url), "utf8"));
   // V2-B1A walk session record (2217), after DF-7 2212; its firm lock follows FL-1's rule.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2217_v2_walk_record.sql", import.meta.url), "utf8"));
+  // V2-E6: the applied-swap record (2220), after E2 whose reply request it makes.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2220_v2_swap_tell.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

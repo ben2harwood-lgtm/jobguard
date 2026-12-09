@@ -166,6 +166,8 @@ export { V2InboundMailApplication } from "../v2-inbound-mail.application.js";
 export * from "./stock.application.js";
 // V2-E4: afternoon check.
 export * from "./afternoon-check.application.js";
+// V2-E6: apply and tell.
+export * from "./swap-tell.application.js";
 // V2-K10: read-only builder budget.
 export { V2JobProfitApplication } from "./v2-job-profit.application.js";
 // V2-K8: builder-only hire application.
