@@ -172,6 +172,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/fact-replies": "pre_live_allowed",
   // V2-E7 practice reminders for those replies: local catcher only, no money, scope, order or send.
   "/api/jobs/[id]/fact-reminders": "pre_live_allowed",
+  // V2-DF-7: spoken-quote questions offered as open facts; only the builder's confirm makes one, and nothing is sent.
+  "/api/jobs/[id]/spoken-questions": "pre_live_allowed",
   "/api/jobs/[id]/prevention-checks/[action]": "pre_live_allowed",
   // Practice forecasts are operational inputs, available before the job goes live.
   "/api/jobs/[id]/exposure-schedule": "pre_live_allowed",
