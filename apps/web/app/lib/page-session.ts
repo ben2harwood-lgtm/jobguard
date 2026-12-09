@@ -1,4 +1,5 @@
 import "server-only";
+import { NextResponse } from "next/server";
 import { createHash, timingSafeEqual } from "node:crypto";
 
 /** The header a designed page sends to say which session it was loaded under. */
@@ -20,4 +21,13 @@ export function samePageSession(request: Request, sessionId: string | undefined)
   if (!sessionId) return false;
   const sent = Buffer.from(request.headers.get(PAGE_SESSION_HEADER) ?? ""), expected = Buffer.from(pageSessionBinding(sessionId));
   return sent.length === expected.length && timingSafeEqual(sent, expected);
+}
+
+/**
+ * For reads that older screens and tools still make without a binding: a request that sends one must send the one its
+ * own cookie names, or it is refused (409 SESSION_CHANGED) before anything is read. A request with none is unchanged.
+ */
+export function pageSessionRefusal(request: Request, sessionId: string | undefined): NextResponse | null {
+  if (!request.headers.has(PAGE_SESSION_HEADER) || samePageSession(request, sessionId)) return null;
+  return NextResponse.json({ code: "SESSION_CHANGED" }, { status: 409, headers: { "Cache-Control": "no-store" } });
 }
