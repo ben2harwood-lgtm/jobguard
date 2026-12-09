@@ -150,6 +150,9 @@ const canonical = (value: unknown): string => Array.isArray(value) ? `[${value.m
 const publicBrief = ({ accessWindow: _a, photoIds: _p, expectedVersion: _e, ...brief }: BriefRow): CrewBrief =>
   briefMeetsContract(brief.content) ? brief : { ...brief, content: null, regenerationRequired: true };
 
+const LEFT_FOR_BUILDER = new Set<CrewBriefError["code"]>(["CREW_BRIEF_ACCEPTED_PLAN_REQUIRED", "CREW_BRIEF_TEMPLATE_UNAVAILABLE",
+  "CREW_BRIEF_TRADE_NOT_FOUND", "CREW_BRIEF_PHOTO_NOT_FOUND", "CREW_BRIEF_OUT_OF_DATE", "CREW_BRIEF_VERSION_CONFLICT"]);
+
 export class CrewBriefRepository {
   constructor(private readonly pool: Pool, private readonly template: WorkPlanTemplate = splashbackDecoratingTemplate) {}
 
@@ -175,8 +178,34 @@ export class CrewBriefRepository {
   async generate(context: VerifiedTenantContext, jobId: string, sessionId: string, input: CrewBriefCommand) {
     const parsed = crewBriefCommandShape.safeParse(input);
     if (!parsed.success) throw new CrewBriefError("CREW_BRIEF_INVALID_COMMAND");
-    const command = parsed.data;
-    return withTenant(this.pool, context, async database => {
+    return withTenant(this.pool, context, database => this.generateIn(database, context, jobId, sessionId, parsed.data));
+  }
+
+  /**
+   * V2-E6: make the latest brief for one trade again, with its own access window and photos, inside a transaction
+   * that just moved plan tasks. No brief for the trade, or one that fails the current contract, is left for the
+   * builder (null). So is a brief that no longer rebuilds (a photo was invalidated, the trade left the plan).
+   */
+  async refreshIn(database: TenantTransaction, context: VerifiedTenantContext, jobId: string, sessionId: string,
+    trade: string, commandId: string) {
+    const { rows: [latest] } = await database.$client.query<BriefRow>(`
+      SELECT ${briefColumns} FROM app.v2_crew_brief b WHERE (tenant_id, job_id, trade) = ($1, $2, $3)
+      ORDER BY expected_version DESC LIMIT 1
+    `, [context.tenantId, jobId, trade]);
+    if (!latest || !briefMeetsContract(latest.content)) return null;
+    try {
+      return await this.generateIn(database, context, jobId, sessionId, { version: "v2-crew-brief-command.v1", commandId,
+        trade, expectedVersion: latest.version, accessWindow: latest.accessWindow, photoIds: latest.photoIds });
+    } catch (error) {
+      // Only refusals raised before any write (no SQL error has aborted the transaction).
+      if (error instanceof CrewBriefError && LEFT_FOR_BUILDER.has(error.code)) return null;
+      throw error;
+    }
+  }
+
+  private async generateIn(database: TenantTransaction, context: VerifiedTenantContext, jobId: string, sessionId: string,
+    command: z.infer<typeof crewBriefCommandShape>) {
+    {
       const { $client } = database;
       const digest = createHash("sha256").update(sessionId).digest("hex");
       const { rows: [actor] } = await $client.query<{ id: string | null }>(
@@ -241,7 +270,7 @@ export class CrewBriefRepository {
       // A replay returned above, so each recorded command appends exactly one event in this transaction.
       await this.audit(database, actor.id, jobId, command, content, briefVersion, unchanged ? "unchanged" : "created");
       return publicBrief((await this.revision($client, context.tenantId, jobId, command.trade, briefVersion))!);
-    });
+    }
   }
 
   private audit(database: TenantTransaction, actor: string, jobId: string, command: CrewBriefCommand,

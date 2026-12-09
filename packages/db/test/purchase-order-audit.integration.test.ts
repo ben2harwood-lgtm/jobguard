@@ -71,7 +71,9 @@ beforeAll(async () => {
         // V2-G1 snag list and register, provisioned by the V2 bootstrap.
         "_v2_snag_list.sql", "_v2_snag_register.sql",
         // V2-DF-7 spoken-quote questions, provisioned by the V2 bootstrap after E1.
-        "_v2_open_fact_spoken_quote.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_v2_open_fact_spoken_quote.sql",
+        // V2-E6 apply and tell, provisioned by the V2 bootstrap.
+        "_v2_swap_tell.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration") &&
       (String(values?.[0]).endsWith("_v2_payment_schedule.sql") || String(values?.[0]).endsWith("_v2_payment_stage_due.sql") ||
@@ -110,6 +112,7 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_fact_reminder') AS reminder, to_regclass('app.v2_fact_reminder_run') AS run")).rows[0]).toEqual({ reminder: null, run: null });
   // V2-DF-7: the set-aside table stays absent outside the V2 database.
   expect((await admin.query("SELECT to_regclass('app.v2_spoken_question_dismissal') AS dismissal")).rows[0].dismissal).toBeNull();
+  expect((await admin.query("SELECT to_regclass('app.v2_swap_tell') AS swap")).rows[0].swap).toBeNull();
 }, 60000);
 afterAll(async () => {
   await closeTestPools(runtime, admin); await postgres?.stop();
