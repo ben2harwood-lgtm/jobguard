@@ -145,6 +145,10 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2220_v2_swap_tell.sql", import.meta.url), "utf8"));
   // Q131 SQ-XCHK shared daily AI spend counter (2221): runtime reaches it only through reserve/settle.
   await client.query(readFileSync(new URL("./migrations/2221_v2_ai_spend_day.sql", import.meta.url), "utf8"));
+  // Q74 V2-G6A (2222): main's close-out routines, with only their database-name predicate widened, and V2's proof resolver.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2222_v2_close_out_authority.sql", import.meta.url), "utf8"));
+  // Q74 V2-G6A (2223): main's Final Check terms event is read by the firm whose acceptance wrote it, and no other.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2223_v2_terms_event_firm.sql", import.meta.url), "utf8"));
   // V2-E8: tomorrow's crew lists, sent to the local catcher only (2224).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2224_v2_crew_day_list.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);

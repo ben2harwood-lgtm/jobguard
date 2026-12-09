@@ -1,5 +1,6 @@
 // V2-K5A: builder-only working payment schedule.
 import { PaymentScheduleApplication } from "./payment-schedule.application.js";
+import { V2CloseOutApplication } from "./v2-close-out.application.js";
 export type { PaymentScheduleView } from "@jobguard/db";
 // V2-K2A
 import { CalendarFeedApplication } from "./calendar-feed.application.js";
@@ -153,6 +154,7 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     accountsExport: new AccountsExportApplication(dependencies.pool, dependencies.sessionId),
     // V2-K5A
     paymentSchedule: new PaymentScheduleApplication(dependencies.pool, dependencies.sessionId),
+    closeOut: new V2CloseOutApplication(dependencies.pool, dependencies.sessionId),
     // V2-K2A: builder calendar link; no outbound actions.
     calendarFeeds: new CalendarFeedApplication(dependencies.pool, dependencies.sessionId),
     measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId),

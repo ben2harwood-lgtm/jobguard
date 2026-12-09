@@ -4870,6 +4870,9 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   const firmResolver = async () => (await admin.query(
     "SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_audit_event_firm(uuid, text, text)'::regprocedure")).rows[0].prosrc;
   const resolver = await firmResolver();
+  const hiddenRule = async () => (await admin.query(
+    "SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_audit_event_hidden(uuid, text, text, jsonb, uuid)'::regprocedure")).rows[0].prosrc;
+  const hidden = await hiddenRule();
   // The stack runs 2135 straight after 2106, so a rerun of both leaves the policy as it was.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
@@ -4878,6 +4881,10 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   // the bootstrap always runs 2184 after 2106. Rerun it here as the bootstrap would, and the resolver is unchanged.
   await admin.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
   assert.equal(await firmResolver(), resolver);
+  // Q74 B1's 2223 adds the terms-acceptance arm to 2106's v2_audit_event_hidden, so a rerun of 2106 alone takes it
+  // back out (every firm then loses its own Final Check terms events); rerun it as the bootstrap would.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2223_v2_terms_event_firm.sql", import.meta.url), "utf8"));
+  assert.equal(await hiddenRule(), hidden);
   assert.doesNotMatch(before[0].q, /SELECT app\.current_firm_profile_key\(\)/u, "2135 review: the firm key is a live call per row, not cached");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policy(), before, "2135 reruns without change");
@@ -12443,6 +12450,291 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
     "refused reads write nothing");
 });
 
+// Q74 V2-G6A (2222): a V2 builder closes the account through main's own final account, proof statement, terms,
+// dispositions, lock and Final Check request, reached through V2's close-out route with V2's own authority.
+const { finalCheckRoutines: q74Routines, proofAuthority: q74Proof, expectedCloseOutBody } = await import("./test/close-out-routines.mjs");
+const q74Sql = readFileSync(new URL("../../packages/db/migrations/2222_v2_close_out_authority.sql", import.meta.url), "utf8");
+// Main's owner, SECURITY DEFINER, config and grants for the seven, read from the live catalog before 2222 (7 Dec).
+const q74Authority = {
+  "app.answer_job_proof_statement": ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp", "TimeZone=UTC"],
+    "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"],
+  "app.company_final_check_authority": ["jobguard_migration", false, ["search_path=pg_catalog, pg_temp"],
+    "{jobguard_migration=X/jobguard_migration}"],
+  "app.lp11_bind_shadow_job": ["jobguard_session_lookup", true, ["search_path=pg_catalog, pg_temp"],
+    "{jobguard_session_lookup=X/jobguard_session_lookup,jobguard_shadow=X/jobguard_session_lookup,jobguard_migration=X/jobguard_session_lookup}"],
+  "app.lp11_lock_practice_approval": ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp"],
+    "{jobguard_migration=X/jobguard_migration,jobguard_session_lookup=X/jobguard_migration}"],
+  "app.issue_practice_customer_invoice": ["jobguard_migration", true, ["search_path=pg_catalog, app"],
+    "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"],
+  "app.issue_lock_bound_customer_invoice": ["jobguard_migration", true, ["search_path=pg_catalog, app"],
+    "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"],
+  "app.job_proof_authority": ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp"],
+    "{jobguard_migration=X/jobguard_migration}"],
+};
+const q74Catalog = async name => (await admin.query(`SELECT p.prosrc, p.proowner::regrole::text AS owner, p.prosecdef, p.proconfig,
+  p.proacl::text AS acl FROM pg_proc p WHERE p.oid = $1::regproc`, [name])).rows[0];
+const q74Triggers = [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }];
+const q74Account = async (app, jobId, expectedRevision, commandId = randomUUID()) => (await app.closeOut.command(jobId,
+  { version: "final-account.assemble.v1", commandId, expectedRevision })).account;
+const q74LockCommand = account => ({ version: "final-account.lock.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+  expectedRevision: account.revision, declarationVersion: "final_account_declaration.v1" });
+
+// Accepted 4 x £95 quote, one extra approved for £240, the deposit's stage draft drafted then withdrawn, and the
+// account built through V2's close-out with the proof statement and the completion photo in place.
+async function q74ReadyToLock() {
+  const fixture = await k5bSchedule(q74Triggers);
+  const { app, draftJob, cookies } = fixture;
+  const proposalId = randomUUID();
+  const proposed = await app.variation.command(draftJob, { version: "variation-command.v1", action: "propose", proposalId,
+    scopeItemId: randomUUID(), existingScopeItemId: null, lineageParentScopeItemId: null, description: "Fictional extra socket",
+    captureText: "Fictional extra socket requested", price: { quantity: "1", unit: "item", unitRatePence: 24000, direction: "addition" } });
+  await app.variation.command(draftJob, { version: "variation-command.v1", action: "approve", variationId: proposalId,
+    revisionId: proposed.variations.find(item => item.id === proposalId).currentRevisionId, approvalId: randomUUID(),
+    attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+  await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
+  await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1));
+  let account = await q74Account(app, draftJob, 0);
+  await app.closeOut.command(draftJob, { version: "practice-proof-command.v1", action: "answer_statement", commandId: randomUUID(),
+    includesElectricalWork: false });
+  account = await q74Account(app, draftJob, account.revision);
+  for (const finding of account.findings.filter(item => item.code === "mandatory_proof_missing")) {
+    const [scopeItemId, kind] = finding.subjectRef.split(":");
+    assert.equal(kind, "completion_photo");
+    const started = await auth1Proof(draftJob, { cookies }, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+    const verified = await auth1Proof(draftJob, { cookies }, auth1Command("finalize", { uploadId: started.upload.id,
+      objectVersionId: started.upload.objectVersionId }));
+    await auth1Proof(draftJob, { cookies }, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  }
+  account = await q74Account(app, draftJob, account.revision);
+  await app.closeOut.command(draftJob, { version: "final-check-terms.accept.v1", commandId: randomUUID(),
+    termsVersion: "synthetic_final_check_terms.v1" });
+  for (const line of account.lines.filter(item => item.kind === "baseline")) {
+    await app.closeOut.command(draftJob, { version: "final-account.disposition.v1", commandId: randomUUID(),
+      scopeItemId: line.scopeItemId, disposition: "done" });
+  }
+  return { ...fixture, account };
+}
+
+test("Q74 parity: the live V2 catalog holds main's bodies with only the predicate or the proof resolver changed, and main's owners and grants", async () => {
+  for (const [name, pair] of Object.entries(q74Routines)) {
+    const live = await q74Catalog(name);
+    assert.equal(live.prosrc, expectedCloseOutBody(name, pair), name);
+    assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], q74Authority[name], name);
+  }
+  const proof = await q74Catalog(q74Proof.name);
+  assert.equal(proof.prosrc, expectedCloseOutBody(q74Proof.name, q74Proof.pair, q74Proof.count));
+  assert.deepEqual([proof.owner, proof.prosecdef, proof.proconfig, proof.acl], q74Authority[q74Proof.name]);
+  // Main's own resolver is untouched; V2's runs for its owner only.
+  assert.equal((await q74Catalog("app.job_proof_session_digest")).prosrc, mainDefinition("app.job_proof_session_digest").body);
+  const resolver = await q74Catalog("app.v2_job_proof_session_digest");
+  assert.deepEqual([resolver.owner, resolver.prosecdef, resolver.proconfig, resolver.acl],
+    ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp"], "{jobguard_migration=X/jobguard_migration}"]);
+  const owner = await q74Catalog("app.v2_close_out_owner");
+  assert.deepEqual([owner.owner, owner.prosecdef, owner.proconfig, owner.acl], ["jobguard_migration", true,
+    ["search_path=pg_catalog, pg_temp"], "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"]);
+});
+
+test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", async () => {
+  const names = [...Object.keys(q74Routines), q74Proof.name, "app.v2_job_proof_session_digest", "app.v2_close_out_owner"];
+  const before = await Promise.all(names.map(q74Catalog));
+  await admin.query(q74Sql);
+  await admin.query(q74Sql);
+  assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
+  const probe = `jobguard_q74_outside_${randomUUID().slice(0, 8)}`;
+  await admin.query(`CREATE DATABASE ${probe}`);
+  try {
+    const outside = new Pool({ connectionString: Object.assign(new URL(migrationUrl), { pathname: `/${probe}` }).href, max: 1 });
+    try {
+      await outside.query("CREATE SCHEMA app; CREATE TABLE app.job (id uuid)");
+      await outside.query(q74Sql);
+      assert.equal((await outside.query("SELECT count(*)::int AS n FROM pg_proc WHERE prosrc LIKE '%jobguard_v2_local%'")).rows[0].n, 0);
+    } finally { await outside.end(); }
+  } finally { await admin.query(`DROP DATABASE ${probe}`); }
+});
+
+test("Q74 done when: V2 builds, locks and requests Final Check through main's own code; quote + £240, penny-exact", async () => {
+  const { app, draftJob, cookies, csrfToken } = await q74ReadyToLock();
+  const view = await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies }));
+  const { account } = view;
+  assert.equal(account.issueBlocked, false);
+  assert.deepEqual([account.totals.net.pence, account.totals.tax.pence, account.totals.total.pence], [62000, 12400, 74400]);
+  // The account's variation lines are exactly the approved extras total (K5A-1's one rule): £240.
+  const { approvedExtrasTotalSql } = await import("../../packages/db/dist/index.js");
+  const { rows: [{ tenant_id: q74Tenant }] } = await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [draftJob]);
+  const { rows: [extrasTotal] } = await admin.query(approvedExtrasTotalSql, [q74Tenant, draftJob]);
+  assert.equal(Number(extrasTotal.pence), 24000, "approvedExtrasTotal");
+  assert.equal(account.lines.filter(line => line.kind === "variation").reduce((sum, line) => sum + line.netPence, 0), 24000);
+  // Main's computation, not a copy: the revision the V2 route built is main's final_account_revision row.
+  const { rows: [revision] } = await admin.query("SELECT source_hash FROM app.final_account_revision WHERE id = $1", [account.id]);
+  assert.equal(revision.source_hash, account.sourceHash);
+  const lock = q74LockCommand(account);
+  const locked = await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken, body: lock }));
+  assert.equal(locked.finalAccountRevisionId, account.id);
+  // Replay returns the same lock; the same command id with a different body is a conflict; a new command is refused.
+  assert.equal((await app.closeOut.command(draftJob, lock)).id, locked.id);
+  await assert.rejects(app.closeOut.command(draftJob, { ...lock, expectedRevision: account.revision + 1 }), error => /IDEMPOTENCY|CONFLICT/u.test(error.code ?? error.message));
+  assert.equal((await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken,
+    body: q74LockCommand(account) }), 409)).code, "FINAL_ACCOUNT_ALREADY_LOCKED");
+  const run = await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  assert.equal(run.state, "requested");
+  assert.equal(run.lockId, locked.id);
+  const after = await app.closeOut.read(draftJob);
+  assert.equal(after.lock.id, locked.id);
+  // B1 stops here: the Final Check worker can't yet read a V2 photo (B2), so the final invoice is refused, not issued.
+  await assert.rejects(app.closeOut.command(draftJob, { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(),
+    finalAccountRevisionId: account.id, expectedSourceHash: account.sourceHash, invoiceKind: "final",
+    recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) }), { code: "FINAL_CHECK_NOT_COMPLETE" });
+  assert.equal((await k5bMoney(draftJob)).invoices, 0);
+});
+
+test("Q74 replay and conflict: building, the statement, terms and dispositions replay and refuse a changed body", async () => {
+  const { app, draftJob } = await k5bSchedule(q74Triggers);
+  // Main's build is guarded by the revision, not a command id: a build against a revision that has moved is stale.
+  const first = await q74Account(app, draftJob, 0);
+  await assert.rejects(q74Account(app, draftJob, 0), /STALE_FINAL_ACCOUNT_REVISION/u);
+  await assert.rejects(q74Account(app, draftJob, first.revision + 5), /STALE_FINAL_ACCOUNT_REVISION/u);
+  const statement = { version: "practice-proof-command.v1", action: "answer_statement", commandId: randomUUID(), includesElectricalWork: false };
+  const answered = await app.closeOut.command(draftJob, statement);
+  assert.deepEqual(await app.closeOut.command(draftJob, statement), answered);
+  await assert.rejects(app.closeOut.command(draftJob, { ...statement, includesElectricalWork: true }));
+  const terms = { version: "final-check-terms.accept.v1", commandId: randomUUID(), termsVersion: "synthetic_final_check_terms.v1" };
+  const accepted = await app.closeOut.command(draftJob, terms);
+  assert.deepEqual(await app.closeOut.command(draftJob, terms), accepted);
+  // Main's generated-proof fixture and any other command stay out of V2's close-out.
+  for (const raw of [auth1Command("select_generated", { scopeItemId: randomUUID(), fixture: "completion-photo" }), { version: "nope" }]) {
+    await assert.rejects(app.closeOut.command(draftJob, raw), { code: "CLOSE_OUT_COMMAND_INVALID" });
+  }
+});
+
+test("Q74 authority: main's build, lock, statement and Final Check refuse the V2 session (42501); V2's resolver needs the person's own credential", async () => {
+  const { app, draftJob, cookies, csrfToken, sessionId, account } = await q74ReadyToLock();
+  await assert.rejects(app.finalAccount.build(draftJob, { version: "final-account.assemble.v1", commandId: randomUUID(),
+    expectedRevision: account.revision }), { code: "42501" });
+  await assert.rejects(app.finalAccountLock.lock(draftJob, q74LockCommand(account)), { code: "42501" });
+  // Main's lock route keeps its own mapping of an authority refusal (400 FORBIDDEN).
+  const mainLock = await request(`/api/jobs/${draftJob}/final-account/lock`, { cookies, csrf: csrfToken, body: q74LockCommand(account) });
+  assert.deepEqual([mainLock.status, (await mainLock.json()).code], [400, "FORBIDDEN"]);
+  await assert.rejects(app.proof.command(draftJob, { version: "practice-proof-command.v1", action: "answer_statement",
+    commandId: randomUUID(), includesElectricalWork: false }), error => ["FORBIDDEN", "42501"].includes(error.code));
+  assert.equal((await k5bMoney(draftJob)).locks, 0);
+  await app.closeOut.command(draftJob, q74LockCommand(account));
+  const beforeRun = await effectCounts();
+  // Main's Final Check request refuses too: the 42501 refusal, in main's own mapping of it.
+  await assert.rejects(app.finalCheck.requestRun(draftJob, { version: "final-check-run.request.v1" }), { code: "FINAL_CHECK_FORBIDDEN" });
+  const mainRun = await request(`/api/jobs/${draftJob}/final-check/runs`, { cookies, csrf: csrfToken, body: { version: "final-check-run.request.v1" } });
+  assert.equal(mainRun.status, 403);
+  assert.deepEqual(await effectCounts(), beforeRun, "main's refused run request wrote nothing");
+  // The resolver straight: no credential, the firm's namespace digest, or another firm's credential all refuse.
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const { rows: [{ digest: namespace }] } = await admin.query("SELECT practice_session_digest AS digest FROM app.job WHERE id = $1", [draftJob]);
+  const outsider = await signIn("second-builder");
+  const credential = id => createHash("sha256").update(id).digest("hex");
+  for (const [label, value, refused] of [["none", null, true], ["namespace", namespace, true],
+    ["other firm", credential(outsider.sessionId), true], ["own", credential(sessionId), false]]) {
+    const read = withTenant(runtime, context, async ({ $client: client }) => {
+      if (value) await client.query("SELECT set_config('app.v2_practice_credential', $1, true)", [value]);
+      return (await client.query("SELECT app.read_job_proof_statement($1, NULL) AS r", [draftJob])).rows[0].r;
+    });
+    if (refused) await assert.rejects(read, { code: "42501" }, label); else await read;
+  }
+});
+
+test("Q74 owner only: a linked member who isn't an owner can't close out, and nothing is written", async () => {
+  const { app, draftJob, sessionId, account } = await q74ReadyToLock();
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const credential = createHash("sha256").update(sessionId).digest("hex");
+  const { rows: [held] } = await admin.query(`SELECT identity_tenant_id AS tenant, membership_id AS member
+    FROM control_plane.identity_practice_credential WHERE token_digest = $1`, [credential]);
+  const owner = () => withTenant(runtime, context, async ({ $client: client }) => {
+    await client.query("SELECT set_config('app.v2_practice_credential', $1, true)", [credential]);
+    return (await client.query("SELECT app.v2_close_out_owner() AS ok")).rows[0].ok;
+  }).then(value => value, error => error);
+  assert.equal(await owner(), true);
+  const before = { money: await k5bMoney(draftJob), effects: await effectCounts() };
+  await admin.query("UPDATE app.membership SET role = 'finance' WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member]);
+  try {
+    const outcome = await owner();
+    assert.ok(outcome === false || outcome instanceof Error, `a non-owner's credential: ${outcome}`);
+    await assert.rejects(app.closeOut.command(draftJob, q74LockCommand(account)));
+    await assert.rejects(app.closeOut.command(draftJob, { version: "final-account.assemble.v1", commandId: randomUUID(),
+      expectedRevision: account.revision }));
+    assert.deepEqual({ money: await k5bMoney(draftJob), effects: await effectCounts() }, before);
+  } finally {
+    await admin.query("UPDATE app.membership SET role = 'owner' WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member]);
+  }
+  assert.equal(await owner(), true, "restored");
+});
+
+test("Q74 firm B gets 404 on the close-out route and nothing is written; a customer or a signed-in person outside practice gets 401", async () => {
+  const { draftJob, account } = await q74ReadyToLock();
+  const outsider = await signIn("second-builder");
+  const path = `/api/jobs/${draftJob}/close-out/account`;
+  const before = { effects: await effectCounts(), money: await k5bMoney(draftJob) };
+  assert.equal((await request(path, { cookies: outsider.cookies })).status, 404);
+  assert.equal((await request(path, { cookies: outsider.cookies, csrf: outsider.csrfToken, body: q74LockCommand(account) })).status, 404);
+  await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).closeOut.command(draftJob,
+    q74LockCommand(account)), { code: "NOT_FOUND" });
+  const builder = await signIn("builder");
+  for (const cookie of [builder.signedIn, "jobguard_customer=not-a-builder"]) {
+    assert.equal((await request(path, { cookies: cookie })).status, 401);
+  }
+  assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob) }, before);
+});
+
+// Ported from #1111 (AUTH-2): a revoked or expired builder link refuses close-out on read, route and command, and
+// nothing is written; restored, the same lock goes through.
+test("Q74 a revoked or expired builder link is refused on the close-out route and command, with nothing written", async () => {
+  const { draftJob, account } = await q74ReadyToLock();
+  const builder = await signIn("builder");
+  const path = `/api/jobs/${draftJob}/close-out/account`;
+  const before = { effects: await effectCounts(), money: await k5bMoney(draftJob) };
+  const digest = auth1Digest(builder.sessionId);
+  for (const [column, broken] of [["revoked_at", () => new Date()], ["expires_at", () => new Date(Date.now() - 60_000)]]) {
+    const { rows: [credential] } = await admin.query(`SELECT ${column} AS value FROM control_plane.practice_session WHERE token_digest = $1`, [digest]);
+    const set = value => auth1Fixture(`UPDATE control_plane.practice_session SET ${column} = $2 WHERE token_digest = $1`, [digest, value]);
+    await set(broken());
+    try {
+      assert.ok([401, 403].includes((await request(path, { cookies: builder.cookies })).status), `${column}: the read is refused`);
+      assert.ok([401, 403].includes((await request(path, { cookies: builder.cookies, csrf: builder.csrfToken,
+        body: q74LockCommand(account) })).status), `${column}: the lock is refused`);
+      await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: builder.sessionId }).closeOut.command(draftJob,
+        q74LockCommand(account)), error => ["UNAUTHENTICATED", "FORBIDDEN"].includes(error.code), `${column}: the command is refused`);
+      assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob) }, before, `${column}: nothing written`);
+    } finally { await set(credential.value); }
+  }
+  assert.equal((await request(path, { cookies: builder.cookies, csrf: builder.csrfToken, body: q74LockCommand(account) })).status, 200,
+    "restored, the lock goes through");
+});
+
+// 2223: main's terms acceptance event names only the tenant; it is read by the firm whose acceptance wrote it.
+test("Q74 terms event: the Final Check terms event is read by the firm that accepted and by no other", async () => {
+  await q74ReadyToLock();
+  const firms = await Promise.all(["builder", "second-builder"].map(async localPart => {
+    const { context } = await authenticatePracticeSession(runtime, (await signIn(localPart)).sessionId);
+    return withTenant(runtime, context, async db => ({ key: (await db.$client.query("SELECT app.current_firm_profile_key() AS k")).rows[0].k,
+      events: (await db.$client.query("SELECT id::text FROM app.audit_event WHERE event_type = 'final_check.terms_accepted' ORDER BY id")).rows
+        .map(row => row.id) }));
+  }));
+  const owned = async key => (await admin.query(`SELECT e.id::text FROM app.audit_event e JOIN app.final_check_terms_acceptance x
+      ON x.tenant_id = e.tenant_id AND x.audit_event_id = e.id
+    WHERE e.tenant_id = $1 AND e.event_type = 'final_check.terms_accepted' AND 'practice:' || x.practice_session_digest = $2 ORDER BY e.id`,
+  [DEMO_TENANT_ID, key])).rows.map(row => row.id);
+  const [own, other] = firms;
+  assert.ok(own.key !== other.key);
+  assert.ok((await owned(own.key)).length > 0, "firm A accepted the terms");
+  assert.deepEqual(own.events, await owned(own.key));
+  assert.deepEqual(other.events, await owned(other.key));
+  assert.deepEqual(other.events.filter(id => own.events.includes(id)), []);
+  // 2223 is a no-op outside the V2 database and safe to run twice.
+  const sql = readFileSync(new URL("../../packages/db/migrations/2223_v2_terms_event_firm.sql", import.meta.url), "utf8");
+  await admin.query(sql);
+  await admin.query(sql);
+  const { rows: [fn] } = await admin.query(`SELECT p.prosecdef, p.proowner::regrole::text AS owner,
+      has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime FROM pg_proc p
+    WHERE p.oid = 'app.v2_audit_event_record_firm(uuid, uuid)'::regprocedure`);
+  assert.deepEqual(fn, { prosecdef: true, owner: "jobguard_migration", runtime: false });
+});
+
 // V2-DF-11 (Q142, no migration): the accounts CSV export. Each firm's builder downloads only their own firm's issued
 // invoices, recorded payments (and reversals) and confirmed supplier bills, for the dates asked, formula-safe.
 async function df11Money(job, { invoiceDay, paidDay, billDay, creditDay, hostile }) {
@@ -12587,6 +12879,119 @@ test("V2-DF-11 accounts export: each builder downloads only their own firm's mon
     { version: "accounts-export-query.v1", kind: "invoices", format: "xero", from: "2026-11-01", to: "2026-11-30" }),
   { code: "ACCOUNTS_EXPORT_BUILDER_REQUIRED" });
   assert.deepEqual(await writes(), before, "an export writes, queues and sends nothing");
+});
+
+// Q104A (Ben's step 3, January): one V2 practice job from typed quote towards Paid, through the API and repository
+// routes: typed quote, saved revision, the customer accepts the exact version by link (Q99), work plan, live, and the
+// K5B-1 deposit draft. Every figure is checked to the penny; the second firm sees and writes nothing; nothing leaves
+// the local catcher. Issue and Paid are not reachable on V2 yet (named blockers on the PR): issuing a stage draft is
+// K5B-2, which waits on the VAT and numbering choices, and main's final-account assembly is refused on a V2 practice
+// session (REQUEST_BINDING_REFUSED), which is the G6 close-out piece. When those land, this test carries on from here.
+test("Q104A quote to paid: typed quote, customer accepts by link, plan, live and deposit draft, penny-exact, firm B sees nothing, catcher only", async () => {
+  // Every outbox row that exists before the journey, by key (a created_at cut-off through a JS Date loses microseconds).
+  const outboxKey = "tenant_id::text || ':' || id::text";
+  const outboxBefore = new Set((await admin.query(`SELECT ${outboxKey} AS k FROM app.action_outbox`)).rows.map(row => row.k));
+  // 1-2. A typed quote of four lines at £95.00, saved as a revision: £380.00 net, £76.00 VAT, £456.00.
+  const plan = await draftForPlan();
+  const job = plan.draftJob;
+  const { sessionId, cookies, csrfToken } = await signIn("builder");
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const parties = await app.parties.view({ sessionId }, job);
+  await app.parties.command({ sessionId }, job, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: parties.jobRevision, expectedBindingId: null, customer: q99Customer, customerRef: null,
+    site: { version: "site.v1", addressLines: ["12 Make-Believe Row"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const saved = (await app.quote.get(job)).revisions.at(-1);
+  assert.deepEqual(saved.lines.map(line => [Number(line.quantity), line.unitRatePence]), Array(4).fill([1, 9500]));
+  assert.deepEqual([saved.netPence, saved.taxPence, saved.totalPence], [38000, 7600, 45600], "the saved revision to the penny");
+  const { view: preview } = await app.quote.preview(job, { version: "quote-preview-command.v1", recipient: q99Customer.email });
+  await app.quote.issue(job, { version: "quote-send-command.v1", commandId: randomUUID(), documentId: preview.documentId,
+    contentHash: preview.contentHash, recipient: q99Customer.email });
+  const delivered = await json(await request(`/api/jobs/${job}/quotes/delivery/execute`, { cookies,
+    body: { version: "quote-execute-command.v1", documentId: preview.documentId, mode: "success" } }));
+  assert.equal(delivered.status, "simulated_delivery");
+
+  // 3. The customer signs in by link, reads that exact version and accepts it: authenticated, not the builder's word.
+  const { rows: [{ customer_id: customerId, tenant_id: tenantId }] } = await admin.query(`SELECT b.customer_id, b.tenant_id
+    FROM app.job_party_current pc JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id)
+    WHERE pc.job_id = $1`, [job]);
+  const issued = await json(await q99Issue({ job, tenantId, customerId, documentId: preview.documentId, cookies }));
+  const customer = await q99SignIn(q99Credential(issued.path));
+  assert.equal(customer.status, 200);
+  const shown = await json(await q99Read(customer.cookie, job));
+  assert.deepEqual([shown.quote.hash, shown.quote.revision], [preview.contentHash, 1]);
+  const accepted = await json(await q99Accept(customer.cookie, shown));
+  assert.deepEqual([accepted.method, accepted.target.hash, accepted.target.revision], ["customer_authenticated", preview.contentHash, 1]);
+  const acceptance = await json(await request(`/api/jobs/${job}/quotes/acceptance`, { cookies }));
+  assert.equal(acceptance.jobStatus, "accepted");
+  assert.equal(acceptance.activeAcceptance.documentHash, preview.contentHash);
+  assert.deepEqual([acceptance.currentDocument.netPence, acceptance.currentDocument.totalPence,
+    acceptance.activeAcceptance.netPence, acceptance.activeAcceptance.totalPence],
+  [38000, 45600, 38000, 45600], "the accepted quote to the penny");
+
+  // 4. The work plan is the accepted revision's: one task per accepted line.
+  const workPlan = await plan.read();
+  assert.equal(workPlan.quoteRevisionId, saved.id, "the plan is the accepted revision's");
+  assert.equal(workPlan.scopeItems.length, 4);
+  // Live, through the practice switch (no charge).
+  await json(await request(`/api/jobs/${job}/quotes/activation`, { cookies, csrf: csrfToken, body: switchLive() }));
+  assert.equal((await admin.query("SELECT status FROM app.job WHERE id = $1", [job])).rows[0].status, "live");
+
+  // 5. A 30/40/30 schedule with the deposit due on acceptance: £114.00 + £152.00 + £114.00 = the quote's £380.00 net.
+  const empty = await app.paymentSchedule.read(job);
+  await app.paymentSchedule.set(job, k5Command(empty, [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]));
+  const schedule = await app.paymentSchedule.read(job);
+  const stages = schedule.schedule.stages.map(stage => k5Pence(stage.amount));
+  assert.deepEqual(stages, [11400n, 15200n, 11400n]);
+  assert.equal(stages.reduce((sum, pence) => sum + pence, 0n), BigInt(acceptance.currentDocument.netPence));
+  await assertScheduleAddsUp(schedule);
+  const [frozen] = await k5bFrozen(job, 0);
+  const draft = await json(await request(`/api/jobs/${job}/payment-schedule`, { cookies, csrf: csrfToken, body: await k5bDraft(job, 0) }));
+  assert.deepEqual([draft.draftNo, k5Pence(draft.amount), BigInt(frozen.amount), draft.basis, draft.label],
+    [1, 11400n, 11400n, "net", "Draft · not an invoice · not sent"]);
+  assert.equal((await app.paymentSchedule.read(job)).schedule.stages[0].drafts[0].amount, "114.00", "the screen shows the drafted figure");
+  // A draft is not an invoice: no invoice, payment, journal or lock exists for the job.
+  const money = await k5bMoney(job);
+  assert.deepEqual([money.invoices, money.locks, money.invoice_events], [0, 0, 0]);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer_payment WHERE job_id = $1", [job])).rows[0].n, 0);
+
+  // The second firm can't read or write any of it.
+  const other = await signIn("second-builder");
+  for (const path of ["quotes/acceptance", "payment-schedule", "work-state"]) {
+    assert.ok([403, 404].includes((await request(`/api/jobs/${job}/${path}`, { cookies: other.cookies })).status), path);
+  }
+  assert.ok([403, 404].includes((await request(`/api/jobs/${job}/payment-schedule`, { cookies: other.cookies, csrf: other.csrfToken,
+    body: await k5bDraft(job, 0) })).status));
+  const secondFirm = await authenticatePracticeSession(runtime, other.sessionId);
+  await withTenant(runtime, secondFirm.context, async db => {
+    for (const table of ["job", "v2_payment_schedule", "v2_payment_stage_due", "v2_stage_invoice_draft"]) {
+      const column = table === "job" ? "id" : "job_id";
+      assert.equal((await db.$client.query(`SELECT 1 FROM app.${table} WHERE ${column} = $1`, [job])).rowCount, 0, `${table} hidden from firm B`);
+    }
+  });
+  assert.equal((await app.paymentSchedule.read(job)).schedule.stages[0].drafts.length, 1, "firm B's attempt wrote nothing");
+
+  // Catcher only: everything this journey queued went to a fake adapter at a .invalid address, and none of it charged.
+  await settleQueue();
+  const sent = (await admin.query(`SELECT ${outboxKey} AS k, adapter, action_type, provider_effect_key, recipient, amount_pence
+    FROM app.action_outbox`)).rows.filter(row => !outboxBefore.has(row.k));
+  // Exactly two outbound actions: this quote's send and the customer's sign-in link, both to the customer.
+  const queued = sent.map(row => [row.adapter, row.action_type, row.provider_effect_key, row.recipient])
+    .sort((x, y) => x[1].localeCompare(y[1]));
+  assert.equal(queued.length, 2, "the quote and the customer's link were queued, and nothing else");
+  assert.match(queued[0][2], /^customer-signin:[0-9a-f-]{36}$/u);
+  assert.deepEqual(queued, [
+    ["fake_email", "customer_portal.signin.send", queued[0][2], q99Customer.email],
+    ["fake_quote_delivery", "quote.send", `quote:${preview.documentId}:${preview.contentHash}`, JSON.stringify([q99Customer.email])],
+  ], "exactly this quote's send and this customer's link");
+  for (const row of sent) {
+    assert.match(row.adapter, /^fake_/u, `${row.adapter} is a local fake`);
+    assert.match(row.recipient, /@[a-z0-9.-]+\.invalid"?\]?$/u);
+    assert.equal(row.amount_pence, null);
+  }
 });
 
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
