@@ -1,4 +1,4 @@
-// V2-DF-12 (migration 2215): firm A/B proof for the deed answer and the saved-words erasure record, and that the
+// V2-DF-12 (migration 2228): firm A/B proof for the deed answer and the saved-words erasure record, and that the
 // migration is safe to run twice.
 import { readFileSync } from "node:fs";
 import { registerFirmChecks } from "./checks-lib.mjs";
@@ -21,7 +21,7 @@ export function register(helpers) {
         (SELECT array_agg(tgrelid::regclass::text || ':' || tgname::text || ':' || tgfoid::regproc::text ORDER BY 1) FROM pg_trigger
           WHERE NOT tgisinternal AND tgrelid IN ('app.v2_saved_words_erasure'::regclass, 'app.capture_source'::regclass)) AS triggers`)).rows[0];
     const before = await shape();
-    await admin.query(readFileSync(new URL("../../../packages/db/migrations/2215_v2_data_keeping.sql", import.meta.url), "utf8"));
+    await admin.query(readFileSync(new URL("../../../packages/db/migrations/2228_v2_data_keeping.sql", import.meta.url), "utf8"));
     assert.deepEqual(await shape(), before);
   });
 }

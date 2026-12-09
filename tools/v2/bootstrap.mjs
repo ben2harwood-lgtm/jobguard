@@ -145,8 +145,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2220_v2_swap_tell.sql", import.meta.url), "utf8"));
   // Q131 SQ-XCHK shared daily AI spend counter (2221): runtime reaches it only through reserve/settle.
   await client.query(readFileSync(new URL("./migrations/2221_v2_ai_spend_day.sql", import.meta.url), "utf8"));
-  // V2-DF-12 keeping and deleting job data (2215): deed answer, saved-words erasure, firm-locked in the same migration.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2215_v2_data_keeping.sql", import.meta.url), "utf8"));
+  // V2-DF-12 keeping and deleting job data (2228): deed answer, saved-words erasure, firm-locked in the same migration.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2228_v2_data_keeping.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
