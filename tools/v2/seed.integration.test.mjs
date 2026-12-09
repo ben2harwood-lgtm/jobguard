@@ -12599,10 +12599,15 @@ test("Q104A quote to paid: typed quote, customer accepts by link, plan, live and
   await settleQueue();
   const sent = (await admin.query(`SELECT ${outboxKey} AS k, adapter, action_type, provider_effect_key, recipient, amount_pence
     FROM app.action_outbox`)).rows.filter(row => !outboxBefore.has(row.k));
-  // The quote send is the journey's one outbound action: the customer link is handed back as a path, not queued.
-  assert.deepEqual(sent.map(row => [row.adapter, row.action_type, row.provider_effect_key, row.recipient]),
-    [["fake_quote_delivery", "quote.send", `quote:${preview.documentId}:${preview.contentHash}`, JSON.stringify([q99Customer.email])]],
-    "exactly this quote's send was queued");
+  // Exactly two outbound actions: this quote's send and the customer's sign-in link, both to the customer.
+  const queued = sent.map(row => [row.adapter, row.action_type, row.provider_effect_key, row.recipient])
+    .sort((x, y) => x[1].localeCompare(y[1]));
+  assert.equal(queued.length, 2, "the quote and the customer's link were queued, and nothing else");
+  assert.match(queued[0][2], /^customer-signin:[0-9a-f-]{36}$/u);
+  assert.deepEqual(queued, [
+    ["fake_email", "customer_portal.signin.send", queued[0][2], q99Customer.email],
+    ["fake_quote_delivery", "quote.send", `quote:${preview.documentId}:${preview.contentHash}`, JSON.stringify([q99Customer.email])],
+  ], "exactly this quote's send and this customer's link");
   for (const row of sent) {
     assert.match(row.adapter, /^fake_/u, `${row.adapter} is a local fake`);
     assert.match(row.recipient, /@[a-z0-9.-]+\.invalid"?\]?$/u);
