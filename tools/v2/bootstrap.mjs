@@ -127,12 +127,30 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2176_v2_hire.sql", import.meta.url), "utf8"));
   // V2-K6A inbound fixture routing (2184), after K8 2176; app.v2_inbound_item locks its firm_key (FL-K6).
   await client.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
-  // Q74 V2-G6A (2201): main's close-out routines, with only their database-name predicate widened, and V2's proof resolver.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2201_v2_close_out_authority.sql", import.meta.url), "utf8"));
-  // Q74 V2-G6A B2 (2203): the live-namespace check V2's Final Check photo source read uses.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2203_v2_final_check_photo_namespace.sql", import.meta.url), "utf8"));
-  // Q74 V2-G6A (2207): main's Final Check terms event is read by the firm whose acceptance wrote it, and no other.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2207_v2_terms_event_firm.sql", import.meta.url), "utf8"));
+  // V2-DV1 diary notes the customer can see (2185), after K6A (2184).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2185_v2_diary_share.sql", import.meta.url), "utf8"));
+  // V2-FL-2 money, extras and final-account firm lock (2189), after 2106's job rule it reuses for mixed invoices.
+  await client.query(readFileSync(new URL("./migrations/2189_v2_firm_lock_money.sql", import.meta.url), "utf8"));
+  // V2-E7 fact reminders (2191) and their firm lock (2192).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2191_v2_fact_reminder.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("./migrations/2192_v2_fact_reminder_firm_lock.sql", import.meta.url), "utf8"));
+  // V2-G1: main's QW-4 snag list with a V2-local job check and the firm lock (2193), then the snag register (2194).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2193_v2_snag_list.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2194_v2_snag_register.sql", import.meta.url), "utf8"));
+  // V2-DF-7 spoken-quote questions as open facts (2212), after E1 (2124/2125); firm-locked in the same migration.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2212_v2_open_fact_spoken_quote.sql", import.meta.url), "utf8"));
+  // V2-B1A walk session record (2217), after DF-7 2212; its firm lock follows FL-1's rule.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2217_v2_walk_record.sql", import.meta.url), "utf8"));
+  // V2-E6: the applied-swap record (2220), after E2 whose reply request it makes.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2220_v2_swap_tell.sql", import.meta.url), "utf8"));
+  // Q131 SQ-XCHK shared daily AI spend counter (2221): runtime reaches it only through reserve/settle.
+  await client.query(readFileSync(new URL("./migrations/2221_v2_ai_spend_day.sql", import.meta.url), "utf8"));
+  // Q74 V2-G6A (2222): main's close-out routines, with only their database-name predicate widened, and V2's proof resolver.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2222_v2_close_out_authority.sql", import.meta.url), "utf8"));
+  // Q74 V2-G6A (2223): main's Final Check terms event is read by the firm whose acceptance wrote it, and no other.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2223_v2_terms_event_firm.sql", import.meta.url), "utf8"));
+  // Q74 V2-G6A B2 (2229): the live-namespace check V2's Final Check photo source read uses, after 2222.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2229_v2_final_check_photo_namespace.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

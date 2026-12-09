@@ -1,6 +1,0 @@
-{
-  "migration": "2203_v2_final_check_photo_namespace.sql",
-  "lp0": [],
-  "upgrade": [],
-  "tenancy": []
-}

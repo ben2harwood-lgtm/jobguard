@@ -48,7 +48,7 @@ export class V2CloseOutApplication {
   constructor(basePool: Pool, sessionId?: string) {
     const access = v2CloseOutAccess(basePool, sessionId);
     // Main's applications run on a pool whose transactions also carry this person's own linked credential, which
-    // 2201's V2 bodies require on the V2 database. Without a session there is no credential and access refuses.
+    // 2222's V2 bodies require on the V2 database. Without a session there is no credential and access refuses.
     const pool = sessionId ? v2CloseOutPool(basePool, createHash("sha256").update(sessionId).digest("hex")) : basePool;
     this.account = new FinalAccountApplication(pool, sessionId, access);
     this.lock = new FinalAccountLockApplication(pool, sessionId, access);

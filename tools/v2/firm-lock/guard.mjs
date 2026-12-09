@@ -122,7 +122,7 @@ const ROOT_LOCK = `CASE WHEN (practice_session_digest IS NOT NULL) THEN (app.cur
   WHEN (((provenance)::text = 'imported'::text) AND (tenant_id = '11111111-1111-4111-8111-111111111111'::uuid)) THEN app.v2_firm_owns_imported_job(tenant_id, id)
   ELSE true END`;
 
-// 2203 (Q74 B2) widens only the practice arm of app.job's USING with the pinned observation-scope check; WITH CHECK
+// 2229 (Q74 B2) widens only the practice arm of app.job's USING with the pinned observation-scope check; WITH CHECK
 // stays 2001's rule as 2106 left it, so a write still needs the bound firm.
 const ROOT_PRACTICE = "(app.current_firm_profile_key() = ('practice:'::text || (practice_session_digest)::text))";
 const ROOT_OBSERVED_LOCK = squash(ROOT_LOCK).replace(`THEN ${ROOT_PRACTICE}`,
