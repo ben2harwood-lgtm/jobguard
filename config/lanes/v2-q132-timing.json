@@ -5,11 +5,13 @@
       "branches": [
         "claude/project-thread-2k8989-q132t"
       ],
-      "note": "Test-only: the packages/ai timing tests that flake on loaded shared CI runners (Q132, RT-FIX-21 speed, SQ-ST-05 correction pass, redos-trim F-009) time the best of three and, where needed, get headroom. Each still fails against its known slow version.",
+      "note": "Test-only: the packages/ai timing tests that flake on loaded shared CI runners (Q132, RT-FIX-21 speed, SQ-ST-05 correction pass, redos-trim F-009, Q137 speed, RT-FIX-14 wall backstop) time the best of three and, where needed, get headroom. Each still fails against its known slow version.",
       "allow": [
         "packages/ai/src/redteam/q132-linear.test.ts",
         "packages/ai/src/redteam/rt-fix-21-speed.test.ts",
-        "packages/ai/src/redteam/redos-trim.test.ts"
+        "packages/ai/src/redteam/redos-trim.test.ts",
+        "packages/ai/src/redteam/q137-bare-amounts.test.ts",
+        "packages/ai/src/redteam/plain-draft-perf.test.ts"
       ]
     }
   }
