@@ -59,6 +59,7 @@ import { QuoteAddLineApplication } from "./quote-add-line.application.js";
 import { PlanClashApplication } from "./plan-clashes.application.js";
 import { OpenFactApplication } from "./open-fact.application.js";
 import { FactReplyApplication } from "./fact-reply.application.js";
+import { SwapTellApplication } from "./swap-tell.application.js";
 import { VariationApplication } from "../variation/variation.application.js";
 import { RecoveryApplication } from "./recovery.application.js";
 import { DecisionsApplication } from "../decisions/decisions.application.js";
@@ -145,6 +146,7 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   const siteAttendance = new SiteAttendanceApplication(dependencies.pool, dependencies.sessionId);
   // V2-C6 add a line to a quote before it is sent.
   const quoteLines = new QuoteAddLineApplication(dependencies.pool, dependencies.sessionId);
+  const afternoonCheck = new AfternoonCheckApplication(dependencies.pool, dependencies.sessionId);
   return Object.freeze({ crewBriefs: new CrewBriefApplication(dependencies.pool, dependencies.sessionId), planClashes,
     // V2-DF-11: read-only accounts CSV export.
     accountsExport: new AccountsExportApplication(dependencies.pool, dependencies.sessionId),
@@ -156,7 +158,9 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     // V2-E3: data and commands only.
     stock: new StockApplication(dependencies.pool, dependencies.sessionId),
     // V2-E4: read-only afternoon check; its swap is two ordinary work-plan edits.
-    afternoonCheck: new AfternoonCheckApplication(dependencies.pool, dependencies.sessionId),
+    afternoonCheck,
+    // V2-E6: apply the check's swap and tell the crew (briefs) and the customer (access question).
+    swapTell: new SwapTellApplication(dependencies.pool, afternoonCheck, dependencies.sessionId),
     // V2-K8: no outbound actions.
     hires: new HireApplication(dependencies.pool, dependencies.sessionId),
     // V2-E1 open facts.
