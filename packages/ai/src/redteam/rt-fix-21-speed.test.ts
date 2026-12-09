@@ -58,6 +58,7 @@ it("SQ-ST-05: the correction pass stays linear on repeated 'hang on' with prices
   const text = fill("Fit door £100, ", "hang on, £120, ");
   const rows = [{ description: "Fit door", pence: 10000, count: 1, start: 0 }];
   for (let at = text.indexOf("£120"); at >= 0 && rows.length < 2_000; at = text.indexOf("£120", at + 1)) rows.push({ description: "hang on", pence: 12000, count: 1, start: at - 9 });
-  // Best of three (one CI read hit 285 ms); ~60 ms locally.
-  expect(bestOfThree(() => revisedPriceLines(text, rows))).toBeLessThan(250);
+  // Best of three; ~60 ms locally, but loaded CI runners still measured 258-285 ms. The quadratic pass this guards
+  // against (0e4a563cf^) took 57.6 s, so 750 ms keeps a wide margin.
+  expect(bestOfThree(() => revisedPriceLines(text, rows))).toBeLessThan(750);
 });

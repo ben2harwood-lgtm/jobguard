@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
-import { createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
+import { SwapTellApplication, createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, sameCustomerProposals, statesPrice } from "../../packages/core/dist/index.js";
 import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
@@ -6893,6 +6893,166 @@ test("V2-DF-7: the Work-tab route offers and confirms for the builder, and the s
     body: df7Confirm(proposalId, 0, { detail: { kind: "customer_choice", question: "Where does the skip go?", mayChangePrice: false } }) }));
   assert.equal(added.status, "open");
   assert.deepEqual((await json(await request(`/api/jobs/${job}/spoken-questions`, { cookies: owner.cookies }))).offers, []);
+});
+
+// V2-E6 (Q108): apply the afternoon check's swap and tell the people it affects. Before the FL block, so FL-E6 has a
+// firm A row to prove. Fixed at 3pm London on Thursday 10 Dec 2026, as E4's cases are.
+const e6Now = new Date("2026-12-10T15:00:00Z");
+const e6Counts = async jobId => (await admin.query(`SELECT
+  (SELECT count(*)::int FROM app.v2_swap_tell WHERE job_id = $1) AS swaps,
+  (SELECT count(*)::int FROM app.v2_crew_brief WHERE job_id = $1) AS briefs,
+  (SELECT count(*)::int FROM app.v2_open_fact WHERE job_id = $1) AS facts,
+  (SELECT count(*)::int FROM app.v2_fact_reply_request WHERE job_id = $1) AS requests,
+  (SELECT count(*)::int FROM app.v2_work_plan_edit WHERE job_id = $1) AS edits,
+  (SELECT count(*)::int FROM app.audit_event WHERE subject_ref = $1::text) AS events`, [jobId])).rows[0];
+async function e6Fixture() {
+  const live = await pxLiveJob();
+  const apps = createWorkspaceApplication({ pool: runtime, sessionId: live.sessionId });
+  const tia = await apps.crewContacts.record(crewCommand({ displayName: "Tia Fictional E6" }));
+  const read = () => apps.workPlan.read(live.jobId, planQuery);
+  const edit = async (task, changes) => apps.workPlan.edit(live.jobId, planEdit(await read(), task, changes));
+  const shelf = live.lines[2];
+  // A later, ready task for the same crew: a custom joinery task with no predecessor (as E4's fixture has).
+  await edit({ scopeItemId: shelf.scopeItemId, key: customTaskKey }, { position: 5, trade: "joiner", durationMinutes: 120 });
+  const planned = await read();
+  const prepare = planned.tasks.find(task => task.key === "tiling-prepare");
+  const shelfTask = planned.tasks.find(task => task.scopeItemId === shelf.scopeItemId);
+  for (const task of [prepare, shelfTask]) await edit(task, { assigneeRef: tia.crewId });
+  await edit(prepare, { scheduledDate: "2026-12-11" });
+  await edit(shelfTask, { scheduledDate: "2026-12-14" });
+  const brief = async trade => apps.crewBriefs.generate(live.jobId, { version: "v2-crew-brief-command.v1", commandId: randomUUID(),
+    trade, expectedVersion: 0, accessWindow: "Weekdays 08:30 to 16:00", photoIds: [] });
+  await brief("tiler");
+  await brief("joiner");
+  const check = await apps.afternoonCheck.read(live.jobId, e6Now);
+  const row = check.tasks.find(entry => entry.taskKey === "tiling-prepare");
+  const command = { version: "v2-swap-tell.v1", commandId: randomUUID(), scopeItemId: prepare.scopeItemId, taskKey: "tiling-prepare",
+    withScopeItemId: row.swap.withScopeItemId, withTaskKey: row.swap.withTaskKey, quoteRevisionId: check.quoteRevisionId,
+    planVersion: check.planVersion };
+  return { ...live, apps, tia, read, prepare, shelfTask, row, command };
+}
+
+test("E6: apply and tell moves both tasks, makes each affected brief again once and asks the customer once; a replay does nothing more", async () => {
+  const fixture = await e6Fixture();
+  const { apps, jobId, prepare, shelfTask, row, command } = fixture;
+  assert.deepEqual([row.swap.withScopeItemId, row.swap.withTaskKey, row.swap.fromDate, row.swap.toDate],
+    [shelfTask.scopeItemId, customTaskKey, "2026-12-14", "2026-12-11"]);
+  const before = await e6Counts(jobId);
+  const told = await apps.swapTell.apply(jobId, command, e6Now);
+  assert.equal(told.replayed, false);
+  assert.equal(told.workday, "2026-12-11");
+  assert.deepEqual(told.outcome.briefs, [{ trade: "tiler", version: 2 }, { trade: "joiner", version: 2 }]);
+  assert.equal(told.outcome.briefsLeft, 0);
+  assert.equal(told.outcome.edits.length, 2);
+  assert.equal(told.outcome.access.asked, true);
+  assert.match(told.replyPath, /^\/reply\/[A-Za-z0-9_-]{43}$/u);
+  assert.deepEqual(await e6Counts(jobId), { swaps: before.swaps + 1, briefs: before.briefs + 2, facts: before.facts + 1,
+    requests: before.requests + 1, edits: before.edits + 2, events: before.events + 7 },
+  "2 plan edits, 2 briefs, 1 fact, 1 request and the swap record, one audit event each");
+
+  // The plan moved, both briefs read current with the new days, and the customer's link asks about the new day.
+  const moved = await fixture.read();
+  const dateOf = task => moved.tasks.find(item => item.scopeItemId === task.scopeItemId && item.key === task.key).scheduledDate;
+  assert.deepEqual([dateOf(shelfTask), dateOf(prepare)], ["2026-12-11", "2026-12-14"]);
+  const briefs = await apps.crewBriefs.read(jobId, briefQuery);
+  assert.deepEqual(briefs.map(brief => [brief.trade, brief.version, brief.current]).sort(), [["joiner", 2, true], ["tiler", 2, true]]);
+  assert.equal(briefs.find(brief => brief.trade === "joiner").content.tasks[0].visit, "2026-12-11");
+  assert.equal(briefs.find(brief => brief.trade === "joiner").content.accessWindow, "Weekdays 08:30 to 16:00", "the brief keeps its access window");
+  const [fact] = await apps.openFacts.read(jobId, { version: "v2-open-fact-query.v1", factId: told.outcome.access.factId });
+  assert.deepEqual({ kind: fact.kind, owner: fact.owner, neededBy: fact.neededBy, status: fact.status, planTask: fact.planTask },
+    { kind: "access", owner: { kind: "customer" }, neededBy: "2026-12-11", status: "open",
+      planTask: { quoteRevisionId: command.quoteRevisionId, taskKey: customTaskKey } });
+  const link = await apps.factReplies.open(told.replyPath.slice("/reply/".length));
+  assert.deepEqual([link.kind, link.recipient, link.status], ["access", "customer", "open"]);
+  assert.equal(link.question, `We now plan ${shelfTask.title} on Friday 11 December 2026. How can we get in that day?`);
+  const { rows: [asked] } = await admin.query(`SELECT contact_email, recipient_kind FROM app.v2_fact_reply_request
+    WHERE job_id = $1 AND id = $2`, [jobId, told.outcome.access.requestId]);
+  assert.deepEqual([asked.contact_email, asked.recipient_kind], ["customer@jobguard-v2.invalid", "customer"]);
+  // Ids and counts only on the swap's own event and record: no question, title, trade or address.
+  const { rows: [event] } = await admin.query(`SELECT payload FROM app.audit_event WHERE subject_ref = $1
+    AND event_type = 'v2_swap_tell.applied'`, [jobId]);
+  const { rows: [record] } = await admin.query("SELECT outcome FROM app.v2_swap_tell WHERE job_id = $1", [jobId]);
+  assert.equal(event.payload.references.commandId, command.commandId);
+  assert.equal(event.payload.references.briefCount, "2");
+  assert.doesNotMatch(JSON.stringify([event.payload, record.outcome.access, record.outcome.edits]), /How can we|invalid|Weekdays|Tia/u);
+
+  // A retry with the same command returns the first outcome, with no second brief, question or send.
+  const replay = await apps.swapTell.apply(jobId, command, e6Now);
+  assert.deepEqual(replay, { commandId: command.commandId, replayed: true, workday: "2026-12-11", outcome: told.outcome });
+  assert.deepEqual(await e6Counts(jobId), { swaps: before.swaps + 1, briefs: before.briefs + 2, facts: before.facts + 1,
+    requests: before.requests + 1, edits: before.edits + 2, events: before.events + 7 });
+  // The same id with any other command, or on another job, conflicts; a fresh id against the moved plan is the plan's conflict.
+  await assert.rejects(apps.swapTell.apply(jobId, { ...command, planVersion: command.planVersion + 2 }, e6Now),
+    { code: "SWAP_TELL_COMMAND_CONFLICT" });
+  const other = await e6Fixture();
+  await assert.rejects(other.apps.swapTell.apply(other.jobId, { ...other.command, commandId: command.commandId }, e6Now),
+    { code: "SWAP_TELL_COMMAND_CONFLICT" });
+  await assert.rejects(apps.swapTell.apply(jobId, { ...command, commandId: randomUUID() }, e6Now), { code: "WORK_PLAN_VERSION_CONFLICT" });
+  assert.deepEqual((await e6Counts(jobId)).swaps, before.swaps + 1);
+
+  // Over HTTP: a trusted origin only, the same replay, and a typed refusal for a bad body.
+  const { cookies, csrfToken } = await signIn("builder");
+  await json(await fetch(`${origin}/api/v2-backend/jobs/${jobId}/swap-tell`, { method: "POST", body: JSON.stringify(command),
+    headers: { origin: "https://evil.example", "content-type": "application/json", cookie: cookies, "x-csrf-token": csrfToken } }), 403);
+  await json(await request(`/api/v2-backend/jobs/${jobId}/swap-tell`, { cookies, csrf: csrfToken,
+    body: { ...command, extra: 1 } }), 400);
+  const http = await json(await request(`/api/v2-backend/jobs/${jobId}/swap-tell`, { cookies, csrf: csrfToken, body: command }));
+  assert.deepEqual([http.replayed, http.outcome.access.factId], [true, told.outcome.access.factId]);
+});
+
+test("E6: a failure anywhere rolls back the swap, the briefs and the question together", async () => {
+  const fixture = await e6Fixture();
+  const { apps, jobId, prepare, shelfTask, command } = fixture;
+  const before = await e6Counts(jobId);
+  const recordFails = failingPool(sql => sql.includes("INSERT INTO app.v2_swap_tell"));
+  const swapTell = new SwapTellApplication({ ...recordFails, query: runtime.query.bind(runtime) }, apps.afternoonCheck, fixture.sessionId);
+  await assert.rejects(swapTell.apply(jobId, command, e6Now), { code: "FORCED" });
+  assert.deepEqual(await e6Counts(jobId), before);
+  const plan = await fixture.read();
+  const dateOf = task => plan.tasks.find(item => item.scopeItemId === task.scopeItemId && item.key === task.key).scheduledDate;
+  assert.deepEqual([dateOf(prepare), dateOf(shelfTask)], ["2026-12-11", "2026-12-14"]);
+  // The same command then applies once, as if the failed attempt never happened.
+  assert.equal((await apps.swapTell.apply(jobId, command, e6Now)).replayed, false);
+});
+
+test("E6: every part's audit event is appended once, last, after all the swap's domain writes and locks", async () => {
+  // Audit-last (desktop Codex P1, #1297): the plan edits, briefs, fact and request each audit; held until the record
+  // is written, so the tenant's audit head row is the last lock and a job-row FK lock never waits behind it.
+  const fixture = await e6Fixture();
+  const statements = [];
+  const recording = { async connect() {
+    const client = await runtime.connect();
+    const query = client.query.bind(client);
+    client.query = (sql, ...rest) => { statements.push(typeof sql === "string" ? sql : sql?.text ?? ""); return query(sql, ...rest); };
+    const release = client.release.bind(client);
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  }, query: runtime.query.bind(runtime) };
+  const swapTell = new SwapTellApplication(recording, fixture.apps.afternoonCheck, fixture.sessionId);
+  const receipt = await swapTell.apply(fixture.jobId, fixture.command, e6Now);
+  assert.equal(receipt.outcome.access.asked, true);
+  const swap = statements.lastIndexOf(statements.find(sql => sql.includes("INSERT INTO app.v2_swap_tell")));
+  const audits = statements.map((sql, index) => sql.includes("app.append_audit(") ? index : -1).filter(index => index >= 0);
+  const last = audits.at(-1);
+  assert.ok(swap >= 0 && last > swap, "the one audit append comes after the swap record");
+  const tellAudits = audits.filter(index => index > statements.findIndex(sql => sql.includes("pg_advisory_xact_lock(hashtextextended($1, 2177))")));
+  assert.deepEqual(tellAudits, [last], "the swap's transaction appends audit exactly once");
+  const after = statements.slice(last + 1).filter(sql => !/^\s*(COMMIT|RESET|DISCARD|SELECT set_config)/iu.test(sql));
+  assert.deepEqual(after, [], "nothing but the commit follows the audit append");
+  const types = (await admin.query("SELECT event_type FROM app.audit_event WHERE lower(subject_ref) = $1",
+    [fixture.jobId.toLowerCase()])).rows.map(row => row.event_type);
+  for (const type of ["v2_swap_tell.applied", "v2.fact_reply.requested", "v2_open_fact.log"]) assert.ok(types.includes(type), type);
+});
+
+test("E6: another firm can't apply or replay a swap on this firm's job", async () => {
+  const ours = await e6Fixture();
+  const outsider = await signIn("second-builder");
+  const theirApps = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  const before = await e6Counts(ours.jobId);
+  await assert.rejects(theirApps.swapTell.apply(ours.jobId, ours.command, e6Now), { code: "NOT_FOUND" });
+  await ours.apps.swapTell.apply(ours.jobId, ours.command, e6Now);
+  await assert.rejects(theirApps.swapTell.apply(ours.jobId, ours.command, e6Now), { code: "NOT_FOUND" });
+  assert.equal((await e6Counts(ours.jobId)).swaps, before.swaps + 1);
 });
 
 // V2-FL (Q35 to Q39): the firm-lock guard, then every slice's firm A/B checks in name order.
