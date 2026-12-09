@@ -1,5 +1,6 @@
 "use client";
 import { jobPageFetch as fetch } from "./job-page-fetch";
+import { unconfirmedBareRows } from "./bare-amount-answer";
 import {useEffect,useMemo,useRef,useState,type ReactNode}from"react";
 import {captureWorkspaceResponseV1,type CaptureWorkspaceResponse}from"@jobguard/api/capture-contracts";
 import {proposalReviewV1,assertReviewConfirmable,JOB_TRADES,overlappingCountedRows,statesPrice} from "@jobguard/core";
@@ -166,6 +167,8 @@ function confirmationProblems(draft:Review){
     if(line.disposition==="dismissed"&&!line.dismissalReason?.trim())add(`Add Dismissal reason for ‘${name}’`,`Dismissal reason ${line.description}`);
   }
   for(const q of draft.questions)if((q.blocking&&q.disposition!=="answered")||(!q.blocking&&q.disposition==="unresolved")||(q.disposition==="answered"&&!q.answer?.trim()))add(`Answer: “${q.question}”`,`Answer ${q.question}`);
+  // Q137: a pre-filled bare amount answered with anything but a yes keeps the row blocked until its price is changed.
+  for(const line of unconfirmedBareRows(draft.lines,draft.questions))add(`Enter the price for ‘${line.description.trim()||"Untitled line"}’: the £ figure was not confirmed`,`Price ${line.description}`);
   const parsed=proposalReviewV1.safeParse(draft);
   if(!parsed.success)for(const issue of parsed.error.issues){
     const line=issue.path[0]==="lines"?draft.lines[Number(issue.path[1])]:undefined;

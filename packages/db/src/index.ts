@@ -248,7 +248,7 @@ export { V2FilesystemStorage, isV2FileVersion } from "@jobguard/storage";
 
 // V2-K5A: working payment schedules, with no invoice or payment authority.
 export { PaymentScheduleRepository, type PaymentScheduleView } from "./v2-payment-schedule-repository.js";
-export { PaymentScheduleError, paymentScheduleSetV1, stageDraftCommandV1, stageDraftWithdrawCommandV1 } from "./v2-payment-schedule.js";
+export { PaymentScheduleError, paymentScheduleSetV1, paymentScheduleTaskDoneV1, stageDraftCommandV1, stageDraftWithdrawCommandV1 } from "./v2-payment-schedule.js";
 // V2-K5A-1: the shared approved-extras total.
 export { approvedExtrasTotal, approvedExtrasTotalSql } from "./v2-approved-extras.js";
 // Q06 V2-K9 RAMS draft (separate registration block).
@@ -259,6 +259,9 @@ export * from "./v2-hire.js";
 export * from "./v2-hire-repository.js";
 // V2-C3C crew records.
 export * from "./v2-crew-contact-repository.js";
+// QW-4 snag list and the V2-G1 snag register.
+export * from "./snag-repository.js";
+export * from "./v2-snag-register-repository.js";
 // V2-Q92 price book.
 export * from "./v2-price-book-repository.js";
 // V2-K10: read-only builder budget.
@@ -290,3 +293,5 @@ export { V2InboundMailRepository, InboundMailError, requireV2Inbound } from "./v
 export * from "./v2-stock-repository.js";
 // V2-DV1: diary notes the customer can see.
 export * from "./v2-diary-share-repository.js";
+// V2-DF-11: accounts CSV export for Xero or QuickBooks.
+export * from "./v2-accounts-export.js";

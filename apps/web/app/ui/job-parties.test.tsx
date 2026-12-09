@@ -263,3 +263,59 @@ describe("atomic form and own-word suggestions", () => {
     expect(find(p.render(), "Customer name")!.props.value).toBe("Practice Customer"); expect(p.sent).toEqual([]);
   });
 });
+
+describe("DF-9 same customer? on a job with no saved customer", () => {
+  const fresh = () => ({ ...view(), current: null, currentIds: null, pairs: [{ customerId: id(3), siteId: id(5) }] });
+  async function open(snapshot: ReturnType<typeof fresh>) {
+    hooks.reset(); vi.stubGlobal("React", React);
+    vi.stubGlobal("window", { addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn() });
+    vi.stubGlobal("document", { activeElement: null });
+    const sent: Array<Extract<import("@jobguard/core").JobPartiesCommandV1, { action: "save_form" }>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options?: { method?: string; body: string }) => {
+      if (String(url).endsWith("/proposal")) return { ok: false, json: async () => ({}) };
+      if (!options?.method) return { ok: true, json: async () => structuredClone(snapshot) };
+      const input = JSON.parse(options.body); sent.push(input);
+      return { ok: true, json: async () => ({ version: "job-parties-command-result.v1", environment: "synthetic_demo", commandId: input.commandId, id: id(30), revisionId: id(9), realExternalActions: 0 }) };
+    }));
+    const render = () => { hooks.render(); const tree = JobParties({ jobId: snapshot.jobId }); hooks.effects(); return tree; };
+    render(); await new Promise<void>(resolve => setImmediate(resolve));
+    let tree = render();
+    const change = (name: string, value: string) => { (find(tree, name)!.props.onChange as (e: unknown) => void)({ target: { value } }); tree = render(); };
+    const press = (name: string) => { (find(tree, name)!.props.onClick as () => void)(); tree = render(); };
+    return { tree: () => tree, change, press, sent, render };
+  }
+  it("asks only when the name and postcode match, and reuses nothing until the builder says yes", async () => {
+    const p = await open(fresh());
+    expect(find(p.tree(), "Same customer?")).toBeUndefined(); // "Practice Customer" is not the saved name
+    p.change("Customer name", "fictional  CUSTOMER");
+    expect(find(p.tree(), "Same customer?")).toBeDefined();
+    expect(find(p.tree(), "Choose a customer")!.props.value).toBe(""); // asking is not choosing
+    p.press("Yes, same customer");
+    expect(find(p.tree(), "Same customer?")).toBeUndefined();
+    expect(find(p.tree(), "Choose a customer")!.props.value).toBe(id(3));
+    expect(find(p.tree(), "Possible existing places")!.props.value).toBe(id(5));
+    expect(find(p.tree(), "I confirm this is the same place")!.props.checked).toBe(true);
+    await (find(p.tree(), "Customer and site details")!.props.onSubmit as (e: unknown) => void)({ preventDefault() {} });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(p.sent).toHaveLength(1);
+    expect(p.sent[0]).toMatchObject({ customer, customerRef: { id: id(3), revisionId: id(4), expectedRevision: 1 },
+      reuseSiteId: id(5), expectedReuseRevisionId: id(6), confirmSamePlace: true, site: { addressLines: site.addressLines, postcode: "SW1A 1AA" } });
+  });
+  it("a no is kept: the builder saves a new customer and nothing is reused", async () => {
+    const p = await open(fresh());
+    p.change("Customer name", "Fictional customer");
+    p.press("No, a different customer");
+    expect(find(p.tree(), "Same customer?")).toBeUndefined();
+    await (find(p.tree(), "Customer and site details")!.props.onSubmit as (e: unknown) => void)({ preventDefault() {} });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(p.sent[0]).toMatchObject({ customerRef: null, reuseSiteId: null, confirmSamePlace: false });
+  });
+  it("a different postcode, or no saved pairing, never asks", async () => {
+    const p = await open(fresh());
+    p.change("Customer name", "Fictional customer"); p.change("UK postcode", "M1 1AE");
+    expect(find(p.tree(), "Same customer?")).toBeUndefined();
+    const q = await open({ ...fresh(), pairs: [] });
+    q.change("Customer name", "Fictional customer");
+    expect(find(q.tree(), "Same customer?")).toBeUndefined();
+  });
+});
