@@ -301,3 +301,4 @@ export { assertV2CloseOutOnV2Database, v2CloseOutPool } from "./v2-close-out-aut
 export * from "./v2-diary-share-repository.js";
 // V2-DF-11: accounts CSV export for Xero or QuickBooks.
 export * from "./v2-accounts-export.js";
+export { AiSpendLedger } from "./ai-spend-repository.js";
