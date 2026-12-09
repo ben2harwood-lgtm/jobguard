@@ -4881,9 +4881,9 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   // the bootstrap always runs 2184 after 2106. Rerun it here as the bootstrap would, and the resolver is unchanged.
   await admin.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
   assert.equal(await firmResolver(), resolver);
-  // Q74 B1's 2219 adds the terms-acceptance arm to 2106's v2_audit_event_hidden, so a rerun of 2106 alone takes it
+  // Q74 B1's 2223 adds the terms-acceptance arm to 2106's v2_audit_event_hidden, so a rerun of 2106 alone takes it
   // back out (every firm then loses its own Final Check terms events); rerun it as the bootstrap would.
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2219_v2_terms_event_firm.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2223_v2_terms_event_firm.sql", import.meta.url), "utf8"));
   assert.equal(await hiddenRule(), hidden);
   assert.doesNotMatch(before[0].q, /SELECT app\.current_firm_profile_key\(\)/u, "2135 review: the firm key is a live call per row, not cached");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
@@ -12203,11 +12203,11 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
     "refused reads write nothing");
 });
 
-// Q74 V2-G6A (2218): a V2 builder closes the account through main's own final account, proof statement, terms,
+// Q74 V2-G6A (2222): a V2 builder closes the account through main's own final account, proof statement, terms,
 // dispositions, lock and Final Check request, reached through V2's close-out route with V2's own authority.
 const { finalCheckRoutines: q74Routines, proofAuthority: q74Proof, expectedCloseOutBody } = await import("./test/close-out-routines.mjs");
-const q74Sql = readFileSync(new URL("../../packages/db/migrations/2218_v2_close_out_authority.sql", import.meta.url), "utf8");
-// Main's owner, SECURITY DEFINER, config and grants for the seven, read from the live catalog before 2218 (7 Dec).
+const q74Sql = readFileSync(new URL("../../packages/db/migrations/2222_v2_close_out_authority.sql", import.meta.url), "utf8");
+// Main's owner, SECURITY DEFINER, config and grants for the seven, read from the live catalog before 2222 (7 Dec).
 const q74Authority = {
   "app.answer_job_proof_statement": ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp", "TimeZone=UTC"],
     "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"],
@@ -12287,7 +12287,7 @@ test("Q74 parity: the live V2 catalog holds main's bodies with only the predicat
     ["search_path=pg_catalog, pg_temp"], "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"]);
 });
 
-test("Q74: 2218 does nothing outside the V2 database and is safe to run twice", async () => {
+test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", async () => {
   const names = [...Object.keys(q74Routines), q74Proof.name, "app.v2_job_proof_session_digest", "app.v2_close_out_owner"];
   const before = await Promise.all(names.map(q74Catalog));
   await admin.query(q74Sql);
@@ -12459,7 +12459,7 @@ test("Q74 a revoked or expired builder link is refused on the close-out route an
     "restored, the lock goes through");
 });
 
-// 2219: main's terms acceptance event names only the tenant; it is read by the firm whose acceptance wrote it.
+// 2223: main's terms acceptance event names only the tenant; it is read by the firm whose acceptance wrote it.
 test("Q74 terms event: the Final Check terms event is read by the firm that accepted and by no other", async () => {
   await q74ReadyToLock();
   const firms = await Promise.all(["builder", "second-builder"].map(async localPart => {
@@ -12478,8 +12478,8 @@ test("Q74 terms event: the Final Check terms event is read by the firm that acce
   assert.deepEqual(own.events, await owned(own.key));
   assert.deepEqual(other.events, await owned(other.key));
   assert.deepEqual(other.events.filter(id => own.events.includes(id)), []);
-  // 2219 is a no-op outside the V2 database and safe to run twice.
-  const sql = readFileSync(new URL("../../packages/db/migrations/2219_v2_terms_event_firm.sql", import.meta.url), "utf8");
+  // 2223 is a no-op outside the V2 database and safe to run twice.
+  const sql = readFileSync(new URL("../../packages/db/migrations/2223_v2_terms_event_firm.sql", import.meta.url), "utf8");
   await admin.query(sql);
   await admin.query(sql);
   const { rows: [fn] } = await admin.query(`SELECT p.prosecdef, p.proowner::regrole::text AS owner,

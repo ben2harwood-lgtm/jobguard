@@ -1,4 +1,4 @@
-# 2218 — Q74 V2-G6A B1: V2 closes out through main's own routines (RED money)
+# 2222 — Q74 V2-G6A B1: V2 closes out through main's own routines (RED money)
 
 Local V2 only: a no-op outside jobguard_v2_local, without the v2_practice_firm policy
 on app.job, or when not run by the bootstrap's administrator pass. Bootstrap applies
@@ -21,4 +21,4 @@ main's own final account, lock and proof commands still refuse a V2 session.
 No table, role or grant change. Main's migration files are unchanged. Forward fix
 preferred; rollback is re-running main's latest bodies.
 
-Renumbered 2201 -> 2218 on 9 Dec 2026 after the walk record (2217) landed on v2/main (register next free). SQL bytes unchanged.
+Renumbered 2201 -> 2222 on 9 Dec 2026 after the walk record (2217) landed on v2/main (register next free). SQL bytes unchanged.

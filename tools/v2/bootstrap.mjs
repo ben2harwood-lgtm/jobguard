@@ -141,10 +141,10 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2212_v2_open_fact_spoken_quote.sql", import.meta.url), "utf8"));
   // V2-B1A walk session record (2217), after DF-7 2212; its firm lock follows FL-1's rule.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2217_v2_walk_record.sql", import.meta.url), "utf8"));
-  // Q74 V2-G6A (2218): main's close-out routines, with only their database-name predicate widened, and V2's proof resolver.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2218_v2_close_out_authority.sql", import.meta.url), "utf8"));
-  // Q74 V2-G6A (2219): main's Final Check terms event is read by the firm whose acceptance wrote it, and no other.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2219_v2_terms_event_firm.sql", import.meta.url), "utf8"));
+  // Q74 V2-G6A (2222): main's close-out routines, with only their database-name predicate widened, and V2's proof resolver.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2222_v2_close_out_authority.sql", import.meta.url), "utf8"));
+  // Q74 V2-G6A (2223): main's Final Check terms event is read by the firm whose acceptance wrote it, and no other.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2223_v2_terms_event_firm.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
