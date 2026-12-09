@@ -24,8 +24,9 @@ describe("RT-FIX-1 description trimming", () => {
   });
 
   // RT-FIX-21 repair 4: F-009 is closed (linear trims and whitespace runs entered once), so this is a passing pin now.
-  test("F-009 other regexes stay fast on 5,000 spaces (closed by RT-FIX-21 repair 4)", () => {
-    const text = `Paint walls${" ".repeat(5_000)}x`;
+  test("F-009 other regexes stay fast on 20,000 spaces (closed by RT-FIX-21 repair 4)", () => {
+    // 20,000 spaces, so the gap is wide: ~25 ms on the fixed reader, ~2,000 ms on the backtracking one (15fd46e95^).
+    const text = `Paint walls${" ".repeat(20_000)}x`;
     // Warm up once, then take the best of three, so a cold module or a busy CI runner can't fail a linear read.
     // A backtracking regex would still take seconds on every attempt.
     readSpokenJob("redos", text);
@@ -35,8 +36,8 @@ describe("RT-FIX-1 description trimming", () => {
       readSpokenJob("redos", text);
       elapsedMs = Math.min(elapsedMs, performance.now() - start);
     }
-    expect(elapsedMs, "5,000 spaces followed by x").toBeLessThan(50);
-  });
+    expect(elapsedMs, "20,000 spaces followed by x").toBeLessThan(250);
+  }, 30_000);
 
   it("reads 5,000 spaces followed by x in under 2,000 ms", () => {
     const text = `Paint walls${" ".repeat(5_000)}x`;

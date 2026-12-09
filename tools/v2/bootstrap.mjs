@@ -139,6 +139,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2194_v2_snag_register.sql", import.meta.url), "utf8"));
   // V2-D4 crew-brief job-row lock (2200): a firm-checked FOR SHARE definer for brief generation.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2200_v2_job_share_lock.sql", import.meta.url), "utf8"));
+  // V2-DF-7 spoken-quote questions as open facts (2212), after E1 (2124/2125); firm-locked in the same migration.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2212_v2_open_fact_spoken_quote.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
