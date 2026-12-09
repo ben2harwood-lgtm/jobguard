@@ -32,7 +32,7 @@ const ATTENTION_PHOTOS = ["crew", "boards", "invoice"];
 
 export function Today({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
-  const { jobs, failed } = useJobs(workspace.tenantId);
+  const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
   const attention = useAttention(workspace, jobs, facts, 0, failed);
   const shown = attention.items;
@@ -83,13 +83,13 @@ export function DesignedCheck() {
 }
 function Check({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
-  const { jobs, failed } = useJobs(workspace.tenantId);
+  const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
   const [counts, setCounts] = useState(workspace.decisions?.counts ?? null);
   const attention = useAttention(workspace, jobs, facts, counts?.pending, failed);
   return <Shell workspace={{ ...workspace, pending: attention.items.length }} title="The things that need you." subtitle={INNER_SUBTITLE} active="check">
     <Head kicker="THE JOBGUARD WATCHDOG" title="Only what needs attention." text="Every item says what we noticed, why it matters and what to do. No AI makes approvals, sends claims or spends money in this practice." action={<Tag tone={attention.items.length || !attention.complete ? "amber" : "green"}>{attention.items.length} jobs need attention</Tag>}/>
-    <div data-testid="designed-check">{attention.failed && <p role="status">Some job checks could not be loaded</p>}{attention.loading && <p role="status">Loading job checks…</p>}{attention.items.map(item => <Card key={item.id} title={item.title}><div className="card-body">{item.links.map((link, i) => <p key={i}><a href={link.href}>{link.label}</a></p>)}<a className="btn small" href={item.href}>Open Work / Final Check →</a></div></Card>)}<Legacy label="Decision inbox" cards><DecisionInbox tenantId={workspace.tenantId} close={() => router.push("/today")} onCounts={setCounts}/></Legacy></div>
+    <div data-testid="designed-check">{attention.failed && <p role="status">Some job checks could not be loaded</p>}{attention.loading && <p role="status">Loading job checks…</p>}{attention.items.map(item => <Card key={item.id} title={item.title}><div className="card-body">{item.links.map((link, i) => <p key={i}><a href={link.href}>{link.label}</a></p>)}<a className="btn small" href={item.href}>Open Work / Final Check →</a></div></Card>)}<Legacy label="Decision inbox" cards><DecisionInbox tenantId={workspace.tenantId} pageSession={workspace.session.pageSession} close={() => router.push("/today")} onCounts={setCounts}/></Legacy></div>
   </Shell>;
 }
 
@@ -99,7 +99,7 @@ export function DesignedMoney() {
 }
 function MoneyHome({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
-  const { jobs, failed } = useJobs(workspace.tenantId);
+  const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
   const values = facts ? Object.fromEntries(Object.entries(facts).map(([id, fact]) => [id, fact.value])) : null;
   const outstanding = total(values, value => value.outstandingGross.pence), invoiced = total(values, value => value.invoicedGross.pence);
@@ -135,8 +135,8 @@ function MoneyHome({ workspace }: { workspace: Workspace }) {
 }
 
 // ---------- More ----------
-export function DesignedMore({ crew = false }: { crew?: boolean } = {}) {
-  return <Screen title="Built to protect your profit." active="more">{workspace => <More workspace={workspace} crew={crew}/>}</Screen>;
+export function DesignedMore({ prices = false, crew = false, accounts = false }: { prices?: boolean; crew?: boolean; accounts?: boolean } = {}) {
+  return <Screen title="Built to protect your profit." active="more">{workspace => <More workspace={workspace} prices={prices} crew={crew} accounts={accounts}/>}</Screen>;
 }
 const BENEFITS: [string, string, string][] = [
   ["01", "Never miss work at the quote", "Type or paste the job, confirm the list and price it from your own numbers."],
@@ -152,10 +152,14 @@ const LINKS: [string, string][] = [["/demo-s", "Small-builder practice chooser"]
 
 // V2-C3C-UI: "Your crew" is listed only on the practice V2 stack, where its route exists.
 const CREW_LINK: [string, string] = ["/crew", "Your crew"];
+// V2-Q92-UI: "Your prices" likewise, only where V2's price book exists.
+const PRICES_LINK: [string, string] = ["/prices", "Your prices"];
+// V2-DF-11: the accounts CSV export, likewise V2 only.
+const ACCOUNTS_LINK: [string, string] = ["/accounts", "Export for your accounts"];
 
-function More({ workspace, crew }: { workspace: Workspace; crew: boolean }) {
+function More({ workspace, prices, crew, accounts }: { workspace: Workspace; prices: boolean; crew: boolean; accounts: boolean }) {
   const router = useRouter();
-  const { jobs, failed } = useJobs(workspace.tenantId);
+  const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const [tool, setTool] = useState<keyof typeof TOOLS | null>(null);
   const close = () => setTool(null);
   return <Shell workspace={workspace} title="Built to protect your profit." subtitle={INNER_SUBTITLE} active="more">
@@ -166,7 +170,7 @@ function More({ workspace, crew }: { workspace: Workspace; crew: boolean }) {
       {tool === "fee" && <div className="card-body" style={{ paddingTop: 0 }}><Note>The fee example needs a job whose quote has been accepted and started. If nothing appears below, no practice job has reached that step yet.</Note></div>}
     </Card></div>
     {tool && <div style={{ marginTop: 18 }}><Legacy label={TOOLS[tool]} cards>{tool === "proof" ? <ProofCapture close={close}/> : tool === "extra" ? <VariationFlow close={close}/> : tool === "final" ? <FinalAccount close={close}/> : <FeeStatement jobId={jobs?.[0]?.id ?? ""}/>}</Legacy></div>}
-    <div style={{ marginTop: 20 }}><Card title="Other practice views"><div className="work-list">{(crew ? [CREW_LINK, ...LINKS] : LINKS).map(([href, label]) => <div className="work-item" key={href}><div className="work-text"><strong>{label}</strong></div><a className="btn small" href={href}>Open →</a></div>)}</div>
+    <div style={{ marginTop: 20 }}><Card title="Other practice views"><div className="work-list">{[...(prices ? [PRICES_LINK] : []), ...(crew ? [CREW_LINK] : []), ...(accounts ? [ACCOUNTS_LINK] : []), ...LINKS].map(([href, label]) => <div className="work-item" key={href}><div className="work-text"><strong>{label}</strong></div><a className="btn small" href={href}>Open →</a></div>)}</div>
       <div className="card-body"><Note>This is a practice workspace with made-up records. Nothing here sends a real message, takes a payment or creates a JobGuard fee.</Note></div>
     </Card></div>
   </Shell>;

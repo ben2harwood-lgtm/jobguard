@@ -5,14 +5,14 @@
       "branches": [
         "claude/project-thread-trp08u-q133"
       ],
-      "note": "RED money. Q133 VAT safety gate: before any V2 final invoice issue the builder confirms the job is the one case JobGuard handles (VAT-registered with a GB number, private customer, existing home, standard 20%, no energy-saving install, no retention, pounds). Anything else is refused with a plain reason and the draft is kept; the gate never sets a rate. Migration 2206: app.v2_firm_vat_registration (immutable revisions) and app.v2_invoice_vat_checklist (answers kept against the issue command before the issue), firm-locked. The V2 close-out issue command now goes through the gate; the old V2 issue command is refused. Stage drafts say 'this is not a VAT invoice'. Mounts on main-owned files: workspace/application.ts and workspace/index.ts (wire vatRegistration), the close-out account route (VAT refusal codes), the stage-draft label.",
+      "note": "RED money. Q133 VAT safety gate: before any V2 final invoice issue the builder confirms the job is the one case JobGuard handles (VAT-registered with a GB number, private customer, existing home, standard 20%, no energy-saving install, no retention, pounds). Anything else is refused with a plain reason and the draft is kept; the gate never sets a rate. Migration 2230: app.v2_firm_vat_registration (immutable revisions) and app.v2_invoice_vat_checklist (answers kept against the issue command before the issue), firm-locked. The V2 close-out issue command now goes through the gate; the old V2 issue command is refused. Stage drafts say 'this is not a VAT invoice'. Mounts on main-owned files: workspace/application.ts and workspace/index.ts (wire vatRegistration), the close-out account route (VAT refusal codes), the stage-draft label.",
       "allow": [
         "packages/core/src/v2-vat-gate.ts",
         "packages/core/src/v2-vat-gate.test.ts",
         "packages/core/src/index.ts",
-        "packages/db/migrations/2206_v2_vat_gate.sql",
-        "packages/db/migration-notes/2206_v2_vat_gate.md",
-        "packages/db/test/migration-proofs/2206_v2_vat_gate.proof.json",
+        "packages/db/migrations/2230_v2_vat_gate.sql",
+        "packages/db/migration-notes/2230_v2_vat_gate.md",
+        "packages/db/test/migration-proofs/2230_v2_vat_gate.proof.json",
         "packages/db/src/v2-vat-gate-repository.ts",
         "packages/db/src/v2-payment-schedule-repository.ts",
         "packages/db/src/index.ts",

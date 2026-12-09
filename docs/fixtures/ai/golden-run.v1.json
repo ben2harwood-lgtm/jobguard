@@ -6,15 +6,21 @@
     "deployment": "local-only"
   },
   "implementationSha256": {
-    "packages/core/src/capture.ts": "89641a92fbc0fd2bef328a8534dc523472ac31fc23827b07115bf422a7c645cf",
-    "packages/ai/src/capture.ts": "febb8a6c3a8a8328ff8d6742cf63ab5e9b1148c057c902ab3a63a4b9aa36c3dc",
-    "packages/ai/src/capture-fixture-parser.ts": "9b705c9e4128b8630d60596e76e2330128a815dc17d79d2e70d204bb1f0f91ca",
+    "packages/core/src/capture.ts": "086599190b6f914a03a161a3690528cea8c27a61724ad9d1b5cdb82a7d97f1a5",
+    "packages/ai/src/capture.ts": "c0334d6476281559c390779b83900d79061990e6890a6a119addb752e04f7fc5",
+    "packages/ai/src/capture-fixture-parser.ts": "be2b18fbb9a333dc5023a5ff0d27d08f5c07ee84a015377df40fe85ddbb02710",
+    "packages/ai/src/room-words.ts": "dc9b3f98bdc90738001472cb2104d763ac564a030f40016752982327031f8c10",
+    "packages/ai/src/named-price-recap.ts": "b57f6aa7822f948759eb432735aa02c33b7666b3e8412c311633266fdfefc925",
+    "packages/ai/src/conversation-open-work.ts": "a68419bdb97362d36276c0ca290008dfd84dae4b7ebf63126e11c676a0e1e21f",
+    "packages/ai/src/field-price-recap.ts": "451b8a8a06feeeb0526f897e3b8356334c6334c34f90b755ab34f85ab14b5f2a",
+    "packages/ai/src/rate-basis-holds.ts": "9b75a01f5ef14a5a44bdcddf5045060e2518104eaef9609b48fa94eb922bad90",
+    "packages/ai/src/supplier-price-holds.ts": "bbeb190a6202cad79872ae19caed0a3649b67bc083a627ee89fb374a4e2f310e",
     "packages/ai/src/fixture-provider.ts": "c4b11ef40797f2dfd3ced96cad708e1f450e42e055f3af1d7a1fcb5565573d1d",
     "packages/ai/src/gateway.ts": "f123bc0a187e12f2ed7b512c36aba40fe6d0bb69a1d1af3487552b44edcd7c66",
     "packages/ai/src/types.ts": "5ec490f7e93cecadb3c6e672beb9eebf23e53f2acaf99bfde83e5f585b4b0911",
     "packages/ai/src/capture-evaluation.ts": "4bcecbf1c87f34dcc7e4d3d13dfeae069d31aad2e22201b7b1ef85d5b5f20eaf",
     "packages/ai/src/evaluation-runner.ts": "e4b9cdb8f6f51cd1e3eff4f5338dd5f09aedc081e0c7150fcb77d1cd5fefb65a",
-    "packages/ai/src/golden-run-record.ts": "4365cf3ce5a3ee77d4c03f4d5d9ccac716735e0dc14e5d32cf51aae11ecc4291"
+    "packages/ai/src/golden-run-record.ts": "bef67b793ecf3ff168173d13b916bd6c2412172742dd6d747a2cd63318cbf722"
   },
   "schema": "jobguard-capture-evaluation/1",
   "status": "PASS",

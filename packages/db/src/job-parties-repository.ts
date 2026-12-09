@@ -62,7 +62,15 @@ export class JobPartiesRepository {
       const customers = (await db.$client.query(`${practiceOwnedJobsSql()} SELECT DISTINCT ON(customer_id) customer_id AS id,id AS "revisionId",revision,payload AS customer FROM app.customer_revision cr WHERE tenant_id=$1 AND $2::uuid IS NOT NULL AND ${identityScope("customer","cr.customer_id",true)} ORDER BY customer_id,revision DESC`, [context.tenantId, jobId, practiceDigest??null])).rows;
       const sites = (await db.$client.query(`${practiceOwnedJobsSql()} SELECT DISTINCT ON(site_id) site_id AS id,id AS "revisionId",payload AS site,match_key::text AS "matchKey" FROM app.site_revision sr WHERE tenant_id=$1 AND $2::uuid IS NOT NULL AND ${identityScope("site","sr.site_id",true)} ORDER BY site_id,revision DESC`, [context.tenantId, jobId, practiceDigest??null])).rows;
       const recognition = (await db.$client.query(`${practiceOwnedJobsSql()} SELECT r.job_id AS "jobId",r.status,r.started_at::text AS "startedAt",r.ended_at::text AS "endedAt" FROM app.job_party_recognition r JOIN app.job_party_recognition own ON(own.tenant_id,own.customer_id,own.site_id)=(r.tenant_id,r.customer_id,r.site_id) WHERE own.tenant_id=$1 AND own.job_id=$2 AND ($3::text IS NULL OR r.job_id IN (SELECT id FROM practice_owned_job)) ORDER BY r.job_id`, [context.tenantId, jobId, practiceDigest??null])).rows;
-      return jobPartiesWorkspaceV1.parse({ version: "job-parties-workspace.v1", environment: "synthetic_demo", jobId, jobRevision: j.revision, status: j.status, current, currentIds: j.ids ?? null, customers, sites, recognition, realExternalActions: 0 });
+      // DF-9: which customer is saved with which site on the firm's other jobs (current bindings only), so the form can ask
+      // "same customer?". Only pairs of a customer and a site already listed above are kept: nothing new is revealed.
+      const listedCustomers = new Set(customers.map(c => c.id as string)), listedSites = new Set(sites.map(s => s.id as string));
+      const pairs = (await db.$client.query<{ customerId: string; siteId: string }>(`${practiceOwnedJobsSql()} SELECT DISTINCT b.customer_id AS "customerId",b.site_id AS "siteId"
+        FROM app.job_party_current x JOIN app.job_party_binding b ON(b.tenant_id,b.job_id,b.id)=(x.tenant_id,x.job_id,x.binding_id)
+        WHERE x.tenant_id=$1 AND x.job_id<>$2 AND b.provenance<>'backfilled_synthetic_fixture'
+          AND ($3::text IS NULL OR x.job_id IN (SELECT id FROM practice_owned_job)) ORDER BY 1,2`, [context.tenantId, jobId, practiceDigest??null])).rows
+        .filter(pair => listedCustomers.has(pair.customerId) && listedSites.has(pair.siteId));
+      return jobPartiesWorkspaceV1.parse({ version: "job-parties-workspace.v1", environment: "synthetic_demo", jobId, jobRevision: j.revision, status: j.status, current, currentIds: j.ids ?? null, customers, sites, recognition, pairs, realExternalActions: 0 });
     });
   }
 

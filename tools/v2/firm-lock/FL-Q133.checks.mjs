@@ -1,4 +1,4 @@
-// Q133 VAT safety gate (migration 2206): firm A/B proof for the per-issue standard-rated checklist.
+// Q133 VAT safety gate (migration 2230): firm A/B proof for the per-issue standard-rated checklist.
 import { registerFirmChecks } from "./checks-lib.mjs";
 
 export const families = {

@@ -168,7 +168,7 @@ describe("TESTS-BASELINE-PARSER-1 deterministic properties", () => {
     expect(boundary).toHaveLength(8_000_000);
     expect(parseBaselineHistory("csv", boundary)).toEqual(parseBaselineHistory("json", JSON.stringify(source)));
     invalid(() => parseBaselineHistory("csv", boundary + "\n"));
-  });
+  }, 30_000); // builds and parses 8 MB of CSV twice; a loaded CI runner went past vitest's 5 s default
 
   it.each(formats)("BP4 team limit %s: accepts 1000 and refuses 1001", format => {
     const source = { ...minimal(), teamIds: Array.from({ length: 1_000 }, (_, i) => `team-${i}`) };

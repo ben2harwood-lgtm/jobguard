@@ -5,7 +5,7 @@
  * on V2 every photo source came back unsupported and Final Check never completed.
  *
  * On the V2 database this swaps exactly that clause for V2's: the practice tenant, a linked namespace, and
- * app.v2_observation_job (migration 2203): this transaction holds main's observation scope for exactly this job and
+ * app.v2_observation_job (migration 2229): this transaction holds main's observation scope for exactly this job and
  * its practice digest, and that digest is a live linked namespace (its owner session not revoked, not expired). The
  * same test admits the job row through app.job's V2 firm policy, and the evidence policies reach it from there. On
  * every other database the text is returned unchanged.
