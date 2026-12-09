@@ -33,11 +33,22 @@ export const browserLocalDictationAcquisitionV1 = z.object({
   contractVersion: z.literal("browser_local_dictation_v1"), language: z.literal("en-GB"), processLocally: z.literal(true),
   audioUploaded: z.literal(false), audioStored: z.literal(false), humanEdited: z.boolean(),
 }).strip();
+/** Q134: UTF-16 spans of figure words the hosted speech service heard with low confidence (only ever opens figures). */
+export const unsureSpansV1 = z.array(z.object({ start: z.number().int().min(0), end: z.number().int().min(1) }).strict()).min(1).max(200);
 export const captureRequestV1 = z.object({
   contractVersion: z.literal(CAPTURE_CONTRACT_VERSION), requested_tenant_id: z.guid({ error: "Invalid uuid" }),
   captureId: z.guid({ error: "Invalid uuid" }), source: z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("text"), text: z.string().min(1).max(50_000) }),
-    z.object({ kind: z.literal("browser_local_transcript"), text: z.string().min(1).max(50_000), acquisition: browserLocalDictationAcquisitionV1 }),
+    z.object({ kind: z.literal("text"), text: z.string().min(1).max(50_000), unsureSpans: unsureSpansV1.optional() }).superRefine((source, context) => {
+      // Q134: every span inside the words, in order, never overlapping; anything else refuses the request.
+      let last = 0;
+      for (const span of source.unsureSpans ?? []) {
+        if (span.end <= span.start || span.start < last || span.end > source.text.length) { context.addIssue({ code: "custom", message: "unsureSpans must be ordered, non-overlapping spans inside text", path: ["unsureSpans"] }); return; }
+        last = span.end;
+      }
+    }),
+    z.object({ kind: z.literal("browser_local_transcript"), text: z.string().min(1).max(50_000), acquisition: browserLocalDictationAcquisitionV1,
+      // Q134: unsure spans come only from hosted speech; sent with on-device words they refuse the request, never dropped quietly.
+      unsureSpans: z.undefined().optional() }),
   ]),
   fixtureId: z.string().min(1).max(100),
 });

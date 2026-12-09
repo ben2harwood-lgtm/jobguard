@@ -32,6 +32,9 @@ export * from "../decisions/contracts.js";
 export * from "../decisions/decisions.application.js";
 
 export * from "../proof/contracts.js";
+// QW-4 snag list and the V2-G1 snag register.
+export * from "../snag.application.js";
+export * from "./snag-register.application.js";
 export * from "../proof/proof.application.js";
 export * from "./fee-illustration.contracts.js";
 export * from "./fee-illustration.application.js";
