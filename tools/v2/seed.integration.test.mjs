@@ -12498,10 +12498,11 @@ test("Q74 done when: V2 builds, locks and requests Final Check through main's ow
   assert.equal(run.lockId, locked.id);
   const after = await app.closeOut.read(draftJob);
   assert.equal(after.lock.id, locked.id);
-  // B1 stops here: the Final Check worker can't yet read a V2 photo (B2), so the final invoice is refused, not issued.
+  // The final invoice is refused, not issued: on V2 it waits for each firm's own number run (Q150), which then
+  // brings back main's FINAL_CHECK_NOT_COMPLETE guard here.
   await assert.rejects(app.closeOut.command(draftJob, { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(),
     finalAccountRevisionId: account.id, expectedSourceHash: account.sourceHash, invoiceKind: "final",
-    recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) }), { code: "FINAL_CHECK_NOT_COMPLETE" });
+    recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) }), { code: "V2_INVOICE_NUMBERING_PENDING" });
   assert.equal((await k5bMoney(draftJob)).invoices, 0);
 });
 
@@ -12615,23 +12616,28 @@ async function q74bChecked() {
   return { ...ready, locked, view };
 }
 
-test("Q74 B2 done when: Final Check completes on a V2 job and the final invoice is quote + £240 + VAT to the penny", async () => {
+test("Q74 B2 done when: Final Check completes on a V2 job, and the final invoice is held until each firm has its own number run", async () => {
   const { app, draftJob, account, view } = await q74bChecked();
   assert.equal(view.checkStatus, "completed");
-  const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
-    expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid",
-    issuedOn: new Date().toISOString().slice(0, 10) };
-  await app.closeOut.command(draftJob, issue);
-  const { rows: invoices } = await admin.query(`SELECT id, net_pence::int AS net, tax_pence::int AS tax, total_pence::int AS total,
-    pdf_sha256, final_account_revision_id FROM app.customer_invoice WHERE job_id = $1`, [draftJob]);
-  assert.equal(invoices.length, 1);
-  assert.deepEqual([invoices[0].net, invoices[0].tax, invoices[0].total], [62000, 12400, 74400]);
-  assert.equal(invoices[0].final_account_revision_id, account.id);
-  // The same command replays to the same invoice; a changed body under its id is refused; nothing new is written.
-  await app.closeOut.command(draftJob, issue);
-  await assert.rejects(app.closeOut.command(draftJob, { ...issue, recipient: "other@example.invalid" }));
-  const { rows: after } = await admin.query("SELECT id, pdf_sha256 FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
-  assert.deepEqual(after, [{ id: invoices[0].id, pdf_sha256: invoices[0].pdf_sha256 }]);
+  // Q150 lifts this: main's lock-bound issue numbers from one run per tenant, and every V2 firm shares the practice
+  // tenant. Until then a final or supplementary issue is refused on the command and the route, and nothing is written.
+  const before = { effects: await effectCounts(), money: await k5bMoney(draftJob),
+    sequence: (await admin.query("SELECT coalesce(sum(next_number), 0)::text AS n FROM app.customer_invoice_sequence")).rows[0].n };
+  const builder = await signIn("builder");
+  for (const invoiceKind of ["final", "supplementary"]) {
+    const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+      expectedSourceHash: account.sourceHash, invoiceKind, recipient: "fictional@example.invalid",
+      issuedOn: new Date().toISOString().slice(0, 10) };
+    await assert.rejects(app.closeOut.command(draftJob, issue), { code: "V2_INVOICE_NUMBERING_PENDING" }, invoiceKind);
+    const refused = await request(`/api/jobs/${draftJob}/close-out/account`, { cookies: builder.cookies, csrf: builder.csrfToken,
+      body: { ...issue, commandId: randomUUID() } });
+    assert.equal(refused.status, 400, `${invoiceKind}: the route refuses`);
+    assert.deepEqual(await json(refused), { code: "V2_INVOICE_NUMBERING_PENDING" });
+  }
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n, 0);
+  assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob),
+    sequence: (await admin.query("SELECT coalesce(sum(next_number), 0)::text AS n FROM app.customer_invoice_sequence")).rows[0].n }, before,
+  "nothing written, and no invoice number taken");
 });
 
 // One runtime transaction holding main's observation scope the way app.lp11_bind_observation_read leaves it (this
