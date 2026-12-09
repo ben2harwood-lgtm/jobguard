@@ -34,7 +34,9 @@
         "packages/db/src/shadow-detection-repository.ts",
         "packages/db/migrations/2229_v2_final_check_photo_namespace.sql",
         "packages/db/migration-notes/2229_v2_final_check_photo_namespace.md",
-        "packages/db/test/migration-proofs/2229_v2_final_check_photo_namespace.proof.json"
+        "packages/db/test/migration-proofs/2229_v2_final_check_photo_namespace.proof.json",
+        "packages/db/src/v2-final-check-photo.ts",
+        "packages/db/src/v2-final-check-photo.test.ts"
       ]
     }
   }
