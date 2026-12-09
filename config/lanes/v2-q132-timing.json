@@ -5,13 +5,14 @@
       "branches": [
         "claude/project-thread-2k8989-q132t"
       ],
-      "note": "Test-only: the packages/ai timing tests that flake on loaded shared CI runners (Q132, RT-FIX-21 speed, SQ-ST-05 correction pass, redos-trim F-009, Q137 speed, RT-FIX-14 wall backstop) time the best of three and, where needed, get headroom. Each still fails against its known slow version.",
+      "note": "Test-only: the packages/ai timing tests that flake on loaded shared CI runners (Q132, RT-FIX-21 speed, SQ-ST-05 correction pass, redos-trim F-009, Q137 speed, RT-FIX-14 wall backstop) time the best of three and, where needed, get headroom. Each still fails against its known slow version. Also gives the 8 MB CSV BP4 test in packages/core a 30 s test timeout.",
       "allow": [
         "packages/ai/src/redteam/q132-linear.test.ts",
         "packages/ai/src/redteam/rt-fix-21-speed.test.ts",
         "packages/ai/src/redteam/redos-trim.test.ts",
         "packages/ai/src/redteam/q137-bare-amounts.test.ts",
-        "packages/ai/src/redteam/plain-draft-perf.test.ts"
+        "packages/ai/src/redteam/plain-draft-perf.test.ts",
+        "packages/core/src/enterprise-baseline.property.test.ts"
       ]
     }
   }
