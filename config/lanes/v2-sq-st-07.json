@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-sq-st-07": {
+      "branches": ["claude/sq-st-07-jqx6zw"],
+      "note": "Test-only. SQ-ST-07: the 8 Dec 2026 cross-model stress test's confirmed wrong-money cases (146 checkable) pinned as open findings in the shared SQ-ST regression check. No app code changes.",
+      "test": "packages/ai/src/redteam/sq-st-07.test.ts",
+      "allow": [
+        "packages/ai/src/redteam/sq-st/SQ-ST-07-cross-model.v1.json",
+        "packages/ai/src/redteam/sq-st-07.test.ts"
+      ]
+    }
+  }
+}

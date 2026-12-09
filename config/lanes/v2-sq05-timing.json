@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-sq05-timing": {
+      "branches": ["claude/project-thread-2k8989-sq05t"],
+      "note": "Test-only: the SQ-ST-05 correction-pass timing test allows 750 ms (best of three) instead of 250 ms, since loaded CI runners measured 258-285 ms. Its quadratic version took 57.6 s.",
+      "allow": ["packages/ai/src/redteam/rt-fix-21-speed.test.ts"]
+    }
+  }
+}

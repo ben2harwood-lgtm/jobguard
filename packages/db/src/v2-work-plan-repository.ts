@@ -168,11 +168,15 @@ export class WorkPlanRepository {
   // V2-E4: several edits that stand or fall together (a proposed swap moves two tasks). Each is the same
   // edit as above, in order, in one transaction: a version conflict on any rolls back every one.
   async editTogether(context: VerifiedTenantContext, jobId: string, sessionId: string, inputs: readonly WorkPlanEdit[]) {
-    return withTenant(this.pool, context, async database => {
-      const receipts: EditReceipt[] = [];
-      for (const input of inputs) receipts.push(await this.editIn(database, context.tenantId, jobId, sessionId, input));
-      return receipts;
-    });
+    return withTenant(this.pool, context, database => this.editTogetherIn(database, context.tenantId, jobId, sessionId, inputs));
+  }
+
+  // V2-E6: the same edits inside a transaction the caller already holds (apply and tell records the swap with them).
+  async editTogetherIn(database: TenantTransaction, tenantId: string, jobId: string, sessionId: string,
+    inputs: readonly WorkPlanEdit[]) {
+    const receipts: EditReceipt[] = [];
+    for (const input of inputs) receipts.push(await this.editIn(database, tenantId, jobId, sessionId, input));
+    return receipts;
   }
 
   private async editIn(database: TenantTransaction, tenantId: string, jobId: string, sessionId: string, input: WorkPlanEdit) {
