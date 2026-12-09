@@ -109,6 +109,8 @@ describe("M0-6L route, cookie and server composition boundaries",()=>{
   adapters["./synthetic-server"]=synthetic;
   adapters["../../lib/synthetic-server"]=synthetic;
   const requestWorkspace=await load("lib/workspace-server.ts");
+  // The page-session binding helper (pure hashing) loads under the same spies.
+  adapters["../../lib/page-session"]=await load("lib/page-session.ts",{...adapters,"node:crypto":await import("node:crypto")});
   const session=await load("api/session/route.ts");
   // Shape checks grant no authority. Actual adapters refuse this well-formed bearer in every non-practice mode.
   expect(synthetic.hasSyntheticSession("b690f3c7-0d23-4c83-bca2-5f60ce9a0f19")).toBe(true);

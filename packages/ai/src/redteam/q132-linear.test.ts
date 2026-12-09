@@ -4,27 +4,25 @@ import { readSpokenJob } from "../context-reader.js";
 
 // Q132: a run-on note whose clause never closes ("Fit door £100, hang on, hang on, …") took 3-4 s in the spoken reader
 // because two clause checks re-read the whole clause at every position. They now read only what they need.
-const fill = (head: string, unit: string, size = 49_990, tail = "x") => (head + unit.repeat(Math.ceil((size - head.length) / unit.length))).slice(0, size) + tail;
-const timed = (read: (id: string, text: string) => unknown, text: string) => {
-  const start = performance.now();
-  try { read("s", text); } catch { /* a structure refusal is fine; only the time matters */ }
-  return performance.now() - start;
-};
+const fill = (head: string, unit: string, tail = "x") => (head + unit.repeat(Math.ceil((49_990 - head.length) / unit.length))).slice(0, 49_990) + tail;
 
 describe("Q132 long run-on clauses read in linear time", () => {
   it.each([
-    ["repeated 'hang on'", "Fit door £100, ", "hang on, "],
-    ["repeated 'fit the'", "Fit door £100, ", "fit the "],
-  ])("%s", (_name, head, unit) => {
-    const long = fill(head, unit), short = fill(head, unit, 5_000);
+    ["repeated 'hang on'", fill("Fit door £100, ", "hang on, ")],
+    ["repeated 'fit the'", fill("Fit door £100, ", "fit the ")],
+  ])("%s", (_name, text) => {
     for (const read of [parseCaptureFixture, readSpokenJob]) {
-      timed(read, short);
-      // Ten times the text must take about ten times as long, not a hundred (the old reader re-read the whole clause
-      // at every position: 1.5-4 s locally). A ratio holds on a slow or busy CI runner where a fixed budget does not.
-      const ratio = timed(read, long) / Math.max(timed(read, short), 5);
-      expect(ratio).toBeLessThan(40);
+      // Best of three, so one slow moment on a busy CI runner can't fail it. ~0.5 s locally (was 3-4 s when quadratic);
+      // shared GitHub runners have measured 0.9-0.95 s, so 1.5 s still catches the quadratic read with room to spare.
+      let best = Infinity;
+      for (let run = 0; run < 3; run += 1) {
+        const start = performance.now();
+        try { read("s", text); } catch { /* a structure refusal is fine; only the time matters */ }
+        best = Math.min(best, performance.now() - start);
+      }
+      expect(best).toBeLessThan(1_500);
     }
-  });
+  }, 30_000); // six timed reads; the 1.5 s best-of-three limit above is the real check, not this test timeout
 });
 
 describe("Q132 the bounded checks give the old answers", () => {

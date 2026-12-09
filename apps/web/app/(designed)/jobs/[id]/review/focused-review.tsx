@@ -6,7 +6,7 @@
 // Route: /api/jobs/[id]/proposal (read), then the review component's own saves.
 import { useCallback, useEffect, useState } from "react";
 import { captureWorkspaceResponseV1, type CaptureWorkspaceResponse } from "@jobguard/api/capture-contracts";
-import { Card, Empty, Legacy, Screen, Shell, type Workspace } from "../../../designed-ui";
+import { Card, Empty, Screen, Shell, type Workspace } from "../../../designed-ui";
 import { ReviewProposal } from "../../../../ui/review-proposal";
 import { draftTotal, reviewRows } from "../../../../ui/draft-rooms";
 import { pounds, priceFromText } from "../../../../ui/review-pricing";
@@ -430,8 +430,8 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       : <>
         {summary && <Summary summary={summary} where="top"/>}
         {leaveProblem && <p role="alert" data-focused-review-problem="">{leaveProblem}</p>}
-        {/* Inside Legacy, as on the Work page, so the app's own review styles (touch targets, the Move to… sheet) apply. */}
-        <div data-focused-review-editor=""><Legacy label="Itemised quote"><ReviewProposal key={jobId} result={capture} back={leave} proofStage={null} beforeProof={null} beforeInvoices={null} finalAccount={null} practiceTools={null} onSnapshot={snapshot} onScope={snapshot}/></Legacy></div>
+        {/* The designed review, as on the Work page (V2-SQ-I-1): designed cards, 44 px controls and the fixed Move to… sheet. */}
+        <div data-focused-review-editor=""><ReviewProposal designed key={jobId} result={capture} back={leave} proofStage={null} beforeProof={null} beforeInvoices={null} finalAccount={null} practiceTools={null} onSnapshot={snapshot} onScope={snapshot}/></div>
         {summary && <Summary summary={summary} where="bottom"/>}
         <details id="focused-review-words"><summary style={{ minHeight: 44, display: "flex", alignItems: "center" }}>The original words saved with this draft</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{capture.source.text}</pre></details>
         {leaveProblem && <p>{leaveProblem}</p>}

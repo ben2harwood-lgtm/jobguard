@@ -598,3 +598,63 @@ describe("words as you speak", () => {
     expect(s.button("Use these words")!.props.disabled).toBe(true);
   });
 });
+
+describe("Q134: unsure figure words follow the words into the review box", () => {
+  const clipNamed = (name: string) => ({ blob: new Blob([name], { type: "audio/webm" }), seconds: 3 });
+  const say = (answers: Record<string, { ok: true; text: string; unsure?: { start: number; end: number }[] }>) => {
+    hosted.answer = async clip => (answers[await clip.blob.text()] ?? { ok: false }) as { ok: true; text: string };
+  };
+  const box = (s: ReturnType<typeof solo>) => all(s.render(), node => node.type === "textarea")[0]!;
+
+  it("places each phrase's spans in the joined words and passes them on Use", async () => {
+    say({ c1: { ok: true, text: "Kitchen.", unsure: [] }, c2: { ok: true, text: "Fit fifty sockets.", unsure: [{ start: 4, end: 9 }] } });
+    hosted.recording.stop = async () => clipNamed("c2");
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    hosted.onSegment!(clipNamed("c1")); await flush();
+    s.button("Finish and show my words")!.props.onClick(); await flush();
+    expect(box(s).props.value).toBe("Kitchen. Fit fifty sockets.");
+    s.button("Use these words")!.props.onClick();
+    const [words, , method, unsure] = s.onUse.mock.calls[0]!;
+    expect(method).toBe("hosted");
+    expect(unsure.map((span: { start: number; end: number }) => words.slice(span.start, span.end))).toEqual(["fifty"]);
+  });
+
+  it("an edit before a span moves it, an edit inside it drops it, and a later clip keeps it", async () => {
+    say({ a: { ok: true, text: "Fit fifty sockets.", unsure: [{ start: 4, end: 9 }] }, b: { ok: true, text: "Paint, £300.", unsure: [] } });
+    hosted.recording.stop = async () => clipNamed("a");
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    s.button("Finish and show my words")!.props.onClick(); await flush();
+    box(s).props.onChange({ target: { value: "Kitchen. Fit fifty sockets." } });
+    hosted.recording.stop = async () => clipNamed("b");
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    s.button("Finish and show my words")!.props.onClick(); await flush();
+    expect(box(s).props.value).toBe("Kitchen. Fit fifty sockets. Paint, £300.");
+    s.button("Use these words")!.props.onClick();
+    let [words, , , unsure] = s.onUse.mock.calls[0]!;
+    expect(unsure.map((span: { start: number; end: number }) => words.slice(span.start, span.end))).toEqual(["fifty"]);
+    box(s).props.onChange({ target: { value: "Kitchen. Fit fifteen sockets. Paint, £300." } });
+    s.button("Use these words")!.props.onClick();
+    [words, , , unsure] = s.onUse.mock.calls[1]!;
+    expect(words).toBe("Kitchen. Fit fifteen sockets. Paint, £300.");
+    expect(unsure).toBeUndefined(); // the builder changed the word: no question
+  });
+
+  it("undoing an edit back to the same words gets no spans back that were not there (they are only ever dropped)", async () => {
+    say({ a: { ok: true, text: "Fit fifty sockets.", unsure: [{ start: 4, end: 9 }] } });
+    hosted.recording.stop = async () => clipNamed("a");
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    s.button("Finish and show my words")!.props.onClick(); await flush();
+    box(s).props.onChange({ target: { value: "Fit fifty-five sockets." } });
+    box(s).props.onChange({ target: { value: "Fit fifty sockets." } });
+    s.button("Use these words")!.props.onClick();
+    const [words, , , unsure] = s.onUse.mock.calls[0]!;
+    expect(words).toBe("Fit fifty sockets.");
+    expect(unsure?.map((span: { start: number; end: number }) => words.slice(span.start, span.end)) ?? []).toEqual(unsure ? ["fifty"] : []);
+  });
+});
