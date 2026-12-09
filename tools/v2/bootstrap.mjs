@@ -149,6 +149,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2222_v2_close_out_authority.sql", import.meta.url), "utf8"));
   // Q74 V2-G6A (2223): main's Final Check terms event is read by the firm whose acceptance wrote it, and no other.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2223_v2_terms_event_firm.sql", import.meta.url), "utf8"));
+  // Q74 V2-G6A B2 (2229): the live-namespace check V2's Final Check photo source read uses, after 2222.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2229_v2_final_check_photo_namespace.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

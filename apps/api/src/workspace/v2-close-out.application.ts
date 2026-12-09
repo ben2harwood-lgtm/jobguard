@@ -10,7 +10,7 @@ import { ProofApplication } from "../proof/proof.application.js";
 const localV2 = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo";
 
 export class V2CloseOutError extends Error {
-  constructor(readonly code: "WORK_PLAN_EDITOR_REQUIRED" | "CLOSE_OUT_COMMAND_INVALID") { super(code); }
+  constructor(readonly code: "WORK_PLAN_EDITOR_REQUIRED" | "CLOSE_OUT_COMMAND_INVALID" | "V2_INVOICE_NUMBERING_PENDING") { super(code); }
 }
 
 /**
@@ -67,7 +67,10 @@ export class V2CloseOutApplication {
       case "final-account.disposition.v1": return this.lock.disposition(jobId, raw);
       case "final-account.lock.v1": return this.lock.lock(jobId, raw);
       case "final-check-run.request.v1": return this.check.requestRun(jobId, raw);
-      case "lock-bound-invoice.issue.v1": return this.lock.issueInvoice(jobId, raw);
+      // Held until Q150: main's lock-bound issue numbers final and supplementary invoices from one run per tenant,
+      // and every V2 firm shares the practice tenant, so a number would show other firms' volume and break each
+      // firm's own run (8 Dec decision). Q150's per-firm run lifts this refusal. Nothing is read or written first.
+      case "lock-bound-invoice.issue.v1": throw new V2CloseOutError("V2_INVOICE_NUMBERING_PENDING");
       case "practice-proof-command.v1":
         // Only the "no electrical work" statement: main's generated-proof fixtures stay demo-only.
         if ((raw as { action?: unknown }).action !== "answer_statement") throw new V2CloseOutError("CLOSE_OUT_COMMAND_INVALID");
