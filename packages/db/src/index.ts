@@ -33,6 +33,8 @@ export * from "./v2-fact-reply-repository.js";
 export * from "./v2-fact-reminder-repository.js";
 export * from "./v2-spoken-question.js";
 export * from "./v2-spoken-question-repository.js";
+// V2 b1a walk session record
+export * from "./v2-walk-repository.js";
 export * from "./quote-document-repository.js";
 export * from "./acceptance-repository.js";
 export * from "./activation-repository.js";

@@ -139,6 +139,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2194_v2_snag_register.sql", import.meta.url), "utf8"));
   // V2-DF-7 spoken-quote questions as open facts (2212), after E1 (2124/2125); firm-locked in the same migration.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2212_v2_open_fact_spoken_quote.sql", import.meta.url), "utf8"));
+  // V2-B1A walk session record (2217), after DF-7 2212; its firm lock follows FL-1's rule.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2217_v2_walk_record.sql", import.meta.url), "utf8"));
   // V2-E8: tomorrow's crew lists, sent to the local catcher only (2218).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2218_v2_crew_day_list.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
