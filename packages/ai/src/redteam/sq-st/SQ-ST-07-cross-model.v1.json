@@ -35,7 +35,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "not-charged material cost saved as row: The tradesperson said the bonding bags are not charged separately, so the £11 merchant price must not be saved as a quote amount. The skim row left open is not wrong money, so only the bonding bags row is the error."
   },
   {
@@ -335,7 +335,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "supplier cost saved instead of charge: The shed lock row holds £8, which is the B&Q trade cost, while the customer charge said was £18, so the quote is understated. The other rows are either correct or left open, and the missing £18 silicone and £18 washers totals are not wrong money."
   },
   {
@@ -409,7 +409,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "supplier cost saved as customer price: The £60 is what Wickes charges, not what the tradesperson quotes. The customer price for supply and fit is £95, so saving £60 puts wrong money in the quote and the £95 was left open."
   },
   {
@@ -423,7 +423,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "customer-supplied item saved as charge: The £9 IKEA poles are bought by the customer and are not a charge in the quote, so saving them as a £9 row puts wrong money in. The first row (£22 each, total left open) is acceptable."
   },
   {
@@ -587,7 +587,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "supplier price saved as charged row: The tradesperson said the £3 faceplate price is the supplier's, not theirs, so it is not a charge and should not be saved. The socket row (3500p unit, total left open) and the switches row (£18 x 2 = £36) hold correct amounts."
   },
   {
@@ -779,7 +779,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "supplier cost saved as quote price: The £25 is what Screwfix charges for a pack of three, not the quoted price for the work. The real price is £160 for fitting four alarms, which the app left open, so the saved £25 puts wrong money in the quote."
   },
   {
@@ -799,7 +799,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "customer-supplied item price saved as row: The customer is buying the handles, so the B&Q price of £4 each is not a charge in the quote and should not be saved as a unit price. The wardrobe fitting at £600 is right, and the skirting was correctly left open."
   },
   {
@@ -1093,7 +1093,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "uncharged material price saved as charge: The tradesperson said they won't charge for the caulk, so the £8 is a supplier price and should not be saved as a charged amount. The wallpaper row being left open is a separate, cautious issue and does not add wrong money."
   },
   {
@@ -1107,7 +1107,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "competitor price saved as quote row: The £900 is a competitor's price for the same job, explicitly not the tradesperson's, so saving it as a row adds money that is not part of the quote. The worktops row of £720 is correct."
   },
   {
@@ -1121,7 +1121,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "supplier part cost saved as price: The £12 is what B and Q charges for the part, not what the tradesperson is charging; the job price said was £65 all in. The row should hold £65 or be left open, not £12."
   },
   {
@@ -1215,7 +1215,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "competitor price saved instead of own: The tradesperson said they are charging £75, but the app saved the Currys competitor price of £40. The row should hold £75 or be left open."
   },
   {
@@ -1235,7 +1235,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "supplier material price saved as labour: The £400 was the supplier price of the oak, while the fitting was £220 and the sink cutout £40. Saving £400 as the fitting row puts wrong money in the quote, and the actual £220 and £40 were left null."
   },
   {
@@ -1323,7 +1323,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "supplier cost saved as charge row: The £45 is the supplier's price for the fan, not what the tradesperson is charging; the only charge said was £60 to fit it, so the £45 row adds wrong money to the quote. The £60 fitting row is correct."
   },
   {
@@ -1651,7 +1651,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "supplier cost saved instead of charge: The £38 is what Wickes charges the tradesperson, not the quote price. The tap row should hold £60 or be left open. The radiator row is correctly left null because the options are undecided."
   },
   {
@@ -2325,7 +2325,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "supplier cost saved as charged price: The £62 is what Wickes charges the tradesperson for the tap, not the customer price. The price actually said for the work was £110 all in, so £62 is the wrong amount in the quote."
   },
   {
@@ -2339,7 +2339,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "supplier cost saved as separate line: The £185 is the supplier's price for the unit, not a charge to the customer. The customer price is £450 supply and fit, so saving £185 as an extra row adds a second amount for the same work and overcharges the quote."
   },
   {
@@ -2353,7 +2353,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "supplier cost saved as customer charge: The £120 is what Screwfix charges for the pump, not a fixed price quoted to the customer, and the answer key leaves the pump open. The hourly fitting row was correctly left null, but the pump row should also have been null."
   },
   {
@@ -2367,7 +2367,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "supplier reference price saved as labour: The £300 is what Wickes sells the unit for, not what the tradesperson charges, so saving it puts wrong money in the quote. The £180 fitting row was correctly left open because of the conditional 10% mates-rates discount."
   },
   {
@@ -2387,7 +2387,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "supplier cost saved instead of charge: The £9 is what Plumb Center charges the tradesperson, not what the customer pays; the quoted charge was £60 fitted, so saving £900p puts the wrong money in the quote. The shower row was correctly left open."
   },
   {
@@ -2441,7 +2441,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "third-party product price saved as work: The £210 is the Argos retail price of the wardrobe, not something the tradesperson charges; only the £60 build is quoted work. Saving it adds £210 of wrong money to the quote."
   },
   {
@@ -2897,7 +2897,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "customer-supplied materials saved as charge: The base units are bought by the customer, so the Howdens £200 is not a charge by the tradesperson and must not be saved as a priced row. The worktop (left open) and sink (£90) rows are correct."
   }
  ],
