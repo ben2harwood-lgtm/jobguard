@@ -3,6 +3,7 @@ import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV
   type SpokenNumberReader } from "@jobguard/core";
 import { excludedWorkLines, excludedWorkQuestion, retainedScheduledWork, documentRevision, CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, detachedOfferCondition, dictatedSpokenOffer, dictatedOfferMoney, correctionWorkClauses, correctionWorkQuestion, discountedLines, discountQuestion, wholeQuoteDiscountQuestion, estimatedPriceLines, estimatedPriceQuestion, revisedPriceLines, revisedPriceQuestion, withBareAmounts, bareAmountPrice, bareAmountQuestion } from "./capture-fixture-parser.js";
 import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-price-recap.js";
+import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
 import { namedPriceRecap } from "./named-price-recap.js";
 import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, misheardHallSpans, roomLead, roomOnly, roomPart } from "./room-words.js";
 
@@ -145,6 +146,11 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
         output.wholeJobPrice = null;
       output.questions.push(...fieldHolds.map(item => ({ text: item.question })));
     }
+    // XM-1: the same unsettled-basis holds as the capture reader.
+    const rateHeld = applyRateBasisHolds(rateBasisHolds(sourceText, amounts), output.lines, line => ({ ...line, priceBasis: "none" as const,
+      unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note: "The price basis was not settled; confirm the price" } } }));
+    output.lines = rateHeld.lines;
+    output.questions.push(...rateHeld.questions.map(text => ({ text })));
     const placedPrices = [...output.lines.map(line => line.unitPricePence),
       ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
       ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];
