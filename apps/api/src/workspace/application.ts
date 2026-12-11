@@ -52,6 +52,7 @@ import { WalkApplication } from "./walk.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
 import { AccountsExportApplication } from "./accounts-export.application.js";
 import { CrewBriefApplication } from "./crew-brief.application.js";
+import { CrewDayListApplication } from "./crew-day-list.application.js";
 import { PriceBookApplication } from "./price-book.application.js";
 import { SiteAttendanceApplication } from "./site-attendance.application.js";
 // V2-C6
@@ -163,6 +164,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     afternoonCheck,
     // V2-E6: apply the check's swap and tell the crew (briefs) and the customer (access question).
     swapTell: new SwapTellApplication(dependencies.pool, afternoonCheck, dependencies.sessionId),
+    // V2-E8: tomorrow's crew lists, sent at 6pm to the local catcher only.
+    crewDayLists: new CrewDayListApplication(dependencies.pool, dependencies.sessionId),
     // V2-K8: no outbound actions.
     hires: new HireApplication(dependencies.pool, dependencies.sessionId),
     // V2-E1 open facts.

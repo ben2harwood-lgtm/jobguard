@@ -5523,6 +5523,93 @@ test("an open fact can name a custom task or an approved extra's task on the eff
   "an extra with template tasks has no custom task");
 });
 
+// V2-E8 (Q107): tomorrow's crew lists, sent from 6pm London to the local catcher only, once per crew per job per day.
+// Before the FL block, so FL-E8 has a firm A row to prove. Thursday 10 Dec 2026, so tomorrow is Friday 11 Dec.
+const e8Afternoon = new Date("2026-12-10T15:00:00Z"), e8Evening = new Date("2026-12-10T18:05:00Z");
+const e8Writes = async jobRef => (await admin.query(`SELECT
+  (SELECT count(*)::int FROM app.v2_crew_day_list WHERE job_id = $1) AS lists,
+  (SELECT count(*)::int FROM app.audit_event WHERE subject_ref = $1::text AND event_type = 'v2_crew_day_list.sent_to_catcher') AS events`,
+[jobRef])).rows[0];
+async function e8Fixture() {
+  const live = await pxLiveJob();
+  const apps = createWorkspaceApplication({ pool: runtime, sessionId: live.sessionId });
+  const record = displayName => fields => apps.crewContacts.record(crewCommand({ displayName, ...fields }));
+  const tia = await record("Tia Fictional E8")({ email: "tiler@jobguard-v2.invalid" });
+  const dee = await record("Dee Fictional E8")({ email: "decorator@jobguard-v2.invalid", trade: "decorator" });
+  const sam = await record("Sam Fictional E8")({}); // sam@crew.jobguard-v2.invalid is not a practice catcher address
+  const read = () => apps.workPlan.read(live.jobId, planQuery);
+  const edit = async (key, changes) => { const plan = await read();
+    return apps.workPlan.edit(live.jobId, planEdit(plan, plan.tasks.find(task => task.key === key), changes)); };
+  for (const [key, crew] of [["tiling-prepare", tia], ["tiling-tile", sam], ["decorating-prepare", dee]]) {
+    await edit(key, { assigneeRef: crew.crewId });
+    await edit(key, { scheduledDate: "2026-12-11" });
+  }
+  const brief = async trade => { const [prior] = await apps.crewBriefs.read(live.jobId, { ...briefQuery, trade });
+    return apps.crewBriefs.generate(live.jobId, { version: "v2-crew-brief-command.v1", commandId: randomUUID(), trade,
+      expectedVersion: prior?.version ?? 0, accessWindow: "Weekdays 08:30 to 16:00", photoIds: [] }); };
+  await brief("tiler");
+  await brief("decorator");
+  return { ...live, apps, tia, dee, sam, read, edit, brief };
+}
+
+test("E8: from 6pm each crew's list goes once to the catcher, built from its current brief; a stale brief or no practice address holds it", async () => {
+  const fixture = await e8Fixture();
+  const { apps, jobId: liveJob, tia, dee, sam } = fixture;
+  // The decorating task moves after its brief: the decorator's brief is out of date until it is made again.
+  await fixture.edit("decorating-prepare", { durationMinutes: 150 });
+  const states = view => Object.fromEntries(view.crews.map(crew => [crew.displayName, [crew.taskCount, crew.state]]));
+  const before = await e8Writes(liveJob);
+  const early = await apps.crewDayLists.read(liveJob, e8Afternoon);
+  assert.equal(early.workday, "2026-12-11");
+  assert.equal(early.due, false);
+  assert.deepEqual(states(early), { [tia.displayName]: [1, "ready"], [sam.displayName]: [1, "no_practice_address"],
+    [dee.displayName]: [1, "brief_out_of_date"] });
+  await assert.rejects(apps.crewDayLists.send(liveJob, e8Afternoon), { code: "CREW_LIST_TOO_EARLY" });
+  assert.deepEqual(await e8Writes(liveJob), before, "nothing goes before 6pm, and reading writes nothing");
+
+  const evening = await apps.crewDayLists.send(liveJob, e8Evening);
+  assert.deepEqual(states(evening), { [tia.displayName]: [1, "sent"], [sam.displayName]: [1, "no_practice_address"],
+    [dee.displayName]: [1, "brief_out_of_date"] });
+  assert.deepEqual(await e8Writes(liveJob), { lists: 1, events: 1 });
+  const { rows: [sent] } = await admin.query(`SELECT crew_id::text AS crew, workday::text, recipient, message
+    FROM app.v2_crew_day_list WHERE job_id = $1`, [liveJob]);
+  assert.deepEqual([sent.crew, sent.workday, sent.recipient], [tia.crewId, "2026-12-11", "tiler@jobguard-v2.invalid"]);
+  assert.match(sent.message, /^Practice sandbox — synthetic data; nothing is sent or charged\nYour list for Friday 11 December 2026\n1\. /u);
+  assert.match(sent.message, /Access: Weekdays 08:30 to 16:00/u);
+  assert.doesNotMatch(sent.message, /£|pence|\b\d+\.\d{2}\b|Fictional Photo Customer|Fictional Lane|07700|Sam Fictional/u,
+    "no price, customer, address, phone or other crew");
+  const { rows: [event] } = await admin.query(`SELECT payload FROM app.audit_event WHERE subject_ref = $1
+    AND event_type = 'v2_crew_day_list.sent_to_catcher'`, [liveJob]);
+  assert.deepEqual([event.payload.references.crewId, event.payload.references.workday], [tia.crewId, "2026-12-11"]);
+  assert.doesNotMatch(JSON.stringify(event.payload), /Weekdays|tiler@/u, "the audit chain holds hashes, not the message");
+
+  // A re-run sends nothing twice; making the decorator's brief again lets that list go, once.
+  await apps.crewDayLists.send(liveJob, e8Evening);
+  assert.deepEqual(await e8Writes(liveJob), { lists: 1, events: 1 });
+  await fixture.brief("decorator");
+  const again = await apps.crewDayLists.send(liveJob, e8Evening);
+  assert.equal(states(again)[dee.displayName][1], "sent");
+  await Promise.all([apps.crewDayLists.send(liveJob, e8Evening), apps.crewDayLists.send(liveJob, e8Evening)]);
+  assert.deepEqual(await e8Writes(liveJob), { lists: 2, events: 2 }, "two racing re-runs send nothing more");
+});
+
+test("E8: the second firm can't read or send the first firm's crew lists, and over HTTP a send needs a trusted origin", async () => {
+  const fixture = await e8Fixture();
+  const outsider = await signIn("second-builder");
+  const theirs = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  await assert.rejects(theirs.crewDayLists.read(fixture.jobId, e8Evening), { code: "NOT_FOUND" });
+  await assert.rejects(theirs.crewDayLists.send(fixture.jobId, e8Evening), { code: "NOT_FOUND" });
+  assert.deepEqual(await e8Writes(fixture.jobId), { lists: 0, events: 0 });
+  await json(await request(`/api/v2-backend/jobs/${fixture.jobId}/crew-lists`, { cookies: outsider.cookies }), 404);
+  const { cookies, csrfToken } = await signIn("builder");
+  const view = await json(await request(`/api/v2-backend/jobs/${fixture.jobId}/crew-lists`, { cookies }));
+  assert.equal(view.version, "v2-crew-day-lists.v1");
+  assert.equal(view.jobId, fixture.jobId);
+  await json(await request(`/api/v2-backend/jobs/${fixture.jobId}/crew-lists`, { cookies, csrf: csrfToken,
+    body: { version: "v2-crew-day-lists-send.v1", recipient: "someone@example.com" } }), 400);
+  assert.deepEqual(await e8Writes(fixture.jobId), { lists: 0, events: 0 });
+});
+
 // V2-K8: hire persistence, audit, replay, failure and firm boundary proofs.
 const hireCommand = (action, hireId, expectedVersion, extra = {}) => ({
   version: "hire-command.v1", commandId: randomUUID(), hireId, expectedVersion, action, ...extra,

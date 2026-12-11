@@ -28,3 +28,10 @@ export function captureV2Delivery(kind: string, recipient: string | null) {
   assertV2Recipient(recipient);
   console.info(JSON.stringify({ event: "v2.delivery.captured", kind }));
 }
+
+/** V2-E8: a crew record's practice catcher address (its email, else its phone), or null when it has none. */
+export function v2CatcherAddress(email: string | null, phone: string): string | null {
+  if (email && destinations.has(email)) return email;
+  const international = /^07\d{9}$/u.test(phone) ? `+44${phone.slice(1)}` : phone;
+  return destinations.has(international) ? international : null;
+}
