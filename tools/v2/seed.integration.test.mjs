@@ -12349,7 +12349,9 @@ test("SN-01: the builder checks the builder's own fix (so a lone builder can clo
   try {
     await client.query("BEGIN");
     await client.query("SET LOCAL session_replication_role = replica");
-    await client.query("UPDATE app.job SET provenance = 'imported', practice_session_digest = NULL, practice_scenario = NULL WHERE id = $1", [importedJob]);
+    // An imported job carries no quote lineage (0020's imported_never_quote_lineage); it stays live.
+    await client.query(`UPDATE app.job SET provenance = 'imported', practice_session_digest = NULL, practice_scenario = NULL,
+      accepted_quote_version_id = NULL, baseline_quote_version_id = NULL WHERE id = $1`, [importedJob]);
     await client.query(`INSERT INTO app.job_import_v3 (tenant_id, id, job_id, source_job_id, session_digest, command_id,
       public_request_hash, fixture_id, snapshot, result, meter_exclusion_id, meter_reason, adopted_at)
       VALUES ($1, $2, $3, $4, $5, $6, $7, 'fictional-extension-v3', '{"lifecyclePoint":"live"}', $8, $9, 'ordinary_start_rule', now())`,
