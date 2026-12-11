@@ -13505,17 +13505,27 @@ test("Q147: defaults stay with the builder; firm B, crew and customers read and 
     FROM app.audit_event WHERE event_type = 'v2.firm_default.recorded' AND subject_type = 'firm_default'`))).rows.map(row => row.ref);
   assert.deepEqual(await seen(builderContext), [firmA], "firm A reads its own defaults events, not firm B's");
   assert.deepEqual(await seen(outsiderContext), [firmB], "firm B reads its own defaults events, not firm A's");
-  const client = await admin.connect();
+  // Firm B with its firm profile row taken away (and put back after): it still reads its own event, through the
+  // resolver's bound reader, and firm A still doesn't.
+  const replica = async (sql, params) => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      const result = await admin.query(sql, params);
+      await admin.query("COMMIT");
+      return result;
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  const profiles = (await replica("DELETE FROM app.firm_profile WHERE tenant_id = $1 AND company_key = $2 RETURNING to_jsonb(firm_profile.*) AS row",
+    [DEMO_TENANT_ID, firmB])).rows.map(row => row.row);
   try {
-    await client.query("BEGIN");
-    await client.query("SET LOCAL session_replication_role = replica");
-    await client.query("DELETE FROM app.firm_profile WHERE tenant_id = $1 AND company_key = ANY ($2::text[])", [DEMO_TENANT_ID, [firmA, firmB]]);
-    const resolved = await client.query("SELECT app.v2_audit_event_firm($1, 'firm_default', $2) AS a, app.v2_audit_event_firm($1, 'firm_default', $3) AS b,"
-      + " app.v2_audit_event_firm($1, 'firm_default', 'practice:' || repeat('0', 64)) AS none", [DEMO_TENANT_ID, firmA, firmB]);
-    assert.deepEqual(resolved.rows[0], { a: firmA, b: firmB, none: null }, "a firm with no profile row still owns its defaults events");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.firm_profile WHERE company_key = $1", [firmB])).rows[0].n, 0);
+    assert.deepEqual(await seen(outsiderContext), [firmB], "a firm with no profile row still reads its own defaults events");
+    assert.deepEqual(await seen(builderContext), [firmA], "and the other firm still doesn't");
   } finally {
-    await client.query("ROLLBACK");
-    client.release();
+    for (const row of profiles) {
+      await replica("INSERT INTO app.firm_profile SELECT * FROM jsonb_populate_record(NULL::app.firm_profile, $1)", [row]);
+    }
   }
 });
 
