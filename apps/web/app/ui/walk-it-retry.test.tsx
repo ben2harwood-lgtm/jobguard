@@ -553,3 +553,18 @@ it("words from the hosted speech service are sent as checked text, never recorde
   await p.submit();
   expect(server.requests.at(-1)!.source).toMatchObject({ kind: "browser_local_transcript", acquisition: { processLocally: true, audioUploaded: false } });
 });
+
+it("Q134: unsure figure spans from hosted words are sent with exactly those words, and not after an edit or for on-device words", async () => {
+  const server = captureServer(), p = panel();
+  const words = "Fit fifty sockets at £40 each.", spans = [{ start: 4, end: 9 }];
+  const use = (...args: unknown[]) => (all(p.render(), node => node.type === LocalDictation)[0]!.props.onUse as (...a: unknown[]) => void)(...args);
+  use(words, words, "hosted", spans);
+  await p.submit();
+  expect(server.requests.at(-1)!.source).toEqual({ kind: "text", text: words, unsureSpans: spans });
+  p.edit("Fit fifteen sockets at £40 each.");
+  await p.submit();
+  expect(server.requests.at(-1)!.source).toEqual({ kind: "text", text: "Fit fifteen sockets at £40 each." });
+  use(words, words, "hosted");
+  await p.submit();
+  expect(server.requests.at(-1)!.source).not.toHaveProperty("unsureSpans");
+});

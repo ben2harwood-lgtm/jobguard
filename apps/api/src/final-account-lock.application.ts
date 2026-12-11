@@ -14,7 +14,7 @@ export class FinalAccountLockApplication {
  private readonly accounts:FinalAccountCommandService;
  private readonly variations:VariationRepository;
  private readonly invoices:PracticeInvoiceRepository;
- constructor(private readonly pool:Pool,sessionId?:string){this.access=new PracticeAccess(pool,sessionId);this.repo=new FinalAccountLockRepository(pool);this.accounts=new FinalAccountCommandService(pool);this.variations=new VariationRepository(pool);this.invoices=new PracticeInvoiceRepository(pool);}
+ constructor(private readonly pool:Pool,sessionId?:string,access?:PracticeAccess){this.access=access??new PracticeAccess(pool,sessionId);this.repo=new FinalAccountLockRepository(pool);this.accounts=new FinalAccountCommandService(pool);this.variations=new VariationRepository(pool);this.invoices=new PracticeInvoiceRepository(pool);}
  async get(jobId:string){
   const auth=await this.access.job(jobId);
   const [view,account]=await Promise.all([new FinalAccountLockRepository(practiceMaterialPool(this.pool,auth.digest)).read(auth.context,jobId),this.accounts.read(auth.context,jobId)]);

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HOSTED_SPEECH_CLIPS_PER_HOUR, HOSTED_SPEECH_MAX_BYTES, HOSTED_SPEECH_SECONDS_PER_HOUR, NOVA3_MODEL, WHISPER_MODEL, hostedSpeechStatus, sniffAudio, transcribeClip, type AiBinding, type ReadLimited } from "./hosted-speech-server";
+import { HOSTED_SPEECH_CLIPS_PER_HOUR, HOSTED_SPEECH_MAX_BYTES, HOSTED_SPEECH_SECONDS_PER_HOUR, NOVA3_MODEL, UNSURE_WORD_CONFIDENCE, WHISPER_MODEL, hostedSpeechStatus, unsureSpans, sniffAudio, transcribeClip, type AiBinding, type ReadLimited } from "./hosted-speech-server";
 import { applyQuota, emptyQuota, memoryQuota, type QuotaState } from "./speech-quota";
 
 const fixture = (name: string) => new Uint8Array(readFileSync(join(__dirname, "../../test/fixtures/audio", name)));
@@ -81,6 +81,43 @@ describe("hosted speech route rules", () => {
     expect(sniffAudio(new TextEncoder().encode("RIFF....WAVE"))).toBeNull();
   });
 
+  // Q134: figure words heard below the threshold come back as spans of the returned text.
+  describe("unsure figure words", () => {
+    it("places words on a real Nova-3 smart_format answer (8 Dec probe on Workers AI), skipping the article \"a\"", () => {
+      // Recorded shape: transcript plus words[] with word, punctuated_word, confidence, start, end. Confidences lowered here.
+      const transcript = "Right. Fit new toilet, 150 pounds. Fit outside light, a £120, and 12 meters of skirting at $6.50 a meter.";
+      const real: [string, string, number][] = [["right", "Right.", 0.98], ["fit", "Fit", 0.98], ["new", "new", 0.9], ["toilet", "toilet,", 0.96], ["150", "150", 0.99],
+        ["pounds", "pounds.", 0.95], ["fit", "Fit", 0.99], ["outside", "outside", 0.99], ["light", "light,", 0.99], ["a", "a", 0.3], ["£120", "£120,", 0.42],
+        ["and", "and", 0.99], ["12", "12", 0.31], ["meters", "meters", 0.99], ["of", "of", 0.99], ["skirting", "skirting", 0.99], ["at", "at", 0.99],
+        ["$6.50", "$6.50", 0.99], ["a", "a", 0.2], ["meter", "meter.", 0.99]];
+      const words = real.map(([word, punctuated_word, confidence], i) => ({ word, punctuated_word, confidence, start: i * 0.3, end: i * 0.3 + 0.3 }));
+      expect(unsureSpans(transcript, words).map(span => transcript.slice(span.start, span.end))).toEqual(["£120", "12"]);
+    });
+    const w = (punctuated_word: string, confidence: number) => ({ word: punctuated_word.toLowerCase().replace(/[^\p{L}\d]/gu, ""), punctuated_word, confidence, start: 0, end: 1 });
+    // The shape the 8 Dec Workers AI probe returned: smart_format writes "150 pounds" and "2,000 pounds".
+    const transcript = " Fit new toilet, 150 pounds. Plastering, 2,000 pounds.";
+    const words = [w("Fit", 0.98), w("new", 0.9), w("toilet,", 0.97), w("150", 0.4), w("pounds.", 0.99), w("Plastering,", 0.95), w("2,000", 0.59), w("pounds.", 0.98)];
+    it("places each word in order and marks low-confidence figures on the trimmed text", () => {
+      const spans = unsureSpans(transcript, words), text = transcript.trim();
+      expect(spans.map(span => text.slice(span.start, span.end))).toEqual(["150", "2,000"]);
+    });
+    it("uses one threshold: 0.6 is sure, 0.59 is not; a non-figure word is never marked", () => {
+      expect(UNSURE_WORD_CONFIDENCE).toBe(0.6);
+      expect(unsureSpans("Fit 150 pounds", [w("Fit", 0.1), w("150", 0.6), w("pounds", 0.59)]).map(span => "Fit 150 pounds".slice(span.start, span.end))).toEqual(["pounds"]);
+    });
+    it("gives no spans if any word can't be placed, or with no words (today's behaviour)", () => {
+      expect(unsureSpans("Fit 150 pounds", [w("Fit", 0.9), w("£150", 0.1), w("pounds", 0.9)])).toEqual([]);
+      expect(unsureSpans("Fit 150 pounds", undefined)).toEqual([]);
+      expect(unsureSpans("Fit 150 pounds", [{ word: "x", start: 0, end: 1 }])).toEqual([]);
+    });
+    it("returns the spans with the text from Nova-3, and leaves the field out when there are none", async () => {
+      const result = { results: { channels: [{ alternatives: [{ transcript, confidence: 0.9, words }] }] } };
+      const answer = await call({ ai: ai(async () => result) });
+      expect(answer.body).toEqual({ text: transcript.trim(), engine: "nova-3", unsure: unsureSpans(transcript, words) });
+      const sure = await call({ ai: ai(async () => nova("Fit new toilet, 150 pounds.")) });
+      expect(sure.body).not.toHaveProperty("unsure");
+    });
+  });
   it("uses Nova-3 with UK English for a clip whose length is read from the audio, keeping punctuation and numbers", async () => {
     const model = ai(async () => nova(" Kitchen. Fit new worktop, £600. "));
     expect(await call({ ai: model })).toEqual({ status: 200, body: { text: "Kitchen. Fit new worktop, £600.", engine: "nova-3" } });

@@ -5,11 +5,11 @@
       "branches": [
         "claude/project-thread-trp08u-q129"
       ],
-      "note": "RED money. Q129 V2-DF-4: a builder-only crew cost day-rate in its own firm-locked relation (migration 2204, app.v2_crew_cost_rate, append-only revisions), and K10 job profit shows expected labour from the plan's assigned crew-days priced at those rates, kept apart from recorded supplier bills. A crew-day with no rate is counted as unrated, never as zero. Mounts on main-owned files: v2-job-profit-repository.ts (reads the plan and rates after the owner check), workspace/application.ts (wires crewCostRates), crew-screen.tsx (shows the rates panel).",
+      "note": "RED money. Q129 V2-DF-4: a builder-only crew cost day-rate in its own firm-locked relation (migration 2236, was 2204, app.v2_crew_cost_rate, append-only revisions), and K10 job profit shows expected labour from the plan's assigned crew-days priced at those rates, kept apart from recorded supplier bills. A crew-day with no rate is counted as unrated, never as zero. Mounts on main-owned files: v2-job-profit-repository.ts (reads the plan and rates after the owner check), workspace/application.ts (wires crewCostRates), crew-screen.tsx (shows the rates panel).",
       "allow": [
-        "packages/db/migrations/2204_v2_crew_cost_rate.sql",
-        "packages/db/migration-notes/2204_v2_crew_cost_rate.md",
-        "packages/db/test/migration-proofs/2204_v2_crew_cost_rate.proof.json",
+        "packages/db/migrations/2236_v2_crew_cost_rate.sql",
+        "packages/db/migration-notes/2236_v2_crew_cost_rate.md",
+        "packages/db/test/migration-proofs/2236_v2_crew_cost_rate.proof.json",
         "packages/db/src/v2-crew-cost-rate-repository.ts",
         "packages/db/src/v2-crew-cost-rate-repository.test.ts",
         "packages/db/src/v2-job-profit-repository.ts",

@@ -16,7 +16,8 @@ describe("RT-FIX-17 no-punctuation lane", () => {
     // capture descriptions) closed 15 more and narrowed 18; repair 4 closed 9 more and moved 18 silent description losses to open-work (the row now carries a price question).
     // #1179 room moves closed 11 more RT-04 room-return findings (NOPUNC-N063..N073) and narrowed 13; a lone "Right then" is no
     // longer a Reader A row (NOPUNC-N260 reader and checked).
-    expect(findings).toHaveLength(652);
+    // SQ-ST-03 (#1316) closed 4 more (provisional sums and ranges now ask).
+    expect(findings).toHaveLength(648);
     expect(new Set(cases.map(row => row.id)).size).toBe(cases.length);
     expect(new Set(findings.map(row => row.id)).size).toBe(findings.length);
     expect(cases.some(row => row.id.includes("held-out-2.v1.json"))).toBe(true);

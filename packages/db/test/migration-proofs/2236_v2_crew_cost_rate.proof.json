@@ -1,0 +1,6 @@
+{
+  "migration": "2236_v2_crew_cost_rate.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

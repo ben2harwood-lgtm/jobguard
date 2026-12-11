@@ -1,4 +1,6 @@
-# 2204 — Q129 V2-DF-4 crew cost day-rate (RED money)
+# 2236 — Q129 V2-DF-4 crew cost day-rate (RED money)
+
+Renumbered 2204 -> 2236 on 11 Dec 2026 (V2 register; base highest was 2230). The SQL is unchanged.
 
 Local V2 only: the migration is a no-op outside jobguard_v2_local or without the
 v2_practice_firm policy on app.job. Bootstrap applies it after 2203's slot (after
