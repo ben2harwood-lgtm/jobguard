@@ -21,6 +21,9 @@ export function formForRevision(shownRevision: string | null, loadedRevision: st
   const changed = shownRevision !== null && shownRevision !== loadedRevision;
   return { changed, stages: changed ? [blank(0), blank(1), blank(2)] : stages };
 }
+/** PS-05: a schedule an older draft left half-frozen can't freeze anything more; reloading won't change that. */
+export const RECONCILE_MESSAGE = "This payment schedule needs reconciling before any more stages can fall due. Reloading won't fix it: contact support.";
+const failure = (code: unknown, fallback: string) => code === "SCHEDULE_RECONCILE_CONFLICT" ? RECONCILE_MESSAGE : fallback;
 export const QUOTE_CHANGED_MESSAGE = "The accepted quote changed, so the form was cleared. Check the new total and enter the stages again.";
 
 type ShownTask = { scopeItemId: string; taskKey: string; variationRevisionId?: string;
@@ -76,7 +79,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         const response = await fetch(path, { cache: "no-store" });
         const data = await response.json();
         if (!active) return;
-        if (!response.ok) { setError(data.code === "SCHEDULE_ACCEPTANCE_REQUIRED" ? "Accept the quote before setting a payment schedule." : "Payment schedule unavailable. Try again."); return; }
+        if (!response.ok) { setError(data.code === "SCHEDULE_ACCEPTANCE_REQUIRED" ? "Accept the quote before setting a payment schedule." : failure(data.code, "Payment schedule unavailable. Try again.")); return; }
         const form = formForRevision(formRevision.current, data.quoteRevisionId, []);
         formRevision.current = data.quoteRevisionId;
         if (form.changed) { setStages(form.stages); pending.current = null; }
@@ -126,7 +129,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         quoteRevisionId: view.quoteRevisionId, expectedVersion: view.schedule.version, scopeItemId, taskKey,
         ...(variationRevisionId && { variationRevisionId }),
       }) });
-      if (!response.ok) { setError("Could not confirm the task. Reload the schedule and check its current state."); return; }
+      if (!response.ok) { setError(failure((await response.json().catch(() => ({}))).code, "Could not confirm the task. Reload the schedule and check its current state.")); return; }
       const reload = await fetch(path, { cache: "no-store" });
       if (!reload.ok) throw new Error("reload");
       const fresh = await reload.json();
@@ -141,7 +144,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
     try {
       const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ ...body, commandId: pending.current.commandId }) });
-      if (!response.ok) { setError("Could not save the draft. Reload the schedule and check the stage."); return; }
+      if (!response.ok) { setError(failure((await response.json().catch(() => ({}))).code, "Could not save the draft. Reload the schedule and check the stage.")); return; }
       const reload = await fetch(path, { cache: "no-store" });
       if (!reload.ok) throw new Error("reload");
       const fresh = await reload.json();

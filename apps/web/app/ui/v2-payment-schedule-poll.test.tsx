@@ -1,6 +1,6 @@
 import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { TaskConfirmation, V2PaymentSchedule } from "./v2-payment-schedule";
+import { RECONCILE_MESSAGE, TaskConfirmation, V2PaymentSchedule } from "./v2-payment-schedule";
 
 // PS-04 (desktop Codex P3 at dc05f285): the real schedule card, mounted on a small hook runtime that, like React,
 // reruns an effect only when its dependencies change, with controlled fetch replies and fake timers for the 30 s poll.
@@ -33,9 +33,11 @@ const view = (revision: string, frozen = false) => ({ jobId, quoteRevisionId: "q
   schedule: { version: frozen ? 2 : 1, extrasBeforeSchedule: "0.00", extrasSinceSchedule: "0.00", unscheduledExtras: "0.00",
     stages: [{ label: "Windows", amount: "300.00", trigger: { kind: "task", scopeItemId: "s1", taskKey: "fit" },
       status: frozen ? "due" : "planned", frozen, triggerRemoved: false, drafts: [] }] } });
-let current = view("rev-a");
+let current: unknown = view("rev-a");
+let refuse: string | null = null;
 const posts: Record<string, unknown>[] = [];
 const request = vi.fn<typeof fetch>(async (_url, init) => {
+  if (refuse) return new Response(JSON.stringify({ code: refuse }), { status: 409 });
   if (init?.method === "POST") {
     posts.push(JSON.parse(String(init.body)));
     // The confirmation froze the stage: the reload after it shows version 2 with the stage due and fixed.
@@ -71,7 +73,7 @@ const poll = async (revision: string, frozen = false) => { current = view(revisi
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("fetch", request);
-  rt.slots = []; rt.effects = []; posts.length = 0; current = view("rev-a");
+  rt.slots = []; rt.effects = []; posts.length = 0; current = view("rev-a"); refuse = null;
 });
 afterEach(() => {
   rt.slots.forEach(slot => typeof slot.cleanup === "function" && slot.cleanup());
@@ -117,4 +119,17 @@ it("PS-04: polls that bring re-approved extras hold the confirmation until check
   await poll("rev-d", true);
   expect(button("Confirm task done")).toBeUndefined();
   expect(posts).toHaveLength(1);
+});
+
+it("PS-05: a schedule that needs reconciling says so plainly instead of asking for a retry", async () => {
+  await settle();
+  expect(button("Confirm task done")?.props.disabled).toBe(false);
+  refuse = "SCHEDULE_RECONCILE_CONFLICT";
+  (button("Confirm task done")!.props.onClick as () => void)();
+  await settle();
+  expect(alerts()).toContain(RECONCILE_MESSAGE);
+  expect(alerts().join(" ")).not.toContain("Try again");
+  // A poll refused the same way keeps the same message.
+  await vi.advanceTimersByTimeAsync(30_000); await settle();
+  expect(alerts()).toEqual([RECONCILE_MESSAGE]);
 });

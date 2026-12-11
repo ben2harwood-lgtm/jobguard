@@ -11777,39 +11777,6 @@ test("PS-05: drafting a date stage freezes its sibling due at the same instant f
   await assertScheduleAddsUp(after);
 });
 
-// Desktop Codex P2 at 896b4799: before PS-05 a draft froze one of two same-instant stages alone. That stored state
-// must not let a late-committing approval reach the sibling: the sibling counts what the frozen stage counted.
-test("PS-05: a sibling left unfrozen by an older draft freezes with the approvals its frozen twin counted", async () => {
-  const { app, draftJob, day, extra } = await ps05SameInstantJob();
-  await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
-  const [first] = await k5bFrozen(draftJob, 0), [twin] = await k5bFrozen(draftJob, 1);
-  // Test administrator only: take the sibling's frozen row out again, leaving the pre-PS-05 state (one frozen alone).
-  const client = await admin.connect();
-  try {
-    await client.query("BEGIN");
-    await client.query("SET LOCAL session_replication_role = replica");
-    const { rowCount } = await client.query("DELETE FROM app.v2_payment_stage_due WHERE job_id=$1 AND stage_index=1", [draftJob]);
-    assert.equal(rowCount, 1);
-    await client.query("COMMIT");
-  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
-  // A late-committing approval stamped one second before the shared midnight.
-  const { rows: [revision] } = await admin.query(`SELECT tenant_id, revision, content_hash, signed_delta_pence,
-    confirmed_by_membership_id AS actor_membership_id FROM app.variation_revision WHERE id=$1`, [extra.revisionId]);
-  const approvalId = randomUUID();
-  await admin.query(`INSERT INTO app.variation_approval (id,tenant_id,job_id,variation_id,revision_id,revision,
-      content_hash,signed_delta_pence,method,actor_membership_id,approved_at,created_at)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'builder_attestation',$9,$10::timestamptz - interval '1 second',
-      $10::timestamptz - interval '1 second')`, [approvalId, revision.tenant_id, draftJob, extra.variationId,
-    extra.revisionId, revision.revision, revision.content_hash, revision.signed_delta_pence, revision.actor_membership_id, day.due]);
-  const read = await app.paymentSchedule.read(draftJob);
-  const [refrozen] = await k5bFrozen(draftJob, 1);
-  assert.deepEqual(refrozen.ids, first.ids, "the sibling counts exactly what its frozen twin counted");
-  assert.equal(refrozen.ids.includes(approvalId), false);
-  assert.equal(refrozen.amount, twin.amount, "the sibling's amount is the one it had when both froze together");
-  assert.equal(k5Pence(read.schedule.stages[1].amount).toString(), twin.amount);
-  await assertScheduleAddsUp(read);
-});
-
 // Desktop Codex P1 + P2 at dc05f285: yesterday's two stages share a London midnight and today's stage is due too.
 async function ps05TwoDaysJob(kinds) {
   const fixture = await k5AcceptedJob();
@@ -11854,72 +11821,49 @@ async function ps05LateApproval({ draftJob, day, extra }) {
   return approvalId;
 }
 
-test("PS-05: a later stage drafted before any read freezes only after an older draft's half-frozen group is settled", async () => {
+// Every schedule write for a job, in one statement: a refused freeze must leave all of them unchanged.
+const ps05Writes = async jobId => (await admin.query(`SELECT
+  (SELECT count(*)::int FROM app.v2_payment_stage_due WHERE job_id=$1) AS frozen,
+  (SELECT count(*)::int FROM app.v2_stage_invoice_draft WHERE job_id=$1) AS drafts,
+  (SELECT count(*)::int FROM app.v2_payment_schedule_task_done WHERE job_id=$1) AS done,
+  (SELECT count(*)::int FROM app.audit_event WHERE subject_ref=$1::text AND event_type LIKE 'v2.billing_%') AS events`,
+[jobId])).rows[0];
+
+// Desktop Codex P2 at 896b4799 and P1s at dc05f285, e12af6b2 and f21c34ea: before PS-05 a draft could freeze one of two
+// same-instant stages alone. No replay can say what the open twin should be, so while such a half-frozen group exists
+// nothing more freezes, by a read, a draft or a task confirmation, and nothing is written.
+test("PS-05: a schedule an older draft left half-frozen refuses every further freeze and writes nothing", async () => {
   const fixture = await ps05TwoDaysJob(["date", "date", "next"]);
   const { app, draftJob } = fixture;
   await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
-  const [first] = await k5bFrozen(draftJob, 0), [twin] = await k5bFrozen(draftJob, 1);
-  assert.equal((await k5bFrozen(draftJob, 2)).length, 0, "today's stage is not frozen by yesterday's draft");
-  // The pre-PS-05 state: yesterday's first stage frozen alone. A £10 approval stamped before that midnight commits now.
-  await ps05Legacy("DELETE FROM app.v2_payment_stage_due WHERE job_id=$1 AND stage_index=1", [draftJob]);
-  const approvalId = await ps05LateApproval(fixture);
-  // Today's stage is drafted before anything reads the schedule.
-  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 2));
-  const [settled] = await k5bFrozen(draftJob, 1), [third] = await k5bFrozen(draftJob, 2);
-  assert.deepEqual(settled.ids, first.ids, "the open twin froze first, with exactly its frozen twin's approvals");
-  assert.equal(settled.amount, twin.amount);
-  assert.equal(third.ids.includes(approvalId), true, "the late approval goes after yesterday's group, onto today's stage");
-  const read = await app.paymentSchedule.read(draftJob);
-  const total = k5Pence(read.acceptedTotal);
-  assert.equal(k5Pence(draft.amount), total - BigInt(first.amount) - BigInt(twin.amount) + 1000n,
-    "today's stage takes the whole £10, to the penny");
-  assert.equal(BigInt(third.amount), k5Pence(draft.amount));
-  assert.deepEqual(read.schedule.stages.map(stage => k5Pence(stage.amount).toString()), [first.amount, twin.amount, third.amount],
-    "a read changes no stage");
-  assert.equal(read.schedule.unscheduledExtras, "0.00", "nothing is left outside the stages");
-  await assertScheduleAddsUp(read);
-});
-
-test("PS-05: two half-frozen groups on two days settle in time order, to the penny", async () => {
-  // Desktop Codex P1 at e12af6b2: yesterday's first stage and today's first stage were each frozen alone by an older
-  // draft, with a £10 approval stamped before yesterday's midnight committing in between. Settling today's group
-  // before yesterday's would replay yesterday's open twin as planned and overstate today's open twin.
-  const fixture = await ps05TwoDaysJob(["date", "date", "next", "next"]);
-  const { app, draftJob } = fixture;
-  await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
+  assert.equal((await k5bFrozen(draftJob, 1)).length, 1, "today the two stages freeze together");
+  // The pre-PS-05 state: yesterday's first stage frozen alone, and an approval stamped before that midnight since.
   await ps05Legacy("DELETE FROM app.v2_payment_stage_due WHERE job_id=$1 AND stage_index=1", [draftJob]);
   await ps05LateApproval(fixture);
-  await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 2));
-  const right = [];
-  for (const index of [0, 1, 2, 3]) right.push((await k5bFrozen(draftJob, index))[0]);
-  // The correct amounts are now stored; take each day's second stage out again, leaving both groups half-frozen.
-  await ps05Legacy("DELETE FROM app.v2_payment_stage_due WHERE job_id=$1 AND stage_index=1", [draftJob]);
-  await ps05Legacy("DELETE FROM app.v2_payment_stage_due WHERE job_id=$1 AND stage_index=3", [draftJob]);
-  const read = await app.paymentSchedule.read(draftJob);
-  const again = [];
-  for (const index of [0, 1, 2, 3]) again.push((await k5bFrozen(draftJob, index))[0]);
-  assert.deepEqual(again, right, "each open twin refreezes at exactly the amount and approvals it had");
-  assert.deepEqual(read.schedule.stages.map(stage => k5Pence(stage.amount).toString()), right.map(row => row.amount));
-  const total = k5Pence(read.acceptedTotal);
-  assert.equal(BigInt(right[2].amount) + BigInt(right[3].amount), total - BigInt(right[0].amount) - BigInt(right[1].amount) + 1000n,
-    "today's two stages share exactly the £10 between them");
-  assert.equal(read.schedule.unscheduledExtras, "0.00", "nothing is left outside the stages, positive or negative");
-  await assertScheduleAddsUp(read);
+  const before = await ps05Writes(draftJob);
+  await assert.rejects(app.paymentSchedule.read(draftJob), { code: "SCHEDULE_RECONCILE_CONFLICT" });
+  await assert.rejects(app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 1)), { code: "SCHEDULE_RECONCILE_CONFLICT" });
+  await assert.rejects(app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 2)), { code: "SCHEDULE_RECONCILE_CONFLICT" },
+    "a later stage is not frozen past the open twin either");
+  assert.deepEqual(await ps05Writes(draftJob), before, "no frozen row, draft or audit event was written");
+  assert.equal((await k5bFrozen(draftJob, 1)).length + (await k5bFrozen(draftJob, 2)).length, 0);
+  // The stage frozen before still has its draft, and nothing new can be drafted on it while it is live.
+  await assert.rejects(app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0)), { code: "STAGE_DRAFT_LIVE" });
 });
 
-test("PS-05: an open stage whose frozen twins counted different approvals is not frozen until reconciled", async () => {
+test("PS-05: a half-frozen group whose frozen twins counted different approvals is refused too, and writes nothing", async () => {
   const fixture = await ps05TwoDaysJob(["date", "date", "date"]);
   const { app, draftJob } = fixture;
   await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
   assert.equal((await k5bFrozen(draftJob, 2)).length, 1, "all three froze together");
-  // Two older drafts each froze one twin, on opposite sides of a late approval; the third stage is still open.
   const approvalId = await ps05LateApproval(fixture);
   await ps05Legacy(`UPDATE app.v2_payment_stage_due SET counted_approval_ids = counted_approval_ids || $2::uuid
     WHERE job_id=$1 AND stage_index=1`, [draftJob, approvalId]);
   await ps05Legacy("DELETE FROM app.v2_payment_stage_due WHERE job_id=$1 AND stage_index=2", [draftJob]);
+  const before = await ps05Writes(draftJob);
   await assert.rejects(app.paymentSchedule.read(draftJob), { code: "SCHEDULE_RECONCILE_CONFLICT" });
   await assert.rejects(app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 2)), { code: "SCHEDULE_RECONCILE_CONFLICT" });
-  assert.equal((await k5bFrozen(draftJob, 2)).length, 0, "the open stage stays open rather than take either twin's amount");
+  assert.deepEqual(await ps05Writes(draftJob), before);
 });
 
 test("K5 repair: a draft lists each extra once, at its latest counted revision, and a later approval leaves the draft alone", async () => {
