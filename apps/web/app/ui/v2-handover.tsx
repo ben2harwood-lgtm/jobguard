@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HandoverChoice, HandoverContent, HandoverRefusal, HandoverSectionKey, HandoverSources, HandoverVersion } from "@jobguard/api/workspace";
 import { Card, Empty, Note } from "../(designed)/designed-ui";
-import { HandoverPack, handoverEmpty, handoverIntro, handoverProblem, handoverProblemText, handoverRefusalText, handoverSaved,
+import { HandoverPack, handoverEmpty, handoverIntro, handoverProblem, handoverProblemText, handoverRefreshFailed, handoverRefusalText, handoverSaved,
   handoverTitle, handoverVersionLine } from "./v2-handover-label";
 import { HandoverReleases } from "./v2-handover-release";
 
@@ -74,7 +74,10 @@ export function HandoverScreen({ jobId }: { jobId: string }) {
     const key = JSON.stringify(body);
     if (pending.current?.key !== key) pending.current = { key, commandId: crypto.randomUUID() };
     const result = await post({ ...body, commandId: pending.current.commandId }) as { saved: HandoverVersion } | null;
-    if (result) { setStatus(handoverSaved(result.saved.version)); setPreview(null); await load().catch(() => setProblem(true)); }
+    if (!result) return;
+    // The save is committed: a failed refresh afterwards keeps the confirmation and says only that the list is out of date.
+    setStatus(handoverSaved(result.saved.version)); setPreview(null);
+    await load().catch(() => setStatus(`${handoverSaved(result.saved.version)} ${handoverRefreshFailed}`));
   }
 
   if (problem) return <div role="alert"><Note tone="warning">{handoverProblem}</Note></div>;

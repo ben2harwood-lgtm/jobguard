@@ -12767,6 +12767,16 @@ test("G3 release is refused until the builder presses Finished on site, with no 
   assert.equal((await g3.post(f, g3.release(saved.version), 409)).code, "HANDOVER_SITE_NOT_COMPLETE");
   await g3.complete(f);
   assert.ok((await g3.post(f, g3.release(saved.version))).token);
+  // A resume, a close and a reopen keep the finish, as WorkState reads it. In the practice sandbox an unlocked reopen
+  // needs capacity admission it doesn't have (see the work-plan close test), and finishing again after a locked
+  // reopen is refused (0749), so the resume and reopen are planted the way the lock journey would record them.
+  await g3.workState(f, "close", () => ({ reason: "other", note: "Fictional close after the work was finished" }));
+  assert.equal((await g3.releases(f)).siteComplete, true, "closed after the finish");
+  await plantWorkEvent(f.job, "reopened", (await admin.query(`SELECT id FROM app.job_work_state_event WHERE job_id=$1 AND kind='closed'
+    ORDER BY sequence DESC LIMIT 1`, [f.job])).rows[0].id);
+  await plantWorkEvent(f.job, "resumed");
+  assert.equal((await g3.releases(f)).siteComplete, true, "reopened and resumed after the finish");
+  assert.ok((await g3.post(f, g3.release(saved.version))).token, "a corrected handover can still be released");
 });
 
 test("G3 a stale tab can't release v1 after v2 is released: the older version is refused, with no delivery and no row", async () => {

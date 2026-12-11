@@ -64,10 +64,11 @@ BEGIN
       WHERE (v.tenant_id, v.job_id, v.version, v.content_hash) = (NEW.tenant_id, NEW.job_id, NEW.version, NEW.content_hash)) THEN
       RAISE EXCEPTION 'V2_HANDOVER_VERSION_MISMATCH' USING ERRCODE = '23514';
     END IF;
-    -- Site work is complete when the builder has pressed "Finished on site" (WorkState.finish) and has not since cancelled
-    -- that finish, resumed or reopened. A close after the finish keeps it finished.
+    -- Site work is complete when the job's finish marker is "Finished on site" (WorkState.finish), exactly as WorkState
+    -- reads it (0201/0749): the latest finish or cancelled finish. Only cancelling the finish undoes it; a close, a
+    -- resume or an administrative reopen (after the final account is locked, finishing again is refused) keeps it.
     IF (SELECT e.kind FROM app.job_work_state_event e WHERE (e.tenant_id, e.job_id) = (NEW.tenant_id, NEW.job_id)
-        AND e.kind IN ('finished_on_site', 'finished_cancelled', 'resumed', 'reopened') ORDER BY e.sequence DESC LIMIT 1)
+        AND e.kind IN ('finished_on_site', 'finished_cancelled') ORDER BY e.sequence DESC LIMIT 1)
       IS DISTINCT FROM 'finished_on_site' THEN
       RAISE EXCEPTION 'V2_HANDOVER_SITE_NOT_COMPLETE' USING ERRCODE = '23514';
     END IF;

@@ -13,9 +13,10 @@ policy confines the firm):
   revision it came from (FKs), so G4 can tell when a later correction replaced it. The token is stored only as
   `sha256` (`token_hash`). Expiry at most 90 days. The firm's name is kept as released.
   An AFTER INSERT guard requires the version's own `content_hash`, and site completion as
-  the builder records it: the job's latest `finished_on_site`, `finished_cancelled`, `resumed`
-  or `reopened` work-state event is `finished_on_site` ("Finished on site", WorkState.finish;
-  `V2_HANDOVER_SITE_NOT_COMPLETE`). A close after the finish keeps it finished. It never reads
+  the builder records it: WorkState's finish marker, the job's latest `finished_on_site` or
+  `finished_cancelled` event, is `finished_on_site` ("Finished on site", WorkState.finish;
+  `V2_HANDOVER_SITE_NOT_COMPLETE`). Only cancelling the finish undoes it: a close, a resume or an
+  administrative reopen after the account is locked (when finishing again is refused) keeps it. It never reads
   per-item `scope_progress`, so a job of any number of lines can release. It also refuses a
   release of a version older than one already released (`V2_HANDOVER_RELEASE_STALE`), so a stale
   tab can't put an older version back in front of the customer. The repository takes the

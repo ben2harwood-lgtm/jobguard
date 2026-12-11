@@ -5,7 +5,8 @@ import { HandoverPack } from "./v2-handover-label";
 /** V2-G3 wording for releasing a handover version and the customer's pack, following M3. Pure: tested with renderToStaticMarkup. */
 export const releaseIndependent = "Release is independent of the financial lock.";
 export const releaseBlocked = "Press “Finished on site” on the job first";
-export const releaseLinkNote = "Practice only: this link went to the local catcher. It is shown once; copy it now if you need it.";
+export const releaseLinkNote = "Practice only: nothing was sent. The local catcher records the delivery but not the link, so this is the only place it is shown; copy it now if you need it.";
+export const releaseReplayed = "This version was already released by the earlier attempt, so no new link was made and its link can't be shown again. To give the customer a link you can copy, release it again.";
 export const receiptOnly = "Receipt only: acknowledging this pack does not agree the account or sign off any snag.";
 export const newerReadOnly = "This version can no longer be acknowledged. Please open the newer link from your builder.";
 export const newerAvailable = "Newer version available. Your builder has sent you a link to it. This page still shows the version you were sent.";

@@ -2,7 +2,7 @@
 // V2-G3 (Q57): "Release this version" and the release history, mounted in G2's Version history card.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HandoverRelease } from "@jobguard/api/workspace";
-import { releaseBlocked, releaseIndependent, releaseLine, releaseLinkNote, releaseProblemText } from "./v2-handover-release-label";
+import { releaseBlocked, releaseIndependent, releaseLine, releaseLinkNote, releaseProblemText, releaseReplayed } from "./v2-handover-release-label";
 
 type View = { siteComplete: boolean; releases: HandoverRelease[] };
 
@@ -25,10 +25,12 @@ export function HandoverReleases({ jobId, versions }: { jobId: string; versions:
     try {
       const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ version: "v2-handover-release-command.v1", commandId: pending.current.commandId, handoverVersion: version }) });
-      const result = await response.json().catch(() => ({})) as { code?: string; token?: string | null };
+      const result = await response.json().catch(() => ({})) as { code?: string; token?: string | null; replayed?: boolean };
       if (!response.ok) { if (response.status !== 503) pending.current = null; setNotice(releaseProblemText(result.code)); return; }
       pending.current = null;
       if (result.token) setLink({ version, url: `${window.location.origin}/handover/${result.token}` });
+      // A lost response retried: the release stands, but its one-time link was in the lost response.
+      else if (result.replayed) setNotice(releaseReplayed);
       await load().catch(() => undefined);
     } catch { setNotice("Result unknown. Reload before trying again."); }
     finally { setBusy(false); }

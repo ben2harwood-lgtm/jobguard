@@ -9,6 +9,7 @@ export const handoverTitle = (nextVersion: number) => `Prepare handover · versi
 export const handoverVersionLine = (version: { version: number; recordedAt: string }) =>
   `Version ${version.version} · saved ${new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
     timeZone: "Europe/London" }).format(new Date(version.recordedAt))} · kept unchanged`;
+export const handoverRefreshFailed = "The version list could not refresh. Reload the page to see it; don't save again.";
 export const handoverSaved = (version: number) => `Version ${version} saved. It stays exactly as saved; a later change needs a new version.`;
 export function handoverRefusalText(refusal: HandoverRefusal) {
   return refusal.reason === "amount" ? `Has an amount: leave amounts out of the customer’s pack · ${refusal.line}`

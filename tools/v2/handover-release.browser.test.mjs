@@ -40,7 +40,7 @@ test("V2-G3 at 360px: release v1, the customer acknowledges, release v2, and v1'
     // The builder's own "Finished on site" (WorkState.finish), the command the job page sends; release reads nothing else.
     const workState = `${origin}/api/jobs/${jobId}/work-state`;
     const state = await (await context.request.get(workState)).json();
-    const marker = state.events.filter(event => ["finished_on_site", "finished_cancelled", "resumed", "reopened"].includes(event.kind)).at(-1);
+    const marker = state.events.filter(event => ["finished_on_site", "finished_cancelled"].includes(event.kind)).at(-1);
     if (marker?.kind !== "finished_on_site") {
       const finished = await context.request.post(workState, { headers: { origin }, data: { version: "job-work-state-command.v1",
         commandId: randomUUID(), expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "finish" } });
@@ -68,9 +68,12 @@ test("V2-G3 at 360px: release v1, the customer acknowledges, release v2, and v1'
     await pack.goto(first);
     const view = pack.getByTestId("handover-pack-page");
     await expect(view).toContainText("Receipt only: acknowledging this pack does not agree the account or sign off any snag.");
-    await view.getByRole("button", { name: "Acknowledge receipt" }).click();
+    // Measured before the click: acknowledging removes the button.
+    const acknowledge = view.getByRole("button", { name: "Acknowledge receipt" });
+    await expect(acknowledge).toBeVisible();
+    assert.ok((await acknowledge.boundingBox()).height >= 44, "a 44px Acknowledge receipt button");
+    await acknowledge.click();
     await expect(view.getByRole("status")).toContainText("Receipt acknowledged");
-    for (const button of await view.getByRole("button").all()) assert.ok((await button.boundingBox()).height >= 44, "44px buttons");
     assert.ok(await pack.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll at 360px");
 
     const v2 = await save();

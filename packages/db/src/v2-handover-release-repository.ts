@@ -44,11 +44,11 @@ export class HandoverReleaseRepository {
       WHERE (r.tenant_id, r.job_id) = ($1, $2) ORDER BY r.released_at, r.id`, [tenantId, jobId])).rows;
   }
 
-  /** The same rule as the 2240 guard, for the screen: the builder pressed "Finished on site" and hasn't since cancelled that
-   * finish, resumed or reopened the job. */
+  /** The same rule as the 2240 guard, for the screen: WorkState's finish marker (the latest finish or cancelled finish) is
+   * "Finished on site". A close, resume or administrative reopen keeps it. */
   private async siteComplete(client: PoolClient, tenantId: string, jobId: string) {
     return (await client.query<{ kind: string }>(`SELECT kind FROM app.job_work_state_event WHERE (tenant_id, job_id) = ($1, $2)
-      AND kind IN ('finished_on_site', 'finished_cancelled', 'resumed', 'reopened') ORDER BY sequence DESC LIMIT 1`,
+      AND kind IN ('finished_on_site', 'finished_cancelled') ORDER BY sequence DESC LIMIT 1`,
     [tenantId, jobId])).rows[0]?.kind === "finished_on_site";
   }
 
