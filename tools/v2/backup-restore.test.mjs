@@ -285,6 +285,7 @@ function run(command, args, label) {
 const withPort = (url, port, db = database) => Object.assign(new URL(url), { port: String(port), pathname: `/${db}` }).href;
 const work = mkdtempSync(join(tmpdir(), "jobguard-v2-backup-"));
 const timings = {};
+let syntheticSeed = false;
 let firmA, firmB, jobA, jobB, replayCommand, firstAdd, original;
 let restored, restoredAdmin, restoredRuntime;
 
@@ -315,6 +316,11 @@ before(async () => {
     const roles = run("pg_dumpall", ["--roles-only", `--dbname=${withPort(migrationUrl, adminUrl.port, "postgres")}`], "pg_dumpall");
     writeFileSync(join(work, "roles.sql"), roles.stdout);
     timings.rolesSeconds = roles.seconds;
+    // The seed marker: the V2 database name, the bootstrap's fixture capture, and only fictional sign-in addresses.
+    const { rows: [marker] } = await snapshotClient.query(`SELECT current_database()='jobguard_v2_local' AS v2_database,
+      EXISTS (SELECT 1 FROM app.job_record_proposal WHERE model='fixture-capture-v1') AS seed_fixture,
+      NOT EXISTS (SELECT 1 FROM identity.user_email WHERE email NOT LIKE '%@jobguard-v2.invalid') AS fictional_people`);
+    syntheticSeed = process.env.JOBGUARD_ENV === "synthetic_demo" && marker.v2_database && marker.seed_fixture && marker.fictional_people;
     original = { keys: await brokenForeignKeys(snapshotClient), catalog: await catalogOf(snapshotClient), data: await dataOf(snapshotClient), pence: await penceByJob(snapshotClient) };
   } finally {
     await snapshotClient.query("ROLLBACK").catch(() => {});
@@ -332,6 +338,10 @@ after(async () => {
 
 test("H2 the dump restores into a brand-new PostgreSQL server under the same database name", async t => {
   assert.ok(original.keys.checked > 100, "foreign keys were read");
+  // Holding a broken key out is for the synthetic seed only (its fixtures write in replica mode on purpose). Anywhere
+  // else an orphan row is a stop-and-investigate, and every key must come back VALID.
+  assert.ok(original.keys.broken.length === 0 || syntheticSeed,
+    `rows break a foreign key outside the synthetic seed; stop and investigate: ${original.keys.broken.map(key => key.conname).join(", ")}`);
   for (const key of original.keys.broken) {
     t.diagnostic(`H2 held foreign key (seed fixture surgery): ${key.child} ${key.conname}: ${key.rows} row(s)`);
   }
