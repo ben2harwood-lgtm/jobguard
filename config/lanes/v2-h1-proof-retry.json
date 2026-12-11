@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-proof-retry": {
+      "branches": [
+        "claude/h1-proof-upload-retry-1797040000"
+      ],
+      "note": "H1 pre-pilot PR-04 + BL-05 (AUTH-1 LATER): a proof upload that was refused, or that ran past its expiry before its check, is marked replaceable in the V2 proof read, so the builder can attach a new image; an interrupted check (quarantined, still in time) can be run again. No table, migration, money or route change.",
+      "allow": [
+        "apps/api/src/proof/v2-proof.application.ts",
+        "apps/web/app/ui/proof-stage.tsx",
+        "apps/web/app/ui/proof-stage.test.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

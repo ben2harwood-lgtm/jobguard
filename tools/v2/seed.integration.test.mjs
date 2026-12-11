@@ -7483,6 +7483,35 @@ test("AUTH-1 the linked builder adds a progress photo and completes the stage; r
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.job_proof_statement WHERE job_id = $1", [jobId])).rows[0].n, 0);
 });
 
+// H1 PR-04/BL-05: an upload that ran out of time, or was refused, never strands the builder: a new image can be attached
+// and that one completes the stage. An interrupted check (left quarantined, still in time) can be run again.
+test("H1 proof: an expired upload is replaceable and a new image completes the stage; an interrupted check runs again", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const first = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  assert.equal(first.upload.replaceable, false);
+  // The upload's hour passes before its check (test administrator fixture).
+  await auth1Fixture("UPDATE app.evidence_upload SET expires_at = clock_timestamp() - interval '1 minute' WHERE id = $1", [first.upload.id]);
+  const stale = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([stale.upload.id, stale.upload.state, stale.upload.replaceable], [first.upload.id, "pending", true]);
+  const late = await auth1Post(jobId, builder, auth1Command("finalize", { uploadId: first.upload.id, objectVersionId: first.upload.objectVersionId }));
+  assert.notEqual(late.status, 200, "the expired upload still can't be checked");
+  // A new image replaces it, and is the one the panel shows.
+  const second = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  assert.notEqual(second.upload.id, first.upload.id);
+  assert.deepEqual([second.upload.state, second.upload.replaceable], ["pending", false]);
+  // Its check is interrupted after the upload was quarantined: it stays checkable and a second check verifies it.
+  await auth1Fixture("UPDATE app.evidence_upload SET state = 'quarantined', object_version_id = $2 WHERE id = $1",
+    [second.upload.id, second.upload.objectVersionId]);
+  const interrupted = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([interrupted.upload.state, interrupted.upload.replaceable], ["quarantined", false]);
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: second.upload.id, objectVersionId: second.upload.objectVersionId }));
+  assert.equal(verified.upload.state, "verified");
+  const done = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  assert.equal(Boolean(done.completion), true);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.stage_completion WHERE job_id = $1", [jobId])).rows[0].n, 1);
+});
+
 // Revocation and expiry are separate cases: linked_practice_authority checks both on the credential.
 for (const [name, column, broken, restored] of [
   ["revoked", "revoked_at", () => new Date(), () => null],

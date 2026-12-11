@@ -144,8 +144,11 @@ export class V2ProofApplication {
     if (!job) throw new ProofApplicationError("NOT_FOUND");
     const scope = (await listConfirmedPracticeScopes(db, DEMO_TENANT_ID, jobId, 1))[0];
     if (!scope) throw new ProofApplicationError("NOT_FOUND");
-    const upload = (await db.$client.query<{ id: string; state: string; object_version_id: string; evidence_id: string | null }>(
-      `SELECT u.id,u.state,COALESCE(u.object_version_id,s.object_version_id) object_version_id,e.id evidence_id FROM app.evidence_upload u
+    // H1 PR-04/BL-05: an upload that was refused, or that ran past its expiry before its check finished, can never be
+    // checked again, so the builder may attach a new image instead of being stuck behind it.
+    const upload = (await db.$client.query<{ id: string; state: string; object_version_id: string; evidence_id: string | null; replaceable: boolean }>(
+      `SELECT u.id,u.state,COALESCE(u.object_version_id,s.object_version_id) object_version_id,e.id evidence_id,
+         (u.state='rejected' OR (u.state IN ('pending','quarantined') AND u.expires_at<=clock_timestamp())) replaceable FROM app.evidence_upload u
        LEFT JOIN app.synthetic_evidence_original s ON(s.tenant_id,s.upload_id)=(u.tenant_id,u.id)
        LEFT JOIN app.evidence_object e ON(e.tenant_id,e.upload_id)=(u.tenant_id,u.id)
        WHERE u.tenant_id=$1 AND u.job_id=$2 AND u.scope_item_id=$3 ORDER BY u.created_at DESC LIMIT 1`, [DEMO_TENANT_ID, jobId, scope.id])).rows[0];
@@ -160,7 +163,8 @@ export class V2ProofApplication {
       [DEMO_TENANT_ID, jobId, `${scope.id}:${requiredType}`])).rows[0];
     return { version: "practice-proof-view.v1", environment: "synthetic_demo", jobId, scopeItemId: scope.id, ...statement,
       requiredEvidenceType: requiredType,
-      upload: upload ? { id: upload.id, state: upload.state, objectVersionId: upload.object_version_id, evidenceId: upload.evidence_id } : null,
+      upload: upload ? { id: upload.id, state: upload.state, objectVersionId: upload.object_version_id, evidenceId: upload.evidence_id,
+        replaceable: upload.replaceable } : null,
       completion: completion ? { id: completion.id, reviewRequired: completion.review } : null,
       decisionId: decision?.id ?? null, mandatoryDecisionCount: completion && !completion.review ? 0 : 1, realExternalActions: 0 };
   }
