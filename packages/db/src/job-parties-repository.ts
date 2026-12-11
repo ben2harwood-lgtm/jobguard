@@ -21,7 +21,11 @@ const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(va
 // Fixed generated defaults on other scenario jobs are not human reuse suggestions.
 // They remain visible on their own job and authorized for their owning session.
 // Legacy/non-practice repository callers retain their tenant-wide semantics.
-function identityScope(kind: "customer" | "site", identity: string, suggestions = false) {
+// Q151 V2-DF-6a: a customer or site the session's firm imported (app.v2_imported_party, V2 only) is the firm's too,
+// before any job reaches it. Off where the relation doesn't exist.
+const importedScope = async (db: TenantTransaction) =>
+  (await db.$client.query<{ present: boolean }>("SELECT to_regclass('app.v2_imported_party') IS NOT NULL AS present")).rows[0]?.present === true;
+function identityScope(kind: "customer" | "site", identity: string, suggestions = false, imported = false) {
   const binding = kind === "customer" ? `(b.customer_id=${identity} OR b.paying_party_id=${identity})` : `b.site_id=${identity}`;
   return `($3::text IS NULL OR EXISTS (
     SELECT 1 FROM app.job_party_binding b JOIN practice_owned_job own_job ON own_job.id=b.job_id
@@ -30,7 +34,9 @@ function identityScope(kind: "customer" | "site", identity: string, suggestions 
     SELECT 1 FROM app.audit_event e JOIN practice_owned_job own_job ON own_job.id::text=e.subject_ref
     WHERE e.tenant_id=$1 AND e.subject_type='job' AND e.event_type='job.parties.create_${kind}'
       AND e.payload->'references'->>'identityId'=${identity}::text
-  ))`;
+  )${imported ? ` OR EXISTS (
+    SELECT 1 FROM app.v2_imported_party ip WHERE ip.tenant_id=$1 AND ip.firm_key='practice:'||$3::text AND ip.${kind}_id=${identity}
+  )` : ""})`;
 }
 export class JobPartiesRepository {
   constructor(private readonly pool: Pool) {}
@@ -59,8 +65,9 @@ export class JobPartiesRepository {
       const current = j.snapshot ?? null;
       // Latest registry revisions are choices/stale-edit observations only; `current` is the job's immutable saved snapshot.
       // Editors must preserve its customer/payer revision IDs until an explicit selection or explained conflict chooses a newer one.
-      const customers = (await db.$client.query(`${practiceOwnedJobsSql()} SELECT DISTINCT ON(customer_id) customer_id AS id,id AS "revisionId",revision,payload AS customer FROM app.customer_revision cr WHERE tenant_id=$1 AND $2::uuid IS NOT NULL AND ${identityScope("customer","cr.customer_id",true)} ORDER BY customer_id,revision DESC`, [context.tenantId, jobId, practiceDigest??null])).rows;
-      const sites = (await db.$client.query(`${practiceOwnedJobsSql()} SELECT DISTINCT ON(site_id) site_id AS id,id AS "revisionId",payload AS site,match_key::text AS "matchKey" FROM app.site_revision sr WHERE tenant_id=$1 AND $2::uuid IS NOT NULL AND ${identityScope("site","sr.site_id",true)} ORDER BY site_id,revision DESC`, [context.tenantId, jobId, practiceDigest??null])).rows;
+      const imported = await importedScope(db);
+      const customers = (await db.$client.query(`${practiceOwnedJobsSql()} SELECT DISTINCT ON(customer_id) customer_id AS id,id AS "revisionId",revision,payload AS customer FROM app.customer_revision cr WHERE tenant_id=$1 AND $2::uuid IS NOT NULL AND ${identityScope("customer","cr.customer_id",true,imported)} ORDER BY customer_id,revision DESC`, [context.tenantId, jobId, practiceDigest??null])).rows;
+      const sites = (await db.$client.query(`${practiceOwnedJobsSql()} SELECT DISTINCT ON(site_id) site_id AS id,id AS "revisionId",payload AS site,match_key::text AS "matchKey" FROM app.site_revision sr WHERE tenant_id=$1 AND $2::uuid IS NOT NULL AND ${identityScope("site","sr.site_id",true,imported)} ORDER BY site_id,revision DESC`, [context.tenantId, jobId, practiceDigest??null])).rows;
       const recognition = (await db.$client.query(`${practiceOwnedJobsSql()} SELECT r.job_id AS "jobId",r.status,r.started_at::text AS "startedAt",r.ended_at::text AS "endedAt" FROM app.job_party_recognition r JOIN app.job_party_recognition own ON(own.tenant_id,own.customer_id,own.site_id)=(r.tenant_id,r.customer_id,r.site_id) WHERE own.tenant_id=$1 AND own.job_id=$2 AND ($3::text IS NULL OR r.job_id IN (SELECT id FROM practice_owned_job)) ORDER BY r.job_id`, [context.tenantId, jobId, practiceDigest??null])).rows;
       // DF-9: which customer is saved with which site on the firm's other jobs (current bindings only), so the form can ask
       // "same customer?". Only pairs of a customer and a site already listed above are kept: nothing new is revealed.
@@ -68,7 +75,9 @@ export class JobPartiesRepository {
       const pairs = (await db.$client.query<{ customerId: string; siteId: string }>(`${practiceOwnedJobsSql()} SELECT DISTINCT b.customer_id AS "customerId",b.site_id AS "siteId"
         FROM app.job_party_current x JOIN app.job_party_binding b ON(b.tenant_id,b.job_id,b.id)=(x.tenant_id,x.job_id,x.binding_id)
         WHERE x.tenant_id=$1 AND x.job_id<>$2 AND b.provenance<>'backfilled_synthetic_fixture'
-          AND ($3::text IS NULL OR x.job_id IN (SELECT id FROM practice_owned_job)) ORDER BY 1,2`, [context.tenantId, jobId, practiceDigest??null])).rows
+          AND ($3::text IS NULL OR x.job_id IN (SELECT id FROM practice_owned_job))${imported ? `
+        UNION SELECT ip.customer_id,ip.site_id FROM app.v2_imported_party ip
+        WHERE ip.tenant_id=$1 AND ip.site_id IS NOT NULL AND ip.firm_key='practice:'||$3::text` : ""} ORDER BY 1,2`, [context.tenantId, jobId, practiceDigest??null])).rows
         .filter(pair => listedCustomers.has(pair.customerId) && listedSites.has(pair.siteId));
       return jobPartiesWorkspaceV1.parse({ version: "job-parties-workspace.v1", environment: "synthetic_demo", jobId, jobRevision: j.revision, status: j.status, current, currentIds: j.ids ?? null, customers, sites, recognition, pairs, realExternalActions: 0 });
     });
@@ -223,8 +232,9 @@ export class JobPartiesRepository {
             if (input.payingPartyRevisionId) references.push(["customer", "id", input.payingPartyRevisionId]);
             if (input.expectedPayerRevisionId) references.push(["customer", "id", input.expectedPayerRevisionId]);
           }
+          const imported = await importedScope(db);
           for (const [kind, column, id] of references) {
-            const found = await db.$client.query(`${practiceOwnedJobsSql()} SELECT 1 FROM app.${kind}_revision r WHERE tenant_id=$1 AND r.${column}=$2 AND ${identityScope(kind, `r.${kind}_id`)}`, [context.tenantId, id, practiceDigest]);
+            const found = await db.$client.query(`${practiceOwnedJobsSql()} SELECT 1 FROM app.${kind}_revision r WHERE tenant_id=$1 AND r.${column}=$2 AND ${identityScope(kind, `r.${kind}_id`, false, imported)}`, [context.tenantId, id, practiceDigest]);
             if (!found.rowCount) throw new JobPartiesError("NOT_FOUND");
           }
         }

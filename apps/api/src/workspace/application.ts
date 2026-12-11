@@ -54,6 +54,7 @@ import { AccountsExportApplication } from "./accounts-export.application.js";
 import { CrewBriefApplication } from "./crew-brief.application.js";
 import { CrewDayListApplication } from "./crew-day-list.application.js";
 import { PriceBookApplication } from "./price-book.application.js";
+import { CustomerImportApplication } from "./customer-import.application.js";
 import { SiteAttendanceApplication } from "./site-attendance.application.js";
 // V2-C6
 import { QuoteAddLineApplication } from "./quote-add-line.application.js";
@@ -173,6 +174,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     // V2-E2 replies by link.
     factReplies: new FactReplyApplication(dependencies.pool, dependencies.sessionId),
     workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, priceBook, siteAttendance, quoteLines,
+    // Q151 V2-DF-6a: bring your customers in from a pasted list.
+    customerImport: new CustomerImportApplication(dependencies.pool, dependencies.sessionId),
     materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId),
     // V2-B1A walk session record.
     walk: new WalkApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({

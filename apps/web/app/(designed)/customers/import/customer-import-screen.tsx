@@ -1,0 +1,103 @@
+"use client";
+
+import { useState } from "react";
+import { customerTypes, type CustomerListPreview, type CustomerListProblem, type CustomerType } from "@jobguard/core";
+import { Card, Note, Screen, Shell } from "../../designed-ui";
+
+const tap = { minWidth: 44, minHeight: 44 } as const;
+const typeLabel: Record<CustomerType, string> = {
+  person: "A person", business: "A business", landlord_or_agent: "A landlord or agent", insurer: "An insurer",
+  main_contractor: "A main contractor", housing_association: "A housing association", local_authority: "A council",
+};
+const listProblems: Record<CustomerListProblem, string> = {
+  empty: "Paste your customer list first, with its headings on the first line.",
+  too_long: "That list is too long to read in one go. Paste up to 500 rows at a time.",
+  too_many_rows: "That list has more than 500 rows. Paste up to 500 rows at a time.",
+  no_name_column: "JobGuard could not find a name column. Give the first line headings, such as Name, Phone, Email, Address, Town, Postcode.",
+  two_columns_for_one_field: "Two columns look like the same thing (such as Address and Site address). Keep one, so nothing is guessed.",
+  unclosed_quote: "A quote mark (\") is never closed, so the list could not be read safely. Check the list and paste it again.",
+};
+const refusals: Record<string, string> = {
+  CUSTOMER_IMPORT_SAME_CUSTOMER: "One of these may be a customer you already have. Your list has been read again: say which are new customers.",
+  CUSTOMER_IMPORT_SESSION_CHANGED: "You signed in as someone else in another tab. Read the list again before adding.",
+  CUSTOMER_IMPORT_INVALID: "JobGuard could not accept these customers. Nothing was added. Check the list and try again.",
+  FORBIDDEN: "Only the firm’s builder can bring customers in.",
+  ORIGIN_FORBIDDEN: "Open JobGuard from its own address to add customers.",
+};
+/** A failed add: a named refusal added nothing; any other answer may have been kept, so it never says so. */
+export function addProblemText(code: string | undefined): string {
+  return refusals[code ?? ""] ?? "JobGuard could not confirm the add. Read the list again: customers already added show as already in your customers, and are never added twice.";
+}
+type Ready = Extract<Extract<CustomerListPreview, { ok: true }>["rows"][number], { status: "ready" }>;
+const place = (row: Ready) => row.site ? [...row.site.addressLines, row.site.town, row.site.postcode].join(", ") : "no address";
+
+/** Paste a customer list, see what JobGuard reads from every row, say which possible matches are new, then add them. */
+export function CustomerImport() {
+  const [text, setText] = useState(""), [type, setType] = useState<CustomerType | "">("");
+  const [read, setRead] = useState<{ preview: CustomerListPreview; session: string } | null>(null);
+  const [fresh, setFresh] = useState<Set<number>>(new Set()), [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(""), [failed, setFailed] = useState("");
+  const edit = <T,>(set: (value: T) => void) => (value: T) => { set(value); setRead(null); setMessage(""); };
+  async function preview() {
+    setBusy(true); setFailed(""); setMessage("");
+    try {
+      const response = await fetch("/api/v2-backend/customers/import/preview", { method: "POST", cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ version: "customer-import-preview.v1", text, type: type || null }) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) { setFailed(addProblemText(body.code)); return; }
+      setRead(body); setFresh(new Set());
+    } catch { setFailed("JobGuard could not read the list just now. Try again."); } finally { setBusy(false); }
+  }
+  const rows = read?.preview.ok ? read.preview.rows : [];
+  const ready = rows.flatMap(row => row.status === "ready" ? [row] : []);
+  // A possible match is added only once the builder ticks "new customer"; until then it is left out, never merged.
+  const toAdd = ready.filter(row => !row.sameAs.length || fresh.has(row.line));
+  async function add() {
+    if (!read) return;
+    setBusy(true); setFailed("");
+    try {
+      const response = await fetch("/api/v2-backend/customers/import", { method: "POST", cache: "no-store",
+        headers: { "content-type": "application/json", "x-customer-import-session": read.session },
+        body: JSON.stringify({ version: "customer-import.v1", importId: crypto.randomUUID(),
+          rows: toAdd.map(row => ({ customer: row.customer, site: row.site, newCustomer: fresh.has(row.line) })) }) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) { setFailed(addProblemText(body.code)); setRead(null); return; }
+      setMessage(`${body.added.length} ${body.added.length === 1 ? "customer" : "customers"} added.${body.alreadyImported ? ` ${body.alreadyImported} already in your customers.` : ""} They are ready to pick on any job.`);
+      setRead(null); setText("");
+    } catch { setFailed(addProblemText(undefined)); setRead(null); } finally { setBusy(false); }
+  }
+  return <Card title="Bring your customers in" sub="Paste from a spreadsheet or a CSV file. Nothing is saved until you press Add.">
+    <div className="card-body form" data-testid="customer-import">
+      <p className="helper">Put headings on the first line, such as <strong>Name, Phone, Email, Address, Town, Postcode</strong>. Only Name is needed. A row JobGuard cannot read plainly is left for you to add by hand: nothing is guessed.</p>
+      <label>Your customer list<textarea style={{ minHeight: 160 }} value={text} disabled={busy} onChange={e => edit(setText)(e.target.value)}
+        placeholder={"Name,Phone,Email,Address,Town,Postcode\nJane Example,07700 900123,jane@example.invalid,12 High Street,Sampleford,ZY3 0QA"}/></label>
+      <label>Kind of customer, for rows that don’t say<select style={tap} value={type} disabled={busy} onChange={e => edit(setType)(e.target.value as CustomerType | "")}>
+        <option value="">Don’t choose: leave those rows for me</option>{customerTypes.map(t => <option key={t} value={t}>{typeLabel[t]}</option>)}</select></label>
+      <div className="form-actions"><button type="button" className="btn" style={tap} disabled={busy || !text.trim()} onClick={preview}>Show what JobGuard reads</button></div>
+      {message && <p role="status">{message}</p>}
+      {failed && <div role="alert"><Note tone="warning">{failed}</Note></div>}
+      {read && !read.preview.ok && <div role="alert"><Note tone="warning">{listProblems[read.preview.problem]}</Note></div>}
+      {read?.preview.ok && <div data-testid="customer-import-preview" className="form">
+        <p role="status">{ready.length} ready. {rows.length - ready.length} left for you.{read.preview.ignored.length ? ` Columns not used: ${read.preview.ignored.join(", ")}.` : ""}</p>
+        {ready.length > 0 && <ul>{ready.map(row => <li key={row.line}><strong>{row.customer.name}</strong> · {place(row)}
+          {row.sameAs.length > 0 && <div><Note tone="warning">Same customer? You already have {row.sameAs.map(m => `${m.name}${m.postcode ? ` (${m.postcode})` : ""}`).join(" and ")}. It is left out unless you say it is new.</Note>
+            <label><input type="checkbox" style={tap} checked={fresh.has(row.line)} onChange={e => setFresh(set => { const next = new Set(set); if (e.target.checked) next.add(row.line); else next.delete(row.line); return next; })}/> Add as a new customer</label></div>}
+        </li>)}</ul>}
+        {rows.some(row => row.status === "open") && <Note tone="warning"><p>Not added (line in your list, and why):</p>
+          <ul>{rows.flatMap(row => row.status === "open" ? [<li key={row.line}>Line {row.line}: {row.cells.filter(Boolean).join(", ") || "(empty)"}. {row.reasons.join(" ")}</li>] : [])}</ul></Note>}
+        {toAdd.length > 0 && <div className="form-actions"><button type="button" className="btn primary" style={tap} disabled={busy} onClick={add}>
+          {busy ? "Adding…" : `Add ${toAdd.length} ${toAdd.length === 1 ? "customer" : "customers"}`}</button></div>}
+      </div>}
+      <Note>Practice only. Use made-up details: email addresses must end in .invalid. Your list itself is not kept.</Note>
+    </div>
+  </Card>;
+}
+
+export function CustomerImportScreen() {
+  return <Screen title="Bring your customers in." active="more">{workspace =>
+    <Shell workspace={workspace} title="Bring your customers in." subtitle="Add the customers you already have, so a new job can pick them." active="more">
+      <CustomerImport/>
+    </Shell>}
+  </Screen>;
+}
