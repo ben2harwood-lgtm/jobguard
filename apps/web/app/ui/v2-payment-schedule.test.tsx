@@ -1,7 +1,7 @@
 import React from "react";
 import { expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DateStageLine, formForRevision, V2PaymentSchedule } from "./v2-payment-schedule";
+import { DateStageLine, formForRevision, reconcileShownRevisions, TaskConfirmation, V2PaymentSchedule } from "./v2-payment-schedule";
 it("shows a loading state and the net practice boundary without invoice actions", () => {
   const html = renderToStaticMarkup(<V2PaymentSchedule jobId="11111111-1111-4111-8111-111111111111"/>);
   expect(html).toContain("Payment schedule");
@@ -23,4 +23,26 @@ it("clears the typed stages when a poll shows another accepted quote, and keeps 
   const moved = formForRevision("rev-a", "rev-b", typed);
   expect(moved.changed).toBe(true);
   expect(moved.stages.map(stage => stage.value)).toEqual(["30", "40", "30"]);
+});
+it("PS-04: a poll that brings an extra approved again marks its task changed and keeps the shown revision", () => {
+  const task = (revision: string) => ({ scopeItemId: "s1", taskKey: "fit", variationRevisionId: revision,
+    extra: { description: "Fit window", quantity: "1", unit: "item" } });
+  const first = reconcileShownRevisions({}, [task("rev-a"), { scopeItemId: "s2", taskKey: "paint" }]);
+  expect(first).toEqual({ seen: { "s1/fit": "rev-a" }, changed: [] });
+  const polled = reconcileShownRevisions(first.seen, [task("rev-b")]);
+  expect(polled).toEqual({ seen: { "s1/fit": "rev-a" }, changed: ["s1/fit"] }, "the confirmation still names rev-a");
+  expect(reconcileShownRevisions({ "s1/fit": "rev-b" }, [task("rev-b")]).changed).toEqual([]);
+});
+it("PS-04: the confirmation shows the extra's work, and a changed extra must be checked before it can be confirmed", () => {
+  const task = { scopeItemId: "s1", taskKey: "fit", variationRevisionId: "rev-b",
+    extra: { description: "Fit five windows", quantity: "5", unit: "item" } };
+  const changed = renderToStaticMarkup(<TaskConfirmation task={task} changed busy={false} onConfirm={() => {}} onChecked={() => {}}/>);
+  expect(changed).toContain("Extra: Fit five windows · 5 item");
+  expect(changed).toContain("approved again since you opened the schedule");
+  expect(changed).toContain("I&#x27;ve checked the new work");
+  expect(changed).toMatch(/<button type="button" disabled="">Confirm task done/u);
+  const same = renderToStaticMarkup(<TaskConfirmation task={task} changed={false} busy={false} onConfirm={() => {}} onChecked={() => {}}/>);
+  expect(same).toContain("Extra: Fit five windows · 5 item");
+  expect(same).not.toContain("approved again");
+  expect(same).toMatch(/<button type="button">Confirm task done/u);
 });

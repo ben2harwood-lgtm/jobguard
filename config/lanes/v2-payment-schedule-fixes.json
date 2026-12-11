@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-payment-schedule-fixes": {
+      "branches": [
+        "claude/project-thread-aurk3j-ps"
+      ],
+      "note": "RED money, pre-pilot hardening PS-04/PS-05/PS-06 (#1395): payment-schedule confirmations bind the shown extra revision (and replay on it), same-instant stages freeze from one approval read, and a zero-money revision moves no pennies. Payment schedule files only.",
+      "allow": [
+        "apps/api/openapi.json",
+        "apps/web/app/ui/v2-payment-schedule.test.tsx",
+        "apps/web/app/ui/v2-payment-schedule.tsx",
+        "packages/db/src/v2-payment-schedule-repository.ts",
+        "packages/db/src/v2-payment-schedule.test.ts",
+        "packages/db/src/v2-payment-schedule.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

@@ -205,7 +205,16 @@ export class PaymentScheduleRepository {
           = ($2,$3,$5,$6,$7,$8) AS matches, recorded_at AS "recordedAt"
         FROM app.v2_payment_schedule_task_done WHERE tenant_id=$1 AND command_id=$4`, values);
       if (replay) {
-        if (!replay.matches) throw new PaymentScheduleError("SCHEDULE_REPLAY_CONFLICT");
+        // PS-04 (desktop Codex P2 at 896b4799): the extra revision a confirmation named is part of the request. It is
+        // kept on the confirmation's audit event (written in the same transaction), so a retry naming another
+        // revision, or dropping or adding one, conflicts. Confirmations from before PS-04 named none.
+        const { rows: [named] } = await client.query<{ revision: string | null }>(`SELECT
+          nullif(payload->'references'->>'variationRevisionId','none') AS revision FROM app.audit_event
+          WHERE tenant_id=$1 AND event_type='v2.billing_schedule.task_recorded'
+            AND payload->'references'->>'commandId'=$2`, [context.tenantId, command.commandId]);
+        if (!replay.matches || (named?.revision ?? null) !== (command.variationRevisionId?.toLowerCase() ?? null)) {
+          throw new PaymentScheduleError("SCHEDULE_REPLAY_CONFLICT");
+        }
         return {commandId:command.commandId,version:command.expectedVersion+1,recordedAt:replay.recordedAt.toISOString()};
       }
       if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("SCHEDULE_REPLAY_CONFLICT");
@@ -254,7 +263,8 @@ export class PaymentScheduleRepository {
       await appendAuditBatch(db,[{id:randomUUID(),version:"audit.v1",actorRef:`membership:${actor.id}`,
         eventType:"v2.billing_schedule.task_recorded",subjectType:"job",subjectRef:jobId,
         payload:{references:{commandId:command.commandId,quoteRevisionId:head.revision,scopeItemId:command.scopeItemId,
-          taskKey:command.taskKey,scheduleVersion:String(command.expectedVersion+1)},classifications:{action:"operational"}}}]);
+          taskKey:command.taskKey,scheduleVersion:String(command.expectedVersion+1),
+          variationRevisionId:command.variationRevisionId?.toLowerCase() ?? "none"},classifications:{action:"operational"}}}]);
       return {commandId:command.commandId,version:command.expectedVersion+1,recordedAt:saved!.recordedAt.toISOString()};
     });
   }
@@ -485,8 +495,17 @@ export class PaymentScheduleRepository {
     // PS-04: an approved extra's task carries the extra's current approved revision, read in the same plan snapshot.
     const revisions = new Map((plan?.scopeItems ?? []).flatMap(item =>
       item.variationRevisionId ? [[item.scopeItemId, item.variationRevisionId] as const] : []));
-    return (plan?.tasks ?? []).map(task => ({ scopeItemId: task.scopeItemId, taskKey: task.key,
-      ...(revisions.has(task.scopeItemId) && { variationRevisionId: revisions.get(task.scopeItemId)! }) }));
+    // PS-04 (desktop Codex P1 at 896b4799): the screen shows what the builder confirms, so each extra's task carries
+    // that approved revision's own wording and quantity, from the same transaction.
+    const { rows: shown } = await client.query<{ id: string; description: string; quantity: string; unit: string }>(`SELECT
+      id::text, description, quantity_decimal AS quantity, unit FROM app.variation_revision
+      WHERE tenant_id=$1 AND job_id=$2 AND id = ANY($3::uuid[])`, [tenantId, jobId, [...new Set(revisions.values())]]);
+    const work = new Map(shown.map(row => [row.id, { description: row.description, quantity: row.quantity, unit: row.unit }]));
+    return (plan?.tasks ?? []).map(task => {
+      const variationRevisionId = revisions.get(task.scopeItemId);
+      return { scopeItemId: task.scopeItemId, taskKey: task.key,
+        ...(variationRevisionId && { variationRevisionId, extra: work.get(variationRevisionId) ?? null }) };
+    });
   }
 
   private async frozenRows(client: PoolClient, tenantId: string, jobId: string, revision: string): Promise<FrozenStage[]> {
@@ -511,8 +530,12 @@ export class PaymentScheduleRepository {
     // this due fact (an approval at the same instant comes after the stage), plus the extras from before the schedule.
     // For a stage frozen as it becomes due that is every visible approval. For a date stage frozen later by a draft it
     // leaves out the extras approved since, and an approval an earlier-frozen stage did not count stays after it.
-    const approvalIds = [...approvalTimes.filter(approval => saved.prior_approval_ids.includes(approval.id)).map(approval => approval.id),
-      ...approvalsBeforeDue(facts, existing, now, indexes[0]!)];
+    // PS-05 (desktop Codex P2 at 896b4799): a sibling due at this same instant that is already frozen (one draft froze
+    // it alone before PS-05) fixed the approvals for that instant; the rest of the group counts exactly the same ones.
+    const sibling = existing.find(row => row.at === at);
+    const approvalIds = sibling ? [...sibling.countedApprovalIds]
+      : [...approvalTimes.filter(approval => saved.prior_approval_ids.includes(approval.id)).map(approval => approval.id),
+        ...approvalsBeforeDue(facts, existing, now, indexes[0]!)];
     const pending = indexes.map(index => ({ index, at, countedApprovalIds: approvalIds }));
     const { amounts } = replayPaymentSchedule(total, saved.stages, facts, now, [...existing, ...pending]);
     const countedHash = createHash("sha256").update([...approvalIds].sort().join(",")).digest("hex");
