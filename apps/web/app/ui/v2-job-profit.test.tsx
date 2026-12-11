@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { v2JobProfit } from "@jobguard/core";
 import { V2JobProfit } from "./v2-job-profit";
 import { JOB_SAVED_EVENT } from "./job-page-fetch";
+import { PLAN_SAVED_EVENT } from "../(designed)/jobs/[id]/work/work-plan";
 
 const hooks = vi.hoisted(() => ({ state: null as unknown, effect: undefined as undefined | (() => () => void) }));
 vi.mock("react", async original => ({ ...await original<typeof import("react")>(),
@@ -36,6 +37,23 @@ it("renders the exact stored ex-VAT summary and refreshes after a save", async (
   expect(render()).toBe("");
   await vi.waitFor(() => expect(render()).toContain("£9,200.00"));
   expect(fetcher).toHaveBeenLastCalledWith(`/api/jobs/${jobId}/profit-so-far`, { cache: "no-store" });
+});
+it("reads again after this job's plan save and on coming back to the tab, but not after another job's plan save", async () => {
+  fetcher.mockResolvedValueOnce(Response.json(profit));
+  await mount();
+  window.dispatchEvent(new CustomEvent(PLAN_SAVED_EVENT, { detail: { jobId: "00000000-0000-4000-8000-000000000002" } }));
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  fetcher.mockResolvedValueOnce(Response.json(v2JobProfit("1840000", "125000", "560000")));
+  window.dispatchEvent(new CustomEvent(PLAN_SAVED_EVENT, { detail: { jobId } }));
+  await vi.waitFor(() => expect(render()).toContain("£5,600.00"));
+  fetcher.mockResolvedValueOnce(Response.json(v2JobProfit("1840000", "125000", "380000")));
+  window.dispatchEvent(new Event("focus"));
+  await vi.waitFor(() => expect(render()).toContain("£3,800.00"));
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  cleanup?.(); cleanup = undefined;
+  window.dispatchEvent(new CustomEvent(PLAN_SAVED_EVENT, { detail: { jobId } }));
+  window.dispatchEvent(new Event("focus"));
+  expect(fetcher).toHaveBeenCalledTimes(3);
 });
 it.each([401, 403, 404])("shows no money or section on refusal %s", async status => {
   fetcher.mockResolvedValue(Response.json({ code: "NOT_FOUND" }, { status })); await mount();

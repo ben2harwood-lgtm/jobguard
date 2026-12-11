@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { v2JobProfitV1, type V2JobProfit as Profit } from "@jobguard/core";
 import { JOB_SAVED_EVENT } from "./job-page-fetch";
+import { PLAN_SAVED_EVENT } from "../(designed)/jobs/[id]/work/work-plan";
 
 export function V2JobProfit({ jobId }: { jobId: string }) {
   const [state, setState] = useState<{ jobId: string; profit: Profit | null; failed: boolean } | null>(null);
@@ -22,9 +23,17 @@ export function V2JobProfit({ jobId }: { jobId: string }) {
     const saved = (event: Event) => {
       if ((event as CustomEvent<{ jobId: string }>).detail?.jobId === jobId) void load();
     };
+    // Expected labour comes from the plan's assignments (DF-4), so a plan save changes it too. Day rates can change
+    // on the crew page in another tab, so coming back to this one reads again.
+    const back = () => void load();
     void load();
-    window.addEventListener(JOB_SAVED_EVENT, saved);
-    return () => { closed = true; window.removeEventListener(JOB_SAVED_EVENT, saved); };
+    for (const name of [JOB_SAVED_EVENT, PLAN_SAVED_EVENT]) window.addEventListener(name, saved);
+    window.addEventListener("focus", back);
+    return () => {
+      closed = true;
+      for (const name of [JOB_SAVED_EVENT, PLAN_SAVED_EVENT]) window.removeEventListener(name, saved);
+      window.removeEventListener("focus", back);
+    };
   }, [jobId]);
   if (!state || state.jobId !== jobId || (!state.profit && !state.failed)) return null;
   return <section aria-label="Job profit so far" className="detail-block" aria-live="polite">
