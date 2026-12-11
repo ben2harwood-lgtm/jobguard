@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q130b-expected-materials": {
+      "branches": [
+        "claude/project-thread-trp08u-q130b"
+      ],
+      "note": "RED money (read only). Q130B K10: job profit shows DF-5's material cost (2257's app.v2_material_cost) for the job's current accepted quote revision beside Q129's expected labour, read in the same statement after the owner check, with a count of lines whose cost isn't known. An estimate kept apart from recorded costs and the budget. No migration. Mounts on main-owned files: v2-job-profit-repository.ts and core v2-job-profit.ts.",
+      "allow": [
+        "packages/core/src/v2-job-profit.ts",
+        "packages/core/src/v2-job-profit.test.ts",
+        "packages/db/src/v2-job-profit-repository.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
