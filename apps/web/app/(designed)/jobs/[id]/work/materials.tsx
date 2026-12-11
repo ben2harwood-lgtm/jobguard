@@ -107,10 +107,27 @@ function ProductForm({ line, busy, save, cancel }: {
   </form>;
 }
 
+/** The line being edited, with the version it had when the form opened. */
+export type Editing = { scopeItemId: string; lineKey: string; stock?: boolean; openedVersion?: number };
+
+export function opening(line: Pick<Line, "scopeItemId" | "lineKey" | "version">): Editing {
+  return { scopeItemId: line.scopeItemId, lineKey: line.lineKey, openedVersion: line.version };
+}
+
+/**
+ * DF-5 Codex round 5 P1: the list re-reads in the background (a seed here or in another tab), so a form opened earlier
+ * saves against the version it was opened on, never the refreshed one. A change made since then is a conflict, not
+ * silently overwritten with the form's old values.
+ */
+export function expectedVersionFor(editing: Editing | null, line: Pick<Line, "scopeItemId" | "lineKey" | "version">): number {
+  return editing && editing.scopeItemId === line.scopeItemId && editing.lineKey === line.lineKey && editing.openedVersion !== undefined
+    ? editing.openedVersion : line.version;
+}
+
 export function Materials({ jobId }: { jobId: string }) {
   const path = `/api/v2-backend/jobs/${encodeURIComponent(jobId)}/materials`;
   const [view, setView] = useState<View>();
-  const [editing, setEditing] = useState<{ scopeItemId: string; lineKey: string; stock?: boolean } | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
   const [problem, setProblem] = useState<{ message: string; reload?: boolean } | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -154,7 +171,7 @@ export function Materials({ jobId }: { jobId: string }) {
     const calculation = line.calculation;
     const stock = view?.stock.find(item => identity(item) === identity(line));
     const saveLine = (changes: Changes) => void command({ version: "v2-material-line-command.v1",
-      scopeItemId: line.scopeItemId, lineKey: line.lineKey, expectedVersion: line.version, changes });
+      scopeItemId: line.scopeItemId, lineKey: line.lineKey, expectedVersion: expectedVersionFor(editing, line), changes });
     return <article className="card-body form" key={identity(line)}>
       <h4>{line.product ?? "Product needed"}</h4><p>{title(line.scopeItemId)}</p>
       <p>{line.measurement?.confirmed ? `${line.measurement.quantity} ${line.measurement.unit} confirmed` : "Measurement needs confirmation"}</p>
@@ -168,9 +185,9 @@ export function Materials({ jobId }: { jobId: string }) {
       {editing && identity(editing) === identity(line) ? (editing.stock
         ? <SetAsideForm line={line} busy={blocked} cancel={() => setEditing(null)} save={saveLine}/>
         : <ProductForm line={line} busy={blocked} cancel={() => setEditing(null)} save={saveLine}/>)
-        : <div className="form-actions"><button type="button" className="btn small" disabled={blocked} onClick={() => setEditing(line)}>Edit material {line.product ?? "product"}</button>
+        : <div className="form-actions"><button type="button" className="btn small" disabled={blocked} onClick={() => setEditing(opening(line))}>Edit material {line.product ?? "product"}</button>
           {line.product && line.packSize && <button type="button" className="btn small" disabled={blocked}
-            onClick={() => setEditing({ scopeItemId: line.scopeItemId, lineKey: line.lineKey, stock: true })}>Confirm set-aside packs</button>}</div>}
+            onClick={() => setEditing({ ...opening(line), stock: true })}>Confirm set-aside packs</button>}</div>}
     </article>;
   }
   const enquiry = view?.enquiry;
@@ -195,7 +212,7 @@ export function Materials({ jobId }: { jobId: string }) {
         if (event.target.value) setEditing({ scopeItemId: event.target.value, lineKey: `product-${crypto.randomUUID()}` });
       }}><option value="">Choose a scope item</option>{view.scope.map(item => <option key={item.scopeItemId} value={item.scopeItemId}>{item.description}</option>)}</select></label>}
       {adding && <><h3>{title(editing.scopeItemId)}</h3><ProductForm key={identity(editing)} busy={blocked} cancel={() => setEditing(null)} save={changes => void command({
-        version: "v2-material-line-command.v1", ...editing, expectedVersion: 0, changes,
+        version: "v2-material-line-command.v1", scopeItemId: editing.scopeItemId, lineKey: editing.lineKey, expectedVersion: 0, changes,
       })}/></>}
       {!editing && <div className="form-actions"><button type="button" className="btn primary" disabled={blocked || !lines.length}
         onClick={() => void command({ version: "v2-material-enquiry-generate.v1", expectedVersion: enquiry?.version ?? 0 }, true)}>

@@ -2,7 +2,8 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MaterialCostView } from "@jobguard/api/workspace";
-import { MaterialCostsPanel, listOutOfDate, pounds } from "./material-costs";
+import { MaterialCostsFailed, MaterialCostsPanel, listOutOfDate, pounds } from "./material-costs";
+import { expectedVersionFor, opening } from "./materials";
 
 const gbp = (pence: number) => ({ schemaVersion: 1 as const, pence, currency: "GBP" as const });
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -20,6 +21,29 @@ beforeEach(() => { vi.stubGlobal("React", React); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("Q130 materials from the accepted quote", () => {
+  it("Codex round 5: a costed material not added to the buying list says so, so it is never silently missing", () => {
+    const html = render(seeded);
+    expect(html).toContain("not added to your buying list, because Adhesive already had materials on it");
+    expect(html).toContain("Check the list includes Tile adhesive.");
+    expect(html.match(/not added to your buying list/gu)).toHaveLength(1);
+  });
+  it("Codex round 5: after a confirmed seed, a failed costs read never says the list is unchanged, and can read again", () => {
+    const after = renderToStaticMarkup(<MaterialCostsFailed added onRetry={() => {}}/>);
+    expect(after).toContain("The materials were added, but their costs could not load.");
+    expect(after).not.toContain("unchanged");
+    expect(after).toContain("Try again");
+    expect(renderToStaticMarkup(<MaterialCostsFailed added={false} onRetry={() => {}}/>)).toContain("Your materials list is unchanged.");
+  });
+  it("Codex round 5: a form opened before a background refresh saves against the version it was opened on", () => {
+    const line = { scopeItemId: id(4), lineKey: "from-quote", version: 3 };
+    const editing = opening(line);
+    // Another tab saved (version 4) and the list re-read: the old form still sends 3, so the server refuses it as stale.
+    expect(expectedVersionFor(editing, { ...line, version: 4 })).toBe(3);
+    expect(expectedVersionFor({ ...editing, stock: true }, { ...line, version: 4 })).toBe(3);
+    // Another line, or no form open, uses that line's own version.
+    expect(expectedVersionFor(editing, { ...line, lineKey: "other", version: 7 })).toBe(7);
+    expect(expectedVersionFor(null, { ...line, version: 4 })).toBe(4);
+  });
   it("Codex round 4: the buying list reads again when a read first sees a seed, from this tab or another", () => {
     // The first read never asks: the list loads itself.
     expect(listOutOfDate(undefined, seeded)).toBe(false);
