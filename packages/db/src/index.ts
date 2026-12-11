@@ -25,6 +25,7 @@ export * from "./quote-repository.js";
 export * from "./v2-work-plan-repository.js";
 export * from "./v2-measurement-repository.js";
 export * from "./v2-crew-brief-repository.js";
+export * from "./v2-crew-day-list-repository.js";
 export * from "./v2-materials-enquiry-repository.js";
 export * from "./v2-vat-gate-repository.js";
 export * from "./v2-invoice-number-repository.js";
@@ -249,7 +250,7 @@ export * from "./job-proof-statement.js";
 
 export * from "./worker-action-executor.js";
 export { closeOutboundWorkerPool, outboundWorkerPool } from "./worker-pool.js";
-export { assertV2Recipient, captureV2Delivery } from "./v2-local-catcher.js";
+export { assertV2Recipient, captureV2Delivery, v2CatcherAddress } from "./v2-local-catcher.js";
 
 export { V2FilesystemStorage, isV2FileVersion } from "@jobguard/storage";
 

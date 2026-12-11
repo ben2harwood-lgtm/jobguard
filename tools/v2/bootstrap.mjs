@@ -151,6 +151,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2223_v2_terms_event_firm.sql", import.meta.url), "utf8"));
   // Q74 V2-G6A B2 (2229): the live-namespace check V2's Final Check photo source read uses, after 2222.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2229_v2_final_check_photo_namespace.sql", import.meta.url), "utf8"));
+  // V2-E8: tomorrow's crew lists, sent to the local catcher only (2230).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2230_v2_crew_day_list.sql", import.meta.url), "utf8"));
   // Q133 V2 VAT safety gate (2234): the firm's VAT registration and each issue's standard-rated answers, firm-locked.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2234_v2_vat_gate.sql", import.meta.url), "utf8"));
   // Q150 per-firm invoice number run (2235), after 2222's V2 final invoice routine, which it switches to the firm's run.
