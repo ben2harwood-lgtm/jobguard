@@ -5454,7 +5454,30 @@ const f1Now = new Date("2026-12-10T15:00:00Z");
 const f1Writes = async () => (await admin.query(`SELECT
   (SELECT count(*)::int FROM app.audit_event WHERE event_type LIKE 'v2\\_task\\_progress.%') AS events,
   (SELECT count(*)::int FROM app.v2_task_progress) AS progress`)).rows[0];
-async function f1Fixture(localPart = "builder") {
+// CH-2: progress is a site fact, so the job goes live first, through the real send, accept and switch-live commands.
+async function f1GoLive({ apps, sessionId, draftJob, cookies, read }) {
+  const partyView = await apps.parties.view({ sessionId }, draftJob);
+  await apps.parties.command({ sessionId }, draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: partyView.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Progress Customer",
+      email: "customer@jobguard-v2.invalid", phone: "+447700900042" }, customerRef: null,
+    site: { version: "site.v1", addressLines: ["45 Make-Believe Mews"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { view } = await apps.quote.preview(draftJob, { version: "quote-preview-command.v1", recipient: "customer@jobguard-v2.invalid" });
+  await apps.quote.issue(draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
+    documentId: view.documentId, contentHash: view.contentHash, recipient: "customer@jobguard-v2.invalid" });
+  await json(await request(`/api/jobs/${draftJob}/quotes/delivery/execute`, { cookies,
+    body: { version: "quote-execute-command.v1", documentId: view.documentId, mode: "success" } }));
+  await apps.quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
+    documentId: view.documentId, documentVersion: view.documentVersion, documentHash: view.contentHash,
+    statedCustomerName: "Fictional Progress Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
+  await apps.quote.activate(draftJob, switchLive());
+  await read();
+}
+async function f1Fixture(localPart = "builder", live = true) {
   const fixture = await e4Fixture(localPart);
   const paint = (await fixture.read()).tasks.find(task => task.scopeItemId === fixture.decorate.scopeItemId && task.key === "decorating-paint");
   const edit = async (task, changes) => fixture.edit(planEdit(await fixture.read(), task, changes));
@@ -5462,6 +5485,7 @@ async function f1Fixture(localPart = "builder") {
   await edit(fixture.decorate, { scheduledDate: "2026-12-10" });
   await edit(paint, { assigneeRef: fixture.tiler.crewId });
   await edit(paint, { scheduledDate: "2026-12-11" });
+  if (live) await f1GoLive(fixture);
   const progress = async (task, kind, note = "", changes = {}) => {
     const plan = await fixture.read();
     const latest = (await fixture.apps.taskProgress.read(fixture.draftJob)).progress
@@ -5534,17 +5558,31 @@ test("F1: Done, Blocked and Changed on a predecessor drive tomorrow's check; eac
   assert.ok(!(await paintRow()).reasons.some(reason => reason.includes(decorate.title)));
 });
 
+test("F1: a job that isn't live takes no progress, through the service, over HTTP or by a direct insert", async () => {
+  const { apps, draftJob, decorate, progress, sessionId, cookies, csrfToken } = await f1Fixture("builder", false);
+  const writes = await f1Writes();
+  const command = await progress(decorate, "done");
+  await assert.rejects(apps.taskProgress.record(draftJob, command), { code: "TASK_PROGRESS_JOB_NOT_LIVE" });
+  assert.equal((await json(await request(`/api/v2-backend/jobs/${draftJob}/task-progress`, { cookies, csrf: csrfToken,
+    body: await progress(decorate, "blocked", "Not live yet") }), 409)).code, "TASK_PROGRESS_JOB_NOT_LIVE");
+  // The table's own guard: a runtime insert that skips the service is refused before any row exists.
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  await assert.rejects(withTenant(runtime, context, db => db.$client.query(`INSERT INTO app.v2_task_progress
+    (tenant_id, job_id, scope_item_id, task_key, command_id, request_digest, quote_revision_id, expected_version, kind, note,
+      actor_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 'done', '', $8)`,
+  [context.tenantId, draftJob, decorate.scopeItemId, decorate.key, randomUUID(), "0".repeat(64), command.quoteRevisionId,
+    randomUUID()])), { message: "JOB_NOT_LIVE" });
+  assert.deepEqual(await f1Writes(), writes, "no row and no audit event");
+  assert.deepEqual((await apps.taskProgress.read(draftJob)).progress, []);
+});
+
 test("F1: a stale plan revision or a task off the plan is refused, and a closed job takes no progress", async () => {
-  const { apps, draftJob, decorate, progress, save } = await f1Fixture();
+  const { apps, draftJob, decorate, progress } = await f1Fixture();
   const writes = await f1Writes();
   await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "done", "", { quoteRevisionId: randomUUID() })),
     { code: "TASK_PROGRESS_PLAN_CHANGED" });
   await assert.rejects(apps.taskProgress.record(draftJob, await progress({ ...decorate, key: "no-such-task" }, "done")),
     { code: "TASK_PROGRESS_PLAN_CHANGED" });
-  // A command made against the plan before the quote was saved again names an old revision.
-  const old = await progress(decorate, "done");
-  await save(1);
-  await assert.rejects(apps.taskProgress.record(draftJob, old), { code: "TASK_PROGRESS_PLAN_CHANGED" });
   await plantWorkEvent(draftJob, "closed");
   try {
     await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "done")), { code: "TASK_PROGRESS_JOB_CLOSED" });
@@ -5552,7 +5590,7 @@ test("F1: a stale plan revision or a task off the plan is refused, and a closed 
     await plantWorkEvent(draftJob, "reopened", (await lastCloseEvent(draftJob)).id);
   }
   assert.deepEqual(await f1Writes(), writes, "nothing refused was recorded");
-  // Progress keeps across quote revisions: recorded against the new revision, it counts.
+  // Reopened, the live job takes progress again.
   await apps.taskProgress.record(draftJob, await progress(decorate, "done"));
   assert.equal((await apps.taskProgress.read(draftJob)).progress.length, 1);
 });

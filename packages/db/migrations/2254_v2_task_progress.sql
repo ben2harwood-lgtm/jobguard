@@ -45,6 +45,11 @@ BEGIN
       USING (EXISTS (SELECT FROM app.job j WHERE (j.tenant_id, j.id) =
         (v2_task_progress.tenant_id, v2_task_progress.job_id)));
   END IF;
+  -- CH-2: a progress row is a site fact, so the job must be live. The service checks it first; this trigger (main's
+  -- watchdog input guard, as on every watchdog input table) means a direct runtime insert can't skip it.
+  DROP TRIGGER IF EXISTS a_v2_task_progress_live_before_insert ON app.v2_task_progress;
+  CREATE TRIGGER a_v2_task_progress_live_before_insert BEFORE INSERT ON app.v2_task_progress
+    FOR EACH ROW EXECUTE FUNCTION app.guard_watchdog_input();
   REVOKE ALL ON app.v2_task_progress FROM PUBLIC;
   GRANT SELECT, INSERT ON app.v2_task_progress TO jobguard_runtime;
 END

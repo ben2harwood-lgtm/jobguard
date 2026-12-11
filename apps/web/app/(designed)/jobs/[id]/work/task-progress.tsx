@@ -43,6 +43,7 @@ const MESSAGES: Record<string, string> = {
   TASK_PROGRESS_VERSION_CONFLICT: "Someone recorded progress on this task since you opened it. Nothing was saved; the list has been read again.",
   TASK_PROGRESS_PLAN_CHANGED: "The plan changed since you opened it. Nothing was saved; the list has been read again.",
   TASK_PROGRESS_JOB_CLOSED: "This job's site work is closed, so no new progress can be recorded.",
+  TASK_PROGRESS_JOB_NOT_LIVE: "Switch this job live to record progress on site. Nothing was saved.",
 };
 
 /** Records what happened on site. It never marks proof, completion or payment: it only feeds tomorrow's check. */
@@ -123,7 +124,7 @@ export function TaskProgress({ jobId }: { jobId: string }) {
           const row = latest.get(id);
           const next = row?.version ?? 0;
           return <li key={id} data-testid="task-progress-row">
-            <div><strong>{task.title}</strong> {row && <Tag tone={BADGE[row.kind][0]}>{BADGE[row.kind][1]}</Tag>}</div>
+            <div><strong>{task.title}</strong> {row && <span data-testid="task-progress-status"><Tag tone={BADGE[row.kind][0]}>{BADGE[row.kind][1]}</Tag></span>}</div>
             {row?.note && <p>{row.note}</p>}
             {open?.id === id
               ? <form onSubmit={event => { event.preventDefault(); void record(task, open.kind, String(new FormData(event.currentTarget).get("note") ?? ""), next); }}>

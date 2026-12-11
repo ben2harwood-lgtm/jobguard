@@ -5,6 +5,7 @@ import { appendAuditBatch } from "./audit.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { WorkPlanRepository } from "./v2-work-plan-repository.js";
+import { requireLiveJob, WatchdogError } from "./watchdog.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
 const version = z.number().int().min(0).max(2_147_483_646);
@@ -37,7 +38,7 @@ export type TaskProgress = {
 export class TaskProgressError extends Error {
   constructor(readonly code: "TASK_PROGRESS_INVALID_COMMAND" | "TASK_PROGRESS_EDITOR_REQUIRED" |
     "TASK_PROGRESS_COMMAND_CONFLICT" | "TASK_PROGRESS_VERSION_CONFLICT" | "TASK_PROGRESS_PLAN_CHANGED" |
-    "TASK_PROGRESS_JOB_CLOSED") {
+    "TASK_PROGRESS_JOB_CLOSED" | "TASK_PROGRESS_JOB_NOT_LIVE") {
     super(code);
   }
 }
@@ -91,6 +92,9 @@ export class TaskProgressRepository {
       const credential = createHash("sha256").update(sessionId).digest("hex");
       const { rows: [actor] } = await $client.query<{ id: string | null }>("SELECT app.v2_work_plan_editor($1) AS id", [credential]);
       if (!actor?.id) throw new TaskProgressError("TASK_PROGRESS_EDITOR_REQUIRED");
+      // CH-2: progress is a site fact, so the job must be live. This is the first business lock (a share lock on the
+      // job row, which close and lifecycle changes take for update), and a retry on a job no longer live is refused too.
+      await requireLive(database, jobId);
       // Serialise with plan edits and quote saves on the same job, then check the job is this firm's.
       await $client.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE", [context.tenantId, jobId]);
       await requireJob($client, context.tenantId, jobId);
@@ -134,6 +138,16 @@ export class TaskProgressRepository {
       throw new TaskProgressError("TASK_PROGRESS_COMMAND_CONFLICT");
     }
     return progress;
+  }
+}
+
+async function requireLive(database: TenantTransaction, jobId: string) {
+  try {
+    await requireLiveJob(database, jobId);
+  } catch (error) {
+    if (error instanceof WatchdogError && error.code === "JOB_NOT_LIVE") throw new TaskProgressError("TASK_PROGRESS_JOB_NOT_LIVE");
+    if (error instanceof WatchdogError && error.code === "JOB_NOT_FOUND") throw new PracticeAccessError("NOT_FOUND");
+    throw error;
   }
 }
 

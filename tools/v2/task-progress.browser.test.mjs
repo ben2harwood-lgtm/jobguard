@@ -44,7 +44,29 @@ async function plannedJob(title) {
       exclusionReason: null, discountPercent: "0", taxTreatment: M1_QUOTE_POLICY.taxTreatment, rateProvenance: "entered",
       category: "Decorating", region: null }] });
   const plan = await workPlan.read(jobId, { version: "work-plan-query.v1" });
-  return { jobId, prepare: plan.tasks.find(task => task.key === "decorating-prepare"),
+  // CH-2: progress is a site fact, so the job is sent, accepted and switched live first (delivery runs in the test's context).
+  return { jobId, async goLive(context) {
+    const { parties } = workspace;
+    const sessionId = storageState.cookies.find(cookie => cookie.name === "jg_session").value;
+    const partyView = await parties.view({ sessionId }, jobId);
+    await parties.command({ sessionId }, jobId, { version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+      expectedJobRevision: partyView.jobRevision, expectedBindingId: null,
+      customer: { version: "customer.v1", type: "person", name: "Fictional Progress Customer",
+        email: "customer@jobguard-v2.invalid", phone: "+447700900042" }, customerRef: null,
+      site: { version: "site.v1", addressLines: ["45 Make-Believe Mews"], town: "Sampleford", postcode: "ZY1 0AA" },
+      savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+      payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false });
+    const { view } = await quote.preview(jobId, { version: "quote-preview-command.v1", recipient: "customer@jobguard-v2.invalid" });
+    await quote.issue(jobId, { version: "quote-send-command.v1", commandId: randomUUID(), documentId: view.documentId,
+      contentHash: view.contentHash, recipient: "customer@jobguard-v2.invalid" });
+    const delivered = await context.request.post(`${origin}/api/jobs/${jobId}/quotes/delivery/execute`, { headers: { origin },
+      data: { version: "quote-execute-command.v1", documentId: view.documentId, mode: "success" } });
+    assert.equal(delivered.status(), 200, `delivery runs: ${await delivered.text()}`);
+    await quote.accept(jobId, { version: "quote-acceptance-command.v1", commandId: randomUUID(), documentId: view.documentId,
+      documentVersion: view.documentVersion, documentHash: view.contentHash, statedCustomerName: "Fictional Progress Customer",
+      statedMethod: "verbal", acceptedAt: new Date().toISOString() });
+    await quote.activate(jobId, { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" });
+  }, prepare: plan.tasks.find(task => task.key === "decorating-prepare"),
     paint: plan.tasks.find(task => task.key === "decorating-paint") };
 }
 
@@ -63,6 +85,7 @@ for (const width of [360, 1280]) {
     const job = await plannedJob(`F1 hall ${width}`);
     const context = await v2Context(browser, storageState, width);
     try {
+      await job.goLive(context);
       const foreign = [];
       const page = await context.newPage();
       page.setDefaultNavigationTimeout(60_000); // a cold dev server compiles each page on first use
@@ -80,14 +103,27 @@ for (const width of [360, 1280]) {
 
       const [done] = await Promise.all([saved(), card.getByRole("button", { name: `Mark ${job.prepare.title} done` }).click()]);
       assert.equal(done.status(), 200, `Done saves: ${await done.text()}`);
-      await expect(prepareRow).toContainText("Done", { timeout: 30_000 });
+      // The status badge itself, not the permanent Done/Blocked/Changed buttons.
+      await expect(prepareRow.getByTestId("task-progress-status")).toHaveText("Done", { timeout: 30_000 });
 
       await card.getByRole("button", { name: `Mark ${job.paint.title} blocked` }).click();
       await paintRow.getByLabel("What is blocking it?").fill("Fictional paint not delivered");
       const [blocked] = await Promise.all([saved(), paintRow.getByRole("button", { name: "Save" }).click()]);
       assert.equal(blocked.status(), 200, `Blocked saves: ${await blocked.text()}`);
-      await expect(paintRow).toContainText("Blocked", { timeout: 30_000 });
+      await expect(paintRow.getByTestId("task-progress-status")).toHaveText("Blocked", { timeout: 30_000 });
       await expect(paintRow).toContainText("Fictional paint not delivered");
+
+      await card.getByRole("button", { name: `Mark ${job.prepare.title} changed` }).click();
+      await prepareRow.getByLabel("What changed?").fill("Fictional ceiling added to the prep");
+      const [changed] = await Promise.all([saved(), prepareRow.getByRole("button", { name: "Save" }).click()]);
+      assert.equal(changed.status(), 200, `Changed saves: ${await changed.text()}`);
+      await expect(prepareRow.getByTestId("task-progress-status")).toHaveText("Changed", { timeout: 30_000 });
+
+      // Saved, not just shown: a reload reads the same statuses back.
+      await page.reload();
+      await expect(rows).toHaveCount(2, { timeout: 30_000 });
+      await expect(prepareRow.getByTestId("task-progress-status")).toHaveText("Changed", { timeout: 30_000 });
+      await expect(paintRow.getByTestId("task-progress-status")).toHaveText("Blocked");
       await expect(card.getByRole("alert")).toHaveCount(0);
       if (process.env.V2_TEST_SCREENSHOTS) {
         await mkdir(process.env.V2_TEST_SCREENSHOTS, { recursive: true });
@@ -97,7 +133,8 @@ for (const width of [360, 1280]) {
 
       const { progress } = await workspace.taskProgress.read(job.jobId);
       assert.deepEqual(progress.map(row => [row.taskKey, row.version, row.kind, row.note]).sort(), [
-        ["decorating-paint", 1, "blocked", "Fictional paint not delivered"], ["decorating-prepare", 1, "done", ""]]);
+        ["decorating-paint", 1, "blocked", "Fictional paint not delivered"], ["decorating-prepare", 1, "done", ""],
+        ["decorating-prepare", 2, "changed", "Fictional ceiling added to the prep"]]);
       assert.ok(await page.locator("#main").evaluate(element => element.scrollWidth <= element.clientWidth));
       assert.deepEqual(foreign, []);
     } finally { await context.close(); }
