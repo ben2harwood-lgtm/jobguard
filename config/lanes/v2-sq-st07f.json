@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-sq-st07f": {
+      "branches": ["claude/project-thread-2k8989-sq07f"],
+      "note": "RED (AI capture) follow-up to SQ-ST-07 #1314 from its after-merge desktop review: customer details in a description no longer skip the materials-and-labour check, a small named part under twenty counts, a material said as its own row reads back to the labour, supplying a thing and fitting it are two parts of one price (the batch-0338-21 exception is removed), an inclusive 'labour and materials' price and a 'labour only' count are kept, the row checks assert each row, and the speed test parses a valid maximum-size draft. The part row stays open and the builder is asked; no figure is worked out.",
+      "allow": [
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/golden-run-record.ts",
+        "packages/ai/src/redteam/sq-st-07f-parts-followup.test.ts",
+        "packages/ai/src/redteam/stress/sq-st-07-materials-labour.test.ts",
+        "packages/ai/src/redteam/stress/sq-st-06-spoken-numbers.v1.json",
+        "packages/ai/src/redteam/rt-fix-21-speed.test.ts",
+        "packages/ai/src/redteam/sq-st/SQ-ST-07-cross-model.v1.json",
+        "docs/fixtures/ai/golden-run.v1.json"
+      ]
+    }
+  }
+}

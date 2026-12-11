@@ -55,6 +55,22 @@ describe("RT-FIX-21 speed at the input limit", () => {
       expect(bestOfThree(() => read("s", text))).toBeLessThan(1_000);
     }
   }, 30_000);
+
+  // #1314 desktop review (after merge) P3-7: "many part-priced lines" above passes the 100-row limit and is refused before
+  // the part scan runs. This draft stays inside the limit, so it must parse and the scan itself is timed.
+  it("SQ-ST-07: a valid 45-row part-priced draft parses and stays fast", () => {
+    const rooms = ["kitchen", "hall", "bathroom", "landing", "lounge", "utility", "porch", "garage", "study", "nursery", "cloakroom", "dining room", "en suite", "loft", "conservatory"]
+      .flatMap(room => ["front", "back", "side"].map(side => `${side} ${room}`));
+    const text = rooms.map(room => `Tile the ${room} splashback, labour £60 and materials £40.`).join(" ");
+    for (const read of [parseCaptureFixture, readSpokenJob]) {
+      expect(() => read("s", text)).not.toThrow();
+      expect(bestOfThree(() => read("s", text))).toBeLessThan(1_000);
+    }
+    // Every row was read (inside the 100-row limit) and no half was saved.
+    const record = parseCaptureFixture("s", text);
+    expect(record.lines.length).toBe(45);
+    expect(record.lines.every(line => line.unitPricePence.value === null)).toBe(true);
+  }, 30_000);
 });
 
 // SQ-ST-05 (#1315): "Fit door £100, hang on, £120, hang on, £120, …" at the limit. Both readers already take ~1 s on CI
