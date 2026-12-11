@@ -158,6 +158,10 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
     // The rounding remainder goes to the last stage with a share, so an agreed 0% stage never receives money.
     const last = planned.reduce((found, index, position) => weights[index]! > 0 ? position : found, planned.length - 1);
     const change = money(unallocated + delta).pence;
+    // PS-06 (desktop Codex P2 at 45f4d78c): a change of no money (a description-only revision, or an addition that
+    // only clears a carried shortfall) leaves every planned stage exactly as it is. Re-sharing the same total over the
+    // stages still planned would move rounding pennies from one stage to another.
+    if (change === 0) { unallocated = 0; return; }
     const target = money(current + change).pence;
     // Desktop Codex P1 at 297ca189: when every planned stage was agreed at nothing (a 0% completion after a 100%
     // deposit), a change has no agreed share to follow, so it is carried as unscheduled, never put on a 0% stage.

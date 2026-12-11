@@ -94,6 +94,28 @@ describe("K5A-2 frozen due stages", () => {
   const frozen = (index: number, minute: number, counted: string[], amountPence?: number) =>
     ({ index, at: t(minute), countedApprovalIds: counted, amountPence });
 
+  it("PS-06: a revision that changes no money moves no pennies between planned stages", () => {
+    // Desktop Codex P2 at 45f4d78c: four planned £25 stages get a 2p extra; after stage 0 is due, a description-only
+    // revision of that extra re-shared the remaining stages' pennies (25.01/25.00/25.01 for 25.01/25.01/25.00).
+    const extra = { kind: "extra" as const, variationId: "v", approvalId: "a1", pence: 2, at: t(1) };
+    const before = replayPaymentSchedule(10000, quarters, [extra, due(0, t(2))], t(5));
+    const revised = { ...extra, approvalId: "a2", at: t(3) };
+    const after = replayPaymentSchedule(10000, quarters, [extra, due(0, t(2)), revised], t(5));
+    expect(after.amounts).toEqual(before.amounts);
+    expect(after.amounts.reduce((total, pence) => total + pence, 0)).toBe(10002);
+    // A real change still moves money, and only by its own amount in total.
+    const grown = replayPaymentSchedule(10000, quarters, [extra, due(0, t(2)), { ...revised, pence: 5 }], t(5));
+    expect(grown.amounts[0]).toBe(before.amounts[0]);
+    expect(grown.amounts.reduce((total, pence) => total + pence, 0)).toBe(10005);
+    // An extra that only clears a carried shortfall changes nothing on the planned stages either.
+    const omission = { kind: "extra" as const, variationId: "o", approvalId: "o1", pence: -10000, at: t(3) };
+    const carried = replayPaymentSchedule(10000, quarters, [extra, due(0, t(2)), omission], t(5));
+    const cleared = replayPaymentSchedule(10000, quarters, [extra, due(0, t(2)), omission,
+      { kind: "extra" as const, variationId: "p", approvalId: "p1", pence: -carried.unscheduledExtras, at: t(4) }], t(5));
+    expect(cleared.amounts).toEqual(carried.amounts);
+    expect(cleared.unscheduledExtras).toBe(0);
+  });
+
   it("an omission larger than what is planned is offset by later additions and revisions", () => {
     const halves = quarters.slice(0, 2).map(stage => ({ ...stage, split: { kind: "percentage" as const, value: "50" } }));
     const rows = [frozen(0, 1, [], 5000)];
