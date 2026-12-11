@@ -13562,7 +13562,7 @@ test("Q133 review: a VAT registration changed after the checklist and before the
   const issue = q133Bare(account);
   const closeOut = app.closeOut;
   const { context } = await closeOut.access.job(draftJob);
-  await closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes());
+  await closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes(), issue);
   const counts = async () => [(await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n,
     (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_number")).rows[0].n];
   const before = await counts();
@@ -13590,7 +13590,7 @@ test("Q133 review: tries of one issue command at once give one answer row; diffe
   await q133Register(app);
   const closeOut = app.closeOut;
   const { context } = await closeOut.access.job(draftJob);
-  const check = (issue, answers) => closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, answers);
+  const check = (issue, answers) => closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, answers, issue);
   const rows = async issue => (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_vat_checklist WHERE issue_command_id = $1",
     [issue.commandId])).rows[0].n;
   const same = q133Bare(account);
@@ -13604,6 +13604,118 @@ test("Q133 review: tries of one issue command at once give one answer row; diffe
   // The later one sees the first one's answers: a conflict (or the gate's own plain refusal), never a duplicate row.
   assert.match(refused.code ?? "", /^VAT_/u, String(refused));
   assert.equal(await rows(split), 1);
+});
+
+// Codex round 3 on #1362.
+async function q133PartyTypes(jobId) {
+  const { rows: [binding] } = await admin.query(`SELECT b.customer_revision_id AS customer, b.paying_party_revision_id AS payer
+    FROM app.job_party_current pc JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id)
+    WHERE pc.job_id = $1`, [jobId]);
+  const set = async (revisionId, type) => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("UPDATE app.customer_revision SET payload = jsonb_set(payload, '{type}', to_jsonb($2::text)) WHERE id = $1", [revisionId, type]);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  return { binding, set };
+}
+
+test("Q133 round 3: a job whose saved customer or paying party isn't a person is refused by the gate and inside the issue", async () => {
+  const { app, draftJob, account, cookies, csrfToken } = await q74bChecked();
+  await q133Register(app);
+  const { binding, set } = await q133PartyTypes(draftJob);
+  assert.ok(binding?.customer && binding?.payer, "the job has saved parties");
+  const counts = async () => [(await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n,
+    (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_vat_checklist WHERE job_id = $1", [draftJob])).rows[0].n];
+  const before = await counts();
+  try {
+    // The builder answers "private", but the saved customer is a business: refused with the plain reason, nothing written.
+    await set(binding.customer, "business");
+    const refused = await request(q133Closeout(draftJob), { cookies, csrf: csrfToken,
+      body: { version: "v2-final-invoice.issue.v1", issue: q133Bare(account), checklist: q133Yes() } });
+    assert.equal(refused.status, 409);
+    const body = await refused.json();
+    assert.equal(body.code, "VAT_BUSINESS_CUSTOMER");
+    assert.match(body.reason, /reverse charge or CIS/u);
+    assert.deepEqual(await counts(), before);
+    await set(binding.customer, "person");
+    // The checklist passes, then the paying party is corrected to a landlord before the issue: refused inside the issue.
+    const issue = q133Bare(account);
+    const closeOut = app.closeOut;
+    const { context } = await closeOut.access.job(draftJob);
+    await closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes(), issue);
+    await set(binding.payer, "landlord_or_agent");
+    await assert.rejects(closeOut.lock.issueInvoice(draftJob, issue), /VAT_BUSINESS_CUSTOMER/u);
+    await assert.rejects(closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue, checklist: q133Yes() }),
+      { code: "VAT_BUSINESS_CUSTOMER" });
+    assert.deepEqual((await counts())[0], before[0], "no invoice issued to a business");
+  } finally {
+    await set(binding.customer, "person");
+    await set(binding.payer, "person");
+  }
+  // Back to a person, the same job issues.
+  await app.closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue: q133Bare(account), checklist: q133Yes() });
+  assert.equal((await counts())[0], before[0] + 1);
+});
+
+test("Q133 round 3: a malformed issue writes nothing, and a retried command can't change its recipient, date or account", async () => {
+  const { app, draftJob, account, cookies, csrfToken } = await q74bChecked();
+  await q133Register(app);
+  const effects = async () => [
+    (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_vat_checklist WHERE job_id = $1", [draftJob])).rows[0].n,
+    (await admin.query("SELECT count(*)::int n FROM app.audit_event WHERE subject_ref = $1 AND event_type = 'v2.vat_checklist.confirmed'", [draftJob])).rows[0].n,
+    (await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n];
+  const before = await effects();
+  for (const bad of [{ recipient: "someone@example.com" }, { issuedOn: "2026-02-30" }, { expectedSourceHash: "x" }, { invoiceKind: "credit" }, { extra: 1 }]) {
+    const response = await request(q133Closeout(draftJob), { cookies, csrf: csrfToken,
+      body: { version: "v2-final-invoice.issue.v1", issue: { ...q133Bare(account), ...bad }, checklist: q133Yes() } });
+    assert.equal(response.status, 400, JSON.stringify(bad));
+    assert.deepEqual(await effects(), before, `${JSON.stringify(bad)} wrote nothing`);
+  }
+  // A supplementary invoice isn't taken through the VAT check yet: refused with a reason, nothing written.
+  const supplementary = await request(q133Closeout(draftJob), { cookies, csrf: csrfToken,
+    body: { version: "v2-final-invoice.issue.v1", issue: { ...q133Bare(account), invoiceKind: "supplementary" }, checklist: q133Yes() } });
+  assert.equal((await supplementary.json()).code, "SUPPLEMENTARY_INVOICE_NOT_SUPPORTED");
+  assert.deepEqual(await effects(), before);
+  // The answers are kept for one exact command: the same id with another recipient or date is a conflict.
+  const closeOut = app.closeOut;
+  const { context } = await closeOut.access.job(draftJob);
+  const issue = q133Bare(account);
+  await closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes(), issue);
+  for (const changed of [{ recipient: "other@example.invalid" }, { issuedOn: "2026-01-02" }]) {
+    await assert.rejects(closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes(), { ...issue, ...changed }),
+      { code: "VAT_GATE_COMMAND_CONFLICT" }, JSON.stringify(changed));
+  }
+  await closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes(), issue);
+});
+
+test("Q150 round 3: the last number, 999999999, is issued; after it the run is used up and refuses, taking nothing", async () => {
+  const first = await q74bChecked();
+  await q133Register(first.app);
+  const second = await q74bChecked();
+  const run = await first.app.invoiceNumberRun.read();
+  const firm = (await admin.query("SELECT firm_key FROM app.v2_invoice_number_run WHERE prefix = $1", [run.prefix])).rows[0].firm_key;
+  const { rows: [saved] } = await admin.query("SELECT next_number, highest_issued FROM app.v2_invoice_number_run WHERE firm_key = $1", [firm]);
+  await admin.query("UPDATE app.v2_invoice_number_run SET next_number = 999999999, highest_issued = 999999998 WHERE firm_key = $1", [firm]);
+  try {
+    await first.app.closeOut.command(first.draftJob, { version: "v2-final-invoice.issue.v1", issue: q133Bare(first.account), checklist: q133Yes() });
+    const { rows: [issued] } = await admin.query("SELECT invoice_number FROM app.customer_invoice WHERE job_id = $1", [first.draftJob]);
+    assert.equal(issued.invoice_number, `${run.prefix}-999999999`);
+    const numbers = async () => (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_number WHERE firm_key = $1", [firm])).rows[0].n;
+    const taken = await numbers();
+    await assert.rejects(second.app.closeOut.command(second.draftJob, { version: "v2-final-invoice.issue.v1", issue: q133Bare(second.account),
+      checklist: q133Yes() }), { code: "INVOICE_NUMBER_RUN_EXHAUSTED" });
+    assert.equal(await numbers(), taken);
+    assert.equal((await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [second.draftJob])).rows[0].n, 0);
+    assert.deepEqual((await admin.query("SELECT next_number::text FROM app.v2_invoice_number_run WHERE firm_key = $1", [firm])).rows[0],
+      { next_number: "1000000000" });
+  } finally {
+    // Later tests issue for this firm: put its run back (the number issued above stays issued and unique).
+    await admin.query("UPDATE app.v2_invoice_number_run SET next_number = $2, highest_issued = $3 WHERE firm_key = $1",
+      [firm, saved.next_number, saved.highest_issued]);
+  }
 });
 
 test("Q150 review: a prefix another firm has issued numbers under stays theirs after they change it", async () => {
