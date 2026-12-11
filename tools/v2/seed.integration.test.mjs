@@ -13116,6 +13116,85 @@ test("Q74 terms event: the Final Check terms event is read by the firm that acce
   assert.deepEqual(fn, { prosecdef: true, owner: "jobguard_migration", runtime: false });
 });
 
+// Q154: a V2 owner answers a revealed Final Check item ("not done", "already included" and so on) or confirms it as
+// extra work through close-out, never through main's routes. Each answer is main's own record_final_check_disposition
+// or catch behind V2's owner and firm check.
+// Fixture: main's worker decides from the evidence whether a checked signal is revealed. This one takes the signal
+// that the completed check classified and records the worker's verdict as a reveal (administrator, local database
+// only), so the answer path is what is tested, not the detector.
+async function q154Revealed() {
+  const checked = await q74bChecked();
+  assert.equal(checked.view.checkStatus, "completed");
+  const { rows: [proof] } = await admin.query(`SELECT run_id, signal_id, lock_id, signal_revision FROM app.final_check_reveal_proof
+    WHERE job_id = $1 ORDER BY first_available_at, signal_id LIMIT 1`, [checked.draftJob]);
+  assert.ok(proof, "the completed check classified a signal on this job");
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("UPDATE app.shadow_signal_classification SET outcome = 'reveal' WHERE job_id = $1 AND run_id = $2 AND signal_id = $3",
+      [checked.draftJob, proof.run_id, proof.signal_id]);
+    await client.query("UPDATE app.shadow_commercial_signal SET state = 'revealed', outcome = NULL WHERE job_id = $1 AND id = $2",
+      [checked.draftJob, proof.signal_id]);
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  const answer = (overrides = {}) => ({ version: "final-check.disposition.v1", commandId: randomUUID(), lockId: proof.lock_id,
+    runId: proof.run_id, signalId: proof.signal_id, expectedSignalRevision: proof.signal_revision, answer: "not_completed",
+    referenceId: null, ...overrides });
+  const extra = () => ({ version: "final-check.catch.v1", commandId: randomUUID(), lockId: proof.lock_id, runId: proof.run_id,
+    signalId: proof.signal_id, expectedSignalRevision: proof.signal_revision });
+  const answers = async () => (await admin.query(`SELECT d.disposition, s.state, s.revision FROM app.shadow_signal_disposition d
+    JOIN app.shadow_commercial_signal s ON s.tenant_id = d.tenant_id AND s.job_id = d.job_id AND s.id = d.signal_id
+    WHERE d.job_id = $1 AND d.signal_id = $2`, [checked.draftJob, proof.signal_id])).rows;
+  return { ...checked, proof, answer, extra, answers };
+}
+
+test("Q154 done when: a V2 owner answers a revealed Final Check item through close-out, on that job only, and a replay changes nothing", async () => {
+  const { app, draftJob, proof, answer, answers } = await q154Revealed();
+  const shown = await app.closeOut.finalCheck(draftJob);
+  assert.deepEqual(shown.items.map(item => item.signalId), [proof.signal_id], "the owner sees the revealed item");
+  const body = answer();
+  const first = await app.closeOut.command(draftJob, body);
+  assert.deepEqual((await answers()).map(row => row.disposition), ["not_completed"]);
+  assert.deepEqual(await app.closeOut.command(draftJob, body), first, "the same command replays its saved result");
+  assert.equal((await answers()).length, 1, "a replay writes nothing");
+  await assert.rejects(app.closeOut.command(draftJob, { ...body, answer: "not_chargeable" }), { code: "IDEMPOTENCY_CONFLICT" });
+  // A new answer to the item that was just answered names a revision that has moved on: refused, nothing written.
+  const builder = await signIn("builder");
+  const again = await request(`/api/jobs/${draftJob}/close-out/account`, { cookies: builder.cookies, csrf: builder.csrfToken,
+    body: answer({ answer: "not_chargeable" }) });
+  assert.equal(again.status, 409, "a stale signal revision is a conflict");
+  assert.deepEqual((await answers()).map(row => row.disposition), ["not_completed"]);
+  const after = await app.closeOut.finalCheck(draftJob);
+  assert.equal(after.items.find(item => item.signalId === proof.signal_id)?.disposition, "not_completed");
+});
+
+test("Q154 firm B, crew and a stale revision are refused on the close-out route, and nothing is written", async () => {
+  const { app, draftJob, sessionId, proof, answer, extra, answers } = await q154Revealed();
+  const path = `/api/jobs/${draftJob}/close-out/account`;
+  const before = { effects: await effectCounts(), answers: await answers() };
+  assert.deepEqual(before.answers, []);
+  const outsider = await signIn("second-builder");
+  for (const body of [answer(), extra()]) {
+    assert.equal((await request(path, { cookies: outsider.cookies, csrf: outsider.csrfToken, body })).status, 404, body.version);
+    await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).closeOut.command(draftJob, body),
+      { code: "NOT_FOUND" }, body.version);
+  }
+  assert.equal((await request(path, { cookies: outsider.cookies })).status, 404, "firm B can't read the job's close-out");
+  await assert.rejects(app.closeOut.command(draftJob, answer({ expectedSignalRevision: proof.signal_revision + 1 })), { code: "STALE_REVISION" });
+  // A linked member who isn't the owner (crew, finance) can't answer for the firm.
+  const credential = createHash("sha256").update(sessionId).digest("hex");
+  const { rows: [held] } = await admin.query(`SELECT identity_tenant_id AS tenant, membership_id AS member
+    FROM control_plane.identity_practice_credential WHERE token_digest = $1`, [credential]);
+  await admin.query("UPDATE app.membership SET role = 'finance' WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member]);
+  try {
+    await assert.rejects(app.closeOut.command(draftJob, answer()));
+  } finally {
+    await admin.query("UPDATE app.membership SET role = 'owner' WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member]);
+  }
+  assert.deepEqual({ effects: await effectCounts(), answers: await answers() }, before, "nothing written");
+});
+
 // V2-DF-11 (Q142, no migration): the accounts CSV export. Each firm's builder downloads only their own firm's issued
 // invoices, recorded payments (and reversals) and confirmed supplier bills, for the dates asked, formula-safe.
 async function df11Money(job, { invoiceDay, paidDay, billDay, creditDay, hostile }) {

@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q154": {
+      "branches": [
+        "claude/project-thread-dhtmmg-q154"
+      ],
+      "note": "Q154 (pre-pilot MUST, RED): a V2 owner answers a revealed Final Check item or confirms it as extra work through #1330's close-out route (final-check.disposition.v1, final-check.catch.v1), which runs main's own disposition and catch behind V2's owner and firm check. FINAL_CHECK_FORBIDDEN maps to 403 on that route. Real-Postgres seed tests: right job, replay, idempotency conflict, stale revision, firm B 404, non-owner refused, nothing written. No migration.",
+      "allow": [
+        "apps/api/src/workspace/v2-close-out.application.ts",
+        "apps/web/app/api/jobs/[id]/close-out/account/route.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
