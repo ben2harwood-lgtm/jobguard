@@ -153,8 +153,10 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2229_v2_final_check_photo_namespace.sql", import.meta.url), "utf8"));
   // V2-E8: tomorrow's crew lists, sent to the local catcher only (2230).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2230_v2_crew_day_list.sql", import.meta.url), "utf8"));
-  // V2-D4 crew-brief job-row lock (2233): a firm-checked FOR SHARE definer for brief generation.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2233_v2_job_share_lock.sql", import.meta.url), "utf8"));
+  // V2-DF-12 keeping and deleting job data (2238): deed answer, saved-words erasure, firm-locked in the same migration.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2238_v2_data_keeping.sql", import.meta.url), "utf8"));
+  // V2-D4 crew-brief job-row lock (2251): a firm-checked FOR SHARE definer for brief generation.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2251_v2_job_share_lock.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
