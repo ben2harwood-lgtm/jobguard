@@ -50,6 +50,24 @@ describe("XM-7: work priced only by reference to another price", () => {
     expect(before.asks.filter(value => !value.includes("Base units"))).toEqual([]);
   });
 
+  // #1367 after-merge desktop Codex (7636401406): "same price as" and a decimal amount still let an extra become the
+  // whole price.
+  it.each([
+    ["Skim the hall for £290. Dining room same price as the hall but with coving so add £80.", "£80"],
+    ["Skim the hall for £290. Dining room like the hall but £80.50 extra.", "£80.50"],
+    ["Skim the hall for two hundred and ninety pounds. Dining room the same cost as the hall, plus eighty quid for coving.", "eighty quid"],
+  ])("after merge: %s leaves the extra open", async (text, extra) => {
+    const proposal = await extractCaptureFixture("xm7-source", text, "xm7-after");
+    expect(proposal.lines.map(line => line.unitPricePence.value)).not.toContain(extra === "£80.50" ? 8050 : 8000);
+    expect(proposal.questions.some(item => item.question.value.includes(`Is “${extra}” extra on top of the other price`))).toBe(true);
+  });
+
+  it("after merge: included work is not an extra, so its price stays", async () => {
+    const proposal = await extractCaptureFixture("xm7-source", "Paint the lounge like the hall for £300, extra coat included.", "xm7-after");
+    expect(proposal.lines.map(line => line.unitPricePence.value)).toContain(30000);
+    expect(proposal.questions.some(item => item.question.value.includes("extra on top of the other price"))).toBe(false);
+  });
+
   it("opens a price said as an extra on top of another room's price", async () => {
     const { rows } = await read("Hall skim two hundred and ninety pounds. Lounge same as the hall. Dining room like the hall but with coving so add eighty quid. Stairwell double the hall.");
     const proposal = await extractCaptureFixture("xm7-source", "Hall skim two hundred and ninety pounds. Dining room like the hall but with coving so add eighty quid.", "xm7");

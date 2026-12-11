@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-xm7-after-merge": {
+      "branches": ["claude/h1-xm7-after-merge-1797110000"],
+      "note": "Spoken quote reader (money: opens a price, never sets one). Desktop Codex after-merge findings on #1367 XM-7: \"same price as the hall … add £80\" and \"like the hall but £80.50 extra\" let the extra become the room's whole price; \"£300, extra coat included\" wrongly opened a whole price. No migration.",
+      "test": "packages/ai/src/relative-price-rows.test.ts",
+      "allow": [
+        "config/lanes/v2-h1-xm7-after-merge.json",
+        "packages/ai/src/relative-price-rows.ts",
+        "packages/ai/src/relative-price-rows.test.ts",
+        "docs/fixtures/ai/golden-run.v1.json"
+      ]
+    }
+  }
+}

@@ -64,14 +64,19 @@ const names = (said: string) => said.toLowerCase().split(/[^\p{L}'’]+/u).filte
 
 // "Dining room like the hall but with coving so add eighty quid": the said amount is an extra on top of another
 // room's price, not the room's whole price.
-const likeOther = /\b(?:like|same\s+as)\s+the\s+\p{L}+/iu;
+// "same price as the hall", "the same cost as the hall" and "same labour rate as the hall" compare prices too (#1367
+// after-merge review).
+const likeOther = /\b(?:like|same\s+(?:(?:labour|labor)\s+)?(?:(?:price|cost|rate|money|charge|amount)\s+)?as)\s+the\s+\p{L}+/iu;
 const addBefore = /\b(?:add|adds|adding|plus|extra|another)\s+(?:an?\s+)?(?:extra\s+)?$/iu;
-const addAfter = /^[\s,]*(?:extra|more|on\s+top)\b/iu;
+// "£80 extra" is an extra; "£300, extra coat included" is a whole price that includes more work.
+const addAfter = /^[\s,]*(?:extra|more|on\s+top)\b(?![^,.;!?\n]*\b(?:included|inclusive|thrown\s+in|free|no\s+charge)\b)/iu;
 const priceSpanOf = (line: Line) => line.unitPricePence.provenance.kind === "extracted" ? line.unitPricePence.provenance.span as Span : null;
+// A sentence end, but not the point inside "£80.50".
+const stopAt = (text: string, i: number) => /[.;!?\n]/u.test(text[i]!) && !(text[i] === "." && /\d/u.test(text[i - 1] ?? "") && /\d/u.test(text[i + 1] ?? ""));
 function sentenceAround(text: string, at: number): [number, number] {
   let start = at, end = at;
-  while (start > 0 && at - start < 300 && !/[.;!?\n]/u.test(text[start - 1]!)) start--;
-  while (end < text.length && end - at < 300 && !/[.;!?\n]/u.test(text[end]!)) end++;
+  while (start > 0 && at - start < 300 && !stopAt(text, start - 1)) start--;
+  while (end < text.length && end - at < 300 && !stopAt(text, end)) end++;
   return [start, end];
 }
 
