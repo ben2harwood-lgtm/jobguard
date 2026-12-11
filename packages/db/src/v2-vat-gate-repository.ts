@@ -85,7 +85,8 @@ export class VatGateRepository {
   /**
    * The gate for one V2 invoice issue command. Refusals throw with a plain reason and write nothing; an allowed issue
    * stores the answers against the command first, so the issue that follows is always one whose answers are kept.
-   * The same command with the same answers replays; with other answers it conflicts.
+   * The same command with the same answers replays; with other answers it conflicts. Until the invoice is issued, a
+   * replay re-runs the gate against the current registration, so a change since the first try is never skipped.
    */
   async check(context: VerifiedTenantContext, sessionId: string, jobId: string, issueCommandId: string,
     finalAccountRevisionId: string, input: V2VatChecklist): Promise<{ vatNumber: string; registrationRevision: number }> {
@@ -104,10 +105,18 @@ export class VatGateRepository {
         FROM app.v2_invoice_vat_checklist WHERE issue_command_id = $1`, [issueCommandId]);
       if (prior) {
         if (prior.jobId !== jobId || canonical(prior.answers) !== canonical(answers)) throw new VatGateError("VAT_GATE_COMMAND_CONFLICT");
-        return { vatNumber: prior.vatNumber, registrationRevision: prior.registrationRevision };
+        // An issued invoice replays through main's command receipt, unchanged, whatever the registration says now.
+        const { rowCount: issued } = await client.query(`SELECT 1 FROM app.command_receipt WHERE tenant_id = $1 AND command_id = $2`,
+          [context.tenantId, issueCommandId]);
+        if (issued) return { vatNumber: prior.vatNumber, registrationRevision: prior.registrationRevision };
       }
+      // Not issued yet (first try, or a retry after a refused issue): the gate runs against the registration as it is now,
+      // so a builder who has since recorded "not VAT-registered" or a new number can't issue with the old answers.
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtext('v2_firm_vat_registration:' || app.current_firm_profile_key()))");
       const decision = v2VatGate(await current(client), answers, account);
       if (!decision.allowed) throw new VatGateError(decision.code, decision.reason);
+      // The gate passed again with the same answers, so the number shown is still the firm's number: keep the first row.
+      if (prior) return { vatNumber: prior.vatNumber, registrationRevision: prior.registrationRevision };
       await client.query(`INSERT INTO app.v2_invoice_vat_checklist (tenant_id, firm_key, job_id, issue_command_id,
         registration_revision, vat_number, answers, actor_membership_id)
         VALUES ($1, app.current_firm_profile_key(), $2, $3, $4, $5, $6, $7)`,

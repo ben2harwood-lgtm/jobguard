@@ -12732,7 +12732,7 @@ async function q74bChecked() {
 
 // Runs before any V2 invoice is issued in this file, while the builder's firm has no number run yet.
 test("Q150: with no invoice number run the final invoice is refused, writes nothing, and issues once the owner sets one", async () => {
-  const { app, draftJob, account, view } = await q74bChecked();
+  const { app, draftJob, account, view, cookies, csrfToken } = await q74bChecked();
   assert.equal(view.checkStatus, "completed");
   // Earlier tests can give firm A a run (q150Run) before they issue anything; this test needs firm A with none, so the
   // admin removes an unused run first. A run that has issued a number is never removed.
@@ -12753,8 +12753,30 @@ test("Q150: with no invoice number run the final invoice is refused, writes noth
   const written = async () => [(await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n,
     (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_number")).rows[0].n];
   assert.deepEqual(await written(), [0, 0]);
+  // The checklist was kept, but the issue was refused. If the builder now records "not VAT-registered", a retry of the
+  // same command runs the gate again against the registration as it is now, and is refused, writing nothing.
+  const kept = await app.vatRegistration.read();
+  await app.vatRegistration.record({ version: "v2-vat-registration.v1", commandId: randomUUID(), expectedRevision: kept.revision,
+    registered: false, vatNumber: null });
+  await assert.rejects(app.closeOut.command(draftJob, body), { code: "VAT_NOT_REGISTERED" });
+  assert.deepEqual(await written(), [0, 0]);
+  await app.vatRegistration.record({ version: "v2-vat-registration.v1", commandId: randomUUID(), expectedRevision: kept.revision + 1,
+    registered: true, vatNumber: Q133_VAT });
   const prefix = q150Prefix();
   await app.invoiceNumberRun.set(q150Set(prefix, 41));
+  // Main's older practice invoice issue (POST /customer-invoices) is refused on V2 even with Final Check done and the
+  // owner's credential: it has no VAT gate and would number from the run every firm shares. Nothing is written.
+  const shared = async () => (await admin.query("SELECT COALESCE(sum(next_number), 0)::text n FROM app.customer_invoice_sequence")).rows[0].n;
+  const sharedBefore = await shared();
+  const practice = await request(`/api/jobs/${draftJob}/customer-invoices`, { cookies, csrf: csrfToken, body: {
+    version: "practice-customer-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+    expectedSourceHash: account.sourceHash, recipient: "fictional@example.invalid", issuedOn: issue.issuedOn } });
+  const practiceBody = await practice.text();
+  assert.ok(practice.status >= 400 && practice.status < 500, `practice issue on V2: ${practice.status} ${practiceBody}`);
+  console.log("Q150 practice issue on V2:", practice.status, practiceBody);
+  assert.deepEqual(await written(), [0, 0]);
+  assert.equal(await shared(), sharedBefore, "the shared DEMO-CUST run is untouched");
+  assert.deepEqual(await app.invoiceNumberRun.read(), { prefix, nextNumber: 41, highestIssued: 0, revision: 1 });
   const issued = await app.closeOut.command(draftJob, body);
   assert.equal(issued.jobId, draftJob);
   assert.deepEqual((await q150Invoice(draftJob)).map(invoice => invoice.number), [`${prefix}-41`]);

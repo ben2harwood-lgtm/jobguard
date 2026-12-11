@@ -7,7 +7,9 @@
 --
 -- The final invoice switches to the run by re-installing 2201's V2 copy of app.issue_lock_bound_customer_invoice with
 -- one substitution: main's two DEMO-CUST sequence lines become app.v2_allocate_invoice_number. Nothing else in the
--- body changes (the Q74 parity test allows exactly this and 2201's predicate swap). Main's databases: a no-op.
+-- body changes (the Q74 parity test allows exactly this and 2201's predicate swap). Main's older practice invoice
+-- issue (app.issue_practice_customer_invoice, POST /customer-invoices) gets one added line on V2: it refuses with
+-- V2_INVOICE_GATE_REQUIRED, so no V2 invoice skips the VAT gate or takes a DEMO-CUST number. Main's databases: a no-op.
 --
 -- Practice-only limit: every V2 practice firm shares one backing tenant, and main's customer_invoice keeps
 -- UNIQUE(tenant_id, invoice_number). Prefixes are therefore unique across the practice tenant ("PREFIX_TAKEN"), and a
@@ -19,6 +21,8 @@ DECLARE
   body text;
   old_lines constant text := E'INSERT INTO app.customer_invoice_sequence(id,tenant_id,next_number) VALUES(gen_random_uuid(),p_tenant,2) ON CONFLICT(tenant_id) DO UPDATE SET next_number=app.customer_invoice_sequence.next_number+1 RETURNING next_number-1 INTO n;\n number:=''DEMO-CUST-''||lpad(n::text,6,''0'');';
   new_line constant text := 'number:=app.v2_allocate_invoice_number(p_tenant,''final'',invoice_id);';
+  practice_anchor constant text := E'THEN RAISE EXCEPTION ''tenant context mismatch'' USING ERRCODE=''42501''; END IF;';
+  practice_refusal constant text := E'\n IF current_database()=''jobguard_v2_local'' THEN RAISE EXCEPTION ''V2_INVOICE_GATE_REQUIRED'' USING ERRCODE=''42501''; END IF;';
 BEGIN
   -- Only the V2 bootstrap's administrator pass applies it, as 2201.
   IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
@@ -173,13 +177,23 @@ BEGIN
   -- The final invoice takes its number from the run: 2201's V2 body with only the sequence lines substituted.
   SELECT pg_get_functiondef('app.issue_lock_bound_customer_invoice(uuid,uuid,uuid,uuid,uuid,text,text,date,text)'::regprocedure)
     INTO body;
-  IF position(new_line IN body) > 0 THEN
-    RETURN; -- already switched: running 2213 twice changes nothing
+  IF position(new_line IN body) = 0 THEN -- already switched: running 2235 twice changes nothing
+    IF array_length(string_to_array(body, old_lines), 1) <> 2 THEN
+      RAISE EXCEPTION '2235: main''s invoice sequence lines must appear exactly once in the V2 issue routine';
+    END IF;
+    EXECUTE replace(body, old_lines, new_line);
   END IF;
-  IF array_length(string_to_array(body, old_lines), 1) <> 2 THEN
-    RAISE EXCEPTION '2213: main''s invoice sequence lines must appear exactly once in the V2 issue routine';
+
+  -- Main's older practice invoice issue (POST /customer-invoices) numbers from the tenant-wide DEMO-CUST run and has no
+  -- VAT gate. On V2 the only issue is the gated final invoice above, so this one refuses before it reads or writes.
+  SELECT pg_get_functiondef('app.issue_practice_customer_invoice(uuid,uuid,uuid,uuid,uuid,text,date)'::regprocedure)
+    INTO body;
+  IF position(practice_refusal IN body) = 0 THEN
+    IF array_length(string_to_array(body, practice_anchor), 1) <> 2 THEN
+      RAISE EXCEPTION '2235: the tenant check must appear exactly once in the V2 practice invoice routine';
+    END IF;
+    EXECUTE replace(body, practice_anchor, practice_anchor || practice_refusal);
   END IF;
-  EXECUTE replace(body, old_lines, new_line);
 END
 $v2$;
 COMMIT;
