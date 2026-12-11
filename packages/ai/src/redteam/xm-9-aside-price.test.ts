@@ -36,6 +36,7 @@ describe("XM-9 an amount said as an aside is never the work's price", () => {
 
   it.each([
     ["a price that includes something", "This time the front door, supply and fit, nine hundred and fifty pounds, and the letterplate is included in that."],
+    ["a price that includes something, said bare", "Kitchen tap ninety pounds, and the washers are included in the price."],
     ["material the customer already has", "Flat pack chest of drawers, she's got it already, forty quid to build."],
     ["a whole amount after an inaudible gap", "then replace the consumer unit [inaudible] eight hundred and fifty pounds, and three smoke alarms at forty five pounds each"],
     ["first fix as work to do", "First fix electrics in the extension, eight hundred and fifty pounds."],

@@ -5,6 +5,7 @@ import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, ro
 import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-price-recap.js";
 import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
 import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
+import { applyOptionPriceHolds, optionPriceHolds } from "./option-price-holds.js";
 import { applyAsidePriceHolds, asidePriceHolds } from "./aside-price-holds.js";
 import { conversationalOpenWork } from "./conversation-open-work.js";
 
@@ -2203,6 +2204,11 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("A supplier's price or uncharged material; confirm the price") } }));
   lines = supplierHeld.lines;
   questions.push(...supplierHeld.questions.map(value => question(value)));
+  // XM-4: prices for options the customer hasn't chosen between are never saved as fixed prices.
+  const optionHeld = applyOptionPriceHolds(optionPriceHolds(text, amounts), lines,
+    line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("One of several options not yet chosen; confirm the price") } }));
+  lines = optionHeld.lines;
+  questions.push(...optionHeld.questions.map(value => question(value)));
   // XM-9: an amount said as an aside (a bundle offer, work done or free, a base rate, a cut-off or included figure) stays open.
   const asideHeld = applyAsidePriceHolds(asidePriceHolds(text, amounts), lines,
     line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("An amount said as an aside; confirm the price") } }));

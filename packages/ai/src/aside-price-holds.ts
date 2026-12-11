@@ -33,8 +33,9 @@ const baseBefore = /\b(?:double|twice|triple|time\s+and\s+a\s+half)\s+(?:of\s+)?
 // Only a number broken by the gap: "three hundred and [inaudible] five pounds", not "consumer unit [inaudible] £850".
 const cutBefore = /\b(?:hundred|thousand|grand|and|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|\d+)\s*\[\s*(?:inaudible|unclear|crosstalk|indistinct)\s*\]\s*$/iu;
 // "…, but the flue's included in the boiler price", "and that's included in the kitchen price".
-// "…, and the letterplate is included in that" keeps the price: it is this price that includes it.
-const includedAfter = /^[^.!?]{0,40}\b(?:but|and|as)\s+(?:the|that|this|it)(?:['’]s|\s+is|\s+are|\s+was)?\b[^.!?]{0,30}\bincluded\s+in\s+(?:the|my|our|your)\s+(?:[\p{L}-]+\s+){0,2}(?:price|quote|cost|total|job)\b/iu;
+// Another named price: "…, and the letterplate is included in that" or "…, and the washers are included in the price"
+// keep the price, because it is this price that includes them.
+const includedAfter = /^[^.!?]{0,40}\b(?:but|and|as)\s+(?:the|that|this|it)(?:['’]s|\s+is|\s+are|\s+was)?\b[^.!?]{0,30}\bincluded\s+in\s+(?:the|my|our|your)\s+(?!(?:price|quote|cost|total|job)\b)(?:[\p{L}-]+\s+){1,2}(?:price|quote|cost|total|job)\b/iu;
 // "£260, that's the early bird price …, after that it goes up to three hundred".
 const supersededAfter = /^[^.!?]{0,80}\b(?:early[\s-]?bird|goes\s+up\s+to|going\s+up\s+to|rises\s+to)\b/iu;
 const cues = /\bif\s+(?:they|you|she|he|we)\b|\bthat\s+(?:was|were|came)\b|\bdone\b|\bearlier\b|\balready\b|\byesterday\b|\blast\s+week\b|\bon\s+the\s+house\b|\bfree\b|\bno\s+charge\b|\bdouble\b|\btwice\b|\btriple\b|\bhalf\b|\[|\bincluded\b|\bearly[\s-]?bird\b|\bup\s+to\b|\brises\b/iu;
