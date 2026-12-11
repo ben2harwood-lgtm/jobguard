@@ -38,12 +38,16 @@ export function MaterialCosts({ jobId, onSeeded }: { jobId: string; onSeeded: ()
   const reread = useRef<() => void>(() => undefined);
   const seededList = useRef(onSeeded);
   seededList.current = onSeeded;
+  // The seeded revision the buying list has read; undefined until the first read.
+  const seen = useRef<string | null | undefined>(undefined);
+  // Codex round 5 P2: once a seed is confirmed, a failed read never says the list is unchanged.
+  const [added, setAdded] = useState(false);
   useEffect(() => {
     // Codex round 3 P1: the Work page keeps this card mounted while the quote is accepted, cancelled or accepted again,
     // so it reads again on every job change and tab return. Only the newest read is shown, so a late answer for an
     // older state can't bring back a cancelled quote's costs.
     let current = true, generation = 0;
-    let seen: string | null | undefined;
+    seen.current = undefined;
     const read = () => {
       const mine = ++generation;
       const live = () => current && mine === generation;
@@ -54,8 +58,8 @@ export function MaterialCosts({ jobId, onSeeded }: { jobId: string; onSeeded: ()
         const view = await response.json() as MaterialCostView;
         if (!live()) return;
         // Codex round 4 P2: a seed made in another tab shows here on the next read, and the buying list reads again with it.
-        if (listOutOfDate(seen, view)) seededList.current();
-        seen = seededRevision(view);
+        if (listOutOfDate(seen.current, view)) seededList.current();
+        seen.current = seededRevision(view);
         setLoad({ status: "ready", view });
       }).catch(() => { if (live()) setLoad({ status: "failed" }); });
     };
@@ -80,7 +84,10 @@ export function MaterialCosts({ jobId, onSeeded }: { jobId: string; onSeeded: ()
         return;
       }
       pending.current = null;
-      // The authoritative read shows the seed and refreshes the buying list when it sees it.
+      setAdded(true);
+      // The buying list reads now, whatever happens to the costs read; the authoritative read then shows the seed.
+      seen.current = seededRevision(data);
+      seededList.current();
       reread.current();
     } catch {
       setProblem("Could not confirm the materials were added. Try again: nothing is added twice.");
@@ -88,8 +95,15 @@ export function MaterialCosts({ jobId, onSeeded }: { jobId: string; onSeeded: ()
   }
 
   if (load.status === "loading" || load.status === "hidden") return null;
-  if (load.status === "failed") return <div className="card-body" role="status"><Note tone="warning">Material costs could not load. Your materials list is unchanged.</Note></div>;
+  if (load.status === "failed") return <MaterialCostsFailed added={added} onRetry={() => reread.current()}/>;
   return <MaterialCostsPanel view={load.view} busy={busy} problem={problem} onSeed={() => void seed()}/>;
+}
+
+/** A failed read: after a confirmed seed it says the materials were added, and it can always read again. */
+export function MaterialCostsFailed({ added, onRetry }: { added: boolean; onRetry: () => void }) {
+  return <div className="card-body" role="status"><Note tone="warning">
+    {added ? "The materials were added, but their costs could not load." : "Material costs could not load. Your materials list is unchanged."}
+    <div><button type="button" className="btn small" onClick={onRetry}>Try again</button></div></Note></div>;
 }
 
 /** The accepted revision whose materials are on the buying list, or null when none are. */
@@ -120,6 +134,9 @@ export function MaterialCostsPanel({ view, busy, problem, onSeed }: { view: Mate
       <p>What these materials cost you, from your price book when the quote was made. Only you see this.</p>
       {view.costs.length ? <ul>{view.costs.map(cost => <li key={cost.quoteLineId}>
         {cost.name} · {cost.quantity}{cost.unit ? ` ${cost.unit}` : ""} at {pounds(cost.costPerUnit.pence)} = {pounds(cost.cost.pence)}
+        {/* Codex round 5 P1: a line not added because its item already had materials is said, never silently missing. */}
+        {cost.seededLineKey === null && <> · <em>not added to your buying list, because {cost.description} already had materials on it.
+          Check the list includes {cost.name}.</em></>}
       </li>)}</ul> : view.unknown.every(line => line.reason === "not_material")
         ? <p>No line on the accepted quote came from a material in your price book.</p>
         : <p>No material's cost could be told from your price book.</p>}
