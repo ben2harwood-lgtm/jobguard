@@ -19,15 +19,15 @@ const ALREADY = W(String.raw`already\s+(?:\p{L}+\s+){0,2}${PAST_VERB}|${PAST_VER
 /** "Tap's done" ("'s" right after the word, which W's look-behind can't see). */
 const OWN_DONE = /\p{L}['’]s\s+(?:all\s+|half\s+|been\s+)?done(?![\p{L}])(?!\s+(?:by|for|in|properly|right|before|once|when|first))/iu;
 /** Money already settled ("already invoiced", "they've settled up", "cash in hand", "not part of this"). */
-const TERMS = String.raw`(?!\s+(?:on|at|when|once|monthly|weekly|after|every|per|upon|in\s+stages|then|with|by))`;
+const TERMS = String.raw`(?!\s+(?:on\s+(?:completion|finish|the\s+day\s+we\s+finish)|at\s+the\s+end|when|once|monthly|weekly|after|every|per|upon|in\s+stages|then|with|by))`;
 const SETTLED = W(String.raw`(?:i|we)(?:['’]ve)?\s+(?:charged|invoiced|taken|been\s+paid)|invoiced${TERMS}|settled(?:\s+up)?${TERMS}|(?:been|they've|they\s+have|it's|that's)\s+paid|paid\s+(?:up|for\s+already)|that's\s+sorted|not\s+part\s+of\s+this(?:\s+(?:quote|job))?`);
 const WHEN_RE = W(WHEN), VERB_RE = W(String.raw`${PAST_VERB}|was|were`);
 const FUTURE = W(String.raw`will|['’]ll|going\s+to|gonna|tomorrow|next\s+(?:week|month|time|${WEEKDAY})|to\s+do|still\s+to|plan(?:ning)?\s+to|should\s+be|by\s+(?:${WEEKDAY}|the\s+end|next|then)|in\s+a\s+day`);
-/** Money already settled, said at the start of the words after the price or anywhere before it on a new-work row. */
-const MONEY_PAST = W(String.raw`already\s+(?:invoiced|charged|settled|paid)`);
 /** What may open the words after the price: the cue itself, never a new subject ("£600, the screed was done…"). */
-const TAIL_START = new RegExp(String.raw`^[\s,:–—-]*(?:(?:pounds?|quid)\b[\s,]*)?(?:already|done|last|yesterday|earlier|this\s+morning|the\s+other\s+day|in\s+${MONTH}|on\s+${WEEKDAY}|that\s+was|which\s+was|invoiced|charged|paid|settled|(?:i|we)(?:['’]ve)?\s+(?:already\s+)?(?:charged|invoiced|billed|took|been\s+paid)|they['’]ve\s+(?:already\s+)?paid)(?![\p{L}])`, "iu");
+const TAIL_START = new RegExp(String.raw`^[\s,:–—-]*(?:(?:pounds?|quid)\b[\s,]*)?(?:already|done|last|yesterday|earlier|this\s+morning|the\s+other\s+day|in\s+${MONTH}|on\s+${WEEKDAY}|that\s+was|which\s+was|(?:it|that|this)\s+(?:was|were)\s+(?:all\s+)?(?:done|${PAST_VERB})|(?:was|were|been)\s+(?:all\s+)?(?:done|${PAST_VERB})|did|which\s+(?:i|we)\s+did|took|finished|fitted|invoiced|charged|paid|settled|(?:i|we)(?:['’]ve)?\s+(?:already\s+)?(?:charged|invoiced|billed|took|been\s+paid)|they['’]ve\s+(?:already\s+)?paid)(?![\p{L}])`, "iu");
 const LEAD_PAST = new RegExp(String.raw`^[\s,:–—-]*(?:(?:i|we)\s+(?:already\s+)?)?${PAST_VERB}(?![\p{L}])`, "iu");
+const REDO = /^(?:repaint|retile|re-tile|redo|rehang|refit|reseal|rebed|renew|rewire)$/iu;
+const RELATIVE_PAST = /(?<![\p{L}])(?:that|which|who)\s+(?:was|were|had\s+been|we|i|they)(?![\p{L}])[^,]*[,\s]*$/iu;
 /** A job verb in its plain form opening the price's clause ("Tile the floor £600", "and fit new toilet £150"): new work. */
 const IMPERATIVE = /^(?:replace|fit|fix|supply|install|paint|repaint|hang|rehang|tile|retile|re-tile|lay|strip|skim|plaster|clean|unblock|repair|rebuild|seal|reseal|refit|rebed|bleed|change|remove|swap|renew|redo|sort|patch|service|rewire|decorate|take\s+out|put\s+in)$/iu;
 const STOP = /[.!?;\n]/u, WINDOW = 240;
@@ -56,14 +56,20 @@ export function saidAsPastWork(text: string, price: Span): boolean {
     if (i + found[0].length <= at) { if (i + found[0].length > from) { from = i + found[0].length; cutBy = /^[\s,:–—-]*$/u.test(sentence.slice(Math.max(0, i - 40), i).split(/[,:]|\b(?:and|then|so|now|also|plus|but)\b/iu).pop()!) ? found[0] : ""; } }
     else if (i >= after) to = Math.min(to, i);
   }
-  const lead = sentence.slice(from, at), rest = moneyAfter ? "" : sentence.slice(after, to);
-  // Words after the price count only when they open on the cue itself, and never when they speak of time to come.
-  // A row said in the past tense from its first word ("Took £40 cash for the call out already") keeps all of them.
-  const tail = (TAIL_START.test(rest) || LEAD_PAST.test(lead)) && !FUTURE.test(rest) ? rest : "", both = `${lead} £ ${tail}`;
+  const rest = moneyAfter ? "" : sentence.slice(after, to);
+  // A row that opens on a plain job verb is new work: a clause about what the thing it names went through before is
+  // background ("Redo the plastering that was skimmed last month, £600"), so that clause is left out of its lead.
+  let lead = sentence.slice(from, at);
+  if (IMPERATIVE.test(cutBy.trim())) lead = lead.replace(RELATIVE_PAST, " ");
+  // Words after the price count only when they open on the cue itself, never on a new subject ("£600, the screed was
+  // done yesterday"), and not when their first clause speaks of time to come ("I'll have it done by Tuesday"). A row
+  // said in the past tense from its first word ("Took £40 cash for the call out already") keeps all of them.
+  const firstClause = rest.replace(/^[\s,:–—-]+/u, "").split(/[,:–—]/u)[0] ?? "";
+  const tail = (TAIL_START.test(rest) || LEAD_PAST.test(lead)) && !FUTURE.test(firstClause) ? rest : "", both = `${lead} £ ${tail}`;
   if (FUTURE.test(lead)) return false;
-  // A row that opens on a plain job verb is new work: past talk beside it is background ("Tile the floor £600, the
-  // screed was done yesterday", "Redo the plastering that was skimmed last month"); only money already taken counts.
-  if (IMPERATIVE.test(cutBy.trim())) return MONEY_PAST.test(both) || SETTLED.test(tail);
+  // Work being done again ("Repaint the hall £300, it was painted badly last year") is new work: what happened to the
+  // thing before is background, so only "already" and money already taken count.
+  if (REDO.test(cutBy.trim())) return ALREADY.test(both) || SETTLED.test(both);
   // Said before the price, or around it ("Took £40 cash for the call out already", "that was £300 last week").
   return ALREADY.test(both) || OWN_DONE.test(both) || SETTLED.test(both) || (WHEN_RE.test(both) && VERB_RE.test(both));
 }

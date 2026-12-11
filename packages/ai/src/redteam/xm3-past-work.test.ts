@@ -25,6 +25,20 @@ describe("XM-3 past or already-charged work is asked, never saved", () => {
     ["Tap's done, £80.", "£80"],
     ["We put the tap in last week for £80.", "£80"],
     ["Tap £80, already invoiced.", "£80"],
+    // Re-check of the narrowing: a job-verb row's own past words still count.
+    ["Fit the tap £90, already done.", "£90"],
+    ["Fit the tap, done last week, £90.", "£90"],
+    ["Fit the tap £90, which I did yesterday.", "£90"],
+    ["Repair the gutter £120, did that yesterday.", "£120"],
+    ["Fix the leak, sixty quid, did it yesterday.", "sixty quid"],
+    ["Tile the floor £600, which we did last week.", "£600"],
+    ["Change the washer, done Monday, £20.", "£20"],
+    ["Replace the boiler £1,800, invoiced on Monday.", "£1,800"],
+    ["Fit the tap £90, settled at the time.", "£90"],
+    ["Fit the tap £90, charged last week.", "£90"],
+    ["The grouting £300 was done last week.", "£300"],
+    ["Callout £40, took it in cash yesterday.", "£40"],
+    ["Boiler service £90, done yesterday, will invoice.", "£90"],
   ])("%s", (text, said) => { expect(saidAsPastWork(text, at(text, said))).toBe(true); });
 
   it("opens the past row and keeps the new work's price in both readers", async () => {
@@ -55,6 +69,8 @@ describe("XM-3 past or already-charged work is asked, never saved", () => {
     ["Customer said last Tuesday they want the hall painted, £300.", "£300"],
     ["Fit the boiler £1,800, invoiced on completion.", "£1,800"],
     ["Fit the boiler £1,800, that's settled then.", "£1,800"],
+    ["Repaint the hall £300, it was painted badly last year.", "£300"],
+    ["Fit the tap £90, the old one was fitted in March.", "£90"],
   ])("leaves new work alone: %s", (text, said) => { expect(saidAsPastWork(text, at(text, said))).toBe(false); });
 
   it("stays linear on a long run-on note full of cues", async () => {
