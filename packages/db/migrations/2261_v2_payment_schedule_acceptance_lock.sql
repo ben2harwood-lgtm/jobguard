@@ -4,7 +4,8 @@
 -- longer accepted. Acceptance and its cancellation update the app.job row under its row lock; the runtime has no
 -- UPDATE grant on app.job, so it can't take a share lock itself.
 --
--- This insert trigger takes a share lock on the job row (as 2158's reply guard does) and then checks, in statements
+-- This AFTER INSERT row trigger (Codex: after the row's RLS check, so a write from another tenant or firm is still
+-- refused with 42501 first; a raise here still rolls the insert back) takes a share lock on the job row (as 2158's reply guard does) and then checks, in statements
 -- that see whatever committed while it waited, that the job is still accepted on a document of NEW.quote_revision_id
 -- with its acceptance row. Otherwise it raises SCHEDULE_ACCEPTANCE_CHANGED, which the repository maps to
 -- SCHEDULE_STALE, and nothing is written. A cancellation that starts after the share lock waits until the schedule
@@ -27,11 +28,11 @@ BEGIN
         AND q.quote_revision_id = NEW.quote_revision_id) THEN
       RAISE EXCEPTION 'SCHEDULE_ACCEPTANCE_CHANGED' USING ERRCODE = '40001';
     END IF;
-    RETURN NEW;
+    RETURN NULL;
   END $f$;
   REVOKE ALL ON FUNCTION app.v2_payment_schedule_acceptance_guard() FROM PUBLIC;
   DROP TRIGGER IF EXISTS v2_payment_schedule_acceptance_guard ON app.v2_payment_schedule;
-  CREATE TRIGGER v2_payment_schedule_acceptance_guard BEFORE INSERT ON app.v2_payment_schedule
+  CREATE TRIGGER v2_payment_schedule_acceptance_guard AFTER INSERT ON app.v2_payment_schedule
     FOR EACH ROW EXECUTE FUNCTION app.v2_payment_schedule_acceptance_guard();
 END
 $v2$;
