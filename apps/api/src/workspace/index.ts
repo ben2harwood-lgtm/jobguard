@@ -4,6 +4,7 @@ export * from "./measurement.application.js";
 export * from "./materials.application.js";
 // V2 b1a walk session record
 export * from "./walk.application.js";
+export * from "./material-cost.application.js";
 export * from "./crew-contact.application.js";
 export * from "./accounts-export.application.js";
 export * from "./crew-brief.application.js";

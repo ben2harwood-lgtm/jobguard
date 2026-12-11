@@ -157,6 +157,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2238_v2_data_keeping.sql", import.meta.url), "utf8"));
   // Q129 V2-DF-4 crew cost day-rate (2256; was 2204, then 2236), after 2027 crew contact; firm-locked in the same migration.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2256_v2_crew_cost_rate.sql", import.meta.url), "utf8"));
+  // Q130 V2-DF-5 accepted-quote material cost (2257; was 2205, then 2237), after 2095 price book and 2079 materials; firm-locked in the same migration.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2257_v2_material_cost.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
