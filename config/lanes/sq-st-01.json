@@ -5,8 +5,8 @@
       "branches": [
         "claude/sq-st-01-daeufy"
       ],
-      "note": "SQ-ST-01 (7 Dec spoken-quote stress test): a said total is a check against the rows, never an extra row. Also: a price that starts its own clause (an uncited row) is asked about, never crashing capture.",
-      "test": "pnpm --filter @jobguard/ai exec vitest run src/redteam/sq-st-01.test.ts src/redteam/uncited-rows.test.ts src/redteam/no-punctuation.test.ts src/redteam/corpus.test.ts src/golden-run-record.test.ts",
+      "note": "SQ-ST-01 (7 Dec spoken-quote stress test): a said total is a check against the rows, never an extra row. Also: a price that starts its own clause (an uncited row) is asked about, never crashing capture. Then Q144 DF-13 (RED, migration 2247, local V2 only): Ultimate's Record changed work form offers on-device dictation; the words said are kept as an ordinary browser_local_transcript capture_source linked to the extra by the firm-locked, insert-only app.v2_variation_capture. The extra stays a typed capture of its description and nothing is priced from the words.",
+      "test": "pnpm --filter @jobguard/api exec vitest run src/variation/variation.application.test.ts && pnpm --filter @jobguard/web exec vitest run app/ui/job-variations-said.test.ts",
       "allow": [
         "docs/fixtures/ai/golden-run.v1.json",
         "packages/ai/src/capture-fixture-parser.ts",
@@ -15,7 +15,20 @@
         "packages/ai/src/redteam/sq-st/SQ-ST-01-said-totals.v1.json",
         "packages/ai/src/capture.ts",
         "packages/ai/src/uncited-rows.ts",
-        "packages/ai/src/redteam/uncited-rows.test.ts"
+        "packages/ai/src/redteam/uncited-rows.test.ts",
+        "packages/db/migrations/2247_v2_variation_spoken_capture.sql",
+        "packages/db/migration-notes/2247_v2_variation_spoken_capture.md",
+        "packages/db/test/migration-proofs/2247_v2_variation_spoken_capture.proof.json",
+        "packages/db/test/purchase-order-audit.integration.test.ts",
+        "packages/db/src/variation-repository.ts",
+        "apps/api/src/variation/contracts.ts",
+        "apps/api/src/variation/variation.application.ts",
+        "apps/api/src/variation/variation.application.test.ts",
+        "apps/web/app/ui/job-variations.tsx",
+        "apps/web/app/ui/job-variations-said.test.ts",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/firm-lock/FL-Q144.checks.mjs"
       ]
     }
   }

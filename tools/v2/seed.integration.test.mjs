@@ -13236,3 +13236,113 @@ test("SX signed-out builder cannot reuse the old real or practice cookies", asyn
     record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
   });
 });
+
+// Q144 DF-13 (2247): the words said for an extra are an ordinary on-device capture source, linked to the extra by a
+// firm-locked, insert-only row. The extra stays a typed capture of its description; nothing is priced from the words.
+const q144Words = "Customer wants the fictional landing skirting done as well, about four metres, I'll price it after";
+const q144Acquisition = (humanEdited = false) => ({ contractVersion: "browser_local_dictation_v1", language: "en-GB",
+  processLocally: true, audioUploaded: false, audioStored: false, humanEdited });
+async function q144Extra() {
+  const { jobId, sessionId } = await pxLiveJob();
+  const { variation } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const propose = (fields = {}) => {
+    const proposalId = randomUUID();
+    return variation.command(jobId, { version: "variation-command.v1", action: "propose", proposalId, scopeItemId: randomUUID(),
+      existingScopeItemId: null, lineageParentScopeItemId: null, description: "Fictional landing skirting",
+      captureText: "Fictional landing skirting", price: null, ...fields }).then(view => ({ view, id: proposalId }));
+  };
+  return { jobId, sessionId, context, variation, propose };
+}
+
+test("Q144 a spoken extra keeps its words as an on-device source, shows them back, and leaves the extra typed and unpriced", async () => {
+  const x = await q144Extra();
+  const { view, id } = await x.propose({ spoken: { text: q144Words, acquisition: q144Acquisition(true) } });
+  const saved = view.variations.find(item => item.id === id);
+  assert.equal(saved.saidText, q144Words);
+  assert.equal(view.keepsSaidWords, true);
+  assert.equal(saved.currentRevisionId, null, "nothing is priced from the words");
+  const { rows: [row] } = await admin.query(`SELECT v.capture_kind, v.capture_text, s.kind, s.content_text, s.audio_byte_length,
+      s.sha256, s.acquisition_metadata FROM app.v2_variation_capture c JOIN app.variation v ON (v.tenant_id, v.id) = (c.tenant_id, c.variation_id)
+      JOIN app.capture_source s ON (s.tenant_id, s.id) = (c.tenant_id, c.source_id) WHERE c.variation_id = $1`, [id]);
+  assert.deepEqual({ ...row, acquisition_metadata: undefined }, { capture_kind: "text", capture_text: "Fictional landing skirting",
+    kind: "browser_local_transcript", content_text: q144Words, audio_byte_length: 0,
+    sha256: createHash("sha256").update(q144Words, "utf8").digest("hex"), acquisition_metadata: undefined });
+  assert.deepEqual(row.acquisition_metadata, q144Acquisition(true));
+  // A typed extra on the same job has no words and no link.
+  const typed = await x.propose();
+  assert.equal(typed.view.variations.find(item => item.id === typed.id).saidText, undefined);
+  assert.equal((await admin.query("SELECT 1 FROM app.v2_variation_capture WHERE variation_id = $1", [typed.id])).rowCount, 0);
+  // An exact retry is one extra; the same id with other words is a conflict, never a quiet replay.
+  const retryId = randomUUID(), retry = { proposalId: retryId, scopeItemId: randomUUID(), spoken: { text: q144Words, acquisition: q144Acquisition() } };
+  await x.propose(retry);
+  await x.propose(retry);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_variation_capture WHERE variation_id = $1", [retryId])).rows[0].n, 1);
+  await assert.rejects(x.propose({ ...retry, spoken: { text: `${q144Words}, and the hall`, acquisition: q144Acquisition() } }));
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_variation_capture WHERE variation_id = $1", [retryId])).rows[0].n, 1);
+  // Words longer than the cap are refused whole, not cut.
+  await assert.rejects(x.propose({ spoken: { text: "a".repeat(50_001), acquisition: q144Acquisition() } }), /INVALID_VARIATION_COMMAND/u);
+});
+
+test("Q144 spoken words are refused outside local V2 before anything is written", async () => {
+  const x = await q144Extra(), original = process.env.JOBGUARD_LOCAL_V2;
+  const before = (await admin.query("SELECT count(*)::int AS n FROM app.variation WHERE job_id = $1", [x.jobId])).rows[0].n;
+  try {
+    process.env.JOBGUARD_LOCAL_V2 = "0";
+    await assert.rejects(x.propose({ spoken: { text: q144Words, acquisition: q144Acquisition() } }), /INVALID_VARIATION_COMMAND/u);
+  } finally { process.env.JOBGUARD_LOCAL_V2 = original; }
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.variation WHERE job_id = $1", [x.jobId])).rows[0].n, before);
+});
+
+test("Q144 the link is firm-locked and insert-only; a source has one owner; the second firm sees neither link nor words", async () => {
+  const x = await q144Extra();
+  const { id } = await x.propose({ spoken: { text: q144Words, acquisition: q144Acquisition() } });
+  const { rows: [link] } = await admin.query("SELECT tenant_id, job_id, source_id FROM app.v2_variation_capture WHERE variation_id = $1", [id]);
+  // Positive control: firm A reads its own link and words.
+  await withTenant(runtime, x.context, async db => {
+    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_variation_capture WHERE variation_id = $1", [id])).rowCount, 1);
+    assert.equal((await db.$client.query("SELECT content_text FROM app.capture_source WHERE id = $1", [link.source_id])).rows[0].content_text, q144Words);
+  });
+  const second = await signIn("second-builder");
+  const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const scope of [second.realContext, secondContext]) await withTenant(runtime, scope, async db => {
+    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_variation_capture WHERE variation_id = $1", [id])).rowCount, 0);
+    assert.equal((await db.$client.query("SELECT 1 FROM app.capture_source WHERE id = $1", [link.source_id])).rowCount, 0);
+  });
+  await json(await request(`/api/jobs/${x.jobId}/variations`, { cookies: second.cookies }), 404);
+  // Insert-only for runtime.
+  for (const sql of ["UPDATE app.v2_variation_capture SET created_at = created_at WHERE variation_id = $1",
+    "DELETE FROM app.v2_variation_capture WHERE variation_id = $1"])
+    await assert.rejects(withTenant(runtime, x.context, db => db.$client.query(sql, [id])), { code: "42501" });
+  const { rows: [catalog] } = await admin.query(`SELECT c.relrowsecurity, c.relforcerowsecurity FROM pg_class c WHERE c.oid = 'app.v2_variation_capture'::regclass`);
+  assert.deepEqual(catalog, { relrowsecurity: true, relforcerowsecurity: true });
+  // One owner: a second extra can't take the same source, and a typed (non-spoken) source can't be linked.
+  const other = await x.propose();
+  await assert.rejects(withTenant(runtime, x.context, db => db.$client.query(`INSERT INTO app.v2_variation_capture(tenant_id, job_id, variation_id, source_id)
+    VALUES ($1, $2, $3, $4)`, [link.tenant_id, x.jobId, other.id, link.source_id])), { code: "23505" });
+  const typedSource = randomUUID();
+  await withTenant(runtime, x.context, db => db.$client.query(`INSERT INTO app.capture_source(id, tenant_id, kind, content_bytes, content_text, sha256, audio_byte_length)
+    VALUES ($1, $2, 'text', $3, 'typed', $4, 0)`, [typedSource, link.tenant_id, Buffer.from("typed"), createHash("sha256").update("typed").digest("hex")]))
+    .then(() => assert.rejects(withTenant(runtime, x.context, db => db.$client.query(`INSERT INTO app.v2_variation_capture(tenant_id, job_id, variation_id, source_id)
+      VALUES ($1, $2, $3, $4)`, [link.tenant_id, x.jobId, other.id, typedSource])), { code: "23514", message: "V2_VARIATION_CAPTURE_KIND" }));
+  // A spoken source a quote proposal already claims can't be linked, and a linked source can't become a quote's source.
+  // Both checks run as the firm's own runtime session, as the app would.
+  const quoteSource = randomUUID(), quoteWords = "Fictional quote words said on the device";
+  await admin.query(`INSERT INTO app.capture_source(id, tenant_id, kind, content_bytes, content_text, sha256, acquisition_metadata, audio_byte_length)
+    VALUES ($1, $2, 'browser_local_transcript', $3, $4, $5, $6, 0)`, [quoteSource, link.tenant_id, Buffer.from(quoteWords),
+    quoteWords, createHash("sha256").update(quoteWords).digest("hex"), q144Acquisition()]);
+  const claimProposal = (sourceId, proposalId = randomUUID()) => `INSERT INTO app.job_record_proposal(id, tenant_id, capture_id, job_id, source_id,
+    source_version, source_sha256, prompt_version, schema_version, model, proposal)
+    VALUES ('${proposalId}', '${link.tenant_id}', '${proposalId}', '${x.jobId}', '${sourceId}', 1, repeat('a', 64), 'p', 's', 'm', '{}'::jsonb)`;
+  await admin.query(claimProposal(quoteSource));
+  await assert.rejects(withTenant(runtime, x.context, db => db.$client.query(`INSERT INTO app.v2_variation_capture(tenant_id, job_id, variation_id, source_id)
+    VALUES ($1, $2, $3, $4)`, [link.tenant_id, x.jobId, other.id, quoteSource])), { message: "V2_CAPTURE_SOURCE_CLAIMED" });
+  await assert.rejects(withTenant(runtime, x.context, db => db.$client.query(claimProposal(link.source_id))),
+    { message: "V2_CAPTURE_SOURCE_CLAIMED" });
+  // Rerunning 2247 changes nothing.
+  const before = (await admin.query("SELECT count(*)::int AS n FROM app.v2_variation_capture")).rows[0].n;
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2247_v2_variation_spoken_capture.sql", import.meta.url), "utf8"));
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_variation_capture")).rows[0].n, before);
+  await withTenant(runtime, x.context, async db =>
+    assert.equal((await db.$client.query("SELECT content_text FROM app.capture_source WHERE id = $1", [link.source_id])).rows[0].content_text, q144Words));
+});
