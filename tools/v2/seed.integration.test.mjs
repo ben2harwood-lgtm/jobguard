@@ -11818,7 +11818,12 @@ async function ps05TwoDaysJob(kinds) {
     to_char((d::timestamp AT TIME ZONE 'Europe/London') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS due
     FROM (SELECT (clock_timestamp() AT TIME ZONE 'Europe/London')::date - 1 AS d) yesterday`);
   const view = await fixture.app.paymentSchedule.read(fixture.draftJob);
-  await fixture.app.paymentSchedule.set(fixture.draftJob, k5Command(view, kinds.map(kind => ({ kind: "date", date: day[kind] }))));
+  const command = k5Command(view, []);
+  // Three stages split 30/40/30, as k5Command does; four split 25 each.
+  const splits = kinds.length === 4 ? ["25", "25", "25", "25"] : ["30", "40", "30"];
+  await fixture.app.paymentSchedule.set(fixture.draftJob, { ...command, stages: kinds.map((kind, index) => ({
+    label: `Fictional stage ${index + 1}`, split: { kind: "percentage", value: splits[index] },
+    trigger: { kind: "date", date: day[kind] } })) });
   // Only the test administrator moves the schedule start back a day before yesterday's midnight.
   await admin.query(`UPDATE app.v2_payment_schedule SET recorded_at = $2::timestamptz - interval '1 day' WHERE job_id=$1`,
     [fixture.draftJob, day.due]);
