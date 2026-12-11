@@ -153,6 +153,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2229_v2_final_check_photo_namespace.sql", import.meta.url), "utf8"));
   // V2-E8: tomorrow's crew lists, sent to the local catcher only (2230).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2230_v2_crew_day_list.sql", import.meta.url), "utf8"));
+  // V2-DF-12 keeping and deleting job data (2238): deed answer, saved-words erasure, firm-locked in the same migration.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2238_v2_data_keeping.sql", import.meta.url), "utf8"));
   // V2-G2 handover pack versions (2239), after the snag register it reads.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2239_v2_handover_version.sql", import.meta.url), "utf8"));
   // V2-G3 handover release by link and acknowledgement (2240), after 2239.

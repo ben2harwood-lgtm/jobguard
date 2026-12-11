@@ -76,6 +76,8 @@ beforeAll(async () => {
         "_v2_open_fact_spoken_quote.sql",
         // V2-E6 apply and tell, provisioned by the V2 bootstrap.
         "_v2_swap_tell.sql",
+        // V2-DF-12 keeping and deleting job data, provisioned by the V2 bootstrap.
+        "_v2_data_keeping.sql",
         // V2-G2 handover versions and V2-G3 release.
         "_v2_handover_version.sql", "_v2_handover_release.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
@@ -120,6 +122,8 @@ beforeAll(async () => {
   // V2-DF-7: the set-aside table stays absent outside the V2 database.
   expect((await admin.query("SELECT to_regclass('app.v2_spoken_question_dismissal') AS dismissal")).rows[0].dismissal).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_swap_tell') AS swap")).rows[0].swap).toBeNull();
+  // V2-DF-12: the keeping tables stay absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_job_keeping') AS keeping, to_regclass('app.v2_saved_words_erasure') AS erasure")).rows[0]).toEqual({ keeping: null, erasure: null });
 }, 60000);
 afterAll(async () => {
   await closeTestPools(runtime, admin); await postgres?.stop();

@@ -20,6 +20,8 @@ import { AccountsExportRepository } from "../../packages/db/dist/index.js";
 import { SiteAttendanceRepository } from "../../packages/db/dist/index.js";
 // V2-SQ-E
 import { FirmProfileRepository, QuoteDeliveryRepository, QuoteDocumentRepository } from "../../packages/db/dist/index.js";
+// V2-DF-12
+import { SPOKEN_NOTES_LINE, quotePdfText } from "../../packages/core/dist/index.js";
 // V2-E7 reminders.
 import { FactReminderRepository } from "../../packages/db/dist/index.js";
 import { daysBefore, londonEight } from "../../packages/db/dist/v2-fact-reminder-policy.js";
@@ -412,14 +414,17 @@ const uuidPattern = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const customTaskKey = "custom-scope-item";
 
 async function draftForPlan(categories = ["Tiling", "Decorating", "Joinery", "Metalwork"],
-  descriptions = ["Tile the kitchen", "Decorate the hall", "Fit a shelf", "Repair a rail"], localPart = "builder") {
+  descriptions = ["Tile the kitchen", "Decorate the hall", "Fit a shelf", "Repair a rail"], localPart = "builder", spoken = false) {
   const { sessionId, realContext } = await signIn(localPart);
   const { capture, quote, workPlan } = createWorkspaceApplication({ pool: runtime, sessionId });
   const saved = await capture.create({
     contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
     fixtureId: "v2-c2-draft-editing",
-    source: { kind: "text", text: ["JOB: Plan a fictional renovation",
-      ...descriptions.map(description => `ITEM: ${description} | QTY: 1 | UNIT: item | RATE: £95.00`)].join("\n") },
+    // V2-DF-12: spoken, the same words arrive as an on-device transcript.
+    source: { kind: spoken ? "browser_local_transcript" : "text", text: ["JOB: Plan a fictional renovation",
+      ...descriptions.map(description => `ITEM: ${description} | QTY: 1 | UNIT: item | RATE: £95.00`)].join("\n"),
+      ...(spoken ? { acquisition: { contractVersion: "browser_local_dictation_v1", language: "en-GB", processLocally: true,
+        audioUploaded: false, audioStored: false, humanEdited: false } } : {}) },
   });
   const draftJob = saved.jobId;
   const review = await capture.save(draftJob, {
@@ -7069,6 +7074,194 @@ test("E6: another firm can't apply or replay a swap on this firm's job", async (
   assert.equal((await e6Counts(ours.jobId)).swaps, before.swaps + 1);
 });
 
+// V2-DF-12 (Q143, migration 2238): a job's records and saved spoken words are kept 6 years after it ends, 12 for a
+// deed. The builder answers the deed question, can download everything held about the job, and can erase the saved
+// words only once that time is over. A quote made from spoken notes says the recording isn't kept.
+async function df12Preview(draftJob, sessionId) {
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const party = await app.parties.view({ sessionId }, draftJob);
+  await app.parties.command({ sessionId }, draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: party.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Keeping Customer",
+      email: "customer@jobguard-v2.invalid", phone: "+447700900044" }, customerRef: null,
+    site: { version: "site.v1", addressLines: ["14 Fictional Lane"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { view: { documentId } } = await app.quote.preview(draftJob, {
+    version: "quote-preview-command.v1", recipient: "customer@jobguard-v2.invalid" });
+  return quoteDocumentV1.parse((await admin.query("SELECT snapshot FROM app.quote_document_version WHERE id = $1", [documentId])).rows[0].snapshot);
+}
+const df12Command = (action, fields = {}) => ({ version: "v2-data-keeping-command.v1", action, commandId: randomUUID(), ...fields });
+const df12Events = async (job, type) => (await admin.query(`SELECT payload FROM app.audit_event
+  WHERE subject_type = 'job' AND subject_ref = $1 AND event_type = $2 ORDER BY sequence`, [job, type])).rows;
+// Moves the job's work events back by the given interval, as if the job had ended that long ago.
+async function df12Backdate(job, interval) {
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SET LOCAL session_replication_role = replica");
+    await admin.query(`UPDATE app.job_work_state_event SET recorded_at = recorded_at - $2::interval, fact_at = fact_at - $2::interval
+      WHERE job_id = $1`, [job, interval]);
+    await admin.query("COMMIT");
+  } catch (error) { await admin.query("ROLLBACK"); throw error; }
+}
+
+test("V2-DF-12: a quote made from spoken notes says the recording isn't kept; a typed one doesn't", async () => {
+  const spoken = await draftForPlan(undefined, undefined, "builder", true);
+  const document = await df12Preview(spoken.draftJob, spoken.sessionId);
+  assert.equal(document.spokenNotes, true);
+  assert.ok(quotePdfText(document).includes(SPOKEN_NOTES_LINE));
+  const typed = await draftForPlan();
+  const plain = await df12Preview(typed.draftJob, typed.sessionId);
+  assert.equal(plain.spokenNotes, undefined);
+  assert.ok(!quotePdfText(plain).includes(SPOKEN_NOTES_LINE));
+});
+
+test("V2-DF-12: the deed answer sets the keep period, and saved words are erased only once it is over", async () => {
+  const { draftJob: job } = await draftForPlan(undefined, undefined, "builder", true);
+  const owner = await signIn("builder");
+  const { dataKeeping } = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId });
+  const said = (await admin.query(`SELECT s.id, s.content_text, s.sha256 FROM app.job_record_proposal p
+    JOIN app.capture_source s ON (s.tenant_id, s.id) = (p.tenant_id, p.source_id) WHERE p.job_id = $1`, [job])).rows[0];
+  assert.match(said.content_text, /Tile the kitchen/u);
+  const first = await dataKeeping.status(job);
+  assert.equal(first.version, "v2-data-keeping.v1");
+  assert.deepEqual([first.contractForm, first.contractFormChosen, first.endedOn, first.keepUntil, first.periodOver],
+    ["simple", false, null, null, false]);
+  assert.deepEqual(first.savedWords, { sources: 1, erased: 0, erasedAt: null });
+  assert.equal(first.backupKeepDays, 35);
+  assert.deepEqual(first.subProcessors.filter(item => item.inUse).map(item => item.name), ["Cloudflare"]);
+
+  // The deed answer: an exact retry replays; the same id with another answer is a conflict.
+  const deed = df12Command("set_contract_form", { contractForm: "deed" });
+  const saved = await dataKeeping.command(job, deed);
+  assert.equal(saved.contractForm, "deed");
+  assert.deepEqual(await dataKeeping.command(job, deed), saved);
+  await assert.rejects(dataKeeping.command(job, { ...deed, contractForm: "simple" }), { code: "KEEPING_COMMAND_CONFLICT" });
+  await assert.rejects(dataKeeping.command(job, { ...deed, action: "erase_saved_words", contractForm: undefined }), error =>
+    ["KEEPING_COMMAND_CONFLICT", "KEEPING_INVALID_COMMAND"].includes(error.code));
+  assert.deepEqual([(await dataKeeping.status(job)).contractForm, (await dataKeeping.status(job)).contractFormChosen], ["deed", true]);
+
+  // Nothing can be erased while the job is open. A normal finish on site ends it (no close needed); resuming
+  // the work makes it open again.
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_JOB_NOT_ENDED" });
+  await plantWorkEvent(job, "finished_on_site");
+  assert.ok((await dataKeeping.status(job)).endedOn);
+  await plantWorkEvent(job, "resumed");
+  assert.equal((await dataKeeping.status(job)).endedOn, null);
+  // A cancelled finish (new site work after finishing) restarts the job too.
+  await plantWorkEvent(job, "finished_on_site");
+  const finished = (await admin.query(`SELECT id FROM app.job_work_state_event WHERE job_id = $1 AND kind = 'finished_on_site'
+    ORDER BY sequence DESC LIMIT 1`, [job])).rows[0].id;
+  await plantWorkEvent(job, "finished_cancelled", finished);
+  assert.equal((await dataKeeping.status(job)).endedOn, null);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_JOB_NOT_ENDED" });
+  await plantWorkEvent(job, "finished_on_site");
+  const ended = await dataKeeping.status(job);
+  const today = (await admin.query("SELECT ((clock_timestamp() AT TIME ZONE 'Europe/London')::date)::text AS d")).rows[0].d;
+  assert.equal(ended.endedOn, today);
+  assert.equal(ended.keepUntil, `${Number(today.slice(0, 4)) + 12}${today.slice(4)}`.replace(/-02-29$/u, "-02-28"));
+  assert.equal(ended.periodOver, false);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_PERIOD_NOT_OVER" });
+  // Once the job has ended a deed can't be shortened: the app refuses, and a "simple" row written straight to the
+  // database is outweighed by the deed answer.
+  await assert.rejects(dataKeeping.command(job, df12Command("set_contract_form", { contractForm: "simple" })), { code: "KEEPING_DEED_LOCKED" });
+  await admin.query(`INSERT INTO app.v2_job_keeping (tenant_id, job_id, command_id, request_digest, contract_form, actor_membership_id)
+    SELECT tenant_id, id, $2, repeat('b', 64), 'simple', $2 FROM app.job WHERE id = $1`, [job, randomUUID()]);
+  assert.equal((await dataKeeping.status(job)).contractForm, "deed");
+  // Nor through a reopen: resume, answer "simple", finish again, and the deed still counts.
+  await plantWorkEvent(job, "resumed");
+  await assert.rejects(dataKeeping.command(job, df12Command("set_contract_form", { contractForm: "simple" })), { code: "KEEPING_DEED_LOCKED" });
+  await admin.query(`INSERT INTO app.v2_job_keeping (tenant_id, job_id, command_id, request_digest, contract_form, actor_membership_id)
+    SELECT tenant_id, id, $2, repeat('c', 64), 'simple', $2 FROM app.job WHERE id = $1`, [job, randomUUID()]);
+  await plantWorkEvent(job, "finished_on_site");
+  assert.equal((await dataKeeping.status(job)).contractForm, "deed");
+  // The database refuses too, whatever the caller writes for the dates, and capture_source stays immutable.
+  await assert.rejects(admin.query(`INSERT INTO app.v2_saved_words_erasure (tenant_id, job_id, source_id, command_id, request_digest,
+    actor_membership_id, job_ended_at, contract_form, keep_until)
+    SELECT tenant_id, id, $2, $3, repeat('a', 64), $3, 'epoch', 'simple', 'epoch' FROM app.job WHERE id = $1`,
+    [job, said.id, randomUUID()]), /KEEPING_PERIOD_NOT_OVER/u);
+  await assert.rejects(admin.query("UPDATE app.capture_source SET content_text = '', content_bytes = ''::bytea WHERE id = $1", [said.id]),
+    /immutable/u);
+  // Naming the source in the erase setting is not enough: only the erase routine's own role may blank it.
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SELECT set_config('app.v2_erasing_source', tenant_id::text || ':' || id::text, true) FROM app.capture_source WHERE id = $1",
+      [said.id]);
+    await assert.rejects(admin.query("UPDATE app.capture_source SET content_text = '', content_bytes = ''::bytea WHERE id = $1", [said.id]),
+      /immutable/u);
+  } finally { await admin.query("ROLLBACK"); }
+
+  // Six years and a day on, the deed job is still kept; twelve years and two days on, it is due.
+  await df12Backdate(job, "6 years 1 day");
+  assert.equal((await dataKeeping.status(job)).periodOver, false);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_PERIOD_NOT_OVER" });
+  await df12Backdate(job, "6 years 1 day");
+  assert.equal((await dataKeeping.status(job)).periodOver, true);
+
+  // The export holds the saved words before they are erased, and every job-bound table the firm can read.
+  const exported = await request(`/api/jobs/${job}/data-export`, { cookies: owner.cookies });
+  assert.equal(exported.status, 200);
+  assert.match(exported.headers.get("content-disposition"), /attachment; filename="job-[0-9a-f-]+-records\.json"/u);
+  const before = await exported.json();
+  assert.equal(before.version, "v2-job-data-export.v1");
+  assert.equal(before.records.job[0].id, job);
+  assert.ok(before.records.job_record_proposal?.length === 1);
+  assert.ok(before.records.v2_job_keeping?.length === 3);
+  assert.deepEqual(before.notIncluded, []);
+  assert.deepEqual(before.savedWords.map(word => [word.sourceId, word.text, word.erasedAt]), [[said.id, said.content_text, null]]);
+  const keys = Object.values(before.records).flat().flatMap(row => Object.keys(row));
+  assert.deepEqual(keys.filter(key => /token|secret|credential|session|password|cookie/iu.test(key)), []);
+  assert.equal((await df12Events(job, "v2_job_data.export")).length, 1);
+
+  // A source another firm's job also quotes from (only possible before 2106) is never erased.
+  const { draftJob: firmBJob } = await draftForPlan(undefined, undefined, "second-builder");
+  const sharedId = randomUUID();
+  const shareSource = async sql => { await admin.query("BEGIN"); try {
+    await admin.query("SET LOCAL session_replication_role = replica"); await admin.query(sql, [sharedId, firmBJob, said.id]);
+    await admin.query("COMMIT"); } catch (error) { await admin.query("ROLLBACK"); throw error; } };
+  await shareSource(`INSERT INTO app.job_record_proposal (id, tenant_id, capture_id, job_id, source_id, source_version, source_sha256,
+      prompt_version, schema_version, model, proposal)
+    SELECT $1, tenant_id, $1, $2, source_id, source_version, source_sha256, prompt_version, schema_version, model, proposal
+    FROM app.job_record_proposal WHERE source_id = $3 LIMIT 1`);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_SOURCE_SHARED" });
+  await shareSource("DELETE FROM app.job_record_proposal WHERE id = $1 AND job_id = $2 AND source_id = $3");
+
+  // The erase: once, with a replay, and the words are gone but their hash stays.
+  const erase = df12Command("erase_saved_words");
+  const erased = await dataKeeping.command(job, erase);
+  assert.equal(erased.erased, 1);
+  assert.deepEqual(await dataKeeping.command(job, erase), erased);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_NOTHING_TO_ERASE" });
+  const after = (await admin.query("SELECT content_text, length(content_bytes)::int AS bytes, sha256 FROM app.capture_source WHERE id = $1",
+    [said.id])).rows[0];
+  assert.deepEqual(after, { content_text: "", bytes: 0, sha256: said.sha256 });
+  const record = (await admin.query("SELECT contract_form, keep_until::text AS until FROM app.v2_saved_words_erasure WHERE source_id = $1",
+    [said.id])).rows[0];
+  assert.equal(record.contract_form, "deed");
+  assert.ok(record.until <= today);
+  const status = await dataKeeping.status(job);
+  assert.equal(status.savedWords.erased, 1);
+  const events = await df12Events(job, "v2_saved_words.erase");
+  assert.equal(events.length, 1);
+  assert.ok(!JSON.stringify(events).includes("Tile the kitchen"), "audit: references only");
+  const later = await json(await request(`/api/jobs/${job}/data-export`, { cookies: owner.cookies }));
+  assert.equal(later.savedWords[0].text, null);
+  assert.ok(later.savedWords[0].erasedAt);
+
+  // The Work-tab route reads for the builder; the second firm can't read, change or export the job.
+  const read = await json(await request(`/api/jobs/${job}/data-keeping`, { cookies: owner.cookies }));
+  assert.equal(read.jobId, job);
+  const outsider = await signIn("second-builder");
+  const other = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  await assert.rejects(other.dataKeeping.status(job), { code: "NOT_FOUND" });
+  await assert.rejects(other.dataKeeping.command(job, df12Command("set_contract_form", { contractForm: "deed" })), { code: "NOT_FOUND" });
+  await assert.rejects(other.dataKeeping.exportJob(job), { code: "NOT_FOUND" });
+  assert.equal((await request(`/api/jobs/${job}/data-keeping`, { cookies: outsider.cookies })).status, 404);
+  assert.equal((await request(`/api/jobs/${job}/data-export`, { cookies: outsider.cookies })).status, 404);
+});
+
 // V2-FL (Q35 to Q39): the firm-lock guard, then every slice's firm A/B checks in name order.
 
 test("FL guard: every job-bound table runtime can touch is firm-locked or named in a pending slice", async () => {
@@ -7974,7 +8167,7 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
     if (!shapes.has(table)) {
       const { rows: columns } = await client.query(`SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
           EXISTS (SELECT FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisunique AND a.attnum = ANY(i.indkey)) AS keyed
-        FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''`, [table]);
+        FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '' AND a.attidentity <> 'a'`, [table]);
       const keys = keysOf[table] ?? [];
       const outside = new Set(keys.filter(({ parent }) => !jobBound.has(parent)).flatMap(({ pairs }) => pairs.map(([child]) => child)));
       const mapped = new Set(columns.filter(c => c.type === "uuid" && !["tenant_id", "job_id"].includes(c.name) && !outside.has(c.name))
