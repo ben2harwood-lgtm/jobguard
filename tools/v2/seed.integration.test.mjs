@@ -13824,7 +13824,7 @@ async function q149Drafted() {
 }
 
 test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid and paid, and the final invoice and its paper deduct all three to the penny", async () => {
-  const { app, draftJob, account, drafts, cookies, csrfToken } = await q149Drafted();
+  const { app, draftJob, account, drafts, cookies, csrfToken, sessionId } = await q149Drafted();
   // Final Check first (its source read is settled before any stage invoice is written), then the stage invoices.
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
   assert.ok(locked);
@@ -13930,6 +13930,28 @@ test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid a
   assert.equal(finalInvoice.less.length, 3);
   await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 1, 1)).then(
     () => assert.fail("an issued draft was withdrawn"), error => assert.match(String(error?.message ?? error), /STAGE_DRAFT_ISSUED/u));
+  // IN-02: the over-deduction check runs against this job's real stage invoice rows, as the builder's own firm. A final
+  // invoice whose net or VAT is below what the stage invoices already charged is refused, never printed as a negative
+  // amount due. The paper routine is called directly here (execute granted to runtime for this check only), because
+  // no final account on this fixture can come out below its own accepted schedule.
+  assert.ok(sessionId, "the fixture's builder session");
+  const builder = (await authenticatePracticeSession(runtime, sessionId)).context;
+  const signature = "app.v2_final_deduction_text(uuid, uuid, text, bigint, bigint)";
+  await admin.query(`GRANT EXECUTE ON FUNCTION ${signature} TO jobguard_runtime`);
+  try {
+    const paper = (net, tax) => withTenant(runtime, builder, async ({ $client: client }) => (await client.query(
+      "SELECT app.v2_final_deduction_text($1, $2, 'final', $3, $4) AS text", [DEMO_TENANT_ID, draftJob, String(net), String(tax)])).rows[0].text);
+    await assert.rejects(paper(lessNet - 1n, lessTax + 1000n), /STAGE_INVOICES_EXCEED_FINAL/u, "a final net a penny below the stages' net");
+    await assert.rejects(paper(lessNet + 1000n, lessTax - 1n), /STAGE_INVOICES_EXCEED_FINAL/u, "a final VAT a penny below the stages' VAT");
+    const exact = await paper(lessNet, lessTax);
+    assert.match(exact, /Now due Total GBP: 0\.00/u, "exactly what was already invoiced leaves nothing due");
+    assert.equal((exact.match(/Less stage invoice /gu) ?? []).length, 3, "the job's own three stage invoices");
+    // Firm B, with the same grant, gets nothing of firm A's job.
+    assert.equal(await withTenant(runtime, outsiderContext, async ({ $client: client }) => (await client.query(
+      "SELECT app.v2_final_deduction_text($1, $2, 'final', 1, 1) AS text", [DEMO_TENANT_ID, draftJob])).rows[0].text), "", "firm B");
+  } finally {
+    await admin.query(`REVOKE EXECUTE ON FUNCTION ${signature} FROM jobguard_runtime`);
+  }
 });
 
 test("Q149: a draft is issued once; replay, conflict, withdrawn drafts, the VAT gate, credit and firm B are refused and write nothing", async () => {
