@@ -37,6 +37,16 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
     expect(got.questions).toMatch(asked);
   });
 
+  // Lane C's variants (#1403): the same parts with another job after them, and with a stated whole.
+  it.each([
+    "Paint the kitchen, labour one hundred and twenty, paint's £40. Paint the hall, a hundred pounds.",
+    "TV bracket, I'll supply the bracket, thirty quid, and fit it for forty, so seventy. Paint the hall, a hundred pounds.",
+  ])("parts with another job after them: %s", async text => {
+    const got = await read(text);
+    expect(got.rows.filter(([, total]) => total !== null)).toEqual([["Paint the hall", 10000]]);
+    expect(got.questions).toMatch(/said in parts|Confirm price/u);
+  });
+
   // Never over-reads: a supply noun, "supply only", the customer supplying, other named work, and inclusive prices.
   it.each([
     ["EV charger, 7.4 kilowatt Zappi on a 32 amp supply, fitted £950. The grant's 75 percent up to £350 but that's their side. Armoured cable, 10 metres at £14 a metre.", 95000],
