@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-fl02-money-proofs": {
+      "branches": [
+        "claude/project-thread-trp08u-fl02"
+      ],
+      "note": "RED firm, pre-pilot FL-02, test only. The eleven FL-2 money tables no V2 flow writes get one populated firm A row each (seed admin, replica mode), and firm B's runtime session reads none, and its update, delete and insert binding firm A's ids are refused on every one. A negative control drops one table's policy, shows that firm B then reads the row, and re-runs 2189 to restore it. No product or migration change.",
+      "allow": [
+        "tools/v2/firm-lock/FL-2.checks.mjs"
+      ]
+    }
+  }
+}

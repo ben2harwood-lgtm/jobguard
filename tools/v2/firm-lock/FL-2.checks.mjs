@@ -369,6 +369,138 @@ export function register(helpers) {
   });
   registerFirmChecks({ ...helpers, contexts: async () => (await prepare()).context }, "FL-2", families);
 
+  // FL-02 (pre-pilot hardening; #1308 pre-review P2 4): no V2 flow writes these eleven tables, so the family checks
+  // above can only say "policy present, no row proof" for them. fixture: the seed admin writes one firm A row in each,
+  // on firm A's own contractor and money jobs, in replica mode (their commands and parent graphs are main-only and
+  // fenced on V2), proves the lock on the populated rows through runtime, then takes exactly those rows out again.
+  test("FL-2: the eleven money tables no V2 flow writes refuse firm B with a populated firm A row", async () => {
+    const { context, fixtures, moneyJob } = await prepare();
+    const tenant = context.firmA.tenantId, extraJob = fixtures[0].jobId, actor = fixtures[0].actor;
+    const extra = fixtures[0].exportLine.extraId, scope = fixtures[0].exportLine.scopeItemId, h = hash(`FL-02:${moneyJob}`);
+    const { rows: [money] } = await admin.query(`SELECT r.id AS revision, r.baseline_quote_version_id AS quote, l.id AS line,
+      l.scope_item_id AS scope FROM app.final_account_revision r JOIN app.final_account_line l
+      ON (l.tenant_id,l.job_id,l.final_account_revision_id)=(r.tenant_id,r.job_id,r.id) WHERE r.tenant_id=$1 AND r.job_id=$2`,
+    [tenant, moneyJob]);
+    assert.ok(money, "positive control: firm A's money fixture has a final-account revision and line");
+    const id = () => randomUUID(), lock = id(), check = id(), invoice = id(), at = "2026-01-01T00:00:00Z";
+    const rows = {
+      closeout_answer: { id: id(), job_id: extraJob, work_order_id: id(), site_visit_id: id(), membership_id: actor,
+        question_version: "closeout-question.v1", answer: "yes", command_id: id(), server_recorded_at: at },
+      extra_duplicate_link: { id: id(), job_id: extraJob, duplicate_id: id(), canonical_id: extra, kind: "link", command_id: id(),
+        actor_membership_id: actor, server_recorded_at: at },
+      extra_order_line_link: { id: id(), job_id: extraJob, variation_id: extra, work_order_id: id(), revision_id: id(),
+        scope_item_id: scope, command_id: id(), actor_membership_id: actor, server_recorded_at: at },
+      extra_pack_artifact: { job_id: extraJob, variation_id: extra, pack_id: id(), actor_membership_id: actor, command_id: id(),
+        content_version: "extra-source-pack.v1", manifest_digest: h, artifact: {}, source_references: JSON.stringify([]) },
+      extra_pricing_basis: { id: id(), job_id: extraJob, variation_id: extra, revision: 1, pricing_basis: "unpriced",
+        revision_content_hash: h, command_id: id(), actor_membership_id: actor, server_recorded_at: at },
+      extra_sor_revision: { id: id(), job_id: extraJob, variation_id: extra, revision: 1, work_order_id: id(), work_order_revision_id: id(),
+        sor_version_id: id(), sor_code: "FL-02", unit: "item", rate_pence: 100, adjustment_numerator: 0, adjustment_denominator: 1,
+        coverage: "new", claimed_quantity: "1", quantity: "1", net_pence: 100, content_hash: h, request_hash: h, command_id: id(),
+        raising_membership_id: actor, server_recorded_at: at },
+      final_account_lock: { id: lock, job_id: moneyJob, final_account_revision_id: money.revision, baseline_quote_version_id: money.quote,
+        capture_register_hash: h, line_set_hash: h, scope_disposition_hash: h, snapshot_digest: h, snapshot: {},
+        declaration: "I've reviewed the work and extras on this job and this is my complete final account.",
+        declaration_version: "final_account_declaration.v1", onboarding_terms_version: "synthetic_final_check_terms.v1",
+        locking_membership_id: actor, locked_at: at, command_id: id(), audit_event_id: id() },
+      final_account_lock_check: { id: check, job_id: moneyJob, lock_id: lock, evidence_cutoff_at: at, status: "pending" },
+      final_account_invoice_binding: { job_id: moneyJob, invoice_id: invoice, invoice_kind: "final", lock_id: lock,
+        revision_id: money.revision, check_id: check },
+      final_account_invoiced_line: { job_id: moneyJob, invoice_id: invoice, final_account_line_id: money.line, revision_id: money.revision,
+        scope_item_id: money.scope, commercial_revision_id: id(), line_kind: "baseline", source_id: id(), net_pence: 100, tax_pence: 20,
+        gross_pence: 120 },
+      final_account_scope_disposition: { id: id(), job_id: moneyJob, scope_item_id: money.scope, disposition: "done", actor_membership_id: actor,
+        recorded_at: at, command_id: id(), audit_event_id: id() },
+    };
+    // Every family table that neither fixture above populates gets a row here, so none rests on the policy template alone.
+    const fixtured = [...populatedExtras, "final_account_draft", "final_account_revision", "final_account_line"];
+    const rest = [...families.extras, ...families["final account"]].map(([table]) => table.slice("app.".length))
+      .filter(table => !fixtured.includes(table));
+    assert.deepEqual(Object.keys(rows).sort(), rest.sort());
+    const keyOf = (table, row) => row.id ? ["id", row.id] : table === "extra_pack_artifact" ? ["command_id", row.command_id]
+      : table === "final_account_invoice_binding" ? ["invoice_id", row.invoice_id] : ["final_account_line_id", row.final_account_line_id];
+    const values = row => Object.entries({ tenant_id: tenant, ...row });
+    const insertSql = (table, entries) => `INSERT INTO app.${table} (${entries.map(([key]) => key).join(",")}) VALUES (${
+      entries.map((_, i) => `$${i + 1}`).join(",")})`;
+    const replica = async work => {
+      const client = await admin.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SET LOCAL session_replication_role = replica");
+        await work(client);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    };
+    await replica(async client => {
+      for (const [table, row] of Object.entries(rows)) {
+        const entries = values(row);
+        await client.query(insertSql(table, entries), entries.map(([, value]) => value));
+      }
+    });
+    try {
+      for (const [table, row] of Object.entries(rows)) {
+        const [key, value] = keyOf(table, row);
+        const sql = `SELECT count(*)::int AS n FROM app.${table} WHERE tenant_id=$1 AND job_id=$2 AND ${key}=$3`;
+        const args = [tenant, row.job_id, value];
+        assert.equal(await count(null, sql, args), 1, `${table}: the fixture row is stored`);
+        assert.equal(await count(context.firmA, sql, args), 1, `${table}: firm A reads its own populated row`);
+        for (const [name, other] of [["firm B", context.firmB], ["firm B's real company", context.firmBReal]]) {
+          assert.equal(await count(other, `SELECT count(*)::int AS n FROM app.${table} WHERE job_id=$1`, [row.job_id]), 0,
+            `${table}: ${name} reads a row of firm A's job`);
+        }
+      }
+      // FL-02 (planner): firm B can't write either. On every table, its update and delete touch nothing of firm A's (or
+      // are refused outright), and an insert binding firm A's job and ids is refused by the policy's WITH CHECK.
+      const asB = (sql, args) => withTenant(runtime, context.firmB, db => db.$client.query(sql, args));
+      for (const [table, row] of Object.entries(rows)) {
+        const [key, value] = keyOf(table, row);
+        for (const sql of [`UPDATE app.${table} SET job_id = job_id WHERE job_id = $1`, `DELETE FROM app.${table} WHERE job_id = $1`]) {
+          const outcome = await asB(sql, [row.job_id]).then(result => result.rowCount, error => error.code);
+          assert.ok(outcome === 0 || outcome === "42501", `${table}: firm B's "${sql.split(" ")[0]}" reached firm A's row (${outcome})`);
+        }
+        assert.equal(await count(null, `SELECT count(*)::int AS n FROM app.${table} WHERE tenant_id=$1 AND job_id=$2 AND ${key}=$3`,
+          [tenant, row.job_id, value]), 1, `${table}: firm A's row is untouched`);
+        // A fresh key and command, everything else firm A's. Most tables refuse it at the firm lock (42501); a few have
+        // a guard trigger that refuses a hand-made command first. Either way it must be refused and write nothing.
+        const fresh = { ...row, [key]: randomUUID(), ...("command_id" in row ? { command_id: randomUUID() } : {}) };
+        const entries = values(fresh);
+        await assert.rejects(asB(insertSql(table, entries), entries.map(([, v]) => v)), error => typeof error.code === "string",
+          `${table}: firm B wrote a row onto firm A's job`);
+        assert.equal(await count(null, `SELECT count(*)::int AS n FROM app.${table} WHERE tenant_id=$1 AND job_id=$2 AND ${key}=$3`,
+          [tenant, row.job_id, fresh[key]]), 0, `${table}: firm B's insert left a row`);
+      }
+      // The firm lock itself is the WITH CHECK: on a table with no command guard, firm B's insert fails as an RLS refusal.
+      const basis = values({ ...rows.extra_pricing_basis, id: randomUUID(), revision: 2, command_id: randomUUID() });
+      await assert.rejects(asB(insertSql("extra_pricing_basis", basis), basis.map(([, v]) => v)), error => error.code === "42501");
+      // Negative control: with this one table's firm policy dropped, the same firm B read sees firm A's row, so the
+      // zero above is the policy's doing, not an empty or unreadable table. 2189 puts the policy back as installed.
+      const control = rows.extra_pricing_basis;
+      const controlSql = "SELECT count(*)::int AS n FROM app.extra_pricing_basis WHERE job_id=$1";
+      try {
+        await admin.query("DROP POLICY v2_practice_firm ON app.extra_pricing_basis");
+        assert.equal(await count(context.firmB, controlSql, [control.job_id]), 1, "without its policy, firm B reads firm A's row");
+      } finally {
+        await admin.query(readFileSync(new URL("../migrations/2189_v2_firm_lock_money.sql", import.meta.url), "utf8"));
+      }
+      assert.equal(await count(context.firmB, controlSql, [control.job_id]), 0, "the policy is back: firm B reads nothing");
+    } finally {
+      // Children first; exactly the fixture rows go, so no main-only row without its parents outlives the proof.
+      await replica(async client => {
+        for (const [table, row] of Object.entries(rows).reverse()) {
+          const [key, value] = keyOf(table, row);
+          const { rowCount } = await client.query(`DELETE FROM app.${table} WHERE tenant_id=$1 AND job_id=$2 AND ${key}=$3`,
+            [tenant, row.job_id, value]);
+          assert.equal(rowCount, 1, `${table}: exactly the fixture row is taken out`);
+        }
+      });
+    }
+  });
+
   test("FL-2: the cap fixture has its own v1 activation; the rehearsal's v3 job still reports no cap", async () => {
     const { context, v3Job, moneyJob } = await prepare();
     const activations = new PracticeActivationRepository(runtime);
