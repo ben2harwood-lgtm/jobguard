@@ -47,34 +47,78 @@ export function ratesAnswer(status: number, body: unknown, bind: string | null):
   return { rates: view.rates, session: view.session };
 }
 
+/** Codex round 5: rates merged by revision, so an older read finishing after a save never puts back an older figure. */
+export function mergeRates(current: Map<string, CrewCostRate> | null, rows: CrewCostRate[]): Map<string, CrewCostRate> {
+  const next = new Map(current ?? []);
+  for (const row of rows) if ((next.get(row.crewId)?.revision ?? 0) <= row.revision) next.set(row.crewId, row);
+  return next;
+}
+
+/** What a save sends. A retry resends this exact command, so it replays instead of adding or replacing a revision. */
+export type RateCommand = { pence: number; commandId: string; expectedRevision: number };
+
+/**
+ * Codex round 5 P1: which command a press of Save sends. A kept command for the same figure is resent unchanged. A new
+ * figure is sent against the revision the builder started from, and if another window has saved since, nothing is
+ * sent: the builder is told, and the next press is against the newer revision.
+ */
+export function nextRateCommand(kept: RateCommand | null, pence: number, started: number | null, current: number,
+  id: () => string): { send: RateCommand } | { changed: number } {
+  if (kept?.pence === pence) return { send: kept };
+  if ((started ?? current) !== current) return { changed: current };
+  return { send: { pence, commandId: id(), expectedRevision: current } };
+}
+
+/** What a read means for the panel: shown, hidden for good, or hidden with a Try again button until a read works. */
+export function panelAfter(answer: ReturnType<typeof ratesAnswer>, first: boolean): "ready" | "switched" | "hidden" | "failed" | "unchecked" {
+  if (answer === "switched" || answer === "hidden") return answer;
+  if (answer === "failed") return first ? "failed" : "unchecked";
+  return "ready";
+}
+
 export function RateRow({ crewId, name, detail, rate, saved, bind = "", onSwitched = () => {} }: { crewId: string; name: string; detail: string;
   rate: CrewCostRate | undefined; saved: (rate: CrewCostRate) => void; bind?: string; onSwitched?: () => void }) {
   const [text, setText] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const pending = useRef<{ pence: number; commandId: string } | null>(null);
+  const pending = useRef<RateCommand | null>(null);
+  // Codex round 5 P1: the revision the builder was looking at when they started typing. A newer revision arriving
+  // from another window is never replaced silently: the next save says what changed and needs a second press.
+  const base = useRef<number | null>(null);
+  const edit = (value: string) => {
+    if (base.current === null) base.current = rate?.revision ?? 0;
+    setText(value);
+  };
   const save = async () => {
     const pence = poundsToPence(text);
     if (pence === null) { setMessage(refusals.CREW_COST_RATE_INVALID!); return; }
-    // A retry of the same figure keeps its commandId, so it replays rather than adding a revision.
-    if (pending.current?.pence !== pence) pending.current = { pence, commandId: crypto.randomUUID() };
+    const next = nextRateCommand(pending.current, pence, base.current, rate?.revision ?? 0, () => crypto.randomUUID());
+    if ("changed" in next) {
+      base.current = next.changed;
+      setMessage(`This rate changed in another window to ${rate ? penceToPounds(rate.dayRatePence) : "no rate"}. Press Save rate again to replace it with ${penceToPounds(pence)}.`);
+      return;
+    }
+    const command = pending.current = next.send;
     setBusy(true); setMessage(null);
     try {
       const response = await fetch(CREW_COST_RATES_PATH, { method: "POST", cache: "no-store",
         headers: { "content-type": "application/json", [BINDING_HEADER]: bind },
-        body: JSON.stringify({ version: "crew-cost-rate.v1", commandId: pending.current.commandId, crewId,
-          expectedRevision: rate?.revision ?? 0, dayRatePence: pence }) });
+        body: JSON.stringify({ version: "crew-cost-rate.v1", commandId: command.commandId, crewId,
+          expectedRevision: command.expectedRevision, dayRatePence: command.pence }) });
       const data = await response.json().catch(() => null) as { code?: string } | null;
       if (response.status === 409 && data?.code === "PRICE_BOOK_SESSION_CHANGED") { onSwitched(); return; }
+      // A refused session hides the rates at once (round 5 P1): they belong to whoever loaded the panel.
+      if (response.status === 401 || response.status === 403) { onSwitched(); return; }
       if (!response.ok) {
         // A refusal is a known outcome; a server error may or may not have saved, so the command is kept for a retry.
-        setMessage(data?.code && refusals[data.code] ? refusals[data.code]! : UNCONFIRMED);
+        if (data?.code && refusals[data.code]) { pending.current = null; base.current = null; setMessage(refusals[data.code]!); return; }
+        setMessage(UNCONFIRMED);
         return;
       }
       // Codex round 4: only a readable receipt for this rate clears the draft; anything else keeps the command.
-      const receipt = rateReceipt(data, crewId, pence);
+      const receipt = rateReceipt(data, crewId, command.pence);
       if (!receipt) { setMessage(UNCONFIRMED); return; }
-      pending.current = null; setText(""); saved(receipt);
+      pending.current = null; base.current = null; setText(""); saved(receipt);
     } catch {
       setMessage(UNCONFIRMED);
     } finally { setBusy(false); }
@@ -84,44 +128,58 @@ export function RateRow({ crewId, name, detail, rate, saved, bind = "", onSwitch
     {/* Codex P3: two people with the same name are told apart by trade and phone. */}
     <span>{detail}</span>
     <span>{rate ? `${penceToPounds(rate.dayRatePence)} a day` : "No day rate yet"}</span>
-    <label>Day rate (£, ex-VAT) for {name}, {detail}<input inputMode="decimal" value={text} onChange={event => setText(event.target.value)} disabled={busy}/></label>
+    <label>Day rate (£, ex-VAT) for {name}, {detail}<input inputMode="decimal" value={text} onChange={event => edit(event.target.value)} disabled={busy}/></label>
     <button type="button" className="btn small" onClick={() => void save()} disabled={busy || !text.trim()}>Save rate</button>
     {message && <span role="alert">{message}</span>}
   </li>;
 }
 
+type Panel = "loading" | "ready" | "checking" | "unchecked" | "hidden" | "failed" | "switched";
+
 /**
  * The "Day rates" panel on "Your crew". Only the firm's owner gets the rates; anyone else sees nothing. The panel is
- * bound to the session that first loaded it: coming back to the tab reads again, and if this browser has signed out
- * or signed in as someone else meanwhile, the rates are cleared at once and never shown again (Codex round 4 P1).
+ * bound to the session that first loaded it. Coming back to the tab hides the rates until a read confirms the same
+ * session (Codex round 5 P1); if that read can't be made, they stay hidden with a Try again button. If this browser
+ * has signed out or signed in as someone else meanwhile, the rates are cleared and never shown again until a reload.
  */
 export function CrewCostRates() {
   const { crew, complete } = useCrewContacts();
   const [rates, setRates] = useState<Map<string, CrewCostRate> | null>(null);
-  const [failed, setFailed] = useState(false), [switched, setSwitched] = useState(false);
+  const [panel, setPanel] = useState<Panel>("loading");
   const bound = useRef<string | null>(null);
+  const reload = useRef<() => void>(() => {});
   useEffect(() => {
     let closed = false, generation = 0;
     const load = async () => {
       if (bound.current === "") return; // switched: nothing is read again until a reload
       const mine = ++generation;
+      const first = bound.current === null;
+      setPanel(first ? "loading" : "checking");
+      let answer: ReturnType<typeof ratesAnswer>;
       try {
         const response = await fetch(CREW_COST_RATES_PATH, { cache: "no-store" });
-        const answer = ratesAnswer(response.status, await response.json().catch(() => null), bound.current);
-        if (closed || mine !== generation) return;
-        if (answer === "switched") { bound.current = ""; setRates(null); setSwitched(true); return; }
-        if (answer === "hidden" || answer === "failed") { if (bound.current === null) setFailed(true); return; }
-        bound.current = answer.session;
-        setRates(new Map(answer.rates.map(row => [row.crewId, row])));
-      } catch { if (!closed && mine === generation && bound.current === null) setFailed(true); }
+        answer = ratesAnswer(response.status, await response.json().catch(() => null), bound.current);
+      } catch { answer = "failed"; }
+      if (closed || mine !== generation) return;
+      const next = panelAfter(answer, first);
+      if (next === "switched") { bound.current = ""; setRates(null); }
+      if (typeof answer === "string") { setPanel(next); return; }
+      bound.current = answer.session;
+      setRates(current => mergeRates(current, answer.rates));
+      setPanel("ready");
     };
+    reload.current = () => void load();
     void load();
     const stop = onTabReturn(() => void load());
     return () => { closed = true; stop(); };
   }, []);
-  const lost = () => { bound.current = ""; setRates(null); setSwitched(true); };
-  if (switched) return <div className="card-body crew-panel" role="alert"><Note tone="warning">You signed out or signed in as someone else in another window, so day rates are hidden. Reload the page to see your own.</Note></div>;
-  if (failed || !complete || !crew?.length || !rates) return null;
+  const lost = () => { bound.current = ""; setRates(null); setPanel("switched"); };
+  if (panel === "switched") return <div className="card-body crew-panel" role="alert"><Note tone="warning">You signed out or signed in as someone else in another window, so day rates are hidden. Reload the page to see your own.</Note></div>;
+  if (panel === "failed" || panel === "unchecked") return <div className="card-body crew-panel" role="alert">
+    <Note tone="warning">{panel === "failed" ? "Day rates could not load." : "JobGuard couldn't check you're still signed in, so day rates are hidden."}</Note>
+    <button type="button" className="btn small" onClick={() => reload.current()}>Try again</button>
+  </div>;
+  if (panel !== "ready" || !complete || !crew?.length || !rates) return null;
   return <div className="card-body crew-panel">
     <h3>Day rates</h3>
     <Note>What each person costs you for a day, ex-VAT. Only you see these. Job profit uses them to show the expected labour on the plan.</Note>
@@ -129,7 +187,7 @@ export function CrewCostRates() {
       {crew.map(contact => <RateRow key={contact.crewId} crewId={contact.crewId} name={contact.displayName}
         detail={`${contact.trade} · ${contact.phone}`} rate={rates.get(contact.crewId)}
         bind={bound.current ?? ""} onSwitched={lost}
-        saved={rate => setRates(current => new Map(current ?? []).set(rate.crewId, rate))}/>)}
+        saved={rate => setRates(current => mergeRates(current, [rate]))}/>)}
     </ul>
   </div>;
 }

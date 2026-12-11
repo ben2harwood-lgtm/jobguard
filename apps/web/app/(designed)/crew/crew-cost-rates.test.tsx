@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { penceToPounds, poundsToPence, rateReceipt, RateRow, ratesAnswer } from "./crew-cost-rates";
+import { mergeRates, nextRateCommand, panelAfter, penceToPounds, poundsToPence, rateReceipt, RateRow, ratesAnswer } from "./crew-cost-rates";
 
 describe("Q129 crew day rates", () => {
   it("reads pounds to whole pence exactly and refuses anything it would have to guess or round", () => {
@@ -36,5 +36,30 @@ describe("Q129 crew day rates", () => {
     }
     expect(ratesAnswer(503, null, "a")).toBe("failed");
     expect(ratesAnswer(200, { rates }, null)).toBe("failed");
+  });
+  it("Codex round 5: a newer revision from another window is never replaced silently, and a retry resends its exact command", () => {
+    const id = vi.fn(() => "new-id");
+    // Started editing at revision 1; another window saved revision 2: nothing is sent, the builder is told.
+    expect(nextRateCommand(null, 20000, 1, 2, id)).toEqual({ changed: 2 });
+    // The next press is against revision 2.
+    expect(nextRateCommand(null, 20000, 2, 2, id)).toEqual({ send: { pence: 20000, commandId: "new-id", expectedRevision: 2 } });
+    // A kept command (lost answer) is resent unchanged, even after a refresh moved the shown revision on.
+    const kept = { pence: 20000, commandId: "kept", expectedRevision: 1 };
+    expect(nextRateCommand(kept, 20000, 1, 2, id)).toEqual({ send: kept });
+    // A different figure is a new command.
+    expect(nextRateCommand(kept, 21000, 2, 2, id)).toEqual({ send: { pence: 21000, commandId: "new-id", expectedRevision: 2 } });
+  });
+  it("Codex round 5: an older read finishing after a save never puts back the older rate", () => {
+    const saved = mergeRates(null, [{ crewId: "c", revision: 2, dayRatePence: 20000 }]);
+    const late = mergeRates(saved, [{ crewId: "c", revision: 1, dayRatePence: 18000 }, { crewId: "d", revision: 1, dayRatePence: 15000 }]);
+    expect(late.get("c")).toEqual({ crewId: "c", revision: 2, dayRatePence: 20000 });
+    expect(late.get("d")?.dayRatePence).toBe(15000);
+  });
+  it("Codex round 5: rates stay hidden while a return to the tab can't be checked, and a failed first read can be retried", () => {
+    expect(panelAfter("failed", false)).toBe("unchecked");
+    expect(panelAfter("failed", true)).toBe("failed");
+    expect(panelAfter("switched", false)).toBe("switched");
+    expect(panelAfter("hidden", true)).toBe("hidden");
+    expect(panelAfter({ rates: [], session: "a" }, false)).toBe("ready");
   });
 });
