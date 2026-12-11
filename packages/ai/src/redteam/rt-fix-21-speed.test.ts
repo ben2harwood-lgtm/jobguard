@@ -41,6 +41,12 @@ describe("RT-FIX-21 speed at the input limit", () => {
     ["SQ-ST-05: repeated unsure prices", fill("Fit door £100 ", "or was it ninety ")],
     ["SQ-ST-05: repeated item again", fill("Item one, fit door £100. ", "item one again, ninety ")],
     ["SQ-ST-05: repeated 'I said … but'", fill("Fit door £100. ", "I said ten but ")],
+    // SQ-ST-07: the part-price scan (labour, materials, possessive part nouns and stated wholes).
+    ["SQ-ST-07: repeated labour and materials halves", fill("Tile the splashback, ", "labour sixty pounds and materials forty, ")],
+    ["SQ-ST-07: repeated part words without figures", fill("Tile the splashback, ", "labour's materials and ")],
+    ["SQ-ST-07: repeated possessive part nouns", fill("Tile the splashback £200 ", "the grout's forty and ")],
+    ["SQ-ST-07: many part-priced lines", fill("", "Tile the splashback, labour £60 and materials £40. ")],
+    ["SQ-ST-07: repeated stated wholes", fill("Tile the splashback, labour £120 ", "so a hundred and ")],
   ])("%s", (_name, text) => {
     expect(text.length).toBeLessThanOrEqual(50_000);
     for (const read of [parseCaptureFixture, readSpokenJob]) {
