@@ -25,6 +25,29 @@ export function isCheckView(value: unknown, jobId: string): value is CheckView {
       && (row.swap === undefined || (text(row.swap.withScopeItemId) && text(row.swap.withTaskKey) && text(row.swap.withTitle) && text(row.swap.fromDate) && text(row.swap.toDate))));
 }
 
+// V2-E6: what the swap told, as the swap-tell route returns it (ids and counts only).
+type Told = { workday: string; outcome: { briefs: unknown[]; briefsLeft: number; access: { asked: boolean } } };
+export function isTold(value: unknown): value is Told {
+  const body = value as Told | null;
+  return typeof body?.workday === "string" && Array.isArray(body.outcome?.briefs) && typeof body.outcome.briefsLeft === "number"
+    && typeof body.outcome.access?.asked === "boolean";
+}
+const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+/** The customer's reply link, as the route returns it on the first apply (a replay has none: only its hash is stored). */
+export function toldLink(value: unknown) {
+  const path = (value as { replyPath?: unknown } | null)?.replyPath;
+  return typeof path === "string" && /^\/reply\/[A-Za-z0-9_-]{16,}$/.test(path) ? path : null;
+}
+export function toldText({ workday, outcome }: Told) {
+  const { briefs, briefsLeft, access } = outcome;
+  return ["Swapped.",
+    briefs.length ? `${plural(briefs.length, "crew brief")} updated.` : briefsLeft ? "" : "No crew brief needed updating.",
+    briefsLeft ? `${plural(briefsLeft, "trade")} still need${briefsLeft === 1 ? "s" : ""} a brief made.` : "",
+    access.asked ? `The customer was asked how to get in on ${day(workday)} (practice catcher only).`
+      : `The customer has no practice email, so access for ${day(workday)} is listed as an open question for you to chase.`,
+  ].filter(Boolean).join(" ");
+}
+
 const BADGE = { ready: ["green", "Ready"], blocked: ["amber", "Blocked"], waiting: ["blue", "Waiting"] } as const;
 const day = (value: string) => shortDate(value) || value;
 
@@ -33,8 +56,11 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
   const [view, setView] = useState<CheckView | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [told, setTold] = useState<{ text: string; link: string | null } | null>(null);
   const reads = useRef(0);
+  const pending = useRef<{ key: string; commandId: string } | null>(null);
   const path = `/api/v2-backend/jobs/${encodeURIComponent(jobId)}/afternoon-check`;
+  const tellPath = `/api/v2-backend/jobs/${encodeURIComponent(jobId)}/swap-tell`;
 
   const refresh = useCallback(() => {
     const read = ++reads.current;
@@ -62,16 +88,25 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
   async function swap(row: Row) {
     if (!row.swap || !view?.quoteRevisionId || busy) return;
     setBusy(true);
+    setTold(null);
+    // One command id per proposal: a retry after a lost reply gets the first outcome, never a second question.
+    const key = `${row.scopeItemId}/${row.taskKey}/${view.quoteRevisionId}/${row.swap.planVersion}`;
+    if (pending.current?.key !== key) pending.current = { key, commandId: crypto.randomUUID() };
     try {
-      const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
-        body: JSON.stringify({ version: "v2-afternoon-check-swap.v1", scopeItemId: row.scopeItemId, taskKey: row.taskKey,
-          withScopeItemId: row.swap.withScopeItemId, withTaskKey: row.swap.withTaskKey, quoteRevisionId: view.quoteRevisionId,
-          planVersion: row.swap.planVersion }) });
+      const response = await fetch(tellPath, { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
+        body: JSON.stringify({ version: "v2-swap-tell.v1", commandId: pending.current.commandId, scopeItemId: row.scopeItemId,
+          taskKey: row.taskKey, withScopeItemId: row.swap.withScopeItemId, withTaskKey: row.swap.withTaskKey,
+          quoteRevisionId: view.quoteRevisionId, planVersion: row.swap.planVersion }) });
       if (response.ok) {
+        pending.current = null;
         setProblem(null);
-        // The plan card and the crew briefs reread the plan; this card rereads the check.
+        const body: unknown = await response.json().catch(() => null);
+        setTold({ text: isTold(body) ? toldText(body) : "Swapped.", link: toldLink(body) });
+        // The plan card and the crew briefs reread the plan, the replies card rereads its questions; this card rereads the check.
         for (const name of [PLAN_SAVED_EVENT, JOB_SAVED_EVENT]) window.dispatchEvent(new CustomEvent(name, { detail: { jobId } }));
       } else {
+        // A refusal is final for this command; a server failure keeps it so the retry is the same command.
+        if (response.status < 500) pending.current = null;
         setProblem(response.status === 409 ? "The plan changed since this check. Nothing was moved; the check has been read again."
           : "The swap could not be saved. Nothing was moved.");
       }
@@ -88,6 +123,9 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
   return <Card title="Tomorrow" {...sub !== undefined && { sub }} id="afternoon-check">
     <div className="card-body" data-testid="afternoon-check">
       {problem && <div role="alert"><Note tone="warning">{problem}</Note></div>}
+      {told && <div role="status" data-testid="swap-told"><Note>{told.text}</Note>
+        {told.link && <p>Practice only: <a href={told.link} target="_blank" rel="noreferrer" data-testid="swap-told-link">open the
+          customer&apos;s reply page</a>.</p>}</div>}
       {view && !view.planMade && <p>Make the plan first, then tomorrow&apos;s tasks show here.</p>}
       {view?.planMade && view.tasks.length === 0 && <p>No tasks are planned for {day(view.workday)}.</p>}
       {view && view.tasks.length > 0 && <ul className="list">

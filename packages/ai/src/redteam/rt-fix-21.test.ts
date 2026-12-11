@@ -380,7 +380,13 @@ describe("RT-FIX-21 repair 3: stress-test batches 1 and 2 (SQK-01..10, FZ-1..3)"
     "SQK-03: a said total is never another line: %s", async (text, rows) => {
       expect(await money(text)).toBe(rows);
     });
-  it.each(["bathroom take out the old units £250 next in the landing lay a new carpet that's 20 pounds", "Loft plaster the ceiling that's twenty pounds in the living room tile the floor that's 1430 pounds",
+  // #1179: "next in the landing" is a spoken room change, so both jobs keep their own room and stated price (stronger than open).
+  it("SQK-04 / FZ-1: a spoken room change keeps the opening job and its price: bathroom … next in the landing …", async () => {
+    const text = "bathroom take out the old units £250 next in the landing lay a new carpet that's 20 pounds";
+    const lines = await savedLines(text);
+    expect(lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([["take out the old units", 25000], ["lay a new carpet", 2000]]);
+  });
+  it.each(["Loft plaster the ceiling that's twenty pounds in the living room tile the floor that's 1430 pounds",
     "Loft plaster the ceiling that's twenty pounds and in the living room tile the floor that's 1430 pounds"])("SQK-04 / FZ-1: the opening job is kept with its price open, never dropped: %s", async text => {
     const lines = await savedLines(text);
     expect(lines.length).toBeGreaterThanOrEqual(2);

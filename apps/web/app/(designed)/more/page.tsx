@@ -1,4 +1,5 @@
 import { DesignedMore } from "../home-screens";
 
 export const metadata = { title: "JobGuard · More" };
-export default function MorePage() { return <DesignedMore crew={process.env.JOBGUARD_LOCAL_V2 === "1"}/>; }
+// V2-Q92-UI / V2-C3C-UI / V2-DF-11: only V2 has a price book, a crew and the accounts export, so only V2 links to them.
+export default function MorePage() { const v2 = process.env.JOBGUARD_LOCAL_V2 === "1"; return <DesignedMore prices={v2} crew={v2} accounts={v2}/>; }

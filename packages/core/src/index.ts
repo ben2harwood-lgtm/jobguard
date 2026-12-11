@@ -14,6 +14,7 @@ export * from "./rational.js";
 export * from "./tax.js";
 export * from "./quote.js";
 export * from "./quote-document.js";
+export * from "./v2-data-keeping.js";
 export * from "./acceptance.js";
 export * from "./activation.js";
 export * from "./decision-checks.js";
@@ -197,6 +198,11 @@ export * from "./operative-view-models.js";
 export * from "./offline-upload-contract.js";
 export * from "./job-understanding.js";
 export * from "./price-book.js";
+export * from "./price-book-import.js";
+// QW-4 snag list (V2-G1 brings it to JobGuard Ultimate).
+export * from "./snag.js";
 
 // V2-K10: builder-only recorded job profit.
 export * from "./v2-job-profit.js";
+// V2-DF-11: the formula-safe CSV cell (main's billing rule, space-aware), for the accounts export.
+export { csvCell } from "./csv-cell.js";

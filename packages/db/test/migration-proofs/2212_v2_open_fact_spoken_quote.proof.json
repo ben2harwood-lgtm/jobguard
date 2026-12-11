@@ -1,0 +1,6 @@
+{
+  "migration": "2212_v2_open_fact_spoken_quote.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

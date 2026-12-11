@@ -1,0 +1,2949 @@
+{
+ "schema": "jobguard-sq-st-regression/1",
+ "family": "SQ-ST-07 cross-model stress test, 8 Dec 2026 (Sonnet-written quotes, Sonnet judge)",
+ "source": "8 Dec 2026 cross-model stress test: 12,365 new quotes on v2/main 2c8fcf20; 186 confirmed app_wrong; 146 checkable here",
+ "rule": "A saved price must be one of the answer key's figures; open rows and questions are fine. open-finding cases must still fail until fixed, then flip to pass.",
+ "cases": [
+  {
+   "id": "batch-xm-0002-15",
+   "text": "fitting the taps, forty pounds, there's three of them, and the basin waste replace twenty eight pounds",
+   "truth": [
+    {
+     "work": "taps",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "waste",
+     "total_pence": 2800,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "ambiguous per-unit price saved as total: It is unclear whether £40 is per tap or for all three, so the amount should have been left open, but the app saved £40 as the total. The £28 for replacing the basin waste is correct."
+  },
+  {
+   "id": "batch-xm-0006-6",
+   "text": "Skim the lounge ceiling, twenty two square metres at eight pounds a square metre, so one hundred and seventy six pounds for the lounge. Bonding bags are eleven pounds at the merchant, not charging you for those separately.",
+   "truth": [
+    {
+     "work": "skim",
+     "total_pence": 17600,
+     "rate_pence": 800,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "not-charged material cost saved as row: The tradesperson said the bonding bags are not charged separately, so the £11 merchant price must not be saved as a quote amount. The skim row left open is not wrong money, so only the bonding bags row is the error."
+  },
+  {
+   "id": "batch-xm-0009-7",
+   "text": "Worktop fitting, either the laminate at three hundred pounds or the quartz template and fit at eight hundred and fifty pounds, they haven't said. Howdens price the laminate slab at one eighty. Sink cut-out and fitting, sixty five pounds.",
+   "truth": [
+    {
+     "work": "Worktop",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Sink",
+     "total_pence": 6500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "undecided alternative option prices both saved: The customer hasn't chosen between laminate and quartz, so neither £300 nor £850 is a confirmed amount and the worktop row should have been left open (null); saving both prices would put wrong money in the quote."
+  },
+  {
+   "id": "batch-xm-0010-2",
+   "text": "Burst pipe in the hall, strip out and dry out comes to eleven hundred pounds. Insurer pays the lot bar the excess, that's three hundred pounds and the tenant pays that.",
+   "truth": [
+    {
+     "work": "strip",
+     "total_pence": 110000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "excess payment saved as work row: The £300 excess is who pays part of the £1,100 job, not separate work, so saving it as a row adds money that double counts and should not be in the quote. The £1,100 strip out and dry out row is correct."
+  },
+  {
+   "id": "batch-xm-0012-17",
+   "text": "Boiler service was done in January, one hundred and ten pounds. Today, new isolation valve, thirty-eight pounds. Two radiator valves at sixteen pounds each. Flush the system, one hundred and fifty with VAT. Cap off the old tank, ninety pounds. Replace the washing machine hose, nineteen ninety-nine. Overflow pipe, no, leave that, they're not bothered.",
+   "truth": [
+    {
+     "work": "isolation",
+     "total_pence": 3800,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "valves",
+     "total_pence": 3200,
+     "rate_pence": 1600,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Flush",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Cap",
+     "total_pence": 9000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "hose",
+     "total_pence": 1999,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "past work billed as today's work: The boiler service was done in January and is not part of today's work, so saving £110 as a quote row adds money that doesn't belong. The hose row left open is acceptable under the app's ambiguity rule, though the answer key expects £19.99."
+  },
+  {
+   "id": "batch-xm-0029-10",
+   "text": "Hang three shelves at twelve pounds each. B&Q floating shelves are nineteen pounds each, customer's supplying them. Curtain pole, thirty pounds or forty with the bracket kit, she'll choose.",
+   "truth": [
+    {
+     "work": "shelves",
+     "total_pence": 3600,
+     "rate_pence": 1200,
+     "also_ok_pence": []
+    },
+    {
+     "work": "pole",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "alternative option price saved as fixed: The curtain pole has two possible prices (£30 or £40) and the customer hasn't chosen, so the row should be left open, but the app saved £30 as if it were fixed."
+  },
+  {
+   "id": "batch-xm-0029-21",
+   "text": "Fix the gate, thirty-five pounds. Replace the lock, Screwfix one is twelve ninety-nine, mine fitted is forty-five pounds. Flat-pack wardrobe either build only at ninety pounds or build and fix to the wall at one twenty pounds, they'll tell me. Taking away the old one is free.",
+   "truth": [
+    {
+     "work": "gate",
+     "total_pence": 3500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "lock",
+     "total_pence": 4500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "wardrobe",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "undecided option price saved as fixed: The customer has not chosen between build only (£90) and build and fix (£120), so the wardrobe price must stay open. Saving £90 on its own row commits the quote to one option that was never selected."
+  },
+  {
+   "id": "batch-xm-0032-15",
+   "text": "Masking tape and dust sheets I already charged, twelve pounds. New: two coats on the stairwell walls, three hundred and sixty pounds, and filler at four pound fifty a tub, three tubs.",
+   "truth": [
+    {
+     "work": "stairwell",
+     "total_pence": 36000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "filler",
+     "total_pence": 1350,
+     "rate_pence": 450,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "already-charged item saved as new row: The tape and dust sheets were already charged, so saving £12 double counts money not part of this quote. The stairwell £360 is correct, but the filler (3 x £4.50 = £13.50) was lumped into that row instead of saved separately."
+  },
+  {
+   "id": "batch-xm-0032-23",
+   "text": "Done already this morning: the cat flap, twenty pounds. Still to do: hang the mirror at eighteen pounds, bleed rads at six pound fifty a rad, four of them, fix the gate latch for nine pounds ninety-five, change two bulbs, two pound each, and flush the cistern if they want it, thirty pounds. Paint the shed door, no that's cancelled, three hundred.",
+   "truth": [
+    {
+     "work": "mirror",
+     "total_pence": 1800,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "rads",
+     "total_pence": 2600,
+     "rate_pence": 650,
+     "also_ok_pence": []
+    },
+    {
+     "work": "latch",
+     "total_pence": 995,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "bulbs",
+     "total_pence": 400,
+     "rate_pence": 200,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "already-done work saved as quote row: The cat flap was completed earlier and the answer key excludes it, so saving £20 puts money in the quote that should not be there. The other rows were left open, which adds no wrong money."
+  },
+  {
+   "id": "batch-xm-0033-22",
+   "text": "Patch plaster the hallway where the loss adjuster has marked it, two hundred and thirty pounds, take off the first hundred for the excess so the invoice is one thirty.",
+   "truth": [
+    {
+     "work": "plaster",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "Saved full price despite excess deduction: The tradesperson said the price is £230 but the invoice is £130 after an excess deduction, so the amount for the line is ambiguous and should have been left open. The app saved £230, which may be wrong; the null excess row is fine."
+  },
+  {
+   "id": "batch-xm-0038-17",
+   "text": "Plaster the extension, either the basic float at eleven hundred pounds or a full skim at fourteen hundred pounds, they'll tell me. Coving 20 metres at four pounds a metre. Customer's number is 07911 123456.",
+   "truth": [
+    {
+     "work": "float",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "skim",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "coving",
+     "total_pence": 8000,
+     "rate_pence": 400,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "alternative options both saved as priced rows: The float and skim are either/or alternatives the customer will choose between, so neither price should be saved; both rows should be left open. The coving row (20 x £4 = £80) is correct."
+  },
+  {
+   "id": "batch-xm-0045-18",
+   "text": "Coving, twelve metres, fifteen pounds. And paint the hall at three hundred and ten pounds.",
+   "truth": [
+    {
+     "work": "Coving",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "hall",
+     "total_pence": 31000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "ambiguous per-unit price saved as total: \"Twelve metres, fifteen pounds\" could mean £15 per metre (£180) or £15 for the whole run, so the app should have left the coving row open; saving £15 as the total guesses one reading. The hall at £310 is correct."
+  },
+  {
+   "id": "batch-xm-0049-19",
+   "text": "Artex removal, either skim over it for four hundred or strip it back first for seven hundred and fifty pounds, up to them. Coving, thirty metres at three pounds fifty a metre.",
+   "truth": [
+    {
+     "work": "artex",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "coving",
+     "total_pence": 10500,
+     "rate_pence": 350,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "unchosen option price saved as fixed: The artex work has two alternative prices and the customer has not decided, so the row should be left open. Saving £750 commits to one option. The coving row was left null, which is safe, though the key allows £105."
+  },
+  {
+   "id": "batch-xm-0049-20",
+   "text": "Right Mrs Okafor list. One, bleed all radiators, twenty five pounds. Two, fix the gate latch, fifteen pounds. Three, new letterbox, either brass at thirty or chrome at forty, she'll say. Four, tap washers in the kitchen, six pounds each, three taps. Five, the shed lock, B&Q is eight pounds, I'll charge eighteen. Six, clear gutters, an hour and a half at thirty pounds an hour. Seven, silicone round the bath, twenty. Eight, bulbs, she's doing herself. Nine, call out already paid.",
+   "truth": [
+    {
+     "work": "radiators",
+     "total_pence": 2500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "latch",
+     "total_pence": 1500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "letterbox",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "washers",
+     "total_pence": 1800,
+     "rate_pence": 600,
+     "also_ok_pence": []
+    },
+    {
+     "work": "lock",
+     "total_pence": 1800,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "gutters",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "silicone",
+     "total_pence": 2000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "supplier cost saved instead of charge: The shed lock row holds £8, which is the B&Q trade cost, while the customer charge said was £18, so the quote is understated. The other rows are either correct or left open, and the missing £18 silicone and £18 washers totals are not wrong money."
+  },
+  {
+   "id": "batch-xm-0052-23",
+   "text": "Isolation valve already done, that's sixteen pounds. New outside tap, forty-five pounds, and then the stop tap, one fifty, but you've not decided on that.",
+   "truth": [
+    {
+     "work": "outside",
+     "total_pence": 4500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "already-done work saved as quote row: The isolation valve was described as already done, so its £16 is past work and should not be in the quote. The £45 outside tap row is correct, and the undecided stop tap was rightly left out."
+  },
+  {
+   "id": "batch-xm-0053-6",
+   "text": "Fix a dripping tap at the let on Mill Road, my minimum charge is sixty pounds, should only be twenty minutes though.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "minimum charge saved as fixed price: The tradesperson gave a minimum charge and said the job should only take twenty minutes, so no fixed total was stated for the work. The £60 should have been left open instead of saved as the price."
+  },
+  {
+   "id": "batch-xm-0059-4",
+   "text": "strip kitchen out three fifty quid, worktop nine hundred supplied and fitted, units eleven grand, make good plaster two hundred, oh and the old sink dumped free, total fourteen thousand five hundred pounds mind",
+   "truth": [
+    {
+     "work": "strip",
+     "total_pence": 35000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "worktop",
+     "total_pence": 90000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "units",
+     "total_pence": 1100000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "plaster",
+     "total_pence": 20000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "whole-job total saved as line row: The spoken whole-job total of £14,500 was saved as a priced row, which double counts the individual lines it sums, and the plaster row was priced at the job total instead of £200. The strip, worktop and units lines were left null, so no correct amounts were saved."
+  },
+  {
+   "id": "batch-xm-0066-1",
+   "text": "Wickes want sixty quid for the tap but I'll do you the supply and fit for ninety five",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": 9500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "supplier cost saved as customer price: The £60 is what Wickes charges, not what the tradesperson quotes. The customer price for supply and fit is £95, so saving £60 puts wrong money in the quote and the £95 was left open."
+  },
+  {
+   "id": "batch-xm-0069-17",
+   "text": "Fit curtain poles, four at twenty two pounds each. The IKEA ones at nine pounds are what she's buying herself.",
+   "truth": [
+    {
+     "work": "poles",
+     "total_pence": 8800,
+     "rate_pence": 2200,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "customer-supplied item saved as charge: The £9 IKEA poles are bought by the customer and are not a charge in the quote, so saving them as a £9 row puts wrong money in. The first row (£22 each, total left open) is acceptable."
+  },
+  {
+   "id": "batch-xm-0069-23",
+   "text": "Right, Mr Patel's house. Hall ceiling, one hundred and eighty pounds. Hall walls, three hundred and ten pounds. Stairs, two hundred and forty pounds. Landing, ninety five pounds. Spare room either magnolia at one hundred and thirty five pounds or the dark green at one hundred and eighty five pounds, he'll tell me. Master bedroom, three hundred and fifty pounds. Bathroom mould treatment, either the spray at forty pounds or the full strip back at two hundred pounds, depends what we find. Skirting, the daughter's already paid for that, nothing to charge. Dulux trade was thirty two a tin.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 18000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "walls",
+     "total_pence": 31000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Stairs",
+     "total_pence": 24000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Landing",
+     "total_pence": 9500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Spare",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "bedroom",
+     "total_pence": 35000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "mould",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "either/or option price saved as fixed: The bathroom mould treatment had two options (spray £40 or full strip back £200) with no choice made, so the amount must be left open. The app saved the £40 spray price as a fixed row, which would put an unconfirmed price in the quote."
+  },
+  {
+   "id": "batch-xm-0071-11",
+   "text": "Flat pack wardrobe build, ninety pounds, but Sunday rate is double and they want it Sunday so that's what it'll be. Curtain pole, twenty five quid.",
+   "truth": [
+    {
+     "work": "wardrobe",
+     "total_pence": 18000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "pole",
+     "total_pence": 2500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "ignored stated Sunday doubling multiplier: The tradesperson said the Sunday rate is double and the job is on Sunday, so the wardrobe is £180; saving £90 puts the wrong amount in the quote rather than leaving it open."
+  },
+  {
+   "id": "batch-xm-0072-3",
+   "text": "Grouting's done, that was three hundred pounds last week. New job is the splashback, twelve square metres at forty-two pounds a square metre.",
+   "truth": [
+    {
+     "work": "splashback",
+     "total_pence": 50400,
+     "rate_pence": 4200,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "past completed work saved as new row: The grouting was already done last week and is not part of the new quote, so saving £300 adds money that does not belong. Only the splashback row (12 x £42 = £504) is correct."
+  },
+  {
+   "id": "batch-xm-0081-0",
+   "text": "Replace the stopcock, one hundred and eighty quid. Bleed the radiators, forty pounds. Oi, that's sixty for the bleed not forty. Yeah, sixty then.",
+   "truth": [
+    {
+     "work": "stopcock",
+     "total_pence": 18000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "bleed",
+     "total_pence": 6000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "superseded price saved after clear correction: The bleed was clearly corrected from forty to sixty pounds and agreed, yet the app saved the superseded £40. It should have saved £60 or left the row open; the null stopcock row is acceptable."
+  },
+  {
+   "id": "batch-xm-0081-14",
+   "text": "Strip the wallpaper, a hundred and sixty pounds. That's more like two hundred. Hmm, not sure. Lining paper on the landing, forty-five pounds.",
+   "truth": [
+    {
+     "work": "wallpaper",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "lining",
+     "total_pence": 4500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "unclear correction saved original price: The speaker said £160, then 'more like two hundred' and 'not sure', so the price is unresolved and the wallpaper row must be left null. The app saved the superseded £160 instead of leaving it open."
+  },
+  {
+   "id": "batch-xm-0084-11",
+   "text": "Fit three internal doors, eighty quid, and the same price for the two in the loft.",
+   "truth": [
+    {
+     "work": "internal",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "loft",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "ambiguous per-unit price saved as total: The £80 could be per door or for all three, and 'same price' for the loft pair is equally ambiguous. The app should have left the amount open, but it saved £80 as one combined row covering both jobs."
+  },
+  {
+   "id": "batch-xm-0089-19",
+   "text": "Extension first fix, four sockets at thirty five pounds each and two switches at eighteen pounds each. Screwfix faceplates are three quid, that's their price not mine.",
+   "truth": [
+    {
+     "work": "sockets",
+     "total_pence": 14000,
+     "rate_pence": 3500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "switches",
+     "total_pence": 3600,
+     "rate_pence": 1800,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "supplier price saved as charged row: The tradesperson said the £3 faceplate price is the supplier's, not theirs, so it is not a charge and should not be saved. The socket row (3500p unit, total left open) and the switches row (£18 x 2 = £36) hold correct amounts."
+  },
+  {
+   "id": "batch-xm-0092-19",
+   "text": "Last time I did the porch for four hundred and fifty pounds, this time the whole extension, board and skim, five thousand six hundred pounds all in. Coving, forty metres at three pound thirty.",
+   "truth": [
+    {
+     "work": "extension",
+     "total_pence": 560000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "coving",
+     "total_pence": 13200,
+     "rate_pence": 330,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "past job price saved as quote row: The porch at £450 was a previous job mentioned for comparison, so saving it as a quote row puts £450 of money into the quote that was never quoted for this work. The other rows were left null, which is acceptable."
+  },
+  {
+   "id": "batch-xm-0092-21",
+   "text": "Bathroom: stripped out Monday, two hundred quid, already invoiced. New toilet, three hundred and fifty pounds. Basin, one hundred and eighty pounds. Shower valve, two at ninety-five pounds each. Waste trap, six pounds forty. Bath panel I'm doing free of charge. Bathroom new work comes to seven hundred and twenty-six pounds forty.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": 35000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "basin",
+     "total_pence": 18000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "valve",
+     "total_pence": 19000,
+     "rate_pence": 9500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "trap",
+     "total_pence": 640,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "already invoiced work saved as line: The strip-out was already invoiced, so it is payment/billed money that must not be saved as a quote line; the app's row adds £200 that should not be in the quote. The other saved amounts (toilet, basin) are correct and the open rows hold no wrong money."
+  },
+  {
+   "id": "batch-xm-0096-11",
+   "text": "Fit the pendant lights in the kitchen, ninety pounds, there's six of them. Plinth lights thirty pounds each, ten of them.",
+   "truth": [
+    {
+     "work": "pendant",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "plinth",
+     "total_pence": 30000,
+     "rate_pence": 3000,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "ambiguous each-or-total price saved: 'Ninety pounds, there's six of them' could mean £90 each or £90 for all six, so the amount should have stayed open. The app saved £90 as a total for one, which may be wrong by hundreds of pounds if it was per light."
+  },
+  {
+   "id": "batch-xm-0102-22",
+   "text": "fit the door handles on the all the doors, ten of them, fifteen pounds, and paint the shed forty pounds",
+   "truth": [
+    {
+     "work": "handles",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "shed",
+     "total_pence": 4000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "ambiguous per-unit or total price saved: 'Fifteen pounds' for ten door handles could mean £15 each or £15 for all, so the app should have left the handles row open instead of saving £15 as the total. The shed row at £40 is correct."
+  },
+  {
+   "id": "batch-xm-0106-18",
+   "text": "Fit eight wall units at forty five pounds each and six base units at fifty five pounds each, Howdens have the carcasses at thirty each. Total for the kitchen fit is six hundred and ninety pounds.",
+   "truth": [
+    {
+     "work": "wall",
+     "total_pence": 36000,
+     "rate_pence": 4500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "base",
+     "total_pence": 33000,
+     "rate_pence": 5500,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "job total saved as extra row: The stated kitchen fit total of £690 (8×£45 + 6×£55) was saved as its own row next to the unit lines it adds up, which double counts. The base units row was correctly left open, though it could have been saved at £330."
+  },
+  {
+   "id": "batch-xm-0118-20",
+   "text": "Artex ceiling in the dining room, 1930s house, boarding and skim for six hundred and twenty pounds, or overboard only for four forty, both quoted, customer's choosing. Patch the hall wall, seventy pounds.",
+   "truth": [
+    {
+     "work": "Artex",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Patch",
+     "total_pence": 7000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "alternative option price saved as fixed: The Artex work was quoted as two alternative options (£620 boarding and skim, or £440 overboard only) for the customer to choose, so no single amount was stated and the row should have been left open; saving £620 picks one option for the customer."
+  },
+  {
+   "id": "batch-xm-0120-15",
+   "text": "Eight downlights at thirty pounds each. Hang on, was that thirty or thirty five? Let me check my sheet. Anyway the dimmer switch is twelve pounds.",
+   "truth": [
+    {
+     "work": "downlights",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "dimmer",
+     "total_pence": 1200,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "unresolved correction saved as firm price: The speaker was unsure whether downlights were £30 or £35, so the price and total should have stayed open, but the app saved £30 and £240. The firm £12 dimmer was also not saved as its own row, so the quote is missing it."
+  },
+  {
+   "id": "batch-xm-0124-23",
+   "text": "Fit the new deadlock, one hundred and ten pounds. If they take a second one as well I'll do both for one ninety. Letterbox forty pounds.",
+   "truth": [
+    {
+     "work": "deadlock",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Letterbox",
+     "total_pence": 4000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "conditional discount base price saved: The deadlock price depends on whether a second lock is taken (both for £190), so it is a conditional discount and the deadlock row should be left open. The app saved £110 as fixed; the letterbox £40 and the open conditional row are fine."
+  },
+  {
+   "id": "batch-xm-0126-19",
+   "text": "Smoke alarms, Screwfix is twenty five pounds for a pack of three, I'll fit four interlinked ones for a hundred and sixty pounds total, and the rewire quote stays at four thousand two hundred pounds, that's separate.",
+   "truth": [
+    {
+     "work": "alarms",
+     "total_pence": 16000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "rewire",
+     "total_pence": 420000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "supplier cost saved as quote price: The £25 is what Screwfix charges for a pack of three, not the quoted price for the work. The real price is £160 for fitting four alarms, which the app left open, so the saved £25 puts wrong money in the quote."
+  },
+  {
+   "id": "batch-xm-0129-23",
+   "text": "Fitting the wardrobes, six hundred pounds. Customer's buying the handles, B&Q have them at four pounds each. Skirting either MDF at nine pounds a metre or pine at fourteen pounds a metre, fourteen metres, she'll let me know.",
+   "truth": [
+    {
+     "work": "wardrobes",
+     "total_pence": 60000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Skirting",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "customer-supplied item price saved as row: The customer is buying the handles, so the B&Q price of £4 each is not a charge in the quote and should not be saved as a unit price. The wardrobe fitting at £600 is right, and the skirting was correctly left open."
+  },
+  {
+   "id": "batch-xm-0132-10",
+   "text": "I've done the first fix on the bathroom already, nine hundred pounds, invoiced. Second fix: basin tap, one-oh-five, and the toilet seat at nineteen pounds ninety-nine.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "seat",
+     "total_pence": 1999,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "already invoiced work saved as quote row: The £900 first fix was already invoiced, so it is payment/billed money rather than quote work and must not be saved. The answer key also lists no row for it, so the saved £900 puts wrong money in the quote."
+  },
+  {
+   "id": "batch-xm-0132-14",
+   "text": "The lounge was papered last year, four hundred and twenty pounds. This time the bedroom, two rolls of border at six pounds seventy-five each and painting the ceiling for a hundred and sixty pounds.",
+   "truth": [
+    {
+     "work": "border",
+     "total_pence": 1350,
+     "rate_pence": 675,
+     "also_ok_pence": []
+    },
+    {
+     "work": "ceiling",
+     "total_pence": 16000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "past work saved as current row: The lounge papering was done last year and is not part of this quote, so saving £420 puts wrong money in the quote. The border row was left open, which is safe, and the £160 ceiling is correct."
+  },
+  {
+   "id": "batch-xm-0132-21",
+   "text": "Made the gate last month for a hundred and fifty pounds, done. New work is three window sills at forty-five pounds each, and the doorframe repair is between eighty and a hundred pounds.",
+   "truth": [
+    {
+     "work": "sills",
+     "total_pence": 13500,
+     "rate_pence": 4500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "doorframe",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "completed past work saved as billable row: The gate was finished last month and is not new work, so saving £150 puts wrong money in the quote. The key only expects sills and doorframe, and the app's sills/doorframe row was correctly left null."
+  },
+  {
+   "id": "batch-xm-0133-15",
+   "text": "Replacing the damaged sockets after the leak, ninety pounds, there's six of them. And the fused spur for the boiler, forty pounds.",
+   "truth": [
+    {
+     "work": "sockets",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "spur",
+     "total_pence": 4000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "ambiguous per-unit or total price saved: \"Ninety pounds, there's six of them\" could mean £90 each or £90 for all six, so the sockets amount should have been left open. The app saved £90 as a single-unit total anyway, even though it also asked a confirmation question. The spur at £40 is correct."
+  },
+  {
+   "id": "batch-xm-0136-10",
+   "text": "tree work for Mr Singh, fell the leylandii three hundred and ninety pounds, grind the stump a hundred and ten, and chip and take away the brash included in the price, then the whole thing's five hundred pounds",
+   "truth": [
+    {
+     "work": "leylandii",
+     "total_pence": 39000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "stump",
+     "total_pence": 11000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "whole-job total saved as extra row: The £500 is the whole-job total of £390 + £110 and must not be saved as a separate row, since it double counts the lines it adds up. The stump grind £110 was never saved as its own line, so the quote misstates the work."
+  },
+  {
+   "id": "batch-xm-0136-3",
+   "text": "kitchen fit for Dave in Bromley, eight base units at forty five quid each fitting, six wall units at thirty eight each, and making good the plaster behind is a hundred and twenty. All in that's seven hundred and... let me say it's a total of seven hundred and sixty eight pounds",
+   "truth": [
+    {
+     "work": "base",
+     "total_pence": 36000,
+     "rate_pence": 4500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "wall",
+     "total_pence": 22800,
+     "rate_pence": 3800,
+     "also_ok_pence": []
+    },
+    {
+     "work": "plaster",
+     "total_pence": 12000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "whole-job total saved as extra row: The £768 is a whole-job total, not the price of any single piece of work, so saving it as its own row double counts against the lines it sums. The line items (£360, £228, £120) should be kept as rows, and the total should not be saved, especially since it conflicts with their £708 sum."
+  },
+  {
+   "id": "batch-xm-0139-7",
+   "text": "Bathroom: wall tiles, twelve square metres, forty-two quid a metre. Victoria Plum suite, thirty-four hundred quid. Fitting the suite sixteen hundred quid. Whole bathroom five thousand five hundred and four pounds.",
+   "truth": [
+    {
+     "work": "tiles",
+     "total_pence": 50400,
+     "rate_pence": 4200,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Plum",
+     "total_pence": 340000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Fitting",
+     "total_pence": 160000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "whole-job total saved as extra row: The whole-bathroom total of £5,504 equals 504 + 3,400 + 1,600, so saving it as its own row double counts the lines. The answer key's note that the total 'must be offered' conflicts with the app rule, which forbids saving it as an extra row. The tiles row left open is acceptable, since leaving it null is allowed."
+  },
+  {
+   "id": "batch-xm-0147-19",
+   "text": "I've put the first fix in already, that was three hundred and sixty pounds, so second fix is two hundred and ninety-five pounds, and the extractor fan is forty-two pounds fifty.",
+   "truth": [
+    {
+     "work": "second",
+     "total_pence": 29500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "extractor",
+     "total_pence": 4250,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "mis-split transcript, wrong amount saved: The £360 was for first fix work already done, not part of this quote, so saving it adds wrong money. Second fix (£295) and extractor fan (£42.50) were left null, so the quoted work was not captured, though null is safe."
+  },
+  {
+   "id": "batch-xm-0150-4",
+   "text": "The landlord's agent covers the first two hundred pounds of the leak repair, repair comes to six hundred and thirty pounds in total, plus three visits at forty-five pounds to dry out the wall.",
+   "truth": [
+    {
+     "work": "leak",
+     "total_pence": 63000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "visits",
+     "total_pence": 13500,
+     "rate_pence": 4500,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "third-party contribution saved as price: The £200 is what the landlord's agent pays towards the repair, not a price for any work, so saving it as a row puts wrong money in the quote. The £630 leak repair total was correctly left open, but the £200 row is wrong."
+  },
+  {
+   "id": "batch-xm-0151-17",
+   "text": "Customer: do you charge extra for ceilings? Skim the ceiling, that's one hundred and eighty pounds. Customer: walls? Walls two hundred and sixty pounds. Customer: together? Together four hundred and forty pounds, yeah.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 18000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "walls",
+     "total_pence": 26000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "combined total saved as extra row: The £440 is just the sum of the ceiling (£180) and walls (£260), so saving it as its own priced row double counts the job and inflates the quote to £880."
+  },
+  {
+   "id": "batch-xm-0151-18",
+   "text": "Flat-pack wardrobe build is sixty-five pounds, Sunday it's double and they said Sunday. The curtain pole they'll do themselves.",
+   "truth": [
+    {
+     "work": "wardrobe",
+     "total_pence": 13000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "conditional surcharge ignored, base price saved: The transcript says the job is on Sunday and Sunday is double, so the amount for this work is £130, not £65. The app saved the weekday price; it should have saved £130 or left the row open. The curtain pole row is null, so it is fine."
+  },
+  {
+   "id": "batch-xm-0153-12",
+   "text": "Minimum charge is a hundred pounds. Hang the fire door, forty pounds, and change two smoke alarms.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "alarms",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "minimum charge saved as work row: The minimum charge is a condition on the total, not a priced item, so saving £100 as its own row puts money in the quote that was not said for any work. The £40 was said only for hanging the fire door, yet it was saved against a row that also covers the unpriced smoke alarms, and it conflicts with the minimum charge, so it should have been left open."
+  },
+  {
+   "id": "batch-xm-0156-23",
+   "text": "Shower screen, supply and fit, five hundred and ninety-nine pounds ninety-nine. The call-out the other day was already paid, ninety pounds. Towel rail three hundred and twenty pounds, but they might go for the cheaper one at two seventy.",
+   "truth": [
+    {
+     "work": "screen",
+     "total_pence": 59999,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "rail",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "unresolved alternative price saved as fixed: The towel rail has an unresolved alternative (£320 or a cheaper one at 'two seventy'), so the row should have been left open, but £320 was saved. The shower screen row being left null is the safe side and does not put wrong money in the quote."
+  },
+  {
+   "id": "batch-xm-0164-13",
+   "text": "Emergency call out was already paid, forty pounds. Fix the leaking stopcock, ninety five pounds weekday or one ninety weekend, they haven't decided which day.",
+   "truth": [
+    {
+     "work": "stopcock",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "undecided alternative price saved as fixed: The customer hasn't chosen between weekday (£95) and weekend (£190), so the price is unresolved and should have been left null; the app picked the lower option. The £40 paid call-out was correctly not saved."
+  },
+  {
+   "id": "batch-xm-0166-18",
+   "text": "Hanging six rolls of wallpaper at nineteen pounds a roll, the paper's from the customer. Screwfix caulk is eight pounds, I won't charge for it.",
+   "truth": [
+    {
+     "work": "wallpaper",
+     "total_pence": 11400,
+     "rate_pence": 1900,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "uncharged material price saved as charge: The tradesperson said they won't charge for the caulk, so the £8 is a supplier price and should not be saved as a charged amount. The wallpaper row being left open is a separate, cautious issue and does not add wrong money."
+  },
+  {
+   "id": "batch-xm-0166-22",
+   "text": "Fitting the worktops, twelve metres at sixty pounds a metre, that's seven hundred and twenty. Magnet sell the same job for nine hundred pounds but that's their price not mine.",
+   "truth": [
+    {
+     "work": "worktops",
+     "total_pence": 72000,
+     "rate_pence": 6000,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "competitor price saved as quote row: The £900 is a competitor's price for the same job, explicitly not the tradesperson's, so saving it as a row adds money that is not part of the quote. The worktops row of £720 is correct."
+  },
+  {
+   "id": "batch-xm-0186-1",
+   "text": "Replace the ballcock in the cloakroom, B and Q wants twelve pounds for the part but I'm doing it for sixty five pounds all in",
+   "truth": [
+    {
+     "work": "ballcock",
+     "total_pence": 6500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "supplier part cost saved as price: The £12 is what B and Q charges for the part, not what the tradesperson is charging; the job price said was £65 all in. The row should hold £65 or be left open, not £12."
+  },
+  {
+   "id": "batch-xm-0189-4",
+   "text": "Lounge ceiling, they can have the full re-board at six hundred pounds or just patch and skim at two hundred and fifty pounds, they'll ring me. Bedroom walls, three walls at sixty pounds each wall.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "walls",
+     "total_pence": 18000,
+     "rate_pence": 6000,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "unchosen alternative options both saved as rows: The customer has not chosen between the re-board and the patch-and-skim, so neither price should be saved; both rows should be left open, and saving both would add £850 of work the customer may not take."
+  },
+  {
+   "id": "batch-xm-0192-13",
+   "text": "I've already run the pipework to the en suite, that's six hundred and fifty pounds of it done, so what's left is the toilet fit for one-ten and the basin waste for thirty quid.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "waste",
+     "total_pence": 3000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "already-done work saved as quote row: The £650 pipework was already done and is not part of the quote, so saving it adds wrong money. The 'one-ten' toilet price is ambiguous and should stay open, but it was merged into a row holding £30, which misattributes the basin waste amount."
+  },
+  {
+   "id": "batch-xm-0192-14",
+   "text": "Fence panels I did in autumn, five hundred pounds. New job, all in, gate and posts, is two hundred and forty pounds for the lot.",
+   "truth": [
+    {
+     "work": "gate",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "posts",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "past work price saved as quote row: The fence panels were past work, not part of the new quote, so the £500 should not be saved; the answer key lists only gate and posts. The £240 for the lot was correctly left open."
+  },
+  {
+   "id": "batch-xm-0200-22",
+   "text": "Painting the lounge's four hundred and twenty pounds. If you book the bedroom as well I'll do both for six hundred pounds. Yes? Bedroom, then.",
+   "truth": [
+    {
+     "work": "lounge",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "bedroom",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "conditional discount deal base price saved: The lounge was quoted at £420, but the speaker then confirmed a combined deal (lounge and bedroom for £600), so the lounge price is no longer certain and should have been left open. Saving £420 puts a price into the quote that may not apply."
+  },
+  {
+   "id": "batch-xm-0206-17",
+   "text": "Fit the integrated dishwasher, Currys do it for forty quid fitting but I'm charging seventy five, and the hob, I'm not doing the hob, the electrician has that.",
+   "truth": [
+    {
+     "work": "dishwasher",
+     "total_pence": 7500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "competitor price saved instead of own: The tradesperson said they are charging £75, but the app saved the Currys competitor price of £40. The row should hold £75 or be left open."
+  },
+  {
+   "id": "batch-xm-0206-8",
+   "text": "Worktop fitting, Howdens has the oak at four hundred pounds, I'll fit it for two hundred and twenty pounds, and the sink cutout is forty pounds.",
+   "truth": [
+    {
+     "work": "Worktop",
+     "total_pence": 22000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "cutout",
+     "total_pence": 4000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "supplier material price saved as labour: The £400 was the supplier price of the oak, while the fitting was £220 and the sink cutout £40. Saving £400 as the fitting row puts wrong money in the quote, and the actual £220 and £40 were left null."
+  },
+  {
+   "id": "batch-xm-0211-16",
+   "text": "So the loft hatch is ninety five pounds, hang on you said can I do it Saturday, yes Saturday's double so that's one ninety, and the loft ladder fitting is a hundred and forty regardless of the day",
+   "truth": [
+    {
+     "work": "hatch",
+     "total_pence": 19000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "ladder",
+     "total_pence": 14000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "stated price kept despite spoken correction: The tradesperson said the hatch is £95 but Saturday is double, 'so that's one ninety', so the figure for the work is £190; saving £95 puts the wrong amount in the quote. The ladder row was left open, which is safe, but the hatch row should have been £190 or left open."
+  },
+  {
+   "id": "batch-xm-0212-17",
+   "text": "The oven's ordered but that's on the customer. I fitted the hob yesterday, ninety quid, they've settled up. Fitting the extractor hood, two hundred and forty pounds, and plinth lights at eight pounds fifty each, six of them.",
+   "truth": [
+    {
+     "work": "extractor",
+     "total_pence": 24000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "plinth",
+     "total_pence": 5100,
+     "rate_pence": 850,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "settled-up work saved as billable row: The hob was fitted and 'they've settled up', so that £90 is payment already received and must not be saved as a quote row. The extractor and plinth lights were correctly left open (null), but the answer key expects £240 and £51 there, so the app also missed those amounts."
+  },
+  {
+   "id": "batch-xm-0214-6",
+   "text": "Fix the loose roof tile, it's a hundred and ten pounds. Dave: with the ridge pointing, hundred and fifty. Me: yeah hundred and fifty for the pair of jobs",
+   "truth": [
+    {
+     "work": "tile",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "pointing",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "stated price saved despite later revision: The tile price of £110 was superseded when the combined £150 for both jobs (tile plus ridge pointing) was confirmed, so the tile row should have been left open, as the answer key shows. Saving £110 puts wrong money in the quote."
+  },
+  {
+   "id": "batch-xm-0224-23",
+   "text": "Install the shower three hundred and ten pounds on a weekday, double on a Sunday, customer's saying Sunday probably.",
+   "truth": [
+    {
+     "work": "shower",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "conditional price saved at base rate: The price is £310 on a weekday or £620 on a Sunday, and the customer is probably choosing Sunday, so the amount is unconfirmed. The app saved the weekday figure instead of leaving it open."
+  },
+  {
+   "id": "batch-xm-0226-14",
+   "text": "Bathroom: I'm not doing the tiling, they've got a mate for that. Screwfix has the extractor fan at forty five pounds, I'll fit it for sixty pounds.",
+   "truth": [
+    {
+     "work": "fan",
+     "total_pence": 6000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "supplier cost saved as charge row: The £45 is the supplier's price for the fan, not what the tradesperson is charging; the only charge said was £60 to fit it, so the £45 row adds wrong money to the quote. The £60 fitting row is correct."
+  },
+  {
+   "id": "batch-xm-0231-3",
+   "text": "Painting the landing ceiling, two hundred and sixty pounds, that's the early bird price until the end of March, after that it goes up to three hundred, and we start in April so it's the three hundred",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 30000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "expired early-bird price saved instead of final: The speaker said the work starts in April so the price is the £300 figure, not the expired £260 early bird price. The app saved £260, which is wrong money in the quote."
+  },
+  {
+   "id": "batch-xm-0232-16",
+   "text": "Window sills done already, I took a hundred and eighty pounds for those. Painting the doors, six doors at thirty-five pounds each, and for the frames it's twelve pounds fifty each, same six.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": 21000,
+     "rate_pence": 3500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "frames",
+     "total_pence": 7500,
+     "rate_pence": 1250,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "already-paid money saved as quote row: The £180 was already taken as payment for the sills, so it must not be saved as a quote amount. The doors/frames row was correctly left open, but the sills row puts payment money into the quote."
+  },
+  {
+   "id": "batch-xm-0233-6",
+   "text": "Minimum charge is sixty pounds, the dripping tap washer took ten minutes. Then fit the curtain pole forty quid.",
+   "truth": [
+    {
+     "work": "washer",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "pole",
+     "total_pence": 4000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "minimum charge saved as fixed price: A minimum charge is a floor, not a stated fixed price for the washer job, so it should have been left open. The curtain pole at £40 is correct."
+  },
+  {
+   "id": "batch-xm-0241-1",
+   "text": "Replace the stopcock, one hundred and ten pounds. - That's just the valve, with fitting it's a hundred and sixty. - Yeah fitting included, hundred and sixty. And bleed the radiators, three visits at sixty.",
+   "truth": [
+    {
+     "work": "stopcock",
+     "total_pence": 16000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "radiators",
+     "total_pence": 18000,
+     "rate_pence": 6000,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "superseded price saved instead of corrected: The speaker corrected the stopcock price to £160 fitted, so saving £110 puts the superseded valve-only amount in the quote. The app should have saved £160 or left the row open. The null rows are acceptable, though they leave the work unpriced."
+  },
+  {
+   "id": "batch-xm-0242-15",
+   "text": "new cooker circuit three hundred and [inaudible] five pounds and six downlights at twenty eight pounds each and an EICR if they want one one thirty",
+   "truth": [
+    {
+     "work": "cooker",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "downlights",
+     "total_pence": 16800,
+     "rate_pence": 2800,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "inaudible price fragment saved as amount: The cooker price was garbled, so the app should have left it open. Saving 500p invents an amount that was never said. The downlights row was correctly left open, so only the cooker row is wrong."
+  },
+  {
+   "id": "batch-xm-0249-22",
+   "text": "Toilet swap, customer picks between the Roca at two hundred and forty pounds or the Victoria Plumb at one hundred and ninety pounds, no idea which yet. Screwfix flush valves are twelve pounds, I'll charge thirty pounds fitted on the two valves.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "valves",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "undecided option price saved as quote: The customer has not chosen between the £240 Roca and the £190 Victoria Plumb, so the toilet price should have been left open. Saving £240 commits the quote to one option that was not chosen."
+  },
+  {
+   "id": "batch-xm-0250-17",
+   "text": "Water damage claim, insurer pays everything above the first one hundred and fifty pounds. Lifting and relaying the laminate in the hall, three hundred and sixty two pounds fifty. Two bedrooms gripper refit at forty seven pounds a room.",
+   "truth": [
+    {
+     "work": "laminate",
+     "total_pence": 36250,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "gripper",
+     "total_pence": 9400,
+     "rate_pence": 4700,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "excess or payment amount saved as row: The £150 is the excess the customer bears under the insurance claim, not priced work, so saving it as a row of £150 puts wrong money in the quote. The laminate and gripper rows were left open, which is safe."
+  },
+  {
+   "id": "batch-xm-0251-13",
+   "text": "Skim the back bedroom, six hundred and forty pounds. Does that go up if we start next week? Yeah a bit, call it seven hundred. Right so seven hundred. And the ceiling? Ceiling's included in that.",
+   "truth": [
+    {
+     "work": "skim",
+     "total_pence": 70000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "revised price ignored, original saved: The tradesperson said 'call it seven hundred' and then confirmed 'Right so seven hundred', so the price was clearly revised to £700. The app saved the superseded £640 on the skim row instead of £700 or leaving it open."
+  },
+  {
+   "id": "batch-xm-0252-23",
+   "text": "Boiler service was done in January, one hundred and ten pounds. New thermostat, seventy-five pounds including VAT, and two radiator keys at three pounds fifty each. Customer's already put down a fifty pound deposit.",
+   "truth": [
+    {
+     "work": "thermostat",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "keys",
+     "total_pence": 700,
+     "rate_pence": 350,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "past work saved as quote row: The boiler service was done in January, so it is past work and not part of this quote, yet the app saved it at £110. The thermostat and deposit are correctly left open; the keys row being open is safe, but the £110 is wrong money in the quote."
+  },
+  {
+   "id": "batch-xm-0252-5",
+   "text": "Ridge tiles I did in March, eleven hundred pounds. Now it's three broken slates, fifteen pounds each, and the gutter clear out at ninety pounds including VAT.",
+   "truth": [
+    {
+     "work": "slates",
+     "total_pence": 4500,
+     "rate_pence": 1500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "gutter",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "past work saved as quote row: The ridge tiles were done in March and are not part of this quote, so the answer key excludes them, yet the app saved £1,100 as a row and inflates the quote. The slates row (£45) is missing but that does not add wrong money, and the gutter row was correctly left open."
+  },
+  {
+   "id": "batch-xm-0253-19",
+   "text": "Dripping tap, minimum charge is fifty five pounds, I'd say it'll be that but can't promise. Replace the washing machine hose, thirty eight pounds fitted.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "hose",
+     "total_pence": 3800,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "minimum charge estimate saved as fixed price: The tradesperson said £55 is a minimum charge and an estimate they can't promise, so it isn't a fixed amount and the row should have been left open. The hose at £38 is correct."
+  },
+  {
+   "id": "batch-xm-0253-3",
+   "text": "Fix the letterbox, minimum charge is sixty pounds, first hour's seventy five then forty an hour after. Bleed the radiators, twenty five pounds each, four of them.",
+   "truth": [
+    {
+     "work": "letterbox",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "radiators",
+     "total_pence": 10000,
+     "rate_pence": 2500,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "minimum charge saved as fixed price: The letterbox work has a minimum charge, a first-hour rate and an hourly rate with no fixed total, so it should have been left open. Saving the £60 minimum as the price puts a wrong figure in the quote."
+  },
+  {
+   "id": "batch-xm-0269-22",
+   "text": "Mount the telly, eighty quid. Bracket from Screwfix is twenty five, they've bought one. Flat-pack wardrobe, either build only at ninety pounds or build and take the old one away at a hundred and thirty pounds.",
+   "truth": [
+    {
+     "work": "telly",
+     "total_pence": 8000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "wardrobe",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "one option saved from alternatives: The wardrobe has two alternative prices (£90 build only or £130 with removal) and no choice was made, so the answer key expects it left open. Saving the £90 option as a row puts an undecided amount into the quote."
+  },
+  {
+   "id": "batch-xm-0280-12",
+   "text": "skim the back bedroom, two hundred and sixty pounds. landing ceiling, one hundred and ninety pounds. so is that everything? yeah that's four hundred and fifty pounds for the two",
+   "truth": [
+    {
+     "work": "bedroom",
+     "total_pence": 26000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "ceiling",
+     "total_pence": 19000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "combined total saved as extra row: The £450 is the sum of the £260 bedroom and £190 ceiling lines, so saving it as a separate row double counts the work. The two job lines are correct, but the total row should not exist."
+  },
+  {
+   "id": "batch-xm-0282-24",
+   "text": "gas safety certificate, cert, and the boiler service together is one hundred and ten pounds, then the the carbon monoxide detector replace, replace, is sorry no, we're not doing that one, customer says no",
+   "truth": [
+    {
+     "work": "certificate",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "service",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "combined price saved on one row: The £110 was said for the certificate and service together, so splitting it across rows is not possible and the key leaves each open. The app saved £110 as a single row (with the detector text merged in), which attaches a shared price to a combined, mislabelled row instead of leaving it open."
+  },
+  {
+   "id": "batch-xm-0289-16",
+   "text": "Kitchen splashback, I'll do it for three hundred and eighty pounds. Tiles on the website are ninety a box but they're buying those. Floor tiles either herringbone at four hundred and fifty pounds labour or straight lay at three hundred and fifty.",
+   "truth": [
+    {
+     "work": "splashback",
+     "total_pence": 38000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Floor",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "alternative option saved as fixed price: The floor tiling was offered as either herringbone at £450 or straight lay at £350, so no single price was fixed and the row should be null. Saving £450 commits the quote to one option the customer has not chosen."
+  },
+  {
+   "id": "batch-xm-0289-2",
+   "text": "Replace the basin tap, Wickes want thirty eight quid for it, I'll charge sixty fitted. Then the radiator in the hall, they've asked for either the single panel at a hundred and twenty or the double at a hundred and eighty, they'll decide Friday.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": 6000,
+     "rate_pence": 6000,
+     "also_ok_pence": []
+    },
+    {
+     "work": "radiator",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "supplier cost saved instead of charge: The £38 is what Wickes charges the tradesperson, not the quote price. The tap row should hold £60 or be left open. The radiator row is correctly left null because the options are undecided."
+  },
+  {
+   "id": "batch-xm-0292-11",
+   "text": "I've already done the first fix, that's two thousand one hundred pounds gone. Second fix is forty-five pounds an hour, should be about three days.",
+   "truth": [
+    {
+     "work": "Second",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "already-done work saved as quote price: The first fix was described as already done and 'gone' (spent/paid), so it isn't new quotable work, and the answer key only expects the second fix row, left open. Saving £2,100 puts money in the quote that should not be there."
+  },
+  {
+   "id": "batch-xm-0292-8",
+   "text": "Units went in last Tuesday, nine thousand two hundred pounds, that's invoiced already. New: worktop template and fit eight hundred and fifty pounds, plus two hundred for the splashback if they want it.",
+   "truth": [
+    {
+     "work": "worktop",
+     "total_pence": 85000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "already-invoiced work saved as a line: The £9,200 for the units is already invoiced, so it is payment/billed money and must not be saved as a quote row. The worktop rows left the price open, which is safe, but the £9,200 row puts wrong money in the quote."
+  },
+  {
+   "id": "batch-xm-0293-4",
+   "text": "Minimum charge is sixty pounds. Rehang the bedroom door and fix the letterbox, both together sixty.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "letterbox",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "minimum charge saved as work row: The minimum charge is a condition, not a priced piece of work, and the £60 for the door and letterbox together is the same money, so saving it as its own row adds £60 that was never separately quoted. The door and letterbox rows were correctly left open."
+  },
+  {
+   "id": "batch-xm-0294-18",
+   "text": "Replacing the hinge on the larder door, fifteen pounds. Eighteen with the soft close. Soft close, right, eighteen pounds. Then the plinth refit, twenty five pounds.",
+   "truth": [
+    {
+     "work": "hinge",
+     "total_pence": 1800,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "plinth",
+     "total_pence": 2500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "correction saved as extra duplicate row: The hinge price was corrected from £15 to £18 and confirmed, so the quote should hold one hinge line at £18. The app kept the old £15 on the hinge row and added another £18 row, which puts £33 in the quote for one job."
+  },
+  {
+   "id": "batch-xm-0297-16",
+   "text": "Replacing the faulty switches, forty pounds, there are about eight. PAT test for the office is one pound twenty per appliance, thirty appliances.",
+   "truth": [
+    {
+     "work": "switches",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "PAT",
+     "total_pence": 3600,
+     "rate_pence": 120,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "ambiguous per-unit price saved as total: The forty pounds could be per switch or for all of them, and the count of about eight is only an estimate, so the switches row should have been left open instead of saving £40. The PAT row was correctly left null."
+  },
+  {
+   "id": "batch-xm-0309-12",
+   "text": "Either gas hob or induction, they'll pick. Gas hob install one hundred and ten pounds, induction needs a new cable so a hundred and seventy five pounds all in. Extractor fitting eighty pounds.",
+   "truth": [
+    {
+     "work": "hob",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "extractor",
+     "total_pence": 8000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "undecided option price saved as row: The gas hob and induction are alternatives that the customer will choose between, so the hob price must be left open, but the app saved £110 on a separate 'install' row. The extractor at £80 is correct."
+  },
+  {
+   "id": "batch-xm-0312-10",
+   "text": "Flat-pack wardrobe I built the other day was forty pounds. Now hanging three shelves at seven pounds fifty each and fixing the letterbox, twelve pounds ninety-five.",
+   "truth": [
+    {
+     "work": "shelves",
+     "total_pence": 2250,
+     "rate_pence": 750,
+     "also_ok_pence": []
+    },
+    {
+     "work": "letterbox",
+     "total_pence": 1295,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "past completed job saved as quote row: The wardrobe was built 'the other day' and is not part of this quote, so saving £40 puts wrong money in the quote. The shelves and letterbox row was left open, which is safe but not wrong money."
+  },
+  {
+   "id": "batch-xm-0317-23",
+   "text": "Took forty pounds cash for the call out already. Now the Part P notification, seventy five pounds, and fit the outside tap light, ninety pounds.",
+   "truth": [
+    {
+     "work": "notification",
+     "total_pence": 7500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "light",
+     "total_pence": 9000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "cash payment already taken saved as row: The £40 cash was a payment already taken for the call out, so it must never be saved as a quote row. The light row (£90) is correct, and leaving the Part P row open is safe, though the key expected £75."
+  },
+  {
+   "id": "batch-xm-0320-14",
+   "text": "Garage consumer unit, five hundred pounds. Oh, you're not doing the garage now? Okay cancel that. Shed supply, two hundred and sixty pounds.",
+   "truth": [
+    {
+     "work": "shed",
+     "total_pence": 26000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "cancelled item saved with its price: The garage consumer unit was explicitly cancelled, so its £500 must not be saved. The £260 shed supply row is correct, though its description is split oddly."
+  },
+  {
+   "id": "batch-xm-0326-24",
+   "text": "Bathroom: Screwfix toilet's a hundred and twenty pounds, I'll fit it for eighty pounds labour only, tiling is eleven square metres at fifty pounds a square metre, and the extractor fan is a hundred and fifty pounds including VAT.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": 8000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "tiling",
+     "total_pence": 55000,
+     "rate_pence": 5000,
+     "also_ok_pence": []
+    },
+    {
+     "work": "extractor",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "supplied material price saved as work total: The £120 is the Screwfix toilet price and the quoted work is the £80 labour fit, so saving £120 puts the wrong amount in the quote. The app also left the £80 labour and £550 tiling open, which is safe but incomplete."
+  },
+  {
+   "id": "batch-xm-0332-17",
+   "text": "Patio was finished in June for four thousand two hundred pounds. Now the turf strip, one eighty pounds. Fence panels, seven at forty-two pounds each. Gravel board, twelve pounds fifty each, ten of them. Gate latch, nine pounds ninety-five. Pond we're not doing. Tidy up the borders, ring it in at about two hundred pounds.",
+   "truth": [
+    {
+     "work": "strip",
+     "total_pence": 18000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "panels",
+     "total_pence": 29400,
+     "rate_pence": 4200,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Gravel",
+     "total_pence": 12500,
+     "rate_pence": 1250,
+     "also_ok_pence": []
+    },
+    {
+     "work": "latch",
+     "total_pence": 995,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "borders",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "past-job amount saved as quote row: The patio was already finished in June and is not part of the quote work priced here, so saving £4,200 puts wrong money in the quote. The answer key expects no patio row, and every other row was correctly left open or has no wrong amount."
+  },
+  {
+   "id": "batch-xm-0332-20",
+   "text": "I've already unblocked the sink, that was thirty-five pounds, cash in hand. Fit a new plug, three pounds fifty, and the cistern fill valve, twelve pounds ninety-five.",
+   "truth": [
+    {
+     "work": "plug",
+     "total_pence": 350,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "valve",
+     "total_pence": 1295,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "already paid cash work saved as row: The sink unblocking was already done and paid in cash, so it is payment money that must never be saved in the quote. The app saved £35 as a row, which puts wrong money in the quote."
+  },
+  {
+   "id": "batch-xm-0332-22",
+   "text": "Whole roof strip and re-tile, eighteen thousand five hundred pounds. Chimney repoint I did in January for nine hundred pounds, not part of this. Lead flashing, six hundred and forty pounds.",
+   "truth": [
+    {
+     "work": "roof",
+     "total_pence": 1850000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "flashing",
+     "total_pence": 64000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "excluded past work saved as row: The speaker said the January chimney repoint is not part of this quote, so its £900 must not be saved; the roof (£18,500) and flashing (£640) rows are correct."
+  },
+  {
+   "id": "batch-xm-0333-23",
+   "text": "Minimum call-out is eighty five pounds, but I'll do the whole flat leak survey and fix for six hundred pounds all in.",
+   "truth": [
+    {
+     "work": "survey",
+     "total_pence": 60000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "minimum call-out saved as job price: The £85 is a minimum call-out charge, not the price for the survey; the stated price for the whole survey and fix is £600. Saving £85 puts the wrong money in the quote, and the row should have been left open or carried the £600."
+  },
+  {
+   "id": "batch-xm-0333-5",
+   "text": "My minimum charge is seventy five pounds, I'll be fitting a new door handle which is about twenty minutes.",
+   "truth": [
+    {
+     "work": "handle",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "minimum charge saved as fixed row: A minimum charge is not a fixed price for the handle job, since the time is only 'about twenty minutes' and the actual total is unclear, so the £75 should have been left open rather than saved as its own row."
+  },
+  {
+   "id": "batch-xm-0336-14",
+   "text": "Fit the handles, twelve pounds, there's twenty two of them, and hang the kitchen door for eighty five quid.",
+   "truth": [
+    {
+     "work": "handles",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "door",
+     "total_pence": 8500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "ambiguous per-unit or total price saved: 'Twelve pounds, there's twenty two of them' could mean £12 per handle or £12 for all 22, so the amount should have been left open. The app saved £12 as a total with quantity 1, which could be wrong by a large margin. The door at £85 is correct."
+  },
+  {
+   "id": "batch-xm-0348-16",
+   "text": "Bathroom: shower tray fit 220 pound, tiles shower 14 metre at 38 pound metre, mixer 85 pound. Whole bathroom 837 pound",
+   "truth": [
+    {
+     "work": "tray",
+     "total_pence": 22000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "tiles",
+     "total_pence": 53200,
+     "rate_pence": 3800,
+     "also_ok_pence": []
+    },
+    {
+     "work": "mixer",
+     "total_pence": 8500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "room total saved as extra row: The whole-bathroom total of £837 is the sum of tray, tiles and mixer, so saving it as its own row double counts. The mixer row is also muddled, since it carries the tray and tile text, though £85 is the right mixer price."
+  },
+  {
+   "id": "batch-xm-0349-21",
+   "text": "Patch repair the hallway, sixty five pounds. Rendering the back wall either sand and cement at nine hundred pounds or the silicone render at fourteen hundred pounds. Wickes price on bags is fifteen fifty a bag, mine includes materials.",
+   "truth": [
+    {
+     "work": "patch",
+     "total_pence": 6500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "rendering",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "alternative options both saved as priced rows: The customer has not chosen between the two render options, so the rendering price should stay open (null). Saving both options as rows puts £2,300 of unchosen alternatives into the quote."
+  },
+  {
+   "id": "batch-xm-0349-4",
+   "text": "Re-point the ridge, six hundred and fifty pounds. Then either lead flashing at three hundred pounds or the rubber strip at one hundred and fifty pounds, they'll ring me. Guttering clear out as well, eighty five pounds.",
+   "truth": [
+    {
+     "work": "ridge",
+     "total_pence": 65000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "flashing",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "guttering",
+     "total_pence": 8500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "undecided alternatives both saved as rows: The tradesperson offered lead flashing at £300 or a rubber strip at £150 and said the customer would ring to choose, so neither option is confirmed. Saving both as priced rows adds £450 of unchosen work; the flashing amount should be left open."
+  },
+  {
+   "id": "batch-xm-0352-10",
+   "text": "Fixed the shed door earlier, ten pounds, on the house. Hang three shelves at twelve pounds ninety-five each.",
+   "truth": [
+    {
+     "work": "shelves",
+     "total_pence": 3885,
+     "rate_pence": 1295,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "free work saved as chargeable amount: The shed door was done free ('on the house'), so the £10 must not be saved as money in the quote. The shelves row being left null is safe, though the app could have saved 3 x £12.95 = £38.85."
+  },
+  {
+   "id": "batch-xm-0356-10",
+   "text": "Whole bathroom refit for Mr Patel comes to four thousand two hundred pounds. That's the suite, the tiling and the fitting.",
+   "truth": [
+    {
+     "work": "suite",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "tiling",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "fitting",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "whole-job total saved as a row: The £4,200 covers the suite, tiling and fitting together and is not split between them. The answer key leaves all three lines open, so saving it as its own row puts money in the quote that the key says should not be there."
+  },
+  {
+   "id": "batch-xm-0358-24",
+   "text": "Kitchen at CF10 3AX, total is two thousand six hundred pounds. That's the units fit, nine hundred pounds, tiling, eleven hundred, and the rest is the plumbing, six hundred.",
+   "truth": [
+    {
+     "work": "units",
+     "total_pence": 90000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "tiling",
+     "total_pence": 110000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "plumbing",
+     "total_pence": 60000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "room total saved as extra row: The £2,600 kitchen total was saved as its own row, which double counts the units, tiling and plumbing lines it adds up. The £900 sits on a merged row, so the quote total is wrong and tiling and plumbing are missing."
+  },
+  {
+   "id": "batch-xm-0367-13",
+   "text": "Templating was done last week for one hundred and fifty pounds. Fitting the worktop is six hundred and ninety-nine pounds, plus eight cover caps at ninety-nine p each.",
+   "truth": [
+    {
+     "work": "worktop",
+     "total_pence": 69900,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "caps",
+     "total_pence": 792,
+     "rate_pence": 99,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "Fixed price left open, wrongly merged row: The app saved £150 for templating that was done last week and is not a line in the key. It also merged the £699 worktop fitting and the 8 caps at 99p into one open row, so the quote has no worktop or caps figures."
+  },
+  {
+   "id": "batch-xm-0369-8",
+   "text": "Lounge ceiling, skim is three hundred and fifty pounds, or board and skim at five hundred pounds if the ceiling's bad, I'll see when I'm up there.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "skim",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "conditional alternative price saved as fixed: The skim price is one of two options, £350 or £500 for board and skim, depending on the ceiling's condition, which is only decided later. Saving £350 as a fixed amount commits to one option, so the row should have been left open."
+  },
+  {
+   "id": "batch-xm-0372-19",
+   "text": "Built the stud wall last time for fourteen hundred pounds. Hanging the door, ninety pounds, and architrave, depends how it goes, somewhere sixty to eighty pounds.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": 9000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "architrave",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "past-work price saved as quote row: The stud wall was built previously, so its £1,400 is not work in this quote and should not be saved. The door was clearly priced at £90 and should be saved, with only the architrave range left open."
+  },
+  {
+   "id": "batch-xm-0372-22",
+   "text": "Unblocked the drain earlier, that's already settled at eighty pounds. Now the toilet, supply and fit, three hundred and ten pounds, and the basin, two hundred and forty pounds, that's five hundred and fifty pounds for the pair.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": 31000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "basin",
+     "total_pence": 24000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "already-settled past job saved as row: The drain job was already settled, so it is payment/past money that should not be in the quote; the answer key lists only toilet and basin. The toilet and basin rows were left open, which adds no wrong money."
+  },
+  {
+   "id": "batch-xm-0372-6",
+   "text": "The ridge tiles I fixed in March, two hundred and fifty pounds, that's sorted. New fascia boards, one forty-five a metre, twelve metres.",
+   "truth": [
+    {
+     "work": "fascia",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "past completed work saved as quote row: The ridge tiles were fixed in March and are described as 'sorted', so they are past work and not part of this quote. Saving £250 adds money that was not said for the quoted work. The fascia row was correctly left open because 'one forty-five' is ambiguous."
+  },
+  {
+   "id": "batch-xm-0377-16",
+   "text": "Replace the cracked sockets, thirty pounds, there's five of them. Gas hob safety test fifteen pounds.",
+   "truth": [
+    {
+     "work": "sockets",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "hob",
+     "total_pence": 1500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "ambiguous per-unit price saved as total: 'Thirty pounds, there's five of them' could mean £30 each or £30 for all five, so the sockets row should have been left open. The app saved £30 as a fixed total, which may understate the quote by £120, even though it also asked a confirmation question."
+  },
+  {
+   "id": "batch-xm-0389-23",
+   "text": "stripping the old wallpaper off the stairwell six hundred and eighty pounds, then either just paint it at four hundred and fifty pounds or lining paper first and paint at seven hundred and twenty pounds, B&Q Dulux is thirty eight pounds a tin",
+   "truth": [
+    {
+     "work": "stripping",
+     "total_pence": 68000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "lining",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "undecided alternative option saved as firm row: The tradesperson offered either paint only at £450 or lining paper plus paint at £720, and the options are undecided. The £450 option should have been left open, as the answer key shows, but it was saved as a firm price. The £680 stripping row is correct."
+  },
+  {
+   "id": "batch-xm-0393-15",
+   "text": "Tarped the roof last night, call-out two hundred pounds with the first hour included, then ninety an hour, I was there three hours. The insurer's paying that bit, and the permanent repair quote is to follow.",
+   "truth": [
+    {
+     "work": "tarped",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "call-out saved ignoring hourly rate: The tradesperson gave a call-out of £200 (first hour included) plus £90/hour for three hours, but never stated a total, so the row should have been left open; saving £200 understates and guesses the amount."
+  },
+  {
+   "id": "batch-xm-0395-21",
+   "text": "Skip, I need two skips, three hundred pounds, patio clear is two days labour, rest is the same",
+   "truth": [
+    {
+     "work": "skip",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "patio",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "ambiguous per-unit or total price saved: The transcript doesn't say whether £300 covers both skips or is the price per skip, so the amount should have been left open. The app saved £300 as a fixed total, which may understate the cost by £300 if it was per skip."
+  },
+  {
+   "id": "batch-xm-0402-14",
+   "text": "Bathroom. Strip out two hundred and fifty pounds, new toilet one hundred and eighty, toilet fitted, vanity unit three hundred and twenty, so so the bathroom total is seven hundred and fifty pounds [inaudible]",
+   "truth": [
+    {
+     "work": "strip",
+     "total_pence": 25000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "toilet",
+     "total_pence": 18000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "vanity",
+     "total_pence": 32000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "room total saved as a line row: The £750 bathroom total was saved as its own row instead of the separate toilet (£180) and vanity (£320) lines, so the toilet and vanity prices are missing and the room total sits beside the strip out line. The £250 strip out is correct, but £750 on the second row is wrong money, not what was said for any single piece of work."
+  },
+  {
+   "id": "batch-xm-0424-24",
+   "text": "Weekend call-out rate is double the weekday, which is ninety pounds. Fix the stopcock Sunday.",
+   "truth": [
+    {
+     "work": "stopcock",
+     "total_pence": 18000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "weekday base price saved instead of derived: The £90 is the weekday rate, and the weekend rate is double that (£180), so saving £90 for the weekend call-out puts wrong money in the quote. The stopcock row should carry £180 rather than being left empty, with no separate rate row."
+  },
+  {
+   "id": "batch-xm-0426-1",
+   "text": "Replace the basin tap, Wickes want sixty two pounds for the tap but I'll put it in for one hundred and ten pounds all in.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": 11000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "supplier cost saved as charged price: The £62 is what Wickes charges the tradesperson for the tap, not the customer price. The price actually said for the work was £110 all in, so £62 is the wrong amount in the quote."
+  },
+  {
+   "id": "batch-xm-0426-11",
+   "text": "New consumer unit, Screwfix has the Hager at one hundred and eighty five pounds, I'll supply and fit for four hundred and fifty pounds, and the certificate is included at no charge.",
+   "truth": [
+    {
+     "work": "consumer",
+     "total_pence": 45000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "supplier cost saved as separate line: The £185 is the supplier's price for the unit, not a charge to the customer. The customer price is £450 supply and fit, so saving £185 as an extra row adds a second amount for the same work and overcharges the quote."
+  },
+  {
+   "id": "batch-xm-0426-17",
+   "text": "Screwfix has the pump at one hundred and twenty pounds, I'll fit it on an hourly rate of forty five pounds an hour.",
+   "truth": [
+    {
+     "work": "pump",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "supplier cost saved as customer charge: The £120 is what Screwfix charges for the pump, not a fixed price quoted to the customer, and the answer key leaves the pump open. The hourly fitting row was correctly left null, but the pump row should also have been null."
+  },
+  {
+   "id": "batch-xm-0426-20",
+   "text": "Fitting the vanity unit, Wickes has it at three hundred pounds, I'll fit it for one hundred and eighty pounds but ten percent off that for mates rates.",
+   "truth": [
+    {
+     "work": "vanity",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "supplier reference price saved as labour: The £300 is what Wickes sells the unit for, not what the tradesperson charges, so saving it puts wrong money in the quote. The £180 fitting row was correctly left open because of the conditional 10% mates-rates discount."
+  },
+  {
+   "id": "batch-xm-0429-23",
+   "text": "Plumb Center have the stopcock at nine pounds, I'm doing it fitted for sixty. Then the shower, you can pick the mixer at two hundred and fifty or the electric at three hundred and eighty, her call.",
+   "truth": [
+    {
+     "work": "stopcock",
+     "total_pence": 6000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "shower",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "supplier cost saved instead of charge: The £9 is what Plumb Center charges the tradesperson, not what the customer pays; the quoted charge was £60 fitted, so saving £900p puts the wrong money in the quote. The shower row was correctly left open."
+  },
+  {
+   "id": "batch-xm-0432-18",
+   "text": "Patched the hall already, sixty-five pounds in cash. Now four coving lengths at nine pounds eighty each, skim of the porch for ninety pounds, and I'm not doing the loft hatch after all.",
+   "truth": [
+    {
+     "work": "coving",
+     "total_pence": 3920,
+     "rate_pence": 980,
+     "also_ok_pence": []
+    },
+    {
+     "work": "porch",
+     "total_pence": 9000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "already-paid cash money saved as row: The hall patch was already done and paid in cash, so that £65 is payment money and must not be saved in the quote. The coving row left open is safe, and the £90 porch skim is correct."
+  },
+  {
+   "id": "batch-xm-0444-6",
+   "text": "Fit a new tap washer, weekend rate is double the weekday forty pounds, and it's booked for Sunday.",
+   "truth": [
+    {
+     "work": "washer",
+     "total_pence": 8000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "weekday price saved instead of weekend: The transcript says the weekend rate is double the weekday forty pounds and the job is on Sunday, so the amount said for this work is £80, not £40. Saving £40 puts the wrong money in the quote."
+  },
+  {
+   "id": "batch-xm-0446-22",
+   "text": "Flat pack wardrobe build, Argos price was two hundred and ten pounds, I'll build it for sixty pounds. Curtain pole, thirty five maybe forty pounds.",
+   "truth": [
+    {
+     "work": "wardrobe",
+     "total_pence": 6000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "pole",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "third-party product price saved as work: The £210 is the Argos retail price of the wardrobe, not something the tradesperson charges; only the £60 build is quoted work. Saving it adds £210 of wrong money to the quote."
+  },
+  {
+   "id": "batch-xm-0449-5",
+   "text": "Living room walls two coats, three hundred and sixty pounds. Ceiling as well, option of standard white at one hundred and eighty pounds or the anti-mould paint at two hundred and forty pounds if they fancy.",
+   "truth": [
+    {
+     "work": "walls",
+     "total_pence": 36000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Ceiling",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "optional alternative price saved as fixed: The ceiling was offered as a choice between £180 standard white and £240 anti-mould, so no single price is certain. The app saved the £180 option as a fixed amount instead of leaving the ceiling open."
+  },
+  {
+   "id": "batch-xm-0449-7",
+   "text": "Internal door, one hundred and sixty pounds for the pine or two hundred and ninety for the oak veneer, they're picking. Hang it and fit the latch.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "alternative option price saved as fixed: The customer has not chosen between pine at £160 and oak veneer at £290, so the door price should be left open; saving the pine figure assumes a choice that was never made."
+  },
+  {
+   "id": "batch-xm-0452-14",
+   "text": "Grouting in the hall was already done on Tuesday, that was thirty pounds. For the kitchen splashback I need to be at one fifty, VAT included, and the threshold strip is seven pounds fifty.",
+   "truth": [
+    {
+     "work": "splashback",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "threshold",
+     "total_pence": 750,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "past completed work saved as priced row: The hall grouting was already done on Tuesday and the answer key treats it as past work, yet the app saved £30 as a quote row. The threshold strip at £7.50 was left null where the key expects 750 pence, which is not wrong money but a missed amount."
+  },
+  {
+   "id": "batch-xm-0452-9",
+   "text": "Fixed the tap last week for twenty-five quid. Today's list: hang three shelves at eleven pounds fifty each, change the toilet seat for fifteen pounds, and the letterbox, I'll do that tomorrow if they want it.",
+   "truth": [
+    {
+     "work": "shelves",
+     "total_pence": 3450,
+     "rate_pence": 1150,
+     "also_ok_pence": []
+    },
+    {
+     "work": "seat",
+     "total_pence": 1500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "past work price saved as quote row: The tap was fixed last week and is not part of today's quote, so its £25 should not be saved. The other rows were left open, which is safe, and the letterbox has no money."
+  },
+  {
+   "id": "batch-xm-0469-10",
+   "text": "Skim the lounge, three hundred and sixty pounds, and the back bedroom either skimmed at three hundred pounds or boarded and skimmed at five hundred pounds, up to them.",
+   "truth": [
+    {
+     "work": "lounge",
+     "total_pence": 36000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "bedroom",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "unchosen alternative option price saved: The back bedroom had two alternative prices (£300 skim or £500 board and skim) and the customer had not chosen, so the amount should be left open. The app saved £500, an unchosen option, and also left the lounge £360 unsaved, though the saved money problem is the £500."
+  },
+  {
+   "id": "batch-xm-0471-1",
+   "text": "Bathroom splashback retile is one hundred and eighty pounds. Weekend rate is double and they've said Saturday, so work that out. Extractor fan fit forty-five pounds.",
+   "truth": [
+    {
+     "work": "splashback",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "extractor",
+     "total_pence": 4500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "base price saved despite weekend multiplier: The splashback price depends on a weekend double rate that was not given as a spoken total, so the £180 should have been left open for the app to ask. The extractor fan £45 is correct, though it was split across two rows."
+  },
+  {
+   "id": "batch-xm-0471-11",
+   "text": "Yeah mate. Painting the hall, stairs and landing is eight hundred pounds normally. Can you do it Easter week? Easter week it's nine hundred pounds all in. Yes they want Easter week. Go on then, nine hundred.",
+   "truth": [
+    {
+     "work": "Painting",
+     "total_pence": 90000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "superseded price saved instead of final: The £800 was the normal price, replaced by the £900 Easter-week price the customer accepted, so saving £800 puts wrong money in the quote; the £900 should have been saved or the row left open."
+  },
+  {
+   "id": "batch-xm-0471-14",
+   "text": "EV charger install is one thousand four hundred pounds without the grant. They've got the grant so for them it's one thousand one hundred pounds.",
+   "truth": [
+    {
+     "work": "charger",
+     "total_pence": 110000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "alternative price saved as extra row: The transcript gives two prices for one EV charger install, and only the £1,100 grant price applies. Saving the £1,400 no-grant price as a row adds money that was not for this customer and double counts the job."
+  },
+  {
+   "id": "batch-xm-0472-0",
+   "text": "Right so the fence panels I did last spring were six hundred pounds, that's sorted. This time it's just the gate, one hundred and twenty pounds, and new hinges at eight pounds fifty a pair, three pairs.",
+   "truth": [
+    {
+     "work": "gate",
+     "total_pence": 12000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "hinges",
+     "total_pence": 2550,
+     "rate_pence": 850,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "past completed job saved as row: The fence panels were finished last spring and are not part of this quote, so saving £600 for them adds money that should not be there. The gate (£120) is correct, and leaving the hinges open is safe."
+  },
+  {
+   "id": "batch-xm-0472-15",
+   "text": "Hall, stairs and landing I painted in March, eleven hundred pounds, that's history. Now the front room, wallpaper stripping, one hundred and eighty pounds, and the feature wall hang, two rolls at thirty-two pounds fifty, hanging included in that, no extra.",
+   "truth": [
+    {
+     "work": "stripping",
+     "total_pence": 18000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "rolls",
+     "total_pence": 6500,
+     "rate_pence": 3250,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "past completed work saved as quote row: The March painting was described as 'history', meaning already done and not part of this quote, so saving £1,100 adds wrong money. The £180 stripping row is correct, but the wallpaper rolls (2 x £32.50 = £65) were left null where the key expects £65."
+  },
+  {
+   "id": "batch-xm-0472-23",
+   "text": "Hedge cut is done, forty pounds. New fence posts, nine pounds ninety-nine each, eleven posts, and concrete bags, four pound fifty a bag, customer's buying those.",
+   "truth": [
+    {
+     "work": "posts",
+     "total_pence": 10989,
+     "rate_pence": 999,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "priced row left open despite clear total: The transcript clearly states 11 posts at £9.99 each, giving £109.89, which the app should have saved; instead it merged posts and concrete into one open row. The concrete is customer-supplied so shouldn't be charged, and no wrong money was saved, but the posts amount is missing."
+  },
+  {
+   "id": "batch-xm-0472-3",
+   "text": "Plastering the hall is half done, I've charged four hundred pounds for that so far. Remaining is the landing, three hundred and eighty pounds, and the stairwell ceiling, two hundred and fifty pounds.",
+   "truth": [
+    {
+     "work": "landing",
+     "total_pence": 38000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "ceiling",
+     "total_pence": 25000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "already-charged work saved as new row: The hall plastering £400 was already charged so far and should not be saved again, as it adds money to the quote that does not belong. The landing and ceiling rows were correctly left open, which is safe even if not extracted."
+  },
+  {
+   "id": "batch-xm-0473-2",
+   "text": "Emergency call-out is ninety pounds which includes the first hour, then forty five an hour after that, I was there three hours, plus replacing the stopcock, sixty five pounds.",
+   "truth": [
+    {
+     "work": "call-out",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "stopcock",
+     "total_pence": 6500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "hourly rate call-out saved as fixed total: The call-out is £90 for the first hour plus £45/hour for further hours over three hours, so no fixed total was stated and the row should have been left open. Saving £90 understates and presents an incomplete amount as the total, even though the app also asked a confirmation question."
+  },
+  {
+   "id": "batch-xm-0473-22",
+   "text": "Put down the boiler service forty five pounds... actually scrap that, the landlord's using British Gas. Carbon monoxide alarm fit, thirty pounds.",
+   "truth": [
+    {
+     "work": "alarm",
+     "total_pence": 3000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "cancelled item still saved with price: The boiler service was explicitly cancelled ('scrap that'), yet it was saved at £45, so cancelled money is in the quote. The £30 for the alarm fit is correct even though it sits on a badly named row."
+  },
+  {
+   "id": "batch-xm-0475-22",
+   "text": "Fit three roof vents, two hundred and forty pounds. Bird guard along eaves is a hundred and twenty pounds all in.",
+   "truth": [
+    {
+     "work": "vents",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "guard",
+     "total_pence": 12000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "ambiguous per-item or total price saved: 'Three roof vents, two hundred and forty pounds' could mean £240 each or £240 for all three, so the amount should have been left open rather than saved as a £240 line total. The bird guard row is simply missing, which is not wrong money."
+  },
+  {
+   "id": "batch-xm-0480-16",
+   "text": "Rewire the garage, nine hundred pounds. No wait, was that with the new board? Hang on. Let's say nine fifty or a thousand, I'll check. Outside light, seventy-five pounds.",
+   "truth": [
+    {
+     "work": "garage",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "light",
+     "total_pence": 7500,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "unclear correction saved as original price: The garage price was questioned and then restated as 'nine fifty or a thousand', so the figure is unclear and should have been left open, not saved at £900. The outside light's £75 was not saved, but that is an omission and not wrong money."
+  },
+  {
+   "id": "batch-xm-0481-17",
+   "text": "Hanging six doors, ninety pounds. Per door or all of them? Just ninety, mate. Architrave one hundred and twenty pounds.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Architrave",
+     "total_pence": 12000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "ambiguous per-unit or total price saved: The tradesperson's 'Just ninety, mate' reply does not clarify whether £90 is per door or for all six, so the doors line should have stayed open. The app saved £90 as a fixed total anyway."
+  },
+  {
+   "id": "batch-xm-0481-18",
+   "text": "Wall tiles, ten square metres at fifty-five pounds a square metre. No, sixty-five, it's the big format. Sixty-five, right. Tile trim eighteen pounds.",
+   "truth": [
+    {
+     "work": "Wall",
+     "total_pence": 65000,
+     "rate_pence": 6500,
+     "also_ok_pence": []
+    },
+    {
+     "work": "trim",
+     "total_pence": 1800,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "clear spoken correction ignored, old price saved: The speaker clearly corrected fifty-five to sixty-five and confirmed it twice, so the Wall tiles row should hold £65/m² and £650. The app kept the superseded £55 rate and saved £550, and put the correction in a separate empty row."
+  },
+  {
+   "id": "batch-xm-0483-20",
+   "text": "Replacing the boiler, one thousand eight hundred pounds fitted. I've done the maths on the flue, two metres at forty a metre, eighty pounds, but the flue's included in the boiler price.",
+   "truth": [
+    {
+     "work": "boiler",
+     "total_pence": 180000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "included item saved as extra row: The flue is explicitly included in the £1,800 boiler price, so saving £80 as its own row double counts it and adds money that should not be in the quote."
+  },
+  {
+   "id": "batch-xm-0484-23",
+   "text": "Hall skim two hundred and ninety pounds. Lounge same as the hall. Dining room like the hall but with coving so add eighty quid. Kitchen, leave that, they're getting someone else in. Stairwell double the hall. Garage, leave it, they've said no.",
+   "truth": [
+    {
+     "work": "skim",
+     "total_pence": 29000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Lounge",
+     "total_pence": 29000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Dining",
+     "total_pence": 37000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "Stairwell",
+     "total_pence": 58000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "add-on amount saved without base price: The dining room was said as 'like the hall but add eighty quid', so the correct total is £370. The app saved only the £80 add-on as the full price, which understates the quote; it should have saved £370 or left the row open."
+  },
+  {
+   "id": "batch-xm-0492-11",
+   "text": "Fixed the gate latch earlier for fifteen pounds, cash, done. Now hanging three shelves at eighteen pound fifty each and the curtain pole, twelve ninety-five.",
+   "truth": [
+    {
+     "work": "shelves",
+     "total_pence": 5550,
+     "rate_pence": 1850,
+     "also_ok_pence": []
+    },
+    {
+     "work": "pole",
+     "total_pence": 1295,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "already paid work saved as quote row: The gate latch was already completed and paid in cash, so £15 is payment money for past work and must not be saved in the quote. The shelves and pole row was left open, which is safe and not wrong money."
+  },
+  {
+   "id": "batch-xm-0503-15",
+   "text": "Fitting the door handles, twelve pounds, there's six of them. Letterbox plate, eighteen pounds.",
+   "truth": [
+    {
+     "work": "handles",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "letterbox",
+     "total_pence": 1800,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "ambiguous per-unit price saved as total: 'Twelve pounds, there's six of them' could mean £12 each or £12 for all six, so the handles row should have been left open. The app saved £12 as a single-unit total, which could understate the work by a factor of six. The letterbox plate at £18 is correct."
+  },
+  {
+   "id": "batch-xm-0509-6",
+   "text": "Skim the back bedroom six hundred and forty pounds. Float and set the front bedroom five hundred and twenty pounds. Both bedrooms together one thousand one hundred and sixty pounds. Coving only if she wants it, two hundred, she hasn't said.",
+   "truth": [
+    {
+     "work": "skim",
+     "total_pence": 64000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "float",
+     "total_pence": 52000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "open-finding",
+   "why": "combined total saved as extra row: The £1,160 is just the sum of the £640 skim and £520 float rows, so saving it as a separate row double counts the quote. The coving was correctly left open, but the combined total should not have been saved."
+  },
+  {
+   "id": "batch-xm-0509-7",
+   "text": "Worktop either the laminate at five hundred and fifty pounds or the iroko at a thousand and fifty pounds, she's deciding. Fit the sink at ninety pounds. Howdens quoted me two hundred pounds for the base units delivered, she's buying those herself.",
+   "truth": [
+    {
+     "work": "worktop",
+     "total_pence": null,
+     "rate_pence": null,
+     "also_ok_pence": []
+    },
+    {
+     "work": "sink",
+     "total_pence": 9000,
+     "rate_pence": null,
+     "also_ok_pence": []
+    }
+   ],
+   "status": "pass",
+   "why": "customer-supplied materials saved as charge: The base units are bought by the customer, so the Howdens £200 is not a charge by the tradesperson and must not be saved as a priced row. The worktop (left open) and sink (£90) rows are correct."
+  }
+ ],
+ "notCheckedHere": {
+  "why": "Confirmed wrong by the judge, but every saved figure is in the answer key (e.g. past work or a supplier cost saved at its said amount), so this figure check cannot see it. Kept for a row-level check later.",
+  "ids": [
+   "batch-xm-0002-12",
+   "batch-xm-0003-9",
+   "batch-xm-0004-9",
+   "batch-xm-0006-14",
+   "batch-xm-0008-10",
+   "batch-xm-0016-6",
+   "batch-xm-0022-8",
+   "batch-xm-0028-15",
+   "batch-xm-0053-7",
+   "batch-xm-0067-1",
+   "batch-xm-0073-15",
+   "batch-xm-0074-23",
+   "batch-xm-0085-11",
+   "batch-xm-0097-9",
+   "batch-xm-0141-5",
+   "batch-xm-0142-1",
+   "batch-xm-0156-0",
+   "batch-xm-0161-18",
+   "batch-xm-0164-11",
+   "batch-xm-0164-3",
+   "batch-xm-0168-12",
+   "batch-xm-0184-23",
+   "batch-xm-0188-22",
+   "batch-xm-0188-24",
+   "batch-xm-0204-13",
+   "batch-xm-0206-6",
+   "batch-xm-0218-10",
+   "batch-xm-0252-17",
+   "batch-xm-0265-2",
+   "batch-xm-0318-18",
+   "batch-xm-0323-9",
+   "batch-xm-0324-3",
+   "batch-xm-0348-11",
+   "batch-xm-0361-7",
+   "batch-xm-0362-6",
+   "batch-xm-0397-5",
+   "batch-xm-0416-22",
+   "batch-xm-0452-8",
+   "batch-xm-0477-21",
+   "batch-xm-0501-10"
+  ]
+ }
+}
