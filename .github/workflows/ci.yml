@@ -225,6 +225,9 @@ jobs:
     # ubuntu-24.04, like web: Playwright has no Chromium build for newer hosted images yet.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    # Job-level, so the seed step's script stays free of expressions (tools/ci-workflow.test.mjs).
+    env:
+      RUN_BACKUP_RESTORE: ${{ github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
     steps:
       - uses: actions/checkout@v4.2.2
         with: { fetch-depth: 0, persist-credentials: false }
@@ -272,6 +275,11 @@ jobs:
           # Browser journeys on the same stack, over plain-HTTP loopback (a secure context for Chromium).
           if [ "$status" -eq 0 ]; then
             "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs || status=$?
+          fi
+          # H2: back up the seeded database, restore it into a fresh server and check the copy (about 2 minutes, plus any
+          # sign-in rate-limit wait). Only on pushes to v2/main and on pull requests carrying the full-ci label.
+          if [ "$status" -eq 0 ] && [ "$RUN_BACKUP_RESTORE" = "true" ]; then
+            "${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/backup-restore.test.mjs || status=$?
           fi
           if [ "$status" -ne 0 ]; then tail -n 200 "$log"; fi
           exit "$status"
