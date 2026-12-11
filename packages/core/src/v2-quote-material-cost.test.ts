@@ -57,6 +57,23 @@ describe("V2-DF-5 cost behind an accepted price-book material line", () => {
     expect(quoteMaterialCosts([twelve], [b], [other, b])[0]).toEqual(expect.objectContaining({ status: "costed", costPencePerUnit: 800 }));
   });
 
+  it("never calls a line 'not a material' (left out of the total) when a material once filled it at the accepted price", () => {
+    // Codex round 4 P1: an Oak door priced from a £100 material + 20%, then the book entry became a £120 fitted item.
+    const material: PriceBookRate = { ...board, rateId: "00000000-0000-4000-8000-000000000010", revision: 1, name: "Oak door", trade: "Carpentry",
+      unit: "each", pencePerUnit: 10_000, markupBasisPoints: 2_000 };
+    const item: PriceBookRate = { ...material, revision: 2, kind: "item", pencePerUnit: 12_000, markupBasisPoints: 0 };
+    const door = line({ quoteLineId: "10000000-0000-4000-8000-000000000009", description: "Oak door", quantity: "1", unit: "each",
+      trade: "Carpentry", unitRatePence: 12_000 });
+    expect(quoteMaterialCosts([door], [item], [material, item])[0]).toEqual(expect.objectContaining({ status: "unknown", reason: "cost_ambiguous" }));
+    // Mixed with a known material: the door is still unknown, so no total can look complete.
+    const both = quoteMaterialCosts([line(), door], [board, item], [board, material, item]);
+    expect(both.map(answer => answer.status === "unknown" ? answer.reason : answer.status)).toEqual(["costed", "cost_ambiguous"]);
+    // A non-material rate that doesn't sell at the accepted price can't say where the line came from either.
+    expect(quoteMaterialCosts([{ ...door, unitRatePence: 11_000 }], [item], [item])[0]).toEqual(expect.objectContaining({ status: "unknown", reason: "price_differs" }));
+    // With no material ever at that price, the fitted item really is not a material.
+    expect(quoteMaterialCosts([door], [item], [item])[0]).toEqual(expect.objectContaining({ status: "unknown", reason: "not_material" }));
+  });
+
   it("keeps each line's own answer, in order", () => {
     const costs = quoteMaterialCosts([line(), line({ quoteLineId: "10000000-0000-4000-8000-000000000002", unitRatePence: 1 })], [board]);
     expect(costs.map(cost => cost.status)).toEqual(["costed", "unknown"]);

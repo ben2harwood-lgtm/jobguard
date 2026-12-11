@@ -42,13 +42,25 @@ export function quoteMaterialCosts(lines: readonly AcceptedBookLine[], bookAsOf:
     const answer = priced[index]!;
     if (answer.source !== "price_book") return { status: "unknown", quoteLineId, scopeItemId, reason: "no_single_rate" };
     const rate = byId.get(answer.rate.rateId)!;
-    if (rate.kind !== "material") return { status: "unknown", quoteLineId, scopeItemId, reason: "not_material" };
     const sell = answer.unitPricePence;
+    // Any revision of any rate (this one, or one since retired or replaced) that would have filled this line on its own
+    // at the accepted price.
+    const input = { description: line.description, unit: line.unit, trade: line.trade, unitPricePence: null, quantity: line.quantity };
+    const fitsAtAccepted = (earlier: PriceBookRate) => sellPencePerUnit(earlier) === line.unitRatePence
+      && priceFromBook([input], [earlier])[0]!.source === "price_book";
+    if (rate.kind !== "material") {
+      // Codex round 4 P1: "not a material" leaves the line out of the total, so it is said only when the line's provenance
+      // is certain: the non-material rate sells at the accepted price and no material ever filled it at that price.
+      // Otherwise the cost is unknown, never £0.00.
+      if (sell !== line.unitRatePence) return { status: "unknown", quoteLineId, scopeItemId, reason: "price_differs" };
+      if (revisions.some(earlier => earlier.kind === "material" && fitsAtAccepted(earlier))) {
+        return { status: "unknown", quoteLineId, scopeItemId, reason: "cost_ambiguous" };
+      }
+      return { status: "unknown", quoteLineId, scopeItemId, reason: "not_material" };
+    }
     if (sell !== line.unitRatePence) return { status: "unknown", quoteLineId, scopeItemId, reason: "price_differs" };
     if (line.quantity === null) return { status: "unknown", quoteLineId, scopeItemId, reason: "no_quantity" };
-    // Any revision of any rate (this one, or one since retired or replaced) that would have filled this line on its own
-    // at the accepted price, from another cost or as something other than a material, makes the cost unknown.
-    const input = { description: line.description, unit: line.unit, trade: line.trade, unitPricePence: null, quantity: line.quantity };
+    // Any such revision from another cost or as something other than a material makes the cost unknown.
     if (revisions.some(earlier => (earlier.pencePerUnit !== rate.pencePerUnit || earlier.kind !== "material")
       && sellPencePerUnit(earlier) === sell && priceFromBook([input], [earlier])[0]!.source === "price_book")) {
       return { status: "unknown", quoteLineId, scopeItemId, reason: "cost_ambiguous" };

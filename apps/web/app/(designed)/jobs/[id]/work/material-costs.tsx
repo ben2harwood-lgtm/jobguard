@@ -33,11 +33,17 @@ export function MaterialCosts({ jobId, onSeeded }: { jobId: string; onSeeded: ()
   const [problem, setProblem] = useState<string | null>(null);
   // A retry after a lost reply sends the same command, so the seed is made once.
   const pending = useRef<string | null>(null);
+  // Codex round 4 P2: every answer, a seed's included, is shown only through the newest read, so a seed reply that lands
+  // after a read has seen the quote cancelled can't bring its costs back.
+  const reread = useRef<() => void>(() => undefined);
+  const seededList = useRef(onSeeded);
+  seededList.current = onSeeded;
   useEffect(() => {
     // Codex round 3 P1: the Work page keeps this card mounted while the quote is accepted, cancelled or accepted again,
     // so it reads again on every job change and tab return. Only the newest read is shown, so a late answer for an
     // older state can't bring back a cancelled quote's costs.
     let current = true, generation = 0;
+    let seen: string | null | undefined;
     const read = () => {
       const mine = ++generation;
       const live = () => current && mine === generation;
@@ -46,12 +52,17 @@ export function MaterialCosts({ jobId, onSeeded }: { jobId: string; onSeeded: ()
         if (response.status === 401 || response.status === 403 || response.status === 404) { setLoad({ status: "hidden" }); return; }
         if (!response.ok) { setLoad({ status: "failed" }); return; }
         const view = await response.json() as MaterialCostView;
-        if (live()) setLoad({ status: "ready", view });
+        if (!live()) return;
+        // Codex round 4 P2: a seed made in another tab shows here on the next read, and the buying list reads again with it.
+        if (listOutOfDate(seen, view)) seededList.current();
+        seen = seededRevision(view);
+        setLoad({ status: "ready", view });
       }).catch(() => { if (live()) setLoad({ status: "failed" }); });
     };
+    reread.current = read;
     read();
     const stop = onJobRefresh([jobId], read);
-    return () => { current = false; stop(); };
+    return () => { current = false; stop(); reread.current = () => undefined; };
   }, [path, jobId]);
 
   async function seed() {
@@ -69,8 +80,8 @@ export function MaterialCosts({ jobId, onSeeded }: { jobId: string; onSeeded: ()
         return;
       }
       pending.current = null;
-      setLoad({ status: "ready", view: data });
-      onSeeded();
+      // The authoritative read shows the seed and refreshes the buying list when it sees it.
+      reread.current();
     } catch {
       setProblem("Could not confirm the materials were added. Try again: nothing is added twice.");
     } finally { setBusy(false); }
@@ -79,6 +90,20 @@ export function MaterialCosts({ jobId, onSeeded }: { jobId: string; onSeeded: ()
   if (load.status === "loading" || load.status === "hidden") return null;
   if (load.status === "failed") return <div className="card-body" role="status"><Note tone="warning">Material costs could not load. Your materials list is unchanged.</Note></div>;
   return <MaterialCostsPanel view={load.view} busy={busy} problem={problem} onSeed={() => void seed()}/>;
+}
+
+/** The accepted revision whose materials are on the buying list, or null when none are. */
+export function seededRevision(view: MaterialCostView): string | null {
+  return view.seeded ? view.acceptedQuoteRevisionId : null;
+}
+
+/**
+ * Whether a read shows a seed the buying list hasn't read yet. The list reads itself on first load, so the first read
+ * (nothing seen before) never asks again.
+ */
+export function listOutOfDate(seen: string | null | undefined, view: MaterialCostView): boolean {
+  const now = seededRevision(view);
+  return seen !== undefined && now !== null && now !== seen;
 }
 
 /** What the panel shows for one read; nothing before a quote is accepted. */
