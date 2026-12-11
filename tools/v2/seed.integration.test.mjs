@@ -12693,6 +12693,11 @@ async function q74bChecked() {
   const ready = await q74ReadyToLock();
   const { app, draftJob, account } = ready;
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
+  // Once on CI (#1366 at d3fc117f) a request made the instant after the lock was refused FINAL_CHECK_SOURCE_CHANGED:
+  // the Final Check source moved between the lock and the request while queued background work (the proof photos, the
+  // lock's own follow-up) was still running. The refusal is fail-safe (nothing is written; asking again works) and a
+  // builder never asks that fast, so the fixture lets the worker queue settle first, as Q74 done when's replays do.
+  await settleQueue();
   await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
   let view;
   for (let tries = 0; tries < 90; tries += 1) {
