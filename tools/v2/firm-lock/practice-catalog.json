@@ -21,7 +21,7 @@
     "app.site_revision": "2106 (found by this catalog): the site address, by the same rule as the customer (v2_party_hidden)",
     "app.v2_chase_setting": "keyed by the bound firm (current_firm_profile_key)",
     "app.v2_crew_contact": "keyed by the bound firm (current_firm_profile_key)",
-    "app.v2_crew_cost_rate": "Q129 2236: keyed by the bound firm (current_firm_profile_key)",
+    "app.v2_crew_cost_rate": "Q129 2256: keyed by the bound firm (current_firm_profile_key)",
     "app.v2_inbound_address": "K6A 2184: keyed by the bound firm (current_firm_profile_key)",
     "app.v2_inbound_command": "K6A 2184: keyed by the bound firm (current_firm_profile_key)",
     "app.v2_price_book_rate": "keyed by the bound firm (current_firm_profile_key)"
