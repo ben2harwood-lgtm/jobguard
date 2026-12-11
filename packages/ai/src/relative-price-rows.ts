@@ -23,6 +23,7 @@ const relative = new RegExp([
   String.raw`(?<!\bthe\s)\b(?:same|double)(?:\s+(?:again|as\s+well|too))?$`,
 ].join("|"), "iu");
 const moneyWords = /£|\d|\b(?:pounds?|quid|pence|hundred|thousand|grand|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b/iu;
+const numberWords = /\b(?:pounds?|quid|pence|hundred|thousand|grand|and|a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|each|ish|odd)\b/giu;
 const leading = /^(?:(?:and|then|so|but|plus|also|right|okay|ok)\b[\s,]*)+/iu;
 // Words that name no work on their own.
 const filler = new Set(("a an the and then so but plus also is are was were be will would it its it's that this these those they them " +
@@ -32,11 +33,18 @@ const filler = new Set(("a an the and then so but plus also is are was were be w
   "weekend weekends weekday weekdays saturday saturdays sunday sundays christmas easter week weeks holiday holidays bank evening " +
   "evenings night nights hours overtime out call callout emergency urgent " +
   // Who pays a share is not more work: "tenant pays half of that".
-  "tenant tenants landlord customer customers client owner pays pay paid paying split invoice about only roughly around ish").split(" "));
+  "tenant tenants landlord customer customers client owner pays pay paid paying split invoice about only roughly around ish " +
+  // Money terms, not work: "half that as a deposit", "same again on completion".
+  "deposit deposits completion balance stage stages upfront payment payments " +
+  // "same price as last time": a past job, not this one.
+  "time times usual normal always before previous work job jobs").split(" "));
 // A price that depends on a choice or a time ("if you want it on a weekend it's double") stays with its own row.
 const conditional = /\b(?:if|unless|when|whether)\b/iu;
 
-const question = (value: string) => ({ question: { value, provenance: { kind: "inferred" as const, note: "A human must resolve the source ambiguity" } } });
+// Core caps a question at 500 characters; the quoted words are cut first, so a long sentence never fails the draft.
+const QUESTION_MAX = 500;
+const quoted = (value: string, max: number) => value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
+const question = (value: string) => ({ question: { value: quoted(value, QUESTION_MAX), provenance: { kind: "inferred" as const, note: "A human must resolve the source ambiguity" } } });
 const spanOf = (line: Line) => line.description.provenance.kind === "extracted" ? line.description.provenance.span as Span : null;
 
 type Clause = { start: number; end: number; sentenceStart: boolean };
@@ -87,6 +95,11 @@ export function withRelativePriceRows(text: string, proposal: JobRecordProposal)
     if (clause.end - clause.start > MAX_CLAUSE) continue;
     const said = text.slice(clause.start, clause.end);
     if (!relative.test(said.trim().replace(/\s+/gu, " ")) || hasMoney(said) || conditional.test(said)) continue;
+    // "hall is the same price, two hundred and fifty pounds": an amount in pounds straight after, up to the next comma,
+    // is this clause's own price.
+    const rest = text.slice(clause.end, Math.min(text.length, clause.end + MAX_CLAUSE)).replace(/^\s*(?:,|\s(?:and|then|but|plus)\s)\s*/iu, "");
+    const after = rest.slice(0, rest.search(/[,.;!?\n]|$/u));
+    if (/£\s*\d|\b(?:pounds?|quid)\b/iu.test(after) && !names(after.replace(numberWords, " ")).length) continue;
     let start = clause.start;
     // "the hall ceiling, a third of that": the work is named in the clause before, within the same sentence.
     if (!names(said.replace(relative, " ")).length) {
@@ -108,7 +121,7 @@ export function withRelativePriceRows(text: string, proposal: JobRecordProposal)
     // open one is asked about.
     const row = ownRowIn(start - 2, clause.end);
     if (row) {
-      if (row.unitPricePence.value === null) questions.push(question(`You said “${value.slice(0, 300)}” without its own price. What is the price for that work? Confirm it before quoting.`));
+      if (row.unitPricePence.value === null) questions.push(question(`You said “${quoted(value, 300)}” without its own price. What is the price for that work? Confirm it before quoting.`));
       continue;
     }
     added.push({ ...template,
@@ -116,7 +129,7 @@ export function withRelativePriceRows(text: string, proposal: JobRecordProposal)
       quantity: { value: "1", provenance: { kind: "defaulted", note: "One item per draft line; confirm before quoting" } },
       unit: { value: "item", provenance: { kind: "defaulted", note: "Draft work item; confirm before quoting" } },
       unitPricePence: { value: null, provenance: { kind: "defaulted", note: "Confirm the price before quoting" } } } as Line);
-    questions.push(question(`You said “${value.slice(0, 300)}” without its own price. What is the price for that work? Confirm it before quoting.`));
+    questions.push(question(`You said “${quoted(value, 300)}” without its own price. What is the price for that work? Confirm it before quoting.`));
   }
   if (!added.length) return questions.length === proposal.questions.length ? proposal : { ...proposal, questions };
   // Each new row goes after the last row that starts before it; the reader's own rows keep their order.
@@ -142,7 +155,7 @@ function withoutExtrasAsPrices(text: string, proposal: JobRecordProposal): JobRe
       || addAfter.test(text.slice(price.end, Math.min(end, price.end + 25))))) return line;
     changed = true;
     const said = text.slice(start, end).trim();
-    questions.push(question(`You said “${said.slice(0, 300)}”. Is “${text.slice(price.start, price.end)}” extra on top of the other price, or the whole price? Confirm it before quoting.`));
+    questions.push(question(`You said “${quoted(said, 280)}”. Is “${quoted(text.slice(price.start, price.end), 100)}” extra on top of the other price, or the whole price? Confirm it before quoting.`));
     return { ...line, unitPricePence: { value: null, provenance: { kind: "defaulted", note: "Confirm the price before quoting" } } } as Line;
   });
   return changed ? { ...proposal, lines, questions } : proposal;

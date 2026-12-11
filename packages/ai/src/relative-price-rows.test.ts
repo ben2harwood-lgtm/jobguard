@@ -36,10 +36,18 @@ describe("XM-7: work priced only by reference to another price", () => {
     "Floor tiles, vinyl at two hundred and ten pounds. Topps want eight hundred for the slate but my price stays the same.",
     "Lagging the loft pipes, one eighty pounds, but if you want it done on a bank holiday it's double.",
     "Fit the wall units, eight at forty pounds, three twenty. Base units same price each but there's eleven of them.",
+    "Tile the kitchen splashback, same price as last time, three hundred pounds.",
+    "Rewire the flat, two thousand pounds, half that as a deposit.",
+    "Fit the kitchen, four thousand pounds. Deposit five hundred pounds, same again on completion.",
+    "Paint the lounge, three hundred pounds, hall is the same price, two hundred and fifty pounds.",
+    "Skim the lounge, three hundred pounds, weekend work same again.",
+    "Paint the lounge, three hundred pounds, and the hall the same price at two hundred and fifty pounds.",
   ])("adds no row: %s", async text => {
     const before = await read(text);
-    expect(before.rows.filter(([words]) => /same|double|half/iu.test(words) && words.length < 60 && !/pounds|forty|one fifty/iu.test(words))
-      .filter(([words]) => !/^Base units/u.test(words))).toEqual([]);
+    // No open row of its own for the reference words, and no "without its own price" question.
+    expect(before.rows.filter(([words, pence]) => pence === null && /same|double|half/iu.test(words) && words.length < 60
+      && !/pounds|forty|one fifty/iu.test(words) && !/^Base units/u.test(words))).toEqual([]);
+    expect(before.asks.filter(value => !value.includes("Base units"))).toEqual([]);
   });
 
   it("opens a price said as an extra on top of another room's price", async () => {
@@ -50,6 +58,15 @@ describe("XM-7: work priced only by reference to another price", () => {
     // An amount that is not an extra keeps its figure.
     const kept = await read("Hall skim two hundred and ninety pounds. Dining room like the hall, three hundred and seventy pounds.");
     expect(kept.rows.some(([, pence]) => pence === 37000)).toBe(true);
+  });
+
+  it("keeps every question within core's 500-character limit", async () => {
+    const long = `Hall skim two hundred and ninety pounds. Dining room ${"with the coving, the picture rail, the skirting and the ceiling rose ".repeat(5)}all of it done just like the hall but add seven hundred and seventy seven thousand seven hundred and seventy seven pounds and seventy seven pence.`;
+    const proposal = await extractCaptureFixture("xm7-source", long, "xm7-long");
+    expect(proposal.questions.every(item => item.question.value.length <= 500)).toBe(true);
+    expect(proposal.questions.some(item => item.question.value.includes("extra on top of the other price"))).toBe(true);
+    const many = await extractCaptureFixture("xm7-source", `Paint the lounge for three hundred pounds, ${"the hall and the landing and the stairs and the porch and the box room ".repeat(4)}same again.`, "xm7-long-2");
+    expect(many.questions.every(item => item.question.value.length <= 500)).toBe(true);
   });
 
   it("asks about the reader's own open row priced by reference", async () => {

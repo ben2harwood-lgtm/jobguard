@@ -15,7 +15,7 @@
     "packages/ai/src/field-price-recap.ts": "451b8a8a06feeeb0526f897e3b8356334c6334c34f90b755ab34f85ab14b5f2a",
     "packages/ai/src/rate-basis-holds.ts": "9b75a01f5ef14a5a44bdcddf5045060e2518104eaef9609b48fa94eb922bad90",
     "packages/ai/src/supplier-price-holds.ts": "bbeb190a6202cad79872ae19caed0a3649b67bc083a627ee89fb374a4e2f310e",
-    "packages/ai/src/relative-price-rows.ts": "2a0f873dd6299c70e6f0e5ff7aff6fe8c528dc59b9969acb4e44beebf43deab9",
+    "packages/ai/src/relative-price-rows.ts": "a7d26a8eb153410a4706d2f65e848f937fb32fe450406cf39fb8dbefc5be437e",
     "packages/ai/src/option-price-holds.ts": "6550daae522789feb499a7f5aeafcf2e64a53733f1836165922c2c3712531e69",
     "packages/ai/src/fixture-provider.ts": "c4b11ef40797f2dfd3ced96cad708e1f450e42e055f3af1d7a1fcb5565573d1d",
     "packages/ai/src/gateway.ts": "f123bc0a187e12f2ed7b512c36aba40fe6d0bb69a1d1af3487552b44edcd7c66",
