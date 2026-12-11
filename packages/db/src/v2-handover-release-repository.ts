@@ -45,11 +45,14 @@ export class HandoverReleaseRepository {
   }
 
   /** The same rule as the 2240 guard, for the screen: WorkState's finish marker (the latest finish or cancelled finish) is
-   * "Finished on site". A close, resume or administrative reopen keeps it. */
+   * "Finished on site", or the final account was locked after that marker or with none (a finish can't be pressed then). */
   private async siteComplete(client: PoolClient, tenantId: string, jobId: string) {
-    return (await client.query<{ kind: string }>(`SELECT kind FROM app.job_work_state_event WHERE (tenant_id, job_id) = ($1, $2)
-      AND kind IN ('finished_on_site', 'finished_cancelled') ORDER BY sequence DESC LIMIT 1`,
-    [tenantId, jobId])).rows[0]?.kind === "finished_on_site";
+    return (await client.query<{ complete: boolean }>(`SELECT EXISTS (SELECT FROM (SELECT kind, recorded_at FROM app.job_work_state_event
+        WHERE (tenant_id, job_id) = ($1, $2) AND kind IN ('finished_on_site', 'finished_cancelled') ORDER BY sequence DESC LIMIT 1) m
+      RIGHT JOIN (SELECT 1) one ON true
+      WHERE m.kind = 'finished_on_site' OR EXISTS (SELECT FROM app.final_account_lock l
+        WHERE (l.tenant_id, l.job_id) = ($1, $2) AND l.locked_at > coalesce(m.recorded_at, '-infinity'))) AS complete`,
+    [tenantId, jobId])).rows[0]?.complete === true;
   }
 
   /** Builder: every release with its receipt, and whether the site work is complete. Never a token. */

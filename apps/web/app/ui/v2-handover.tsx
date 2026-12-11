@@ -2,8 +2,8 @@
 // V2-G2 (Q56): Job › Records › Handover, following M3's Handover mock. G3 mounts Release in the version history.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HandoverChoice, HandoverContent, HandoverRefusal, HandoverSectionKey, HandoverSources, HandoverVersion } from "@jobguard/api/workspace";
-import { Card, Empty, Note } from "../(designed)/designed-ui";
-import { HandoverPack, handoverEmpty, handoverIntro, handoverProblem, handoverProblemText, handoverRefreshFailed, handoverRefusalText, handoverSaved,
+import { Card, Note } from "../(designed)/designed-ui";
+import { HandoverPack, handoverIntro, handoverProblem, handoverProblemText, handoverRefreshFailed, handoverRefusalText, handoverSaved,
   handoverTitle, handoverVersionLine } from "./v2-handover-label";
 import { HandoverReleases } from "./v2-handover-release";
 
@@ -77,14 +77,15 @@ export function HandoverScreen({ jobId }: { jobId: string }) {
     if (!result) return;
     // The save is committed: a failed refresh afterwards keeps the confirmation and says only that the list is out of date.
     setStatus(handoverSaved(result.saved.version)); setPreview(null);
+    // The saved version joins the history now, so a failed refresh can't leave the previous version as the one to release.
+    setView(current => current && !current.versions.some(row => row.version === result.saved.version)
+      ? { ...current, versions: [...current.versions, result.saved] } : current);
     await load().catch(() => setStatus(`${handoverSaved(result.saved.version)} ${handoverRefreshFailed}`));
   }
 
   if (problem) return <div role="alert"><Note tone="warning">{handoverProblem}</Note></div>;
   if (!view) return <p>Loading handover…</p>;
   const { sources, versions } = view;
-  const nothing = !sources.lines.length && !sources.variations.length && !sources.photos.length && !sources.snags.length;
-  if (nothing && !versions.length) return <Empty title={handoverEmpty[0]} text={handoverEmpty[1]}/>;
   const on = (key: HandoverSectionKey) => choice.sections.includes(key);
   const item = (key: "lineIds" | "variationIds" | "photoIds" | "snagIds", id: string, label: string) =>
     <label key={id} style={tick}><input type="checkbox" style={box} disabled={busy} checked={choice[key].includes(id)}

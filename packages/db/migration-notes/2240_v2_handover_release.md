@@ -16,7 +16,9 @@ policy confines the firm):
   the builder records it: WorkState's finish marker, the job's latest `finished_on_site` or
   `finished_cancelled` event, is `finished_on_site` ("Finished on site", WorkState.finish;
   `V2_HANDOVER_SITE_NOT_COMPLETE`). Only cancelling the finish undoes it: a close, a resume or an
-  administrative reopen after the account is locked (when finishing again is refused) keeps it. It never reads
+  administrative reopen after the account is locked (when finishing again is refused) keeps it.
+  Close-out can lock the final account with no finish, and 0749 then refuses one, so a lock made
+  after the latest finish marker (or with none) also counts. Release never requires the lock. It never reads
   per-item `scope_progress`, so a job of any number of lines can release. It also refuses a
   release of a version older than one already released (`V2_HANDOVER_RELEASE_STALE`), so a stale
   tab can't put an older version back in front of the customer. The repository takes the

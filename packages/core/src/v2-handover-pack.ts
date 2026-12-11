@@ -17,16 +17,18 @@ export type HandoverSectionKey = (typeof HANDOVER_SECTIONS)[number]["key"];
 export function noAmounts(line: string) {
   // Codes and "p" also count when written against the figure ("GBP40", "40GBP", "40p each").
   return !/[£$€]|(?:GBP|USD|EUR)\s*\d|\d\s*(?:GBP|USD|EUR)|\b(?:GBP|USD|EUR)\b|\d+[.,]\d{2}\b|\d\s*(?:p|pence|pounds?|quid|cash|grand|bucks)\b|\b(?:pence|pounds?|quid)\b/iu.test(line)
-    && ![AFTER_PRICE_WORD, RATE, CASH].some(pattern => pattern.test(line));
+    && ![AFTER_PRICE_WORD, RATE, CASH, THOUSANDS].some(pattern => pattern.test(line));
 }
 
 // A bare figure where a price sits, copied from the quote's statesPrice (quote-document.ts, #1132 desktop reviews):
 // "Service paid 120", "Fit sockets at 60 each", "cash 80". Its BIG_FIGURE and TRAILING_FIGURE rules are left out,
 // because handover lines carry phone numbers and dates.
 const NUMBER = String.raw`(?:\d[\d,]*(?:\.\d+)?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)`;
-const AFTER_PRICE_WORD = new RegExp(String.raw`(?:\b(?:for|at|costs?|costing|charged?|price[ds]?|pay|paid|budget|quoted?|totals?|totalling|plus)(?:\s*[:=\-–—]\s*|\s+)|@\s*)(?:about\s+|around\s+|roughly\s+|approx\.?\s+|just\s+|only\s+|another\s+|an?\s+extra\s+)?${NUMBER}(?:\s+${NUMBER})*(?=\s*$|\s*(?![:.]\d)[^\s\w²]|\s+(?:and|or|plus|then|but|so|the|a|an|per|each|every|apiece|all|in|inc|incl|including|ex|exc|excl|excluding|vat|total|labour|materials?|supply|supplied|fitted|cash|to|for|with|on)\b)`, "iu");
+const AFTER_PRICE_WORD = new RegExp(String.raw`(?:\b(?:for|at|costs?|costing|charged?|price[ds]?|pay|paid|budget|quoted?|totals?|totalling|plus)(?:\s*[:=\-–—]\s*|\s+)|@\s*)(?:an?\s+(?:cost|price|charge|fee)\s+of\s+|about\s+|around\s+|roughly\s+|approx\.?\s+|just\s+|only\s+|another\s+|an?\s+extra\s+)?${NUMBER}(?:\s+${NUMBER})*(?=\s*$|\s*(?![:.]\d)[^\s\w²]|\s+(?:and|or|plus|then|but|so|the|a|an|per|each|every|apiece|all|in|inc|incl|including|ex|exc|excl|excluding|vat|total|labour|materials?|supply|supplied|fitted|cash|to|for|with|on)\b)`, "iu");
 const RATE_FIGURE = String.raw`(?:\d[\d,]*\d(?:\.\d+)?|\d\.\d+|[1-9]?0|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)`;
 const RATE = new RegExp(String.raw`(?<![\w.,])(?:${NUMBER}\s*\/\s*[a-z]|${RATE_FIGURE}\s*(?:each\b(?!\s+(?:side|end|way|room|wall|floor))|apiece\b|per\s+\w|an?\s+(?:metre|meter|m|m²|m2|square|sq|door|unit|item|hour|day|week|room|length|coat|socket|window|panel|tile|sheet|board|roll|job|visit)\b))`, "iu");
+// "2k", "1.5k": a figure in thousands (the quote's PRICE_WORDING rule).
+const THOUSANDS = /\d\s*k\b/iu;
 const CASH = new RegExp(String.raw`(?<![\w.,])${NUMBER}\s+(?:in\s+)?cash\b|\bcash(?:\s*:\s*|\s+)(?:price\s+|only\s+)?(?:of\s+)?${NUMBER}(?!\w|[.,]\d)`, "iu");
 
 /** Everything the builder can choose from. Descriptions and references only: there is no money field. */

@@ -66,10 +66,14 @@ BEGIN
     END IF;
     -- Site work is complete when the job's finish marker is "Finished on site" (WorkState.finish), exactly as WorkState
     -- reads it (0201/0749): the latest finish or cancelled finish. Only cancelling the finish undoes it; a close, a
-    -- resume or an administrative reopen (after the final account is locked, finishing again is refused) keeps it.
-    IF (SELECT e.kind FROM app.job_work_state_event e WHERE (e.tenant_id, e.job_id) = (NEW.tenant_id, NEW.job_id)
-        AND e.kind IN ('finished_on_site', 'finished_cancelled') ORDER BY e.sequence DESC LIMIT 1)
-      IS DISTINCT FROM 'finished_on_site' THEN
+    -- resume or an administrative reopen keeps it. Close-out can lock the final account with no finish, and 0749 then
+    -- refuses one, so a final account locked after the latest marker (or with none) counts as complete too.
+    -- Release never requires the lock: it only stands in for a finish that can no longer be pressed.
+    IF NOT EXISTS (SELECT FROM (SELECT e.kind, e.recorded_at FROM app.job_work_state_event e
+          WHERE (e.tenant_id, e.job_id) = (NEW.tenant_id, NEW.job_id) AND e.kind IN ('finished_on_site', 'finished_cancelled')
+          ORDER BY e.sequence DESC LIMIT 1) m RIGHT JOIN (SELECT 1) one ON true
+        WHERE m.kind = 'finished_on_site' OR EXISTS (SELECT FROM app.final_account_lock l
+          WHERE (l.tenant_id, l.job_id) = (NEW.tenant_id, NEW.job_id) AND l.locked_at > coalesce(m.recorded_at, '-infinity'))) THEN
       RAISE EXCEPTION 'V2_HANDOVER_SITE_NOT_COMPLETE' USING ERRCODE = '23514';
     END IF;
     -- A stale tab can't put an older version back in front of the customer: a release is never older than one already made.
