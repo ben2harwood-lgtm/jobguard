@@ -8,8 +8,8 @@ export type SupplierPriceHold = { priceStart: number; priceEnd: number; pence: n
 
 const supplier = "(?:screwfix|wickes|b\\s?&\\s?q|b\\s+and\\s+q|howdens|magnet|currys|argos|ikea|toolstation|travis\\s+perkins|jewsons?|plumb\\s+cent(?:er|re)|city\\s+plumbing|topps\\s+tiles|wren|selco|homebase|the\\s+(?:merchants?|suppliers?|builders['’]?\\s+merchants?)|(?:the\\s+)?trade\\s+(?:counter|price))";
 // A supplier said as the one with the price: "Wickes want", "B&Q is", "Howdens quoted me", "Argos price was",
-// or a supplier's item priced straight after it: "Screwfix caulk is £8", "the IKEA ones at £9".
-const supplierPrice = new RegExp(`\\b${supplier}(?:['’]s)?\\s+(?:(?:price|prices|cost)\\s+)?(?:has|have|had|want|wants|wanted|sell|sells|charge|charges|quoted?(?:\\s+me)?|do|does|did|is|are|was|were|list|lists|price)\\b[^.!?;]{0,80}$|\\b${supplier}\\s+(?:[\\p{L}-]+\\s+){1,2}?(?:is|are|was|were|costs?|at)\\s+[^.!?;,]{0,30}$`, "iu");
+// or a supplier's item priced straight after it: "Screwfix caulk is £8", "the IKEA ones at £9", "Screwfix toilet's £120".
+const supplierPrice = new RegExp(`\\b${supplier}(?:['’]s)?\\s+(?:(?:price|prices|cost)\\s+)?(?:has|have|had|want|wants|wanted|sell|sells|charge|charges|quoted?(?:\\s+me)?|do|does|did|is|are|was|were|list|lists|price)\\b[^.!?;]{0,80}$|\\b${supplier}\\s+(?:[\\p{L}-]+\\s+){1,2}?(?:is|are|was|were|costs?|at)\\s+[^.!?;,]{0,30}$|\\b${supplier}\\s+(?:[\\p{L}-]+\\s+)?[\\p{L}-]+['’]s\\s+[^.!?;,]{0,30}$`, "iu");
 // After the amount: "at the merchant", "from Screwfix", "that's their price not mine", "for the part" with the builder's own price after it.
 const supplierAfter = new RegExp(`^\\s*(?:pounds?|quid)?\\s*(?:(?:at|from|in)\\s+${supplier}\\b|[^.!?]{0,40}\\btheir\\s+price\\b)`, "iu");
 // Not charged: "not charging you for those", "I won't charge for it", "she's buying those herself", "customer's buying".

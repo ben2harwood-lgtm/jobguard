@@ -1,0 +1,101 @@
+// XM-9 (8 Dec 2026 cross-model stress test): an amount said as an aside is never saved as the price of the work.
+// Both readers hold it open and ask; no figure is ever worked out.
+//   bundle offer: "Fit the new deadlock, £110. If they take a second one as well I'll do both for one ninety."
+//   done or free: "I've put the first fix in already, that was £360", "Fixed the shed door earlier, ten pounds, on the house"
+//   base rate:    "Weekend call-out rate is double the weekday, which is ninety pounds"
+//   cut off:      "new cooker circuit three hundred and [inaudible] five pounds"
+//   included:     "two metres at forty a metre, eighty pounds, but the flue's included in the boiler price"
+//   superseded:   "£260, that's the early bird price until the end of March, after that it goes up to three hundred"
+type Amount = { text: string; index: number; pence: number | null };
+// pence is null only for a cut-off amount the amount reader couldn't read: any price saved on that span is held.
+export type AsidePriceHold = { priceStart: number; priceEnd: number; pence: number | null; question: string };
+
+type Kind = "bundle" | "done" | "free" | "base" | "cut" | "included" | "superseded";
+const reason: Record<Kind, string> = {
+  bundle: "may change with the offer for doing more than one",
+  done: "sounds like work already done, not work in this quote",
+  free: "sounds like work you aren't charging for",
+  base: "sounds like the normal rate the weekend or out-of-hours price is worked from, not this job's price",
+  cut: "was partly inaudible",
+  included: "sounds like part of another price, not a separate charge",
+  superseded: "sounds like a price that changes before the work starts",
+};
+
+// "If they take a second one as well I'll do both for one ninety", "if you book the bedroom too, both for £600".
+const bundleOffer = /^[^.!?]{0,120}[.!?]?\s*[^.!?]{0,40}\bif\s+(?:they|you|she|he|we)\b[^.!?]{0,80}\b(?:both|the\s+two|the\s+pair|all\s+(?:three|four|of\s+them))\s+for\b/iu;
+// The amount follows "that was", or a clause saying the work is done or happened earlier.
+// "Fixed the shed door earlier," counts; "she's got it already," (the customer has the material) does not.
+const doneBefore = /(?:\bthat\s+(?:was|were|came\s+to)\s*$|\b(?:is|are|was|were|been|all)\s+done\s*,?\s*$|\b(?:done|did|fitted|fixed|finished|sorted|replaced|painted|cut|put)\b(?:\s+[\p{L}'’-]+){0,4}?\s+(?:already|earlier|yesterday|last\s+week)\s*,?\s*$)/iu;
+// "ten pounds, on the house", "£20 free of charge", "£15, no charge".
+const freeAfter = /^\s*(?:pounds?|quid)?\s*,?\s*(?:on\s+the\s+house|free\s+of\s+charge|for\s+free|no\s+charge)\b/iu;
+// "double the weekday, which is £90", "twice the normal rate of £45", "time and a half the usual, £60".
+const baseBefore = /\b(?:double|twice|triple|time\s+and\s+a\s+half)\s+(?:of\s+)?(?:the|my|our)\s+(?:weekday|normal|usual|standard|day)(?:\s+(?:rate|price|charge|call[\s-]?out))?\s*,?\s*(?:which\s+is|that['’]?s|of|at|being)?\s*$/iu;
+// Only a number broken by the gap: "three hundred and [inaudible] five pounds", not "consumer unit [inaudible] £850".
+const cutBefore = /\b(?:hundred|thousand|grand|and|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|\d+)\s*\[\s*(?:inaudible|unclear|crosstalk|indistinct)\s*\]\s*$/iu;
+// "…, but the flue's included in the boiler price", "and that's included in the kitchen price".
+// "…, and the letterplate is included in that" keeps the price: it is this price that includes it.
+const includedAfter = /^[^.!?]{0,40}\b(?:but|and|as)\s+(?:the|that|this|it)(?:['’]s|\s+is|\s+are|\s+was)?\b[^.!?]{0,30}\bincluded\s+in\s+(?:the|my|our|your)\s+(?:[\p{L}-]+\s+){0,2}(?:price|quote|cost|total|job)\b/iu;
+// "£260, that's the early bird price …, after that it goes up to three hundred".
+const supersededAfter = /^[^.!?]{0,80}\b(?:early[\s-]?bird|goes\s+up\s+to|going\s+up\s+to|rises\s+to)\b/iu;
+const cues = /\bif\s+(?:they|you|she|he|we)\b|\bthat\s+(?:was|were|came)\b|\bdone\b|\bearlier\b|\balready\b|\byesterday\b|\blast\s+week\b|\bon\s+the\s+house\b|\bfree\b|\bno\s+charge\b|\bdouble\b|\btwice\b|\btriple\b|\bhalf\b|\[|\bincluded\b|\bearly[\s-]?bird\b|\bup\s+to\b|\brises\b/iu;
+
+// A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
+const fitQuestion = (said: string, rest: string) => {
+  const excerpt = said.slice(0, Math.max(0, 500 - "You said “".length - rest.length));
+  return `You said “${/[\uD800-\uDBFF]$/u.test(excerpt) ? excerpt.slice(0, -1) : excerpt}${rest}`;
+};
+
+/** Amounts said as an aside: a bundle offer, work done or free, a base rate, a cut-off figure, an included part, a changing price. */
+export function asidePriceHolds(text: string, readAmounts: (value: string) => Amount[]): AsidePriceHold[] {
+  if (text.length > 50_000 || !cues.test(text)) return [];
+  const found = readAmounts(text);
+  const stops = [...text.matchAll(/[.!?]/gu)].map(match => match.index);
+  const holds: AsidePriceHold[] = [];
+  let stop = 0, lastEnd = 0;
+  for (const amount of found) {
+    const end = amount.index + amount.text.length, previousEnd = lastEnd;
+    lastEnd = end;
+    while (stop < stops.length && stops[stop]! < amount.index) stop += 1;
+    const sentenceStart = Math.max(stop ? stops[stop - 1]! + 1 : 0, amount.index - 200);
+    const sentenceEnd = Math.min(stops[stop] ?? text.length, end + 200);
+    const before = text.slice(sentenceStart, amount.index);
+    const clause = before.slice(before.lastIndexOf(",") + 1);
+    const priorClause = before.slice(before.lastIndexOf(",", Math.max(0, before.lastIndexOf(",") - 1)) + 1);
+    const after = text.slice(end, Math.min(text.length, end + 250));
+    const sameSentenceAfter = text.slice(end, sentenceEnd);
+    let kind: Kind | undefined;
+    if (cutBefore.test(before.slice(-20))) kind = "cut";
+    else if (amount.pence === null) continue;
+    else if (freeAfter.test(sameSentenceAfter)) kind = "free";
+    else if (doneBefore.test(clause) || (clause.trim() === "" && doneBefore.test(priorClause))) kind = "done";
+    else if (baseBefore.test(priorClause)) kind = "base";
+    else if (includedAfter.test(sameSentenceAfter)) kind = "included";
+    else if (supersededAfter.test(sameSentenceAfter)) kind = "superseded";
+    else if (bundleOffer.test(after)) kind = "bundle";
+    if (!kind) continue;
+    holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,
+      // The question quotes only the held amount's own words, never another amount: a quote that covers a later amount
+      // would remove that amount's own "Which work is this price for?" question.
+      question: fitQuestion(text.slice(Math.max(sentenceStart + before.length - priorClause.length, previousEnd), end).replace(/^[\s,;:]+/u, "").trim(), `”. ${amount.text.trim().slice(0, 80)} ${reason[kind]}. Confirm the price before quoting.`) });
+  }
+  return holds;
+}
+
+/** Opens each line whose price is a held amount (holds are in text order); asks each hold's question once. */
+export function applyAsidePriceHolds<L extends { unitPricePence: { value: number | null; provenance: { kind: string; span?: { start: number; end: number } } } }>(
+  holds: readonly AsidePriceHold[], lines: L[], open: (line: L) => L): { lines: L[]; questions: string[] } {
+  if (!holds.length) return { lines, questions: [] };
+  const asked = new Set<AsidePriceHold>();
+  const out = lines.map(line => {
+    const { value, provenance } = line.unitPricePence;
+    const span = provenance.kind === "extracted" ? provenance.span : undefined;
+    if (value === null || !span) return line;
+    let low = 0, high = holds.length;
+    while (low < high) { const middle = (low + high) >> 1; if (holds[middle]!.priceEnd <= span.start) low = middle + 1; else high = middle; }
+    for (let at = low; at < holds.length && holds[at]!.priceStart < span.end; at += 1) {
+      if (holds[at]!.pence === null || holds[at]!.pence === value) { asked.add(holds[at]!); return open(line); }
+    }
+    return line;
+  });
+  return { lines: out, questions: holds.filter(hold => asked.has(hold)).map(hold => hold.question) };
+}
