@@ -7,7 +7,6 @@
       ],
       "note": "Test-only. The Q74 B2 seed helper q74bChecked waits for the job queue to settle between the lock and the Final Check request, so a background job can no longer change the check's sources mid-request (FINAL_CHECK_SOURCE_CHANGED flake seen on #1366 and #1362). No product code.",
       "allow": [
-        "config/lanes/v2-q74-b2-flake.json",
         "tools/v2/seed.integration.test.mjs"
       ]
     }
