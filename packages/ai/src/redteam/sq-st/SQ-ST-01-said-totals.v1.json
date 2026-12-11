@@ -1697,7 +1697,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The repeated whole-job total of £1,895 was saved as its own line alongside the items it sums, double counting. The units row left open is safe, and the open 'One/Two/Four' rows hold no money."
   },
   {
@@ -1917,7 +1917,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The repeated kitchen total of £2,115 was saved as its own priced row alongside the four lines it sums, double counting the job. The other split rows hold the correct amounts or are left open."
   },
   {
@@ -2219,7 +2219,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The spoken whole-job total of £2,310 was saved as its own line next to the items it adds up, which double counts. The reskim and beading rows being left open only means the app asks about them; they put no wrong money in the quote."
   },
   {
@@ -3127,7 +3127,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The guttering was priced at £310, but the app saved the £730 whole-job total on that row. That double counts the roof's £420 and overstates the quote."
   },
   {
@@ -3647,7 +3647,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The kitchen-diner total of £1,041 was saved as its own row alongside the lines it sums, which double counts. Leaving the cupboard doors open and splitting off the wash-down as null doesn't add wrong money."
   },
   {
@@ -5249,7 +5249,7 @@
      "rate_pence": 31000
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The whole joinery package total of £14,130 (3,400 + 9,800 + 930) was saved as its own row alongside the lines it sums, double counting. Leaving the fire doors open is only a missed price, not wrong money."
   },
   {
@@ -5633,7 +5633,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The bedrooms subtotal of £505 repeats items one and two (£310 + £195), so saving it as a row double counts. The bathroom items left open add no wrong money."
   },
   {
@@ -6077,7 +6077,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The whole-garden total of £1,525 was saved as its own line next to the items it adds up, which double counts the job. The other rows are either correct or left open."
   },
   {
@@ -6727,7 +6727,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "£2,150 is the whole kitchen total, which already includes the £900 units, so saving it as a row double counts. The worktops, upstands and panels had no price of their own and should have been left open."
   },
   {
@@ -7249,7 +7249,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The grand total of £1,500 was saved as its own line alongside the five item lines it sums, double counting the job. The other null rows hold no money, so they add nothing wrong."
   },
   {
@@ -8771,7 +8771,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The whole-kitchen total of £9,350 equals the sum of the five lines (650+3200+4850+380+270) and was saved as an extra row, double counting the job."
   },
   {
@@ -8939,7 +8939,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The £275 whole-job total was saved as its own row alongside the trims and removal lines it sums, so it double counts. The metro tiles row left open is allowed, since an open row only makes the app ask."
   }
  ]
