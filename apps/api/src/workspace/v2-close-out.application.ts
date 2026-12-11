@@ -13,7 +13,8 @@ const localV2 = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGU
 
 export class V2CloseOutError extends Error {
   constructor(readonly code: "WORK_PLAN_EDITOR_REQUIRED" | "CLOSE_OUT_COMMAND_INVALID" | "VAT_CHECKLIST_REQUIRED" |
-    "INVOICE_NUMBER_RUN_REQUIRED" | "VAT_REGISTRATION_CHANGED" | "V2_FINAL_DEDUCTIONS_PDF_PENDING", readonly reason?: string) { super(code); }
+    "INVOICE_NUMBER_RUN_REQUIRED" | "VAT_REGISTRATION_CHANGED" | "V2_FINAL_DEDUCTIONS_PDF_PENDING" |
+    "STAGE_INVOICES_EXCEED_FINAL", readonly reason?: string) { super(code); }
 }
 
 /**
@@ -104,6 +105,9 @@ export class V2CloseOutApplication {
       // Q149 hold (2242): stage invoices already charged part of the VAT, and the final invoice's paper can't show it yet.
       if (error?.message === "V2_FINAL_DEDUCTIONS_PDF_PENDING") throw new V2CloseOutError("V2_FINAL_DEDUCTIONS_PDF_PENDING",
         "This job has stage invoices. The final invoice can't be issued yet because it doesn't take them off yet. Nothing was issued.");
+      // IN-02 (2248): the stage invoices already charged more net or VAT than this final invoice's full amount.
+      if (error?.message === "STAGE_INVOICES_EXCEED_FINAL") throw new V2CloseOutError("STAGE_INVOICES_EXCEED_FINAL",
+        "The stage invoices already charged more than this final invoice comes to. Nothing was issued. Credit the stage invoice that is too much, then issue the final invoice.");
       throw error;
     });
   }
