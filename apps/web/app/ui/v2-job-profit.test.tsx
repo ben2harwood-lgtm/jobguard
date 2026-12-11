@@ -76,3 +76,15 @@ it("ignores a slower response superseded by a newer saved snapshot", async () =>
   finish(Response.json(profit)); await new Promise(resolve => setTimeout(resolve, 0));
   expect(render()).toContain("£9,200.00"); expect(render()).not.toContain("£9,100.00");
 });
+it("Codex round 4: reads again when the tab becomes visible without window focus", async () => {
+  const page = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  vi.stubGlobal("document", page);
+  fetcher.mockResolvedValueOnce(Response.json(profit));
+  await mount();
+  fetcher.mockResolvedValueOnce(Response.json(v2JobProfit("1840000", "125000", "220000")));
+  page.dispatchEvent(new Event("visibilitychange"));
+  await vi.waitFor(() => expect(render()).toContain("£2,200.00"));
+  page.visibilityState = "hidden";
+  page.dispatchEvent(new Event("visibilitychange"));
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { v2JobProfitV1, type V2JobProfit as Profit } from "@jobguard/core";
 import { JOB_SAVED_EVENT } from "./job-page-fetch";
 import { PLAN_SAVED_EVENT } from "../(designed)/jobs/[id]/work/work-plan";
+import { onTabReturn } from "../(designed)/designed-ui";
 
 export function V2JobProfit({ jobId }: { jobId: string }) {
   const [state, setState] = useState<{ jobId: string; profit: Profit | null; failed: boolean } | null>(null);
@@ -24,15 +25,15 @@ export function V2JobProfit({ jobId }: { jobId: string }) {
       if ((event as CustomEvent<{ jobId: string }>).detail?.jobId === jobId) void load();
     };
     // Expected labour comes from the plan's assignments (DF-4), so a plan save changes it too. Day rates can change
-    // on the crew page in another tab, so coming back to this one reads again.
-    const back = () => void load();
+    // on the crew page in another tab, so coming back to this one reads again: on focus, or when the tab becomes
+    // visible with focus left in the address bar (Codex round 4), the same way the work plan does.
     void load();
     for (const name of [JOB_SAVED_EVENT, PLAN_SAVED_EVENT]) window.addEventListener(name, saved);
-    window.addEventListener("focus", back);
+    const stopReturn = onTabReturn(() => void load());
     return () => {
       closed = true;
       for (const name of [JOB_SAVED_EVENT, PLAN_SAVED_EVENT]) window.removeEventListener(name, saved);
-      window.removeEventListener("focus", back);
+      stopReturn();
     };
   }, [jobId]);
   if (!state || state.jobId !== jobId || (!state.profit && !state.failed)) return null;
