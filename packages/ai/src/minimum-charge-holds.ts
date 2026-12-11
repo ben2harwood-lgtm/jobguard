@@ -1,0 +1,92 @@
+// XM-5 (8 Dec 2026 cross-model stress test): a minimum charge, an insurance excess or a deposit is never saved as the
+// price of the work. Both readers hold such an amount open and ask; no figure is ever worked out.
+//   "Fix a dripping tap at the let on Mill Road, my minimum charge is sixty pounds, should only be twenty minutes though"
+//   "Insurer pays the lot bar the excess, that's three hundred pounds and the tenant pays that"
+//   "Patch plaster the hallway, two hundred and thirty pounds, take off the first hundred for the excess"
+//   "Door lock change, thirty five pounds, and they've paid me a ten pound deposit on that already"
+type Amount = { text: string; index: number; pence: number | null };
+export type MinimumChargeHold = { priceStart: number; priceEnd: number; pence: number; question: string };
+
+type Kind = "minimum" | "excess" | "deposit";
+const reason: Record<Kind, string> = {
+  minimum: "sounds like your minimum charge, not the price of this work",
+  excess: "sounds like an insurance excess or the part the insurer doesn't pay, not the price of the work",
+  deposit: "sounds like a deposit, not the price of the work",
+};
+
+// Before the amount, in its own clause: "my minimum charge is", "minimum call-out is", "minimum's", "the excess, that's",
+// "insurer pays everything above the first", "a deposit of", "deposit is".
+const minimumBefore = /\bminimum(?:\s+(?:call[\s-]?out|charge|fee|price|job))?(?:['’]s|\s+(?:is|was|of|would\s+be|will\s+be|being))?(?:\s+(?:just|only|about|around))?\s*$/iu;
+const excessBefore = /\b(?:(?:the|an?|their|your|his|her)\s+excess(?:['’]s|\s+(?:is|was|of|being))?|excess\s*,?\s*(?:that['’]?s|which\s+is|is))\s*(?:just|only|about|around)?\s*$/iu;
+const firstBefore = /\b(?:above|over|after|beyond|bar|except(?:\s+for)?|apart\s+from|minus|less|take\s+off|knock\s+off)\s+(?:the\s+)?first\s*$/iu;
+const depositBefore = /\bdeposit(?:['’]s|\s+(?:is|was|of|will\s+be|would\s+be))?(?:\s+(?:just|only|about|around))?\s*$/iu;
+// After the amount: "sixty pound minimum", "£300 excess", "a ten pound deposit", "£100 up front".
+const minimumAfter = /^\s*(?:pounds?|quid|squid)?\s*(?:minimum|min)\b/iu;
+const excessAfter = /^\s*(?:pounds?|quid)?\s*(?:excess\b|(?:for|towards?|on)\s+the\s+excess\b)/iu;
+const depositAfter = /^\s*(?:pounds?|quid)?\s*(?:deposit\b|up[\s-]?front\b|in\s+advance\b)/iu;
+// A price followed in its own sentence by taking an excess off it: "£230, take off the first hundred for the excess".
+// Only straight after the price: "£18,500, and the insurer's paying all of that less a £500 excess" keeps the price.
+const excessDeductedAfter = /^\s*(?:pounds?|quid)?\s*,?\s*(?:then\s+|and\s+)?(?:take|knock|minus|deduct|subtract)\b[^.!?;]{0,50}\bexcess\b/iu;
+// The builder says the minimum is the price: "my minimum charge is £75 and that's the price", "we'll bill the minimum",
+// "changing the tap washer will just be the minimum". Then the minimum is not held.
+const minimumIsPrice = /\b(?:(?:will|['’]ll|it['’]?s|is)\s+(?:just\s+|only\s+)?(?:be\s+)?(?:the|my|our)\s+minimum\b(?!\s+(?:charge|call[\s-]?out|fee)\s+(?:is|of))|(?:bill|charge|invoice)\s+(?:you\s+|them\s+|her\s+|him\s+)?(?:just\s+)?(?:the|my|our)\s+minimum\b|just\s+the\s+minimum\b)/iu;
+const priceSaid = /\bthat['’]?s\s+(?:the|my|your|our)\s+price\b/iu;
+const insurer = /\b(?:insurer|insurers|insurance|excess|loss\s+adjuster)\b/iu;
+
+// A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
+const fitQuestion = (said: string, rest: string) => {
+  const excerpt = said.slice(0, Math.max(0, 500 - "You said “".length - rest.length));
+  return `You said “${/[\uD800-\uDBFF]$/u.test(excerpt) ? excerpt.slice(0, -1) : excerpt}${rest}`;
+};
+
+/** Minimum charges, insurance excesses and deposits said as amounts. */
+export function minimumChargeHolds(text: string, readAmounts: (value: string) => Amount[]): MinimumChargeHold[] {
+  if (text.length > 50_000 || !/\b(?:minimum|min|excess|deposit|up[\s-]?front|in\s+advance|first)\b/iu.test(text)) return [];
+  const found = readAmounts(text).filter((amount): amount is Amount & { pence: number } => amount.pence !== null);
+  const stops = [...text.matchAll(/[.!?]/gu)].map(match => match.index);
+  const holds: MinimumChargeHold[] = [];
+  const minimumIsTheirPrice = minimumIsPrice.test(text);
+  let stop = 0;
+  for (const amount of found) {
+    const end = amount.index + amount.text.length;
+    while (stop < stops.length && stops[stop]! < amount.index) stop += 1;
+    const sentenceStart = Math.max(stop ? stops[stop - 1]! + 1 : 0, amount.index - 200);
+    const sentenceEnd = Math.min(stops[stop] ?? text.length, end + 200);
+    const before = text.slice(sentenceStart, amount.index);
+    // The clause the amount is said in, back to the last comma; "the excess, that's £300" also looks one comma further.
+    const lastComma = before.lastIndexOf(",");
+    const clause = before.slice(lastComma + 1);
+    const twoClauses = before.slice(before.lastIndexOf(",", lastComma - 1) + 1);
+    const after = text.slice(end, Math.min(end + 60, sentenceEnd));
+    const sentence = text.slice(sentenceStart, sentenceEnd);
+    let kind: Kind | undefined;
+    if (minimumBefore.test(clause) || minimumAfter.test(after)) kind = minimumIsTheirPrice || priceSaid.test(sentence) ? undefined : "minimum";
+    else if (excessBefore.test(twoClauses) || excessAfter.test(after)
+      || (firstBefore.test(clause) && insurer.test(sentence))
+      || excessDeductedAfter.test(text.slice(end, sentenceEnd))) kind = "excess";
+    else if (depositBefore.test(clause) || depositAfter.test(after)) kind = "deposit";
+    if (!kind) continue;
+    holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,
+      question: fitQuestion(sentence.trim(), `”. ${amount.text.trim().slice(0, 80)} ${reason[kind]}. Confirm the price before quoting.`) });
+  }
+  return holds;
+}
+
+/** Opens each line whose price is a held amount (holds are in text order); asks each hold's question once. */
+export function applyMinimumChargeHolds<L extends { unitPricePence: { value: number | null; provenance: { kind: string; span?: { start: number; end: number } } } }>(
+  holds: readonly MinimumChargeHold[], lines: L[], open: (line: L) => L): { lines: L[]; questions: string[] } {
+  if (!holds.length) return { lines, questions: [] };
+  const asked = new Set<MinimumChargeHold>();
+  const out = lines.map(line => {
+    const { value, provenance } = line.unitPricePence;
+    const span = provenance.kind === "extracted" ? provenance.span : undefined;
+    if (value === null || !span) return line;
+    let low = 0, high = holds.length;
+    while (low < high) { const middle = (low + high) >> 1; if (holds[middle]!.priceEnd <= span.start) low = middle + 1; else high = middle; }
+    for (let at = low; at < holds.length && holds[at]!.priceStart < span.end; at += 1) {
+      if (holds[at]!.pence === value) { asked.add(holds[at]!); return open(line); }
+    }
+    return line;
+  });
+  return { lines: out, questions: holds.filter(hold => asked.has(hold)).map(hold => hold.question) };
+}

@@ -5,6 +5,7 @@ import { excludedWorkLines, excludedWorkQuestion, retainedScheduledWork, documen
 import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-price-recap.js";
 import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
 import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
+import { applyMinimumChargeHolds, minimumChargeHolds } from "./minimum-charge-holds.js";
 import { namedPriceRecap } from "./named-price-recap.js";
 import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, misheardHallSpans, roomLead, roomOnly, roomPart } from "./room-words.js";
 
@@ -157,6 +158,11 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
       unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note: "A supplier's price or uncharged material; confirm the price" } } }));
     output.lines = supplierHeld.lines;
     output.questions.push(...supplierHeld.questions.map(text => ({ text })));
+    // XM-5: the same minimum-charge, excess and deposit holds as the capture reader.
+    const minimumHeld = applyMinimumChargeHolds(minimumChargeHolds(sourceText, amounts), output.lines, line => ({ ...line, priceBasis: "none" as const,
+      unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note: "A minimum charge, excess or deposit; confirm the price" } } }));
+    output.lines = minimumHeld.lines;
+    output.questions.push(...minimumHeld.questions.map(text => ({ text })));
     const placedPrices = [...output.lines.map(line => line.unitPricePence),
       ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
       ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];
