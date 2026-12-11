@@ -94,7 +94,12 @@ export class MaterialCostRepository {
             markup_basis_points AS "markupBasisPoints", retired
           FROM app.v2_price_book_rate WHERE recorded_at <= $1 ORDER BY rate_id, revision DESC) asof
         WHERE NOT retired`, [accepted.createdAt]);
-      const costs = quoteMaterialCosts(lines, book);
+      // Every revision up to the save, so a line filled before a cost change that kept the sell price is not costed.
+      const { rows: history } = await client.query<PriceBookRate>(`
+        SELECT rate_id AS "rateId", revision, kind, name, trade, unit, pence_per_unit AS "pencePerUnit",
+          markup_basis_points AS "markupBasisPoints"
+        FROM app.v2_price_book_rate WHERE recorded_at <= $1 AND NOT retired`, [accepted.createdAt]);
+      const costs = quoteMaterialCosts(lines, book, history);
       const described = new Map(lines.map(line => [line.quoteLineId, line.description]));
       const unknown: Unknown[] = costs.flatMap(cost => cost.status === "unknown"
         ? [{ quoteLineId: cost.quoteLineId, scopeItemId: cost.scopeItemId, description: described.get(cost.quoteLineId)!, reason: cost.reason }]

@@ -33,6 +33,20 @@ describe("V2-DF-5 cost behind an accepted price-book material line", () => {
     expect(quoteMaterialCosts([line({ quantity: null })], [board])[0]).toEqual(expect.objectContaining({ status: "unknown", reason: "no_quantity" }));
   });
 
+  it("never takes a later cost for an unchanged sell price: a line filled at £10 + 20% stays unknown after a change to £8 + 50%", () => {
+    const before = { ...board, revision: 1, pencePerUnit: 1_000, markupBasisPoints: 2_000 };
+    const after = { ...board, revision: 2, pencePerUnit: 800, markupBasisPoints: 5_000 };
+    const twelve = line({ unitRatePence: 1_200 });
+    expect(quoteMaterialCosts([twelve], [after], [before, after])[0]).toEqual(expect.objectContaining({ status: "unknown", reason: "cost_ambiguous" }));
+    // With no earlier revision that sold at £12, or one at the same cost, the cost is known.
+    expect(quoteMaterialCosts([twelve], [after], [after])[0]).toEqual(expect.objectContaining({ status: "costed", costPencePerUnit: 800 }));
+    const sameCost = { ...after, revision: 1 };
+    expect(quoteMaterialCosts([twelve], [after], [sameCost, after])[0]).toEqual(expect.objectContaining({ status: "costed", costPencePerUnit: 800 }));
+    // An earlier revision at a different sell price could not have filled a £12 line.
+    const dearer = { ...board, revision: 1, pencePerUnit: 1_000, markupBasisPoints: 3_000 };
+    expect(quoteMaterialCosts([twelve], [after], [dearer, after])[0]).toEqual(expect.objectContaining({ status: "costed", costPencePerUnit: 800 }));
+  });
+
   it("keeps each line's own answer, in order", () => {
     const costs = quoteMaterialCosts([line(), line({ quoteLineId: "10000000-0000-4000-8000-000000000002", unitRatePence: 1 })], [board]);
     expect(costs.map(cost => cost.status)).toEqual(["costed", "unknown"]);

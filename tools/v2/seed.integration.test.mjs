@@ -13287,6 +13287,22 @@ test("Q130: the accepted quote's book materials seed the list with their cost on
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
+test("Q130 review: a line filled before the book moved its cost but kept its sell price is never costed at the later cost", async () => {
+  const { draftJob, sessionId, cookies, app, quoted, save, skirting, names } = await q130Job();
+  // The skirting was filled at 10.99 + 15% (12.64). The builder then changes the book to 12.64 + 0%, the same sell
+  // price from another cost, and saves the quote again without touching the line: the accepted 12.64 can't say which.
+  await app.priceBook.record(q130Material(names.skirting, "Carpentry", "length", 1264, 0, { rateId: skirting.rateId, expectedRevision: 1 }));
+  const { revisions } = await app.quote.get(draftJob);
+  const current = revisions.at(-1);
+  await save(current.revision, current.lines.map(line => ({ ...line, id: randomUUID() })));
+  await q130Accept(draftJob, app, cookies, sessionId);
+  const seeded = await json(await request(q130Path(draftJob), { cookies, body: q130Seed() }));
+  assert.deepEqual(seeded.costs.map(cost => [cost.scopeItemId, cost.costPence]), [[quoted[4].scopeItemId, "2700"]]);
+  assert.deepEqual(seeded.unknown.map(line => [line.scopeItemId, line.reason]), [[quoted[0].scopeItemId, "cost_ambiguous"],
+    [quoted[1].scopeItemId, "not_material"], [quoted[2].scopeItemId, "no_single_rate"]]);
+  assert.equal(seeded.totalCostPence, "2700", "neither 12 x 10.99 nor 12 x 12.64");
+});
+
 test("Q130: a re-accepted quote seeds its own revision; only the current accepted revision's cost counts", async () => {
   const { draftJob, sessionId, cookies, app, quoted, save } = await q130Job();
   const first = await q130Accept(draftJob, app, cookies, sessionId);
