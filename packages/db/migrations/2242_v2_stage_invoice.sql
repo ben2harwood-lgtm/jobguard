@@ -214,8 +214,6 @@ BEGIN
     FOREACH relation IN ARRAY ARRAY['app.v2_stage_invoice', 'app.v2_stage_invoice_payment',
       'app.v2_stage_invoice_payment_reversal', 'app.v2_final_invoice_deduction'] LOOP
       EXECUTE format('DROP POLICY IF EXISTS v2_practice_firm ON %s', relation);
-      EXECUTE format('CREATE POLICY v2_practice_firm ON %s AS RESTRICTIVE FOR ALL TO jobguard_runtime
-        USING (firm_key = (SELECT app.current_firm_profile_key())) WITH CHECK (firm_key = (SELECT app.current_firm_profile_key()))', relation);
       EXECUTE format('DROP TRIGGER IF EXISTS v2_stage_invoice_immutable ON %s', relation);
       EXECUTE format('CREATE TRIGGER v2_stage_invoice_immutable BEFORE UPDATE OR DELETE ON %s
         FOR EACH ROW EXECUTE FUNCTION app.v2_stage_invoice_immutable()', relation);
@@ -223,6 +221,19 @@ BEGIN
     END LOOP;
   END
   $policies$;
+  -- The firm lock (2106's job-bound shape, as the guard checks it): each job-bound row needs a job the session's firm
+  -- can see, and a reversal a payment it can see. The runtime policies above also key every row by the bound firm.
+  CREATE POLICY v2_practice_firm ON app.v2_stage_invoice AS RESTRICTIVE FOR ALL TO jobguard_runtime
+    USING (EXISTS (SELECT FROM app.job j WHERE (j.tenant_id, j.id) = (v2_stage_invoice.tenant_id, v2_stage_invoice.job_id)));
+  CREATE POLICY v2_practice_firm ON app.v2_stage_invoice_payment AS RESTRICTIVE FOR ALL TO jobguard_runtime
+    USING (EXISTS (SELECT FROM app.job j
+      WHERE (j.tenant_id, j.id) = (v2_stage_invoice_payment.tenant_id, v2_stage_invoice_payment.job_id)));
+  CREATE POLICY v2_practice_firm ON app.v2_final_invoice_deduction AS RESTRICTIVE FOR ALL TO jobguard_runtime
+    USING (EXISTS (SELECT FROM app.job j
+      WHERE (j.tenant_id, j.id) = (v2_final_invoice_deduction.tenant_id, v2_final_invoice_deduction.job_id)));
+  CREATE POLICY v2_practice_firm ON app.v2_stage_invoice_payment_reversal AS RESTRICTIVE FOR ALL TO jobguard_runtime
+    USING (EXISTS (SELECT FROM app.v2_stage_invoice_payment p
+      WHERE (p.tenant_id, p.id) = (v2_stage_invoice_payment_reversal.tenant_id, v2_stage_invoice_payment_reversal.payment_id)));
   GRANT SELECT, INSERT ON app.v2_stage_invoice, app.v2_stage_invoice_payment, app.v2_stage_invoice_payment_reversal
     TO jobguard_runtime;
   GRANT SELECT ON app.v2_final_invoice_deduction TO jobguard_runtime;

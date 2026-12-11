@@ -13938,6 +13938,27 @@ test("Q149: a draft is issued once; replay, conflict, withdrawn drafts, the VAT 
   await assert.rejects(theirs.stageInvoices.read(draftJob), { code: "NOT_FOUND" });
 });
 
+test("Q149 review: a stage invoice raced against a number-run change settles both, in one lock order, with no deadlock", async () => {
+  const { app, draftJob, drafts } = await q149Drafted();
+  // Each stage issue takes the job's issue lock, then the firm's run row, then the audit head (its VAT checklist event
+  // waits until after the insert), the same order as the final invoice and a run change, so neither waits on the other
+  // in a cycle. Three rounds, each a stage issue and a run change started at once: both succeed every time.
+  for (const draft of drafts) {
+    const run = await app.invoiceNumberRun.read();
+    const [issued, changed] = await Promise.allSettled([
+      app.stageInvoices.command(draftJob, q149Issue(draft)),
+      app.invoiceNumberRun.set(q150Set(run.prefix, run.nextNumber + 10, run.revision))]);
+    assert.equal(issued.status, "fulfilled", String(issued.reason?.code ?? issued.reason?.message ?? issued.reason));
+    // A run change that read the run before the issue took a number may be refused as a version conflict; never a deadlock.
+    if (changed.status === "rejected") assert.equal(changed.reason?.code, "INVOICE_NUMBER_RUN_VERSION_CONFLICT", String(changed.reason?.message));
+    const number = Number(issued.value.invoice.number.split("-").at(-1));
+    assert.ok(number === run.nextNumber || number === run.nextNumber + 10, `numbered from the run before or after the change (${number})`);
+  }
+  const rows = await q149Rows(draftJob);
+  assert.equal(rows.invoices, 3);
+  assert.equal(rows.numbers, 3);
+});
+
 test("Q149: 2242 is safe to run twice, adds one line to the final invoice routine, and the four tables are firm-locked and insert-only", async () => {
   const sql = readFileSync(new URL("../../packages/db/migrations/2242_v2_stage_invoice.sql", import.meta.url), "utf8");
   const catalog = async () => (await admin.query(`SELECT p.proname, p.prosrc FROM pg_proc p

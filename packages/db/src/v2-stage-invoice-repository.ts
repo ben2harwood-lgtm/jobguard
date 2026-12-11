@@ -112,8 +112,11 @@ export class StageInvoiceRepository {
       [context.tenantId, jobId, command.quoteRevisionId, command.stageIndex, command.draftNo]);
       if (!draft || draft.withdrawn) throw new StageInvoiceError("STAGE_DRAFT_NOT_LIVE");
       if (draft.issued) throw new StageInvoiceError("STAGE_DRAFT_ALREADY_ISSUED");
-      const { vatNumber, registrationRevision } = await this.vat.gateIn(database, editor, context.tenantId, jobId, command.commandId,
-        standardAccount, command.checklist, `SELECT 1 FROM app.v2_stage_invoice WHERE tenant_id = $1 AND command_id = $2`);
+      // The checklist's audit event waits until after the insert, so this issue takes its locks in the same order as the
+      // final invoice and a number-run setting (the job's issue lock, then the run, then the audit head): no deadlock.
+      const { vatNumber, registrationRevision, auditEvent } = await this.vat.gateIn(database, editor, context.tenantId, jobId,
+        command.commandId, standardAccount, command.checklist, `SELECT 1 FROM app.v2_stage_invoice WHERE tenant_id = $1 AND command_id = $2`,
+        { deferAudit: true });
       const net = BigInt(draft.amount), tax = stageVat(net), id = randomUUID();
       const inserted = await client.query<{ id: string }>(`
         INSERT INTO app.v2_stage_invoice (tenant_id, firm_key, id, job_id, quote_revision_id, stage_index, draft_no, command_id,
@@ -123,7 +126,7 @@ export class StageInvoiceRepository {
         requestDigest, command.issuedOn, vatNumber, registrationRevision, String(net), String(tax), String(net + tax), editor])
         .catch(mapIssueError);
       const issued = (await this.stageByCommand(client, context.tenantId, command.commandId))!;
-      await appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${editor}`,
+      await appendAuditBatch(database, [...(auditEvent ? [auditEvent] : []), { id: randomUUID(), version: "audit.v1", actorRef: `membership:${editor}`,
         eventType: "v2.stage_invoice.raised", subjectType: "job", subjectRef: jobId,
         payload: { references: { stageInvoiceId: inserted.rows[0]!.id, invoiceNumber: issued.invoiceNumber, commandId: command.commandId,
           stageIndex: String(command.stageIndex), draftNo: String(command.draftNo), netPence: issued.netPence, taxPence: issued.taxPence },

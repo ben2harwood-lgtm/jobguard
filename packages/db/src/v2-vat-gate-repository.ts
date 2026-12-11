@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { normaliseVatNumber, v2VatChecklistV1, v2VatGate, type V2VatChecklist, type V2VatRefusal, type V2VatRegistration } from "@jobguard/core";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { appendAuditBatch } from "./audit.js";
+import { appendAuditBatch, type AuditEventInput } from "./audit.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 
@@ -111,7 +111,8 @@ export class VatGateRepository {
    * commit together. `issuedQuery` ($1 tenant, $2 command) finds an invoice already issued for the command.
    */
   async gateIn(database: TenantTransaction, editor: string, tenantId: string, jobId: string, issueCommandId: string,
-    account: { currency: string; taxPolicyVersion: string }, input: V2VatChecklist, issuedQuery: string): Promise<{ vatNumber: string; registrationRevision: number }> {
+    account: { currency: string; taxPolicyVersion: string }, input: V2VatChecklist, issuedQuery: string,
+    options: { deferAudit?: boolean } = {}): Promise<{ vatNumber: string; registrationRevision: number; auditEvent?: AuditEventInput }> {
     const parsed = v2VatChecklistV1.safeParse(input);
     if (!parsed.success) throw new VatGateError("VAT_CHECKLIST_INVALID");
     const answers = parsed.data;
@@ -138,22 +139,17 @@ export class VatGateRepository {
       registration_revision, vat_number, answers, actor_membership_id)
       VALUES ($1, app.current_firm_profile_key(), $2, $3, $4, $5, $6, $7)`,
     [tenantId, jobId, issueCommandId, decision.registrationRevision, decision.vatNumber, JSON.stringify(answers), editor]);
-    await this.auditChecklist(database, editor, jobId, issueCommandId, decision.registrationRevision);
+    // A caller that writes its own row under later locks (a stage invoice's number run and job lock) appends this event
+    // with its own, after its insert, so every issue takes the audit head last.
+    const auditEvent = checklistEvent(editor, jobId, issueCommandId, decision.registrationRevision);
+    if (options.deferAudit) return { vatNumber: decision.vatNumber, registrationRevision: decision.registrationRevision, auditEvent };
+    await appendAuditBatch(database, [auditEvent]);
     return { vatNumber: decision.vatNumber, registrationRevision: decision.registrationRevision };
   }
 
   /** The signed-in owner of the bound firm (app.v2_work_plan_editor), or VAT_GATE_EDITOR_REQUIRED. */
   editorIn(client: Pick<PoolClient, "query">, sessionId: string): Promise<string> {
     return this.editor(client, sessionId);
-  }
-
-  private auditChecklist(database: TenantTransaction, actor: string, jobId: string, commandId: string, revision: number) {
-    return appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
-      eventType: "v2.vat_checklist.confirmed", subjectType: "job", subjectRef: jobId,
-      payload: {
-        references: { jobId, issueCommandId: commandId, registrationRevision: String(revision) },
-        classifications: { action: "financial", environment: "operational" },
-      } }]);
   }
 
   private async editor(client: Pick<PoolClient, "query">, sessionId: string): Promise<string> {
@@ -180,4 +176,13 @@ function canonical(value: unknown): string {
     return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`).join(",")}}`;
   }
   return JSON.stringify(value);
+}
+
+function checklistEvent(actor: string, jobId: string, commandId: string, revision: number): AuditEventInput {
+  return { id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
+    eventType: "v2.vat_checklist.confirmed", subjectType: "job", subjectRef: jobId,
+    payload: {
+      references: { jobId, issueCommandId: commandId, registrationRevision: String(revision) },
+      classifications: { action: "financial", environment: "operational" },
+    } };
 }
