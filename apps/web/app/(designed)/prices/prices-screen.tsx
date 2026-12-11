@@ -5,8 +5,9 @@ import type { PriceBookTrade, PricedLine } from "@jobguard/core";
 import { Card, Head, Note, Screen, Shell, Tag } from "../designed-ui";
 import { PRICE_BOOK_MAX_PENCE } from "@jobguard/core";
 import { attemptFor, blankDraft, commandFor, draftOf, explain, fitRule, kindLabel, loadProblemText, priceText, problems, problemText, reconcile, saveProblemText,
-  toPence, trades, unconfirmed, type Attempt, type Draft, type Rate } from "./prices-form";
+  percentText, toPence, trades, unconfirmed, type Attempt, type Draft, type Rate } from "./prices-form";
 import { ImportPrices, importProblemText, type importCommand } from "./prices-import";
+import { FirmDefaultsPanel, type FirmDefaults } from "./firm-defaults";
 
 const tap = { minWidth: 44, minHeight: 44 } as const;
 const API = "/api/v2-backend/price-book";
@@ -47,7 +48,7 @@ function Action({ children, onClick, primary = false, disabled = false, label }:
 function Status({ children }: { children: ReactNode }) { return <div role="status"><Note>{children}</Note></div>; }
 function Alert({ children }: { children: ReactNode }) { return <div role="alert"><Note tone="warning">{children}</Note></div>; }
 
-function RateForm({ draft, setDraft, busy, failed, onKeep, onCancel, conflict }: { draft: Draft; setDraft: (d: Draft) => void; busy: boolean; failed: string; onKeep: () => void; onCancel: () => void; conflict?: ReactNode }) {
+function RateForm({ draft, setDraft, busy, failed, onKeep, onCancel, conflict, newMarkup = "0" }: { draft: Draft; setDraft: (d: Draft) => void; busy: boolean; failed: string; onKeep: () => void; onCancel: () => void; conflict?: ReactNode; newMarkup?: string }) {
   const [tried, setTried] = useState(false);
   const issues = problems(draft);
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
@@ -57,7 +58,8 @@ function RateForm({ draft, setDraft, busy, failed, onKeep, onCancel, conflict }:
         <fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend>What kind of price</legend>
           {(["item", "labour", "material"] as const).map(kind => <label key={kind} style={{ ...tap, display: "flex", flexDirection: "row", alignItems: "center", gap: 10, textAlign: "left" }}>
             <input type="radio" name="kind" style={{ width: 24, height: 24, flex: "0 0 24px", margin: 0 }} checked={draft.kind === kind}
-              onChange={() => set({ kind, unit: kind === "labour" ? "day" : ["day", "hour"].includes(draft.unit) ? "each" : draft.unit, markup: kind === "material" ? draft.markup : "0" })}/>
+              onChange={() => set({ kind, unit: kind === "labour" ? "day" : ["day", "hour"].includes(draft.unit) ? "each" : draft.unit, // Q147: a new price that becomes a material starts at the firm's default markup; a saved one keeps its own.
+              markup: kind === "material" ? (!draft.rateId && draft.markup === "0" ? newMarkup : draft.markup) : "0" })}/>
             <span><strong>{kindLabel[kind]}</strong><small>{kind === "item" ? " · a fitted price per unit" : kind === "labour" ? " · a day or hour rate for a trade" : " · your cost plus a markup"}</small></span></label>)}
         </fieldset>
         <label>Trade<select style={tap} value={draft.trade} onChange={e => set({ trade: e.target.value as PriceBookTrade })}>{trades.map(t => <option key={t}>{t}</option>)}</select></label>
@@ -133,7 +135,7 @@ type Conflict = { latest: Rate | null };
  * Everything on this screen belongs to the session that first loaded it. A reload answered for another session (an
  * account switch in another tab) is never shown and never saved into: the screen goes stale and asks for a reload.
  */
-function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBookChanged: () => void; onStale: (why: Stale) => void; refresh: number }) {
+function Prices({ bind, onBookChanged, onStale, refresh, newMarkup = "0" }: { bind: string; onBookChanged: () => void; onStale: (why: Stale) => void; refresh: number; newMarkup?: string }) {
   const [book, setBook] = useState<Book | null>(null), [loadFailed, setLoadFailed] = useState("");
   const [search, setSearch] = useState(""), [draft, setDraft] = useState<Draft | null>(null), [retiring, setRetiring] = useState<{ rateId: string; revision: number } | null>(null);
   const [done, setDone] = useState(""), [failed, setFailed] = useState(""), [busy, setBusy] = useState(false);
@@ -246,7 +248,7 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
         {!conflict.latest && <Action onClick={() => { close(); setFailed(""); }}>Discard my changes</Action>}
       </div>
     </Note></div>;
-    return <RateForm draft={draft} setDraft={setDraft} busy={busy} failed={failed} conflict={conflictNote || undefined}
+    return <RateForm draft={draft} setDraft={setDraft} busy={busy} failed={failed} conflict={conflictNote || undefined} newMarkup={newMarkup}
       onCancel={() => { close(); setFailed(""); }}
       onKeep={() => void send(draft, false, draft.rateId ? `Changed “${draft.name.trim()}”.` : `Added “${draft.name.trim()}”. Try a quote line in the checker below.`)}/>;
   }
@@ -314,6 +316,9 @@ export function DesignedPrices() {
   const [book, setBook] = useState(0), [session, setSession] = useState<string | null>(null), [stale, setStale] = useState<Stale | null>(null);
   const [checking, setChecking] = useState<"pending" | "failed" | null>(null), [refresh, setRefresh] = useState(0);
   const changed = useCallback(() => setBook(n => n + 1), []);
+  // Q147: the firm's default markup, as the form types it, for a new material.
+  const [newMarkup, setNewMarkup] = useState("0");
+  const defaultsLoaded = useCallback((defaults: FirmDefaults | null) => setNewMarkup(defaults ? percentText(defaults.markupBasisPoints) : "0"), []);
   const goneStale = useCallback((why: Stale) => setStale(why), []);
   const asked = useRef(0), shown = useRef(checking);
   shown.current = checking;
@@ -382,7 +387,8 @@ export function DesignedPrices() {
         <div className="form" style={{ overflowWrap: "anywhere" }}>
           <Head kicker="More › Your prices" title="Your prices" text="Practice workspace: made-up firm, nothing is sent or charged."/>
           <div className="form" data-testid="prices-content">
-            <Prices bind={session} onBookChanged={changed} onStale={goneStale} refresh={refresh}/><CheckLine book={book} session={session} onStale={goneStale}/>
+            <Prices bind={session} onBookChanged={changed} onStale={goneStale} refresh={refresh} newMarkup={newMarkup}/><CheckLine book={book} session={session} onStale={goneStale}/>
+            <FirmDefaultsPanel onDefaults={defaultsLoaded}/>
           </div>
         </div>
       </Shell>}</Screen>

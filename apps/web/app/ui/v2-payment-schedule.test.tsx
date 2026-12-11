@@ -1,7 +1,7 @@
 import React from "react";
 import { expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DateStageLine, formForRevision, V2PaymentSchedule } from "./v2-payment-schedule";
+import { DateStageLine, formForRevision, startingStages, V2PaymentSchedule } from "./v2-payment-schedule";
 it("shows a loading state and the net practice boundary without invoice actions", () => {
   const html = renderToStaticMarkup(<V2PaymentSchedule jobId="11111111-1111-4111-8111-111111111111"/>);
   expect(html).toContain("Payment schedule");
@@ -23,4 +23,15 @@ it("clears the typed stages when a poll shows another accepted quote, and keeps 
   const moved = formForRevision("rev-a", "rev-b", typed);
   expect(moved.changed).toBe(true);
   expect(moved.stages.map(stage => stage.value)).toEqual(["30", "40", "30"]);
+});
+
+it("Q147: a new schedule starts from the firm's default deposit, the rest on completion, and still totals 100%", () => {
+  const split = (stages: ReturnType<typeof startingStages>) => stages.map(stage => [stage.label, stage.value, stage.trigger]);
+  expect(split(startingStages(null))).toEqual([["Deposit", "30", "acceptance"], ["Stage", "40", "date"], ["Completion", "30", "date"]]);
+  expect(split(startingStages(2500))).toEqual([["Deposit", "25", "acceptance"], ["Completion", "75", "date"]]);
+  expect(split(startingStages(1250))).toEqual([["Deposit", "12.5", "acceptance"], ["Completion", "87.5", "date"]]);
+  expect(split(startingStages(1))).toEqual([["Deposit", "0.01", "acceptance"], ["Completion", "99.99", "date"]]);
+  expect(split(startingStages(10000))).toEqual([["Deposit", "100", "acceptance"]]);
+  // A cleared form (another accepted quote) starts from the same stages.
+  expect(formForRevision("rev-a", "rev-b", [], startingStages(2500)).stages).toEqual(startingStages(2500));
 });

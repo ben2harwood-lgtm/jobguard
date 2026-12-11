@@ -13375,6 +13375,113 @@ test("Q104A quote to paid: typed quote, customer accepts by link, plan, live and
   }
 });
 
+// Q147 V2-DF-16 (2258): the firm's own defaults, pre-fill only, builder-only.
+const q147Path = "/api/v2-backend/firm/defaults";
+const q147Default = (expectedRevision, changes = {}) => ({ version: "v2-firm-default.v1", commandId: randomUUID(), expectedRevision,
+  markupBasisPoints: 1500, depositBasisPoints: 2500, daysToPay: 14, ...changes });
+// The owner's session switched to another role and back, as the Q129/Q130 crew checks do.
+async function q147AsRole(sessionId, role, run) {
+  const { rows: [held] } = await admin.query(`SELECT identity_tenant_id AS tenant, membership_id AS member
+    FROM control_plane.identity_practice_credential WHERE token_digest = $1`, [createHash("sha256").update(sessionId).digest("hex")]);
+  const setRole = async next => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("UPDATE app.membership SET role = $3 WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member, next]);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  await setRole(role);
+  try { return await run(); } finally { await setRole("owner"); }
+}
+
+test("Q147: the owner saves the firm's defaults as revisions; a replay, a stale save and a changed replay write nothing; nothing saved changes", async () => {
+  const { cookies, csrfToken, sessionId } = await signIn("builder");
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const rows = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_firm_default")).rows[0].n;
+  const events = async () => (await admin.query("SELECT count(*)::int AS n FROM app.audit_event WHERE event_type = 'v2.firm_default.recorded'")).rows[0].n;
+  const head = (await app.firmDefaults.read({ version: "v2-firm-default-query.v1" })).defaults?.revision ?? 0;
+  // A price already in the book keeps its markup when the default changes.
+  const material = await app.priceBook.record(rateCommand({ kind: "material", name: `Q147 ${randomUUID().slice(0, 6)} trim`, trade: "Carpentry",
+    unit: "length", pencePerUnit: 1000, markupBasisPoints: 500 }));
+  const book = async () => (await admin.query(`SELECT revision, pence_per_unit, markup_basis_points FROM app.v2_price_book_rate
+    WHERE rate_id = $1 ORDER BY revision`, [material.rateId])).rows;
+  const bookBefore = await book();
+  const [beforeRows, beforeEvents] = [await rows(), await events()];
+  const first = q147Default(head);
+  const posted = await request(q147Path, { cookies, csrf: csrfToken, body: first });
+  assert.equal(posted.status, 201);
+  const saved = (await json(posted)).defaults;
+  assert.deepEqual([saved.revision, saved.markupBasisPoints, saved.depositBasisPoints, saved.daysToPay], [head + 1, 1500, 2500, 14]);
+  assert.deepEqual((await json(await request(q147Path, { cookies }))).defaults, saved);
+  // The same command again replays; the same id with another figure, or a save from the old revision, is refused.
+  assert.deepEqual((await app.firmDefaults.record(first)).defaults, saved);
+  await assert.rejects(app.firmDefaults.record({ ...first, markupBasisPoints: 1501 }), { code: "FIRM_DEFAULT_COMMAND_CONFLICT" });
+  await assert.rejects(app.firmDefaults.record(q147Default(head)), { code: "FIRM_DEFAULT_VERSION_CONFLICT" });
+  for (const bad of [{ markupBasisPoints: 50001 }, { depositBasisPoints: 0 }, { depositBasisPoints: 10001 }, { daysToPay: 366 },
+    { daysToPay: 1.5 }, { markupBasisPoints: -1 }, { vatNumber: "GB123456789" }]) {
+    await assert.rejects(app.firmDefaults.record(q147Default(head + 1, bad)), { code: "FIRM_DEFAULT_INVALID" }, JSON.stringify(bad));
+  }
+  assert.equal((await request(q147Path, { cookies, csrf: csrfToken, body: q147Default(head + 1, { daysToPay: -1 }) })).status, 400);
+  // No deposit and no days are allowed; the change is the next revision.
+  const second = (await app.firmDefaults.record(q147Default(head + 1, { markupBasisPoints: 0, depositBasisPoints: null, daysToPay: null }))).defaults;
+  assert.deepEqual([second.revision, second.markupBasisPoints, second.depositBasisPoints, second.daysToPay], [head + 2, 0, null, null]);
+  assert.deepEqual([await rows(), await events()], [beforeRows + 2, beforeEvents + 2]);
+  assert.deepEqual(await book(), bookBefore, "a saved price keeps its own markup");
+  await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+test("Q147: defaults stay with the builder; firm B, crew and customers read and save nothing", async () => {
+  const { sessionId, cookies } = await signIn("builder");
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const head = (await app.firmDefaults.read({ version: "v2-firm-default-query.v1" })).defaults?.revision ?? 0;
+  await app.firmDefaults.record(q147Default(head, { markupBasisPoints: 4321 }));
+  const rows = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_firm_default")).rows[0].n;
+  const before = await rows();
+  // Firm B: its own defaults start empty or its own, never firm A's, and its save is its own revision line.
+  const outsider = await signIn("second-builder");
+  const theirs = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).firmDefaults;
+  const outsiderView = await theirs.read({ version: "v2-firm-default-query.v1" });
+  assert.notEqual(outsiderView.defaults?.markupBasisPoints, 4321);
+  assert.doesNotMatch(await (await request(q147Path, { cookies: outsider.cookies })).text(), /4321/u);
+  const { context: outsiderContext } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const firmA = (await admin.query("SELECT firm_key FROM app.v2_firm_default WHERE markup_basis_points = 4321 LIMIT 1")).rows[0].firm_key;
+  assert.equal(await withTenant(runtime, outsiderContext, async ({ $client: client }) => (await client.query(
+    "SELECT count(*)::int AS n FROM app.v2_firm_default WHERE firm_key = $1", [firmA])).rows[0].n), 0, "firm B reads none of firm A's");
+  // A row naming firm A's key is refused by the firm rules, whoever writes it.
+  await assert.rejects(withTenant(runtime, outsiderContext, async ({ $client: client }) => client.query(`INSERT INTO app.v2_firm_default
+    (tenant_id, firm_key, revision, command_id, markup_basis_points, actor_membership_id) VALUES ($1, $2, 999, $3, 1, $3)`,
+  [DEMO_TENANT_ID, firmA, randomUUID()])), /row-level security/u);
+  // A customer, or nobody, gets nothing.
+  for (const cookie of ["jg_customer_session=fictional-customer-token", ""]) {
+    const response = await request(q147Path, { cookies: cookie });
+    assert.ok([401, 403, 404].includes(response.status), `customer: ${response.status}`);
+    assert.doesNotMatch(await response.text(), /4321/u);
+  }
+  // Crew: a member of the same firm who isn't the owner reads and saves nothing.
+  await q147AsRole(sessionId, "operative", async () => {
+    const response = await request(q147Path, { cookies });
+    assert.ok([401, 403, 404].includes(response.status), `crew: ${response.status}`);
+    assert.doesNotMatch(await response.text(), /4321/u);
+    await assert.rejects(app.firmDefaults.record(q147Default(head + 1)),
+      error => ["UNAUTHENTICATED", "FIRM_DEFAULT_EDITOR_REQUIRED", "FORBIDDEN"].includes(error.code));
+  });
+  assert.equal(await rows(), before, "nothing written by firm B, a customer or crew");
+});
+
+test("Q147: 2258 is safe to run twice and the defaults table is firm-locked, owned and append-only", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2258_v2_firm_default.sql", import.meta.url), "utf8");
+  await admin.query(sql);
+  await admin.query(sql);
+  const { rows: [table] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+    has_table_privilege('jobguard_runtime', oid, 'SELECT') AS can_read, has_table_privilege('jobguard_runtime', oid, 'INSERT') AS can_insert,
+    has_table_privilege('jobguard_runtime', oid, 'UPDATE') AS can_update, has_table_privilege('jobguard_runtime', oid, 'DELETE') AS can_delete
+    FROM pg_class WHERE oid = 'app.v2_firm_default'::regclass`);
+  assert.deepEqual(table, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_update: false, can_delete: false });
+  const { rows: policies } = await admin.query(`SELECT polname, polpermissive FROM pg_policy WHERE polrelid = 'app.v2_firm_default'::regclass ORDER BY polname`);
+  assert.deepEqual(policies.map(row => [row.polname, row.polpermissive]), [["v2_firm_default_runtime", true], ["v2_practice_firm", false]]);
+});
+
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
 test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-ruled, or holds no practice job data", async () => {
   const jobBound = new Set((await firmLockCatalog(admin)).map(row => row.relation));

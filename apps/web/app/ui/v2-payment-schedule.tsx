@@ -7,6 +7,20 @@ type StageDraft = { label: string; kind: "percentage" | "fixed"; value: string;
   trigger: "acceptance" | "date" | "task"; date: string; task: string };
 const blank = (index: number): StageDraft => ({ label: ["Deposit", "Stage", "Completion"][index] ?? "Stage",
   kind: "percentage", value: ["30", "40", "30"][index] ?? "0", trigger: index ? "date" : "acceptance", date: "", task: "" });
+const percent = (basisPoints: number) => {
+  const whole = Math.trunc(basisPoints / 100), part = String(basisPoints % 100).padStart(2, "0").replace(/0+$/u, "");
+  return part ? `${whole}.${part}` : String(whole);
+};
+/**
+ * Q147 (DF-16): the stages a new schedule starts from. With the firm's default deposit, a deposit of that much on
+ * acceptance and the rest on completion (a deposit of 100% is the only stage); with none, the usual three. The builder
+ * still checks and saves them: nothing is saved until they press Save.
+ */
+export function startingStages(depositBasisPoints: number | null): StageDraft[] {
+  if (depositBasisPoints === null) return [blank(0), blank(1), blank(2)];
+  const deposit = { ...blank(0), value: percent(depositBasisPoints) };
+  return depositBasisPoints === 10_000 ? [deposit] : [deposit, { ...blank(2), value: percent(10_000 - depositBasisPoints) }];
+}
 /** A date stage's amount is fixed when the stage becomes due (the first read on or after the date), not when it is invoiced. */
 export function DateStageLine({ label, amount, date }: { label: string; amount: string; date: string }) {
   return <span>{label} — £{amount} ex-VAT · due from {date}; amount fixed once it is due</span>;
@@ -17,9 +31,10 @@ export function DateStageLine({ label, amount, date }: { label: string; amount: 
  * shows another accepted quote (one cancelled, another accepted), the form is cleared so the old stages are never
  * saved against the new quote's revision without the builder seeing the new total first.
  */
-export function formForRevision(shownRevision: string | null, loadedRevision: string, stages: StageDraft[]) {
+export function formForRevision(shownRevision: string | null, loadedRevision: string, stages: StageDraft[],
+  start: StageDraft[] = startingStages(null)) {
   const changed = shownRevision !== null && shownRevision !== loadedRevision;
-  return { changed, stages: changed ? [blank(0), blank(1), blank(2)] : stages };
+  return { changed, stages: changed ? start : stages };
 }
 export const QUOTE_CHANGED_MESSAGE = "The accepted quote changed, so the form was cleared. Check the new total and enter the stages again.";
 
@@ -30,7 +45,20 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   const [busy, setBusy] = useState(false);
   const pending = useRef<{ fingerprint: string; commandId: string } | null>(null);
   const formRevision = useRef<string | null>(null);
+  // Q147: the firm's default deposit, once, for the owner only (anyone else gets no defaults and the usual stages).
+  const start = useRef(startingStages(null)), touched = useRef(false);
   const path = `/api/jobs/${jobId}/payment-schedule`;
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/v2-backend/firm/defaults", { cache: "no-store" }).then(async response => {
+      if (!active || !response.ok) return;
+      const { defaults } = await response.json() as { defaults: { depositBasisPoints: number | null } | null };
+      if (!active || !defaults || defaults.depositBasisPoints === null) return;
+      start.current = startingStages(defaults.depositBasisPoints);
+      if (!touched.current) setStages(start.current);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
   useEffect(() => {
     let active = true;
     const load = async () => {
@@ -39,7 +67,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         const data = await response.json();
         if (!active) return;
         if (!response.ok) { setError(data.code === "SCHEDULE_ACCEPTANCE_REQUIRED" ? "Accept the quote before setting a payment schedule." : "Payment schedule unavailable. Try again."); return; }
-        const form = formForRevision(formRevision.current, data.quoteRevisionId, []);
+        const form = formForRevision(formRevision.current, data.quoteRevisionId, [], start.current);
         formRevision.current = data.quoteRevisionId;
         if (form.changed) { setStages(form.stages); pending.current = null; }
         setView(data); setError(form.changed ? QUOTE_CHANGED_MESSAGE : "");
@@ -49,7 +77,10 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
     const timer = setInterval(() => { void load(); }, 30_000);
     return () => { active = false; clearInterval(timer); };
   }, [path]);
-  const change = (index: number, patch: Partial<StageDraft>) => setStages(current => current.map((stage, i) => i === index ? { ...stage, ...patch } : stage));
+  const change = (index: number, patch: Partial<StageDraft>) => {
+    touched.current = true;
+    setStages(current => current.map((stage, i) => i === index ? { ...stage, ...patch } : stage));
+  };
   const save = async () => {
     if (!view) return;
     const fingerprint = JSON.stringify(stages);
@@ -151,8 +182,8 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
           <option value="">Choose a task</option>{view.tasks.map(task => <option key={`${task.scopeItemId}/${task.taskKey}`} value={`${task.scopeItemId}/${task.taskKey}`}>{task.taskKey}</option>)}
         </select></label>}
       </fieldset>)}
-      <button type="button" disabled={stages.length >= 20 || busy} onClick={() => setStages(current => [...current, blank(current.length)])}>Add stage</button>{" "}
-      <button type="button" disabled={stages.length <= 1 || busy} onClick={() => setStages(current => current.slice(0, -1))}>Remove last stage</button>{" "}
+      <button type="button" disabled={stages.length >= 20 || busy} onClick={() => { touched.current = true; setStages(current => [...current, blank(current.length)]); }}>Add stage</button>{" "}
+      <button type="button" disabled={stages.length <= 1 || busy} onClick={() => { touched.current = true; setStages(current => current.slice(0, -1)); }}>Remove last stage</button>{" "}
       <button type="submit" disabled={busy}>{busy ? "Saving…" : "Set payment schedule"}</button>
     </form>}
   </section>;
