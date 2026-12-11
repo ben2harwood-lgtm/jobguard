@@ -211,8 +211,11 @@ export class PaymentScheduleRepository {
         const { rows: [named] } = await client.query<{ revision: string | null }>(`SELECT
           nullif(payload->'references'->>'variationRevisionId','none') AS revision FROM app.audit_event
           WHERE tenant_id=$1 AND event_type='v2.billing_schedule.task_recorded'
-            AND payload->'references'->>'commandId'=$2`, [context.tenantId, command.commandId]);
-        if (!replay.matches || (named?.revision ?? null) !== (command.variationRevisionId?.toLowerCase() ?? null)) {
+            AND lower(payload->'references'->>'commandId')=lower($2)`, [context.tenantId, command.commandId]);
+        // Desktop Codex P2 at dc05f285: the confirmation row matches the command id as a UUID, so the audit event is
+        // matched case-blind too. A confirmation with no audit event can't show what it named, so its replay conflicts;
+        // one recorded before PS-04 named no revision.
+        if (!replay.matches || !named || named.revision !== (command.variationRevisionId?.toLowerCase() ?? null)) {
           throw new PaymentScheduleError("SCHEDULE_REPLAY_CONFLICT");
         }
         return {commandId:command.commandId,version:command.expectedVersion+1,recordedAt:replay.recordedAt.toISOString()};
@@ -526,28 +529,54 @@ export class PaymentScheduleRepository {
     const { facts, approvalTimes } = await this.facts(client, key[0], key[1], saved);
     const existing = await this.frozenRows(client, ...key);
     const now = await this.clock(client);
+    const store = async (group: number[], groupAt: string, approvalIds: string[]) => {
+      if (!group.length) return;
+      const pending = group.map(index => ({ index, at: groupAt, countedApprovalIds: approvalIds }));
+      const { amounts } = replayPaymentSchedule(total, saved.stages, facts, now, [...existing, ...pending]);
+      const countedHash = createHash("sha256").update([...approvalIds].sort().join(",")).digest("hex");
+      for (const index of group) {
+        await client.query(`INSERT INTO app.v2_payment_stage_due
+          (tenant_id,job_id,quote_revision_id,stage_index,command_id,due_at,amount_pence,counted_approval_ids)
+          VALUES($1,$2,$3,$4,$5,$6::timestamptz,$7,$8::uuid[])`, [...key, index, commandId, groupAt, amounts[index], approvalIds]);
+        existing.push({ index, at: groupAt, countedApprovalIds: approvalIds, amountPence: amounts[index]! });
+      }
+      await appendAuditBatch(db, group.map(index => ({ id: randomUUID(), version: "audit.v1" as const,
+        actorRef, eventType: "v2.billing_stage.due_frozen", subjectType: "job", subjectRef: key[1],
+        payload: { references: { commandId, quoteRevisionId: key[2], stageIndex: String(index), countedApprovalsHash: countedHash },
+          classifications: { action: "operational" as const } } })));
+    };
+    // PS-05 (desktop Codex P2 at 896b4799 and P1/P2 at dc05f285): before PS-05 a draft could freeze one stage of a
+    // same-instant group alone. Each such group is settled first, earliest first, before anything else freezes: its
+    // open stages freeze with exactly the approvals their frozen twins counted. Left open, a later freeze would replay
+    // the open twin as planned and share a late-committing approval with it, so the later stage would freeze at the
+    // wrong amount. Twins that counted different approvals can't say which set the open stage belongs to, so nothing
+    // freezes until that is reconciled.
+    const frozenAt = new Map<string, FrozenStage[]>();
+    for (const row of existing) frozenAt.set(row.at, [...frozenAt.get(row.at) ?? [], row]);
+    const open = (groupAt: string) => facts.flatMap(fact => fact.kind === "due" && fact.at === groupAt &&
+      !existing.some(row => row.index === fact.index) ? [fact.index] : []).sort((a, b) => a - b);
+    for (const groupAt of [...frozenAt.keys()].sort()) {
+      const twins = frozenAt.get(groupAt)!;
+      const extra = open(groupAt).filter(index => groupAt !== at || !indexes.includes(index));
+      if (!extra.length && !(groupAt === at && indexes.length)) continue;
+      const counted = [...twins[0]!.countedApprovalIds].sort().join(",");
+      if (twins.some(twin => [...twin.countedApprovalIds].sort().join(",") !== counted)) {
+        throw new PaymentScheduleError("SCHEDULE_RECONCILE_CONFLICT");
+      }
+      if (groupAt === at) { indexes = [...new Set([...indexes, ...extra])].sort((a, b) => a - b); continue; }
+      await store(extra, groupAt, [...twins[0]!.countedApprovalIds]);
+    }
     // K5B-1 plan-check condition 1, kept in the projection's own order: count the extras the screen places before
     // this due fact (an approval at the same instant comes after the stage), plus the extras from before the schedule.
     // For a stage frozen as it becomes due that is every visible approval. For a date stage frozen later by a draft it
     // leaves out the extras approved since, and an approval an earlier-frozen stage did not count stays after it.
-    // PS-05 (desktop Codex P2 at 896b4799): a sibling due at this same instant that is already frozen (one draft froze
-    // it alone before PS-05) fixed the approvals for that instant; the rest of the group counts exactly the same ones.
+    // A sibling due at this same instant that is already frozen fixed the approvals for that instant; the rest of the
+    // group counts exactly the same ones.
     const sibling = existing.find(row => row.at === at);
     const approvalIds = sibling ? [...sibling.countedApprovalIds]
       : [...approvalTimes.filter(approval => saved.prior_approval_ids.includes(approval.id)).map(approval => approval.id),
         ...approvalsBeforeDue(facts, existing, now, indexes[0]!)];
-    const pending = indexes.map(index => ({ index, at, countedApprovalIds: approvalIds }));
-    const { amounts } = replayPaymentSchedule(total, saved.stages, facts, now, [...existing, ...pending]);
-    const countedHash = createHash("sha256").update([...approvalIds].sort().join(",")).digest("hex");
-    for (const index of indexes) {
-      await client.query(`INSERT INTO app.v2_payment_stage_due
-        (tenant_id,job_id,quote_revision_id,stage_index,command_id,due_at,amount_pence,counted_approval_ids)
-        VALUES($1,$2,$3,$4,$5,$6::timestamptz,$7,$8::uuid[])`, [...key, index, commandId, at, amounts[index], approvalIds]);
-    }
-    await appendAuditBatch(db, indexes.map(index => ({ id: randomUUID(), version: "audit.v1" as const,
-      actorRef, eventType: "v2.billing_stage.due_frozen", subjectType: "job", subjectRef: key[1],
-      payload: { references: { commandId, quoteRevisionId: key[2], stageIndex: String(index), countedApprovalsHash: countedHash },
-        classifications: { action: "operational" as const } } })));
+    await store(indexes.filter(index => !existing.some(row => row.index === index)), at, approvalIds);
   }
 }
 

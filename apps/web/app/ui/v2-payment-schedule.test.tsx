@@ -30,7 +30,7 @@ it("PS-04: a poll that brings an extra approved again marks its task changed and
   const first = reconcileShownRevisions({}, [task("rev-a"), { scopeItemId: "s2", taskKey: "paint" }]);
   expect(first).toEqual({ seen: { "s1/fit": "rev-a" }, changed: [] });
   const polled = reconcileShownRevisions(first.seen, [task("rev-b")]);
-  expect(polled).toEqual({ seen: { "s1/fit": "rev-a" }, changed: ["s1/fit"] }, "the confirmation still names rev-a");
+  expect(polled, "the confirmation still names rev-a").toEqual({ seen: { "s1/fit": "rev-a" }, changed: ["s1/fit"] });
   expect(reconcileShownRevisions({ "s1/fit": "rev-b" }, [task("rev-b")]).changed).toEqual([]);
 });
 it("PS-04: the confirmation shows the extra's work, and a changed extra must be checked before it can be confirmed", () => {

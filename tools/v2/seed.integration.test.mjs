@@ -11544,7 +11544,11 @@ test("PS-04: a task confirmation names the extra's approved revision it was show
   assert.deepEqual(await app.paymentSchedule.set(draftJob, done), receipt);
   assert.deepEqual(await app.paymentSchedule.set(draftJob, { ...done, variationRevisionId: done.variationRevisionId.toUpperCase() }),
     receipt, "the same revision in capitals is the same request");
-  for (const changed of [{ ...done, variationRevisionId: oneWindow }, { ...done, variationRevisionId: undefined }]) {
+  // Desktop Codex P2 at dc05f285: the command id in capitals is the same command, so its audit event is found too.
+  const shouted = { ...done, commandId: done.commandId.toUpperCase() };
+  assert.deepEqual(await app.paymentSchedule.set(draftJob, shouted), receipt, "the same command id in capitals replays");
+  for (const changed of [{ ...done, variationRevisionId: oneWindow }, { ...done, variationRevisionId: undefined },
+    { ...shouted, variationRevisionId: oneWindow }, { ...shouted, variationRevisionId: undefined }]) {
     await assert.rejects(app.paymentSchedule.set(draftJob, changed), { code: "SCHEDULE_REPLAY_CONFLICT" });
   }
   assert.equal((await frozenRows(draftJob, done.commandId)).length, 1, "the retries froze nothing more");
@@ -11787,6 +11791,86 @@ test("PS-05: a sibling left unfrozen by an older draft freezes with the approval
   assert.equal(refrozen.amount, twin.amount, "the sibling's amount is the one it had when both froze together");
   assert.equal(k5Pence(read.schedule.stages[1].amount).toString(), twin.amount);
   await assertScheduleAddsUp(read);
+});
+
+// Desktop Codex P1 + P2 at dc05f285: yesterday's two stages share a London midnight and today's stage is due too.
+async function ps05TwoDaysJob(kinds) {
+  const fixture = await k5AcceptedJob();
+  await fixture.app.quote.activate(fixture.draftJob, switchLive());
+  const { rows: [day] } = await admin.query(`SELECT d::text AS date, (d + 1)::text AS next,
+    to_char((d::timestamp AT TIME ZONE 'Europe/London') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS due
+    FROM (SELECT (clock_timestamp() AT TIME ZONE 'Europe/London')::date - 1 AS d) yesterday`);
+  const view = await fixture.app.paymentSchedule.read(fixture.draftJob);
+  await fixture.app.paymentSchedule.set(fixture.draftJob, k5Command(view, kinds.map(kind => ({ kind: "date", date: day[kind] }))));
+  // Only the test administrator moves the schedule start back a day before yesterday's midnight.
+  await admin.query(`UPDATE app.v2_payment_schedule SET recorded_at = $2::timestamptz - interval '1 day' WHERE job_id=$1`,
+    [fixture.draftJob, day.due]);
+  const extra = await k5a1Propose(fixture.app, fixture.draftJob, 1000);
+  return { ...fixture, day, extra };
+}
+// Test administrator only: change a frozen row the way a pre-PS-05 draft could have left it (triggers off).
+async function ps05Legacy(sql, values) {
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    const { rowCount } = await client.query(sql, values);
+    assert.equal(rowCount, 1);
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+}
+// An approval of the fixture's £10 extra stamped one second before yesterday's midnight, committed now.
+async function ps05LateApproval({ draftJob, day, extra }) {
+  const { rows: [revision] } = await admin.query(`SELECT tenant_id, revision, content_hash, signed_delta_pence,
+    confirmed_by_membership_id AS actor_membership_id FROM app.variation_revision WHERE id=$1`, [extra.revisionId]);
+  const approvalId = randomUUID();
+  await admin.query(`INSERT INTO app.variation_approval (id,tenant_id,job_id,variation_id,revision_id,revision,
+      content_hash,signed_delta_pence,method,actor_membership_id,approved_at,created_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'builder_attestation',$9,$10::timestamptz - interval '1 second',
+      $10::timestamptz - interval '1 second')`, [approvalId, revision.tenant_id, draftJob, extra.variationId,
+    extra.revisionId, revision.revision, revision.content_hash, revision.signed_delta_pence, revision.actor_membership_id, day.due]);
+  return approvalId;
+}
+
+test("PS-05: a later stage drafted before any read freezes only after an older draft's half-frozen group is settled", async () => {
+  const fixture = await ps05TwoDaysJob(["date", "date", "next"]);
+  const { app, draftJob } = fixture;
+  await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
+  const [first] = await k5bFrozen(draftJob, 0), [twin] = await k5bFrozen(draftJob, 1);
+  assert.equal((await k5bFrozen(draftJob, 2)).length, 0, "today's stage is not frozen by yesterday's draft");
+  // The pre-PS-05 state: yesterday's first stage frozen alone. A £10 approval stamped before that midnight commits now.
+  await ps05Legacy("DELETE FROM app.v2_payment_stage_due WHERE job_id=$1 AND stage_index=1", [draftJob]);
+  const approvalId = await ps05LateApproval(fixture);
+  // Today's stage is drafted before anything reads the schedule.
+  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 2));
+  const [settled] = await k5bFrozen(draftJob, 1), [third] = await k5bFrozen(draftJob, 2);
+  assert.deepEqual(settled.ids, first.ids, "the open twin froze first, with exactly its frozen twin's approvals");
+  assert.equal(settled.amount, twin.amount);
+  assert.equal(third.ids.includes(approvalId), true, "the late approval goes after yesterday's group, onto today's stage");
+  const read = await app.paymentSchedule.read(draftJob);
+  const total = k5Pence(read.acceptedTotal);
+  assert.equal(k5Pence(draft.amount), total - BigInt(first.amount) - BigInt(twin.amount) + 1000n,
+    "today's stage takes the whole £10, to the penny");
+  assert.equal(BigInt(third.amount), k5Pence(draft.amount));
+  assert.deepEqual(read.schedule.stages.map(stage => k5Pence(stage.amount).toString()), [first.amount, twin.amount, third.amount],
+    "a read changes no stage");
+  assert.equal(read.schedule.unscheduledExtras, "0.00", "nothing is left outside the stages");
+  await assertScheduleAddsUp(read);
+});
+
+test("PS-05: an open stage whose frozen twins counted different approvals is not frozen until reconciled", async () => {
+  const fixture = await ps05TwoDaysJob(["date", "date", "date"]);
+  const { app, draftJob } = fixture;
+  await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
+  assert.equal((await k5bFrozen(draftJob, 2)).length, 1, "all three froze together");
+  // Two older drafts each froze one twin, on opposite sides of a late approval; the third stage is still open.
+  const approvalId = await ps05LateApproval(fixture);
+  await ps05Legacy(`UPDATE app.v2_payment_stage_due SET counted_approval_ids = counted_approval_ids || $2::uuid
+    WHERE job_id=$1 AND stage_index=1`, [draftJob, approvalId]);
+  await ps05Legacy("DELETE FROM app.v2_payment_stage_due WHERE job_id=$1 AND stage_index=2", [draftJob]);
+  await assert.rejects(app.paymentSchedule.read(draftJob), { code: "SCHEDULE_RECONCILE_CONFLICT" });
+  await assert.rejects(app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 2)), { code: "SCHEDULE_RECONCILE_CONFLICT" });
+  assert.equal((await k5bFrozen(draftJob, 2)).length, 0, "the open stage stays open rather than take either twin's amount");
 });
 
 test("K5 repair: a draft lists each extra once, at its latest counted revision, and a later approval leaves the draft alone", async () => {
