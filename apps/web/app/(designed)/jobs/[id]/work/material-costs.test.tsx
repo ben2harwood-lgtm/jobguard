@@ -2,7 +2,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MaterialCostView } from "@jobguard/api/workspace";
-import { MaterialCostsPanel, pounds } from "./material-costs";
+import { MaterialCostsPanel, listOutOfDate, pounds } from "./material-costs";
 
 const gbp = (pence: number) => ({ schemaVersion: 1 as const, pence, currency: "GBP" as const });
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -20,6 +20,17 @@ beforeEach(() => { vi.stubGlobal("React", React); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("Q130 materials from the accepted quote", () => {
+  it("Codex round 4: the buying list reads again when a read first sees a seed, from this tab or another", () => {
+    // The first read never asks: the list loads itself.
+    expect(listOutOfDate(undefined, seeded)).toBe(false);
+    // Seeded since the last read (here after a press, or in another tab), or a new acceptance seeded: read again.
+    expect(listOutOfDate(null, seeded)).toBe(true);
+    expect(listOutOfDate(id(99), seeded)).toBe(true);
+    // Nothing new: no extra read.
+    expect(listOutOfDate(id(2), seeded)).toBe(false);
+    expect(listOutOfDate(null, base)).toBe(false);
+    expect(listOutOfDate(id(2), { ...base, acceptedQuoteRevisionId: null })).toBe(false);
+  });
   it("shows nothing before a quote is accepted", () => {
     expect(render({ ...base, acceptedQuoteRevisionId: null })).toBe("");
   });
