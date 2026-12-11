@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-stage-invoice-pdf": {
+      "branches": [
+        "claude/project-thread-trp08u-q149b"
+      ],
+      "note": "RED money. Q149B V2-K5B-2: the V2 final invoice's PDF prints each issued stage invoice (number, net, VAT copied from its row) and the net, VAT and total now due, and lifts Q149's V2_FINAL_DEDUCTIONS_PDF_PENDING hold. Migration 2248. Main's PDF code and tables unchanged.",
+      "allow": [
+        "packages/db/migrations/2248_v2_final_invoice_deductions_pdf.sql",
+        "packages/db/migration-notes/2248_v2_final_invoice_deductions_pdf.md",
+        "packages/db/test/migration-proofs/2248_v2_final_invoice_deductions_pdf.proof.json",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/close-out-routines.mjs"
+      ]
+    }
+  }
+}

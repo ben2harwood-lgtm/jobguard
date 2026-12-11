@@ -12481,6 +12481,7 @@ async function q133Issue(app, jobId, issue, checklist = q133Yes()) {
   return app.closeOut.command(jobId, { version: "v2-final-invoice.issue.v1", issue, checklist });
 }
 const q74Sql = readFileSync(new URL("../../packages/db/migrations/2222_v2_close_out_authority.sql", import.meta.url), "utf8");
+const q149bSql = readFileSync(new URL("../../packages/db/migrations/2248_v2_final_invoice_deductions_pdf.sql", import.meta.url), "utf8");
 // Main's owner, SECURITY DEFINER, config and grants for the seven, read from the live catalog before 2222 (7 Dec).
 const q74Authority = {
   "app.answer_job_proof_statement": ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp", "TimeZone=UTC"],
@@ -12569,8 +12570,10 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   // Q150's 2235 changes 2222's final invoice routine (its number run), so a rerun of 2222 alone takes that back out;
   // rerun 2235 after it, as the bootstrap does, and nothing has changed.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2235_v2_invoice_number_run.sql", import.meta.url), "utf8"));
-  // Q149's 2242 adds the final invoice's deduction line on top of 2235's, so it reruns last.
+  // Q149's 2242 adds the final invoice's deduction line on top of 2235's, and Q149B's 2248 its paper's lines, so they
+  // rerun last, in the bootstrap's order.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2242_v2_stage_invoice.sql", import.meta.url), "utf8"));
+  await admin.query(q149bSql);
   assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
   const probe = `jobguard_q74_outside_${randomUUID().slice(0, 8)}`;
   await admin.query(`CREATE DATABASE ${probe}`);
@@ -13811,7 +13814,7 @@ async function q149Drafted() {
   return { ...ready, drafts };
 }
 
-test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid and paid, each once in the accounts files; the final invoice is held until Q149B", async () => {
+test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid and paid, and the final invoice and its paper deduct all three to the penny", async () => {
   const { app, draftJob, account, drafts, cookies, csrfToken } = await q149Drafted();
   // Final Check first (its source read is settled before any stage invoice is written), then the stage invoices.
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
@@ -13856,11 +13859,34 @@ test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid a
     [String(half), String(BigInt(deposit.totalPence) - BigInt(half)), "0"],
     [stage1.totalPence, "0", "0"],
     [String(BigInt(stage2.totalPence) + 100n), "0", "100"]]);
-  // Each stage invoice is one line in both accounts files, carrying its own VAT, to the penny.
+  // The final invoice: full value £620 + £124 = £744, less each stage invoice as issued, and the difference due.
+  const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+    expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid", issuedOn: q149Today() };
+  await q133Issue(app, draftJob, issue);
+  const { finalInvoice } = (await json(await request(q149Path(draftJob), { cookies })));
+  assert.deepEqual([finalInvoice.fullNetPence, finalInvoice.fullTaxPence, finalInvoice.fullTotalPence], ["62000", "12400", "74400"]);
+  assert.deepEqual(finalInvoice.less.map(row => [row.number, row.netPence, row.taxPence]),
+    stages.map(invoice => [invoice.number, invoice.netPence, invoice.taxPence]), "copied from each stage invoice");
+  const lessNet = stages.reduce((sum, invoice) => sum + BigInt(invoice.netPence), 0n);
+  const lessTax = stages.reduce((sum, invoice) => sum + BigInt(invoice.taxPence), 0n);
+  assert.deepEqual([finalInvoice.netDuePence, finalInvoice.taxDuePence, finalInvoice.totalDuePence],
+    [String(62000n - lessNet), String(12400n - lessTax), String(74400n - lessNet - lessTax)]);
+  // Main's invoice row keeps its full figures; the accounts export carries the stage invoices and the final invoice's
+  // due figures, so the VAT across them is the VAT on the full final value, to the penny.
+  const [mainRow] = await q150Invoice(draftJob);
+  assert.ok(mainRow);
   const owner = await signIn("builder");
   const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
-  const numbers = stages.map(invoice => invoice.number);
-  const stageTax = stages.reduce((sum, invoice) => sum + BigInt(invoice.taxPence), 0n);
+  const rows = (await new AccountsExportRepository(runtime).rows(context, owner.sessionId, { version: "accounts-export-query.v1",
+    kind: "invoices", format: "xero", from: q149Today(), to: q149Today() }))
+    .filter(row => [...stages.map(invoice => invoice.number), finalInvoice.number].includes(row.number));
+  assert.equal(rows.length, 4);
+  assert.equal(rows.reduce((sum, row) => sum + BigInt(row.taxPence), 0n), 12400n, "no VAT counted twice");
+  assert.equal(rows.reduce((sum, row) => sum + BigInt(row.netPence), 0n), 62000n);
+  assert.equal(rows.find(row => row.number === finalInvoice.number).taxPence, finalInvoice.taxDuePence);
+  // The files themselves: in each format every stage invoice and the final invoice is one line, and the VAT column across
+  // them adds up to the VAT on the full final value, to the penny.
+  const numbers = [...stages.map(invoice => invoice.number), finalInvoice.number];
   for (const [format, numberAt, taxAt] of [["xero", 1, 10], ["quickbooks", 0, 9]]) {
     const { csv } = await new AccountsExportRepository(runtime).export(context, owner.sessionId, { version: "accounts-export-query.v1",
       kind: "invoices", format, from: q149Today(), to: q149Today() });
@@ -13868,24 +13894,31 @@ test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid a
       .map(line => [...line.matchAll(/"((?:[^"]|"")*)"/gu)].map(match => match[1].replaceAll('""', '"')));
     const ours = lines.filter(cells => numbers.includes(cells[numberAt]));
     for (const number of numbers) assert.equal(ours.filter(cells => cells[numberAt] === number).length, 1, `${format} ${number} once`);
-    assert.equal(ours.reduce((sum, cells) => sum + BigInt(cells[taxAt].replace(".", "")), 0n), stageTax, `${format} VAT to the penny`);
+    assert.equal(ours.reduce((sum, cells) => sum + BigInt(cells[taxAt].replace(".", "")), 0n), 12400n, `${format} VAT to the penny`);
   }
-  // HOLD until Q149B: main's final-invoice PDF can't show the deductions yet, so with stage invoices issued the final
-  // invoice is refused with a plain reason, through the application and the route, and nothing is written.
-  const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
-    expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid", issuedOn: q149Today() };
-  const runBefore = await app.invoiceNumberRun.read();
-  await assert.rejects(q133Issue(app, draftJob, issue), { code: "V2_FINAL_DEDUCTIONS_PDF_PENDING" });
-  const held = await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken,
-    body: { version: "v2-final-invoice.issue.v1", issue: { ...issue, commandId: randomUUID() }, checklist: q133Yes() } });
-  const heldBody = await held.json();
-  assert.equal(heldBody.code, "V2_FINAL_DEDUCTIONS_PDF_PENDING");
-  assert.match(heldBody.reason, /stage invoices/u);
-  assert.deepEqual(await q150Invoice(draftJob), [], "no final invoice row");
-  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_final_invoice_deduction WHERE job_id = $1", [draftJob])).rows[0].n, 0);
-  assert.deepEqual(await app.invoiceNumberRun.read(), runBefore, "no number taken");
-  assert.equal((await app.stageInvoices.read(draftJob)).finalInvoice, null);
-  // An issued draft can't be withdrawn.
+  // Q149B (2248): the paper the customer gets. Its full VAT is main's row's VAT to the penny; under it, each stage
+  // invoice it takes off, copied from that stage invoice, and the net, VAT and total now due.
+  const pdf = mainRow.pdf;
+  const gbp = pence => `${BigInt(pence) / 100n}.${String(BigInt(pence) % 100n).padStart(2, "0")}`;
+  const { rows: [finalRow] } = await admin.query("SELECT tax_pence::text AS tax FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  assert.match(pdf, new RegExp(`VAT GBP: ${gbp(finalRow.tax).replace(".", "\\.")}\\)`, "u"), "the full VAT is the row's VAT");
+  for (const invoice of stages) {
+    assert.ok(pdf.includes(`Less stage invoice ${invoice.number}: Net GBP: ${gbp(invoice.netPence)} | VAT GBP: ${gbp(invoice.taxPence)}`), invoice.number);
+  }
+  assert.ok(pdf.includes(`Now due Net GBP: ${gbp(finalInvoice.netDuePence)}`));
+  assert.ok(pdf.includes(`Now due VAT GBP: ${gbp(finalInvoice.taxDuePence)}`));
+  assert.ok(pdf.includes(`Now due Total GBP: ${gbp(finalInvoice.totalDuePence)}`));
+  assert.equal(BigInt(finalInvoice.taxDuePence) + lessTax, BigInt(finalRow.tax), "VAT due plus VAT already invoiced is the full VAT");
+  // Firm B can't fetch the paper or read the deductions.
+  const outsider = await signIn("second-builder");
+  const { rows: [{ id: finalId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  assert.equal((await request(`/api/jobs/${draftJob}/customer-invoices/${finalId}`, { cookies: outsider.cookies })).status, 404);
+  assert.equal((await request(q149Path(draftJob), { cookies: outsider.cookies })).status, 404);
+  const outsiderContext = (await authenticatePracticeSession(runtime, outsider.sessionId)).context;
+  assert.equal(await withTenant(runtime, outsiderContext, async ({ $client: client }) => (await client.query(
+    "SELECT count(*)::int AS n FROM app.v2_final_invoice_deduction WHERE job_id = $1", [draftJob])).rows[0].n), 0, "firm B");
+  // The withdrawn deposit draft was never issued and is not deducted; no stage invoice can follow the final invoice.
+  assert.equal(finalInvoice.less.length, 3);
   await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 1, 1)).then(
     () => assert.fail("an issued draft was withdrawn"), error => assert.match(String(error?.message ?? error), /STAGE_DRAFT_ISSUED/u));
 });
@@ -13967,6 +14000,8 @@ test("Q149: 2242 is safe to run twice, adds one line to the final invoice routin
   const before = await catalog();
   await admin.query(sql);
   await admin.query(sql);
+  // 2242 alone puts its pre-Q149B hold back on the recorder; 2248 reruns after it, as the bootstrap does.
+  await admin.query(q149bSql);
   assert.deepEqual(await catalog(), before);
   const body = before.find(row => row.proname === "issue_lock_bound_customer_invoice").prosrc;
   assert.equal(body.split("PERFORM app.v2_record_final_deductions(p_tenant,p_job,invoice_id,p_kind);").length, 2);

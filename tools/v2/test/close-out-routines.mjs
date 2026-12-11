@@ -69,6 +69,12 @@ export const finalDeductions = { name: "app.issue_lock_bound_customer_invoice",
   anchor: " result:=jsonb_build_object('invoiceId',invoice_id,'invoiceNumber',number,",
   line: " PERFORM app.v2_record_final_deductions(p_tenant,p_job,invoice_id,p_kind);\n" };
 
+/** Q149B (2248): the final invoice's paper prints each issued stage invoice and the amount now due, one added line
+ * straight after its full Total. */
+export const finalDeductionsPdf = { name: "app.issue_lock_bound_customer_invoice",
+  anchor: "'Total GBP: '||to_char(gross::numeric/100,'FM999999999990.00')||chr(10)||",
+  line: "\n  app.v2_final_deduction_text(p_tenant,p_job,p_kind,net,tax)||" };
+
 /** What a V2 body must be once 2235 has run: 2222's body, plus exactly one of the two changes above. */
 export function expectedV2Body(name, pair) {
   const body = expectedCloseOutBody(name, pair);
@@ -77,7 +83,10 @@ export function expectedV2Body(name, pair) {
     const run = body.split(invoiceNumberRun.from).join(invoiceNumberRun.to);
     const { anchor, line } = finalDeductions;
     if (run.split(anchor).length !== 2) throw new Error(`${name}: the result line must appear exactly once`);
-    return run.split(anchor).join(line + anchor);
+    const recorded = run.split(anchor).join(line + anchor);
+    const pdf = finalDeductionsPdf;
+    if (recorded.split(pdf.anchor).length !== 2) throw new Error(`${name}: the Total line must appear exactly once`);
+    return recorded.split(pdf.anchor).join(pdf.anchor + pdf.line);
   }
   if (name === practiceInvoiceRefusal.name) {
     const { anchor, line } = practiceInvoiceRefusal;
