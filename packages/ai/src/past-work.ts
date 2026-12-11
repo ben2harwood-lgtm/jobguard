@@ -24,10 +24,10 @@ const SETTLED = W(String.raw`(?:i|we)(?:['’]ve)?\s+(?:charged|invoiced|taken|b
 const WHEN_RE = W(WHEN), VERB_RE = W(String.raw`${PAST_VERB}|was|were`);
 const FUTURE = W(String.raw`will|['’]ll|going\s+to|gonna|tomorrow|next\s+(?:week|month|time|${WEEKDAY})|to\s+do|still\s+to|plan(?:ning)?\s+to|should\s+be|by\s+(?:${WEEKDAY}|the\s+end|next|then)|in\s+a\s+day`);
 /** What may open the words after the price: the cue itself, never a new subject ("£600, the screed was done…"). */
-const TAIL_START = new RegExp(String.raw`^[\s,:–—-]*(?:(?:pounds?|quid)\b[\s,]*)?(?:already|done|last|yesterday|earlier|this\s+morning|the\s+other\s+day|in\s+${MONTH}|on\s+${WEEKDAY}|that\s+was|which\s+was|(?:it|that|this)\s+(?:was|were)\s+(?:all\s+)?(?:done|${PAST_VERB})|(?:was|were|been)\s+(?:all\s+)?(?:done|${PAST_VERB})|did|which\s+(?:i|we)\s+did|took|finished|fitted|invoiced|charged|paid|settled|(?:i|we)(?:['’]ve)?\s+(?:already\s+)?(?:charged|invoiced|billed|took|been\s+paid)|they['’]ve\s+(?:already\s+)?paid)(?![\p{L}])`, "iu");
+const TAIL_START = new RegExp(String.raw`^[\s,:–—-]*(?:(?:pounds?|quid)\b[\s,]*)?(?:already|done|last|yesterday|earlier|this\s+morning|the\s+other\s+day|in\s+${MONTH}|on\s+${WEEKDAY}|that\s+was|which\s+was|(?:it|that|this)\s+(?:was|were)\s+(?:all\s+)?(?:done|${PAST_VERB})|(?:was|were|been)\s+(?:all\s+)?(?:done|${PAST_VERB})|did|which\s+(?:i|we)\s+did|took|finished|fitted|invoiced|charged|paid|settled|(?:i|we)(?:['’]ve)?\s+(?:already\s+)?(?:did|billed|been\s+paid|${PAST_VERB})|they['’]ve\s+(?:already\s+)?paid)(?![\p{L}])`, "iu");
 const LEAD_PAST = new RegExp(String.raw`^[\s,:–—-]*(?:(?:i|we)\s+(?:already\s+)?)?${PAST_VERB}(?![\p{L}])`, "iu");
 const REDO = /^(?:repaint|retile|re-tile|redo|rehang|refit|reseal|rebed|renew|rewire)$/iu;
-const THING_HISTORY = /^[\s,:–—-]*(?:it|they|this|these|that)\s+(?:was|were|had\s+been)\s+(?!done(?![\p{L}]))/iu;
+const THING_HISTORY = /^[\s,:–—-]*(?:it|they|this|these|that)\s+(?:was|were|had\s+been)\s+(?!(?:all\s+)?(?:done|finished|fitted|completed)(?![\p{L}]))/iu;
 const RELATIVE_PAST = /(?<![\p{L}])(?:that|which|who)\s+(?:was|were|had\s+been|we|i|they)(?![\p{L}])[^,]*[,\s]*$/iu;
 /** A job verb in its plain form opening the price's clause ("Tile the floor £600", "and fit new toilet £150"): new work. */
 const IMPERATIVE = /^(?:replace|fit|fix|supply|install|paint|repaint|hang|rehang|tile|retile|re-tile|lay|strip|skim|plaster|clean|unblock|repair|rebuild|seal|reseal|refit|rebed|bleed|change|remove|swap|renew|redo|sort|patch|service|rewire|decorate|take\s+out|put\s+in)$/iu;
