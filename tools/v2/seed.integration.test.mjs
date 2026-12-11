@@ -13811,7 +13811,7 @@ async function q149Drafted() {
   return { ...ready, drafts };
 }
 
-test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid and paid, and the final invoice deducts all three to the penny", async () => {
+test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid and paid, each once in the accounts files; the final invoice is held until Q149B", async () => {
   const { app, draftJob, account, drafts, cookies, csrfToken } = await q149Drafted();
   // Final Check first (its source read is settled before any stage invoice is written), then the stage invoices.
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
@@ -13856,33 +13856,36 @@ test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid a
     [String(half), String(BigInt(deposit.totalPence) - BigInt(half)), "0"],
     [stage1.totalPence, "0", "0"],
     [String(BigInt(stage2.totalPence) + 100n), "0", "100"]]);
-  // The final invoice: full value £620 + £124 = £744, less each stage invoice as issued, and the difference due.
-  const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
-    expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid", issuedOn: q149Today() };
-  await q133Issue(app, draftJob, issue);
-  const { finalInvoice } = (await json(await request(q149Path(draftJob), { cookies })));
-  assert.deepEqual([finalInvoice.fullNetPence, finalInvoice.fullTaxPence, finalInvoice.fullTotalPence], ["62000", "12400", "74400"]);
-  assert.deepEqual(finalInvoice.less.map(row => [row.number, row.netPence, row.taxPence]),
-    stages.map(invoice => [invoice.number, invoice.netPence, invoice.taxPence]), "copied from each stage invoice");
-  const lessNet = stages.reduce((sum, invoice) => sum + BigInt(invoice.netPence), 0n);
-  const lessTax = stages.reduce((sum, invoice) => sum + BigInt(invoice.taxPence), 0n);
-  assert.deepEqual([finalInvoice.netDuePence, finalInvoice.taxDuePence, finalInvoice.totalDuePence],
-    [String(62000n - lessNet), String(12400n - lessTax), String(74400n - lessNet - lessTax)]);
-  // Main's invoice row keeps its full figures; the accounts export carries the stage invoices and the final invoice's
-  // due figures, so the VAT across them is the VAT on the full final value, to the penny.
-  const [mainRow] = await q150Invoice(draftJob);
-  assert.ok(mainRow);
+  // Each stage invoice is one line in both accounts files, carrying its own VAT, to the penny.
   const owner = await signIn("builder");
   const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
-  const rows = (await new AccountsExportRepository(runtime).rows(context, owner.sessionId, { version: "accounts-export-query.v1",
-    kind: "invoices", format: "xero", from: q149Today(), to: q149Today() }))
-    .filter(row => [...stages.map(invoice => invoice.number), finalInvoice.number].includes(row.number));
-  assert.equal(rows.length, 4);
-  assert.equal(rows.reduce((sum, row) => sum + BigInt(row.taxPence), 0n), 12400n, "no VAT counted twice");
-  assert.equal(rows.reduce((sum, row) => sum + BigInt(row.netPence), 0n), 62000n);
-  assert.equal(rows.find(row => row.number === finalInvoice.number).taxPence, finalInvoice.taxDuePence);
-  // The withdrawn deposit draft was never issued and is not deducted; no stage invoice can follow the final invoice.
-  assert.equal(finalInvoice.less.length, 3);
+  const numbers = stages.map(invoice => invoice.number);
+  const stageTax = stages.reduce((sum, invoice) => sum + BigInt(invoice.taxPence), 0n);
+  for (const [format, numberAt, taxAt] of [["xero", 1, 10], ["quickbooks", 0, 9]]) {
+    const { csv } = await new AccountsExportRepository(runtime).export(context, owner.sessionId, { version: "accounts-export-query.v1",
+      kind: "invoices", format, from: q149Today(), to: q149Today() });
+    const lines = csv.split("\r\n").slice(1).filter(Boolean)
+      .map(line => [...line.matchAll(/"((?:[^"]|"")*)"/gu)].map(match => match[1].replaceAll('""', '"')));
+    const ours = lines.filter(cells => numbers.includes(cells[numberAt]));
+    for (const number of numbers) assert.equal(ours.filter(cells => cells[numberAt] === number).length, 1, `${format} ${number} once`);
+    assert.equal(ours.reduce((sum, cells) => sum + BigInt(cells[taxAt].replace(".", "")), 0n), stageTax, `${format} VAT to the penny`);
+  }
+  // HOLD until Q149B: main's final-invoice PDF can't show the deductions yet, so with stage invoices issued the final
+  // invoice is refused with a plain reason, through the application and the route, and nothing is written.
+  const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+    expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid", issuedOn: q149Today() };
+  const runBefore = await app.invoiceNumberRun.read();
+  await assert.rejects(q133Issue(app, draftJob, issue), { code: "V2_FINAL_DEDUCTIONS_PDF_PENDING" });
+  const held = await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken,
+    body: { version: "v2-final-invoice.issue.v1", issue: { ...issue, commandId: randomUUID() }, checklist: q133Yes() } });
+  const heldBody = await held.json();
+  assert.equal(heldBody.code, "V2_FINAL_DEDUCTIONS_PDF_PENDING");
+  assert.match(heldBody.reason, /stage invoices/u);
+  assert.deepEqual(await q150Invoice(draftJob), [], "no final invoice row");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_final_invoice_deduction WHERE job_id = $1", [draftJob])).rows[0].n, 0);
+  assert.deepEqual(await app.invoiceNumberRun.read(), runBefore, "no number taken");
+  assert.equal((await app.stageInvoices.read(draftJob)).finalInvoice, null);
+  // An issued draft can't be withdrawn.
   await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 1, 1)).then(
     () => assert.fail("an issued draft was withdrawn"), error => assert.match(String(error?.message ?? error), /STAGE_DRAFT_ISSUED/u));
 });

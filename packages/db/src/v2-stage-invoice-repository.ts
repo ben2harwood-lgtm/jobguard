@@ -124,7 +124,7 @@ export class StageInvoiceRepository {
         .catch(mapIssueError);
       const issued = (await this.stageByCommand(client, context.tenantId, command.commandId))!;
       await appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${editor}`,
-        eventType: "v2.stage_invoice.issued", subjectType: "job", subjectRef: jobId,
+        eventType: "v2.stage_invoice.raised", subjectType: "job", subjectRef: jobId,
         payload: { references: { stageInvoiceId: inserted.rows[0]!.id, invoiceNumber: issued.invoiceNumber, commandId: command.commandId,
           stageIndex: String(command.stageIndex), draftNo: String(command.draftNo), netPence: issued.netPence, taxPence: issued.taxPence },
         hashes: { request: requestDigest }, classifications: { action: "financial", environment: "operational" } } }]);

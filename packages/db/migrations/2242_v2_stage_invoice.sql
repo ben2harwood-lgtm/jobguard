@@ -237,6 +237,12 @@ BEGIN
     IF firm IS NULL OR t IS DISTINCT FROM '11111111-1111-4111-8111-111111111111'::uuid THEN
       RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501';
     END IF;
+    -- HOLD until Q149B: main's final-invoice PDF prints the full VAT, so with any stage invoice issued on the job the
+    -- paper would charge that VAT twice. The final invoice is refused until the V2 PDF prints the deductions. A job
+    -- with no stage invoices issues as before. Everything below is unreachable until Q149B removes this.
+    IF EXISTS (SELECT FROM app.v2_stage_invoice s WHERE (s.tenant_id, s.job_id) = (t, p_job) AND s.firm_key = firm) THEN
+      RAISE EXCEPTION 'V2_FINAL_DEDUCTIONS_PDF_PENDING' USING ERRCODE = '55000';
+    END IF;
     INSERT INTO app.v2_final_invoice_deduction (tenant_id, firm_key, final_invoice_id, job_id, stage_invoice_id,
       stage_invoice_number, net_pence, tax_pence)
     SELECT s.tenant_id, s.firm_key, p_invoice, s.job_id, s.id, s.invoice_number, s.net_pence, s.tax_pence
