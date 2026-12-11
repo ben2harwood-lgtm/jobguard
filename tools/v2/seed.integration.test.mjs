@@ -13411,11 +13411,11 @@ test("Q147: the owner saves the firm's defaults as revisions; a replay, a stale 
   const first = q147Default(head);
   const posted = await request(q147Path, { cookies, csrf: csrfToken, body: first });
   assert.equal(posted.status, 201);
-  const saved = (await json(posted)).defaults;
+  const saved = (await json(posted, 201)).defaults;
   assert.deepEqual([saved.revision, saved.markupBasisPoints, saved.depositBasisPoints, saved.daysToPay], [head + 1, 1500, 2500, 14]);
   assert.deepEqual((await json(await request(q147Path, { cookies }))).defaults, saved);
   // The same command again replays; the same id with another figure, or a save from the old revision, is refused.
-  assert.deepEqual((await app.firmDefaults.record(first)).defaults, saved);
+  assert.deepEqual(JSON.parse(JSON.stringify((await app.firmDefaults.record(first)).defaults)), saved, "replay");
   await assert.rejects(app.firmDefaults.record({ ...first, markupBasisPoints: 1501 }), { code: "FIRM_DEFAULT_COMMAND_CONFLICT" });
   await assert.rejects(app.firmDefaults.record(q147Default(head)), { code: "FIRM_DEFAULT_VERSION_CONFLICT" });
   for (const bad of [{ markupBasisPoints: 50001 }, { depositBasisPoints: 0 }, { depositBasisPoints: 10001 }, { daysToPay: 366 },
