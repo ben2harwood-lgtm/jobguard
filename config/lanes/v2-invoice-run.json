@@ -57,7 +57,11 @@
         "packages/db/test/migration-proofs/2229_v2_final_check_photo_namespace.proof.json",
         "packages/db/src/v2-final-check-photo.ts",
         "packages/db/src/v2-final-check-photo.test.ts",
-        "packages/db/src/practice-invoice-repository.ts"
+        "packages/db/src/practice-invoice-repository.ts",
+        "apps/web/app/ui/v2-invoice-issue.tsx",
+        "apps/web/app/ui/v2-invoice-issue.test.tsx",
+        "apps/web/app/ui/customer-invoices.tsx",
+        "apps/web/app/(designed)/job-invoices.tsx"
       ]
     }
   }
