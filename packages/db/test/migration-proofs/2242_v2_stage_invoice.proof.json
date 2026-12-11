@@ -1,0 +1,6 @@
+{
+  "migration": "2242_v2_stage_invoice.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

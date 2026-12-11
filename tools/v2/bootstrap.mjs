@@ -157,6 +157,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2234_v2_vat_gate.sql", import.meta.url), "utf8"));
   // Q150 per-firm invoice number run (2235), after 2222's V2 final invoice routine, which it switches to the firm's run.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2235_v2_invoice_number_run.sql", import.meta.url), "utf8"));
+  // Q149 stage and deposit invoices (2242), after 2235's run; adds the final invoice's deduction line to its V2 routine.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2242_v2_stage_invoice.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

@@ -100,33 +100,51 @@ export class VatGateRepository {
         SELECT currency, tax_policy_version AS "taxPolicyVersion" FROM app.final_account_revision
         WHERE (tenant_id, job_id, id) = ($1, $2, $3)`, [context.tenantId, jobId, finalAccountRevisionId]);
       if (!account) throw new PracticeAccessError("NOT_FOUND");
-      // Two tries of one command at once (a double press, a retry) wait for each other here, so the second sees the
-      // first's answers and replays or conflicts, never a duplicate row.
-      await client.query("SELECT pg_advisory_xact_lock(hashtext('v2_invoice_vat_checklist:' || $1))", [issueCommandId]);
-      const { rows: [prior] } = await client.query<{ jobId: string; answers: V2VatChecklist; vatNumber: string; registrationRevision: number }>(`
-        SELECT job_id AS "jobId", answers, vat_number AS "vatNumber", registration_revision AS "registrationRevision"
-        FROM app.v2_invoice_vat_checklist WHERE issue_command_id = $1`, [issueCommandId]);
-      if (prior) {
-        if (prior.jobId !== jobId || canonical(prior.answers) !== canonical(answers)) throw new VatGateError("VAT_GATE_COMMAND_CONFLICT");
-        // An issued invoice replays through main's command receipt, unchanged, whatever the registration says now.
-        const { rowCount: issued } = await client.query(`SELECT 1 FROM app.command_receipt WHERE tenant_id = $1 AND command_id = $2`,
-          [context.tenantId, issueCommandId]);
-        if (issued) return { vatNumber: prior.vatNumber, registrationRevision: prior.registrationRevision };
-      }
-      // Not issued yet (first try, or a retry after a refused issue): the gate runs against the registration as it is now,
-      // so a builder who has since recorded "not VAT-registered" or a new number can't issue with the old answers.
-      await client.query("SELECT pg_advisory_xact_lock_shared(hashtext('v2_firm_vat_registration:' || app.current_firm_profile_key()))");
-      const decision = v2VatGate(await current(client), answers, account);
-      if (!decision.allowed) throw new VatGateError(decision.code, decision.reason);
-      // The gate passed again with the same answers, so the number shown is still the firm's number: keep the first row.
-      if (prior) return { vatNumber: prior.vatNumber, registrationRevision: prior.registrationRevision };
-      await client.query(`INSERT INTO app.v2_invoice_vat_checklist (tenant_id, firm_key, job_id, issue_command_id,
-        registration_revision, vat_number, answers, actor_membership_id)
-        VALUES ($1, app.current_firm_profile_key(), $2, $3, $4, $5, $6, $7)`,
-      [context.tenantId, jobId, issueCommandId, decision.registrationRevision, decision.vatNumber, JSON.stringify(answers), editor]);
-      await this.auditChecklist(database, editor, jobId, issueCommandId, decision.registrationRevision);
-      return { vatNumber: decision.vatNumber, registrationRevision: decision.registrationRevision };
+      // An issued final invoice replays through main's command receipt, unchanged, whatever the registration says now.
+      return this.gateIn(database, editor, context.tenantId, jobId, issueCommandId, account, answers,
+        `SELECT 1 FROM app.command_receipt WHERE tenant_id = $1 AND command_id = $2`);
     });
+  }
+
+  /**
+   * Q149: the same gate inside a caller's transaction (a stage or deposit invoice issue), so the answers and the issue
+   * commit together. `issuedQuery` ($1 tenant, $2 command) finds an invoice already issued for the command.
+   */
+  async gateIn(database: TenantTransaction, editor: string, tenantId: string, jobId: string, issueCommandId: string,
+    account: { currency: string; taxPolicyVersion: string }, input: V2VatChecklist, issuedQuery: string): Promise<{ vatNumber: string; registrationRevision: number }> {
+    const parsed = v2VatChecklistV1.safeParse(input);
+    if (!parsed.success) throw new VatGateError("VAT_CHECKLIST_INVALID");
+    const answers = parsed.data;
+    const { $client: client } = database;
+    // Two tries of one command at once (a double press, a retry) wait for each other here, so the second sees the
+    // first's answers and replays or conflicts, never a duplicate row.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('v2_invoice_vat_checklist:' || $1))", [issueCommandId]);
+    const { rows: [prior] } = await client.query<{ jobId: string; answers: V2VatChecklist; vatNumber: string; registrationRevision: number }>(`
+      SELECT job_id AS "jobId", answers, vat_number AS "vatNumber", registration_revision AS "registrationRevision"
+      FROM app.v2_invoice_vat_checklist WHERE issue_command_id = $1`, [issueCommandId]);
+    if (prior) {
+      if (prior.jobId !== jobId || canonical(prior.answers) !== canonical(answers)) throw new VatGateError("VAT_GATE_COMMAND_CONFLICT");
+      const { rowCount: issued } = await client.query(issuedQuery, [tenantId, issueCommandId]);
+      if (issued) return { vatNumber: prior.vatNumber, registrationRevision: prior.registrationRevision };
+    }
+    // Not issued yet (first try, or a retry after a refused issue): the gate runs against the registration as it is now,
+    // so a builder who has since recorded "not VAT-registered" or a new number can't issue with the old answers.
+    await client.query("SELECT pg_advisory_xact_lock_shared(hashtext('v2_firm_vat_registration:' || app.current_firm_profile_key()))");
+    const decision = v2VatGate(await current(client), answers, account);
+    if (!decision.allowed) throw new VatGateError(decision.code, decision.reason);
+    // The gate passed again with the same answers, so the number shown is still the firm's number: keep the first row.
+    if (prior) return { vatNumber: prior.vatNumber, registrationRevision: prior.registrationRevision };
+    await client.query(`INSERT INTO app.v2_invoice_vat_checklist (tenant_id, firm_key, job_id, issue_command_id,
+      registration_revision, vat_number, answers, actor_membership_id)
+      VALUES ($1, app.current_firm_profile_key(), $2, $3, $4, $5, $6, $7)`,
+    [tenantId, jobId, issueCommandId, decision.registrationRevision, decision.vatNumber, JSON.stringify(answers), editor]);
+    await this.auditChecklist(database, editor, jobId, issueCommandId, decision.registrationRevision);
+    return { vatNumber: decision.vatNumber, registrationRevision: decision.registrationRevision };
+  }
+
+  /** The signed-in owner of the bound firm (app.v2_work_plan_editor), or VAT_GATE_EDITOR_REQUIRED. */
+  editorIn(client: Pick<PoolClient, "query">, sessionId: string): Promise<string> {
+    return this.editor(client, sessionId);
   }
 
   private auditChecklist(database: TenantTransaction, actor: string, jobId: string, commandId: string, revision: number) {

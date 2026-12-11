@@ -63,12 +63,21 @@ export const practiceInvoiceRefusal = { name: "app.issue_practice_customer_invoi
   anchor: "THEN RAISE EXCEPTION 'tenant context mismatch' USING ERRCODE='42501'; END IF;",
   line: "\n IF current_database()='jobguard_v2_local' THEN RAISE EXCEPTION 'V2_INVOICE_GATE_REQUIRED' USING ERRCODE='42501'; END IF;" };
 
+/** Q149 (2242): the final invoice records its stage invoice deductions in its own transaction, one added line just
+ * before its result. */
+export const finalDeductions = { name: "app.issue_lock_bound_customer_invoice",
+  anchor: " result:=jsonb_build_object('invoiceId',invoice_id,'invoiceNumber',number,",
+  line: " PERFORM app.v2_record_final_deductions(p_tenant,p_job,invoice_id,p_kind);\n" };
+
 /** What a V2 body must be once 2235 has run: 2222's body, plus exactly one of the two changes above. */
 export function expectedV2Body(name, pair) {
   const body = expectedCloseOutBody(name, pair);
   if (name === invoiceNumberRun.name) {
     if (body.split(invoiceNumberRun.from).length !== 2) throw new Error(`${name}: main's sequence lines must appear exactly once`);
-    return body.split(invoiceNumberRun.from).join(invoiceNumberRun.to);
+    const run = body.split(invoiceNumberRun.from).join(invoiceNumberRun.to);
+    const { anchor, line } = finalDeductions;
+    if (run.split(anchor).length !== 2) throw new Error(`${name}: the result line must appear exactly once`);
+    return run.split(anchor).join(line + anchor);
   }
   if (name === practiceInvoiceRefusal.name) {
     const { anchor, line } = practiceInvoiceRefusal;

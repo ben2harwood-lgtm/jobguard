@@ -52,6 +52,7 @@ import { MaterialsApplication } from "./materials.application.js";
 import { WalkApplication } from "./walk.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
 import { VatRegistrationApplication } from "./vat-registration.application.js";
+import { StageInvoiceApplication } from "./stage-invoice.application.js";
 import { InvoiceNumberRunApplication } from "./invoice-number-run.application.js";
 import { AccountsExportApplication } from "./accounts-export.application.js";
 import { CrewBriefApplication } from "./crew-brief.application.js";
@@ -177,6 +178,7 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     // V2-E2 replies by link.
     factReplies: new FactReplyApplication(dependencies.pool, dependencies.sessionId),
     workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, priceBook, vatRegistration: new VatRegistrationApplication(dependencies.pool, dependencies.sessionId),
+    stageInvoices: new StageInvoiceApplication(dependencies.pool, dependencies.sessionId),
     invoiceNumberRun: new InvoiceNumberRunApplication(dependencies.pool, dependencies.sessionId), siteAttendance, quoteLines,
     materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId),
     // V2-B1A walk session record.

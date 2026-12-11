@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-stage-invoice": {
+      "branches": [
+        "claude/project-thread-trp08u-q149"
+      ],
+      "note": "RED money. Q149 V2-K5B-2: issue a K5B-1 stage or deposit draft as a VAT invoice (Q133 gate, Q150 number), its receipts and reversals on main's rules, and the final invoice less issued stage invoices (no double VAT). Migration 2242. Mounts on main-owned files: workspace/application.ts and index.ts (wire stageInvoices); v2-chase-repository.ts and v2-accounts-export.ts read due figures.",
+      "allow": [
+        "packages/db/migrations/2242_v2_stage_invoice.sql",
+        "packages/db/migration-notes/2242_v2_stage_invoice.md",
+        "packages/db/test/migration-proofs/2242_v2_stage_invoice.proof.json",
+        "packages/db/src/v2-stage-invoice-repository.ts",
+        "packages/db/src/v2-vat-gate-repository.ts",
+        "packages/db/src/v2-accounts-export.ts",
+        "packages/db/src/v2-chase-repository.ts",
+        "packages/db/src/index.ts",
+        "apps/api/src/workspace/stage-invoice.application.ts",
+        "apps/api/src/workspace/application.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/web/app/api/jobs/[id]/stage-invoices/route.ts",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/close-out-routines.mjs",
+        "tools/v2/firm-lock/practice-catalog.json"
+      ]
+    }
+  }
+}

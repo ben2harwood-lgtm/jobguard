@@ -12508,8 +12508,8 @@ const q74LockCommand = account => ({ version: "final-account.lock.v1", commandId
 
 // Accepted 4 x £95 quote, one extra approved for £240, the deposit's stage draft drafted then withdrawn, and the
 // account built through V2's close-out with the proof statement and the completion photo in place.
-async function q74ReadyToLock() {
-  const fixture = await k5bSchedule(q74Triggers);
+async function q74ReadyToLock(triggers = q74Triggers) {
+  const fixture = await k5bSchedule(triggers);
   const { app, draftJob, cookies } = fixture;
   const proposalId = randomUUID();
   const proposed = await app.variation.command(draftJob, { version: "variation-command.v1", action: "propose", proposalId,
@@ -12569,6 +12569,8 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   // Q150's 2235 changes 2222's final invoice routine (its number run), so a rerun of 2222 alone takes that back out;
   // rerun 2235 after it, as the bootstrap does, and nothing has changed.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2235_v2_invoice_number_run.sql", import.meta.url), "utf8"));
+  // Q149's 2242 adds the final invoice's deduction line on top of 2235's, so it reruns last.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2242_v2_stage_invoice.sql", import.meta.url), "utf8"));
   assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
   const probe = `jobguard_q74_outside_${randomUUID().slice(0, 8)}`;
   await admin.query(`CREATE DATABASE ${probe}`);
@@ -12716,8 +12718,8 @@ test("Q74 firm B gets 404 on the close-out route and nothing is written; a custo
 
 // Q74 V2-G6A B2 (2229): main's Final Check worker reads a V2 job and its completion photo under its observation scope,
 // so the check completes and the final invoice is issued through main's own code, penny-exact.
-async function q74bChecked() {
-  const ready = await q74ReadyToLock();
+async function q74bChecked(triggers) {
+  const ready = await q74ReadyToLock(triggers);
   const { app, draftJob, account } = ready;
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
   await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
@@ -13774,6 +13776,190 @@ test("Q104A quote to paid: typed quote, customer accepts by link, plan, live and
     assert.match(row.adapter, /^fake_/u, `${row.adapter} is a local fake`);
     assert.match(row.recipient, /@[a-z0-9.-]+\.invalid"?\]?$/u);
     assert.equal(row.amount_pence, null);
+  }
+});
+
+// Q149 V2-K5B-2 (2242): a K5B-1 stage or deposit draft issued as a VAT invoice through Q133's gate with a Q150 number,
+// paid through receipts on main's rules, and deducted from the final invoice so no VAT is charged twice.
+const q149Triggers = [{ kind: "acceptance" }, { kind: "date", date: "2026-01-01" }, { kind: "date", date: "2026-01-02" }];
+const q149Path = job => `/api/jobs/${job}/stage-invoices`;
+const q149Vat = net => (BigInt(net) * 2n + 5n) / 10n;
+const q149Today = () => new Date().toISOString().slice(0, 10);
+const q149Live = async job => (await admin.query(`SELECT d.quote_revision_id AS "quoteRevisionId", d.stage_index AS "stageIndex",
+    d.draft_no AS "draftNo", d.amount_pence::text AS amount FROM app.v2_stage_invoice_draft d WHERE d.job_id = $1
+    AND NOT EXISTS (SELECT FROM app.v2_stage_invoice_draft_withdrawal w WHERE (w.tenant_id, w.job_id, w.quote_revision_id,
+      w.stage_index, w.draft_no) = (d.tenant_id, d.job_id, d.quote_revision_id, d.stage_index, d.draft_no))
+    ORDER BY d.stage_index, d.draft_no`, [job])).rows;
+const q149Issue = (draft, changes = {}) => ({ version: "v2-stage-invoice.issue.v1", commandId: randomUUID(),
+  quoteRevisionId: draft.quoteRevisionId, stageIndex: draft.stageIndex, draftNo: draft.draftNo, issuedOn: q149Today(),
+  checklist: q133Yes(), ...changes });
+const q149Pay = (invoice, amountPence, changes = {}) => ({ version: "v2-stage-receipt.record.v1", commandId: randomUUID(),
+  stageInvoiceId: invoice.id, paidOn: q149Today(), amountPence, method: "bank_transfer", reference: "Fictional transfer", ...changes });
+const q149Rows = async job => (await admin.query(`SELECT
+    (SELECT count(*)::int FROM app.v2_stage_invoice WHERE job_id = $1) AS invoices,
+    (SELECT count(*)::int FROM app.v2_invoice_number n JOIN app.v2_stage_invoice s ON s.id = n.document_id WHERE s.job_id = $1) AS numbers,
+    (SELECT count(*)::int FROM app.v2_invoice_vat_checklist WHERE job_id = $1) AS checklists,
+    (SELECT count(*)::int FROM app.v2_stage_invoice_payment WHERE job_id = $1) AS payments`, [job])).rows[0];
+// Deposit (stage 0, redrafted after q74's withdrawn draft 1) and the two date stages, all due, each with a live draft.
+async function q149Drafted() {
+  const ready = await q74ReadyToLock(q149Triggers);
+  const { app, draftJob } = ready;
+  for (const stageIndex of [0, 1, 2]) await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, stageIndex));
+  await q133Register(app);
+  const drafts = await q149Live(draftJob);
+  assert.deepEqual(drafts.map(draft => [draft.stageIndex, draft.draftNo]), [[0, 2], [1, 1], [2, 1]]);
+  return { ...ready, drafts };
+}
+
+test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid and paid, and the final invoice deducts all three to the penny", async () => {
+  const { app, draftJob, account, drafts, cookies, csrfToken } = await q149Drafted();
+  // Final Check first (its source read is settled before any stage invoice is written), then the stage invoices.
+  const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
+  assert.ok(locked);
+  await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  let view;
+  for (let tries = 0; tries < 90; tries += 1) {
+    view = await app.closeOut.read(draftJob);
+    if (view.checkStatus === "completed" || view.checkStatus === "failed") break;
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  assert.equal(view.checkStatus, "completed");
+  const run = await app.invoiceNumberRun.read();
+  // The deposit through the route, the two stages through the application: each is its draft's exact net plus 20% VAT.
+  const deposit = (await json(await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: q149Issue(drafts[0]) }))).invoice;
+  const stage1 = (await app.stageInvoices.command(draftJob, q149Issue(drafts[1]))).invoice;
+  const stage2 = (await app.stageInvoices.command(draftJob, q149Issue(drafts[2]))).invoice;
+  const stages = [deposit, stage1, stage2];
+  for (const [index, invoice] of stages.entries()) {
+    assert.equal(invoice.netPence, drafts[index].amount);
+    assert.equal(BigInt(invoice.taxPence), q149Vat(drafts[index].amount));
+    assert.equal(BigInt(invoice.totalPence), BigInt(invoice.netPence) + BigInt(invoice.taxPence));
+    assert.equal(invoice.number, `${run.prefix}-${run.nextNumber + index}`, "consecutive numbers from the firm's run");
+    assert.equal(invoice.vatNumber, Q133_VAT);
+    assert.equal(invoice.issuedOn, q149Today(), "the tax point is the issue date");
+  }
+  // Receipts on main's rules: part payment, full payment, an overpayment kept as credit, a reversal and a replay.
+  const half = Number(BigInt(deposit.totalPence) / 2n);
+  await app.stageInvoices.command(draftJob, q149Pay(deposit, half));
+  const wrong = q149Pay(stage1, Number(stage1.totalPence) - 1);
+  const wrongPaid = await app.stageInvoices.command(draftJob, wrong);
+  assert.deepEqual(await app.stageInvoices.command(draftJob, wrong).then(result => result.paymentId), wrongPaid.paymentId, "replay");
+  await assert.rejects(app.stageInvoices.command(draftJob, { ...wrong, amountPence: 5 }), { code: "STAGE_INVOICE_COMMAND_CONFLICT" });
+  const reverse = { version: "v2-stage-receipt.reverse.v1", commandId: randomUUID(), paymentId: wrongPaid.paymentId, reason: "Fictional wrong amount" };
+  await app.stageInvoices.command(draftJob, reverse);
+  await app.stageInvoices.command(draftJob, reverse);
+  await assert.rejects(app.stageInvoices.command(draftJob, { ...reverse, commandId: randomUUID() }), { code: "STAGE_PAYMENT_ALREADY_REVERSED" });
+  await app.stageInvoices.command(draftJob, q149Pay(stage1, Number(stage1.totalPence)));
+  await app.stageInvoices.command(draftJob, q149Pay(stage2, Number(stage2.totalPence) + 100, { method: "cash", reference: "Fictional cash" }));
+  const paid = (await app.stageInvoices.read(draftJob)).stageInvoices;
+  assert.deepEqual(paid.map(invoice => [invoice.paidPence, invoice.balancePence, invoice.creditPence]), [
+    [String(half), String(BigInt(deposit.totalPence) - BigInt(half)), "0"],
+    [stage1.totalPence, "0", "0"],
+    [String(BigInt(stage2.totalPence) + 100n), "0", "100"]]);
+  // The final invoice: full value £620 + £124 = £744, less each stage invoice as issued, and the difference due.
+  const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+    expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid", issuedOn: q149Today() };
+  await q133Issue(app, draftJob, issue);
+  const { finalInvoice } = (await json(await request(q149Path(draftJob), { cookies })));
+  assert.deepEqual([finalInvoice.fullNetPence, finalInvoice.fullTaxPence, finalInvoice.fullTotalPence], ["62000", "12400", "74400"]);
+  assert.deepEqual(finalInvoice.less.map(row => [row.number, row.netPence, row.taxPence]),
+    stages.map(invoice => [invoice.number, invoice.netPence, invoice.taxPence]), "copied from each stage invoice");
+  const lessNet = stages.reduce((sum, invoice) => sum + BigInt(invoice.netPence), 0n);
+  const lessTax = stages.reduce((sum, invoice) => sum + BigInt(invoice.taxPence), 0n);
+  assert.deepEqual([finalInvoice.netDuePence, finalInvoice.taxDuePence, finalInvoice.totalDuePence],
+    [String(62000n - lessNet), String(12400n - lessTax), String(74400n - lessNet - lessTax)]);
+  // Main's invoice row keeps its full figures; the accounts export carries the stage invoices and the final invoice's
+  // due figures, so the VAT across them is the VAT on the full final value, to the penny.
+  const [mainRow] = await q150Invoice(draftJob);
+  assert.ok(mainRow);
+  const owner = await signIn("builder");
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const rows = (await new AccountsExportRepository(runtime).rows(context, owner.sessionId, { version: "accounts-export-query.v1",
+    kind: "invoices", format: "xero", from: q149Today(), to: q149Today() }))
+    .filter(row => [...stages.map(invoice => invoice.number), finalInvoice.number].includes(row.number));
+  assert.equal(rows.length, 4);
+  assert.equal(rows.reduce((sum, row) => sum + BigInt(row.taxPence), 0n), 12400n, "no VAT counted twice");
+  assert.equal(rows.reduce((sum, row) => sum + BigInt(row.netPence), 0n), 62000n);
+  assert.equal(rows.find(row => row.number === finalInvoice.number).taxPence, finalInvoice.taxDuePence);
+  // The withdrawn deposit draft was never issued and is not deducted; no stage invoice can follow the final invoice.
+  assert.equal(finalInvoice.less.length, 3);
+  await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 1, 1)).then(
+    () => assert.fail("an issued draft was withdrawn"), error => assert.match(String(error?.message ?? error), /STAGE_DRAFT_ISSUED/u));
+});
+
+test("Q149: a draft is issued once; replay, conflict, withdrawn drafts, the VAT gate, credit and firm B are refused and write nothing", async () => {
+  const { app, draftJob, drafts, cookies, csrfToken } = await q149Drafted();
+  const before = await q149Rows(draftJob);
+  // Q133's gate refuses a case JobGuard doesn't handle, with its plain reason, and writes nothing (no number taken).
+  const refused = await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: q149Issue(drafts[0], { checklist: q133Yes({ customer: "business" }) }) });
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).code, "VAT_BUSINESS_CUSTOMER");
+  assert.deepEqual(await q149Rows(draftJob), before);
+  // The withdrawn deposit draft (q74's draft 1) can't be issued.
+  const withdrawn = { ...drafts[0], draftNo: 1 };
+  await assert.rejects(app.stageInvoices.command(draftJob, q149Issue(withdrawn)), { code: "STAGE_DRAFT_NOT_LIVE" });
+  // Issued once; the same command replays the same invoice; the same command changed conflicts; another command for
+  // the same draft is refused.
+  const command = q149Issue(drafts[0]);
+  const first = (await app.stageInvoices.command(draftJob, command)).invoice;
+  const again = (await app.stageInvoices.command(draftJob, command)).invoice;
+  assert.deepEqual(again, first);
+  await assert.rejects(app.stageInvoices.command(draftJob, { ...command, issuedOn: "2026-01-05" }), { code: "STAGE_INVOICE_COMMAND_CONFLICT" });
+  await assert.rejects(app.stageInvoices.command(draftJob, q149Issue(drafts[0])), { code: "STAGE_DRAFT_ALREADY_ISSUED" });
+  assert.deepEqual(await q149Rows(draftJob), { ...before, invoices: 1, numbers: 1, checklists: before.checklists + 1 });
+  // Receipts follow main's rules (0749): 1p to £10bn, five methods, a trimmed reference of 1-120, a reversal reason 3-240.
+  for (const bad of [{ amountPence: 0 }, { amountPence: 1_000_000_000_001 }, { method: "crypto" }, { reference: "   " },
+    { reference: "x".repeat(121) }, { paidOn: "2026-02-30" }]) {
+    const response = await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: q149Pay(first, 100, bad) });
+    assert.equal(response.status, 400, JSON.stringify(bad));
+  }
+  const payment = await app.stageInvoices.command(draftJob, q149Pay(first, 100));
+  const shortReason = await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: { version: "v2-stage-receipt.reverse.v1",
+    commandId: randomUUID(), paymentId: payment.paymentId, reason: "no" } });
+  assert.equal(shortReason.status, 400);
+  // Credit notes aren't reachable on V2 yet, so a stage invoice can't be credited (REAL-ISSUE BLOCKER).
+  const credit = await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: { version: "v2-stage-invoice.credit.v1", stageInvoiceId: first.id } });
+  assert.equal(credit.status, 409);
+  assert.equal((await credit.json()).code, "STAGE_INVOICE_CREDIT_NOT_AVAILABLE");
+  // Firm B: 404 on every route, on firm A's job, invoice and payment, and nothing is written.
+  const outsider = await signIn("second-builder");
+  const writes = await q149Rows(draftJob);
+  assert.equal((await request(q149Path(draftJob), { cookies: outsider.cookies })).status, 404);
+  for (const body of [q149Issue(drafts[1]), q149Pay(first, 100), { version: "v2-stage-receipt.reverse.v1", commandId: randomUUID(),
+    paymentId: payment.paymentId, reason: "Fictional outsider" }]) {
+    assert.equal((await request(q149Path(draftJob), { cookies: outsider.cookies, csrf: outsider.csrfToken, body })).status, 404);
+  }
+  assert.deepEqual(await q149Rows(draftJob), writes);
+  // Firm B's own tables hold none of firm A's stage invoices.
+  const theirs = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  await assert.rejects(theirs.stageInvoices.read(draftJob), { code: "NOT_FOUND" });
+});
+
+test("Q149: 2242 is safe to run twice, adds one line to the final invoice routine, and the four tables are firm-locked and insert-only", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2242_v2_stage_invoice.sql", import.meta.url), "utf8");
+  const catalog = async () => (await admin.query(`SELECT p.proname, p.prosrc FROM pg_proc p
+    WHERE p.proname IN ('issue_lock_bound_customer_invoice', 'v2_stage_invoice_number', 'v2_record_final_deductions',
+      'v2_stage_invoice_issue_guard', 'v2_stage_draft_issued_guard') ORDER BY p.proname`)).rows;
+  const before = await catalog();
+  await admin.query(sql);
+  await admin.query(sql);
+  assert.deepEqual(await catalog(), before);
+  const body = before.find(row => row.proname === "issue_lock_bound_customer_invoice").prosrc;
+  assert.equal(body.split("PERFORM app.v2_record_final_deductions(p_tenant,p_job,invoice_id,p_kind);").length, 2);
+  // The number only comes from inside the issue: a direct call is refused, and runtime can't reach the deduction writer.
+  await assert.rejects(admin.query("SELECT app.v2_stage_invoice_number($1)", [randomUUID()]), /FORBIDDEN/u);
+  const { rows: [grants] } = await admin.query(`SELECT has_function_privilege('jobguard_runtime', 'app.v2_record_final_deductions(uuid,uuid,uuid,text)', 'EXECUTE') AS deductions`);
+  assert.equal(grants.deductions, false);
+  for (const table of ["app.v2_stage_invoice", "app.v2_stage_invoice_payment", "app.v2_stage_invoice_payment_reversal", "app.v2_final_invoice_deduction"]) {
+    const { rows: [rls] } = await admin.query("SELECT relrowsecurity AND relforcerowsecurity AS forced FROM pg_class WHERE oid = $1::regclass", [table]);
+    assert.equal(rls.forced, true, table);
+    const { rows: [firm] } = await admin.query(`SELECT count(*)::int AS n FROM pg_policy WHERE polrelid = $1::regclass
+      AND polname = 'v2_practice_firm' AND NOT polpermissive`, [table]);
+    assert.equal(firm.n, 1, `${table} is firm-locked`);
+    for (const privilege of ["UPDATE", "DELETE"]) {
+      const { rows: [can] } = await admin.query("SELECT has_table_privilege('jobguard_runtime', $1, $2) AS ok", [table, privilege]);
+      assert.equal(can.ok, false, `${table} ${privilege}`);
+    }
   }
 });
 
