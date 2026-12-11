@@ -95,9 +95,11 @@ export class V2CloseOutApplication {
     if (!parsed.success) throw new V2CloseOutError("CLOSE_OUT_COMMAND_INVALID");
     const { issue, checklist } = parsed.data;
     const { context } = await this.access.job(jobId);
-    await this.vat.check(context, this.sessionId!, jobId, issue.commandId, issue.finalAccountRevisionId, checklist);
+    const gate = await this.vat.check(context, this.sessionId!, jobId, issue.commandId, issue.finalAccountRevisionId, checklist);
     // Q150: the number comes from the firm's own run (2235); with no run set, the builder is asked to set one first.
-    return this.lock.issueInvoice(jobId, issue).catch((error: { message?: string }) => {
+    // Q152: no VAT number on the checklist (the builder isn't VAT-registered) means the invoice is net only, and the
+    // money cross-check expects VAT 0. A replay returns the checklist's own number, so it stays in the same mode.
+    return this.lock.issueInvoice(jobId, issue, { noVat: gate.vatNumber === null }).catch((error: { message?: string }) => {
       if (error?.message === "INVOICE_NUMBER_RUN_REQUIRED") throw new V2CloseOutError("INVOICE_NUMBER_RUN_REQUIRED");
       // 2235's hold: the VAT registration changed between the checklist and the issue, so nothing was issued.
       if (error?.message === "VAT_REGISTRATION_CHANGED") throw new V2CloseOutError("VAT_REGISTRATION_CHANGED",

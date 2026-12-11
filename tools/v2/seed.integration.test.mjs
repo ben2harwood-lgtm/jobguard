@@ -14194,7 +14194,7 @@ test("Q152: 2250 is safe to run twice, keeps the stage VAT rule, and its definer
   const body = before.find(row => row.proname === "issue_lock_bound_customer_invoice").prosrc;
   assert.equal(body.split("IF app.v2_invoice_no_vat(p_tenant,p_job,p_command) THEN tax:=0; gross:=net; END IF;").length, 2);
   const { rows: rules } = await admin.query(`SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
-    WHERE conrelid = 'app.v2_stage_invoice'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%tax_pence = %'`);
+    WHERE conrelid = 'app.v2_stage_invoice'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%(tax_pence =%'`);
   assert.deepEqual(rules.map(rule => rule.conname), ["v2_stage_invoice_vat_rule"]);
   // A direct call can't reach the no-VAT check outside an issue.
   await assert.rejects(runtime.query("SELECT app.v2_invoice_no_vat($1, $2, $3)", [DEMO_TENANT_ID, randomUUID(), randomUUID()]),

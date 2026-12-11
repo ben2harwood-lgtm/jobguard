@@ -110,7 +110,8 @@ export class FinalAccountLockRepository {
    catch { return { verified: false, mismatches: ["digest"] as const }; }
   }); } catch (error) { return typed(error); }
  }
- async issueInvoice(context: VerifiedTenantContext, raw: z.infer<typeof invoiceInput>) {
+ /** `noVat` (Q152, V2 only): the V2 VAT checklist recorded no VAT number, so the issue routine charges no VAT. */
+ async issueInvoice(context: VerifiedTenantContext, raw: z.infer<typeof invoiceInput>, options: { noVat?: boolean } = {}) {
   const c = parse(invoiceInput, raw);
   // Command-level guard and routine-level guard are separate: SQL rechecks under serialization.
   const view = await this.read(context,c.jobId);
@@ -125,7 +126,7 @@ export class FinalAccountLockRepository {
    // Reuse the merged exact money and tax primitives; disagreement rolls back every issue effect.
    const lines = (await db.$client.query<{ final_account_line_id: string; net_pence: string; tax_pence: string; gross_pence: string }>(`SELECT final_account_line_id,net_pence::text,tax_pence::text,gross_pence::text FROM app.final_account_invoiced_line WHERE tenant_id=$1 AND job_id=$2 AND invoice_id=$3 ORDER BY final_account_line_id`,[context.tenantId,c.jobId,result.invoiceId])).rows;
    const net = lines.reduce((sum,l)=>addMoney(sum,money(Number(l.net_pence))),money(0));
-   const tax = candidateM1TaxPolicy.calculateGroup(net,"standard_rate_20");
+   const tax = options.noVat ? money(0) : candidateM1TaxPolicy.calculateGroup(net,"standard_rate_20");
    const allocation = allocateSignedInvoiceTax(tax,lines.map(l=>({id:l.final_account_line_id,net:money(Number(l.net_pence))})));
    const matches = (split: ReadonlyMap<string, { readonly pence: number }>) => lines.every(l=>split.get(l.final_account_line_id)?.pence===Number(l.tax_pence));
    const historicalReplay = priorInvoice===result.invoiceId && !matches(allocation) && matches(allocateGroupTax(tax,lines.map(l=>({id:l.final_account_line_id,net:money(Number(l.net_pence))}))));
