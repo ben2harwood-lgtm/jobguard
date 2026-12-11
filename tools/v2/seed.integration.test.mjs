@@ -4879,6 +4879,7 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   const hiddenRule = async () => (await admin.query(
     "SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_audit_event_hidden(uuid, text, text, jsonb, uuid)'::regprocedure")).rows[0].prosrc;
   const hidden = await hiddenRule();
+  const spokenExtras = await q144Shape();
   // The stack runs 2135 straight after 2106, so a rerun of both leaves the policy as it was.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
@@ -4898,6 +4899,9 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
   await admin.query(q74bSql);
   assert.deepEqual(await policy(), before, "2135 then 2229 rerun without change");
+  // Q144's 2247 redefines 2106's capture-source claim checks and policy; rerun it as the bootstrap would.
+  await admin.query(q144Sql);
+  assert.deepEqual(await q144Shape(), spokenExtras, "2247 after 2106 restores the spoken-extra claim rules");
 });
 
 test("V2-PAIR-1: a linked session without its exact browser pairing is refused on every V2 route, and nothing is written", async () => {
@@ -13414,21 +13418,16 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
     "app.journal: 1 practice rows", "app.customer_revision: no runtime read rule names the bound firm", "app.v2_unlisted_probe: unclassified"]);
 });
 
-// The FL slices run after Q98's end-of-run practice catalog (and before the SX signout, which stays last): their
-// fixtures write contractor rows (clients, contracts, org units) into the shared practice tenant that no product flow
-// writes, and Q96 copies every table.
-for (const file of readdirSync(new URL("./firm-lock/", import.meta.url)).filter(name => /^FL-.*\.checks\.mjs$/u.test(name)).sort()) {
-  (await import(`./firm-lock/${file}`)).register(firmLockHelpers);
+// 2247 redefines 2106's capture-source claim checks and policy and 2238's erase checks, so any test that reruns 2106
+// or 2238 reruns 2247 after it, as the bootstrap does. This is what it must leave as it was.
+async function q144Shape() {
+  return (await admin.query(`SELECT
+      (SELECT array_agg(p.proname || ':' || md5(p.prosrc) ORDER BY p.proname) FROM pg_proc p
+        WHERE p.pronamespace = 'app'::regnamespace AND p.proname IN ('v2_capture_source_one_firm', 'v2_capture_source_claimed',
+          'v2_capture_source_hidden_claim', 'v2_saved_words_source_shared', 'v2_saved_words_erasure_check', 'v2_variation_capture_owner')) AS functions,
+      (SELECT pg_get_expr(polqual, polrelid) FROM pg_policy WHERE polrelid = 'app.capture_source'::regclass AND polname = 'v2_practice_firm') AS policy`)).rows[0];
 }
-
-// must stay the last test: it signs the cached builder out
-// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
-test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
-  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
-  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
-    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
-  });
-});
+const q144Sql = readFileSync(new URL("../../packages/db/migrations/2247_v2_variation_spoken_capture.sql", import.meta.url), "utf8");
 
 // Q144 DF-13 (2247): the words said for an extra are an ordinary on-device capture source, linked to the extra by a
 // firm-locked, insert-only row. The extra stays a typed capture of its description; nothing is priced from the words.
@@ -13485,6 +13484,16 @@ test("Q144 spoken words are refused outside local V2 before anything is written"
     await assert.rejects(x.propose({ spoken: { text: q144Words, acquisition: q144Acquisition() } }), /INVALID_VARIATION_COMMAND/u);
   } finally { process.env.JOBGUARD_LOCAL_V2 = original; }
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.variation WHERE job_id = $1", [x.jobId])).rows[0].n, before);
+});
+
+test("Q144 2247's redefinitions are in place: six functions follow the link and the source policy names it", async () => {
+  const shape = await q144Shape();
+  assert.equal(shape.functions.length, 6);
+  assert.match(shape.policy, /v2_variation_capture/u);
+  for (const name of ["v2_capture_source_one_firm", "v2_capture_source_claimed", "v2_capture_source_hidden_claim",
+    "v2_saved_words_source_shared", "v2_saved_words_erasure_check"])
+    assert.match((await admin.query(`SELECT prosrc FROM pg_proc WHERE pronamespace = 'app'::regnamespace AND proname = $1`, [name])).rows[0].prosrc,
+      /v2_variation_capture/u, name);
 });
 
 test("Q144 the link is firm-locked and insert-only; a source has one owner; the second firm sees neither link nor words", async () => {
@@ -13572,4 +13581,20 @@ test("Q144 with DF-12: an extra's said words count as the job's saved words, are
     actor_membership_id, job_ended_at, contract_form, keep_until)
     SELECT tenant_id, id, $2, $3, repeat('a', 64), $3, 'epoch', 'simple', 'epoch' FROM app.job WHERE id = $1`,
     [x.jobId, otherLink.source_id, randomUUID()]), /KEEPING_SOURCE_NOT_ON_JOB/u);
+});
+
+// The FL slices run after Q98's end-of-run practice catalog (and before the SX signout, which stays last): their
+// fixtures write contractor rows (clients, contracts, org units) into the shared practice tenant that no product flow
+// writes, and Q96 copies every table.
+for (const file of readdirSync(new URL("./firm-lock/", import.meta.url)).filter(name => /^FL-.*\.checks\.mjs$/u.test(name)).sort()) {
+  (await import(`./firm-lock/${file}`)).register(firmLockHelpers);
+}
+
+// must stay the last test: it signs the cached builder out
+// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
+test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
+  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
+  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
+    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
+  });
 });

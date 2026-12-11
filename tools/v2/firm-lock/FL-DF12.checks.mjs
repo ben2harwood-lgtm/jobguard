@@ -21,7 +21,13 @@ export function register(helpers) {
         (SELECT array_agg(tgrelid::regclass::text || ':' || tgname::text || ':' || tgfoid::regproc::text ORDER BY 1) FROM pg_trigger
           WHERE NOT tgisinternal AND tgrelid IN ('app.v2_saved_words_erasure'::regclass, 'app.capture_source'::regclass)) AS triggers`)).rows[0];
     const before = await shape();
+    const erase = async () => (await admin.query(`SELECT array_agg(proname || ':' || md5(prosrc) ORDER BY proname) AS f FROM pg_proc
+      WHERE pronamespace = 'app'::regnamespace AND proname IN ('v2_saved_words_source_shared', 'v2_saved_words_erasure_check')`)).rows[0].f;
+    const erasing = await erase();
     await admin.query(readFileSync(new URL("../../../packages/db/migrations/2238_v2_data_keeping.sql", import.meta.url), "utf8"));
+    // Q144's 2247 adds the spoken-extra link to 2238's two erase checks; the bootstrap runs it after 2238.
+    await admin.query(readFileSync(new URL("../../../packages/db/migrations/2247_v2_variation_spoken_capture.sql", import.meta.url), "utf8"));
     assert.deepEqual(await shape(), before);
+    assert.deepEqual(await erase(), erasing, "2247 after 2238 keeps the spoken-extra erase checks");
   });
 }

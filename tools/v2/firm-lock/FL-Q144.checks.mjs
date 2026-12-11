@@ -6,5 +6,11 @@ export const families = {
 };
 
 export function register(helpers) {
-  registerFirmChecks(helpers, "FL-Q144", families);
+  const { test, assert, contexts } = helpers;
+  const unproven = registerFirmChecks(helpers, "FL-Q144", families);
+  // The Q144 tests before this one leave spoken extras on a firm A job.
+  test("FL-Q144 firm check: the link table had a firm A row to prove", async () => {
+    await contexts();
+    assert.deepEqual(unproven, []);
+  });
 }
