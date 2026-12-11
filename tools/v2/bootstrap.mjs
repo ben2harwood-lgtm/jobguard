@@ -154,9 +154,9 @@ try {
   // V2-E8: tomorrow's crew lists, sent to the local catcher only (2230).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2230_v2_crew_day_list.sql", import.meta.url), "utf8"));
   // V2-G2 handover pack versions (2239), after the snag register it reads.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2161_v2_handover_version.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2239_v2_handover_version.sql", import.meta.url), "utf8"));
   // V2-G3 handover release by link and acknowledgement (2240), after 2239.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2162_v2_handover_release.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2240_v2_handover_release.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

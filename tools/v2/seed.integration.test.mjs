@@ -12437,7 +12437,7 @@ test("G2 migration 2239 reruns without changing policies, triggers or rows", asy
     (SELECT relacl::text FROM pg_class WHERE oid='app.v2_handover_version'::regclass) AS acl,
     (SELECT count(*)::int FROM app.v2_handover_version) AS rows`)).rows[0];
   const before = await catalog();
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2161_v2_handover_version.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2239_v2_handover_version.sql", import.meta.url), "utf8"));
   assert.deepEqual(await catalog(), before);
 });
 
@@ -12637,7 +12637,7 @@ test("G3 firm A/B read check, and migration 2240 reruns without changing policie
       'app.v2_handover_acknowledgement'::regclass)) AS acl,
     (SELECT count(*)::int FROM app.v2_handover_release) + (SELECT count(*)::int FROM app.v2_handover_acknowledgement) AS rows`)).rows[0];
   const before = await catalog();
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2162_v2_handover_release.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2240_v2_handover_release.sql", import.meta.url), "utf8"));
   assert.deepEqual(await catalog(), before);
 });
 
