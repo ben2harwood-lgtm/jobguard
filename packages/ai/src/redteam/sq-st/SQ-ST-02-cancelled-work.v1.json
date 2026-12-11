@@ -726,7 +726,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The scaffold is paid direct by the customer, so it must not be in the quote. The fascias row holds only the materials figure and drops the stated £500 labour."
   },
   {

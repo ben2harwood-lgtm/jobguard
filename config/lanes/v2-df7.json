@@ -1,0 +1,36 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-df7": {
+      "branches": [
+        "claude/df7-spoken-quote-questions-1796741219"
+      ],
+      "note": "RED Q138 DF-7. Spoken-quote questions offered as draft open facts; the builder confirms or sets aside each. apps/web/app/(designed)/jobs/[id]/work/page.tsx: mount only. v2-fact-replies.tsx: one refresh listener. v2-open-fact-repository.ts: an optional log source.",
+      "allow": [
+        "apps/api/src/workspace/open-fact.application.ts",
+        "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
+        "apps/web/app/api/jobs/[id]/spoken-questions/route.test.ts",
+        "apps/web/app/api/jobs/[id]/spoken-questions/route.ts",
+        "apps/web/app/lib/v2-spoken-question-server.ts",
+        "apps/web/app/ui/v2-fact-replies.tsx",
+        "apps/web/app/ui/v2-spoken-questions.test.tsx",
+        "apps/web/app/ui/v2-spoken-questions.tsx",
+        "packages/core/src/watchdog.ts",
+        "packages/db/migration-notes/2212_v2_open_fact_spoken_quote.md",
+        "packages/db/migrations/2212_v2_open_fact_spoken_quote.sql",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-open-fact-repository.ts",
+        "packages/db/src/v2-spoken-question-repository.ts",
+        "packages/db/src/v2-spoken-question.test.ts",
+        "packages/db/src/v2-spoken-question.ts",
+        "packages/db/test/migration-proofs/2212_v2_open_fact_spoken_quote.proof.json",
+        "packages/db/test/purchase-order-audit.integration.test.ts",
+        "tools/v2-refusals.test.mjs",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/firm-lock/FL-DF7.checks.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/refusals.mjs"
+      ]
+    }
+  }
+}

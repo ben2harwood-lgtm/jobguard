@@ -193,35 +193,37 @@ export class FactReplyRepository {
   }
 
   async command(context: VerifiedTenantContext, jobId: string, sessionId: string, input: FactReplyCommand) {
-    const parsed = factReplyCommandV1.safeParse(input);
-    if (!parsed.success) throw new FactReplyError("REPLY_INVALID_COMMAND");
-    const commandInput = parsed.data;
-    const digest = digestOf(jobId, commandInput);
-    let sent: { token: string; to: string } | undefined;
-    const receipt = await withTenant(this.pool, context, async database => {
-      const { $client } = database;
-      // Practice only: every builder command refuses outside the V2 database (plan check condition 2).
-      const { rows: [actor] } = await $client.query<{ id: string | null; v2: boolean }>(
-        "SELECT app.v2_work_plan_editor($1) AS id, current_database() = 'jobguard_v2_local' AS v2", [sha256(sessionId)]);
-      if (!actor?.v2) throw new FactReplyError("REPLY_NOT_V2");
-      if (!actor.id) throw new FactReplyError("REPLY_EDITOR_REQUIRED");
-      switch (commandInput.action) {
-        case "record_recipient": return this.recordRecipient(database, context.tenantId, jobId, commandInput, actor.id, digest);
-        case "request": {
-          const made = await this.request(database, context.tenantId, jobId, commandInput, actor.id, digest);
-          sent = made.sent;
-          return made.receipt;
-        }
-        case "cancel": return this.cancel(database, context.tenantId, jobId, commandInput, actor.id, digest);
-        case "paste": return this.paste(database, context.tenantId, jobId, commandInput, actor.id, digest);
-        case "apply": return this.apply(database, context, jobId, sessionId, commandInput, actor.id, digest);
-      }
-    });
+    const { receipt, sent } = await withTenant(this.pool, context, database => this.commandIn(database, context, jobId, sessionId, input));
     // After commit, once per request: metadata to the local catcher. The token goes
     // to the builder's practice screen only, never to a log or the audit chain.
     if (!sent) return receipt;
     captureV2Delivery("v2_fact_reply_request", sent.to);
     return { ...receipt, replyPath: `/reply/${sent.token}` };
+  }
+
+  /**
+   * The same command inside a transaction the caller already holds (V2-E6 asks the customer about access in the
+   * transaction that moved the plan). A new request comes back with what to send; the caller sends it after commit.
+   */
+  async commandIn(database: TenantTransaction, context: VerifiedTenantContext, jobId: string, sessionId: string,
+    input: FactReplyCommand): Promise<{ receipt: FactReplyReceipt; sent?: { token: string; to: string } }> {
+    const parsed = factReplyCommandV1.safeParse(input);
+    if (!parsed.success) throw new FactReplyError("REPLY_INVALID_COMMAND");
+    const commandInput = parsed.data;
+    const digest = digestOf(jobId, commandInput);
+    const { $client } = database;
+    // Practice only: every builder command refuses outside the V2 database (plan check condition 2).
+    const { rows: [actor] } = await $client.query<{ id: string | null; v2: boolean }>(
+      "SELECT app.v2_work_plan_editor($1) AS id, current_database() = 'jobguard_v2_local' AS v2", [sha256(sessionId)]);
+    if (!actor?.v2) throw new FactReplyError("REPLY_NOT_V2");
+    if (!actor.id) throw new FactReplyError("REPLY_EDITOR_REQUIRED");
+    switch (commandInput.action) {
+      case "record_recipient": return { receipt: await this.recordRecipient(database, context.tenantId, jobId, commandInput, actor.id, digest) };
+      case "request": return this.request(database, context.tenantId, jobId, commandInput, actor.id, digest);
+      case "cancel": return { receipt: await this.cancel(database, context.tenantId, jobId, commandInput, actor.id, digest) };
+      case "paste": return { receipt: await this.paste(database, context.tenantId, jobId, commandInput, actor.id, digest) };
+      case "apply": return { receipt: await this.apply(database, context, jobId, sessionId, commandInput, actor.id, digest) };
+    }
   }
 
   // The no-sign-in reply page. Runtime calls only the narrow owner functions;

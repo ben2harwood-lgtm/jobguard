@@ -1,0 +1,6 @@
+{
+  "migration": "2232_v2_task_progress.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
