@@ -2263,7 +2263,8 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
       : roomsTitle && lines.length > 1 ? { value: roomsTitle, provenance: { kind: "inferred" as const, note: "Named from the rooms said; no job title was stated" } }
       : { value: "Work described in your words", provenance: defaulted("No job title was stated") },
     lines,
-    ...(wholeJobPrice ? { wholeJobPrice } : {}),
+    // #1354/#1355 desktop review P2: a total confirmed before a price was held must still match the lines left.
+    ...(wholeJobPrice && fixedLinesMatchTotal(lines, wholeJobPrice.pence) ? { wholeJobPrice } : {}),
     materials: [{ description: { value: "Review materials required", provenance: {
       kind: "inferred", note: "Suggestion for human review only",
     } } }],

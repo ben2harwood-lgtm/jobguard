@@ -6,6 +6,7 @@ import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-pric
 import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
 import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
 import { applyOptionPriceHolds, optionPriceHolds } from "./option-price-holds.js";
+import { withoutHeldTotals } from "./held-prices.js";
 import { namedPriceRecap } from "./named-price-recap.js";
 import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, misheardHallSpans, roomLead, roomOnly, roomPart } from "./room-words.js";
 
@@ -149,20 +150,23 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
       output.questions.push(...fieldHolds.map(item => ({ text: item.question })));
     }
     // XM-1: the same unsettled-basis holds as the capture reader.
-    const rateHeld = applyRateBasisHolds(rateBasisHolds(sourceText, amounts), output.lines, line => ({ ...line, priceBasis: "none" as const,
+    const rateHolds = rateBasisHolds(sourceText, amounts);
+    const rateHeld = applyRateBasisHolds(rateHolds, output.lines, line => ({ ...line, priceBasis: "none" as const,
       unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note: "The price basis was not settled; confirm the price" } } }));
     output.lines = rateHeld.lines;
-    output.questions.push(...rateHeld.questions.map(text => ({ text })));
+    output.questions.push(...[...rateHeld.questions, ...withoutHeldTotals(output, rateHolds).filter(text => !rateHeld.questions.includes(text))].map(text => ({ text })));
     // XM-6: the same supplier-price holds as the capture reader.
-    const supplierHeld = applySupplierPriceHolds(supplierPriceHolds(sourceText, amounts), output.lines, line => ({ ...line, priceBasis: "none" as const,
+    const supplierHolds = supplierPriceHolds(sourceText, amounts);
+    const supplierHeld = applySupplierPriceHolds(supplierHolds, output.lines, line => ({ ...line, priceBasis: "none" as const,
       unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note: "A supplier's price or uncharged material; confirm the price" } } }));
     output.lines = supplierHeld.lines;
-    output.questions.push(...supplierHeld.questions.map(text => ({ text })));
+    output.questions.push(...[...supplierHeld.questions, ...withoutHeldTotals(output, supplierHolds).filter(text => !supplierHeld.questions.includes(text))].map(text => ({ text })));
     // XM-4: the same unchosen-option holds as the capture reader.
-    const optionHeld = applyOptionPriceHolds(optionPriceHolds(sourceText, amounts), output.lines, line => ({ ...line, priceBasis: "none" as const,
+    const optionHolds = optionPriceHolds(sourceText, amounts);
+    const optionHeld = applyOptionPriceHolds(optionHolds, output.lines, line => ({ ...line, priceBasis: "none" as const,
       unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note: "One of several options not yet chosen; confirm the price" } } }));
     output.lines = optionHeld.lines;
-    output.questions.push(...optionHeld.questions.map(text => ({ text })));
+    output.questions.push(...[...optionHeld.questions, ...withoutHeldTotals(output, optionHolds).filter(text => !optionHeld.questions.includes(text))].map(text => ({ text })));
     const placedPrices = [...output.lines.map(line => line.unitPricePence),
       ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
       ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];
