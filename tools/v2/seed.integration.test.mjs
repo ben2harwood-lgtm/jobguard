@@ -11546,7 +11546,8 @@ test("PS-04: a task confirmation names the extra's approved revision it was show
     receipt, "the same revision in capitals is the same request");
   // Desktop Codex P2 at dc05f285: the command id in capitals is the same command, so its audit event is found too.
   const shouted = { ...done, commandId: done.commandId.toUpperCase() };
-  assert.deepEqual(await app.paymentSchedule.set(draftJob, shouted), receipt, "the same command id in capitals replays");
+  assert.deepEqual(await app.paymentSchedule.set(draftJob, shouted), { ...receipt, commandId: shouted.commandId },
+    "the same command id in capitals replays the same confirmation");
   for (const changed of [{ ...done, variationRevisionId: oneWindow }, { ...done, variationRevisionId: undefined },
     { ...shouted, variationRevisionId: oneWindow }, { ...shouted, variationRevisionId: undefined }]) {
     await assert.rejects(app.paymentSchedule.set(draftJob, changed), { code: "SCHEDULE_REPLAY_CONFLICT" });
