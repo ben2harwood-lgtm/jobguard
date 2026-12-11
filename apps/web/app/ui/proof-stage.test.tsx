@@ -16,7 +16,7 @@ it("names the work proof honestly as a practice certificate and preserves the jo
 });
 
 it("H1: a refused or timed-out upload lets the builder attach a new image; an interrupted check can run again", () => {
-  const upload = (state: string, replaceable?: boolean) => ({ id: "u", state, objectVersionId: "v", evidenceId: null, replaceable });
+  const upload = (state: string, replaceable?: boolean) => ({ id: "u", state, objectVersionId: "v", evidenceId: null, ...(replaceable === undefined ? {} : { replaceable }) });
   expect(proofUploadControls(null)).toEqual({ canAttach: true, canCheck: false, state: "Not attached" });
   expect(proofUploadControls(upload("pending"))).toMatchObject({ canAttach: false, canCheck: true, state: "Uploading" });
   // An interrupted verification leaves the upload quarantined: the check can be run again while it is in time.
