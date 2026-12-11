@@ -95,10 +95,10 @@ export class V2CloseOutApplication {
     const { issue, checklist } = parsed.data;
     const { context } = await this.access.job(jobId);
     await this.vat.check(context, this.sessionId!, jobId, issue.commandId, issue.finalAccountRevisionId, checklist);
-    // Q150: the number comes from the firm's own run (2235); with no run set, the builder is asked to set one first.
+    // Q150: the number comes from the firm's own run (2253); with no run set, the builder is asked to set one first.
     return this.lock.issueInvoice(jobId, issue).catch((error: { message?: string }) => {
       if (error?.message === "INVOICE_NUMBER_RUN_REQUIRED") throw new V2CloseOutError("INVOICE_NUMBER_RUN_REQUIRED");
-      // 2235's hold: the VAT registration changed between the checklist and the issue, so nothing was issued.
+      // 2253's hold: the VAT registration changed between the checklist and the issue, so nothing was issued.
       if (error?.message === "VAT_REGISTRATION_CHANGED") throw new V2CloseOutError("VAT_REGISTRATION_CHANGED",
         "Your VAT registration changed while this invoice was being issued. Nothing was issued. Check the details and try again.");
       throw error;

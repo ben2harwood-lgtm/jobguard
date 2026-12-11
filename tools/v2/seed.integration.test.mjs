@@ -12651,11 +12651,11 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
 // Q74 V2-G6A (2222): a V2 builder closes the account through main's own final account, proof statement, terms,
 // dispositions, lock and Final Check request, reached through V2's close-out route with V2's own authority.
 const { finalCheckRoutines: q74Routines, proofAuthority: q74Proof, expectedCloseOutBody, expectedV2Body: expectedCloseOutV2Body } = await import("./test/close-out-routines.mjs");
-// Q133 (2234): a V2 invoice is issued only through the VAT gate, with the builder's standard-rated answers.
+// Q133 (2252): a V2 invoice is issued only through the VAT gate, with the builder's standard-rated answers.
 const Q133_VAT = "GB123456789";
 const q133Yes = (changes = {}) => ({ version: "v2-vat-checklist.v1", vatNumberShown: "GB 123 4567 89", customer: "private",
   property: "existing_home", energySavingInstall: false, retentionHeld: false, ...changes });
-// Q150 (2235): every V2 invoice takes its number from the firm's own run, so a firm issuing an invoice needs one.
+// Q150 (2253): every V2 invoice takes its number from the firm's own run, so a firm issuing an invoice needs one.
 const q150Prefix = () => `F${randomUUID().replace(/-/gu, "").slice(0, 7).toUpperCase()}`;
 const q150Set = (prefix, nextNumber, expectedRevision = 0) => ({ version: "v2-invoice-number-run.v1", commandId: randomUUID(),
   expectedRevision, prefix, nextNumber });
@@ -12759,8 +12759,8 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   const before = await Promise.all(names.map(q74Catalog));
   await admin.query(q74Sql);
   await admin.query(q74Sql);
-  // Q150's 2235 changes 2222's final invoice routine (its number run), so a rerun of 2222 alone takes that back out;
-  // rerun 2235 after it, as the bootstrap does, and nothing has changed.
+  // Q150's 2253 changes 2222's final invoice routine (its number run), so a rerun of 2222 alone takes that back out;
+  // rerun 2253 after it, as the bootstrap does, and nothing has changed.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2235_v2_invoice_number_run.sql", import.meta.url), "utf8"));
   assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
   const probe = `jobguard_q74_outside_${randomUUID().slice(0, 8)}`;
@@ -12913,6 +12913,11 @@ async function q74bChecked() {
   const ready = await q74ReadyToLock();
   const { app, draftJob, account } = ready;
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
+  // Once on CI (#1366 at d3fc117f) a request made the instant after the lock was refused FINAL_CHECK_SOURCE_CHANGED:
+  // the Final Check source moved between the lock and the request while queued background work (the proof photos, the
+  // lock's own follow-up) was still running. The refusal is fail-safe (nothing is written; asking again works) and a
+  // builder never asks that fast, so the fixture lets the worker queue settle first, as Q74 done when's replays do.
+  await settleQueue();
   await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
   let view;
   for (let tries = 0; tries < 90; tries += 1) {
@@ -13295,7 +13300,7 @@ test("Q74-D: a crew member of the same firm reads none of the close-out records 
   assert.ok(invoiceId);
 });
 
-// Q133 V2 VAT safety gate (2234).
+// Q133 V2 VAT safety gate (2252).
 const q133Bare = account => ({ version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
   expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid",
   issuedOn: new Date().toISOString().slice(0, 10) });
@@ -13434,7 +13439,7 @@ test("Q133: V2 can preview but not issue main's credit note on a V2 final invoic
   assert.equal((await admin.query("SELECT count(*)::int n FROM app.customer_credit_note WHERE invoice_id = $1", [invoiceId])).rows[0].n, 0);
 });
 
-test("Q133: 2234 is safe to run twice and both tables are firm-locked, owned and insert-only", async () => {
+test("Q133: 2252 is safe to run twice and both tables are firm-locked, owned and insert-only", async () => {
   const sql = readFileSync(new URL("../../packages/db/migrations/2234_v2_vat_gate.sql", import.meta.url), "utf8");
   await admin.query(sql);
   await admin.query(sql);
@@ -13443,7 +13448,7 @@ test("Q133: 2234 is safe to run twice and both tables are firm-locked, owned and
       FROM pg_class WHERE oid = $1::regclass`, [`app.${table}`]);
     assert.deepEqual(shape, { forced: true, owner: "jobguard_migration" }, table);
     const { rows: policies } = await admin.query(`SELECT polname, polpermissive FROM pg_policy WHERE polrelid = $1::regclass ORDER BY polname`, [`app.${table}`]);
-    // The owner policy is read-only, for 2235's issue-time hold.
+    // The owner policy is read-only, for 2253's issue-time hold.
     assert.deepEqual(policies, [{ polname: `${table}_owner`, polpermissive: true }, { polname: `${table}_runtime`, polpermissive: true },
       { polname: "v2_practice_firm", polpermissive: false }], table);
     const { rows: [owner] } = await admin.query(`SELECT polcmd, polroles::regrole[]::text[] AS roles FROM pg_policy
@@ -13549,7 +13554,7 @@ test("Q150: only the owner sets the run, forward only and version-checked; the p
   assert.deepEqual((await json(await get(owner))).run, moved, "the crew member changed nothing");
 });
 
-// Desktop Codex review of #1362 (11 Dec): Q133's check commits before main's issue starts, so 2235 checks again inside
+// Desktop Codex review of #1362 (11 Dec): Q133's check commits before main's issue starts, so 2253 checks again inside
 // the issue. The test calls the two halves of the close-out command one after the other with the change in between.
 test("Q133 review: a VAT registration changed after the checklist and before the issue is refused inside the issue, writing nothing", async () => {
   const { app, draftJob, account } = await q74bChecked();
@@ -13623,7 +13628,7 @@ test("Q150 review: a prefix another firm has issued numbers under stays theirs a
   assert.equal(back.prefix, run.prefix);
 });
 
-test("Q150: 2235 is safe to run twice, does nothing outside the V2 database, and the runtime only reads the run", async () => {
+test("Q150: 2253 is safe to run twice, does nothing outside the V2 database, and the runtime only reads the run", async () => {
   const sql = readFileSync(new URL("../../packages/db/migrations/2235_v2_invoice_number_run.sql", import.meta.url), "utf8");
   const catalog = async () => (await admin.query(`SELECT p.proname, p.prosrc, p.proowner::regrole::text AS owner,
       has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime FROM pg_proc p

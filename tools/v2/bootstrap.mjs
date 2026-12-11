@@ -155,9 +155,9 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2230_v2_crew_day_list.sql", import.meta.url), "utf8"));
   // V2-DF-12 keeping and deleting job data (2238): deed answer, saved-words erasure, firm-locked in the same migration.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2238_v2_data_keeping.sql", import.meta.url), "utf8"));
-  // Q133 V2 VAT safety gate (2234): the firm's VAT registration and each issue's standard-rated answers, firm-locked.
+  // Q133 V2 VAT safety gate (2252): the firm's VAT registration and each issue's standard-rated answers, firm-locked.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2234_v2_vat_gate.sql", import.meta.url), "utf8"));
-  // Q150 per-firm invoice number run (2235), after 2222's V2 final invoice routine, which it switches to the firm's run.
+  // Q150 per-firm invoice number run (2253), after 2222's V2 final invoice routine, which it switches to the firm's run.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2235_v2_invoice_number_run.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
