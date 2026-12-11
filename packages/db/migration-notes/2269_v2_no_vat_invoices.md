@@ -1,9 +1,9 @@
-# 2250 — Q152 no-VAT invoices (RED money)
+# 2269 — Q152 no-VAT invoices (RED money)
 
 Local V2 only: the migration is a no-op outside jobguard_v2_local, without the
-v2_practice_firm policy on app.job or 2248's app.v2_final_deduction_text, or
+v2_practice_firm policy on app.job or 2268's app.v2_final_deduction_text, or
 when not run by the bootstrap's administrator pass. Bootstrap applies it after
-2248. Running it twice changes nothing.
+2268. Running it twice changes nothing.
 
 A builder who has recorded "not VAT-registered" (Q133's registration) now issues
 deposit, stage and final invoices net only. The record is the issue command's
@@ -11,7 +11,7 @@ Q133 checklist row: its VAT number is NULL.
 
 - `app.v2_invoice_vat_checklist.vat_number` and `app.v2_stage_invoice.vat_number`
   allow NULL (the GB format check still applies to a number).
-- 2242's stage rule `tax_pence = (net_pence * 2 + 5) / 10` is replaced by
+- 2267's stage rule `tax_pence = (net_pence * 2 + 5) / 10` is replaced by
   `v2_stage_invoice_vat_rule`: that, or 0 when there is no VAT number.
 - `app.v2_job_vat_mode(tenant, job, no_vat)` (not a definer; owned by
   jobguard_migration, granted to nobody): refuses `JOB_VAT_MODE_CHANGED` when the
@@ -20,12 +20,12 @@ Q133 checklist row: its VAT number is NULL.
   0). Its callers hold the job's issue lock (130).
 - `app.v2_invoice_no_vat(tenant, job, command)` (definer, granted to nobody): the
   final invoice issue's mode from its checklist, checked against the job.
-- Trigger `v2_stage_invoice_vat_mode` (after 2242's `v2_stage_invoice_issue_guard`
+- Trigger `v2_stage_invoice_vat_mode` (after 2267's `v2_stage_invoice_issue_guard`
   by name, same lock 130) checks a new stage or deposit invoice's mode.
-- `app.v2_vat_gate_hold` (2235) is redefined: the checklist must exist, and the
+- `app.v2_vat_gate_hold` (2253) is redefined: the checklist must exist, and the
   firm's latest registration must still match it (registered with that number,
   or not registered when the checklist has none).
-- `app.v2_final_deduction_text` (2248) is redefined: a no-VAT stage invoice
+- `app.v2_final_deduction_text` (2268) is redefined: a no-VAT stage invoice
   prints its net only, and with no VAT anywhere the "Now due" lines print no VAT
   figure.
 - The V2 copy of `app.issue_lock_bound_customer_invoice` gets two substitutions:

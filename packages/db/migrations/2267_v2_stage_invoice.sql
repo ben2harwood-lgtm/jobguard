@@ -7,7 +7,7 @@
 --
 -- No double VAT: when the final invoice is issued, every issued stage invoice of the job is written beside it in
 -- app.v2_final_invoice_deduction, with its number, net and VAT copied from the stage invoice row (never recomputed),
--- in the same transaction (one added line in 2222's V2 issue routine, after 2235's). Main's customer_invoice keeps its
+-- in the same transaction (one added line in 2222's V2 issue routine, after 2253's). Main's customer_invoice keeps its
 -- full figures; V2's money view, balance due and the accounts export read net and VAT due as full less deductions.
 -- A stage invoice can't be issued once the job has a final invoice, and an issued draft can't be withdrawn. Credit
 -- notes aren't reachable on V2 (Q133), so a stage invoice is never credited and never drops out after issue.
@@ -19,7 +19,7 @@ DECLARE
   anchor constant text := E' result:=jsonb_build_object(''invoiceId'',invoice_id,''invoiceNumber'',number,';
   deduction_line constant text := E' PERFORM app.v2_record_final_deductions(p_tenant,p_job,invoice_id,p_kind);\n';
 BEGIN
-  -- Only the V2 bootstrap's administrator pass applies it, as 2235.
+  -- Only the V2 bootstrap's administrator pass applies it, as 2253.
   IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
     SELECT FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'
   ) OR to_regclass('app.v2_invoice_number_run') IS NULL OR to_regclass('app.v2_stage_invoice_draft') IS NULL
@@ -268,12 +268,12 @@ BEGIN
   ALTER FUNCTION app.v2_record_final_deductions(uuid, uuid, uuid, text) OWNER TO jobguard_migration;
   REVOKE ALL ON FUNCTION app.v2_record_final_deductions(uuid, uuid, uuid, text) FROM PUBLIC;
 
-  -- The final invoice records its deductions in its own transaction: 2235's V2 body with one added line.
+  -- The final invoice records its deductions in its own transaction: 2253's V2 body with one added line.
   SELECT pg_get_functiondef('app.issue_lock_bound_customer_invoice(uuid,uuid,uuid,uuid,uuid,text,text,date,text)'::regprocedure)
     INTO body;
-  IF position(deduction_line IN body) = 0 THEN -- already added: running 2242 twice changes nothing
+  IF position(deduction_line IN body) = 0 THEN -- already added: running 2267 twice changes nothing
     IF array_length(string_to_array(body, anchor), 1) <> 2 THEN
-      RAISE EXCEPTION '2242: the result line must appear exactly once in the V2 final invoice routine';
+      RAISE EXCEPTION '2267: the result line must appear exactly once in the V2 final invoice routine';
     END IF;
     EXECUTE replace(body, anchor, deduction_line || anchor);
   END IF;

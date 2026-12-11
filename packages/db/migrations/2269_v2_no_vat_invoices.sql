@@ -19,7 +19,7 @@ DECLARE
   vat_to constant text := E'CASE WHEN tax=0 AND app.v2_invoice_no_vat(p_tenant,p_job,p_command) THEN '''' ELSE ''VAT GBP: ''||to_char(tax::numeric/100,''FM999999999990.00'')||chr(10) END||';
   rule_name text;
 BEGIN
-  -- Only the V2 bootstrap's administrator pass applies it, after 2248.
+  -- Only the V2 bootstrap's administrator pass applies it, after 2268.
   IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
     SELECT FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'
   ) OR to_regprocedure('app.v2_final_deduction_text(uuid,uuid,text,bigint,bigint)') IS NULL
@@ -31,7 +31,7 @@ BEGIN
   -- The checklist and the stage invoice keep NULL for "no VAT number" (the GB format check still applies to a number).
   ALTER TABLE app.v2_invoice_vat_checklist ALTER COLUMN vat_number DROP NOT NULL;
   ALTER TABLE app.v2_stage_invoice ALTER COLUMN vat_number DROP NOT NULL;
-  -- 2242's rule "VAT is net / 5, half up" becomes: that, or 0 when there is no VAT number. Nothing else changes.
+  -- 2267's rule "VAT is net / 5, half up" becomes: that, or 0 when there is no VAT number. Nothing else changes.
   FOR rule_name IN SELECT c.conname FROM pg_constraint c WHERE c.conrelid = 'app.v2_stage_invoice'::regclass
       AND c.contype = 'c' AND pg_get_constraintdef(c.oid) = 'CHECK ((tax_pence = (((net_pence * 2) + 5) / 10)))' LOOP
     EXECUTE format('ALTER TABLE app.v2_stage_invoice DROP CONSTRAINT %I', rule_name);
@@ -44,7 +44,7 @@ BEGIN
   -- One VAT mode per job. Called with the job's issue lock (130) held, by the stage invoice trigger below and by the
   -- final invoice routine. Stage invoices carry their mode (a VAT number or none); a final or supplementary invoice of
   -- 3p or more with VAT 0 was issued without VAT (VAT on 3p or more is never 0).
-  -- Not a definer: it runs as its callers (2250's definers and the issue routine, all owned by jobguard_migration),
+  -- Not a definer: it runs as its callers (2269's definers and the issue routine, all owned by jobguard_migration),
   -- with the bound tenant's rows those callers already see.
   CREATE OR REPLACE FUNCTION app.v2_job_vat_mode(t uuid, p_job uuid, p_no_vat boolean) RETURNS void
   LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $fn$
@@ -61,7 +61,7 @@ BEGIN
   REVOKE ALL ON FUNCTION app.v2_job_vat_mode(uuid, uuid, boolean) FROM PUBLIC;
 
   -- Is this final invoice issue net only? Its checklist (Q133, written before the issue for this command and job by
-  -- the bound firm) has no VAT number. No checklist: false here, and 2235's hold refuses the issue (gate required).
+  -- the bound firm) has no VAT number. No checklist: false here, and 2253's hold refuses the issue (gate required).
   -- The answer is checked against the job's other invoices on every call.
   CREATE OR REPLACE FUNCTION app.v2_invoice_no_vat(t uuid, p_job uuid, p_command uuid) RETURNS boolean
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
@@ -83,7 +83,7 @@ BEGIN
   ALTER FUNCTION app.v2_invoice_no_vat(uuid, uuid, uuid) OWNER TO jobguard_migration;
   REVOKE ALL ON FUNCTION app.v2_invoice_no_vat(uuid, uuid, uuid) FROM PUBLIC;
 
-  -- A stage or deposit invoice: after 2242's issue guard (same table, earlier trigger name, takes lock 130).
+  -- A stage or deposit invoice: after 2267's issue guard (same table, earlier trigger name, takes lock 130).
   CREATE OR REPLACE FUNCTION app.v2_stage_invoice_vat_mode() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
   BEGIN
@@ -98,7 +98,7 @@ BEGIN
   CREATE TRIGGER v2_stage_invoice_vat_mode BEFORE INSERT ON app.v2_stage_invoice
     FOR EACH ROW EXECUTE FUNCTION app.v2_stage_invoice_vat_mode();
 
-  -- 2235's in-transaction gate, now for both modes: the issue command's checklist must exist, and the firm's latest
+  -- 2253's in-transaction gate, now for both modes: the issue command's checklist must exist, and the firm's latest
   -- registration must still be what the checklist was given (registered with that number, or not registered).
   CREATE OR REPLACE FUNCTION app.v2_vat_gate_hold(t uuid, p_job uuid, p_command uuid) RETURNS void
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
@@ -121,12 +121,21 @@ BEGIN
     IF NOT FOUND OR now_registered IS DISTINCT FROM (given IS NOT NULL) OR now_number IS DISTINCT FROM given THEN
       RAISE EXCEPTION 'VAT_REGISTRATION_CHANGED' USING ERRCODE = '55000';
     END IF;
+    -- 2253's check, kept in both modes: the job's saved customer and paying party, as they are now in this issuing
+    -- transaction, must both be a person (CIS and the reverse charge are out of scope whether or not the firm charges VAT).
+    IF NOT EXISTS (SELECT FROM app.job_party_current pc
+        JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id)
+        JOIN app.customer_revision c ON (c.tenant_id, c.id) = (b.tenant_id, b.customer_revision_id)
+        JOIN app.customer_revision p ON (p.tenant_id, p.id) = (b.tenant_id, b.paying_party_revision_id)
+      WHERE (pc.tenant_id, pc.job_id) = (t, p_job) AND c.payload->>'type' = 'person' AND p.payload->>'type' = 'person') THEN
+      RAISE EXCEPTION 'VAT_BUSINESS_CUSTOMER' USING ERRCODE = '55000';
+    END IF;
   END
   $fn$;
   ALTER FUNCTION app.v2_vat_gate_hold(uuid, uuid, uuid) OWNER TO jobguard_migration;
   REVOKE ALL ON FUNCTION app.v2_vat_gate_hold(uuid, uuid, uuid) FROM PUBLIC;
 
-  -- 2248's deduction lines: a stage invoice with no VAT number prints its net only, and with no VAT anywhere the
+  -- 2268's deduction lines: a stage invoice with no VAT number prints its net only, and with no VAT anywhere the
   -- "now due" lines print no VAT figure.
   CREATE OR REPLACE FUNCTION app.v2_final_deduction_text(t uuid, p_job uuid, p_kind text, p_net bigint, p_tax bigint)
   RETURNS text
@@ -164,15 +173,15 @@ BEGIN
   ALTER FUNCTION app.v2_final_deduction_text(uuid, uuid, text, bigint, bigint) OWNER TO jobguard_migration;
   REVOKE ALL ON FUNCTION app.v2_final_deduction_text(uuid, uuid, text, bigint, bigint) FROM PUBLIC;
 
-  -- The final invoice: 2248's V2 body with the no-VAT line after the total check and the VAT line made conditional.
+  -- The final invoice: 2268's V2 body with the no-VAT line after the total check and the VAT line made conditional.
   SELECT pg_get_functiondef('app.issue_lock_bound_customer_invoice(uuid,uuid,uuid,uuid,uuid,text,text,date,text)'::regprocedure)
     INTO body;
-  IF position(no_vat_line IN body) = 0 THEN -- already switched: running 2250 twice changes nothing
+  IF position(no_vat_line IN body) = 0 THEN -- already switched: running 2269 twice changes nothing
     IF array_length(string_to_array(body, total_anchor), 1) <> 2 THEN
-      RAISE EXCEPTION '2250: main''s total check must appear exactly once in the V2 final invoice routine';
+      RAISE EXCEPTION '2269: main''s total check must appear exactly once in the V2 final invoice routine';
     END IF;
     IF array_length(string_to_array(body, vat_from), 1) <> 2 THEN
-      RAISE EXCEPTION '2250: the VAT line must appear exactly once in the V2 final invoice routine';
+      RAISE EXCEPTION '2269: the VAT line must appear exactly once in the V2 final invoice routine';
     END IF;
     EXECUTE replace(replace(body, total_anchor, total_anchor || no_vat_line), vat_from, vat_to);
   END IF;

@@ -61,6 +61,13 @@ const stageColumns = `s.id, s.job_id AS "jobId", s.quote_revision_id AS "quoteRe
   coalesce((SELECT sum(p.amount_pence) FROM app.v2_stage_invoice_payment p WHERE (p.tenant_id, p.stage_invoice_id) = (s.tenant_id, s.id)
     AND NOT EXISTS (SELECT FROM app.v2_stage_invoice_payment_reversal r WHERE (r.tenant_id, r.payment_id) = (p.tenant_id, p.id))), 0)::text AS "paidPence"`;
 
+/** What a stage issue's VAT answers are bound to (2252's issue_digest): everything in the command but the answers. */
+function stageIssue(command: { version: string; commandId: string; quoteRevisionId: string; stageIndex: number; draftNo: number;
+  issuedOn: string }) {
+  return { version: command.version, commandId: command.commandId, quoteRevisionId: command.quoteRevisionId,
+    stageIndex: command.stageIndex, draftNo: command.draftNo, issuedOn: command.issuedOn };
+}
+
 function publicStage(row: StageRow) {
   const total = BigInt(row.totalPence), paid = BigInt(row.paidPence);
   return { id: row.id, number: row.invoiceNumber, issuedOn: row.issuedOn, quoteRevisionId: row.quoteRevisionId,
@@ -100,7 +107,7 @@ export class StageInvoiceRepository {
         if (prior.requestDigest !== requestDigest) throw new StageInvoiceError("STAGE_INVOICE_COMMAND_CONFLICT");
         // Same command, same answers: the issued invoice comes back unchanged.
         await this.vat.gateIn(database, editor, context.tenantId, jobId, command.commandId, standardAccount, command.checklist,
-          `SELECT 1 FROM app.v2_stage_invoice WHERE tenant_id = $1 AND command_id = $2`);
+          `SELECT 1 FROM app.v2_stage_invoice WHERE tenant_id = $1 AND command_id = $2`, stageIssue(command));
         return { invoice: publicStage(prior), ...await this.view(client, context.tenantId, jobId) };
       }
       const { rows: [draft] } = await client.query<{ amount: string; withdrawn: boolean; issued: boolean }>(`
@@ -118,7 +125,7 @@ export class StageInvoiceRepository {
       // final invoice and a number-run setting (the job's issue lock, then the run, then the audit head): no deadlock.
       const { vatNumber, registrationRevision, auditEvent } = await this.vat.gateIn(database, editor, context.tenantId, jobId,
         command.commandId, standardAccount, command.checklist, `SELECT 1 FROM app.v2_stage_invoice WHERE tenant_id = $1 AND command_id = $2`,
-        { deferAudit: true });
+        stageIssue(command), { deferAudit: true });
       const net = BigInt(draft.amount), tax = stageTax(net, vatNumber), id = randomUUID();
       const inserted = await client.query<{ id: string }>(`
         INSERT INTO app.v2_stage_invoice (tenant_id, firm_key, id, job_id, quote_revision_id, stage_index, draft_no, command_id,
@@ -247,7 +254,7 @@ function mapIssueError(error: { message?: string; code?: string }): never {
   for (const code of ["STAGE_INVOICE_AFTER_FINAL", "STAGE_DRAFT_NOT_LIVE", "INVOICE_NUMBER_RUN_REQUIRED"] as const) {
     if (error?.message === code) throw new StageInvoiceError(code);
   }
-  // Q152 (2250): the job already has invoices issued under the other VAT registration; one job never mixes them.
+  // Q152 (2269): the job already has invoices issued under the other VAT registration; one job never mixes them.
   if (error?.message === "JOB_VAT_MODE_CHANGED") throw new VatGateError("JOB_VAT_MODE_CHANGED", V2_VAT_REFUSALS.JOB_VAT_MODE_CHANGED);
   if (error?.code === "23505") throw new StageInvoiceError("STAGE_DRAFT_ALREADY_ISSUED");
   throw error;

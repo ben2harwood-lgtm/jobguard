@@ -5,6 +5,7 @@ import { V2_VAT_REFUSALS, v2VatChecklistV1 } from "@jobguard/core";
 import { z } from "zod";
 import { FinalAccountApplication } from "../final-account.application.js";
 import { FinalAccountLockApplication } from "../final-account-lock.application.js";
+import { lockBoundInvoiceCommandV1 } from "../final-account-lock.contracts.js";
 import { FinalCheckApplication } from "../final-check.application.js";
 import { PracticeAccess } from "../practice-access.js";
 import { ProofApplication } from "../proof/proof.application.js";
@@ -13,8 +14,9 @@ const localV2 = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGU
 
 export class V2CloseOutError extends Error {
   constructor(readonly code: "WORK_PLAN_EDITOR_REQUIRED" | "CLOSE_OUT_COMMAND_INVALID" | "VAT_CHECKLIST_REQUIRED" |
-    "INVOICE_NUMBER_RUN_REQUIRED" | "VAT_REGISTRATION_CHANGED" | "V2_FINAL_DEDUCTIONS_PDF_PENDING" | "JOB_VAT_MODE_CHANGED" |
-    "STAGE_INVOICES_EXCEED_FINAL", readonly reason?: string) { super(code); }
+    "INVOICE_NUMBER_RUN_REQUIRED" | "VAT_REGISTRATION_CHANGED" | "VAT_BUSINESS_CUSTOMER" | "INVOICE_NUMBER_RUN_EXHAUSTED" |
+    "SUPPLEMENTARY_INVOICE_NOT_SUPPORTED" | "V2_FINAL_DEDUCTIONS_PDF_PENDING" | "JOB_VAT_MODE_CHANGED" | "STAGE_INVOICES_EXCEED_FINAL",
+    readonly reason?: string) { super(code); }
 }
 
 /**
@@ -93,23 +95,35 @@ export class V2CloseOutApplication {
   private async issueWithVatGate(jobId: string, raw: unknown) {
     const parsed = v2InvoiceIssueV1.safeParse(raw);
     if (!parsed.success) throw new V2CloseOutError("CLOSE_OUT_COMMAND_INVALID");
-    const { issue, checklist } = parsed.data;
+    const { checklist } = parsed.data;
+    // Codex round 3: the whole issue command is checked before anything is written, so a bad recipient or date never
+    // leaves a committed checklist behind.
+    const strict = lockBoundInvoiceCommandV1.safeParse(parsed.data.issue);
+    if (!strict.success) throw new V2CloseOutError("CLOSE_OUT_COMMAND_INVALID");
+    const issue = strict.data;
+    // The run numbers every V2 invoice as a final one (2253); a supplementary invoice waits until it has its own kind.
+    if (issue.invoiceKind !== "final") throw new V2CloseOutError("SUPPLEMENTARY_INVOICE_NOT_SUPPORTED",
+      "JobGuard can't issue a supplementary invoice through the VAT check yet. Your draft is kept.");
     const { context } = await this.access.job(jobId);
-    const gate = await this.vat.check(context, this.sessionId!, jobId, issue.commandId, issue.finalAccountRevisionId, checklist);
-    // Q150: the number comes from the firm's own run (2235); with no run set, the builder is asked to set one first.
+    const gate = await this.vat.check(context, this.sessionId!, jobId, issue.commandId, issue.finalAccountRevisionId, checklist, issue);
+    // Q150: the number comes from the firm's own run (2253); with no run set, the builder is asked to set one first.
     // Q152: no VAT number on the checklist (the builder isn't VAT-registered) means the invoice is net only, and the
     // money cross-check expects VAT 0. A replay returns the checklist's own number, so it stays in the same mode.
-    return this.lock.issueInvoice(jobId, issue, { noVat: gate.vatNumber === null }).catch((error: { message?: string }) => {
+    return this.lock.issueInvoice(jobId, parsed.data.issue, { noVat: gate.vatNumber === null }).catch((error: { message?: string }) => {
       if (error?.message === "INVOICE_NUMBER_RUN_REQUIRED") throw new V2CloseOutError("INVOICE_NUMBER_RUN_REQUIRED");
-      // 2235's hold: the VAT registration changed between the checklist and the issue, so nothing was issued.
+      if (error?.message === "INVOICE_NUMBER_RUN_EXHAUSTED") throw new V2CloseOutError("INVOICE_NUMBER_RUN_EXHAUSTED",
+        "Your invoice numbers have reached 999999999, the last one JobGuard can issue. Nothing was issued.");
+      // 2253's hold: the job's customer or paying party is no longer a person, so nothing was issued.
+      if (error?.message === "VAT_BUSINESS_CUSTOMER") throw new V2CloseOutError("VAT_BUSINESS_CUSTOMER", V2_VAT_REFUSALS.VAT_BUSINESS_CUSTOMER);
+      // 2253's hold: the VAT registration changed between the checklist and the issue, so nothing was issued.
       if (error?.message === "VAT_REGISTRATION_CHANGED") throw new V2CloseOutError("VAT_REGISTRATION_CHANGED",
         "Your VAT registration changed while this invoice was being issued. Nothing was issued. Check the details and try again.");
-      // Q152 (2250): the job's stage invoices were issued under the other VAT registration; one job never mixes them.
+      // Q152 (2269): the job's stage invoices were issued under the other VAT registration; one job never mixes them.
       if (error?.message === "JOB_VAT_MODE_CHANGED") throw new V2CloseOutError("JOB_VAT_MODE_CHANGED", V2_VAT_REFUSALS.JOB_VAT_MODE_CHANGED);
-      // Q149 hold (2242): stage invoices already charged part of the VAT, and the final invoice's paper can't show it yet.
+      // Q149 hold (2267): stage invoices already charged part of the VAT, and the final invoice's paper can't show it yet.
       if (error?.message === "V2_FINAL_DEDUCTIONS_PDF_PENDING") throw new V2CloseOutError("V2_FINAL_DEDUCTIONS_PDF_PENDING",
         "This job has stage invoices. The final invoice can't be issued yet because it doesn't take them off yet. Nothing was issued.");
-      // IN-02 (2248): the stage invoices already charged more net or VAT than this final invoice's full amount.
+      // IN-02 (2268): the stage invoices already charged more net or VAT than this final invoice's full amount.
       if (error?.message === "STAGE_INVOICES_EXCEED_FINAL") throw new V2CloseOutError("STAGE_INVOICES_EXCEED_FINAL",
         "The stage invoices already charged more than this final invoice comes to. Nothing was issued. Credit the stage invoice that is too much, then issue the final invoice.");
       throw error;

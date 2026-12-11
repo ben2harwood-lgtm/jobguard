@@ -2,8 +2,8 @@
 -- V2 copy of app.issue_lock_bound_customer_invoice from its artifact text. After its full Net/VAT/Total lines, one added
 -- call prints each issued stage invoice of the job (number, net and VAT copied from the stage invoice row, never
 -- recomputed) and the net, VAT and total now due. The same rows are recorded in app.v2_final_invoice_deduction by
--- 2242's line, in the same transaction and under the same job lock, so the paper and the record can't differ.
--- This lifts 2242's V2_FINAL_DEDUCTIONS_PDF_PENDING hold. Main's PDF code and main's tables are unchanged; on main's
+-- 2267's line, in the same transaction and under the same job lock, so the paper and the record can't differ.
+-- This lifts 2267's V2_FINAL_DEDUCTIONS_PDF_PENDING hold. Main's PDF code and main's tables are unchanged; on main's
 -- databases nothing happens.
 BEGIN;
 
@@ -13,7 +13,7 @@ DECLARE
   anchor constant text := E'''Total GBP: ''||to_char(gross::numeric/100,''FM999999999990.00'')||chr(10)||';
   pdf_line constant text := E'\n  app.v2_final_deduction_text(p_tenant,p_job,p_kind,net,tax)||';
 BEGIN
-  -- Only the V2 bootstrap's administrator pass applies it, after 2242.
+  -- Only the V2 bootstrap's administrator pass applies it, after 2267.
   IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
     SELECT FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'
   ) OR to_regclass('app.v2_final_invoice_deduction') IS NULL
@@ -22,7 +22,7 @@ BEGIN
   END IF;
   SET LOCAL ROLE jobguard_migration;
 
-  -- The deduction lines for the final invoice's paper. Under the job's stage invoice lock (2242's issue guard takes the
+  -- The deduction lines for the final invoice's paper. Under the job's stage invoice lock (2267's issue guard takes the
   -- same key), so no stage invoice can be issued between the paper and the record; once the final invoice commits, the
   -- guard refuses any later stage invoice. Stage invoices that would take more than the final invoice's full net or
   -- VAT are refused, never printed as a negative amount due.
@@ -60,7 +60,7 @@ BEGIN
   ALTER FUNCTION app.v2_final_deduction_text(uuid, uuid, text, bigint, bigint) OWNER TO jobguard_migration;
   REVOKE ALL ON FUNCTION app.v2_final_deduction_text(uuid, uuid, text, bigint, bigint) FROM PUBLIC;
 
-  -- 2242's recorder without its hold: the same stage invoices the paper printed, copied beside the final invoice.
+  -- 2267's recorder without its hold: the same stage invoices the paper printed, copied beside the final invoice.
   CREATE OR REPLACE FUNCTION app.v2_record_final_deductions(t uuid, p_job uuid, p_invoice uuid, p_kind text) RETURNS void
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
   DECLARE firm text := app.current_firm_profile_key();
@@ -78,12 +78,12 @@ BEGIN
   ALTER FUNCTION app.v2_record_final_deductions(uuid, uuid, uuid, text) OWNER TO jobguard_migration;
   REVOKE ALL ON FUNCTION app.v2_record_final_deductions(uuid, uuid, uuid, text) FROM PUBLIC;
 
-  -- The paper: 2242's V2 body with one added line after the full Total.
+  -- The paper: 2267's V2 body with one added line after the full Total.
   SELECT pg_get_functiondef('app.issue_lock_bound_customer_invoice(uuid,uuid,uuid,uuid,uuid,text,text,date,text)'::regprocedure)
     INTO body;
-  IF position(pdf_line IN body) = 0 THEN -- already added: running 2248 twice changes nothing
+  IF position(pdf_line IN body) = 0 THEN -- already added: running 2268 twice changes nothing
     IF array_length(string_to_array(body, anchor), 1) <> 2 THEN
-      RAISE EXCEPTION '2248: the Total line must appear exactly once in the V2 final invoice routine';
+      RAISE EXCEPTION '2268: the Total line must appear exactly once in the V2 final invoice routine';
     END IF;
     EXECUTE replace(body, anchor, anchor || pdf_line);
   END IF;

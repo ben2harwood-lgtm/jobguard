@@ -51,31 +51,31 @@ export function closeOutStatement(name, pair, count = 1) {
     expectedCloseOutBody(name, pair, count) + tail };
 }
 
-/** Q150 (2235): the one other change the V2 final invoice routine carries. Main's two DEMO-CUST sequence lines become
+/** Q150 (2253): the one other change the V2 final invoice routine carries. Main's two DEMO-CUST sequence lines become
  * the firm's own invoice number run; nothing else in the body differs from 2222's. */
 export const invoiceNumberRun = { name: "app.issue_lock_bound_customer_invoice",
   from: "INSERT INTO app.customer_invoice_sequence(id,tenant_id,next_number) VALUES(gen_random_uuid(),p_tenant,2) ON CONFLICT(tenant_id) DO UPDATE SET next_number=app.customer_invoice_sequence.next_number+1 RETURNING next_number-1 INTO n;\n number:='DEMO-CUST-'||lpad(n::text,6,'0');",
   to: "PERFORM app.v2_vat_gate_hold(p_tenant,p_job,p_command); number:=app.v2_allocate_invoice_number(p_tenant,'final',invoice_id);" };
 
-/** Q150 (2235): main's older practice invoice issue gets one added line on V2, a refusal straight after its tenant
+/** Q150 (2253): main's older practice invoice issue gets one added line on V2, a refusal straight after its tenant
  * check, so no V2 invoice skips the VAT gate or takes a DEMO-CUST number. */
 export const practiceInvoiceRefusal = { name: "app.issue_practice_customer_invoice",
   anchor: "THEN RAISE EXCEPTION 'tenant context mismatch' USING ERRCODE='42501'; END IF;",
   line: "\n IF current_database()='jobguard_v2_local' THEN RAISE EXCEPTION 'V2_INVOICE_GATE_REQUIRED' USING ERRCODE='42501'; END IF;" };
 
-/** Q149 (2242): the final invoice records its stage invoice deductions in its own transaction, one added line just
+/** Q149 (2267): the final invoice records its stage invoice deductions in its own transaction, one added line just
  * before its result. */
 export const finalDeductions = { name: "app.issue_lock_bound_customer_invoice",
   anchor: " result:=jsonb_build_object('invoiceId',invoice_id,'invoiceNumber',number,",
   line: " PERFORM app.v2_record_final_deductions(p_tenant,p_job,invoice_id,p_kind);\n" };
 
-/** Q149B (2248): the final invoice's paper prints each issued stage invoice and the amount now due, one added line
+/** Q149B (2268): the final invoice's paper prints each issued stage invoice and the amount now due, one added line
  * straight after its full Total. */
 export const finalDeductionsPdf = { name: "app.issue_lock_bound_customer_invoice",
   anchor: "'Total GBP: '||to_char(gross::numeric/100,'FM999999999990.00')||chr(10)||",
   line: "\n  app.v2_final_deduction_text(p_tenant,p_job,p_kind,net,tax)||" };
 
-/** Q152 (2250): a no-VAT final invoice charges net only (one added line straight after main's total check, which still
+/** Q152 (2269): a no-VAT final invoice charges net only (one added line straight after main's total check, which still
  * compares the final account's full figures), and its paper prints no VAT line. */
 export const noVatInvoice = { name: "app.issue_lock_bound_customer_invoice",
   anchor: " IF p_kind='final' AND ROW(net,tax,gross) IS DISTINCT FROM ROW(final_row.net_pence,final_row.tax_pence,final_row.total_pence) THEN RAISE EXCEPTION 'FINAL_ACCOUNT_TOTAL_MISMATCH'; END IF;",
@@ -83,7 +83,7 @@ export const noVatInvoice = { name: "app.issue_lock_bound_customer_invoice",
   vatFrom: "'VAT GBP: '||to_char(tax::numeric/100,'FM999999999990.00')||chr(10)||",
   vatTo: "CASE WHEN tax=0 AND app.v2_invoice_no_vat(p_tenant,p_job,p_command) THEN '' ELSE 'VAT GBP: '||to_char(tax::numeric/100,'FM999999999990.00')||chr(10) END||" };
 
-/** What a V2 body must be once 2235 has run: 2222's body, plus exactly one of the two changes above. */
+/** What a V2 body must be once 2253 has run: 2222's body, plus exactly one of the two changes above. */
 export function expectedV2Body(name, pair) {
   const body = expectedCloseOutBody(name, pair);
   if (name === invoiceNumberRun.name) {
