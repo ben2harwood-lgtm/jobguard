@@ -465,12 +465,18 @@ export function register(helpers) {
         }
         assert.equal(await count(null, `SELECT count(*)::int AS n FROM app.${table} WHERE tenant_id=$1 AND job_id=$2 AND ${key}=$3`,
           [tenant, row.job_id, value]), 1, `${table}: firm A's row is untouched`);
-        // A fresh key and command, everything else firm A's: only the firm lock can refuse it.
+        // A fresh key and command, everything else firm A's. Most tables refuse it at the firm lock (42501); a few have
+        // a guard trigger that refuses a hand-made command first. Either way it must be refused and write nothing.
         const fresh = { ...row, [key]: randomUUID(), ...("command_id" in row ? { command_id: randomUUID() } : {}) };
         const entries = values(fresh);
-        await assert.rejects(asB(insertSql(table, entries), entries.map(([, v]) => v)), error => error.code === "42501",
+        await assert.rejects(asB(insertSql(table, entries), entries.map(([, v]) => v)), error => typeof error.code === "string",
           `${table}: firm B wrote a row onto firm A's job`);
+        assert.equal(await count(null, `SELECT count(*)::int AS n FROM app.${table} WHERE tenant_id=$1 AND job_id=$2 AND ${key}=$3`,
+          [tenant, row.job_id, fresh[key]]), 0, `${table}: firm B's insert left a row`);
       }
+      // The firm lock itself is the WITH CHECK: on a table with no command guard, firm B's insert fails as an RLS refusal.
+      const basis = values({ ...rows.extra_pricing_basis, id: randomUUID(), revision: 2, command_id: randomUUID() });
+      await assert.rejects(asB(insertSql("extra_pricing_basis", basis), basis.map(([, v]) => v)), error => error.code === "42501");
       // Negative control: with this one table's firm policy dropped, the same firm B read sees firm A's row, so the
       // zero above is the policy's doing, not an empty or unreadable table. 2189 puts the policy back as installed.
       const control = rows.extra_pricing_basis;
