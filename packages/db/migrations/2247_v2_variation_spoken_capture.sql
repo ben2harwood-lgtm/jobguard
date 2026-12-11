@@ -130,6 +130,57 @@ BEGIN
       OR ((EXISTS (SELECT FROM app.job_record_proposal p WHERE (p.tenant_id, p.source_id) = (capture_source.tenant_id, capture_source.id))
           OR EXISTS (SELECT FROM app.v2_variation_capture c WHERE (c.tenant_id, c.source_id) = (capture_source.tenant_id, capture_source.id)))
         AND NOT app.v2_capture_source_hidden_claim(tenant_id, id)));
+
+  -- DF-12 (2238) keeps and erases a job's saved words by following its quote proposals. An extra's said words are
+  -- that job's saved words too, so the erase check and the "quoted by another job" check also follow the link.
+  -- Both bodies are 2238's, with only the link added.
+  CREATE OR REPLACE FUNCTION app.v2_saved_words_source_shared(t uuid, s uuid, j uuid)
+  RETURNS boolean
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ BEGIN RETURN (EXISTS (SELECT 1 FROM app.job_record_proposal p
+    WHERE p.tenant_id = t AND p.source_id = s AND p.job_id <> j)
+    OR EXISTS (SELECT 1 FROM app.v2_variation_capture c
+    WHERE c.tenant_id = t AND c.source_id = s AND c.job_id <> j)); END $fn$;
+  REVOKE ALL ON FUNCTION app.v2_saved_words_source_shared(uuid, uuid, uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_saved_words_source_shared(uuid, uuid, uuid) TO jobguard_runtime;
+  CREATE OR REPLACE FUNCTION app.v2_saved_words_erasure_check()
+  RETURNS trigger
+  LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp
+  AS $fn$
+  DECLARE
+    terms record;
+    until date;
+  BEGIN
+    -- The same lock the deed answer takes, so the form can't change under this check.
+    PERFORM pg_advisory_xact_lock(hashtextextended(NEW.tenant_id::text || ':keeping:' || NEW.job_id::text, 2215));
+    IF NOT EXISTS (SELECT FROM app.job_record_proposal p
+        WHERE (p.tenant_id, p.job_id, p.source_id) = (NEW.tenant_id, NEW.job_id, NEW.source_id))
+      AND NOT EXISTS (SELECT FROM app.v2_variation_capture c
+        WHERE (c.tenant_id, c.job_id, c.source_id) = (NEW.tenant_id, NEW.job_id, NEW.source_id)) THEN
+      RAISE EXCEPTION 'KEEPING_SOURCE_NOT_ON_JOB' USING ERRCODE = '22023';
+    END IF;
+    -- A source another job (of this firm or any other) also quotes from is kept until that job's records go too.
+    IF app.v2_saved_words_source_shared(NEW.tenant_id, NEW.source_id, NEW.job_id) THEN
+      RAISE EXCEPTION 'KEEPING_SOURCE_SHARED' USING ERRCODE = '22023';
+    END IF;
+    SELECT * INTO terms FROM app.v2_job_keeping_terms(NEW.tenant_id, NEW.job_id);
+    IF terms.ended_at IS NULL THEN
+      RAISE EXCEPTION 'KEEPING_JOB_NOT_ENDED' USING ERRCODE = '22023';
+    END IF;
+    -- The server's own time, in London, so a backdated fact can't shorten the keep period.
+    until := ((terms.ended_at AT TIME ZONE 'Europe/London')::date
+      + make_interval(years => CASE terms.contract_form WHEN 'deed' THEN 12 ELSE 6 END))::date;
+    IF (clock_timestamp() AT TIME ZONE 'Europe/London')::date < until THEN
+      RAISE EXCEPTION 'KEEPING_PERIOD_NOT_OVER' USING ERRCODE = '22023';
+    END IF;
+    NEW.job_ended_at := terms.ended_at;
+    NEW.contract_form := terms.contract_form;
+    NEW.keep_until := until;
+    NEW.erased_at := clock_timestamp();
+    RETURN NEW;
+  END
+  $fn$;
+  REVOKE ALL ON FUNCTION app.v2_saved_words_erasure_check() FROM PUBLIC;
 END
 $v2$;
 COMMIT;

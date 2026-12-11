@@ -13539,3 +13539,37 @@ test("Q144 the link is firm-locked and insert-only; a source has one owner; the 
   await withTenant(runtime, x.context, async db =>
     assert.equal((await db.$client.query("SELECT content_text FROM app.capture_source WHERE id = $1", [link.source_id])).rows[0].content_text, q144Words));
 });
+
+test("Q144 with DF-12: an extra's said words count as the job's saved words, are exported, and are erased once the keep period is over", async () => {
+  const x = await q144Extra();
+  const { id } = await x.propose({ spoken: { text: q144Words, acquisition: q144Acquisition() } });
+  const { rows: [link] } = await admin.query("SELECT source_id FROM app.v2_variation_capture WHERE variation_id = $1", [id]);
+  const { dataKeeping } = createWorkspaceApplication({ pool: runtime, sessionId: x.sessionId });
+  const quoteSources = (await admin.query("SELECT count(DISTINCT source_id)::int AS n FROM app.job_record_proposal WHERE job_id = $1",
+    [x.jobId])).rows[0].n;
+  assert.equal((await dataKeeping.status(x.jobId)).savedWords.sources, quoteSources + 1, "the extra's words are counted");
+  const exported = await dataKeeping.exportJob(x.jobId);
+  const word = exported.savedWords.find(item => item.sourceId === link.source_id);
+  assert.equal(word?.text, q144Words);
+  assert.equal(word?.kind, "browser_local_transcript");
+  // Not before the period is over; then erased with the job's other saved words.
+  await plantWorkEvent(x.jobId, "finished_on_site");
+  await assert.rejects(dataKeeping.command(x.jobId, df12Command("erase_saved_words")), { code: "KEEPING_PERIOD_NOT_OVER" });
+  await df12Backdate(x.jobId, "6 years 2 days");
+  const erased = await dataKeeping.command(x.jobId, df12Command("erase_saved_words"));
+  assert.equal(erased.erased, quoteSources + 1);
+  const { rows: [blank] } = await admin.query("SELECT content_text, octet_length(content_bytes) AS bytes, sha256 FROM app.capture_source WHERE id = $1",
+    [link.source_id]);
+  assert.deepEqual({ text: blank.content_text, bytes: blank.bytes }, { text: "", bytes: 0 });
+  assert.equal(blank.sha256, createHash("sha256").update(q144Words, "utf8").digest("hex"), "the hash stays as the record");
+  assert.equal((await x.variation.get(x.jobId)).variations.find(item => item.id === id).saidText, undefined, "erased words are not shown");
+  assert.equal((await admin.query("SELECT 1 FROM app.v2_variation_capture WHERE variation_id = $1", [id])).rowCount, 1, "the link stays");
+  // The erase check takes an extra's source only for its own job.
+  const other = await q144Extra();
+  const { id: otherId } = await other.propose({ spoken: { text: q144Words, acquisition: q144Acquisition() } });
+  const { rows: [otherLink] } = await admin.query("SELECT source_id FROM app.v2_variation_capture WHERE variation_id = $1", [otherId]);
+  await assert.rejects(admin.query(`INSERT INTO app.v2_saved_words_erasure (tenant_id, job_id, source_id, command_id, request_digest,
+    actor_membership_id, job_ended_at, contract_form, keep_until)
+    SELECT tenant_id, id, $2, $3, repeat('a', 64), $3, 'epoch', 'simple', 'epoch' FROM app.job WHERE id = $1`,
+    [x.jobId, otherLink.source_id, randomUUID()]), /KEEPING_SOURCE_NOT_ON_JOB/u);
+});

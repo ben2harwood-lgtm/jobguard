@@ -28,7 +28,8 @@
         "apps/web/app/ui/job-variations-said.test.ts",
         "tools/v2/bootstrap.mjs",
         "tools/v2/seed.integration.test.mjs",
-        "tools/v2/firm-lock/FL-Q144.checks.mjs"
+        "tools/v2/firm-lock/FL-Q144.checks.mjs",
+        "packages/db/src/v2-data-keeping-repository.ts"
       ]
     }
   }
