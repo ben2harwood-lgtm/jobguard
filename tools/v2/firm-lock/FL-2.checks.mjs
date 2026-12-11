@@ -454,10 +454,34 @@ export function register(helpers) {
             `${table}: ${name} reads a row of firm A's job`);
         }
       }
-      // The same policy is the WITH CHECK: firm B can't write a row onto firm A's job.
-      const entries = values({ ...rows.extra_pricing_basis, id: randomUUID(), revision: 2, command_id: randomUUID() });
-      await assert.rejects(withTenant(runtime, context.firmB, db => db.$client.query(insertSql("extra_pricing_basis", entries),
-        entries.map(([, value]) => value))), error => error.code === "42501");
+      // FL-02 (planner): firm B can't write either. On every table, its update and delete touch nothing of firm A's (or
+      // are refused outright), and an insert binding firm A's job and ids is refused by the policy's WITH CHECK.
+      const asB = (sql, args) => withTenant(runtime, context.firmB, db => db.$client.query(sql, args));
+      for (const [table, row] of Object.entries(rows)) {
+        const [key, value] = keyOf(table, row);
+        for (const sql of [`UPDATE app.${table} SET job_id = job_id WHERE job_id = $1`, `DELETE FROM app.${table} WHERE job_id = $1`]) {
+          const outcome = await asB(sql, [row.job_id]).then(result => result.rowCount, error => error.code);
+          assert.ok(outcome === 0 || outcome === "42501", `${table}: firm B's "${sql.split(" ")[0]}" reached firm A's row (${outcome})`);
+        }
+        assert.equal(await count(null, `SELECT count(*)::int AS n FROM app.${table} WHERE tenant_id=$1 AND job_id=$2 AND ${key}=$3`,
+          [tenant, row.job_id, value]), 1, `${table}: firm A's row is untouched`);
+        // A fresh key and command, everything else firm A's: only the firm lock can refuse it.
+        const fresh = { ...row, [key]: randomUUID(), ...("command_id" in row ? { command_id: randomUUID() } : {}) };
+        const entries = values(fresh);
+        await assert.rejects(asB(insertSql(table, entries), entries.map(([, v]) => v)), error => error.code === "42501",
+          `${table}: firm B wrote a row onto firm A's job`);
+      }
+      // Negative control: with this one table's firm policy dropped, the same firm B read sees firm A's row, so the
+      // zero above is the policy's doing, not an empty or unreadable table. 2189 puts the policy back as installed.
+      const control = rows.extra_pricing_basis;
+      const controlSql = "SELECT count(*)::int AS n FROM app.extra_pricing_basis WHERE job_id=$1";
+      try {
+        await admin.query("DROP POLICY v2_practice_firm ON app.extra_pricing_basis");
+        assert.equal(await count(context.firmB, controlSql, [control.job_id]), 1, "without its policy, firm B reads firm A's row");
+      } finally {
+        await admin.query(readFileSync(new URL("../migrations/2189_v2_firm_lock_money.sql", import.meta.url), "utf8"));
+      }
+      assert.equal(await count(context.firmB, controlSql, [control.job_id]), 0, "the policy is back: firm B reads nothing");
     } finally {
       // Children first; exactly the fixture rows go, so no main-only row without its parents outlives the proof.
       await replica(async client => {
