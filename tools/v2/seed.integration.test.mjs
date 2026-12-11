@@ -12325,19 +12325,16 @@ test("G1 done when: crew owner and due date; fixed by Jordan; Jordan refused as 
 // SN-01 (migration 2260): a builder row names no person, so the builder may check the builder's fix (a lone
 // builder with no crew can close snags), while a crew member still can't check their own fix; and the register
 // works on an imported job the firm owns, which 2194's digest-only firm check refused.
-test("SN-01: a lone builder checks their own fix, a crew member still can't, and an imported job the firm owns takes register writes", async () => {
-  const lone = await signIn("lone-builder");
-  const { jobId: loneJob } = await pxLiveJob(undefined, undefined, "lone-builder");
-  const loneCrew = await admin.query("SELECT count(*)::int AS n FROM app.v2_crew_contact WHERE firm_key = (SELECT 'practice:' || practice_session_digest FROM app.job WHERE id = $1)", [loneJob]);
-  assert.equal(loneCrew.rows[0].n, 0, "the lone builder's firm has no crew");
-  const own = await g1.add(lone, loneJob, "Fictional sticking bathroom door");
-  await g1.post(lone, loneJob, g1.event(own, "mark_fixed", { kind: "builder" }));
-  const checked = g1.snag(await g1.post(lone, loneJob, g1.event(own, "mark_checked", { kind: "builder" })), own);
+test("SN-01: the builder checks the builder's own fix (so a lone builder can close snags), a crew member still can't, and an imported job the firm owns takes register writes", async () => {
+  // The builder (a lone builder has no one else) fixes and then checks the same snag.
+  const job = await g1Job(), owner = await signIn("builder");
+  const own = await g1.add(owner, job, "Fictional sticking bathroom door");
+  await g1.post(owner, job, g1.event(own, "mark_fixed", { kind: "builder" }));
+  const checked = g1.snag(await g1.post(owner, job, g1.event(own, "mark_checked", { kind: "builder" })), own);
   assert.equal(checked.state, "checked");
   assert.deepEqual(await g1.mainEvents(own), [{ sequence: 1, kind: "fixed" }, { sequence: 2, kind: "checked" }]);
 
   // A crew member is still refused as the checker of their own fix, with nothing written.
-  const job = await g1Job(), owner = await signIn("builder");
   const kim = await g1.crew(owner, "Kim Fictional", "plasterer");
   const snagId = await g1.add(owner, job, "Fictional crack by the landing light");
   await g1.post(owner, job, g1.event(snagId, "mark_fixed", { kind: "crew", crewId: kim.crewId }));
@@ -12506,7 +12503,8 @@ test("G1 tables are forced, append only, firm-locked; person rows bind their own
       WHERE NOT t.tgisinternal AND (t.tgname LIKE '%snag%')) triggers`)).rows[0];
   const before = await catalog();
   assert.ok(before.functions.length >= 10 && before.policies.length >= 18, JSON.stringify([before.functions.length, before.policies.length]));
-  for (const file of ["2193_v2_snag_list.sql", "2194_v2_snag_register.sql"]) {
+  // SN-01: 2260 redefines 2194's guard, so the rerun follows the bootstrap order (2193, 2194, then 2260).
+  for (const file of ["2193_v2_snag_list.sql", "2194_v2_snag_register.sql", "2260_v2_snag_register_check.sql"]) {
     await admin.query(readFileSync(new URL(`../../packages/db/migrations/${file}`, import.meta.url), "utf8"));
   }
   assert.deepEqual(await catalog(), before, "2193 and 2194 rerun without change");

@@ -17,10 +17,11 @@ Unchanged: the two AFTER INSERT triggers, SECURITY INVOKER, search_path, owner (
 as in 2194), the event-kind check, row security and the firm lock on all three register tables, grants and data.
 The UI's "Mark checked" now follows the same rule (checkerRefused in v2-snag-register-label.ts).
 
-Proof (tools/v2/seed.integration.test.mjs, "SN-01"): a lone builder (a fresh firm with no crew) fixes and checks
-their own snag; a crew member checking their own fix is still refused with no main event; an imported job the firm
-owns takes owner, fixed and checked writes, and the second firm sees none of its register rows; owner, security,
-config and triggers match 2194's; 2260 is safe to run twice. G1's agreed-outstanding case no longer expects the
-builder to be refused.
+Proof (tools/v2/seed.integration.test.mjs, "SN-01"): the builder fixes and then checks the same snag (what a lone
+builder must do; the seed has only two fixture firms, so this runs on the builder's own job); a crew member checking
+their own fix is still refused with no main event; an imported job the firm owns takes owner, fixed and checked
+writes, and the second firm sees none of its register rows; owner, security, config and triggers match 2194's; 2260
+is safe to run twice. G1's agreed-outstanding case no longer expects the builder to be refused, and G1's rerun case
+reruns 2193, 2194 and then 2260, the bootstrap order.
 
 Rollback: rerun 2194's definition of app.v2_snag_register_guard in the V2 database (forward fix preferred).
