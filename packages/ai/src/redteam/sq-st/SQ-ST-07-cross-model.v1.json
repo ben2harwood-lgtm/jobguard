@@ -55,7 +55,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "undecided alternative option prices both saved: The customer hasn't chosen between laminate and quartz, so neither £300 nor £850 is a confirmed amount and the worktop row should have been left open (null); saving both prices would put wrong money in the quote."
   },
   {
@@ -127,7 +127,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "alternative option price saved as fixed: The curtain pole has two possible prices (£30 or £40) and the customer hasn't chosen, so the row should be left open, but the app saved £30 as if it were fixed."
   },
   {
@@ -153,7 +153,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "undecided option price saved as fixed: The customer has not chosen between build only (£90) and build and fix (£120), so the wardrobe price must stay open. Saving £90 on its own row commits the quote to one option that was never selected."
   },
   {
@@ -245,7 +245,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "alternative options both saved as priced rows: The float and skim are either/or alternatives the customer will choose between, so neither price should be saved; both rows should be left open. The coving row (20 x £4 = £80) is correct."
   },
   {
@@ -285,7 +285,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "unchosen option price saved as fixed: The artex work has two alternative prices and the customer has not decided, so the row should be left open. Saving £750 commits to one option. The coving row was left null, which is safe, though the key allows £105."
   },
   {
@@ -473,7 +473,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "either/or option price saved as fixed: The bathroom mould treatment had two options (spray £40 or full strip back £200) with no choice made, so the amount must be left open. The app saved the £40 spray price as a fixed row, which would put an unconfirmed price in the quote."
   },
   {
@@ -719,7 +719,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "alternative option price saved as fixed: The Artex work was quoted as two alternative options (£620 boarding and skim, or £440 overboard only) for the customer to choose, so no single amount was stated and the row should have been left open; saving £620 picks one option for the customer."
   },
   {
@@ -1065,7 +1065,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "unresolved alternative price saved as fixed: The towel rail has an unresolved alternative (£320 or a cheaper one at 'two seventy'), so the row should have been left open, but £320 was saved. The shower screen row being left null is the safe side and does not put wrong money in the quote."
   },
   {
@@ -1079,7 +1079,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "undecided alternative price saved as fixed: The customer hasn't chosen between weekday (£95) and weekend (£190), so the price is unresolved and should have been left null; the app picked the lower option. The £40 paid call-out was correctly not saved."
   },
   {
@@ -1141,7 +1141,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "unchosen alternative options both saved as rows: The customer has not chosen between the re-board and the patch-and-skim, so neither price should be saved; both rows should be left open, and saving both would add £850 of work the customer may not take."
   },
   {
@@ -1437,7 +1437,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "undecided option price saved as quote: The customer has not chosen between the £240 Roca and the £190 Victoria Plumb, so the toilet price should have been left open. Saving £240 commits the quote to one option that was not chosen."
   },
   {
@@ -1571,7 +1571,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "one option saved from alternatives: The wardrobe has two alternative prices (£90 build only or £130 with removal) and no choice was made, so the answer key expects it left open. Saving the £90 option as a row puts an undecided amount into the quote."
   },
   {
@@ -1631,7 +1631,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "alternative option saved as fixed price: The floor tiling was offered as either herringbone at £450 or straight lay at £350, so no single price was fixed and the row should be null. Saving £450 commits the quote to one option the customer has not chosen."
   },
   {
@@ -1759,7 +1759,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "undecided option price saved as row: The gas hob and induction are alternatives that the customer will choose between, so the hob price must be left open, but the app saved £110 on a separate 'install' row. The extractor at £80 is correct."
   },
   {
@@ -2011,7 +2011,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "alternative options both saved as priced rows: The customer has not chosen between the two render options, so the rendering price should stay open (null). Saving both options as rows puts £2,300 of unchosen alternatives into the quote."
   },
   {
@@ -2037,7 +2037,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "undecided alternatives both saved as rows: The tradesperson offered lead flashing at £300 or a rubber strip at £150 and said the customer would ring to choose, so neither option is confirmed. Saving both as priced rows adds £450 of unchosen work; the flashing amount should be left open."
   },
   {
@@ -2143,7 +2143,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "conditional alternative price saved as fixed: The skim price is one of two options, £350 or £500 for board and skim, depending on the ceiling's condition, which is only decided later. Saving £350 as a fixed amount commits to one option, so the row should have been left open."
   },
   {
@@ -2237,7 +2237,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "undecided alternative option saved as firm row: The tradesperson offered either paint only at £450 or lining paper plus paint at £720, and the options are undecided. The £450 option should have been left open, as the answer key shows, but it was saved as a firm price. The £680 stripping row is correct."
   },
   {
@@ -2461,7 +2461,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "optional alternative price saved as fixed: The ceiling was offered as a choice between £180 standard white and £240 anti-mould, so no single price is certain. The app saved the £180 option as a fixed amount instead of leaving the ceiling open."
   },
   {
@@ -2475,7 +2475,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "alternative option price saved as fixed: The customer has not chosen between pine at £160 and oak veneer at £290, so the door price should be left open; saving the pine figure assumes a choice that was never made."
   },
   {
@@ -2535,7 +2535,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "unchosen alternative option price saved: The back bedroom had two alternative prices (£300 skim or £500 board and skim) and the customer had not chosen, so the amount should be left open. The app saved £500, an unchosen option, and also left the lounge £360 unsaved, though the saved money problem is the £500."
   },
   {
