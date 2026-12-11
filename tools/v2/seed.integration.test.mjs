@@ -7072,7 +7072,7 @@ test("E6: another firm can't apply or replay a swap on this firm's job", async (
   assert.equal((await e6Counts(ours.jobId)).swaps, before.swaps + 1);
 });
 
-// V2-DF-12 (Q143, migration 2228): a job's records and saved spoken words are kept 6 years after it ends, 12 for a
+// V2-DF-12 (Q143, migration 2238): a job's records and saved spoken words are kept 6 years after it ends, 12 for a
 // deed. The builder answers the deed question, can download everything held about the job, and can erase the saved
 // words only once that time is over. A quote made from spoken notes says the recording isn't kept.
 async function df12Preview(draftJob, sessionId) {

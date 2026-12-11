@@ -77,7 +77,7 @@ function canonical(value: unknown): unknown {
 const withoutSecrets = (row: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(row).filter(([key]) => !SECRET_KEY.test(key)));
 
-// A database refusal raised by 2228's check, as a typed error; anything else is rethrown as it is.
+// A database refusal raised by 2238's check, as a typed error; anything else is rethrown as it is.
 function keepingFailure(error: unknown): never {
   const message = error instanceof Error ? error.message : "";
   if (message === "KEEPING_JOB_NOT_ENDED" || message === "KEEPING_PERIOD_NOT_OVER" || message === "KEEPING_SOURCE_SHARED") {
@@ -108,7 +108,7 @@ export class DataKeepingRepository {
       const raced = await this.replay($client, context.tenantId, command, actor, digest);
       if (raced) return raced;
       if (command.action === "set_contract_form") {
-        // Once the job has ended (now or before a reopen), a deed answer can't be shortened (2228 keeps it).
+        // Once the job has ended (now or before a reopen), a deed answer can't be shortened (2238 keeps it).
         const { rows: [locked] } = await $client.query<{ locked: boolean }>(`
           SELECT t.contract_form = 'deed' AND EXISTS (SELECT FROM app.job_work_state_event e
             WHERE (e.tenant_id, e.job_id) = ($1, $2) AND e.kind IN ('finished_on_site', 'closed')) AS locked
