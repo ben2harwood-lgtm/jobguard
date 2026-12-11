@@ -24,7 +24,8 @@ describe("XM-1 a price whose basis is unsettled stays open", () => {
       expect(read).not.toContain(held);
       if (kept !== null) expect(read.filter(value => value !== null).every(value => value === kept)).toBe(true);
     }
-    expect(questions(text).some(question => /for each one or for all|different rate|hourly rate follows/u.test(question))).toBe(true);
+    // SQ-ST-09 asks a count with a price "each or for all" itself; either question settles the basis.
+    expect(questions(text).some(question => /for each one or for all|each or for all|different rate|hourly rate follows/u.test(question))).toBe(true);
   });
 
   it.each([

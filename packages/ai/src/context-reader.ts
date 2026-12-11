@@ -1,7 +1,7 @@
 import { openUnsureUnderstanding, type UnsureSpan } from "./unsure-figures.js";
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { excludedWorkLines, excludedWorkQuestion, retainedScheduledWork, documentRevision, CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, detachedOfferCondition, dictatedSpokenOffer, dictatedOfferMoney, correctionWorkClauses, correctionWorkQuestion, discountedLines, discountQuestion, wholeQuoteDiscountQuestion, estimatedPriceLines, estimatedPriceQuestion, revisedPriceLines, revisedPriceQuestion, withBareAmounts, bareAmountPrice, bareAmountQuestion } from "./capture-fixture-parser.js";
+import { excludedWorkLines, excludedWorkQuestion, retainedScheduledWork, documentRevision, CaptureFixtureError, allPricesGross, lotSaid, saysMany, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, detachedOfferCondition, dictatedSpokenOffer, dictatedOfferMoney, correctionWorkClauses, correctionWorkQuestion, discountedLines, discountQuestion, wholeQuoteDiscountQuestion, estimatedPriceLines, estimatedPriceQuestion, revisedPriceLines, revisedPriceQuestion, withBareAmounts, bareAmountPrice, bareAmountQuestion } from "./capture-fixture-parser.js";
 import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-price-recap.js";
 import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
 import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
@@ -461,7 +461,8 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
         break;
       }
       if (price.value !== null && priceBasis === "line" && count > 1) {
-        questions.push(`Check “${label()}”: the price is kept for the whole line, not for each.`);
+        // SQ-ST-09: without each, per or a lot word the price is opened and asked about below.
+        if (lotSaid.test(value)) questions.push(`Check “${label()}”: the price is kept for the whole line, not for each.`);
         break;
       }
       quantity = { value: String(count), provenance: cite(scopeStart + match.index, match[1]!.length) };
@@ -505,6 +506,11 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
       return !!said && !/^(?:1|one)$/iu.test(said[1]!) || groupCount.test(value.slice(0, descriptionEnd)); })()) {
     price = { value: null, provenance: { kind: "defaulted", note: "Each or for all was not said" } };
     questions.push(`Check “${value.slice(0, 200)}”: is the price for each or for all of them? Confirm before quoting.`);
+  }
+  // SQ-ST-09: "three blinds, forty quid": a count above one with no each, per, lot or "all in" is never read either way.
+  if (price.value !== null && priceBasis === "line" && saysMany(value.slice(0, descriptionEnd)) && !lotSaid.test(value)) {
+    price = { value: null, provenance: { kind: "defaulted", note: "Each or for all was not said" } };
+    questions.push(`Check “${value.slice(0, 200)}”: is the price each or for all of them? Confirm before quoting.`);
   }
   // #1127 review 7307404489: an opening kept only for its source never fixes a price.
   if (chunk.openPrice && price.value !== null) {

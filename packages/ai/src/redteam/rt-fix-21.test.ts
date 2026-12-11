@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { calculateNetLine, money, parseQuantity } from "@jobguard/core";
 import { extractCaptureFixture } from "../capture.js";
-import { allPricesGross, groupCount, parseCaptureFixture, paymentWords, saysPriceNumber } from "../capture-fixture-parser.js";
+import { allPricesGross, groupCount, parseCaptureFixture, paymentWords, saysMany, saysPriceNumber } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
 
 // RT-FIX-21 (V2 spoken-quote hardening for the voice demo). Each case failed before its fix.
@@ -304,13 +304,14 @@ describe("RT-FIX-21 packet items 8, 7, 5, 16 and 1", () => {
   });
   it.each([
     ["In the kitchen fit six doors at £50 each. In the bathroom replace the taps for £200.", [["fit six doors", "6", 5000], ["replace the taps", "1", 20000]], ["Kitchen", "Bathroom"]],
-    ["Kitchen fit six doors for £300. Tile the bathroom floor for £500. Paint the hall for £200.", [["fit six doors", "1", 30000], ["Tile the bathroom floor", "1", 50000], ["Paint the hall", "1", 20000]], ["Kitchen", "Bathroom", "Hall"]],
+    // SQ-ST-09: "six doors for £300" says no each or lot, so that price is asked, never kept.
+    ["Kitchen fit six doors for £300. Tile the bathroom floor for £500. Paint the hall for £200.", [["fit six doors", "1", null], ["Tile the bathroom floor", "1", 50000], ["Paint the hall", "1", 20000]], ["Kitchen", "Bathroom", "Hall"]],
     ["kitchen fit six doors for three hundred pounds tile the bathroom floor for five hundred pounds paint the hall for two hundred pounds", null, ["Kitchen", "Bathroom", "Hall"]],
   ] as const)("1: saved rows per room, the first priced clause is work and never the title: %s", async (text, want, rooms) => {
     const lines = await saved(text);
     if (want) expect(lines.map(line => [line.description.value, line.quantity.value, line.unitPricePence.value])).toEqual(want);
     if (want) expect(lines.every(line => !/^kitchen\b/iu.test(line.description.value))).toBe(true);
-    else expect(lines.map(line => line.unitPricePence.value)).toEqual([30000, 50000, 20000]);
+    else expect(lines.map(line => line.unitPricePence.value)).toEqual([null, 50000, 20000]);
     expect(capture(text).title.value).not.toMatch(/doors|£|pounds/iu);
     expect(room(text)).toEqual(rooms);
   });
@@ -593,7 +594,9 @@ describe("RT-FIX-21 reader fail-safe round", () => {
   it("ordinary work and counts are unchanged", () => {
     expect(priced(readSpokenJob("s", "Take down the wall £500"))).toEqual([50000]);
     expect(readSpokenJob("s", "Fit six sockets").lines[0]!.quantity.value).toBe("6");
-    expect(priced(readSpokenJob("s", "Fit two doors for £300"))).toEqual([30000]);
+    // SQ-ST-09: a count of two with a line price asks each or for both; "for the pair" keeps it.
+    expect(priced(readSpokenJob("s", "Fit two doors for £300"))).toEqual([]);
+    expect(priced(readSpokenJob("s", "Fit two doors for the pair, £300"))).toEqual([30000]);
   });
   it("every new pattern stays linear on long hostile input (CPU time)", () => {
     const cpuMs = () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; };
@@ -601,7 +604,12 @@ describe("RT-FIX-21 reader fail-safe round", () => {
     const commas = "1,".repeat(25000), started = cpuMs();
     for (const check of [(t: string) => paymentWords.test(t), (t: string) => allPricesGross.test(t), (t: string) => saysPriceNumber(t), (t: string) => groupCount.test(t)]) check(commas);
     expect(cpuMs() - started).toBeLessThan(500);
-    const hostile = ["£1 including VAT ".repeat(3000), "inc VAT ".repeat(6000), "VAT is ".repeat(7000), "eighty including ".repeat(3000), "gave ".repeat(10000), "x3 ".repeat(15000)];
+    // SQ-ST-09 pre-review P1-1: the count reader's trailing strip and lookbehinds stay linear.
+    const counting = cpuMs();
+    for (const text of [`${" ".repeat(50_000)}x`, `Fit three doors${", at".repeat(12_000)}`]) saysMany(text);
+    expect(cpuMs() - counting).toBeLessThan(500);
+    const hostile = ["£1 including VAT ".repeat(3000), "inc VAT ".repeat(6000), "VAT is ".repeat(7000), "eighty including ".repeat(3000), "gave ".repeat(10000), "x3 ".repeat(15000),
+      `Fit three doors${", at".repeat(12000)} x £40`, `Fit three doors${" ".repeat(50000)}£40`];
     for (const text of hostile) {
       const start = cpuMs();
       for (const read of Object.values(all)) { try { read(text); } catch { /* row limit */ } }
@@ -658,7 +666,15 @@ describe("RT-FIX-21 fail-safe round 3: pre-review examples", () => {
   it.each([["Paint the hall, giving them two coats £300.", 30000], ["Fit lights, wiring 4 downlights £200.", 20000], ["Fit sockets, wiring them into the board £120.", 12000],
     ["Clear the rubble, sending them to the tip £80.", 8000], ["Refit the bathroom, giving her a walk-in shower £3000.", 300000], ["Fit sockets, wiring 3 new sockets £150.", 15000]] as const)(
     "P1-4: work wording after a money verb keeps its price: %j", (text, pence) => {
-      expect(priced(readSpokenJob("s", text))).toContain(pence);
+      const job = readSpokenJob("s", text);
+      // SQ-ST-09: a count with no each or lot word ("4 downlights £200") asks each or for all instead of keeping it.
+      if (/\b(?:4|3)\s/u.test(text)) {
+        expect(JSON.stringify(job.questions)).toMatch(/each or for all/u);
+        expect(job.lines.map(line => line.unitPricePence.value)).not.toContain(pence);
+        expect(parseCaptureFixture("s", text).lines.map(line => line.unitPricePence.value)).not.toContain(pence);
+      }
+      else expect(priced(job)).toContain(pence);
+      expect(JSON.stringify(job.questions)).not.toMatch(/already paid/u);
       expect(paymentWords.test(text)).toBe(false);
     });
   it.each(["Customer is giving us £100", "She is handing me £100", "They sent over £100", "Customer has transferred £100", "He gave 100 pounds", "customer's given a hundred quid"])(

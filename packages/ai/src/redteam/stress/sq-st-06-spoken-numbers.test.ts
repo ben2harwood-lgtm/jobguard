@@ -47,7 +47,8 @@ describe("SQ-ST-06 number words", () => {
     ["Skim the front room, that's three hundred an fifty pounds.", [35000]],
     ["Tile the bathroom, a hunner an' fifty quid.", [15000]],
     ["Hang the paper, a hundred an’ sixty quid. Paint the hall, a hundred pounds.", [16000, 10000]],
-    ["Fit three sockets, a hundred and twenty pounds. Then rewire the shed, two hundred and twenty pounds.", [12000, 22000]],
+    // SQ-ST-09: a count with a bare price asks each or for all, so this number-word case names no count.
+    ["Fit the sockets, a hundred and twenty pounds. Then rewire the shed, two hundred and twenty pounds.", [12000, 22000]],
   ] as const)("reads %s", async (text, pence) => expect(await priced(text)).toEqual(pence));
 
   it.each([
