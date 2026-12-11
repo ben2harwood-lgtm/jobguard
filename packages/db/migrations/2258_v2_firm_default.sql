@@ -51,6 +51,11 @@ BEGIN
   GRANT SELECT, INSERT ON app.v2_firm_default TO jobguard_runtime;
 END
 $v2$;
+COMMIT;
+
+-- A transaction of its own: the block above ends with SET LOCAL ROLE jobguard_migration, and this one needs the
+-- administrator.
+BEGIN;
 -- Codex round 1 on #1376: the "defaults recorded" audit event named the firm_profile row, which a firm that never
 -- saved a profile doesn't have, so 2106 hid the event from its own firm. It now names the firm's defaults
 -- ('firm_default', ref = the firm key), resolved to the firm only when that firm has a defaults row. This is 2184's

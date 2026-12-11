@@ -13530,6 +13530,13 @@ test("Q147: 2258 is safe to run twice and the defaults table is firm-locked, own
   assert.deepEqual(table, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_update: false, can_delete: false });
   const { rows: policies } = await admin.query(`SELECT polname, polpermissive FROM pg_policy WHERE polrelid = 'app.v2_firm_default'::regclass ORDER BY polname`);
   assert.deepEqual(policies.map(row => [row.polname, row.polpermissive]), [["v2_firm_default_runtime", true], ["v2_practice_firm", false]]);
+  // The resolver arm (its own transaction, as the administrator) is in place after both runs, and stays a definer
+  // that runtime can't call directly.
+  const { rows: [resolver] } = await admin.query(`SELECT prosrc, prosecdef, has_function_privilege('jobguard_runtime', oid, 'EXECUTE') AS runtime
+    FROM pg_proc WHERE oid = 'app.v2_audit_event_firm(uuid, text, text)'::regprocedure`);
+  assert.match(resolver.prosrc, /WHEN 'firm_default' THEN/u);
+  assert.match(resolver.prosrc, /WHEN 'inbound_mail' THEN/u, "2184's arms are kept");
+  assert.deepEqual([resolver.prosecdef, resolver.runtime], [true, false]);
 });
 
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
