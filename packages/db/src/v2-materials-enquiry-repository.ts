@@ -3,6 +3,7 @@ import { calculateMaterialPackCount, materialQuantityV1 } from "@jobguard/core";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { appendAuditBatch } from "./audit.js";
+import { nextStockMaterialBasis, type StockMaterialBasis, type StockMaterialChanges } from "./v2-stock-material-basis.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 
@@ -79,11 +80,11 @@ type Question = { scopeItemId: string; lineKey: string; product: string | null;
   reason: "measurement" | "product" | "pack_size" | "unit_mismatch" | "wastage_multiplier" | "set_aside_packs" |
     "supplier" | "needed_by" };
 type Calculation =
-  | { status: "calculated"; grossPacks: string; setAsidePacksUsed: string; calculatedPacks: string;
+  | { status: "calculated"; grossPacks: string; setAsidePacksUsed: string; receivedPacksUsed: string; calculatedPacks: string;
       neededPacks: string; builderPacks: string | null; packsClash: boolean }
   | { status: "needs_input"; reason: Question["reason"] };
 type EnquiryLine = { scopeItemId: string; lineKey: string; product: string; packSize: PackSize;
-  grossPacks: string; setAsidePacksUsed: string; neededPacks: string; calculatedPacks: string;
+  grossPacks: string; setAsidePacksUsed: string; receivedPacksUsed?: string; neededPacks: string; calculatedPacks: string;
   builderPacks: string | null; packsClash: boolean; notes: string | null };
 type EnquiryContent = {
   groups: { supplier: string; neededBy: string; lines: EnquiryLine[] }[];
@@ -93,8 +94,10 @@ type EnquiryContent = {
 };
 // overrideBasisPacks is the calculated sum a builder's pack count was set against: reconfirming the same
 // count against a new sum changes which quantity the enquiry carries.
+// receivedPacks (H1 MT-02) is E3's packs physically received for the line; absent when none, so an enquiry saved
+// before any receipt keeps its digest.
 type BasisEntry = { scopeItemId: string; lineKey: string; lineVersion: number;
-  measurement: MeasurementBasis | null; inputs: LineInputs; overrideBasisPacks: string | null };
+  measurement: MeasurementBasis | null; inputs: LineInputs; overrideBasisPacks: string | null; receivedPacks?: string };
 type EnquiryRow = { version: number; commandId: string; basisDigest: string; basis: BasisEntry[];
   content: EnquiryContent; actorMembershipId: string; generatedAt: Date };
 
@@ -102,7 +105,7 @@ const emptyLine: LineInputs = { product: null, packSize: null, wastageMultiplier
   supplier: null, neededBy: null, suppliedBy: "builder", notes: null, packsOverride: null, removed: false };
 // Inputs whose change alters a pack count, as opposed to how the enquiry is grouped or annotated.
 const quantityChanges = new Set(["added", "measurement", "confirmation", "product", "pack_size", "wastage_multiplier",
-  "set_aside_packs", "supplied_by", "packs_override", "removed"]);
+  "set_aside_packs", "received_packs", "supplied_by", "packs_override", "removed"]);
 const inputNames: Record<keyof LineInputs, string> = { product: "product", packSize: "pack_size",
   wastageMultiplier: "wastage_multiplier", setAsidePacks: "set_aside_packs", supplier: "supplier",
   neededBy: "needed_by", suppliedBy: "supplied_by", notes: "notes", packsOverride: "packs_override", removed: "removed" };
@@ -129,7 +132,8 @@ function fold(state: LineInputs, changes: LineChanges, overrideBasis: string | n
   return next;
 }
 
-function calculate(line: LineInputs & { overrideBasisPacks: string | null }, measurement: MeasurementBasis | null): Calculation {
+function calculate(line: LineInputs & { overrideBasisPacks: string | null }, measurement: MeasurementBasis | null,
+  receivedPacks = "0"): Calculation {
   const result = calculateMaterialPackCount({
     measurement,
     wastageMultiplier: line.wastageMultiplier,
@@ -137,11 +141,14 @@ function calculate(line: LineInputs & { overrideBasisPacks: string | null }, mea
     confirmedUsablePacksSetAside: BigInt(line.setAsidePacks),
   });
   if (result.status === "needs_input") return result;
-  const calculatedPacks = String(result.neededPacks);
+  // H1 MT-02: packs E3 recorded as received for this product and pack are on site, so the merchant is asked only for
+  // the rest, the same shortage the Materials screen shows.
+  const received = BigInt(receivedPacks), receivedUsed = received < result.neededPacks ? received : result.neededPacks;
+  const calculatedPacks = String(result.neededPacks - receivedUsed);
   // A builder's pack count still fits only while the sum it replaced is unchanged.
   const fits = line.packsOverride !== null && line.overrideBasisPacks === calculatedPacks;
   return { status: "calculated", grossPacks: String(result.grossPacks), setAsidePacksUsed: String(result.setAsidePacksUsed),
-    calculatedPacks, neededPacks: fits ? line.packsOverride! : calculatedPacks, builderPacks: line.packsOverride,
+    receivedPacksUsed: String(receivedUsed), calculatedPacks, neededPacks: fits ? line.packsOverride! : calculatedPacks, builderPacks: line.packsOverride,
     packsClash: line.packsOverride !== null && !fits };
 }
 
@@ -157,6 +164,7 @@ function changedInputs(before: BasisEntry | undefined, after: BasisEntry | undef
   for (const [key, name] of Object.entries(inputNames) as [keyof LineInputs, string][]) {
     if (canonical(before.inputs[key]) !== canonical(after.inputs[key])) changed.push(name);
   }
+  if ((before.receivedPacks ?? "0") !== (after.receivedPacks ?? "0")) changed.push("received_packs");
   if ((before.overrideBasisPacks ?? null) !== (after.overrideBasisPacks ?? null) && !changed.includes("packs_override")) {
     changed.push("packs_override");
   }
@@ -354,13 +362,35 @@ export class MaterialsEnquiryRepository {
         updatedByMembershipId: revision.actorMembershipId, updatedAt: revision.recordedAt });
     }
 
+    // H1 MT-02: packs physically received for each line, counted the way E3's stock position counts them (only
+    // receipts against the line's current product and pack).
+    const { rows: deliveries } = await client.query<{ scopeItemId: string; lineKey: string; materialLineRevision: number;
+      packsReceived: string }>(`
+      SELECT DISTINCT ON (delivery_id) scope_item_id AS "scopeItemId", line_key AS "lineKey",
+        material_line_revision AS "materialLineRevision", packs_received::text AS "packsReceived"
+      FROM app.v2_stock_delivery WHERE (tenant_id, job_id) = ($1, $2) ORDER BY delivery_id, expected_version DESC
+    `, [tenantId, jobId]);
+    const stockBases = new Map<string, StockMaterialBasis>();
+    for (const revision of revisions) {
+      stockBases.set(lineId(revision), nextStockMaterialBasis(stockBases.get(lineId(revision)),
+        revision.changes as StockMaterialChanges, revision.expectedVersion));
+    }
+    const receivedFor = (line: LineState) => {
+      const stockBasis = stockBases.get(lineId(line));
+      const since = stockBasis?.product != null && stockBasis.packSize != null ? stockBasis.since : null;
+      if (since == null) return "0";
+      return String(deliveries.filter(delivery => delivery.scopeItemId === line.scopeItemId && delivery.lineKey === line.lineKey
+        && delivery.materialLineRevision >= since && delivery.materialLineRevision < line.version)
+        .reduce((total, delivery) => total + BigInt(delivery.packsReceived), 0n));
+    };
     const lines = [...states.values()].sort(byLine).map(line => {
-      const measurement = measurements.get(line.scopeItemId) ?? null;
-      return { ...line, measurement, calculation: calculate(line, measurement) };
+      const measurement = measurements.get(line.scopeItemId) ?? null, receivedPacks = receivedFor(line);
+      return { ...line, measurement, receivedPacks, calculation: calculate(line, measurement, receivedPacks) };
     });
-    const basis: BasisEntry[] = lines.map(({ scopeItemId, lineKey, version: lineVersion, measurement, ...line }) => ({
+    const basis: BasisEntry[] = lines.map(({ scopeItemId, lineKey, version: lineVersion, measurement, receivedPacks, ...line }) => ({
       scopeItemId, lineKey, lineVersion, measurement, overrideBasisPacks: line.overrideBasisPacks,
       inputs: Object.fromEntries(Object.keys(emptyLine).map(key => [key, line[key as keyof LineInputs]])) as LineInputs,
+      ...(receivedPacks === "0" ? {} : { receivedPacks }),
     }));
     // Currency compares inputs and the override basis only, as outOfDate does: a revision that changes nothing
     // keeps the enquiry current.
@@ -397,7 +427,7 @@ export class MaterialsEnquiryRepository {
   }
 
   private view(jobId: string, live: Awaited<ReturnType<MaterialsEnquiryRepository["live"]>>, row: EnquiryRow | undefined) {
-    const lines = live.lines.map(({ overrideBasisPacks: _basis, ...line }) => line);
+    const lines = live.lines.map(({ overrideBasisPacks: _basis, receivedPacks: _received, ...line }) => line);
     if (!row) return { jobId, lines, enquiry: null };
     const before = new Map(row.basis.map(entry => [lineId(entry), entry]));
     const after = new Map(live.basis.map(entry => [lineId(entry), entry]));

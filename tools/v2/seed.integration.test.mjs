@@ -2818,6 +2818,30 @@ test("V2-E3 forecasts and confirmed dates add no stock; three of five received p
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
+// H1 MT-02 (#1275 LATER P2-1): the enquiry asks the merchant for E3's shortage, not D3's gross minus set-aside. A
+// receipt takes current off the enquiry, and regenerating asks only for what is still short.
+test("H1 MT-02: received packs come off the materials enquiry, and a receipt makes the saved enquiry out of date", async () => {
+  const { stock, owner, lineKey, forecast, materials, generate } = await stockSetup();
+  const position = async () => (await stock.read(jobId, stockQuery)).lines.find(line => line.lineKey === lineKey);
+  const before = await generate();
+  assert.equal(enquiryLine(before, lineKey).neededPacks, "5", "six needed, one set aside");
+  const add = await forecast();
+  await stock.execute(jobId, add);
+  assert.equal((await materials.read(jobId, materialsQuery)).enquiry.current, true, "a forecast is not stock");
+  await stock.execute(jobId, { version: add.version, action: "record_receipt", commandId: randomUUID(), deliveryId: add.deliveryId,
+    expectedVersion: 1, packsReceived: "3" });
+  assert.equal((await position()).shortPacks, "2");
+  const stale = await materials.read(jobId, materialsQuery);
+  assert.equal(stale.enquiry.current, false, "a receipt takes current off the enquiry");
+  const entry = stale.enquiry.outOfDate.find(item => item.lineKey === lineKey);
+  assert.ok(entry.changed.includes("received_packs") && entry.quantities, JSON.stringify(entry));
+  const after = await generate();
+  assert.equal(enquiryLine(after, lineKey).neededPacks, (await position()).shortPacks, "the enquiry asks for the shortage");
+  assert.equal(enquiryLine(after, lineKey).receivedPacksUsed, "3");
+  assert.equal((await materials.read(jobId, materialsQuery)).enquiry.current, true);
+  void owner;
+});
+
 test("V2-E3 refuses stale, changed replay, over-receipt and invalid transitions; races have one winner", async () => {
   const { stock, owner, forecast } = await stockSetup();
   const add = await forecast();
