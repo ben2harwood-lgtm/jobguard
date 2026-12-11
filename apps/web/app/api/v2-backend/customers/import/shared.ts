@@ -1,6 +1,6 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { CustomerImportError } from "@jobguard/api/workspace";
 import { cookies } from "next/headers";
+import { samePageSession } from "../../../../lib/page-session";
 import { practiceFailure } from "../../../../lib/synthetic-server";
 import { failure } from "../../price-book/shared";
 
@@ -17,16 +17,11 @@ export function refusal(error: unknown) {
   return practiceFailure(error) ?? failure("CUSTOMER_IMPORT_UNAVAILABLE", 503);
 }
 
-/** Names the session that read the preview without revealing it: a one-way, purpose-bound digest of the cookie. */
-export function sessionBinding(sessionId: string): string {
-  return createHash("sha256").update(`jobguard-v2-customer-import-binding:${sessionId}`).digest("base64url");
-}
-export const BINDING_HEADER = "x-customer-import-session";
-
-/** The rows go into the firm whose session read the preview: signing in as someone else in another tab is refused. */
+/**
+ * The rows go into the firm the page was loaded for: the preview and the add must both send the page's own session
+ * binding (see /api/session), so signing in as another firm in a second tab, before or after the preview, is refused.
+ */
 export async function sameSession(request: Request) {
-  const sessionId = (await cookies()).get("jg_session")?.value ?? "";
-  const sent = Buffer.from(request.headers.get(BINDING_HEADER) ?? ""), expected = Buffer.from(sessionBinding(sessionId));
-  if (sent.length !== expected.length || !timingSafeEqual(sent, expected)) return failure("CUSTOMER_IMPORT_SESSION_CHANGED", 409);
-  return null;
+  if (samePageSession(request, (await cookies()).get("jg_session")?.value)) return null;
+  return failure("CUSTOMER_IMPORT_SESSION_CHANGED", 409);
 }

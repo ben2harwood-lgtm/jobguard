@@ -14,7 +14,7 @@ export const CUSTOMER_IMPORT_MAX_ROWS = 500;
 export const CUSTOMER_IMPORT_MAX_CHARS = 200_000;
 
 export type CustomerType = (typeof customerTypes)[number];
-export type CustomerListField = "name" | "type" | "email" | "phone" | "address" | "address2" | "address3" | "town" | "postcode";
+export type CustomerListField = "name" | "type" | "email" | "phone" | "unit" | "address" | "address2" | "address3" | "town" | "postcode";
 export type CustomerListProblem = "empty" | "too_long" | "too_many_rows" | "no_name_column" | "two_columns_for_one_field" | "unclosed_quote";
 /** The builder's choice for rows whose list does not say, made once for the whole list. Null means "not chosen". */
 export type CustomerListDefaults = { type: CustomerType | null };
@@ -35,6 +35,7 @@ const HEADERS: Readonly<Record<CustomerListField, readonly string[]>> = {
   type: ["type", "customer type", "client type"],
   email: ["email", "e mail", "email address", "e mail address"],
   phone: ["phone", "telephone", "tel", "mobile", "phone number", "telephone number", "mobile number", "contact number"],
+  unit: ["flat", "unit", "flat or unit", "unit or flat", "flat number", "flat no", "unit number", "unit no", "apartment", "apartment number"],
   address: ["address", "address 1", "address line 1", "address1", "site address", "job address", "property address", "street"],
   address2: ["address 2", "address line 2", "address2"],
   address3: ["address 3", "address line 3", "address3"],
@@ -55,11 +56,22 @@ const clean = (cell: string) => cell.trim().replace(/\s+/gu, " ");
 const fold = (value: string) => value.normalize("NFKC").toUpperCase().trim().replace(/\s+/gu, " ");
 const PHONE = /^\+?[0-9][0-9 ()-]*[0-9]$/u;
 const UNIT_LINE = /^(?:flat|apartment|apt|unit|suite|studio|room|maisonette)\.?\s*(?:no\.?\s*)?[\p{L}\p{N}][\p{L}\p{N}/-]{0,9}$/iu;
-const UNIT_WORD = /\b(?:flat|apartment|apt|unit|suite|maisonette)\b\.?\s*(?:no\.?\s*)?\p{N}/iu;
+// A flat or unit named inside a street line, numbered or lettered ("Flat 2 12 High St", "Flat A 12 High St"); a street
+// called Flat Lane is not one.
+const UNIT_WORD = /\b(?:flat|apartment|apt|unit|suite|maisonette)\b\.?\s*(?:no\.?\s*)?(?:\p{N}|\p{L}{1,2}\b)/iu;
+/** The domain of an email address in lower case, as the job form keeps it; the mailbox name is left as written. */
+export function normaliseImportEmail(email: string): string {
+  const at = email.lastIndexOf("@");
+  return at < 0 ? email : email.slice(0, at) + email.slice(at).toLowerCase();
+}
 
-/** The plain key the same row always has (name, place, email, phone as read): the same row imported again adds nothing. */
+/**
+ * The plain key the same row always has (name, place, email, phone as read): the same row imported again adds nothing.
+ * The name keeps its titles and punctuation, so Mr J Smith and Mrs J Smith are two rows; only spacing and case are
+ * folded. "Same customer?" (sameCustomers) uses the looser match name instead.
+ */
 export function customerImportRowKey(row: ImportedCustomer): string {
-  return JSON.stringify([partyMatchName(row.customer.name), row.customer.type, row.customer.email?.toLowerCase() ?? "",
+  return JSON.stringify([fold(row.customer.name), row.customer.type, row.customer.email?.toLowerCase() ?? "",
     (row.customer.phone ?? "").replace(/[^0-9+]/gu, ""), row.site ? row.site.postcode.replace(/\s/gu, "") : "",
     row.site ? row.site.addressLines.map(fold) : [], row.site ? fold(row.site.town) : "", row.site ? fold(row.site.unit ?? "") : ""]);
 }
@@ -83,29 +95,27 @@ export function sameCustomers(row: ImportedCustomer, known: readonly KnownCustom
   });
 }
 
-function readAddress(cells: { address: string; address2: string; address3: string; town: string; postcode: string },
+function readAddress(cells: { unit: string; address: string; address2: string; address3: string; town: string; postcode: string },
   reasons: string[]): SiteV1 | null {
-  if (!cells.address && !cells.address2 && !cells.address3 && !cells.town && !cells.postcode) return null;
-  // A whole address in one cell ("12 High St, Leeds, LS1 4AB") gives the town and postcode only where their own cells are blank.
+  if (!cells.unit && !cells.address && !cells.address2 && !cells.address3 && !cells.town && !cells.postcode) return null;
+  // A whole address in one cell ("12 High St, LS1 4AB") gives the postcode only where its own cell is blank. The town is
+  // only ever read from a Town column: the last part of an address ("Rose Cottage, High Street") may be a street.
   const lines = [cells.address, cells.address2, cells.address3].flatMap(cell => cell.split(/\s*[\n,]\s*/u)).map(clean).filter(Boolean);
-  let town = cells.town, postcode = cells.postcode;
+  const town = cells.town;
+  let postcode = cells.postcode;
   if (!postcode && lines.length && ukPostcodeV1.safeParse(lines.at(-1)!).success) postcode = lines.pop()!;
-  // The last part is the town only when the whole address is in one cell, after a comma, with no number in it: "Flat 2,
-  // 12 High St" is never read as a town, and nor is an Address 2 column ("High Street") when there is no Town column.
-  const oneCell = !cells.address2 && !cells.address3 && /[\n,]/u.test(cells.address);
-  if (!town && oneCell && lines.length > 1 && !/\p{N}/u.test(lines.at(-1)!)) town = lines.pop()!;
-  // A flat or unit on its own line is the place's unit, so two flats at one address are never the same place. One inside
-  // a street line, or two of them, is left for the builder.
-  const units = lines.filter(line => UNIT_LINE.test(line));
+  // A flat or unit in its own column, or on its own line, is the place's unit, so two flats at one address are never the
+  // same place. One inside a street line, or two of them, is left for the builder.
+  const units = [...(cells.unit ? [cells.unit] : []), ...lines.filter(line => UNIT_LINE.test(line))];
   if (units.length > 1 || lines.some(line => !UNIT_LINE.test(line) && UNIT_WORD.test(line))) {
     reasons.push("The address names a flat or unit that JobGuard can't separate from the street. Put the flat or unit on its own line, or add it by hand.");
-  }
+  } else if (cells.unit.length > 160) reasons.push("The flat or unit is longer than 160 characters.");
   const unit = units.length === 1 ? units[0]! : null;
-  if (unit) lines.splice(lines.indexOf(unit), 1);
+  if (unit && unit !== cells.unit) lines.splice(lines.indexOf(unit), 1);
   if (!lines.length) reasons.push("The address has no street line.");
   else if (lines.length > 4) reasons.push("The address has more than four lines.");
   else if (lines.some(line => line.length > 160)) reasons.push("An address line is longer than 160 characters.");
-  if (!town) reasons.push("The address has no town. Add a Town column, or put the town after a comma.");
+  if (!town) reasons.push("The address has no town. Add a Town column, so the town is never guessed from the address.");
   else if (town.length > 160) reasons.push("The town is longer than 160 characters.");
   if (!postcode) reasons.push("The address has no postcode.");
   else if (!ukPostcodeV1.safeParse(postcode).success) reasons.push(`“${postcode}” is not a UK postcode.`);
@@ -130,7 +140,7 @@ function readRow(cells: readonly string[], at: Partial<Record<CustomerListField,
   if (typeCell && !type) reasons.push(`“${clean(value("type"))}” is not a kind of customer JobGuard knows, such as person or business.`);
   else if (!type) reasons.push("The list does not say if this is a person or a business. Choose one for the whole list, or add it by hand.");
 
-  const email = clean(value("email"));
+  const email = normaliseImportEmail(clean(value("email")));
   if (email && !z.email().safeParse(email).success) reasons.push(`“${email}” is not an email address.`);
   else if (email && email.length > 320) reasons.push("The email address is too long.");
   else if (email && practiceOnly && !email.toLowerCase().endsWith(".invalid")) reasons.push("Practice firms keep made-up email addresses only, ending in .invalid.");
@@ -138,7 +148,7 @@ function readRow(cells: readonly string[], at: Partial<Record<CustomerListField,
   const phone = clean(value("phone"));
   if (phone && (!PHONE.test(phone) || phone.replace(/\D/gu, "").length < 7 || phone.length > 40)) reasons.push(`“${phone}” is not a phone number.`);
 
-  const site = readAddress({ address: value("address"), address2: value("address2"), address3: value("address3"),
+  const site = readAddress({ unit: clean(value("unit")), address: value("address"), address2: value("address2"), address3: value("address3"),
     town: clean(value("town")), postcode: clean(value("postcode")) }, reasons);
   if (reasons.length || !type) return { reasons };
   const customer = customerV1.safeParse({ version: "customer.v1", name, type, ...(email ? { email } : {}), ...(phone ? { phone } : {}) });

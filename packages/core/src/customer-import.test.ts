@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { csvCell } from "./csv-cell.js";
-import { customerImportCommandV1, customerImportRowKey, previewCustomerList } from "./customer-import.js";
+import { customerImportCommandV1, customerImportRowKey, normaliseImportEmail, previewCustomerList } from "./customer-import.js";
 import { sameCustomerProposals } from "./job-parties.js";
 
 const person = { type: "person" as const };
@@ -19,7 +19,7 @@ describe("Q151 customer list import", () => {
   });
 
   it("reads a whole address in one quoted cell, and a tab-separated paste", () => {
-    const [row] = ready("Customer\tSite address\nMr Bob Jones\t\"Flat 2, 12 High St, Leeds, LS1 4AB\"");
+    const [row] = ready("Customer\tSite address\tTown\nMr Bob Jones\t\"Flat 2, 12 High St, LS1 4AB\"\tLeeds");
     expect(row).toMatchObject({ status: "ready", site: { addressLines: ["12 High St"], unit: "Flat 2", town: "Leeds", postcode: "LS1 4AB" } });
   });
 
@@ -78,7 +78,7 @@ describe("Q151 customer list import", () => {
   });
 
   it("gives the same row the same key however it is spaced or cased", () => {
-    const [a] = ready("Name,Postcode,Address,Town,Phone\nMr Bob  Jones,ls14ab,1 rd,leeds,07700 900123");
+    const [a] = ready("Name,Postcode,Address,Town,Phone\nBob  Jones,ls14ab,1 rd,leeds,07700 900123");
     const [b] = ready("Name,Postcode,Address,Town,Phone\nbob jones,LS1 4AB,1 RD,Leeds,07700900123");
     expect(a!.status === "ready" && b!.status === "ready" && a!.rowKey === b!.rowKey).toBe(true);
     expect(customerImportRowKey({ customer: { version: "customer.v1", name: "Bob", type: "person" }, site: null }))
@@ -114,7 +114,7 @@ describe("Q151 customer list import", () => {
     expect(offer("flat 2").map(match => match.sameUnit)).toEqual([true]);
   });
 
-  it("P2: a town comes only from a Town column or a whole address in one cell, never from Address 2", () => {
+  it("P2: a town comes only from a Town column, never from Address 2", () => {
     const [row] = ready("Name,Address 1,Address 2,Postcode\nJane,Flat 2,High Street,LS1 4AB");
     expect(row).toMatchObject({ status: "open", reasons: [expect.stringContaining("no town")] });
   });
@@ -137,6 +137,52 @@ describe("Q151 customer list import", () => {
     const [a] = ready("Name,Type,Phone\nSam Taylor,person,07700 900123");
     const [b] = ready("Name,Type,Phone\nSam Taylor,business,07700 900123");
     expect(a!.status === "ready" && b!.status === "ready" && a!.rowKey !== b!.rowKey).toBe(true);
+  });
+
+  // #1374 desktop Codex at aa3234aa (7638456956).
+  it("round 2 P1: a lettered flat inside the street line is left open, and a Flat or Unit column is kept as the unit", () => {
+    const rows = ready([
+      "Name,Flat,Address,Town,Postcode",
+      "Lettered Flat,,Flat A 12 High Street,Leeds,LS1 4AB",
+      "Apartment Bee,,Apt B 12 High Street,Leeds,LS1 4AB",
+      "Column Flat A,Flat A,12 High Street,Leeds,LS1 4AB",
+      "Column Flat B,Flat B,12 High Street,Leeds,LS1 4AB",
+      "Bare Letter,C,12 High Street,Leeds,LS1 4AB",
+      "Two Places,Flat D,\"Flat E, 12 High Street\",Leeds,LS1 4AB",
+      "Flat Lane,,1 Flat Lane,Leeds,LS1 4AB",
+    ].join("\n"));
+    expect(rows[0]).toMatchObject({ status: "open", reasons: [expect.stringContaining("flat or unit")] });
+    expect(rows[1]).toMatchObject({ status: "open", reasons: [expect.stringContaining("flat or unit")] });
+    expect(rows[2]).toMatchObject({ status: "ready", site: { addressLines: ["12 High Street"], unit: "Flat A" } });
+    expect(rows[3]).toMatchObject({ status: "ready", site: { addressLines: ["12 High Street"], unit: "Flat B" } });
+    expect(rows[4]).toMatchObject({ status: "ready", site: { unit: "C" } });
+    expect(rows[5]).toMatchObject({ status: "open", reasons: [expect.stringContaining("flat or unit")] });
+    expect(rows[6]).toMatchObject({ status: "ready", site: { addressLines: ["1 Flat Lane"] } });
+    const key = (row: (typeof rows)[number]) => row.status === "ready" ? row.rowKey : "";
+    expect(key(rows[2]!)).not.toBe(key(rows[3]!));
+  });
+
+  it("round 2 P2: titles and punctuation keep two customers apart in the replay key", () => {
+    const [mr] = ready("Name,Address,Town,Postcode\nMr J Smith,1 Rd,Leeds,LS1 4AB");
+    const [mrs] = ready("Name,Address,Town,Postcode\nMrs J Smith,1 Rd,Leeds,LS1 4AB");
+    const [dotted] = ready("Name,Address,Town,Postcode\nMr J. Smith,1 Rd,Leeds,LS1 4AB");
+    const key = (row: typeof mr) => row!.status === "ready" ? row!.rowKey : "";
+    expect(key(mr)).not.toBe(key(mrs));
+    expect(key(mr)).not.toBe(key(dotted));
+    // "Same customer?" stays loose: Mrs J Smith is still offered as maybe Mr J Smith.
+    const known = [{ id: "c1", name: "Mr J Smith", places: [{ postcode: "LS1 4AB", addressLine: "1 Rd" }] }];
+    expect(ready("Name,Address,Town,Postcode\nMrs J Smith,1 Rd,Leeds,LS1 4AB", { known })[0]).toMatchObject({ sameAs: [{ customerId: "c1" }] });
+  });
+
+  it("round 2 P2: a town is never guessed from a one-cell address, such as a named house", () => {
+    const [row] = ready("Name,Address\nRose,\"Rose Cottage, High Street, LS1 4AB\"");
+    expect(row).toMatchObject({ status: "open", reasons: [expect.stringContaining("no town")] });
+  });
+
+  it("round 2 P2: an email's domain is kept in lower case, so the job form takes it unchanged", () => {
+    const [row] = ready("Name,Email\nJane,Jane@EXAMPLE.INVALID", { practiceOnly: true });
+    expect(row).toMatchObject({ status: "ready", customer: { email: "Jane@example.invalid" } });
+    expect(normaliseImportEmail("Jane@EXAMPLE.INVALID")).toBe("Jane@example.invalid");
   });
 
   it("refuses lists it cannot read safely", () => {

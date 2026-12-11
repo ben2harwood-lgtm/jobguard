@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { customerTypes, type CustomerListPreview, type CustomerListProblem, type CustomerType } from "@jobguard/core";
 import { Card, Note, Screen, Shell } from "../../designed-ui";
 
@@ -28,25 +28,48 @@ const refusals: Record<string, string> = {
 export function addProblemText(code: string | undefined): string {
   return refusals[code ?? ""] ?? "JobGuard could not confirm the add. Read the list again: customers already added show as already in your customers, and are never added twice.";
 }
-type Ready = Extract<Extract<CustomerListPreview, { ok: true }>["rows"][number], { status: "ready" }>;
-const place = (row: Ready) => row.site ? [...row.site.addressLines, row.site.town, row.site.postcode].join(", ") : "no address";
+type ReadList = Extract<CustomerListPreview, { ok: true }>;
+type Ready = Extract<ReadList["rows"][number], { status: "ready" }>;
+/** The whole place as read, flat or unit first, so the builder checks every part before anything is added. */
+const place = (row: Ready) => row.site ? [row.site.unit, ...row.site.addressLines, row.site.town, row.site.postcode].filter(Boolean).join(", ") : "no address";
 
-/** Paste a customer list, see what JobGuard reads from every row, say which possible matches are new, then add them. */
-export function CustomerImport() {
+/** One row JobGuard read: every value it will save (name, kind, phone, email and the whole place), and "same customer?". */
+export function ReadyRow({ row, children }: { row: Ready; children?: ReactNode }) {
+  const { customer } = row;
+  return <li data-testid="customer-import-row"><strong>{customer.name}</strong> · {typeLabel[customer.type]} · {place(row)}
+    {(customer.phone || customer.email) && <div className="helper">{[customer.phone, customer.email].filter(Boolean).join(" · ")}</div>}
+    {children}</li>;
+}
+
+/**
+ * The list still on screen after an add: rows left open, and possible matches not ticked, stay with their reasons until
+ * the builder deals with them or clears them. Null when nothing is left.
+ */
+export function afterAdd(preview: ReadList, added: ReadonlySet<number>): ReadList | null {
+  const rows = preview.rows.filter(row => !added.has(row.line));
+  return rows.length ? { ...preview, rows } : null;
+}
+
+/**
+ * Paste a customer list, see what JobGuard reads from every row, say which possible matches are new, then add them.
+ * `pageSession` is the session the page was loaded under: the read and the add both send it, so signing in as another
+ * firm in a second tab, before or after the read, is refused instead of adding this list to that firm.
+ */
+export function CustomerImport({ pageSession }: { pageSession: string | undefined }) {
   const [text, setText] = useState(""), [type, setType] = useState<CustomerType | "">("");
-  const [read, setRead] = useState<{ preview: CustomerListPreview; session: string } | null>(null);
+  const [read, setRead] = useState<{ preview: CustomerListPreview } | null>(null);
   const [fresh, setFresh] = useState<Set<number>>(new Set()), [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(""), [failed, setFailed] = useState("");
   const edit = <T,>(set: (value: T) => void) => (value: T) => { set(value); setRead(null); setMessage(""); };
+  const bound = { "content-type": "application/json", ...(pageSession ? { "x-jobguard-page-session": pageSession } : {}) };
   async function preview() {
     setBusy(true); setFailed(""); setMessage("");
     try {
-      const response = await fetch("/api/v2-backend/customers/import/preview", { method: "POST", cache: "no-store",
-        headers: { "content-type": "application/json" },
+      const response = await fetch("/api/v2-backend/customers/import/preview", { method: "POST", cache: "no-store", headers: bound,
         body: JSON.stringify({ version: "customer-import-preview.v1", text, type: type || null }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) { setFailed(addProblemText(body.code)); return; }
-      setRead(body); setFresh(new Set());
+      setRead({ preview: body.preview }); setFresh(new Set());
     } catch { setFailed("JobGuard could not read the list just now. Try again."); } finally { setBusy(false); }
   }
   const rows = read?.preview.ok ? read.preview.rows : [];
@@ -54,17 +77,21 @@ export function CustomerImport() {
   // A possible match is added only once the builder ticks "new customer"; until then it is left out, never merged.
   const toAdd = ready.filter(row => !row.sameAs.length || fresh.has(row.line));
   async function add() {
-    if (!read) return;
+    if (!read?.preview.ok) return;
+    const list = read.preview, adding = toAdd;
     setBusy(true); setFailed("");
     try {
       const response = await fetch("/api/v2-backend/customers/import", { method: "POST", cache: "no-store",
-        headers: { "content-type": "application/json", "x-customer-import-session": read.session },
+        headers: bound,
         body: JSON.stringify({ version: "customer-import.v1", importId: crypto.randomUUID(),
-          rows: toAdd.map(row => ({ customer: row.customer, site: row.site, newCustomer: fresh.has(row.line) })) }) });
+          rows: adding.map(row => ({ customer: row.customer, site: row.site, newCustomer: fresh.has(row.line) })) }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) { setFailed(addProblemText(body.code)); setRead(null); return; }
       setMessage(`${body.added.length} ${body.added.length === 1 ? "customer" : "customers"} added.${body.alreadyImported ? ` ${body.alreadyImported} already in your customers.` : ""} They are ready to pick on any job.`);
-      setRead(null); setText("");
+      // Only what was added leaves the screen: rows still open, or not ticked, stay until the builder clears them.
+      const rest = afterAdd(list, new Set(adding.map(row => row.line)));
+      setRead(rest ? { preview: rest } : null); setFresh(new Set());
+      if (!rest) setText("");
     } catch { setFailed(addProblemText(undefined)); setRead(null); } finally { setBusy(false); }
   }
   return <Card title="Bring your customers in" sub="Paste from a spreadsheet or a CSV file. Nothing is saved until you press Add.">
@@ -74,20 +101,22 @@ export function CustomerImport() {
         placeholder={"Name,Phone,Email,Address,Town,Postcode\nJane Example,07700 900123,jane@example.invalid,12 High Street,Sampleford,ZY3 0QA"}/></label>
       <label>Kind of customer, for rows that don’t say<select style={tap} value={type} disabled={busy} onChange={e => edit(setType)(e.target.value as CustomerType | "")}>
         <option value="">Don’t choose: leave those rows for me</option>{customerTypes.map(t => <option key={t} value={t}>{typeLabel[t]}</option>)}</select></label>
-      <div className="form-actions"><button type="button" className="btn" style={tap} disabled={busy || !text.trim()} onClick={preview}>Show what JobGuard reads</button></div>
+      <div className="form-actions"><button type="button" className="btn" style={tap} disabled={busy || !text.trim() || !pageSession} onClick={preview}>Show what JobGuard reads</button></div>
       {message && <p role="status">{message}</p>}
       {failed && <div role="alert"><Note tone="warning">{failed}</Note></div>}
       {read && !read.preview.ok && <div role="alert"><Note tone="warning">{listProblems[read.preview.problem]}</Note></div>}
       {read?.preview.ok && <div data-testid="customer-import-preview" className="form">
         <p role="status">{ready.length} ready. {rows.length - ready.length} left for you.{read.preview.ignored.length ? ` Columns not used: ${read.preview.ignored.join(", ")}.` : ""}</p>
-        {ready.length > 0 && <ul>{ready.map(row => <li key={row.line}><strong>{row.customer.name}</strong> · {place(row)}
+        {ready.length > 0 && <ul>{ready.map(row => <ReadyRow key={row.line} row={row}>
           {row.sameAs.length > 0 && <div><Note tone="warning">Same customer? You already have {row.sameAs.map(m => `${m.name}${m.postcode ? ` (${m.postcode})` : ""}`).join(" and ")}. It is left out unless you say it is new.</Note>
             <label><input type="checkbox" style={tap} checked={fresh.has(row.line)} onChange={e => setFresh(set => { const next = new Set(set); if (e.target.checked) next.add(row.line); else next.delete(row.line); return next; })}/> Add as a new customer</label></div>}
-        </li>)}</ul>}
+        </ReadyRow>)}</ul>}
         {rows.some(row => row.status === "open") && <Note tone="warning"><p>Not added (line in your list, and why):</p>
           <ul>{rows.flatMap(row => row.status === "open" ? [<li key={row.line}>Line {row.line}: {row.cells.filter(Boolean).join(", ") || "(empty)"}. {row.reasons.join(" ")}</li>] : [])}</ul></Note>}
         {toAdd.length > 0 && <div className="form-actions"><button type="button" className="btn primary" style={tap} disabled={busy} onClick={add}>
           {busy ? "Adding…" : `Add ${toAdd.length} ${toAdd.length === 1 ? "customer" : "customers"}`}</button></div>}
+        {message && <div className="form-actions"><button type="button" className="btn" style={tap} disabled={busy}
+          onClick={() => { setRead(null); setText(""); setMessage(""); }}>Clear the rest</button></div>}
       </div>}
       <Note>Practice only. Use made-up details: email addresses must end in .invalid. Your list itself is not kept.</Note>
     </div>
@@ -97,7 +126,7 @@ export function CustomerImport() {
 export function CustomerImportScreen() {
   return <Screen title="Bring your customers in." active="more">{workspace =>
     <Shell workspace={workspace} title="Bring your customers in." subtitle="Add the customers you already have, so a new job can pick them." active="more">
-      <CustomerImport/>
+      <CustomerImport pageSession={workspace.session.pageSession}/>
     </Shell>}
   </Screen>;
 }

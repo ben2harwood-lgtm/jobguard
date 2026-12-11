@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { customerImportCommandV1, customerImportRowKey, previewCustomerList, sameCustomers, siteMatchKey, type CustomerImportCommand,
+import { customerImportCommandV1, customerImportRowKey, normaliseImportEmail, previewCustomerList, sameCustomers, siteMatchKey, type CustomerImportCommand,
   type CustomerListDefaults, type CustomerListPreview, type KnownCustomer } from "@jobguard/core";
 import { appendAuditBatch } from "./audit.js";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
@@ -41,7 +41,10 @@ export class CustomerImportRepository {
   async confirm(context: VerifiedTenantContext, sessionId: string, input: CustomerImportCommand): Promise<CustomerImportResult> {
     const parsed = customerImportCommandV1.safeParse(input);
     if (!parsed.success) throw new CustomerImportError("CUSTOMER_IMPORT_INVALID");
-    const { importId, rows } = parsed.data;
+    const { importId } = parsed.data;
+    // The email's domain is kept in lower case, the way the preview reads it, so the job form takes it unchanged.
+    const rows = parsed.data.rows.map(row => row.customer.email
+      ? { ...row, customer: { ...row.customer, email: normaliseImportEmail(row.customer.email) } } : row);
     // The practice rule the job form keeps: made-up mailboxes only.
     if (rows.some(row => row.customer.email && !row.customer.email.toLowerCase().endsWith(".invalid"))) {
       throw new CustomerImportError("CUSTOMER_IMPORT_INVALID");

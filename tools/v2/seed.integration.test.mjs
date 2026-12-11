@@ -9721,7 +9721,7 @@ const partiesFor = sessionId => { const app = createWorkspaceApplication({ pool:
 const customerList = word => [
   "Name,Phone,Email,Address,Town,Postcode",
   `Fictional ${word} One,07700 900111,one-${word}@jobguard-v2.invalid,1 Pretend Road,Sampleford,ZY3 0QA`,
-  `Fictional ${word} Two,,,"2 Pretend Road, Sampleford, ZY3 0QB",,`,
+  `Fictional ${word} Two,,,"2 Pretend Road, ZY3 0QB",Sampleford,`,
   `No postcode ${word},,,3 Pretend Road,Sampleford,`,
   `Fictional ${word} Three,01632 960111,,,,`,
 ].join("\n");
@@ -9859,27 +9859,84 @@ test("Q151: only the firm's builder imports; signed-out callers, another firm's 
   await assert.rejects(app.confirm({ version: "customer-import.v1", importId: "not-a-uuid", rows: [row] }), { code: "CUSTOMER_IMPORT_INVALID" });
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer_revision WHERE payload->>'name' LIKE $1", [`%${word}%`])).rows[0].n, 0);
 
-  // Through the web: signed out is refused; a confirm must come from the session that read the preview.
+  // Through the web: signed out is refused; the preview and the add both need the page's own session binding, so a
+  // firm switch in another tab before the preview (#1374 desktop Codex 7638456956 P1-1) or after it is refused.
   const body = { version: "customer-import-preview.v1", text, type: "person" };
-  await json(await request("/api/v2-backend/customers/import/preview", { body }), 401);
-  const read = await json(await request("/api/v2-backend/customers/import/preview", { cookies: owner.cookies, body }));
+  const binding = (await json(await request("/api/session", { cookies: owner.cookies }))).pageSession;
+  assert.ok(binding, "the page's session binding");
+  const call = (path, cookies, sent, payload) => fetch(origin + path, { method: "POST",
+    headers: { origin, "content-type": "application/json", cookie: cookies, ...(sent ? { "x-jobguard-page-session": sent } : {}) },
+    body: JSON.stringify(payload) });
+  const readFor = (cookies, sent) => call("/api/v2-backend/customers/import/preview", cookies, sent, body);
+  assert.equal((await readFor(undefined, binding)).status, 401);
+  assert.equal((await json(await readFor(owner.cookies), 409)).code, "CUSTOMER_IMPORT_SESSION_CHANGED");
+  assert.equal((await json(await readFor(outsider.cookies, binding), 409)).code, "CUSTOMER_IMPORT_SESSION_CHANGED", "switched before the preview");
+  const read = await json(await readFor(owner.cookies, binding));
   assert.deepEqual(read.preview.rows.map(r => r.status), preview.rows.map(r => r.status));
-  const post = (cookies, binding) => fetch(origin + "/api/v2-backend/customers/import", { method: "POST",
-    headers: { origin, "content-type": "application/json", cookie: cookies, ...(binding ? { "x-customer-import-session": binding } : {}) },
-    body: JSON.stringify(confirmRows(read.preview)) });
+  assert.equal("session" in read, false);
+  const post = (cookies, sent) => call("/api/v2-backend/customers/import", cookies, sent, confirmRows(read.preview));
   assert.equal((await json(await post(owner.cookies), 409)).code, "CUSTOMER_IMPORT_SESSION_CHANGED");
-  assert.equal((await json(await post(outsider.cookies, read.session), 409)).code, "CUSTOMER_IMPORT_SESSION_CHANGED");
+  assert.equal((await json(await post(outsider.cookies, binding), 409)).code, "CUSTOMER_IMPORT_SESSION_CHANGED", "switched after the preview");
   const foreign = await fetch(origin + "/api/v2-backend/customers/import/preview", { method: "POST",
-    headers: { origin: "https://elsewhere.invalid", "content-type": "application/json", cookie: owner.cookies }, body: JSON.stringify(body) });
+    headers: { origin: "https://elsewhere.invalid", "content-type": "application/json", cookie: owner.cookies, "x-jobguard-page-session": binding },
+    body: JSON.stringify(body) });
   assert.equal(foreign.status, 403);
-  assert.equal((await json(await post(owner.cookies, read.session), 201)).added.length, 3);
-  assert.deepEqual(await json(await post(owner.cookies, read.session)), { added: [], alreadyImported: 3 });
+  assert.equal((await json(await post(owner.cookies, binding), 201)).added.length, 3);
+  assert.deepEqual(await json(await post(owner.cookies, binding)), { added: [], alreadyImported: 3 });
 
   const { rows: [acl] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
     has_table_privilege('jobguard_runtime',oid,'SELECT') AS can_read, has_table_privilege('jobguard_runtime',oid,'INSERT') AS can_insert,
     has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate
     FROM pg_class WHERE oid='app.v2_imported_party'::regclass`);
   assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false });
+});
+
+// #1374 desktop Codex at aa3234aa (7638456956), through real job reuse.
+test("Q151 round 2: a Flat column keeps flats apart on a job, Mr and Mrs are two customers, and an email's domain case is kept usable", async () => {
+  const owner = await signIn("builder");
+  const app = customerImportApp(owner.sessionId), parties = partiesFor(owner.sessionId);
+  const word = runWord(), name = `Fictional ${word} Flats`;
+  // P1-2: a Flat column is the place's unit; a lettered flat inside the street line is left open.
+  const flats = await previewFor(app, ["Name,Flat,Address,Town,Postcode", `${name},Flat A,12 Pretend Street,Sampleford,ZY3 0QE`,
+    `Lettered ${word},,Flat B 12 Pretend Street,Sampleford,ZY3 0QE`].join("\n"));
+  assert.deepEqual(flats.rows.map(row => row.status), ["ready", "open"]);
+  assert.equal(flats.rows[0].site.unit, "Flat A");
+  const [flatA] = (await app.confirm(confirmRows(flats))).added;
+  const { draftJob } = await draftForPlan();
+  const offer = async unit => sameCustomerProposals(await parties.view(draftJob), { name, postcode: "ZY3 0QE", addressLine: "12 Pretend Street", unit });
+  assert.deepEqual((await offer("Flat B")).map(match => [match.customer.id, match.sameUnit]), [[flatA.customerId, false]]);
+  assert.deepEqual((await offer("Flat A")).map(match => [match.customer.id, match.sameUnit]), [[flatA.customerId, true]]);
+  // The same customer on a job at Flat B gets a new place: Flat A's place is never bound to it.
+  const [match] = await offer("Flat B");
+  await saveParties(parties, draftJob, { customer: match.customer.customer,
+    customerRef: { id: match.customer.id, revisionId: match.customer.revisionId, expectedRevision: match.customer.revision },
+    site: { version: "site.v1", addressLines: ["12 Pretend Street"], town: "Sampleford", postcode: "ZY3 0QE", unit: "Flat B" } });
+  const bound = (await parties.view(draftJob)).currentIds;
+  assert.equal(bound.customerId, flatA.customerId);
+  assert.notEqual(bound.siteId, flatA.siteId, "Flat B is its own place");
+
+  // P2-3: Mr and Mrs at one address are two rows: the second is asked about, never taken as already imported.
+  const at = `,1 Pretend Close,Sampleford,ZY3 0QF`, head = "Name,Address,Town,Postcode";
+  const mr = await app.confirm(confirmRows(await previewFor(app, `${head}\nMr J ${word}${at}`)));
+  assert.equal(mr.added.length, 1);
+  const mrs = await previewFor(app, `${head}\nMrs J ${word}${at}`);
+  assert.equal(mrs.rows[0].status, "ready");
+  assert.deepEqual(mrs.rows[0].sameAs.map(m => m.customerId), [mr.added[0].customerId]);
+  assert.equal((await app.confirm(confirmRows(mrs, randomUUID(), true))).added.length, 1);
+
+  // P2-7: an email with an upper-case domain, even sent so by a client, is kept as the job form takes it.
+  const mail = await previewFor(app, `Name,Email\nFictional ${word} Mail,Jane@JOBGUARD-V2.INVALID`);
+  assert.equal(mail.rows[0].customer.email, "Jane@jobguard-v2.invalid");
+  const sent = confirmRows(mail);
+  sent.rows[0].customer.email = "Jane@JOBGUARD-V2.INVALID";
+  const [mailed] = (await app.confirm(sent)).added;
+  const { draftJob: mailJob } = await draftForPlan();
+  const picked = (await parties.view(mailJob)).customers.find(c => c.id === mailed.customerId);
+  assert.equal(picked.customer.email, "Jane@jobguard-v2.invalid");
+  await saveParties(parties, mailJob, { customer: picked.customer,
+    customerRef: { id: picked.id, revisionId: picked.revisionId, expectedRevision: picked.revision },
+    site: { version: "site.v1", addressLines: ["3 Pretend Close"], town: "Sampleford", postcode: "ZY3 0QF" } });
+  assert.equal((await parties.view(mailJob)).currentIds.customerId, mailed.customerId);
 });
 
 test("audit-chain: packages/db/src/v2-customer-import-repository.ts#CustomerImportRepository.confirm", async () => {
