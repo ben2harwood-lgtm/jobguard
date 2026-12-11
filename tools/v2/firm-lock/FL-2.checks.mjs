@@ -471,6 +471,80 @@ export function register(helpers) {
     }
   });
 
+  // FL-03 (2263; #1308 pre-review "held for FL-3"): a receipt line allocation names its run's anchor job and the job
+  // the line is for. fixture: no V2 flow writes allocation lines (cb_allocate is fenced on V2), so the seed admin writes
+  // three on firm A's own runs: the same-firm invoice's run for firm A's own line job, the same run naming firm B's job
+  // (a line the invoice's composition never lists), and the cross-firm invoice's run. Reads use runtime only.
+  test("FL-2: a receipt line allocation is read only by a firm that sees its run and its own line's job (2263)", async () => {
+    const { context, fixtures, cross, same } = await prepare();
+    const tenant = context.firmA.tenantId;
+    const runJob = async run => (await admin.query("SELECT job_id FROM app.billing_allocation_run WHERE tenant_id=$1 AND id=$2",
+      [tenant, run])).rows[0].job_id;
+    const sameJob = await runJob(same.run), crossJob = await runJob(cross.run), firmBJob = fixtures[1].jobId;
+    const line = (run, jobId, lineJob, ref) => ({ id: randomUUID(), job_id: jobId, run_id: run, source_ref: `FL-03:${ref}`,
+      external_invoice_line_id: `FL-03-${ref}`, line_job_id: lineJob, rule: "pro_rata", gross_numerator: 120, gross_denominator: 1,
+      net_numerator: 100, net_denominator: 1, matched_extra_numerator: 0, matched_extra_denominator: 1 });
+    const own = line(same.run, sameJob, sameJob, "own"), foreign = line(same.run, sameJob, firmBJob, "foreign"),
+      crossed = line(cross.run, crossJob, crossJob, "cross");
+    const all = [own, foreign, crossed];
+    for (const row of all) {
+      const entries = Object.entries({ tenant_id: tenant, ...row });
+      await admin.query(`INSERT INTO app.contractor_receipt_line_allocation (${entries.map(([key]) => key).join(",")})
+        VALUES (${entries.map((_, i) => `$${i + 1}`).join(",")})`, entries.map(([, value]) => value));
+    }
+    const seen = async scope => (await withTenant(runtime, scope, db => db.$client.query(
+      "SELECT id FROM app.contractor_receipt_line_allocation WHERE id=ANY($1::uuid[]) ORDER BY source_ref", [all.map(row => row.id)])))
+      .rows.map(row => row.id);
+    const migration = readFileSync(new URL("../migrations/2263_v2_receipt_line_allocation_firm_lock.sql", import.meta.url), "utf8");
+    const policies = async () => (await admin.query(`SELECT polname,polcmd,polpermissive,polroles::text,
+      pg_get_expr(polqual,polrelid) AS expression,pg_get_expr(polwithcheck,polrelid) AS check_expression FROM pg_policy
+      WHERE polrelid='app.contractor_receipt_line_allocation'::regclass ORDER BY polname`)).rows;
+    try {
+      assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.contractor_receipt_line_allocation WHERE id=ANY($1::uuid[])",
+        [all.map(row => row.id)])).rows[0].n, 3, "all three fixture lines are stored");
+      assert.deepEqual(await seen(context.firmA), [own.id], "firm A reads only its own line on its own run");
+      for (const [name, firm] of [["firm B", context.firmB], ["firm B's real company", context.firmBReal]]) {
+        assert.deepEqual(await seen(firm), [], `${name} reads no line of firm A's runs, even one naming firm B's job`);
+      }
+      // Install over data: without 2263 the anchor's firm reads the line for firm B's job; the first install hides it.
+      const installed = await policies();
+      assert.deepEqual(installed.map(row => row.polname), ["tenant_isolation", "v2_practice_firm", "v2_practice_firm_invoice"]);
+      try {
+        await admin.query("DROP POLICY v2_practice_firm_invoice ON app.contractor_receipt_line_allocation");
+        await admin.query("DROP POLICY v2_practice_firm ON app.contractor_receipt_line_allocation");
+        assert.deepEqual((await seen(context.firmA)).sort(), [own.id, foreign.id, crossed.id].sort(),
+          "without 2263, the anchor's firm reads every line of its runs");
+      } finally {
+        await admin.query(migration);
+      }
+      assert.deepEqual(await policies(), installed, "the first install over data gives the bootstrap's exact policies");
+      assert.deepEqual(await seen(context.firmA), [own.id]);
+      for (let i = 0; i < 2; i++) {
+        await admin.query(migration);
+        assert.deepEqual(await policies(), installed);
+      }
+      // Runtime keeps SELECT only on this table.
+      await assert.rejects(withTenant(runtime, context.firmA, db => db.$client.query(
+        "UPDATE app.contractor_receipt_line_allocation SET rule=rule WHERE id=$1", [own.id])), error => error.code === "42501");
+    } finally {
+      // The immutable trigger refuses deletes, so the seed admin takes exactly the fixture lines out in replica mode.
+      const client = await admin.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SET LOCAL session_replication_role = replica");
+        const { rowCount } = await client.query("DELETE FROM app.contractor_receipt_line_allocation WHERE tenant_id=$1 AND id=ANY($2::uuid[])",
+          [tenant, all.map(row => row.id)]);
+        assert.equal(rowCount, 3);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+  });
+
   test("FL-2: the cap fixture has its own v1 activation; the rehearsal's v3 job still reports no cap", async () => {
     const { context, v3Job, moneyJob } = await prepare();
     const activations = new PracticeActivationRepository(runtime);
