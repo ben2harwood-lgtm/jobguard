@@ -13529,7 +13529,10 @@ test("Q147: 2258 is safe to run twice and the defaults table is firm-locked, own
     FROM pg_class WHERE oid = 'app.v2_firm_default'::regclass`);
   assert.deepEqual(table, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_update: false, can_delete: false });
   const { rows: policies } = await admin.query(`SELECT polname, polpermissive FROM pg_policy WHERE polrelid = 'app.v2_firm_default'::regclass ORDER BY polname`);
-  assert.deepEqual(policies.map(row => [row.polname, row.polpermissive]), [["v2_firm_default_runtime", true], ["v2_practice_firm", false]]);
+  assert.deepEqual(policies.map(row => [row.polname, row.polpermissive]), [["v2_firm_default_bound_reader", true], ["v2_firm_default_runtime", true], ["v2_practice_firm", false]]);
+  const { rows: reader } = await admin.query(`SELECT polcmd::text AS cmd, polroles::regrole[]::text[] AS roles FROM pg_policy
+    WHERE polrelid = 'app.v2_firm_default'::regclass AND polname = 'v2_firm_default_bound_reader'`);
+  assert.deepEqual(reader, [{ cmd: "r", roles: ["jobguard_migration"] }], "the resolver's reader only reads");
   // The resolver arm (its own transaction, as the administrator) is in place after both runs, and stays a definer
   // that runtime can't call directly.
   const { rows: [resolver] } = await admin.query(`SELECT prosrc, prosecdef, has_function_privilege('jobguard_runtime', oid, 'EXECUTE') AS runtime

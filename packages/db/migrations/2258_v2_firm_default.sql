@@ -46,6 +46,12 @@ BEGIN
       USING (firm_key = (SELECT app.current_firm_profile_key()))
       WITH CHECK (firm_key = (SELECT app.current_firm_profile_key()));
   END IF;
+  -- The audit resolver below is a definer owned by jobguard_migration, and FORCE RLS applies to the owner too, so it
+  -- reads the bound firm's own rows through this (as firm_profile_bound_reader does for firm_profile): a firm's
+  -- "defaults recorded" event resolves to that firm for that firm only. No write policy or grant is added.
+  DROP POLICY IF EXISTS v2_firm_default_bound_reader ON app.v2_firm_default;
+  CREATE POLICY v2_firm_default_bound_reader ON app.v2_firm_default FOR SELECT TO jobguard_migration
+    USING (tenant_id = (SELECT app.lp11_policy_tenant()) AND firm_key = (SELECT app.current_firm_profile_key()));
   REVOKE ALL ON app.v2_firm_default FROM PUBLIC, jobguard_identity, jobguard_worker, jobguard_shadow,
     jobguard_infrastructure;
   GRANT SELECT, INSERT ON app.v2_firm_default TO jobguard_runtime;
