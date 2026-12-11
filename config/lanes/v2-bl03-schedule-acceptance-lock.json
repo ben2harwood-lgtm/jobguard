@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-bl03-schedule-acceptance-lock": {
+      "branches": [
+        "claude/project-thread-trp08u-bl03"
+      ],
+      "note": "RED money, pre-pilot BL-03. Migration 2261 (jobguard_v2_local only) adds a definer BEFORE INSERT trigger on app.v2_payment_schedule that share-locks the job row and refuses a schedule whose quote is no longer the accepted one, so a schedule never commits after an acceptance cancellation its plain read missed. The repository maps the refusal to SCHEDULE_STALE. Bootstrap applies 2261 after 2238.",
+      "allow": [
+        "packages/db/migrations/2261_v2_payment_schedule_acceptance_lock.sql",
+        "packages/db/migration-notes/2261_v2_payment_schedule_acceptance_lock.md",
+        "packages/db/test/migration-proofs/2261_v2_payment_schedule_acceptance_lock.proof.json",
+        "packages/db/src/v2-payment-schedule-repository.ts",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
