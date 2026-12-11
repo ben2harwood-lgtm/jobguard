@@ -36,7 +36,7 @@ function v2CloseOutAccess(v2Pool: Pool, v2SessionId?: string): PracticeAccess {
 
 /**
  * V2 close-out: build the final account, answer the proof statement, accept the Final Check terms, record scope
- * dispositions, lock, request Final Check and issue the lock-bound final invoice. Each command is main's own
+ * dispositions, add a forgotten line at final review, lock, request Final Check and issue the lock-bound final invoice. Each command is main's own
  * application method, called with V2's access; main's computation, replay and conflict rules apply unchanged.
  */
 export class V2CloseOutApplication {
@@ -65,6 +65,8 @@ export class V2CloseOutApplication {
       case "final-account.assemble.v1": return this.account.build(jobId, raw);
       case "final-check-terms.accept.v1": return this.lock.acceptTerms(jobId, raw);
       case "final-account.disposition.v1": return this.lock.disposition(jobId, raw);
+      // A forgotten line found at final review, after site work closed and before the lock (2116 allows its origin).
+      case "final-review-extra.v1": return this.lock.reviewExtra(jobId, raw);
       case "final-account.lock.v1": return this.lock.lock(jobId, raw);
       case "final-check-run.request.v1": return this.check.requestRun(jobId, raw);
       // Held until Q150: main's lock-bound issue numbers final and supplementary invoices from one run per tenant,

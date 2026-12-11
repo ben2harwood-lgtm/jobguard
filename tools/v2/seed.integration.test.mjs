@@ -12786,6 +12786,30 @@ test("Q74 done when: V2 builds, locks and requests Final Check through main's ow
   assert.equal((await k5bMoney(draftJob)).invoices, 0);
 });
 
+// #1382 desktop Codex P1: after site work closes, ordinary extras refuse (JOB_WORK_CLOSED) but a forgotten line can still
+// be added at final review, before the lock. On V2 that command goes through the close-out route like the rest.
+test("Q153 a forgotten line added at final review after site work closes goes through V2 close-out, replays, and is billed once approved", async () => {
+  const { app, draftJob, cookies, csrfToken, account } = await q74ReadyToLock();
+  const state = await app.workState.get(draftJob);
+  const closed = await app.workState.command(draftJob, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "close", reason: "cancelled_by_customer",
+    note: "Fictional customer cancelled the rest of the work" });
+  assert.equal(closed.events.at(-1).kind, "closed");
+  const commandId = randomUUID();
+  const extra = { version: "final-review-extra.v1", commandId, scopeItemId: randomUUID(), description: "Fictional forgotten skirting",
+    captureText: "Found in final review", price: { quantity: "1", unit: "item", unitRatePence: 3000, direction: "addition" } };
+  await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken, body: extra }));
+  await app.closeOut.command(draftJob, extra); // a replay adds nothing
+  const forgotten = (await app.variation.get(draftJob)).variations.filter(item => item.id === commandId);
+  assert.equal(forgotten.length, 1);
+  assert.equal(forgotten[0].state, "priced");
+  await app.variation.command(draftJob, { version: "variation-command.v1", action: "approve", variationId: commandId,
+    revisionId: forgotten[0].currentRevisionId, approvalId: randomUUID(), attestation: egAttestation });
+  const rebuilt = await q74Account(app, draftJob, account.revision);
+  assert.equal(rebuilt.totals.net.pence, account.totals.net.pence + 3000, "the forgotten £30 is on the bill, once");
+  assert.equal(rebuilt.lines.filter(line => line.kind === "variation").reduce((sum, line) => sum + line.netPence, 0), 27000);
+});
+
 test("Q74 replay and conflict: building, the statement, terms and dispositions replay and refuse a changed body", async () => {
   const { app, draftJob } = await k5bSchedule(q74Triggers);
   // Main's build is guarded by the revision, not a command id: a build against a revision that has moved is stale.

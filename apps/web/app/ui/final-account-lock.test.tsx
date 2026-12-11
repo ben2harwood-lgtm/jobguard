@@ -265,7 +265,10 @@ describe("Q153: on a V2 job page", () => {
   const lock = posts(fetch);
   expect(lock.map(([path]) => path)).toEqual([`/api/jobs/${jobId}/close-out/account`]);
   expect(JSON.parse(lock[0]![1].body)).toMatchObject({ version: "final-account.lock.v1", finalAccountRevisionId: account.id, expectedRevision: 1 });
+  // A fresh mount: the first render's hook state (terms already accepted) must not carry over.
+  hooks.reset();
   const { render: fresh, fetch: second } = await setup(false, false);
+  expect(find(fresh(), "Accept final check terms")!.props.disabled).toBe(false);
   (find(fresh(), "Accept final check terms")!.props.onClick as () => void)(); await tick();
   expect(posts(second).map(([path, init]) => [path, JSON.parse(init.body).version])).toEqual([[`/api/jobs/${jobId}/close-out/account`, "final-check-terms.accept.v1"]]);
   const select = (node: React.ReactNode): React.ReactElement<Record<string, unknown>> | undefined => {
@@ -287,13 +290,29 @@ describe("Q153: on a V2 job page", () => {
   expect(markup).toContain(`href="/jobs/${jobId}/money#payment-schedule-heading"`);
   expect(markup).toContain('data-error-code="V2_STAGE_DRAFT_OPEN"');
  });
- it("names the owner-only refusal and offers no final-review extra the V2 route can't take", async () => {
+ it("names the owner-only refusal", async () => {
   const { render, fetch } = await setupReady();
   fetch.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ code: "WORK_PLAN_EDITOR_REQUIRED" }) });
   (find(render(), "Complete final account")!.props.onClick as () => void)(); await tick();
   const markup = renderToStaticMarkup(render());
   expect(markup).toContain("Only the firm&#x27;s owner can build, review or complete the final account.");
-  expect(find(render(), "Add final-review extra")).toBeUndefined();
-  expect(markup).toContain("use Log an extra");
+ });
+ it("adds a forgotten line at final review through V2's close-out route, with main's command body", async () => {
+  const { render, fetch } = await setupReady();
+  const inputs = (node: React.ReactNode): React.ReactElement<Record<string, unknown>>[] => {
+   if (Array.isArray(node)) return node.flatMap(inputs);
+   if (!React.isValidElement<Record<string, unknown>>(node)) return [];
+   return node.type === "input" ? [node] : inputs(node.props.children as React.ReactNode);
+  };
+  const [description, price] = inputs(render());
+  (description!.props.onChange as (event: unknown) => void)({ target: { value: "Forgotten skirting" } });
+  (price!.props.onChange as (event: unknown) => void)({ target: { value: "30" } });
+  const add = find(render(), "Add final-review extra")!;
+  expect(add.props.disabled).toBe(false);
+  (add.props.onClick as () => void)(); await tick();
+  const [[path, init]] = posts(fetch);
+  expect(path).toBe(`/api/jobs/${jobId}/close-out/account`);
+  expect(JSON.parse(init.body)).toMatchObject({ version: "final-review-extra.v1", description: "Forgotten skirting",
+   captureText: "Forgotten skirting", price: { quantity: "1", unit: "item", unitRatePence: 3000, direction: "addition" } });
  });
 });

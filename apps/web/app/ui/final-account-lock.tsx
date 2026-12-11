@@ -126,12 +126,10 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
               <option value="">Choose disposition</option><option value="done">Done</option><option value="removed">Removed</option><option value="deferred">Deferred</option>
             </select>
           </label>)}
-          {/* V2's close-out route has no final-review extra command: a late extra goes through Log an extra. */}
-          {v2 ? <p>To add work done but not yet billed, use Log an extra, then press “Rebuild from approved sources”.</p> : <>
+          {/* On V2 this posts through the close-out route too, so a forgotten line can still be added after site work closes. */}
           <label style={designed ? undefined : { display: "block" }}>Final-review extra description<input style={targetSize} value={description} onChange={event => setDescription(event.target.value)} /></label>
           <label style={designed ? undefined : { display: "block" }}>Final-review extra price (£, optional)<input style={targetSize} inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></label>
           <button className={designed ? "btn" : undefined} style={targetSize} disabled={!description.trim()} onClick={() => void addReviewExtra()}>Add final-review extra</button>
-          </>}
           <ul>{FINAL_CHECK_TERMS_STATEMENTS.map(statement => <li key={statement}>{statement}</li>)}</ul>
           {busy && <p role="status">Saving your final-account review. Wait for this to finish before continuing.</p>}
           {view.termsAccepted && <p>Final check terms accepted.</p>}
