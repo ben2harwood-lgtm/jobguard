@@ -77,7 +77,9 @@ beforeAll(async () => {
         // V2-E6 apply and tell, provisioned by the V2 bootstrap.
         "_v2_swap_tell.sql",
         // V2-DF-12 keeping and deleting job data, provisioned by the V2 bootstrap.
-        "_v2_data_keeping.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_v2_data_keeping.sql",
+        // H1 MM-03 audit firm resolver read policies, provisioned by the V2 bootstrap.
+        "_v2_audit_firm_resolver_read.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration") &&
       (String(values?.[0]).endsWith("_v2_payment_schedule.sql") || String(values?.[0]).endsWith("_v2_payment_stage_due.sql") ||
@@ -120,6 +122,8 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_swap_tell') AS swap")).rows[0].swap).toBeNull();
   // V2-DF-12: the keeping tables stay absent outside the V2 database.
   expect((await admin.query("SELECT to_regclass('app.v2_job_keeping') AS keeping, to_regclass('app.v2_saved_words_erasure') AS erasure")).rows[0]).toEqual({ keeping: null, erasure: null });
+  // H1 MM-03: the resolver read policy stays absent outside the V2 database.
+  expect((await admin.query("SELECT count(*)::int AS n FROM pg_policy WHERE polname = 'v2_audit_firm_resolver'")).rows[0].n).toBe(0);
 }, 60000);
 afterAll(async () => {
   await closeTestPools(runtime, admin); await postgres?.stop();

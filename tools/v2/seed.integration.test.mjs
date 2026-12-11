@@ -3193,6 +3193,12 @@ test("C3C: crew records are forced to their own firm in the shared practice tena
   assert.equal((await own(`SELECT * FROM ${crewTable} WHERE crew_id = $1`, [mine.crewId])).rowCount, 1);
   await assert.rejects(own(`UPDATE ${crewTable} SET trade = 'x' WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
   await assert.rejects(own(`DELETE FROM ${crewTable} WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
+  // H1 MM-03 (2265): the owner's firm reads its own crew contact event; the other firm reads none.
+  const crewSeen = scope => withTenant(runtime, scope, db => db.$client.query(
+    "SELECT 1 FROM app.audit_event WHERE subject_type = 'crew_contact' AND subject_ref = $1", [mine.crewId]));
+  assert.ok((await crewEvents(mine.crewId)).length > 0);
+  assert.equal((await crewSeen(context)).rowCount, (await crewEvents(mine.crewId)).length, "the owner's firm reads its own crew event");
+  assert.equal((await crewSeen(shared)).rowCount, 0, "the other firm reads none");
 });
 
 test("C3C: contacts hold practice data only, and a correction is a new revision", async () => {
@@ -7632,6 +7638,18 @@ test("AUTH-1 2137: another firm can't read or write this job's proof command ide
   assert.deepEqual(await policies(), before);
 });
 
+test("H1 MM-03: 2265 gives the audit firm resolver read-only policies, bound to the tenant, and is safe to run twice", async () => {
+  const policies = async () => (await admin.query(`SELECT polrelid::regclass::text AS relation, polcmd::text AS command,
+      polroles::regrole[]::text AS roles, pg_get_expr(polqual, polrelid) AS qual, polwithcheck IS NULL AS no_check
+    FROM pg_policy WHERE polname = 'v2_audit_firm_resolver' ORDER BY 1`)).rows;
+  const before = await policies();
+  assert.deepEqual(before.map(row => [row.relation, row.command, row.roles, row.no_check]),
+    ["app.v2_crew_contact", "app.v2_inbound_command", "app.v2_inbound_item", "app.v2_price_book_rate"].map(relation => [relation, "r", "{jobguard_migration}", true]));
+  assert.ok(before.every(row => row.qual.includes("app.tenant_id")), "each is bound to the request's own tenant");
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2265_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await policies(), before);
+});
+
 test("AUTH-1 the 2136 migration is safe to run twice", async () => {
   const policies = async () => (await admin.query(`SELECT polrelid::regclass::text AS relation FROM pg_policy WHERE polname = 'v2_practice_firm'
     AND polrelid = ANY('{app.stage_completion,app.stage_review_event}'::regclass[]) ORDER BY 1`)).rows;
@@ -9431,6 +9449,12 @@ test("Q92: rates are forced to their own firm in the shared practice tenant and 
     await assert.rejects(query(`UPDATE ${rateTable} SET pence_per_unit = 1 WHERE rate_id = $1`, [mine.rateId]), { code: "42501" });
     await assert.rejects(query(`DELETE FROM ${rateTable} WHERE rate_id = $1`, [mine.rateId]), { code: "42501" });
   }
+  // H1 MM-03 (2265): the owner's firm reads its own price book rate event; the other firm reads none.
+  const rateSeen = async session => withTenant(runtime, (await authenticatePracticeSession(runtime, session)).context, db => db.$client.query(
+    "SELECT 1 FROM app.audit_event WHERE subject_type = 'price_book_rate' AND subject_ref = $1", [mine.rateId]));
+  assert.ok((await rateEvents(mine.rateId)).length > 0);
+  assert.equal((await rateSeen(owner.sessionId)).rowCount, (await rateEvents(mine.rateId)).length, "the owner's firm reads its own rate event");
+  assert.equal((await rateSeen(outsider.sessionId)).rowCount, 0, "the other firm reads none");
   // Nor can a raw insert give another firm's rateId a later revision: it must name a predecessor in its own firm.
   for (const previous of [null, 1]) {
     await assert.rejects(withTenant(runtime, shared, async db => {
@@ -11859,15 +11883,17 @@ test("K6A forwards fixtures, holds real files, replays once and isolates both fi
   await assert.rejects(repo.receive(auth,receive({recipient:otherAddress})),/NOT_FOUND/);
   assert.deepEqual((await repo.view(second)).items,[]);
   await assert.rejects(repo.command(second,command({action:"file",itemId:waiting.itemId,jobId})),/NOT_FOUND/);
-  // H1 MM-02: firm B sees none of firm A's v2.inbound.* events through the runtime. The events exist (checked as
-  // administrator first), so this proves hidden rows, not an empty table. LATER (found here): firm A's own runtime view
-  // shows none of them either, because 2184's resolver runs as the table owner, which the inbox tables' RLS doesn't name.
+  // H1 MM-02: firm A's v2.inbound.* events exist (checked as administrator, so the checks below are not vacuous). Firm A
+  // reads all of them through its runtime connection (MM-03, 2265: before it, the audit firm resolver couldn't read the
+  // inbox rows, so firm A read none either), and firm B reads none.
   const inboundEvents = (context, ids) => withTenant(runtime, context, db => db.$client.query(`SELECT event_type FROM app.audit_event
-    WHERE event_type LIKE 'v2.inbound.%' AND payload->'references'->>'commandId' = ANY($1::text[])`, [ids]));
+    WHERE event_type LIKE 'v2.inbound.%' AND payload->'references'->>'commandId' = ANY($1::text[]) ORDER BY event_type`, [ids]));
   const ownEventIds = [forward.commandId, manual.commandId, dismiss.commandId];
+  const threeEvents = ["v2.inbound.dismissed", "v2.inbound.filed", "v2.inbound.received"];
   assert.deepEqual((await admin.query(`SELECT event_type FROM app.audit_event WHERE event_type LIKE 'v2.inbound.%'
     AND payload->'references'->>'commandId' = ANY($1::text[]) ORDER BY event_type`, [ownEventIds])).rows.map(row => row.event_type),
-  ["v2.inbound.dismissed", "v2.inbound.filed", "v2.inbound.received"], "firm A's three events exist");
+  threeEvents, "firm A's three events exist");
+  assert.deepEqual((await inboundEvents(auth.context, ownEventIds)).rows.map(row => row.event_type), threeEvents, "firm A reads its own");
   assert.equal((await inboundEvents(second.context, ownEventIds)).rowCount, 0, "firm B sees none of firm A's events");
   // H1 MM-02: firm A can't file its own waiting item to firm B's live job. The refusal is the same as for a job that
   // doesn't exist, the item still waits, and nothing reaches firm B's job.

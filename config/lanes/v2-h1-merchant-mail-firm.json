@@ -5,9 +5,14 @@
       "branches": [
         "claude/h1-merchant-mail-firm-tests-1797100000"
       ],
-      "note": "H1 pre-pilot MM-02 (K6A #1244 pre-review LATER): the K6A seed test proves through runtime connections that firm B sees none of firm A's v2.inbound.* audit events (which exist), and that firm A can't file its own waiting item to firm B's live job (NOT_FOUND, item still waits, nothing reaches B's job). Test only.",
+      "note": "H1 pre-pilot MM-02 + MM-03: K6A seed proves through runtime connections that firm A reads its own v2.inbound.* events and firm B reads none, and that firm A can't file to firm B's live job. MM-03 (migration 2265, RED firm): app.v2_audit_event_firm runs as jobguard_migration, which the forced RLS on v2_crew_contact, v2_price_book_rate, v2_inbound_item and v2_inbound_command didn't name, so those events were hidden from their own firm; 2265 adds tenant-bound SELECT-only policies for the resolver's owner.",
       "allow": [
-        "tools/v2/seed.integration.test.mjs"
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/bootstrap.mjs",
+        "packages/db/migrations/2265_v2_audit_firm_resolver_read.sql",
+        "packages/db/migration-notes/2265_v2_audit_firm_resolver_read.md",
+        "packages/db/test/migration-proofs/2265_v2_audit_firm_resolver_read.proof.json",
+        "packages/db/test/purchase-order-audit.integration.test.ts"
       ]
     }
   }
