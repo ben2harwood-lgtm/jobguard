@@ -9924,6 +9924,29 @@ test("Q151: migration 2249 is safe to run twice", async () => {
   assert.deepEqual(await shape(), before);
 });
 
+// Upgrade proof for 2249 over a database that already has 2106 and 2184: the two functions it replaces keep every
+// earlier rule word for word, and add only the import's own arm. (A populated pre-2249 stack upgraded with 2249 is
+// also run by hand for the PR: Q151, Q140 and FL-DF6A pass on it.)
+test("Q151 upgrade: 2249 keeps 2106's party rule and 2184's audit firm arms word for word, and adds only its own", async () => {
+  const source = (file, name) => {
+    const text = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+    const start = text.indexOf("$fn$", text.indexOf(`FUNCTION app.${name}(`)) + 4;
+    return text.slice(start, text.indexOf("$fn$", start));
+  };
+  const plain = text => text.replace(/--[^\n]*/gu, "").replace(/\s+/gu, " ").trim();
+  const live = async signature => (await admin.query("SELECT prosrc FROM pg_proc WHERE oid = $1::regprocedure", [signature])).rows[0].prosrc;
+  const party = plain(await live("app.v2_party_hidden(uuid, text, uuid)"));
+  const importArm = /IF EXISTS \(SELECT 1 FROM app\.v2_imported_party i .*?THEN RETURN false; END IF; /u;
+  assert.match(party, importArm, "the import arm comes first");
+  assert.equal(party.replace(importArm, ""), plain(source("packages/db/migrations/2106_v2_job_firm_owned_import.sql", "v2_party_hidden")),
+    "the rest is 2106's party rule unchanged");
+  const arms = text => plain(text).split(/(?=WHEN ')/u).filter(arm => arm.startsWith("WHEN '")).map(arm => arm.replace(/ END; END$/u, "").trim());
+  const now = arms(await live("app.v2_audit_event_firm(uuid, text, text)"));
+  const earlier = arms(source("tools/v2/migrations/2184_v2_inbound_mail.sql", "v2_audit_event_firm"));
+  assert.deepEqual(now.slice(0, earlier.length), earlier, "2184's arms unchanged and in order");
+  assert.deepEqual(now.slice(earlier.length).map(arm => arm.match(/^WHEN '([^']+)'/u)[1]), ["imported_party"], "only the import's arm is added");
+});
+
 // V2-Q93 (migration 2117): a quote line priced from the firm's book is saved through the usual quote save and says
 // its rate came from the book; a line the book cannot price stays open and blocks sending.
 test("Q93: a book price saves as price_book provenance with its observation, and an open line blocks sending", async () => {

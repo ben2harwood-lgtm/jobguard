@@ -22,5 +22,18 @@ Builder-only: the route resolves the firm's owner (app.v2_work_plan_editor) befo
 read or write. No import file is kept.
 
 Expand-only. Restart bootstrap is safe. A rerun of 2106 or 2184 alone takes the new
-arms out, so rerun 2249 after them (the bootstrap always does). Forward fix preferred;
-to roll back, disable the import route and keep the rows.
+arms out, so rerun 2249 after them (the bootstrap always does).
+
+Fresh install and upgrade: the bootstrap applies it on a fresh stack. It was also
+applied over a populated stack built without it: Q151, FL-DF6A and Q98's
+firm-owned-events check pass there, and Q140's earlier saved customer is still offered
+to its firm. The seed test "Q151 upgrade" proves that the two replaced functions keep
+2106's party rule and 2184's resolver arms word for word, and add only the import arm.
+
+Recovery: forward fix preferred. To stop imports, disable the import route and keep
+the rows. To back the migration out fully, re-run 2184's tools/v2/migrations file
+(v2_audit_event_firm without the import arm) and then the v2_party_hidden definition
+from 2106. That removes only the two new arms: imported customers with no job go back
+to hidden from every firm (fail closed), and their import events stay hidden. The
+v2_imported_party table and the customer and site rows stay as they are, so a later
+re-run of 2249 brings both back with no data step.
