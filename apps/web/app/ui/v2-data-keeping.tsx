@@ -73,7 +73,7 @@ export function V2DataKeeping({ jobId }: { jobId: string }) {
         ? <p>The saved spoken words were erased{words.erasedAt ? ` on ${longDate(words.erasedAt.slice(0, 10))}` : ""}. The quote and the job's other records stay until they are deleted with the job.</p>
         : status.periodOver
           ? (confirming
-            ? <p>Erase the saved spoken words for good, both the words for the quote and the words said for extras? This can't be undone. <button type="button" disabled={busy}
+            ? <p>Erase the saved spoken words for good, both the words for the quote and the words said for extras? This can't be undone. Quote lines and extra descriptions you kept stay, and they may repeat some of the same words. <button type="button" disabled={busy}
                 onClick={() => void send("erase", commandId => ({ action: "erase_saved_words", commandId }),
                   "Could not erase the saved words. Try again.")}>Erase them</button> <button type="button" disabled={busy}
                 onClick={() => setConfirming(false)}>Keep them</button></p>

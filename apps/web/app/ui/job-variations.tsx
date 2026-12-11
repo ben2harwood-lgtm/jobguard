@@ -87,8 +87,8 @@ export function JobVariations({jobId,legacyPricing=true,designed=false}:{jobId:s
  }
  function takeSaid(text:string,raw:string){
   if(writing.current)return;
-  if(text.length>SAID_WORDS_LIMIT){setNotice(`Those words are too long to keep with one extra (${text.length.toLocaleString("en-GB")} characters; the most is ${SAID_WORDS_LIMIT.toLocaleString("en-GB")}). Nothing was kept. Say the extra in shorter parts.`);return;}
-  const filled=saidDescription(text);if(!filled.description){setNotice("No words were heard for this extra.");return;}
+  if(text.length>SAID_WORDS_LIMIT){setSaid(null);setNotice(`Those words are too long to keep with one extra (${text.length.toLocaleString("en-GB")} characters; the most is ${SAID_WORDS_LIMIT.toLocaleString("en-GB")}). Nothing was kept. Say the extra in shorter parts.`);return;}
+  const filled=saidDescription(text);if(!filled.description){setSaid(null);setNotice("No words were heard for this extra.");return;}
   setSaid({text,raw});setDescription(filled.description);
   setNotice(filled.shortened?"The description shows the start of what you said. All of your words are kept with this extra when you press Add proposed variation.":"");
  }
@@ -108,10 +108,10 @@ export function JobVariations({jobId,legacyPricing=true,designed=false}:{jobId:s
   <div className="variation-summary"><div><span>Approved additions</span><strong data-testid="approved-additions">{pounds(view.approvedAdditionsPence)}</strong></div><div><span>Approved omissions</span><strong data-testid="approved-omissions">{pounds(view.approvedOmissionsPence)}</strong></div><div><span>Pending extras</span><strong data-testid="pending-extras">{pounds(view.pendingExtrasPence)}</strong></div><div><span>Accepted baseline</span><strong data-testid="variation-baseline">{pounds(view.baselinePence)}</strong></div>{legacyPricing&&<div><span>Recovery cap</span><strong data-testid="variation-cap">{pounds(view.capPence)}</strong></div>}</div>
   <h3>Record changed work</h3>
   {/* Q144 review P2-3: outside the disabled fieldset, so Stop and Cancel still work while a save is in flight; applyDisabled blocks new starts and Use. */}
-  {designed&&view.keepsSaidWords&&<LocalDictation key={dictation} designed startLabel="Say the extra" submitLabel="Use these words" applyDisabled={busy} onUse={(text,raw)=>takeSaid(text,raw)}/>}
+  {designed&&view.keepsSaidWords&&<LocalDictation key={dictation} designed startLabel="Say the extra" submitLabel="Add proposed variation" applyDisabled={busy} onUse={(text,raw)=>takeSaid(text,raw)}/>}
   <fieldset disabled={busy} style={{border:0,padding:0,margin:0,minWidth:0}}>
    <section className={designed ? "variation-entry form" : "variation-entry"}>
-    <label>Description<input value={description} onChange={e=>{setDescription(e.target.value);if(!e.target.value.trim())setSaid(null);}}/></label>{said&&<p data-testid="variation-said-pending">Your words are kept with this extra when you press Add proposed variation. Type the price yourself; nothing is priced from what you said.</p>}
+    <label>Description<input value={description} onChange={e=>setDescription(e.target.value)}/></label>{said&&<div data-testid="variation-said-pending"><p>These exact words are kept with this extra when you press Add proposed variation: “{said.text}”. Type the price yourself; nothing is priced from what you said.</p><button type="button" className={buttonClass} onClick={()=>{setSaid(null);setDictation(n=>n+1);}}>Don't keep these words</button></div>}
     <label>Change type<select value={direction} onChange={e=>setDirection(e.target.value as typeof direction)}><option value="addition">Extra work</option><option value="omission">Omission</option></select></label>
     <label>Which work does this change?<select aria-label="Which work does this change?" value={link} onChange={e=>setLink(e.target.value as typeof link)}><option value="new">New work</option><option value="existing">Change work already agreed</option></select></label>
     <label>Price (£, optional)<input aria-label="Variation price (£, optional)" inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></label>

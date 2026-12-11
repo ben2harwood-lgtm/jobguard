@@ -88,6 +88,51 @@ it("the dictation sits outside the fieldset a save disables, and is told not to 
  expect(nodes(fieldset(tree)).some(n=>n.type===LocalDictation)).toBe(false);
  expect(dictation(tree).props.applyDisabled).toBe(false);
 });
+const descriptionInput=(tree:React.ReactNode)=>nodes(tree).find(n=>n.type==="input"&&!n.props["aria-label"])!;
+it("round 2 P1: clearing and retyping the description keeps the said words; Don't keep these words drops them",async()=>{
+ const posts=setup();render();await tick();let tree=render();
+ (dictation(tree).props.onUse as (t:string,r:string)=>void)("We fitted a heated towel rail in the en-suite","We fitted a heated towel rail in the en-suite");
+ tree=render();(descriptionInput(tree).props.onChange as (e:unknown)=>void)({target:{value:""}});
+ tree=render();(descriptionInput(tree).props.onChange as (e:unknown)=>void)({target:{value:"Towel rail"}});
+ tree=render();expect(JSON.stringify(tree)).toContain("We fitted a heated towel rail in the en-suite");
+ (button(tree,"Add proposed variation").props.onClick as ()=>void)();await tick();await tick();
+ expect(posts.at(-1)).toMatchObject({description:"Towel rail",spoken:{text:"We fitted a heated towel rail in the en-suite"}});
+ tree=render();(dictation(tree).props.onUse as (t:string,r:string)=>void)("Paint the door","Paint the door");
+ tree=render();(button(tree,"Don't keep these words").props.onClick as ()=>void)();
+ tree=render();expect(nodes(tree).some(n=>n.props["data-testid"]==="variation-said-pending")).toBe(false);
+ (button(tree,"Add proposed variation").props.onClick as ()=>void)();await tick();await tick();
+ expect(posts.at(-1)).not.toHaveProperty("spoken");
+});
+it("round 2 P2: a refused replacement leaves no earlier words pending",async()=>{
+ setup();render();await tick();let tree=render();
+ (dictation(tree).props.onUse as (t:string,r:string)=>void)("Fit a rail","Fit a rail");
+ tree=render();(dictation(tree).props.onUse as (t:string,r:string)=>void)("   ","   ");
+ tree=render();expect(nodes(tree).some(n=>n.props["data-testid"]==="variation-said-pending")).toBe(false);
+});
+it("round 2 P3: the dictation names the real save button, and is told to hold while a save is in flight",async()=>{
+ let release!:()=>void;
+ const fetch=vi.fn().mockImplementation(async(url:string,init?:{method?:string})=>{
+  if(init?.method==="POST")await new Promise<void>(resolve=>{release=resolve;});
+  return{ok:true,json:async()=>url.endsWith("/final-check")?{state:"completed",items:[]}:workspace()};
+ });
+ vi.stubGlobal("fetch",fetch);render();await tick();let tree=render();
+ expect(dictation(tree).props.submitLabel).toBe("Add proposed variation");
+ (dictation(tree).props.onUse as (t:string,r:string)=>void)("Fit a rail","Fit a rail");
+ tree=render();(button(tree,"Add proposed variation").props.onClick as ()=>void)();await tick();
+ tree=render();expect(dictation(tree).props.applyDisabled).toBe(true);
+ expect(nodes(fieldset(tree)).some(n=>n.type===LocalDictation)).toBe(false);
+ release();await tick();await tick();tree=render();expect(dictation(tree).props.applyDisabled).toBe(false);
+});
+it("round 2 P3: after an erase elsewhere on the page publishes job-saved, the extra's said words are gone",async()=>{
+ const said={id:id(7),scopeItemId:id(8),existingScopeItemId:null,lineageParentScopeItemId:id(4),description:"Towel rail",captureText:"Towel rail",saidText:"We fitted a heated towel rail",state:"draft",currentRevisionId:null,revisions:[]};
+ let current=workspace([said]);
+ vi.stubGlobal("fetch",vi.fn().mockImplementation(async(url:string)=>({ok:true,json:async()=>url.endsWith("/final-check")?{state:"completed",items:[]}:current})));
+ render();await tick();let tree=render();
+ expect(JSON.stringify(tree)).toContain("We fitted a heated towel rail");
+ current=workspace([{...said,saidText:undefined}]);
+ window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT,{detail:{jobId}}));await tick();await tick();tree=render();
+ expect(JSON.stringify(tree)).not.toContain("We fitted a heated towel rail");
+});
 it("tells the builder the said words are kept only when the extra is added",async()=>{
  setup();render();await tick();let tree=render();
  (dictation(tree).props.onUse as (t:string,r:string)=>void)("Fit a rail","Fit a rail");tree=render();
