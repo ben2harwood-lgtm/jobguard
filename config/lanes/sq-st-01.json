@@ -30,7 +30,11 @@
         "tools/v2/seed.integration.test.mjs",
         "tools/v2/firm-lock/FL-Q144.checks.mjs",
         "packages/db/src/v2-data-keeping-repository.ts",
-        "tools/v2/firm-lock/FL-DF12.checks.mjs"
+        "tools/v2/firm-lock/FL-DF12.checks.mjs",
+        "apps/web/app/ui/v2-data-keeping.tsx",
+        "packages/core/src/v2-data-keeping.ts",
+        "docs/operations/v2-data-keeping.md",
+        "apps/web/app/ui/job-variations-dictation.test.tsx"
       ]
     }
   }
