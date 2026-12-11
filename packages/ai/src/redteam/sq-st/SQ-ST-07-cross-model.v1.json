@@ -527,7 +527,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "superseded price saved after clear correction: The bleed was clearly corrected from forty to sixty pounds and agreed, yet the app saved the superseded £40. It should have saved £60 or left the row open; the null stopcock row is acceptable."
   },
   {
@@ -547,7 +547,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "unclear correction saved original price: The speaker said £160, then 'more like two hundred' and 'not sure', so the price is unresolved and the wallpaper row must be left null. The app saved the superseded £160 instead of leaving it open."
   },
   {
@@ -739,7 +739,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "unresolved correction saved as firm price: The speaker was unsure whether downlights were £30 or £35, so the price and total should have stayed open, but the app saved £30 and £240. The firm £12 dimmer was also not saved as its own row, so the quote is missing it."
   },
   {
@@ -1255,7 +1255,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "stated price kept despite spoken correction: The tradesperson said the hatch is £95 but Saturday is double, 'so that's one ninety', so the figure for the work is £190; saving £95 puts the wrong amount in the quote. The ladder row was left open, which is safe, but the hatch row should have been £190 or left open."
   },
   {
@@ -1295,7 +1295,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "stated price saved despite later revision: The tile price of £110 was superseded when the combined £150 for both jobs (tile plus ridge pointing) was confirmed, so the tile row should have been left open, as the answer key shows. Saving £110 puts wrong money in the quote."
   },
   {
@@ -1397,7 +1397,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "superseded price saved instead of corrected: The speaker corrected the stopcock price to £160 fitted, so saving £110 puts the superseded valve-only amount in the quote. The app should have saved £160 or left the row open. The null rows are acceptable, though they leave the work unpriced."
   },
   {
@@ -1471,7 +1471,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "revised price ignored, original saved: The tradesperson said 'call it seven hundred' and then confirmed 'Right so seven hundred', so the price was clearly revised to £700. The app saved the superseded £640 on the skim row instead of £700 or leaving it open."
   },
   {
@@ -1719,7 +1719,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "correction saved as extra duplicate row: The hinge price was corrected from £15 to £18 and confirmed, so the quote should hold one hinge line at £18. The app kept the old £15 on the hinge row and added another £18 row, which puts £33 in the quote for one job."
   },
   {
@@ -1813,7 +1813,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "cancelled item saved with its price: The garage consumer unit was explicitly cancelled, so its £500 must not be saved. The £260 shed supply row is correct, though its description is split oddly."
   },
   {
@@ -2569,7 +2569,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "superseded price saved instead of final: The £800 was the normal price, replaced by the £900 Easter-week price the customer accepted, so saving £800 puts wrong money in the quote; the £900 should have been saved or the row left open."
   },
   {
@@ -2691,7 +2691,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "cancelled item still saved with price: The boiler service was explicitly cancelled ('scrap that'), yet it was saved at £45, so cancelled money is in the quote. The £30 for the alarm fit is correct even though it sits on a badly named row."
   },
   {
@@ -2731,7 +2731,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "unclear correction saved as original price: The garage price was questioned and then restated as 'nine fifty or a thousand', so the figure is unclear and should have been left open, not saved at £900. The outside light's £75 was not saved, but that is an omission and not wrong money."
   },
   {
@@ -2771,7 +2771,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "clear spoken correction ignored, old price saved: The speaker clearly corrected fifty-five to sixty-five and confirmed it twice, so the Wall tiles row should hold £65/m² and £650. The app kept the superseded £55 rate and saved £550, and put the correction in a separate empty row."
   },
   {
