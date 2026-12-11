@@ -17,7 +17,10 @@ const reason: Record<Kind, string> = {
 // Before the amount, in its own clause: "my minimum charge is", "minimum call-out is", "minimum's", "the excess, that's",
 // "insurer pays everything above the first", "a deposit of", "deposit is".
 const minimumBefore = /\b(?:minimum|min(?=['’]s|\s+(?:is|was|of|charge|call[\s-]?out|fee)\b))(?:\s+(?:call[\s-]?out|charge|fee|price|job))?(?:['’]s|\s+(?:is|was|of|would\s+be|will\s+be|being))?(?:\s+(?:just|only|about|around))?\s*$/iu;
-const excessBefore = /\b(?:(?:the|an?|their|your|his|her)\s+excess(?:['’]s|\s+(?:is|was|of|being))?|excess\s*,?\s*(?:that['’]?s|which\s+is|is))\s*(?:just|only|about|around)?\s*$/iu;
+// "their excess is", "your excess's", "the excess, that's", "excess which is" hold on their own; a plain "the excess" is also
+// plain English ("Trim the excess £45"), so it needs insurance words in the sentence.
+const excessBefore = /\b(?:(?:their|your|his|her|my|our)\s+excess(?:['’]s|\s+(?:is|was|of|being))?|excess\s*,?\s*(?:that['’]?s|which\s+is))\s*(?:just|only|about|around)?\s*$/iu;
+const plainExcessBefore = /\b(?:the|an?)\s+excess(?:['’]s|\s+(?:is|was|of|being))?\s*(?:just|only|about|around)?\s*$/iu;
 // A clause that is only the excess: "Excess £250.", "Insurance excess: £250", "Policy excess of £250".
 const bareExcess = /^\s*(?:(?:the|their|your|his|her|an?)\s+)?(?:(?:insurance|policy|claim)\s+)?excess(?:['’]s|\s*:|\s+(?:is|was|of|being))?\s*(?:just|only|about|around)?\s*$/iu;
 const firstBefore = /\b(?:above|over|after|beyond|bar|except(?:\s+for)?|apart\s+from|minus|less|take\s+off|knock\s+off)\s+(?:the\s+)?first\s*$/iu;
@@ -44,13 +47,16 @@ const fitQuestion = (said: string, rest: string) => {
 /** Minimum charges, insurance excesses and deposits said as amounts. */
 export function minimumChargeHolds(text: string, readAmounts: (value: string) => Amount[]): MinimumChargeHold[] {
   if (text.length > 50_000 || !/\b(?:minimum|min|excess|deposit|up[\s-]?front|in\s+advance|first)\b/iu.test(text)) return [];
-  const found = readAmounts(text).filter((amount): amount is Amount & { pence: number } => amount.pence !== null);
+  const found = readAmounts(text);
   const stops = [...text.matchAll(/[.!?]/gu)].map(match => match.index);
   const holds: MinimumChargeHold[] = [];
   const minimumIsTheirPrice = minimumIsPrice.test(text);
   let stop = 0;
+  let lastEnd = 0;
   for (const amount of found) {
-    const end = amount.index + amount.text.length;
+    const end = amount.index + amount.text.length, previousEnd = lastEnd;
+    lastEnd = end;
+    if (amount.pence === null) continue;
     while (stop < stops.length && stops[stop]! < amount.index) stop += 1;
     const sentenceStart = Math.max(stop ? stops[stop - 1]! + 1 : 0, amount.index - 200);
     const sentenceEnd = Math.min(stops[stop] ?? text.length, end + 200);
@@ -63,15 +69,16 @@ export function minimumChargeHolds(text: string, readAmounts: (value: string) =>
     const sentence = text.slice(sentenceStart, sentenceEnd);
     let kind: Kind | undefined;
     if (minimumBefore.test(clause) || minimumAfter.test(after)) kind = minimumIsTheirPrice || priceSaid.test(sentence) ? undefined : "minimum";
-    // "the excess" alone is plain English too ("Trim the excess £45"), so it needs insurance words in the sentence.
-    else if (((excessBefore.test(twoClauses) || excessAfter.test(after)) && insurer.test(sentence.replace(/\bexcess\b/giu, "")))
-      || bareExcess.test(clause)
+    else if (excessBefore.test(twoClauses) || excessAfter.test(after) || bareExcess.test(clause)
+      || (plainExcessBefore.test(twoClauses) && insurer.test(sentence))
       || (firstBefore.test(clause) && insurer.test(sentence))
       || (excessDeductedAfter.test(text.slice(end, sentenceEnd)) && insurer.test(sentence))) kind = "excess";
     else if (depositBefore.test(clause) || depositAfter.test(after)) kind = "deposit";
     if (!kind) continue;
     holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,
-      question: fitQuestion(sentence.trim(), `”. ${amount.text.trim().slice(0, 80)} ${reason[kind]}. Confirm the price before quoting.`) });
+      // The question quotes only the held amount's own words, never another amount: a quote that covers a later amount
+      // would remove that amount's own "Which work is this price for?" question.
+      question: fitQuestion(text.slice(Math.max(sentenceStart + before.length - twoClauses.length, previousEnd), end).replace(/^[\s,;:]+/u, "").trim(), `”. ${amount.text.trim().slice(0, 80)} ${reason[kind]}. Confirm the price before quoting.`) });
   }
   return holds;
 }

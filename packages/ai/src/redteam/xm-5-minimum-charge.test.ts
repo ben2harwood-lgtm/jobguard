@@ -20,6 +20,7 @@ describe("XM-5 a minimum charge, excess or deposit is never the work's price", (
     ["above the first", "Water damage claim, insurer pays everything above the first one hundred and fifty pounds. Lifting and relaying the laminate in the hall, three hundred and sixty two pounds fifty.", 15000],
     ["a bare excess", "Excess £250. Fit the new door, three hundred pounds.", 25000],
     ["an insurance excess with a colon", "Insurance excess: £250. Fit the new door, three hundred pounds.", 25000],
+    ["their excess, that's", "Their excess, that's £250. Repair the ceiling £1,200.", 25000],
     ["the min", "Fix the tap, the min is sixty pounds.", 6000],
     ["a price with the excess taken off", "Patch plaster the hallway where the loss adjuster has marked it, two hundred and thirty pounds, take off the first hundred for the excess so the invoice is one thirty.", 23000],
   ] as const)("%s", (_name, text, held) => {
