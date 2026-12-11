@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-no-vat-invoices": {
+      "branches": [
+        "claude/project-thread-trp08u-q152"
+      ],
+      "note": "RED money. Q152: a builder recorded as not VAT-registered issues deposit, stage and final invoices net only (no VAT figure, no VAT number, VAT 0 in stored totals, so receipts, the money view, the accounts export and the final invoice's deductions read net only). One job never mixes VAT and no-VAT invoices (JOB_VAT_MODE_CHANGED with a plain reason). Migration 2250. Main's VAT rounding unchanged. Mounts on Q133's core gate (packages/core/src/v2-vat-gate.ts) and the Q149 stage repository.",
+      "allow": [
+        "packages/db/migrations/2250_v2_no_vat_invoices.sql",
+        "packages/db/migration-notes/2250_v2_no_vat_invoices.md",
+        "packages/db/test/migration-proofs/2250_v2_no_vat_invoices.proof.json",
+        "packages/core/src/v2-vat-gate.ts",
+        "packages/core/src/v2-vat-gate.test.ts",
+        "packages/db/src/v2-vat-gate-repository.ts",
+        "packages/db/src/v2-stage-invoice-repository.ts",
+        "apps/api/src/workspace/v2-close-out.application.ts",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/close-out-routines.mjs"
+      ]
+    }
+  }
+}

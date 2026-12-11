@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
-import { V2_STANDARD_TAX_POLICY, v2VatChecklistV1 } from "@jobguard/core";
+import { V2_STANDARD_TAX_POLICY, V2_VAT_REFUSALS, v2VatChecklistV1 } from "@jobguard/core";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { appendAuditBatch } from "./audit.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
-import { VatGateRepository } from "./v2-vat-gate-repository.js";
+import { VatGateError, VatGateRepository } from "./v2-vat-gate-repository.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u)
@@ -48,9 +48,11 @@ export class StageInvoiceError extends Error {
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 /** Main's standard rate on a stage net: net / 5, half up (candidate_m1_standard_v1). */
 export const stageVat = (net: bigint) => (net * 2n + 5n) / 10n;
+/** Q152: a builder who isn't VAT-registered (no VAT number on the issue) charges net only. */
+const stageTax = (net: bigint, vatNumber: string | null) => vatNumber === null ? 0n : stageVat(net);
 
 type StageRow = { id: string; jobId: string; quoteRevisionId: string; stageIndex: number; draftNo: number; commandId: string;
-  requestDigest: string; invoiceNumber: string; issuedOn: string; vatNumber: string; netPence: string; taxPence: string;
+  requestDigest: string; invoiceNumber: string; issuedOn: string; vatNumber: string | null; netPence: string; taxPence: string;
   totalPence: string; paidPence: string };
 const stageColumns = `s.id, s.job_id AS "jobId", s.quote_revision_id AS "quoteRevisionId", s.stage_index AS "stageIndex",
   s.draft_no AS "draftNo", s.command_id AS "commandId", s.request_digest AS "requestDigest", s.invoice_number AS "invoiceNumber",
@@ -117,7 +119,7 @@ export class StageInvoiceRepository {
       const { vatNumber, registrationRevision, auditEvent } = await this.vat.gateIn(database, editor, context.tenantId, jobId,
         command.commandId, standardAccount, command.checklist, `SELECT 1 FROM app.v2_stage_invoice WHERE tenant_id = $1 AND command_id = $2`,
         { deferAudit: true });
-      const net = BigInt(draft.amount), tax = stageVat(net), id = randomUUID();
+      const net = BigInt(draft.amount), tax = stageTax(net, vatNumber), id = randomUUID();
       const inserted = await client.query<{ id: string }>(`
         INSERT INTO app.v2_stage_invoice (tenant_id, firm_key, id, job_id, quote_revision_id, stage_index, draft_no, command_id,
           request_digest, issued_on, vat_number, registration_revision, net_pence, tax_pence, total_pence, actor_membership_id)
@@ -245,6 +247,8 @@ function mapIssueError(error: { message?: string; code?: string }): never {
   for (const code of ["STAGE_INVOICE_AFTER_FINAL", "STAGE_DRAFT_NOT_LIVE", "INVOICE_NUMBER_RUN_REQUIRED"] as const) {
     if (error?.message === code) throw new StageInvoiceError(code);
   }
+  // Q152 (2250): the job already has invoices issued under the other VAT registration; one job never mixes them.
+  if (error?.message === "JOB_VAT_MODE_CHANGED") throw new VatGateError("JOB_VAT_MODE_CHANGED", V2_VAT_REFUSALS.JOB_VAT_MODE_CHANGED);
   if (error?.code === "23505") throw new StageInvoiceError("STAGE_DRAFT_ALREADY_ISSUED");
   throw error;
 }

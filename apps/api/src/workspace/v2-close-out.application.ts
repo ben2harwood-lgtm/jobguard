@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { PracticeAccessError, VatGateRepository, v2CloseOutPool, withTenant } from "@jobguard/db";
-import { v2VatChecklistV1 } from "@jobguard/core";
+import { V2_VAT_REFUSALS, v2VatChecklistV1 } from "@jobguard/core";
 import { z } from "zod";
 import { FinalAccountApplication } from "../final-account.application.js";
 import { FinalAccountLockApplication } from "../final-account-lock.application.js";
@@ -13,7 +13,8 @@ const localV2 = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGU
 
 export class V2CloseOutError extends Error {
   constructor(readonly code: "WORK_PLAN_EDITOR_REQUIRED" | "CLOSE_OUT_COMMAND_INVALID" | "VAT_CHECKLIST_REQUIRED" |
-    "INVOICE_NUMBER_RUN_REQUIRED" | "VAT_REGISTRATION_CHANGED" | "V2_FINAL_DEDUCTIONS_PDF_PENDING", readonly reason?: string) { super(code); }
+    "INVOICE_NUMBER_RUN_REQUIRED" | "VAT_REGISTRATION_CHANGED" | "V2_FINAL_DEDUCTIONS_PDF_PENDING" | "JOB_VAT_MODE_CHANGED",
+    readonly reason?: string) { super(code); }
 }
 
 /**
@@ -101,6 +102,8 @@ export class V2CloseOutApplication {
       // 2235's hold: the VAT registration changed between the checklist and the issue, so nothing was issued.
       if (error?.message === "VAT_REGISTRATION_CHANGED") throw new V2CloseOutError("VAT_REGISTRATION_CHANGED",
         "Your VAT registration changed while this invoice was being issued. Nothing was issued. Check the details and try again.");
+      // Q152 (2250): the job's stage invoices were issued under the other VAT registration; one job never mixes them.
+      if (error?.message === "JOB_VAT_MODE_CHANGED") throw new V2CloseOutError("JOB_VAT_MODE_CHANGED", V2_VAT_REFUSALS.JOB_VAT_MODE_CHANGED);
       // Q149 hold (2242): stage invoices already charged part of the VAT, and the final invoice's paper can't show it yet.
       if (error?.message === "V2_FINAL_DEDUCTIONS_PDF_PENDING") throw new V2CloseOutError("V2_FINAL_DEDUCTIONS_PDF_PENDING",
         "This job has stage invoices. The final invoice can't be issued yet because it doesn't take them off yet. Nothing was issued.");

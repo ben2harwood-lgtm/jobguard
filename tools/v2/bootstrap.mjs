@@ -161,6 +161,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2242_v2_stage_invoice.sql", import.meta.url), "utf8"));
   // Q149B (2248), after 2242: the final invoice's paper prints the stage invoices it deducts and the amount now due.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2248_v2_final_invoice_deductions_pdf.sql", import.meta.url), "utf8"));
+  // Q152 (2250), after 2248: a builder who isn't VAT-registered issues net-only invoices; one VAT mode per job.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2250_v2_no_vat_invoices.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

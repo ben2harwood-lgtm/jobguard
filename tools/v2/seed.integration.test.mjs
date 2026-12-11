@@ -12482,6 +12482,8 @@ async function q133Issue(app, jobId, issue, checklist = q133Yes()) {
 }
 const q74Sql = readFileSync(new URL("../../packages/db/migrations/2222_v2_close_out_authority.sql", import.meta.url), "utf8");
 const q149bSql = readFileSync(new URL("../../packages/db/migrations/2248_v2_final_invoice_deductions_pdf.sql", import.meta.url), "utf8");
+// Q152's 2250 redefines 2235's hold and 2248's deduction lines and adds the no-VAT lines, so it reruns after them.
+const q152Sql = readFileSync(new URL("../../packages/db/migrations/2250_v2_no_vat_invoices.sql", import.meta.url), "utf8");
 // Main's owner, SECURITY DEFINER, config and grants for the seven, read from the live catalog before 2222 (7 Dec).
 const q74Authority = {
   "app.answer_job_proof_statement": ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp", "TimeZone=UTC"],
@@ -12574,6 +12576,7 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   // rerun last, in the bootstrap's order.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2242_v2_stage_invoice.sql", import.meta.url), "utf8"));
   await admin.query(q149bSql);
+  await admin.query(q152Sql);
   assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
   const probe = `jobguard_q74_outside_${randomUUID().slice(0, 8)}`;
   await admin.query(`CREATE DATABASE ${probe}`);
@@ -12759,11 +12762,12 @@ test("Q150: with no invoice number run the final invoice is refused, writes noth
     (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_number")).rows[0].n];
   assert.deepEqual(await written(), [0, 0]);
   // The checklist was kept, but the issue was refused. If the builder now records "not VAT-registered", a retry of the
-  // same command runs the gate again against the registration as it is now, and is refused, writing nothing.
+  // same command runs the gate again against the registration as it is now, and is refused, writing nothing. (Q152: a
+  // builder who isn't registered issues net only, but never from answers that showed a VAT number.)
   const kept = await app.vatRegistration.read();
   await app.vatRegistration.record({ version: "v2-vat-registration.v1", commandId: randomUUID(), expectedRevision: kept.revision,
     registered: false, vatNumber: null });
-  await assert.rejects(app.closeOut.command(draftJob, body), { code: "VAT_NOT_REGISTERED" });
+  await assert.rejects(app.closeOut.command(draftJob, body), { code: "VAT_NUMBER_CHANGED" });
   assert.deepEqual(await written(), [0, 0]);
   await app.vatRegistration.record({ version: "v2-vat-registration.v1", commandId: randomUUID(), expectedRevision: kept.revision + 1,
     registered: true, vatNumber: Q133_VAT });
@@ -13198,8 +13202,9 @@ test("Q133: a builder who isn't VAT-registered can never issue an invoice showin
       body: { version: "v2-final-invoice.issue.v1", issue: q133Bare(account), checklist: q133Yes() } });
     assert.equal(response.status, 409);
     const refused = await response.json();
-    assert.equal(refused.code, "VAT_NOT_REGISTERED");
-    assert.match(refused.reason, /can't issue an invoice that shows VAT\. Your draft is kept\./u);
+    // Q152: not registered now issues net only, but answers that showed a VAT number are refused, never issued with VAT.
+    assert.equal(refused.code, "VAT_NUMBER_CHANGED");
+    assert.match(refused.reason, /Your VAT number has changed since this screen was opened\..*Your draft is kept\./u);
     assert.equal((await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n, 0);
   } finally {
     await q133Register(app);
@@ -13444,6 +13449,10 @@ test("Q150: 2235 is safe to run twice, does nothing outside the V2 database, and
   const before = await catalog();
   await admin.query(sql);
   await admin.query(sql);
+  // 2235 alone puts back its registered-only hold; 2242, 2248 and Q152's 2250 rerun after it, as the bootstrap does.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2242_v2_stage_invoice.sql", import.meta.url), "utf8"));
+  await admin.query(q149bSql);
+  await admin.query(q152Sql);
   assert.deepEqual(await catalog(), before);
   assert.deepEqual(before.map(row => [row.proname, row.owner, row.runtime]), [
     ["issue_lock_bound_customer_invoice", "jobguard_migration", true],
@@ -14000,8 +14009,9 @@ test("Q149: 2242 is safe to run twice, adds one line to the final invoice routin
   const before = await catalog();
   await admin.query(sql);
   await admin.query(sql);
-  // 2242 alone puts its pre-Q149B hold back on the recorder; 2248 reruns after it, as the bootstrap does.
+  // 2242 alone puts its pre-Q149B hold back on the recorder; 2248 and 2250 rerun after it, as the bootstrap does.
   await admin.query(q149bSql);
+  await admin.query(q152Sql);
   assert.deepEqual(await catalog(), before);
   const body = before.find(row => row.proname === "issue_lock_bound_customer_invoice").prosrc;
   assert.equal(body.split("PERFORM app.v2_record_final_deductions(p_tenant,p_job,invoice_id,p_kind);").length, 2);
@@ -14020,6 +14030,175 @@ test("Q149: 2242 is safe to run twice, adds one line to the final invoice routin
       assert.equal(can.ok, false, `${table} ${privilege}`);
     }
   }
+});
+
+// Q152 (2250): a builder who has recorded "not VAT-registered" issues net-only invoices; one job never mixes the two.
+const q152None = (changes = {}) => q133Yes({ vatNumberShown: "", ...changes });
+// Lock and Final Check first (as Q149's done when does), so the final invoice can be issued after the stage invoices.
+async function q152Checked() {
+  const ready = await q149Drafted();
+  const { app, draftJob, account } = ready;
+  assert.ok(await app.closeOut.command(draftJob, q74LockCommand(account)));
+  await settleQueue();
+  await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  let view;
+  for (let tries = 0; tries < 90; tries += 1) {
+    view = await app.closeOut.read(draftJob);
+    if (view.checkStatus === "completed" || view.checkStatus === "failed") break;
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  assert.equal(view.checkStatus, "completed");
+  return ready;
+}
+const q152Final = (account, changes = {}) => ({ version: "lock-bound-invoice.issue.v1", commandId: randomUUID(),
+  finalAccountRevisionId: account.id, expectedSourceHash: account.sourceHash, invoiceKind: "final",
+  recipient: "fictional@example.invalid", issuedOn: q149Today(), ...changes });
+
+test("Q152 done when: a builder who isn't VAT-registered issues the deposit, a stage and the final invoice net only, deducted to the penny, with no VAT on the paper or in the accounts files", async () => {
+  const { app, draftJob, account, drafts, cookies, csrfToken } = await q152Checked();
+  try {
+    await q133Register(app, false);
+    const run = await app.invoiceNumberRun.read();
+    // The deposit through the route, the first stage through the application: each is its draft's exact net, no VAT.
+    const depositCommand = q149Issue(drafts[0], { checklist: q152None() });
+    const deposit = (await json(await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: depositCommand }))).invoice;
+    const stage = (await app.stageInvoices.command(draftJob, q149Issue(drafts[1], { checklist: q152None() }))).invoice;
+    const stages = [deposit, stage];
+    for (const [index, invoice] of stages.entries()) {
+      assert.deepEqual([invoice.netPence, invoice.taxPence, invoice.totalPence], [drafts[index].amount, "0", drafts[index].amount]);
+      assert.equal(invoice.vatNumber, null, "no VAT number");
+      assert.equal(invoice.number, `${run.prefix}-${run.nextNumber + index}`, "the same per-firm number run");
+    }
+    // A replay returns the same invoice; a screen that still shows a VAT number is refused and writes nothing.
+    assert.deepEqual((await app.stageInvoices.command(draftJob, depositCommand)).invoice, deposit);
+    const rows = await q149Rows(draftJob);
+    await assert.rejects(app.stageInvoices.command(draftJob, q149Issue(drafts[2])), { code: "VAT_NUMBER_CHANGED" });
+    assert.deepEqual(await q149Rows(draftJob), rows);
+    // Receipts work the same way, on the net total: the deposit paid in full, the stage in part.
+    await app.stageInvoices.command(draftJob, q149Pay(deposit, Number(deposit.totalPence)));
+    await app.stageInvoices.command(draftJob, q149Pay(stage, 100));
+    const paid = (await app.stageInvoices.read(draftJob)).stageInvoices;
+    assert.deepEqual(paid.map(invoice => [invoice.paidPence, invoice.balancePence]),
+      [[deposit.totalPence, "0"], ["100", String(BigInt(stage.totalPence) - 100n)]]);
+    // The final invoice: the full £620 net with no VAT, less each stage invoice's net, and the net now due.
+    await app.closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue: q152Final(account), checklist: q152None() });
+    const { finalInvoice } = await json(await request(q149Path(draftJob), { cookies }));
+    assert.deepEqual([finalInvoice.fullNetPence, finalInvoice.fullTaxPence, finalInvoice.fullTotalPence], ["62000", "0", "62000"]);
+    assert.deepEqual(finalInvoice.less.map(row => [row.number, row.netPence, row.taxPence]),
+      stages.map(invoice => [invoice.number, invoice.netPence, "0"]));
+    const lessNet = stages.reduce((sum, invoice) => sum + BigInt(invoice.netPence), 0n);
+    assert.deepEqual([finalInvoice.netDuePence, finalInvoice.taxDuePence, finalInvoice.totalDuePence],
+      [String(62000n - lessNet), "0", String(62000n - lessNet)]);
+    const { rows: [mainRow] } = await admin.query(`SELECT id, net_pence::text AS net, tax_pence::text AS tax, total_pence::text AS total,
+      encode(pdf_bytes, 'escape') AS pdf FROM app.customer_invoice WHERE job_id = $1`, [draftJob]);
+    assert.deepEqual([mainRow.net, mainRow.tax, mainRow.total], ["62000", "0", "62000"]);
+    assert.equal((await admin.query("SELECT coalesce(sum(tax_pence), 0)::int AS n FROM app.final_account_invoiced_line WHERE invoice_id = $1",
+      [mainRow.id])).rows[0].n, 0, "no VAT on any invoiced line");
+    // The paper: no VAT line, no VAT number, no VAT wording anywhere; each stage invoice's net and the net now due.
+    const gbp = pence => `${BigInt(pence) / 100n}.${String(BigInt(pence) % 100n).padStart(2, "0")}`;
+    assert.doesNotMatch(mainRow.pdf, /VAT/u);
+    assert.doesNotMatch(mainRow.pdf, /GB[0-9]{9}/u);
+    assert.ok(mainRow.pdf.includes("Total GBP: 620.00"));
+    for (const invoice of stages) assert.ok(mainRow.pdf.includes(`Less stage invoice ${invoice.number}: Net GBP: ${gbp(invoice.netPence)})`), invoice.number);
+    assert.ok(mainRow.pdf.includes(`Now due Net GBP: ${gbp(finalInvoice.netDuePence)})`));
+    assert.ok(mainRow.pdf.includes(`Now due Total GBP: ${gbp(finalInvoice.totalDuePence)})`));
+    // The accounts files: each invoice once, VAT 0.00 and "No VAT", and the nets add up to the full value.
+    const owner = await signIn("builder");
+    const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+    const numbers = [...stages.map(invoice => invoice.number), finalInvoice.number];
+    for (const [format, numberAt, typeAt, taxAt] of [["xero", 1, 9, 10], ["quickbooks", 0, 8, 9]]) {
+      const { csv } = await new AccountsExportRepository(runtime).export(context, owner.sessionId, { version: "accounts-export-query.v1",
+        kind: "invoices", format, from: q149Today(), to: q149Today() });
+      const ours = csv.split("\r\n").slice(1).filter(Boolean)
+        .map(line => [...line.matchAll(/"((?:[^"]|"")*)"/gu)].map(match => match[1].replaceAll('""', '"')))
+        .filter(cells => numbers.includes(cells[numberAt]));
+      assert.equal(ours.length, 3, format);
+      for (const cells of ours) assert.deepEqual([cells[typeAt], cells[taxAt]], ["No VAT", "0.00"], `${format} ${cells[numberAt]}`);
+    }
+    const exported = (await new AccountsExportRepository(runtime).rows(context, owner.sessionId, { version: "accounts-export-query.v1",
+      kind: "invoices", format: "xero", from: q149Today(), to: q149Today() })).filter(row => numbers.includes(row.number));
+    assert.equal(exported.reduce((sum, row) => sum + BigInt(row.netPence), 0n), 62000n, "the nets add up to the full value");
+    // Firm B reads none of it.
+    const outsider = await signIn("second-builder");
+    assert.equal((await request(q149Path(draftJob), { cookies: outsider.cookies })).status, 404);
+    assert.equal((await request(`/api/jobs/${draftJob}/customer-invoices/${mainRow.id}`, { cookies: outsider.cookies })).status, 404);
+  } finally {
+    await q133Register(app);
+  }
+});
+
+test("Q152: a builder who registers or deregisters part-way through a job is refused with a plain reason, and nothing is written", async () => {
+  const { app, draftJob, account, drafts, cookies, csrfToken } = await q152Checked();
+  try {
+    // The deposit is issued with VAT; then the builder records that they aren't VAT-registered.
+    const deposit = (await app.stageInvoices.command(draftJob, q149Issue(drafts[0]))).invoice;
+    assert.notEqual(deposit.taxPence, "0");
+    await q133Register(app, false);
+    const rows = await q149Rows(draftJob);
+    const run = await app.invoiceNumberRun.read();
+    const refused = await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: q149Issue(drafts[1], { checklist: q152None() }) });
+    assert.equal(refused.status, 409);
+    const body = await refused.json();
+    assert.equal(body.code, "JOB_VAT_MODE_CHANGED");
+    assert.match(body.reason, /can't mix/u);
+    // The final invoice is refused the same way, through the application and the route.
+    await assert.rejects(app.closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue: q152Final(account),
+      checklist: q152None() }), { code: "JOB_VAT_MODE_CHANGED" });
+    const held = await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken,
+      body: { version: "v2-final-invoice.issue.v1", issue: q152Final(account), checklist: q152None() } });
+    assert.equal((await held.json()).code, "JOB_VAT_MODE_CHANGED");
+    // The two final invoice tries keep their checklists (Q133 writes them before the issue, as for any refusal there).
+    assert.deepEqual(await q149Rows(draftJob), { ...rows, checklists: rows.checklists + 2 }, "no stage invoice or number written");
+    assert.deepEqual(await q150Invoice(draftJob), [], "no final invoice");
+    assert.deepEqual(await app.invoiceNumberRun.read(), run, "no number taken");
+    // Registered again, the job carries on with VAT.
+    await q133Register(app);
+    const stage = (await app.stageInvoices.command(draftJob, q149Issue(drafts[1]))).invoice;
+    assert.equal(BigInt(stage.taxPence), q149Vat(drafts[1].amount));
+  } finally {
+    await q133Register(app);
+  }
+});
+
+test("Q152: a job started without VAT stays without VAT after the builder registers", async () => {
+  const { app, draftJob, drafts } = await q149Drafted();
+  try {
+    await q133Register(app, false);
+    const deposit = (await app.stageInvoices.command(draftJob, q149Issue(drafts[0], { checklist: q152None() }))).invoice;
+    assert.equal(deposit.taxPence, "0");
+    await q133Register(app);
+    const rows = await q149Rows(draftJob);
+    await assert.rejects(app.stageInvoices.command(draftJob, q149Issue(drafts[1])), { code: "JOB_VAT_MODE_CHANGED" });
+    assert.deepEqual(await q149Rows(draftJob), rows);
+  } finally {
+    await q133Register(app);
+  }
+});
+
+test("Q152: 2250 is safe to run twice, keeps the stage VAT rule, and its definers are owned by the migration role and granted to nobody", async () => {
+  const catalog = async () => (await admin.query(`SELECT p.proname, p.prosrc, p.proowner::regrole::text AS owner, p.prosecdef AS definer,
+      has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime FROM pg_proc p
+    WHERE p.pronamespace = 'app'::regnamespace AND p.proname IN ('issue_lock_bound_customer_invoice', 'v2_vat_gate_hold',
+      'v2_final_deduction_text', 'v2_invoice_no_vat', 'v2_job_vat_mode', 'v2_stage_invoice_vat_mode') ORDER BY p.proname`)).rows;
+  const before = await catalog();
+  await admin.query(q152Sql);
+  await admin.query(q152Sql);
+  assert.deepEqual(await catalog(), before);
+  assert.deepEqual(before.map(row => [row.proname, row.owner, row.definer, row.runtime]), [
+    ["issue_lock_bound_customer_invoice", "jobguard_migration", true, true],
+    ["v2_final_deduction_text", "jobguard_migration", true, false],
+    ["v2_invoice_no_vat", "jobguard_migration", true, false],
+    ["v2_job_vat_mode", "jobguard_migration", false, false],
+    ["v2_stage_invoice_vat_mode", "jobguard_migration", true, false],
+    ["v2_vat_gate_hold", "jobguard_migration", true, false]]);
+  const body = before.find(row => row.proname === "issue_lock_bound_customer_invoice").prosrc;
+  assert.equal(body.split("IF app.v2_invoice_no_vat(p_tenant,p_job,p_command) THEN tax:=0; gross:=net; END IF;").length, 2);
+  const { rows: rules } = await admin.query(`SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
+    WHERE conrelid = 'app.v2_stage_invoice'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%tax_pence = %'`);
+  assert.deepEqual(rules.map(rule => rule.conname), ["v2_stage_invoice_vat_rule"]);
+  // A direct call can't reach the no-VAT check outside an issue.
+  await assert.rejects(runtime.query("SELECT app.v2_invoice_no_vat($1, $2, $3)", [DEMO_TENANT_ID, randomUUID(), randomUUID()]),
+    /permission denied/u);
 });
 
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.

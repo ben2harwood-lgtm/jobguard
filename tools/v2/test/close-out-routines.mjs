@@ -75,6 +75,14 @@ export const finalDeductionsPdf = { name: "app.issue_lock_bound_customer_invoice
   anchor: "'Total GBP: '||to_char(gross::numeric/100,'FM999999999990.00')||chr(10)||",
   line: "\n  app.v2_final_deduction_text(p_tenant,p_job,p_kind,net,tax)||" };
 
+/** Q152 (2250): a no-VAT final invoice charges net only (one added line straight after main's total check, which still
+ * compares the final account's full figures), and its paper prints no VAT line. */
+export const noVatInvoice = { name: "app.issue_lock_bound_customer_invoice",
+  anchor: " IF p_kind='final' AND ROW(net,tax,gross) IS DISTINCT FROM ROW(final_row.net_pence,final_row.tax_pence,final_row.total_pence) THEN RAISE EXCEPTION 'FINAL_ACCOUNT_TOTAL_MISMATCH'; END IF;",
+  line: "\n IF app.v2_invoice_no_vat(p_tenant,p_job,p_command) THEN tax:=0; gross:=net; END IF;",
+  vatFrom: "'VAT GBP: '||to_char(tax::numeric/100,'FM999999999990.00')||chr(10)||",
+  vatTo: "CASE WHEN tax=0 AND app.v2_invoice_no_vat(p_tenant,p_job,p_command) THEN '' ELSE 'VAT GBP: '||to_char(tax::numeric/100,'FM999999999990.00')||chr(10) END||" };
+
 /** What a V2 body must be once 2235 has run: 2222's body, plus exactly one of the two changes above. */
 export function expectedV2Body(name, pair) {
   const body = expectedCloseOutBody(name, pair);
@@ -86,7 +94,11 @@ export function expectedV2Body(name, pair) {
     const recorded = run.split(anchor).join(line + anchor);
     const pdf = finalDeductionsPdf;
     if (recorded.split(pdf.anchor).length !== 2) throw new Error(`${name}: the Total line must appear exactly once`);
-    return recorded.split(pdf.anchor).join(pdf.anchor + pdf.line);
+    const printed = recorded.split(pdf.anchor).join(pdf.anchor + pdf.line);
+    const vat = noVatInvoice;
+    if (printed.split(vat.anchor).length !== 2) throw new Error(`${name}: main's total check must appear exactly once`);
+    if (printed.split(vat.vatFrom).length !== 2) throw new Error(`${name}: the VAT line must appear exactly once`);
+    return printed.split(vat.anchor).join(vat.anchor + vat.line).split(vat.vatFrom).join(vat.vatTo);
   }
   if (name === practiceInvoiceRefusal.name) {
     const { anchor, line } = practiceInvoiceRefusal;

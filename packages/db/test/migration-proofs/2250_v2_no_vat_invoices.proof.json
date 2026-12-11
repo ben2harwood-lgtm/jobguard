@@ -1,0 +1,6 @@
+{
+  "migration": "2250_v2_no_vat_invoices.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

@@ -89,7 +89,7 @@ export class VatGateRepository {
    * replay re-runs the gate against the current registration, so a change since the first try is never skipped.
    */
   async check(context: VerifiedTenantContext, sessionId: string, jobId: string, issueCommandId: string,
-    finalAccountRevisionId: string, input: V2VatChecklist): Promise<{ vatNumber: string; registrationRevision: number }> {
+    finalAccountRevisionId: string, input: V2VatChecklist): Promise<{ vatNumber: string | null; registrationRevision: number }> {
     const parsed = v2VatChecklistV1.safeParse(input);
     if (!parsed.success) throw new VatGateError("VAT_CHECKLIST_INVALID");
     const answers = parsed.data;
@@ -112,7 +112,7 @@ export class VatGateRepository {
    */
   async gateIn(database: TenantTransaction, editor: string, tenantId: string, jobId: string, issueCommandId: string,
     account: { currency: string; taxPolicyVersion: string }, input: V2VatChecklist, issuedQuery: string,
-    options: { deferAudit?: boolean } = {}): Promise<{ vatNumber: string; registrationRevision: number; auditEvent?: AuditEventInput }> {
+    options: { deferAudit?: boolean } = {}): Promise<{ vatNumber: string | null; registrationRevision: number; auditEvent?: AuditEventInput }> {
     const parsed = v2VatChecklistV1.safeParse(input);
     if (!parsed.success) throw new VatGateError("VAT_CHECKLIST_INVALID");
     const answers = parsed.data;
@@ -120,7 +120,7 @@ export class VatGateRepository {
     // Two tries of one command at once (a double press, a retry) wait for each other here, so the second sees the
     // first's answers and replays or conflicts, never a duplicate row.
     await client.query("SELECT pg_advisory_xact_lock(hashtext('v2_invoice_vat_checklist:' || $1))", [issueCommandId]);
-    const { rows: [prior] } = await client.query<{ jobId: string; answers: V2VatChecklist; vatNumber: string; registrationRevision: number }>(`
+    const { rows: [prior] } = await client.query<{ jobId: string; answers: V2VatChecklist; vatNumber: string | null; registrationRevision: number }>(`
       SELECT job_id AS "jobId", answers, vat_number AS "vatNumber", registration_revision AS "registrationRevision"
       FROM app.v2_invoice_vat_checklist WHERE issue_command_id = $1`, [issueCommandId]);
     if (prior) {
