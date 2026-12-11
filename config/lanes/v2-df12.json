@@ -3,7 +3,8 @@
   "lanes": {
     "v2-df12": {
       "branches": [
-        "claude/df12-keep-delete-1796760000"
+        "claude/df12-keep-delete-1796760000",
+        "claude/df12-check-order-1797042000"
       ],
       "note": "RED Q143 DF-12 personal data. Keep a job's records and saved spoken words 6 years after it ends (12 for a deed): deed answer, export, saved-words erasure once due, spoken-notes line on the quote, sub-processor list. apps/web/app/(designed)/jobs/[id]/work/page.tsx: mount only. quote-document.ts / quote-delivery-repository.ts / customer quote.tsx: the optional spokenNotes line only. commercial-integrity *.unresolved.json: re-key the two quote-delivery preview execute() baselines (lines and fingerprints moved with the spokenNotes lookup).",
       "allow": [
