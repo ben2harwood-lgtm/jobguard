@@ -73,13 +73,17 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   };
   const confirmTask = async (scopeItemId: string, taskKey: string) => {
     if (!view?.schedule) return;
-    const fingerprint = `${scopeItemId}/${taskKey}/${view.schedule.version}`;
+    // PS-04: an approved extra's task names the approved revision shown in this view, so a later approval is refused.
+    const variationRevisionId = view.tasks.find(task => task.scopeItemId === scopeItemId && task.taskKey === taskKey)
+      ?.variationRevisionId;
+    const fingerprint = `${scopeItemId}/${taskKey}/${view.schedule.version}/${variationRevisionId ?? ""}`;
     if (pending.current?.fingerprint !== fingerprint) pending.current = { fingerprint, commandId: crypto.randomUUID() };
     setBusy(true); setError("");
     try {
       const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
         version: "payment-schedule-task-done.v1", commandId: pending.current.commandId, jobId,
         quoteRevisionId: view.quoteRevisionId, expectedVersion: view.schedule.version, scopeItemId, taskKey,
+        ...(variationRevisionId && { variationRevisionId }),
       }) });
       if (!response.ok) { setError("Could not confirm the task. Reload the schedule and check its current state."); return; }
       const reload = await fetch(path, { cache: "no-store" });

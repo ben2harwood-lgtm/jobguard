@@ -24,6 +24,9 @@ export const paymentScheduleTaskDoneV1 = z.strictObject({
   version: z.literal("payment-schedule-task-done.v1"), commandId: z.uuid(), jobId: z.uuid(),
   quoteRevisionId: z.uuid(), expectedVersion: z.number().int().min(1).max(2_147_483_647),
   scopeItemId: z.uuid(), taskKey: z.string().min(1).max(40),
+  // PS-04: an approved extra's task names the approved revision the builder was shown. A later approval (an extra
+  // that grew) makes it stale, so the confirmation is refused rather than freezing money for work never confirmed.
+  variationRevisionId: z.uuid().optional(),
 });
 // V2-K5B-1: a draft of a deposit or stage invoice, made from the stage's frozen row. Never issued or sent.
 export const stageDraftCommandV1 = z.strictObject({

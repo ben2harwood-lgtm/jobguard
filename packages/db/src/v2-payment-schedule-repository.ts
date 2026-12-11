@@ -215,8 +215,12 @@ export class PaymentScheduleRepository {
         throw new PaymentScheduleError("SCHEDULE_INVALID");
       }
       // K5A-2: the task must still be in the effective plan, read in this transaction under the lock.
-      if (!hasTask(await this.effectiveTasks(client, context.tenantId, jobId, head.revision), command.scopeItemId, command.taskKey)) {
-        throw new PaymentScheduleError("SCHEDULE_INVALID");
+      const planned = await this.effectiveTasks(client, context.tenantId, jobId, head.revision);
+      if (!hasTask(planned, command.scopeItemId, command.taskKey)) throw new PaymentScheduleError("SCHEDULE_INVALID");
+      // PS-04: an extra approved again since the builder's view (it grew, or shrank) keeps its scope id and task key,
+      // so the view is stale: refuse it before anything is frozen.
+      if (!taskAtRevision(planned, command.scopeItemId, command.taskKey, command.variationRevisionId)) {
+        throw new PaymentScheduleError("SCHEDULE_STALE");
       }
       const {rows:[already]} = await client.query(`SELECT 1 FROM app.v2_payment_schedule_task_done
         WHERE (tenant_id,job_id,quote_revision_id,scope_item_id,template_task_key)=($1,$2,$3,$4,$5)`,
@@ -236,8 +240,12 @@ export class PaymentScheduleRepository {
       // commits. An omission approved after the plan check but before the freeze would be counted in the frozen amount
       // while its task is recorded done. Read the plan again now: whatever the freeze counted is visible here too, so
       // the task is still planned under exactly the approvals the freeze used, or the whole command is refused.
-      if (!hasTask(await this.effectiveTasks(client, context.tenantId, jobId, head.revision), command.scopeItemId, command.taskKey)) {
-        throw new PaymentScheduleError("SCHEDULE_INVALID");
+      const after = await this.effectiveTasks(client, context.tenantId, jobId, head.revision);
+      if (!hasTask(after, command.scopeItemId, command.taskKey)) throw new PaymentScheduleError("SCHEDULE_INVALID");
+      // PS-04: the same holds for a revision of the extra approved during this command: the freeze counted it, so
+      // the builder never saw the amount it froze.
+      if (!taskAtRevision(after, command.scopeItemId, command.taskKey, command.variationRevisionId)) {
+        throw new PaymentScheduleError("SCHEDULE_STALE");
       }
       await appendAuditBatch(db,[{id:randomUUID(),version:"audit.v1",actorRef:`membership:${actor.id}`,
         eventType:"v2.billing_schedule.task_recorded",subjectType:"job",subjectRef:jobId,
@@ -465,7 +473,11 @@ export class PaymentScheduleRepository {
 
   private async effectiveTasks(client: PoolClient, tenantId: string, jobId: string, revision: string) {
     const plan = await this.plans.readEffectivePlan(client, [tenantId, jobId, revision]);
-    return (plan?.tasks ?? []).map(task => ({ scopeItemId: task.scopeItemId, taskKey: task.key }));
+    // PS-04: an approved extra's task carries the extra's current approved revision, read in the same plan snapshot.
+    const revisions = new Map((plan?.scopeItems ?? []).flatMap(item =>
+      item.variationRevisionId ? [[item.scopeItemId, item.variationRevisionId] as const] : []));
+    return (plan?.tasks ?? []).map(task => ({ scopeItemId: task.scopeItemId, taskKey: task.key,
+      ...(revisions.has(task.scopeItemId) && { variationRevisionId: revisions.get(task.scopeItemId)! }) }));
   }
 
   private async frozenRows(client: PoolClient, tenantId: string, jobId: string, revision: string): Promise<FrozenStage[]> {
@@ -528,4 +540,11 @@ const publicDraft = (row: DraftRow) => ({ stageIndex: row.stageIndex, draftNo: r
   label: "Draft · not an invoice · not sent" as const });
 const hasTask = (tasks: {scopeItemId: string; taskKey: string}[], scopeItemId: string, taskKey: string) =>
   tasks.some(task => task.scopeItemId === scopeItemId && task.taskKey === taskKey);
+// PS-04: the task is planned, and (for an approved extra) at exactly the approved revision the builder was shown.
+// A quoted item has no revision, so naming one is refused too.
+const taskAtRevision = (tasks: {scopeItemId: string; taskKey: string; variationRevisionId?: string}[],
+  scopeItemId: string, taskKey: string, named: string | undefined) => {
+  const task = tasks.find(item => item.scopeItemId === scopeItemId && item.taskKey === taskKey);
+  return task ? (task.variationRevisionId ?? null) === (named?.toLowerCase() ?? null) : false;
+};
 export type PaymentScheduleView = Awaited<ReturnType<PaymentScheduleRepository["read"]>>;
