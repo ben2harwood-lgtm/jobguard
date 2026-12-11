@@ -11183,21 +11183,38 @@ const k5bMoney = async jobId => (await admin.query(`SELECT
   (SELECT count(*)::int FROM app.final_account_lock WHERE job_id=$1) AS locks,
   (SELECT count(*)::int FROM app.journal) AS journals, (SELECT count(*)::int FROM app.journal_line) AS journal_lines,
   (SELECT count(*)::int FROM app.audit_event WHERE subject_ref=$1::text AND event_type LIKE '%invoice%') AS invoice_events`, [jobId])).rows[0];
-// BL-03 (2261): the schedule's insert share-locks the job row, the row an acceptance cancellation updates. The holder
-// below makes exactly that cancellation's app.job write (0723's record_quote_disposition) and keeps it open.
+// BL-03 (2261): the schedule's insert share-locks the job row, the row an acceptance cancellation updates. The set
+// pauses just before its insert (it has already read the quote as accepted); the holder then makes exactly that
+// cancellation's app.job write (0723's record_quote_disposition) and keeps it open while the insert runs.
 async function bl03Race(outcome) {
-  const { app, draftJob } = await k5AcceptedJob();
+  const { app, draftJob, sessionId } = await k5AcceptedJob();
   const view = await app.paymentSchedule.read(draftJob);
   const command = k5Command(view, [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
+  let paused, resume;
+  const reachedInsert = new Promise(resolve => { paused = resolve; });
+  const gate = new Promise(resolve => { resume = resolve; });
+  const pausing = { async connect() {
+    const client = await runtime.connect();
+    const query = client.query.bind(client), release = client.release.bind(client);
+    client.query = async (sql, ...rest) => {
+      if (typeof sql === "string" && sql.includes("INSERT INTO app.v2_payment_schedule\n")) { paused(); await gate; }
+      return query(sql, ...rest);
+    };
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  } };
+  const { PaymentScheduleRepository } = await import("../../packages/db/dist/index.js");
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  let settled = false;
+  const setting = new PaymentScheduleRepository(pausing).set(context, draftJob, sessionId, command).finally(() => { settled = true; });
+  setting.catch(() => {});
+  await reachedInsert;
   const holder = await admin.connect();
-  let setting;
   try {
     await holder.query("BEGIN");
     await holder.query(`UPDATE app.job SET status='quoting', revision=revision+1, accepted_quote_version_id=NULL,
       updated_at=transaction_timestamp() WHERE id=$1`, [draftJob]);
-    let settled = false;
-    setting = app.paymentSchedule.set(draftJob, command).finally(() => { settled = true; });
-    setting.catch(() => {});
+    resume();
     for (let waited = 0; ; waited += 25) {
       const { rowCount } = await holder.query(`SELECT 1 FROM pg_stat_activity
         WHERE wait_event_type = 'Lock' AND query LIKE '%INSERT INTO app.v2_payment_schedule%'`);
@@ -11207,6 +11224,10 @@ async function bl03Race(outcome) {
       await new Promise(resolve => setTimeout(resolve, 25));
     }
     await holder.query(outcome);
+  } catch (error) {
+    await holder.query("ROLLBACK").catch(() => {});
+    resume();
+    throw error;
   } finally { holder.release(); }
   const saved = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_payment_schedule WHERE job_id=$1", [draftJob])).rows[0].n;
   return { setting, saved, command };
