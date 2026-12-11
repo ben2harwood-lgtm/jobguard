@@ -11657,6 +11657,82 @@ test("K5 repair: a read that races an approval commit reads again, so every numb
   await assertScheduleAddsUp(raced);
 });
 
+// PS-05 (desktop Codex P1 7422597592): two date stages due at the same London midnight, never read since.
+async function ps05SameInstantJob() {
+  const fixture = await k5AcceptedJob();
+  await fixture.app.quote.activate(fixture.draftJob, switchLive());
+  const { rows: [day] } = await admin.query(`SELECT d::text AS date,
+    to_char((d::timestamp AT TIME ZONE 'Europe/London') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS due
+    FROM (SELECT (clock_timestamp() AT TIME ZONE 'Europe/London')::date AS d) today`);
+  const view = await fixture.app.paymentSchedule.read(fixture.draftJob);
+  await fixture.app.paymentSchedule.set(fixture.draftJob, k5Command(view,
+    [{ kind: "date", date: day.date }, { kind: "date", date: day.date }, { kind: "date", date: "2099-02-01" }]));
+  // Only the test administrator moves the schedule start back a day, so both stages are due at today's midnight.
+  await admin.query(`UPDATE app.v2_payment_schedule SET recorded_at = $2::timestamptz - interval '1 day' WHERE job_id=$1`,
+    [fixture.draftJob, day.due]);
+  assert.equal((await k5bFrozen(fixture.draftJob, 0)).length + (await k5bFrozen(fixture.draftJob, 1)).length, 0);
+  const extra = await k5a1Propose(fixture.app, fixture.draftJob, 1000);
+  return { ...fixture, day, extra };
+}
+
+test("PS-05: two date stages due at the same instant freeze from one approval read, even when an approval commits between them", async () => {
+  const { app, draftJob, sessionId, day, extra } = await ps05SameInstantJob();
+  const { rows: [revision] } = await admin.query(`SELECT tenant_id, revision, content_hash, signed_delta_pence,
+    confirmed_by_membership_id AS actor_membership_id FROM app.variation_revision WHERE id=$1`, [extra.revisionId]);
+  // Right after the first stage's frozen row is written, an approval stamped one second before midnight commits.
+  // Frozen one stage at a time, the second stage would count it and the first would not.
+  const approvalId = randomUUID();
+  let inserts = 0;
+  const racing = { query: (...args) => runtime.query(...args), async connect() {
+    const client = await runtime.connect(), query = client.query.bind(client), release = client.release.bind(client);
+    client.query = async (sql, ...rest) => {
+      const result = await query(sql, ...rest);
+      if (typeof sql === "string" && sql.includes("INSERT INTO app.v2_payment_stage_due") && ++inserts === 1) {
+        const approval = await admin.connect();
+        try {
+          await approval.query("BEGIN");
+          await approval.query("SET LOCAL lock_timeout = '5s'");
+          await approval.query(`INSERT INTO app.variation_approval (id,tenant_id,job_id,variation_id,revision_id,revision,
+              content_hash,signed_delta_pence,method,actor_membership_id,approved_at,created_at)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'builder_attestation',$9,$10::timestamptz - interval '1 second',
+              $10::timestamptz - interval '1 second')`, [approvalId, revision.tenant_id, draftJob, extra.variationId,
+            extra.revisionId, revision.revision, revision.content_hash, revision.signed_delta_pence, revision.actor_membership_id, day.due]);
+          await approval.query("COMMIT");
+        } catch (error) {
+          await approval.query("ROLLBACK").catch(() => {});
+          throw error;
+        } finally { approval.release(); }
+      }
+      return result;
+    };
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  } };
+  await createWorkspaceApplication({ pool: racing, sessionId }).paymentSchedule.read(draftJob);
+  assert.ok(inserts >= 2, "the read froze both stages");
+  const [first] = await k5bFrozen(draftJob, 0), [second] = await k5bFrozen(draftJob, 1);
+  assert.deepEqual(second.ids, first.ids, "both stages count the same approvals");
+  assert.equal(first.ids.includes(approvalId), false, "the approval committed after the one read is counted by neither");
+  const later = await app.paymentSchedule.read(draftJob);
+  assert.deepEqual(later.schedule.stages.slice(0, 2).map(stage => k5Pence(stage.amount).toString()), [first.amount, second.amount]);
+  await assertScheduleAddsUp(later);
+});
+
+test("PS-05: drafting a date stage freezes its sibling due at the same instant from the same approval read", async () => {
+  const { app, draftJob, extra } = await ps05SameInstantJob();
+  // Nothing has read the schedule since both stages became due, so the draft is the first to freeze stage 0.
+  const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
+  const [first] = await k5bFrozen(draftJob, 0), siblings = await k5bFrozen(draftJob, 1);
+  assert.equal(siblings.length, 1, "the sibling due at the same instant froze with the drafted stage");
+  assert.deepEqual(siblings[0].ids, first.ids);
+  assert.equal(k5Pence(draft.amount), BigInt(first.amount));
+  // An approval since then counts on neither: both were frozen before it.
+  await k5a1Approve(app, draftJob, extra.variationId, extra.revisionId);
+  const after = await app.paymentSchedule.read(draftJob);
+  assert.deepEqual(after.schedule.stages.slice(0, 2).map(stage => k5Pence(stage.amount).toString()), [first.amount, siblings[0].amount]);
+  await assertScheduleAddsUp(after);
+});
+
 test("K5 repair: a draft lists each extra once, at its latest counted revision, and a later approval leaves the draft alone", async () => {
   // Desktop Codex P2 on f31ff4d: two approved revisions of one extra listed both descriptions under the draft's extras.
   const { app, draftJob, view, custom } = await k5CustomTaskJob();

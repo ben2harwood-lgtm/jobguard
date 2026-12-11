@@ -74,8 +74,12 @@ export class PaymentScheduleRepository {
     await this.lock(client, tenantId, jobId);
     const found = await reached();
     if (!found) return now;
-    for (const fact of found.open) {
-      await this.freeze(db, Number(found.head.net), found.saved, [fact.index], fact.at, randomUUID(), "system:billing_schedule");
+    // PS-05 (desktop Codex P1 at a5b0d7ea): stages due at the same instant freeze together, from one approval read.
+    // Frozen one by one, an approval committing between the reads would count on the second stage and not the first.
+    const groups = new Map<string, number[]>();
+    for (const fact of found.open) groups.set(fact.at, [...groups.get(fact.at) ?? [], fact.index]);
+    for (const [at, indexes] of groups) {
+      await this.freeze(db, Number(found.head.net), found.saved, indexes, at, randomUUID(), "system:billing_schedule");
     }
     return now;
   }
@@ -287,7 +291,12 @@ export class PaymentScheduleRepository {
         const { facts } = await this.facts(client, context.tenantId, jobId, saved);
         const due = facts.find(fact => fact.kind === "due" && fact.index === command.stageIndex);
         if (!due || due.at > await this.clock(client)) throw new PaymentScheduleError("STAGE_NOT_DUE");
-        await this.freeze(db, Number(head.net), saved, [command.stageIndex], due.at, command.commandId, `membership:${actor}`);
+        // PS-05: every unfrozen stage due at this same instant freezes with it, from the same approval read, so a
+        // draft can't give this stage an approval its sibling (frozen later) would count differently.
+        const already = new Set((await this.frozenRows(client, ...key)).map(row => row.index));
+        const together = facts.flatMap(fact => fact.kind === "due" && fact.at === due.at && !already.has(fact.index)
+          ? [fact.index] : []).sort((a, b) => a - b);
+        await this.freeze(db, Number(head.net), saved, together, due.at, command.commandId, `membership:${actor}`);
         frozen = (await this.frozenRows(client, ...key)).find(row => row.index === command.stageIndex)!;
       }
       const drafts = (await this.drafts(client, ...key)).filter(draft => draft.stageIndex === command.stageIndex);
