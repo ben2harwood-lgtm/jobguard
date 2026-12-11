@@ -7,7 +7,8 @@ import { currentCrewDayRates } from "./v2-crew-cost-rate-repository.js";
 import { WorkPlanRepository } from "./v2-work-plan-repository.js";
 
 /**
- * Read one statement snapshot of builder-owned commercial records, never findings.
+ * Read one statement snapshot of builder-owned commercial records, never findings. Q130B adds DF-5's material cost of
+ * the current accepted quote revision, read in the same statement, after the owner check, so crew and customers never see it.
  * Quoted and extras use the same rules as the K5 payment schedule (accepted document snapshot
  * netPence, and the shared approved-extras rule), so the two screens agree to the penny.
  */
@@ -21,9 +22,16 @@ export class V2JobProfitRepository {
         AND id=app.current_actor() AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())`,
       [context.tenantId, actor.membershipId, actor.identityUserId]);
       if (!owner.rowCount) throw new PracticeAccessError("NOT_FOUND");
-      const result = await db.$client.query<{ quoted: string | null; extras: string; costs: string }>(`
+      const result = await db.$client.query<{ quoted: string | null; extras: string; costs: string;
+        materials_cost: string | null; materials_priced: number | null; materials_uncosted: number | null }>(`
         ${practiceOwnedJobsSql()}
         SELECT q.snapshot->>'netPence' quoted,
+          -- Q130B: DF-5's costed lines of the job's current accepted revision only; no seed for it means no figure.
+          (SELECT sum(c.cost_pence)::text FROM app.v2_material_cost c
+           WHERE (c.tenant_id,c.job_id,c.quote_revision_id)=(s.tenant_id,s.job_id,s.quote_revision_id)) materials_cost,
+          CASE WHEN s.job_id IS NOT NULL THEN (SELECT count(*)::int FROM app.v2_material_cost c
+           WHERE (c.tenant_id,c.job_id,c.quote_revision_id)=(s.tenant_id,s.job_id,s.quote_revision_id)) END materials_priced,
+          jsonb_array_length(s.unknown) materials_uncosted,
           (SELECT x.pence FROM (${approvedExtrasTotalSql}) x)::text extras,
           (SELECT coalesce(sum(CASE f.document_type WHEN 'credit' THEN -f.net_pence ELSE f.net_pence END),0)::text
            FROM app.supplier_document d
@@ -41,6 +49,7 @@ export class V2JobProfitRepository {
         LEFT JOIN (app.quote_document_version q JOIN app.quote_acceptance qa
             ON (qa.tenant_id,qa.job_id,qa.document_id)=(q.tenant_id,q.job_id,q.id))
           ON (q.tenant_id,q.job_id,q.id)=(j.tenant_id,j.id,j.accepted_quote_version_id)
+        LEFT JOIN app.v2_material_seed s ON (s.tenant_id,s.job_id,s.quote_revision_id)=(q.tenant_id,q.job_id,q.quote_revision_id)
         WHERE j.tenant_id=$1 AND j.id=$2`, [context.tenantId, jobId, actor.digest]);
       const row = result.rows[0];
       if (!row) throw new PracticeAccessError("NOT_FOUND");
@@ -50,7 +59,9 @@ export class V2JobProfitRepository {
       const tasks = plan?.tasks ?? [];
       const crew = [...new Set(tasks.flatMap(task => task.assigneeRef && task.scheduledDate ? [task.assigneeRef.toLowerCase()] : []))];
       const labour = v2ExpectedLabour(tasks, await currentCrewDayRates(db.$client, crew));
-      return v2JobProfit(row.quoted, row.extras, row.costs, labour);
+      const materials = row.materials_uncosted === null || row.materials_priced === null ? undefined
+        : { costPence: BigInt(row.materials_cost ?? "0"), pricedLines: row.materials_priced, uncostedLines: row.materials_uncosted };
+      return v2JobProfit(row.quoted, row.extras, row.costs, labour, materials);
     });
   }
 }

@@ -13706,6 +13706,43 @@ test("Q130: material costs stay with the builder; firm B, crew and customers rea
   assert.equal(await rows(), 1, "nothing written by firm B, a customer or crew");
 });
 
+// Q130B (K10): job profit shows DF-5's material cost of the current accepted revision beside expected labour.
+test("Q130B: job profit shows the accepted quote's material cost, penny-exact, for the current accepted revision only, to the builder only", async () => {
+  const { draftJob, sessionId, cookies, app, quoted, save } = await q130Job();
+  const profit = async (jar = cookies) => request(`/api/jobs/${draftJob}/profit-so-far`, { cookies: jar });
+  const first = await q130Accept(draftJob, app, cookies, sessionId);
+  // Accepted but not costed yet: no figure, and nothing else moves when it arrives.
+  const before = await json(await profit());
+  assert.equal(before.expectedMaterials, undefined);
+  assert.doesNotMatch(before.summary, /Expected materials/u);
+  await json(await request(q130Path(draftJob), { cookies, body: q130Seed() }));
+  const costed = await json(await profit());
+  assert.deepEqual(costed.expectedMaterials, { cost: { pence: 15888, currency: "GBP" }, pricedLines: 2, uncostedLines: 2 });
+  assert.match(costed.summary, /Expected materials from the accepted quote: £158\.88 for 2 priced lines at your price book's cost; 2 lines with no known cost are not counted\. This is an estimate, not a recorded cost\.$/u);
+  const { expectedMaterials: _a, summary: _s, ...rest } = costed;
+  const { expectedMaterials: _b, summary: _t, ...was } = before;
+  assert.deepEqual(rest, was, "recorded costs, the budget and the quote are unchanged");
+  // Firm B, a customer and nobody see no figure.
+  const outsider = await signIn("second-builder");
+  for (const jar of [outsider.cookies, "jg_customer_session=fictional-customer-token", ""]) {
+    const response = await profit(jar);
+    assert.ok([401, 403, 404].includes(response.status), `outsider: ${response.status}`);
+    assert.doesNotMatch(await response.text(), /15888|158\.88|expectedMaterials/u);
+  }
+  // Re-accepted: the old revision's cost no longer counts until the new revision is costed; never the two added up.
+  await app.quote.disposition(draftJob, { version: "quote-disposition-command.v1", commandId: randomUUID(),
+    documentId: first.documentId, documentHash: first.contentHash, documentVersion: first.documentVersion,
+    kind: "acceptance_cancelled", occurredAt: new Date().toISOString() });
+  const { revisions } = await app.quote.get(draftJob);
+  const current = revisions.at(-1);
+  await save(current.revision, current.lines.map(line => line.scopeItemId === quoted[0].scopeItemId ? { ...line, id: randomUUID(), quantity: "20" }
+    : { ...line, id: randomUUID() }));
+  await q130Accept(draftJob, app, cookies, sessionId);
+  assert.equal((await json(await profit())).expectedMaterials, undefined);
+  await json(await request(q130Path(draftJob), { cookies, body: q130Seed() }));
+  assert.deepEqual((await json(await profit())).expectedMaterials, { cost: { pence: 24680, currency: "GBP" }, pricedLines: 2, uncostedLines: 2 });
+});
+
 test("Q130: 2257 is safe to run twice and both tables are firm-locked, owned and insert-only", async () => {
   const sql = readFileSync(new URL("../../packages/db/migrations/2257_v2_material_cost.sql", import.meta.url), "utf8");
   await admin.query(sql);

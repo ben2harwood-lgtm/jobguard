@@ -65,3 +65,24 @@ describe("Q129 expected labour", () => {
     expect(v2JobProfit("100", "0", "0", { costPence: 0n, crewDays: 0, unratedCrewDays: 0 }).expectedLabour).toBeUndefined();
   });
 });
+
+describe("Q130B expected materials from the accepted quote", () => {
+  it("adds the price book's cost of the costed lines as its own figure, after labour, leaving recorded costs and the budget unchanged", () => {
+    const plain = v2JobProfit("1840000", "125000", "910000");
+    const labour = { costPence: 36100n, crewDays: 3, unratedCrewDays: 1 };
+    const both = v2JobProfit("1840000", "125000", "910000", labour, { costPence: 13188n, pricedLines: 2, uncostedLines: 1 });
+    expect(both).toMatchObject({ recordedCosts: plain.recordedCosts, leftInBudget: plain.leftInBudget, spentPercent: plain.spentPercent,
+      expectedMaterials: { cost: { pence: 13188, currency: "GBP" }, pricedLines: 2, uncostedLines: 1 } });
+    expect(both.summary).toBe(`${v2JobProfit("1840000", "125000", "910000", labour).summary} Expected materials from the accepted quote: £131.88 for 2 priced lines at your price book's cost; 1 line with no known cost is not counted. This is an estimate, not a recorded cost.`);
+  });
+  it("says when no line could be costed, and leaves the figure out when the quote had no price-book lines", () => {
+    const none = v2JobProfit("100", "0", "0", undefined, { costPence: 0n, pricedLines: 0, uncostedLines: 2 });
+    expect(none.expectedMaterials).toEqual({ cost: { pence: 0, currency: "GBP" }, pricedLines: 0, uncostedLines: 2 });
+    expect(none.summary).toContain("Expected materials from the accepted quote: £0.00 for 0 priced lines at your price book's cost; 2 lines with no known cost are not counted.");
+    expect(v2JobProfit("100", "0", "0", undefined, { costPence: 0n, pricedLines: 0, uncostedLines: 0 }).expectedMaterials).toBeUndefined();
+    expect(v2JobProfit("100", "0", "0").expectedMaterials).toBeUndefined();
+  });
+  it("refuses a cost outside the money range", () => {
+    expect(() => v2JobProfit("100", "0", "0", undefined, { costPence: 1_000_000_000_001n, pricedLines: 1, uncostedLines: 0 })).toThrow();
+  });
+});
