@@ -153,10 +153,12 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2229_v2_final_check_photo_namespace.sql", import.meta.url), "utf8"));
   // V2-E8: tomorrow's crew lists, sent to the local catcher only (2230).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2230_v2_crew_day_list.sql", import.meta.url), "utf8"));
-  // Q133 V2 VAT safety gate (2234): the firm's VAT registration and each issue's standard-rated answers, firm-locked.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2234_v2_vat_gate.sql", import.meta.url), "utf8"));
-  // Q150 per-firm invoice number run (2235), after 2222's V2 final invoice routine, which it switches to the firm's run.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2235_v2_invoice_number_run.sql", import.meta.url), "utf8"));
+  // V2-DF-12 keeping and deleting job data (2238): deed answer, saved-words erasure, firm-locked in the same migration.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2238_v2_data_keeping.sql", import.meta.url), "utf8"));
+  // Q133 V2 VAT safety gate (2252): the firm's VAT registration and each issue's standard-rated answers, firm-locked.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2252_v2_vat_gate.sql", import.meta.url), "utf8"));
+  // Q150 per-firm invoice number run (2253), after 2222's V2 final invoice routine, which it switches to the firm's run.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2253_v2_invoice_number_run.sql", import.meta.url), "utf8"));
   // Q149 stage and deposit invoices (2242), after 2235's run; adds the final invoice's deduction line to its V2 routine.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2242_v2_stage_invoice.sql", import.meta.url), "utf8"));
   // Q149B (2248), after 2242: the final invoice's paper prints the stage invoices it deducts and the amount now due.

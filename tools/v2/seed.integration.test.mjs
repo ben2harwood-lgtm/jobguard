@@ -18,6 +18,8 @@ import { AccountsExportRepository } from "../../packages/db/dist/index.js";
 import { SiteAttendanceRepository } from "../../packages/db/dist/index.js";
 // V2-SQ-E
 import { FirmProfileRepository, QuoteDeliveryRepository, QuoteDocumentRepository } from "../../packages/db/dist/index.js";
+// V2-DF-12
+import { SPOKEN_NOTES_LINE, quotePdfText } from "../../packages/core/dist/index.js";
 // V2-E7 reminders.
 import { FactReminderRepository } from "../../packages/db/dist/index.js";
 import { daysBefore, londonEight } from "../../packages/db/dist/v2-fact-reminder-policy.js";
@@ -410,14 +412,17 @@ const uuidPattern = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const customTaskKey = "custom-scope-item";
 
 async function draftForPlan(categories = ["Tiling", "Decorating", "Joinery", "Metalwork"],
-  descriptions = ["Tile the kitchen", "Decorate the hall", "Fit a shelf", "Repair a rail"], localPart = "builder") {
+  descriptions = ["Tile the kitchen", "Decorate the hall", "Fit a shelf", "Repair a rail"], localPart = "builder", spoken = false) {
   const { sessionId, realContext } = await signIn(localPart);
   const { capture, quote, workPlan } = createWorkspaceApplication({ pool: runtime, sessionId });
   const saved = await capture.create({
     contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
     fixtureId: "v2-c2-draft-editing",
-    source: { kind: "text", text: ["JOB: Plan a fictional renovation",
-      ...descriptions.map(description => `ITEM: ${description} | QTY: 1 | UNIT: item | RATE: £95.00`)].join("\n") },
+    // V2-DF-12: spoken, the same words arrive as an on-device transcript.
+    source: { kind: spoken ? "browser_local_transcript" : "text", text: ["JOB: Plan a fictional renovation",
+      ...descriptions.map(description => `ITEM: ${description} | QTY: 1 | UNIT: item | RATE: £95.00`)].join("\n"),
+      ...(spoken ? { acquisition: { contractVersion: "browser_local_dictation_v1", language: "en-GB", processLocally: true,
+        audioUploaded: false, audioStored: false, humanEdited: false } } : {}) },
   });
   const draftJob = saved.jobId;
   const review = await capture.save(draftJob, {
@@ -7067,6 +7072,194 @@ test("E6: another firm can't apply or replay a swap on this firm's job", async (
   assert.equal((await e6Counts(ours.jobId)).swaps, before.swaps + 1);
 });
 
+// V2-DF-12 (Q143, migration 2238): a job's records and saved spoken words are kept 6 years after it ends, 12 for a
+// deed. The builder answers the deed question, can download everything held about the job, and can erase the saved
+// words only once that time is over. A quote made from spoken notes says the recording isn't kept.
+async function df12Preview(draftJob, sessionId) {
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const party = await app.parties.view({ sessionId }, draftJob);
+  await app.parties.command({ sessionId }, draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: party.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Keeping Customer",
+      email: "customer@jobguard-v2.invalid", phone: "+447700900044" }, customerRef: null,
+    site: { version: "site.v1", addressLines: ["14 Fictional Lane"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { view: { documentId } } = await app.quote.preview(draftJob, {
+    version: "quote-preview-command.v1", recipient: "customer@jobguard-v2.invalid" });
+  return quoteDocumentV1.parse((await admin.query("SELECT snapshot FROM app.quote_document_version WHERE id = $1", [documentId])).rows[0].snapshot);
+}
+const df12Command = (action, fields = {}) => ({ version: "v2-data-keeping-command.v1", action, commandId: randomUUID(), ...fields });
+const df12Events = async (job, type) => (await admin.query(`SELECT payload FROM app.audit_event
+  WHERE subject_type = 'job' AND subject_ref = $1 AND event_type = $2 ORDER BY sequence`, [job, type])).rows;
+// Moves the job's work events back by the given interval, as if the job had ended that long ago.
+async function df12Backdate(job, interval) {
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SET LOCAL session_replication_role = replica");
+    await admin.query(`UPDATE app.job_work_state_event SET recorded_at = recorded_at - $2::interval, fact_at = fact_at - $2::interval
+      WHERE job_id = $1`, [job, interval]);
+    await admin.query("COMMIT");
+  } catch (error) { await admin.query("ROLLBACK"); throw error; }
+}
+
+test("V2-DF-12: a quote made from spoken notes says the recording isn't kept; a typed one doesn't", async () => {
+  const spoken = await draftForPlan(undefined, undefined, "builder", true);
+  const document = await df12Preview(spoken.draftJob, spoken.sessionId);
+  assert.equal(document.spokenNotes, true);
+  assert.ok(quotePdfText(document).includes(SPOKEN_NOTES_LINE));
+  const typed = await draftForPlan();
+  const plain = await df12Preview(typed.draftJob, typed.sessionId);
+  assert.equal(plain.spokenNotes, undefined);
+  assert.ok(!quotePdfText(plain).includes(SPOKEN_NOTES_LINE));
+});
+
+test("V2-DF-12: the deed answer sets the keep period, and saved words are erased only once it is over", async () => {
+  const { draftJob: job } = await draftForPlan(undefined, undefined, "builder", true);
+  const owner = await signIn("builder");
+  const { dataKeeping } = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId });
+  const said = (await admin.query(`SELECT s.id, s.content_text, s.sha256 FROM app.job_record_proposal p
+    JOIN app.capture_source s ON (s.tenant_id, s.id) = (p.tenant_id, p.source_id) WHERE p.job_id = $1`, [job])).rows[0];
+  assert.match(said.content_text, /Tile the kitchen/u);
+  const first = await dataKeeping.status(job);
+  assert.equal(first.version, "v2-data-keeping.v1");
+  assert.deepEqual([first.contractForm, first.contractFormChosen, first.endedOn, first.keepUntil, first.periodOver],
+    ["simple", false, null, null, false]);
+  assert.deepEqual(first.savedWords, { sources: 1, erased: 0, erasedAt: null });
+  assert.equal(first.backupKeepDays, 35);
+  assert.deepEqual(first.subProcessors.filter(item => item.inUse).map(item => item.name), ["Cloudflare"]);
+
+  // The deed answer: an exact retry replays; the same id with another answer is a conflict.
+  const deed = df12Command("set_contract_form", { contractForm: "deed" });
+  const saved = await dataKeeping.command(job, deed);
+  assert.equal(saved.contractForm, "deed");
+  assert.deepEqual(await dataKeeping.command(job, deed), saved);
+  await assert.rejects(dataKeeping.command(job, { ...deed, contractForm: "simple" }), { code: "KEEPING_COMMAND_CONFLICT" });
+  await assert.rejects(dataKeeping.command(job, { ...deed, action: "erase_saved_words", contractForm: undefined }), error =>
+    ["KEEPING_COMMAND_CONFLICT", "KEEPING_INVALID_COMMAND"].includes(error.code));
+  assert.deepEqual([(await dataKeeping.status(job)).contractForm, (await dataKeeping.status(job)).contractFormChosen], ["deed", true]);
+
+  // Nothing can be erased while the job is open. A normal finish on site ends it (no close needed); resuming
+  // the work makes it open again.
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_JOB_NOT_ENDED" });
+  await plantWorkEvent(job, "finished_on_site");
+  assert.ok((await dataKeeping.status(job)).endedOn);
+  await plantWorkEvent(job, "resumed");
+  assert.equal((await dataKeeping.status(job)).endedOn, null);
+  // A cancelled finish (new site work after finishing) restarts the job too.
+  await plantWorkEvent(job, "finished_on_site");
+  const finished = (await admin.query(`SELECT id FROM app.job_work_state_event WHERE job_id = $1 AND kind = 'finished_on_site'
+    ORDER BY sequence DESC LIMIT 1`, [job])).rows[0].id;
+  await plantWorkEvent(job, "finished_cancelled", finished);
+  assert.equal((await dataKeeping.status(job)).endedOn, null);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_JOB_NOT_ENDED" });
+  await plantWorkEvent(job, "finished_on_site");
+  const ended = await dataKeeping.status(job);
+  const today = (await admin.query("SELECT ((clock_timestamp() AT TIME ZONE 'Europe/London')::date)::text AS d")).rows[0].d;
+  assert.equal(ended.endedOn, today);
+  assert.equal(ended.keepUntil, `${Number(today.slice(0, 4)) + 12}${today.slice(4)}`.replace(/-02-29$/u, "-02-28"));
+  assert.equal(ended.periodOver, false);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_PERIOD_NOT_OVER" });
+  // Once the job has ended a deed can't be shortened: the app refuses, and a "simple" row written straight to the
+  // database is outweighed by the deed answer.
+  await assert.rejects(dataKeeping.command(job, df12Command("set_contract_form", { contractForm: "simple" })), { code: "KEEPING_DEED_LOCKED" });
+  await admin.query(`INSERT INTO app.v2_job_keeping (tenant_id, job_id, command_id, request_digest, contract_form, actor_membership_id)
+    SELECT tenant_id, id, $2, repeat('b', 64), 'simple', $2 FROM app.job WHERE id = $1`, [job, randomUUID()]);
+  assert.equal((await dataKeeping.status(job)).contractForm, "deed");
+  // Nor through a reopen: resume, answer "simple", finish again, and the deed still counts.
+  await plantWorkEvent(job, "resumed");
+  await assert.rejects(dataKeeping.command(job, df12Command("set_contract_form", { contractForm: "simple" })), { code: "KEEPING_DEED_LOCKED" });
+  await admin.query(`INSERT INTO app.v2_job_keeping (tenant_id, job_id, command_id, request_digest, contract_form, actor_membership_id)
+    SELECT tenant_id, id, $2, repeat('c', 64), 'simple', $2 FROM app.job WHERE id = $1`, [job, randomUUID()]);
+  await plantWorkEvent(job, "finished_on_site");
+  assert.equal((await dataKeeping.status(job)).contractForm, "deed");
+  // The database refuses too, whatever the caller writes for the dates, and capture_source stays immutable.
+  await assert.rejects(admin.query(`INSERT INTO app.v2_saved_words_erasure (tenant_id, job_id, source_id, command_id, request_digest,
+    actor_membership_id, job_ended_at, contract_form, keep_until)
+    SELECT tenant_id, id, $2, $3, repeat('a', 64), $3, 'epoch', 'simple', 'epoch' FROM app.job WHERE id = $1`,
+    [job, said.id, randomUUID()]), /KEEPING_PERIOD_NOT_OVER/u);
+  await assert.rejects(admin.query("UPDATE app.capture_source SET content_text = '', content_bytes = ''::bytea WHERE id = $1", [said.id]),
+    /immutable/u);
+  // Naming the source in the erase setting is not enough: only the erase routine's own role may blank it.
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SELECT set_config('app.v2_erasing_source', tenant_id::text || ':' || id::text, true) FROM app.capture_source WHERE id = $1",
+      [said.id]);
+    await assert.rejects(admin.query("UPDATE app.capture_source SET content_text = '', content_bytes = ''::bytea WHERE id = $1", [said.id]),
+      /immutable/u);
+  } finally { await admin.query("ROLLBACK"); }
+
+  // Six years and a day on, the deed job is still kept; twelve years and two days on, it is due.
+  await df12Backdate(job, "6 years 1 day");
+  assert.equal((await dataKeeping.status(job)).periodOver, false);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_PERIOD_NOT_OVER" });
+  await df12Backdate(job, "6 years 1 day");
+  assert.equal((await dataKeeping.status(job)).periodOver, true);
+
+  // The export holds the saved words before they are erased, and every job-bound table the firm can read.
+  const exported = await request(`/api/jobs/${job}/data-export`, { cookies: owner.cookies });
+  assert.equal(exported.status, 200);
+  assert.match(exported.headers.get("content-disposition"), /attachment; filename="job-[0-9a-f-]+-records\.json"/u);
+  const before = await exported.json();
+  assert.equal(before.version, "v2-job-data-export.v1");
+  assert.equal(before.records.job[0].id, job);
+  assert.ok(before.records.job_record_proposal?.length === 1);
+  assert.ok(before.records.v2_job_keeping?.length === 3);
+  assert.deepEqual(before.notIncluded, []);
+  assert.deepEqual(before.savedWords.map(word => [word.sourceId, word.text, word.erasedAt]), [[said.id, said.content_text, null]]);
+  const keys = Object.values(before.records).flat().flatMap(row => Object.keys(row));
+  assert.deepEqual(keys.filter(key => /token|secret|credential|session|password|cookie/iu.test(key)), []);
+  assert.equal((await df12Events(job, "v2_job_data.export")).length, 1);
+
+  // A source another firm's job also quotes from (only possible before 2106) is never erased.
+  const { draftJob: firmBJob } = await draftForPlan(undefined, undefined, "second-builder");
+  const sharedId = randomUUID();
+  const shareSource = async sql => { await admin.query("BEGIN"); try {
+    await admin.query("SET LOCAL session_replication_role = replica"); await admin.query(sql, [sharedId, firmBJob, said.id]);
+    await admin.query("COMMIT"); } catch (error) { await admin.query("ROLLBACK"); throw error; } };
+  await shareSource(`INSERT INTO app.job_record_proposal (id, tenant_id, capture_id, job_id, source_id, source_version, source_sha256,
+      prompt_version, schema_version, model, proposal)
+    SELECT $1, tenant_id, $1, $2, source_id, source_version, source_sha256, prompt_version, schema_version, model, proposal
+    FROM app.job_record_proposal WHERE source_id = $3 LIMIT 1`);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_SOURCE_SHARED" });
+  await shareSource("DELETE FROM app.job_record_proposal WHERE id = $1 AND job_id = $2 AND source_id = $3");
+
+  // The erase: once, with a replay, and the words are gone but their hash stays.
+  const erase = df12Command("erase_saved_words");
+  const erased = await dataKeeping.command(job, erase);
+  assert.equal(erased.erased, 1);
+  assert.deepEqual(await dataKeeping.command(job, erase), erased);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_NOTHING_TO_ERASE" });
+  const after = (await admin.query("SELECT content_text, length(content_bytes)::int AS bytes, sha256 FROM app.capture_source WHERE id = $1",
+    [said.id])).rows[0];
+  assert.deepEqual(after, { content_text: "", bytes: 0, sha256: said.sha256 });
+  const record = (await admin.query("SELECT contract_form, keep_until::text AS until FROM app.v2_saved_words_erasure WHERE source_id = $1",
+    [said.id])).rows[0];
+  assert.equal(record.contract_form, "deed");
+  assert.ok(record.until <= today);
+  const status = await dataKeeping.status(job);
+  assert.equal(status.savedWords.erased, 1);
+  const events = await df12Events(job, "v2_saved_words.erase");
+  assert.equal(events.length, 1);
+  assert.ok(!JSON.stringify(events).includes("Tile the kitchen"), "audit: references only");
+  const later = await json(await request(`/api/jobs/${job}/data-export`, { cookies: owner.cookies }));
+  assert.equal(later.savedWords[0].text, null);
+  assert.ok(later.savedWords[0].erasedAt);
+
+  // The Work-tab route reads for the builder; the second firm can't read, change or export the job.
+  const read = await json(await request(`/api/jobs/${job}/data-keeping`, { cookies: owner.cookies }));
+  assert.equal(read.jobId, job);
+  const outsider = await signIn("second-builder");
+  const other = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  await assert.rejects(other.dataKeeping.status(job), { code: "NOT_FOUND" });
+  await assert.rejects(other.dataKeeping.command(job, df12Command("set_contract_form", { contractForm: "deed" })), { code: "NOT_FOUND" });
+  await assert.rejects(other.dataKeeping.exportJob(job), { code: "NOT_FOUND" });
+  assert.equal((await request(`/api/jobs/${job}/data-keeping`, { cookies: outsider.cookies })).status, 404);
+  assert.equal((await request(`/api/jobs/${job}/data-export`, { cookies: outsider.cookies })).status, 404);
+});
+
 // V2-FL (Q35 to Q39): the firm-lock guard, then every slice's firm A/B checks in name order.
 
 test("FL guard: every job-bound table runtime can touch is firm-locked or named in a pending slice", async () => {
@@ -7972,7 +8165,7 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
     if (!shapes.has(table)) {
       const { rows: columns } = await client.query(`SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
           EXISTS (SELECT FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisunique AND a.attnum = ANY(i.indkey)) AS keyed
-        FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''`, [table]);
+        FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '' AND a.attidentity <> 'a'`, [table]);
       const keys = keysOf[table] ?? [];
       const outside = new Set(keys.filter(({ parent }) => !jobBound.has(parent)).flatMap(({ pairs }) => pairs.map(([child]) => child)));
       const mapped = new Set(columns.filter(c => c.type === "uuid" && !["tenant_id", "job_id"].includes(c.name) && !outside.has(c.name))
@@ -12458,11 +12651,11 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
 // Q74 V2-G6A (2222): a V2 builder closes the account through main's own final account, proof statement, terms,
 // dispositions, lock and Final Check request, reached through V2's close-out route with V2's own authority.
 const { finalCheckRoutines: q74Routines, proofAuthority: q74Proof, expectedCloseOutBody, expectedV2Body: expectedCloseOutV2Body } = await import("./test/close-out-routines.mjs");
-// Q133 (2234): a V2 invoice is issued only through the VAT gate, with the builder's standard-rated answers.
+// Q133 (2252): a V2 invoice is issued only through the VAT gate, with the builder's standard-rated answers.
 const Q133_VAT = "GB123456789";
 const q133Yes = (changes = {}) => ({ version: "v2-vat-checklist.v1", vatNumberShown: "GB 123 4567 89", customer: "private",
   property: "existing_home", energySavingInstall: false, retentionHeld: false, ...changes });
-// Q150 (2235): every V2 invoice takes its number from the firm's own run, so a firm issuing an invoice needs one.
+// Q150 (2253): every V2 invoice takes its number from the firm's own run, so a firm issuing an invoice needs one.
 const q150Prefix = () => `F${randomUUID().replace(/-/gu, "").slice(0, 7).toUpperCase()}`;
 const q150Set = (prefix, nextNumber, expectedRevision = 0) => ({ version: "v2-invoice-number-run.v1", commandId: randomUUID(),
   expectedRevision, prefix, nextNumber });
@@ -12567,10 +12760,10 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   const before = await Promise.all(names.map(q74Catalog));
   await admin.query(q74Sql);
   await admin.query(q74Sql);
-  // Q150's 2235 changes 2222's final invoice routine (its number run), so a rerun of 2222 alone takes that back out;
-  // rerun 2235 after it, as the bootstrap does, and nothing has changed.
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2235_v2_invoice_number_run.sql", import.meta.url), "utf8"));
-  // Q149's 2242 adds the final invoice's deduction line on top of 2235's, and Q149B's 2248 its paper's lines, so they
+  // Q150's 2253 changes 2222's final invoice routine (its number run), so a rerun of 2222 alone takes that back out;
+  // rerun 2253 after it, as the bootstrap does, and nothing has changed.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2253_v2_invoice_number_run.sql", import.meta.url), "utf8"));
+  // Q149's 2242 adds the final invoice's deduction line on top of 2253's, and Q149B's 2248 its paper's lines, so they
   // rerun last, in the bootstrap's order.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2242_v2_stage_invoice.sql", import.meta.url), "utf8"));
   await admin.query(q149bSql);
@@ -12725,6 +12918,11 @@ async function q74bChecked(triggers) {
   const ready = await q74ReadyToLock(triggers);
   const { app, draftJob, account } = ready;
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
+  // Once on CI (#1366 at d3fc117f) a request made the instant after the lock was refused FINAL_CHECK_SOURCE_CHANGED:
+  // the Final Check source moved between the lock and the request while queued background work (the proof photos, the
+  // lock's own follow-up) was still running. The refusal is fail-safe (nothing is written; asking again works) and a
+  // builder never asks that fast, so the fixture lets the worker queue settle first, as Q74 done when's replays do.
+  await settleQueue();
   await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
   let view;
   for (let tries = 0; tries < 90; tries += 1) {
@@ -13107,7 +13305,7 @@ test("Q74-D: a crew member of the same firm reads none of the close-out records 
   assert.ok(invoiceId);
 });
 
-// Q133 V2 VAT safety gate (2234).
+// Q133 V2 VAT safety gate (2252).
 const q133Bare = account => ({ version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
   expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid",
   issuedOn: new Date().toISOString().slice(0, 10) });
@@ -13246,8 +13444,8 @@ test("Q133: V2 can preview but not issue main's credit note on a V2 final invoic
   assert.equal((await admin.query("SELECT count(*)::int n FROM app.customer_credit_note WHERE invoice_id = $1", [invoiceId])).rows[0].n, 0);
 });
 
-test("Q133: 2234 is safe to run twice and both tables are firm-locked, owned and insert-only", async () => {
-  const sql = readFileSync(new URL("../../packages/db/migrations/2234_v2_vat_gate.sql", import.meta.url), "utf8");
+test("Q133: 2252 is safe to run twice and both tables are firm-locked, owned and insert-only", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2252_v2_vat_gate.sql", import.meta.url), "utf8");
   await admin.query(sql);
   await admin.query(sql);
   for (const table of ["v2_firm_vat_registration", "v2_invoice_vat_checklist"]) {
@@ -13255,7 +13453,7 @@ test("Q133: 2234 is safe to run twice and both tables are firm-locked, owned and
       FROM pg_class WHERE oid = $1::regclass`, [`app.${table}`]);
     assert.deepEqual(shape, { forced: true, owner: "jobguard_migration" }, table);
     const { rows: policies } = await admin.query(`SELECT polname, polpermissive FROM pg_policy WHERE polrelid = $1::regclass ORDER BY polname`, [`app.${table}`]);
-    // The owner policy is read-only, for 2235's issue-time hold.
+    // The owner policy is read-only, for 2253's issue-time hold.
     assert.deepEqual(policies, [{ polname: `${table}_owner`, polpermissive: true }, { polname: `${table}_runtime`, polpermissive: true },
       { polname: "v2_practice_firm", polpermissive: false }], table);
     const { rows: [owner] } = await admin.query(`SELECT polcmd, polroles::regrole[]::text[] AS roles FROM pg_policy
@@ -13361,7 +13559,7 @@ test("Q150: only the owner sets the run, forward only and version-checked; the p
   assert.deepEqual((await json(await get(owner))).run, moved, "the crew member changed nothing");
 });
 
-// Desktop Codex review of #1362 (11 Dec): Q133's check commits before main's issue starts, so 2235 checks again inside
+// Desktop Codex review of #1362 (11 Dec): Q133's check commits before main's issue starts, so 2253 checks again inside
 // the issue. The test calls the two halves of the close-out command one after the other with the change in between.
 test("Q133 review: a VAT registration changed after the checklist and before the issue is refused inside the issue, writing nothing", async () => {
   const { app, draftJob, account } = await q74bChecked();
@@ -13369,7 +13567,7 @@ test("Q133 review: a VAT registration changed after the checklist and before the
   const issue = q133Bare(account);
   const closeOut = app.closeOut;
   const { context } = await closeOut.access.job(draftJob);
-  await closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes());
+  await closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes(), issue);
   const counts = async () => [(await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n,
     (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_number")).rows[0].n];
   const before = await counts();
@@ -13397,7 +13595,7 @@ test("Q133 review: tries of one issue command at once give one answer row; diffe
   await q133Register(app);
   const closeOut = app.closeOut;
   const { context } = await closeOut.access.job(draftJob);
-  const check = (issue, answers) => closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, answers);
+  const check = (issue, answers) => closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, answers, issue);
   const rows = async issue => (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_vat_checklist WHERE issue_command_id = $1",
     [issue.commandId])).rows[0].n;
   const same = q133Bare(account);
@@ -13411,6 +13609,118 @@ test("Q133 review: tries of one issue command at once give one answer row; diffe
   // The later one sees the first one's answers: a conflict (or the gate's own plain refusal), never a duplicate row.
   assert.match(refused.code ?? "", /^VAT_/u, String(refused));
   assert.equal(await rows(split), 1);
+});
+
+// Codex round 3 on #1362.
+async function q133PartyTypes(jobId) {
+  const { rows: [binding] } = await admin.query(`SELECT b.customer_revision_id AS customer, b.paying_party_revision_id AS payer
+    FROM app.job_party_current pc JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id)
+    WHERE pc.job_id = $1`, [jobId]);
+  const set = async (revisionId, type) => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("UPDATE app.customer_revision SET payload = jsonb_set(payload, '{type}', to_jsonb($2::text)) WHERE id = $1", [revisionId, type]);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  return { binding, set };
+}
+
+test("Q133 round 3: a job whose saved customer or paying party isn't a person is refused by the gate and inside the issue", async () => {
+  const { app, draftJob, account, cookies, csrfToken } = await q74bChecked();
+  await q133Register(app);
+  const { binding, set } = await q133PartyTypes(draftJob);
+  assert.ok(binding?.customer && binding?.payer, "the job has saved parties");
+  const counts = async () => [(await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n,
+    (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_vat_checklist WHERE job_id = $1", [draftJob])).rows[0].n];
+  const before = await counts();
+  try {
+    // The builder answers "private", but the saved customer is a business: refused with the plain reason, nothing written.
+    await set(binding.customer, "business");
+    const refused = await request(q133Closeout(draftJob), { cookies, csrf: csrfToken,
+      body: { version: "v2-final-invoice.issue.v1", issue: q133Bare(account), checklist: q133Yes() } });
+    assert.equal(refused.status, 409);
+    const body = await refused.json();
+    assert.equal(body.code, "VAT_BUSINESS_CUSTOMER");
+    assert.match(body.reason, /reverse charge or CIS/u);
+    assert.deepEqual(await counts(), before);
+    await set(binding.customer, "person");
+    // The checklist passes, then the paying party is corrected to a landlord before the issue: refused inside the issue.
+    const issue = q133Bare(account);
+    const closeOut = app.closeOut;
+    const { context } = await closeOut.access.job(draftJob);
+    await closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes(), issue);
+    await set(binding.payer, "landlord_or_agent");
+    await assert.rejects(closeOut.lock.issueInvoice(draftJob, issue), /VAT_BUSINESS_CUSTOMER/u);
+    await assert.rejects(closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue, checklist: q133Yes() }),
+      { code: "VAT_BUSINESS_CUSTOMER" });
+    assert.deepEqual((await counts())[0], before[0], "no invoice issued to a business");
+  } finally {
+    await set(binding.customer, "person");
+    await set(binding.payer, "person");
+  }
+  // Back to a person, the same job issues.
+  await app.closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue: q133Bare(account), checklist: q133Yes() });
+  assert.equal((await counts())[0], before[0] + 1);
+});
+
+test("Q133 round 3: a malformed issue writes nothing, and a retried command can't change its recipient, date or account", async () => {
+  const { app, draftJob, account, cookies, csrfToken } = await q74bChecked();
+  await q133Register(app);
+  const effects = async () => [
+    (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_vat_checklist WHERE job_id = $1", [draftJob])).rows[0].n,
+    (await admin.query("SELECT count(*)::int n FROM app.audit_event WHERE subject_ref = $1 AND event_type = 'v2.vat_checklist.confirmed'", [draftJob])).rows[0].n,
+    (await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n];
+  const before = await effects();
+  for (const bad of [{ recipient: "someone@example.com" }, { issuedOn: "2026-02-30" }, { expectedSourceHash: "x" }, { invoiceKind: "credit" }, { extra: 1 }]) {
+    const response = await request(q133Closeout(draftJob), { cookies, csrf: csrfToken,
+      body: { version: "v2-final-invoice.issue.v1", issue: { ...q133Bare(account), ...bad }, checklist: q133Yes() } });
+    assert.equal(response.status, 400, JSON.stringify(bad));
+    assert.deepEqual(await effects(), before, `${JSON.stringify(bad)} wrote nothing`);
+  }
+  // A supplementary invoice isn't taken through the VAT check yet: refused with a reason, nothing written.
+  const supplementary = await request(q133Closeout(draftJob), { cookies, csrf: csrfToken,
+    body: { version: "v2-final-invoice.issue.v1", issue: { ...q133Bare(account), invoiceKind: "supplementary" }, checklist: q133Yes() } });
+  assert.equal((await supplementary.json()).code, "SUPPLEMENTARY_INVOICE_NOT_SUPPORTED");
+  assert.deepEqual(await effects(), before);
+  // The answers are kept for one exact command: the same id with another recipient or date is a conflict.
+  const closeOut = app.closeOut;
+  const { context } = await closeOut.access.job(draftJob);
+  const issue = q133Bare(account);
+  await closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes(), issue);
+  for (const changed of [{ recipient: "other@example.invalid" }, { issuedOn: "2026-01-02" }]) {
+    await assert.rejects(closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes(), { ...issue, ...changed }),
+      { code: "VAT_GATE_COMMAND_CONFLICT" }, JSON.stringify(changed));
+  }
+  await closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes(), issue);
+});
+
+test("Q150 round 3: the last number, 999999999, is issued; after it the run is used up and refuses, taking nothing", async () => {
+  const first = await q74bChecked();
+  await q133Register(first.app);
+  const second = await q74bChecked();
+  const run = await first.app.invoiceNumberRun.read();
+  const firm = (await admin.query("SELECT firm_key FROM app.v2_invoice_number_run WHERE prefix = $1", [run.prefix])).rows[0].firm_key;
+  const { rows: [saved] } = await admin.query("SELECT next_number, highest_issued FROM app.v2_invoice_number_run WHERE firm_key = $1", [firm]);
+  await admin.query("UPDATE app.v2_invoice_number_run SET next_number = 999999999, highest_issued = 999999998 WHERE firm_key = $1", [firm]);
+  try {
+    await first.app.closeOut.command(first.draftJob, { version: "v2-final-invoice.issue.v1", issue: q133Bare(first.account), checklist: q133Yes() });
+    const { rows: [issued] } = await admin.query("SELECT invoice_number FROM app.customer_invoice WHERE job_id = $1", [first.draftJob]);
+    assert.equal(issued.invoice_number, `${run.prefix}-999999999`);
+    const numbers = async () => (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_number WHERE firm_key = $1", [firm])).rows[0].n;
+    const taken = await numbers();
+    await assert.rejects(second.app.closeOut.command(second.draftJob, { version: "v2-final-invoice.issue.v1", issue: q133Bare(second.account),
+      checklist: q133Yes() }), { code: "INVOICE_NUMBER_RUN_EXHAUSTED" });
+    assert.equal(await numbers(), taken);
+    assert.equal((await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [second.draftJob])).rows[0].n, 0);
+    assert.deepEqual((await admin.query("SELECT next_number::text FROM app.v2_invoice_number_run WHERE firm_key = $1", [firm])).rows[0],
+      { next_number: "1000000000" });
+  } finally {
+    // Later tests issue for this firm: put its run back (the number issued above stays issued and unique).
+    await admin.query("UPDATE app.v2_invoice_number_run SET next_number = $2, highest_issued = $3 WHERE firm_key = $1",
+      [firm, saved.next_number, saved.highest_issued]);
+  }
 });
 
 test("Q150 review: a prefix another firm has issued numbers under stays theirs after they change it", async () => {
@@ -13435,8 +13745,8 @@ test("Q150 review: a prefix another firm has issued numbers under stays theirs a
   assert.equal(back.prefix, run.prefix);
 });
 
-test("Q150: 2235 is safe to run twice, does nothing outside the V2 database, and the runtime only reads the run", async () => {
-  const sql = readFileSync(new URL("../../packages/db/migrations/2235_v2_invoice_number_run.sql", import.meta.url), "utf8");
+test("Q150: 2253 is safe to run twice, does nothing outside the V2 database, and the runtime only reads the run", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2253_v2_invoice_number_run.sql", import.meta.url), "utf8");
   const catalog = async () => (await admin.query(`SELECT p.proname, p.prosrc, p.proowner::regrole::text AS owner,
       has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime FROM pg_proc p
     WHERE p.proname IN ('issue_lock_bound_customer_invoice', 'v2_allocate_invoice_number', 'v2_set_invoice_number_run',

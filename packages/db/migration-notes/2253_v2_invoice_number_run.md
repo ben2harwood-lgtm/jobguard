@@ -1,8 +1,8 @@
-# 2235 — Q150 per-firm invoice number run (RED money)
+# 2253 — Q150 per-firm invoice number run (RED money)
 
 Local V2 only: the migration is a no-op outside jobguard_v2_local, without the
 v2_practice_firm policy on app.job, or when not run by the bootstrap's
-administrator pass. Bootstrap applies it after 2234 (and so after 2222, whose
+administrator pass. Bootstrap applies it after 2252 (and so after 2222, whose
 V2 final invoice routine it changes).
 
 Two new relations, both FORCE RLS keyed by the practice tenant and the bound firm

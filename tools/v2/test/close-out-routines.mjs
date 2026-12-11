@@ -51,13 +51,13 @@ export function closeOutStatement(name, pair, count = 1) {
     expectedCloseOutBody(name, pair, count) + tail };
 }
 
-/** Q150 (2235): the one other change the V2 final invoice routine carries. Main's two DEMO-CUST sequence lines become
+/** Q150 (2253): the one other change the V2 final invoice routine carries. Main's two DEMO-CUST sequence lines become
  * the firm's own invoice number run; nothing else in the body differs from 2222's. */
 export const invoiceNumberRun = { name: "app.issue_lock_bound_customer_invoice",
   from: "INSERT INTO app.customer_invoice_sequence(id,tenant_id,next_number) VALUES(gen_random_uuid(),p_tenant,2) ON CONFLICT(tenant_id) DO UPDATE SET next_number=app.customer_invoice_sequence.next_number+1 RETURNING next_number-1 INTO n;\n number:='DEMO-CUST-'||lpad(n::text,6,'0');",
   to: "PERFORM app.v2_vat_gate_hold(p_tenant,p_job,p_command); number:=app.v2_allocate_invoice_number(p_tenant,'final',invoice_id);" };
 
-/** Q150 (2235): main's older practice invoice issue gets one added line on V2, a refusal straight after its tenant
+/** Q150 (2253): main's older practice invoice issue gets one added line on V2, a refusal straight after its tenant
  * check, so no V2 invoice skips the VAT gate or takes a DEMO-CUST number. */
 export const practiceInvoiceRefusal = { name: "app.issue_practice_customer_invoice",
   anchor: "THEN RAISE EXCEPTION 'tenant context mismatch' USING ERRCODE='42501'; END IF;",
@@ -75,7 +75,7 @@ export const finalDeductionsPdf = { name: "app.issue_lock_bound_customer_invoice
   anchor: "'Total GBP: '||to_char(gross::numeric/100,'FM999999999990.00')||chr(10)||",
   line: "\n  app.v2_final_deduction_text(p_tenant,p_job,p_kind,net,tax)||" };
 
-/** What a V2 body must be once 2235 has run: 2222's body, plus exactly one of the two changes above. */
+/** What a V2 body must be once 2253 has run: 2222's body, plus exactly one of the two changes above. */
 export function expectedV2Body(name, pair) {
   const body = expectedCloseOutBody(name, pair);
   if (name === invoiceNumberRun.name) {

@@ -36,7 +36,8 @@ BEGIN
     tenant_id uuid NOT NULL,
     firm_key text NOT NULL CHECK (firm_key ~ '^practice:[a-f0-9]{64}$'),
     prefix text NOT NULL CHECK (prefix ~ '^[A-Z0-9]{1,10}$'),
-    next_number bigint NOT NULL CHECK (next_number BETWEEN 1 AND 999999999),
+    -- 1000000000 is the run's "used up" state, after 999999999 is issued (Codex round 3): nothing more can be issued.
+    next_number bigint NOT NULL CHECK (next_number BETWEEN 1 AND 1000000000),
     highest_issued bigint NOT NULL DEFAULT 0 CHECK (highest_issued >= 0),
     revision integer NOT NULL CHECK (revision BETWEEN 1 AND 2147483647),
     updated_by uuid NOT NULL,
@@ -169,6 +170,7 @@ BEGIN
     IF NOT FOUND THEN RAISE EXCEPTION 'INVOICE_NUMBER_RUN_REQUIRED' USING ERRCODE = '22023'; END IF;
     SELECT x.invoice_number INTO taken FROM app.v2_invoice_number x WHERE x.tenant_id = t AND x.document_id = document;
     IF taken IS NOT NULL THEN RETURN taken; END IF;
+    IF run.next_number > 999999999 THEN RAISE EXCEPTION 'INVOICE_NUMBER_RUN_EXHAUSTED' USING ERRCODE = '22023'; END IF;
     issued := run.prefix || '-' || run.next_number::text;
     INSERT INTO app.v2_invoice_number (tenant_id, firm_key, number, invoice_number, document_kind, document_id)
     VALUES (t, firm, run.next_number, issued, kind, document);
@@ -201,6 +203,16 @@ BEGIN
     SELECT CASE WHEN r.registered THEN r.vat_number END INTO now_number FROM app.v2_firm_vat_registration r
     WHERE (r.tenant_id, r.firm_key) = (t, firm) ORDER BY r.revision DESC LIMIT 1;
     IF now_number IS DISTINCT FROM given THEN RAISE EXCEPTION 'VAT_REGISTRATION_CHANGED' USING ERRCODE = '55000'; END IF;
+    -- Codex round 3: the checklist's "private customer" answer is the builder's; the job's saved customer and paying
+    -- party, as they are now in this issuing transaction, must both be a person too. A business, landlord or any other
+    -- kind is refused here even if it was corrected after the checklist, so nothing is issued.
+    IF NOT EXISTS (SELECT FROM app.job_party_current pc
+        JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id)
+        JOIN app.customer_revision c ON (c.tenant_id, c.id) = (b.tenant_id, b.customer_revision_id)
+        JOIN app.customer_revision p ON (p.tenant_id, p.id) = (b.tenant_id, b.paying_party_revision_id)
+      WHERE (pc.tenant_id, pc.job_id) = (t, p_job) AND c.payload->>'type' = 'person' AND p.payload->>'type' = 'person') THEN
+      RAISE EXCEPTION 'VAT_BUSINESS_CUSTOMER' USING ERRCODE = '55000';
+    END IF;
   END
   $fn$;
   ALTER FUNCTION app.v2_vat_gate_hold(uuid, uuid, uuid) OWNER TO jobguard_migration;

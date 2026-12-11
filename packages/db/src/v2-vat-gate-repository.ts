@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { normaliseVatNumber, v2VatChecklistV1, v2VatGate, type V2VatChecklist, type V2VatRefusal, type V2VatRegistration } from "@jobguard/core";
+import { normaliseVatNumber, V2_VAT_REFUSALS, v2VatChecklistV1, v2VatGate, type V2VatChecklist, type V2VatRefusal, type V2VatRegistration } from "@jobguard/core";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { appendAuditBatch, type AuditEventInput } from "./audit.js";
@@ -89,7 +89,7 @@ export class VatGateRepository {
    * replay re-runs the gate against the current registration, so a change since the first try is never skipped.
    */
   async check(context: VerifiedTenantContext, sessionId: string, jobId: string, issueCommandId: string,
-    finalAccountRevisionId: string, input: V2VatChecklist): Promise<{ vatNumber: string; registrationRevision: number }> {
+    finalAccountRevisionId: string, input: V2VatChecklist, issue: unknown): Promise<{ vatNumber: string; registrationRevision: number }> {
     const parsed = v2VatChecklistV1.safeParse(input);
     if (!parsed.success) throw new VatGateError("VAT_CHECKLIST_INVALID");
     const answers = parsed.data;
@@ -102,7 +102,7 @@ export class VatGateRepository {
       if (!account) throw new PracticeAccessError("NOT_FOUND");
       // An issued final invoice replays through main's command receipt, unchanged, whatever the registration says now.
       return this.gateIn(database, editor, context.tenantId, jobId, issueCommandId, account, answers,
-        `SELECT 1 FROM app.command_receipt WHERE tenant_id = $1 AND command_id = $2`);
+        `SELECT 1 FROM app.command_receipt WHERE tenant_id = $1 AND command_id = $2`, issue);
     });
   }
 
@@ -111,20 +111,26 @@ export class VatGateRepository {
    * commit together. `issuedQuery` ($1 tenant, $2 command) finds an invoice already issued for the command.
    */
   async gateIn(database: TenantTransaction, editor: string, tenantId: string, jobId: string, issueCommandId: string,
-    account: { currency: string; taxPolicyVersion: string }, input: V2VatChecklist, issuedQuery: string,
+    account: { currency: string; taxPolicyVersion: string }, input: V2VatChecklist, issuedQuery: string, issue: unknown,
     options: { deferAudit?: boolean } = {}): Promise<{ vatNumber: string; registrationRevision: number; auditEvent?: AuditEventInput }> {
     const parsed = v2VatChecklistV1.safeParse(input);
     if (!parsed.success) throw new VatGateError("VAT_CHECKLIST_INVALID");
     const answers = parsed.data;
+    // Codex round 3: the whole issue command the answers are for, so a retry under the same id can't change it.
+    const issueDigest = createHash("sha256").update(canonical(issue)).digest("hex");
     const { $client: client } = database;
     // Two tries of one command at once (a double press, a retry) wait for each other here, so the second sees the
     // first's answers and replays or conflicts, never a duplicate row.
     await client.query("SELECT pg_advisory_xact_lock(hashtext('v2_invoice_vat_checklist:' || $1))", [issueCommandId]);
-    const { rows: [prior] } = await client.query<{ jobId: string; answers: V2VatChecklist; vatNumber: string; registrationRevision: number }>(`
-      SELECT job_id AS "jobId", answers, vat_number AS "vatNumber", registration_revision AS "registrationRevision"
+    const { rows: [prior] } = await client.query<{ jobId: string; answers: V2VatChecklist; vatNumber: string; registrationRevision: number;
+      issueDigest: string }>(`
+      SELECT job_id AS "jobId", answers, vat_number AS "vatNumber", registration_revision AS "registrationRevision",
+        issue_digest AS "issueDigest"
       FROM app.v2_invoice_vat_checklist WHERE issue_command_id = $1`, [issueCommandId]);
     if (prior) {
-      if (prior.jobId !== jobId || canonical(prior.answers) !== canonical(answers)) throw new VatGateError("VAT_GATE_COMMAND_CONFLICT");
+      if (prior.jobId !== jobId || canonical(prior.answers) !== canonical(answers) || prior.issueDigest !== issueDigest) {
+        throw new VatGateError("VAT_GATE_COMMAND_CONFLICT");
+      }
       const { rowCount: issued } = await client.query(issuedQuery, [tenantId, issueCommandId]);
       if (issued) return { vatNumber: prior.vatNumber, registrationRevision: prior.registrationRevision };
     }
@@ -133,12 +139,17 @@ export class VatGateRepository {
     await client.query("SELECT pg_advisory_xact_lock_shared(hashtext('v2_firm_vat_registration:' || app.current_firm_profile_key()))");
     const decision = v2VatGate(await current(client), answers, account);
     if (!decision.allowed) throw new VatGateError(decision.code, decision.reason);
+    // Codex round 3: the builder's "private customer" answer must match the job's saved customer and paying party.
+    // A final invoice checks this again inside its own issue (2253's hold), in case the parties change after this.
+    if (!(await privateParties(client, tenantId, jobId))) {
+      throw new VatGateError("VAT_BUSINESS_CUSTOMER", V2_VAT_REFUSALS.VAT_BUSINESS_CUSTOMER);
+    }
     // The gate passed again with the same answers, so the number shown is still the firm's number: keep the first row.
     if (prior) return { vatNumber: prior.vatNumber, registrationRevision: prior.registrationRevision };
     await client.query(`INSERT INTO app.v2_invoice_vat_checklist (tenant_id, firm_key, job_id, issue_command_id,
-      registration_revision, vat_number, answers, actor_membership_id)
-      VALUES ($1, app.current_firm_profile_key(), $2, $3, $4, $5, $6, $7)`,
-    [tenantId, jobId, issueCommandId, decision.registrationRevision, decision.vatNumber, JSON.stringify(answers), editor]);
+      registration_revision, vat_number, answers, issue_digest, actor_membership_id)
+      VALUES ($1, app.current_firm_profile_key(), $2, $3, $4, $5, $6, $7, $8)`,
+    [tenantId, jobId, issueCommandId, decision.registrationRevision, decision.vatNumber, JSON.stringify(answers), issueDigest, editor]);
     // A caller that writes its own row under later locks (a stage invoice's number run and job lock) appends this event
     // with its own, after its insert, so every issue takes the audit head last.
     const auditEvent = checklistEvent(editor, jobId, issueCommandId, decision.registrationRevision);
@@ -162,6 +173,16 @@ export class VatGateRepository {
     if (!editor) throw new VatGateError("VAT_GATE_EDITOR_REQUIRED");
     return editor;
   }
+}
+
+/** The job's saved customer and paying party, as they are now, are both a person (customer.v1 type "person"). */
+async function privateParties(client: Pick<PoolClient, "query">, tenantId: string, jobId: string): Promise<boolean> {
+  const { rowCount } = await client.query(`SELECT 1 FROM app.job_party_current pc
+    JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id)
+    JOIN app.customer_revision c ON (c.tenant_id, c.id) = (b.tenant_id, b.customer_revision_id)
+    JOIN app.customer_revision p ON (p.tenant_id, p.id) = (b.tenant_id, b.paying_party_revision_id)
+    WHERE (pc.tenant_id, pc.job_id) = ($1, $2) AND c.payload->>'type' = 'person' AND p.payload->>'type' = 'person'`, [tenantId, jobId]);
+  return (rowCount ?? 0) > 0;
 }
 
 async function current(client: Pick<PoolClient, "query">): Promise<Registration | null> {

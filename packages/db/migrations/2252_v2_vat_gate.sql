@@ -38,6 +38,9 @@ BEGIN
     registration_revision integer NOT NULL,
     vat_number text NOT NULL CHECK (vat_number ~ '^GB([0-9]{9}|[0-9]{12})$'),
     answers jsonb NOT NULL CHECK (jsonb_typeof(answers) = 'object'),
+    -- Codex round 3: the whole issue command (recipient, date, account revision...) the answers were given for, so a
+    -- refused issue retried under the same command id can't change its commercial details.
+    issue_digest text NOT NULL CHECK (issue_digest ~ '^[a-f0-9]{64}$'),
     actor_membership_id uuid NOT NULL,
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (tenant_id, job_id, issue_command_id),
