@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-proof-evidence-type": {
+      "branches": [
+        "claude/h1-proof-evidence-type-1797050000"
+      ],
+      "note": "H1 pre-pilot PR-03: on V2 a generated proof original is filed under its own evidence type (worked out from its hash), not the stage's required type, so a completion photo can't complete the electrical stage. Adds a generated practice electrical certificate, and the V2 proof read names the fixture the screen attaches. Main's proof path keeps its bytes and behaviour. No table, migration or money change.",
+      "allow": [
+        "packages/db/src/practice-proof-image.ts",
+        "apps/api/src/proof/contracts.ts",
+        "apps/api/src/proof/v2-proof.application.ts",
+        "apps/web/app/ui/proof-stage.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

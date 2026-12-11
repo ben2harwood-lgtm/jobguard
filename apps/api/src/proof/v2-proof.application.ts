@@ -4,7 +4,7 @@ import { z } from "zod";
 import {
   appendAuditBatch, DEMO_MEMBERSHIP_ID, DEMO_TENANT_ID, EvidenceError, EvidenceService, listConfirmedPracticeScopes,
   ProofApplicationRecords, ProofCommandError, ProofCommandService, readV2JobProofStatement, RequestBindingRefusedError, requireActiveActor,
-  v2ProofEditor, WatchdogError, withTenant, type TenantTransaction,
+  practiceProofEvidenceType, v2ProofEditor, WatchdogError, withTenant, type PracticeProofFixture, type TenantTransaction,
 } from "@jobguard/db";
 import { PracticeAccess } from "../practice-access.js";
 import { proofCommandV1, proofQueryV1 } from "./contracts.js";
@@ -22,6 +22,12 @@ export class V2ProofError extends Error {
 type Command = z.infer<typeof proofCommandV1>;
 type WriteCommand = Extract<Command, { action: "select_generated" | "finalize" | "complete" }>;
 type Spec = { commandId: string; jobId: string; action: WriteCommand["action"]; requestHash: string };
+
+/** H1 PR-03: each generated original's hash and what it really is. An upload is filed under its own type, never the
+ * stage's required type, so a completion photo can't complete the electrical stage as the certificate. */
+const GENERATED: ReadonlyMap<string, ReturnType<typeof practiceProofEvidenceType>> = new Map(
+  (["completion-photo", "j3-drainage-photo", "electrical-certificate"] as PracticeProofFixture[])
+    .map(fixture => [createHash("sha256").update(generatePracticePng(fixture)).digest("hex"), practiceProofEvidenceType(fixture)]));
 
 /**
  * V2-AUTH-1 (Q81): the job proof read, progress photo and site-complete commands for a linked V2
@@ -160,6 +166,8 @@ export class V2ProofApplication {
       [DEMO_TENANT_ID, jobId, `${scope.id}:${requiredType}`])).rows[0];
     return { version: "practice-proof-view.v1", environment: "synthetic_demo", jobId, scopeItemId: scope.id, ...statement,
       requiredEvidenceType: requiredType,
+      // The generated example that can meet the requirement; the screen attaches this one.
+      generatedFixture: requiredType === "completion_photo" ? "completion-photo" as const : "electrical-certificate" as const,
       upload: upload ? { id: upload.id, state: upload.state, objectVersionId: upload.object_version_id, evidenceId: upload.evidence_id } : null,
       completion: completion ? { id: completion.id, reviewRequired: completion.review } : null,
       decisionId: decision?.id ?? null, mandatoryDecisionCount: completion && !completion.review ? 0 : 1, realExternalActions: 0 };
@@ -186,10 +194,16 @@ export class V2ProofApplication {
       return this.get(jobId);
     }
     if (command.action === "finalize") {
-      const current = await this.get(jobId);
+      await this.get(jobId);
+      const expected = (await withTenant(this.pool, practice.context, async db => {
+        await this.bound(db, editor);
+        return db.$client.query<{ expected_sha256: string }>("SELECT expected_sha256 FROM app.evidence_upload WHERE tenant_id=$1 AND job_id=$2 AND id=$3",
+          [DEMO_TENANT_ID, jobId, command.uploadId]);
+      })).rows[0];
+      if (!expected) throw new ProofApplicationError("NOT_FOUND");
       try {
         await this.evidence.finalize(practice.context, { commandId: command.commandId, uploadId: command.uploadId,
-          objectVersionId: command.objectVersionId, evidenceType: current.requiredEvidenceType ?? "electrical_certificate" }, completing,
+          objectVersionId: command.objectVersionId, evidenceType: GENERATED.get(expected.expected_sha256.trim()) ?? "completion_photo" }, completing,
           // Desktop Codex P1: every transaction that changes the upload re-checks the binding, not only the registering one.
           db => this.bound(db, editor));
       } catch (error) { throw error instanceof ProofApplicationError ? error : refusal(error) ?? finalizeFailure(error); }
