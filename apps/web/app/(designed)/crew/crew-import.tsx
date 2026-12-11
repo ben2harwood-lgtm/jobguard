@@ -33,6 +33,16 @@ const refusal = (code: string | undefined) =>
 
 export class ImportError extends Error {}
 
+/** The most the import reads (the server refuses more), so a longer list is refused here, never cut short. */
+export const IMPORT_MAX_CHARS = 20_000;
+export const tooLongMessage = (length: number) =>
+  `That list is ${length.toLocaleString("en-GB")} characters, more than the ${IMPORT_MAX_CHARS.toLocaleString("en-GB")} one import can read. `
+  + "Split it and add it in parts. Nothing was added.";
+/** What the CSV file puts in the box: all of it, or nothing and a message when it is too long. */
+export function fileImport(value: string): { text: string; problem: string } {
+  return value.length > IMPORT_MAX_CHARS ? { text: "", problem: tooLongMessage(value.length) } : { text: value, problem: "" };
+}
+
 /** Checks the text (writes nothing), or adds its readable rows under one commandId, so a retry replays. */
 export async function sendImport(text: string, commandId?: string): Promise<ImportResult> {
   const body = commandId ? { version: "crew-import.v1", commandId, text } : { version: "crew-import-preview.v1", text };
@@ -68,7 +78,8 @@ export function CrewImport() {
   const [problem, setProblem] = useState("");
   const pending = useRef<{ text: string; commandId: string } | null>(null);
   const { reload } = useCrewContacts();
-  const ready = result && !result.confirmed && checked === text ? result.rows.filter(row => row.status === "ready").length : 0;
+  const tooLong = text.length > IMPORT_MAX_CHARS;
+  const ready = result && !result.confirmed && checked === text && !tooLong ? result.rows.filter(row => row.status === "ready").length : 0;
 
   async function run(confirm: boolean) {
     setBusy(true);
@@ -89,15 +100,17 @@ export function CrewImport() {
   return <div className="crew-panel form" role="group" aria-label="Add your crew from a list">
     <label>Paste from a spreadsheet, or choose a CSV file. One person per line: name, trade, phone, then email and
       working days if you have them.
-      <textarea rows={6} value={text} disabled={busy} maxLength={20000} placeholder={"Jordan Fictional, Electrician, 07700 900123, , Mon-Fri"}
-        onChange={event => { setText(event.currentTarget.value); setResult(null); }}/></label>
+      <textarea rows={6} value={text} disabled={busy} placeholder={"Jordan Fictional, Electrician, 07700 900123, , Mon-Fri"}
+        onChange={event => { setText(event.currentTarget.value); setResult(null); setProblem(""); }}/></label>
     <label>CSV file<input type="file" accept=".csv,text/csv,text/plain" disabled={busy}
       onChange={event => { const file = event.currentTarget.files?.[0];
-        if (file) void file.text().then(value => { setText(value.slice(0, 20000)); setResult(null); }); }}/></label>
+        if (file) void file.text().then(value => { const read = fileImport(value); setText(read.text); setResult(null);
+          setProblem(read.problem); }); }}/></label>
+    {tooLong && <div role="alert"><Note tone="warning">{tooLongMessage(text.length)}</Note></div>}
     {problem && <div role="alert"><Note tone="warning">{problem}</Note></div>}
     {result && <ImportRows result={result}/>}
     <div className="form-actions">
-      <button type="button" className="btn" disabled={busy || !text.trim()} onClick={() => void run(false)}>
+      <button type="button" className="btn" disabled={busy || !text.trim() || tooLong} onClick={() => void run(false)}>
         {busy && !ready ? "Checking…" : "Check the list"}</button>
       <button type="button" className="btn primary" disabled={busy || !ready} onClick={() => void run(true)}>
         {busy && ready ? "Adding…" : `Add ${ready || ""} to crew`.replace("  ", " ")}</button>

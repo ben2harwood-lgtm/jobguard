@@ -5,7 +5,8 @@ import { CrewPicker } from "../jobs/[id]/work/work-plan";
 import { AVAILABILITY_PATH, AvailabilitySaveError, availabilityCommand, availabilityRefusal, availabilitySummary,
   saveAvailability } from "./crew-availability";
 import { CREW_PATH, CrewContext, CrewStore, awayOn, type CrewContact } from "./crew-contacts";
-import { IMPORT_PATH, ImportError, ImportRows, sendImport, type ImportResult } from "./crew-import";
+import { IMPORT_MAX_CHARS, IMPORT_PATH, ImportError, ImportRows, fileImport, sendImport, tooLongMessage,
+  type ImportResult } from "./crew-import";
 import { CrewList } from "./crew-screen";
 
 const jordan: CrewContact = { crewId: "00000000-0000-4000-8000-000000000021", revision: 1, displayName: "Jordan Fictional",
@@ -81,6 +82,16 @@ describe("V2-DF-3 crew working days and days off", () => {
 });
 
 describe("V2-DF-3 crew import", () => {
+  it("takes a CSV file up to the limit whole, and refuses a longer one with a message instead of cutting it", () => {
+    const atLimit = "x".repeat(IMPORT_MAX_CHARS);
+    expect(fileImport(atLimit)).toEqual({ text: atLimit, problem: "" });
+    const over = fileImport(`${atLimit}\nJordan Fictional, Electrician, 07700 900123`);
+    expect(over.text).toBe("");
+    expect(over.problem).toBe(tooLongMessage(IMPORT_MAX_CHARS + 44));
+    expect(over.problem).toContain("20,044 characters, more than the 20,000");
+    expect(over.problem).toContain("Nothing was added.");
+  });
+
   const result: ImportResult = { version: "crew-import-result.v1", confirmed: false, rows: [
     { line: 1, status: "ready", displayName: "Jordan Fictional", trade: "Electrician", workingDays: [1, 2, 3, 4, 5] },
     { line: 2, status: "open", reason: "phone", text: "Al, Joiner, 07911 123456" }] };
