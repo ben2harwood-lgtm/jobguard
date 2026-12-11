@@ -177,3 +177,36 @@ describe("SQ-ST-07 desktop review round 7", () => {
     expect(got.lines.map(line => line.total)).toContain(34000);
   });
 });
+
+// #1314 after-merge desktop Codex at 4fbe11c (7636222462): the P1 cases. Each work's part price is never kept as its
+// whole; the other work keeps its own price.
+describe("SQ-ST-07 after-merge review", () => {
+  const read = async (text: string) => {
+    const got = await savedQuote(text);
+    return { lines: got.lines.map(line => [line.description, line.total] as const), questions: got.questions.join(" / ") };
+  };
+  it("P1-1: customer details before the parts do not hide them", async () => {
+    const got = await read("Paint walls for Mr Example at 9 Notreal Road, labour £200 and materials forty; woodwork in gloss £90.");
+    expect(got.lines.map(([, total]) => total)).not.toContain(20000);
+    expect(got.lines.map(([, total]) => total)).toContain(9000);
+    expect(got.questions).toMatch(/said in parts/u);
+  });
+  it.each([
+    ["P1-2: a small part figure counts", "Fit the extractor fan, labour sixty quid, fan's fifteen. Paint the hall, a hundred pounds.", 6000],
+    ["P1-3: a material said in its own clause stays with its work", "Paint the kitchen, labour one hundred and twenty, paint's £40. Paint the hall, a hundred pounds.", 12000],
+  ] as const)("%s", async (_name, text, half) => {
+    const got = await read(text);
+    const totals = got.lines.map(([, total]) => total);
+    expect(totals).not.toContain(half);
+    expect(totals).not.toContain(4000);
+    expect(totals).toContain(10000);
+    expect(got.questions).toMatch(/said in parts/u);
+  });
+  it("P1-4: a supply price and a fitting price for one thing are never one of them alone", async () => {
+    const got = await read("TV bracket, I'll supply the bracket, thirty quid, and fit it for forty, so seventy. Paint the hall, a hundred pounds.");
+    const totals = got.lines.map(([, total]) => total);
+    expect(totals).not.toContain(3000);
+    expect(totals).not.toContain(4000);
+    expect(totals).toContain(10000);
+  });
+});

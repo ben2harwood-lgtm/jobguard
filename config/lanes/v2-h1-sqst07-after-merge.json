@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-sqst07-after-merge": {
+      "branches": ["claude/h1-sqst07-after-merge-1797120000"],
+      "note": "Spoken quote reader (money: opens a price, never sets one). Desktop Codex after-merge P1s on #1314 SQ-ST-07: customer details before the parts, a small part figure (\"fan's fifteen\"), a material in its own clause (\"paint's £40\") and supply-plus-fitting (\"supply the bracket, thirty quid, and fit it for forty\") let one part be saved as the whole line. No migration.",
+      "test": "packages/ai/src/redteam/stress/sq-st-07-materials-labour.test.ts",
+      "allow": [
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/redteam/stress/sq-st-07-materials-labour.test.ts",
+        "packages/ai/src/redteam/stress/sq-st-06-spoken-numbers.v1.json",
+        "docs/fixtures/ai/golden-run.v1.json"
+      ]
+    }
+  }
+}
