@@ -33,6 +33,9 @@ const hooks = vi.hoisted(() => {
     },
   };
 });
+// Q153: renders call the component outside React, so the V2 close-out context is mocked (main page).
+const closeOut = vi.hoisted(() => ({ v2: false }));
+vi.mock("./close-out-route", async original => ({ ...await original<typeof import("./close-out-route")>(), useV2CloseOut: () => closeOut.v2 }));
 vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof React>(), ...hooks }));
 afterEach(() => { hooks.reset(); vi.unstubAllGlobals(); });
 
@@ -53,6 +56,7 @@ async function journey(status: string, variationStatus = 400, variationCode = "A
     if (path.endsWith("/fee-illustration")) return response({ code: "NOT_FOUND" }, 404);
     if (path.endsWith("/delivery")) return response(null);
     if (path.endsWith("/final-account")) return response({ version: 1, environment: "synthetic_demo", jobId, account: null });
+    if (path.endsWith("/close-out/account")) return response({ version: "final-account-lock.view.v1", jobId, account: null, captures: [], lock: null, dispositions: [], termsAccepted: false, checkStatus: null, invoiceGuard: "FINAL_ACCOUNT_LOCK_REQUIRED" });
     if (path.endsWith("/lock")) return response({ version: "final-account-lock.view.v1", jobId, lock: null });
     if (path.endsWith("/final-check")) return response({ state: "unlocked", items: [] });
     throw new Error(`Unexpected read ${path}`);
@@ -251,4 +255,15 @@ it("does not abort journey reads when only the same job status changes", async (
  expect(pending.slice(0, 10).every(request => !request.signal.aborted)).toBe(true);
  for (const request of pending.slice(0, 10)) request.release();
  await settle(); expect(render(jobId, "live")).toContain("Checking saved progress");
+});
+
+it("Q153: on a V2 job page the final account and lock come from one close-out read, never main's refused reads", async () => {
+  closeOut.v2 = true;
+  try {
+    const { html, fetch } = await journey("accepted");
+    expect(html).toContain("Continue this job");
+    const paths = fetch.mock.calls.map(([path]) => path);
+    expect(paths.filter(path => path === `/api/jobs/${jobId}/close-out/account`)).toHaveLength(1);
+    expect(paths.filter(path => path.includes("/final-account"))).toEqual([]);
+  } finally { closeOut.v2 = false; }
 });

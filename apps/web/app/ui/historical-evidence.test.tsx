@@ -2,6 +2,8 @@ import React from "react";
 import {afterEach,expect,it,vi} from "vitest";
 import {FinalCheckReveal} from "./final-check-reveal";
 const state=vi.hoisted(()=>({values:[] as unknown[],set:vi.fn()}));
+// Q153: these renders call components outside React, so the V2 close-out context reads as a main (non-V2) page.
+vi.mock("./close-out-route", async original => ({ ...await original<typeof import("./close-out-route")>(), useV2CloseOut: () => false }));
 vi.mock("react",async original=>({...await original<typeof import("react")>(),
  useState:()=>[state.values.shift(),state.set],useRef:(current:unknown)=>({current}),
  useCallback:(fn:unknown)=>fn,useEffect:()=>undefined,

@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q153": {
+      "branches": [
+        "claude/project-thread-dhtmmg-q153"
+      ],
+      "note": "Q153 V2 final account and Final Check screens (RED: money route wiring). On a V2 job page the designed final-account build, dispositions, terms, lock, Final Check run request and the electrical-work statement post to #1330's /api/jobs/{id}/close-out/account instead of main's command routes, which refuse a V2 session. The final account and lock reads (panels and practice progress) use the same route's read, because main's reads refuse V2 once an account exists. Final Check reads stay on main's route. No route, table, migration or figure change.",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
+        "apps/web/app/ui/close-out-route.tsx",
+        "apps/web/app/ui/final-account-lock.test.tsx",
+        "apps/web/app/ui/final-account-lock.tsx",
+        "apps/web/app/ui/final-check-reveal.test.tsx",
+        "apps/web/app/ui/final-check-reveal.tsx",
+        "apps/web/app/ui/historical-evidence.test.tsx",
+        "apps/web/app/ui/job-final-account.test.tsx",
+        "apps/web/app/ui/job-final-account.tsx",
+        "apps/web/app/ui/practice-journey.test.tsx",
+        "apps/web/app/ui/practice-journey.tsx",
+        "apps/web/app/ui/proof-stage.tsx"
+      ]
+    }
+  }
+}

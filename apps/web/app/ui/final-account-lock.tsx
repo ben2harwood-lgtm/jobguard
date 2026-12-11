@@ -11,6 +11,7 @@ import { CustomerInvoices, invoiceGuardMessages } from "./customer-invoices";
 
 import { INVOICE_CHANGED_EVENT } from "./customer-payment-status";
 import { FINAL_CHECK_CHANGED_EVENT } from "./final-check-reveal-view";
+import { closeOutCommandPath, closeOutReadPath, useV2CloseOut, v2CloseOutMessage } from "./close-out-route";
 
 const uuid = z.string().uuid();
 export const finalAccountLockViewV1 = z.object({
@@ -46,6 +47,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
   const [view, setView] = useState<LockView | null>(null), [error, setError] = useState("");
   const [busy, setBusy] = useState(false), [description, setDescription] = useState(""), [amount, setAmount] = useState("");
   const [leftOff, setLeftOff] = useState<string[]>([]);
+  const v2 = useV2CloseOut();
   const errorTarget = useRef<HTMLParagraphElement | null>(null);
   useEffect(() => { if (error) errorTarget.current?.focus(); }, [error]);
   const writing = useRef(false), active = useRef<AbortController | null>(null), lifetime = useRef(0), readGeneration = useRef(0), currentJob = useRef(jobId);
@@ -55,13 +57,13 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
     const controller = new AbortController(); active.current = controller;
     const isCurrent = () => request === readGeneration.current && currentJob.current === jobId && !controller.signal.aborted;
     try {
-      const response = await fetch(`/api/jobs/${jobId}/final-account/lock`, { cache: "no-store", signal: controller.signal });
+      const response = await fetch(closeOutReadPath(jobId, v2, "final-account/lock"), { cache: "no-store", signal: controller.signal });
       if (!response.ok) { const failure = await response.json(); throw new Error(String(failure.code)); }
       const next = finalAccountLockViewV1.parse(await response.json());
       if (next.jobId !== jobId) throw new Error("WRONG_JOB_RESPONSE");
       if (isCurrent()) { setView(next); setError(""); }
     } catch (failure) { if (isCurrent()) { setView(null); setError(failure instanceof Error ? failure.message : "DATABASE_UNAVAILABLE"); } }
-  }, [jobId]);
+  }, [jobId, v2]);
   useEffect(() => {
     setView(null); setError(""); writing.current = false; setBusy(false); setDescription(""); setAmount(""); setLeftOff([]);
     const changed = (event: Event) => { if ((event as CustomEvent<{jobId?: string}>).detail?.jobId === jobId) void load(); };
@@ -82,7 +84,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
     const generation = lifetime.current;
     writing.current = true; setBusy(true); setError("");
     try {
-      const response = await fetch(`/api/jobs/${jobId}/final-account/${route}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const response = await fetch(closeOutCommandPath(jobId, v2, `final-account/${route}`), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (currentJob.current !== jobId || lifetime.current !== generation) return;
       if (!response.ok) { const failure = await response.json(); throw new Error(String(failure.code)); }
       after?.(); await load();
@@ -124,9 +126,12 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
               <option value="">Choose disposition</option><option value="done">Done</option><option value="removed">Removed</option><option value="deferred">Deferred</option>
             </select>
           </label>)}
+          {/* V2's close-out route has no final-review extra command: a late extra goes through Log an extra. */}
+          {v2 ? <p>To add work done but not yet billed, use Log an extra, then press “Rebuild from approved sources”.</p> : <>
           <label style={designed ? undefined : { display: "block" }}>Final-review extra description<input style={targetSize} value={description} onChange={event => setDescription(event.target.value)} /></label>
           <label style={designed ? undefined : { display: "block" }}>Final-review extra price (£, optional)<input style={targetSize} inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></label>
           <button className={designed ? "btn" : undefined} style={targetSize} disabled={!description.trim()} onClick={() => void addReviewExtra()}>Add final-review extra</button>
+          </>}
           <ul>{FINAL_CHECK_TERMS_STATEMENTS.map(statement => <li key={statement}>{statement}</li>)}</ul>
           {busy && <p role="status">Saving your final-account review. Wait for this to finish before continuing.</p>}
           {view.termsAccepted && <p>Final check terms accepted.</p>}
@@ -164,8 +169,9 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
     {error && <p ref={errorTarget} tabIndex={-1} data-testid="final-account-lock-error" role="alert" data-error-code={error}>{
       error === "STALE_REVISION"
         ? "You approved a change after this bill was built. Update the bill, check the new total, then press Complete final account again."
-        : Object.hasOwn(invoiceGuardMessages, error) ? invoiceGuardMessages[error as keyof typeof invoiceGuardMessages] : error
+        : Object.hasOwn(invoiceGuardMessages, error) ? invoiceGuardMessages[error as keyof typeof invoiceGuardMessages] : (v2 && v2CloseOutMessage(error)) || error
     }</p>}
+    {v2 && error === "V2_STAGE_DRAFT_OPEN" && <p><a className={designed ? "btn" : undefined} href={`/jobs/${jobId}/money#payment-schedule-heading`}>Open the payment schedule</a></p>}
     {error === "STALE_REVISION" && onRebuild && <button className={designed ? "btn" : undefined} style={targetSize} disabled={busy} onClick={() => void rebuild()}>Update the bill with approved extras</button>}
   </section>;
 }
