@@ -11554,8 +11554,24 @@ test("PS-04: a task confirmation names the extra's approved revision it was show
   }
   assert.equal((await frozenRows(draftJob, done.commandId)).length, 1, "the retries froze nothing more");
 
-  // The quoted task, confirmed without a revision, is accepted.
-  await app.paymentSchedule.set(draftJob, k5TaskDone(await app.paymentSchedule.read(draftJob), quoted, 2));
+  // Desktop Codex P3 at e12af6b2: a confirmation row with no audit event can't show what it named, so its replay
+  // conflicts. Test administrator only: a quoted-task confirmation row written without its audit event.
+  const unaudited = { ...k5TaskDone(await app.paymentSchedule.read(draftJob), quoted, 2), commandId: randomUUID() };
+  await ps05Legacy(`INSERT INTO app.v2_payment_schedule_task_done (tenant_id,job_id,quote_revision_id,command_id,
+      expected_version,scope_item_id,template_task_key,actor_membership_id)
+    SELECT tenant_id,job_id,quote_revision_id,$2,$3,$4,$5,actor_membership_id FROM app.v2_payment_schedule_task_done
+    WHERE job_id=$1 AND command_id=$6`, [draftJob, unaudited.commandId, unaudited.expectedVersion, quoted.scopeItemId,
+    quoted.taskKey, done.commandId]);
+  await assert.rejects(app.paymentSchedule.set(draftJob, unaudited), { code: "SCHEDULE_REPLAY_CONFLICT" });
+  await ps05Legacy("DELETE FROM app.v2_payment_schedule_task_done WHERE job_id=$1 AND command_id=$2", [draftJob, unaudited.commandId]);
+
+  // The quoted task, confirmed without a revision, is accepted. Its audit event names no revision, as a confirmation
+  // from before PS-04 does (both read as none), so it replays only without one.
+  const plain = k5TaskDone(await app.paymentSchedule.read(draftJob), quoted, 2);
+  const plainReceipt = await app.paymentSchedule.set(draftJob, plain);
+  assert.deepEqual(await app.paymentSchedule.set(draftJob, plain), plainReceipt);
+  await assert.rejects(app.paymentSchedule.set(draftJob, { ...plain, variationRevisionId: fiveWindows }),
+    { code: "SCHEDULE_REPLAY_CONFLICT" });
   const finished = await app.paymentSchedule.read(draftJob);
   assert.deepEqual(finished.schedule.stages.map(stage => stage.status), ["due", "due", "due"]);
   await assertScheduleAddsUp(finished);
@@ -11856,6 +11872,33 @@ test("PS-05: a later stage drafted before any read freezes only after an older d
   assert.deepEqual(read.schedule.stages.map(stage => k5Pence(stage.amount).toString()), [first.amount, twin.amount, third.amount],
     "a read changes no stage");
   assert.equal(read.schedule.unscheduledExtras, "0.00", "nothing is left outside the stages");
+  await assertScheduleAddsUp(read);
+});
+
+test("PS-05: two half-frozen groups on two days settle in time order, to the penny", async () => {
+  // Desktop Codex P1 at e12af6b2: yesterday's first stage and today's first stage were each frozen alone by an older
+  // draft, with a £10 approval stamped before yesterday's midnight committing in between. Settling today's group
+  // before yesterday's would replay yesterday's open twin as planned and overstate today's open twin.
+  const fixture = await ps05TwoDaysJob(["date", "date", "next", "next"]);
+  const { app, draftJob } = fixture;
+  await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
+  await ps05Legacy("DELETE FROM app.v2_payment_stage_due WHERE job_id=$1 AND stage_index=1", [draftJob]);
+  await ps05LateApproval(fixture);
+  await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 2));
+  const right = [];
+  for (const index of [0, 1, 2, 3]) right.push((await k5bFrozen(draftJob, index))[0]);
+  // The correct amounts are now stored; take each day's second stage out again, leaving both groups half-frozen.
+  await ps05Legacy("DELETE FROM app.v2_payment_stage_due WHERE job_id=$1 AND stage_index=1", [draftJob]);
+  await ps05Legacy("DELETE FROM app.v2_payment_stage_due WHERE job_id=$1 AND stage_index=3", [draftJob]);
+  const read = await app.paymentSchedule.read(draftJob);
+  const again = [];
+  for (const index of [0, 1, 2, 3]) again.push((await k5bFrozen(draftJob, index))[0]);
+  assert.deepEqual(again, right, "each open twin refreezes at exactly the amount and approvals it had");
+  assert.deepEqual(read.schedule.stages.map(stage => k5Pence(stage.amount).toString()), right.map(row => row.amount));
+  const total = k5Pence(read.acceptedTotal);
+  assert.equal(BigInt(right[2].amount) + BigInt(right[3].amount), total - BigInt(right[0].amount) - BigInt(right[1].amount) + 1000n,
+    "today's two stages share exactly the £10 between them");
+  assert.equal(read.schedule.unscheduledExtras, "0.00", "nothing is left outside the stages, positive or negative");
   await assertScheduleAddsUp(read);
 });
 

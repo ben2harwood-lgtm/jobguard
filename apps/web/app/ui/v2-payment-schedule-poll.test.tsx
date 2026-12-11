@@ -26,18 +26,20 @@ vi.mock("react", async original => ({ ...(await original<typeof import("react")>
 }));
 
 const jobId = "00000000-0000-4000-8000-000000000001";
-const view = (revision: string) => ({ jobId, quoteRevisionId: "quote-1", acceptedTotal: "1000.00", basis: "net",
+const view = (revision: string, frozen = false) => ({ jobId, quoteRevisionId: "quote-1", acceptedTotal: "1000.00", basis: "net",
   environment: "synthetic_demo", realExternalActions: 0,
   tasks: [{ scopeItemId: "s1", taskKey: "fit", variationRevisionId: revision,
-    extra: { description: `Fit windows (${revision})`, quantity: "1", unit: "item" } }],
-  schedule: { version: 1, extrasBeforeSchedule: "0.00", extrasSinceSchedule: "0.00", unscheduledExtras: "0.00",
+    extra: { description: `Fit windows (${revision})`, quantity: revision === "rev-a" ? "1" : "5", unit: "item" } }],
+  schedule: { version: frozen ? 2 : 1, extrasBeforeSchedule: "0.00", extrasSinceSchedule: "0.00", unscheduledExtras: "0.00",
     stages: [{ label: "Windows", amount: "300.00", trigger: { kind: "task", scopeItemId: "s1", taskKey: "fit" },
-      status: "planned", frozen: false, triggerRemoved: false, drafts: [] }] } });
+      status: frozen ? "due" : "planned", frozen, triggerRemoved: false, drafts: [] }] } });
 let current = view("rev-a");
 const posts: Record<string, unknown>[] = [];
 const request = vi.fn<typeof fetch>(async (_url, init) => {
   if (init?.method === "POST") {
     posts.push(JSON.parse(String(init.body)));
+    // The confirmation froze the stage: the reload after it shows version 2 with the stage due and fixed.
+    current = view(String(posts.at(-1)?.variationRevisionId), true);
     return new Response(JSON.stringify({ version: 2 }), { status: 200 });
   }
   return new Response(JSON.stringify(current), { status: 200 });
@@ -64,7 +66,7 @@ async function settle() {
 }
 const button = (label: string) => elements(tree).find(node => node.type === "button" && text(node.props.children as React.ReactNode).includes(label));
 const alerts = () => elements(tree).filter(node => node.props.role === "alert").map(node => text(node.props.children as React.ReactNode));
-const poll = async (revision: string) => { current = view(revision); await vi.advanceTimersByTimeAsync(30_000); await settle(); };
+const poll = async (revision: string, frozen = false) => { current = view(revision, frozen); await vi.advanceTimersByTimeAsync(30_000); await settle(); };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -77,33 +79,42 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("PS-04: a poll that brings a re-approved extra holds the confirmation until it is checked, then posts the checked revision", async () => {
+const shownText = () => elements(tree).filter(node => node.type === "p").map(node => text(node.props.children as React.ReactNode));
+const check = async () => { (button("I've checked the new work")!.props.onClick as () => void)(); await settle(); };
+
+it("PS-04: polls that bring re-approved extras hold the confirmation until checked, then post the checked revision", async () => {
   await settle();
+  expect(shownText()).toContain("Extra: Fit windows (rev-a) · 1 item");
   expect(button("Confirm task done")?.props.disabled).toBe(false);
   expect(alerts()).toEqual([]);
 
-  // Poll: the extra was approved again (revision B). The shown revision stays A, and Confirm is held.
+  // Poll: the extra was approved again (revision B, five windows). The card shows B's work and holds Confirm.
   await poll("rev-b");
+  expect(shownText()).toContain("Extra: Fit windows (rev-b) · 5 item");
   expect(alerts().join(" ")).toContain("approved again since you opened the schedule");
   expect(button("Confirm task done")?.props.disabled).toBe(true);
   (button("Confirm task done")!.props.onClick as () => void)();
   await settle();
   expect(posts, "a held confirmation posts nothing, even if pressed").toEqual([]);
-
-  // The builder checks the new work; only then is B the revision Confirm names.
-  (button("I've checked the new work")!.props.onClick as () => void)();
-  await settle();
+  await check();
   expect(button("Confirm task done")?.props.disabled).toBe(false);
+
+  // Before it is confirmed, another approval (revision C) holds it again; checking C releases it.
+  await poll("rev-c");
+  expect(shownText()).toContain("Extra: Fit windows (rev-c) · 5 item");
+  expect(button("Confirm task done")?.props.disabled).toBe(true);
+  await check();
   expect(alerts()).toEqual([]);
   (button("Confirm task done")!.props.onClick as () => void)();
   await settle();
   expect(posts).toHaveLength(1);
   expect(posts[0]).toMatchObject({ version: "payment-schedule-task-done.v1", scopeItemId: "s1", taskKey: "fit",
-    variationRevisionId: "rev-b", expectedVersion: 1 });
+    variationRevisionId: "rev-c", expectedVersion: 1 });
 
-  // A later approval (revision C) holds the button again.
-  await poll("rev-c");
-  expect(alerts().join(" ")).toContain("approved again since you opened the schedule");
-  expect(button("Confirm task done")?.props.disabled).toBe(true);
+  // The reload shows the stage frozen at version 2: no confirmation is offered any more, and later polls post nothing.
+  expect(shownText().join(" ")).toContain("Due now · amount fixed");
+  expect(button("Confirm task done")).toBeUndefined();
+  await poll("rev-d", true);
+  expect(button("Confirm task done")).toBeUndefined();
   expect(posts).toHaveLength(1);
 });

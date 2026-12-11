@@ -555,28 +555,29 @@ export class PaymentScheduleRepository {
     for (const row of existing) frozenAt.set(row.at, [...frozenAt.get(row.at) ?? [], row]);
     const open = (groupAt: string) => facts.flatMap(fact => fact.kind === "due" && fact.at === groupAt &&
       !existing.some(row => row.index === fact.index) ? [fact.index] : []).sort((a, b) => a - b);
-    for (const groupAt of [...frozenAt.keys()].sort()) {
-      const twins = frozenAt.get(groupAt)!;
-      const extra = open(groupAt).filter(index => groupAt !== at || !indexes.includes(index));
-      if (!extra.length && !(groupAt === at && indexes.length)) continue;
-      const counted = [...twins[0]!.countedApprovalIds].sort().join(",");
+    // Desktop Codex P1 at e12af6b2: the groups go strictly in time order, this command's own group included, so a
+    // later half-frozen group is never settled while an earlier stage still replays as planned.
+    for (const groupAt of [...new Set([...frozenAt.keys(), at])].sort()) {
+      const twins = frozenAt.get(groupAt) ?? [];
+      const mine = groupAt === at;
+      const group = [...new Set([...open(groupAt), ...(mine ? indexes : [])])]
+        .filter(index => !existing.some(row => row.index === index)).sort((a, b) => a - b);
+      if (!group.length) continue;
+      const counted = twins.length ? [...twins[0]!.countedApprovalIds].sort().join(",") : "";
       if (twins.some(twin => [...twin.countedApprovalIds].sort().join(",") !== counted)) {
         throw new PaymentScheduleError("SCHEDULE_RECONCILE_CONFLICT");
       }
-      if (groupAt === at) { indexes = [...new Set([...indexes, ...extra])].sort((a, b) => a - b); continue; }
-      await store(extra, groupAt, [...twins[0]!.countedApprovalIds]);
+      // A group with a frozen twin counts exactly the approvals the twin counted. A new group (only ever this command's
+      // own) follows K5B-1 plan-check condition 1, kept in the projection's own order: count the extras the screen
+      // places before this due fact (an approval at the same instant comes after the stage), plus the extras from
+      // before the schedule. For a stage frozen as it becomes due that is every visible approval. For a date stage
+      // frozen later by a draft it leaves out the extras approved since, and an approval an earlier-frozen stage did
+      // not count stays after it.
+      const approvalIds = twins.length ? [...twins[0]!.countedApprovalIds]
+        : [...approvalTimes.filter(approval => saved.prior_approval_ids.includes(approval.id)).map(approval => approval.id),
+          ...approvalsBeforeDue(facts, existing, now, group[0]!)];
+      await store(group, groupAt, approvalIds);
     }
-    // K5B-1 plan-check condition 1, kept in the projection's own order: count the extras the screen places before
-    // this due fact (an approval at the same instant comes after the stage), plus the extras from before the schedule.
-    // For a stage frozen as it becomes due that is every visible approval. For a date stage frozen later by a draft it
-    // leaves out the extras approved since, and an approval an earlier-frozen stage did not count stays after it.
-    // A sibling due at this same instant that is already frozen fixed the approvals for that instant; the rest of the
-    // group counts exactly the same ones.
-    const sibling = existing.find(row => row.at === at);
-    const approvalIds = sibling ? [...sibling.countedApprovalIds]
-      : [...approvalTimes.filter(approval => saved.prior_approval_ids.includes(approval.id)).map(approval => approval.id),
-        ...approvalsBeforeDue(facts, existing, now, indexes[0]!)];
-    await store(indexes.filter(index => !existing.some(row => row.index === index)), at, approvalIds);
   }
 }
 
