@@ -1,26 +1,54 @@
-import { expect, it } from "vitest";
-import { assertReviewConfirmable, type ProposalReview } from "./review.js";
+import { describe, expect, it } from "vitest";
+import { confirmsBareAmount, unconfirmedBareRows, type ProposedRow } from "./bare-amount-answer.js";
 
-// SQ-29: the server confirm (ConfirmProposalReview -> assertReviewConfirmable) enforces the review screen's Q137 block:
-// a pre-filled bare amount answered with anything but a yes cannot be confirmed while its £ stays on the row.
-const id = (n: number) => `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
-type Line = ProposalReview["lines"][number];
-const line = (over: Partial<Line> = {}): Line => ({ id: id(101), scopeItemId: id(201), origin: "proposal", description: "Fit the vanity unit", room: "Bathroom",
-  category: "Work", quantity: "1", unit: "item", unitPricePence: 60000, disposition: "accepted", dismissalReason: null, parentScopeItemIds: [], sourceExcerpt: null, ...over });
+// SQ-29 and desktop Codex review 7635972984: the rule the server confirm and the review screen both enforce.
 const ask = "You said “six hundred” with no pounds. Is that £600 for “Fit the vanity unit”?";
-const review = (answer: string, over: Partial<Line> = {}): ProposalReview => ({ version: "proposal_review_v1", reviewId: id(1), proposalId: id(2), jobId: id(3), revision: 1,
-  lines: [line(over)], questions: [{ id: id(301), question: ask, blocking: true, disposition: "answered", answer }] });
+const vanity = "00000201-0000-4000-8000-000000000000", tap = "00000202-0000-4000-8000-000000000000";
+const proposed: ProposedRow[] = [
+  { scopeItemId: vanity, description: "Fit the vanity unit", unitPricePence: 60000 },
+  { scopeItemId: tap, description: "Fit the mixer tap", unitPricePence: 60000 },
+];
+type Row = { scopeItemId: string; description: string; unitPricePence: number | null; disposition: string; parentScopeItemIds: string[] };
+const row = (scopeItemId: string, description: string, unitPricePence: number | null, over: Partial<Row> = {}): Row =>
+  ({ scopeItemId, description, unitPricePence, disposition: "accepted", parentScopeItemIds: [], ...over });
+const answered = (answer: string, disposition = "answered") => [{ question: ask, answer: disposition === "answered" ? answer : null, disposition }];
 
-it.each(["no", "No, it's 600 mm", "£700", "not sure"])("refuses to confirm the pre-filled £600 after %s", answer => {
-  expect(() => assertReviewConfirmable(review(answer))).toThrow(expect.objectContaining({ code: "REVIEW_INCOMPLETE", message: expect.stringMatching(/Fit the vanity unit.*not confirmed/u) }));
+describe("confirmsBareAmount", () => {
+  it.each(["yes", "Yes, that's right", "correct", "Correct.", "ok", "£600", "it's £600", "£600.00", "yes £600"])("%s confirms £600", answer => {
+    expect(confirmsBareAmount(answer, 60000)).toBe(true);
+  });
+  it.each(["Correct it to £450", "correct to 450", "yes, but make it £450", "yes, 450", "Right, should be £450", "£6,00", "£60,0", "£600 and £450",
+    "yes, actually £450", "ok £450", "change it", "no", "not sure", "£600? No."])("%s does not confirm £600", answer => {
+    expect(confirmsBareAmount(answer, 60000)).toBe(false);
+  });
 });
-it.each(["yes", "£600"])("confirms after %s", answer => {
-  expect(() => assertReviewConfirmable(review(answer))).not.toThrow();
-});
-it("confirms once the builder changes the price or clears it, even after a no", () => {
-  expect(() => assertReviewConfirmable(review("no", { unitPricePence: 45000 }))).not.toThrow();
-  expect(() => assertReviewConfirmable(review("no", { unitPricePence: null }))).not.toThrow();
-});
-it("still refuses when the row was renamed but keeps the unchanged £600", () => {
-  expect(() => assertReviewConfirmable(review("no", { description: "Vanity unit" }))).toThrow(/Vanity unit.*not confirmed/u);
+
+describe("unconfirmedBareRows tied to the captured row", () => {
+  it("a renamed asked row is still blocked while another row shares the £600", () => {
+    const lines = [row(vanity, "Vanity", 60000), row(tap, "Fit the mixer tap", 60000)];
+    expect(unconfirmedBareRows(lines, answered("no"), proposed)).toEqual([lines[0]]);
+  });
+  it("repricing the asked row clears it and never blocks the unrelated £600 row", () => {
+    const lines = [row(vanity, "Fit the vanity unit", 45000), row(tap, "Fit the mixer tap", 60000)];
+    expect(unconfirmedBareRows(lines, answered("no"), proposed)).toEqual([]);
+  });
+  it("a split parent keeps no block; a child that keeps the £600 does", () => {
+    const parent = row(vanity, "Fit the vanity unit", 60000, { disposition: "split" });
+    const a = row("00000301-0000-4000-8000-000000000000", "Vanity part A", 20000, { parentScopeItemIds: [vanity] });
+    const b = row("00000302-0000-4000-8000-000000000000", "Vanity part B", 25000, { parentScopeItemIds: [vanity] });
+    expect(unconfirmedBareRows([parent, a, b], answered("no"), proposed)).toEqual([]);
+    const kept = { ...b, unitPricePence: 60000 };
+    expect(unconfirmedBareRows([parent, a, kept], answered("no"), proposed)).toEqual([kept]);
+  });
+  it("a merge that keeps the £600 stays blocked", () => {
+    const parent = row(vanity, "Fit the vanity unit", 60000, { disposition: "merged" });
+    const merged = row("00000303-0000-4000-8000-000000000000", "Bathroom fit", 60000, { parentScopeItemIds: [vanity, tap] });
+    expect(unconfirmedBareRows([parent, row(tap, "Fit the mixer tap", 60000, { disposition: "merged" }), merged], answered("no"), proposed)).toEqual([merged]);
+  });
+  it("a question carried to the quote is not a yes; an unanswered one is left to the answer check", () => {
+    const lines = [row(vanity, "Fit the vanity unit", 60000)];
+    expect(unconfirmedBareRows(lines, answered("", "carry_to_quote"), proposed)).toEqual(lines);
+    expect(unconfirmedBareRows(lines, answered("", "unresolved"), proposed)).toEqual([]);
+    expect(unconfirmedBareRows(lines, answered("yes"), proposed)).toEqual([]);
+  });
 });

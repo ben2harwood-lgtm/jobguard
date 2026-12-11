@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { MAX_MONEY_PENCE, money } from "./money.js";
 import { calculateNetLine, parseQuantity } from "./quantity.js";
-import { unconfirmedBareRows } from "./bare-amount-answer.js";
 
 export const REVIEW_CONTRACT_VERSION = "proposal_review_v1" as const;
 const uuid = z.guid({ error: "Invalid uuid" });
@@ -285,9 +284,6 @@ export function assertReviewConfirmable(review: ProposalReview): void {
       catch { throw new ReviewIncompleteError(`${line.description}: the price times the quantity is beyond the quote limit. Check both.`); }
     }
   }
-  // SQ-29: a pre-filled bare amount the builder answered "no" to keeps its row blocked here too, not only on the screen.
-  const unconfirmed = unconfirmedBareRows(review.lines, review.questions);
-  if (unconfirmed.length) throw new ReviewIncompleteError(`Enter the price for ‘${unconfirmed[0]!.description.trim() || "Untitled line"}’: the £ figure was not confirmed`);
   // RT-FIX-24 repair 8 (P2): the review's lineage, after the per-line rules so their own messages come first.
   assertReviewLineage(review);
 }
