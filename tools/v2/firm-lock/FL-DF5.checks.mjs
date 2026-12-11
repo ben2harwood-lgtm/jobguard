@@ -1,4 +1,4 @@
-// Q130 V2-DF-5 (migration 2237, was 2205): firm A/B proof for the accepted-quote material cost tables.
+// Q130 V2-DF-5 (migration 2257, was 2205 then 2237): firm A/B proof for the accepted-quote material cost tables.
 import { registerFirmChecks } from "./checks-lib.mjs";
 
 export const families = {

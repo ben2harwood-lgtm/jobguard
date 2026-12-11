@@ -5,6 +5,7 @@ import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, ro
 import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-price-recap.js";
 import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
 import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
+import { applyOptionPriceHolds, optionPriceHolds } from "./option-price-holds.js";
 import { conversationalOpenWork } from "./conversation-open-work.js";
 
 export const CAPTURE_FIXTURE_PARSER_VERSION = "structured-capture-fixture/3" as const;
@@ -2202,6 +2203,11 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("A supplier's price or uncharged material; confirm the price") } }));
   lines = supplierHeld.lines;
   questions.push(...supplierHeld.questions.map(value => question(value)));
+  // XM-4: prices for options the customer hasn't chosen between are never saved as fixed prices.
+  const optionHeld = applyOptionPriceHolds(optionPriceHolds(text, amounts), lines,
+    line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("One of several options not yet chosen; confirm the price") } }));
+  lines = optionHeld.lines;
+  questions.push(...optionHeld.questions.map(value => question(value)));
   for (const { index, said } of revisedPriceLines(text, lines.map(line => ({ description: line.description.value, pence: line.unitPricePence.value,
       count: Number(line.quantity?.value ?? 1) || 1, start: line.description.provenance.kind === "extracted" ? line.description.provenance.span.start : text.indexOf(line.description.value) })))) {
     const line = lines[index]!;

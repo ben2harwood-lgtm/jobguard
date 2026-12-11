@@ -153,8 +153,10 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2229_v2_final_check_photo_namespace.sql", import.meta.url), "utf8"));
   // V2-E8: tomorrow's crew lists, sent to the local catcher only (2230).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2230_v2_crew_day_list.sql", import.meta.url), "utf8"));
-  // Q130 V2-DF-5 accepted-quote material cost (2237; was 2205), after 2095 price book and 2079 materials; firm-locked in the same migration.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2237_v2_material_cost.sql", import.meta.url), "utf8"));
+  // V2-DF-12 keeping and deleting job data (2238): deed answer, saved-words erasure, firm-locked in the same migration.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2238_v2_data_keeping.sql", import.meta.url), "utf8"));
+  // Q130 V2-DF-5 accepted-quote material cost (2257; was 2205, then 2237), after 2095 price book and 2079 materials; firm-locked in the same migration.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2257_v2_material_cost.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

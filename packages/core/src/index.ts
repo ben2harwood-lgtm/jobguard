@@ -14,6 +14,7 @@ export * from "./rational.js";
 export * from "./tax.js";
 export * from "./quote.js";
 export * from "./quote-document.js";
+export * from "./v2-data-keeping.js";
 export * from "./acceptance.js";
 export * from "./activation.js";
 export * from "./decision-checks.js";

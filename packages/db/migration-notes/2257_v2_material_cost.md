@@ -1,6 +1,6 @@
-# 2237 — Q130 V2-DF-5 materials from the accepted quote (RED money)
+# 2257 — Q130 V2-DF-5 materials from the accepted quote (RED money)
 
-Renumbered 2205 -> 2237 on 11 Dec 2026 (V2 register; base highest was 2230). The SQL is unchanged.
+Renumbered 2205 -> 2237 on 11 Dec 2026 (V2 register; base highest was 2230), then 2237 -> 2257 the same day (base highest 2238 after DF-12). The SQL is unchanged.
 
 Local V2 only: the migration is a no-op outside jobguard_v2_local or without the
 v2_practice_firm policy on app.job. Bootstrap applies it after 2184. Two new
