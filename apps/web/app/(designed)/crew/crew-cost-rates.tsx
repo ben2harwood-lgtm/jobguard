@@ -26,7 +26,8 @@ const refusals: Record<string, string> = {
   UNAUTHENTICATED: "You are signed out. Sign in again to set day rates. Nothing was saved.",
 };
 
-function RateRow({ crewId, name, rate, saved }: { crewId: string; name: string; rate: CrewCostRate | undefined; saved: (rate: CrewCostRate) => void }) {
+export function RateRow({ crewId, name, detail, rate, saved }: { crewId: string; name: string; detail: string; rate: CrewCostRate | undefined;
+  saved: (rate: CrewCostRate) => void }) {
   const [text, setText] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -48,8 +49,10 @@ function RateRow({ crewId, name, rate, saved }: { crewId: string; name: string; 
   };
   return <li>
     <strong>{name}</strong>
+    {/* Codex P3: two people with the same name are told apart by trade and phone. */}
+    <span>{detail}</span>
     <span>{rate ? `${penceToPounds(rate.dayRatePence)} a day` : "No day rate yet"}</span>
-    <label>Day rate (£, ex-VAT)<input inputMode="decimal" value={text} onChange={event => setText(event.target.value)} disabled={busy}/></label>
+    <label>Day rate (£, ex-VAT) for {name}, {detail}<input inputMode="decimal" value={text} onChange={event => setText(event.target.value)} disabled={busy}/></label>
     <button type="button" className="btn small" onClick={() => void save()} disabled={busy || !text.trim()}>Save rate</button>
     {message && <span role="alert">{message}</span>}
   </li>;
@@ -76,7 +79,8 @@ export function CrewCostRates() {
     <h3>Day rates</h3>
     <Note>What each person costs you for a day, ex-VAT. Only you see these. Job profit uses them to show the expected labour on the plan.</Note>
     <ul className="crew-list" aria-label="Day rates">
-      {crew.map(contact => <RateRow key={contact.crewId} crewId={contact.crewId} name={contact.displayName} rate={rates.get(contact.crewId)}
+      {crew.map(contact => <RateRow key={contact.crewId} crewId={contact.crewId} name={contact.displayName}
+        detail={`${contact.trade} · ${contact.phone}`} rate={rates.get(contact.crewId)}
         saved={rate => setRates(current => new Map(current ?? []).set(rate.crewId, rate))}/>)}
     </ul>
   </div>;
