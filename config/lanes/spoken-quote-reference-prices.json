@@ -91,7 +91,8 @@
         "packages/ai/src/unsure-figures.ts",
         "packages/core/src/capture.test.ts",
         "packages/core/src/capture.ts",
-        "apps/web/app/lib/speech-quota.ts"
+        "apps/web/app/lib/speech-quota.ts",
+        "tools/v2/firm-lock/FL-DF12.checks.mjs"
       ]
     }
   }
