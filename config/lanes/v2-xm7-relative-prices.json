@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-xm7-relative-prices": {
+      "branches": ["claude/xm7-relative-prices-179700780727190"],
+      "note": "Spoken quote reader (money: opens rows, never sets a figure). XM-7 from the 8 Dec cross-model stress test: a clause that prices its work only by reference (\"same price\", \"half that\", \"a third of that\", \"front bedroom same\") gets its own open row and a question, and a price said as an extra on top of another room's price (\"like the hall but add eighty quid\") is opened and asked about. No migration.",
+      "test": "packages/ai/src/relative-price-rows.test.ts",
+      "allow": [
+        "packages/ai/src/relative-price-rows.ts",
+        "packages/ai/src/relative-price-rows.test.ts",
+        "packages/ai/src/capture.ts",
+        "packages/ai/src/golden-run-record.ts",
+        "docs/fixtures/ai/golden-run.v1.json"
+      ]
+    }
+  }
+}
