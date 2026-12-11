@@ -34,7 +34,10 @@
         "apps/web/app/ui/v2-data-keeping.tsx",
         "packages/core/src/v2-data-keeping.ts",
         "docs/operations/v2-data-keeping.md",
-        "apps/web/app/ui/job-variations-dictation.test.tsx"
+        "apps/web/app/ui/job-variations-dictation.test.tsx",
+        "apps/web/app/ui/local-dictation.tsx",
+        "apps/web/app/ui/quote-editor.tsx",
+        "apps/web/app/ui/hosted-dictation.test.tsx"
       ]
     }
   }

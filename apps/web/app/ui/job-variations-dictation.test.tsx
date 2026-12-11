@@ -35,7 +35,7 @@ const hooks = vi.hoisted(() => {
 vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof React>(), ...hooks }));
 
 beforeEach(()=>{vi.stubGlobal("React",React);vi.stubGlobal("window",new EventTarget());});
-afterEach(()=>{hooks.reset();vi.unstubAllGlobals();});
+afterEach(()=>{hooks.reset();vi.unstubAllGlobals();hiddenPanel=false;});
 
 // Q144 desktop review (7635799986): consecutive spoken extras, controls during a save, and erasure refresh.
 const id=(n:number)=>`19000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
@@ -48,7 +48,8 @@ function nodes(node:React.ReactNode):Element[]{
  return [node,...nodes(node.props.children as React.ReactNode)];
 }
 const tick=()=>new Promise<void>(resolve=>setImmediate(resolve));
-const render=()=>{hooks.render();const tree=JobVariations({jobId,designed:true,legacyPricing:false});hooks.effects();return tree;};
+let hiddenPanel=false;
+const render=()=>{hooks.render();const tree=JobVariations({jobId,designed:true,legacyPricing:false,hidden:hiddenPanel});hooks.effects();return tree;};
 const dictation=(tree:React.ReactNode)=>nodes(tree).find(n=>n.type===LocalDictation)!;
 const button=(tree:React.ReactNode,label:string)=>nodes(tree).find(n=>n.type==="button"&&n.props.children===label)!;
 const fieldset=(tree:React.ReactNode)=>nodes(tree).find(n=>n.type==="fieldset")!;
@@ -132,6 +133,41 @@ it("round 2 P3: after an erase elsewhere on the page publishes job-saved, the ex
  current=workspace([{...said,saidText:undefined}]);
  window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT,{detail:{jobId}}));await tick();await tick();tree=render();
  expect(JSON.stringify(tree)).not.toContain("We fitted a heated towel rail");
+});
+it("round 3 P1: hiding the panel unmounts the dictation, so no microphone keeps listening; kept words stay",async()=>{
+ const posts=setup();render();await tick();let tree=render();
+ (dictation(tree).props.onUse as (t:string,r:string)=>void)("Fit a rail","Fit a rail");
+ (dictation(render()).props.onPending as (p:boolean)=>void)(true);
+ hiddenPanel=true;tree=render();
+ expect(nodes(tree).some(n=>n.type===LocalDictation)).toBe(false);
+ hiddenPanel=false;tree=render();
+ expect(dictation(tree)).toBeDefined();
+ expect(button(tree,"Add proposed variation").props.disabled).toBe(false); // nothing left waiting after the hide
+ (button(tree,"Add proposed variation").props.onClick as ()=>void)();await tick();await tick();
+ expect(posts.at(-1)).toMatchObject({spoken:{text:"Fit a rail"}});
+});
+it("round 3 P2: words being heard or waiting unused hold Add until they are used or dropped",async()=>{
+ const posts=setup();render();await tick();let tree=render();
+ (descriptionInput(tree).props.onChange as (e:unknown)=>void)({target:{value:"Typed extra"}});
+ tree=render();(dictation(tree).props.onPending as (p:boolean)=>void)(true);
+ tree=render();expect(button(tree,"Add proposed variation").props.disabled).toBe(true);
+ expect(JSON.stringify(tree)).toContain("Press Use these words, or Don't keep these words, before adding this extra.");
+ (button(tree,"Add proposed variation").props.onClick as ()=>void)();await tick();
+ expect(posts).toHaveLength(0);
+ (button(render(),"Don't keep these words").props.onClick as ()=>void)();
+ tree=render();expect(button(tree,"Add proposed variation").props.disabled).toBe(false);
+ expect(descriptionInput(tree).props.value).toBe("Typed extra"); // a typed description is the builder's own
+});
+it("round 3 P2: dropping the words clears an untouched description filled from them, and saves neither",async()=>{
+ const posts=setup();render();await tick();let tree=render();
+ (dictation(tree).props.onUse as (t:string,r:string)=>void)("Fit a heated towel rail","Fit a heated towel rail");
+ tree=render();expect(descriptionInput(tree).props.value).toBe("Fit a heated towel rail");
+ (button(tree,"Don't keep these words").props.onClick as ()=>void)();
+ tree=render();expect(descriptionInput(tree).props.value).toBe("");
+ (descriptionInput(tree).props.onChange as (e:unknown)=>void)({target:{value:"Towel rail"}});
+ tree=render();(button(tree,"Add proposed variation").props.onClick as ()=>void)();await tick();await tick();
+ expect(posts.at(-1)).toMatchObject({description:"Towel rail",captureText:"Towel rail"});
+ expect(posts.at(-1)).not.toHaveProperty("spoken");
 });
 it("tells the builder the said words are kept only when the extra is added",async()=>{
  setup();render();await tick();let tree=render();
