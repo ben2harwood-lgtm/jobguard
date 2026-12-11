@@ -3,11 +3,9 @@
   "lanes": {
     "v2-e5a": {
       "branches": [
-        "claude/project-thread-aurk3j",
-        "claude/project-thread-aurk3j-ps",
-        "claude/project-thread-aurk3j-fl"
+        "claude/project-thread-aurk3j"
       ],
-      "note": "T1. Q02 V2-E5A: read-only same-firm double-booking check (crew record + date), no table, no command, plus the Plan-screen warning (E5A-2): one component; work-plan.tsx gets its import, one usePlanClashes line (the card owns one clash read per plan read and re-reads the plan on return) and one mount line (E5A-3); a failed re-read on return keeps the card and any open form, marks it out of date and drops the clash answer (E5A-3 repair 1). E5A mount: warning only. E5A-4: useJobDetail keeps the same job's Work mounted through a refresh outage; refusals still clear it. Payment-schedule LATER items: GET in the refusal list and OpenAPI {id} plus command bodies. FL-02/FL-03: populated-row proofs for the eleven unwritten FL-2 money tables, and 2263's receipt line allocation lock.",
+      "note": "T1. Q02 V2-E5A: read-only same-firm double-booking check (crew record + date), no table, no command, plus the Plan-screen warning (E5A-2): one component; work-plan.tsx gets its import, one usePlanClashes line (the card owns one clash read per plan read and re-reads the plan on return) and one mount line (E5A-3); a failed re-read on return keeps the card and any open form, marks it out of date and drops the clash answer (E5A-3 repair 1). E5A mount: warning only. E5A-4: useJobDetail keeps the same job's Work mounted through a refresh outage; refusals still clear it. Payment-schedule LATER items: GET in the refusal list and OpenAPI {id} plus command bodies.",
       "allow": [
         "apps/api/openapi.json",
         "apps/api/src/payment-schedule.controller.test.ts",
@@ -23,17 +21,11 @@
         "apps/web/app/(designed)/real-designed-screens.test.tsx",
         "apps/web/app/api/v2-backend/jobs/[id]/plan-clashes/route.test.ts",
         "apps/web/app/api/v2-backend/jobs/[id]/plan-clashes/route.ts",
-        "packages/db/migration-notes/2263_v2_receipt_line_allocation_firm_lock.md",
         "packages/db/src/index.ts",
         "packages/db/src/v2-plan-clashes.test.ts",
         "packages/db/src/v2-plan-clashes.ts",
         "packages/db/src/v2-work-plan-repository.ts",
         "tools/v2-refusals.test.mjs",
-        "tools/v2/bootstrap.mjs",
-        "tools/v2/firm-lock/FL-2.checks.mjs",
-        "tools/v2/firm-lock/pending/FL-3.json",
-        "tools/v2/migrations/2263_v2_receipt_line_allocation_firm_lock.proof.json",
-        "tools/v2/migrations/2263_v2_receipt_line_allocation_firm_lock.sql",
         "tools/v2/plan-clashes.browser.test.mjs",
         "tools/v2/seed.integration.test.mjs",
         "tools/v2/test/refusals.mjs"

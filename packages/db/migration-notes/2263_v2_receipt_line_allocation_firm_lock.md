@@ -23,12 +23,18 @@ Both are created only when missing. No grant changes: the runtime keeps SELECT
 only. The table leaves `tools/v2/firm-lock/pending/FL-3.json`; the rest of FL-3 is
 still pending.
 
-Rollback: drop the two policies (the table then falls back to the FL-3 pending
-state the guard allows). Forward-fix is preferred.
+Rollback: forward-fix is preferred. Dropping the two policies alone is not a
+rollback, because the firm-lock guard then fails (the table is no longer listed in
+`pending/FL-3.json`). A rollback is a code change and a database change together:
+put `app.contractor_receipt_line_allocation` back in `pending/FL-3.json` and take
+2263 out of the bootstrap, then drop `v2_practice_firm_invoice` and
+`v2_practice_firm` on the table.
 
-Tests (`tools/v2/firm-lock/FL-2.checks.mjs`, loaded by the V2 seed suite): three
-fixture lines on firm A's runs (own line job; firm B's job on the same run; the
-cross-firm invoice's run). Firm A reads only the first; firm B and firm B's real
-company read none. With both policies dropped firm A reads all three; the first
-install over that data restores the exact policies and hides the two again, and
-two more runs change nothing. The fixture lines are removed at the end.
+Tests (`tools/v2/firm-lock/FL-2.checks.mjs`, loaded by the V2 seed suite): four
+fixture lines on firm A's runs, written in one transaction: the same-firm
+invoice's run for its anchor job and for firm A's other (imported) job on that
+invoice, the same run naming firm B's job, and the cross-firm invoice's run.
+Firm A reads the first two; firm B and firm B's real company read none. With both
+policies dropped firm A reads all four; the first install over that data restores
+the exact policies and hides the two again, and two more runs change nothing. The
+fixture lines are removed at the end.
