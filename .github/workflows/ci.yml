@@ -224,7 +224,8 @@ jobs:
     if: ${{ needs.plan.outputs.run_seed == 'true' && (github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/v2/main') }}
     # ubuntu-24.04, like web: Playwright has no Chromium build for newer hosted images yet.
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # 120: the seed suite takes about an hour and the Q104B journey about 20 minutes more.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4.2.2
         with: { fetch-depth: 0, persist-credentials: false }
@@ -272,6 +273,10 @@ jobs:
           # Browser journeys on the same stack, over plain-HTTP loopback (a secure context for Chromium).
           if [ "$status" -eq 0 ]; then
             "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs || status=$?
+          fi
+          # Q104B: the quote-to-paid journey through the screens, at 360 and 1280 px (about 10 minutes per width).
+          if [ "$status" -eq 0 ]; then
+            "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/quote-to-paid.browser.test.mjs || status=$?
           fi
           if [ "$status" -ne 0 ]; then tail -n 200 "$log"; fi
           exit "$status"
