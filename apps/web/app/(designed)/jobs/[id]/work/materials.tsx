@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { MaterialLineCommand, MaterialsView } from "@jobguard/api/workspace";
 import { Card, Empty, Note, Tag } from "../../../designed-ui";
+import { MaterialCosts } from "./material-costs";
 
 type Stock = { scopeItemId: string; lineKey: string; setAsidePacks: string; receivedPacks: string;
   availablePacks: string; requiredPacks: string | null; shortPacks: string | null };
@@ -178,6 +179,10 @@ export function Materials({ jobId }: { jobId: string }) {
     {problem && <div className="card-body" role="alert"><Note tone="warning">{problem.message}{problem.reload && <div><button type="button" className="btn small" onClick={() => window.location.reload()}>Reload materials</button></div>}</Note></div>}
     {notice && <p className="card-body" role="status">{notice}</p>}
     {!view && !problem && <p className="card-body" role="status">Loading materials…</p>}
+    {/* Q130 (DF-5): the accepted quote's book materials join the list in one press; builder-only costs. */}
+    <MaterialCosts jobId={jobId} onSeeded={() => {
+      request<View>(path).then(setView).catch(() => setProblem({ message: "Added, but the materials list could not refresh.", reload: true }));
+    }}/>
     {enquiry && !enquiry.current && <div className="card-body" role="status"><Note tone="warning"><strong>Out of date</strong> · Inputs changed. Review the quantities and regenerate the enquiry.
       <ul>{enquiry.outOfDate.map(change => <li key={identity(change)}>{title(change.scopeItemId)}: {change.changed.join(", ").replaceAll("_", " ")}</li>)}</ul></Note></div>}
     {view && lines.length === 0 && <Empty title="No materials yet" text="Choose a scope item and add its product and pack size."/>}

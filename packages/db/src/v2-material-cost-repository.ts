@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { quoteMaterialCosts, type AcceptedBookLine, type PriceBookRate } from "@jobguard/core";
+import { money, moneyFromBigInt, quoteMaterialCosts, serializeMoney, type AcceptedBookLine, type MoneyV1, type PriceBookRate } from "@jobguard/core";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { appendAuditBatch } from "./audit.js";
@@ -24,17 +24,20 @@ export class MaterialCostError extends Error {
 export const SEEDED_MATERIAL_LINE_KEY = "from-quote";
 
 type Unknown = { quoteLineId: string; scopeItemId: string; description: string; reason: string };
+/** Codex round 3: every amount is the shared GBP Money v1 contract (AGENTS 5.5), checked on the way out. */
 export type MaterialCostRow = { quoteLineId: string; scopeItemId: string; description: string; rateId: string;
-  rateRevision: number; name: string; costPencePerUnit: number; sellPencePerUnit: number; quantity: string; unit: string | null;
-  costPence: string; seededLineKey: string | null };
+  rateRevision: number; name: string; costPerUnit: MoneyV1; sellPerUnit: MoneyV1; quantity: string; unit: string | null;
+  cost: MoneyV1; seededLineKey: string | null };
+type StoredCostRow = Omit<MaterialCostRow, "costPerUnit" | "sellPerUnit" | "cost"> &
+  { costPencePerUnit: number; sellPencePerUnit: number; costPence: string };
 export type MaterialCostView = {
   jobId: string;
   acceptedQuoteRevisionId: string | null;
   seeded: boolean;
   costs: MaterialCostRow[];
   unknown: Unknown[];
-  /** Whole pence, the sum of the costed lines only. A line whose cost can't be told is listed, never counted as zero. */
-  totalCostPence: string;
+  /** The sum of the costed lines only. A line whose cost can't be told is listed, never counted as zero. */
+  totalCost: MoneyV1;
 };
 
 const costColumns = `c.quote_line_id AS "quoteLineId", c.scope_item_id AS "scopeItemId", l.description,
@@ -92,13 +95,13 @@ export class MaterialCostRepository {
         SELECT "rateId", revision, kind, name, trade, unit, "pencePerUnit", "markupBasisPoints" FROM (
           SELECT DISTINCT ON (rate_id) rate_id AS "rateId", revision, kind, name, trade, unit, pence_per_unit AS "pencePerUnit",
             markup_basis_points AS "markupBasisPoints", retired
-          FROM app.v2_price_book_rate WHERE recorded_at <= $1 ORDER BY rate_id, revision DESC) asof
+          FROM app.v2_price_book_rate WHERE recorded_at <= $1::timestamptz ORDER BY rate_id, revision DESC) asof
         WHERE NOT retired`, [accepted.createdAt]);
       // Every revision up to the save, so a line filled before a cost change that kept the sell price is not costed.
       const { rows: history } = await client.query<PriceBookRate>(`
         SELECT rate_id AS "rateId", revision, kind, name, trade, unit, pence_per_unit AS "pencePerUnit",
           markup_basis_points AS "markupBasisPoints"
-        FROM app.v2_price_book_rate WHERE recorded_at <= $1 AND NOT retired`, [accepted.createdAt]);
+        FROM app.v2_price_book_rate WHERE recorded_at <= $1::timestamptz AND NOT retired`, [accepted.createdAt]);
       const costs = quoteMaterialCosts(lines, book, history);
       const described = new Map(lines.map(line => [line.quoteLineId, line.description]));
       const unknown: Unknown[] = costs.flatMap(cost => cost.status === "unknown"
@@ -138,7 +141,7 @@ export class MaterialCostRepository {
           references: { commandId: command.commandId, jobId, quoteRevisionId: accepted.revisionId,
             costedLines: String(view.costs.length), unknownLines: String(unknown.length), seededLines: String(seededLines) },
           // Costs are builder-only and stay out of the payload; only a digest of the total is kept.
-          hashes: { totalCost: createHash("sha256").update(view.totalCostPence).digest("hex") },
+          hashes: { totalCost: createHash("sha256").update(String(view.totalCost.pence)).digest("hex") },
           classifications: { action: "financial", environment: "operational" },
         } }]);
       return view;
@@ -146,8 +149,9 @@ export class MaterialCostRepository {
   }
 
   private async accepted(client: Pick<PoolClient, "query">, tenantId: string, jobId: string) {
-    const { rows: [job] } = await client.query<{ revisionId: string | null; createdAt: Date | null }>(`
-      SELECT r.id AS "revisionId", r.created_at AS "createdAt"
+    // Codex round 3: the revision's time stays PostgreSQL's own text (microseconds), never a JavaScript Date.
+    const { rows: [job] } = await client.query<{ revisionId: string | null; createdAt: string | null }>(`
+      SELECT r.id AS "revisionId", r.created_at::text AS "createdAt"
       FROM app.job j
       LEFT JOIN app.quote_document_version d ON (d.tenant_id, d.job_id, d.id) = (j.tenant_id, j.id, j.accepted_quote_version_id)
       LEFT JOIN app.quote_revision r ON (r.tenant_id, r.job_id, r.id) = (d.tenant_id, d.job_id, d.quote_revision_id)
@@ -157,18 +161,21 @@ export class MaterialCostRepository {
   }
 
   private async view(client: Pick<PoolClient, "query">, tenantId: string, jobId: string, revisionId: string | null): Promise<MaterialCostView> {
-    const empty = { jobId, acceptedQuoteRevisionId: revisionId, seeded: false, costs: [], unknown: [], totalCostPence: "0" };
+    const empty = { jobId, acceptedQuoteRevisionId: revisionId, seeded: false, costs: [], unknown: [], totalCost: serializeMoney(money(0)) };
     if (!revisionId) return empty;
     const { rows: [seed] } = await client.query<{ unknown: Unknown[] }>(`SELECT unknown FROM app.v2_material_seed
       WHERE (tenant_id, job_id, quote_revision_id) = ($1, $2, $3)`, [tenantId, jobId, revisionId]);
     if (!seed) return empty;
-    const { rows: costs } = await client.query<MaterialCostRow>(`
+    const { rows: stored } = await client.query<StoredCostRow>(`
       SELECT ${costColumns} FROM app.v2_material_cost c
       JOIN app.quote_line l ON (l.tenant_id, l.id) = (c.tenant_id, c.quote_line_id)
       JOIN app.v2_price_book_rate r ON (r.tenant_id, r.firm_key, r.rate_id, r.revision) = (c.tenant_id, c.firm_key, c.rate_id, c.rate_revision)
       WHERE (c.tenant_id, c.job_id, c.quote_revision_id) = ($1, $2, $3) ORDER BY l.ordinal`, [tenantId, jobId, revisionId]);
-    const totalCostPence = String(costs.reduce((sum, cost) => sum + BigInt(cost.costPence), 0n));
-    return { jobId, acceptedQuoteRevisionId: revisionId, seeded: true, costs, unknown: seed.unknown, totalCostPence };
+    const costs = stored.map(({ costPencePerUnit, sellPencePerUnit, costPence, ...row }) => ({ ...row,
+      costPerUnit: serializeMoney(money(costPencePerUnit)), sellPerUnit: serializeMoney(money(sellPencePerUnit)),
+      cost: serializeMoney(moneyFromBigInt(BigInt(costPence))) }));
+    const totalCost = serializeMoney(moneyFromBigInt(stored.reduce((sum, cost) => sum + BigInt(cost.costPence), 0n)));
+    return { jobId, acceptedQuoteRevisionId: revisionId, seeded: true, costs, unknown: seed.unknown, totalCost };
   }
 
   private async editor(client: Pick<PoolClient, "query">, sessionId: string): Promise<string> {
