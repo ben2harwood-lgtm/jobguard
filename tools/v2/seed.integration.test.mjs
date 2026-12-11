@@ -5430,6 +5430,21 @@ test("E8: from 6pm each crew's list goes once to the catcher, built from its cur
   assert.deepEqual(await e8Writes(liveJob), { lists: 2, events: 2 }, "two racing re-runs send nothing more");
 });
 
+test("E8: a task moved to another trade goes with its new brief; the old trade's brief no longer holds the list", async () => {
+  const fixture = await e8Fixture();
+  const { apps, jobId: liveJob, tia, dee } = fixture;
+  // Tia's only task tomorrow moves from tiling to decorating (same crew, same day); only the decorating brief is made again.
+  await fixture.edit("tiling-prepare", { trade: "decorator" });
+  await fixture.brief("decorator");
+  const view = await apps.crewDayLists.read(liveJob, e8Evening);
+  const states = Object.fromEntries(view.crews.map(crew => [crew.displayName, [crew.taskCount, crew.state]]));
+  assert.deepEqual([states[tia.displayName], states[dee.displayName]], [[1, "ready"], [1, "ready"]]);
+  await apps.crewDayLists.send(liveJob, e8Evening);
+  const { rows: [sent] } = await admin.query(`SELECT message FROM app.v2_crew_day_list WHERE job_id = $1 AND crew_id = $2`,
+    [liveJob, tia.crewId]);
+  assert.equal(sent.message.split("\n").filter(line => /^\d+\. /u.test(line)).length, 1, "the moved task, once");
+});
+
 test("E8: the second firm can't read or send the first firm's crew lists, and over HTTP a send needs a trusted origin", async () => {
   const fixture = await e8Fixture();
   const outsider = await signIn("second-builder");
@@ -5444,6 +5459,13 @@ test("E8: the second firm can't read or send the first firm's crew lists, and ov
   assert.equal(view.jobId, fixture.jobId);
   await json(await request(`/api/v2-backend/jobs/${fixture.jobId}/crew-lists`, { cookies, csrf: csrfToken,
     body: { version: "v2-crew-day-lists-send.v1", recipient: "someone@example.com" } }), 400);
+  // A well-formed send from a foreign origin, or with no origin, is refused before anything runs.
+  for (const headers of [{ origin: "https://elsewhere.invalid" }, {}]) {
+    const refused = await fetch(`${origin}/api/v2-backend/jobs/${fixture.jobId}/crew-lists`, { method: "POST",
+      headers: { "content-type": "application/json", cookie: cookies, "x-csrf-token": csrfToken, ...headers },
+      body: JSON.stringify({ version: "v2-crew-day-lists-send.v1" }) });
+    assert.deepEqual([refused.status, await refused.json()], [403, { code: "ORIGIN_FORBIDDEN" }], JSON.stringify(headers));
+  }
   assert.deepEqual(await e8Writes(fixture.jobId), { lists: 0, events: 0 });
 });
 

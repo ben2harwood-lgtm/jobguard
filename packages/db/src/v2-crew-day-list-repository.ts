@@ -13,7 +13,10 @@ import { assertV2Recipient, captureV2Delivery } from "./v2-local-catcher.js";
 export type CrewDayListTask = { trade: string; title: string; durationMinutes: number; accessWindow: string; proofNeeded: string[] };
 export type CrewDayListState = "sent" | "ready" | "brief_out_of_date" | "no_practice_address";
 export type CrewDayListCrew = { crewId: string; displayName: string; taskCount: number; state: CrewDayListState; sentAt: string | null };
-export type CrewDayListBrief = { current: boolean; content: CrewBriefContent | null };
+/** trade is the plan's stored trade the brief was made for (it selects the brief's tasks). */
+export type CrewDayListBrief = { trade: string; current: boolean; content: CrewBriefContent | null };
+/** One task the current plan gives a firm crew record on the workday. */
+export type CrewDayListPlannedTask = { scopeItemId: string; taskKey: string; trade: string; crewId: string };
 export type CrewDayListCrewRecord = { crewId: string; displayName: string; phone: string; email: string | null };
 type Planned = { crewId: string; tasks: CrewDayListTask[]; current: boolean; taskCount: number };
 
@@ -22,19 +25,26 @@ export class CrewDayListError extends Error {
 }
 
 /**
- * One entry per firm crew record with a task on the workday, by the current plan (plannedCrew: one crew id per
- * planned task) or by a brief. The list is the briefs' tasks; it is held (not current) when a brief is out of date
- * or the briefs don't hold every task the plan gives that crew tomorrow.
+ * One entry per firm crew record the current plan gives a task on the workday. A brief task counts only when it is
+ * one of those planned tasks (same scope item, task key, trade, crew and day), so a brief left behind by a change of
+ * trade or crew neither adds a task nor holds the list. The list is held (not current) when a brief it uses is out
+ * of date, or when the briefs don't hold every task the plan gives that crew.
  */
 export function planCrewDayLists(briefs: readonly CrewDayListBrief[], crew: readonly CrewDayListCrewRecord[], workday: string,
-  plannedCrew: readonly string[]): Planned[] {
+  plannedTasks: readonly CrewDayListPlannedTask[]): Planned[] {
   const firmCrew = new Set(crew.map(member => member.crewId));
   const lists = new Map<string, Planned>();
   const planned = new Map<string, number>();
-  for (const crewId of plannedCrew) if (firmCrew.has(crewId)) planned.set(crewId, (planned.get(crewId) ?? 0) + 1);
+  const plannedKeys = new Set<string>();
+  const key = (scopeItemId: string, taskKey: string, trade: string, crewId: string) => JSON.stringify([scopeItemId, taskKey, trade, crewId]);
+  for (const task of plannedTasks) {
+    if (!firmCrew.has(task.crewId)) continue;
+    planned.set(task.crewId, (planned.get(task.crewId) ?? 0) + 1);
+    plannedKeys.add(key(task.scopeItemId, task.taskKey, task.trade, task.crewId));
+  }
   for (const brief of briefs) {
     for (const task of brief.content?.tasks ?? []) {
-      if (!task.ownerRef || !firmCrew.has(task.ownerRef) || task.visit !== workday) continue;
+      if (!task.ownerRef || task.visit !== workday || !plannedKeys.has(key(task.scopeItemId, task.taskKey, brief.trade, task.ownerRef))) continue;
       const list = lists.get(task.ownerRef) ?? { crewId: task.ownerRef, tasks: [], current: true, taskCount: 0 };
       list.tasks.push({ trade: brief.content!.trade, title: task.title, durationMinutes: task.durationMinutes,
         accessWindow: brief.content!.accessWindow, proofNeeded: task.proofNeeded });
@@ -44,9 +54,9 @@ export function planCrewDayLists(briefs: readonly CrewDayListBrief[], crew: read
   }
   for (const [crewId, count] of planned) if (!lists.has(crewId)) lists.set(crewId, { crewId, tasks: [], current: false, taskCount: count });
   for (const list of lists.values()) {
-    const count = planned.get(list.crewId) ?? 0;
+    const count = planned.get(list.crewId)!;
     if (count !== list.tasks.length) list.current = false;
-    list.taskCount = Math.max(count, list.tasks.length);
+    list.taskCount = count;
   }
   return [...lists.values()].sort((a, b) => a.crewId < b.crewId ? -1 : 1);
 }
@@ -90,20 +100,20 @@ export class CrewDayListRepository {
       if (!actor?.id) throw new CrewDayListError("CREW_LIST_EDITOR_REQUIRED");
       const { rowCount } = await $client.query("SELECT 1 FROM app.job WHERE (tenant_id, id) = ($1, $2)", [context.tenantId, jobId]);
       if (!rowCount) throw new PracticeAccessError("NOT_FOUND");
-      const recorded: { crewId: string; recipient: string }[] = [];
+      const recorded: { crewId: string; recipient: string; message: string }[] = [];
       for (const list of lists) {
         assertV2Recipient(list.recipient);
         const { rows: [row] } = await $client.query<{ crewId: string }>(`INSERT INTO app.v2_crew_day_list
           (tenant_id, job_id, crew_id, workday, recipient, message, message_hash, actor_membership_id)
           VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8) ON CONFLICT DO NOTHING RETURNING crew_id::text AS "crewId"`,
         [context.tenantId, jobId, list.crewId, workday, list.recipient, list.message, sha(list.message), actor.id]);
-        if (!row) continue;
-        await appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor.id}`,
-          eventType: "v2_crew_day_list.sent_to_catcher", subjectType: "job", subjectRef: jobId.toLowerCase(),
-          payload: { references: { crewId: list.crewId, workday }, hashes: { message: sha(list.message) },
-            classifications: { action: "operational" } } }]);
-        recorded.push(list);
+        if (row) recorded.push(list);
       }
+      // AGENTS 5.4: the audit head is taken once, after every business write, so two sends can't deadlock on it.
+      if (recorded.length) await appendAuditBatch(database, recorded.map(list => ({ id: randomUUID(), version: "audit.v1" as const,
+        actorRef: `membership:${actor.id}`, eventType: "v2_crew_day_list.sent_to_catcher", subjectType: "job",
+        subjectRef: jobId.toLowerCase(), payload: { references: { crewId: list.crewId, workday }, hashes: { message: sha(list.message) },
+          classifications: { action: "operational" as const } } })));
       return recorded;
     });
     for (const list of sent) captureV2Delivery("v2.crew_day_list", list.recipient);
