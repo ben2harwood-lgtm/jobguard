@@ -13492,7 +13492,7 @@ test("Q130 review: a line filled before the book moved its cost but kept its sel
   await save(current.revision, current.lines.map(line => ({ ...line, id: randomUUID() })));
   await q130Accept(draftJob, app, cookies, sessionId);
   const seeded = await json(await request(q130Path(draftJob), { cookies, body: q130Seed() }));
-  assert.deepEqual(seeded.costs.map(cost => [cost.scopeItemId, cost.costPence]), [[quoted[4].scopeItemId, "2700"]]);
+  assert.deepEqual(seeded.costs.map(cost => [cost.scopeItemId, String(cost.cost.pence)]), [[quoted[4].scopeItemId, "2700"]]);
   assert.deepEqual(seeded.unknown.map(line => [line.scopeItemId, line.reason]), [[quoted[0].scopeItemId, "cost_ambiguous"],
     [quoted[1].scopeItemId, "not_material"], [quoted[2].scopeItemId, "no_single_rate"]]);
   assert.equal(seeded.totalCost.pence, 2700, "neither 12 x 10.99 nor 12 x 12.64");
@@ -13538,12 +13538,47 @@ test("Q130: a re-accepted quote seeds its own revision; only the current accepte
   assert.notEqual(waiting.acceptedQuoteRevisionId, before.acceptedQuoteRevisionId);
   const after = await json(await request(q130Path(draftJob), { cookies, body: q130Seed() }));
   assert.equal(after.acceptedQuoteRevisionId, waiting.acceptedQuoteRevisionId);
-  assert.deepEqual(after.costs.map(cost => [cost.quantity, cost.costPence, cost.seededLineKey]), [["20", "21980", null], ["3", "2700", null]]);
+  assert.deepEqual(after.costs.map(cost => [cost.quantity, String(cost.cost.pence), cost.seededLineKey]), [["20", "21980", null], ["3", "2700", null]]);
   assert.equal(after.totalCost.pence, 24680, "20 x 10.99 + 3 x 9.00: the new revision alone, never added to the old one");
   // The first revision's rows are untouched, and no item was added to the list twice.
   assert.deepEqual((await admin.query(`SELECT quote_revision_id, quote_line_id, cost_pence::text FROM app.v2_material_cost
     WHERE job_id = $1 AND quote_revision_id = $2 ORDER BY quote_line_id`, [draftJob, before.acceptedQuoteRevisionId])).rows, firstRows);
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_material_line WHERE job_id = $1", [draftJob])).rows[0].n, 2);
+});
+
+test("Q130 round 3: a cost row must name one quote line by its whole identity; another job's or another item's line is refused", async () => {
+  const { draftJob, sessionId, cookies, app } = await q130Job();
+  await q130Accept(draftJob, app, cookies, sessionId);
+  await json(await request(q130Path(draftJob), { cookies, body: q130Seed() }));
+  const { rows: [row] } = await admin.query("SELECT * FROM app.v2_material_cost WHERE job_id = $1 ORDER BY quote_line_id LIMIT 1", [draftJob]);
+  assert.ok(row);
+  const insert = async changes => {
+    const values = { ...row, ...changes };
+    await admin.query("BEGIN");
+    try {
+      await admin.query("DELETE FROM app.v2_material_cost WHERE (tenant_id, job_id, quote_line_id) = ($1, $2, $3)",
+        [row.tenant_id, row.job_id, row.quote_line_id]);
+      await admin.query(`INSERT INTO app.v2_material_cost (tenant_id, firm_key, job_id, quote_revision_id, quote_line_id, scope_item_id,
+        rate_id, rate_revision, cost_pence_per_unit, sell_pence_per_unit, quantity_decimal, unit, cost_pence, seeded_line_key)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`, [values.tenant_id, values.firm_key, values.job_id,
+        values.quote_revision_id, values.quote_line_id, values.scope_item_id, values.rate_id, values.rate_revision,
+        values.cost_pence_per_unit, values.sell_pence_per_unit, values.quantity_decimal, values.unit, values.cost_pence, values.seeded_line_key]);
+    } finally { await admin.query("ROLLBACK"); }
+  };
+  // Control: the row as stored goes back in.
+  await insert({});
+  // Another job's line of the same tenant.
+  const { rows: [foreign] } = await admin.query(`SELECT id FROM app.quote_line WHERE tenant_id = $1 AND job_id <> $2 LIMIT 1`,
+    [row.tenant_id, draftJob]);
+  await assert.rejects(insert({ quote_line_id: foreign.id }), { code: "23503" });
+  // The same revision's line for another scope item.
+  const { rows: [other] } = await admin.query(`SELECT id FROM app.quote_line WHERE (tenant_id, job_id, quote_revision_id) = ($1, $2, $3)
+    AND scope_item_id <> $4 LIMIT 1`, [row.tenant_id, draftJob, row.quote_revision_id, row.scope_item_id]);
+  await assert.rejects(insert({ quote_line_id: other.id }), { code: "23503" });
+  // Another revision of the same job (a draft made after acceptance) with the same scope item.
+  const { rows: [revision] } = await admin.query(`SELECT id FROM app.quote_revision WHERE (tenant_id, job_id) = ($1, $2) AND id <> $3 LIMIT 1`,
+    [row.tenant_id, draftJob, row.quote_revision_id]);
+  if (revision) await assert.rejects(insert({ quote_revision_id: revision.id }), { code: "23503" });
 });
 
 test("Q130: material costs stay with the builder; firm B, crew and customers read and seed nothing", async () => {
