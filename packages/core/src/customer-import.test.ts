@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { csvCell } from "./csv-cell.js";
 import { customerImportCommandV1, customerImportRowKey, previewCustomerList } from "./customer-import.js";
+import { sameCustomerProposals } from "./job-parties.js";
 
 const person = { type: "person" as const };
 const ready = (text: string, options: Parameters<typeof previewCustomerList>[2] = {}) => {
@@ -19,7 +20,7 @@ describe("Q151 customer list import", () => {
 
   it("reads a whole address in one quoted cell, and a tab-separated paste", () => {
     const [row] = ready("Customer\tSite address\nMr Bob Jones\t\"Flat 2, 12 High St, Leeds, LS1 4AB\"");
-    expect(row).toMatchObject({ status: "ready", site: { addressLines: ["Flat 2", "12 High St"], town: "Leeds", postcode: "LS1 4AB" } });
+    expect(row).toMatchObject({ status: "ready", site: { addressLines: ["12 High St"], unit: "Flat 2", town: "Leeds", postcode: "LS1 4AB" } });
   });
 
   it("keeps a customer with no address, as a customer only", () => {
@@ -82,6 +83,60 @@ describe("Q151 customer list import", () => {
     expect(a!.status === "ready" && b!.status === "ready" && a!.rowKey === b!.rowKey).toBe(true);
     expect(customerImportRowKey({ customer: { version: "customer.v1", name: "Bob", type: "person" }, site: null }))
       .not.toBe(customerImportRowKey({ customer: { version: "customer.v1", name: "Bob", type: "person", phone: "07700900123" }, site: null }));
+  });
+
+  // #1374 desktop Codex at 4fa85d3 (7636790248).
+  it("P1: keeps a flat or unit as the place's unit, so Flat 2 and Flat 3 are never the same place", () => {
+    const rows = ready([
+      "Name,Address 1,Address 2,Town,Postcode",
+      "Lee Lettings,Flat 2,12 High Street,Leeds,LS1 4AB",
+      "Lee Lettings Two,Unit 3B,12 High Street,Leeds,LS1 4AB",
+      "Unclear Flat,Flat 2 12 High Street,,Leeds,LS1 4AB",
+      "Two Flats,Flat 2,Flat 3,Leeds,LS1 4AB",
+    ].join("\n"));
+    expect(rows[0]).toMatchObject({ status: "ready", site: { addressLines: ["12 High Street"], unit: "Flat 2" } });
+    expect(rows[1]).toMatchObject({ status: "ready", site: { addressLines: ["12 High Street"], unit: "Unit 3B" } });
+    // A flat inside the street line, or two flats, is left for the builder: never read as one place.
+    expect(rows[2]).toMatchObject({ status: "open", reasons: [expect.stringContaining("flat or unit")] });
+    expect(rows[3]).toMatchObject({ status: "open", reasons: [expect.stringContaining("flat or unit")] });
+  });
+
+  it("P1: an imported Flat 2 is offered on a new job, but its place is reused only for Flat 2", () => {
+    const [row] = ready("Name,Address 1,Address 2,Town,Postcode\nLee Lettings,Flat 2,12 High Street,Leeds,LS1 4AB");
+    if (row!.status !== "ready" || !row!.site) throw new Error("not ready");
+    const customerId = "7d0f8b8e-1c1a-4c3b-9a55-1b2c3d4e5f60", siteId = "7d0f8b8e-1c1a-4c3b-9a55-1b2c3d4e5f61";
+    const view = { currentIds: null, pairs: [{ customerId, siteId }],
+      customers: [{ id: customerId, revisionId: customerId, revision: 1, customer: row!.customer }],
+      sites: [{ id: siteId, revisionId: siteId, site: row!.site, matchKey: "" }] } as unknown as Parameters<typeof sameCustomerProposals>[0];
+    const offer = (unit: string) => sameCustomerProposals(view, { name: "Lee Lettings", postcode: "LS1 4AB", addressLine: "12 High Street", unit });
+    expect(offer("Flat 3").map(match => match.sameUnit)).toEqual([false]);
+    expect(offer("").map(match => match.sameUnit)).toEqual([false]);
+    expect(offer("flat 2").map(match => match.sameUnit)).toEqual([true]);
+  });
+
+  it("P2: a town comes only from a Town column or a whole address in one cell, never from Address 2", () => {
+    const [row] = ready("Name,Address 1,Address 2,Postcode\nJane,Flat 2,High Street,LS1 4AB");
+    expect(row).toMatchObject({ status: "open", reasons: [expect.stringContaining("no town")] });
+  });
+
+  it("P2: the same customer is asked about whatever order the rows come in", () => {
+    const phoneOnly = "Jane Smith,07700 900123,,,", withPlace = "Jane Smith,07700 900123,12 High St,Leeds,LS1 4AB";
+    const head = "Name,Phone,Address,Town,Postcode";
+    // In one list, both orders: neither row is added on its own.
+    for (const body of [[phoneOnly, withPlace], [withPlace, phoneOnly]]) {
+      expect(ready([head, ...body].join("\n")).map(row => row.status)).toEqual(["open", "open"]);
+    }
+    // Across two imports, both orders: the second is ready only after the builder says it is new.
+    const known = (places: { postcode: string; addressLine: string }[]) => [{ id: "c1", name: "Jane Smith", places }];
+    expect(ready(`${head}\n${withPlace}`, { known: known([]) })[0]).toMatchObject({ status: "ready", sameAs: [{ customerId: "c1" }] });
+    expect(ready(`${head}\n${phoneOnly}`, { known: known([{ postcode: "LS1 4AB", addressLine: "12 High St" }]) })[0])
+      .toMatchObject({ status: "ready", sameAs: [{ customerId: "c1" }] });
+  });
+
+  it("P2: a person and a business with the same details are different rows", () => {
+    const [a] = ready("Name,Type,Phone\nSam Taylor,person,07700 900123");
+    const [b] = ready("Name,Type,Phone\nSam Taylor,business,07700 900123");
+    expect(a!.status === "ready" && b!.status === "ready" && a!.rowKey !== b!.rowKey).toBe(true);
   });
 
   it("refuses lists it cannot read safely", () => {

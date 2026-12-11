@@ -9741,14 +9741,17 @@ test("Q151: a pasted customer list is read first, then added to its own firm onl
   const owner = await signIn("builder"), outsider = await signIn("second-builder");
   const mine = customerImportApp(owner.sessionId), theirs = customerImportApp(outsider.sessionId);
   const word = runWord(), text = customerList(word);
+  // #1374 desktop P3: the baseline is taken before the preview, so a preview that wrote would fail.
+  const counts = async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.customer) AS customers,
+    (SELECT count(*)::int FROM app.site) AS sites, (SELECT count(*)::int FROM app.v2_imported_party) AS imports`)).rows[0];
+  const beforePreview = await counts();
   const preview = await previewFor(mine, text);
   assert.equal(preview.ok, true);
   assert.deepEqual(preview.rows.map(row => row.status), ["ready", "ready", "open", "ready"]);
   assert.match(preview.rows[2].reasons.join(" "), /no postcode/u);
   assert.deepEqual(preview.rows[1].site, { version: "site.v1", addressLines: ["2 Pretend Road"], town: "Sampleford", postcode: "ZY3 0QB" });
   assert.equal(preview.rows[3].site, null, "a customer with no address comes in with no place");
-  const customersBefore = (await admin.query("SELECT count(*)::int AS n FROM app.customer")).rows[0].n;
-  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer")).rows[0].n, customersBefore, "reading saves nothing");
+  assert.deepEqual(await counts(), beforePreview, "reading saves nothing");
 
   const result = await mine.confirm(confirmRows(preview));
   assert.equal(result.added.length, 3);

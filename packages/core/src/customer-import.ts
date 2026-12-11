@@ -54,23 +54,30 @@ const headerKey = (cell: string) => cell.toLowerCase().replace(/[^\p{L}\p{N}]+/g
 const clean = (cell: string) => cell.trim().replace(/\s+/gu, " ");
 const fold = (value: string) => value.normalize("NFKC").toUpperCase().trim().replace(/\s+/gu, " ");
 const PHONE = /^\+?[0-9][0-9 ()-]*[0-9]$/u;
+const UNIT_LINE = /^(?:flat|apartment|apt|unit|suite|studio|room|maisonette)\.?\s*(?:no\.?\s*)?[\p{L}\p{N}][\p{L}\p{N}/-]{0,9}$/iu;
+const UNIT_WORD = /\b(?:flat|apartment|apt|unit|suite|maisonette)\b\.?\s*(?:no\.?\s*)?\p{N}/iu;
 
 /** The plain key the same row always has (name, place, email, phone as read): the same row imported again adds nothing. */
 export function customerImportRowKey(row: ImportedCustomer): string {
-  return JSON.stringify([partyMatchName(row.customer.name), row.customer.email?.toLowerCase() ?? "",
+  return JSON.stringify([partyMatchName(row.customer.name), row.customer.type, row.customer.email?.toLowerCase() ?? "",
     (row.customer.phone ?? "").replace(/[^0-9+]/gu, ""), row.site ? row.site.postcode.replace(/\s/gu, "") : "",
-    row.site ? row.site.addressLines.map(fold) : [], row.site ? fold(row.site.town) : ""]);
+    row.site ? row.site.addressLines.map(fold) : [], row.site ? fold(row.site.town) : "", row.site ? fold(row.site.unit ?? "") : ""]);
 }
-/** Same person at the same place, for rows the list gives twice. */
-const placeKey = (row: ImportedCustomer) =>
-  JSON.stringify([partyMatchName(row.customer.name), row.site ? row.site.postcode.replace(/\s/gu, "") : ""]);
+/** Two rows of one list that may be the same customer: the same name, and the same postcode or no place on either. */
+const postcodeOf = (row: ImportedCustomer) => row.site ? row.site.postcode.replace(/\s/gu, "").toUpperCase() : null;
+const maySame = (a: ImportedCustomer, b: ImportedCustomer) => partyMatchName(a.customer.name) === partyMatchName(b.customer.name)
+  && (postcodeOf(a) === null || postcodeOf(b) === null || postcodeOf(a) === postcodeOf(b));
 
-/** Existing customers the row may be: the same name and, when the row has a place, a saved place with the same postcode. */
+/**
+ * Existing customers the row may be: the same name and, when both the row and the customer have places, a saved place
+ * with the same postcode. A row or a customer with no place may be either, so the answer is the same whatever order
+ * the rows were imported in.
+ */
 export function sameCustomers(row: ImportedCustomer, known: readonly KnownCustomer[]) {
   const name = partyMatchName(row.customer.name), postcode = row.site?.postcode.replace(/\s/gu, "").toUpperCase() ?? null;
   return known.flatMap(customer => {
     if (partyMatchName(customer.name) !== name) return [];
-    if (postcode === null) return [{ customerId: customer.id, name: customer.name, postcode: customer.places[0]?.postcode ?? null }];
+    if (postcode === null || !customer.places.length) return [{ customerId: customer.id, name: customer.name, postcode: customer.places[0]?.postcode ?? null }];
     const place = customer.places.find(p => p.postcode.replace(/\s/gu, "").toUpperCase() === postcode);
     return place ? [{ customerId: customer.id, name: customer.name, postcode: place.postcode }] : [];
   });
@@ -80,11 +87,21 @@ function readAddress(cells: { address: string; address2: string; address3: strin
   reasons: string[]): SiteV1 | null {
   if (!cells.address && !cells.address2 && !cells.address3 && !cells.town && !cells.postcode) return null;
   // A whole address in one cell ("12 High St, Leeds, LS1 4AB") gives the town and postcode only where their own cells are blank.
-  let lines = [cells.address, cells.address2, cells.address3].flatMap(cell => cell.split(/\s*[\n,]\s*/u)).map(clean).filter(Boolean);
+  const lines = [cells.address, cells.address2, cells.address3].flatMap(cell => cell.split(/\s*[\n,]\s*/u)).map(clean).filter(Boolean);
   let town = cells.town, postcode = cells.postcode;
   if (!postcode && lines.length && ukPostcodeV1.safeParse(lines.at(-1)!).success) postcode = lines.pop()!;
-  // The last part is the town only when it has no number in it, so "Flat 2, 12 High St" is never read as a town.
-  if (!town && lines.length > 1 && !/\p{N}/u.test(lines.at(-1)!)) town = lines.pop()!;
+  // The last part is the town only when the whole address is in one cell, after a comma, with no number in it: "Flat 2,
+  // 12 High St" is never read as a town, and nor is an Address 2 column ("High Street") when there is no Town column.
+  const oneCell = !cells.address2 && !cells.address3 && /[\n,]/u.test(cells.address);
+  if (!town && oneCell && lines.length > 1 && !/\p{N}/u.test(lines.at(-1)!)) town = lines.pop()!;
+  // A flat or unit on its own line is the place's unit, so two flats at one address are never the same place. One inside
+  // a street line, or two of them, is left for the builder.
+  const units = lines.filter(line => UNIT_LINE.test(line));
+  if (units.length > 1 || lines.some(line => !UNIT_LINE.test(line) && UNIT_WORD.test(line))) {
+    reasons.push("The address names a flat or unit that JobGuard can't separate from the street. Put the flat or unit on its own line, or add it by hand.");
+  }
+  const unit = units.length === 1 ? units[0]! : null;
+  if (unit) lines.splice(lines.indexOf(unit), 1);
   if (!lines.length) reasons.push("The address has no street line.");
   else if (lines.length > 4) reasons.push("The address has more than four lines.");
   else if (lines.some(line => line.length > 160)) reasons.push("An address line is longer than 160 characters.");
@@ -93,7 +110,7 @@ function readAddress(cells: { address: string; address2: string; address3: strin
   if (!postcode) reasons.push("The address has no postcode.");
   else if (!ukPostcodeV1.safeParse(postcode).success) reasons.push(`“${postcode}” is not a UK postcode.`);
   if (reasons.length) return null;
-  const site = siteV1.safeParse({ version: "site.v1", addressLines: lines, town, postcode });
+  const site = siteV1.safeParse({ version: "site.v1", addressLines: lines, town, postcode, ...(unit ? { unit } : {}) });
   if (!site.success) { reasons.push("JobGuard could not read this address."); return null; }
   return site.data;
 }
@@ -155,12 +172,11 @@ export function previewCustomerList(text: string, defaults: CustomerListDefaults
   if (at.name === undefined) return { ok: false, problem: "no_name_column" };
 
   const read = body.map(row => ({ row, result: readRow(row.cells, at, header.cells.length, defaults, options.practiceOnly ?? false) }));
-  const counts = new Map<string, number>();
-  for (const { result } of read) if ("customer" in result) counts.set(placeKey(result), (counts.get(placeKey(result)) ?? 0) + 1);
+  const readable = read.flatMap(({ result }) => "customer" in result ? [result] : []);
   const rows = read.map(({ row, result }): CustomerListRow => {
     const open = (reasons: string[]): CustomerListRow => ({ line: row.line, status: "open", cells: row.cells.map(clean), reasons });
     if ("reasons" in result) return open(result.reasons);
-    if ((counts.get(placeKey(result)) ?? 0) > 1) return open(["The list gives this customer more than once. Add the right one by hand."]);
+    if (readable.some(other => other !== result && maySame(other, result))) return open(["The list gives this customer more than once. Add the right one by hand."]);
     const rowKey = customerImportRowKey(result);
     if (options.imported?.(rowKey)) return open(["This customer is already in your customers from an earlier import."]);
     return { line: row.line, status: "ready", customer: result.customer, site: result.site, rowKey, sameAs: sameCustomers(result, options.known ?? []) };
