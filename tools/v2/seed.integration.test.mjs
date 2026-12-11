@@ -12761,7 +12761,7 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   await admin.query(q74Sql);
   // Q150's 2253 changes 2222's final invoice routine (its number run), so a rerun of 2222 alone takes that back out;
   // rerun 2253 after it, as the bootstrap does, and nothing has changed.
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2235_v2_invoice_number_run.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2253_v2_invoice_number_run.sql", import.meta.url), "utf8"));
   assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
   const probe = `jobguard_q74_outside_${randomUUID().slice(0, 8)}`;
   await admin.query(`CREATE DATABASE ${probe}`);
@@ -13440,7 +13440,7 @@ test("Q133: V2 can preview but not issue main's credit note on a V2 final invoic
 });
 
 test("Q133: 2252 is safe to run twice and both tables are firm-locked, owned and insert-only", async () => {
-  const sql = readFileSync(new URL("../../packages/db/migrations/2234_v2_vat_gate.sql", import.meta.url), "utf8");
+  const sql = readFileSync(new URL("../../packages/db/migrations/2252_v2_vat_gate.sql", import.meta.url), "utf8");
   await admin.query(sql);
   await admin.query(sql);
   for (const table of ["v2_firm_vat_registration", "v2_invoice_vat_checklist"]) {
@@ -13629,7 +13629,7 @@ test("Q150 review: a prefix another firm has issued numbers under stays theirs a
 });
 
 test("Q150: 2253 is safe to run twice, does nothing outside the V2 database, and the runtime only reads the run", async () => {
-  const sql = readFileSync(new URL("../../packages/db/migrations/2235_v2_invoice_number_run.sql", import.meta.url), "utf8");
+  const sql = readFileSync(new URL("../../packages/db/migrations/2253_v2_invoice_number_run.sql", import.meta.url), "utf8");
   const catalog = async () => (await admin.query(`SELECT p.proname, p.prosrc, p.proowner::regrole::text AS owner,
       has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime FROM pg_proc p
     WHERE p.proname IN ('issue_lock_bound_customer_invoice', 'v2_allocate_invoice_number', 'v2_set_invoice_number_run',

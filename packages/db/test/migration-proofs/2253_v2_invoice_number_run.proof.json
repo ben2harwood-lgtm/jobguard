@@ -1,5 +1,5 @@
 {
-  "migration": "2235_v2_invoice_number_run.sql",
+  "migration": "2253_v2_invoice_number_run.sql",
   "lp0": [],
   "upgrade": [],
   "tenancy": []
