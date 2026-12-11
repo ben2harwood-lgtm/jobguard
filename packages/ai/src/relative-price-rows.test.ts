@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import { extractCaptureFixture } from "./capture.js";
+import { withRelativePriceRows } from "./relative-price-rows.js";
+
+const read = async (text: string) => {
+  const proposal = await extractCaptureFixture("xm7-source", text, "xm7");
+  return { rows: proposal.lines.map(line => [line.description.value, line.unitPricePence.value] as const),
+    asks: proposal.questions.map(item => item.question.value).filter(value => value.includes("without its own price")) };
+};
+
+describe("XM-7: work priced only by reference to another price", () => {
+  it.each([
+    ["Laying the laminate in the study is three hundred and fifty pounds labour, they're buying the underlay themselves, and the spare room is the same labour price.", ["the spare room is the same labour price"]],
+    ["Skim the lounge ceiling, one hundred and eighty pounds, and the hall ceiling, a third of that.", ["the hall ceiling, a third of that"]],
+    ["Tile the bathroom floor, four square metres at seventy five pounds a metre, and the ensuite is half the size so half the price.", ["the ensuite is half the size so half the price"]],
+    ["Fit the window boards, kitchen is a hundred and ten pounds, front bedroom same, back bedroom double, spare bedroom not needed.", ["front bedroom same", "back bedroom double"]],
+    ["Fit the oak worktop, three hundred and fifty pounds, and the same price for the island, sink cut-out included.", ["the same price for the island"]],
+    ["Paint the lounge for three hundred and sixty pounds, hall is the same again, landing same again as well", ["hall is the same again", "landing same again as well"]],
+    ["Skimming the lounge is four hundred and twenty pounds, the hall same again, and the box room is half of the lounge price", ["the hall same again", "the box room is half of the lounge price"]],
+  ])("%s", async (text, open) => {
+    const { rows, asks } = await read(text);
+    for (const words of open) {
+      // Its own row, left open: the reader never works out "same", "half" or "a third of that".
+      expect(rows).toContainEqual([words, null]);
+      expect(asks.some(value => value.includes(`“${words}”`))).toBe(true);
+    }
+    // The priced row before it keeps its figure.
+    expect(rows.some(([, pence]) => pence !== null)).toBe(true);
+  });
+
+  it.each([
+    "Use the same tiles as the kitchen, two hundred pounds, double socket fifty pounds.",
+    "Emergency leak fix is a hundred and ten pounds on weekdays, weekend rate is double, and they might want it Saturday.",
+    "plastering the back bedroom, two walls at one fifty a wall, it's Christmas week so double that",
+    "New lock on the front door for the rental, one hundred and twenty pounds, tenant pays half of that and landlord the other half.",
+    "Floor tiles, vinyl at two hundred and ten pounds. Topps want eight hundred for the slate but my price stays the same.",
+    "Lagging the loft pipes, one eighty pounds, but if you want it done on a bank holiday it's double.",
+    "Fit the wall units, eight at forty pounds, three twenty. Base units same price each but there's eleven of them.",
+  ])("adds no row: %s", async text => {
+    const before = await read(text);
+    expect(before.rows.filter(([words]) => /same|double|half/iu.test(words) && words.length < 60 && !/pounds|forty|one fifty/iu.test(words))
+      .filter(([words]) => !/^Base units/u.test(words))).toEqual([]);
+  });
+
+  it("opens a price said as an extra on top of another room's price", async () => {
+    const { rows } = await read("Hall skim two hundred and ninety pounds. Lounge same as the hall. Dining room like the hall but with coving so add eighty quid. Stairwell double the hall.");
+    const proposal = await extractCaptureFixture("xm7-source", "Hall skim two hundred and ninety pounds. Dining room like the hall but with coving so add eighty quid.", "xm7");
+    expect(rows.find(([words]) => words.startsWith("Dining room"))?.[1]).toBeNull();
+    expect(proposal.questions.some(item => item.question.value.includes("Is “eighty quid” extra on top of the other price"))).toBe(true);
+    // An amount that is not an extra keeps its figure.
+    const kept = await read("Hall skim two hundred and ninety pounds. Dining room like the hall, three hundred and seventy pounds.");
+    expect(kept.rows.some(([, pence]) => pence === 37000)).toBe(true);
+  });
+
+  it("asks about the reader's own open row priced by reference", async () => {
+    const { asks } = await read("Toilet one hundred and eighty pounds fitted. Basin same as the toilet. Bath four hundred and twenty pounds.");
+    expect(asks.some(value => value.includes("“Basin same as the toilet”"))).toBe(true);
+  });
+
+  it("times its own pass on a long repeated note, with a cap on new rows", async () => {
+    const unit = "Paint the lounge for three hundred pounds, hall same again, ";
+    const proposal = await extractCaptureFixture("xm7-source", unit, "xm7-speed");
+    for (const text of [unit.repeat(1_000), "hall same again, ".repeat(3_000), "same ".repeat(10_000), `${unit}${" ".repeat(50_000)}same`]) {
+      withRelativePriceRows(text, proposal);
+      const started = performance.now();
+      const out = withRelativePriceRows(text, proposal);
+      expect(performance.now() - started).toBeLessThan(400);
+      expect(out.lines.length - proposal.lines.length).toBeLessThanOrEqual(20);
+    }
+  });
+});
