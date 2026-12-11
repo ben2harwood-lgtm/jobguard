@@ -18,6 +18,9 @@ describe("XM-5 a minimum charge, excess or deposit is never the work's price", (
     ["a minimum charge said first", "Minimum charge is sixty pounds, the dripping tap washer took ten minutes. Then fit the curtain pole forty quid.", 6000],
     ["the excess, that's", "Burst pipe in the hall, strip out and dry out comes to eleven hundred pounds. Insurer pays the lot bar the excess, that's three hundred pounds and the tenant pays that.", 30000],
     ["above the first", "Water damage claim, insurer pays everything above the first one hundred and fifty pounds. Lifting and relaying the laminate in the hall, three hundred and sixty two pounds fifty.", 15000],
+    ["a bare excess", "Excess £250. Fit the new door, three hundred pounds.", 25000],
+    ["an insurance excess with a colon", "Insurance excess: £250. Fit the new door, three hundred pounds.", 25000],
+    ["the min", "Fix the tap, the min is sixty pounds.", 6000],
     ["a price with the excess taken off", "Patch plaster the hallway where the loss adjuster has marked it, two hundred and thirty pounds, take off the first hundred for the excess so the invoice is one thirty.", 23000],
   ] as const)("%s", (_name, text, held) => {
     for (const read of prices(text)) expect(read).not.toContain(held);
@@ -34,6 +37,8 @@ describe("XM-5 a minimum charge, excess or deposit is never the work's price", (
     ["a deposit taken off nothing", "Fit the new kitchen, four thousand two hundred pounds."],
     ["first fix", "First fix electrics in the extension, eight hundred and fifty pounds."],
     ["an excess word as plain English", "Cut back the excess sealant round the bath, forty five pounds."],
+    ["the excess as a thing to trim", "Trim the excess £45."],
+    ["the excess pipework taken away", "Cap off the old radiator, sixty pounds, take away the excess pipework."],
   ])("%s keeps its price", (_name, text) => {
     expect(asks(text)).toBe(false);
   });

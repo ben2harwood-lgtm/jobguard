@@ -16,8 +16,10 @@ const reason: Record<Kind, string> = {
 
 // Before the amount, in its own clause: "my minimum charge is", "minimum call-out is", "minimum's", "the excess, that's",
 // "insurer pays everything above the first", "a deposit of", "deposit is".
-const minimumBefore = /\bminimum(?:\s+(?:call[\s-]?out|charge|fee|price|job))?(?:['’]s|\s+(?:is|was|of|would\s+be|will\s+be|being))?(?:\s+(?:just|only|about|around))?\s*$/iu;
+const minimumBefore = /\b(?:minimum|min(?=['’]s|\s+(?:is|was|of|charge|call[\s-]?out|fee)\b))(?:\s+(?:call[\s-]?out|charge|fee|price|job))?(?:['’]s|\s+(?:is|was|of|would\s+be|will\s+be|being))?(?:\s+(?:just|only|about|around))?\s*$/iu;
 const excessBefore = /\b(?:(?:the|an?|their|your|his|her)\s+excess(?:['’]s|\s+(?:is|was|of|being))?|excess\s*,?\s*(?:that['’]?s|which\s+is|is))\s*(?:just|only|about|around)?\s*$/iu;
+// A clause that is only the excess: "Excess £250.", "Insurance excess: £250", "Policy excess of £250".
+const bareExcess = /^\s*(?:(?:the|their|your|his|her|an?)\s+)?(?:(?:insurance|policy|claim)\s+)?excess(?:['’]s|\s*:|\s+(?:is|was|of|being))?\s*(?:just|only|about|around)?\s*$/iu;
 const firstBefore = /\b(?:above|over|after|beyond|bar|except(?:\s+for)?|apart\s+from|minus|less|take\s+off|knock\s+off)\s+(?:the\s+)?first\s*$/iu;
 const depositBefore = /\bdeposit(?:['’]s|\s+(?:is|was|of|will\s+be|would\s+be))?(?:\s+(?:just|only|about|around))?\s*$/iu;
 // After the amount: "sixty pound minimum", "£300 excess", "a ten pound deposit", "£100 up front".
@@ -31,7 +33,7 @@ const excessDeductedAfter = /^\s*(?:pounds?|quid)?\s*,?\s*(?:then\s+|and\s+)?(?:
 // "changing the tap washer will just be the minimum". Then the minimum is not held.
 const minimumIsPrice = /\b(?:(?:will|['’]ll|it['’]?s|is)\s+(?:just\s+|only\s+)?(?:be\s+)?(?:the|my|our)\s+minimum\b(?!\s+(?:charge|call[\s-]?out|fee)\s+(?:is|of))|(?:bill|charge|invoice)\s+(?:you\s+|them\s+|her\s+|him\s+)?(?:just\s+)?(?:the|my|our)\s+minimum\b|just\s+the\s+minimum\b)/iu;
 const priceSaid = /\bthat['’]?s\s+(?:the|my|your|our)\s+price\b/iu;
-const insurer = /\b(?:insurer|insurers|insurance|excess|loss\s+adjuster)\b/iu;
+const insurer = /\b(?:insurer|insurers|insurance|insured|claim|policy|loss\s+adjuster|tenant\s+pays|landlord\s+pays)\b/iu;
 
 // A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
 const fitQuestion = (said: string, rest: string) => {
@@ -61,9 +63,11 @@ export function minimumChargeHolds(text: string, readAmounts: (value: string) =>
     const sentence = text.slice(sentenceStart, sentenceEnd);
     let kind: Kind | undefined;
     if (minimumBefore.test(clause) || minimumAfter.test(after)) kind = minimumIsTheirPrice || priceSaid.test(sentence) ? undefined : "minimum";
-    else if (excessBefore.test(twoClauses) || excessAfter.test(after)
+    // "the excess" alone is plain English too ("Trim the excess £45"), so it needs insurance words in the sentence.
+    else if (((excessBefore.test(twoClauses) || excessAfter.test(after)) && insurer.test(sentence.replace(/\bexcess\b/giu, "")))
+      || bareExcess.test(clause)
       || (firstBefore.test(clause) && insurer.test(sentence))
-      || excessDeductedAfter.test(text.slice(end, sentenceEnd))) kind = "excess";
+      || (excessDeductedAfter.test(text.slice(end, sentenceEnd)) && insurer.test(sentence))) kind = "excess";
     else if (depositBefore.test(clause) || depositAfter.test(after)) kind = "deposit";
     if (!kind) continue;
     holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,
