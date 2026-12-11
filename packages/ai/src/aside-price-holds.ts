@@ -22,7 +22,14 @@ const reason: Record<Kind, string> = {
 };
 
 // "If they take a second one as well I'll do both for one ninety", "if you book the bedroom too, both for £600".
-const bundleOffer = /^[^.!?]{0,120}[.!?]?\s*[^.!?]{0,40}\bif\s+(?:they|you|she|he|we)\b[^.!?]{0,80}\b(?:both|the\s+two|the\s+pair|all\s+(?:three|four|of\s+them))\s+for\b/iu;
+// Found in two linear steps (an "if they/you" within the next 160 characters and at most one sentence on, then
+// "both for" in its own sentence), never one backtracking pattern: "£5 if we " repeated 5,000 times stays fast.
+const offerIf = /\bif\s+(?:they|you|she|he|we)\b/iu;
+const offerFor = /^[^.!?]{0,80}\b(?:both|the\s+two|the\s+pair|all\s+(?:three|four|of\s+them))\s+for\b/iu;
+const bundleOffer = (after: string) => {
+  const at = after.slice(0, 160).search(offerIf);
+  return at >= 0 && (after.slice(0, at).match(/[.!?]/gu)?.length ?? 0) <= 1 && offerFor.test(after.slice(at, at + 100));
+};
 // The amount follows "that was", or a clause saying the work is done or happened earlier.
 // "Fixed the shed door earlier," counts; "she's got it already," (the customer has the material) does not.
 const doneBefore = /(?:\bthat\s+(?:was|were|came\s+to)\s*$|\b(?:is|are|was|were|been|all)\s+done\s*,?\s*$|\b(?:done|did|fitted|fixed|finished|sorted|replaced|painted|cut|put)\b(?:\s+[\p{L}'’-]+){0,4}?\s+(?:already|earlier|yesterday|last\s+week)\s*,?\s*$)/iu;
@@ -72,7 +79,7 @@ export function asidePriceHolds(text: string, readAmounts: (value: string) => Am
     else if (baseBefore.test(priorClause)) kind = "base";
     else if (includedAfter.test(sameSentenceAfter)) kind = "included";
     else if (supersededAfter.test(sameSentenceAfter)) kind = "superseded";
-    else if (bundleOffer.test(after)) kind = "bundle";
+    else if (bundleOffer(after)) kind = "bundle";
     if (!kind) continue;
     holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,
       // The question quotes only the held amount's own words, never another amount: a quote that covers a later amount

@@ -11,7 +11,7 @@ const prices = (text: string) => [parseCaptureFixture("s", text).lines.map(line 
 const questions = (text: string) => [...parseCaptureFixture("s", text).questions.map(question => question.question.value),
   ...readSpokenJob("s", text).questions.map(question => question.text)];
 const asks = (text: string) => questions(text).some(question =>
-  /offer for doing more than one|already done|aren't charging for|normal rate|partly inaudible|part of another price|changes before the work/u.test(question));
+  /offer for doing more than one|already done|aren't charging for|normal rate|partly inaudible|part of another price|changes before the work|supplier's price/u.test(question));
 
 describe("XM-9 an amount said as an aside is never the work's price", () => {
   it.each([
@@ -26,7 +26,21 @@ describe("XM-9 an amount said as an aside is never the work's price", () => {
     ["a supplier's item with 's", "Bathroom: Screwfix toilet's a hundred and twenty pounds, I'll fit it for eighty pounds labour only.", 12000],
   ] as const)("%s", (_name, text, held) => {
     for (const read of prices(text)) expect(read).not.toContain(held);
+    // Every hold asks: a cleared price with no question would be a silent loss.
+    expect(asks(text)).toBe(true);
   });
+
+  it("keeps the builder's own fit price after a supplier's item", () => {
+    for (const read of prices("Screwfix toilet's a hundred and twenty pounds and fit it for eighty pounds.")) expect(read).not.toContain(12000);
+    expect(prices("Screwfix toilet's £120 and fit it for eighty pounds.")[0]).toContain(8000);
+  });
+
+  it("a repeated offer cue stays fast", () => {
+    const text = "Fit the door, forty pounds " + "£5 if we ".repeat(5_500);
+    for (const read of [(t: string) => parseCaptureFixture("s", t), (t: string) => readSpokenJob("s", t)]) {
+      const start = performance.now(); read(text); expect(performance.now() - start).toBeLessThan(1_500);
+    }
+  }, 30_000);
 
   it("keeps the firm prices beside an aside", () => {
     for (const read of prices("Fit the new deadlock, one hundred and ten pounds. If they take a second one as well I'll do both for one ninety. Letterbox forty pounds.")) expect(read).toContain(4000);
