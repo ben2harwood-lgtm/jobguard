@@ -472,11 +472,28 @@ export function register(helpers) {
         JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='app' AND c.relname=ANY($1) AND p.polname='v2_practice_firm'
         ORDER BY c.relname COLLATE "C"`, [tables]);
       assert.deepEqual(firmPolicies, tables.sort().map(table => ({ table, polcmd: "*", polpermissive: false, no_check: true })));
-      // A valid copy of firm A's order-line link (new id and command id), written by firm B: refused by row-level
-      // security before any AFTER trigger or deferred check could refuse it for another reason.
-      const link = values({ ...rows.extra_order_line_link, id: randomUUID(), command_id: randomUUID() });
-      await assert.rejects(withTenant(runtime, context.firmB, db => db.$client.query(insertSql("extra_order_line_link", link),
-        link.map(([, value]) => value))), error => error.code === "42501" && /row-level security/u.test(error.message));
+      // A copy of firm A's row (new id and command id) in each writable table, inserted as jobguard_runtime in a firm's
+      // bound transaction. Their BEFORE INSERT guards (ent4b command receipts, lp8b actor) fire ahead of the policy check
+      // and would refuse any direct write first, so the seed admin turns triggers off (replica) before SET ROLE: the
+      // policy is then the only thing that can refuse. Firm A's insert succeeds (rolled back); firm B's is refused by
+      // row-level security.
+      const rolledBack = new Error("FL-02 rollback");
+      // The order-line copy also gets a fresh variation and revision, since each is unique per tenant.
+      const fresh = { extra_duplicate_link: {}, extra_order_line_link: { variation_id: randomUUID(), revision_id: randomUUID() } };
+      const writeAs = (scope, table) => withTenant(admin, scope, async db => {
+        const entries = values({ ...rows[table], id: randomUUID(), command_id: randomUUID(), ...fresh[table] });
+        await db.$client.query("SET LOCAL session_replication_role = replica");
+        await db.$client.query("SET LOCAL ROLE jobguard_runtime");
+        await db.$client.query(insertSql(table, entries), entries.map(([, value]) => value));
+        throw rolledBack;
+      });
+      for (const table of ["extra_duplicate_link", "extra_order_line_link"]) {
+        await assert.rejects(writeAs(context.firmA, table), error => error === rolledBack, `${table}: firm A may write its own job`);
+        for (const [name, other] of [["firm B", context.firmB], ["firm B's real company", context.firmBReal]]) {
+          await assert.rejects(writeAs(other, table), error => error.code === "42501" && /row-level security/u.test(error.message),
+            `${table}: ${name}'s write onto firm A's job is refused by row-level security`);
+        }
+      }
     } finally {
       // Children first; exactly the fixture rows go, so no main-only row without its parents outlives the proof.
       await replica(async client => {
