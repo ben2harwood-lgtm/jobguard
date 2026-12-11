@@ -12795,6 +12795,23 @@ test("G3 a job whose final account was locked without pressing Finished on site 
   assert.ok((await g3.post(f, g3.release(saved.version))).token);
 });
 
+test("G3 a finish cancelled after the final account was locked doesn't strand the handover: the locked job can still release", async () => {
+  // 0749 refuses a new finish once the account is locked, so the lock has to stand in for it.
+  const { draftJob: job, cookies, csrfToken, sessionId } = await q74ReadyToLock();
+  const f = { job, sessionId, owner: { cookies, csrfToken }, path: `/api/jobs/${job}/handover`,
+    post: (body, status = 200) => request(`/api/jobs/${job}/handover`, { cookies, csrf: csrfToken, body }).then(response => json(response, status)) };
+  await g3.complete(f);
+  const account = (await json(await request(`/api/jobs/${job}/close-out/account`, { cookies }))).account;
+  await json(await request(`/api/jobs/${job}/close-out/account`, { cookies, csrf: csrfToken, body: q74LockCommand(account) }));
+  await g3.workState(f, "cancel_finish", state => ({ markerId: state.events.filter(event => event.kind === "finished_on_site").at(-1).id }));
+  const state = await json(await request(`/api/jobs/${job}/work-state`, { cookies }));
+  assert.equal(state.events.filter(event => ["finished_on_site", "finished_cancelled"].includes(event.kind)).at(-1)?.kind,
+    "finished_cancelled", "the finish was cancelled after the lock");
+  const saved = (await f.post(g2.save({ sections: ["contacts"], lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: [] }))).saved;
+  assert.equal((await g3.releases(f)).siteComplete, true);
+  assert.ok((await g3.post(f, g3.release(saved.version))).token);
+});
+
 test("G3 a stale tab can't release v1 after v2 is released: the older version is refused, with no delivery and no row", async () => {
   const f = await g3.ready();
   const v2 = (await f.post(g2.save({ sections: ["done", "contacts"], lineIds: [f.line], variationIds: [], photoIds: [], snagIds: [],
