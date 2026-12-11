@@ -84,6 +84,12 @@ for (const width of [360, 1280]) {
     const page = await builder.newPage();
     const offOrigin = [];
     builder.on("request", request => { if (new URL(request.url()).origin !== v2Origin()) offOrigin.push(request.url()); });
+    // On failure, CI prints the builder's last refused API writes and the page's alerts (no bodies, no secrets).
+    const refusedWrites = [];
+    builder.on("response", response => {
+      const request = response.request();
+      if (request.method() !== "GET" && response.status() >= 400 && new URL(response.url()).pathname.startsWith("/api/")) refusedWrites.push(`${request.method()} ${new URL(response.url()).pathname} ${response.status()}`);
+    });
     const click = async (name, scope = page) => {
       const button = scope.getByRole("button", { name, exact: true });
       await expect(button).toBeEnabled();
@@ -210,6 +216,8 @@ for (const width of [360, 1280]) {
       // Steps 5 to 9 stop here on v2/main: see BLOCKED_AFTER_FINISHED_ON_SITE at the top of this file.
     } catch (error) {
       for (const [index, open] of [...builder.pages(), ...other.pages()].entries()) await shot(open, `q104b-failure-${width}-${index}.png`);
+      const alerts = await page.getByRole("alert").allInnerTexts().catch(() => []);
+      console.error(`Q104B failure at ${width}px: refused writes ${JSON.stringify(refusedWrites.slice(-10))}; alerts ${JSON.stringify(alerts.map(text => text.slice(0, 200)))}`);
       throw error;
     } finally {
       await builder.close();

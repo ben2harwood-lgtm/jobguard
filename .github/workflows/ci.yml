@@ -226,6 +226,9 @@ jobs:
     runs-on: ubuntu-24.04
     # 90 for a pull request. The Q104B journey adds about 20 minutes, so a push to v2/main or a full-ci PR, which run it, get 120.
     timeout-minutes: ${{ (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && 120 || 90 }}
+    # Job-level, so the seed step's script stays free of expressions (tools/ci-workflow.test.mjs).
+    env:
+      RUN_JOURNEY: ${{ github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
     steps:
       - uses: actions/checkout@v4.2.2
         with: { fetch-depth: 0, persist-credentials: false }
@@ -248,8 +251,6 @@ jobs:
       - name: Run the V2 seed suite and browser journeys against the embedded local stack
         # The launcher refuses inherited endpoints and proxies, so it and the suite get a
         # cleared environment. If its local-only checks refuse to start, this step fails.
-        env:
-          RUN_JOURNEY: ${{ github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
         run: |
           store_dir=$(pnpm store path --silent)
           clean=(env -i "PATH=$PATH" "HOME=$HOME" "LANG=C.UTF-8" "npm_config_store_dir=$store_dir"
