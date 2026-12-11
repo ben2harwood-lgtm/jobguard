@@ -12771,9 +12771,7 @@ test("Q150: with no invoice number run the final invoice is refused, writes noth
   const practice = await request(`/api/jobs/${draftJob}/customer-invoices`, { cookies, csrf: csrfToken, body: {
     version: "practice-customer-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
     expectedSourceHash: account.sourceHash, recipient: "fictional@example.invalid", issuedOn: issue.issuedOn } });
-  const practiceBody = await practice.text();
-  assert.ok(practice.status >= 400 && practice.status < 500, `practice issue on V2: ${practice.status} ${practiceBody}`);
-  console.log("Q150 practice issue on V2:", practice.status, practiceBody);
+  assert.deepEqual(await json(practice, 400), { code: "V2_INVOICE_GATE_REQUIRED" });
   assert.deepEqual(await written(), [0, 0]);
   assert.equal(await shared(), sharedBefore, "the shared DEMO-CUST run is untouched");
   assert.deepEqual(await app.invoiceNumberRun.read(), { prefix, nextNumber: 41, highestIssued: 0, revision: 1 });
