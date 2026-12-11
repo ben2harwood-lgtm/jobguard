@@ -11183,6 +11183,92 @@ const k5bMoney = async jobId => (await admin.query(`SELECT
   (SELECT count(*)::int FROM app.final_account_lock WHERE job_id=$1) AS locks,
   (SELECT count(*)::int FROM app.journal) AS journals, (SELECT count(*)::int FROM app.journal_line) AS journal_lines,
   (SELECT count(*)::int FROM app.audit_event WHERE subject_ref=$1::text AND event_type LIKE '%invoice%') AS invoice_events`, [jobId])).rows[0];
+// BL-03 (2261): the schedule's insert share-locks the job row, the row an acceptance cancellation updates. The set
+// pauses just before its insert (it has already read the quote as accepted); the holder then makes exactly that
+// cancellation's app.job write (0723's record_quote_disposition) and keeps it open while the insert runs.
+async function bl03Race(outcome) {
+  const { app, draftJob, sessionId } = await k5AcceptedJob();
+  const view = await app.paymentSchedule.read(draftJob);
+  const command = k5Command(view, [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
+  let paused, resume;
+  const reachedInsert = new Promise(resolve => { paused = resolve; });
+  const gate = new Promise(resolve => { resume = resolve; });
+  let setterPid = null;
+  const pausing = { async connect() {
+    const client = await runtime.connect();
+    setterPid = client.processID;
+    const query = client.query.bind(client), release = client.release.bind(client);
+    client.query = async (sql, ...rest) => {
+      if (typeof sql === "string" && sql.includes("INSERT INTO app.v2_payment_schedule\n")) { paused(); await gate; }
+      return query(sql, ...rest);
+    };
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  } };
+  const { PaymentScheduleRepository } = await import("../../packages/db/dist/index.js");
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  let settled = false;
+  const setting = new PaymentScheduleRepository(pausing).set(context, draftJob, sessionId, command).finally(() => { settled = true; });
+  setting.catch(() => {});
+  // Codex: a setter that fails before its insert, or never reaches it, ends the test instead of hanging it.
+  let timer;
+  await Promise.race([reachedInsert, setting.then(() => { throw new Error("the set finished before its insert"); }),
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("the set never reached its insert")), 10000); })])
+    .finally(() => clearTimeout(timer));
+  const holder = await admin.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query(`UPDATE app.job SET status='quoting', revision=revision+1, accepted_quote_version_id=NULL,
+      updated_at=transaction_timestamp() WHERE id=$1`, [draftJob]);
+    resume();
+    // Codex: wait on the setter's own backend being blocked by this holder, not on a pg_stat_activity snapshot that
+    // can still show the setter's previous query.
+    for (let waited = 0; ; waited += 25) {
+      const { rows: [{ blocked }] } = await holder.query("SELECT pg_backend_pid() = ANY (pg_blocking_pids($1)) AS blocked", [setterPid]);
+      if (blocked) break;
+      assert.equal(settled, false, "the schedule can't finish while the cancellation holds the job row");
+      assert.ok(waited < 10000, "the schedule's insert waits on the job row");
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    await holder.query(outcome);
+  } catch (error) {
+    await holder.query("ROLLBACK").catch(() => {});
+    resume();
+    throw error;
+  } finally { holder.release(); }
+  const saved = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_payment_schedule WHERE job_id=$1", [draftJob])).rows[0].n;
+  return { setting, saved, command };
+}
+
+test("BL-03: a schedule set while an acceptance cancellation is committing waits, then is refused and writes nothing", async () => {
+  const { setting, saved, command } = await bl03Race("COMMIT");
+  await assert.rejects(setting, { code: "SCHEDULE_STALE" });
+  assert.equal(await saved(), 0, "no schedule on a quote that is no longer accepted");
+  assert.deepEqual(await k5Events(command.commandId), [], "and no audit event");
+});
+
+test("BL-03: a schedule that waited on the job row is set once the other write rolls back", async () => {
+  const { setting, saved } = await bl03Race("ROLLBACK");
+  assert.equal((await setting).version, 1);
+  assert.equal(await saved(), 1);
+});
+
+test("BL-03: 2261 is safe to run twice and leaves one insert trigger on the schedule", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2261_v2_payment_schedule_acceptance_lock.sql", import.meta.url), "utf8");
+  await admin.query(sql);
+  await admin.query(sql);
+  const { rows } = await admin.query(`SELECT tgname FROM pg_trigger WHERE tgrelid='app.v2_payment_schedule'::regclass
+    AND NOT tgisinternal AND tgname LIKE 'v2_payment_schedule_acceptance%'`);
+  assert.deepEqual(rows.map(row => row.tgname), ["v2_payment_schedule_acceptance_guard"]);
+  // AFTER INSERT, so the row's RLS check runs first: another tenant or firm gets 42501, not this guard's 40001 (K5A).
+  const { rows: [timing] } = await admin.query(`SELECT (tgtype & 2) = 0 AS after, (tgtype & 1) = 1 AS per_row FROM pg_trigger
+    WHERE tgrelid='app.v2_payment_schedule'::regclass AND tgname='v2_payment_schedule_acceptance_guard'`);
+  assert.deepEqual(timing, { after: true, per_row: true });
+  const { rows: [grants] } = await admin.query(`SELECT has_function_privilege('jobguard_runtime',
+    'app.v2_payment_schedule_acceptance_guard()', 'EXECUTE') AS runtime`);
+  assert.equal(grants.runtime, false, "trigger only, no direct call");
+});
+
 async function k5bSchedule(triggers) {
   const fixture = await k5AcceptedJob();
   await fixture.app.quote.activate(fixture.draftJob, switchLive());

@@ -153,12 +153,17 @@ export class PaymentScheduleRepository {
           throw new PaymentScheduleError("SCHEDULE_INVALID");
         }
       }
+      // BL-03 (2261): the insert trigger share-locks the job row and checks the quote is still the accepted one, so a
+      // schedule never commits after a cancellation (or a new acceptance) that the plain head read above missed.
       const { rows: [saved] } = await client.query<Saved>(`INSERT INTO app.v2_payment_schedule
         (tenant_id,job_id,quote_revision_id,command_id,expected_version,stages,actor_membership_id,prior_approval_ids)
         VALUES($1,$2,$3,$4,$5,$6,$7,(SELECT coalesce(array_agg(a.id), '{}') FROM app.variation_approval a
           WHERE (a.tenant_id,a.job_id)=($1,$2))) RETURNING *,
         to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS recorded_order`, [context.tenantId, jobId, head.revision,
-        command.commandId, command.expectedVersion, JSON.stringify(command.stages), actor.id]);
+        command.commandId, command.expectedVersion, JSON.stringify(command.stages), actor.id]).catch((error: { message?: string }) => {
+        if (error?.message === "SCHEDULE_ACCEPTANCE_CHANGED") throw new PaymentScheduleError("SCHEDULE_STALE");
+        throw error;
+      });
       // Desktop Codex P1 at 297ca189: approvals don't take the plan lock. An omission approved after the check above is
       // in the insert's opening approvals while its removed task stays a trigger on this immutable schedule. Every
       // approval the insert saw is visible to this later read, so check the triggers again under the same approvals.
