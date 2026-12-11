@@ -47,6 +47,16 @@ describe("V2-DF-5 cost behind an accepted price-book material line", () => {
     expect(quoteMaterialCosts([twelve], [after], [dearer, after])[0]).toEqual(expect.objectContaining({ status: "costed", costPencePerUnit: 800 }));
   });
 
+  it("never takes a replacement rate's cost: rate A at £10 + 20% retired and replaced by rate B at £8 + 50% stays unknown", () => {
+    const a = { ...board, revision: 1, pencePerUnit: 1_000, markupBasisPoints: 2_000 };
+    const b = { ...board, rateId: "00000000-0000-4000-8000-000000000009", revision: 1, pencePerUnit: 800, markupBasisPoints: 5_000 };
+    const twelve = line({ unitRatePence: 1_200 });
+    expect(quoteMaterialCosts([twelve], [b], [a, b])[0]).toEqual(expect.objectContaining({ status: "unknown", reason: "cost_ambiguous" }));
+    // A retired rate that doesn't fit the line, or sold at another price, could not have filled it.
+    const other = { ...a, name: "Oak door", unit: "each" };
+    expect(quoteMaterialCosts([twelve], [b], [other, b])[0]).toEqual(expect.objectContaining({ status: "costed", costPencePerUnit: 800 }));
+  });
+
   it("keeps each line's own answer, in order", () => {
     const costs = quoteMaterialCosts([line(), line({ quoteLineId: "10000000-0000-4000-8000-000000000002", unitRatePence: 1 })], [board]);
     expect(costs.map(cost => cost.status)).toEqual(["costed", "unknown"]);

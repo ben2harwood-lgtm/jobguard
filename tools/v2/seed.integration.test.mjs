@@ -13303,6 +13303,23 @@ test("Q130 review: a line filled before the book moved its cost but kept its sel
   assert.equal(seeded.totalCostPence, "2700", "neither 12 x 10.99 nor 12 x 12.64");
 });
 
+test("Q130 review: a line filled from a rate since retired and replaced by another at the same sell price is never costed", async () => {
+  const { draftJob, sessionId, cookies, app, quoted, save, skirting, names } = await q130Job();
+  // The skirting was filled at 10.99 + 15% (12.64). That rate is retired and a new one sells at 12.64 from 12.64 + 0%;
+  // the quote is saved again without touching the line: the accepted 12.64 can't say which cost it came from.
+  await app.priceBook.record(q130Material(names.skirting, "Carpentry", "length", 1099, 1500,
+    { rateId: skirting.rateId, expectedRevision: 1, retired: true }));
+  await app.priceBook.record(q130Material(names.skirting, "Carpentry", "length", 1264, 0));
+  const { revisions } = await app.quote.get(draftJob);
+  const current = revisions.at(-1);
+  await save(current.revision, current.lines.map(line => ({ ...line, id: randomUUID() })));
+  await q130Accept(draftJob, app, cookies, sessionId);
+  const seeded = await json(await request(q130Path(draftJob), { cookies, body: q130Seed() }));
+  assert.deepEqual(seeded.unknown.map(line => [line.scopeItemId, line.reason]), [[quoted[0].scopeItemId, "cost_ambiguous"],
+    [quoted[1].scopeItemId, "not_material"], [quoted[2].scopeItemId, "no_single_rate"]]);
+  assert.equal(seeded.totalCostPence, "2700", "neither 12 x 10.99 nor 12 x 12.64");
+});
+
 test("Q130: a re-accepted quote seeds its own revision; only the current accepted revision's cost counts", async () => {
   const { draftJob, sessionId, cookies, app, quoted, save } = await q130Job();
   const first = await q130Accept(draftJob, app, cookies, sessionId);

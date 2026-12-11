@@ -26,9 +26,9 @@ export type QuoteMaterialCost =
  * sell price is the accepted price to the penny. Anything else is "unknown": never a guessed cost.
  *
  * The line doesn't record which revision of the rate filled it, and it may have been filled before a later book change
- * that kept the sell price but moved the cost (£10 + 20% and £8 + 50% both sell at £12). So `history` holds every
- * revision of the book up to the save; if any revision of the same rate sold at the accepted price with a different
- * cost, the line is "cost_ambiguous", never the latest cost.
+ * that kept the sell price but moved the cost (£10 + 20% and £8 + 50% both sell at £12), or a rate retired and replaced
+ * by another at the same sell price. So `history` holds every revision of the book up to the save; if any revision of
+ * any rate that fits the line sold at the accepted price from a different cost, the line is "cost_ambiguous".
  */
 export function quoteMaterialCosts(lines: readonly AcceptedBookLine[], bookAsOf: readonly PriceBookRate[],
   history: readonly PriceBookRate[] = bookAsOf): QuoteMaterialCost[] {
@@ -46,8 +46,13 @@ export function quoteMaterialCosts(lines: readonly AcceptedBookLine[], bookAsOf:
     const sell = answer.unitPricePence;
     if (sell !== line.unitRatePence) return { status: "unknown", quoteLineId, scopeItemId, reason: "price_differs" };
     if (line.quantity === null) return { status: "unknown", quoteLineId, scopeItemId, reason: "no_quantity" };
-    if (revisions.some(earlier => earlier.rateId === rate.rateId && sellPencePerUnit(earlier) === sell
-      && earlier.pencePerUnit !== rate.pencePerUnit)) return { status: "unknown", quoteLineId, scopeItemId, reason: "cost_ambiguous" };
+    // Any revision of any rate (this one, or one since retired or replaced) that would have filled this line on its own
+    // at the accepted price, from another cost or as something other than a material, makes the cost unknown.
+    const input = { description: line.description, unit: line.unit, trade: line.trade, unitPricePence: null, quantity: line.quantity };
+    if (revisions.some(earlier => (earlier.pencePerUnit !== rate.pencePerUnit || earlier.kind !== "material")
+      && sellPencePerUnit(earlier) === sell && priceFromBook([input], [earlier])[0]!.source === "price_book")) {
+      return { status: "unknown", quoteLineId, scopeItemId, reason: "cost_ambiguous" };
+    }
     const costPence = String(calculateNetLine(parseQuantity(line.quantity), money(rate.pencePerUnit)).pence);
     return { status: "costed", quoteLineId, scopeItemId, rateId: rate.rateId, rateRevision: rate.revision, name: rate.name,
       costPencePerUnit: rate.pencePerUnit, sellPencePerUnit: sell, quantity: line.quantity, unit: line.unit, costPence };
