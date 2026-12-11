@@ -12,17 +12,25 @@ export type OptionPriceHold = { priceStart: number; priceEnd: number; pence: num
 // The other option is often a bare number ("thirty pounds or forty with the bracket kit", "or one ninety weekend",
 // "the cheaper one at two seventy"), which isn't read as an amount: an offering "or" with a number after it, or a
 // money-like number ("at …", "for …", "£…") then "or" before this price, still makes it an option.
-const numberish = "(?:£\\s?\\d|\\d|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\\b)";
+const numberish = "(?:£\\s?\\d|\\d|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\\b)";
 const offeringOr = "(?<!\\bgive\\s)\\bor\\b(?!\\s+(?:so|thereabouts|more|less|under|over|near\\s+enough|rather|should\\s+i\\s+say|make\\s+that|i\\s+mean|even|anything|something|was\\s+it|is\\s+it|take)\\b)";
 // The "or" must belong to this price: no other number comes between them ("£260, the hall either full skim at £190 or
 // just patch at £75" leaves the £260 alone).
-const plainUntilOr = "(?:(?!\\bor\\b|£|\\d|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\\b)[^.!?]){0,100}?";
+const plainUntilOr = "(?:(?!\\bor\\b|£|\\d|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\\b)[^.!?]){0,100}?";
 const optionGap = new RegExp(`^${plainUntilOr}(?:${offeringOr}|\\b(?:might|may|could)\\s+(?:go\\s+for|want|have|pick|choose|prefer)\\b|\\b(?:cheaper|dearer|pricier)\\s+(?:one|option)\\b)[^.!?]*$`, "iu");
 const optionAfter = new RegExp(`^${plainUntilOr}(?:${offeringOr}|\\b(?:cheaper|dearer|pricier)\\s+(?:one|option)\\b)[^.!?]{0,60}?${numberish}`, "iu");
 const optionBefore = new RegExp(`(?:£|\\b(?:at|for|is)\\s+)${numberish}[^.!?]{0,80}?${offeringOr}${plainUntilOr.replace("\\bor\\b|", "")}$`, "iu");
 
 // A sentence that names the options and leaves the choice open: "Either gas hob or induction, they'll pick."
 const choiceOpen = /\beither\b[^.!?]{1,120}?\bor\b[^.!?]{0,160}?\b(?:(?:they|she|he|you|customer)['’]?(?:ll|s|re|\s+will|\s+is|\s+are|\s+has|\s+have)?\s+(?:pick|choose|decide|say|tell|let\s+me\s+know|ring|picking|choosing|deciding)|haven['’]?t\s+(?:said|decided|chosen)|(?:their|her|his|your)\s+(?:call|choice)|up\s+to\s+(?:them|her|him|you))/iu;
+
+// The option words of "either X or Y": the content words of X and Y, never filler ("the", "they'll", "pick").
+const notOptionWord = /^(?:the|and|one|new|with|for|they|she|his|her|you|customer|pick|choose|decide|say|tell|let|know|ring|picking|choosing|deciding|haven|said|decided|chosen|their|call|choice|them|him|will|ll|either|just|full|fit|fitted|fitting|supply|install|installed|going|might|want|wants)$/u;
+function optionWords(choice: string): Set<string> {
+  const options = /\beither\b([^.!?]{1,120}?)\bor\b([^.!?,;]{0,80})/iu.exec(choice);
+  if (!options) return new Set();
+  return new Set(`${options[1]} ${options[2]}`.toLowerCase().match(/\p{L}{3,}/gu)?.filter(word => !notOptionWord.test(word)) ?? []);
+}
 
 // A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
 const fitQuestion = (said: string, rest: string) => {
@@ -54,16 +62,29 @@ export function optionPriceHolds(text: string, readAmounts: (value: string) => A
     if (sentenceOf(next.index) !== sentence || next.index - end > 140) return;
     if (optionGap.test(text.slice(end, next.index))) { hold(index); hold(index + 1); }
   });
-  // The options named in the sentence before, priced in the next one: hold that next sentence's prices.
+  // The options named in one sentence ("Either gas hob or induction, they'll pick."), priced in the next few: hold each later
+  // price whose own clause names one of the options ("Fit a gas hob for £110." "Fit an induction hob for £175.").
+  // #1355 desktop review: prices said in separate sentences or on new lines count; a price that names neither option
+  // ("Either black or white, they'll pick. Paint the door for £60, fit a lock for £40.") is not an option's price.
   for (const choice of text.matchAll(new RegExp(choiceOpen.source, "giu"))) {
     const sentence = sentenceOf(choice.index);
     const start = sentence < stops.length ? stops[sentence]! : text.length;
-    // Options priced in their own sentence (even as bare numbers) are not the next sentence's prices.
+    // Options priced in their own sentence (even as bare numbers) are not the next sentences' prices.
     const inChoice = found.some(amount => sentenceOf(amount.index) === sentence)
       || new RegExp(numberish, "iu").test(text.slice(choice.index, start));
     if (inChoice) continue;
-    const following = found.map((amount, index) => ({ amount, index })).filter(({ amount }) => amount.index > start && sentenceOf(amount.index) === sentence + 1);
-    if (following.length === 2) following.forEach(({ index }) => hold(index));
+    const named = optionWords(choice[0]);
+    if (!named.size) continue;
+    // Only the amounts in the next 400 characters and three sentences (found by binary search, so many choices stay fast).
+    let index = 0, high = found.length;
+    while (index < high) { const middle = (index + high) >> 1; if (found[middle]!.index <= start) index = middle + 1; else high = middle; }
+    for (; index < found.length; index += 1) {
+      const amount = found[index]!, at = sentenceOf(amount.index);
+      if (at > sentence + 3 || amount.index - start > 400) break;
+      const previous = found[index - 1];
+      const clauseStart = Math.max(at ? stops[at - 1]! + 1 : 0, previous && previous.index > start ? previous.index + previous.text.length : 0);
+      if ((text.slice(clauseStart, amount.index).toLowerCase().match(/\p{L}{3,}/gu) ?? []).some(word => named.has(word))) hold(index);
+    }
   }
   return [...held].sort((a, b) => a - b).map(index => {
     const amount = found[index]!, end = amount.index + amount.text.length;
