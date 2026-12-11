@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { MaterialCostView } from "@jobguard/api/workspace";
-import { Note } from "../../../designed-ui";
+import { Note, onJobRefresh } from "../../../designed-ui";
 
 /** Whole pence to "£1,234.56". Display only: the amounts come checked as GBP Money v1 from the server. */
 export function pounds(pence: number): string {
@@ -34,15 +34,25 @@ export function MaterialCosts({ jobId, onSeeded }: { jobId: string; onSeeded: ()
   // A retry after a lost reply sends the same command, so the seed is made once.
   const pending = useRef<string | null>(null);
   useEffect(() => {
-    let current = true;
-    fetch(path, { cache: "no-store" }).then(async response => {
-      if (!current) return;
-      if (response.status === 401 || response.status === 403 || response.status === 404) { setLoad({ status: "hidden" }); return; }
-      if (!response.ok) { setLoad({ status: "failed" }); return; }
-      setLoad({ status: "ready", view: await response.json() as MaterialCostView });
-    }).catch(() => { if (current) setLoad({ status: "failed" }); });
-    return () => { current = false; };
-  }, [path]);
+    // Codex round 3 P1: the Work page keeps this card mounted while the quote is accepted, cancelled or accepted again,
+    // so it reads again on every job change and tab return. Only the newest read is shown, so a late answer for an
+    // older state can't bring back a cancelled quote's costs.
+    let current = true, generation = 0;
+    const read = () => {
+      const mine = ++generation;
+      const live = () => current && mine === generation;
+      fetch(path, { cache: "no-store" }).then(async response => {
+        if (!live()) return;
+        if (response.status === 401 || response.status === 403 || response.status === 404) { setLoad({ status: "hidden" }); return; }
+        if (!response.ok) { setLoad({ status: "failed" }); return; }
+        const view = await response.json() as MaterialCostView;
+        if (live()) setLoad({ status: "ready", view });
+      }).catch(() => { if (live()) setLoad({ status: "failed" }); });
+    };
+    read();
+    const stop = onJobRefresh([jobId], read);
+    return () => { current = false; stop(); };
+  }, [path, jobId]);
 
   async function seed() {
     if (busy) return;
@@ -85,8 +95,14 @@ export function MaterialCostsPanel({ view, busy, problem, onSeed }: { view: Mate
       <p>What these materials cost you, from your price book when the quote was made. Only you see this.</p>
       {view.costs.length ? <ul>{view.costs.map(cost => <li key={cost.quoteLineId}>
         {cost.name} · {cost.quantity}{cost.unit ? ` ${cost.unit}` : ""} at {pounds(cost.costPerUnit.pence)} = {pounds(cost.cost.pence)}
-      </li>)}</ul> : <p>No line on the accepted quote came from a material in your price book.</p>}
-      <p><strong>Total cost: {pounds(view.totalCost.pence)}</strong> (ex-VAT)</p>
+      </li>)}</ul> : view.unknown.every(line => line.reason === "not_material")
+        ? <p>No line on the accepted quote came from a material in your price book.</p>
+        : <p>No material's cost could be told from your price book.</p>}
+      {/* Codex round 3 P2: a total is only a total when every material's cost is known (labour lines don't count);
+        otherwise it says what it is. */}
+      {view.unknown.every(line => line.reason === "not_material") ? <p><strong>Total cost: {pounds(view.totalCost.pence)}</strong> (ex-VAT)</p>
+        : view.costs.length === 0 ? <p><strong>Total cost: unknown</strong></p>
+        : <p><strong>Known costs so far: {pounds(view.totalCost.pence)}</strong> (ex-VAT, not counting the lines below)</p>}
       {view.unknown.length > 0 && <Note tone="warning">Not counted, because the cost can't be told:
         <ul>{view.unknown.map(line => <li key={line.quoteLineId}>{line.description}: {reasons[line.reason] ?? "cost unknown"}</li>)}</ul></Note>}
     </>}

@@ -37,6 +37,17 @@ describe("Q130 materials from the accepted quote", () => {
     expect(html).not.toContain("Add materials from the accepted quote");
     expect(html).not.toContain("£12.64");
   });
+  it("Codex round 3: a material whose cost can't be told makes the total unknown, or a known-costs subtotal, never £0.00", () => {
+    const ambiguous = { quoteLineId: id(11), scopeItemId: id(12), description: "Floor tiles", reason: "cost_ambiguous" as const };
+    const none = render({ ...base, seeded: true, unknown: [ambiguous] });
+    expect(none).toContain("Total cost: unknown");
+    expect(none).not.toContain("£0.00");
+    expect(none).not.toContain("No line on the accepted quote came from a material");
+    const part = render({ ...seeded, unknown: [...seeded.unknown, ambiguous] });
+    expect(part).toContain("Known costs so far: £158.88");
+    expect(part).not.toContain("Total cost: £158.88");
+    expect(part).toContain("Floor tiles: more than one cost in your book could have given this price");
+  });
   it("formats pounds from whole pence exactly", () => {
     expect([pounds(0), pounds(5), pounds(123456789), pounds(-1050)]).toEqual(["£0.00", "£0.05", "£1,234,567.89", "-£10.50"]);
   });

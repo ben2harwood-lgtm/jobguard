@@ -13572,8 +13572,11 @@ test("Q130 round 3: a cost row must name one quote line by its whole identity; a
     [row.tenant_id, draftJob]);
   await assert.rejects(insert({ quote_line_id: foreign.id }), { code: "23503" });
   // The same revision's line for another scope item.
-  const { rows: [other] } = await admin.query(`SELECT id FROM app.quote_line WHERE (tenant_id, job_id, quote_revision_id) = ($1, $2, $3)
-    AND scope_item_id <> $4 LIMIT 1`, [row.tenant_id, draftJob, row.quote_revision_id, row.scope_item_id]);
+  // Codex round 3 P3: a line with no cost row of its own, so the foreign key is the only thing that can refuse it.
+  const { rows: [other] } = await admin.query(`SELECT id FROM app.quote_line l WHERE (tenant_id, job_id, quote_revision_id) = ($1, $2, $3)
+    AND scope_item_id <> $4 AND NOT EXISTS (SELECT FROM app.v2_material_cost c WHERE (c.tenant_id, c.job_id, c.quote_line_id) = (l.tenant_id, l.job_id, l.id))
+    ORDER BY id LIMIT 1`, [row.tenant_id, draftJob, row.quote_revision_id, row.scope_item_id]);
+  assert.ok(other, "an uncosted line for another scope item");
   await assert.rejects(insert({ quote_line_id: other.id }), { code: "23503" });
   // Another revision of the same job (a draft made after acceptance) with the same scope item.
   const { rows: [revision] } = await admin.query(`SELECT id FROM app.quote_revision WHERE (tenant_id, job_id) = ($1, $2) AND id <> $3 LIMIT 1`,
