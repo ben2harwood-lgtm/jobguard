@@ -49,6 +49,38 @@ describe("XM-2 a total over priced work is asked, never saved as its own row", (
     expect(got.asked, text).toHaveLength(0);
   });
 
+  it.each([
+    // Pre-review P2: weaker words ("whole X", "together", "in all", "all told") after other work are one more piece of
+    // work unless the earlier rows add up to the figure, or the "whole" names something already priced.
+    ["Fix tap sixty pounds. Whole bathroom refit two thousand pounds.", 200000],
+    ["Tap sixty pounds. Then the whole kitchen ceiling, two hundred and forty pounds.", 24000],
+    ["Fix the tap £60. Whole kitchen £8,000.", 800000],
+    ["Gutters eighty pounds. Fascias in all, three hundred pounds.", 30000],
+    ["Kitchen ceiling £200. Hall and stairs together £550.", 55000],
+    ["Boiler service £90. Extractor fan supply and fit, together £150.", 15000],
+    ["Bathroom tiles £400. Tiling in all, £800.", 80000],
+    ["Socket swap £45. Rewire, all told, £3,200.", 320000],
+  ])("keeps a single piece of work said with weaker words: %s", async (text, price) => {
+    const got = await prices(text);
+    expect(got.reader, text).toContain(price);
+    expect(got.asked, text).toHaveLength(0);
+  });
+
+  it.each([
+    // "together" summing the two rooms priced just before it, and "whole" naming the room already priced.
+    ["Hall £250. Stairs £300. Hall and stairs together £550.", 55000],
+    ["Bathroom: tray £220, mixer £85. Whole bathroom £305.", 30500],
+  ])("asks when the weaker words add up the earlier rows: %s", async (text, total) => {
+    const got = await prices(text);
+    expect(got.capture, text).not.toContain(total);
+    expect(got.reader, text).not.toContain(total);
+  });
+
+  it("a cue said several pieces of work before the price belongs to that work", async () => {
+    const text = "Skirting £120 for the hall. All in for the landing ceiling with coving, new light fitting, lining paper, filler, £300.";
+    expect((await prices(text)).asked).toHaveLength(0);
+  });
+
   it("stays linear on a long run-on note full of cues", () => {
     const text = "skim the wall £40 both rooms together total all in comes to £80 ".repeat(700);
     const proposal = parseCaptureFixture(sourceId, text);
