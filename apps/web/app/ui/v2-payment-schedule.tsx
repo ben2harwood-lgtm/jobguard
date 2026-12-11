@@ -21,6 +21,18 @@ export function startingStages(depositBasisPoints: number | null): StageDraft[] 
   const deposit = { ...blank(0), value: percent(depositBasisPoints) };
   return depositBasisPoints === 10_000 ? [deposit] : [deposit, { ...blank(2), value: percent(10_000 - depositBasisPoints) }];
 }
+/**
+ * Q147, Codex #1376 P2: what the defaults lookup means for a new schedule. Someone with no defaults to read (not the
+ * owner, or signed out) starts from the usual stages; any other answer is a failed lookup the form says out loud,
+ * never a silent 30% deposit.
+ */
+export function defaultsOutcome(status: number, body: unknown): { depositBasisPoints: number | null } | "failed" {
+  if (status === 401 || status === 403 || status === 404) return { depositBasisPoints: null };
+  if (status !== 200 || !body || typeof body !== "object" || !("defaults" in body)) return "failed";
+  const { defaults } = body as { defaults: { depositBasisPoints?: number | null } | null };
+  return { depositBasisPoints: defaults?.depositBasisPoints ?? null };
+}
+export const DEFAULTS_FAILED_MESSAGE = "JobGuard couldn't read your default deposit, so these are the usual stages (30% deposit). Check them before you save.";
 /** A date stage's amount is fixed when the stage becomes due (the first read on or after the date), not when it is invoiced. */
 export function DateStageLine({ label, amount, date }: { label: string; amount: string; date: string }) {
   return <span>{label} — £{amount} ex-VAT · due from {date}; amount fixed once it is due</span>;
@@ -46,18 +58,24 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   const pending = useRef<{ fingerprint: string; commandId: string } | null>(null);
   const formRevision = useRef<string | null>(null);
   // Q147: the firm's default deposit, once, for the owner only (anyone else gets no defaults and the usual stages).
+  // Save waits for the answer (at most 5 seconds), and a failed lookup is said, not hidden (Codex #1376 P2).
   const start = useRef(startingStages(null)), touched = useRef(false);
+  const [defaults, setDefaults] = useState<"loading" | "ready" | "failed">("loading");
   const path = `/api/jobs/${jobId}/payment-schedule`;
   useEffect(() => {
     let active = true;
-    void fetch("/api/v2-backend/firm/defaults", { cache: "no-store" }).then(async response => {
-      if (!active || !response.ok) return;
-      const { defaults } = await response.json() as { defaults: { depositBasisPoints: number | null } | null };
-      if (!active || !defaults || defaults.depositBasisPoints === null) return;
-      start.current = startingStages(defaults.depositBasisPoints);
-      if (!touched.current) setStages(start.current);
-    }).catch(() => undefined);
-    return () => { active = false; };
+    const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 5_000);
+    void fetch("/api/v2-backend/firm/defaults", { cache: "no-store", signal: abort.signal }).then(async response => {
+      const outcome = defaultsOutcome(response.status, await response.json().catch(() => null));
+      if (!active) return;
+      if (outcome === "failed") { setDefaults("failed"); return; }
+      if (outcome.depositBasisPoints !== null) {
+        start.current = startingStages(outcome.depositBasisPoints);
+        if (!touched.current) setStages(start.current);
+      }
+      setDefaults("ready");
+    }).catch(() => { if (active) setDefaults("failed"); }).finally(() => clearTimeout(timer));
+    return () => { active = false; clearTimeout(timer); abort.abort(); };
   }, []);
   useEffect(() => {
     let active = true;
@@ -184,7 +202,8 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
       </fieldset>)}
       <button type="button" disabled={stages.length >= 20 || busy} onClick={() => { touched.current = true; setStages(current => [...current, blank(current.length)]); }}>Add stage</button>{" "}
       <button type="button" disabled={stages.length <= 1 || busy} onClick={() => { touched.current = true; setStages(current => current.slice(0, -1)); }}>Remove last stage</button>{" "}
-      <button type="submit" disabled={busy}>{busy ? "Saving…" : "Set payment schedule"}</button>
+      {defaults === "failed" && <p role="status">{DEFAULTS_FAILED_MESSAGE}</p>}
+      <button type="submit" disabled={busy || defaults === "loading"}>{busy ? "Saving…" : defaults === "loading" ? "Loading your defaults…" : "Set payment schedule"}</button>
     </form>}
   </section>;
 }

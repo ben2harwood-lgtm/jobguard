@@ -6,7 +6,13 @@ app.v2_firm_default: immutable revisions of one firm's defaults (markup for a ne
 price-book material, 0 to 500%; an optional deposit on acceptance, 0.01% to 100%;
 optional days-to-pay, 0 to 365), FORCE RLS keyed by the bound firm plus the
 restrictive v2_practice_firm lock, migration ownership, runtime SELECT/INSERT only.
-No routine, no role, no change to any other table.
+No role and no change to any other table. One routine is redefined:
+app.v2_audit_event_firm (2106's audit-event firm resolver, as 2184 left it) gains a
+'firm_default' arm, so a firm's "defaults recorded" audit event resolves to that firm
+through its own defaults rows, even when the firm has no firm_profile row (Codex
+round 1 on #1376). Every other arm is 2184's text unchanged. That part needs a
+superuser (the bootstrap's administrator pass) and must run after 2184; rerunning
+2106 or 2184 alone takes the arm back out until 2258 runs again.
 
 Defaults only pre-fill forms the builder saves (a new material's markup, a new
 payment schedule's deposit). Nothing reads them to change an issued invoice, a saved
@@ -16,4 +22,5 @@ Builder-only: the route reads and writes it only for the firm's owner
 (app.v2_work_plan_editor). Actor ids are the person's real membership.
 
 Expand-only. Restart bootstrap is safe. Forward fix preferred; to roll back,
-disable the defaults route and keep the rows.
+disable the defaults route and keep the rows. Rerunning 2184 restores the old
+resolver; firm_default events are then hidden from every firm, never shown to another.

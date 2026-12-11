@@ -51,4 +51,38 @@ BEGIN
   GRANT SELECT, INSERT ON app.v2_firm_default TO jobguard_runtime;
 END
 $v2$;
+-- Codex round 1 on #1376: the "defaults recorded" audit event named the firm_profile row, which a firm that never
+-- saved a profile doesn't have, so 2106 hid the event from its own firm. It now names the firm's defaults
+-- ('firm_default', ref = the firm key), resolved to the firm only when that firm has a defaults row. This is 2184's
+-- resolver with one WHEN added; the other branches are unchanged. The bootstrap runs this after 2184, as superuser
+-- (2106 created the function as the administrator).
+DO $v2$
+BEGIN
+  IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
+    SELECT FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'
+  ) OR to_regprocedure('app.v2_audit_event_firm(uuid, text, text)') IS NULL
+    OR NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    RETURN;
+  END IF;
+  CREATE OR REPLACE FUNCTION app.v2_audit_event_firm(t uuid, st text, sr text)
+  RETURNS text
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ BEGIN
+    -- plpgsql, so the body is read at the first call: audit_export.v2_firm_key is added further down.
+    RETURN CASE st
+      WHEN 'firm_profile' THEN (SELECT x.company_key FROM app.firm_profile x WHERE x.tenant_id = t AND x.company_key = sr)
+      WHEN 'crew_contact' THEN (SELECT min(x.firm_key) FROM app.v2_crew_contact x WHERE x.tenant_id = t AND x.crew_id::text = sr)
+      WHEN 'price_book_rate' THEN (SELECT min(x.firm_key) FROM app.v2_price_book_rate x WHERE x.tenant_id = t AND x.rate_id::text = sr)
+      WHEN 'audit-export' THEN (SELECT x.v2_firm_key FROM app.audit_export x WHERE x.tenant_id = t AND x.id::text = sr)
+      WHEN 'inbound_mail' THEN coalesce(
+        (SELECT x.firm_key FROM app.v2_inbound_item x WHERE x.tenant_id = t AND x.id::text = sr),
+        -- A command id is the client's and unique only per firm, so it resolves only when one firm used it.
+        (SELECT CASE WHEN count(DISTINCT x.firm_key) = 1 THEN min(x.firm_key) END
+          FROM app.v2_inbound_command x WHERE x.tenant_id = t AND x.command_id::text = sr))
+      WHEN 'firm_default' THEN (SELECT min(x.firm_key) FROM app.v2_firm_default x WHERE x.tenant_id = t AND x.firm_key = sr)
+    END;
+  END $fn$;
+  REVOKE ALL ON FUNCTION app.v2_audit_event_firm(uuid, text, text) FROM PUBLIC;
+END
+$v2$;
 COMMIT;

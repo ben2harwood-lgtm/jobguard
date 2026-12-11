@@ -96,7 +96,7 @@ export class FirmDefaultRepository {
   private async audit(database: TenantTransaction, actor: string, commandId: string, revision: number) {
     const firmKey = (await database.$client.query<{ key: string }>("SELECT app.current_firm_profile_key() AS key")).rows[0]!.key;
     return appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
-      eventType: "v2.firm_default.recorded", subjectType: "firm_profile", subjectRef: firmKey,
+      eventType: "v2.firm_default.recorded", subjectType: "firm_default", subjectRef: firmKey,
       payload: {
         references: { commandId, revision: String(revision) },
         classifications: { action: "financial", environment: "operational" },

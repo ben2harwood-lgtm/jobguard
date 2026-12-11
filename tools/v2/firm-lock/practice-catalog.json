@@ -110,7 +110,8 @@
     "firm": {
       "audit-export": "audit_export.v2_firm_key (a refusal names only the tenant)",
       "crew_contact": "v2_crew_contact.firm_key",
-      "firm_profile": "the profile's own company_key",
+      "firm_default": "v2_firm_default.firm_key, when that firm has defaults (2258)",
+    "firm_profile": "the profile's own company_key",
       "inbound_mail": "v2_inbound_item.firm_key, or v2_inbound_command.firm_key for the address command (2184)",
       "price_book_rate": "v2_price_book_rate.firm_key"
     },

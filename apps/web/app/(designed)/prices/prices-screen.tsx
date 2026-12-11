@@ -7,7 +7,7 @@ import { PRICE_BOOK_MAX_PENCE } from "@jobguard/core";
 import { attemptFor, blankDraft, commandFor, draftOf, explain, fitRule, kindLabel, loadProblemText, priceText, problems, problemText, reconcile, saveProblemText,
   percentText, toPence, trades, unconfirmed, type Attempt, type Draft, type Rate } from "./prices-form";
 import { ImportPrices, importProblemText, type importCommand } from "./prices-import";
-import { FirmDefaultsPanel, type FirmDefaults } from "./firm-defaults";
+import { FirmDefaultsPanel, type DefaultsLookup } from "./firm-defaults";
 
 const tap = { minWidth: 44, minHeight: 44 } as const;
 const API = "/api/v2-backend/price-book";
@@ -48,10 +48,18 @@ function Action({ children, onClick, primary = false, disabled = false, label }:
 function Status({ children }: { children: ReactNode }) { return <div role="status"><Note>{children}</Note></div>; }
 function Alert({ children }: { children: ReactNode }) { return <div role="alert"><Note tone="warning">{children}</Note></div>; }
 
-function RateForm({ draft, setDraft, busy, failed, onKeep, onCancel, conflict, newMarkup = "0" }: { draft: Draft; setDraft: (d: Draft) => void; busy: boolean; failed: string; onKeep: () => void; onCancel: () => void; conflict?: ReactNode; newMarkup?: string }) {
+function RateForm({ draft, setDraft, busy, failed, onKeep, onCancel, conflict, newMarkup = "0" }: { draft: Draft; setDraft: (d: Draft) => void; busy: boolean; failed: string; onKeep: () => void; onCancel: () => void; conflict?: ReactNode; newMarkup?: string | null }) {
   const [tried, setTried] = useState(false);
   const issues = problems(draft);
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
+  // Q147: a new material picked before the firm's default markup answered takes it when it arrives, unless the builder
+  // has typed a markup of their own.
+  const typedMarkup = useRef(false);
+  useEffect(() => {
+    if (newMarkup !== null && !draft.rateId && draft.kind === "material" && draft.markup === "0" && !typedMarkup.current && newMarkup !== "0") {
+      setDraft({ ...draft, markup: newMarkup });
+    }
+  }, [newMarkup]); // eslint-disable-line react-hooks/exhaustive-deps
   return <Card title={draft.rateId ? `Change “${draft.name || "this price"}”` : "Add a price"} sub={draft.rateId ? "Quotes already sent do not change." : "Try it in the checker once it is saved."}>
     <form className="card-body form" data-testid="rate-form" onSubmit={event => { event.preventDefault(); setTried(true); if (!issues.length) onKeep(); }}>
       <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
@@ -59,7 +67,7 @@ function RateForm({ draft, setDraft, busy, failed, onKeep, onCancel, conflict, n
           {(["item", "labour", "material"] as const).map(kind => <label key={kind} style={{ ...tap, display: "flex", flexDirection: "row", alignItems: "center", gap: 10, textAlign: "left" }}>
             <input type="radio" name="kind" style={{ width: 24, height: 24, flex: "0 0 24px", margin: 0 }} checked={draft.kind === kind}
               onChange={() => set({ kind, unit: kind === "labour" ? "day" : ["day", "hour"].includes(draft.unit) ? "each" : draft.unit, // Q147: a new price that becomes a material starts at the firm's default markup; a saved one keeps its own.
-              markup: kind === "material" ? (!draft.rateId && draft.markup === "0" ? newMarkup : draft.markup) : "0" })}/>
+              markup: kind === "material" ? (!draft.rateId && draft.markup === "0" ? newMarkup ?? "0" : draft.markup) : "0" })}/>
             <span><strong>{kindLabel[kind]}</strong><small>{kind === "item" ? " · a fitted price per unit" : kind === "labour" ? " · a day or hour rate for a trade" : " · your cost plus a markup"}</small></span></label>)}
         </fieldset>
         <label>Trade<select style={tap} value={draft.trade} onChange={e => set({ trade: e.target.value as PriceBookTrade })}>{trades.map(t => <option key={t}>{t}</option>)}</select></label>
@@ -69,7 +77,8 @@ function RateForm({ draft, setDraft, busy, failed, onKeep, onCancel, conflict, n
           ? <label>Priced by<select style={tap} value={draft.unit} onChange={e => set({ unit: e.target.value })}><option value="day">Day</option><option value="hour">Hour</option></select></label>
           : <label>Priced by<input style={tap} value={draft.unit} maxLength={40} placeholder="each, m2, m, bag" onChange={e => set({ unit: e.target.value })}/></label>}
         <label>{draft.kind === "material" ? "Your cost (£)" : "Price (£)"}<input style={tap} inputMode="decimal" value={draft.price} onChange={e => set({ price: e.target.value })}/></label>
-        {draft.kind === "material" && <label>Markup (%)<input style={tap} inputMode="decimal" value={draft.markup} onChange={e => set({ markup: e.target.value })}/></label>}
+        {draft.kind === "material" && <label>Markup (%)<input style={tap} inputMode="decimal" value={draft.markup} onChange={e => { typedMarkup.current = true; set({ markup: e.target.value }); }}/></label>}
+        {draft.kind === "material" && !draft.rateId && newMarkup === null && <Note tone="warning">Your default markup hasn&apos;t loaded, so this new material doesn&apos;t start from it. Check the markup before you keep it.</Note>}
         <p className="helper">Net, before VAT.</p>
         {tried && issues.length > 0 && <Alert>{issues.map(i => <p key={i}>{i}</p>)}</Alert>}
         {failed && <Alert>{failed}</Alert>}
@@ -135,7 +144,7 @@ type Conflict = { latest: Rate | null };
  * Everything on this screen belongs to the session that first loaded it. A reload answered for another session (an
  * account switch in another tab) is never shown and never saved into: the screen goes stale and asks for a reload.
  */
-function Prices({ bind, onBookChanged, onStale, refresh, newMarkup = "0" }: { bind: string; onBookChanged: () => void; onStale: (why: Stale) => void; refresh: number; newMarkup?: string }) {
+function Prices({ bind, onBookChanged, onStale, refresh, newMarkup = "0" }: { bind: string; onBookChanged: () => void; onStale: (why: Stale) => void; refresh: number; newMarkup?: string | null }) {
   const [book, setBook] = useState<Book | null>(null), [loadFailed, setLoadFailed] = useState("");
   const [search, setSearch] = useState(""), [draft, setDraft] = useState<Draft | null>(null), [retiring, setRetiring] = useState<{ rateId: string; revision: number } | null>(null);
   const [done, setDone] = useState(""), [failed, setFailed] = useState(""), [busy, setBusy] = useState(false);
@@ -316,9 +325,11 @@ export function DesignedPrices() {
   const [book, setBook] = useState(0), [session, setSession] = useState<string | null>(null), [stale, setStale] = useState<Stale | null>(null);
   const [checking, setChecking] = useState<"pending" | "failed" | null>(null), [refresh, setRefresh] = useState(0);
   const changed = useCallback(() => setBook(n => n + 1), []);
-  // Q147: the firm's default markup, as the form types it, for a new material.
-  const [newMarkup, setNewMarkup] = useState("0");
-  const defaultsLoaded = useCallback((defaults: FirmDefaults | null) => setNewMarkup(defaults ? percentText(defaults.markupBasisPoints) : "0"), []);
+  // Q147: the firm's default markup, as the form types it, for a new material. null until the defaults answer, or when
+  // they couldn't be read: the form then says so instead of quietly starting at 0% (Codex #1376 P2).
+  const [newMarkup, setNewMarkup] = useState<string | null>(null);
+  const defaultsLoaded = useCallback((lookup: DefaultsLookup) => setNewMarkup(lookup === "failed" ? null
+    : lookup.defaults ? percentText(lookup.defaults.markupBasisPoints) : "0"), []);
   const goneStale = useCallback((why: Stale) => setStale(why), []);
   const asked = useRef(0), shown = useRef(checking);
   shown.current = checking;
@@ -388,7 +399,7 @@ export function DesignedPrices() {
           <Head kicker="More › Your prices" title="Your prices" text="Practice workspace: made-up firm, nothing is sent or charged."/>
           <div className="form" data-testid="prices-content">
             <Prices bind={session} onBookChanged={changed} onStale={goneStale} refresh={refresh} newMarkup={newMarkup}/><CheckLine book={book} session={session} onStale={goneStale}/>
-            <FirmDefaultsPanel onDefaults={defaultsLoaded}/>
+            <FirmDefaultsPanel bind={session} onDefaults={defaultsLoaded} onStale={goneStale}/>
           </div>
         </div>
       </Shell>}</Screen>

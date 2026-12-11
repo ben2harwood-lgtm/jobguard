@@ -49,10 +49,10 @@ const admin = new Pool({ connectionString: migrationUrl, max: 1 });
 const runtime = new Pool({ connectionString: settings.DATABASE_URL, max: 3 });
 const identity = createIdentityApplication({ ...settings, AUTH_CODE_SECRET: authSecret });
 
-async function request(path, { body, cookies, csrf } = {}) {
+async function request(path, { body, cookies, csrf, extraHeaders } = {}) {
   return fetch(origin + path, {
     headers: { origin, "content-type": "application/json", ...(cookies && { cookie: cookies }),
-      ...(csrf && { "x-csrf-token": csrf }) },
+      ...(csrf && { "x-csrf-token": csrf }), ...extraHeaders },
     ...(body && { method: "POST", body: JSON.stringify(body) }),
   });
 }
@@ -4889,6 +4889,8 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   // K6A's 2184 adds inbound_mail to 2106's audit firm resolver, so a rerun of 2106 alone takes it back out;
   // the bootstrap always runs 2184 after 2106. Rerun it here as the bootstrap would, and the resolver is unchanged.
   await admin.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
+  // Q147's 2258 adds firm_default to 2184's resolver; the bootstrap runs it after 2184, so rerun it here too.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2258_v2_firm_default.sql", import.meta.url), "utf8"));
   assert.equal(await firmResolver(), resolver);
   // Q74 B1's 2223 adds the terms-acceptance arm to 2106's v2_audit_event_hidden, so a rerun of 2106 alone takes it
   // back out (every firm then loses its own Final Check terms events); rerun it as the bootstrap would.
@@ -10330,7 +10332,8 @@ test("Q98 V2-FL-CATALOG: no practice firm reads another firm's firm-owned audit 
         AND coalesce(CASE e.subject_type WHEN 'firm_profile' THEN e.subject_ref
           WHEN 'crew_contact' THEN (SELECT min(x.firm_key) FROM app.v2_crew_contact x WHERE x.tenant_id = e.tenant_id AND x.crew_id::text = e.subject_ref)
           WHEN 'price_book_rate' THEN (SELECT min(x.firm_key) FROM app.v2_price_book_rate x WHERE x.tenant_id = e.tenant_id AND x.rate_id::text = e.subject_ref)
-          WHEN 'audit-export' THEN (SELECT x.v2_firm_key FROM app.audit_export x WHERE x.tenant_id = e.tenant_id AND x.id::text = e.subject_ref) END, '') <> $3`,
+          WHEN 'audit-export' THEN (SELECT x.v2_firm_key FROM app.audit_export x WHERE x.tenant_id = e.tenant_id AND x.id::text = e.subject_ref)
+          WHEN 'firm_default' THEN (SELECT min(x.firm_key) FROM app.v2_firm_default x WHERE x.tenant_id = e.tenant_id AND x.firm_key = e.subject_ref) END, '') <> $3`,
     [DEMO_TENANT_ID, Object.keys(subjects.firm), firm.key]);
     const leaked = firm.seen.filter(row => foreign.some(f => f.subject_type === row.subject_type && f.subject_ref === row.subject_ref));
     assert.deepEqual(leaked, [], `firm ${firm.key} reads no other firm's firm-owned events`);
@@ -13377,6 +13380,8 @@ test("Q104A quote to paid: typed quote, customer accepts by link, plan, live and
 
 // Q147 V2-DF-16 (2258): the firm's own defaults, pre-fill only, builder-only.
 const q147Path = "/api/v2-backend/firm/defaults";
+// The price book's session binding (shared.ts sessionBinding), which the defaults route also requires on a save.
+const q147Bind = sessionId => ({ "x-price-book-session": createHash("sha256").update(`jobguard-v2-price-book-binding:${sessionId}`).digest("base64url") });
 const q147Default = (expectedRevision, changes = {}) => ({ version: "v2-firm-default.v1", commandId: randomUUID(), expectedRevision,
   markupBasisPoints: 1500, depositBasisPoints: 2500, daysToPay: 14, ...changes });
 // The owner's session switched to another role and back, as the Q129/Q130 crew checks do.
@@ -13420,11 +13425,21 @@ test("Q147: the owner saves the firm's defaults as revisions; a replay, a stale 
   assert.ok(fingerprintBefore.v2_payment_schedule.n > 0 && fingerprintBefore.v2_price_book_rate.n > 0);
   const [beforeRows, beforeEvents] = [await rows(), await events()];
   const first = q147Default(head);
-  const posted = await request(q147Path, { cookies, csrf: csrfToken, body: first });
+  // Codex round 1 on #1376: a save with no session binding, or another session's, is refused and writes nothing.
+  const outsiderSession = (await signIn("second-builder")).sessionId;
+  for (const extraHeaders of [undefined, q147Bind(outsiderSession), { "x-price-book-session": "" }]) {
+    const refused = await request(q147Path, { cookies, csrf: csrfToken, body: first, extraHeaders });
+    assert.equal(refused.status, 409);
+    assert.equal((await refused.json()).code, "PRICE_BOOK_SESSION_CHANGED");
+  }
+  assert.deepEqual([await rows(), await events()], [beforeRows, beforeEvents], "a refused binding writes nothing");
+  const posted = await request(q147Path, { cookies, csrf: csrfToken, body: first, extraHeaders: q147Bind(sessionId) });
   assert.equal(posted.status, 201);
   const saved = (await json(posted, 201)).defaults;
   assert.deepEqual([saved.revision, saved.markupBasisPoints, saved.depositBasisPoints, saved.daysToPay], [head + 1, 1500, 2500, 14]);
-  assert.deepEqual((await json(await request(q147Path, { cookies }))).defaults, saved);
+  const read = await json(await request(q147Path, { cookies }));
+  assert.deepEqual(read.defaults, saved);
+  assert.equal(read.session, q147Bind(sessionId)["x-price-book-session"], "the read names the session it answered for");
   // The same command again replays; the same id with another figure, or a save from the old revision, is refused.
   assert.deepEqual(JSON.parse(JSON.stringify((await app.firmDefaults.record(first)).defaults)), saved, "replay");
   await assert.rejects(app.firmDefaults.record({ ...first, markupBasisPoints: 1501 }), { code: "FIRM_DEFAULT_COMMAND_CONFLICT" });
@@ -13433,7 +13448,7 @@ test("Q147: the owner saves the firm's defaults as revisions; a replay, a stale 
     { daysToPay: 1.5 }, { markupBasisPoints: -1 }, { vatNumber: "GB123456789" }]) {
     await assert.rejects(app.firmDefaults.record(q147Default(head + 1, bad)), { code: "FIRM_DEFAULT_INVALID" }, JSON.stringify(bad));
   }
-  assert.equal((await request(q147Path, { cookies, csrf: csrfToken, body: q147Default(head + 1, { daysToPay: -1 }) })).status, 400);
+  assert.equal((await request(q147Path, { cookies, csrf: csrfToken, body: q147Default(head + 1, { daysToPay: -1 }), extraHeaders: q147Bind(sessionId) })).status, 400);
   // No deposit and no days are allowed; the change is the next revision.
   const second = (await app.firmDefaults.record(q147Default(head + 1, { markupBasisPoints: 0, depositBasisPoints: null, daysToPay: null }))).defaults;
   assert.deepEqual([second.revision, second.markupBasisPoints, second.depositBasisPoints, second.daysToPay], [head + 2, 0, null, null]);
@@ -13480,6 +13495,28 @@ test("Q147: defaults stay with the builder; firm B, crew and customers read and 
       error => ["UNAUTHENTICATED", "FIRM_DEFAULT_EDITOR_REQUIRED", "FORBIDDEN"].includes(error.code));
   });
   assert.equal(await rows(), before, "nothing written by firm B, a customer or crew");
+  // Codex round 1 on #1376: each firm reads its own "defaults recorded" event, and only its own, with or without a firm
+  // profile row (the event names the firm's defaults, not its profile).
+  const outsiderHead = outsiderView.defaults?.revision ?? 0;
+  await theirs.record(q147Default(outsiderHead, { markupBasisPoints: 1234 }));
+  const firmB = (await admin.query("SELECT firm_key FROM app.v2_firm_default WHERE markup_basis_points = 1234 ORDER BY recorded_at DESC LIMIT 1")).rows[0].firm_key;
+  const { context: builderContext } = await authenticatePracticeSession(runtime, sessionId);
+  const seen = async context => (await withTenant(runtime, context, async ({ $client: client }) => client.query(`SELECT DISTINCT subject_ref AS ref
+    FROM app.audit_event WHERE event_type = 'v2.firm_default.recorded' AND subject_type = 'firm_default'`))).rows.map(row => row.ref);
+  assert.deepEqual(await seen(builderContext), [firmA], "firm A reads its own defaults events, not firm B's");
+  assert.deepEqual(await seen(outsiderContext), [firmB], "firm B reads its own defaults events, not firm A's");
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("DELETE FROM app.firm_profile WHERE tenant_id = $1 AND company_key = ANY ($2::text[])", [DEMO_TENANT_ID, [firmA, firmB]]);
+    const resolved = await client.query("SELECT app.v2_audit_event_firm($1, 'firm_default', $2) AS a, app.v2_audit_event_firm($1, 'firm_default', $3) AS b,"
+      + " app.v2_audit_event_firm($1, 'firm_default', 'practice:' || repeat('0', 64)) AS none", [DEMO_TENANT_ID, firmA, firmB]);
+    assert.deepEqual(resolved.rows[0], { a: firmA, b: firmB, none: null }, "a firm with no profile row still owns its defaults events");
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
 });
 
 test("Q147: 2258 is safe to run twice and the defaults table is firm-locked, owned and append-only", async () => {
