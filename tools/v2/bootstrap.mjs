@@ -155,7 +155,7 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2230_v2_crew_day_list.sql", import.meta.url), "utf8"));
   // V2-DF-12 keeping and deleting job data (2238): deed answer, saved-words erasure, firm-locked in the same migration.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2238_v2_data_keeping.sql", import.meta.url), "utf8"));
-  // H1 MM-03 (2265): the audit firm resolver reads its own tenant's crew, rate and inbound rows, after K6A (2184).
+  // H1 AU-01 (2265): the audit firm resolver reads its own firm's tenant's crew, rate and inbound rows, after K6A (2184).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2265_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);

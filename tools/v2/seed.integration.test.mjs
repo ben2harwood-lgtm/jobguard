@@ -37,7 +37,7 @@ import { ShadowDemoGuideRepository } from "../../packages/db/dist/index.js";
 import { customerLinkRoutines, expectedIssuerBody, expectedV2Body, issuerRoutine, mainDefinition, v2Definition } from "./test/main-routines.mjs";
 // V2-FL
 import { readdirSync } from "node:fs";
-import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lockProblems, pendingTables, practiceCatalogClasses, practiceCatalogProblems, runtimeReadable, unresolvedAuditEvents } from "./firm-lock/guard.mjs";
+import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lockProblems, pendingTables, practiceCatalogClasses, practiceCatalogProblems, runtimeReadable, runtimeUnresolvedAuditEvents, unresolvedAuditEvents } from "./firm-lock/guard.mjs";
 
 const { settings } = validateSettings({});
 const origin = settings.AUTH_ALLOWED_ORIGIN;
@@ -7638,14 +7638,15 @@ test("AUTH-1 2137: another firm can't read or write this job's proof command ide
   assert.deepEqual(await policies(), before);
 });
 
-test("H1 MM-03: 2265 gives the audit firm resolver read-only policies, bound to the tenant, and is safe to run twice", async () => {
+test("H1 AU-01: 2265 gives the audit firm resolver read-only policies, bound to the tenant and firm, and is safe to run twice", async () => {
   const policies = async () => (await admin.query(`SELECT polrelid::regclass::text AS relation, polcmd::text AS command,
       polroles::regrole[]::text AS roles, pg_get_expr(polqual, polrelid) AS qual, polwithcheck IS NULL AS no_check
     FROM pg_policy WHERE polname = 'v2_audit_firm_resolver' ORDER BY 1`)).rows;
   const before = await policies();
   assert.deepEqual(before.map(row => [row.relation, row.command, row.roles, row.no_check]),
     ["app.v2_crew_contact", "app.v2_inbound_command", "app.v2_inbound_item", "app.v2_price_book_rate"].map(relation => [relation, "r", "{jobguard_migration}", true]));
-  assert.ok(before.every(row => row.qual.includes("app.tenant_id")), "each is bound to the request's own tenant");
+  assert.ok(before.every(row => row.qual.includes("lp11_policy_tenant()") && row.qual.includes("current_firm_profile_key()")),
+    "each is bound to the request's own tenant and firm");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2265_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policies(), before);
 });
@@ -13449,6 +13450,32 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
     [DEMO_TENANT_ID, Object.keys(subjects.contractor)]);
   assert.deepEqual(contractor, [], "contractor-only subjects in the practice tenant");
   assert.deepEqual(await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture"), [], "practice audit events that resolve to no firm");
+  // H1 AU-01: and each firm's own runtime connection reads every event the rule gives it. The admin copy above reads
+  // every row, so it missed that 2106's resolver (a definer run as jobguard_migration) read none of the crew, rate or
+  // inbound mail rows, which hid those events from their own firm too. Checked for the suite's firms, which wrote them.
+  const runtimeFirms = [];
+  for (const sessionId of [firstSession?.sessionId, secondSession?.sessionId, (await signIn("builder")).sessionId, (await signIn("second-builder")).sessionId]) {
+    if (!sessionId) continue;
+    const { context } = await authenticatePracticeSession(runtime, sessionId);
+    const read = (sql, values) => withTenant(runtime, context, async db => (await db.$client.query(sql, values)).rows);
+    const [{ key }] = await read("SELECT app.current_firm_profile_key() AS key");
+    if (key && !runtimeFirms.some(firm => firm.key === key)) runtimeFirms.push({ key, read });
+  }
+  assert.ok(runtimeFirms.length >= 2, "two practice firms to read as");
+  const { rows: [{ owned }] } = await admin.query(`SELECT count(*)::int AS owned FROM app.audit_event
+    WHERE tenant_id = $1 AND (subject_type IN ('crew_contact', 'price_book_rate') OR event_type LIKE 'v2.inbound.%')`, [DEMO_TENANT_ID]);
+  assert.ok(owned > 0, "the run wrote crew, rate or inbound mail events, so the runtime check is not vacuous");
+  assert.deepEqual(await runtimeUnresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", runtimeFirms), [],
+    "firm-owned audit events their own firm can't read");
+  // The check can fail: without 2265's policy on the rate table (as on v2/main before it), a firm's own rate events
+  // are hidden from it. Test administrator fixture: drop the policy, then put it back by running 2265 again.
+  await admin.query("DROP POLICY v2_audit_firm_resolver ON app.v2_price_book_rate");
+  try {
+    assert.ok((await runtimeUnresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", runtimeFirms))
+      .some(problem => / price_book_rate v2\.price_book\.rate_recorded$/u.test(problem)), "a firm's own rate event it can't read");
+  } finally {
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2265_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
+  }
   // The check can fail: rates with no firm record, and decisions whose subject resolves to nothing.
   assert.ok((await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", async client => {
     await client.query("SET LOCAL session_replication_role = replica");
