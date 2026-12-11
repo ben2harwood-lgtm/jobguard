@@ -269,6 +269,7 @@ export * from "./v2-crew-contact-repository.js";
 // QW-4 snag list and the V2-G1 snag register.
 export * from "./snag-repository.js";
 export * from "./v2-snag-register-repository.js";
+export * from "./v2-crew-cost-rate-repository.js";
 // V2-Q92 price book.
 export * from "./v2-price-book-repository.js";
 // V2-K10: read-only builder budget.

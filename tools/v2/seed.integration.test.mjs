@@ -49,10 +49,10 @@ const admin = new Pool({ connectionString: migrationUrl, max: 1 });
 const runtime = new Pool({ connectionString: settings.DATABASE_URL, max: 3 });
 const identity = createIdentityApplication({ ...settings, AUTH_CODE_SECRET: authSecret });
 
-async function request(path, { body, cookies, csrf } = {}) {
+async function request(path, { body, cookies, csrf, extraHeaders } = {}) {
   return fetch(origin + path, {
     headers: { origin, "content-type": "application/json", ...(cookies && { cookie: cookies }),
-      ...(csrf && { "x-csrf-token": csrf }) },
+      ...(csrf && { "x-csrf-token": csrf }), ...extraHeaders },
     ...(body && { method: "POST", body: JSON.stringify(body) }),
   });
 }
@@ -12453,7 +12453,7 @@ test("G1 tables are forced, append only, firm-locked; person rows bind their own
 
 // V2-K10: read-only profit, leak pair and access boundaries. Reuse suite sign-in.
 async function k10PricedJob() {
-  const { draftJob, lines, save } = await draftForPlan();
+  const { draftJob, lines, save, read, edit } = await draftForPlan();
   const { sessionId, cookies } = await signIn("builder");
   const app = createWorkspaceApplication({ pool: runtime, sessionId });
   await save(1, lines.map((line, index) => ({ ...line, unitRatePence: index === 0 ? 1840000 : 0 })));
@@ -12494,7 +12494,7 @@ async function k10PricedJob() {
   await app.supplierDocuments.confirm(draftJob, { version: "supplier-fact-correction.v1", commandId: randomUUID(),
     documentId: costDocument, documentType: "invoice", quantity: "1", unitPricePence: 910000,
     netPence: 910000, expectedRevision: 0, disposition: "manual_transcription" });
-  return { draftJob, costDocument, app };
+  return { draftJob, costDocument, app, read, edit };
 }
 
 test("K10 exact stored figures, complete hidden-finding pair, no write on repeated reads, second firm refused", async () => {
@@ -13373,6 +13373,138 @@ test("Q104A quote to paid: typed quote, customer accepts by link, plan, live and
     assert.match(row.recipient, /@[a-z0-9.-]+\.invalid"?\]?$/u);
     assert.equal(row.amount_pence, null);
   }
+});
+
+// Q129 V2-DF-4 (2256; was 2204, then 2236): a builder-only cost day-rate per crew record, and the plan's expected labour in job profit.
+const q129Rate = (crewId, dayRatePence, expectedRevision = 0) => ({ version: "crew-cost-rate.v1", commandId: randomUUID(),
+  crewId, expectedRevision, dayRatePence });
+const q129RatesPath = "/api/v2-backend/crew/cost-rates";
+// The price book's session binding (shared.ts sessionBinding), which a day-rate save must also carry (Codex round 4).
+const q129Bind = sessionId => createHash("sha256").update(`jobguard-v2-price-book-binding:${sessionId}`).digest("base64url");
+async function q129PlannedJob() {
+  const priced = await k10PricedJob();
+  const { cookies, sessionId, csrfToken } = await signIn("builder");
+  const crew = crewApp(sessionId), rates = createWorkspaceApplication({ pool: runtime, sessionId }).crewCostRates;
+  const [ana, ben, cal] = [await crew.record(crewCommand({ displayName: "Ana Fictional Q129" })),
+    await crew.record(crewCommand({ displayName: "Ben Fictional Q129", phone: "07700900456" })),
+    await crew.record(crewCommand({ displayName: "Cal Fictional Q129", phone: "07700900789" }))];
+  const profit = async () => json(await request(`/api/jobs/${priced.draftJob}/profit-so-far`, { cookies }));
+  const before = await profit();
+  // Ana twice on one day (one crew-day), Ben the next day, Cal (no rate) that day too.
+  const days = [[ana, "2027-03-01"], [ana, "2027-03-01"], [ben, "2027-03-02"], [cal, "2027-03-02"]];
+  for (const [index, [person, scheduledDate]] of days.entries()) {
+    const plan = await priced.read();
+    await priced.edit(planEdit(plan, plan.tasks[index], { assigneeRef: person.crewId, scheduledDate }));
+  }
+  return { ...priced, cookies, sessionId, csrfToken, rates, ana, ben, cal, profit, before };
+}
+
+test("Q129: job profit shows the plan's expected labour at the builder's own day rates, penny-exact and apart from bills", async () => {
+  const { rates, ana, ben, cal, profit, before, cookies, csrfToken, sessionId } = await q129PlannedJob();
+  const unrated = await profit();
+  assert.deepEqual(unrated.expectedLabour, { cost: { pence: 0, currency: "GBP" }, crewDays: 3, unratedCrewDays: 3 });
+  const anaRate = q129Rate(ana.crewId, 18050);
+  const saved = await rates.record(anaRate);
+  assert.deepEqual([saved.revision, saved.dayRatePence], [1, 18050]);
+  assert.deepEqual(await rates.record(anaRate), saved, "replay");
+  await assert.rejects(rates.record({ ...anaRate, dayRatePence: 18051 }), { code: "CREW_COST_RATE_COMMAND_CONFLICT" });
+  await assert.rejects(rates.record(q129Rate(ana.crewId, 1)), { code: "CREW_COST_RATE_VERSION_CONFLICT" });
+  // Through the route too, then a change: Ben's current rate is his second revision.
+  // Codex round 4: a save with no binding, or another session's, is refused and writes nothing.
+  const benRows = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_crew_cost_rate WHERE crew_id = $1", [ben.crewId])).rows[0].n;
+  const otherSession = (await signIn("second-builder")).sessionId;
+  for (const binding of [undefined, q129Bind(otherSession), ""]) {
+    const refused = await request(q129RatesPath, { cookies, csrf: csrfToken, body: q129Rate(ben.crewId, 21000),
+      extraHeaders: binding === undefined ? undefined : { "x-price-book-session": binding } });
+    assert.equal(refused.status, 409);
+    assert.equal((await refused.json()).code, "PRICE_BOOK_SESSION_CHANGED");
+  }
+  assert.equal(await benRows(), 0, "a refused binding writes nothing");
+  const posted = await request(q129RatesPath, { cookies, csrf: csrfToken, body: q129Rate(ben.crewId, 21000),
+    extraHeaders: { "x-price-book-session": q129Bind(sessionId) } });
+  assert.equal(posted.status, 201);
+  await rates.record(q129Rate(ben.crewId, 22075, 1));
+  const read = await json(await request(q129RatesPath, { cookies }));
+  assert.equal(read.session, q129Bind(sessionId), "the read names the session it answered for");
+  const listed = read.rates;
+  assert.deepEqual(listed.filter(rate => [ana.crewId, ben.crewId, cal.crewId].includes(rate.crewId))
+    .map(rate => [rate.crewId, rate.revision, rate.dayRatePence]).sort(),
+  [[ana.crewId, 1, 18050], [ben.crewId, 2, 22075]].sort());
+  const after = await profit();
+  assert.deepEqual(after.expectedLabour, { cost: { pence: 40125, currency: "GBP" }, crewDays: 3, unratedCrewDays: 1 });
+  assert.match(after.summary, /Expected labour from the plan: £401\.25 for 2 crew-days at your day rates; 1 crew-day with no day rate yet is not counted\. This is an estimate, not a recorded cost\.$/u);
+  // Recorded bills, the budget and everything else are exactly as they were.
+  const { expectedLabour: _a, summary: _s, ...rest } = after;
+  const { expectedLabour: _b, summary: _t, ...was } = before;
+  assert.deepEqual(rest, was);
+  assert.equal(before.expectedLabour, undefined);
+  assert.equal(after.recordedCosts.pence, 910000);
+});
+
+test("Q129: day rates stay with the builder; firm B, crew and customers see and change nothing", async () => {
+  const { rates, ana, draftJob, sessionId, cookies } = await q129PlannedJob();
+  await rates.record(q129Rate(ana.crewId, 18050));
+  const rows = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_crew_cost_rate WHERE crew_id = $1", [ana.crewId])).rows[0].n;
+  // Firm B: its list never holds firm A's rate, and it can't rate firm A's crew record. A rated record clashes with
+  // firm A's hidden row and is refused as stale, an unrated one fails its crew-record key; both write nothing.
+  const outsider = await signIn("second-builder");
+  const theirs = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).crewCostRates;
+  assert.ok(!(await theirs.list({ version: "crew-cost-rate-query.v1" })).some(rate => rate.crewId === ana.crewId));
+  await assert.rejects(theirs.record(q129Rate(ana.crewId, 1)), { code: "CREW_COST_RATE_VERSION_CONFLICT" });
+  const { cal } = await q129PlannedJob();
+  await assert.rejects(theirs.record(q129Rate(cal.crewId, 1)), { code: "CREW_CONTACT_UNAVAILABLE" });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_crew_cost_rate WHERE crew_id = $1", [cal.crewId])).rows[0].n, 0);
+  const { context: outsiderContext } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  assert.equal(await withTenant(runtime, outsiderContext, async ({ $client: client }) => (await client.query(
+    "SELECT count(*)::int AS n FROM app.v2_crew_cost_rate WHERE crew_id = $1", [ana.crewId])).rows[0].n), 0, "firm B reads none");
+  assert.equal((await request(q129RatesPath, { cookies: outsider.cookies })).status, 200);
+  assert.doesNotMatch(await (await request(q129RatesPath, { cookies: outsider.cookies })).text(), new RegExp(ana.crewId, "u"));
+  // A customer, or nobody, gets nothing. Codex round 4: a real signed-in customer's jobguard_customer cookie, alone and
+  // next to the owner's own practice session (the proxy refuses any builder API with a customer cookie present).
+  const customer = await q99Linked();
+  assert.match(customer.cookie, /^jobguard_customer=/u);
+  for (const cookie of [customer.cookie, `${customer.cookie}; ${cookies}`, `${customer.cookie}; ${outsider.cookies}`, ""]) {
+    const response = await request(q129RatesPath, { cookies: cookie });
+    assert.ok([401, 403, 404].includes(response.status), `customer: ${response.status}`);
+    assert.doesNotMatch(await response.text(), /18050|180\.50/u);
+  }
+  // Crew: the same firm's member who isn't the owner reads no rate and changes none, and job profit refuses them.
+  const { rows: [held] } = await admin.query(`SELECT identity_tenant_id AS tenant, membership_id AS member
+    FROM control_plane.identity_practice_credential WHERE token_digest = $1`, [createHash("sha256").update(sessionId).digest("hex")]);
+  const setRole = async role => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("UPDATE app.membership SET role = $3 WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member, role]);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  await setRole("operative");
+  try {
+    for (const path of [q129RatesPath, `/api/jobs/${draftJob}/profit-so-far`]) {
+      const response = await request(path, { cookies });
+      assert.ok([401, 403, 404].includes(response.status), `crew ${path}: ${response.status}`);
+      assert.doesNotMatch(await response.text(), /18050|180\.50|401\.25|expectedLabour/u, path);
+    }
+    // Crew are refused at the session gate (UNAUTHENTICATED) before the owner check could run.
+    await assert.rejects(rates.record(q129Rate(ana.crewId, 1, 1)), (error) => ["UNAUTHENTICATED", "CREW_COST_RATE_EDITOR_REQUIRED"].includes(error.code));
+  } finally {
+    await setRole("owner");
+  }
+  assert.equal(await rows(), 1, "nothing written by firm B, a customer or crew");
+});
+
+test("Q129: 2256 is safe to run twice and the rate table is firm-locked, owned and append-only", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2256_v2_crew_cost_rate.sql", import.meta.url), "utf8");
+  await admin.query(sql);
+  await admin.query(sql);
+  const { rows: [table] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+    has_table_privilege('jobguard_runtime', oid, 'SELECT') AS can_read, has_table_privilege('jobguard_runtime', oid, 'INSERT') AS can_insert,
+    has_table_privilege('jobguard_runtime', oid, 'UPDATE') AS can_update, has_table_privilege('jobguard_runtime', oid, 'DELETE') AS can_delete
+    FROM pg_class WHERE oid = 'app.v2_crew_cost_rate'::regclass`);
+  assert.deepEqual(table, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_update: false, can_delete: false });
+  const { rows: policies } = await admin.query(`SELECT polname, polpermissive FROM pg_policy WHERE polrelid = 'app.v2_crew_cost_rate'::regclass ORDER BY polname`);
+  assert.deepEqual(policies.map(row => [row.polname, row.polpermissive]), [["v2_crew_cost_rate_runtime", true], ["v2_practice_firm", false]]);
 });
 
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
