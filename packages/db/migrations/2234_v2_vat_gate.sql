@@ -71,6 +71,14 @@ BEGIN
   CREATE POLICY v2_practice_firm ON app.v2_invoice_vat_checklist AS RESTRICTIVE FOR ALL TO jobguard_runtime
     USING (EXISTS (SELECT FROM app.job j
       WHERE (j.tenant_id, j.id) = (v2_invoice_vat_checklist.tenant_id, v2_invoice_vat_checklist.job_id)));
+  -- 2235's issue-time hold (app.v2_vat_gate_hold, owned by jobguard_migration and called only inside the issuing
+  -- routine) re-reads both in the issuing transaction. Read-only; the hold itself filters by the bound firm.
+  DROP POLICY IF EXISTS v2_firm_vat_registration_owner ON app.v2_firm_vat_registration;
+  CREATE POLICY v2_firm_vat_registration_owner ON app.v2_firm_vat_registration FOR SELECT TO jobguard_migration
+    USING (tenant_id = '11111111-1111-4111-8111-111111111111'::uuid);
+  DROP POLICY IF EXISTS v2_invoice_vat_checklist_owner ON app.v2_invoice_vat_checklist;
+  CREATE POLICY v2_invoice_vat_checklist_owner ON app.v2_invoice_vat_checklist FOR SELECT TO jobguard_migration
+    USING (tenant_id = '11111111-1111-4111-8111-111111111111'::uuid);
   REVOKE ALL ON app.v2_firm_vat_registration, app.v2_invoice_vat_checklist FROM PUBLIC, jobguard_identity,
     jobguard_worker, jobguard_shadow, jobguard_infrastructure;
   GRANT SELECT, INSERT ON app.v2_firm_vat_registration, app.v2_invoice_vat_checklist TO jobguard_runtime;

@@ -13,7 +13,7 @@ const localV2 = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGU
 
 export class V2CloseOutError extends Error {
   constructor(readonly code: "WORK_PLAN_EDITOR_REQUIRED" | "CLOSE_OUT_COMMAND_INVALID" | "VAT_CHECKLIST_REQUIRED" |
-    "INVOICE_NUMBER_RUN_REQUIRED") { super(code); }
+    "INVOICE_NUMBER_RUN_REQUIRED" | "VAT_REGISTRATION_CHANGED", readonly reason?: string) { super(code); }
 }
 
 /**
@@ -98,6 +98,9 @@ export class V2CloseOutApplication {
     // Q150: the number comes from the firm's own run (2235); with no run set, the builder is asked to set one first.
     return this.lock.issueInvoice(jobId, issue).catch((error: { message?: string }) => {
       if (error?.message === "INVOICE_NUMBER_RUN_REQUIRED") throw new V2CloseOutError("INVOICE_NUMBER_RUN_REQUIRED");
+      // 2235's hold: the VAT registration changed between the checklist and the issue, so nothing was issued.
+      if (error?.message === "VAT_REGISTRATION_CHANGED") throw new V2CloseOutError("VAT_REGISTRATION_CHANGED",
+        "Your VAT registration changed while this invoice was being issued. Nothing was issued. Check the details and try again.");
       throw error;
     });
   }

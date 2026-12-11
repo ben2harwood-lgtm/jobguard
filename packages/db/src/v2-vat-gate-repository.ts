@@ -100,6 +100,9 @@ export class VatGateRepository {
         SELECT currency, tax_policy_version AS "taxPolicyVersion" FROM app.final_account_revision
         WHERE (tenant_id, job_id, id) = ($1, $2, $3)`, [context.tenantId, jobId, finalAccountRevisionId]);
       if (!account) throw new PracticeAccessError("NOT_FOUND");
+      // Two tries of one command at once (a double press, a retry) wait for each other here, so the second sees the
+      // first's answers and replays or conflicts, never a duplicate row.
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('v2_invoice_vat_checklist:' || $1))", [issueCommandId]);
       const { rows: [prior] } = await client.query<{ jobId: string; answers: V2VatChecklist; vatNumber: string; registrationRevision: number }>(`
         SELECT job_id AS "jobId", answers, vat_number AS "vatNumber", registration_revision AS "registrationRevision"
         FROM app.v2_invoice_vat_checklist WHERE issue_command_id = $1`, [issueCommandId]);

@@ -13250,7 +13250,12 @@ test("Q133: 2234 is safe to run twice and both tables are firm-locked, owned and
       FROM pg_class WHERE oid = $1::regclass`, [`app.${table}`]);
     assert.deepEqual(shape, { forced: true, owner: "jobguard_migration" }, table);
     const { rows: policies } = await admin.query(`SELECT polname, polpermissive FROM pg_policy WHERE polrelid = $1::regclass ORDER BY polname`, [`app.${table}`]);
-    assert.deepEqual(policies, [{ polname: `${table}_runtime`, polpermissive: true }, { polname: "v2_practice_firm", polpermissive: false }], table);
+    // The owner policy is read-only, for 2235's issue-time hold.
+    assert.deepEqual(policies, [{ polname: `${table}_owner`, polpermissive: true }, { polname: `${table}_runtime`, polpermissive: true },
+      { polname: "v2_practice_firm", polpermissive: false }], table);
+    const { rows: [owner] } = await admin.query(`SELECT polcmd, polroles::regrole[]::text[] AS roles FROM pg_policy
+      WHERE polrelid = $1::regclass AND polname = $2`, [`app.${table}`, `${table}_owner`]);
+    assert.deepEqual(owner, { polcmd: "r", roles: ["jobguard_migration"] }, table);
     const { rows: grants } = await admin.query(`SELECT privilege_type FROM information_schema.role_table_grants
       WHERE table_schema = 'app' AND table_name = $1 AND grantee = 'jobguard_runtime' ORDER BY privilege_type`, [table]);
     assert.deepEqual(grants.map(grant => grant.privilege_type), ["INSERT", "SELECT"], table);
@@ -13351,12 +13356,86 @@ test("Q150: only the owner sets the run, forward only and version-checked; the p
   assert.deepEqual((await json(await get(owner))).run, moved, "the crew member changed nothing");
 });
 
+// Desktop Codex review of #1362 (11 Dec): Q133's check commits before main's issue starts, so 2235 checks again inside
+// the issue. The test calls the two halves of the close-out command one after the other with the change in between.
+test("Q133 review: a VAT registration changed after the checklist and before the issue is refused inside the issue, writing nothing", async () => {
+  const { app, draftJob, account } = await q74bChecked();
+  await q133Register(app);
+  const issue = q133Bare(account);
+  const closeOut = app.closeOut;
+  const { context } = await closeOut.access.job(draftJob);
+  await closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes());
+  const counts = async () => [(await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n,
+    (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_number")).rows[0].n];
+  const before = await counts();
+  const changed = error => /VAT_REGISTRATION_CHANGED/u.test(String(error?.message ?? error));
+  // Not registered any more, then registered under another number: both refused, nothing issued, no number taken.
+  await q133Register(app, false);
+  await assert.rejects(closeOut.lock.issueInvoice(draftJob, issue), changed);
+  await q133Register(app, true, "GB999999973");
+  await assert.rejects(closeOut.lock.issueInvoice(draftJob, issue), changed);
+  assert.deepEqual(await counts(), before);
+  // Main's issue with no checklist at all is refused by the same hold.
+  await assert.rejects(closeOut.lock.issueInvoice(draftJob, q133Bare(account)), /V2_INVOICE_GATE_REQUIRED/u);
+  // Through the close-out command the gate itself refuses first, with its plain reason.
+  await assert.rejects(closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue, checklist: q133Yes() }),
+    error => /^VAT_/u.test(error?.code ?? ""));
+  assert.deepEqual(await counts(), before);
+  // Registered again with the number the builder confirmed: the same command issues once.
+  await q133Register(app, true, Q133_VAT);
+  await closeOut.lock.issueInvoice(draftJob, issue);
+  assert.deepEqual(await counts(), [before[0] + 1, before[1] + 1]);
+});
+
+test("Q133 review: tries of one issue command at once give one answer row; different answers under one command: one is refused", async () => {
+  const { app, draftJob, account } = await q74bChecked();
+  await q133Register(app);
+  const closeOut = app.closeOut;
+  const { context } = await closeOut.access.job(draftJob);
+  const check = (issue, answers) => closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, answers);
+  const rows = async issue => (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_vat_checklist WHERE issue_command_id = $1",
+    [issue.commandId])).rows[0].n;
+  const same = q133Bare(account);
+  const results = await Promise.all([1, 2, 3].map(() => check(same, q133Yes())));
+  for (const result of results) assert.deepEqual(result, results[0]);
+  assert.equal(await rows(same), 1);
+  const split = q133Bare(account);
+  const settled = await Promise.allSettled([check(split, q133Yes()), check(split, q133Yes({ vatNumberShown: "GB123456789" }))]);
+  assert.equal(settled.filter(result => result.status === "fulfilled").length, 1, JSON.stringify(settled.map(result => result.status)));
+  const refused = settled.find(result => result.status === "rejected").reason;
+  // The later one sees the first one's answers: a conflict (or the gate's own plain refusal), never a duplicate row.
+  assert.match(refused.code ?? "", /^VAT_/u, String(refused));
+  assert.equal(await rows(split), 1);
+});
+
+test("Q150 review: a prefix another firm has issued numbers under stays theirs after they change it", async () => {
+  const { app, draftJob, account } = await q74bChecked();
+  await q133Issue(app, draftJob, q133Bare(account));
+  const [{ number }] = await q150Invoice(draftJob);
+  const owner = await signIn("builder");
+  const get = async session => request(q150Path, { cookies: session.cookies });
+  const set = (session, body) => request(q150Path, { cookies: session.cookies, csrf: session.csrfToken, body });
+  const run = (await json(await get(owner))).run;
+  assert.ok(number.startsWith(`${run.prefix}-`));
+  // Firm A moves to a new prefix; firm B still can't take the old one, because A has issued numbers under it.
+  const moved = (await json(await set(owner, q150Set(q150Prefix(), run.nextNumber, run.revision)))).run;
+  assert.notEqual(moved.prefix, run.prefix);
+  const other = await signIn("second-builder");
+  const otherRun = (await json(await get(other))).run;
+  const taken = await set(other, q150Set(run.prefix, 1, otherRun?.revision ?? 0));
+  assert.deepEqual([taken.status, (await taken.json()).code], [409, "PREFIX_TAKEN"]);
+  assert.deepEqual((await json(await get(other))).run, otherRun, "firm B's run is unchanged");
+  // Firm A can go back to its own prefix, forward only as always.
+  const back = (await json(await set(owner, q150Set(run.prefix, moved.nextNumber, moved.revision)))).run;
+  assert.equal(back.prefix, run.prefix);
+});
+
 test("Q150: 2235 is safe to run twice, does nothing outside the V2 database, and the runtime only reads the run", async () => {
   const sql = readFileSync(new URL("../../packages/db/migrations/2235_v2_invoice_number_run.sql", import.meta.url), "utf8");
   const catalog = async () => (await admin.query(`SELECT p.proname, p.prosrc, p.proowner::regrole::text AS owner,
       has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime FROM pg_proc p
-    WHERE p.proname IN ('issue_lock_bound_customer_invoice', 'v2_allocate_invoice_number', 'v2_set_invoice_number_run')
-    ORDER BY p.proname`)).rows;
+    WHERE p.proname IN ('issue_lock_bound_customer_invoice', 'v2_allocate_invoice_number', 'v2_set_invoice_number_run',
+      'v2_vat_gate_hold') ORDER BY p.proname`)).rows;
   const before = await catalog();
   await admin.query(sql);
   await admin.query(sql);
@@ -13364,7 +13443,8 @@ test("Q150: 2235 is safe to run twice, does nothing outside the V2 database, and
   assert.deepEqual(before.map(row => [row.proname, row.owner, row.runtime]), [
     ["issue_lock_bound_customer_invoice", "jobguard_migration", true],
     ["v2_allocate_invoice_number", "jobguard_migration", false],
-    ["v2_set_invoice_number_run", "jobguard_migration", true]]);
+    ["v2_set_invoice_number_run", "jobguard_migration", true],
+    ["v2_vat_gate_hold", "jobguard_migration", false]]);
   for (const table of ["app.v2_invoice_number_run", "app.v2_invoice_number"]) {
     const { rows: [rls] } = await admin.query("SELECT relrowsecurity AND relforcerowsecurity AS forced FROM pg_class WHERE oid = $1::regclass", [table]);
     assert.equal(rls.forced, true, table);

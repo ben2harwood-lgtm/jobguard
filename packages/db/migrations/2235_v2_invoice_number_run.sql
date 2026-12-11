@@ -20,7 +20,7 @@ DO $v2$
 DECLARE
   body text;
   old_lines constant text := E'INSERT INTO app.customer_invoice_sequence(id,tenant_id,next_number) VALUES(gen_random_uuid(),p_tenant,2) ON CONFLICT(tenant_id) DO UPDATE SET next_number=app.customer_invoice_sequence.next_number+1 RETURNING next_number-1 INTO n;\n number:=''DEMO-CUST-''||lpad(n::text,6,''0'');';
-  new_line constant text := 'number:=app.v2_allocate_invoice_number(p_tenant,''final'',invoice_id);';
+  new_line constant text := 'PERFORM app.v2_vat_gate_hold(p_tenant,p_job,p_command); number:=app.v2_allocate_invoice_number(p_tenant,''final'',invoice_id);';
   practice_anchor constant text := E'THEN RAISE EXCEPTION ''tenant context mismatch'' USING ERRCODE=''42501''; END IF;';
   practice_refusal constant text := E'\n IF current_database()=''jobguard_v2_local'' THEN RAISE EXCEPTION ''V2_INVOICE_GATE_REQUIRED'' USING ERRCODE=''42501''; END IF;';
 BEGIN
@@ -125,7 +125,11 @@ BEGIN
     IF run.revision IS NOT NULL AND p_next < run.next_number THEN
       RAISE EXCEPTION 'INVOICE_NUMBER_RUN_BACKWARDS' USING ERRCODE = '22023';
     END IF;
-    IF EXISTS (SELECT FROM app.v2_invoice_number_run x WHERE x.tenant_id = t AND x.prefix = p_prefix AND x.firm_key <> firm) THEN
+    -- A prefix another firm runs now, or has ever issued a number under, is theirs: invoice numbers are unique for
+    -- good, so reusing it would collide with their issued numbers.
+    IF EXISTS (SELECT FROM app.v2_invoice_number_run x WHERE x.tenant_id = t AND x.prefix = p_prefix AND x.firm_key <> firm)
+      OR EXISTS (SELECT FROM app.v2_invoice_number n WHERE n.tenant_id = t AND n.firm_key <> firm
+        AND n.invoice_number LIKE p_prefix || '-%') THEN
       RAISE EXCEPTION 'PREFIX_TAKEN' USING ERRCODE = '23505';
     END IF;
     IF run.revision IS NULL THEN
@@ -173,6 +177,32 @@ BEGIN
   $fn$;
   ALTER FUNCTION app.v2_allocate_invoice_number(uuid, text, uuid) OWNER TO jobguard_migration;
   REVOKE ALL ON FUNCTION app.v2_allocate_invoice_number(uuid, text, uuid) FROM PUBLIC;
+
+  -- The VAT gate again, inside the issuing transaction (Q133's check committed before the issue began). Under the
+  -- registration's shared lock, so a new registration waits for this issue or this issue sees it: the issue command
+  -- needs its checklist, and the firm must still be registered with the number that checklist was given.
+  CREATE OR REPLACE FUNCTION app.v2_vat_gate_hold(t uuid, p_job uuid, p_command uuid) RETURNS void
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
+  DECLARE
+    firm text := app.current_firm_profile_key();
+    given text;
+    now_number text;
+  BEGIN
+    IF current_database() <> 'jobguard_v2_local' OR t IS DISTINCT FROM '11111111-1111-4111-8111-111111111111'::uuid
+      OR firm IS NULL THEN
+      RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501';
+    END IF;
+    PERFORM pg_advisory_xact_lock_shared(hashtext('v2_firm_vat_registration:' || firm));
+    SELECT c.vat_number INTO given FROM app.v2_invoice_vat_checklist c
+    WHERE (c.tenant_id, c.firm_key, c.job_id, c.issue_command_id) = (t, firm, p_job, p_command);
+    IF given IS NULL THEN RAISE EXCEPTION 'V2_INVOICE_GATE_REQUIRED' USING ERRCODE = '42501'; END IF;
+    SELECT CASE WHEN r.registered THEN r.vat_number END INTO now_number FROM app.v2_firm_vat_registration r
+    WHERE (r.tenant_id, r.firm_key) = (t, firm) ORDER BY r.revision DESC LIMIT 1;
+    IF now_number IS DISTINCT FROM given THEN RAISE EXCEPTION 'VAT_REGISTRATION_CHANGED' USING ERRCODE = '55000'; END IF;
+  END
+  $fn$;
+  ALTER FUNCTION app.v2_vat_gate_hold(uuid, uuid, uuid) OWNER TO jobguard_migration;
+  REVOKE ALL ON FUNCTION app.v2_vat_gate_hold(uuid, uuid, uuid) FROM PUBLIC;
 
   -- The final invoice takes its number from the run: 2201's V2 body with only the sequence lines substituted.
   SELECT pg_get_functiondef('app.issue_lock_bound_customer_invoice(uuid,uuid,uuid,uuid,uuid,text,text,date,text)'::regprocedure)

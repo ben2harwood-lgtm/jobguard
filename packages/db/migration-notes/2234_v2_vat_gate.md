@@ -15,6 +15,9 @@ relations:
 Both: FORCE RLS keyed by tenant and bound firm; the registration also has the
 restrictive firm_key lock, and the checklist the restrictive v2_practice_firm job
 lock (2106's job-bound shape); migration ownership; runtime SELECT/INSERT only.
+Each also has a read-only owner policy for jobguard_migration in the practice
+tenant, so 2235's issue-time hold (a migration-owned definer) can re-read them
+inside the issuing transaction (desktop Codex review, 11 Dec).
 No routine, no role, and no change to main's invoice tables, tax policy or
 rounding: the gate only refuses, it never sets a rate.
 
