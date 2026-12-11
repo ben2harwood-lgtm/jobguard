@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-qe01": {
+      "branches": [
+        "claude/project-thread-dhtmmg-qe01"
+      ],
+      "note": "QE-01 (pre-pilot MUST): an unconfirmed V2 quote add-line command id is kept in the tab's session storage as well as memory, so a retry after a lost answer and a reload replays the same command instead of adding the line twice. Client only; the server's command-id replay is unchanged.",
+      "allow": [
+        "apps/web/app/ui/v2-quote-add-line.test.tsx",
+        "apps/web/app/ui/v2-quote-add-line.ts"
+      ]
+    }
+  }
+}
