@@ -1,7 +1,7 @@
 "use client";
 import { jobPageFetch as fetch } from "./job-page-fetch";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { customerTypes, jobPartiesCommandResultV1, jobPartiesImportResultV1, jobPartiesWorkspaceV1, siteMatchKey, suggestCapturePartyClause, partiesFieldErrors, jobPartiesFormV1, type JobPartiesCommandV1 } from "@jobguard/core";
+import { customerTypes, jobPartiesCommandResultV1, jobPartiesImportResultV1, jobPartiesWorkspaceV1, siteMatchKey, sameCustomerProposals, suggestCapturePartyClause, partiesFieldErrors, jobPartiesFormV1, type JobPartiesCommandV1 } from "@jobguard/core";
 import { captureWorkspaceResponseV1 } from "@jobguard/api/capture-contracts";
 import type { z } from "zod";
 import { MAX_ADDRESS_LINES, addressLinesFromDraft, moreAddressLines, sameSite } from "./job-parties-draft";
@@ -37,7 +37,7 @@ export function JobParties({ jobId, designed = false }: { jobId: string; designe
   const [phone,setPhone]=useState(""),[companyNumber,setCompanyNumber]=useState("");
   const [address, setAddress] = useState("14 Fictional Street"), [more, setMore] = useState(""), [town, setTown] = useState("London"), [postcode, setPostcode] = useState("SW1A 1AA");
   const [unit, setUnit] = useState(""), [uprn, setUprn] = useState(""), [reuse, setReuse] = useState(""), [confirm, setConfirm] = useState(false), [reason, setReason] = useState("");
-  const [suggested, setSuggested] = useState(false);
+  const [suggested, setSuggested] = useState(false), [declined, setDeclined] = useState<string[]>([]);
   const touched = useRef(false), formRef = useRef<HTMLFormElement>(null), invalidField = useRef("");
   const pending = useRef<{ payload: string; commandId: string } | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
@@ -99,6 +99,9 @@ export function JobParties({ jobId, designed = false }: { jobId: string; designe
     || (!!reuse && reuse !== view?.currentIds?.siteId) || !!reason;
   let key: string | null = null; try { key = siteMatchKey(site); } catch { /* The form shows validation errors on save. */ }
   const suggestions = view?.sites.filter(s => (key!==null&&JSON.stringify(JSON.parse(s.matchKey))===key)||s.site.postcode.replace(/\s/gu, "") === postcode.toUpperCase().replace(/\s/gu, "")) ?? [];
+  // Asked only while the job has no saved customer and none is chosen; a "no" is remembered for that customer and place.
+  const sameCustomer = view && !view.current && !customerId
+    ? sameCustomerProposals(view, { name, postcode, addressLine: address, unit }).filter(m => !declined.includes(`${m.customer.id}|${m.site.id}`)) : [];
   async function command(input: JobPartiesCommandV1) {
     const response = await fetch(`/api/jobs/${jobId}/parties`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
     const result = await response.json();
@@ -129,6 +132,19 @@ export function JobParties({ jobId, designed = false }: { jobId: string; designe
   }
   /** Choosing a customer, payer or site copies the values being shown into the draft, so the baseline now records those revisions. */
   function rebase(change: (b: View) => View) { if (baseline.current) baseline.current = change(baseline.current); }
+  /** Copy a saved customer into the draft; the draft then records that customer's latest revision. */
+  function chooseCustomer(c: View["customers"][number]) {
+    setCustomerId(c.id); setCustomerRevisionId(c.revisionId); rebase(b => ({ ...b, customers: [...b.customers.filter(x => x.id !== c.id), c] }));
+    setName(c.customer.name); setType(c.customer.type); setEmail(c.customer.email ?? ""); setPhone(c.customer.phone ?? ""); setCompanyNumber(c.customer.companyNumber ?? "");
+  }
+  /** DF-9: the builder said yes, this is the customer (and, for the same flat or unit, the place) saved on another job. */
+  function acceptSameCustomer(match: ReturnType<typeof sameCustomerProposals>[number]) {
+    touched.current = true; chooseCustomer(match.customer);
+    if (!match.sameUnit) return;
+    const x = match.site; rebase(b => ({ ...b, sites: [...b.sites.filter(y => y.id !== x.id), x] }));
+    setAddress(x.site.addressLines[0] ?? ""); setMore(moreAddressLines(x.site.addressLines)); setTown(x.site.town); setPostcode(x.site.postcode);
+    setUnit(x.site.unit ?? ""); setUprn(x.site.uprn ?? ""); setReuse(x.id); setConfirm(true);
+  }
   async function save() {
     const observed = baseline.current; if (!view || !observed || busy) return; touched.current = true; setBusy(true); setError(""); invalidField.current = "";
     try {
@@ -186,11 +202,16 @@ export function JobParties({ jobId, designed = false }: { jobId: string; designe
     {!view?.current&&<p>Customer and site are required before adopting an underway job.</p>}
     {error && <p ref={errorRef} tabIndex={-1} role="alert">{error}</p>}
     {!view ? <button className={buttonClass} onClick={() => void load().catch(e => setError(e.message))}>Try loading details again</button> : <form ref={formRef} className={designed ? "form" : undefined} noValidate onChange={() => { touched.current = true; }} onSubmit={e => { e.preventDefault(); void save(); }} aria-label="Customer and site details">
+      {sameCustomer.map(m => <div key={`${m.customer.id}|${m.site.id}`} role="group" aria-label="Same customer?" className={designed ? "note" : undefined}>
+        <p><strong>Same customer?</strong> {m.customer.customer.name} at {[m.site.site.unit, ...m.site.site.addressLines, m.site.site.town, m.site.site.postcode].filter(Boolean).join(", ")} is already saved from another job.{m.sameUnit ? "" : " The flat or unit is different, so the place stays separate."}</p>
+        <button type="button" className={buttonClass} aria-label="Yes, same customer" onClick={() => acceptSameCustomer(m)}>Yes, same customer</button>{" "}
+        <button type="button" className={buttonClass} aria-label="No, a different customer" onClick={() => setDeclined([...declined, `${m.customer.id}|${m.site.id}`])}>No, a different customer</button>
+      </div>)}
       {!view.current && <p>{suggested ? "Suggested from your words — check before saving" : "Practice example — check before saving"}</p>}
       <p>{draftChanged ? "Unsaved draft — use Save customer and site to record it." : <>Saved{savedAt && <> at <time dateTime={savedAt.toISOString()}>{savedAt.toLocaleTimeString("en-GB")}</time></>}</>}</p>
       {view.current && customerRevisionId === view.current.customerRevisionId && view.customers.some(c => c.id === customerId && c.revisionId !== customerRevisionId) && <p>This job keeps its saved customer revision. Choose the customer again to use the latest registry details.</p>}
       <fieldset disabled={busy} style={{ minWidth: 0, border: 0, padding: 0 }}>
-        <label>Choose a customer<select aria-label="Choose a customer" value={customerId} onChange={e => { setCustomerId(e.target.value); setCustomerRevisionId(""); const c = view.customers.find(x => x.id === e.target.value); if (c) { setCustomerRevisionId(c.revisionId); rebase(b => ({ ...b, customers: [...b.customers.filter(x => x.id !== c.id), c] })); setName(c.customer.name); setType(c.customer.type); setEmail(c.customer.email ?? ""); setPhone(c.customer.phone ?? "");setCompanyNumber(c.customer.companyNumber ?? ""); } }}><option value="">Create a customer</option>{view.customers.map(c => <option key={c.id} value={c.id}>{c.customer.name}</option>)}</select></label>
+        <label>Choose a customer<select aria-label="Choose a customer" value={customerId} onChange={e => { setCustomerId(e.target.value); setCustomerRevisionId(""); const c = view.customers.find(x => x.id === e.target.value); if (c) chooseCustomer(c); }}><option value="">Create a customer</option>{view.customers.map(c => <option key={c.id} value={c.id}>{c.customer.name}</option>)}</select></label>
         <label>Customer name<input aria-label="Customer name" value={name} onChange={e => setName(e.target.value)} required maxLength={160}/></label>
         <label>Customer type<select aria-label="Customer type" value={type} onChange={e => setType(e.target.value as typeof type)}>{customerTypes.map((t, i) => <option key={t} value={t}>{labels[i]}</option>)}</select></label>
         <label>Customer email (fictional, optional)<input aria-label="Customer email (fictional, optional)" value={email} onChange={e => setEmail(e.target.value)} type="email"/></label>

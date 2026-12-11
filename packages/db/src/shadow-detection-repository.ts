@@ -9,6 +9,7 @@ import { FINAL_CHECK_LOOK_LABEL, readFinalCheckTypedText } from "./final-check-t
 import { readPracticeStructuredSource } from "./final-check-practice-readers.js";
 import { ShadowObservationReadError, withObservationRead } from "./shadow-observation-reader.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
+import { v2PhotoSourceSql } from "./v2-final-check-photo.js";
 import { finalCheckPersistenceErrorCodes, FinalCheckPersistenceError, type FinalCheckPersistenceErrorCode, type FinalCheckManifestView } from "./final-check-completion-repository.js";
 const batchV1 = z.object({ version: z.literal("shadow-detection-batch.v1"), jobId: z.guid({ error: "Invalid uuid" }),
   proposals: z.array(z.unknown()).max(1000), observations: z.array(z.unknown()).max(500), captures: z.array(z.unknown()).max(1000) }).strict();
@@ -230,7 +231,8 @@ export function practiceFinalCheckPorts(shadowPool: Pool, runtimePool: Pool, pra
       // the same runtime/RLS source read and frozen binding apply to both paths.
       let includedCertificate;
       if (["completion_photo", "electrical_certificate"].includes(s.sourceKind)) {
-        const verified = s.processable ? await readSource(async db => (await db.$client.query<{ legacy_photo: boolean }>(`
+        // Q74 V2-G6A B2: on jobguard_v2_local only, V2's live-namespace variant of this text (v2-final-check-photo.ts).
+        const verified = s.processable ? await readSource(async db => (await db.$client.query<{ legacy_photo: boolean }>(await v2PhotoSourceSql(db.$client, `
           SELECT CASE WHEN j.practice_session_digest IS NOT NULL
             THEN NOT app.is_blank_practice_company(j.practice_session_digest::text)
             ELSE false END AS legacy_photo
@@ -248,7 +250,7 @@ export function practiceFinalCheckPorts(shadowPool: Pool, runtimePool: Pool, pra
             AND current_database()='jobguard_synthetic_demo' AND tr.job_track='small_builder' AND tr.environment='synthetic_demo'
             AND j.provenance<>'imported'
             AND (j.practice_session_digest IS NULL OR EXISTS(
-              SELECT 1 FROM app.authenticate_practice_session(j.practice_session_digest::text,j.tenant_id)))`,
+              SELECT 1 FROM app.authenticate_practice_session(j.practice_session_digest::text,j.tenant_id)))`),
         [context.tenantId,m.comparisons.jobId,s.evidenceId,s.sourceRef,s.sourceKind,s.objectVersionId,s.sha256,s.receivedAt,m.cutoff,JSON.stringify(s.input)])).rows[0]) : undefined;
         if (!verified) return { version: "final-check.source-result.v1", inputHash: s.inputHash, status: "unsupported", failureCode: "SOURCE_INVALID", signalIds: [] };
         if (s.sourceKind === "electrical_certificate" && (drainagePhotoSha256 === undefined || s.sha256 !== drainagePhotoSha256)) {

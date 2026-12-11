@@ -60,6 +60,8 @@ export const jobPartiesWorkspaceV1 = z.object({ version: z.literal("job-parties-
   customers: z.array(z.object({ id: uuid, revisionId: uuid, revision: z.number().int().positive(), customer: customerV1 })),
   sites: z.array(z.object({ id: uuid, revisionId: uuid, site: siteV1, matchKey: z.string() })),
   recognition: z.array(z.object({ jobId: uuid, status: z.string(), startedAt: z.string().nullable(), endedAt: z.string().nullable() })),
+  /** DF-9: which listed customer was saved with which listed site on another of the firm's jobs. Only ids already in `customers` and `sites`. */
+  pairs: z.array(z.object({ customerId: uuid, siteId: uuid })).prefault([]),
   realExternalActions: z.literal(0),
 });
 export const jobPartiesImportV1 = z.object({ version: z.literal("job-parties-import.v1"), commandId: uuid, expectedBindingId: uuid });
@@ -80,4 +82,33 @@ export function partiesFieldErrors(issues: ReadonlyArray<{ path: readonly Proper
   const labels: Record<string, string> = { name: "Customer name", type: "Customer type", email: "Practice email (.invalid only)", phone: "Phone", companyNumber: "Company number", addressLines: "Site address (one to four lines)", town: "Town", unit: "Unit or flat", uprn: "UPRN", reason: "Correction reason" };
   const fields = [...new Set(issues.map(issue => String(issue.path.find(part => part === "postcode" || Object.hasOwn(labels, String(part))) ?? "form")))].slice(0, 12);
   return fields.map(field => ({ field, message: field === "postcode" ? "Check UK postcode. Use a valid-format practice postcode, such as SW1A 1AA. Nothing was saved." : `Check ${labels[field] ?? "customer and site details"}. Nothing was saved.` }));
+}
+
+type PartiesWorkspace = z.infer<typeof jobPartiesWorkspaceV1>;
+/** Name for matching only: case, character width, full stops, apostrophes, a leading title and spacing don't make a different person. */
+export function partyMatchName(value: string): string {
+  return value.normalize("NFKC").toLowerCase().replace(/[.,'’]/gu, "").trim().replace(/\s+/gu, " ").replace(/^(?:mr|mrs|ms|miss|dr) /u, "");
+}
+const matchPostcode = (value: string) => value.normalize("NFKC").toUpperCase().replace(/\s+/gu, "");
+/**
+ * DF-9 "same customer?": customers the firm already saved whose name matches the draft and whose saved site has the
+ * draft's postcode (or, while no postcode is typed yet, the same first address line). It only proposes; the builder
+ * must say yes before anything is reused. The job's own saved customer is never proposed again.
+ */
+export function sameCustomerProposals(view: Pick<PartiesWorkspace, "customers" | "sites" | "pairs" | "currentIds">,
+  draft: { name: string; postcode: string; addressLine: string; unit: string }) {
+  const name = partyMatchName(draft.name), postcode = matchPostcode(draft.postcode), line = normalized(draft.addressLine);
+  if (!name || (!postcode && !line)) return [];
+  const out: Array<{ customer: PartiesWorkspace["customers"][number]; site: PartiesWorkspace["sites"][number]; sameUnit: boolean }> = [];
+  const seen = new Set<string>();
+  for (const pair of view.pairs) {
+    const customer = view.customers.find(c => c.id === pair.customerId), site = view.sites.find(s => s.id === pair.siteId);
+    if (!customer || !site || customer.id === view.currentIds?.customerId || seen.has(`${customer.id}|${site.id}`)) continue;
+    if (partyMatchName(customer.customer.name) !== name) continue;
+    const placeMatches = postcode ? matchPostcode(site.site.postcode) === postcode : normalized(site.site.addressLines[0] ?? "") === line;
+    if (!placeMatches) continue;
+    seen.add(`${customer.id}|${site.id}`);
+    out.push({ customer, site, sameUnit: normalized(site.site.unit ?? "") === normalized(draft.unit) });
+  }
+  return out;
 }

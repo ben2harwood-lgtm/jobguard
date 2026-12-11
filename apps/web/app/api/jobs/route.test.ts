@@ -1,10 +1,12 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 const mocks = vi.hoisted(() => ({ workspace: vi.fn(), list: vi.fn(), batch: vi.fn(), failure: vi.fn() }));
+vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "practice-token" }) }) }));
 vi.mock("../../lib/synthetic-server", () => ({ practiceFailure: (error: unknown) => mocks.failure(error), hasSyntheticSession: () => true, syntheticWorkspace: mocks.workspace }));
 vi.mock("../../lib/workspace-server", () => ({ workspaceApplication: async () => ({ parties: { list: mocks.list }, customerInvoice: { listForJobs: mocks.batch } }) }));
 import { GET } from "./route";
+import { pageSessionBinding } from "../../lib/page-session";
 const a = "10000000-0000-4000-8000-000000000001", b = "20000000-0000-4000-8000-000000000001";
 const own = { id: "30000000-0000-4000-8000-000000000001", tenantId: a, title: "Firm A job", status: "accepted", customerLabel: "A customer", siteLabel: "A site", revision: 4 };
 beforeEach(() => {
@@ -101,4 +103,18 @@ it("retains authentication and ownership refusals from the payment read", async 
   expect((await request()).status).toBe(401);
   mocks.failure.mockImplementation(() => new Response(JSON.stringify({ code: "NOT_FOUND" }), { status: 404 }));
   expect((await request()).status).toBe(404);
+});
+
+it("refuses a page bound to another session (an account switch in another tab) before reading any job", async () => {
+  for (const binding of [pageSessionBinding("another-session"), "", "x".repeat(43)]) {
+    const response = await GET(new NextRequest(`http://localhost/api/jobs?tenantId=${a}`, { headers: { "x-jobguard-page-session": binding } }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ code: "SESSION_CHANGED" });
+  }
+  expect(mocks.workspace).not.toHaveBeenCalled(); expect(mocks.list).not.toHaveBeenCalled();
+});
+it("lists for a page bound to this cookie's own session", async () => {
+  const response = await GET(new NextRequest(`http://localhost/api/jobs?tenantId=${a}`, { headers: { "x-jobguard-page-session": pageSessionBinding("practice-token") } }));
+  expect(response.status).toBe(200);
+  expect((await response.json()).jobs.map((job: { id: string }) => job.id)).toEqual([own.id]);
 });

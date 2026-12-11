@@ -82,7 +82,7 @@ before(async () => {
 after(async () => Promise.all([browser?.close(), runtime.end()]));
 
 for (const width of [360, 1280]) {
-  test(`E4 Tomorrow card shows waiting with its reason, and Swap moves both tasks, at ${width}px`, { timeout: 240_000 }, async () => {
+  test(`E4 Tomorrow card shows waiting with its reason, and Swap moves both tasks and asks about access, at ${width}px`, { timeout: 240_000 }, async () => {
     const job = await tomorrowJob(`E4 hall ${width}`);
     const context = await v2Context(browser, storageState, width);
     try {
@@ -112,15 +112,25 @@ for (const width of [360, 1280]) {
 
       const swap = card.getByRole("button", { name: `Swap ${job.hall.title} with the task planned for` , exact: false });
       const [saved] = await Promise.all([
-        page.waitForResponse(response => response.url().endsWith(`/jobs/${job.jobId}/afternoon-check`) && response.request().method() === "POST",
+        page.waitForResponse(response => response.url().endsWith(`/jobs/${job.jobId}/swap-tell`) && response.request().method() === "POST",
           { timeout: 60_000 }), // the first swap compiles the route on a cold dev server
         swap.click(),
       ]);
       assert.equal(saved.status(), 200, `the swap saves: ${await saved.text()}`);
-      // The card reads the check again: the shelf is now tomorrow's task, ready, and the hall has moved on.
+      // V2-E6: the card says what the swap told, then reads the check again: the shelf is now tomorrow's task, waiting
+      // only on the customer's access answer the swap just asked for, and the hall has moved on.
+      await expect(card.getByTestId("swap-told")).toContainText("Swapped.");
+      await expect(card.getByTestId("swap-told")).toContainText("access");
+      // The reply link the swap made is shown once, on the first apply, when the customer has a practice email.
+      const told = await saved.json();
+      const shownLink = card.getByTestId("swap-told-link");
+      if (told.outcome.access.asked) {
+        await expect(shownLink).toHaveAttribute("href", told.replyPath);
+        assert.match(told.replyPath, /^\/reply\/[A-Za-z0-9_-]{43}$/u);
+      } else await expect(shownLink).toHaveCount(0);
       await expect(rows).toHaveCount(1, { timeout: 30_000 });
       await expect(rows.first()).toContainText(job.shelf.title);
-      await expect(rows.first()).toContainText("Ready");
+      await expect(rows.first()).toContainText(`Waiting to confirm access: We now plan ${job.shelf.title}`);
       await expect(card.getByRole("alert")).toHaveCount(0);
       const moved = await job.read();
       const dateOf = task => moved.tasks.find(item => item.key === task.key && item.scopeItemId === task.scopeItemId).scheduledDate;

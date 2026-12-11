@@ -49,7 +49,8 @@ describe("SQ-ST-09 count rules", () => {
     ["Garden, two outside lights, supply and fit, ninety pounds.", "each or for all"],
     ["Paint the four bedroom doors, eighty pounds.", "each or for all"],
     // Pre-review #1311 P1-2: "total", "together" and "set" inside the work are not lot words.
-    ["Fit three total blackout blinds, forty quid.", "each or for all"],
+    // #1309 (on v2/main) asks its "a total, or the price" question for this one first; the price still stays open.
+    ["Fit three total blackout blinds, forty quid.", "a total, or the price for this work"],
     ["Fit two radiators and pipe them together, £300.", "each or for all"],
     // Desktop review #1311 P1: "all together" describing the pipework is not a lot word.
     ["Fit two radiators and pipe them all together, £300.", "each or for all"],
@@ -68,6 +69,15 @@ describe("SQ-ST-09 count rules", () => {
     ["Paint the hallway and landing, two coats, £650.", 65000],
     ["Fit 2 x 4 timber in the loft £120.", 12000],
     ["At 12 Orchard Road paint the lounge £300.", 30000],
+    // Base merge onto v2/main 80663fe7: a size, a year, a model, materials, a place or the sides of one thing is not a count.
+    ["Hang the door, it's 762 wide, £90.", 9000],
+    ["Boiler service for 2025 is £85.", 8500],
+    ["Assemble the IKEA PAX 236 wardrobe, £85.", 8500],
+    ["Wallpaper the feature wall, 4 rolls, £220.", 22000],
+    ["Fit the extractor with a 2 minute overrun timer, £145.", 14500],
+    ["New dry verge both gables, £420.", 42000],
+    ["Paint the wall between two windows, £300.", 30000],
+    ["Trim the door bottom, it's an eight two six door, £40.", 4000],
     ["Item two, move the washing machine feed, a hundred and ten pounds.", 11000],
     ["Paint the grade 2 listed house £300.", 30000],
     // Coordinator ruling (pre-review #1311): "all three" is a lot word, so the price is the line total with no ask.
