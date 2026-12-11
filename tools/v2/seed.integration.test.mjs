@@ -13422,7 +13422,7 @@ test("Q150 review: a prefix another firm has issued numbers under stays theirs a
   assert.notEqual(moved.prefix, run.prefix);
   const other = await signIn("second-builder");
   const otherRun = (await json(await get(other))).run;
-  const taken = await set(other, q150Set(run.prefix, 1, otherRun?.revision ?? 0));
+  const taken = await set(other, q150Set(run.prefix, otherRun?.nextNumber ?? 1, otherRun?.revision ?? 0));
   assert.deepEqual([taken.status, (await taken.json()).code], [409, "PREFIX_TAKEN"]);
   assert.deepEqual((await json(await get(other))).run, otherRun, "firm B's run is unchanged");
   // Firm A can go back to its own prefix, forward only as always.

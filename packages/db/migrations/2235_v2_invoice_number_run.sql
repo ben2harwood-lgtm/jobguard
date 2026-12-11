@@ -84,8 +84,10 @@ BEGIN
     USING (tenant_id = '11111111-1111-4111-8111-111111111111'::uuid)
     WITH CHECK (tenant_id = '11111111-1111-4111-8111-111111111111'::uuid AND firm_key = app.current_firm_profile_key());
   DROP POLICY IF EXISTS v2_invoice_number_owner ON app.v2_invoice_number;
+  -- Every firm's issued numbers are visible to the definers (a prefix another firm has issued under stays theirs);
+  -- each writes only its bound firm's.
   CREATE POLICY v2_invoice_number_owner ON app.v2_invoice_number FOR ALL TO jobguard_migration
-    USING (tenant_id = '11111111-1111-4111-8111-111111111111'::uuid AND firm_key = app.current_firm_profile_key())
+    USING (tenant_id = '11111111-1111-4111-8111-111111111111'::uuid)
     WITH CHECK (tenant_id = '11111111-1111-4111-8111-111111111111'::uuid AND firm_key = app.current_firm_profile_key());
   REVOKE ALL ON app.v2_invoice_number_run, app.v2_invoice_number FROM PUBLIC, jobguard_identity, jobguard_worker,
     jobguard_shadow, jobguard_infrastructure;
