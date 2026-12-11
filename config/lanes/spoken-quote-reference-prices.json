@@ -90,7 +90,8 @@
         "packages/ai/src/redteam/q134-unsure-figures.test.ts",
         "packages/ai/src/unsure-figures.ts",
         "packages/core/src/capture.test.ts",
-        "packages/core/src/capture.ts"
+        "packages/core/src/capture.ts",
+        "apps/web/app/lib/speech-quota.ts"
       ]
     }
   }

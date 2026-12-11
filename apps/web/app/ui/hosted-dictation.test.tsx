@@ -531,6 +531,21 @@ describe("words as you speak", () => {
     expect(text(s.render())).toContain("Part of the recording failed on this device.");
   });
 
+  it("HS-05: a lost first part does not stop Try again for a later part the speech service failed", async () => {
+    const reply = controlled();
+    hosted.recording.stop = async () => null;
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    hosted.onSegment!({ lost: true }); hosted.onSegment!(clipOf("c2")); await flush();
+    await reply("c2", { ok: false, code: "SPEECH_FAILED" } as never); await reply("c2", { ok: false, code: "SPEECH_FAILED" } as never);
+    s.button("Finish and show my words")!.props.onClick(); await flush();
+    expect(text(s.render())).toContain("Code: SPEECH_FAILED");
+    s.button("Try again")!.props.onClick(); await flush();
+    await reply("c2", { ok: true, text: "Tiles, £300." });
+    expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("(missed a few words) Tiles, £300.");
+  });
+
   it("a failed phrase is resent once by itself; if that works, nothing is missed", async () => {
     const reply = controlled();
     hosted.recording.stop = async () => null;
