@@ -27,6 +27,7 @@ const FUTURE = W(String.raw`will|['’]ll|going\s+to|gonna|tomorrow|next\s+(?:we
 const TAIL_START = new RegExp(String.raw`^[\s,:–—-]*(?:(?:pounds?|quid)\b[\s,]*)?(?:already|done|last|yesterday|earlier|this\s+morning|the\s+other\s+day|in\s+${MONTH}|on\s+${WEEKDAY}|that\s+was|which\s+was|(?:it|that|this)\s+(?:was|were)\s+(?:all\s+)?(?:done|${PAST_VERB})|(?:was|were|been)\s+(?:all\s+)?(?:done|${PAST_VERB})|did|which\s+(?:i|we)\s+did|took|finished|fitted|invoiced|charged|paid|settled|(?:i|we)(?:['’]ve)?\s+(?:already\s+)?(?:charged|invoiced|billed|took|been\s+paid)|they['’]ve\s+(?:already\s+)?paid)(?![\p{L}])`, "iu");
 const LEAD_PAST = new RegExp(String.raw`^[\s,:–—-]*(?:(?:i|we)\s+(?:already\s+)?)?${PAST_VERB}(?![\p{L}])`, "iu");
 const REDO = /^(?:repaint|retile|re-tile|redo|rehang|refit|reseal|rebed|renew|rewire)$/iu;
+const THING_HISTORY = /^[\s,:–—-]*(?:it|they|this|these|that)\s+(?:was|were|had\s+been)\s+(?!done(?![\p{L}]))/iu;
 const RELATIVE_PAST = /(?<![\p{L}])(?:that|which|who)\s+(?:was|were|had\s+been|we|i|they)(?![\p{L}])[^,]*[,\s]*$/iu;
 /** A job verb in its plain form opening the price's clause ("Tile the floor £600", "and fit new toilet £150"): new work. */
 const IMPERATIVE = /^(?:replace|fit|fix|supply|install|paint|repaint|hang|rehang|tile|retile|re-tile|lay|strip|skim|plaster|clean|unblock|repair|rebuild|seal|reseal|refit|rebed|bleed|change|remove|swap|renew|redo|sort|patch|service|rewire|decorate|take\s+out|put\s+in)$/iu;
@@ -65,11 +66,11 @@ export function saidAsPastWork(text: string, price: Span): boolean {
   // done yesterday"), and not when their first clause speaks of time to come ("I'll have it done by Tuesday"). A row
   // said in the past tense from its first word ("Took £40 cash for the call out already") keeps all of them.
   const firstClause = rest.replace(/^[\s,:–—-]+/u, "").split(/[,:–—]/u)[0] ?? "";
-  const tail = (TAIL_START.test(rest) || LEAD_PAST.test(lead)) && !FUTURE.test(firstClause) ? rest : "", both = `${lead} £ ${tail}`;
-  if (FUTURE.test(lead)) return false;
   // Work being done again ("Repaint the hall £300, it was painted badly last year") is new work: what happened to the
-  // thing before is background, so only "already" and money already taken count.
-  if (REDO.test(cutBy.trim())) return ALREADY.test(both) || SETTLED.test(both);
+  // thing before is background. Its own words still count ("Redo the patio £400, did it last week").
+  const history = REDO.test(cutBy.trim()) && THING_HISTORY.test(rest);
+  const tail = !history && (TAIL_START.test(rest) || LEAD_PAST.test(lead)) && !FUTURE.test(firstClause) ? rest : "", both = `${lead} £ ${tail}`;
+  if (FUTURE.test(lead)) return false;
   // Said before the price, or around it ("Took £40 cash for the call out already", "that was £300 last week").
   return ALREADY.test(both) || OWN_DONE.test(both) || SETTLED.test(both) || (WHEN_RE.test(both) && VERB_RE.test(both));
 }

@@ -39,6 +39,11 @@ describe("XM-3 past or already-charged work is asked, never saved", () => {
     ["The grouting £300 was done last week.", "£300"],
     ["Callout £40, took it in cash yesterday.", "£40"],
     ["Boiler service £90, done yesterday, will invoice.", "£90"],
+    ["Rewire the kitchen £2,000, done last month.", "£2,000"],
+    ["Refit the bathroom £4,000, finished in March.", "£4,000"],
+    ["Redo the patio £400, did it last week.", "£400"],
+    ["Renew the seal £40, did that yesterday.", "£40"],
+    ["Repaint the hall £300, which we did last week.", "£300"],
   ])("%s", (text, said) => { expect(saidAsPastWork(text, at(text, said))).toBe(true); });
 
   it("opens the past row and keeps the new work's price in both readers", async () => {
