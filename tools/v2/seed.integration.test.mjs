@@ -3740,16 +3740,23 @@ test("D4 (2251): closures racing brief generation never deadlock, and a brief ei
   }
 });
 
-// Pre-review P2: the customer's quote page (identity.customer_portal_quote) locks the job FOR UPDATE and then the quote
-// draft FOR SHARE. Generation takes the job first too, so the two queue on the job and never hold each other's lock.
-test("D4 (2251): generation and the customer quote page take the job before the draft, so they never deadlock", async () => {
+// Desktop Codex P2 at c60d7796 (and the pre-review P2 before it): the customer's quote page (2103) takes its per-job
+// advisory lock, then the job and the quote draft FOR SHARE, then upgrades the job to FOR UPDATE. Generation takes the
+// same advisory lock first, so it queues behind the whole page and never holds the job share the upgrade waits for.
+test("D4 (2251): brief generation queues behind the customer quote page's whole lock sequence, so they never deadlock", async () => {
   const { crewBriefs, command } = await briefSetup();
   const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
   const expectedVersion = (await latest())?.version ?? 0;
   const holder = d4Holder();
   const db = await holder.connect();
   try {
-    const pid = await d4HoldJob(db);
+    // The page's order, as identity.customer_portal_quote runs it (2103 lines 132-144, 178-184).
+    await db.query("BEGIN");
+    const { rows: [{ tenant, pid }] } = await db.query("SELECT tenant_id AS tenant, pg_backend_pid() AS pid FROM app.job WHERE id = $1",
+      [jobId]);
+    await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || ':' || $2::uuid::text, 387))", [tenant, jobId]);
+    await db.query("SELECT 1 FROM app.job WHERE id = $1 FOR SHARE", [jobId]);
+    await db.query("SELECT 1 FROM app.quote_draft WHERE job_id = $1 FOR SHARE", [jobId]);
     const generating = crewBriefs.generate(jobId, command("tiler", { expectedVersion }));
     const settled = generating.then(() => "settled", () => "settled");
     let blocked = false;
@@ -3757,8 +3764,14 @@ test("D4 (2251): generation and the customer quote page take the job before the 
       blocked = (await admin.query("SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))", [pid])).rowCount > 0;
       if (!blocked && await Promise.race([settled, new Promise(resolve => setTimeout(resolve, 100, "waiting"))]) === "settled") break;
     }
-    assert.ok(blocked, "generation waits on the job row before it touches the draft");
+    assert.ok(blocked, "generation waits behind the customer page");
+    const { rows: waits } = await admin.query(`SELECT l.locktype FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+      WHERE $1::int = ANY(pg_blocking_pids(a.pid)) AND NOT l.granted`, [pid]);
+    assert.deepEqual(waits.map(wait => wait.locktype), ["advisory"], "on the page's advisory lock, before any row lock");
+    // The upgrade that deadlocked before (generation held the job share and waited for the draft): now it gets the
+    // job at once, and the page commits.
     await db.query("SET LOCAL lock_timeout = '2s'");
+    await db.query("SELECT 1 FROM app.job WHERE id = $1 FOR UPDATE", [jobId]);
     await db.query("SELECT 1 FROM app.quote_draft WHERE job_id = $1 FOR SHARE", [jobId]);
     await db.query("COMMIT");
     const brief = await generating;

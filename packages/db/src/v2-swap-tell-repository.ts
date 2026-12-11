@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { appendAuditBatch, type AuditEventInput } from "./audit.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
-import { CrewBriefRepository } from "./v2-crew-brief-repository.js";
+import { CrewBriefRepository, lockCustomerPage } from "./v2-crew-brief-repository.js";
 import { FactReplyError, FactReplyRepository } from "./v2-fact-reply-repository.js";
 import { captureV2Delivery } from "./v2-local-catcher.js";
 import { OpenFactRepository } from "./v2-open-fact-repository.js";
@@ -111,6 +111,9 @@ export class SwapTellRepository {
       const held = holdAudits(database);
       const done = await (async (): Promise<{ result: SwapTellReceipt; last: AuditEventInput[] }> => {
         const tx = held.database;
+        // Desktop Codex P2 on #1358: the brief refresh below locks the job and then its draft, so take the customer
+        // quote page's lock before the plan edit takes any job lock, in the page's own order.
+        if (plan.trades.length) await lockCustomerPage(tx.$client, context.tenantId, jobId);
         const edits = await this.plans.editTogetherIn(tx, context.tenantId, jobId, sessionId, plan.edits);
         const briefs: SwapTellOutcome["briefs"] = [];
         for (const trade of plan.trades) {

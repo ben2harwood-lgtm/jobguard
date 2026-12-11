@@ -27,6 +27,7 @@
         "packages/db/src/v2-crew-brief-repository.ts",
         "packages/db/src/v2-plan-clashes.test.ts",
         "packages/db/src/v2-plan-clashes.ts",
+        "packages/db/src/v2-swap-tell-repository.ts",
         "packages/db/src/v2-work-plan-repository.ts",
         "packages/db/test/migration-proofs/2251_v2_job_share_lock.proof.json",
         "tools/v2-refusals.test.mjs",
