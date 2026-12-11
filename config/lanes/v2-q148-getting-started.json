@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q148-getting-started": {
+      "branches": ["claude/q148-getting-started-179700861726248"],
+      "note": "T2, read-only UI. Q148 / DF-17: a Getting started checklist screen (/start) showing which setup steps are done (firm details, prices, crew), what each unlocks, and a link to the screen that sets it up. Reads the existing firm-profile, price-book and crew GET routes only; stores nothing. V2 practice only. No migration.",
+      "test": "apps/web/app/(designed)/start/start-screen.test.tsx",
+      "allow": [
+        "apps/web/app/(designed)/start/page.tsx",
+        "apps/web/app/(designed)/start/start-screen.tsx",
+        "apps/web/app/(designed)/start/start-screen.test.tsx",
+        "apps/web/app/(designed)/start/steps.ts",
+        "apps/web/app/(designed)/start/steps.test.ts",
+        "apps/web/app/(designed)/home-screens.tsx"
+      ]
+    }
+  }
+}
