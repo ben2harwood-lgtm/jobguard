@@ -9899,7 +9899,9 @@ test("audit-chain: packages/db/src/v2-customer-import-repository.ts#CustomerImpo
     assert.equal(event.event_type, "v2.customer_import.recorded");
     assert.equal(event.tenant_id, DEMO_TENANT_ID);
     assert.match(event.actor_ref, /^membership:/u);
-    assert.deepEqual(event.payload.references, { ...event.payload.references, importId: command.importId, customerId, ...(siteId ? { siteId } : {}) });
+    assert.deepEqual(event.payload.references, { ...event.payload.references, customerId, ...(siteId ? { siteId } : {}) });
+    assert.equal(JSON.stringify(event.payload).includes(command.importId), false, "the client's import id is kept only as a digest");
+    assert.equal(event.payload.hashes.importId, createHash("sha256").update(command.importId).digest("hex"));
     assert.equal("siteId" in event.payload.references, Boolean(siteId));
     assert.doesNotMatch(JSON.stringify(event.payload), new RegExp(`${word}|07700|Pretend`, "u"), "no names or contact details in the payload");
   }

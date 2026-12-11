@@ -79,8 +79,11 @@ export class CustomerImportRepository {
       if (added.length) {
         await appendAuditBatch(database, added.map(({ customerId, siteId }) => ({ id: randomUUID(), version: "audit.v1" as const,
           actorRef: `membership:${actor}`, eventType: "v2.customer_import.recorded", subjectType: "imported_party", subjectRef: customerId,
-          // Names and contact details stay out of the audit payload: the ids are enough to find them.
-          payload: { references: { importId, customerId, ...(siteId ? { siteId } : {}) }, classifications: { action: "operational" as const } } })));
+          // Names and contact details stay out of the audit payload: the ids are enough to find them. The import id is the
+          // client's, so only its digest is kept: a caller-chosen uuid in the references could name another record (such as
+          // a job) and move the event to it.
+          payload: { references: { customerId, ...(siteId ? { siteId } : {}) }, hashes: { importId: sha(importId) },
+            classifications: { action: "operational" as const } } })));
       }
       return { added, alreadyImported: keyed.length - fresh.length };
     });
