@@ -7,10 +7,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { workspaceApplication } from "../../lib/workspace-server";
 import { tenantIdV1 } from "../../lib/contracts";
 import { hasSyntheticSession, syntheticWorkspace } from "../../lib/synthetic-server";
+import { pageSessionRefusal } from "../../lib/page-session";
 
 export async function GET(request: NextRequest) {
   const cookie = (await cookies()).get("jg_session")?.value;
   if (!hasSyntheticSession(cookie)) return NextResponse.json({ code: "UNAUTHENTICATED" }, { status: 401 });
+  // A designed page sends the session it was loaded under: after an account switch in another tab its reload (on focus)
+  // is refused instead of listing the new session's jobs under the old page. Checked before anything is read.
+  const switched = pageSessionRefusal(request, cookie);
+  if (switched) return switched;
   const parsed = tenantIdV1.safeParse(request.nextUrl.searchParams.get("tenantId"));
   let workspace: Awaited<ReturnType<typeof syntheticWorkspace>>;
   try { workspace = await syntheticWorkspace(); } catch (practiceError){const denied=practiceFailure(practiceError);if(denied)return denied; return NextResponse.json({ code: "DATABASE_UNAVAILABLE", recoverable: true }, { status: 503 }); }
