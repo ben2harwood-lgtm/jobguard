@@ -1,5 +1,6 @@
 // V2-K5A: builder-only working payment schedule.
 import { PaymentScheduleApplication } from "./payment-schedule.application.js";
+import { V2CloseOutApplication } from "./v2-close-out.application.js";
 export type { PaymentScheduleView } from "@jobguard/db";
 // V2-K2A
 import { CalendarFeedApplication } from "./calendar-feed.application.js";
@@ -51,6 +52,7 @@ import { WalkApplication } from "./walk.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
 import { AccountsExportApplication } from "./accounts-export.application.js";
 import { CrewBriefApplication } from "./crew-brief.application.js";
+import { CrewDayListApplication } from "./crew-day-list.application.js";
 import { PriceBookApplication } from "./price-book.application.js";
 import { SiteAttendanceApplication } from "./site-attendance.application.js";
 // V2-C6
@@ -153,6 +155,7 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     accountsExport: new AccountsExportApplication(dependencies.pool, dependencies.sessionId),
     // V2-K5A
     paymentSchedule: new PaymentScheduleApplication(dependencies.pool, dependencies.sessionId),
+    closeOut: new V2CloseOutApplication(dependencies.pool, dependencies.sessionId),
     // V2-K2A: builder calendar link; no outbound actions.
     calendarFeeds: new CalendarFeedApplication(dependencies.pool, dependencies.sessionId),
     measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId),
@@ -162,6 +165,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     afternoonCheck,
     // V2-E6: apply the check's swap and tell the crew (briefs) and the customer (access question).
     swapTell: new SwapTellApplication(dependencies.pool, afternoonCheck, dependencies.sessionId),
+    // V2-E8: tomorrow's crew lists, sent at 6pm to the local catcher only.
+    crewDayLists: new CrewDayListApplication(dependencies.pool, dependencies.sessionId),
     // V2-K8: no outbound actions.
     hires: new HireApplication(dependencies.pool, dependencies.sessionId),
     // V2-E1 open facts.

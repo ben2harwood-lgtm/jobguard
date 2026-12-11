@@ -25,6 +25,7 @@ export * from "./quote-repository.js";
 export * from "./v2-work-plan-repository.js";
 export * from "./v2-measurement-repository.js";
 export * from "./v2-crew-brief-repository.js";
+export * from "./v2-crew-day-list-repository.js";
 export * from "./v2-materials-enquiry-repository.js";
 export * from "./v2-open-fact-repository.js";
 export * from "./v2-fact-reply-repository.js";
@@ -247,7 +248,7 @@ export * from "./job-proof-statement.js";
 
 export * from "./worker-action-executor.js";
 export { closeOutboundWorkerPool, outboundWorkerPool } from "./worker-pool.js";
-export { assertV2Recipient, captureV2Delivery } from "./v2-local-catcher.js";
+export { assertV2Recipient, captureV2Delivery, v2CatcherAddress } from "./v2-local-catcher.js";
 
 export { V2FilesystemStorage, isV2FileVersion } from "@jobguard/storage";
 
@@ -297,6 +298,7 @@ export * from "./v2-friday-update-repository.js";
 export { V2InboundMailRepository, InboundMailError, requireV2Inbound } from "./v2-inbound-mail.js";
 // V2-E3: stock position.
 export * from "./v2-stock-repository.js";
+export { assertV2CloseOutOnV2Database, v2CloseOutPool } from "./v2-close-out-authority.js";
 // V2-DV1: diary notes the customer can see.
 export * from "./v2-diary-share-repository.js";
 // V2-DF-11: accounts CSV export for Xero or QuickBooks.

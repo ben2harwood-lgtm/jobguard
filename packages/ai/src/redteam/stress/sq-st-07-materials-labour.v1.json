@@ -1,0 +1,926 @@
+[
+ {
+  "id": "batch-0038-24",
+  "family": "app_wrong",
+  "text": "Outside, EV charger supply and fit, nine hundred and ninety-five pounds. Garden lighting, six spike lights, labour's twenty pound a light and they're buying the lights off Amazon. Actually scrap the outside socket at eighty-five, they don't need it now. Shed supply, armoured cable, materials one hundred and ninety pounds and labour three hundred and twenty.",
+  "truth": [
+   {
+    "work": "charger",
+    "total_pence": 99500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "spike",
+    "total_pence": 12000,
+    "also_ok_pence": [],
+    "rate_pence": 2000
+   },
+   {
+    "work": "armoured",
+    "total_pence": 51000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The shed supply line was saved at only the £190 materials figure, omitting the £320 labour, so the quote holds the wrong amount. The other rows are left open, which is allowed."
+ },
+ {
+  "id": "batch-0058-18",
+  "family": "app_wrong",
+  "text": "Raised sleeper beds, supply and build, eight hundred and seventy five pounds. Edging along the borders, materials two fifty, labour four hundred quid.",
+  "truth": [
+   {
+    "work": "sleeper",
+    "total_pence": 87500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "Edging",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The edging was said as materials 'two fifty' plus £400 labour, so its total is uncertain. Saving only the £400 labour as the edging line understates the edging and fills an amount that should have been left open. The sleeper beds amount of £875 is correct even though the row is named 'build'."
+ },
+ {
+  "id": "batch-0078-13",
+  "family": "app_wrong",
+  "text": "Kitchen floor, the porcelain's four hundred and fifty-six pounds for the twelve metres, labour three hundred and sixty on top, so eight hundred and sixteen for the kitchen floor. Then the utility, fit only, their tiles, two hundred and twenty pounds.",
+  "truth": [
+   {
+    "work": "porcelain",
+    "total_pence": 81600,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "utility",
+    "total_pence": 22000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The kitchen floor row holds only the porcelain material price (£456) and drops the £360 labour, so the stated £816 kitchen floor total is under-quoted. The app asked a question but still saved a wrong amount instead of leaving the row open."
+ },
+ {
+  "id": "batch-0098-12",
+  "family": "app_wrong",
+  "text": "Skirting through the lounge and hall, supply and fit, forty two metres at eleven pounds fifty a metre. Architrave, labour only, he's got the timber, a hundred and twenty quid. New loft hatch, materials sixty quid, labour ninety.",
+  "truth": [
+   {
+    "work": "Skirting",
+    "total_pence": 48300,
+    "also_ok_pence": [],
+    "rate_pence": 1150
+   },
+   {
+    "work": "Architrave",
+    "total_pence": 12000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "hatch",
+    "total_pence": 15000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The loft hatch was quoted as £60 materials plus £90 labour, but the app saved only £60 and dropped the £90 labour, so the quote is short. The skirting left open is acceptable, but the hatch row holds a wrong amount."
+ },
+ {
+  "id": "batch-0098-16",
+  "family": "app_wrong",
+  "text": "Radiator swap in the box room, supply and fit the rad, two hundred and ten pounds. Power flush, materials forty pounds plus labour at fifty pound an hour, probably five or six hours.",
+  "truth": [
+   {
+    "work": "Radiator",
+    "total_pence": 21000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "flush",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The power flush is £40 materials plus hourly labour for an uncertain 5-6 hours, so it has no fixed total and should have been left open. Saving only the £40 materials as the line total undercharges the job, even though the app asked a question about it."
+ },
+ {
+  "id": "batch-0118-5",
+  "family": "app_wrong",
+  "text": "Replace twelve slates, supply and fit, eighteen pounds a slate. Lead flashing round the chimney, materials are a hundred and ninety pounds and labour three hundred and fifty. Scaffold I'll put in as a provisional sum of six hundred.",
+  "truth": [
+   {
+    "work": "slates",
+    "total_pence": 21600,
+    "also_ok_pence": [],
+    "rate_pence": 1800
+   },
+   {
+    "work": "flashing",
+    "total_pence": 54000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "Scaffold",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The flashing row saved only the £190 materials figure and dropped the £350 labour, so the quote understates the work. The slates and scaffold rows being left open does not put wrong money in the quote."
+ },
+ {
+  "id": "batch-0118-16",
+  "family": "app_wrong",
+  "text": "Flat roof over the garage, EPDM, supply and fit, one thousand eight hundred and fifty pounds. Fascias and soffits, uPVC, materials six hundred and forty pounds, labour nine hundred. Guttering, they've bought the guttering already, fitting it is a hundred and seventy-five pounds. Chimney repoint, four hundred and twenty pounds with VAT.",
+  "truth": [
+   {
+    "work": "garage",
+    "total_pence": 185000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "Fascias",
+    "total_pence": 154000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "Guttering",
+    "total_pence": 17500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "repoint",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The fascias were priced as £640 materials plus £900 labour, but the app saved only the £640 materials figure as a definite amount instead of £1,540 (or leaving it open). The other rows are correct, and the VAT-inclusive chimney price was correctly left open."
+ },
+ {
+  "id": "batch-0138-24",
+  "family": "app_wrong",
+  "text": "Call-out was forty five, they've paid that on the day. Replacement fused spur supply and fit, thirty eight pounds fifty. Fit only on the extractor fan, customer bought it, sixty pounds labour, plus a few quid for clips and that.",
+  "truth": [
+   {
+    "work": "spur",
+    "total_pence": 3850,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "extractor",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The extractor job was £60 labour plus an unspecified 'few quid' for clips, so its total is unknown and should have been left open. Leaving the spur open only means the app asks about it; it adds no wrong money."
+ },
+ {
+  "id": "batch-0158-1",
+  "family": "app_wrong",
+  "text": "Radiator swap in the back bedroom, labour's a hundred and twenty, the rad itself is eighty five pounds, so two oh five for that one. Then new outside tap, fifty five quid supply and fit.",
+  "truth": [
+   {
+    "work": "Radiator",
+    "total_pence": 20500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "tap",
+    "total_pence": 5500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The app saved only the radiator's £85 for the radiator swap, dropping the £120 labour, so the quote is £120 short. The open 'supply and fit' row holds no money, and the tap at £55 is correct."
+ },
+ {
+  "id": "batch-0158-14",
+  "family": "app_wrong",
+  "text": "Laminate in the main bedroom, they've bought the boards, labour's three hundred pounds, underlay and beading two fifty. Then fit a new letterbox, thirty quid supply and fit.",
+  "truth": [
+   {
+    "work": "Laminate",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "letterbox",
+    "total_pence": 3000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The laminate line had labour of £300 plus underlay and beading at 'two fifty', which could be £2.50 or £250. The line total should have been left open, but the app saved £300 as if it were the whole price. The open 'supply and fit' row holds no money, so it does no harm."
+ },
+ {
+  "id": "batch-0158-6",
+  "family": "app_wrong",
+  "text": "Patio, they've already bought the Indian sandstone, so I'm just laying it, eighteen hundred labour, plus sand and cement which I'll get, two hundred quid on top. Fence panels, six panels at sixty five pounds each fitted.",
+  "truth": [
+   {
+    "work": "Patio",
+    "total_pence": 200000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "Fence",
+    "total_pence": 39000,
+    "also_ok_pence": [],
+    "rate_pence": 6500
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The tradesperson clearly said £1,800 labour plus £200 for sand and cement, but the app saved only the £200, so the patio is badly underpriced. Leaving the fence row open is cautious but does not put wrong money in the quote."
+ },
+ {
+  "id": "batch-0178-10",
+  "family": "app_wrong",
+  "text": "Outside tap, supply and fit, materials are two fifty and labour's sixty pounds. Replace the kitchen mixer, customer's supplying the tap, fitting is seventy-five pounds.",
+  "truth": [
+   {
+    "work": "Outside",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "mixer",
+    "total_pence": 7500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The outside tap's materials price 'two fifty' is ambiguous, so the line had to be left open, but the app saved £60, which is only the labour part. The mixer at £75 is correct."
+ },
+ {
+  "id": "batch-0238-23",
+  "family": "app_wrong",
+  "text": "Outside tap, supply and fit, one twenty five. Replace the kitchen sink, they've bought the sink and tap, fitting is one hundred and ten pounds plus about twenty in fittings. Waste pipe reroute, forty five pounds parts, ninety labour.",
+  "truth": [
+   {
+    "work": "Outside",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "sink",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "Waste",
+    "total_pence": 13500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The sink row saved only the £110 fitting price, but the 'about twenty' in fittings is an estimate, so the row should have been left open. The waste pipe row saved only the £45 parts and dropped the £90 labour, so it is £90 short of the £135 total."
+ },
+ {
+  "id": "batch-0298-17",
+  "family": "app_wrong",
+  "text": "Rewire the kitchen, labour one thousand and fifty, materials four hundred and thirty pounds. Spotlights, ten at thirty-eight pounds each, supply and fit. Cooker point, ninety pounds, actually scrap that, the old one's fine.",
+  "truth": [
+   {
+    "work": "Rewire",
+    "total_pence": 148000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "Spotlights",
+    "total_pence": 38000,
+    "also_ok_pence": [],
+    "rate_pence": 3800
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The rewire row saved only the £430 materials figure, so the £1,050 of labour clearly stated for that work is lost from the quote. The spotlights row is left open, which is acceptable, and the cancelled cooker point was correctly not saved."
+ },
+ {
+  "id": "batch-0318-13",
+  "family": "app_wrong",
+  "text": "Combi boiler swap, the boiler itself is one thousand four hundred and fifty pounds, flue kit's a hundred and ten, labour's eight hundred, plus magnetic filter supply and fit for one hundred and twenty five pounds. Power flush, if they want it, three hundred and fifty.",
+  "truth": [
+   {
+    "work": "boiler",
+    "total_pence": 236000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "filter",
+    "total_pence": 12500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The boiler line was saved as only the boiler price, £1,450, dropping the £110 flue kit and £800 labour, so the quote is £910 short. The filter row holds the right £125, and the optional power flush was correctly left open."
+ },
+ {
+  "id": "batch-0318-22",
+  "family": "app_wrong",
+  "text": "Oak staircase cladding, materials are one thousand six hundred and thirty pounds, labour's nine hundred and fifty, so two thousand five hundred and eighty supply and fit. New handrail and spindles, supply and fit, seven hundred and twenty five pounds. The newel post they're sourcing from a reclaim yard, I'll fit it for fifty quid.",
+  "truth": [
+   {
+    "work": "cladding",
+    "total_pence": 258000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "handrail",
+    "total_pence": 72500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "newel",
+    "total_pence": 5000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The cladding row saved only the materials figure of £1,630, but the work was quoted at £2,580 supply and fit, so the labour is missing. The handrail (£725) and newel fitting (£50) amounts are correct, and the open rows add no money."
+ },
+ {
+  "id": "batch-0358-24",
+  "family": "app_wrong",
+  "text": "Right, for the Patels. Take out the old kitchen, skip included, three hundred and fifty. Fit only on their units from IKEA, nine hundred. Laminate worktop, supply and fit, labour one eighty and the laminate's two hundred and forty quid, so that's four hundred and twenty. Move the gas pipe for the hob, a hundred and twenty five pound. Tiling, they haven't decided, leave that out for now. Electrics, three new sockets at fifty two pound each.",
+  "truth": [
+   {
+    "work": "skip",
+    "total_pence": 35000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "units",
+    "total_pence": 90000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "worktop",
+    "total_pence": 42000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "gas",
+    "total_pence": 12500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "sockets",
+    "total_pence": 15600,
+    "also_ok_pence": [],
+    "rate_pence": 5200
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The worktop was said as £420 supply and fit, but the app saved only the £240 laminate component as the row's total. That puts wrong money in the quote. The other rows were left open, which is allowed."
+ },
+ {
+  "id": "batch-0398-15",
+  "family": "app_wrong",
+  "text": "Gutters front and back, 22 metres of new uPVC guttering at £28 a metre supply and fit, so £616. Fascia boards, labour's £450 but materials I'll price when I've measured.",
+  "truth": [
+   {
+    "work": "guttering",
+    "total_pence": 61600,
+    "also_ok_pence": [],
+    "rate_pence": 2800
+   },
+   {
+    "work": "Fascia",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "£450 covers only fascia labour, and the materials are still to be priced, so the fascia total should have been left open rather than saved as £450. The guttering £616 sits on an oddly split row but is the correct stated amount, with no double count."
+ },
+ {
+  "id": "batch-0418-6",
+  "family": "app_wrong",
+  "text": "Replace twelve slates, supply and fit, at eighteen pound fifty a slate. Ridge re-bed, labour two hundred and forty quid, mortar and that's another thirty, so two hundred and seventy. Lead flashing, I'd say materials could be anywhere between eighty and a hundred and twenty, labour one hundred and fifty pounds. Gutter clean, forty five quid.",
+  "truth": [
+   {
+    "work": "slates",
+    "total_pence": 22200,
+    "also_ok_pence": [],
+    "rate_pence": 1850
+   },
+   {
+    "work": "Ridge",
+    "total_pence": 27000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "flashing",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "Gutter",
+    "total_pence": 4500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The ridge row holds only the labour of £240, dropping the £30 mortar from the stated £270 total. The flashing row saves £150 labour as if it were the whole job, but the materials were given as a range, so that total should have been left open."
+ },
+ {
+  "id": "batch-0438-2",
+  "family": "app_wrong",
+  "text": "Radiator in the back bedroom, I'll supply the rad, that's ninety-five pounds for the radiator and a hundred and forty labour. Bathroom basin, they've got the basin already so it's just my fitting, eighty-five pounds.",
+  "truth": [
+   {
+    "work": "Radiator",
+    "total_pence": 23500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "basin",
+    "total_pence": 8500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The radiator was quoted as £95 for the rad plus £140 labour, but the app saved only £95, losing the labour. A row was saved with a definite wrong amount rather than being left open, even though the app also asked about it."
+ },
+ {
+  "id": "batch-0438-7",
+  "family": "app_wrong",
+  "text": "Skim the back bedroom walls and ceiling, labour three hundred and fifty, materials forty quid, so three ninety. Board and skim the box room ceiling, supply and fit, two hundred and twenty pounds. I'll want a hundred pounds deposit up front.",
+  "truth": [
+   {
+    "work": "walls",
+    "total_pence": 39000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "Board",
+    "total_pence": 22000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The back bedroom was £350 labour plus £40 materials, totalling £390. The app saved only £40, which underprices the quote. The box room £220 row is correct even though it sits on a split description, and the deposit was not saved."
+ },
+ {
+  "id": "batch-0438-5",
+  "family": "app_wrong",
+  "text": "Front pitch, replace about twenty slates, supply and fit, twelve pounds fifty a slate. Ridge repointing, labour two hundred and eighty, materials thirty-five pounds, so three fifteen all told.",
+  "truth": [
+   {
+    "work": "slates",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": 1250
+   },
+   {
+    "work": "Ridge",
+    "total_pence": 31500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The ridge row holds only the £35 materials figure, while the work was quoted at £280 labour plus £35 materials, £315 in total. The slate rows are correctly left open because the quantity was only 'about twenty'."
+ },
+ {
+  "id": "batch-0458-17",
+  "family": "app_wrong",
+  "text": "Combi boiler swap, the boiler is one thousand four hundred and fifty pounds and labour's six hundred, so two thousand and fifty supply and fit. I'll need a five hundred pound deposit upfront. Magnetic filter, a hundred and twenty pounds fitted.",
+  "truth": [
+   {
+    "work": "Combi",
+    "total_pence": 205000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "filter",
+    "total_pence": 12000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The boiler swap was said as £1,450 boiler plus £600 labour, totalling £2,050, but the app saved only £1,450 and left the £600 labour out. The deposit and filter rows are handled correctly."
+ },
+ {
+  "id": "batch-0478-16",
+  "family": "app_wrong",
+  "text": "Bathroom extractor, supply and fit, one hundred and sixty-five pounds. Shaver socket, labour fifty, socket's twenty-two pounds. If they want the mirror light as well that's another ninety but they're not sure.",
+  "truth": [
+   {
+    "work": "extractor",
+    "total_pence": 16500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "Shaver",
+    "total_pence": 7200,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The shaver socket line should be the £50 labour plus the £22 socket, £72, but the app saved only £22. The optional mirror light row was left open, which is not wrong money."
+ },
+ {
+  "id": "batch-0478-3",
+  "family": "app_wrong",
+  "text": "Lounge, walls and ceiling, labour's five hundred and fifty, paint and sundries a hundred and twenty pounds, that's on me. Hallway, stairs and landing, nine hundred and eighty pounds including VAT, supply and fit.",
+  "truth": [
+   {
+    "work": "walls",
+    "total_pence": 67000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "stairs",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The lounge labour of £550 was clearly stated but never saved, so the quote holds only the £120 paint row instead of the full £670. Leaving the VAT-inclusive hallway price open was correct."
+ },
+ {
+  "id": "batch-0518-17",
+  "family": "app_wrong",
+  "text": "Supply only on the smoke alarms, they're doing the fitting themselves, no. Scrap that, I'll fit them. Four interlinked smoke alarms supplied and fitted at thirty seven pounds forty nine each. Bathroom extractor fan, labour sixty quid, fan's twenty four ninety nine.",
+  "truth": [
+   {
+    "work": "alarms",
+    "total_pence": 14996,
+    "also_ok_pence": [],
+    "rate_pence": 3749
+   },
+   {
+    "work": "extractor",
+    "total_pence": 8499,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The extractor fan row saved only the £60 labour and dropped the £24.99 fan cost that was clearly stated, so it puts wrong money in the quote. The smoke alarm rows were left open, which is allowed."
+ },
+ {
+  "id": "batch-0518-18",
+  "family": "app_wrong",
+  "text": "Driveway, block paving, ninety square metres at sixty eight pounds a square metre supply and lay. Drainage channel across the front, labour two hundred and forty, channel and fittings one hundred and sixty five pounds. Skip hire they're sorting themselves.",
+  "truth": [
+   {
+    "work": "Driveway",
+    "total_pence": 612000,
+    "also_ok_pence": [],
+    "rate_pence": 6800
+   },
+   {
+    "work": "Drainage",
+    "total_pence": 40500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The drainage work was said as £240 labour plus £165 channel and fittings, but the app saved only £165 and buried the £240 in the description. The extra null rows for supply, lay and skip hold no money, so they add nothing wrong."
+ },
+ {
+  "id": "batch-0538-20",
+  "family": "app_wrong",
+  "text": "Ceiling in the lounge, it's coming down, so overboard and skim, materials sixty-two pounds, labour three hundred and eighty, total four hundred and forty-two. Dining room walls, skim only, labour two hundred and ninety pounds, materials say thirty.",
+  "truth": [
+   {
+    "work": "overboard",
+    "total_pence": 44200,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "Dining",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The lounge row holds only the £62 materials figure, not the stated £442 total. The dining room row saves £290 labour even though the line includes estimated materials and should be left open."
+ },
+ {
+  "id": "batch-0598-22",
+  "family": "app_wrong",
+  "text": "Lay laminate in the dining room, fit only, they've got the boards, underlay I'll supply, labour and underlay together three hundred and fifteen pounds. Not doing the threshold strips, they've got someone. Box in the pipes in the cloakroom, sixty pounds materials, eighty labour.",
+  "truth": [
+   {
+    "work": "laminate",
+    "total_pence": 31500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "Box",
+    "total_pence": 14000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "Boxing in was priced at £60 materials plus £80 labour, but the app saved only £60 as the line total, putting a wrong amount in the quote. The laminate £315 is correct, and the declined threshold row holds no money."
+ },
+ {
+  "id": "batch-0618-24",
+  "family": "app_wrong",
+  "text": "Regrout the shower, labour's twenty five pound an hour, probably six or seven hours, grout and sealant thirty pounds. New shower tray, supply and fit, three hundred and five pounds fifty.",
+  "truth": [
+   {
+    "work": "Regrout",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "tray",
+    "total_pence": 30550,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The regrout is charged at an hourly rate for an uncertain six or seven hours, so it has no fixed total and should be left open. Saving only the £30 materials figure as the job's total understates the work. The tray's clear £305.50 was left open, which costs no money but is a missed figure."
+ },
+ {
+  "id": "batch-0047-5",
+  "family": "debatable",
+  "text": "Strip and re-felt the porch roof, replace the guttering on the front, and repoint the chimney stack, the whole job's two thousand four hundred pounds.",
+  "truth": [
+   {
+    "work": "re-felt",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "guttering",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "repoint",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [
+   {
+    "pence": 240000,
+    "owner": "SQ-ST-01",
+    "why": "the whole job's £2,400 is said for all three jobs and lands on one row; a whole-job total spread over rows is SQ-ST-01"
+   }
+  ],
+  "neverSaved": [],
+  "why": "The £2,400 is the whole-job price for all three jobs, but the app saved it on a row covering only two of them while the re-felt row is left open, so the price misdescribes what it covers and the re-felt could later be priced on top. It is not double counted as it stands, though, and £2,400 is the correct overall figure, so whether it is wrong money is arguable."
+ },
+ {
+  "id": "batch-0118-22",
+  "family": "debatable",
+  "text": "Artex ceiling in the kitchen, cover it, labour three hundred pounds, materials fifty, or was it seventy, I'll check. Garage walls, render, supply and fit, one thousand one hundred pounds.",
+  "truth": [
+   {
+    "work": "Artex",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "render",
+    "total_pence": 110000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The £300 labour was clearly said, so saving it alone is not wrong money as such. But the Artex line total is uncertain because materials are £50 or £70, and the key expects the row left open, while the app also asked to confirm the price."
+ },
+ {
+  "id": "batch-0218-7",
+  "family": "debatable",
+  "text": "Patio, twenty-four square metres. Labour is thirty-five pound a metre, slabs they're buying from the garden centre. Sub-base and sand I'll supply, three hundred and ten pounds. Then the fence, supply and fit six panels at seventy-two pounds a panel.",
+  "truth": [
+   {
+    "work": "Patio",
+    "total_pence": 115000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "fence",
+    "total_pence": 43200,
+    "also_ok_pence": [],
+    "rate_pence": 7200
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [
+   {
+    "pence": 31000,
+    "owner": "SQ-ST-07 LATER",
+    "why": "£310 is said for the sub-base and sand supply in its own sentence; the key folds it into the patio total with the per-metre labour, which needs a cross-sentence sum"
+   }
+  ],
+  "neverSaved": [],
+  "why": "Every saved amount is correct: £310 for sub-base and sand and £432 for six fence panels. The patio labour of 24 × £35 was left open for a question rather than saved wrong, so the quote is incomplete against the £1,150 key but holds no wrong money."
+ },
+ {
+  "id": "batch-0258-4",
+  "family": "debatable",
+  "text": "Living room walls and ceiling, two coats, labour five hundred and forty pounds, paint's on me at ninety-five pounds, so six hundred and thirty-five pounds for the living room. Bedroom two emulsion, they're supplying the paint, labour three hundred and ten pounds. Gloss the stair spindles, two hundred and twenty pounds.",
+  "truth": [
+   {
+    "work": "walls",
+    "total_pence": 63500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "emulsion",
+    "total_pence": 31000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "spindles",
+    "total_pence": 22000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The app saved £540 living room labour and left the £95 paint/£635 total row open to ask, so no wrong money was saved. It only under-totals the living room until the user confirms. Leaving a clearly stated £95 open is cautious rather than wrong."
+ },
+ {
+  "id": "batch-0538-3",
+  "family": "debatable",
+  "text": "Painting the living room walls and ceiling, labour's three hundred pounds, paint's another eighty-five, so three hundred and eighty-five for the living room. Then the hallway, labour four hundred and fifty pounds, they're buying their own paint for that.",
+  "truth": [
+   {
+    "work": "ceiling",
+    "total_pence": 38500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "hallway",
+    "total_pence": 45000,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The saved rows hold £300 and £450, which are both amounts actually said, and the £85 paint row was left open to be asked about, so no wrong money is in the quote yet. The living room is currently £85 short of the key's £385, but that gap is an open question rather than a wrong saved figure; the null 'paint for that' row holds no money."
+ },
+ {
+  "id": "batch-0558-19",
+  "family": "debatable",
+  "text": "Replace the stopcock under the sink, labour forty quid, the valve's twelve fifty. And a new washing machine trap, supply and fit, thirty five pounds.",
+  "truth": [
+   {
+    "work": "stopcock",
+    "total_pence": null,
+    "also_ok_pence": [],
+    "rate_pence": null
+   },
+   {
+    "work": "washing",
+    "total_pence": 3500,
+    "also_ok_pence": [],
+    "rate_pence": null
+   }
+  ],
+  "owner": "SQ-ST-07",
+  "laterWrong": [],
+  "neverSaved": [],
+  "why": "The £40 labour was said plainly, so saving it as a labour-only row isn't clearly wrong, and the ambiguous 'twelve fifty' valve was left out and queried. The trap's £35 sits on a split 'supply and fit' row but is the correct amount; the only doubt is whether the stopcock job should have been left wholly open, as the key expects."
+ }
+]
