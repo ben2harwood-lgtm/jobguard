@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-merchant-mail-firm": {
+      "branches": [
+        "claude/h1-merchant-mail-firm-tests-1797100000"
+      ],
+      "note": "H1 pre-pilot MM-02 (K6A #1244 pre-review LATER): the K6A seed test proves through runtime connections that firm B sees none of firm A's v2.inbound.* audit events (which exist), and that firm A can't file its own waiting item to firm B's live job (NOT_FOUND, item still waits, nothing reaches B's job). Test only.",
+      "allow": [
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

@@ -11859,6 +11859,32 @@ test("K6A forwards fixtures, holds real files, replays once and isolates both fi
   await assert.rejects(repo.receive(auth,receive({recipient:otherAddress})),/NOT_FOUND/);
   assert.deepEqual((await repo.view(second)).items,[]);
   await assert.rejects(repo.command(second,command({action:"file",itemId:waiting.itemId,jobId})),/NOT_FOUND/);
+  // H1 MM-02: firm B sees none of firm A's v2.inbound.* events through the runtime. The events exist (checked as
+  // administrator first), so this proves hidden rows, not an empty table. LATER (found here): firm A's own runtime view
+  // shows none of them either, because 2184's resolver runs as the table owner, which the inbox tables' RLS doesn't name.
+  const inboundEvents = (context, ids) => withTenant(runtime, context, db => db.$client.query(`SELECT event_type FROM app.audit_event
+    WHERE event_type LIKE 'v2.inbound.%' AND payload->'references'->>'commandId' = ANY($1::text[])`, [ids]));
+  const ownEventIds = [forward.commandId, manual.commandId, dismiss.commandId];
+  assert.deepEqual((await admin.query(`SELECT event_type FROM app.audit_event WHERE event_type LIKE 'v2.inbound.%'
+    AND payload->'references'->>'commandId' = ANY($1::text[]) ORDER BY event_type`, [ownEventIds])).rows.map(row => row.event_type),
+  ["v2.inbound.dismissed", "v2.inbound.filed", "v2.inbound.received"], "firm A's three events exist");
+  assert.equal((await inboundEvents(second.context, ownEventIds)).rowCount, 0, "firm B sees none of firm A's events");
+  // H1 MM-02: firm A can't file its own waiting item to firm B's live job. The refusal is the same as for a job that
+  // doesn't exist, the item still waits, and nothing reaches firm B's job.
+  const theirs = await createWorkspaceApplication({ pool: runtime, sessionId: secondSession.sessionId }).capture.create({
+    contractVersion: "job_capture_v1", requested_tenant_id: auth.context.tenantId, captureId: randomUUID(), fixtureId: "v2-c2-draft-editing",
+    source: { kind: "text", text: "JOB: Fictional firm B job for MM-02\nITEM: Fit the shelf | QTY: 1 | UNIT: item | RATE: £40.00" } });
+  // Test administrator fixture: make firm B's job live, so only the firm wall can refuse the filing.
+  await auth1Fixture("UPDATE app.job SET status='live' WHERE id=$1", [theirs.jobId]);
+  assert.equal((await withTenant(runtime, second.context, db => db.$client.query("SELECT 1 FROM app.job WHERE id=$1 AND status='live'", [theirs.jobId]))).rowCount, 1,
+    "firm B can see its own live job");
+  const stray = await repo.receive(auth, receive({ sender: "unknown-mm02@jobguard-v2.invalid" }));
+  assert.equal(stray.state, "needs_job");
+  const crossFile = command({ action: "file", itemId: stray.itemId, jobId: theirs.jobId });
+  await assert.rejects(repo.command(auth, crossFile), /NOT_FOUND/);
+  assert.equal((await repo.view(auth)).items.find(item => item.id === stray.itemId).state, "needs_job", "the item still waits");
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.supplier_document_intake WHERE job_id=$1", [theirs.jobId])).rows[0].n, 0);
+  assert.equal((await events(crossFile.commandId)).length, 0);
   const firm=(await admin.query("SELECT firm_key FROM app.v2_inbound_address WHERE address=$1",[address])).rows[0].firm_key;
   await withTenant(runtime,second.context,async db=>{
     for(const table of ["v2_inbound_address","v2_inbound_item","v2_inbound_command"]){
