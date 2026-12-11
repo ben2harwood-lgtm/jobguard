@@ -14263,6 +14263,17 @@ test("Q149: a draft is issued once; replay, conflict, withdrawn drafts, the VAT 
   assert.equal(refused.status, 409);
   assert.equal((await refused.json()).code, "VAT_BUSINESS_CUSTOMER");
   assert.deepEqual(await q149Rows(draftJob), before);
+  // Q133 round 3: a "private" answer on a job whose saved customer or paying party is a business is refused too, and
+  // writes nothing.
+  const { binding, set } = await q133PartyTypes(draftJob);
+  assert.ok(binding?.customer && binding?.payer, "the job has saved parties");
+  for (const revision of [binding.customer, binding.payer]) {
+    await set(revision, "business");
+    try {
+      await assert.rejects(app.stageInvoices.command(draftJob, q149Issue(drafts[0])), { code: "VAT_BUSINESS_CUSTOMER" });
+      assert.deepEqual(await q149Rows(draftJob), before);
+    } finally { await set(revision, "person"); }
+  }
   // The withdrawn deposit draft (q74's draft 1) can't be issued.
   const withdrawn = { ...drafts[0], draftNo: 1 };
   await assert.rejects(app.stageInvoices.command(draftJob, q149Issue(withdrawn)), { code: "STAGE_DRAFT_NOT_LIVE" });
