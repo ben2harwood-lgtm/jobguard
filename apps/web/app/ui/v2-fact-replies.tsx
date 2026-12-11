@@ -54,6 +54,12 @@ export function V2FactReplies({ jobId }: { jobId: string }) {
     } catch { setError("Replies are unavailable. Reload to try again."); }
   }, [path, jobId]);
   useEffect(() => { void load(); }, [load]);
+  // V2-DF-7: a question added from the spoken quote appears here without a reload.
+  useEffect(() => {
+    const changed = () => { void load(); };
+    window.addEventListener("v2:open-facts-changed", changed);
+    return () => window.removeEventListener("v2:open-facts-changed", changed);
+  }, [load]);
 
   async function send(body: Record<string, unknown>, failure: string) {
     // The same press retried keeps its command id, so it has one effect.

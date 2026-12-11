@@ -2,6 +2,8 @@ export * from "./application.js";
 export * from "./work-plan.application.js";
 export * from "./measurement.application.js";
 export * from "./materials.application.js";
+// V2 b1a walk session record
+export * from "./walk.application.js";
 export * from "./crew-contact.application.js";
 export * from "./accounts-export.application.js";
 export * from "./crew-brief.application.js";
@@ -32,6 +34,9 @@ export * from "../decisions/contracts.js";
 export * from "../decisions/decisions.application.js";
 
 export * from "../proof/contracts.js";
+// QW-4 snag list and the V2-G1 snag register.
+export * from "../snag.application.js";
+export * from "./snag-register.application.js";
 export * from "../proof/proof.application.js";
 export * from "./fee-illustration.contracts.js";
 export * from "./fee-illustration.application.js";
@@ -161,6 +166,10 @@ export { V2InboundMailApplication } from "../v2-inbound-mail.application.js";
 export * from "./stock.application.js";
 // V2-E4: afternoon check.
 export * from "./afternoon-check.application.js";
+// V2-E6: apply and tell.
+export * from "./swap-tell.application.js";
+// V2-E8: tomorrow's crew lists.
+export * from "./crew-day-list.application.js";
 // V2-K10: read-only builder budget.
 export { V2JobProfitApplication } from "./v2-job-profit.application.js";
 // V2-K8: builder-only hire application.
