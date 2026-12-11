@@ -176,3 +176,5 @@ export * from "./task-progress.application.js";
 export { V2JobProfitApplication } from "./v2-job-profit.application.js";
 // V2-K8: builder-only hire application.
 export { HireApplication, type HireItem, type HireTask } from "./hire.application.js";
+// V2-DF-12: keeping and deleting a job's data.
+export * from "./data-keeping.application.js";

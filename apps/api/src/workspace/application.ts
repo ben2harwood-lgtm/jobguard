@@ -60,6 +60,7 @@ import { QuoteAddLineApplication } from "./quote-add-line.application.js";
 // V2-E5A
 import { PlanClashApplication } from "./plan-clashes.application.js";
 import { OpenFactApplication } from "./open-fact.application.js";
+import { DataKeepingApplication } from "./data-keeping.application.js";
 // V2-F1: builder-recorded trade progress.
 import { TaskProgressApplication } from "./task-progress.application.js";
 import { FactReplyApplication } from "./fact-reply.application.js";
@@ -172,6 +173,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     hires: new HireApplication(dependencies.pool, dependencies.sessionId),
     // V2-E1 open facts.
     openFacts: new OpenFactApplication(dependencies.pool, dependencies.sessionId),
+    // V2-DF-12: how long the job is kept, its export, and erasing saved words once that time is over.
+    dataKeeping: new DataKeepingApplication(dependencies.pool, dependencies.sessionId),
     taskProgress: new TaskProgressApplication(dependencies.pool, dependencies.sessionId),
     // V2-E2 replies by link.
     factReplies: new FactReplyApplication(dependencies.pool, dependencies.sessionId),
