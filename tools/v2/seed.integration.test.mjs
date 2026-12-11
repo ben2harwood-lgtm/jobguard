@@ -13407,6 +13407,17 @@ test("Q147: the owner saves the firm's defaults as revisions; a replay, a stale 
   const book = async () => (await admin.query(`SELECT revision, pence_per_unit, markup_basis_points FROM app.v2_price_book_rate
     WHERE rate_id = $1 ORDER BY revision`, [material.rateId])).rows;
   const bookBefore = await book();
+  // A job with a saved payment schedule: changing the defaults must leave it, and every saved rate, byte-identical.
+  const scheduled = await k5AcceptedJob();
+  const scheduleView = await scheduled.app.paymentSchedule.read(scheduled.draftJob);
+  await scheduled.app.paymentSchedule.set(scheduled.draftJob, k5Command(scheduleView,
+    [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]));
+  const savedSchedule = JSON.stringify(await scheduled.app.paymentSchedule.read(scheduled.draftJob));
+  const fingerprint = async () => Object.fromEntries(await Promise.all(["v2_price_book_rate", "v2_payment_schedule",
+    "v2_payment_schedule_task_done", "quote_line", "customer_invoice"].map(async table => [table, (await admin.query(
+    `SELECT count(*)::int AS n, md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) AS digest FROM app.${table} t`)).rows[0]])));
+  const fingerprintBefore = await fingerprint();
+  assert.ok(fingerprintBefore.v2_payment_schedule.n > 0 && fingerprintBefore.v2_price_book_rate.n > 0);
   const [beforeRows, beforeEvents] = [await rows(), await events()];
   const first = q147Default(head);
   const posted = await request(q147Path, { cookies, csrf: csrfToken, body: first });
@@ -13428,6 +13439,8 @@ test("Q147: the owner saves the firm's defaults as revisions; a replay, a stale 
   assert.deepEqual([second.revision, second.markupBasisPoints, second.depositBasisPoints, second.daysToPay], [head + 2, 0, null, null]);
   assert.deepEqual([await rows(), await events()], [beforeRows + 2, beforeEvents + 2]);
   assert.deepEqual(await book(), bookBefore, "a saved price keeps its own markup");
+  assert.deepEqual(await fingerprint(), fingerprintBefore, "saved rates, schedules, quote lines and invoices are byte-identical");
+  assert.equal(JSON.stringify(await scheduled.app.paymentSchedule.read(scheduled.draftJob)), savedSchedule, "the saved schedule reads the same");
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
