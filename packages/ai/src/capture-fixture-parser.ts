@@ -1,7 +1,10 @@
+import { openUnsureProposal, type UnsureSpan } from "./unsure-figures.js";
 import { fixedLinesMatchTotal, suggestCapturePartyClause, type JobRecordProposal, type NamedPriceBinding } from "@jobguard/core";
 import { namedPriceRecap, repeatedSummaryItems, unverifiedNamedPrice } from "./named-price-recap.js";
 import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, roomLead, roomOnly, roomPart } from "./room-words.js";
 import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-price-recap.js";
+import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
+import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
 import { conversationalOpenWork } from "./conversation-open-work.js";
 
 export const CAPTURE_FIXTURE_PARSER_VERSION = "structured-capture-fixture/3" as const;
@@ -1862,13 +1865,20 @@ function sameUnit(unit: string, perWord: string): boolean {
   return [a, `${a}s`, `${a}es`].includes(b) || [`${b}s`, `${b}es`].includes(a);
 }
 
+const QUESTION_MAX = 500;
+function capQuestion(value: string): string {
+  if (value.length <= QUESTION_MAX) return value;
+  const high = value.charCodeAt(QUESTION_MAX - 2), end = high >= 0xd800 && high <= 0xdbff ? QUESTION_MAX - 2 : QUESTION_MAX - 1;
+  return `${value.slice(0, end)}…`;
+}
 /** Structured synthetic recipe parser, NOT a live model or natural-language
  * accuracy claim. JOB:/ITEM: records are inert data. No code, URL or commercial
  * action in a record is evaluated. Additional grammar is opt-in QTY:/UNIT:/RATE:.
  * Legacy ITEM recipes retain their visibly defaulted one-item quantity/unit.
  */
-export function parseCaptureFixture(sourceId: string, text: string): JobRecordProposal {
-  return withBareAmounts(text, () => parseCaptureNote(sourceId, text));
+export function parseCaptureFixture(sourceId: string, text: string, options?: { unsure?: readonly UnsureSpan[] }): JobRecordProposal {
+  const proposal = withBareAmounts(text, () => parseCaptureNote(sourceId, text));
+  return options?.unsure?.length ? openUnsureProposal(text, proposal, options.unsure) : proposal;
 }
 
 function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
@@ -1894,8 +1904,10 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     span: { sourceId, sourceVersion: 1 as const, start, end: start + length },
   });
   const defaulted = (note: string) => ({ kind: "defaulted" as const, note });
-  const question = (value: string) => ({ question: {
-    value, provenance: { kind: "inferred" as const, note: "A human must resolve the source ambiguity" },
+  // #1346 review: every question fits the 500-character cap whatever row words it quotes ("£150 deposit", paid notes,
+  // run-together words, VAT notes); a longer one is cut with an ellipsis rather than failing the save.
+  const question = (said: string) => ({ question: {
+    value: capQuestion(said), provenance: { kind: "inferred" as const, note: "A human must resolve the source ambiguity" },
   } });
   const questions: JobRecordProposal["questions"] = [question(items.length
     ? "Confirm disposal and waste allowance" : "Check this line. Use Split to make separate work items, then edit and accept each one.")];
@@ -1992,7 +2004,7 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
         if (!rate && !chunk.correction && (amounts(chunk.value).length || draft.spokenJoins)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}`));
         // "a door including hinges": per door, but the words after it are not part of the line, so they are asked about.
         if (rate && each && per && !whole && !squareRate) questions.push(question(`Check “${chunk.value.slice(0, 400)}”: the words after the price were not read into this line.`));
-        if (rate && after.trim() && chunk.pricedScopeStart === undefined && !each && !vatWords.test(after)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}; confirm what the stated amount includes.`));
+        if (rate && after.trim() && chunk.pricedScopeStart === undefined && !each && !vatWords.test(after)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 440)}; confirm what the stated amount includes.`));
         // RT-FIX-21 P1-2: a price said including VAT is gross; it is never kept as a net rate.
         // RT-FIX-21 repair 2 (P1-5): "Paint the walls including VAT for £300": VAT words before the amount count too.
         const gross = rate ? grossVat.exec(after) ?? (grossVatBefore.test(chunk.value.slice(0, rate.at)) || allPricesGross.test(text) ? { index: 0 } : null) : null;
@@ -2180,6 +2192,16 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
       ? { ...line, unitPricePence: { value: null, provenance: defaulted("Confirm whether this named work is in scope before quoting") } } : line);
     questions.push(...fieldHolds.map(item => question(item.question)));
   }
+  // XM-1: a price whose basis is unsettled (each or all, a weekend multiplier, an hourly rate after a call-out) stays open.
+  const rateHeld = applyRateBasisHolds(rateBasisHolds(text, amounts), lines,
+    line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("The price basis was not settled; confirm the price") } }));
+  lines = rateHeld.lines;
+  questions.push(...rateHeld.questions.map(value => question(value)));
+  // XM-6: a supplier's price or a material not charged for is never the price of the work.
+  const supplierHeld = applySupplierPriceHolds(supplierPriceHolds(text, amounts), lines,
+    line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("A supplier's price or uncharged material; confirm the price") } }));
+  lines = supplierHeld.lines;
+  questions.push(...supplierHeld.questions.map(value => question(value)));
   for (const { index, said } of revisedPriceLines(text, lines.map(line => ({ description: line.description.value, pence: line.unitPricePence.value,
       count: Number(line.quantity?.value ?? 1) || 1, start: line.description.provenance.kind === "extracted" ? line.description.provenance.span.start : text.indexOf(line.description.value) })))) {
     const line = lines[index]!;

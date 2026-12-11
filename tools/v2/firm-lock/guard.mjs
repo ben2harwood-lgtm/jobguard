@@ -122,6 +122,12 @@ const ROOT_LOCK = `CASE WHEN (practice_session_digest IS NOT NULL) THEN (app.cur
   WHEN (((provenance)::text = 'imported'::text) AND (tenant_id = '11111111-1111-4111-8111-111111111111'::uuid)) THEN app.v2_firm_owns_imported_job(tenant_id, id)
   ELSE true END`;
 
+// 2229 (Q74 B2) widens only the practice arm of app.job's USING with the pinned observation-scope check; WITH CHECK
+// stays 2001's rule as 2106 left it, so a write still needs the bound firm.
+const ROOT_PRACTICE = "(app.current_firm_profile_key() = ('practice:'::text || (practice_session_digest)::text))";
+const ROOT_OBSERVED_LOCK = squash(ROOT_LOCK).replace(`THEN ${ROOT_PRACTICE}`,
+  `THEN (${ROOT_PRACTICE} OR app.v2_observation_job(tenant_id, id, (practice_session_digest)::text))`);
+
 // The foreign keys into job-bound parents that no mandatory join matches exactly (empty when all are).
 // Each must read a firm-locked parent: a row naming two jobs (job_link) needs both to be visible.
 function unmatchedParentKeys(row, joins, jobBound, lockedParents) {
@@ -188,7 +194,11 @@ export function lockProblems(row, lockedParents = new Set(), jobBound = lockedPa
     problems.push("v2_practice_firm does not join app.job on (tenant_id, job_id)");
   }
   // app.job is the root: 2001's rule compares the job's own practice digest with the session's firm (2106 adds imports).
-  if (row.kind === "root" && squash(using) !== squash(ROOT_LOCK)) problems.push("app.job's v2_practice_firm is not 2001's firm rule as 2106 left it");
+  if (row.kind === "root") {
+    if (![squash(ROOT_LOCK), ROOT_OBSERVED_LOCK].includes(squash(using))) problems.push("app.job's v2_practice_firm is not 2001's firm rule as 2106 left it");
+    if (squash(policy.check ?? using) !== squash(ROOT_LOCK)) problems.push("v2_practice_firm has a different WITH CHECK");
+    return problems;
+  }
   // An indirect lock must reach the job through a firm-locked parent it has a foreign key to, on that key's every column.
   if (row.kind === "indirect" && joins) {
     const unmatched = unmatchedParentKeys(row, joins, jobBound, lockedParents);
@@ -244,12 +254,12 @@ export function codeAuditSubjects(root) {
 export async function unresolvedAuditEvents(admin, tenantId, excludeActor, setup = async () => {}) {
   const client = await admin.connect();
   const probes = ["v2_row_jobs(uuid, uuid)", "v2_decision_jobs(uuid, text, uuid)", "v2_audit_event_jobs(uuid, text, jsonb, uuid)",
-    "v2_audit_event_firm(uuid, text, text)"];
+    "v2_audit_event_firm(uuid, text, text)", "v2_audit_event_record_firm(uuid, uuid)"];
   try {
     await client.query("BEGIN");
     for (const signature of probes) {
       const { rows: [{ def }] } = await client.query("SELECT pg_get_functiondef($1::regprocedure) AS def", [`app.${signature}`]);
-      await client.query(def.replace(/\bapp\.(v2_row_jobs|v2_decision_jobs|v2_audit_event_jobs|v2_audit_event_firm)\b/gu, "pg_temp.$1_probe")
+      await client.query(def.replace(/\bapp\.(v2_row_jobs|v2_decision_jobs|v2_audit_event_jobs|v2_audit_event_firm|v2_audit_event_record_firm)\b/gu, "pg_temp.$1_probe")
         .replace(/\bSECURITY DEFINER\b/u, ""));
     }
     await setup(client);
@@ -269,6 +279,7 @@ export async function unresolvedAuditEvents(admin, tenantId, excludeActor, setup
           AND NOT EXISTS (SELECT 1 FROM actions x JOIN app.decision d ON d.tenant_id = $1 AND d.id = x.decision
             WHERE x.event = e.id AND pg_temp.v2_decision_jobs_probe(d.tenant_id, d.subject_ref, d.id) IS NULL))
         AND pg_temp.v2_audit_event_firm_probe(e.tenant_id, e.subject_type, e.subject_ref) IS NULL
+        AND pg_temp.v2_audit_event_record_firm_probe(e.tenant_id, e.id) IS NULL
         AND NOT (e.subject_type = 'audit-export' AND e.subject_ref = e.tenant_id::text)
       ORDER BY 1, 2`, [tenantId, excludeActor]);
     return rows.map(row => `${row.subject_type} ${row.event_type}`);

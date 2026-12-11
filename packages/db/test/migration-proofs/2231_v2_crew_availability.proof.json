@@ -1,0 +1,6 @@
+{
+  "migration": "2231_v2_crew_availability.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
