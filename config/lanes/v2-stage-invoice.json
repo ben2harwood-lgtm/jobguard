@@ -5,11 +5,11 @@
       "branches": [
         "claude/project-thread-trp08u-q149"
       ],
-      "note": "RED money. Q149 V2-K5B-2: issue a K5B-1 stage or deposit draft as a VAT invoice (Q133 gate, Q150 number), its receipts and reversals on main's rules, and the final invoice less issued stage invoices (no double VAT), held: until Q149B prints the deductions on the V2 PDF, a final invoice on a job with stage invoices is refused (V2_FINAL_DEDUCTIONS_PDF_PENDING). Migration 2242. Mounts on main-owned files: workspace/application.ts and index.ts (wire stageInvoices); v2-close-out.application.ts maps the hold; v2-chase-repository.ts and v2-accounts-export.ts read due figures.",
+      "note": "RED money. Q149 V2-K5B-2: issue a K5B-1 stage or deposit draft as a VAT invoice (Q133 gate, Q150 number), its receipts and reversals on main's rules, and the final invoice less issued stage invoices (no double VAT), held: until Q149B prints the deductions on the V2 PDF, a final invoice on a job with stage invoices is refused (V2_FINAL_DEDUCTIONS_PDF_PENDING). Migration 2267. Mounts on main-owned files: workspace/application.ts and index.ts (wire stageInvoices); v2-close-out.application.ts maps the hold; v2-chase-repository.ts and v2-accounts-export.ts read due figures.",
       "allow": [
-        "packages/db/migrations/2242_v2_stage_invoice.sql",
-        "packages/db/migration-notes/2242_v2_stage_invoice.md",
-        "packages/db/test/migration-proofs/2242_v2_stage_invoice.proof.json",
+        "packages/db/migrations/2267_v2_stage_invoice.sql",
+        "packages/db/migration-notes/2267_v2_stage_invoice.md",
+        "packages/db/test/migration-proofs/2267_v2_stage_invoice.proof.json",
         "packages/db/src/v2-stage-invoice-repository.ts",
         "packages/db/src/v2-vat-gate-repository.ts",
         "packages/db/src/v2-accounts-export.ts",

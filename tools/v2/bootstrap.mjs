@@ -159,10 +159,10 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2252_v2_vat_gate.sql", import.meta.url), "utf8"));
   // Q150 per-firm invoice number run (2253), after 2222's V2 final invoice routine, which it switches to the firm's run.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2253_v2_invoice_number_run.sql", import.meta.url), "utf8"));
-  // Q149 stage and deposit invoices (2242), after 2235's run; adds the final invoice's deduction line to its V2 routine.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2242_v2_stage_invoice.sql", import.meta.url), "utf8"));
-  // Q149B (2248), after 2242: the final invoice's paper prints the stage invoices it deducts and the amount now due.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2248_v2_final_invoice_deductions_pdf.sql", import.meta.url), "utf8"));
+  // Q149 stage and deposit invoices (2267), after 2253's run; adds the final invoice's deduction line to its V2 routine.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2267_v2_stage_invoice.sql", import.meta.url), "utf8"));
+  // Q149B (2268), after 2267: the final invoice's paper prints the stage invoices it deducts and the amount now due.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2268_v2_final_invoice_deductions_pdf.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

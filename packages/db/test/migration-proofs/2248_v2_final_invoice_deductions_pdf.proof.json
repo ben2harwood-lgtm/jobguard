@@ -1,6 +1,0 @@
-{
-  "migration": "2248_v2_final_invoice_deductions_pdf.sql",
-  "lp0": [],
-  "upgrade": [],
-  "tenancy": []
-}

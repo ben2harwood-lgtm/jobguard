@@ -63,13 +63,13 @@ export const practiceInvoiceRefusal = { name: "app.issue_practice_customer_invoi
   anchor: "THEN RAISE EXCEPTION 'tenant context mismatch' USING ERRCODE='42501'; END IF;",
   line: "\n IF current_database()='jobguard_v2_local' THEN RAISE EXCEPTION 'V2_INVOICE_GATE_REQUIRED' USING ERRCODE='42501'; END IF;" };
 
-/** Q149 (2242): the final invoice records its stage invoice deductions in its own transaction, one added line just
+/** Q149 (2267): the final invoice records its stage invoice deductions in its own transaction, one added line just
  * before its result. */
 export const finalDeductions = { name: "app.issue_lock_bound_customer_invoice",
   anchor: " result:=jsonb_build_object('invoiceId',invoice_id,'invoiceNumber',number,",
   line: " PERFORM app.v2_record_final_deductions(p_tenant,p_job,invoice_id,p_kind);\n" };
 
-/** Q149B (2248): the final invoice's paper prints each issued stage invoice and the amount now due, one added line
+/** Q149B (2268): the final invoice's paper prints each issued stage invoice and the amount now due, one added line
  * straight after its full Total. */
 export const finalDeductionsPdf = { name: "app.issue_lock_bound_customer_invoice",
   anchor: "'Total GBP: '||to_char(gross::numeric/100,'FM999999999990.00')||chr(10)||",

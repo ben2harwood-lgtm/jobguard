@@ -12674,7 +12674,7 @@ async function q133Issue(app, jobId, issue, checklist = q133Yes()) {
   return app.closeOut.command(jobId, { version: "v2-final-invoice.issue.v1", issue, checklist });
 }
 const q74Sql = readFileSync(new URL("../../packages/db/migrations/2222_v2_close_out_authority.sql", import.meta.url), "utf8");
-const q149bSql = readFileSync(new URL("../../packages/db/migrations/2248_v2_final_invoice_deductions_pdf.sql", import.meta.url), "utf8");
+const q149bSql = readFileSync(new URL("../../packages/db/migrations/2268_v2_final_invoice_deductions_pdf.sql", import.meta.url), "utf8");
 // Main's owner, SECURITY DEFINER, config and grants for the seven, read from the live catalog before 2222 (7 Dec).
 const q74Authority = {
   "app.answer_job_proof_statement": ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp", "TimeZone=UTC"],
@@ -12763,9 +12763,9 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   // Q150's 2253 changes 2222's final invoice routine (its number run), so a rerun of 2222 alone takes that back out;
   // rerun 2253 after it, as the bootstrap does, and nothing has changed.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2253_v2_invoice_number_run.sql", import.meta.url), "utf8"));
-  // Q149's 2242 adds the final invoice's deduction line on top of 2253's, and Q149B's 2248 its paper's lines, so they
+  // Q149's 2267 adds the final invoice's deduction line on top of 2253's, and Q149B's 2268 its paper's lines, so they
   // rerun last, in the bootstrap's order.
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2242_v2_stage_invoice.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2267_v2_stage_invoice.sql", import.meta.url), "utf8"));
   await admin.query(q149bSql);
   assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
   const probe = `jobguard_q74_outside_${randomUUID().slice(0, 8)}`;
@@ -14092,7 +14092,7 @@ test("Q104A quote to paid: typed quote, customer accepts by link, plan, live and
   }
 });
 
-// Q149 V2-K5B-2 (2242): a K5B-1 stage or deposit draft issued as a VAT invoice through Q133's gate with a Q150 number,
+// Q149 V2-K5B-2 (2267): a K5B-1 stage or deposit draft issued as a VAT invoice through Q133's gate with a Q150 number,
 // paid through receipts on main's rules, and deducted from the final invoice so no VAT is charged twice.
 const q149Triggers = [{ kind: "acceptance" }, { kind: "date", date: "2026-01-01" }, { kind: "date", date: "2026-01-02" }];
 const q149Path = job => `/api/jobs/${job}/stage-invoices`;
@@ -14206,7 +14206,7 @@ test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid a
     for (const number of numbers) assert.equal(ours.filter(cells => cells[numberAt] === number).length, 1, `${format} ${number} once`);
     assert.equal(ours.reduce((sum, cells) => sum + BigInt(cells[taxAt].replace(".", "")), 0n), 12400n, `${format} VAT to the penny`);
   }
-  // Q149B (2248): the paper the customer gets. Its full VAT is main's row's VAT to the penny; under it, each stage
+  // Q149B (2268): the paper the customer gets. Its full VAT is main's row's VAT to the penny; under it, each stage
   // invoice it takes off, copied from that stage invoice, and the net, VAT and total now due.
   const pdf = mainRow.pdf;
   const gbp = pence => `${BigInt(pence) / 100n}.${String(BigInt(pence) % 100n).padStart(2, "0")}`;
@@ -14324,15 +14324,15 @@ test("Q149 review: a stage invoice raced against a number-run change settles bot
   assert.equal(rows.numbers, 3);
 });
 
-test("Q149: 2242 is safe to run twice, adds one line to the final invoice routine, and the four tables are firm-locked and insert-only", async () => {
-  const sql = readFileSync(new URL("../../packages/db/migrations/2242_v2_stage_invoice.sql", import.meta.url), "utf8");
+test("Q149: 2267 is safe to run twice, adds one line to the final invoice routine, and the four tables are firm-locked and insert-only", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2267_v2_stage_invoice.sql", import.meta.url), "utf8");
   const catalog = async () => (await admin.query(`SELECT p.proname, p.prosrc FROM pg_proc p
     WHERE p.proname IN ('issue_lock_bound_customer_invoice', 'v2_stage_invoice_number', 'v2_record_final_deductions',
       'v2_stage_invoice_issue_guard', 'v2_stage_draft_issued_guard') ORDER BY p.proname`)).rows;
   const before = await catalog();
   await admin.query(sql);
   await admin.query(sql);
-  // 2242 alone puts its pre-Q149B hold back on the recorder; 2248 reruns after it, as the bootstrap does.
+  // 2267 alone puts its pre-Q149B hold back on the recorder; 2268 reruns after it, as the bootstrap does.
   await admin.query(q149bSql);
   assert.deepEqual(await catalog(), before);
   const body = before.find(row => row.proname === "issue_lock_bound_customer_invoice").prosrc;
