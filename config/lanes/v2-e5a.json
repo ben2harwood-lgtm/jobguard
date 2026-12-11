@@ -3,7 +3,9 @@
   "lanes": {
     "v2-e5a": {
       "branches": [
-        "claude/project-thread-aurk3j"
+        "claude/project-thread-aurk3j",
+        "claude/project-thread-aurk3j-ps",
+        "claude/project-thread-aurk3j-fl"
       ],
       "note": "T1. Q02 V2-E5A: read-only same-firm double-booking check (crew record + date), no table, no command, plus the Plan-screen warning (E5A-2): one component; work-plan.tsx gets its import, one usePlanClashes line (the card owns one clash read per plan read and re-reads the plan on return) and one mount line (E5A-3); a failed re-read on return keeps the card and any open form, marks it out of date and drops the clash answer (E5A-3 repair 1). E5A mount: warning only. E5A-4: useJobDetail keeps the same job's Work mounted through a refresh outage; refusals still clear it. Payment-schedule LATER items: GET in the refusal list and OpenAPI {id} plus command bodies. FL-02/FL-03: populated-row proofs for the eleven unwritten FL-2 money tables, and 2263's receipt line allocation lock.",
       "allow": [
