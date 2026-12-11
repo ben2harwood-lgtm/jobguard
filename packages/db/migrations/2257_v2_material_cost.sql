@@ -26,6 +26,11 @@ BEGIN
     UNIQUE (tenant_id, command_id),
     FOREIGN KEY (tenant_id, job_id, quote_revision_id) REFERENCES app.quote_revision (tenant_id, job_id, id)
   );
+  -- Codex round 3: a cost row names the whole quote-line identity (job, revision, scope item and line), so a line from
+  -- another job or revision of the tenant can't stand in. main's quote_line keys only (tenant, id) and (tenant, revision,
+  -- scope item); this V2-only unique index gives the composite key one target.
+  CREATE UNIQUE INDEX IF NOT EXISTS v2_quote_line_identity
+    ON app.quote_line (tenant_id, job_id, quote_revision_id, scope_item_id, id);
   -- One row per costed accepted line. Immutable: a later price-book edit never changes a cost already seeded.
   CREATE TABLE IF NOT EXISTS app.v2_material_cost (
     tenant_id uuid NOT NULL,
@@ -46,8 +51,8 @@ BEGIN
     PRIMARY KEY (tenant_id, job_id, quote_line_id),
     FOREIGN KEY (tenant_id, firm_key, job_id, quote_revision_id)
       REFERENCES app.v2_material_seed (tenant_id, firm_key, job_id, quote_revision_id),
-    FOREIGN KEY (tenant_id, quote_line_id) REFERENCES app.quote_line (tenant_id, id),
-    FOREIGN KEY (tenant_id, job_id, scope_item_id) REFERENCES app.scope_identity (tenant_id, job_id, id),
+    FOREIGN KEY (tenant_id, job_id, quote_revision_id, scope_item_id, quote_line_id)
+      REFERENCES app.quote_line (tenant_id, job_id, quote_revision_id, scope_item_id, id),
     -- Only the firm's own rate revision can be the cost.
     FOREIGN KEY (tenant_id, firm_key, rate_id, rate_revision)
       REFERENCES app.v2_price_book_rate (tenant_id, firm_key, rate_id, revision)

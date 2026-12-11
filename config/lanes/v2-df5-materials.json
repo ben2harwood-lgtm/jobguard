@@ -21,7 +21,11 @@
         "apps/web/app/api/v2-backend/jobs/[id]/materials/costs/route.ts",
         "tools/v2/bootstrap.mjs",
         "tools/v2/firm-lock/FL-DF5.checks.mjs",
-        "tools/v2/seed.integration.test.mjs"
+        "tools/v2/seed.integration.test.mjs",
+        "apps/web/app/(designed)/jobs/[id]/work/material-costs.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/material-costs.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/materials.tsx",
+        "tools/v2/test/refusals.mjs"
       ]
     }
   }

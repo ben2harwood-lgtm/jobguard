@@ -13377,6 +13377,8 @@ test("Q104A quote to paid: typed quote, customer accepts by link, plan, live and
 
 // Q130 V2-DF-5 (2257; was 2205, then 2237): the price-book material lines on the job's exact accepted quote revision seed the materials list
 // with their cost, once per revision, without counting an item twice. Builder-only.
+// Codex round 3: a random UUID can hold "1099" or "2700", so money checks look at the text with ids masked.
+const q130NoIds = text => text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu, "<id>");
 const q130Path = job => `/api/v2-backend/jobs/${job}/materials/costs`;
 const q130Seed = (commandId = randomUUID()) => ({ version: "v2-material-seed.v1", commandId });
 const q130Material = (name, trade, unit, pencePerUnit, markupBasisPoints, changes = {}) =>
@@ -13453,19 +13455,19 @@ test("Q130: the accepted quote's book materials seed the list with their cost on
   const command = q130Seed();
   const seeded = await json(await request(q130Path(draftJob), { cookies, body: command }));
   assert.equal(seeded.seeded, true);
-  assert.deepEqual(seeded.costs.map(cost => [cost.scopeItemId, cost.name, cost.rateRevision, cost.costPencePerUnit,
-    cost.sellPencePerUnit, cost.quantity, cost.costPence, cost.seededLineKey]), [
+  assert.deepEqual(seeded.costs.map(cost => [cost.scopeItemId, cost.name, cost.rateRevision, cost.costPerUnit.pence,
+    cost.sellPerUnit.pence, cost.quantity, String(cost.cost.pence), cost.seededLineKey]), [
     [quoted[0].scopeItemId, names.skirting, 1, 1099, 1264, "12", "13188", "from-quote"],
     [quoted[4].scopeItemId, names.adhesive, 1, 900, 990, "3", "2700", null],
   ]);
-  assert.equal(seeded.totalCostPence, "15888", "12 x 10.99 + 3 x 9.00, nothing for the lines whose cost can't be told");
+  assert.equal(seeded.totalCost.pence, 15888, "12 x 10.99 + 3 x 9.00, nothing for the lines whose cost can't be told");
   assert.deepEqual(seeded.unknown.map(line => [line.scopeItemId, line.reason]),
     [[quoted[1].scopeItemId, "not_material"], [quoted[2].scopeItemId, "no_single_rate"]]);
   // One new list line for the skirting; the adhesive keeps only the builder's own line, and no cost reaches the list.
   const list = await app.materialsEnquiry.read(draftJob, { version: "v2-materials-query.v1" });
   assert.deepEqual(list.lines.map(line => [line.scopeItemId, line.lineKey, line.product]).sort(), [
     [quoted[0].scopeItemId, "from-quote", names.skirting], [quoted[4].scopeItemId, "adhesive", "Adhesive, own pick"]].sort());
-  assert.doesNotMatch(JSON.stringify(list), /1099|13188|15888|10\.99/u);
+  assert.doesNotMatch(q130NoIds(JSON.stringify(list)), /1099|13188|15888|10\.99/u);
   assert.deepEqual([await count("v2_material_seed"), await count("v2_material_cost"), await count("v2_material_line"), await events()], [1, 2, 2, 1]);
   // Replay, a second press with a new command, and the read all return the same seed and write nothing more.
   assert.deepEqual(await json(await request(q130Path(draftJob), { cookies, body: command })), seeded);
@@ -13493,7 +13495,7 @@ test("Q130 review: a line filled before the book moved its cost but kept its sel
   assert.deepEqual(seeded.costs.map(cost => [cost.scopeItemId, cost.costPence]), [[quoted[4].scopeItemId, "2700"]]);
   assert.deepEqual(seeded.unknown.map(line => [line.scopeItemId, line.reason]), [[quoted[0].scopeItemId, "cost_ambiguous"],
     [quoted[1].scopeItemId, "not_material"], [quoted[2].scopeItemId, "no_single_rate"]]);
-  assert.equal(seeded.totalCostPence, "2700", "neither 12 x 10.99 nor 12 x 12.64");
+  assert.equal(seeded.totalCost.pence, 2700, "neither 12 x 10.99 nor 12 x 12.64");
 });
 
 test("Q130 review: a line filled from a rate since retired and replaced by another at the same sell price is never costed", async () => {
@@ -13510,14 +13512,14 @@ test("Q130 review: a line filled from a rate since retired and replaced by anoth
   const seeded = await json(await request(q130Path(draftJob), { cookies, body: q130Seed() }));
   assert.deepEqual(seeded.unknown.map(line => [line.scopeItemId, line.reason]), [[quoted[0].scopeItemId, "cost_ambiguous"],
     [quoted[1].scopeItemId, "not_material"], [quoted[2].scopeItemId, "no_single_rate"]]);
-  assert.equal(seeded.totalCostPence, "2700", "neither 12 x 10.99 nor 12 x 12.64");
+  assert.equal(seeded.totalCost.pence, 2700, "neither 12 x 10.99 nor 12 x 12.64");
 });
 
 test("Q130: a re-accepted quote seeds its own revision; only the current accepted revision's cost counts", async () => {
   const { draftJob, sessionId, cookies, app, quoted, save } = await q130Job();
   const first = await q130Accept(draftJob, app, cookies, sessionId);
   const before = await json(await request(q130Path(draftJob), { cookies, body: q130Seed() }));
-  assert.equal(before.totalCostPence, "15888");
+  assert.equal(before.totalCost.pence, 15888);
   const firstRows = (await admin.query(`SELECT quote_revision_id, quote_line_id, cost_pence::text FROM app.v2_material_cost
     WHERE job_id = $1 ORDER BY quote_line_id`, [draftJob])).rows;
   // The customer's acceptance is cancelled, the skirting goes up to 20 lengths, and the new revision is accepted.
@@ -13532,12 +13534,12 @@ test("Q130: a re-accepted quote seeds its own revision; only the current accepte
   // The old revision's cost is still there but no longer counts until the new one is seeded.
   const waiting = await json(await request(q130Path(draftJob), { cookies }));
   assert.equal(waiting.seeded, false);
-  assert.equal(waiting.totalCostPence, "0");
+  assert.equal(waiting.totalCost.pence, 0);
   assert.notEqual(waiting.acceptedQuoteRevisionId, before.acceptedQuoteRevisionId);
   const after = await json(await request(q130Path(draftJob), { cookies, body: q130Seed() }));
   assert.equal(after.acceptedQuoteRevisionId, waiting.acceptedQuoteRevisionId);
   assert.deepEqual(after.costs.map(cost => [cost.quantity, cost.costPence, cost.seededLineKey]), [["20", "21980", null], ["3", "2700", null]]);
-  assert.equal(after.totalCostPence, "24680", "20 x 10.99 + 3 x 9.00: the new revision alone, never added to the old one");
+  assert.equal(after.totalCost.pence, 24680, "20 x 10.99 + 3 x 9.00: the new revision alone, never added to the old one");
   // The first revision's rows are untouched, and no item was added to the list twice.
   assert.deepEqual((await admin.query(`SELECT quote_revision_id, quote_line_id, cost_pence::text FROM app.v2_material_cost
     WHERE job_id = $1 AND quote_revision_id = $2 ORDER BY quote_line_id`, [draftJob, before.acceptedQuoteRevisionId])).rows, firstRows);
@@ -13554,17 +13556,20 @@ test("Q130: material costs stay with the builder; firm B, crew and customers rea
   for (const body of [undefined, q130Seed()]) {
     const response = await request(q130Path(draftJob), { cookies: outsider.cookies, ...(body ? { body } : {}) });
     assert.equal(response.status, 404, `firm B ${body ? "seed" : "read"}`);
-    assert.doesNotMatch(await response.text(), /13188|15888|1099/u);
+    assert.doesNotMatch(q130NoIds(await response.text()), /13188|15888|1099/u);
   }
   const { context: outsiderContext } = await authenticatePracticeSession(runtime, outsider.sessionId);
   assert.deepEqual(await withTenant(runtime, outsiderContext, async ({ $client: client }) => [
     (await client.query("SELECT count(*)::int AS n FROM app.v2_material_seed WHERE job_id = $1", [draftJob])).rows[0].n,
     (await client.query("SELECT count(*)::int AS n FROM app.v2_material_cost WHERE job_id = $1", [draftJob])).rows[0].n]), [0, 0]);
-  // A customer, or nobody, gets nothing.
-  for (const cookie of ["jg_customer_session=fictional-customer-token", ""]) {
+  // A customer, or nobody, gets nothing. Codex round 3: a real signed-in customer's jobguard_customer cookie, alone and
+  // next to firm B's practice session, not a made-up cookie name the app never reads.
+  const customer = await q99Linked();
+  assert.match(customer.cookie, /^jobguard_customer=/u);
+  for (const cookie of [customer.cookie, `${customer.cookie}; ${outsider.cookies}`, ""]) {
     const response = await request(q130Path(draftJob), { cookies: cookie });
     assert.ok([401, 403, 404].includes(response.status), `customer: ${response.status}`);
-    assert.doesNotMatch(await response.text(), /13188|15888|1099/u);
+    assert.doesNotMatch(q130NoIds(await response.text()), /13188|15888|1099/u);
   }
   // Crew: a member of the same firm who isn't the owner reads and seeds nothing.
   const { rows: [held] } = await admin.query(`SELECT identity_tenant_id AS tenant, membership_id AS member
@@ -13582,7 +13587,7 @@ test("Q130: material costs stay with the builder; firm B, crew and customers rea
     for (const body of [undefined, q130Seed()]) {
       const response = await request(q130Path(draftJob), { cookies, ...(body ? { body } : {}) });
       assert.ok([401, 403, 404].includes(response.status), `crew: ${response.status}`);
-      assert.doesNotMatch(await response.text(), /13188|15888|1099/u);
+      assert.doesNotMatch(q130NoIds(await response.text()), /13188|15888|1099/u);
     }
     await assert.rejects(app.materialCosts.read(draftJob, { version: "v2-material-cost-query.v1" }),
       error => ["UNAUTHENTICATED", "MATERIAL_COST_EDITOR_REQUIRED", "NOT_FOUND", "FORBIDDEN"].includes(error.code));
