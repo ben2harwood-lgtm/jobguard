@@ -1,0 +1,6 @@
+{
+  "migration": "2262_v2_customer_signout.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
