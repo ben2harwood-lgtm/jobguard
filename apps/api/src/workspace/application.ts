@@ -1,5 +1,6 @@
 // V2-K5A: builder-only working payment schedule.
 import { PaymentScheduleApplication } from "./payment-schedule.application.js";
+import { V2CloseOutApplication } from "./v2-close-out.application.js";
 export type { PaymentScheduleView } from "@jobguard/db";
 // V2-K2A
 import { CalendarFeedApplication } from "./calendar-feed.application.js";
@@ -46,8 +47,12 @@ import { QuoteApplication } from "../quote/quote.application.js";
 import { WorkPlanApplication } from "./work-plan.application.js";
 import { MeasurementApplication } from "./measurement.application.js";
 import { MaterialsApplication } from "./materials.application.js";
+// V2 b1a walk session record
+import { WalkApplication } from "./walk.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
+import { AccountsExportApplication } from "./accounts-export.application.js";
 import { CrewBriefApplication } from "./crew-brief.application.js";
+import { CrewDayListApplication } from "./crew-day-list.application.js";
 import { PriceBookApplication } from "./price-book.application.js";
 import { SiteAttendanceApplication } from "./site-attendance.application.js";
 // V2-C6
@@ -56,6 +61,7 @@ import { QuoteAddLineApplication } from "./quote-add-line.application.js";
 import { PlanClashApplication } from "./plan-clashes.application.js";
 import { OpenFactApplication } from "./open-fact.application.js";
 import { FactReplyApplication } from "./fact-reply.application.js";
+import { SwapTellApplication } from "./swap-tell.application.js";
 import { VariationApplication } from "../variation/variation.application.js";
 import { RecoveryApplication } from "./recovery.application.js";
 import { DecisionsApplication } from "../decisions/decisions.application.js";
@@ -142,16 +148,24 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   const siteAttendance = new SiteAttendanceApplication(dependencies.pool, dependencies.sessionId);
   // V2-C6 add a line to a quote before it is sent.
   const quoteLines = new QuoteAddLineApplication(dependencies.pool, dependencies.sessionId);
+  const afternoonCheck = new AfternoonCheckApplication(dependencies.pool, dependencies.sessionId);
   return Object.freeze({ crewBriefs: new CrewBriefApplication(dependencies.pool, dependencies.sessionId), planClashes,
+    // V2-DF-11: read-only accounts CSV export.
+    accountsExport: new AccountsExportApplication(dependencies.pool, dependencies.sessionId),
     // V2-K5A
     paymentSchedule: new PaymentScheduleApplication(dependencies.pool, dependencies.sessionId),
+    closeOut: new V2CloseOutApplication(dependencies.pool, dependencies.sessionId),
     // V2-K2A: builder calendar link; no outbound actions.
     calendarFeeds: new CalendarFeedApplication(dependencies.pool, dependencies.sessionId),
     measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId),
     // V2-E3: data and commands only.
     stock: new StockApplication(dependencies.pool, dependencies.sessionId),
     // V2-E4: read-only afternoon check; its swap is two ordinary work-plan edits.
-    afternoonCheck: new AfternoonCheckApplication(dependencies.pool, dependencies.sessionId),
+    afternoonCheck,
+    // V2-E6: apply the check's swap and tell the crew (briefs) and the customer (access question).
+    swapTell: new SwapTellApplication(dependencies.pool, afternoonCheck, dependencies.sessionId),
+    // V2-E8: tomorrow's crew lists, sent at 6pm to the local catcher only.
+    crewDayLists: new CrewDayListApplication(dependencies.pool, dependencies.sessionId),
     // V2-K8: no outbound actions.
     hires: new HireApplication(dependencies.pool, dependencies.sessionId),
     // V2-E1 open facts.
@@ -159,7 +173,9 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     // V2-E2 replies by link.
     factReplies: new FactReplyApplication(dependencies.pool, dependencies.sessionId),
     workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, priceBook, siteAttendance, quoteLines,
-    materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({
+    materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId),
+    // V2-B1A walk session record.
+    walk: new WalkApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({
     family: (jobId:string) => commercialIntegrityV3.family(dependencies.sessionId,jobId),
     view: (jobId:string,query:unknown) => commercialIntegrityV3.view(dependencies.sessionId,jobId,query),
     review: (jobId:string,body:unknown) => commercialIntegrityV3.review(dependencies.sessionId,jobId,body),

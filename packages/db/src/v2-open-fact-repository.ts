@@ -5,6 +5,8 @@ import { appendAuditBatch } from "./audit.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { WorkPlanRepository } from "./v2-work-plan-repository.js";
+import { spokenSourceIn } from "./v2-spoken-question-repository.js";
+import { spokenQuestionSourceV1, type SpokenSpan } from "./v2-spoken-question.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
 const text = (max: number) => z.string().trim().min(1).max(max).refine(value => !value.includes("\0"));
@@ -47,7 +49,11 @@ export const openFactCommandV1 = z.discriminatedUnion("action", [
     owner,
     neededBy: date,
     detail,
-  }).refine(command => command.planTask === null || command.scopeItemId !== null),
+    // V2-DF-7: the builder confirmed a question from the reviewed spoken quote. Absent for a fact logged by hand,
+    // so a hand-logged command's digest is unchanged.
+    source: spokenQuestionSourceV1.optional(),
+  }).refine(command => command.planTask === null || command.scopeItemId !== null)
+    .refine(command => command.source === undefined || command.detail.kind === "customer_choice"),
   z.strictObject({ ...change, action: z.literal("answer"), answer }),
   z.strictObject({ ...change, action: z.literal("cancel") }),
   z.strictObject({ ...change, action: z.literal("mark_out_of_date") }),
@@ -82,7 +88,9 @@ export type OpenFact = {
   planTask: { quoteRevisionId: string; taskKey: string } | null;
   owner: { kind: "customer" | "builder" } | { kind: "merchant" | "crew_member"; name: string };
   neededBy: string;
-  source: "builder_logged";
+  source: "builder_logged" | "spoken_quote";
+  // Where a spoken-quote question came from: the immutable proposal, its capture and the words, when found.
+  spokenSource: { proposalId: string; captureId: string; questionIndex: number; span: SpokenSpan | null } | null;
   detail: z.output<typeof detail>;
   status: OpenFactStatus;
   version: number;
@@ -95,7 +103,7 @@ export type OpenFact = {
 export class OpenFactError extends Error {
   constructor(readonly code: "OPEN_FACT_INVALID_QUERY" | "OPEN_FACT_INVALID_COMMAND" | "OPEN_FACT_EDITOR_REQUIRED" |
     "OPEN_FACT_REFERENCE_INVALID" | "OPEN_FACT_KIND_MISMATCH" | "OPEN_FACT_CLOSED" |
-    "OPEN_FACT_VERSION_CONFLICT" | "OPEN_FACT_COMMAND_CONFLICT") {
+    "OPEN_FACT_VERSION_CONFLICT" | "OPEN_FACT_COMMAND_CONFLICT" | "OPEN_FACT_OFFER_CLOSED") {
     super(code);
   }
 }
@@ -126,14 +134,20 @@ const changeColumns = `fact_id AS "factId", command_id AS "commandId", request_d
 type FactRow = {
   id: string; kind: OpenFactKind; scopeItemId: string | null; planQuoteRevisionId: string | null; planTaskKey: string | null;
   ownerKind: "customer" | "merchant" | "crew_member" | "builder"; ownerName: string | null; neededBy: string;
-  source: "builder_logged"; choiceQuestion: string | null; choiceMayChangePrice: boolean | null;
+  source: "builder_logged" | "spoken_quote"; choiceQuestion: string | null; choiceMayChangePrice: boolean | null;
   deliveryItem: string | null; crewNeed: string | null; accessNeed: string | null;
+  sourceProposalId: string | null; sourceCaptureId: string | null; sourceQuestionIndex: number | null;
+  sourceSpanStart: number | null; sourceSpanEnd: number | null;
 };
 
 const factColumns = `id, kind, scope_item_id AS "scopeItemId", plan_quote_revision_id AS "planQuoteRevisionId",
   plan_task_key AS "planTaskKey", owner_kind AS "ownerKind", owner_name AS "ownerName", needed_by::text AS "neededBy",
   source, choice_question AS "choiceQuestion", choice_may_change_price AS "choiceMayChangePrice",
-  delivery_item AS "deliveryItem", crew_need AS "crewNeed", access_need AS "accessNeed"`;
+  delivery_item AS "deliveryItem", crew_need AS "crewNeed", access_need AS "accessNeed",
+  source_proposal_id AS "sourceProposalId", source_question_index AS "sourceQuestionIndex",
+  source_span_start AS "sourceSpanStart", source_span_end AS "sourceSpanEnd",
+  (SELECT p.capture_id FROM app.job_record_proposal p WHERE (p.tenant_id, p.job_id, p.id)
+    = (v2_open_fact.tenant_id, v2_open_fact.job_id, v2_open_fact.source_proposal_id)) AS "sourceCaptureId"`;
 
 function receipt(row: ChangeRow): OpenFactReceipt {
   return { factId: row.factId, commandId: row.commandId, action: row.action, version: row.expectedVersion + 1,
@@ -166,7 +180,11 @@ function project(row: FactRow, changes: ChangeRow[]): OpenFact {
     planTask: row.planTaskKey === null ? null : { quoteRevisionId: row.planQuoteRevisionId!, taskKey: row.planTaskKey },
     owner: row.ownerKind === "merchant" || row.ownerKind === "crew_member"
       ? { kind: row.ownerKind, name: row.ownerName! } : { kind: row.ownerKind },
-    neededBy: row.neededBy, source: row.source, detail: detailOf(row), status: current.status, version: current.version,
+    neededBy: row.neededBy, source: row.source,
+    spokenSource: row.sourceProposalId === null ? null : { proposalId: row.sourceProposalId, captureId: row.sourceCaptureId!,
+      questionIndex: row.sourceQuestionIndex!,
+      span: row.sourceSpanStart === null ? null : { start: row.sourceSpanStart, end: row.sourceSpanEnd! } },
+    detail: detailOf(row), status: current.status, version: current.version,
     answer: answered,
     mayChangePrice: row.choiceMayChangePrice === true || (answered?.kind === "customer_choice" && answered.mayChangePrice),
     history,
@@ -236,7 +254,8 @@ export class OpenFactRepository {
       }
       if (saved) {
         // Only a new change reaches the chain; replays return above or below without a second event.
-        await this.audit(database, jobId, saved, command.action === "log" ? command.detail.kind : null);
+        await this.audit(database, jobId, saved, command.action === "log" ? command.detail.kind : null,
+          command.action === "log" ? command.source : undefined);
         return receipt(saved);
       }
       // Uniqueness arbitrated a race: an exact concurrent retry replays, anything else lost.
@@ -247,11 +266,14 @@ export class OpenFactRepository {
   }
 
   // References and hashes only: no question, answer, owner name or other free text enters the chain.
-  private audit(database: TenantTransaction, jobId: string, saved: ChangeRow, kind: OpenFactKind | null) {
+  private audit(database: TenantTransaction, jobId: string, saved: ChangeRow, kind: OpenFactKind | null,
+    source?: z.output<typeof spokenQuestionSourceV1>) {
     return appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${saved.actorMembershipId}`,
       eventType: `v2_open_fact.${saved.action}`, subjectType: "job", subjectRef: jobId,
       payload: { references: { commandId: saved.commandId, factId: saved.factId, factVersion: String(saved.expectedVersion + 1),
-        status: saved.status, ...(kind && { kind }) }, hashes: { request: saved.requestDigest },
+        status: saved.status, ...(kind && { kind }),
+        ...(source && { source: source.kind, proposalId: source.proposalId, questionIndex: String(source.questionIndex) }) },
+        hashes: { request: saved.requestDigest },
       classifications: { action: "operational" } } }]);
   }
 
@@ -280,19 +302,23 @@ export class OpenFactRepository {
         command.scopeItemId!, command.planTask.taskKey);
       if (!onPlan) throw new OpenFactError("OPEN_FACT_REFERENCE_INVALID");
     }
-    const { detail: d, owner: o } = command;
+    const { detail: d, owner: o, source } = command;
+    // V2-DF-7: a spoken-quote question is checked and locked first; only the builder's confirm reaches here.
+    const span = source ? await spokenSourceIn(client, tenantId, jobId, command.commandId, source) : null;
     // A logged fact takes its log command's id, so an exact retry cannot create a second fact.
     await client.query(`
       INSERT INTO app.v2_open_fact (tenant_id, job_id, id, kind, scope_item_id, plan_quote_revision_id, plan_task_key,
         owner_kind, owner_name, needed_by, source, choice_question, choice_may_change_price, delivery_item, crew_need,
-        access_need)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'builder_logged',$11,$12,$13,$14,$15)
+        access_need, source_proposal_id, source_question_index, source_span_start, source_span_end)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
       ON CONFLICT DO NOTHING
     `, [tenantId, jobId, command.commandId, d.kind, command.scopeItemId, command.planTask?.quoteRevisionId ?? null,
       command.planTask?.taskKey ?? null, o.kind, "name" in o ? o.name : null, command.neededBy,
+      source ? "spoken_quote" : "builder_logged",
       d.kind === "customer_choice" ? d.question : null, d.kind === "customer_choice" ? d.mayChangePrice : null,
       d.kind === "merchant_delivery_date" ? d.item : null, d.kind === "crew_availability" ? d.need : null,
-      d.kind === "access" ? d.need : null]);
+      d.kind === "access" ? d.need : null, source?.proposalId ?? null, source?.questionIndex ?? null,
+      span?.start ?? null, span?.end ?? null]);
     const { rows: [saved] } = await client.query<ChangeRow>(`
       INSERT INTO app.v2_open_fact_change (tenant_id, job_id, fact_id, expected_version, command_id, request_digest,
         action, status, actor_membership_id)
@@ -304,6 +330,10 @@ export class OpenFactRepository {
 
   private async change(client: PoolClient, tenantId: string, jobId: string,
     command: Exclude<ParsedCommand, { action: "log" }>, actorId: string, digest: string) {
+    // V2-E7 mount: the fact lock in E2's key space, so a reminder run (which locks each fact
+    // it reads) and a direct answer, cancel or mark out of date take turns. E2's apply already
+    // holds this lock when it calls here; advisory locks are re-entrant in one transaction.
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 2013))", [`${tenantId}:fact:${command.factId}`]);
     const { rows: [fact] } = await client.query<{ kind: OpenFactKind; version: number; status: OpenFactStatus }>(`
       SELECT f.kind, c.expected_version + 1 AS version, c.status
       FROM app.v2_open_fact f

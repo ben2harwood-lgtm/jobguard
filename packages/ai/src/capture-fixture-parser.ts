@@ -1,8 +1,11 @@
 import { openPastWorkProposal } from "./past-work.js";
+import { openUnsureProposal, type UnsureSpan } from "./unsure-figures.js";
 import { fixedLinesMatchTotal, suggestCapturePartyClause, type JobRecordProposal, type NamedPriceBinding } from "@jobguard/core";
 import { namedPriceRecap, repeatedSummaryItems, unverifiedNamedPrice } from "./named-price-recap.js";
 import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, roomLead, roomOnly, roomPart } from "./room-words.js";
 import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-price-recap.js";
+import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
+import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
 import { conversationalOpenWork } from "./conversation-open-work.js";
 
 export const CAPTURE_FIXTURE_PARSER_VERSION = "structured-capture-fixture/3" as const;
@@ -1863,13 +1866,20 @@ function sameUnit(unit: string, perWord: string): boolean {
   return [a, `${a}s`, `${a}es`].includes(b) || [`${b}s`, `${b}es`].includes(a);
 }
 
+const QUESTION_MAX = 500;
+function capQuestion(value: string): string {
+  if (value.length <= QUESTION_MAX) return value;
+  const high = value.charCodeAt(QUESTION_MAX - 2), end = high >= 0xd800 && high <= 0xdbff ? QUESTION_MAX - 2 : QUESTION_MAX - 1;
+  return `${value.slice(0, end)}…`;
+}
 /** Structured synthetic recipe parser, NOT a live model or natural-language
  * accuracy claim. JOB:/ITEM: records are inert data. No code, URL or commercial
  * action in a record is evaluated. Additional grammar is opt-in QTY:/UNIT:/RATE:.
  * Legacy ITEM recipes retain their visibly defaulted one-item quantity/unit.
  */
-export function parseCaptureFixture(sourceId: string, text: string): JobRecordProposal {
-  return openPastWorkProposal(text, withBareAmounts(text, () => parseCaptureNote(sourceId, text)));
+export function parseCaptureFixture(sourceId: string, text: string, options?: { unsure?: readonly UnsureSpan[] }): JobRecordProposal {
+  const proposal = openPastWorkProposal(text, withBareAmounts(text, () => parseCaptureNote(sourceId, text)));
+  return options?.unsure?.length ? openUnsureProposal(text, proposal, options.unsure) : proposal;
 }
 
 function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
@@ -1895,8 +1905,10 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     span: { sourceId, sourceVersion: 1 as const, start, end: start + length },
   });
   const defaulted = (note: string) => ({ kind: "defaulted" as const, note });
-  const question = (value: string) => ({ question: {
-    value, provenance: { kind: "inferred" as const, note: "A human must resolve the source ambiguity" },
+  // #1346 review: every question fits the 500-character cap whatever row words it quotes ("£150 deposit", paid notes,
+  // run-together words, VAT notes); a longer one is cut with an ellipsis rather than failing the save.
+  const question = (said: string) => ({ question: {
+    value: capQuestion(said), provenance: { kind: "inferred" as const, note: "A human must resolve the source ambiguity" },
   } });
   const questions: JobRecordProposal["questions"] = [question(items.length
     ? "Confirm disposal and waste allowance" : "Check this line. Use Split to make separate work items, then edit and accept each one.")];
@@ -1993,7 +2005,7 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
         if (!rate && !chunk.correction && (amounts(chunk.value).length || draft.spokenJoins)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}`));
         // "a door including hinges": per door, but the words after it are not part of the line, so they are asked about.
         if (rate && each && per && !whole && !squareRate) questions.push(question(`Check “${chunk.value.slice(0, 400)}”: the words after the price were not read into this line.`));
-        if (rate && after.trim() && chunk.pricedScopeStart === undefined && !each && !vatWords.test(after)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 450)}; confirm what the stated amount includes.`));
+        if (rate && after.trim() && chunk.pricedScopeStart === undefined && !each && !vatWords.test(after)) questions.push(question(`Confirm price: ${chunk.value.slice(0, 440)}; confirm what the stated amount includes.`));
         // RT-FIX-21 P1-2: a price said including VAT is gross; it is never kept as a net rate.
         // RT-FIX-21 repair 2 (P1-5): "Paint the walls including VAT for £300": VAT words before the amount count too.
         const gross = rate ? grossVat.exec(after) ?? (grossVatBefore.test(chunk.value.slice(0, rate.at)) || allPricesGross.test(text) ? { index: 0 } : null) : null;
@@ -2181,12 +2193,24 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
       ? { ...line, unitPricePence: { value: null, provenance: defaulted("Confirm whether this named work is in scope before quoting") } } : line);
     questions.push(...fieldHolds.map(item => question(item.question)));
   }
+  // XM-1: a price whose basis is unsettled (each or all, a weekend multiplier, an hourly rate after a call-out) stays open.
+  const rateHeld = applyRateBasisHolds(rateBasisHolds(text, amounts), lines,
+    line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("The price basis was not settled; confirm the price") } }));
+  lines = rateHeld.lines;
+  questions.push(...rateHeld.questions.map(value => question(value)));
+  // XM-6: a supplier's price or a material not charged for is never the price of the work.
+  const supplierHeld = applySupplierPriceHolds(supplierPriceHolds(text, amounts), lines,
+    line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("A supplier's price or uncharged material; confirm the price") } }));
+  lines = supplierHeld.lines;
+  questions.push(...supplierHeld.questions.map(value => question(value)));
   for (const { index, said } of revisedPriceLines(text, lines.map(line => ({ description: line.description.value, pence: line.unitPricePence.value,
       count: Number(line.quantity?.value ?? 1) || 1, start: line.description.provenance.kind === "extracted" ? line.description.provenance.span.start : text.indexOf(line.description.value) })))) {
     const line = lines[index]!;
     lines[index] = { ...line, unitPricePence: { value: null, provenance: defaulted("The price was changed or left unsure; confirm it") } };
     questions.push(question(revisedPriceQuestion(said, line.description.value)));
   }
+  // SQ-ST-07: a materials or labour half is never saved as the whole line.
+  if (!items.length) lines = partPriced(text, lines, extracted, defaulted, value => questions.push(question(value)));
   questions.push(...unplacedAmountQuestions(text, [...lines.map(line => line.unitPricePence),
     ...(wholeJobPrice ? [{ value: wholeJobPrice.pence, provenance: wholeJobPrice.provenance }] : [])],
     questions.map(item => item.question.value)).map(question));
@@ -2242,6 +2266,105 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
   };
 }
 
+// SQ-ST-07: "Fascias and soffits, labour seven hundred, materials five hundred and forty pounds": a price said in parts
+// (labour, materials, parts, mortar, paint …) is never saved as one half of the line. A sentence that says a part with
+// another figure keeps its rows open and asks, unless it also states the whole ("so three ninety", "total £442"):
+// then the stated whole is the line's price.
+const partFigure = `(?:£\\s?\\d[\\d,]*(?:\\.\\d{1,2})?|\\d[\\d,]*(?:\\.\\d{1,2})?|(?:(?:a|an)(?=[\\s-]+(?:hundred|thousand|grand))|one|${numberWord})(?:[\\s-]{1,4}(?:and\\s+|an['’]?\\s+)?(?:${numberWord}|hundred|thousand|grand)){0,8})(?:\\s*(?:pounds?|quid|p)(?![\\p{L}]))?`;
+const partStrong = "(?:labou?r(?:['’]s)?|materials?|parts)";
+const partNoun = "(?:the\\s+)?(?:mortar|grout|adhesive|sealant|sundries|fittings|underlay|beading|sand\\s+and\\s+cement|paint|timber|slabs|consumables|flue\\s+kit|rad|radiator|boiler|socket|fan|valve|laminate|porcelain|channel|unit|tap)";
+// A noun is a part only when said as one: "the rad itself is £85", "paint's on me at £95", "mortar and that's £30".
+const partBefore = new RegExp(`(?<![\\p{L}])(?:${partStrong}(?:\\s{1,3}(?:is|are|at|of|about|say|could\\s+be)){0,3}|${partNoun}(?:['’]s|\\s+itself(?:\\s+is)?|\\s+(?:is|are)|\\s+and\\s+that['’]?s|\\s+and\\s+(?:sundries|fittings|beading|sealant|adhesive|sand))(?:\\s{1,3}(?:on\\s+me\\s+at|another|about|at)){0,3})[\\s,]{1,4}(?:another\\s+)?${partFigure}`, "giu");
+const partAfter = new RegExp(`${partFigure}\\s{1,3}(?:for\\s+(?:the\\s+)?)?(?:parts|materials|labou?r|in\\s+fittings|for\\s+clips)(?![\\p{L}])`, "giu");
+// A row that begins with a part: "labour's £3,200", "paint's on me at £95", "and materials £40".
+const partLead = new RegExp(`^[\\s,]{0,4}(?:(?:and|plus|then)\\s{1,3})?(?:${partBefore.source}|${partAfter.source})`, "iu");
+const partStrongWord = new RegExp(`(?<![\\p{L}])${partStrong}(?![\\p{L}])`, "iu");
+const partNounWord = new RegExp(`(?<![\\p{L}])${partNoun}(?![\\p{L}])`, "iu");
+// A part word in a price's own clause: labour, materials or parts anywhere; a part noun only after the clause's first
+// word, which is the work verb in "then paint wall £300" (a job of its own, not the paint).
+// Desktop review #1314 round 2: a clause led by a work verb ("and fit the radiator £300") is a job of its own, so a bare
+// part noun in it is the job's object, never a part of an earlier price.
+const partSaid = (clause: string) => {
+  if (partStrongWord.test(clause)) return true;
+  const own = clause.split(/[,;](?!\d{3})/u).at(-1)!.replace(/^[\s.:]*(?:(?:then|and|so|also|next|plus)\s+)*/iu, "");
+  if (workClause(own, true)) return false;
+  return partNounWord.test(clause.replace(/^[\s,.;:]*(?:(?:then|and|so|also|next|plus)\s+)*[\p{L}'’-]+/iu, ""));
+};
+const figureWords = new RegExp(`(?<![\\p{L}\\d])${partFigure}`, "giu");
+function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, lines: L[],
+  extracted: (start: number, length: number) => L["unitPricePence"]["provenance"], defaulted: (note: string) => L["unitPricePence"]["provenance"],
+  ask: (question: string) => void): L[] {
+  const out = [...lines];
+  const startOf = (line: L) => line.description.provenance.kind === "extracted" ? line.description.provenance.span.start : null;
+  // Desktop review #1314 round 3: "inc. VAT", "excl. VAT" and "V.A.T." are one phrase, never a sentence end.
+  const ends = [...text.matchAll(/(?<!\b(?:inc|incl|excl|approx|v|v\.\s?a))\.(?!\d)|[!?;\n]/giu)].map(match => match.index);
+  const asked = new Set<string>();
+  // A row that is only another part ("supply and apply, labour's £3,200"), with no spoken correction in it.
+  // Pre-review #1314 P1-1: only a row that STARTS with a part is part-only ("tile the splashback labour £120" is work).
+  const partOnly = lines.map(row => { spokenCorrection.lastIndex = 0;
+    const part = !spokenCorrection.test(row.description.value) && partLead.test(row.description.value.slice(0, 200));
+    spokenCorrection.lastIndex = 0; return part; });
+  out.forEach((line, index) => {
+    const price = line.unitPricePence;
+    const from = startOf(line);
+    if (price.value === null || price.provenance.kind !== "extracted" || from === null) return;
+    const span = price.provenance.span;
+    // The line's own words: from its description to the end of its sentence, never into the next row's words.
+    const sentenceEnd = ends.find(end => end >= span.end) ?? text.length;
+    // A following row that is only another part of this price ("paint's on me at £95", "so £635") stays in the window.
+    const fragment = (other: L) => partLead.test(other.description.value.slice(0, 200))
+      || /^\s*(?:plus|so|and|that['’]?s|labou?r|materials?|parts)\b/iu.test(other.description.value);
+    const next = out.slice(index + 1).find(other => { const start = startOf(other); return start !== null && start > from && !fragment(other); });
+    const nextStart = next ? startOf(next)! : undefined;
+    // Never back into an earlier row's words, unless that row is only another part ("labour's £3,200" before
+    // "the paint and scaffold comes to £1,850, so £5,050 altogether"): the window starts after the last other row.
+    const earlier = lines.slice(0, index).filter((_row, other) => !partOnly[other])
+      .flatMap(row => [row.description.provenance, row.unitPricePence.provenance])
+      .reduce((last, said) => said.kind === "extracted" && said.span.end <= from ? Math.max(last, said.span.end) : last, -1);
+    const sentenceStart = Math.max((ends.filter(end => end < from).at(-1) ?? -1) + 1, from - 300, earlier);
+    const to = Math.min(sentenceEnd, nextStart ?? text.length, span.end + 300);
+    const window = text.slice(sentenceStart, to), at = sentenceStart;
+    if (!partBefore.test(window) && !partAfter.test(window)) { partBefore.lastIndex = 0; partAfter.lastIndex = 0; return; }
+    partBefore.lastIndex = 0; partAfter.lastIndex = 0;
+    // Desktop review #1314 P1-3: a correction inside the parts ("labour £120, paint's £40, sorry £50") never leaves one
+    // half saved; the line stays open (and no stated whole is promoted).
+    spokenCorrection.lastIndex = 0;
+    const corrected = spokenCorrection.test(window);
+    spokenCorrection.lastIndex = 0;
+    // Pre-review #1314 P1-1: this row's own price must itself be said as a part ("labour £540"); a row priced as a whole
+    // ("fit outside light £120") next to another job's parts keeps its own price and never takes their whole.
+    const own = { start: span.start - at, end: span.end - at };
+    const saidBefore = amounts(window.slice(0, own.start)).reduce((last, amount) => Math.max(last, amount.index + amount.text.length), 0);
+    if (![...window.matchAll(partBefore), ...window.matchAll(partAfter)].some(match => match.index <= own.start && match.index + match[0].length >= own.end)
+      && !partSaid(window.slice(saidBefore, own.end))) return;
+    // Two figures at least: a part and something else (another part, or a price).
+    const figures = [...window.matchAll(figureWords)].filter(match => /\d|pounds?|quid|hundred|thousand|grand|\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b/iu.test(match[0]));
+    // "plus a few quid for clips", "materials I'll price when I've measured": a part said without a figure counts too.
+    const unpriced = /\b(?:a\s+few\s+(?:quid|pounds|bob)|a\s+bit\s+(?:extra|more|on\s+top))\b/iu.test(window)
+      || new Set([...window.matchAll(/\b(labou?r|materials?|parts)\b/giu)].map(match => match[1]!.toLowerCase().replace(/s$|ou/gu, m => m === "ou" ? "o" : ""))).size > 1;
+    if (figures.length < 2 && !unpriced && !corrected) return;
+    // Desktop review #1314 round 7, narrowed: a whole said after the parts ("so £160") is never promoted onto this line,
+    // because which work it covers cannot be told from the words ("for the kitchen and hall", "for both rooms"). The line
+    // stays open and the builder is asked for this work's whole price.
+    for (const [other, row] of out.entries()) {
+      // An earlier row this function already settled keeps its answer.
+      if (other === index || other < index && row !== lines[other] || row.unitPricePence.value === null || row.unitPricePence.provenance.kind !== "extracted") continue;
+      const priceAt = row.unitPricePence.provenance.span.start;
+      if (priceAt >= at && priceAt < to) out[other] = { ...row, unitPricePence: { value: null, provenance: defaulted("Said in parts (labour, materials …); never one half") } };
+    }
+    out[index] = { ...line, unitPricePence: { value: null, provenance: defaulted("Said in parts (labour, materials …); never one half") } };
+    // Desktop review #1314 round 4: the excerpt is budgeted so the whole question fits the 500-character proposal limit.
+    const partsAsk = "”. That price is said in parts (labour, materials …): what is the whole price for this work? Confirm before quoting.";
+    // UTF-16 units, as the schema counts them, never splitting a surrogate pair (desktop review #1314 round 6 P2).
+    const excerpt = window.trim().slice(0, 500 - "You said “".length - partsAsk.length);
+    const quoted = /[\uD800-\uDBFF]$/.test(excerpt) ? excerpt.slice(0, -1) : excerpt;
+    if (!asked.has(quoted)) {
+      asked.add(quoted);
+      ask(`You said “${quoted}${partsAsk}`);
+    }
+  });
+  return out;
+}
 // “Hang the mirror for £112. The mirror is not included.” A later sentence that takes priced work out of
 // the job means the price is not kept: the line is left open and the builder is asked (#1260 desktop review).
 const excludedSubject = /^(?:(?:but|and|oh|so|actually)[\s,]+)?(?:(?:the|that|this|those|these)\s+)?(.{1,80}?)(?:\s+(?:is|are|was|were|won['’]t\s+be|will\s+not\s+be|(?=not\s))|\s*['’](?:s|re))(?:\s+|(?=n['’]t\s)|(?<=\s)(?=not\s))(?:not\s+(?:included|part\s+of|in\b|being\s+done|on\s+the)|n['’]t\s+(?:included|part\s+of|in\b|being\s+done)|isn['’]t\s+(?:included|part\s+of)|out\s+of\s+(?:scope|the\s+(?:job|quote))|excluded|off\s+the\s+(?:list|job|quote)|(?:being\s+)?(?:done|fitted|supplied|handled|sorted)\s+(?:separately|by\s+(?:others|someone\s+else|the\s+(?:customer|client|owner)))|separate\b|(?<=\bbe\s)(?:included|part\s+of|done\b|in\b))/iu;

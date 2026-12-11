@@ -8,6 +8,7 @@ import {
   JobWorkStateError, FinalAccountLockError, type FinalAccountLockErrorCode, type FinalAccountLockHashes,
 } from "@jobguard/core";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
+import { assertV2CloseOutOnV2Database } from "./v2-close-out-authority.js";
 
 export const FINAL_LOCK_UPLOAD_WAIT_MS = 5000;
 const uuid = z.guid({ error: "Invalid uuid" });
@@ -72,6 +73,8 @@ export class FinalAccountLockRepository {
  async lock(context: VerifiedTenantContext, raw: z.infer<typeof lockInput>): Promise<PersistedFinalAccountLock> {
   const input = parse(lockInput, raw);
   try { return await withTenant(this.pool, context, async db => {
+   // Q74 V2-G6A (jobguard_v2_local only; never refuses elsewhere): a V2 session locks only through V2's close-out.
+   await assertV2CloseOutOnV2Database(db.$client);
    // Evidence writes hold SHARE on the job; the lock takes UPDATE, so it waits for uploads already in progress and then sees them.
    await db.$client.query("SELECT set_config('lock_timeout',$1,true)", [`${Math.trunc(this.lockWaitMs)}ms`]);
    const row = (await db.$client.query<any>(`SELECT l.*,r.source_hash locked_source_hash,to_char(l.locked_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') locked_at_text FROM app.lock_final_account($1,$2,$3,$4,$5,$6,$7) l JOIN app.final_account_revision r ON(r.tenant_id,r.job_id,r.id)=(l.tenant_id,l.job_id,l.final_account_revision_id)`, [context.tenantId, input.jobId, input.actorMembershipId, input.commandId, input.finalAccountRevisionId, input.expectedRevision, input.declarationVersion])).rows[0]!;
@@ -111,6 +114,8 @@ export class FinalAccountLockRepository {
   const view = await this.read(context,c.jobId);
   assertFinalAccountInvoiceGuard(c.invoiceKind,view.lock ? { id:view.lock.id,tenantId:context.tenantId,jobId:c.jobId,serverTimestamp:view.lock.lockedAt } : null,view.check);
   try { return await withTenant(this.pool, context, async db => {
+   // Q74 V2-G6A (jobguard_v2_local only; never refuses elsewhere): a V2 session invoices only through V2's close-out.
+   await assertV2CloseOutOnV2Database(db.$client);
    // Existing immutable receipts may predate the signed split. SQL still
    // authenticates and validates the exact payload before returning a replay.
    const priorInvoice = (await db.$client.query<{ invoice_id: string }>("SELECT result->>'invoiceId' invoice_id FROM app.command_receipt WHERE tenant_id=$1 AND command_id=$2 AND status='succeeded'", [context.tenantId,c.commandId])).rows[0]?.invoice_id;

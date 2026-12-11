@@ -94,7 +94,7 @@ type CaptureResult=ReviewCaptureResult;
 export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id:string)=>`/jobs/${id}`,onCaptured,designed=false,hostedSpeech=false}:{designed?:boolean;hostedSpeech?:boolean;tenantId:string;close:()=>void;initialText?:string;mode?:"own"|"example";reviewHref?:(id:string)=>string;onCaptured?:(result:ReviewCaptureResult)=>void}) {
   const [reviewing,setReviewing]=useState(false),
     [textValue,setTextValue]=useState(initialText ?? (mode==="own"?"":referenceWalk)),
-    [dictation,setDictation]=useState<{raw:string;method:"local"|"hosted"}|null>(null),
+    [dictation,setDictation]=useState<{raw:string;method:"local"|"hosted";text:string;unsure:{start:number;end:number}[]}|null>(null),
     [result,setResult]=useState<CaptureResult|null>(null),
     [message,setMessage]=useState(""),
     [busy,setBusy]=useState(false);
@@ -118,7 +118,9 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
       source:dictation&&dictation.method==="local"?{
         kind:"browser_local_transcript",text:textValue,
         acquisition:{contractVersion:"browser_local_dictation_v1",language:"en-GB",processLocally:true,audioUploaded:false,audioStored:false,humanEdited:textValue!==dictation.raw}
-      }:{kind:"text",text:textValue},
+      }:{kind:"text",text:textValue,
+        // Q134: unsure figure spans index exactly the words "Use these words" gave; after any edit here they are not sent.
+        ...(dictation&&dictation.method==="hosted"&&dictation.unsure.length&&textValue===dictation.text?{unsureSpans:dictation.unsure}:{})},
       fixtureId:"deterministic-local-v1"
     };
     const snapshot=JSON.stringify(input);
@@ -176,7 +178,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
     <button type="button" className={designed?"btn ghost back":"back"} onClick={close}>← Back to jobs</button>
     <p className={designed?"kicker":"eyebrow"}>New job · safe demo</p><h1>Walk the job</h1>
     <p className="screen-intro">Say or type the job the way you'd tell the customer. JobGuard splits it into lines for you to check.</p>
-    <LocalDictation submitLabel="Make my draft" designed={designed} hostedSpeech={hostedSpeech} applyDisabled={busy} onUse={(text,raw,method="local")=>{if(submitting.current)return;setTextValue(text);setDictation({raw,method});sourceChanged();}}/>
+    <LocalDictation submitLabel="Make my draft" designed={designed} hostedSpeech={hostedSpeech} applyDisabled={busy} onUse={(text,raw,method="local",unsure=[])=>{if(submitting.current)return;setTextValue(text);setDictation({raw,method,text,unsure});sourceChanged();}}/>
     <div className="walk-grid"><div className={designed?"walk-input card card-body form":"walk-input"}>
       <label htmlFor="walk-source"><strong>Work details</strong><span>{mode==="own"?"Describe your own job. The example is a hint only.":"Example — replace this with your own words"}</span></label>
       <textarea id="walk-source" aria-describedby="walk-help" placeholder={mode==="own"?referenceWalk:undefined} value={textValue} disabled={busy} onChange={e=>{if(submitting.current)return;setTextValue(e.target.value);sourceChanged();}} rows={15}/>
