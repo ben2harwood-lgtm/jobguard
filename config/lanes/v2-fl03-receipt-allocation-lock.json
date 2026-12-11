@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-fl03-receipt-allocation-lock": {
+      "branches": [
+        "claude/project-thread-trp08u-fl03"
+      ],
+      "note": "RED firm, pre-pilot FL-03. Migration 2263 (jobguard_v2_local only) firm-locks app.contractor_receipt_line_allocation, the last FL-3 table. A row is visible only to a firm that sees both its run's invoice and the job its own line is for (line_job_id), not just the run's anchor job. It is removed from pending/FL-3.json. The populated-row proof has a negative control and a run-twice check. Bootstrap applies 2263.",
+      "allow": [
+        "packages/db/migration-notes/2263_v2_receipt_line_allocation_firm_lock.md",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/firm-lock/FL-2.checks.mjs",
+        "tools/v2/firm-lock/pending/FL-3.json",
+        "tools/v2/migrations/2263_v2_receipt_line_allocation_firm_lock.proof.json",
+        "tools/v2/migrations/2263_v2_receipt_line_allocation_firm_lock.sql"
+      ]
+    }
+  }
+}
