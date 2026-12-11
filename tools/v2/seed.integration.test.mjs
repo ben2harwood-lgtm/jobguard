@@ -6815,8 +6815,9 @@ test("V2-DF-7: a confirmed spoken quote's questions are offered, and only the bu
   assert.equal(offers.length, 3);
   assert.equal(offers[0].reviewAnswer, "Skip on the drive, customer to confirm");
   assert.equal(offers[0].said, null);
-  assert.deepEqual(offers[2].said, { start: 0, end: 13, text: "Fit six doors" });
-  assert.equal(df7Said.slice(offers[2].said.start, offers[2].said.end), "Fit six doors");
+  // SQ-ST-09: "six doors for £600" asks each or for all, quoting the work and its price.
+  assert.deepEqual(offers[2].said, { start: 0, end: 22, text: "Fit six doors for £600" });
+  assert.equal(df7Said.slice(offers[2].said.start, offers[2].said.end), "Fit six doors for £600");
   assert.equal(await factCount(), 0);
 
   // Confirm: an exact retry, even at the same moment, is one fact with one audit event.

@@ -21,6 +21,7 @@
         "packages/ai/src/redteam/sq-st/SQ-ST-07-cross-model.v1.json",
         "packages/ai/src/redteam/stress/sq-st-06-spoken-numbers.test.ts",
         "packages/ai/src/redteam/xm-1-rate-basis.test.ts",
+        "tools/v2/seed.integration.test.mjs",
         "docs/fixtures/ai/golden-run.v1.json"
       ]
     }
