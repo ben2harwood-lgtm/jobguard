@@ -12634,20 +12634,34 @@ test("G2 migration 2239 reruns without changing policies, triggers or rows", asy
   assert.deepEqual(await catalog(), before);
 });
 
+test("G2 an approved extra stays on the handover while its replacement is priced but not approved, then shows the approved replacement", async () => {
+  const f = await g2.job();
+  const app = createWorkspaceApplication({ pool: runtime, sessionId: f.sessionId });
+  const changes = async () => (await json(await request(f.path, { cookies: f.owner.cookies }))).sources.variations
+    .filter(row => row.variationId === f.variationId);
+  const [approved] = await changes();
+  assert.equal(approved.description, "splashback extended to the end of the worktop");
+  const revisionId = randomUUID();
+  await app.variation.command(f.job, { version: "variation-command.v1", action: "revise", variationId: f.variationId, revisionId,
+    expectedRevisionId: approved.revisionId, description: "splashback extended round the corner",
+    price: { quantity: "1", unit: "item", unitRatePence: 12500, direction: "addition" } });
+  assert.deepEqual(await changes(), [approved], "the priced replacement isn't agreed yet, so the approved change stays");
+  await app.variation.command(f.job, { version: "variation-command.v1", action: "approve", variationId: f.variationId, revisionId,
+    approvalId: randomUUID(), attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+  assert.deepEqual(await changes(), [{ variationId: f.variationId, revisionId, description: "splashback extended round the corner" }]);
+});
+
 // V2-G3 (Q57, migration 2240): release a saved handover version by customer link, and "Acknowledge receipt".
 const g3 = {
-  // No V2 command completes site work yet, so the fixture completes every scope item through main's
-  // app.transition_scope_progress, as the job's own practice session (the site-work guard refuses a maintenance write).
-  complete: async f => withTenant(runtime, (await authenticatePracticeSession(runtime, f.sessionId)).context, async db => {
-    const { rows } = await db.$client.query(`SELECT scope_item_id AS id, stage, revision FROM app.scope_progress
-      WHERE job_id=$1 AND stage<>'complete'`, [f.job]);
-    for (const { id, stage, revision } of rows) {
-      if (stage === "not_started") await db.$client.query("SELECT app.transition_scope_progress($1,$2,$3,$4,'in_progress','start')",
-        [DEMO_TENANT_ID, f.job, id, revision]);
-      await db.$client.query("SELECT app.transition_scope_progress($1,$2,$3,$4,'complete','complete')",
-        [DEMO_TENANT_ID, f.job, id, revision + (stage === "not_started" ? 1 : 0)]);
-    }
-  }),
+  // The builder's own "Finished on site" (WorkState.finish) and its other lifecycle buttons, over HTTP as the job page sends them.
+  // Release reads that finish, never scope_progress, so a job of any number of lines releases with no per-item completion.
+  workState: async (f, action, fields = () => ({})) => {
+    const path = `/api/jobs/${f.job}/work-state`;
+    const state = await json(await request(path, { cookies: f.owner.cookies }));
+    return json(await request(path, { cookies: f.owner.cookies, csrf: f.owner.csrfToken, body: { version: "job-work-state-command.v1",
+      commandId: randomUUID(), expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action, ...fields(state) } }), 201);
+  },
+  complete: f => g3.workState(f, "finish"),
   release: (handoverVersion, commandId = randomUUID()) => ({ version: "v2-handover-release-command.v1", commandId, handoverVersion }),
   releases: f => request(`${f.path}/releases`, { cookies: f.owner.cookies }).then(response => json(response)),
   post: (f, body, status = 200) => request(`${f.path}/releases`, { cookies: f.owner.cookies, csrf: f.owner.csrfToken, body })
@@ -12728,7 +12742,7 @@ test("G3 done when: the customer opens v1 by link, sees the outstanding snag, ac
   await verifyTenantChain(f.context.tenantId);
 });
 
-test("G3 release is refused while a scope item is still in progress, with no delivery and no row", async () => {
+test("G3 release is refused until the builder presses Finished on site, with no delivery and no row", async () => {
   const f = await g2.job();
   const saved = (await f.post(g2.save({ sections: ["contacts"], lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: [] }))).saved;
   assert.equal((await g3.releases(f)).siteComplete, false);
@@ -12737,10 +12751,41 @@ test("G3 release is refused while a scope item is still in progress, with no del
   assert.deepEqual(refused.captured, []);
   assert.equal((await g3.post(f, g3.release(saved.version), 409)).code, "HANDOVER_SITE_NOT_COMPLETE");
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_release WHERE job_id=$1", [f.job])).rows[0].n, 0);
-  // Never the financial lock: completing the site work alone is enough.
-  await g3.complete(f);
+  // "Finished on site" alone is enough: no scope item is completed one by one, and the financial lock is never read.
+  const finished = await g3.complete(f);
+  assert.equal(finished.events.at(-1).kind, "finished_on_site");
+  assert.equal((await g3.releases(f)).siteComplete, true);
+  const { rows: [scope] } = await admin.query(`SELECT (SELECT count(*)::int FROM app.scope_identity WHERE job_id=$1) AS items,
+    (SELECT count(*)::int FROM app.scope_progress WHERE job_id=$1 AND stage='complete') AS completed`, [f.job]);
+  assert.ok(scope.items >= 3, "a job of several lines");
+  assert.equal(scope.completed, 0, "no per-item completion was needed");
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.final_account_lock WHERE job_id=$1", [f.job])).rows[0].n, 0);
   assert.ok((await g3.post(f, g3.release(saved.version))).token);
+  // Cancelling the finish (new site work) closes release again until the builder finishes once more.
+  await g3.workState(f, "cancel_finish", state => ({ markerId: state.events.filter(event => event.kind === "finished_on_site").at(-1).id }));
+  assert.equal((await g3.releases(f)).siteComplete, false);
+  assert.equal((await g3.post(f, g3.release(saved.version), 409)).code, "HANDOVER_SITE_NOT_COMPLETE");
+  await g3.complete(f);
+  assert.ok((await g3.post(f, g3.release(saved.version))).token);
+});
+
+test("G3 a stale tab can't release v1 after v2 is released: the older version is refused, with no delivery and no row", async () => {
+  const f = await g3.ready();
+  const v2 = (await f.post(g2.save({ sections: ["done", "contacts"], lineIds: [f.line], variationIds: [], photoIds: [], snagIds: [],
+    certificates: [] }, f.v1.version))).saved;
+  assert.ok((await g3.post(f, g3.release(f.v1.version))).token);
+  assert.ok((await g3.post(f, g3.release(v2.version))).token);
+  const stale = await g3.direct(f, g3.release(f.v1.version));
+  assert.equal(stale.result.code, "HANDOVER_RELEASE_STALE");
+  assert.deepEqual(stale.captured, []);
+  assert.equal((await g3.post(f, g3.release(f.v1.version), 409)).code, "HANDOVER_RELEASE_STALE");
+  const versions = (await admin.query("SELECT version FROM app.v2_handover_release WHERE job_id=$1 ORDER BY released_at, id", [f.job]))
+    .rows.map(row => row.version);
+  assert.deepEqual(versions, [f.v1.version, v2.version]);
+  // Re-sending the latest version is still allowed.
+  assert.ok((await g3.post(f, g3.release(v2.version))).token);
+  const view = await g3.releases(f);
+  assert.deepEqual(view.releases.map(row => [row.version, row.superseded]), [[f.v1.version, true], [v2.version, true], [v2.version, false]]);
 });
 
 test("G3 link refusals: a made-up token, an expired link and an altered link with the second firm signed in are one refusal", async () => {

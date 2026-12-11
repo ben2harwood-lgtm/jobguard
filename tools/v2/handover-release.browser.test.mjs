@@ -6,14 +6,11 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
-import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
-import { migrationUrl } from "./settings.mjs";
 
 const origin = process.env.V2_TEST_ORIGIN;
 assert.ok(origin, "Set V2_TEST_ORIGIN to the V2 launcher's web or HTTPS phone origin");
-let browser, ownerState, admin;
+let browser, ownerState;
 before(async () => {
-  admin = new Pool({ connectionString: migrationUrl, max: 1 });
   browser = await chromium.launch({ executablePath: process.env.V2_TEST_CHROMIUM });
   const owner = await browser.newContext({ ignoreHTTPSErrors: true });
   try {
@@ -31,7 +28,7 @@ before(async () => {
     ownerState = await owner.storageState();
   } finally { await owner.close(); }
 });
-after(async () => { await browser?.close(); await admin?.end(); });
+after(async () => { await browser?.close(); });
 
 test("V2-G3 at 360px: release v1, the customer acknowledges, release v2, and v1's link says a newer version is available", { timeout: 120000 }, async () => {
   const context = await browser.newContext({ viewport: { width: 360, height: 800 }, ignoreHTTPSErrors: true, storageState: ownerState });
@@ -40,8 +37,15 @@ test("V2-G3 at 360px: release v1, the customer acknowledges, release v2, and v1'
     const jobId = (await (await context.request.get(origin + "/api/jobs?tenantId=11111111-1111-4111-8111-111111111111")).json()).jobs[0].id;
     await context.request.post(`${origin}/api/jobs/${jobId}/quotes/activation`, { headers: { origin },
       data: { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" } });
-    // No V2 command completes site work yet; the fixture marks every scope item complete.
-    await admin.query("UPDATE app.scope_progress SET stage='complete', revision=revision+1 WHERE job_id=$1 AND stage<>'complete'", [jobId]);
+    // The builder's own "Finished on site" (WorkState.finish), the command the job page sends; release reads nothing else.
+    const workState = `${origin}/api/jobs/${jobId}/work-state`;
+    const state = await (await context.request.get(workState)).json();
+    const marker = state.events.filter(event => ["finished_on_site", "finished_cancelled", "resumed", "reopened"].includes(event.kind)).at(-1);
+    if (marker?.kind !== "finished_on_site") {
+      const finished = await context.request.post(workState, { headers: { origin }, data: { version: "job-work-state-command.v1",
+        commandId: randomUUID(), expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "finish" } });
+      assert.equal(finished.status(), 201, await finished.text());
+    }
     const save = async () => {
       const versions = (await (await context.request.get(`${origin}/api/jobs/${jobId}/handover`)).json()).versions;
       const response = await context.request.post(`${origin}/api/jobs/${jobId}/handover`, { headers: { origin }, data: {

@@ -42,10 +42,19 @@ export class HandoverRepository {
     if (!job) throw new HandoverError("HANDOVER_NOT_FOUND");
     const lines = job.quoteRevisionId ? (await client.query<{ id: string; description: string }>(`SELECT id, description FROM app.quote_line
       WHERE (tenant_id, job_id, quote_revision_id) = ($1, $2, $3) AND included ORDER BY ordinal, id`, [tenantId, jobId, job.quoteRevisionId])).rows : [];
+    // The latest approved revision of each extra, as the work plan reads it (v2-work-plan-repository approvedScope): a
+    // replacement that is priced but not yet approved leaves the earlier approved revision on the handover.
     const variations = (await client.query<{ variationId: string; revisionId: string; description: string }>(`
-      SELECT v.id AS "variationId", r.id AS "revisionId", r.description FROM app.variation v
-      JOIN app.variation_revision r ON (r.tenant_id, r.job_id, r.id) = (v.tenant_id, v.job_id, v.current_revision_id)
-      WHERE (v.tenant_id, v.job_id) = ($1, $2) AND v.state = 'approved' ORDER BY v.created_at, v.id`, [tenantId, jobId])).rows;
+      SELECT x."variationId", x."revisionId", x.description FROM (
+        SELECT DISTINCT ON (a.variation_id) a.variation_id AS "variationId", r.id AS "revisionId", r.description,
+          v.created_at AS "createdAt"
+        FROM app.variation_approval a JOIN app.variation_revision r
+          ON (r.tenant_id, r.job_id, r.variation_id, r.id, r.revision, r.content_hash)
+           = (a.tenant_id, a.job_id, a.variation_id, a.revision_id, a.revision, a.content_hash)
+        JOIN app.variation v ON (v.tenant_id, v.job_id, v.id) = (a.tenant_id, a.job_id, a.variation_id)
+        WHERE (a.tenant_id, a.job_id) = ($1, $2) AND r.signed_delta_pence = a.signed_delta_pence
+        ORDER BY a.variation_id, a.revision DESC
+      ) x ORDER BY x."createdAt", x."variationId"`, [tenantId, jobId])).rows;
     // F6's customer-photo query (verified originals, not invalidated), copied, with the sha256. Only site, completion,
     // snag and variation photos: never a receipt or record image, whose amounts no text check can see.
     const photos = (await client.query<{ id: string; sha256: string; receivedAt: string }>(`

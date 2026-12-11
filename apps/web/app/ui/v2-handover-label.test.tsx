@@ -2,7 +2,7 @@ import React from "react";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HandoverPack, handoverProblemText, handoverRefusalText, handoverTitle, handoverVersionLine } from "./v2-handover-label";
-import { reconcileChoice } from "./v2-handover";
+import { reconcileChoice, sentChoice } from "./v2-handover";
 
 describe("V2-G2 handover wording", () => {
   it("renders the stored pack exactly, section by section", () => {
@@ -26,5 +26,11 @@ describe("V2-G2 handover wording", () => {
       certificates: [{ text: "Fictional boiler certificate", status: "included" as const }] };
     const sources = { lines: [{ id: "l1" }], variations: [{ variationId: "v1" }], photos: [{ id: "p2" }], snags: [] } as never;
     expect(reconcileChoice({ ...choice, sections: [...choice.sections] }, sources)).toEqual({ ...choice, sections: [...choice.sections], photoIds: ["p2"], snagIds: [] });
+  });
+  it("sends no certificate rows while that section is unticked, so a hidden empty row can't block Preview or Save", () => {
+    const rows = [{ text: "", status: "included" as const }];
+    const base = { lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: rows };
+    expect(sentChoice({ ...base, sections: ["contacts"] }).certificates).toEqual([]);
+    expect(sentChoice({ ...base, sections: ["contacts", "certificates"] }).certificates).toEqual(rows);
   });
 });

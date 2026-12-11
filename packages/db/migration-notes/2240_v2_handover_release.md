@@ -12,10 +12,15 @@ policy confines the firm):
   and one recipient, the job's current customer email, with the party binding and customer
   revision it came from (FKs), so G4 can tell when a later correction replaced it. The token is stored only as
   `sha256` (`token_hash`). Expiry at most 90 days. The firm's name is kept as released.
-  An AFTER INSERT guard requires the version's own `content_hash`, and ordinary site
-  completion: the job has scope progress and every scope item's `scope_progress.stage`
-  is `complete` (`V2_HANDOVER_SITE_NOT_COMPLETE`). Release never reads the final-account
-  lock, invoices or payments. Runtime may select and insert.
+  An AFTER INSERT guard requires the version's own `content_hash`, and site completion as
+  the builder records it: the job's latest `finished_on_site`, `finished_cancelled`, `resumed`
+  or `reopened` work-state event is `finished_on_site` ("Finished on site", WorkState.finish;
+  `V2_HANDOVER_SITE_NOT_COMPLETE`). A close after the finish keeps it finished. It never reads
+  per-item `scope_progress`, so a job of any number of lines can release. It also refuses a
+  release of a version older than one already released (`V2_HANDOVER_RELEASE_STALE`), so a stale
+  tab can't put an older version back in front of the customer. The repository takes the
+  0201 finish lock (key 144) after G2's handover lock, so a finish can't be cancelled mid-release.
+  Release never reads the final-account lock, invoices or payments. Runtime may select and insert.
 - `app.v2_handover_acknowledgement`: receipt only, one row per release with a time and
   nothing else. No watchdog trigger, because `guard_watchdog_input` needs a bound request
   actor and a link has none. Runtime may only read it.

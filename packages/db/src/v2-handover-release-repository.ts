@@ -18,7 +18,7 @@ export type HandoverReleaseCommand = z.input<typeof handoverReleaseCommandV1>;
 
 export class HandoverReleaseError extends Error {
   constructor(readonly code: "HANDOVER_RELEASE_INVALID_COMMAND" | "HANDOVER_RELEASE_NOT_FOUND" | "HANDOVER_SITE_NOT_COMPLETE" |
-    "HANDOVER_NO_RECIPIENT" | "HANDOVER_RELEASE_COMMAND_CONFLICT" | "HANDOVER_LINK_REFUSED") { super(code); }
+    "HANDOVER_NO_RECIPIENT" | "HANDOVER_RELEASE_COMMAND_CONFLICT" | "HANDOVER_LINK_REFUSED" | "HANDOVER_RELEASE_STALE") { super(code); }
 }
 
 export type HandoverRelease = { releaseId: string; version: number; recipient: string; releasedAt: string; expiresAt: string;
@@ -44,10 +44,12 @@ export class HandoverReleaseRepository {
       WHERE (r.tenant_id, r.job_id) = ($1, $2) ORDER BY r.released_at, r.id`, [tenantId, jobId])).rows;
   }
 
-  /** The same rule as the 2058 guard, for the screen: every scope item of the job complete. */
+  /** The same rule as the 2240 guard, for the screen: the builder pressed "Finished on site" and hasn't since cancelled that
+   * finish, resumed or reopened the job. */
   private async siteComplete(client: PoolClient, tenantId: string, jobId: string) {
-    return (await client.query<{ complete: boolean }>(`SELECT count(*) > 0 AND bool_and(stage = 'complete') AS complete
-      FROM app.scope_progress WHERE (tenant_id, job_id) = ($1, $2)`, [tenantId, jobId])).rows[0]?.complete === true;
+    return (await client.query<{ kind: string }>(`SELECT kind FROM app.job_work_state_event WHERE (tenant_id, job_id) = ($1, $2)
+      AND kind IN ('finished_on_site', 'finished_cancelled', 'resumed', 'reopened') ORDER BY sequence DESC LIMIT 1`,
+    [tenantId, jobId])).rows[0]?.kind === "finished_on_site";
   }
 
   /** Builder: every release with its receipt, and whether the site work is complete. Never a token. */
@@ -71,6 +73,8 @@ export class HandoverReleaseRepository {
       if (!actor) throw new HandoverReleaseError("HANDOVER_RELEASE_NOT_FOUND");
       // G2's lock: a release and a save of the same job never interleave.
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 2043))", [`handover:${jobId}`]);
+      // WorkState.finish and cancel_finish's own lock (0201), so the finish the guard reads can't be cancelled mid-release.
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 144))", [context.tenantId, jobId]);
       const requestHash = sha256(JSON.stringify({ jobId, actor, command }));
       const prior = (await client.query<{ id: string; jobId: string; requestHash: string }>(`SELECT id, job_id AS "jobId",
         request_hash AS "requestHash" FROM app.v2_handover_release WHERE (tenant_id, command_id) = ($1, $2)`,
@@ -105,6 +109,7 @@ export class HandoverReleaseRepository {
           handoverLinkTokenHash(token), requestHash, command.commandId, actor, releasedAt, expiresAt]);
       } catch (error) {
         if (/V2_HANDOVER_SITE_NOT_COMPLETE/u.test((error as Error).message)) throw new HandoverReleaseError("HANDOVER_SITE_NOT_COMPLETE");
+        if (/V2_HANDOVER_RELEASE_STALE/u.test((error as Error).message)) throw new HandoverReleaseError("HANDOVER_RELEASE_STALE");
         throw error;
       }
       await appendAuditBatch(db, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`, eventType: "v2.handover.released",

@@ -12,10 +12,11 @@ export const HANDOVER_SECTIONS = [
 ] as const;
 export type HandoverSectionKey = (typeof HANDOVER_SECTIONS)[number]["key"];
 
-/** K3's customer-text rule, extended: no currency signs or codes (spaced or not), no 0.00-style figures, no pence, pounds or quid. */
+/** K3's customer-text rule, extended: no currency signs or codes (spaced or not), no 0.00-style figures, no pence, pounds or quid,
+ * and no figure followed by a money word, written against it or not ("40pence", "40pounds", "80 cash", "2 grand"). */
 export function noAmounts(line: string) {
   // Codes and "p" also count when written against the figure ("GBP40", "40GBP", "40p each").
-  return !/[£$€]|(?:GBP|USD|EUR)\s*\d|\d\s*(?:GBP|USD|EUR)|\b(?:GBP|USD|EUR)\b|\d+[.,]\d{2}\b|\d\s*p\b|\b(?:pence|pounds?|quid)\b/iu.test(line);
+  return !/[£$€]|(?:GBP|USD|EUR)\s*\d|\d\s*(?:GBP|USD|EUR)|\b(?:GBP|USD|EUR)\b|\d+[.,]\d{2}\b|\d\s*(?:p|pence|pounds?|quid|cash|grand|bucks)\b|\b(?:pence|pounds?|quid)\b/iu.test(line);
 }
 
 /** Everything the builder can choose from. Descriptions and references only: there is no money field. */

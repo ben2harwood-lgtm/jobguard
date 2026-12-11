@@ -22,6 +22,10 @@ export function reconcileChoice(choice: HandoverChoice, sources: HandoverSources
     variationIds: keep(choice.variationIds, sources.variations.map(row => row.variationId)),
     photoIds: keep(choice.photoIds, sources.photos.map(row => row.id)), snagIds: keep(choice.snagIds, sources.snags.map(row => row.id)) };
 }
+/** What is sent: rows typed under an unticked "Manuals and certificates" section stay on screen but are not sent or checked. */
+export function sentChoice(choice: HandoverChoice): HandoverChoice {
+  return choice.sections.includes("certificates") ? choice : { ...choice, certificates: [] };
+}
 
 export function HandoverScreen({ jobId }: { jobId: string }) {
   const endpoint = `/api/jobs/${encodeURIComponent(jobId)}/handover`;
@@ -60,13 +64,13 @@ export function HandoverScreen({ jobId }: { jobId: string }) {
     finally { setBusy(false); }
   }
   async function showPreview() {
-    const result = await post({ version: "v2-handover-preview.v1", choice }) as { preview: { content: HandoverContent; refused: HandoverRefusal[]; contentHash: string } } | null;
+    const result = await post({ version: "v2-handover-preview.v1", choice: sentChoice(choice) }) as { preview: { content: HandoverContent; refused: HandoverRefusal[]; contentHash: string } } | null;
     if (result) { setPreview({ content: result.preview.content, contentHash: result.preview.contentHash }); setRefused(result.preview.refused); }
   }
   async function save() {
     // The saved version is the one the builder previewed: a source changed since then refuses the save.
     if (!preview) return;
-    const body = { version: "v2-handover-save-command.v1", expectedVersion: view?.versions.at(-1)?.version ?? 0, choice, previewHash: preview.contentHash };
+    const body = { version: "v2-handover-save-command.v1", expectedVersion: view?.versions.at(-1)?.version ?? 0, choice: sentChoice(choice), previewHash: preview.contentHash };
     const key = JSON.stringify(body);
     if (pending.current?.key !== key) pending.current = { key, commandId: crypto.randomUUID() };
     const result = await post({ ...body, commandId: pending.current.commandId }) as { saved: HandoverVersion } | null;
@@ -113,9 +117,9 @@ export function HandoverScreen({ jobId }: { jobId: string }) {
         {refused.length > 0 && <ul aria-label="Lines to fix">{refused.map((row, index) => <li key={index}>{handoverRefusalText(row)}</li>)}</ul>}
         {status && <p role="status">{status}</p>}
         <div className="form-actions" style={{ flexWrap: "wrap" }}>
-          <button type="button" className="btn" disabled={busy || !choice.sections.length || choice.certificates.some(row => !row.text.trim())}
+          <button type="button" className="btn" disabled={busy || !choice.sections.length || sentChoice(choice).certificates.some(row => !row.text.trim())}
             onClick={() => preview ? setPreview(null) : void showPreview()}>{preview ? "Close customer preview" : "Preview as the customer sees it"}</button>
-          <button type="button" className="btn primary" disabled={busy || !preview || !choice.sections.length || choice.certificates.some(row => !row.text.trim())}
+          <button type="button" className="btn primary" disabled={busy || !preview || !choice.sections.length || sentChoice(choice).certificates.some(row => !row.text.trim())}
             onClick={() => void save()}>Save this version</button>
         </div>
       </div>

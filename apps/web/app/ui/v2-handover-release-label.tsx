@@ -4,7 +4,7 @@ import { HandoverPack } from "./v2-handover-label";
 
 /** V2-G3 wording for releasing a handover version and the customer's pack, following M3. Pure: tested with renderToStaticMarkup. */
 export const releaseIndependent = "Release is independent of the financial lock.";
-export const releaseBlocked = "Finish the site work first";
+export const releaseBlocked = "Press “Finished on site” on the job first";
 export const releaseLinkNote = "Practice only: this link went to the local catcher. It is shown once; copy it now if you need it.";
 export const receiptOnly = "Receipt only: acknowledging this pack does not agree the account or sign off any snag.";
 export const newerReadOnly = "This version can no longer be acknowledged. Please open the newer link from your builder.";
@@ -21,7 +21,8 @@ export function releaseLine(row: { version: number; recipient: string; releasedA
     ...(row.superseded ? ["a newer version was released"] : [])].join(" · ");
 }
 export function releaseProblemText(code: string | undefined) {
-  if (code === "HANDOVER_SITE_NOT_COMPLETE") return "Not released: finish the site work first.";
+  if (code === "HANDOVER_SITE_NOT_COMPLETE") return "Not released: press “Finished on site” on the job first.";
+  if (code === "HANDOVER_RELEASE_STALE") return "Not released: a newer version has already been released. Reload to see it.";
   if (code === "HANDOVER_NO_RECIPIENT") return "Not released: the job has no customer email. Add it on the job’s parties.";
   return "Not released. Try again.";
 }

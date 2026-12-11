@@ -44,7 +44,8 @@ export function HandoverReleases({ jobId, versions }: { jobId: string; versions:
       {!view.siteComplete && <p role="status">{releaseBlocked}</p>}
     </div>}
     {notice && <p role="alert">{notice}</p>}
-    {link && <div role="status"><p>{releaseLinkNote}</p><p><a href={link.url} data-testid="handover-link">{link.url}</a></p></div>}
+    {/* A link belongs to the version it released: once a newer version is saved, the old link is no longer shown. */}
+    {link && link.version === latest && <div role="status"><p>{releaseLinkNote}</p><p><a href={link.url} data-testid="handover-link">{link.url}</a></p></div>}
     {view.releases.length > 0 && <ul aria-label="Releases">{view.releases.map(row => <li key={row.releaseId}>{releaseLine(row)}</li>)}</ul>}
   </div>;
 }

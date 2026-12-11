@@ -41,7 +41,7 @@ export class HandoverLinkApplication {
 }
 
 const statuses: Record<HandoverReleaseError["code"], number> = { HANDOVER_RELEASE_INVALID_COMMAND: 400, HANDOVER_RELEASE_NOT_FOUND: 404,
-  HANDOVER_SITE_NOT_COMPLETE: 409, HANDOVER_NO_RECIPIENT: 409, HANDOVER_RELEASE_COMMAND_CONFLICT: 409, HANDOVER_LINK_REFUSED: 404 };
+  HANDOVER_SITE_NOT_COMPLETE: 409, HANDOVER_NO_RECIPIENT: 409, HANDOVER_RELEASE_COMMAND_CONFLICT: 409, HANDOVER_LINK_REFUSED: 404, HANDOVER_RELEASE_STALE: 409 };
 /** This piece's refusals; null falls back to the job-source mapping. */
 export function handoverReleaseFailure(error: unknown): { status: number; body: Record<string, unknown> } | null {
   if (!(error instanceof HandoverReleaseError)) return null;

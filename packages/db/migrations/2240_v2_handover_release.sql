@@ -55,7 +55,7 @@ BEGIN
     FOREIGN KEY (tenant_id, job_id, release_id) REFERENCES app.v2_handover_release (tenant_id, job_id, id)
   );
 
-  -- The release carries the saved version's own hash, and the site work is complete.
+  -- The release carries the saved version's own hash, the site work is finished, and no newer version was released.
   -- AFTER INSERT, so row security refuses an outsider's row (42501) first.
   CREATE OR REPLACE FUNCTION app.v2_handover_release_guard() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $guard$
@@ -64,10 +64,17 @@ BEGIN
       WHERE (v.tenant_id, v.job_id, v.version, v.content_hash) = (NEW.tenant_id, NEW.job_id, NEW.version, NEW.content_hash)) THEN
       RAISE EXCEPTION 'V2_HANDOVER_VERSION_MISMATCH' USING ERRCODE = '23514';
     END IF;
-    IF NOT EXISTS (SELECT FROM app.scope_progress p WHERE (p.tenant_id, p.job_id) = (NEW.tenant_id, NEW.job_id))
-      OR EXISTS (SELECT FROM app.scope_progress p
-        WHERE (p.tenant_id, p.job_id) = (NEW.tenant_id, NEW.job_id) AND p.stage <> 'complete') THEN
+    -- Site work is complete when the builder has pressed "Finished on site" (WorkState.finish) and has not since cancelled
+    -- that finish, resumed or reopened. A close after the finish keeps it finished.
+    IF (SELECT e.kind FROM app.job_work_state_event e WHERE (e.tenant_id, e.job_id) = (NEW.tenant_id, NEW.job_id)
+        AND e.kind IN ('finished_on_site', 'finished_cancelled', 'resumed', 'reopened') ORDER BY e.sequence DESC LIMIT 1)
+      IS DISTINCT FROM 'finished_on_site' THEN
       RAISE EXCEPTION 'V2_HANDOVER_SITE_NOT_COMPLETE' USING ERRCODE = '23514';
+    END IF;
+    -- A stale tab can't put an older version back in front of the customer: a release is never older than one already made.
+    IF EXISTS (SELECT FROM app.v2_handover_release r WHERE (r.tenant_id, r.job_id) = (NEW.tenant_id, NEW.job_id)
+        AND r.version > NEW.version) THEN
+      RAISE EXCEPTION 'V2_HANDOVER_RELEASE_STALE' USING ERRCODE = '23514';
     END IF;
     RETURN NULL;
   END $guard$;
