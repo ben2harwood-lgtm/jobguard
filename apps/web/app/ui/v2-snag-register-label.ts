@@ -46,6 +46,10 @@ export const checkedTag = (checker: RegisterPerson | null) => `Checked: ${checke
 
 export const samePerson = (a: RegisterPerson | null, b: RegisterPerson | null) => !!a && !!b && a.kind === b.kind && a.kind !== "unknown"
   && (a.kind !== "crew" || (b.kind === "crew" && a.crewId === b.crewId));
+// SN-01: as the database does, only a crew member is refused as the checker of their own fix. A builder row
+// names no person, so the builder (a lone builder included) may check a fix the builder recorded.
+export const checkerRefused = (fixer: RegisterPerson | null, checker: RegisterPerson | null) =>
+  samePerson(fixer, checker) && checker?.kind === "crew";
 
 export const checkerOption = (name: string, isFixer: boolean) => `${name} · ${isFixer ? "fixed this snag" : "second person"}`;
 export const agreedLine = (note: string) => `Agreed to leave open at handover: ${note}`;

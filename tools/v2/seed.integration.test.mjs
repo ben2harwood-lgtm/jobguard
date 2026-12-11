@@ -12322,6 +12322,75 @@ test("G1 done when: crew owner and due date; fixed by Jordan; Jordan refused as 
   assert.deepEqual(events, ["v2.snag.owner_set", "v2.snag.event_person", "v2.snag.event_person"]);
 });
 
+// SN-01 (migration 2260): a builder row names no person, so the builder may check the builder's fix (a lone
+// builder with no crew can close snags), while a crew member still can't check their own fix; and the register
+// works on an imported job the firm owns, which 2194's digest-only firm check refused.
+test("SN-01: a lone builder checks their own fix, a crew member still can't, and an imported job the firm owns takes register writes", async () => {
+  const lone = await signIn("lone-builder");
+  const { jobId: loneJob } = await pxLiveJob(undefined, undefined, "lone-builder");
+  const loneCrew = await admin.query("SELECT count(*)::int AS n FROM app.v2_crew_contact WHERE firm_key = (SELECT 'practice:' || practice_session_digest FROM app.job WHERE id = $1)", [loneJob]);
+  assert.equal(loneCrew.rows[0].n, 0, "the lone builder's firm has no crew");
+  const own = await g1.add(lone, loneJob, "Fictional sticking bathroom door");
+  await g1.post(lone, loneJob, g1.event(own, "mark_fixed", { kind: "builder" }));
+  const checked = g1.snag(await g1.post(lone, loneJob, g1.event(own, "mark_checked", { kind: "builder" })), own);
+  assert.equal(checked.state, "checked");
+  assert.deepEqual(await g1.mainEvents(own), [{ sequence: 1, kind: "fixed" }, { sequence: 2, kind: "checked" }]);
+
+  // A crew member is still refused as the checker of their own fix, with nothing written.
+  const job = await g1Job(), owner = await signIn("builder");
+  const kim = await g1.crew(owner, "Kim Fictional", "plasterer");
+  const snagId = await g1.add(owner, job, "Fictional crack by the landing light");
+  await g1.post(owner, job, g1.event(snagId, "mark_fixed", { kind: "crew", crewId: kim.crewId }));
+  assert.equal((await g1.post(owner, job, g1.event(snagId, "mark_checked", { kind: "crew", crewId: kim.crewId }), 409)).code, "V2_SNAG_CHECKER_IS_FIXER");
+  assert.deepEqual(await g1.mainEvents(snagId), [{ sequence: 1, kind: "fixed" }]);
+  assert.equal(g1.snag(await g1.post(owner, job, g1.event(snagId, "mark_checked", { kind: "builder" })), snagId).state, "checked");
+
+  // An imported job the builder's firm owns (2106's shape: no digest, a job_import_v3 row naming the firm's own job).
+  const { jobId: importedJob } = await pxLiveJob();
+  const { rows: [{ digest }] } = await admin.query("SELECT practice_session_digest AS digest FROM app.job WHERE id = $1", [job]);
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("UPDATE app.job SET provenance = 'imported', practice_session_digest = NULL, practice_scenario = NULL WHERE id = $1", [importedJob]);
+    await client.query(`INSERT INTO app.job_import_v3 (tenant_id, id, job_id, source_job_id, session_digest, command_id,
+      public_request_hash, fixture_id, snapshot, result, meter_exclusion_id, meter_reason, adopted_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, 'fictional-extension-v3', '{"lifecyclePoint":"live"}', $8, $9, 'ordinary_start_rule', now())`,
+    [DEMO_TENANT_ID, randomUUID(), importedJob, job, digest, randomUUID(), "a".repeat(64), { jobId: importedJob, sourceJobId: job }, randomUUID()]);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+  const imported = await g1.add(owner, importedJob, "Fictional gap under the imported job's back door");
+  await g1.post(owner, importedJob, { version: "v2-snag-owner-command.v1", commandId: randomUUID(), snagId: imported, crewId: kim.crewId });
+  await g1.post(owner, importedJob, g1.event(imported, "mark_fixed", { kind: "crew", crewId: kim.crewId }));
+  const register = await g1.post(owner, importedJob, g1.event(imported, "mark_checked", { kind: "builder" }));
+  assert.deepEqual([g1.snag(register, imported).owner.name, g1.snag(register, imported).state], ["Kim Fictional", "checked"]);
+  // The other firm still reads and writes none of it.
+  const second = await signIn("second-builder");
+  assert.equal((await request(g1.path(importedJob), { cookies: second.cookies })).ok, false);
+  const secondAuth = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const table of g1Tables) assert.equal(await g1Seen(secondAuth.context, table, importedJob), 0, `${table}: hidden from the second firm`);
+  for (const table of ["app.v2_snag_owner", "app.v2_snag_event_person"]) {
+    assert.ok((await admin.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob])).rows[0].n > 0, `${table}: the imported job has rows`);
+  }
+});
+
+test("SN-01: 2260 keeps 2194's owner, security and trigger, and is safe to run twice", async () => {
+  const routine = "app.v2_snag_register_guard";
+  const before = await q99Catalog(routine);
+  assert.deepEqual([before.owner, before.prosecdef, before.proconfig], ["jobguard_migration", false, ["search_path=pg_catalog, pg_temp"]]);
+  assert.match(before.prosrc, /NEW\.person_kind = 'crew'/u);
+  assert.match(before.prosrc, /app\.v2_firm_owns_imported_job\(NEW\.tenant_id, NEW\.job_id\)/u);
+  const triggers = (await admin.query(`SELECT tgrelid::regclass::text AS rel FROM pg_trigger WHERE tgfoid = $1::regproc ORDER BY 1`, [routine])).rows.map(row => row.rel);
+  assert.deepEqual(triggers, ["app.v2_snag_event_person", "app.v2_snag_owner"]);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2260_v2_snag_register_check.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await q99Catalog(routine), before);
+});
+
 test("G1 agreed outstanding reads back and clears; a checked snag cannot be agreed; owner refusals and fallback", async () => {
   const job = await g1Job(), owner = await signIn("builder"), second = await signIn("second-builder");
   const snagId = await g1.add(owner, job, "Touch up the hall skirting", { assigneeLabel: "Dave (sparky)" });
@@ -12341,7 +12410,6 @@ test("G1 agreed outstanding reads back and clears; a checked snag cannot be agre
   assert.deepEqual([g1.snag(register, snagId).owner, g1.snag(register, snagId).assigneeLabel], [null, "Dave (sparky)"]);
   // The builder fixes, a crew member checks: then nothing is outstanding.
   await g1.post(owner, job, g1.event(snagId, "mark_fixed", { kind: "builder" }));
-  assert.equal((await g1.post(owner, job, g1.event(snagId, "mark_checked", { kind: "builder" }), 409)).code, "V2_SNAG_CHECKER_IS_FIXER");
   await g1.post(owner, job, g1.event(snagId, "mark_checked", { kind: "crew", crewId: mine.crewId }));
   assert.equal((await g1.post(owner, job, { version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId, agreed: true, note: "late" }, 409)).code,
     "V2_SNAG_NOTHING_OUTSTANDING");

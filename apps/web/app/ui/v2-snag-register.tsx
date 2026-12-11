@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { SnagRegister } from "@jobguard/api/workspace";
 import { Card, Empty, Note, Tag } from "../(designed)/designed-ui";
-import { agreedLine, checkedTag, checkerOption, fixedTag, samePerson, snagCheckerAlert, snagEmpty, snagFinalAccountNote,
+import { agreedLine, checkedTag, checkerOption, checkerRefused, fixedTag, samePerson, snagCheckerAlert, snagEmpty, snagFinalAccountNote,
   snagOwnerLine, snagPeople, snagProblemText, type RegisterPerson } from "./v2-snag-register-label";
 
 type Snag = SnagRegister["snags"][number];
@@ -20,7 +20,7 @@ function SnagCard({ snag, crew, busy, send, photo }: { snag: Snag; crew: Crew[];
   send: (body: Record<string, unknown>) => Promise<boolean>; photo: (snagId: string) => Promise<void> }) {
   const [fixedBy, setFixedBy] = useState(""), [checkedBy, setCheckedBy] = useState(""), [note, setNote] = useState("");
   const { fixer, checker } = snagPeople(snag);
-  const chosenChecker = toPerson(checkedBy, crew), isFixer = samePerson(fixer, chosenChecker);
+  const chosenChecker = toPerson(checkedBy, crew), isFixer = checkerRefused(fixer, chosenChecker);
   const event = (action: string, person: RegisterPerson) => send({ version: "v2-snag-event-command.v1", commandId: crypto.randomUUID(),
     snagId: snag.id, action, person: wire(person) });
   const people = [{ value: builder, name: "The builder" }, ...crew.map(row => ({ value: row.crewId, name: row.name }))];
