@@ -18,6 +18,9 @@
         "apps/web/e2e/V2-SQ-D-rooms.spec.ts",
         "apps/web/e2e/V2-SQ-E-rooms-quote.spec.ts",
         "docs/testing/spoken-quote-hardening/FINDINGS.md",
+        "packages/ai/src/redteam/sq-st/SQ-ST-07-cross-model.v1.json",
+        "packages/ai/src/redteam/stress/sq-st-06-spoken-numbers.test.ts",
+        "packages/ai/src/redteam/xm-1-rate-basis.test.ts",
         "docs/fixtures/ai/golden-run.v1.json"
       ]
     }
