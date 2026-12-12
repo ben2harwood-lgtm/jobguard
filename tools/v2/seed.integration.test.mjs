@@ -4350,10 +4350,18 @@ async function flJobFixture() {
     await client.query("SET LOCAL session_replication_role = replica");
     await client.query(`UPDATE app.job SET provenance = 'imported', practice_session_digest = NULL, practice_scenario = NULL
       WHERE id = ANY($1::uuid[])`, [[importedJob, orphanJob]]);
+    // H2: the import row's own command receipt too, in main's import shape (so its firm lock hides it like the job),
+    // so the planted rows keep every foreign key true: replica mode skips the check, but a backup's restore re-checks it.
+    const commandId = randomUUID();
+    await client.query(`INSERT INTO app.command_receipt (tenant_id, command_id, command_type, semantic_key, request_hash, status,
+      result, actor_membership_id, completed_at)
+      SELECT $1, $2, 'job.adopt_in_flight_v3', $5, $3, 'succeeded', $4, actor_membership_id, now()
+      FROM app.command_receipt WHERE tenant_id = $1 ORDER BY created_at LIMIT 1`,
+    [DEMO_TENANT_ID, commandId, "a".repeat(64), { jobId: importedJob, sourceJobId: sourceJob }, `import-v3:${commandId}`]);
     await client.query(`INSERT INTO app.job_import_v3 (tenant_id, id, job_id, source_job_id, session_digest, command_id,
       public_request_hash, fixture_id, snapshot, result, meter_exclusion_id, meter_reason, adopted_at)
       VALUES ($1, $2, $3, $4, $5, $6, $7, 'fictional-extension-v3', '{"lifecyclePoint":"live"}', $8, $9, 'ordinary_start_rule', now())`,
-    [DEMO_TENANT_ID, randomUUID(), importedJob, sourceJob, digest, randomUUID(), "a".repeat(64),
+    [DEMO_TENANT_ID, randomUUID(), importedJob, sourceJob, digest, commandId, "a".repeat(64),
       { jobId: importedJob, sourceJobId: sourceJob }, randomUUID()]);
     await client.query("COMMIT");
   } catch (error) {
