@@ -8,8 +8,8 @@
   "implementationSha256": {
     "packages/core/src/capture.ts": "086599190b6f914a03a161a3690528cea8c27a61724ad9d1b5cdb82a7d97f1a5",
     "packages/ai/src/capture.ts": "619bc4c6c0f3fcfd960c38a2de655a7c3775fbc38f0788d96027534857627bf3",
-    "packages/ai/src/capture-fixture-parser.ts": "297673becd4fd15d08cc19eefb231eb2fda6937b137b282ac5d9f1b36d51a9a2",
-    "packages/ai/src/past-work.ts": "5c608342a3355526aa4621eb076677b3073b79e3c45a0740a8addd9e07902908",
+    "packages/ai/src/capture-fixture-parser.ts": "963010a45f17ca5c18fb6dbc501e938f5d749ff7dd1b501f2882b8ac9922887c",
+    "packages/ai/src/past-work.ts": "39fad83bd077cc8f5da891ac6df8084099d72a5e47506b571e1d4db6cbe39ff9",
     "packages/ai/src/room-words.ts": "dc9b3f98bdc90738001472cb2104d763ac564a030f40016752982327031f8c10",
     "packages/ai/src/named-price-recap.ts": "b57f6aa7822f948759eb432735aa02c33b7666b3e8412c311633266fdfefc925",
     "packages/ai/src/conversation-open-work.ts": "a68419bdb97362d36276c0ca290008dfd84dae4b7ebf63126e11c676a0e1e21f",

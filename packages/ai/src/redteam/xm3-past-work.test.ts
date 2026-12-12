@@ -63,12 +63,18 @@ describe("XM-3 past or already-charged work is asked, never saved", () => {
 
   it.each([
     ["Fit the new door next week, ninety pounds.", "ninety pounds"],
+    ["I've already done the first fix. Second fix is forty-five pounds an hour.", "forty-five pounds"],
+  ])("leaves new work alone: %s", (text, said) => { expect(saidAsPastWork(text, at(text, said))).toBe(false); });
+
+  it.each([
+    // Round 5 narrowing (coordinator, 12 Dec): any past-work or billing word in the price's sentence opens it, with no
+    // word order or negation read. These used to be kept and are now asked (over-asking is accepted; a billed price kept
+    // without asking is not).
     ["The call out was sixty pounds and they've paid that already, so fit the new oven housing, one hundred and sixty pounds.", "one hundred and sixty pounds"],
     ["Supply and fit the worktop, £1,260, fit the sink and hob, £320, they've paid a deposit of £500 already.", "£320"],
     ["Replace the outside tap, sixty five quid, cash in hand fine.", "sixty five quid"],
     ["Fit the door they've already bought, ninety pounds.", "ninety pounds"],
     ["call out was thirty quid they've already paid that fix the leaking radiator valve sixty five quid", "sixty five quid"],
-    ["I've already done the first fix. Second fix is forty-five pounds an hour.", "forty-five pounds"],
     ["Tile the bathroom floor £600, the screed was done yesterday.", "£600"],
     ["Hang the new doors £400, frames already fitted.", "£400"],
     ["Fit new tap £90, I'll have it done by Tuesday.", "£90"],
@@ -83,7 +89,7 @@ describe("XM-3 past or already-charged work is asked, never saved", () => {
     ["Fit the boiler £1,800, that's settled then.", "£1,800"],
     ["Repaint the hall £300, it was painted badly last year.", "£300"],
     ["Fit the tap £90, the old one was fitted in March.", "£90"],
-  ])("leaves new work alone: %s", (text, said) => { expect(saidAsPastWork(text, at(text, said))).toBe(false); });
+  ])("asks when its sentence has a past-work word: %s", (text, said) => { expect(saidAsPastWork(text, at(text, said))).toBe(true); });
 
   it("stays linear on a long run-on note full of cues", async () => {
     const text = "fixed the tap last week already paid fit a door £40 ".repeat(900);
@@ -104,8 +110,9 @@ describe("XM-3 Codex round 1", () => {
   });
 
   it("P1-2: a later price never hides an earlier price's own \"already invoiced\"", async () => {
+    // Round 5 narrowing: every price in the sentence is opened.
     const got = await prices("Fit the tap £90, already invoiced, and fit the sink £150.");
-    expect(got.capture).toEqual([null, 15000]); expect(got.reader).toEqual([null, 15000]);
+    expect(got.capture).toEqual([null, null]); expect(got.reader).toEqual([null, null]);
   });
 
   it("P1-3: \"I've put … in already\" is past work (SQ-ST-07 batch-xm-0147-19)", async () => {
@@ -118,8 +125,9 @@ describe("XM-3 Codex round 1", () => {
   it("P1-4: a time word inside the cue doesn't cut it off", async () => {
     const got = await prices("Fit the tap, already done today, £90.");
     expect(got.capture).toEqual([null]); expect(got.reader).toEqual([null]);
-    // New work said after "today" is still new work.
-    expect((await prices("Fixed the tap yesterday, today fit the sink £150.")).reader).toEqual([15000]);
+    // Round 5 narrowing: new work in the same sentence as a past-work word is asked too.
+    expect((await prices("Fixed the tap yesterday, today fit the sink £150.")).reader).toEqual([null]);
+    expect((await prices("Fixed the tap yesterday. Today fit the sink £150.")).reader).toEqual([15000]);
   });
 
   it("P2-5: a total that no longer adds up is dropped; a room price said as past work is dropped and asked", async () => {
@@ -171,7 +179,8 @@ describe("XM-3 Codex round 2", () => {
   });
 
   it("P1-3: a clause about what the thing went through before is still background", async () => {
-    expect((await prices("Redo the plastering that was skimmed last month, £600.")).reader).toEqual([60000]);
+    // Round 5 narrowing: asked, not kept.
+    expect((await prices("Redo the plastering that was skimmed last month, £600.")).reader).toEqual([null]);
   });
 
   it("P2-5: a total that no longer matches its rows is asked, citing where it was said", async () => {
@@ -199,7 +208,7 @@ describe("XM-3 Codex round 2", () => {
 describe("XM-3 Codex round 3", () => {
   it("P1-1: a billing cue stays with its own price when the next work starts on a verb the check didn't know", async () => {
     const got = await prices("Fit the tap £90, already invoiced, wire the fan £150.");
-    expect(got.capture).toEqual([null, 15000]); expect(got.reader).toEqual([null, 15000]); expect(got.asked).toHaveLength(1);
+    expect(got.capture).toEqual([null, null]); expect(got.reader).toEqual([null, null]); expect(got.asked).toHaveLength(2);
   });
   it.each([
     ["P1-2", "Fit the tap £90, it's already invoiced."],
@@ -222,7 +231,7 @@ describe("XM-3 Codex round 3", () => {
 describe("XM-3 Codex round 4", () => {
   it("P1-1: the billing cue stays with its own price before \"sand the door\"", async () => {
     const got = await prices("Fit the tap £90, already invoiced, sand the door £150.");
-    expect(got.capture).toEqual([null, 15000]); expect(got.reader).toEqual([null, 15000]);
+    expect(got.capture).toEqual([null, null]); expect(got.reader).toEqual([null, null]);
   });
   it.each([
     ["P1-2", "Fit six doors at fifty pounds a door, already invoiced."],
@@ -239,17 +248,50 @@ describe("XM-3 Codex round 4", () => {
     expect(capture.lines.map(line => line.unitPricePence.value)).toEqual([null]);
     expect(capture.wholeJobPrice ?? null).toBeNull();
   });
-  it("P2-6: invoiced on completion is a payment term, not money already billed", async () => {
+  it("P2-6 (round 5 narrowing): a payment term with a billing word is asked, never kept", async () => {
     const got = await prices("Fit the boiler tomorrow for £1,800, it's invoiced on completion.");
-    expect(got.capture).toEqual([180000]); expect(got.reader).toEqual([180000]);
+    expect(got.capture).toEqual([null]); expect(got.reader).toEqual([null]);
   });
   it("P2-7: a whole-job total over a room price dropped as past work is asked too", () => {
     const reader = readSpokenJob(sourceId, "Bathroom all in £500, already invoiced. Kitchen fit the sink £150. That's £650 for the whole job.");
     expect(reader.areaPrices.some(price => price.pence === 50000)).toBe(false);
     expect(reader.wholeJobPrice).toBeNull();
   });
-  it("but \"but fit the sink\" still starts new work", async () => {
+  it("a billing word after \"but fit the sink\" opens the whole sentence", async () => {
+    // Round 5 narrowing: the whole sentence is asked.
     const got = await prices("Fit the tap £90, but fit the sink £150, already invoiced.");
-    expect(got.capture).toEqual([9000, null]); expect(got.reader).toEqual([9000, null]);
+    expect(got.capture).toEqual([null, null]); expect(got.reader).toEqual([null, null]);
+  });
+});
+
+describe("XM-3 Codex round 5 (narrowed: a past-work or billing word opens every price in its sentence or ITEM row)", () => {
+  it.each([
+    ["P1-1", "Fit the tap £90, already invoiced, connect the sink £150.", [null, null]],
+    ["P1-2", "Fit the tap £90, it's already been invoiced.", [null]],
+    ["P1-2", "Fit the tap £90, it has already been invoiced.", [null]],
+    ["P1-3", "Fit the tap £90 + VAT, already invoiced.", [null]],
+  ] as const)("%s: %s", async (_, text, want) => {
+    const got = await prices(text);
+    expect(got.capture, text).toEqual(want); expect(got.reader, text).toEqual(want); expect(got.asked.length, text).toBe(want.length);
+  });
+  it("P1-4: an ITEM note \"done yesterday\" opens the row, and the JOB total goes", async () => {
+    const capture = await extractCaptureFixture(sourceId, "JOB: Kitchen £300 total\nITEM: Fit door | £300 | NOTE: done yesterday", "xm3");
+    expect(capture.lines.map(line => line.unitPricePence.value)).toEqual([null]);
+    expect(capture.wholeJobPrice ?? null).toBeNull();
+  });
+  it("P2-5: an unsure past-work price still opens its room total", () => {
+    const text = "Kitchen. Fit the tap £90, already invoiced. Fit the sink £150. Kitchen all in £240.";
+    const reader = readSpokenJob(sourceId, text, { unsure: [at(text, "£90")] });
+    expect(reader.areaPrices).toEqual([]);
+    expect(reader.lines.map(line => line.unitPricePence.value)).toEqual([null, 15000]);
+  });
+  it("P2-6: negation is not read, so \"hasn't been invoiced yet\" is asked, never cleared silently", async () => {
+    const capture = await extractCaptureFixture(sourceId, "JOB: Kitchen £300 total\nITEM: Fit door | £300 | NOTE: hasn't been invoiced yet", "xm3");
+    expect(capture.lines.map(line => line.unitPricePence.value)).toEqual([null]);
+    expect(capture.questions.some(item => /already done or charged/u.test(item.question.value))).toBe(true);
+  });
+  it("a sentence with no past-work word keeps its prices", async () => {
+    const got = await prices("Fit the tap £90, already invoiced. Connect the sink £150.");
+    expect(got.capture).toEqual([null, 15000]); expect(got.reader).toEqual([null, 15000]);
   });
 });

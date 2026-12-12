@@ -1882,7 +1882,8 @@ export function parseCaptureFixture(sourceId: string, text: string, options?: { 
   // Review P2-6: unsure figures are checked against the reader's own citations first (an unsure count is found through
   // its price's words), then past work opens what is left.
   const proposal = withBareAmounts(text, () => parseCaptureNote(sourceId, text));
-  return openPastWorkProposal(text, options?.unsure?.length ? openUnsureProposal(text, proposal, options.unsure) : proposal);
+  // Round 5 P2-5: past work still reads each row's original price citation.
+  return openPastWorkProposal(text, options?.unsure?.length ? openUnsureProposal(text, proposal, options.unsure) : proposal, proposal);
 }
 
 function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {

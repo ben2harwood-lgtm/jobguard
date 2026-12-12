@@ -1337,7 +1337,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "expired early-bird price saved instead of final: The speaker said the work starts in April so the price is the £300 figure, not the expired £260 early bird price. The app saved £260, which is wrong money in the quote."
   },
   {
@@ -2785,7 +2785,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "included item saved as extra row: The flue is explicitly included in the £1,800 boiler price, so saving £80 as its own row double counts it and adds money that should not be in the quote."
   },
   {
