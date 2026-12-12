@@ -64,6 +64,10 @@ const ownedExcess = /\b(?:their|your|his|her|my|our|insurance|policy|claim)\s+ex
 const notAffirmed = /\b(?:not|never|no|nothing|without|waive[ds]?|waiving|free|unless|if|whether|should|maybe|might|perhaps)\b|n['’]t\b|\?/iu;
 // The pause-comma fallback only for a money label ("my minimum charge, sixty pounds"), never "two coats minimum, £250".
 const moneyMinimum = /\b(?:minimum|min)\s+(?:call[\s-]?out|charge|fee|price)\b/iu;
+// #1365 desktop review round 8 P1-3: the next sentence names the amount as one ("£100. That's just the deposit.").
+const nextNames = /^\s*(?:that|this|it|which)(?:['’]s|\s+(?:is|was|will\s+be|['’]ll\s+be))\s+(?:just\s+|only\s+)?(?:the|a|an|my|our|your|their|his|her)\s+(?:(?:insurance|policy|claim)\s+)?(minimum|min|excess|deposit)\b/iu;
+// #1365 desktop review round 8 P2-4: "£800 including the insurance excess" is a price that covers the excess, not the excess.
+const coversExcess = /\b(?:including|inc|incl|plus|excluding|exc|excl|with|without|on\s+top\s+of|as\s+well\s+as|after|before|less|minus)\b[^,]{0,30}\bexcess\b/iu;
 const insurer = /\b(?:insurer|insurers|insurance|insured|claim|policy|loss\s+adjuster|tenant\s+pays|landlord\s+pays)\b/iu;
 
 // A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
@@ -102,19 +106,26 @@ export function minimumChargeHolds(text: string, readAmounts: (value: string) =>
     // charge is £60. That's just the minimum.").
     // #1365 desktop review round 5 P1-5: "my minimum charge, sixty pounds": a pause comma with nothing after it reads the
     // clause before.
-    const ownClause = clause + text.slice(amount.index, sentenceEnd).split(",")[0];
+    // #1365 desktop review round 8 P1-2: the clause runs on past the whole amount ("£1,000 is his insurance excess").
+    const ownClause = clause + amount.text + text.slice(end, sentenceEnd).split(",")[0];
     if (minimumBefore.test(clause) || minimumAfter.test(after)
       || !/\p{L}/u.test(clause) && moneyMinimum.test(twoClauses) && minimumBefore.test(twoClauses.replace(/,\s*$/u, ""))) {
-      const window = text.slice(sentenceStart, Math.min(stops[stop + 1] ?? text.length, sentenceEnd + 300));
+      // #1365 desktop review round 8 P1-1: the window keeps its closing "?" ("Can I charge the minimum?").
+      const window = text.slice(sentenceStart, Math.min((stops[stop + 1] ?? text.length) + 1, sentenceEnd + 300));
       kind = (saysMinimumIsPrice(window) || priceSaid.test(sentence)) && !notAffirmed.test(window) ? undefined : "minimum";
     }
-    else if (excessWord.test(ownClause) && (insurer.test(sentence) || ownedExcess.test(ownClause))) kind = "excess";
+    else if (excessWord.test(ownClause) && !coversExcess.test(text.slice(end, sentenceEnd).split(",")[0]!) && (insurer.test(sentence) || ownedExcess.test(ownClause))) kind = "excess";
     else if (excessBefore.test(twoClauses) || excessAfter.test(after) || bareExcess.test(clause)
       || (plainExcessBefore.test(twoClauses) && insurer.test(sentence))
       || (firstBefore.test(clause) && insurer.test(sentence))
       || excessDeductedFor.test(text.slice(end, sentenceEnd))
       || (excessDeductedAfter.test(text.slice(end, sentenceEnd)) && insurer.test(sentence))) kind = "excess";
     else if (depositBefore.test(clause) || depositAfter.test(after)) kind = "deposit";
+    if (!kind) {
+      const named = stops[stop] !== undefined && end <= stops[stop]! && /^[\s.!?;]*$/u.test(text.slice(end, stops[stop]! + 1))
+        ? nextNames.exec(text.slice(stops[stop]! + 1, (stops[stop + 1] ?? text.length) + 1)) : null;
+      if (named) kind = /^min/iu.test(named[1]!) ? "minimum" : (named[1]!.toLowerCase() as Kind);
+    }
     if (!kind) continue;
     holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,
       // The question quotes only the held amount's own words, never another amount: a quote that covers a later amount

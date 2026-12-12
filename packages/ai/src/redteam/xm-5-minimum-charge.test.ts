@@ -26,6 +26,7 @@ const ownAsk: Record<string, readonly string[]> = {
   "an insurance excess label after the amount": ["capture"], "an insurance excess that applies": ["capture"], "a minimum said after the amount": ["capture"],
   "an amount said to be his insurance excess": ["capture"], "an amount said to be her excess": ["capture"],
   "an insurance excess in total": ["reader"],
+  "a grouped amount said to be his insurance excess": ["capture"],
 };
 const opened: Record<string, readonly string[]> = {
   "Replace the washing machine hose, thirty eight pounds fitted.": ["reader"],
@@ -83,6 +84,12 @@ describe("XM-5 a minimum charge, excess or deposit is never the work's price", (
     ["an amount said to be his insurance excess", "Repair the ceiling, £250 is his insurance excess. Fit the door £300.", 25000, "£250"],
     ["an amount said to be her excess", "Repair the ceiling, £250 is her excess. Fit the door £300.", 25000, "£250"],
     ["an insurance excess in total", "Repair the ceiling, £250 insurance excess in total. Fit the door £300.", 25000, "£250"],
+    // Desktop review #1365 round 8 P1-1 to P1-3.
+    ["the minimum asked about with can", "Fix the tap, my minimum charge is £60. Can I charge the minimum?", 6000, "£60"],
+    ["the minimum asked about with do", "Fix the tap, my minimum charge is £60. Do I charge the minimum?", 6000, "£60"],
+    ["a grouped amount said to be his insurance excess", "Repair the ceiling, £1,000 is his insurance excess. Fit the door £300.", 100000, "£1,000"],
+    ["a deposit named in the next sentence", "Fit the front door for £100. That's just the deposit. Paint the gate £60.", 10000, "£100"],
+    ["a minimum named in the next sentence", "Fit the front door for £100. That is the minimum charge. Paint the gate £60.", 10000, "£100"],
   ] as const)("%s", (_name, text, held, said) => {
     for (const read of readers(text)) {
       expect(read.prices, read.name).not.toContain(held);
@@ -104,6 +111,7 @@ describe("XM-5 a minimum charge, excess or deposit is never the work's price", (
     ["Minimum charge is sixty pounds, the dripping tap washer took ten minutes. Then fit the curtain pole forty quid.", [4000]],
     ["Fit the front door lock, thirty five pounds, they've paid a ten pound deposit already. Paint the gate, sixty pounds.", [6000]],
     ["Repair the ceiling, £250 insurance excess. Fit the door £300.", [30000]],
+    ["Fit the front door for £100. That's just the deposit. Paint the gate £60.", [6000]],
   ] as const)("keeps the other work's price: %s", (text, kept) => {
     for (const read of readers(text)) {
       expect(read.prices.filter(price => price !== null), read.name).toEqual(kept);
@@ -153,6 +161,8 @@ describe("XM-5 a minimum charge, excess or deposit is never the work's price", (
     // Round 6 P1-1: a room said inside the minimum's label, both orders.
     "Paint the bathroom walls. Insurance excess is £250 in total for the bathroom. My minimum charge for the bathroom is £100 all in.",
     "Paint the bathroom walls. My minimum charge for the bathroom is £100 all in. Insurance excess is £250 in total for the bathroom.",
+    // Round 8 P2-4: a room total said to include the excess is not the excess; the two room totals still conflict.
+    "Paint the bathroom walls. Bathroom all in £800 including the insurance excess. Bathroom all in £600.",
     // Round 7 P1-1: "will be", both orders.
     "Paint the bathroom walls. Insurance excess will be £250 in total for the bathroom. My minimum charge is £100 all in for the bathroom.",
     "Paint the bathroom walls. My minimum charge is £100 all in for the bathroom. Insurance excess will be £250 in total for the bathroom.",
