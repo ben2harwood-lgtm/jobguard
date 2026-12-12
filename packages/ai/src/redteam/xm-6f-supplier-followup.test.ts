@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseCaptureFixture } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
+import { amountAccounting } from "./amount-accounting.js";
 
 // #1354 desktop review (after merge): XM-6's supplier and uncharged-material holds. Each reader is checked on its own:
 // the held amount is gone from its lines, rooms and whole-job price, the other work keeps its exact price, and the reader
@@ -22,6 +23,10 @@ describe("XM-6 follow-up: supplier and uncharged amounts", () => {
     ["uncharged material across a comma, no supplier named", "Paint the walls for £200. Caulk is £8, I won't charge for it.", 800, [20000]],
     ["their price with no supplier named", "Fit the basin for £90. Tap is £40, that's their price not mine.", 4000, [9000]],
     ["a supplier's price on its own line", "Wickes want £60 for the tap\nFit the basin for £120", 6000, [12000]],
+    // #1398 desktop review P1-1, P1-2, P2-3.
+    ["the cost of a supplier's item being fitted", "Fit the basin for £90. Fit the Wickes tap which costs £60.", 6000, [9000]],
+    ["uncharged material with pence", "Paint the walls for £200. Caulk is £8.50, I won't charge for it.", 850, [20000]],
+    ["their price on the next line", "Fit the basin for £90\nTap is £40, that's their price not mine.", 4000, [9000]],
   ] as const)("%s", (_name, text, held, kept) => {
     for (const read of [capture(text), reader(text)]) {
       expect(read.prices).not.toContain(held);
@@ -39,18 +44,54 @@ describe("XM-6 follow-up: supplier and uncharged amounts", () => {
     expect(read.questions.some(question => supplierAsk.test(question))).toBe(true);
   });
 
+  // #1398 desktop review P2-6, P2-8, P3-9: a held total (said with or without £, for a room or the whole job) is never kept,
+  // and each reader asks about it (Reader A no longer says "add a price to each line").
+  it.each([
+    ["a supplier's room total said as a bare number", "Kitchen. Strip out the units. Fit the sink. Wickes want 800 in total for the kitchen.", supplierAsk],
+    ["a supplier's room total", "Kitchen. Strip out the units. Fit the sink. Wickes want £800 in total for the kitchen.", supplierAsk],
+    ["a supplier's whole-job total", "Strip out the units and fit the sink. Wickes want £800 for the whole job.", supplierAsk],
+    ["a whole-job total on an unsettled rate", "Strip out the units and fit the sink. £800 for the whole job. Weekend rate is double and they've said Saturday.", /£800 is not kept/u],
+    ["a room total on an unsettled rate", "Kitchen. Strip out the units. Fit the sink. £800 in total for the kitchen. Weekend rate is double and they've said Saturday.", /£800 is not kept/u],
+    ["an unchosen option's whole-job total", "Strip out the units and fit the sink. Either £800 for the whole job with oak doors or £950 with the gloss, she'll choose.", /£800/u],
+  ] as const)("a held total is never kept: %s", (_name, text, ask) => {
+    for (const read of [capture(text), reader(text)]) {
+      expect(read.prices.filter(price => price !== null)).toEqual([]);
+      expect(read.rooms).toEqual([]);
+      expect(read.whole).toBeNull();
+      expect(read.questions.some(question => ask.test(question))).toBe(true);
+      expect(read.questions.some(question => /Add a price to each line/u.test(question))).toBe(false);
+    }
+  });
+
+  // #1398 desktop review P2-7: the builder's own total is kept whichever order the supplier's figure is said in.
+  it.each([
+    "Kitchen. Strip out the units. Fit the sink. Wickes want £800 in total for the kitchen. My price is £800 in total for the kitchen.",
+    "Kitchen. Strip out the units. Fit the sink. My price is £800 in total for the kitchen. Wickes want £800 in total for the kitchen.",
+  ])("keeps the builder's room total beside a supplier's: %s", text => {
+    const job = readSpokenJob("s", text);
+    expect(job.areaPrices.map(price => price.pence)).toEqual([80000]);
+    const kept = job.areaPrices[0]!.provenance;
+    expect(kept.kind === "extracted" && text.slice(kept.span.start - 12, kept.span.start)).toBe("My price is ");
+    expect(amountAccounting(job, text).issues).toEqual([]);
+  });
+
   it("a stated job total no longer matching the lines after a hold is left out", () => {
     const text = "JOB: Kitchen £300 total\nITEM: Fit sink | £240\nITEM: Wickes price for tap | £60";
     for (const read of [capture(text), reader(text)]) {
       expect(read.prices).toEqual([24000, null]);
       expect(read.whole).toBeNull();
+      // #1398 desktop review P2-5: the total left out is still asked about.
+      expect(read.questions.some(question => question.includes("£300"))).toBe(true);
     }
+    for (const output of [parseCaptureFixture("s", text), readSpokenJob("s", text)]) expect(amountAccounting(output, text).issues).toEqual([]);
   });
 
   it.each([
     ["the fitting of a supplier's item", "Fitting the Screwfix tap is £60.", [6000]],
     ["labour with the customer buying the material", "Lay the laminate, three hundred and fifty pounds labour, they're buying it themselves.", [35000]],
     ["a supplier named in the work", "Supply and fit the Howdens kitchen, one thousand nine hundred and fifty pounds.", [195000]],
+    // #1398 desktop review P2-4: waiving a different charge leaves the work's price alone.
+    ["a waiver that names something else", "Fit the basin for £90, I won't charge for delivery.", [9000]],
   ] as const)("keeps the price: %s", (_name, text, kept) => {
     expect(capture(text).prices).toEqual(kept);
     // Reader A leaves "labour, they're buying it" open on v2/main already (a labour half); it never asks the supplier question.

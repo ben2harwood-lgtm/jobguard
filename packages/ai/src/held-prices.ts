@@ -23,3 +23,20 @@ export function withoutHeldTotals<O extends { areaPrices: Placed[]; wholeJobPric
   if (whole) { asked.add(whole); output.wholeJobPrice = null; }
   return holds.filter(hold => asked.has(hold)).map(hold => hold.question);
 }
+
+type Amount = { text: string; index: number; pence: number | null };
+type PricedSpan = { value: number | null; provenance: Placed["provenance"] };
+/** #1398 desktop review P2-6: Reader B also places bare figures ("Wickes want 800 in total for the kitchen") that the amount
+ * reader leaves out, so its own extracted prices are read as amounts too (only where no amount was read already). */
+export function withPlacedAmounts(read: (value: string) => Amount[], placed: readonly PricedSpan[]): (value: string) => Amount[] {
+  return value => {
+    const found = read(value);
+    const extra = placed.flatMap(price => {
+      if (price.value === null || price.provenance.kind !== "extracted" || !price.provenance.span) return [];
+      const { start, end } = price.provenance.span;
+      return end > value.length || found.some(amount => amount.index < end && amount.index + amount.text.length > start) ? []
+        : [{ text: value.slice(start, end), index: start, pence: price.value }];
+    });
+    return extra.length ? [...found, ...extra].sort((a, b) => a.index - b.index) : found;
+  };
+}

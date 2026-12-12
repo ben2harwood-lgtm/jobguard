@@ -1304,6 +1304,16 @@ export function documentRevision(text: string): Cell | null {
 // `isWork` lets the context reader (SQ-C) also treat "in the kitchen rip out …" as work; the v1 parser passes the default.
 export function plainDraft(text: string, isWork: (value: string, alreadyVisible?: boolean) => boolean = workClause,
   isTiming: (value: string, alreadyVisible?: boolean) => boolean = (value, visible) => timing.test(visible ? value : visibleWorkText(value))): { chunks: Cell[]; corrections: Cell[]; notes: string[]; title: Cell | null; spokenJoins?: boolean; openWalkthrough?: true; hasClarifiedContext?: boolean; directOffer?: true; lineCoversTotal?: true } {
+  // #1398 desktop review P2-8: the held amounts (XM-1 rate, XM-6 supplier, XM-4 option), read once and only when needed.
+  let held: { priceStart: number; priceEnd: number; pence: number; question: string }[] | undefined;
+  const heldTotalQuestion = (chunk: Cell) => {
+    held ??= [...rateBasisHolds(text, amounts), ...supplierPriceHolds(text, amounts), ...optionPriceHolds(text, amounts)];
+    const end = chunk.start + chunk.value.length, said = amounts(chunk.value).map(amount => amount.pence);
+    if (said.length) return held.find(hold => hold.priceStart < end && hold.priceEnd > chunk.start && said.includes(hold.pence))?.question;
+    // A bare figure the amount reader leaves out ("Wickes want 800 in total for the kitchen") is read as pounds here only.
+    const bare = (value: string) => [...value.matchAll(/(?<![\d£.,])\d{2,6}(?![\d,.%])/gu)].map(match => ({ text: match[0], index: match.index, pence: Number(match[0]) * 100 }));
+    return [...rateBasisHolds(chunk.value, bare), ...supplierPriceHolds(chunk.value, bare), ...optionPriceHolds(chunk.value, bare)][0]?.question;
+  };
   const scheduled = retainedScheduledWork(text);
   if (scheduled) return { chunks: [scheduled.chunk], corrections: [], title: null, notes: [scheduled.note], spokenJoins: true, directOffer: true, lineCoversTotal: true };
   const revision = documentRevision(text);
@@ -1759,7 +1769,8 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       }
       if (chunk.correction) notes.push(correctionQuestion(chunk.correction));
       if (vatWords.test(chunk.value)) notes.push(`Confirm VAT: you said “${chunk.value.slice(0, 400)}”. VAT is not added or taken off.`);
-      notes.push(`You said “${chunk.value.slice(0, 400)}”. Add a price to each line, or put it on one line.`); return false;
+      // #1398 desktop review P2-8: a supplier's, unsettled or unchosen total asks its own question, never "add a price to each line".
+      notes.push(heldTotalQuestion(chunk) ?? `You said “${chunk.value.slice(0, 400)}”. Add a price to each line, or put it on one line.`); return false;
     }
     // A bare room-prefixed opening used to be a title. Retain it as work only
     // across a clear following work boundary. A correction/continuation after
@@ -2255,6 +2266,11 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     if (price.value !== null && span && bareAmountPrice(text.slice(span.start, span.end)))
       questions.push(question(bareAmountQuestion(text.slice(span.start, span.end), price.value, line.description.value)));
   }
+  // #1354/#1355 desktop review P2: a total confirmed before a price was held must still match the lines left.
+  // #1398 desktop review P2-5: a total left out that way is still asked about, never silently dropped.
+  const keptWhole = wholeJobPrice && fixedLinesMatchTotal(lines, wholeJobPrice.pence) ? wholeJobPrice : undefined;
+  if (wholeJobPrice && !keptWhole) questions.push(...unplacedAmountQuestions(text, lines.map(line => line.unitPricePence),
+    questions.map(item => item.question.value)).map(question));
   return {
     title: titleValue && title
       ? { value: titleValue, provenance: extracted(title.start + title.raw.indexOf(titleValue, 4), titleValue.length) }
@@ -2263,8 +2279,7 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
       : roomsTitle && lines.length > 1 ? { value: roomsTitle, provenance: { kind: "inferred" as const, note: "Named from the rooms said; no job title was stated" } }
       : { value: "Work described in your words", provenance: defaulted("No job title was stated") },
     lines,
-    // #1354/#1355 desktop review P2: a total confirmed before a price was held must still match the lines left.
-    ...(wholeJobPrice && fixedLinesMatchTotal(lines, wholeJobPrice.pence) ? { wholeJobPrice } : {}),
+    ...(keptWhole ? { wholeJobPrice: keptWhole } : {}),
     materials: [{ description: { value: "Review materials required", provenance: {
       kind: "inferred", note: "Suggestion for human review only",
     } } }],

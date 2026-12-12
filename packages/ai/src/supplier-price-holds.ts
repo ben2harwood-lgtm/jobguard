@@ -15,19 +15,25 @@ const supplierAfter = new RegExp(`^\\s*(?:pounds?|quid)?\\s*(?:(?:at|from|in)\\s
 // Not charged: "not charging you for those", "I won't charge for it", "she's buying those herself", "customer's buying".
 const notCharged = /\b(?:not\s+charg(?:ing|ed)|won['’]?t\s+(?:be\s+)?charg(?:e|ing)|(?:i['’]?m\s+)?not\s+(?:going\s+to\s+)?charge|no\s+charge\s+for\s+(?:it|them|those|that)|(?:she|he|they|you|customer)['’]?(?:s|re|\s+is|\s+are)?\s+(?:buying|supplying|getting)\s+(?:it|them|those|that|these)?\s*(?:her|him|them|your)sel(?:f|ves)|(?:she|he|they|you|customer)['’]?(?:s|re|\s+is|\s+are)\s+buying\s+(?:it|them|those|that|these)\b|what\s+(?:she|he|they)['’]?(?:s|re|\s+is|\s+are)\s+buying)/iu;
 
+// #1398 desktop review P2-4: "I won't charge for delivery" waives something else, so the amount before it stays the price.
+const namesOther = (rest: string, match: RegExpExecArray) =>
+  /^\s+for\s+(?!(?:it|them|those|that|these|this)\b)[\p{L}]/iu.test(rest.slice(match.index + match[0].length));
 // After the amount, the "not charged" words must belong to it: "£9 are what she's buying herself" does, but in run-on
 // speech "£1,200 the laminate theyre getting themselves" names a new thing first, so the £1,200 is still the work's price.
 const notChargedNext = (rest: string) => {
   const match = notCharged.exec(rest);
-  return !!match && match.index <= 20 && !/\b(?:the|a|an|this|that|those|these|his|her|their|my|your)\b/iu.test(rest.slice(0, match.index));
+  return !!match && match.index <= 20 && !namesOther(rest, match) && !/\b(?:the|a|an|this|that|those|these|his|her|their|my|your)\b/iu.test(rest.slice(0, match.index));
 };
 // #1354 desktop review P1: "Caulk is £8, I won't charge for it" refers back across the comma. Only filler may sit between
 // ("£350 labour, they're buying it themselves" names the labour, so that £350 stays the work's price).
 const notChargedAfterComma = (rest: string) => {
   const match = notCharged.exec(rest.slice(0, 80));
-  return !!match && /^[\s,;:-]*(?:(?:pounds?|quid|and|but|so|though|mind|mind\s+you|oh|mate|i)[\s,;:-]+)*$/iu.test(rest.slice(0, match.index));
+  return !!match && !namesOther(rest, match) && /^[\s,;:-]*(?:(?:pounds?|quid|and|but|so|though|mind|mind\s+you|oh|mate|i)[\s,;:-]+)*$/iu.test(rest.slice(0, match.index));
 };
 // #1354 desktop review P2: "Fitting the Screwfix tap is £60" prices the fitting, not the supplier's tap.
+// #1398 desktop review P1-1: only when the amount prices the fitting; "Fit the Screwfix tap which costs £60" still says what
+// the supplier's tap costs.
+const itemCost = /\b(?:which|that|it)(?:['’]s|\s+(?:costs?|is|are|was|were|comes?\s+(?:in\s+)?at|sells?\s+(?:for|at)))\b|\b(?:costing|priced\s+at|going\s+for|retails?)\b/iu;
 const fittingLead = /\b(?:fit|fitting|install|installing|plumb(?:ing)?\s+in|hang|hanging|lay|laying|labour\s+(?:for|on))\s+(?:the\s+|a\s+|an\s+|your\s+|their\s+|her\s+|his\s+)?$/iu;
 
 // A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
@@ -42,7 +48,8 @@ export function supplierPriceHolds(text: string, readAmounts: (value: string) =>
   if (text.length > 50_000 || !new RegExp(`\\b${supplier}\\b|\\bcharg|\\bbuying\\b|\\bsupplying\\b|\\bgetting\\b|\\btheir\\s+price\\b`, "iu").test(text)) return [];
   const found = readAmounts(text).filter((amount): amount is Amount & { pence: number } => amount.pence !== null);
   // #1354 desktop review P2: a new line ends the clause too, so a supplier said on one line never reaches the next.
-  const stops = [...text.matchAll(/[.!?\n]/gu)].map(match => match.index);
+  // #1398 desktop review P1-2: a decimal point is not a stop ("Caulk is £8.50, I won't charge for it").
+  const stops = [...text.matchAll(/[!?\n]|\.(?!\d)|(?<!\d)\./gu)].map(match => match.index);
   const holds: SupplierPriceHold[] = [];
   let stop = 0;
   found.forEach((amount, index) => {
@@ -59,8 +66,9 @@ export function supplierPriceHolds(text: string, readAmounts: (value: string) =>
     const said = text.slice(sentenceStart, sentenceEnd).trim();
     const money = amount.text.trim().slice(0, 80);
     const supplierAt = clause.search(new RegExp(`\\b${supplier}\\b`, "iu"));
-    const fitting = supplierAt >= 0 && fittingLead.test(clause.slice(0, supplierAt));
-    if (!fitting && supplierPrice.test(clause) || supplierAfter.test(text.slice(end, end + 80))) {
+    const fitting = supplierAt >= 0 && fittingLead.test(clause.slice(0, supplierAt)) && !itemCost.test(clause.slice(supplierAt));
+    // #1398 desktop review P2-3: the words after the amount end at the sentence (or line) and the next amount.
+    if (!fitting && supplierPrice.test(clause) || supplierAfter.test(rest.slice(0, 80))) {
       holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,
         question: fitQuestion(said, `”. ${money} sounds like a supplier's price, not your price for the work. Confirm the price before quoting.`) });
     } else if (notCharged.test(clause.slice(-60)) || notChargedNext(rest.split(/[,;]/u)[0]!.slice(0, 80)) || notChargedAfterComma(rest)) {
