@@ -37,7 +37,7 @@ import { ShadowDemoGuideRepository } from "../../packages/db/dist/index.js";
 import { customerLinkRoutines, expectedIssuerBody, expectedV2Body, issuerRoutine, mainDefinition, v2Definition } from "./test/main-routines.mjs";
 // V2-FL
 import { readdirSync } from "node:fs";
-import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lockProblems, pendingTables, practiceCatalogClasses, practiceCatalogProblems, runtimeReadable, unresolvedAuditEvents } from "./firm-lock/guard.mjs";
+import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lockProblems, pendingTables, practiceCatalogClasses, practiceCatalogProblems, runtimeReadable, runtimeUnresolvedAuditEvents, unresolvedAuditEvents } from "./firm-lock/guard.mjs";
 
 const { settings } = validateSettings({});
 const origin = settings.AUTH_ALLOWED_ORIGIN;
@@ -3193,6 +3193,12 @@ test("C3C: crew records are forced to their own firm in the shared practice tena
   assert.equal((await own(`SELECT * FROM ${crewTable} WHERE crew_id = $1`, [mine.crewId])).rowCount, 1);
   await assert.rejects(own(`UPDATE ${crewTable} SET trade = 'x' WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
   await assert.rejects(own(`DELETE FROM ${crewTable} WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
+  // H1 MM-03 (2283): the owner's firm reads its own crew contact event; the other firm reads none.
+  const crewSeen = scope => withTenant(runtime, scope, db => db.$client.query(
+    "SELECT 1 FROM app.audit_event WHERE subject_type = 'crew_contact' AND subject_ref = $1", [mine.crewId]));
+  assert.ok((await crewEvents(mine.crewId)).length > 0);
+  assert.equal((await crewSeen(context)).rowCount, (await crewEvents(mine.crewId)).length, "the owner's firm reads its own crew event");
+  assert.equal((await crewSeen(shared)).rowCount, 0, "the other firm reads none");
 });
 
 test("C3C: contacts hold practice data only, and a correction is a new revision", async () => {
@@ -7636,6 +7642,21 @@ test("AUTH-1 2137: another firm can't read or write this job's proof command ide
   assert.deepEqual(await policies(), before);
 });
 
+test("H1 AU-01: 2283 gives the audit firm resolver read-only policies, bound to the tenant (and firm, except command ids), and is safe to run twice", async () => {
+  const policies = async () => (await admin.query(`SELECT polrelid::regclass::text AS relation, polcmd::text AS command,
+      polroles::regrole[]::text AS roles, pg_get_expr(polqual, polrelid) AS qual, polwithcheck IS NULL AS no_check
+    FROM pg_policy WHERE polname = 'v2_audit_firm_resolver' ORDER BY 1`)).rows;
+  const before = await policies();
+  assert.deepEqual(before.map(row => [row.relation, row.command, row.roles, row.no_check]),
+    ["app.v2_crew_contact", "app.v2_inbound_command", "app.v2_inbound_item", "app.v2_price_book_rate"].map(relation => [relation, "r", "{jobguard_migration}", true]));
+  assert.ok(before.every(row => row.qual.includes("lp11_policy_tenant()")), "each is bound to the request's own tenant");
+  // A command id is unique only per firm, so the resolver must see every firm's use of one to leave a reused id unresolved.
+  assert.deepEqual(before.filter(row => row.qual.includes("current_firm_profile_key()")).map(row => row.relation),
+    ["app.v2_crew_contact", "app.v2_inbound_item", "app.v2_price_book_rate"], "every row table is also bound to the firm; the command table is not");
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2283_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await policies(), before);
+});
+
 test("AUTH-1 the 2136 migration is safe to run twice", async () => {
   const policies = async () => (await admin.query(`SELECT polrelid::regclass::text AS relation FROM pg_policy WHERE polname = 'v2_practice_firm'
     AND polrelid = ANY('{app.stage_completion,app.stage_review_event}'::regclass[]) ORDER BY 1`)).rows;
@@ -9435,6 +9456,12 @@ test("Q92: rates are forced to their own firm in the shared practice tenant and 
     await assert.rejects(query(`UPDATE ${rateTable} SET pence_per_unit = 1 WHERE rate_id = $1`, [mine.rateId]), { code: "42501" });
     await assert.rejects(query(`DELETE FROM ${rateTable} WHERE rate_id = $1`, [mine.rateId]), { code: "42501" });
   }
+  // H1 MM-03 (2283): the owner's firm reads its own price book rate event; the other firm reads none.
+  const rateSeen = async session => withTenant(runtime, (await authenticatePracticeSession(runtime, session)).context, db => db.$client.query(
+    "SELECT 1 FROM app.audit_event WHERE subject_type = 'price_book_rate' AND subject_ref = $1", [mine.rateId]));
+  assert.ok((await rateEvents(mine.rateId)).length > 0);
+  assert.equal((await rateSeen(owner.sessionId)).rowCount, (await rateEvents(mine.rateId)).length, "the owner's firm reads its own rate event");
+  assert.equal((await rateSeen(outsider.sessionId)).rowCount, 0, "the other firm reads none");
   // Nor can a raw insert give another firm's rateId a later revision: it must name a predecessor in its own firm.
   for (const previous of [null, 1]) {
     await assert.rejects(withTenant(runtime, shared, async db => {
@@ -11805,7 +11832,8 @@ test("K6A forwards fixtures, holds real files, replays once and isolates both fi
   const { address } = await repo.address(auth,addressCommand);
   assert.deepEqual(await repo.address(auth,addressCommand),{address});
   assert.equal((await events(addressCommand.commandId)).length,1);
-  const { address: otherAddress } = await repo.address(second,command({}));
+  const otherAddressCommand = command({});
+  const { address: otherAddress } = await repo.address(second,otherAddressCommand);
   assert.notEqual(otherAddress,address);
   const receive = fields => command({recipient:address,messageId:randomUUID(),sender:"merchant@jobguard-v2.invalid",
     subject:`Invoice ${jobId}`,body:"",fixtureId:"materials-B-invoice",...fields});
@@ -11863,6 +11891,77 @@ test("K6A forwards fixtures, holds real files, replays once and isolates both fi
   await assert.rejects(repo.receive(auth,receive({recipient:otherAddress})),/NOT_FOUND/);
   assert.deepEqual((await repo.view(second)).items,[]);
   await assert.rejects(repo.command(second,command({action:"file",itemId:waiting.itemId,jobId})),/NOT_FOUND/);
+  // H1 MM-02: firm A's v2.inbound.* events exist (checked as administrator, so the checks below are not vacuous). Firm A
+  // reads all of them through its runtime connection (MM-03, 2283: before it, the audit firm resolver couldn't read the
+  // inbox rows, so firm A read none either), and firm B reads none.
+  const inboundEvents = (context, ids) => withTenant(runtime, context, db => db.$client.query(`SELECT event_type FROM app.audit_event
+    WHERE event_type LIKE 'v2.inbound.%' AND payload->'references'->>'commandId' = ANY($1::text[]) ORDER BY event_type`, [ids]));
+  const ownEventIds = [forward.commandId, manual.commandId, dismiss.commandId];
+  const threeEvents = ["v2.inbound.dismissed", "v2.inbound.filed", "v2.inbound.received"];
+  assert.deepEqual((await admin.query(`SELECT event_type FROM app.audit_event WHERE event_type LIKE 'v2.inbound.%'
+    AND payload->'references'->>'commandId' = ANY($1::text[]) ORDER BY event_type`, [ownEventIds])).rows.map(row => row.event_type),
+  threeEvents, "firm A's three events exist");
+  assert.deepEqual((await inboundEvents(auth.context, ownEventIds)).rows.map(row => row.event_type), threeEvents, "firm A reads its own");
+  assert.equal((await inboundEvents(second.context, ownEventIds)).rowCount, 0, "firm B sees none of firm A's events");
+  // Codex 7641875117 P2: address_created is the one inbound event that resolves through its command id. Each firm reads
+  // its own and not the other's, and each firm's complete inbound event set is exactly the events its own member made.
+  const addressIds = [addressCommand.commandId, otherAddressCommand.commandId];
+  const addressSql = `SELECT subject_ref FROM app.audit_event WHERE event_type = 'v2.inbound.address_created'
+    AND subject_ref = ANY($1::text[]) ORDER BY subject_ref`;
+  const addressEvents = async context => (await withTenant(runtime, context, db => db.$client.query(addressSql, [addressIds]))).rows.map(row => row.subject_ref);
+  assert.equal((await admin.query(addressSql, [addressIds])).rowCount, 2, "both firms' address events exist");
+  assert.deepEqual(await addressEvents(auth.context), [addressCommand.commandId], "firm A reads its own address event only");
+  assert.deepEqual(await addressEvents(second.context), [otherAddressCommand.commandId], "firm B reads its own address event only");
+  const inboundSet = async (context) => (await withTenant(runtime, context, db => db.$client.query(`SELECT id::text AS id FROM app.audit_event
+    WHERE event_type LIKE 'v2.inbound.%' ORDER BY id`))).rows.map(row => row.id);
+  // Both firms' practice sessions share the demo membership, so the split is by record: firm B has made only its
+  // address (K6A is the only test that sends inbound mail), and firm A made every other inbound event.
+  const allInbound = (await admin.query(`SELECT id::text AS id, subject_ref FROM app.audit_event WHERE event_type LIKE 'v2.inbound.%'
+    ORDER BY id`)).rows;
+  const madeByB = allInbound.filter(row => row.subject_ref === otherAddressCommand.commandId).map(row => row.id);
+  const madeByA = allInbound.filter(row => row.subject_ref !== otherAddressCommand.commandId).map(row => row.id);
+  assert.ok(madeByA.length >= 5 && madeByB.length === 1, "firm A made the K6A events above and firm B made its address");
+  assert.deepEqual(await inboundSet(auth.context), madeByA, "firm A's complete inbound event set");
+  assert.deepEqual(await inboundSet(second.context), madeByB, "firm B's complete inbound event set");
+  // Codex 7641875117 P1: a command id is the client's and unique only per firm. When firm B has used firm A's address
+  // command id too, the id names no single firm, so A's address event (which carries A's address) stays hidden from
+  // firm B, and from firm A as well (fail closed), as the administrator resolves it. Before the fix firm B's resolver saw
+  // only firm B's row, called the id firm B's, and showed firm B firm A's address event. Test administrator fixture:
+  // record firm B's use of the id directly (firm B already has its one address, so it can't send that command itself).
+  await auth1Fixture(`INSERT INTO app.v2_inbound_command(tenant_id, firm_key, command_id, request_hash, result)
+    SELECT tenant_id, firm_key, $1, repeat('0', 64), '{}'::jsonb FROM app.v2_inbound_command WHERE command_id = $2`,
+  [addressCommand.commandId, otherAddressCommand.commandId]);
+  try {
+    assert.deepEqual(await addressEvents(second.context), [otherAddressCommand.commandId], "firm B can't read firm A's address event through a reused id");
+    assert.deepEqual(await addressEvents(auth.context), [], "a reused id leaves firm A's address event unresolved, so it is hidden");
+  } finally {
+    await auth1Fixture(`DELETE FROM app.v2_inbound_command WHERE command_id = $1 AND request_hash = repeat('0', 64)`, [addressCommand.commandId]);
+  }
+  assert.deepEqual(await addressEvents(auth.context), [addressCommand.commandId], "firm A reads it again once the id is its own");
+  // Planner (12 Dec): firm B sending firm A's command id never gets A's stored result. Replay reads only firm B's own
+  // command rows (firm-bound RLS) and the key is (tenant, firm, command id): A's exact command is refused as an
+  // unknown mailbox, and with B's own mailbox it becomes B's own new item.
+  await assert.rejects(repo.receive(second, forward), /NOT_FOUND/);
+  const bOwn = await repo.receive(second, { ...forward, recipient: otherAddress });
+  assert.notEqual(bOwn.itemId, filed.itemId, "firm B gets its own item, not firm A's stored result");
+  assert.deepEqual((await repo.view(second)).items.map(item => item.id), [bOwn.itemId]);
+  assert.deepEqual(await repo.receive(auth, forward), filed, "firm A's replay is unchanged");
+  // H1 MM-02: firm A can't file its own waiting item to firm B's live job. The refusal is the same as for a job that
+  // doesn't exist, the item still waits, and nothing reaches firm B's job.
+  const theirs = await createWorkspaceApplication({ pool: runtime, sessionId: secondSession.sessionId }).capture.create({
+    contractVersion: "job_capture_v1", requested_tenant_id: auth.context.tenantId, captureId: randomUUID(), fixtureId: "v2-c2-draft-editing",
+    source: { kind: "text", text: "JOB: Fictional firm B job for MM-02\nITEM: Fit the shelf | QTY: 1 | UNIT: item | RATE: £40.00" } });
+  // Test administrator fixture: make firm B's job live, so only the firm wall can refuse the filing.
+  await auth1Fixture("UPDATE app.job SET status='live' WHERE id=$1", [theirs.jobId]);
+  assert.equal((await withTenant(runtime, second.context, db => db.$client.query("SELECT 1 FROM app.job WHERE id=$1 AND status='live'", [theirs.jobId]))).rowCount, 1,
+    "firm B can see its own live job");
+  const stray = await repo.receive(auth, receive({ sender: "unknown-mm02@jobguard-v2.invalid" }));
+  assert.equal(stray.state, "needs_job");
+  const crossFile = command({ action: "file", itemId: stray.itemId, jobId: theirs.jobId });
+  await assert.rejects(repo.command(auth, crossFile), /NOT_FOUND/);
+  assert.equal((await repo.view(auth)).items.find(item => item.id === stray.itemId).state, "needs_job", "the item still waits");
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.supplier_document_intake WHERE job_id=$1", [theirs.jobId])).rows[0].n, 0);
+  assert.equal((await events(crossFile.commandId)).length, 0);
   const firm=(await admin.query("SELECT firm_key FROM app.v2_inbound_address WHERE address=$1",[address])).rows[0].firm_key;
   await withTenant(runtime,second.context,async db=>{
     for(const table of ["v2_inbound_address","v2_inbound_item","v2_inbound_command"]){
@@ -13588,6 +13687,32 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
     [DEMO_TENANT_ID, Object.keys(subjects.contractor)]);
   assert.deepEqual(contractor, [], "contractor-only subjects in the practice tenant");
   assert.deepEqual(await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture"), [], "practice audit events that resolve to no firm");
+  // H1 AU-01: and each firm's own runtime connection reads every event the rule gives it. The admin copy above reads
+  // every row, so it missed that 2106's resolver (a definer run as jobguard_migration) read none of the crew, rate or
+  // inbound mail rows, which hid those events from their own firm too. Checked for the suite's firms, which wrote them.
+  const runtimeFirms = [];
+  for (const sessionId of [firstSession?.sessionId, secondSession?.sessionId, (await signIn("builder")).sessionId, (await signIn("second-builder")).sessionId]) {
+    if (!sessionId) continue;
+    const { context } = await authenticatePracticeSession(runtime, sessionId);
+    const read = (sql, values) => withTenant(runtime, context, async db => (await db.$client.query(sql, values)).rows);
+    const [{ key }] = await read("SELECT app.current_firm_profile_key() AS key");
+    if (key && !runtimeFirms.some(firm => firm.key === key)) runtimeFirms.push({ key, read });
+  }
+  assert.ok(runtimeFirms.length >= 2, "two practice firms to read as");
+  const { rows: [{ owned }] } = await admin.query(`SELECT count(*)::int AS owned FROM app.audit_event
+    WHERE tenant_id = $1 AND (subject_type IN ('crew_contact', 'price_book_rate') OR event_type LIKE 'v2.inbound.%')`, [DEMO_TENANT_ID]);
+  assert.ok(owned > 0, "the run wrote crew, rate or inbound mail events, so the runtime check is not vacuous");
+  assert.deepEqual(await runtimeUnresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", runtimeFirms), [],
+    "firm-owned audit events their own firm can't read");
+  // The check can fail: without 2283's policy on the rate table (as on v2/main before it), a firm's own rate events
+  // are hidden from it. Test administrator fixture: drop the policy, then put it back by running 2283 again.
+  await admin.query("DROP POLICY v2_audit_firm_resolver ON app.v2_price_book_rate");
+  try {
+    assert.ok((await runtimeUnresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", runtimeFirms))
+      .some(problem => / price_book_rate v2\.price_book\.rate_recorded$/u.test(problem)), "a firm's own rate event it can't read");
+  } finally {
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2283_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
+  }
   // The check can fail: rates with no firm record, and decisions whose subject resolves to nothing.
   assert.ok((await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", async client => {
     await client.query("SET LOCAL session_replication_role = replica");
