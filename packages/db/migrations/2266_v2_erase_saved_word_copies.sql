@@ -12,11 +12,18 @@
 --    UPDATE guard that allows only the erase routine's own role, for the source its setting names, setting
 --    frozen_input to the current erased capture row and changing nothing else. input_hash keeps the hash of what was
 --    frozen, as capture_source keeps its sha256, so the record still shows what was checked, without the words.
+-- 3. Backfills: a source erased before this migration (under 2238's routine) has its frozen copies and review
+--    excerpts erased now, the same way, so every erasure receipt means the copies are gone. Rerunning changes nothing.
+--    It runs as the migrating administrator (row security admits jobguard_migration only inside a bound request), so
+--    the guard also admits a superuser that sets app.v2_erase_backfill = '2266', under the same row checks.
 -- Unchanged: 2238's check trigger and its keep-period rules, the capture_source guard, owners and grants (CREATE OR
 -- REPLACE keeps them). Main's databases: a no-op.
 BEGIN;
 
 DO $v2$
+DECLARE
+  erased text[];
+  pair text;
 BEGIN
   IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
     SELECT FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'
@@ -24,6 +31,9 @@ BEGIN
     RETURN;
   END IF;
 
+  -- Read as the migrating administrator: the receipts' row security admits only runtime.
+  SELECT array_agg(e.tenant_id::text || ':' || e.source_id::text ORDER BY e.tenant_id, e.source_id) INTO erased
+    FROM app.v2_saved_words_erasure e;
   SET LOCAL ROLE jobguard_migration;
 
   CREATE OR REPLACE FUNCTION app.v2_final_check_source_erase_guard()
@@ -31,7 +41,10 @@ BEGIN
   LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp
   AS $fn$
   BEGIN
-    IF current_user = 'jobguard_migration' AND OLD.source_kind = 'builder_capture_not_scanned'
+    -- The erase routine's own role, or the administrator running this migration's backfill (step 3) under its setting.
+    IF (current_user = 'jobguard_migration' OR (coalesce(current_setting('app.v2_erase_backfill', true), '') = '2266'
+          AND EXISTS (SELECT FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper)))
+      AND OLD.source_kind = 'builder_capture_not_scanned'
       AND coalesce(current_setting('app.v2_erasing_source', true), '') = OLD.tenant_id::text || ':' || OLD.source_ref::text
       AND NEW.frozen_input IS NOT DISTINCT FROM (SELECT to_jsonb(c) FROM app.capture_source c
         WHERE (c.tenant_id, c.id) = (OLD.tenant_id, OLD.source_ref) AND c.content_text = '' AND c.content_bytes = '\x'::bytea)
@@ -82,6 +95,26 @@ BEGIN
   END
   $fn$;
   REVOKE ALL ON FUNCTION app.v2_saved_words_erase() FROM PUBLIC;
+
+  -- 3. Sources erased before 2266: the same two steps, under the same setting the guard checks. Run as the migrating
+  -- administrator, because row security admits jobguard_migration only inside a bound request.
+  RESET ROLE;
+  PERFORM set_config('app.v2_erase_backfill', '2266', true);
+  FOREACH pair IN ARRAY coalesce(erased, '{}'::text[]) LOOP
+    PERFORM set_config('app.v2_erasing_source', pair, true);
+    UPDATE app.final_check_processing_source ps SET frozen_input = to_jsonb(c)
+      FROM app.capture_source c
+      WHERE (c.tenant_id, c.id) = (split_part(pair, ':', 1)::uuid, split_part(pair, ':', 2)::uuid)
+        AND ps.tenant_id = c.tenant_id AND ps.source_kind = 'builder_capture_not_scanned' AND ps.source_ref = c.id
+        AND ps.frozen_input IS DISTINCT FROM to_jsonb(c);
+    UPDATE app.proposal_review_line l SET source_excerpt = NULL
+      FROM app.proposal_review r JOIN app.job_record_proposal p ON (p.tenant_id, p.id) = (r.tenant_id, r.proposal_id)
+      WHERE (l.tenant_id, l.review_id) = (r.tenant_id, r.id)
+        AND (p.tenant_id, p.source_id) = (split_part(pair, ':', 1)::uuid, split_part(pair, ':', 2)::uuid)
+        AND l.source_excerpt IS NOT NULL;
+  END LOOP;
+  PERFORM set_config('app.v2_erasing_source', '', true);
+  PERFORM set_config('app.v2_erase_backfill', '', true);
 END
 $v2$;
 COMMIT;

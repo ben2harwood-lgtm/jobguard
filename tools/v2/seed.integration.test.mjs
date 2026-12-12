@@ -7260,76 +7260,116 @@ test("V2-DF-12: the deed answer sets the keep period, and saved words are erased
   assert.equal((await request(`/api/jobs/${job}/data-export`, { cookies: outsider.cookies })).status, 404);
 });
 
-// DF-12B (migration 2266, desktop Codex P1 on #1353): erasing the saved words also erases Final Check's frozen copy
-// of them and the quote review's quoted excerpts, so after the erase the words are found nowhere: not in any table,
-// not in the export.
-test("DF-12B: after Final Check, erasing the saved words leaves them nowhere in the database or the export", async () => {
-  const { app, draftJob: job, cookies, csrfToken } = await q74ReadyToLock();
-  const account = (await json(await request(`/api/jobs/${job}/close-out/account`, { cookies }))).account;
-  await json(await request(`/api/jobs/${job}/close-out/account`, { cookies, csrf: csrfToken, body: q74LockCommand(account) }));
-  assert.equal((await app.closeOut.command(job, { version: "final-check-run.request.v1" })).state, "requested");
-  const said = (await admin.query(`SELECT s.id, s.tenant_id, s.content_text, s.sha256 FROM app.job_record_proposal p
-    JOIN app.capture_source s ON (s.tenant_id, s.id) = (p.tenant_id, p.source_id) WHERE p.job_id = $1`, [job])).rows[0];
-  assert.ok(said.content_text.length > 20);
-  // The V2 stack runs no Final Check worker yet, so the test freezes the manifest as main's worker does, as its role.
-  const shadow = new Pool({ connectionString: settings.SHADOW_DATABASE_URL, max: 1 });
-  try {
-    await shadow.query("BEGIN");
-    await shadow.query("SELECT set_config('app.tenant_id', $1, true)", [said.tenant_id]);
-    await shadow.query("SELECT app.begin_final_check($1, $2, 'synthetic-detector.v1', 'final-check.reconciliation.v1')", [said.tenant_id, job]);
-    await shadow.query("COMMIT");
-  } catch (error) { await shadow.query("ROLLBACK"); throw error; } finally { await shadow.end(); }
-  const frozen = async () => (await admin.query(`SELECT frozen_input FROM app.final_check_processing_source
-    WHERE job_id = $1 AND source_kind = 'builder_capture_not_scanned' AND source_ref = $2`, [job, said.id])).rows.map(row => row.frozen_input);
-  assert.ok((await frozen()).length >= 1, "Final Check froze a copy of the capture");
-  assert.ok((await frozen()).every(input => input.content_text === said.content_text), "the copy holds the words before the erase");
-  // Every user table in every schema whose row text holds the words. Rows are read as the superuser, past row security.
-  const holders = async text => {
-    const { rows: tables } = await admin.query(`SELECT format('%I.%I', n.nspname, c.relname) AS name FROM pg_class c
-      JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p')
-        AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') ORDER BY 1`);
-    const found = [];
-    for (const { name } of tables) {
-      if ((await admin.query(`SELECT 1 FROM ${name} t WHERE strpos(t::text, $1) > 0 LIMIT 1`, [text])).rowCount) found.push(name);
-    }
-    return found;
-  };
-  // The search is for one whole line of the note as it was said ("ITEM: ... | QTY: 1 | UNIT: item | RATE: £95.00"), which
-  // has no quote, backslash or line break for row text to escape. The job's own records (its title, the proposal's
-  // reading of the lines) hold the builder's confirmed wording, not the note, and go when the job's records are deleted.
-  const needle = said.content_text.split("\n").find(line => line.startsWith("ITEM:"));
-  assert.match(needle, /^ITEM: .+ \| QTY: 1 \| UNIT: item \| RATE: £95\.00$/u);
-  const before = await holders(needle);
-  assert.ok(before.includes("app.capture_source") && before.includes("app.final_check_processing_source"), before.join());
+// Every user table in every schema whose row text holds the text. Rows are read as the superuser, past row security.
+async function df12bHolders(text) {
+  const { rows: tables } = await admin.query(`SELECT format('%I.%I', n.nspname, c.relname) AS name FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p')
+      AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') ORDER BY 1`);
+  const found = [];
+  for (const { name } of tables) {
+    if ((await admin.query(`SELECT 1 FROM ${name} t WHERE strpos(t::text, $1) > 0 LIMIT 1`, [text])).rowCount) found.push(name);
+  }
+  return found;
+}
 
+// A job whose spoken-quote note carries a line no other job has, taken through main's real Final Check worker. The
+// search is for that one whole line ("ITEM: ... | QTY: 1 | UNIT: item | RATE: £95.00"), which has no quote, backslash or
+// line break for row text to escape. The job's own records (its title, the proposal's reading of the lines) hold the
+// builder's confirmed wording, which carries the marker too, so the needle is the raw note line, not the marker alone.
+async function df12bChecked() {
+  const marker = `DF12B ${randomUUID().slice(0, 8)}`;
+  const ready = await q74bChecked([undefined, [`Tile the kitchen ${marker}`, "Decorate the hall", "Fit a shelf", "Repair a rail"]]);
+  assert.equal(ready.view.checkStatus, "completed", "main's Final Check worker completed the check");
+  const said = (await admin.query(`SELECT s.id, s.tenant_id, s.content_text, s.sha256 FROM app.job_record_proposal p
+    JOIN app.capture_source s ON (s.tenant_id, s.id) = (p.tenant_id, p.source_id) WHERE p.job_id = $1`, [ready.draftJob])).rows[0];
+  const needle = said.content_text.split("\n").find(line => line.startsWith("ITEM:"));
+  assert.equal(needle, `ITEM: Tile the kitchen ${marker} | QTY: 1 | UNIT: item | RATE: £95.00`);
+  const frozen = async () => (await admin.query(`SELECT id, frozen_input FROM app.final_check_processing_source
+    WHERE job_id = $1 AND source_kind = 'builder_capture_not_scanned' AND source_ref = $2 ORDER BY id`, [ready.draftJob, said.id])).rows;
+  const excerpts = async () => (await admin.query(`SELECT count(*)::int AS n FROM app.proposal_review_line l JOIN app.proposal_review r
+    ON (r.tenant_id, r.id) = (l.tenant_id, l.review_id) WHERE r.job_id = $1 AND l.source_excerpt IS NOT NULL`, [ready.draftJob])).rows[0].n;
+  const before = await frozen();
+  assert.ok(before.length >= 1, "Final Check froze a copy of the capture");
+  assert.ok(before.every(row => row.frozen_input.content_text === said.content_text), "the copy holds the words before the erase");
+  assert.ok(await excerpts() > 0, "the review quoted the words before the erase");
+  const holders = await df12bHolders(needle);
+  assert.ok(holders.includes("app.capture_source") && holders.includes("app.final_check_processing_source"), holders.join());
   // The job ended (the lock journey records no finish, so one is planted) more than 6 years ago.
-  await plantWorkEvent(job, "finished_on_site");
-  await df12Backdate(job, "6 years 2 days");
+  await plantWorkEvent(ready.draftJob, "finished_on_site");
+  await df12Backdate(ready.draftJob, "6 years 2 days");
   const owner = await signIn("builder");
   const { dataKeeping } = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId });
-  assert.equal((await dataKeeping.status(job)).periodOver, true);
-  assert.equal((await dataKeeping.command(job, df12Command("erase_saved_words"))).erased, 1);
+  assert.equal((await dataKeeping.status(ready.draftJob)).periodOver, true);
+  return { ...ready, said, needle, before, frozen, excerpts, owner, dataKeeping };
+}
 
-  assert.deepEqual(await holders(needle), [], "the words are in no table");
-  const { rows: [erasedRow] } = await admin.query("SELECT to_jsonb(c) AS row FROM app.capture_source c WHERE id = $1", [said.id]);
-  assert.deepEqual(await frozen(), (await frozen()).map(() => erasedRow.row), "each frozen copy is now the erased row");
-  assert.equal(erasedRow.row.sha256, said.sha256, "the hash still shows which words were saved");
-  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM app.proposal_review_line l JOIN app.proposal_review r
-    ON (r.tenant_id, r.id) = (l.tenant_id, l.review_id) WHERE r.job_id = $1 AND l.source_excerpt IS NOT NULL`, [job])).rows[0].n, 0);
-  const exported = await (await request(`/api/jobs/${job}/data-export`, { cookies: owner.cookies })).text();
-  assert.ok(!exported.includes(needle), "the export holds no copy of the words");
+// After an erase: the words are in no table and no export, each frozen copy (same rows, by id) is the erased row, and
+// the review's excerpts are cleared.
+async function df12bGone(f) {
+  assert.deepEqual(await df12bHolders(f.needle), [], "the words are in no table");
+  const { rows: [erasedRow] } = await admin.query("SELECT to_jsonb(c) AS row FROM app.capture_source c WHERE id = $1", [f.said.id]);
+  assert.equal(erasedRow.row.sha256, f.said.sha256, "the hash still shows which words were saved");
+  assert.deepEqual(await f.frozen(), f.before.map(row => ({ id: row.id, frozen_input: erasedRow.row })), "each frozen copy is now the erased row");
+  assert.equal(await f.excerpts(), 0);
+  const response = await request(`/api/jobs/${f.draftJob}/data-export`, { cookies: f.owner.cookies });
+  assert.equal(response.status, 200);
+  const exported = await response.text();
+  assert.ok(exported.length > 0 && !exported.includes(f.needle), "the export holds no copy of the words");
+}
+
+// DF-12B (migration 2266, desktop Codex P1 on #1353): erasing the saved words also erases Final Check's frozen copy
+// of them and the quote review's quoted excerpts, so after the erase the words are found nowhere: not in any table,
+// not in the export. Another job's note with the same ordinary lines is left alone.
+test("DF-12B: after Final Check, erasing the saved words leaves them nowhere in the database or the export", async () => {
+  const other = await draftForPlan();
+  const { rows: [otherBefore] } = await admin.query(`SELECT s.id, s.content_text FROM app.job_record_proposal p
+    JOIN app.capture_source s ON (s.tenant_id, s.id) = (p.tenant_id, p.source_id) WHERE p.job_id = $1`, [other.draftJob]);
+  assert.match(otherBefore.content_text, /ITEM: Tile the kitchen \| QTY: 1/u);
+  const f = await df12bChecked();
+  assert.equal((await f.dataKeeping.command(f.draftJob, df12Command("erase_saved_words"))).erased, 1);
+  await df12bGone(f);
+  assert.equal((await admin.query("SELECT content_text FROM app.capture_source WHERE id = $1", [otherBefore.id])).rows[0].content_text,
+    otherBefore.content_text, "another job's note is untouched");
 
   // Only the erase routine may change a frozen copy, and only to the erased row: a direct update, or one under the
   // erase setting by another role, is refused, and the rows can't be deleted.
   await assert.rejects(admin.query(`UPDATE app.final_check_processing_source SET frozen_input = '{}'::jsonb
-    WHERE job_id = $1 AND source_ref = $2`, [job, said.id]), /immutable/u);
+    WHERE job_id = $1 AND source_ref = $2`, [f.draftJob, f.said.id]), /immutable/u);
   await admin.query("BEGIN");
   try {
-    await admin.query("SELECT set_config('app.v2_erasing_source', $1, true)", [`${said.tenant_id}:${said.id}`]);
+    await admin.query("SELECT set_config('app.v2_erasing_source', $1, true)", [`${f.said.tenant_id}:${f.said.id}`]);
     await assert.rejects(admin.query(`UPDATE app.final_check_processing_source SET frozen_input = frozen_input
-      WHERE job_id = $1 AND source_ref = $2`, [job, said.id]), /immutable/u);
+      WHERE job_id = $1 AND source_ref = $2`, [f.draftJob, f.said.id]), /immutable/u);
   } finally { await admin.query("ROLLBACK"); }
-  await assert.rejects(admin.query("DELETE FROM app.final_check_processing_source WHERE job_id = $1", [job]), /immutable/u);
+  // The backfill's setting admits only the erased row too.
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SELECT set_config('app.v2_erasing_source', $1, true), set_config('app.v2_erase_backfill', '2266', true)",
+      [`${f.said.tenant_id}:${f.said.id}`]);
+    await assert.rejects(admin.query(`UPDATE app.final_check_processing_source SET frozen_input = '{}'::jsonb
+      WHERE job_id = $1 AND source_ref = $2`, [f.draftJob, f.said.id]), /immutable/u);
+  } finally { await admin.query("ROLLBACK"); }
+  await assert.rejects(admin.query("DELETE FROM app.final_check_processing_source WHERE job_id = $1", [f.draftJob]), /immutable/u);
+});
+
+// Upgrade (desktop Codex P2 on #1400): words erased under 2238's routine, before 2266, kept their copies. Running 2266
+// erases those copies too, and running it again changes nothing.
+test("DF-12B: 2266 erases the copies of words that were erased before it ran", async () => {
+  const migration = name => readFileSync(new URL(`../../packages/db/migrations/${name}.sql`, import.meta.url), "utf8");
+  const f = await df12bChecked();
+  await admin.query(migration("2238_v2_data_keeping"));
+  try {
+    assert.doesNotMatch((await admin.query("SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_saved_words_erase'::regproc")).rows[0].prosrc,
+      /final_check_processing_source/u, "2238's routine is back");
+    assert.equal((await f.dataKeeping.command(f.draftJob, df12Command("erase_saved_words"))).erased, 1);
+    const left = await df12bHolders(f.needle);
+    assert.ok(left.includes("app.final_check_processing_source") && !left.includes("app.capture_source"), `2238 left the frozen copy: ${left}`);
+  } finally {
+    await admin.query(migration("2266_v2_erase_saved_word_copies"));
+  }
+  await df12bGone(f);
+  await admin.query(migration("2266_v2_erase_saved_word_copies"));
+  await df12bGone(f);
 });
 
 test("DF-12B: 2266 keeps the erase routine's owner and grants, and is safe to run twice", async () => {
@@ -10454,8 +10494,8 @@ test("D4: a crew brief's audit event is read by its own firm and by no other", a
 
 // K5 blocks sit after K4: job-heavy tests placed earlier slow every later job read and push K4 past its limit.
 // V2-K5A: payment schedules only. Reuse suite sessions and existing quote helpers.
-async function k5AcceptedJob() {
-  const fixture = await draftForPlan();
+async function k5AcceptedJob(plan = []) {
+  const fixture = await draftForPlan(...plan);
   const { cookies, csrfToken } = await signIn("builder");
   const app = createWorkspaceApplication({ pool: runtime, sessionId: fixture.sessionId });
   const partyView = await app.parties.view({ sessionId: fixture.sessionId }, fixture.draftJob);
@@ -11276,8 +11316,8 @@ const k5bMoney = async jobId => (await admin.query(`SELECT
   (SELECT count(*)::int FROM app.final_account_lock WHERE job_id=$1) AS locks,
   (SELECT count(*)::int FROM app.journal) AS journals, (SELECT count(*)::int FROM app.journal_line) AS journal_lines,
   (SELECT count(*)::int FROM app.audit_event WHERE subject_ref=$1::text AND event_type LIKE '%invoice%') AS invoice_events`, [jobId])).rows[0];
-async function k5bSchedule(triggers) {
-  const fixture = await k5AcceptedJob();
+async function k5bSchedule(triggers, plan = []) {
+  const fixture = await k5AcceptedJob(plan);
   await fixture.app.quote.activate(fixture.draftJob, switchLive());
   const view = await fixture.app.paymentSchedule.read(fixture.draftJob);
   await fixture.app.paymentSchedule.set(fixture.draftJob, k5Command(view, triggers));
@@ -12772,8 +12812,8 @@ const q74LockCommand = account => ({ version: "final-account.lock.v1", commandId
 
 // Accepted 4 x £95 quote, one extra approved for £240, the deposit's stage draft drafted then withdrawn, and the
 // account built through V2's close-out with the proof statement and the completion photo in place.
-async function q74ReadyToLock() {
-  const fixture = await k5bSchedule(q74Triggers);
+async function q74ReadyToLock(plan = []) {
+  const fixture = await k5bSchedule(q74Triggers, plan);
   const { app, draftJob, cookies } = fixture;
   const proposalId = randomUUID();
   const proposed = await app.variation.command(draftJob, { version: "variation-command.v1", action: "propose", proposalId,
@@ -12975,8 +13015,8 @@ test("Q74 firm B gets 404 on the close-out route and nothing is written; a custo
 
 // Q74 V2-G6A B2 (2229): main's Final Check worker reads a V2 job and its completion photo under its observation scope,
 // so the check completes and the final invoice is issued through main's own code, penny-exact.
-async function q74bChecked() {
-  const ready = await q74ReadyToLock();
+async function q74bChecked(plan = []) {
+  const ready = await q74ReadyToLock(plan);
   const { app, draftJob, account } = ready;
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
   await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
