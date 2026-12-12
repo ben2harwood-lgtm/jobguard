@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchPlanClashes, type OtherPlan } from "./v2-plan-clashes.js";
+import { matchPlanClashes, withAway, type OtherPlan } from "./v2-plan-clashes.js";
 
 const scopeA = "6a1f0d1e-2c3b-4d5e-8f90-a1b2c3d4e5f6";
 const scopeB = "7b2e1f2a-3d4c-4e5f-9a01-b2c3d4e5f6a7";
@@ -42,5 +42,27 @@ describe("V2-E5A same-firm clash matcher", () => {
 
   it("returns nothing when there are no other plans", () => {
     expect(matchPlanClashes([task("tile")], [])).toEqual([]);
+  });
+});
+
+describe("V2-DF-3 away warnings beside the clash list", () => {
+  // 2026-12-01 is a Tuesday.
+  const weekdays = { crewId: crewA, workingDays: [1, 2, 3, 4, 5], daysOff: [] as string[] };
+  it("marks a task on a listed day off or off a working day, and never one with no availability set", () => {
+    const own = [task("tile"), task("grout", { scheduledDate: "2026-12-05" }), task("paint", { assigneeRef: crewB })];
+    expect(withAway(own, [], [{ ...weekdays, daysOff: [day] }])).toEqual([
+      { scopeItemId: scopeA, taskKey: "tile", scheduledDate: day, clashes: [], away: "day_off" },
+      { scopeItemId: scopeA, taskKey: "grout", scheduledDate: "2026-12-05", clashes: [], away: "not_working_day" },
+    ]);
+    expect(withAway(own, [], [weekdays])).toEqual([
+      { scopeItemId: scopeA, taskKey: "grout", scheduledDate: "2026-12-05", clashes: [], away: "not_working_day" }]);
+    expect(withAway(own, [], [])).toEqual([]);
+  });
+
+  it("keeps one row for a task that clashes and is away, and ignores tasks with no day or no crew record", () => {
+    const clash = { scopeItemId: scopeA, taskKey: "tile", scheduledDate: day,
+      clashes: [{ jobTitle: "Bathroom refit", scheduledDate: day }] };
+    const own = [task("tile"), task("open", { scheduledDate: null }), task("typed", { assigneeRef: null, assignee: "Sam" })];
+    expect(withAway(own, [clash], [{ ...weekdays, daysOff: [day] }])).toEqual([{ ...clash, away: "day_off" }]);
   });
 });
