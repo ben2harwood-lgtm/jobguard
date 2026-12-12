@@ -131,6 +131,9 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
     "Fit the door, labour still to price, £300 for parts and materials.",
     // #1401 desktop review round 8 P1-1: outstanding fitting.
     "Fit the door, fitting still to price, £300 for parts and materials.",
+    // #1401 desktop review round 9 P1-1: another clause before the price.
+    "Fit the door, hinges unpriced, £300 for parts and labour.",
+    "Fit the door, delivery charge to be added, £300 for parts and labour.",
     "Fit the door, add fifteen for hinges, £300 for parts and labour.",
   ])("a part still to price keeps the door open: %s", async text => {
     const got = await read(text);

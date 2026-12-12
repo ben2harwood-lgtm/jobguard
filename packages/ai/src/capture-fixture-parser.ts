@@ -2324,13 +2324,15 @@ const inclusiveTail = /^[\s,.;:!?]*(?:(?:all\s+in|(?:are\s+|is\s+)?included|incl
 // figure ("labour still to price, £300 for parts and materials", "add fifteen for hinges, £300 for parts and labour").
 // A house number in an address ("at 9 Notreal Road") is not a figure.
 // #1401 desktop review round 8 P1-1: an outstanding or work cost ("fitting still to price") is another part too.
-const otherPartOrFigure = /\b(?:labou?r|materials?|parts|fitting|installation|installing|supply|supplying|price|priced|pricing|still|outstanding|later|separate(?:ly)?)\b|\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|tenner|fiver|quid|pounds?)\b/iu;
+const otherPartOrFigure = /\b(?:labou?r|materials?|parts|fitting|installation|installing|supply|supplying|price|\p{L}*priced|pricing|still|outstanding|later|separate(?:ly)?|added|extra|tbc)\b|\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|tenner|fiver|quid|pounds?)\b/iu;
 const addressNumber = /\b\d+[a-z]?\s+(?:\p{Lu}[\p{L}'’-]*\s+){1,3}(?:Road|Rd|Street|St|Avenue|Ave|Lane|Ln|Close|Drive|Dr|Way|Crescent|Place|Court|Gardens|Grove|Terrace|Mews|Row|Hill|Park|View|Walk|Square)\b/gu;
 const tiedToPrice = (window: string, own: { start: number; end: number }) => [...window.matchAll(partsTogether)].some(match => {
   const end = match.index + match[0].length;
   const others = (window.slice(0, Math.min(own.start, match.index)) + " " + window.slice(Math.max(own.end, end))
     + " " + window.slice(Math.min(own.end, end), Math.max(own.start, match.index))).replace(addressNumber, " ");
-  if (otherPartOrFigure.test(others)) return false;
+  // #1401 desktop review round 9 P1-1: another clause said before the price ("Fit the door, hinges unpriced, £300 …") is
+  // another cost, whatever its words.
+  if (otherPartOrFigure.test(others) || (window.slice(0, Math.min(own.start, match.index)).match(/[,;:]/gu) ?? []).length > 1) return false;
   return (/^\s*(?:pounds?|quid)?\s*(?:(?:for|covers?|covering|including|incl?\.?)\s+(?:the\s+|all\s+the\s+|both\s+)?)?$/iu.test(window.slice(own.end, Math.max(own.end, match.index))) && match.index >= own.end
     || end <= own.start && /^\s*(?:(?:is|are|comes?\s+to|together|all\s+in)\s*)*[,:\u2013\u2014-]?\s*$/iu.test(window.slice(end, own.start)))
     && inclusiveTail.test(window.slice(Math.max(end, own.end)));
