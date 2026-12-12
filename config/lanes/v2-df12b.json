@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-df12b": {
+      "branches": [
+        "claude/df12b-erase-copies-1797110000"
+      ],
+      "note": "RED (definer path). DF-12B after-merge fix for desktop Codex P1 on #1353, migration 2266: V2-gated redefine of 2238's app.v2_saved_words_erase so erasing a source's saved words also replaces Final Check's frozen copy (final_check_processing_source.frozen_input for builder_capture_not_scanned) with the erased capture row and clears the review's source_excerpt; 0238's statement-level no-mutation trigger on final_check_processing_source keeps DELETE/TRUNCATE, and a row-level UPDATE guard allows only that one change by the erase routine's role. The Work-tab card wording names typed notes and the excerpts that stay. Seed: erase after a real Final Check run, then the original words are found nowhere in the database or the export.",
+      "allow": [
+        "apps/web/app/ui/v2-data-keeping.tsx",
+        "packages/db/migration-notes/2266_v2_erase_saved_word_copies.md",
+        "packages/db/migrations/2266_v2_erase_saved_word_copies.sql",
+        "packages/db/test/migration-proofs/2266_v2_erase_saved_word_copies.proof.json",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "migration": "2266_v2_erase_saved_word_copies.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

@@ -68,15 +68,15 @@ export function V2DataKeeping({ jobId }: { jobId: string }) {
       </fieldset>
       <p><a href={`/api/jobs/${jobId}/data-export`} download>Download everything held about this job</a></p>
       {words && words.sources > 0 && (left === 0
-        ? <p>The saved spoken words were erased{words.erasedAt ? ` on ${longDate(words.erasedAt.slice(0, 10))}` : ""}. The quote and the job's other records stay until they are deleted with the job.</p>
+        ? <p>The notes the quote was made from (spoken or typed) were erased{words.erasedAt ? ` on ${longDate(words.erasedAt.slice(0, 10))}` : ""}, with the Final Check copy and the quote review's quoted excerpts. The quote, its lines and questions, walk notes, diary entries and the job's other records stay until they are deleted with the job, and they can still hold short pieces of the words.</p>
         : status.periodOver
           ? (confirming
-            ? <p>Erase the saved spoken words for good? This can't be undone. <button type="button" disabled={busy}
+            ? <p>Erase the notes this job's quote was made from (spoken or typed) for good, with their Final Check copy and the quote review's quoted excerpts? This can't be undone. The quote, walk notes, diary entries and the job's other records stay until they are deleted with the job. <button type="button" disabled={busy}
                 onClick={() => void send("erase", commandId => ({ action: "erase_saved_words", commandId }),
-                  "Could not erase the saved words. Try again.")}>Erase them</button> <button type="button" disabled={busy}
+                  "Could not erase the quote notes. Try again.")}>Erase them</button> <button type="button" disabled={busy}
                 onClick={() => setConfirming(false)}>Keep them</button></p>
-            : <p>The keep period is over. <button type="button" disabled={busy} onClick={() => setConfirming(true)}>Erase the saved spoken words</button></p>)
-          : <p>The saved spoken words can be erased once the keep period is over.</p>)}
+            : <p>The keep period is over. <button type="button" disabled={busy} onClick={() => setConfirming(true)}>Erase the notes the quote was made from</button></p>)
+          : <p>The notes the quote was made from can be erased once the keep period is over.</p>)}
       <details>
         <summary>What JobGuard keeps, and who else handles it</summary>
         <ul>{status.schedule.map(rule => <li key={rule.kind}><strong>{rule.label}:</strong> {rule.covers} Kept: {rule.keep}</li>)}</ul>
