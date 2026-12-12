@@ -34,6 +34,7 @@ const OWN = /^(?:then|now|please|actually|mate|one|price|prices|figure|sheet|not
 const ROW_WORD = /\p{L}{3,}/gu;
 // Round 3 P2-8: a bare "it" ("not sure when it will be delivered") is not the price; "it's right" is.
 const PRICE_WORDS = /(?<![\p{L}])(?:price|prices|figure|cost|costs|rate|sheet|quote|pounds?|quid|£|that|it(?:['’]s|\s+is)\s+(?:right|correct|enough|too|ok|okay|fair))(?![\p{L}])/iu;
+const PRICE_NAMED = /(?<![\p{L}])(?:price|prices|figure|cost|costs|rate|sheet|quote|pounds?|quid|£|it(?:['’]s|\s+is)\s+(?:right|correct|enough|too|ok|okay|fair))(?![\p{L}])/iu;
 /** Cues that say plainly which figure replaces the price: no size check (review P1-2: £60 → "more like two hundred"). */
 const EXPLICIT = /^(?:more\s+like|no|actually|instead)(?![\p{L}])/iu;
 function plainBefore(before: string, row: ReadonlySet<string>): boolean {
@@ -114,8 +115,11 @@ export function changedAfter(text: string, price: Span, next: number, row = "", 
     if (found[1]) {
       // Review P2-6: "I'll check with the tenant about access" is about something else unless its sentence names a price.
       // Round 2 P2-8: the same for "not sure when the tenant can let us in".
-      if (/(?:check|not\s+sure)$/iu.test(found[1]) && /^\s+(?:with|about|if|whether|when|what|how|that|who|where)(?![\p{L}])/iu.test(after.slice(found.index + found[0].length))
-        && !PRICE_WORDS.test(sentence.slice(cueAt - sentenceStart))) continue;
+      const about = /^\s+(with|about|if|whether|when|what|how|that|who|where)(?![\p{L}])/iu.exec(after.slice(found.index + found[0].length));
+      // Round 4 P2-6: after "when / if / whether …" a bare "that" is the thing, not the price ("not sure when that will
+      // be delivered"); after "about" it is the price ("not sure about that").
+      if (/(?:check|not\s+sure)$/iu.test(found[1]) && about
+        && !(/^about$/iu.test(about[1]!) ? PRICE_WORDS : PRICE_NAMED).test(sentence.slice(cueAt - sentenceStart))) continue;
       // "cancel that door", "I'll check the hinges": a named thing that is not this row is not about its price.
       const thing = /(?:not\s+doing\s+the|(?:cancel|scrap|forget)\s+(?:that|it)|check\s+(?:the|my|me|on))\s+(\p{L}+)$/iu.exec(found[1]);
       if (!thing || OWN.test(thing[1]!) || words.has(thing[1]!.toLowerCase().replace(/s$/u, ""))) return true;
@@ -125,6 +129,14 @@ export function changedAfter(text: string, price: Span, next: number, row = "", 
     // later sentence is another row's); after a bare "no / sorry / actually" only plain words may come before it.
     const rest = sentence.slice(cueAt - sentenceStart), cue = found[0].slice(cueAt - found.index);
     const number = rest.search(NUMBER_RE);
+    // Round 4 P1-2: "Yes, £120 instead": the new figure said just before "instead / actually" in the same sentence.
+    if (number < 0 && /^(?:instead|actually)$/iu.test(cue)) {
+      const before = sentence.slice(0, cueAt - sentenceStart), at = before.search(NUMBER_RE);
+      if (at >= 0 && plainBefore(before.slice(0, at), words)) {
+        const figure = figureAt(after, sentenceStart + at);
+        if (figure !== null && figure !== pence) return true;
+      }
+    }
     // The new figure follows the change closely ("call it seven hundred", "with fitting it's a hundred and sixty").
     if (number < 0 || number > cue.length + 40) continue;
     if (/^(?:no|nah|sorry|actually|make\s+(?:that|it)|call\s+it|say|not)$/iu.test(cue) && !plainBefore(rest.slice(cue.length, number), words)) return false;
@@ -160,10 +172,10 @@ const totalQuestion = (said: string) =>
 
 /** A row with no price whose words are only the reaction to the price before it ("That's more like two hundred", "Hmm,
  * not sure", "Eighteen with the soft close", "No wait, was that with the new board?", "Dave: with the ridge pointing"). */
-const REACTION = new RegExp(String.raw`^[\s"'“‘(-]*(?:[\p{L}]+:\s*)?(?:that['’]?s|it['’]?s|with|hmm+|hang\s+on|ok(?:ay)?|oh|yeah|yes|no|nah|right|sorry|actually|wait|let['’]s|call\s+it|go\s+on|does|do\s+you|can\s+you|is\s+that|was\s+that|so\s+that['’]s|more\s+like|not\s+sure|make\s+(?:it|that)|${NUMBER})(?![\p{L}])|\?\s*$`, "iu");
+const REACTION = new RegExp(String.raw`^[\s"'“‘(-]*(?:[\p{L}]+:\s*)?(?:that['’]?s|it['’]?s|with|hmm+|hang\s+on|ok(?:ay)?|oh|yeah|yes|no|nah|right|sorry|actually|wait|let['’]s|call\s+it|go\s+on|does|do\s+you|can\s+you|is\s+that|was\s+that|so\s+that['’]s|more\s+like|not\s+sure|make\s+(?:it|that)|instead|i['’]?m\s+not\s+sure|i\s+am\s+not\s+sure|(?:let\s+me|i['’]?ll|i\s+need\s+to|need\s+to)\s+check|${NUMBER})(?![\p{L}])|\?\s*$`, "iu");
 /** Where each row's own words start, in order, so the words after a price stop at the next row. A row with no price
  * whose words are only a reaction to the price is not a new row here: the change is often read as one. */
-const REACTION_WORDS = /(?<![\p{L}'’])(?:that['’]?s|it['’]?s|with|hmm+|hang\s+on|ok(?:ay)?|oh|yeah|yes|no|nah|right|sorry|actually|wait|let['’]s|call\s+it|go\s+on|so|more\s+like|not\s+sure|make\s+(?:it|that)|erm|um|er)(?![\p{L}])/giu;
+const REACTION_WORDS = /(?<![\p{L}'’])(?:that['’]?s|it['’]?s|with|hmm+|hang\s+on|ok(?:ay)?|oh|yeah|yes|no|nah|right|sorry|actually|wait|let['’]s|call\s+it|go\s+on|so|more\s+like|not\s+sure|make\s+(?:it|that)|erm|um|er|instead)(?![\p{L}])/giu;
 type Row = { description: Cited & { value?: string | null }; unitPricePence: Cited & { value: number | null } };
 /** Review P1-1: a priced row whose own words are only a reaction ("More like £120", "Make it £90") is the change to the
  * price before it, not another piece of work. */
@@ -189,8 +201,16 @@ function nextStarts(text: string, lines: readonly Row[]): number[] {
 }
 /** Which rows open: a price changed straight after it, and a reaction row that changed the price just before it. */
 type Open = false | "changed" | "repeat";
+/** Round 4 P1-3: where the last £ figure before `at` starts ("£160 for the whole job. More like £180"). */
+const POUND_FIGURE = /£\s?\d[\d,]*(?:\.\d+)?/gu;
+function lastPoundBefore(text: string, at: number): number {
+  let found = -1;
+  for (const match of text.slice(Math.max(0, at - REACH), at).matchAll(POUND_FIGURE)) found = Math.max(0, at - REACH) + match.index;
+  return found;
+}
 function openRows(text: string, lines: readonly Row[]): Open[] {
   const starts = nextStarts(text, lines);
+  const priced = new Set(lines.flatMap(line => { const span = spanOf(line.unitPricePence); return span ? [span.start] : []; }));
   let last = false, lastPence: number | null = null, lastOpen = false;
   return lines.map(line => {
     const price = line.unitPricePence.value === null ? null : spanOf(line.unitPricePence);
@@ -199,6 +219,9 @@ function openRows(text: string, lines: readonly Row[]): Open[] {
     if (!price) { const words = spanOf(line.description); if (words && !isReaction(text.slice(words.start, words.end))) { lastOpen = line.unitPricePence.value === null; last = false; lastPence = null; } return false; }
     const reaction = reactionRow(text, line);
     if (reaction && lastOpen && !last) { lastOpen = false; return "changed"; }
+    // Round 4 P1-3: a reaction to a £ figure that is no row's price (a whole-job or room total) changes that total, so
+    // its figure is not more work.
+    if (reaction) { const words = spanOf(line.description)!, before = lastPoundBefore(text, words.start); if (before >= 0 && !priced.has(before)) return "changed"; }
     if (!reaction) lastOpen = false;
     // Round 2 P1-4: "Fit the door £100. Yeah, £100." The kept price said again is not a second charge.
     if (reaction && !last && lastPence !== null && line.unitPricePence.value === lastPence) return "repeat";
@@ -217,7 +240,14 @@ const bareAsk = (question: string, row: string, pence: number | null) => {
 /** Round 3 P2-9: the VAT check about a row whose price is now open no longer says the price is kept. */
 const VAT_KEPT = "The price is kept as said; VAT is not added or taken off.";
 const vatOpened = (question: string, said: readonly string[]) => question.startsWith("Confirm VAT: you said “") && question.endsWith(VAT_KEPT)
-  && said.some(figure => question.includes(figure)) ? `${question.slice(0, -VAT_KEPT.length)}That price is left open for you to set; VAT is not added or taken off.` : question;
+  && said.some(figure => new RegExp(`${figure.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(?![\\d,.]*\\d)`, "u").test(question)) ? `${question.slice(0, -VAT_KEPT.length)}That price is left open for you to set; VAT is not added or taken off.` : question;
+/** Round 4 P2-5: "Check “Fit three doors”: £300 is kept as the price for the whole line" no longer holds once that
+ * row's price is open (its own question asks for the price), so it is dropped. */
+const KEPT_CHECK = /^Check “([^”]*)”: .*(?<![\p{L}])kept(?![\p{L}])/su;
+const keptCheckFor = (question: string, opened: readonly string[]) => {
+  const named = KEPT_CHECK.exec(question)?.[1]?.trim().toLowerCase();
+  return !!named && opened.some(description => { const own = description.trim().toLowerCase(); return !!own && (named.startsWith(own) || own.startsWith(named)); });
+};
 /** Round 2 P2-7: a room or whole-job price changed or questioned straight after it. */
 const TOTAL_TAIL = /^[\s,]*(?:all\s+in|in\s+total|all\s+told|altogether|for\s+(?:the\s+)?(?:whole\s+)?(?:job|lot|room)|for\s+everything)(?![\p{L}])/iu;
 function changedSaid(text: string, span: Span, starts: readonly number[], pence: number): boolean {
@@ -245,7 +275,8 @@ export function openChangedPriceProposal(text: string, proposal: JobRecordPropos
   // Round 3 P1-5: a bare-amount question stays while a kept row still has that description and figure.
   const kept = proposal.lines.filter((_, index) => !open[index]);
   const questions = proposal.questions.filter(item => !dropped.some(line => bareAsk(item.question.value, line.description.value, line.unitPricePence.value))
-    || kept.some(line => bareAsk(item.question.value, line.description.value, line.unitPricePence.value)));
+    || kept.some(line => bareAsk(item.question.value, line.description.value, line.unitPricePence.value)))
+    .filter(item => !keptCheckFor(item.question.value, dropped.map(line => line.description.value)));
   const lines = proposal.lines.map((line, index) => {
     if (!open[index]) return line;
     const price = spanOf(line.unitPricePence)!, said = text.slice(price.start, price.end);
@@ -271,7 +302,8 @@ export function openChangedPriceUnderstanding<T extends JobUnderstanding>(text: 
   const totalChanged = !!total && changedSaid(text, total.provenance.span, starts, total.pence);
   if (!open.some(Boolean) && !areaChanged.includes(true) && !totalChanged) return understanding;
   const questions: T["questions"] = understanding.questions.filter(item => item.lineIndex === undefined || !open[item.lineIndex]
-    || !bareAsk(item.text, understanding.lines[item.lineIndex]!.description.value, understanding.lines[item.lineIndex]!.unitPricePence.value));
+    || !bareAsk(item.text, understanding.lines[item.lineIndex]!.description.value, understanding.lines[item.lineIndex]!.unitPricePence.value))
+    .filter(item => !keptCheckFor(item.text, understanding.lines.filter((_, index) => open[index]).map(line => line.description.value)));
   const ask = (item: T["questions"][number]) => { if (questions.length < 200) questions.push(item); };
   const lines = understanding.lines.map((line, lineIndex) => {
     if (!open[lineIndex]) return line;

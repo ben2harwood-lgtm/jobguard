@@ -229,3 +229,35 @@ describe("XM-8 Codex round 3", () => {
     expect(capture.lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
   });
 });
+
+describe("XM-8 Codex round 4", () => {
+  it.each(["I'm not sure about that price", "Let me check the price", "Instead, £120", "Yes, £120 instead"])("P1-1/P1-2: \"%s\" after the door leaves only the gate priced", async said => {
+    const got = await prices(`Fit the door £100. ${said}. Paint the gate £60.`);
+    const kept = (values: (number | null)[]) => values.filter(value => value !== null);
+    expect(kept(got.capture)).toEqual([6000]); expect(kept(got.reader)).toEqual([6000]);
+  });
+  it("P1-3: a correction to a whole-job total is never more work", async () => {
+    const got = await prices("Fit the door £100. Paint the gate £60. £160 for the whole job. More like £180.");
+    const sum = (values: (number | null)[]) => values.reduce<number>((all, value) => all + (value ?? 0), 0);
+    expect(sum(got.capture)).toBe(16000); expect(sum(got.reader)).toBe(16000);
+  });
+  it("P2-4: the VAT note for £1000 is not rewritten because £100 opened", async () => {
+    const text = "Fit the door £100 plus VAT. More like £120. Paint the gate £1000 plus VAT.";
+    const capture = await extractCaptureFixture(sourceId, text, "xm8"), reader = readSpokenJob(sourceId, text);
+    for (const values of [capture.questions.map(item => item.question.value), reader.questions.map(item => item.text)]) {
+      expect(values.find(value => value.includes("£1000 plus VAT”"))).toMatch(/The price is kept as said; VAT is not added or taken off\.$/u);
+      expect(values.find(value => value.includes("£100 plus VAT”"))).toMatch(/That price is left open for you to set/u);
+    }
+  });
+  it("P2-5: the \"kept for the whole line\" check goes when that row's price opens", async () => {
+    const text = "Fit three doors for £300. More like £320.";
+    const capture = await extractCaptureFixture(sourceId, text, "xm8"), reader = readSpokenJob(sourceId, text);
+    expect(capture.questions.some(item => /^Check “Fit three doors/u.test(item.question.value))).toBe(false);
+    expect(reader.questions.some(item => /^Check “Fit three doors/u.test(item.text))).toBe(false);
+  });
+  it("P2-6: not being sure when \"that\" is delivered keeps the price; \"not sure about that\" still opens", async () => {
+    expect((await prices("Hang the door £120. Not sure when that will be delivered.")).capture[0]).toBe(12000);
+    expect((await prices("Hang the door £120. Not sure when that will be delivered.")).reader[0]).toBe(12000);
+    expect((await prices("Fit the door £100. Not sure about that.")).capture[0]).toBeNull();
+  });
+});
