@@ -11934,6 +11934,14 @@ test("K6A forwards fixtures, holds real files, replays once and isolates both fi
     await auth1Fixture(`DELETE FROM app.v2_inbound_command WHERE command_id = $1 AND request_hash = repeat('0', 64)`, [addressCommand.commandId]);
   }
   assert.deepEqual(await addressEvents(auth.context), [addressCommand.commandId], "firm A reads it again once the id is its own");
+  // Planner (12 Dec): firm B sending firm A's command id never gets A's stored result. Replay reads only firm B's own
+  // command rows (firm-bound RLS) and the key is (tenant, firm, command id): A's exact command is refused as an
+  // unknown mailbox, and with B's own mailbox it becomes B's own new item.
+  await assert.rejects(repo.receive(second, forward), /NOT_FOUND/);
+  const bOwn = await repo.receive(second, { ...forward, recipient: otherAddress });
+  assert.notEqual(bOwn.itemId, filed.itemId, "firm B gets its own item, not firm A's stored result");
+  assert.deepEqual((await repo.view(second)).items.map(item => item.id), [bOwn.itemId]);
+  assert.deepEqual(await repo.receive(auth, forward), filed, "firm A's replay is unchanged");
   // H1 MM-02: firm A can't file its own waiting item to firm B's live job. The refusal is the same as for a job that
   // doesn't exist, the item still waits, and nothing reaches firm B's job.
   const theirs = await createWorkspaceApplication({ pool: runtime, sessionId: secondSession.sessionId }).capture.create({
