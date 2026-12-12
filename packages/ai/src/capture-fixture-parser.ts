@@ -2323,7 +2323,8 @@ const inclusiveTail = /^[\s,.;:!?]*(?:(?:all\s+in|(?:are\s+|is\s+)?included|incl
 // #1401 desktop review round 7 P1-1 and P1-2 (conservative): and only when nothing else in the window names a part or a
 // figure ("labour still to price, £300 for parts and materials", "add fifteen for hinges, £300 for parts and labour").
 // A house number in an address ("at 9 Notreal Road") is not a figure.
-const otherPartOrFigure = /\b(?:labou?r|materials?|parts)\b|\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|tenner|fiver|quid|pounds?)\b/iu;
+// #1401 desktop review round 8 P1-1: an outstanding or work cost ("fitting still to price") is another part too.
+const otherPartOrFigure = /\b(?:labou?r|materials?|parts|fitting|installation|installing|supply|supplying|price|priced|pricing|still|outstanding|later|separate(?:ly)?)\b|\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|tenner|fiver|quid|pounds?)\b/iu;
 const addressNumber = /\b\d+[a-z]?\s+(?:\p{Lu}[\p{L}'’-]*\s+){1,3}(?:Road|Rd|Street|St|Avenue|Ave|Lane|Ln|Close|Drive|Dr|Way|Crescent|Place|Court|Gardens|Grove|Terrace|Mews|Row|Hill|Park|View|Walk|Square)\b/gu;
 const tiedToPrice = (window: string, own: { start: number; end: number }) => [...window.matchAll(partsTogether)].some(match => {
   const end = match.index + match[0].length;

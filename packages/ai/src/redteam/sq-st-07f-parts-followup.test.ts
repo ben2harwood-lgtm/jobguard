@@ -129,6 +129,8 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
     "Fit the door, £300 for parts and labour, add fifteen for hinges.",
     // #1401 desktop review round 7 P1-1 and P1-2: another part or figure anywhere in the window keeps it asked.
     "Fit the door, labour still to price, £300 for parts and materials.",
+    // #1401 desktop review round 8 P1-1: outstanding fitting.
+    "Fit the door, fitting still to price, £300 for parts and materials.",
     "Fit the door, add fifteen for hinges, £300 for parts and labour.",
   ])("a part still to price keeps the door open: %s", async text => {
     const got = await read(text);
