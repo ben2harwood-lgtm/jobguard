@@ -1,17 +1,24 @@
 # JobGuard Ultimate pilot stack for one small UK server.
 # Nothing listens on a public port: Cloudflare Tunnel (cloudflared) carries
-# https://<pilot hostname> to the web app. Postgres, object store and the API
-# stay on the private Docker network.
-# Run from the repository root: docker compose -f deploy/pilot/compose.yml --env-file deploy/pilot/.env up -d --build
+# https://<pilot hostname> to the "front" proxy, which serves the web app and
+# forwards /api/v2-backend/* to the Nest API (same origin, prefix stripped).
+# Each service gets only the settings it needs: no app container sees the
+# Postgres superuser, the migration login, backup keys or the tunnel token.
+# Run from the repository root:
+#   docker compose -f deploy/pilot/compose.yml --env-file deploy/pilot/.env up -d --build
 name: jobguard-pilot
 x-app: &app
-  build: { context: ../.., dockerfile: deploy/pilot/Dockerfile }
   image: jobguard-pilot:current
-  env_file: .env
   restart: unless-stopped
   depends_on:
     postgres: { condition: service_healthy }
     objects: { condition: service_healthy }
+x-storage: &storage
+  S3_ENDPOINT: http://objects:9000
+  S3_BUCKET: ${S3_BUCKET:?}
+  S3_REGION: eu-west-2
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
 services:
   postgres:
     image: postgres:16.10-alpine
@@ -45,22 +52,70 @@ services:
       retries: 20
   api:
     <<: *app
+    build:
+      context: ../..
+      dockerfile: deploy/pilot/Dockerfile
+      args: { NEXT_PUBLIC_API_URL: /api/v2-backend }
     command: ["node", "apps/api/dist/main.js"]
+    environment:
+      <<: *storage
+      JOBGUARD_ENV: ${JOBGUARD_ENV:?}
+      API_PORT: "3401"
+      DATABASE_URL: ${RUNTIME_DATABASE_URL:?}
+      RUNTIME_DATABASE_URL: ${RUNTIME_DATABASE_URL:?}
+      IDENTITY_DATABASE_URL: ${IDENTITY_DATABASE_URL:?}
+      AUTH_CODE_SECRET: ${AUTH_CODE_SECRET:?}
+      AUTH_ALLOWED_ORIGIN: ${AUTH_ALLOWED_ORIGIN:?}
   worker:
     <<: *app
     command: ["node", "apps/api/dist/worker.js"]
+    depends_on: [api]
+    environment:
+      <<: *storage
+      JOBGUARD_ENV: ${JOBGUARD_ENV:?}
+      RUNTIME_DATABASE_URL: ${RUNTIME_DATABASE_URL:?}
+      WORKER_DATABASE_URL: ${WORKER_DATABASE_URL:?}
+      GRAPHILE_DATABASE_URL: ${GRAPHILE_DATABASE_URL:?}
+      SHADOW_DATABASE_URL: ${SHADOW_DATABASE_URL:?}
   web:
     <<: *app
+    depends_on: [api]
     working_dir: /app/apps/web
     command: ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0", "--port", "3400"]
-    depends_on: [api]
+    environment:
+      <<: *storage
+      JOBGUARD_ENV: ${JOBGUARD_ENV:?}
+      NEXT_PUBLIC_API_URL: /api/v2-backend
+      DATABASE_URL: ${RUNTIME_DATABASE_URL:?}
+      RUNTIME_DATABASE_URL: ${RUNTIME_DATABASE_URL:?}
+      IDENTITY_DATABASE_URL: ${IDENTITY_DATABASE_URL:?}
+      WORKER_DATABASE_URL: ${WORKER_DATABASE_URL:?}
+      AUTH_CODE_SECRET: ${AUTH_CODE_SECRET:?}
+      AUTH_ALLOWED_ORIGIN: ${AUTH_ALLOWED_ORIGIN:?}
+      JOBGUARD_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGIN:?}
+  front:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    depends_on: [web, api]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
   tunnel:
     image: cloudflare/cloudflared:${CLOUDFLARED_TAG:?}  # pinned in .env, never "latest"
     restart: unless-stopped
     command: ["tunnel", "--no-autoupdate", "run"]
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?}
-    depends_on: [web]
+    depends_on: [front]
+  bootstrap:
+    # One-shot: roles + migrations. Only this service sees the migration login.
+    # Its command comes from the pilot-mode packet (runbook section 6).
+    profiles: ["bootstrap"]
+    image: jobguard-pilot:current
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      JOBGUARD_ENV: ${JOBGUARD_ENV:?}
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?}
 volumes:
   pgdata: {}
   objects: {}

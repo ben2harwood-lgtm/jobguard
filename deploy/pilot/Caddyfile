@@ -1,0 +1,14 @@
+# Same-origin front door behind Cloudflare Tunnel (plain HTTP inside Docker;
+# TLS ends at Cloudflare). Mirrors the local V2 rewrite in apps/web/next.config.mjs.
+{
+	auto_https off
+	admin off
+}
+:8080 {
+	handle_path /api/v2-backend/* {
+		reverse_proxy api:3401
+	}
+	handle {
+		reverse_proxy web:3400
+	}
+}
