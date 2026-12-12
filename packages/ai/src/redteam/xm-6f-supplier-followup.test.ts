@@ -98,12 +98,22 @@ describe("XM-6 follow-up: supplier and uncharged amounts", () => {
     ["Paint the walls for £200. Skip hire is £250 but I won't charge you for the skip hire.", 20000],
     ["Fit the basin for £90. Fit the Wickes tap at £60, supply cost to me.", 9000],
     ["Paint the walls for £200\nCaulk is £8\nI won't charge for it", 20000],
+    // #1398 desktop round 7 P1-1 to P1-3 (conservative: work words are never another charge; any cost word is the item's).
+    ["Paint the walls for £200. Caulk is £8 but I won't charge you for supplying the caulk.", 20000],
+    ["Paint the walls for £200. Fit the skirting, £80 but I won't charge you for the skirting.", 20000],
+    ["Fit the basin for £90. Fit the Wickes tap at a trade cost to me of £60.", 9000],
   ] as const)("only the other job's price is kept: %s", (text, kept) => {
     for (const read of [capture(text), reader(text)]) {
       expect(read.prices.filter(price => price !== null)).toEqual([kept]);
       // Reader B already opens the caulk on v2/main with its own "Confirm price" question quoting the words.
-      expect(read.questions.some(question => supplierAsk.test(question) || /(?:Caulk|Skirting|Skip hire) is £/u.test(question))).toBe(true);
+      expect(read.questions.some(question => supplierAsk.test(question) || /(?:Caulk|Skirting|Skip hire) is £|Fit the skirting, £/u.test(question))).toBe(true);
     }
+  });
+
+  // #1398 desktop round 7 P1-1: waiving the fitting of the priced work holds its price in both readers.
+  it("a waived fitting is asked about", () => {
+    for (const read of [capture("Fit the basin for £90 but I won't charge you for fitting it."), reader("Fit the basin for £90 but I won't charge you for fitting it.")])
+      expect(read.prices).toEqual([null]);
   });
 
   // #1398 desktop round 5 P2-3: fitting one supplier's item then another's keeps both fitting prices.

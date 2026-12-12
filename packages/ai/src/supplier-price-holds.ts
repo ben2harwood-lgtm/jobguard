@@ -20,8 +20,10 @@ const notCharged = /\b(?:not\s+charg(?:ing|ed)|won['’]?t\s+(?:be\s+)?charg(?:e
 // caulk"); P2-5: "I won't charge you for delivery" names delivery too.
 // #1398 desktop round 5 (conservative, after four rounds of new phrasings): a waiver names something else only when it
 // names a known separate charge ("delivery", "the call-out", "travel", "VAT" …). Any other words ("the tube of caulk",
-// "a tube of it") are taken as the priced item; other work said as "-ing" ("bleeding the radiators") is something else too, so the price is held and asked about.
-const otherCharge = /^\s+(?:(?:you|them|her|him|the\s+customer)\s+)?for\s+(?:(?:the|a|an|any|my|your|their)\s+)?(?:deliver(?:y|ies|ing)|call[\s-]?outs?|travel(?:l?ing)?|parking|congestion|mileage|petrol|fuel|disposal|skips?|tip(?:ping)?|removal|waste|labour|vat|fitting|installation|visits?|surveys?|quotes?|first\s+hour|time|\p{L}{3,}ing)\b/iu;
+// "a tube of it") are taken as the priced item, so the price is held and asked about.
+// #1398 desktop round 7 P1-1 (conservative): work words ("fitting it", "supplying the caulk", "labour", "-ing") are never
+// another charge, since they can name the priced work itself; the price is held and asked about.
+const otherCharge = /^\s+(?:(?:you|them|her|him|the\s+customer)\s+)?for\s+(?:(?:the|a|an|any|my|your|their)\s+)?(?:deliver(?:y|ies|ing)|call[\s-]?outs?|travel(?:l?ing)?|parking|congestion|mileage|petrol|fuel|disposal|skips?|tip(?:ping)?|removal|waste|vat|visits?|surveys?|quotes?|first\s+hour)\b/iu;
 // #1398 desktop round 6 P1-1 (conservative): a waiver that names a word of the priced item's own clause ("Skirting is £80 but
 // I won't charge you for the skirting", "skip hire … for the skip hire") names the item, never something else.
 const fillerWord = /^(?:the|and|for|are|was|but|its|that|this|those|these|which|with|our|your|their|his|her|you|them|him|customer|any|charge|charging|cost|costs|is)$/u;
@@ -48,7 +50,9 @@ const notChargedAfterComma = (rest: string, item = "") => {
 // the supplier's tap costs.
 // #1398 desktop round 2 P1-2: the builder's own cost too ("at a cost to me of £60", "costing me £60"); such an item cost
 // is a supplier's price in its own right.
-const itemCost = /\b(?:which|that|it)(?:['’]s|\s+(?:costs?|is|are|was|were|comes?\s+(?:in\s+)?at|sells?\s+(?:for|at)))\b|\b(?:costing|priced\s+at|going\s+for|retails?)\b|\bat\s+a\s+cost\b|\bcost(?:s|ing)?\s+(?:me|us)\b/iu;
+// #1398 desktop round 7 P1-3 (conservative): any cost word after the supplier ("at a trade cost to me of £60") is the
+// item's cost.
+const itemCost = /\bcost(?:s|ing)?\b|\bpa(?:y|id)\b|\b(?:which|that|it)(?:['’]s|\s+(?:costs?|is|are|was|were|comes?\s+(?:in\s+)?at|sells?\s+(?:for|at)))\b|\b(?:costing|priced\s+at|going\s+for|retails?)\b|\bat\s+a\s+cost\b|\bcost(?:s|ing)?\s+(?:me|us)\b/iu;
 // #1398 desktop round 6 P1-2: the next job needs its own object ("…, fit the basin"); ", supply cost to me" is no job.
 const restPlain = /^\s*(?:pounds?|quid)?(?:[\s,]*(?:labour|fitted|to\s+fit|for\s+fitting|fitting|only|all\s+in|inc(?:l|luding)?\.?\s+vat|plus\s+vat|\+\s*vat|(?:the\s+)?lot))*\s*(?:$|[.!?\n]|[,;]\s*(?:(?:and|then|also)\s+)?(?:fit|fitting|lay|hang|install|paint|supply|tile|plaster|fix|replace|put|build|strip|remove)\s+(?:the|a|an|some|new|two|three|four|five|it|them|up|in|out|\d)\b|\s+and\s+(?:fit|lay|hang|install|paint|supply|tile|plaster|fix|replace|put|build|strip|remove)\s+(?:the|a|an|some|new|two|three|four|five|it|them|up|in|out|\d)\b)/iu;
 const fittingLead = /\b(?:fit|fitting|install|installing|plumb(?:ing)?\s+in|hang|hanging|lay|laying|labour\s+(?:for|on))\s+(?:the\s+|a\s+|an\s+|your\s+|their\s+|her\s+|his\s+)?$/iu;
@@ -98,10 +102,10 @@ export function supplierPriceHolds(text: string, readAmounts: (value: string) =>
     if (!fitting && (supplierPrice.test(clause) || itemCosted) || supplierAfter.test(rest.slice(0, 80))) {
       holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,
         question: fitQuestion(said, `”. ${money} sounds like a supplier's price, not your price for the work. Confirm the price before quoting.`) });
-    } else if (notCharged.test(clause.slice(-60)) || notChargedNext(rest.split(/[,;]/u)[0]!.slice(0, 80), clause) || notChargedAfterComma(rest, clause)
+    } else if (notCharged.test(clause.slice(-60)) || notChargedNext(rest.split(/[,;]/u)[0]!.slice(0, 80), before) || notChargedAfterComma(rest, before)
       // #1398 desktop round 6 P1-3: a line that is only the waiver ("Caulk is £8\nI won't charge for it") refers back to the
       // amount that ends the line before.
-      || text[sentenceEnd] === "\n" && !rest.trim() && notChargedAfterComma(text.slice(sentenceEnd + 1, stops[stop + 1] ?? text.length), clause)) {
+      || text[sentenceEnd] === "\n" && !rest.trim() && notChargedAfterComma(text.slice(sentenceEnd + 1, stops[stop + 1] ?? text.length), before)) {
       holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,
         question: fitQuestion(said, `”. ${money} sounds like material you aren't charging for or the customer is buying. Confirm whether it belongs in the quote.`) });
     }
