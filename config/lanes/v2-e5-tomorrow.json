@@ -10,6 +10,8 @@
         "packages/core/src/afternoon-check.ts",
         "packages/core/src/afternoon-check.test.ts",
         "packages/db/src/v2-plan-clashes.ts",
+        "packages/db/src/v2-plan-clashes.test.ts",
+        "apps/api/src/workspace/swap-tell.application.test.ts",
         "apps/api/src/workspace/afternoon-check.application.ts",
         "apps/api/src/workspace/afternoon-check.application.test.ts",
         "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.tsx",

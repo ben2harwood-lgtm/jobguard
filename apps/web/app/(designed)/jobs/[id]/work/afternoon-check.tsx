@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Card, Note, Tag, shortDate } from "../../../designed-ui";
+import { Card, Note, Tag, onTabReturn, shortDate } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
 import { PLAN_SAVED_EVENT } from "./work-plan";
 
@@ -68,11 +68,15 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
       const body: unknown = response.ok ? await response.json() : null;
       if (read !== reads.current) return;
       if (isCheckView(body, jobId)) { setView(body); setProblem(null); }
-      else setProblem("Tomorrow's check could not open. Nothing was changed.");
-    }).catch(() => { if (read === reads.current) setProblem("Tomorrow's check could not open. Nothing was changed."); });
+      else failed();
+    }).catch(() => { if (read === reads.current) failed(); });
+    // A result that could not be re-checked is no longer shown: a stale Ready or No crew clash would mislead.
+    function failed() { setView(null); setProblem("Tomorrow's check could not open. Nothing was changed."); }
   }, [jobId, path]);
 
   useEffect(() => { refresh(); return () => { reads.current++; }; }, [refresh]);
+  // Another job's plan (in another tab) can book or free this crew, and nothing on this page hears about it.
+  useEffect(() => onTabReturn(refresh), [refresh]);
   // A plan edit, quote save or lifecycle change elsewhere on the page changes what tomorrow looks like.
   useEffect(() => {
     const changed = (event: Event) => {

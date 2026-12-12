@@ -54,7 +54,9 @@ describe("V2-E4 afternoon check application (fake repositories)", () => {
   it("says clash for a task whose crew record is booked on another of the firm's jobs that day, and never which job", async () => {
     const booked = vi.mocked(PlanClashRepository.prototype.bookedElsewhere).mockResolvedValue([`${crew}/2026-12-11`]);
     const view = await app().read(job, now);
-    expect(booked).toHaveBeenCalledWith(context, job);
+    // The lookup is given the same plan revision the check assesses, so the two can't disagree.
+    const plan = await vi.mocked(WorkPlanRepository.prototype.readCurrent).mock.results[0]!.value as { tasks: unknown[] };
+    expect(booked).toHaveBeenCalledWith(context, job, plan.tasks);
     expect(view.tasks.map(row => [row.taskKey, row.state, row.crewClash, row.reasons.includes("Crew booked on another job that day")]))
       .toEqual([["tile", "blocked", "clash", true], ["paint", "blocked", "clash", true]]);
     expect(view.tasks.every(row => row.swap === undefined)).toBe(true);

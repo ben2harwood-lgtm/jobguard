@@ -106,7 +106,7 @@ export class AfternoonCheckApplication {
       this.completion(context.tenantId, jobId),
       readHolidays(this.adapters, "england-and-wales", now.toISOString()),
       // V2-E5: the crew's slots on the firm's other jobs, as "crewRef/date" only.
-      plan ? new PlanClashRepository(this.pool).bookedElsewhere(context, jobId) : [],
+      plan ? new PlanClashRepository(this.pool).bookedElsewhere(context, jobId, plan.tasks) : [],
     ]);
     const calendar: AfternoonCheckCalendar = holidays.state === "known" ? { state: "known",
       jurisdiction: holidays.value.jurisdiction, holidays: holidays.value.holidays, from: holidays.value.from,

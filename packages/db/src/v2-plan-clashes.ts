@@ -14,6 +14,16 @@ export type OtherPlan = { jobId: string; jobTitle: string; tasks: readonly Booke
 const slot = (task: Booked) => task.assigneeRef && task.scheduledDate ? `${task.assigneeRef}/${task.scheduledDate}` : null;
 
 /**
+ * Pure. The "crewRef/date" slots on other jobs for the crew records `own` books, and for no one else, even when
+ * another job also books people this plan doesn't.
+ */
+export function bookedSlots(own: readonly Booked[], others: readonly OtherPlan[]): string[] {
+  const crew = new Set(own.flatMap(task => slot(task) ? [task.assigneeRef!] : []));
+  return [...new Set(others.flatMap(other => other.tasks.flatMap(task =>
+    task.assigneeRef && crew.has(task.assigneeRef) ? slot(task) ?? [] : [])))].sort();
+}
+
+/**
  * Pure matcher. A clash is the same crew record (assigneeRef) on the same date on another job.
  * The free-text `assignee` is never read, so two people with one name never clash and one
  * person typed two ways is never guessed at.
@@ -62,13 +72,14 @@ export class PlanClashRepository {
 
   /**
    * V2-E5 (Q106): every "crewRef/date" slot this job's crew records are booked in on the firm's other jobs,
-   * on any date. Slots only: no other job's id, title or task. Read-only, under the same rules as above.
+   * on any date. Slots only: no other job's id, title or task, and only for crew records the given plan books.
+   * The caller passes the plan it is checking, so the booking lookup and the check read one plan revision.
+   * Read-only, under the same rules as above.
    */
-  async bookedElsewhere(context: VerifiedTenantContext, jobId: string): Promise<string[]> {
+  async bookedElsewhere(context: VerifiedTenantContext, jobId: string, own: readonly Booked[]): Promise<string[]> {
     return withTenant(this.pool, context, async ({ $client: client }) => {
-      const own = await this.plans.readCurrentIn(client, context.tenantId, jobId);
-      const others = own ? await this.otherPlans(client, context.tenantId, jobId, own.tasks) : [];
-      return [...new Set(others.flatMap(other => other.tasks.flatMap(task => slot(task) ?? [])))].sort();
+      const others = await this.otherPlans(client, context.tenantId, jobId, own);
+      return bookedSlots(own, others);
     });
   }
 
