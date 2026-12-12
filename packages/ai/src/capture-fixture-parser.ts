@@ -2296,6 +2296,30 @@ const partSaid = (clause: string) => {
   return partNounWord.test(clause.replace(/^[\s,.;:]*(?:(?:then|and|so|also|next|plus)\s+)*[\p{L}'’-]+/iu, ""));
 };
 const figureWords = new RegExp(`(?<![\\p{L}\\d])${partFigure}`, "giu");
+// #1314 after-merge P1-4: "I'll supply the bracket, thirty quid, and fit it for forty": a supply price and a fitting
+// price for one thing are its two parts.
+// #1403 review P1-1/P1-2: the item can be a few words ("the TV bracket") and the price can follow "for" or "at"; and
+// either can come first ("fit the bracket for £40 and supply it for thirty").
+const itemWords = "(?:the\\s+|a\\s+|an\\s+)?(?:[\\p{L}-]+\\s+){0,3}[\\p{L}-]+";
+const pronoun = "(?:it|them|that|those)";
+const priceJoin = `(?:[\\s,]{1,4}(?:for|at))?[\\s,]{1,4}`;
+const partSupply = new RegExp(`(?<![\\p{L}])suppl(?:y|ying)\\s{1,3}${itemWords}${priceJoin}${partFigure}`, "giu");
+const partFit = new RegExp(`(?<![\\p{L}])fit(?:ting)?\\s{1,3}${pronoun}${priceJoin}${partFigure}`, "giu");
+const partFitItem = new RegExp(`(?<![\\p{L}])fit(?:ting)?\\s{1,3}${itemWords}${priceJoin}${partFigure}`, "giu");
+const partSupplyIt = new RegExp(`(?<![\\p{L}])suppl(?:y|ying)\\s{1,3}${pronoun}${priceJoin}${partFigure}`, "giu");
+const found = (pattern: RegExp, window: string) => { pattern.lastIndex = 0; const hit = pattern.test(window); pattern.lastIndex = 0; return hit; };
+// The supply-and-fit pair's part matches in a window, or none when it isn't one.
+const supplyFitParts = (window: string) =>
+  found(partSupply, window) && found(partFit, window) ? [...window.matchAll(partSupply), ...window.matchAll(partFit)]
+    : found(partFitItem, window) && found(partSupplyIt, window) ? [...window.matchAll(partFitItem), ...window.matchAll(partSupplyIt)] : [];
+// A clause that is only the other half of a supply-and-fit pair: "and fit it", "supply it", never "fit that radiator".
+const fitOrSupplyPronoun = new RegExp(`^\\s*(?:and\\s+)?(?:fit(?:ting)?|suppl(?:y|ying))\\s+${pronoun}(?=\\s*(?:$|[,.;]|(?:for|at|in|up|on|too|as|and)\\b))`, "iu");
+const supplyOrFitWord = /(?<![\p{L}])(?:suppl(?:y|ying)|fit(?:ting)?)(?![\p{L}])/iu;
+// #1403 review P1-3: a small figure said for a named thing after "plus" ("plus fifteen for the fan") is a part.
+const partPlusFor = new RegExp(`(?<![\\p{L}])plus\\s{1,3}${partFigure}\\s{1,3}for\\s{1,3}(?:the\\s+|a\\s+|an\\s+)?[\\p{L}-]+`, "giu");
+// #1403 review P2-6/P2-7: a house number ("9 Notreal Road", "flat 2") or a count of hours, coats or packs is not a price.
+const notPrice = /^\s+(?:(?:[\p{Lu}][\p{L}'’-]*\s+){1,3}(?:Road|Rd|Street|St|Lane|Ln|Avenue|Ave|Close|Drive|Dr|Way|Crescent|Place|Court|Gardens|Terrace|Grove|Hill|Park|Square|View|Mews|Row|Walk)\b|(?:hours?|hrs?|days?|weeks?|mins?|minutes?|coats?|packs?|bags?|rolls?|boxes|sheets?|lengths?|litres?|tins?|men|people|metres?|meters?|m²|m2|sq)\b)/u;
+const addressBefore = /(?:\b(?:flat|unit|number|no\.?|apartment)\s*)$/iu;
 function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, lines: L[],
   extracted: (start: number, length: number) => L["unitPricePence"]["provenance"], defaulted: (note: string) => L["unitPricePence"]["provenance"],
   ask: (question: string) => void): L[] {
@@ -2306,30 +2330,57 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
   const asked = new Set<string>();
   // A row that is only another part ("supply and apply, labour's £3,200"), with no spoken correction in it.
   // Pre-review #1314 P1-1: only a row that STARTS with a part is part-only ("tile the splashback labour £120" is work).
+  // #1314 after-merge P1-3: a row's own words run from its description to the end of its price, so "paint's" priced
+  // "£40" is read as "paint's £40" (a part), not as the shortened description alone.
+  const ownWords = (row: L) => { const start = row.description.provenance.kind === "extracted" ? row.description.provenance.span.start : null;
+    const price = row.unitPricePence.provenance;
+    return start === null ? row.description.value : text.slice(start, Math.max(start + row.description.value.length, price.kind === "extracted" ? price.span.end : 0)); };
+  // #1314 after-merge P1-3: for a row that is only a part ("paint's £40"), an earlier row left without a price that names
+  // a part with a figure ("Paint the kitchen, labour one hundred and twenty") is the same work's other part, so it never
+  // closes the window.
+  // It must end on its parts: "…materials £40, so £160, and the hall" names other work after them, so it closes it.
+  // #1403 review P1-4: "for the walls" after the labour figure narrows the work; it is not other work.
+  const openParts = lines.map(row => { if (row.unitPricePence.value !== null) return false;
+    const words = ownWords(row);
+    const parts = [...words.matchAll(partBefore), ...words.matchAll(partAfter)];
+    partBefore.lastIndex = 0; partAfter.lastIndex = 0;
+    if (!parts.length) return false;
+    const tail = words.slice(Math.max(...parts.map(match => match.index! + match[0].length)));
+    return !/\p{L}/u.test(tail.replace(figureWords, " ").replace(/\bfor\s+(?:the\s+|a\s+|an\s+)?[\p{L}-]+(?:\s+[\p{L}-]+)?/giu, " ")
+      .replace(/\b(?:so|and|that['’]?s|total|altogether|all\s+in|comes\s+to)\b/giu, " ")); });
   const partOnly = lines.map(row => { spokenCorrection.lastIndex = 0;
-    const part = !spokenCorrection.test(row.description.value) && partLead.test(row.description.value.slice(0, 200));
+    const part = !spokenCorrection.test(row.description.value) && partLead.test(ownWords(row).slice(0, 200));
     spokenCorrection.lastIndex = 0; return part; });
   out.forEach((line, index) => {
     const price = line.unitPricePence;
-    const from = startOf(line);
+    // #1314 after-merge P1-1: a description built around customer details is inferred, but its price was said; the
+    // window then starts from the price's own sentence.
+    const from = startOf(line) ?? (price.provenance.kind === "extracted" ? price.provenance.span.start : null);
     if (price.value === null || price.provenance.kind !== "extracted" || from === null) return;
     const span = price.provenance.span;
     // The line's own words: from its description to the end of its sentence, never into the next row's words.
     const sentenceEnd = ends.find(end => end >= span.end) ?? text.length;
     // A following row that is only another part of this price ("paint's on me at £95", "so £635") stays in the window.
-    const fragment = (other: L) => partLead.test(other.description.value.slice(0, 200))
-      || /^\s*(?:plus|so|and|that['’]?s|labou?r|materials?|parts)\b/iu.test(other.description.value);
+    // #1403 review P2-5: "fit it" joins this price only as the other half of a supply-and-fit pair, never "fit that
+    // radiator", a job of its own.
+    const fragment = (other: L) => partLead.test(ownWords(other).slice(0, 200))
+      || /^\s*(?:plus|so|and|that['’]?s|labou?r|materials?|parts)\b/iu.test(other.description.value)
+      || fitOrSupplyPronoun.test(other.description.value) && supplyOrFitWord.test(ownWords(line));
     const next = out.slice(index + 1).find(other => { const start = startOf(other); return start !== null && start > from && !fragment(other); });
     const nextStart = next ? startOf(next)! : undefined;
     // Never back into an earlier row's words, unless that row is only another part ("labour's £3,200" before
     // "the paint and scaffold comes to £1,850, so £5,050 altogether"): the window starts after the last other row.
-    const earlier = lines.slice(0, index).filter((_row, other) => !partOnly[other])
+    // #1403 review P1-2: "Supply the bracket, thirty and fit it for £40": the unpriced supply clause is this fitting's
+    // other half, so it doesn't close the window either.
+    const pairHalf = (other: number) => fitOrSupplyPronoun.test(line.description.value) && supplyOrFitWord.test(ownWords(lines[other]!).slice(0, 40));
+    const earlier = lines.slice(0, index).filter((_row, other) => !partOnly[other] && !(partOnly[index] && openParts[other]) && !pairHalf(other))
       .flatMap(row => [row.description.provenance, row.unitPricePence.provenance])
       .reduce((last, said) => said.kind === "extracted" && said.span.end <= from ? Math.max(last, said.span.end) : last, -1);
     const sentenceStart = Math.max((ends.filter(end => end < from).at(-1) ?? -1) + 1, from - 300, earlier);
     const to = Math.min(sentenceEnd, nextStart ?? text.length, span.end + 300);
     const window = text.slice(sentenceStart, to), at = sentenceStart;
-    if (!partBefore.test(window) && !partAfter.test(window)) { partBefore.lastIndex = 0; partAfter.lastIndex = 0; return; }
+    const pairParts = supplyFitParts(window), suppliedAndFitted = pairParts.length > 0;
+    if (!partBefore.test(window) && !partAfter.test(window) && !suppliedAndFitted) { partBefore.lastIndex = 0; partAfter.lastIndex = 0; return; }
     partBefore.lastIndex = 0; partAfter.lastIndex = 0;
     // Desktop review #1314 P1-3: a correction inside the parts ("labour £120, paint's £40, sorry £50") never leaves one
     // half saved; the line stays open (and no stated whole is promoted).
@@ -2340,10 +2391,16 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
     // ("fit outside light £120") next to another job's parts keeps its own price and never takes their whole.
     const own = { start: span.start - at, end: span.end - at };
     const saidBefore = amounts(window.slice(0, own.start)).reduce((last, amount) => Math.max(last, amount.index + amount.text.length), 0);
-    if (![...window.matchAll(partBefore), ...window.matchAll(partAfter)].some(match => match.index <= own.start && match.index + match[0].length >= own.end)
+    const partMatches = [...window.matchAll(partBefore), ...window.matchAll(partAfter), ...window.matchAll(partPlusFor), ...pairParts];
+    if (!partMatches.some(match => match.index <= own.start && match.index + match[0].length >= own.end)
       && !partSaid(window.slice(saidBefore, own.end))) return;
-    // Two figures at least: a part and something else (another part, or a price).
-    const figures = [...window.matchAll(figureWords)].filter(match => /\d|pounds?|quid|hundred|thousand|grand|\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b/iu.test(match[0]));
+    // Two figures at least: a part and something else (another part, or a price). A small figure counts when it is said
+    // as a part ("fan's fifteen", #1314 after-merge P1-2).
+    const insidePart = (match: RegExpMatchArray) => partMatches.some(part => part.index! <= match.index! && part.index! + part[0].length >= match.index! + match[0].length);
+    const notAPrice = (match: RegExpMatchArray) => !/£/u.test(match[0]) && (notPrice.test(window.slice(match.index! + match[0].length))
+      || addressBefore.test(window.slice(0, match.index!)));
+    const figures = [...window.matchAll(figureWords)].filter(match => !notAPrice(match)
+      && (/\d|pounds?|quid|hundred|thousand|grand|\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b/iu.test(match[0]) || insidePart(match)));
     // "plus a few quid for clips", "materials I'll price when I've measured": a part said without a figure counts too.
     const unpriced = /\b(?:a\s+few\s+(?:quid|pounds|bob)|a\s+bit\s+(?:extra|more|on\s+top))\b/iu.test(window)
       || new Set([...window.matchAll(/\b(labou?r|materials?|parts)\b/giu)].map(match => match[1]!.toLowerCase().replace(/s$|ou/gu, m => m === "ou" ? "o" : ""))).size > 1;
