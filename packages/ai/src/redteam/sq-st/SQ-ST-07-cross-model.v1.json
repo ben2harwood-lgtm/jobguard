@@ -349,7 +349,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already-done work saved as quote row: The isolation valve was described as already done, so its £16 is past work and should not be in the quote. The £45 outside tap row is correct, and the undecided stop tap was rightly left out."
   },
   {

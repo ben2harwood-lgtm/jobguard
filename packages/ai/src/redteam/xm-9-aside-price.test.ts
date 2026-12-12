@@ -3,6 +3,7 @@ import { parseCaptureFixture } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
 import { extractCaptureFixture } from "../capture.js";
 import { asidePriceHolds, isAsidePriceHeld } from "../aside-price-holds.js";
+import { amountAccounting } from "./amount-accounting.js";
 
 // XM-9 (8 Dec 2026 cross-model stress test): an amount said as an aside (a bundle offer, work done or free, the base rate
 // a weekend price is worked from, a figure cut off by an inaudible gap, a part included in another price, or a price
@@ -41,6 +42,13 @@ describe("XM-9 an amount said as an aside is never the work's price", () => {
     ["work done last week for a price", "Fixed the tap last week for twenty-five quid. Paint the hall £100.", 2500],
     ["the price nearest a bundle offer", "Fit the letterbox £40, fit the deadlock £110. If they take a second lock I'll do both for £190.", 11000],
     ["a bare figure said free", "Fit a door for 300, free of charge. Paint the gate £60.", 30000],
+    // Desktop Codex round 3 (7642580862) P1-1 to P1-4.
+    ["work done, said item first", "Isolation valve already done, that's sixteen pounds. Paint the gate £60.", 1600],
+    ["work just fixed, then its price", "Just fixed the tap, £16. Paint the gate £60.", 1600],
+    ["the offer's own bundle price", "Fit the deadlock £110. If they want a second lock, fit both for £190.", 19000],
+    ["the price before an offer split at a comma", "Fit the deadlock £110. If they want a second lock, fit both for £190.", 11000],
+    ["a figure cut after thousand with 'and'", "Fit a new boiler for two thousand [inaudible] and fifty pounds.", 5000],
+    ["free of charge after 'that's'", "Fit the latch for £12.50, that's free of charge. Paint the gate £60.", 1250],
   ] as const)("%s", (_name, text, held) => {
     for (const read of readers(text)) {
       expect(read.prices, read.name).not.toContain(held);
@@ -55,6 +63,12 @@ describe("XM-9 an amount said as an aside is never the work's price", () => {
   // Each reader keeps the other work's exact price beside the held amount.
   it.each([
     ["Fit the latch for £12.50, free of charge. Paint the gate £60.", [6000]],
+    ["Fit the latch for £12.50, that's free of charge. Paint the gate £60.", [6000]],
+    ["Isolation valve already done, that's sixteen pounds. Paint the gate £60.", [6000]],
+    ["Just fixed the tap, £16. Paint the gate £60.", [6000]],
+    // Round 3 P2-5: a price before another amount keeps its own price.
+    ["Fit the letterbox £40, fit the deadlock £110, that's the early bird price.", [4000]],
+    ["Fit the new boiler, I've just had a look, £2,400.", [240000]],
     ["I've already done the first fix, that's two thousand one hundred pounds gone. Second fix is nine hundred pounds.", [90000]],
     ["Fixed the tap last week for twenty-five quid. Paint the hall £100.", [10000]],
     ["Fit the letterbox £40, fit the deadlock £110. If they take a second lock I'll do both for £190.", [4000]],
@@ -75,10 +89,16 @@ describe("XM-9 an amount said as an aside is never the work's price", () => {
     expect(isAsidePriceHeld(holds, 40000, { kind: "extracted", span: { start: 48, end: 52 } })).toBeUndefined();
   });
 
-  it("a JOB total that no longer matches the lines after a hold is dropped (P2-8)", () => {
-    const record = parseCaptureFixture("s", "JOB: Front door £300\nITEM: Fit the front door £300, that's the early bird price until March, after that it goes up to £350");
-    expect(record.lines.map(line => line.unitPricePence.value)).toEqual([null]);
-    expect(record.wholeJobPrice ?? null).toBeNull();
+  // Round 3 P2-8: a valid structured record whose JOB total no longer matches after a hold; the total is dropped and asked,
+  // and every amount is accounted for in each reader.
+  it("a JOB total that no longer matches the lines after a hold is dropped and asked (P2-8)", () => {
+    const text = "JOB: Kitchen £350 total\nITEM: Fit door | £300 | NOTE: early bird price\nITEM: Fit latch | £50";
+    for (const output of [parseCaptureFixture("s", text), readSpokenJob("s", text)]) {
+      expect(output.lines.map(line => line.unitPricePence.value)).toEqual([null, 5000]);
+      expect(output.wholeJobPrice ?? null).toBeNull();
+      expect(amountAccounting(output, text).issues).toEqual([]);
+    }
+    for (const read of readers(text)) expect(read.questions.some(question => question.includes("£350")), read.name).toBe(true);
   });
 
   it("keeps the builder's own fit price after a supplier's item", () => {

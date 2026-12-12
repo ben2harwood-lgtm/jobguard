@@ -8,7 +8,7 @@
   "implementationSha256": {
     "packages/core/src/capture.ts": "086599190b6f914a03a161a3690528cea8c27a61724ad9d1b5cdb82a7d97f1a5",
     "packages/ai/src/capture.ts": "c0334d6476281559c390779b83900d79061990e6890a6a119addb752e04f7fc5",
-    "packages/ai/src/capture-fixture-parser.ts": "afccd51eb732a9475bcedef13fdf38db66ef50b9bf1b50f2aa0e056111bb6f4d",
+    "packages/ai/src/capture-fixture-parser.ts": "394548737e0fff5f24336289647be31f7cee13e6486db6999dabc302f1eba1ff",
     "packages/ai/src/room-words.ts": "dc9b3f98bdc90738001472cb2104d763ac564a030f40016752982327031f8c10",
     "packages/ai/src/named-price-recap.ts": "b57f6aa7822f948759eb432735aa02c33b7666b3e8412c311633266fdfefc925",
     "packages/ai/src/conversation-open-work.ts": "a68419bdb97362d36276c0ca290008dfd84dae4b7ebf63126e11c676a0e1e21f",
@@ -16,7 +16,7 @@
     "packages/ai/src/rate-basis-holds.ts": "9b75a01f5ef14a5a44bdcddf5045060e2518104eaef9609b48fa94eb922bad90",
     "packages/ai/src/supplier-price-holds.ts": "19e38d3c47bc13edbb196593e7c3a4610a7bca3a76c5f96404f607e4e78d55e9",
     "packages/ai/src/option-price-holds.ts": "6550daae522789feb499a7f5aeafcf2e64a53733f1836165922c2c3712531e69",
-    "packages/ai/src/aside-price-holds.ts": "71d13336b9174fe9d04d919714453586b70092ef58b510dd574aaeb84f2d9ce8",
+    "packages/ai/src/aside-price-holds.ts": "b747801f6e6597f8eddb95deaae8391abf7b2b0cd7fb3052b667d0eecc9a1106",
     "packages/ai/src/fixture-provider.ts": "c4b11ef40797f2dfd3ced96cad708e1f450e42e055f3af1d7a1fcb5565573d1d",
     "packages/ai/src/gateway.ts": "f123bc0a187e12f2ed7b512c36aba40fe6d0bb69a1d1af3487552b44edcd7c66",
     "packages/ai/src/types.ts": "5ec490f7e93cecadb3c6e672beb9eebf23e53f2acaf99bfde83e5f585b4b0911",

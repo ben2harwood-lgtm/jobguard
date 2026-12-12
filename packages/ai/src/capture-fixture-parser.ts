@@ -2261,6 +2261,10 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     if (price.value !== null && span && bareAmountPrice(text.slice(span.start, span.end)))
       questions.push(question(bareAmountQuestion(text.slice(span.start, span.end), price.value, line.description.value)));
   }
+  // Codex round 3 P2-8: a JOB total left out because a hold changed the lines is still asked about, never dropped silently.
+  const keptWhole = wholeJobPrice && fixedLinesMatchTotal(lines, wholeJobPrice.pence) ? wholeJobPrice : undefined;
+  if (wholeJobPrice && !keptWhole) questions.push(...unplacedAmountQuestions(text, lines.map(line => line.unitPricePence),
+    questions.map(item => item.question.value)).map(question));
   return {
     title: titleValue && title
       ? { value: titleValue, provenance: extracted(title.start + title.raw.indexOf(titleValue, 4), titleValue.length) }
@@ -2270,7 +2274,7 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
       : { value: "Work described in your words", provenance: defaulted("No job title was stated") },
     lines,
     // XM-9 desktop review P2-8: the stated JOB total is checked again against the lines left after every hold.
-    ...(wholeJobPrice && fixedLinesMatchTotal(lines, wholeJobPrice.pence) ? { wholeJobPrice } : {}),
+    ...(keptWhole ? { wholeJobPrice: keptWhole } : {}),
     materials: [{ description: { value: "Review materials required", provenance: {
       kind: "inferred", note: "Suggestion for human review only",
     } } }],

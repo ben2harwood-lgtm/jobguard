@@ -39,20 +39,27 @@ const doneBefore = /(?:\bthat\s+(?:was|were|came\s+to)\s*$|\b(?:is|are|was|were|
 // Desktop review P1-3: the other word order, "I've already done the first fix, that's £2,100": the completion is said in
 // the clause before, and the amount's own clause is only "that's", "that was", "it was" or "which cost".
 const doneAhead = /\b(?:i['’]?ve|we['’]?ve|they['’]?ve|i|we|they|he['’]?s|she['’]?s)\s+(?:already|just)\s+(?:done|did|fitted|fixed|finished|sorted|replaced|painted|put\s+in|had)\b[^.!?;,]{0,60},?\s*$/iu;
+// Codex round 3 P1-1: the item said first ("Isolation valve already done, that's £16") or the completion said straight
+// ("Just fixed the tap, £16").
+const doneItemFirst = /(?:^|[,;:])\s*(?:(?:i['’]?ve|we['’]?ve|they['’]?ve|i|we|they)\s+)?(?:[\p{L}'’-]+\s+){0,4}?(?:already|just)\s+(?:been\s+)?(?:done|did|fitted|fixed|finished|sorted|replaced|painted|put\s+in)\b[^.!?;,]{0,60},?\s*$/iu;
 const onlyThatWas = /^\s*(?:that['’]?s|that\s+(?:was|were|came\s+to)|it\s+was|which\s+(?:was|cost))?\s*$/iu;
 // "ten pounds, on the house", "£20 free of charge", "£15, no charge".
-const freeAfter = /^\s*(?:pounds?|quid)?\s*,?\s*(?:on\s+the\s+house|free\s+of\s+charge|for\s+free|no\s+charge)\b/iu;
+// Codex round 3 P1-4: with "that's" or "it's" between ("£12.50, that's free of charge").
+const freeAfter = /^\s*(?:pounds?|quid)?\s*,?\s*(?:(?:that['’]?s|that\s+is|it['’]?s|it\s+is|which\s+is)\s+)?(?:on\s+the\s+house|free\s+of\s+charge|for\s+free|no\s+charge)\b/iu;
 // "double the weekday, which is £90", "twice the normal rate of £45", "time and a half the usual, £60".
 const baseBefore = /\b(?:double|twice|triple|time\s+and\s+a\s+half)\s+(?:of\s+)?(?:the|my|our)\s+(?:weekday|normal|usual|standard|day)(?:\s+(?:rate|price|charge|call[\s-]?out))?\s*,?\s*(?:which\s+is|that['’]?s|of|at|being)?\s*$/iu;
 // Only a number broken by the gap: "three hundred and [inaudible] five pounds", not "consumer unit [inaudible] £850".
-const cutBefore = /\b(?:hundred|thousand|grand|and|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|\d+)\s*\[\s*(?:inaudible|unclear|crosstalk|indistinct)\s*\]\s*$/iu;
+// Codex round 3 P1-3: "two thousand [inaudible] and fifty pounds": a number connector after the gap too.
+const cutBefore = /\b(?:hundred|thousand|grand|and|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|\d+)\s*\[\s*(?:inaudible|unclear|crosstalk|indistinct)\s*\]\s*(?:(?:and|&)\s+)?$/iu;
 // "…, but the flue's included in the boiler price", "and that's included in the kitchen price".
 // Another named price: "…, and the letterplate is included in that" or "…, and the washers are included in the price"
 // keep the price, because it is this price that includes them.
 const includedAfter = /^[^.!?]{0,40}\b(?:but|and|as)\s+(?:the|that|this|it)(?:['’]s|\s+is|\s+are|\s+was)?\b[^.!?]{0,30}\bincluded\s+in\s+(?:the|my|our|your)\s+(?!(?:price|quote|cost|total|job)\b)(?:[\p{L}-]+\s+){1,2}(?:price|quote|cost|total|job)\b/iu;
 // "£260, that's the early bird price …, after that it goes up to three hundred".
 const supersededAfter = /^[^.!?]{0,80}\b(?:early[\s-]?bird|goes\s+up\s+to|going\s+up\s+to|rises\s+to)\b/iu;
-const cues = /\bif\s+(?:they|you|she|he|we)\b|\bthat\s+(?:was|were|came)\b|\bdone\b|\bearlier\b|\balready\b|\byesterday\b|\blast\s+week\b|\bon\s+the\s+house\b|\bfree\b|\bno\s+charge\b|\bdouble\b|\btwice\b|\btriple\b|\bhalf\b|\[|\bincluded\b|\bearly[\s-]?bird\b|\bup\s+to\b|\brises\b/iu;
+// Codex round 3 P1-2: the offer's own price ("If they want a second lock, fit both for £190") is held too.
+const offerOwn = /\b(?:both|the\s+two|the\s+pair|all\s+(?:three|four|of\s+them))\s+for\s*$/iu;
+const cues = /\bjust\s+(?:done|did|fitted|fixed|finished|sorted|replaced|painted|put)\b|\bif\s+(?:they|you|she|he|we)\b|\bthat\s+(?:was|were|came)\b|\bdone\b|\bearlier\b|\balready\b|\byesterday\b|\blast\s+week\b|\bon\s+the\s+house\b|\bfree\b|\bno\s+charge\b|\bdouble\b|\btwice\b|\btriple\b|\bhalf\b|\[|\bincluded\b|\bearly[\s-]?bird\b|\bup\s+to\b|\brises\b/iu;
 
 // A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
 const fitQuestion = (said: string, rest: string) => {
@@ -78,17 +85,20 @@ export function asidePriceHolds(text: string, readAmounts: (value: string) => Am
     const clause = before.slice(before.lastIndexOf(",") + 1);
     const priorClause = before.slice(before.lastIndexOf(",", Math.max(0, before.lastIndexOf(",") - 1)) + 1);
     const after = text.slice(end, Math.min(text.length, end + 250));
-    const sameSentenceAfter = text.slice(end, sentenceEnd);
+    // Codex round 3 P2-5: the words after the amount stop at the next amount.
+    const sameSentenceAfter = text.slice(end, Math.min(sentenceEnd, found[index + 1]?.index ?? text.length));
     let kind: Kind | undefined;
     // Desktop review P1-2: the whole bounded lead-in, never a fixed slice ("two thousand [inaudible] fifty pounds").
     if (cutBefore.test(before)) kind = "cut";
     else if (amount.pence === null) continue;
     else if (freeAfter.test(sameSentenceAfter)) kind = "free";
     else if (doneBefore.test(clause) || (clause.trim() === "" && doneBefore.test(priorClause))
-      || (onlyThatWas.test(clause) && doneAhead.test(before.slice(0, before.length - clause.length)))) kind = "done";
+      || (onlyThatWas.test(clause) && (doneAhead.test(before.slice(0, before.length - clause.length))
+        || doneItemFirst.test(before.slice(0, before.length - clause.length))))) kind = "done";
     else if (baseBefore.test(priorClause)) kind = "base";
     else if (includedAfter.test(sameSentenceAfter)) kind = "included";
     else if (supersededAfter.test(sameSentenceAfter)) kind = "superseded";
+    else if (offerOwn.test(clause) && offerIf.test(before)) kind = "bundle";
     else if (bundleOffer(after, found[index + 1] ? found[index + 1]!.index - end : Infinity)) kind = "bundle";
     if (!kind) continue;
     holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,
