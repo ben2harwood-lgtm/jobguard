@@ -76,6 +76,15 @@ describe("DF-9 same customer proposals", () => {
   it("offers the customer but keeps a different flat separate", () => {
     expect(sameCustomerProposals(view, { ...draft, unit: "Flat 2" })[0]?.sameUnit).toBe(false);
   });
+  it("keeps the place separate when any other typed address field differs, and reuses it when they all match", () => {
+    const floors = { ...view, sites: [{ ...s(S, "ZY1 0AA"), site: { ...s(S, "ZY1 0AA").site, addressLines: ["14 Fictional Street", "Ground Floor"], uprn: "100023336956" } }] };
+    const offer = (extra: Partial<Parameters<typeof sameCustomerProposals>[1]>) => sameCustomerProposals(floors, { ...draft, addressLine: "14 Fictional Street", ...extra })[0]?.sameUnit;
+    expect(offer({ moreLines: ["First Floor"] })).toBe(false);
+    expect(offer({ town: "Otherford" })).toBe(false);
+    expect(offer({ uprn: "100023336957" })).toBe(false);
+    expect(offer({ moreLines: [" ground  floor "], town: "sampleford", uprn: "100023336956" })).toBe(true);
+    expect(offer({ moreLines: [], town: "" })).toBe(true); // nothing typed there yet: the saved place fills it in
+  });
   it("never proposes ids that aren't listed, nor the job's own customer", () => {
     expect(sameCustomerProposals({ ...view, pairs: [{ customerId: A, siteId: "e0000000-0000-4000-8000-000000000009" }] }, draft)).toEqual([]);
     expect(sameCustomerProposals({ ...view, currentIds: { bindingId: T, customerId: A, payingPartyId: A, siteId: S } }, draft)).toEqual([]);

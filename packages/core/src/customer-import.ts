@@ -55,7 +55,9 @@ const headerKey = (cell: string) => cell.toLowerCase().replace(/[^\p{L}\p{N}]+/g
 const clean = (cell: string) => cell.trim().replace(/\s+/gu, " ");
 const fold = (value: string) => value.normalize("NFKC").toUpperCase().trim().replace(/\s+/gu, " ");
 const PHONE = /^\+?[0-9][0-9 ()-]*[0-9]$/u;
-const UNIT_LINE = /^(?:flat|apartment|apt|unit|suite|studio|room|maisonette)\.?\s*(?:no\.?\s*)?[\p{L}\p{N}][\p{L}\p{N}/-]{0,9}$/iu;
+// A line that is only a flat or unit: its name has a number in it, or is one or two letters ("Flat 2", "Flat A1",
+// "Unit B"). "Flat Lane" or "Studio Cottage" is a street or a house name, so it stays an address line.
+const UNIT_LINE = /^(?:flat|apartment|apt|unit|suite|studio|room|maisonette)\.?\s*(?:no\.?\s*)?(?:\p{N}[\p{L}\p{N}/-]{0,9}|\p{L}{1,2}(?:\p{N}[\p{L}\p{N}/-]{0,8})?)$/iu;
 // A flat or unit named inside a street line, numbered or lettered ("Flat 2 12 High St", "Flat A 12 High St"); a street
 // called Flat Lane is not one.
 const UNIT_WORD = /\b(?:flat|apartment|apt|unit|suite|maisonette)\b\.?\s*(?:no\.?\s*)?(?:\p{N}|\p{L}{1,2}(?:\p{N}[\p{L}\p{N}]*)?\b)/iu;
@@ -105,6 +107,9 @@ function readAddress(cells: { unit: string; address: string; address2: string; a
   let postcode = cells.postcode;
   // A postcode at the end of the address is taken off it. With a Postcode column too, the two must be the same
   // postcode; two different ones are left for the builder.
+  // A postcode at the end of the last line with no comma before it ("12 High Street LS1 4AB") is taken off the same way.
+  const trailing = lines.length ? /^(.*\S)\s+(\p{L}{1,2}\p{N}[\p{L}\p{N}]?\s*\p{N}\p{L}{2})$/u.exec(lines.at(-1)!) : null;
+  if (trailing && ukPostcodeV1.safeParse(trailing[2]!).success) lines.splice(-1, 1, trailing[1]!, trailing[2]!);
   if (lines.length && ukPostcodeV1.safeParse(lines.at(-1)!).success) {
     const inAddress = lines.pop()!, plain = (code: string) => code.replace(/\s/gu, "").toUpperCase();
     if (!postcode) postcode = inAddress;

@@ -96,7 +96,7 @@ const matchPostcode = (value: string) => value.normalize("NFKC").toUpperCase().r
  * must say yes before anything is reused. The job's own saved customer is never proposed again.
  */
 export function sameCustomerProposals(view: Pick<PartiesWorkspace, "customers" | "sites" | "pairs" | "currentIds">,
-  draft: { name: string; postcode: string; addressLine: string; unit: string }) {
+  draft: { name: string; postcode: string; addressLine: string; unit: string; moreLines?: readonly string[]; town?: string; uprn?: string }) {
   const name = partyMatchName(draft.name), postcode = matchPostcode(draft.postcode), line = normalized(draft.addressLine);
   if (!name || (!postcode && !line)) return [];
   const out: Array<{ customer: PartiesWorkspace["customers"][number]; site: PartiesWorkspace["sites"][number]; sameUnit: boolean }> = [];
@@ -108,10 +108,15 @@ export function sameCustomerProposals(view: Pick<PartiesWorkspace, "customers" |
     const placeMatches = postcode ? matchPostcode(site.site.postcode) === postcode : normalized(site.site.addressLines[0] ?? "") === line;
     if (!placeMatches) continue;
     seen.add(`${customer.id}|${site.id}`);
-    // The saved place is offered for reuse only for the same flat or unit, and only when the street line the builder
-    // typed (if any) is the saved one: a yes never swaps 14 High Street for the saved 12 High Street.
-    const sameLine = !line || normalized(site.site.addressLines[0] ?? "") === line;
-    out.push({ customer, site, sameUnit: sameLine && normalized(site.site.unit ?? "") === normalized(draft.unit) });
+    // The saved place is offered for reuse only for the same flat or unit, and only when every other address field the
+    // builder typed is the saved one: a yes never swaps 14 High Street for the saved 12 High Street, nor First Floor for
+    // the saved Ground Floor, another town or another property reference.
+    const typed = (value: string | undefined, saved: string | undefined) => !normalized(value ?? "") || normalized(value ?? "") === normalized(saved ?? "");
+    const more = (draft.moreLines ?? []).map(normalized).filter(Boolean).join("\n");
+    const samePlace = typed(draft.addressLine, site.site.addressLines[0])
+      && (!more || more === site.site.addressLines.slice(1).map(normalized).filter(Boolean).join("\n"))
+      && typed(draft.town, site.site.town) && typed(draft.uprn, site.site.uprn);
+    out.push({ customer, site, sameUnit: samePlace && normalized(site.site.unit ?? "") === normalized(draft.unit) });
   }
   return out;
 }

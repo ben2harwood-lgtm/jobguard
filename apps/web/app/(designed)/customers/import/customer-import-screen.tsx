@@ -18,7 +18,8 @@ const listProblems: Record<CustomerListProblem, string> = {
   unclosed_quote: "A quote mark (\") is never closed, so the list could not be read safely. Check the list and paste it again.",
 };
 const refusals: Record<string, string> = {
-  CUSTOMER_IMPORT_SAME_CUSTOMER: "One of these may be a customer you already have. Your list has been read again: say which are new customers.",
+  CUSTOMER_IMPORT_SAME_CUSTOMER: "One of these may be a customer you already have. Nothing was added. Press Show what JobGuard reads again, then say which are new customers.",
+  UNAUTHENTICATED: "You are signed out, so nothing was added. Reload this page to sign in again, then paste the list again.",
   CUSTOMER_IMPORT_SESSION_CHANGED: "You signed in as someone else in another tab. Nothing was added. Reload this page to bring customers into the account you are signed in as now, and paste the list again.",
   CUSTOMER_IMPORT_INVALID: "JobGuard could not accept these customers. Nothing was added. Check the list and try again.",
   FORBIDDEN: "Only the firm’s builder can bring customers in.",
@@ -28,7 +29,20 @@ const refusals: Record<string, string> = {
  * A refusal that ends this page: the page is bound to the session it was loaded under, so after a sign-in as someone
  * else no read or add from it can work again. Its list is dropped and only a reload goes on.
  */
-export const endsPage = (code: string | undefined) => code === "CUSTOMER_IMPORT_SESSION_CHANGED";
+export const endsPage = (code: string | undefined) => code === "CUSTOMER_IMPORT_SESSION_CHANGED" || code === "UNAUTHENTICATED";
+/** The refusal code of a failed answer: a 401 is a sign-out even when its body can't be read. */
+export const refusalCode = (status: number, body: { code?: unknown }) =>
+  status === 401 ? "UNAUTHENTICATED" : typeof body.code === "string" ? body.code : undefined;
+/**
+ * The list as the server read it, or null when the answer can't be read (a cut-off body after a 200): then the pasted
+ * text stays and the builder can try again, instead of the screen breaking.
+ */
+export function readPreviewBody(body: unknown): CustomerListPreview | null {
+  const preview = (body as { preview?: unknown } | null)?.preview as Record<string, unknown> | undefined;
+  if (!preview || typeof preview !== "object") return null;
+  if (preview.ok === true) return Array.isArray(preview.rows) && Array.isArray(preview.ignored) ? preview as unknown as CustomerListPreview : null;
+  return preview.ok === false && typeof preview.problem === "string" && preview.problem in listProblems ? preview as unknown as CustomerListPreview : null;
+}
 /** A failed add: a named refusal added nothing; any other answer may have been kept, so it never says so. */
 export function addProblemText(code: string | undefined): string {
   return refusals[code ?? ""] ?? "JobGuard could not confirm the add. Read the list again: customers already added show as already in your customers, and are never added twice.";
@@ -74,8 +88,10 @@ export function CustomerImport({ pageSession }: { pageSession: string | undefine
       const response = await fetch("/api/v2-backend/customers/import/preview", { method: "POST", cache: "no-store", headers: bound,
         body: JSON.stringify({ version: "customer-import-preview.v1", text, type: type || null }) });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) { refused(body.code); setRead(null); return; }
-      setRead({ preview: body.preview }); setFresh(new Set());
+      if (!response.ok) { refused(refusalCode(response.status, body)); setRead(null); return; }
+      const listRead = readPreviewBody(body);
+      if (!listRead) { setFailed("JobGuard could not read the list just now. Your list is still here: try again."); setRead(null); return; }
+      setRead({ preview: listRead }); setFresh(new Set());
     } catch { setFailed("JobGuard could not read the list just now. Try again."); } finally { setBusy(false); }
   }
   const rows = read?.preview.ok ? read.preview.rows : [];
@@ -92,7 +108,8 @@ export function CustomerImport({ pageSession }: { pageSession: string | undefine
         body: JSON.stringify({ version: "customer-import.v1", importId: crypto.randomUUID(),
           rows: adding.map(row => ({ customer: row.customer, site: row.site, newCustomer: fresh.has(row.line) })) }) });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) { refused(body.code); setRead(null); return; }
+      if (!response.ok) { refused(refusalCode(response.status, body)); setRead(null); return; }
+      if (!Array.isArray(body.added)) { setFailed(addProblemText(undefined)); setRead(null); return; }
       setMessage(`${body.added.length} ${body.added.length === 1 ? "customer" : "customers"} added.${body.alreadyImported ? ` ${body.alreadyImported} already in your customers.` : ""} They are ready to pick on any job.`);
       // Only what was added leaves the screen: rows still open, or not ticked, stay until the builder clears them.
       const rest = afterAdd(list, new Set(adding.map(row => row.line)));

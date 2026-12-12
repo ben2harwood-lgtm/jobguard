@@ -220,6 +220,19 @@ describe("Q151 customer list import", () => {
     expect(offer("").map(match => match.sameUnit)).toEqual([true]);
   });
 
+  it("round 4: a postcode at the end of the street line with no comma is taken off and checked", () => {
+    const rows = ready("Name,Address,Town,Postcode\nJane Smith,12 High Street LS1 4AB,Leeds,LS1 4AB\nJo Smith,12 High Street LS1 4AB,Leeds,LS1 4AD\nJim Smith,12 High Street ls14ab,Leeds,");
+    expect(rows[0]).toMatchObject({ status: "ready", site: { addressLines: ["12 High Street"], postcode: "LS1 4AB" } });
+    expect(rows[1]).toMatchObject({ status: "open", reasons: [expect.stringContaining("two postcodes")] });
+    expect(rows[2]).toMatchObject({ status: "ready", site: { addressLines: ["12 High Street"], postcode: "LS1 4AB" } });
+  });
+  it("round 4: a named house followed by a street called Flat Lane keeps the street as an address line", () => {
+    const rows = ready("Name,Address,Address 2,Town,Postcode\nJane Smith,Rose Cottage,Flat Lane,Leeds,LS1 4AB\nJo Smith,Flat A1,12 High St,Leeds,LS1 4AB\nJim Smith,Studio Cottage,Mill Road,Leeds,LS1 4AB");
+    expect(rows[0]).toMatchObject({ status: "ready", site: { addressLines: ["Rose Cottage", "Flat Lane"] } });
+    expect(rows[0]).not.toHaveProperty("site.unit");
+    expect(rows[1]).toMatchObject({ status: "ready", site: { addressLines: ["12 High St"], unit: "Flat A1" } });
+    expect(rows[2]).toMatchObject({ status: "ready", site: { addressLines: ["Studio Cottage", "Mill Road"] } });
+  });
   it("refuses lists it cannot read safely", () => {
     expect(previewCustomerList("", person)).toEqual({ ok: false, problem: "empty" });
     expect(previewCustomerList("Phone\n123", person)).toEqual({ ok: false, problem: "no_name_column" });
