@@ -13,8 +13,10 @@ concurrency:
 # Every job runs on GitHub-hosted runners: jobguard is public, so hosted minutes are free, and
 # the Mac runners queued and hung (workflow change 4, Ben 29 Nov 2026).
 # The plan job (tools/ci-plan.mjs) picks the heavy jobs: drafts run quick checks only (unless they carry the
-# "full-ci" label, which plans them like ready pull requests), and ready
-# pull requests that change only plain documentation or lane files skip the DB, browser and seed suites.
+# "full-ci" label). Ready code PRs keep core-db on, but need "full-ci" for browser and seed suites.
+# Add the label only after the final head has a CLEAN independent Codex review and is ready to merge;
+# remove it before pushing a repair, until the next CLEAN. The merge thread may also add it.
+# Plain documentation and lane files still skip the DB, browser and seed suites.
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -119,8 +121,8 @@ jobs:
           printf 'plan: %s\nmode: %s\nrun db: %s\n' "${PLAN:-}" "${MODE:-}" "${RUN_DB:-}"
           printf 'core-checks: %s\ncore-db: %s\n' "${CORE_CHECKS:-}" "${CORE_DB:-}"
           case "${MODE:-}" in
-            full|docs) ;;
-            quick) echo "Draft pull request: quick checks only. Full checks run when it is marked ready." >&2; exit 1 ;;
+            full|docs|ready-quick) ;;
+            quick) echo "Draft pull request: quick checks only. Add the full-ci label to run full checks." >&2; exit 1 ;;
             *) exit 1 ;;
           esac
           if [ "${RUN_DB:-}" = "true" ]; then expected_db=success
@@ -203,7 +205,8 @@ jobs:
           printf 'web-shards: %s\n' "${WEB_SHARDS:-}"
           case "${MODE:-}" in
             full|docs) ;;
-            quick) echo "Draft pull request: quick checks only. Full checks run when it is marked ready." >&2; exit 1 ;;
+            ready-quick) echo "Heavy suites not run: add the full-ci label when the PR is ready to merge" >&2; exit 1 ;;
+            quick) echo "Draft pull request: quick checks only. Add the full-ci label to run full checks." >&2; exit 1 ;;
             *) exit 1 ;;
           esac
           if [ "${RUN_WEB:-}" = "true" ]; then expected_web=success
@@ -217,7 +220,7 @@ jobs:
   v2-seed:
     # V2's database seed suite, against V2's own embedded PostgreSQL on loopback.
     # It runs for every pull request on V2 code (into v2/main, piece and train branches, stacked
-    # ones included) and pushes to v2/main, unless the plan found a draft or a documentation-only change.
+    # ones included) carrying full-ci and pushes to v2/main, unless the plan found a documentation-only change.
     # main's own ci.yml has no such job, so main is unaffected.
     # Keep the scope part identical to V2_SEED_REQUIRED in the checks gate.
     needs: [plan]
@@ -299,7 +302,8 @@ jobs:
           printf 'plan: %s\nmode: %s\nrun seed: %s\n' "${PLAN:-}" "${MODE:-}" "${RUN_SEED:-}"
           case "${MODE:-}" in
             full|docs) ;;
-            quick) echo "Draft pull request: quick checks only. Full checks run when it is marked ready." >&2; exit 1 ;;
+            ready-quick) echo "Heavy suites not run: add the full-ci label when the PR is ready to merge" >&2; exit 1 ;;
+            quick) echo "Draft pull request: quick checks only. Add the full-ci label to run full checks." >&2; exit 1 ;;
             *) exit 1 ;;
           esac
           # V2 runs must pass the seed suite unless the plan found a documentation-only change;
