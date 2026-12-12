@@ -2320,8 +2320,16 @@ const addOnSaid = /\b(?:plus|extra|on\s+top|separate(?:ly)?|additional|excluded|
 // line's own price ("£300 for labour and materials", "twenty five quid parts and labour", "labour and materials £300") and nothing but closing words follow it;
 // "I still need to price parts and materials" or "…, add fifteen for hinges" keeps the builder asked.
 const inclusiveTail = /^[\s,.;:!?]*(?:(?:all\s+in|(?:are\s+|is\s+)?included|inclusive|together|both|for\s+the\s+(?:lot|job))\b[\s,.;:!?]*)?$/iu;
+// #1401 desktop review round 7 P1-1 and P1-2 (conservative): and only when nothing else in the window names a part or a
+// figure ("labour still to price, £300 for parts and materials", "add fifteen for hinges, £300 for parts and labour").
+// A house number in an address ("at 9 Notreal Road") is not a figure.
+const otherPartOrFigure = /\b(?:labou?r|materials?|parts)\b|\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|tenner|fiver|quid|pounds?)\b/iu;
+const addressNumber = /\b\d+[a-z]?\s+(?:\p{Lu}[\p{L}'’-]*\s+){1,3}(?:Road|Rd|Street|St|Avenue|Ave|Lane|Ln|Close|Drive|Dr|Way|Crescent|Place|Court|Gardens|Grove|Terrace|Mews|Row|Hill|Park|View|Walk|Square)\b/gu;
 const tiedToPrice = (window: string, own: { start: number; end: number }) => [...window.matchAll(partsTogether)].some(match => {
   const end = match.index + match[0].length;
+  const others = (window.slice(0, Math.min(own.start, match.index)) + " " + window.slice(Math.max(own.end, end))
+    + " " + window.slice(Math.min(own.end, end), Math.max(own.start, match.index))).replace(addressNumber, " ");
+  if (otherPartOrFigure.test(others)) return false;
   return (/^\s*(?:pounds?|quid)?\s*(?:(?:for|covers?|covering|including|incl?\.?)\s+(?:the\s+|all\s+the\s+|both\s+)?)?$/iu.test(window.slice(own.end, Math.max(own.end, match.index))) && match.index >= own.end
     || end <= own.start && /^\s*(?:(?:is|are|comes?\s+to|together|all\s+in)\s*)*[,:\u2013\u2014-]?\s*$/iu.test(window.slice(end, own.start)))
     && inclusiveTail.test(window.slice(Math.max(end, own.end)));

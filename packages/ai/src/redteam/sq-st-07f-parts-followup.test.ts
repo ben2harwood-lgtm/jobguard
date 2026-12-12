@@ -127,6 +127,9 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
     // #1401 desktop review round 6 P1-1 (conservative: inclusive wording counts only when tied straight to the price).
     "Fit the door, labour £300, I still need to price parts and materials.",
     "Fit the door, £300 for parts and labour, add fifteen for hinges.",
+    // #1401 desktop review round 7 P1-1 and P1-2: another part or figure anywhere in the window keeps it asked.
+    "Fit the door, labour still to price, £300 for parts and materials.",
+    "Fit the door, add fifteen for hinges, £300 for parts and labour.",
   ])("a part still to price keeps the door open: %s", async text => {
     const got = await read(text);
     expect(got.rows).toHaveLength(1);
