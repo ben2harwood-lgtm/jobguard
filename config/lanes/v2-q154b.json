@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q154b": {
+      "branches": [
+        "claude/project-thread-dhtmmg-q154b"
+      ],
+      "note": "Q154B (RED, #1394 desktop Codex P2): a closed V2 job takes no new Final Check answer or catch. Migration 2272 (V2-gated) redefines 2270's record_final_check_disposition and 0749's confirm_final_check_catch with one line, app.ch4_require_open after the stored-replay return, so a true replay still returns its saved result. Seed tests over the authenticated close-out route: answer and catch while open with replays, then close: replays return, new answers refused with JOB_WORK_CLOSED, nothing written. The two-item fixture's copied proof now names its own classification.",
+      "allow": [
+        "packages/db/migrations/2272_v2_final_check_closed_job.sql",
+        "packages/db/migration-notes/2272_v2_final_check_closed_job.md",
+        "packages/db/test/migration-proofs/2272_v2_final_check_closed_job.proof.json",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
