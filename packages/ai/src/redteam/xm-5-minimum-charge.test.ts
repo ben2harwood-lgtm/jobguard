@@ -16,10 +16,12 @@ const readers = (text: string) => {
       whole: reader.wholeJobPrice?.pence ?? null, questions: reader.questions.map(question => question.text) },
   ];
 };
-const xm5Ask = /minimum charge, not the price|insurance excess|sounds like a deposit/u;
+// #1365 desktop review round 4 P2-7: only XM-5's own explanation counts, never a question that quotes the words.
+const xm5Ask = /sounds like (?:your minimum charge|an insurance excess or the part the insurer doesn['’]t pay|a deposit), not the price/u;
 const ownAsk: Record<string, readonly string[]> = {
   "a minimum charge": ["capture"], "a minimum charge said first": ["capture"], "the excess, that's": ["capture"],
   "above the first": ["reader"], "an excess with pence": ["capture"], "an excess said as a bare room total": ["reader"],
+  "an insurance excess label after the amount": ["capture"], "an insurance excess that applies": ["capture"], "a minimum said after the amount": ["capture"],
 };
 const opened: Record<string, readonly string[]> = {
   "Replace the washing machine hose, thirty eight pounds fitted.": ["reader"],
@@ -54,6 +56,12 @@ describe("XM-5 a minimum charge, excess or deposit is never the work's price", (
     ["an insurance excess label after the amount", "Repair the ceiling, £250 insurance excess. Fit the door £300.", 25000, "£250"],
     ["an excess taken off with pence", "Repair the ceiling £1,200, take off £100.00 for the excess.", 120000, "£1,200"],
     ["an excess said as a bare room total", "Paint the bathroom walls. Insurance excess is 250 in total for the bathroom.", 25000, "250"],
+    // Desktop review #1365 round 4 P1-1 to P1-3 and P1-5.
+    ["the minimum restated as that amount", "Fix the tap, my minimum charge is £60. That amount is just the minimum.", 6000, "£60"],
+    ["an insurance excess that applies", "Repair the ceiling, £250 insurance excess applies. Fit the door £300.", 25000, "£250"],
+    ["an insurance excess of", "Repair the ceiling with an insurance excess of £250. Fit the door £300.", 25000, "£250"],
+    ["a minimum said after the amount", "Fix the tap, £60 is my minimum charge. Fit the door £300.", 6000, "£60"],
+    ["a minimum with no space after the full stop", "Fix the tap, my minimum charge is £60.Fit the door £300.", 6000, "£60"],
   ] as const)("%s", (_name, text, held, said) => {
     for (const read of readers(text)) {
       expect(read.prices, read.name).not.toContain(held);
@@ -103,6 +111,16 @@ describe("XM-5 a minimum charge, excess or deposit is never the work's price", (
     expect(reader!.prices).toEqual([null, 6000]);
     expect(reader!.questions.some(question => question.startsWith("Confirm price: Remove the spoil, £80"))).toBe(true);
     expect(asksAny(text)).toBe(false);
+  });
+
+  // Desktop review round 4: the door's own price is kept beside each held amount above.
+  it.each([
+    "Repair the ceiling, £250 insurance excess applies. Fit the door £300.",
+    "Repair the ceiling with an insurance excess of £250. Fit the door £300.",
+    "Fix the tap, £60 is my minimum charge. Fit the door £300.",
+    "Fix the tap, my minimum charge is £60.Fit the door £300.",
+  ])("only the other work's price survives: %s", text => {
+    for (const read of readers(text)) expect(read.prices.filter(price => price !== null), read.name).toEqual([30000]);
   });
 
   // Desktop review round 3 P2-7: an excess said for a room never knocks out the room's own total.

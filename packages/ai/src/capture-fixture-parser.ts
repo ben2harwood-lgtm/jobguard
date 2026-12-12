@@ -6,7 +6,7 @@ import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-pric
 import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
 import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
 import { applyOptionPriceHolds, optionPriceHolds } from "./option-price-holds.js";
-import { applyMinimumChargeHolds, minimumChargeHolds } from "./minimum-charge-holds.js";
+import { applyMinimumChargeHolds, minimumChargeHolds, readingPlaced } from "./minimum-charge-holds.js";
 import { conversationalOpenWork } from "./conversation-open-work.js";
 
 export const CAPTURE_FIXTURE_PARSER_VERSION = "structured-capture-fixture/3" as const;
@@ -2210,7 +2210,7 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
   lines = optionHeld.lines;
   questions.push(...optionHeld.questions.map(value => question(value)));
   // XM-5: a minimum charge, an insurance excess or a deposit is never the price of the work.
-  const minimumHeld = applyMinimumChargeHolds(minimumChargeHolds(text, amounts), lines,
+  const minimumHeld = applyMinimumChargeHolds(minimumChargeHolds(text, readingPlaced(amounts, lines.map(line => line.unitPricePence))), lines,
     line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("A minimum charge, excess or deposit; confirm the price") } }));
   lines = minimumHeld.lines;
   questions.push(...minimumHeld.questions.map(value => question(value)));

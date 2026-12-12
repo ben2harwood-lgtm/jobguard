@@ -20,7 +20,8 @@ const reason: Record<Kind, string> = {
 const minimumBefore = /\b(?:minimum|min(?=['’]s|\s*:|\s+(?:is|was|of|charge|call[\s-]?out|fee)\b))(?:\s+(?:call[\s-]?out|charge|fee|price|job)){0,2}(?:['’]s|\s*[:\u2013\u2014-]|\s+(?:is|was|of|would\s+be|will\s+be|being))?(?:\s+(?:just|only|about|around))?\s*$/iu;
 // "their excess is", "your excess's", "the excess, that's", "excess which is" hold on their own; a plain "the excess" is also
 // plain English ("Trim the excess £45"), so it needs insurance words in the sentence.
-const excessBefore = /\b(?:(?:their|your|his|her|my|our)\s+excess(?:['’]s|\s+(?:is|was|of|being))?|excess\s*,?\s*(?:that['’]?s|which\s+is))\s*(?:just|only|about|around)?\s*$/iu;
+// #1365 desktop review round 4 P1-2: a qualified label anywhere before the amount ("with an insurance excess of £250").
+const excessBefore = /\b(?:(?:their|your|his|her|my|our|insurance|policy|claim)\s+excess(?:['’]s|\s+(?:is|was|of|being))?|excess\s*,?\s*(?:that['’]?s|which\s+is))\s*(?:just|only|about|around)?\s*$/iu;
 const plainExcessBefore = /\b(?:the|an?)\s+excess(?:['’]s|\s+(?:is|was|of|being))?\s*(?:just|only|about|around)?\s*$/iu;
 // A clause that is only the excess: "Excess £250.", "Insurance excess: £250", "Policy excess of £250".
 const bareExcess = /^\s*(?:(?:the|their|your|his|her|an?)\s+)?(?:(?:insurance|policy|claim)\s+)?excess(?:['’]s|\s*:|\s+(?:is|was|of|being))?\s*(?:just|only|about|around)?\s*$/iu;
@@ -28,8 +29,9 @@ const firstBefore = /\b(?:above|over|after|beyond|bar|except(?:\s+for)?|apart\s+
 const depositBefore = /\bdeposit(?:['’]s|\s+(?:is|was|of|will\s+be|would\s+be))?(?:\s+(?:just|only|about|around))?\s*$/iu;
 // After the amount: "sixty pound minimum", "£300 excess", "a ten pound deposit", "£100 up front".
 // #1365 desktop review round 3 P2-6: "the excess soil" is spare material, not an insurance excess.
-const material = String.raw`(?!\s+(?!(?:is|was|of|and|on|for|to|that|which|then|so|but|payment|fee|charge|amount|figure|they|he|she|we|i|you|it|as|already|first)\b)[\p{L}])`;
-const minimumAfter = /^\s*(?:pounds?|quid|squid)?\s*(?:minimum|min)\b/iu;
+const material = String.raw`(?!\s+(?!(?:is|was|applies|apply|of|and|on|for|to|that|which|then|so|but|payment|fee|charge|amount|figure|they|he|she|we|i|you|it|as|already|first)\b)[\p{L}])`;
+// #1365 desktop review round 4 P1-3: "£60 is my minimum charge" links the amount to the minimum too.
+const minimumAfter = /^\s*(?:pounds?|quid|squid)?\s*(?:(?:is|was|['’]s)\s+(?:just\s+|only\s+)?(?:my|our|the|your|their)\s+)?(?:minimum|min)\b/iu;
 // #1365 desktop review round 3 P1-3: a qualified label after the amount ("£250 insurance excess") too.
 const excessAfter = new RegExp(String.raw`^\s*(?:pounds?|quid)?\s*(?:(?:insurance|policy|claim)\s+)?(?:excess\b|(?:for|towards?|on)\s+the\s+(?:(?:insurance|policy)\s+)?excess\b)${material}`, "iu");
 const depositAfter = /^\s*(?:pounds?|quid)?\s*(?:deposit\b|up[\s-]?front\b|in\s+advance\b)/iu;
@@ -45,7 +47,8 @@ const excessDeductedAfter = new RegExp(String.raw`^\s*(?:pounds?|quid)?\s*,?\s*(
 // #1365 desktop review round 3 P1-1: the work must be what is said to be the minimum; "That is just the minimum", "that'll
 // only be the minimum" or "it's the minimum" restate the minimum and never settle the price.
 const minimumIsPrice = /\b([\p{L}]+)(?:\s+(?:will|is)|['’](?:ll|s))\s+(?:just\s+|only\s+)?(?:be\s+)?(?:the|my|our)\s+minimum\b(?!\s+(?:charge|call[\s-]?out|fee)\s+(?:is|of))|\b(?:bill|charge|invoice)\s+(?:you\s+|them\s+|her\s+|him\s+)?(?:just\s+)?(?:the|my|our)\s+minimum\b/giu;
-const restated = /^(?:that|this|it|which|what|there|thats|its|whats|minimum|charge|fee|call[\s-]?out|price)$/iu;
+// #1365 desktop review round 4 P1-1: "That amount is just the minimum" restates it too.
+const restated = /^(?:that|this|it|which|what|there|thats|its|whats|minimum|charge|fee|call[\s-]?out|price|amount|figure|sum|total|cost|rate|one)$/iu;
 const saysMinimumIsPrice = (said: string) => [...said.matchAll(minimumIsPrice)].some(match => !match[1] || !restated.test(match[1]));
 const priceSaid = /\bthat['’]?s\s+(?:the|my|your|our)\s+price\b/iu;
 const insurer = /\b(?:insurer|insurers|insurance|insured|claim|policy|loss\s+adjuster|tenant\s+pays|landlord\s+pays)\b/iu;

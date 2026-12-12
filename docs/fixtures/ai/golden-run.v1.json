@@ -8,7 +8,7 @@
   "implementationSha256": {
     "packages/core/src/capture.ts": "086599190b6f914a03a161a3690528cea8c27a61724ad9d1b5cdb82a7d97f1a5",
     "packages/ai/src/capture.ts": "619bc4c6c0f3fcfd960c38a2de655a7c3775fbc38f0788d96027534857627bf3",
-    "packages/ai/src/capture-fixture-parser.ts": "3fd836fdb46a9e60a9677fc3107c3f6e0c08aab922fe842d920d21d184eb20c3",
+    "packages/ai/src/capture-fixture-parser.ts": "b06d195ba12f6674302cf8357f56822d45dfa9b29c5fed78d869a3863f500d99",
     "packages/ai/src/room-words.ts": "dc9b3f98bdc90738001472cb2104d763ac564a030f40016752982327031f8c10",
     "packages/ai/src/named-price-recap.ts": "b57f6aa7822f948759eb432735aa02c33b7666b3e8412c311633266fdfefc925",
     "packages/ai/src/conversation-open-work.ts": "a68419bdb97362d36276c0ca290008dfd84dae4b7ebf63126e11c676a0e1e21f",
@@ -17,7 +17,7 @@
     "packages/ai/src/supplier-price-holds.ts": "bbeb190a6202cad79872ae19caed0a3649b67bc083a627ee89fb374a4e2f310e",
     "packages/ai/src/relative-price-rows.ts": "a7d26a8eb153410a4706d2f65e848f937fb32fe450406cf39fb8dbefc5be437e",
     "packages/ai/src/option-price-holds.ts": "6550daae522789feb499a7f5aeafcf2e64a53733f1836165922c2c3712531e69",
-    "packages/ai/src/minimum-charge-holds.ts": "faf9f8745c97d48cf481ba7d090ca01ee88ab089f480e9693aeb552fc79434fb",
+    "packages/ai/src/minimum-charge-holds.ts": "18011d2967349bb98e9ad3f938d53d392547c0c0c9ce8bb9b8dd0cc5cb4d0426",
     "packages/ai/src/fixture-provider.ts": "c4b11ef40797f2dfd3ced96cad708e1f450e42e055f3af1d7a1fcb5565573d1d",
     "packages/ai/src/gateway.ts": "f123bc0a187e12f2ed7b512c36aba40fe6d0bb69a1d1af3487552b44edcd7c66",
     "packages/ai/src/types.ts": "5ec490f7e93cecadb3c6e672beb9eebf23e53f2acaf99bfde83e5f585b4b0911",
