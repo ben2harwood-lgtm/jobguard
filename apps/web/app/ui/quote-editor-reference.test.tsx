@@ -69,6 +69,8 @@ it("uses the saved simulated-delivery notice",async()=>{
  render();await settle();await button(render(),"Preview this quote").props.onClick();
  await button(render(),"Simulate sending this quote").props.onClick();await settle();
  expect(all(render(),n=>n.props.role==="status").map(text).join(" ")).toContain("Simulated delivery — nothing real was sent");
+ // H1 CL-05: Withdraw is a local V2 rehearsal control only; main's screen keeps no such button.
+ expect(button(render(),"Withdraw customer link")).toBeUndefined();
 });
 
 const acceptance = () => ({documentId:"old-document",documentVersion:1,netPence:10000,totalPence:12000,acceptedAt:"2026-11-09",actor:"Builder",method:"email",sourceEvidence:"Fictional"});
