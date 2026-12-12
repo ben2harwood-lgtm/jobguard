@@ -1,7 +1,7 @@
 import { PracticeAccess } from "../practice-access.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
-import { CAPTURE_PROMPT_VERSION, CAPTURE_SCHEMA_VERSION, captureRequestV1, unconfirmedBareRows } from "@jobguard/core";
+import { CAPTURE_PROMPT_VERSION, CAPTURE_SCHEMA_VERSION, bareAmountAsk, captureRequestV1, unconfirmedBareRows } from "@jobguard/core";
 import { extractCaptureFixture,PINNED_CAPTURE_MODEL,readSpokenJob,understoodLabels } from "@jobguard/ai";
 import { AiSpendLedger,CaptureRepository,CommandError,ConfirmProposalReview,DiscardDraftJob,DEMO_MEMBERSHIP_ID,DEMO_TENANT_ID,ProposalReviewRepository,UserCommandDispatcher,reviewContentHash} from "@jobguard/db";
 import { crossCheckCapture } from "./cross-check-live.js";
@@ -59,6 +59,8 @@ export class CaptureApplication{ private readonly access: PracticeAccess;
   }
  }
  private async refuseUnconfirmedBareAmounts(context:Parameters<CaptureRepository["readByJob"]>[0],jobId:string,review:{lines:Parameters<typeof unconfirmedBareRows>[0];questions:Parameters<typeof unconfirmedBareRows>[1]}){
+  /* Only a review with a bare-amount question needs the captured rows (no extra read on other confirms). */
+  if(!review.questions.some(question=>bareAmountAsk(question.question)))return;
   const captured=await this.captureRepo.readByJob(context,jobId);if(!captured)throw new CaptureApplicationError("NOT_FOUND");
   const proposed=captured.lines.map((x:any)=>({scopeItemId:x.scope_item_id as string,description:String(x.proposed_data?.description?.value??""),unitPricePence:(x.proposed_data?.unitPricePence?.value??null) as number|null}));
   if(unconfirmedBareRows(review.lines,review.questions,proposed).length)throw new CaptureApplicationError("REVIEW_INCOMPLETE");
