@@ -147,7 +147,7 @@ describe("ENT-3a service and Nest boundary", () => {
   const callers = files.filter(file => /\.raiseExtra\s*\(/u.test(readFileSync(file, "utf8"))).map(file => relative(root, file)); expect(callers).toEqual(["packages/db/src/site-extra-repository.ts"]);
   const source = readFileSync(resolve(root, callers[0]!), "utf8"); expect(source.match(/LogSiteExtra/gu)).toHaveLength(1); expect(source).not.toMatch(/\b(?:INSERT|UPDATE|DELETE)\b/u); expect(source).toMatch(/await siteExtraAuthoritySeam\(db, fact\)/u);
   expect(source).not.toMatch(/(?:logSiteExtra|siteExtraAuthoritySeam)\([^)]*commandType/u);
- });
+ }, 60_000);
 });
 
 // Repair round 2: direct controller tests need no socket or PostgreSQL.

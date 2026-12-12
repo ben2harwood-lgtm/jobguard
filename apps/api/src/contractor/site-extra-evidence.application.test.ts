@@ -104,7 +104,7 @@ describe("ENT-3d source rules", () => {
   expect(source.match(/LogSiteExtra/gu)).toHaveLength(1); expect(source).not.toMatch(/\b(?:INSERT|UPDATE|DELETE)\b/u); expect(source).toMatch(/await siteExtraAuthoritySeam\(db, fact\)/u);
   expect(source).not.toMatch(/(?:logSiteExtra|siteExtraAuthoritySeam)\([^)]*commandType/u);
   const callers = files.filter(file => /\.raiseExtra\s*\(/u.test(readFileSync(file, "utf8"))).map(file => relative(root, file)); expect(callers).toEqual(["packages/db/src/site-extra-repository.ts"]);
- });
+ }, 60_000);
  it("[E6] none of the source files in the lane contains the text commandType: with a quote", () => {
   const lane = ["packages/core/src/site-extra-evidence.ts", "packages/core/src/site-extra.ts", "packages/db/src/site-extra-repository.ts", "apps/api/src/contractor/site-extra.application.ts", "apps/api/src/contractor/site-extra.controller.ts", "apps/web/app/api/contractor/jobs/[id]/site-extras/route.ts"];
   for (const file of lane) expect(readFileSync(resolve(root, file), "utf8"), file).not.toContain('commandType: "');

@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-source-scan-timeouts": {
+      "branches": [
+        "claude/v2-source-scan-timeouts-1797120000"
+      ],
+      "note": "Test-only: whole-source scan tests (they read every apps/packages source file) get an explicit 60 s timeout instead of vitest default 5 s, which loaded CI runners outran (auth.test.ts:199, watchdog-registry CH-2). Takes over draft #1296. No assertion or product change.",
+      "allow": [
+        "apps/api/src/auth/auth.test.ts",
+        "apps/api/src/auth/context-boundary.test.ts",
+        "apps/api/src/auth/customer-quote.test.ts",
+        "apps/api/src/auth/identity.test.ts",
+        "apps/api/src/auth/sso/oidc.application.test.ts",
+        "apps/api/src/contractor/site-extra-evidence.application.test.ts",
+        "apps/api/src/contractor/site-extra.application.test.ts",
+        "apps/api/src/prevention-check.application.test.ts",
+        "apps/api/src/shadow-detection.worker.test.ts",
+        "apps/api/src/watchdog-registry.test.ts",
+        "packages/db/src/audit-checkpoint-handoff.test.ts",
+        "packages/db/src/subscription-webhook-verifier.test.ts",
+        "config/lanes/v2-source-scan-timeouts.json"
+      ]
+    }
+  }
+}

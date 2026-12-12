@@ -307,7 +307,7 @@ function assertOperatorUnreachable(files: ReadonlyMap<string, string>): void {
 it("[C-OPS-1] all transitive request workspace sources and package entry targets cannot reach the operator", () => {
   const files = new Map([...sources(join(root, "apps")), ...sources(join(root, "packages"))].map(path => [relative(root, path), readFileSync(path, "utf8")]));
   assertOperatorUnreachable(files);
-});
+}, 60_000);
 function reachabilityFixture(): Map<string, string> {
   return new Map([
     ["apps/api/package.json", JSON.stringify({ name: "@jobguard/api", dependencies: { "@jobguard/bridge": "workspace:*" } })],

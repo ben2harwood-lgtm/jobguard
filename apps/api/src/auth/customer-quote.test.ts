@@ -99,4 +99,4 @@ it("#1132 review: the customer handler is the only code that calls the customer 
   expect(readFileSync(join(root, "tools/v2/test/main-routines.mjs"), "utf8")).not.toMatch(/\.query\(|SELECT\s+identity\.customer_portal_quote/u);
   expect(callers).toEqual(["apps/api/src/auth/customer-quote.ts", "tools/v2/test/main-routines.mjs"]);
   expect(readFileSync(join(root, "apps/api/src/auth/customer-quote.ts"), "utf8")).toMatch(/return customerView\(\(await this\.identity\.provider\.repository\.pool\.query/u);
-});
+}, 60_000);

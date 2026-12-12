@@ -266,7 +266,7 @@ describe("CH-2 command coverage and lock order", () => {
     const classified = Object.keys(jobMutationRegistry).filter(key => key.startsWith("/api/") && !key.includes("#") || /^(?:PUT|PATCH|DELETE) \/api\//u.test(key));
     expect(found.filter(key => classified.includes(key))).toEqual(classified.sort());
     expect(Object.hasOwn(jobMutationRegistry, "/api/jobs/[id]/unclassified-site-message")).toBe(false);
-  });
+  }, 60_000);
   it("discovers every mutation verb and export form, so an unclassified PATCH, PUT or DELETE fails", () => {
     const run = (source: string, extra: Record<string, string> = {}) => routeVerbs("/x/app/api/jobs/[id]/route.ts", file => file === "/x/app/api/jobs/[id]/route.ts" ? source : extra[file]).sort();
     expect(run("export async function PATCH() {}")).toEqual(["PATCH"]);
@@ -367,7 +367,7 @@ describe("CH-2 command coverage and lock order", () => {
     expect(found.length).toBeGreaterThan(25);
     assertClassified(found, jobMutationRegistry);
     expect(found.sort()).toEqual([...new Set(Object.keys(jobMutationRegistry).filter(key => key.startsWith("nest:")).map(key => key.replace(/#[^#]+$/u, "")))].sort());
-  });
+  }, 60_000);
   it("new public mutations in watchdog modules cannot omit classification and the guard", async () => {
     for(const file of new Set(watchdogCommandGuards.map(entry=>entry.file))) {
       const source=await readFile(new URL(`packages/db/src/${file}`,root),"utf8");

@@ -151,6 +151,6 @@ describe("M0-6L route, cookie and server composition boundaries",()=>{
     if(!(root.pathname.endsWith("/apps/api/src/")&&file==="auth/authjs-adapter.ts"))expect(source,file).not.toMatch(/(?:from|import|require)\s*(?:\(\s*)?["'](?:next-auth|@auth\/)/u);
    }
   }
- });
+ }, 60_000);
 
 });

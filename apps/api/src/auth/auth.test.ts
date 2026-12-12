@@ -241,7 +241,7 @@ describe("principal to tenant bridge", () => {
       "packages/db/src/enterprise-access-repository.ts",
       "packages/db/src/retention-record-repository.ts",
     ]);
-  });
+  }, 60_000);
 });
 
 describe("deny-by-default permission matrix", () => {

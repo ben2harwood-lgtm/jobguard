@@ -798,7 +798,7 @@ describe("M0-6L sole-constructor boundary across all application source", () => 
       }
       expect(boundaryViolations([{ path: "packages/db/src/another-sessionless-port.ts", text: file.text }])).not.toEqual([]);
     }
-  });
+  }, 60_000);
 
   it("accepts the retained synthetic shape and rejects every other constructor, alias, cast or effective-tenant assignment", () => {
     const rogue = (path: string, text: string) => boundaryViolations([{ path, text }]);
@@ -919,7 +919,7 @@ export const context = () => verifiedTenantContextFromMembership(membership as P
     } finally {
       await rm(fixture, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 });
 
 describe("M0-6L round 5: copied contexts retain their boundary taint", () => {
@@ -1265,7 +1265,7 @@ export const DEMO_MEMBERSHIP_ID = "d1500000-0000-4000-8000-000000000003";`;
     expect(files.map(f => f.path)).toEqual(expect.arrayContaining(["apps/web/playwright.config.ts", "apps/web/vitest.config.ts"]));
     expect(rogueAt("apps/web/middleware.ts", `${IMPORT_FIXTURES}\n${CALL_FIXTURES}`)).toEqual(mentions("outside the synthetic composition roots"));
     expect(fixtureConstantNames(seed.text)).toEqual(expect.arrayContaining(["DEMO_TENANT_ID", "DEMO_EMPTY_TENANT_ID", "DEMO_MEMBERSHIP_ID", "DEMO_EMPTY_MEMBERSHIP_ID", "DEMO_IDENTITY_USER_ID"]));
-  });
+  }, 60_000);
 });
 
 

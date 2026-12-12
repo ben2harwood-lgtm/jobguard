@@ -49,7 +49,7 @@ describe("DW4 prevention severance architecture", () => {
       const source = readFileSync(file, "utf8");
       expect(source, file).not.toMatch(/(?:from\s*["'][^"']*prevention|import\s*\(["'][^"']*prevention|\b(?:Prevention[A-Z]\w*|prevention[A-Z]\w*|evaluatePrevention\w*|PREVENTION_[A-Z_]+))/u);
     }
-  });
+  }, 60_000);
 });
 
 describe("MON-7 schedule boundary", () => {
