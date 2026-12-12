@@ -19,6 +19,15 @@ const reader = (text: string) => {
 const supplierAsk = /supplier's price|aren't charging for/u;
 
 describe("XM-6 follow-up: supplier and uncharged amounts", () => {
+  // #1398 desktop round 2 P1-3: an unrelated bare figure never releases the option prices in either reader.
+  it("a bare figure beside the options keeps them held", () => {
+    const text = "Either gas hob or induction, they'll pick. Fit the gas hob for £110, fit the induction hob for £175 and fit the hood for 95.";
+    for (const read of [capture(text), reader(text)]) {
+      expect(read.prices.slice(0, 2)).toEqual([null, null]);
+      expect(read.questions.filter(question => /one of the options/u.test(question))).toHaveLength(2);
+    }
+  });
+
   it.each([
     ["uncharged material across a comma, no supplier named", "Paint the walls for £200. Caulk is £8, I won't charge for it.", 800, [20000]],
     ["their price with no supplier named", "Fit the basin for £90. Tap is £40, that's their price not mine.", 4000, [9000]],
@@ -27,12 +36,16 @@ describe("XM-6 follow-up: supplier and uncharged amounts", () => {
     ["the cost of a supplier's item being fitted", "Fit the basin for £90. Fit the Wickes tap which costs £60.", 6000, [9000]],
     ["uncharged material with pence", "Paint the walls for £200. Caulk is £8.50, I won't charge for it.", 850, [20000]],
     ["their price on the next line", "Fit the basin for £90\nTap is £40, that's their price not mine.", 4000, [9000]],
+    // #1398 desktop round 2 P1-1, P1-2.
+    ["a waiver naming the priced material", "Paint the walls for £200. Caulk is £8 but I won't charge for the caulk.", 800, [20000]],
+    ["the builder's cost of a supplier's item", "Fit the basin for £90. Fit the Wickes tap at a cost to me of £60.", 6000, [9000]],
+    ["the builder's cost with 'costing me'", "Fit the basin for £90. Fit the Wickes tap costing me £60.", 6000, [9000]],
   ] as const)("%s", (_name, text, held, kept) => {
     for (const read of [capture(text), reader(text)]) {
       expect(read.prices).not.toContain(held);
       expect(read.prices.filter(price => price !== null)).toEqual(kept);
       // Reader A may already leave a supplier's own row open with its "Confirm price" question; either way it asks.
-      expect(read.questions.some(question => supplierAsk.test(question) || question.startsWith("Confirm price: Wickes"))).toBe(true);
+      expect(read.questions.some(question => supplierAsk.test(question) || question.startsWith("Confirm price: Wickes") || question.startsWith("Confirm price: Caulk is £8 but"))).toBe(true);
     }
   });
 
@@ -52,7 +65,8 @@ describe("XM-6 follow-up: supplier and uncharged amounts", () => {
     ["a supplier's whole-job total", "Strip out the units and fit the sink. Wickes want £800 for the whole job.", supplierAsk],
     ["a whole-job total on an unsettled rate", "Strip out the units and fit the sink. £800 for the whole job. Weekend rate is double and they've said Saturday.", /£800 is not kept/u],
     ["a room total on an unsettled rate", "Kitchen. Strip out the units. Fit the sink. £800 in total for the kitchen. Weekend rate is double and they've said Saturday.", /£800 is not kept/u],
-    ["an unchosen option's whole-job total", "Strip out the units and fit the sink. Either £800 for the whole job with oak doors or £950 with the gloss, she'll choose.", /£800/u],
+    // Round 2 P3-9: the option's own question (Reader B already opens it on v2/main with its "not read exactly" question).
+    ["an unchosen option's whole-job total", "Strip out the units and fit the sink. Either £800 for the whole job with oak doors or £950 with the gloss, she'll choose.", /one of the options|£800 for the whole job with oak doors or £950 with the gloss, she'll choose”\. Check that price/u],
   ] as const)("a held total is never kept: %s", (_name, text, ask) => {
     for (const read of [capture(text), reader(text)]) {
       expect(read.prices.filter(price => price !== null)).toEqual([]);
@@ -92,8 +106,13 @@ describe("XM-6 follow-up: supplier and uncharged amounts", () => {
     ["a supplier named in the work", "Supply and fit the Howdens kitchen, one thousand nine hundred and fifty pounds.", [195000]],
     // #1398 desktop review P2-4: waiving a different charge leaves the work's price alone.
     ["a waiver that names something else", "Fit the basin for £90, I won't charge for delivery.", [9000]],
+    // Round 2 P2-5, P2-6.
+    ["a waiver with 'you' naming something else", "Fit the basin for £90, I won't charge you for delivery.", [9000]],
+    ["their price said as not the price", "Fit the basin for £90, that's my price not their price.", [9000]],
   ] as const)("keeps the price: %s", (_name, text, kept) => {
+    // Round 2 P3-9: each reader keeps the price on its own; Reader A opens the laminate labour half on v2/main already.
     expect(capture(text).prices).toEqual(kept);
+    expect(reader(text).prices).toEqual(/they're buying it/u.test(text) ? [null] : kept);
     // Reader A leaves "labour, they're buying it" open on v2/main already (a labour half); it never asks the supplier question.
     for (const read of [capture(text), reader(text)]) expect(read.questions.some(question => supplierAsk.test(question))).toBe(false);
   });

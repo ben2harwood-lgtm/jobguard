@@ -169,7 +169,9 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
     };
     hold(rateBasisHolds(sourceText, withPlacedAmounts(amounts, placedSpans())), applyRateBasisHolds, "The price basis was not settled; confirm the price");
     hold(supplierPriceHolds(sourceText, withPlacedAmounts(amounts, placedSpans())), applySupplierPriceHolds, "A supplier's price or uncharged material; confirm the price");
-    hold(optionPriceHolds(sourceText, withPlacedAmounts(amounts, placedSpans())), applyOptionPriceHolds, "One of several options not yet chosen; confirm the price");
+    // #1398 desktop round 2 P1-3: the option holds read only the amounts said with money words; an unrelated bare figure
+    // ("fit the hood for 95") never changes which prices are options.
+    hold(optionPriceHolds(sourceText, amounts), applyOptionPriceHolds, "One of several options not yet chosen; confirm the price");
     const placedPrices = [...output.lines.map(line => line.unitPricePence),
       ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
       ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];
