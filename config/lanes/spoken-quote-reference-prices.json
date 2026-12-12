@@ -73,6 +73,9 @@
         "apps/web/app/ui/bare-amount-answer.ts",
         "apps/web/app/ui/bare-amount-answer.test.ts",
         "apps/web/app/ui/review-proposal.tsx",
+        "apps/web/app/ui/review-proposal.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/review/focused-review.tsx",
+        "apps/web/app/(designed)/jobs/[id]/review/focused-review.test.tsx",
         "apps/api/src/capture/capture.application.ts",
         "apps/api/src/capture/capture.service.ts",
         "apps/api/src/capture/unsure-spans.test.ts",
@@ -91,6 +94,11 @@
         "packages/ai/src/unsure-figures.ts",
         "packages/core/src/capture.test.ts",
         "packages/core/src/capture.ts",
+        "packages/core/src/bare-amount-answer.ts",
+        "packages/core/src/bare-amount-confirm.test.ts",
+        "packages/core/src/review.ts",
+        "packages/core/src/index.ts",
+        "apps/api/src/capture/bare-amount-confirm.test.ts",
         "apps/web/app/lib/speech-quota.ts",
         "tools/v2/firm-lock/FL-DF12.checks.mjs"
       ]
