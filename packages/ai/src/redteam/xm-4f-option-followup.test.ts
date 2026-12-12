@@ -23,7 +23,9 @@ describe("XM-4 follow-up: unchosen options", () => {
     ["a size in words in the choice", "Either gas hob or thirteen amp induction, they'll pick. Fit a gas hob for £110, fit an induction hob for £175. Fit the door £60.", [null, null, 6000]],
     ["an option that is a filler word", "Either new or reclaimed, they'll pick. Fit a new door for £180, fit a reclaimed door for £90. Paint the gate £60.", [null, null, 6000]],
     ["an option named after its price", "Either oak or pine, they'll pick. Fit the door for £110 in oak, fit a lock for £40.", [null, 4000]],
-    ["a word both options share", "Either a gas hob or an induction hob, they'll pick. Fit the gas hob for £110. Fit the induction hob for £175. Fit the gas boiler for £900.", [null, null, 90000]],
+    // Round 5 (conservative): a later price whose clause shares any option word is asked about too ("the gas boiler"),
+    // never kept wrong.
+    ["a word both options share", "Either a gas hob or an induction hob, they'll pick. Fit the gas hob for £110. Fit the induction hob for £175. Fit the gas boiler for £900.", [null, null, null]],
     ["a teen number as the other option", "Fit a curtain pole for twelve pounds or eighteen with the bracket kit, she'll choose. Fit the door £60.", [null, 6000]],
     // #1399 desktop round 2 P1-1 to P1-4, P2-5 to P2-7.
     ["a modifier that tells the options apart", "Either a new door or a reclaimed door, they'll pick. Fit a new door for £180, fit a reclaimed door for £90.", [null, null]],
@@ -31,7 +33,7 @@ describe("XM-4 follow-up: unchosen options", () => {
     ["a quantity with its noun before the or", "Fit a curtain pole for £30 with sixteen rings or forty with the bracket kit, she'll choose.", [null]],
     ["an abbreviated rating in the choice", "Either gas hob or 13A induction, they'll pick. Fit a gas hob for £110, fit an induction hob for £175.", [null, null]],
     ["other work between the options", "Either oak or pine, they'll pick. Fit the oak door for £110. Fit a lock for £40 and fit the pine door for £90.", [null, 4000, null]],
-    ["part of an option's name on other work", "Either gas hob or induction, they'll pick. Fit a gas hob for £110. Fit an induction hob for £175. Fit the gas boiler for £900.", [null, null, 90000]],
+    ["part of an option's name on other work", "Either gas hob or induction, they'll pick. Fit a gas hob for £110. Fit an induction hob for £175. Fit the gas boiler for £900.", [null, null, null]],
     ["bare digit prices", "Either oak or pine, they'll pick. Fit the oak door for 110. Fit the pine door for 90.", [null, null]],
     // #1399 desktop round 3 P1-2 to P1-4, P1-6 and P1-7.
     ["an option said without its shared word", "Either oak flooring or pine flooring, they'll pick. Lay the oak for £110, lay the pine for £90.", [null, null]],
@@ -44,6 +46,14 @@ describe("XM-4 follow-up: unchosen options", () => {
     ["prices introduced with that'll cost", "Either oak or pine, they'll pick. Fit the oak door, that'll cost £110, fit the pine door, that'll cost £90.", [null, null]],
     ["a short name in capitals", "Either a TV or a projector, they'll pick. Fit the TV for £110, fit the projector for £90.", [null, null]],
     ["a hyphenated size before the or", "Fit a shelf for £30 with sixteen-inch brackets or forty with longer brackets, she'll choose.", [null]],
+    // #1399 desktop round 5 P1-1 to P1-6 (conservative: any option word in the price's clause holds it).
+    ["prices introduced with it comes in at", "Either oak or pine, they'll pick. Fit the oak door, it comes in at £110, fit the pine door, it comes in at £90.", [null, null]],
+    ["plural names ending in es", "Either white switches or black switches, they'll pick. Fit the white switch for £110, fit the black switch for £90.", [null, null]],
+    ["a short name in lower case", "Either a tv or a projector, they'll pick. Fit the tv for £110, fit the projector for £90.", [null, null]],
+    ["options named as options", "Either a gas hob or an induction hob, they'll pick. Fit the gas option for £110, fit the induction option for £175.", [null, null]],
+    ["a place after the options", "Either oak or pine in the hall, they'll pick. Fit the oak door for £110, fit the pine door for £90. Fit a lock in the hall for £40.", [null, null, 4000]],
+    ["a hyphenated modifier on a quantity", "Either a pendant or sixteen fire-rated LED downlights, they'll pick. Fit the pendant for £110, fit the downlights for £175.", [null, null]],
+    ["a pack of a number before the or", "Fit a curtain pole for £30 with a pack of sixteen, or forty with the bracket kit, she'll choose.", [null]],
     ["a priced item before the choice", "Fit a lock for £40; either oak or pine, they'll pick. Fit the oak door for £110, fit the pine door for £90.", [4000, null, null, null]],
   ] as const)("%s", (_name, text, expected) => {
     for (const read of [capture(text), reader(text)]) expect(read.prices).toEqual(expected);
