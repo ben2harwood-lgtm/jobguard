@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-page-refresh": {
+      "branches": [
+        "claude/project-thread-dhtmmg-poll"
+      ],
+      "note": "Job page background refresh: readiness and things-to-check polled four routes every 1.5 s each, which under a slow connection pushed the Final Check panel's read past its 10 s budget (shown as unavailable). They now refresh every 5 s while visible, one read at a time, and at once after this job's saves or on focus. Display only; no route or figure change.",
+      "allow": [
+        "apps/web/app/ui/page-refresh.test.ts",
+        "apps/web/app/ui/page-refresh.ts",
+        "apps/web/app/ui/readiness.tsx",
+        "apps/web/app/ui/things-to-check.tsx"
+      ]
+    }
+  }
+}
