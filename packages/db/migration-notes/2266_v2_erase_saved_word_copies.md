@@ -36,3 +36,11 @@ Proof (tools/v2/seed.integration.test.mjs, "DF-12B"):
 
 Rollback: rerun 2238's definition of `app.v2_saved_words_erase`, drop `v2_final_check_source_erase_guard`, and
 recreate 0238's statement trigger for UPDATE OR DELETE OR TRUNCATE (forward fix preferred).
+
+## Backfill (desktop Codex round 1 on #1400)
+
+Sources erased before 2266, under 2238's routine, still had their Final Check copies and review excerpts. 2266 now
+erases those too, for every row in `app.v2_saved_words_erasure`. Row security admits `jobguard_migration` only inside a
+bound request, so the backfill runs as the migrating administrator. The row guard admits it only when
+`app.v2_erase_backfill = '2266'` is set, and then only for the same change as the erase routine (the erased capture row,
+nothing else). Rerunning changes nothing. Seed test: "DF-12B: 2266 erases the copies of words that were erased before it ran".
