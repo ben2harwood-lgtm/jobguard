@@ -25,7 +25,8 @@
         "apps/web/app/(designed)/jobs/[id]/work/material-costs.tsx",
         "apps/web/app/(designed)/jobs/[id]/work/material-costs.test.tsx",
         "apps/web/app/(designed)/jobs/[id]/work/materials.tsx",
-        "tools/v2/test/refusals.mjs"
+        "tools/v2/test/refusals.mjs",
+        "tools/v2-refusals.test.mjs"
       ]
     }
   }
