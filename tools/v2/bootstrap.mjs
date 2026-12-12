@@ -157,6 +157,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2230_v2_crew_day_list.sql", import.meta.url), "utf8"));
   // V2-DF-12 keeping and deleting job data (2238): deed answer, saved-words erasure, firm-locked in the same migration.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2238_v2_data_keeping.sql", import.meta.url), "utf8"));
+  // Q144 DF-13: words said for an extra, kept as a firm-locked spoken capture source (2247).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2247_v2_variation_spoken_capture.sql", import.meta.url), "utf8"));
   // V2 FL-03 receipt line allocation firm lock (2263): its run's invoice and its own line job, after 2189.
   await client.query(readFileSync(new URL("./migrations/2263_v2_receipt_line_allocation_firm_lock.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);

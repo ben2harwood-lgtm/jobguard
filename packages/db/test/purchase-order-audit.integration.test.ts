@@ -111,6 +111,8 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_material_line') AS line, to_regclass('app.v2_material_enquiry') AS enquiry, to_regclass('app.v2_material_enquiry_command') AS command")).rows[0]).toEqual({ line: null, enquiry: null, command: null });
   expect((await admin.query("SELECT to_regclass('app.v2_open_fact') AS fact, to_regclass('app.v2_open_fact_change') AS change")).rows[0]).toEqual({ fact: null, change: null });
   expect((await admin.query("SELECT to_regclass('app.v2_crew_day_list') AS list")).rows[0].list).toBeNull();
+  // Q144 DF-13: the spoken-extra link stays absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_variation_capture') AS link")).rows[0].link).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_task_progress') AS progress")).rows[0].progress).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_fact_reply_request') AS request, to_regclass('app.v2_reply_recipient') AS recipient")).rows[0]).toEqual({ request: null, recipient: null });
   // V2 b1a walk session record
