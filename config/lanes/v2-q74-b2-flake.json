@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-trp08u-b2flake"
       ],
-      "note": "Test-only. The Q74 B2 seed helper q74bChecked waits for the job queue to settle between the lock and the Final Check request, so a background job can no longer change the check's sources mid-request (FINAL_CHECK_SOURCE_CHANGED flake seen on #1366 and #1362). No product code.",
+      "note": "Test-only. Locking queues the lock's own Final Check, and the scheduled worker may run or finish it before the Q74 B2 helper q74bChecked asks explicitly. The helper accepts FINAL_CHECK_PENDING (still running) or FINAL_CHECK_SOURCE_CHANGED (already done) on that request, as DEMO-J3 does; any other refusal fails. It then waits for completion while asserting every read is for this lock (FINAL_CHECK_SOURCE_CHANGED flake seen on #1366 and #1362). No product code.",
       "allow": [
         "tools/v2/seed.integration.test.mjs"
       ]
