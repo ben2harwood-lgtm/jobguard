@@ -108,14 +108,13 @@ export function sameCustomerProposals(view: Pick<PartiesWorkspace, "customers" |
     const placeMatches = postcode ? matchPostcode(site.site.postcode) === postcode : normalized(site.site.addressLines[0] ?? "") === line;
     if (!placeMatches) continue;
     seen.add(`${customer.id}|${site.id}`);
-    // The saved place is offered for reuse only for the same flat or unit, and only when every other address field the
-    // builder typed is the saved one: a yes never swaps 14 High Street for the saved 12 High Street, nor First Floor for
-    // the saved Ground Floor, another town or another property reference.
-    const typed = (value: string | undefined, saved: string | undefined) => !normalized(value ?? "") || normalized(value ?? "") === normalized(saved ?? "");
-    const more = (draft.moreLines ?? []).map(normalized).filter(Boolean).join("\n");
-    const samePlace = typed(draft.addressLine, site.site.addressLines[0])
-      && (!more || more === site.site.addressLines.slice(1).map(normalized).filter(Boolean).join("\n"))
-      && typed(draft.town, site.site.town) && typed(draft.uprn, site.site.uprn);
+    // The saved place is offered for reuse only when every address field matches exactly once normalised: flat or
+    // unit, every address line, town, postcode and property reference. Otherwise a yes reuses the customer only and the
+    // typed place is saved as a new one, so a yes never replaces anything the builder typed.
+    const lines = (list: readonly string[]) => list.map(normalized).filter(Boolean).join("\n");
+    const samePlace = lines([draft.addressLine, ...(draft.moreLines ?? [])]) === lines(site.site.addressLines)
+      && normalized(draft.town ?? "") === normalized(site.site.town) && matchPostcode(draft.postcode) === matchPostcode(site.site.postcode)
+      && normalized(draft.uprn ?? "") === normalized(site.site.uprn ?? "");
     out.push({ customer, site, sameUnit: samePlace && normalized(site.site.unit ?? "") === normalized(draft.unit) });
   }
   return out;

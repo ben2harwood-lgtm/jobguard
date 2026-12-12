@@ -9903,7 +9903,7 @@ test("Q151 round 2: a Flat column keeps flats apart on a job, Mr and Mrs are two
   assert.equal(flats.rows[0].site.unit, "Flat A");
   const [flatA] = (await app.confirm(confirmRows(flats))).added;
   const { draftJob } = await draftForPlan();
-  const offer = async unit => sameCustomerProposals(await parties.view(draftJob), { name, postcode: "ZY3 0QE", addressLine: "12 Pretend Street", unit });
+  const offer = async unit => sameCustomerProposals(await parties.view(draftJob), { name, postcode: "ZY3 0QE", addressLine: "12 Pretend Street", town: "Sampleford", unit });
   assert.deepEqual((await offer("Flat B")).map(match => [match.customer.id, match.sameUnit]), [[flatA.customerId, false]]);
   assert.deepEqual((await offer("Flat A")).map(match => [match.customer.id, match.sameUnit]), [[flatA.customerId, true]]);
   // Round 3 (7639149544 P1): a different street line at the same postcode is offered the customer, never the saved place.

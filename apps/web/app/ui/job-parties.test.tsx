@@ -287,6 +287,7 @@ describe("DF-9 same customer? on a job with no saved customer", () => {
   it("asks only when the name and postcode match, and reuses nothing until the builder says yes", async () => {
     const p = await open(fresh());
     expect(find(p.tree(), "Same customer?")).toBeUndefined(); // "Practice Customer" is not the saved name
+    p.change("More address lines (optional, one per line)", "Fictional Court"); // every address field matches the saved place
     p.change("Customer name", "fictional  CUSTOMER");
     expect(find(p.tree(), "Same customer?")).toBeDefined();
     expect(find(p.tree(), "Choose a customer")!.props.value).toBe(""); // asking is not choosing

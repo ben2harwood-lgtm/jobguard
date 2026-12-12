@@ -61,6 +61,7 @@ const UNIT_LINE = /^(?:flat|apartment|apt|unit|suite|studio|room|maisonette)\.?\
 // A flat or unit named inside a street line, numbered or lettered ("Flat 2 12 High St", "Flat A 12 High St"); a street
 // called Flat Lane is not one.
 const UNIT_WORD = /\b(?:flat|apartment|apt|unit|suite|maisonette)\b\.?\s*(?:no\.?\s*)?(?:\p{N}|\p{L}{1,2}(?:\p{N}[\p{L}\p{N}]*)?\b)/iu;
+const UNIT_START = /^(?:flat|apartment|apt|unit|suite|studio|room|maisonette)\b/iu;
 /** The domain of an email address in lower case, as the job form keeps it; the mailbox name is left as written. */
 export function normaliseImportEmail(email: string): string {
   const at = email.lastIndexOf("@");
@@ -107,9 +108,12 @@ function readAddress(cells: { unit: string; address: string; address2: string; a
   let postcode = cells.postcode;
   // A postcode at the end of the address is taken off it. With a Postcode column too, the two must be the same
   // postcode; two different ones are left for the builder.
-  // A postcode at the end of the last line with no comma before it ("12 High Street LS1 4AB") is taken off the same way.
-  const trailing = lines.length ? /^(.*\S)\s+(\p{L}{1,2}\p{N}[\p{L}\p{N}]?\s*\p{N}\p{L}{2})$/u.exec(lines.at(-1)!) : null;
-  if (trailing && ukPostcodeV1.safeParse(trailing[2]!).success) lines.splice(-1, 1, trailing[1]!, trailing[2]!);
+  // A postcode inside the last line with no comma before it ("12 High Street LS1 4AB") is not split off by guesswork:
+  // the row is left for the builder.
+  const trailing = lines.length ? /\s(\p{L}{1,2}\p{N}[\p{L}\p{N}]?\s*\p{N}\p{L}{2})$/u.exec(lines.at(-1)!) : null;
+  if (trailing && ukPostcodeV1.safeParse(trailing[1]!).success) {
+    reasons.push(`The address line “${lines.at(-1)}” seems to end with a postcode. Put the postcode in its own column, or after a comma.`);
+  }
   if (lines.length && ukPostcodeV1.safeParse(lines.at(-1)!).success) {
     const inAddress = lines.pop()!, plain = (code: string) => code.replace(/\s/gu, "").toUpperCase();
     if (!postcode) postcode = inAddress;
@@ -118,7 +122,9 @@ function readAddress(cells: { unit: string; address: string; address2: string; a
   // A flat or unit in its own column, or on its own line, is the place's unit, so two flats at one address are never the
   // same place. One inside a street line, or two of them, is left for the builder.
   const units = [...(cells.unit ? [cells.unit] : []), ...lines.filter(line => UNIT_LINE.test(line))];
-  if (units.length > 1 || lines.some(line => !UNIT_LINE.test(line) && UNIT_WORD.test(line))) {
+  // A line that starts with a flat word but isn't a plain flat or unit ("Flat Lane", "Studio Cottage") may be a street,
+  // a house name or a flat: it is left for the builder too.
+  if (units.length > 1 || lines.some(line => !UNIT_LINE.test(line) && (UNIT_WORD.test(line) || UNIT_START.test(line)))) {
     reasons.push("The address names a flat or unit that JobGuard can't separate from the street. Put the flat or unit on its own line, or add it by hand.");
   } else if (cells.unit.length > 160) reasons.push("The flat or unit is longer than 160 characters.");
   const unit = units.length === 1 ? units[0]! : null;
