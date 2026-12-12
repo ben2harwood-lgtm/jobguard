@@ -9086,6 +9086,13 @@ test("B1B start and record append once, exact replays append nothing, and rows a
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_walk_entry WHERE session_id = $1", [sessionId])).rows[0].n, 1);
 });
 
+// P1a uses its own empty PostgreSQL cluster; the rehearsal guard probe rolls back.
+const { checkRehearsalGuard } = await import("./pilot.integration.test.mjs");
+test("P1a rehearsal keeps linked practice; pilot returns no linked authority", async () => {
+  const { sessionId } = await signIn("builder");
+  await checkRehearsalGuard(admin, createHash("sha256").update(sessionId).digest("hex"), DEMO_TENANT_ID);
+});
+
 // must stay the last test: it signs the cached builder out
 // V2-E5A (Q02 part 1): same-firm double-booking check. Read-only: matches on the crew record only.
 const clashApp = sessionId => createWorkspaceApplication({ pool: runtime, sessionId }).planClashes;

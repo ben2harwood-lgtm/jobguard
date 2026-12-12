@@ -5,6 +5,7 @@ import { provisionSyntheticSchema } from "../../packages/db/dist/demo-bootstrap.
 import { database, migrationUrl, validateSettings } from "./settings.mjs";
 import { authSecret, checkLocalTargets, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { printSeedLinks, seedV2 } from "./seed.mjs";
+import { refusePilotSeed } from "./pilot-bootstrap.mjs";
 
 const { NODE_OPTIONS, ...env } = process.env;
 const { settings } = validateSettings(env);
@@ -30,6 +31,7 @@ try {
   await verifyDatabaseTarget(client, expectedSystemId, embedded);
 
   await client.query("SELECT pg_advisory_lock(hashtext('jobguard_v2_local_bootstrap'))");
+  await refusePilotSeed(client);
   // The common schema bootstrap requires the shadow group to have no ordinary
   // holder during setup. Only the V2-created login is detached on restart.
   await client.query(`DO $$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname='jobguard_v2_shadow') THEN
@@ -155,6 +157,9 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2230_v2_crew_day_list.sql", import.meta.url), "utf8"));
   // V2-DF-12 keeping and deleting job data (2238): deed answer, saved-words erasure, firm-locked in the same migration.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2238_v2_data_keeping.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2273_v2_deployment.sql", import.meta.url), "utf8"));
+  await client.query("INSERT INTO app.v2_deployment(mode) VALUES ('rehearsal') ON CONFLICT DO NOTHING");
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2276_v2_pilot_linked_practice_off.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
