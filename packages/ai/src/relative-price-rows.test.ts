@@ -70,6 +70,14 @@ describe("XM-7: work priced only by reference to another price", () => {
     ["Skim the hall for £290. Dining room same price as the hall but add on £80.", "£80", [hall, ["Dining room same price as the hall but add on", null]]],
     ["Skim the hall for £290. Dining room same price as the hall + £80.", "£80", [hall, ["Dining room same price as the hall +", null]]],
     ["Skim the hall for £290. Dining room same price as the hall + £80.50.", "£80.50", [hall, ["Dining room same price as the hall +", null]]],
+    // #1402 round 3 (7644454660): a verb before "included", and a reference that isn't a known room name.
+    ["Skim the hall for £290. Dining room like the hall but £80 extra to have the coving included.", "£80", [hall, ["Dining room like the hall but", null]]],
+    ["Skim the hall for £290. Dining room like the hall but £80.50 extra to have the coving included.", "£80.50", [hall, ["Dining room like the hall but", null]]],
+    ["Skim downstairs for £290. Upstairs same price as downstairs plus £80.", "£80", [["Skim downstairs", 29000], ["Upstairs same price as downstairs plus", null]]],
+    ["Skim downstairs for £290. Upstairs same price as downstairs plus £80.50.", "£80.50", [["Skim downstairs", 29000], ["Upstairs same price as downstairs plus", null]]],
+    // An independent priced job later in the same sentence keeps its own price.
+    ["Skim the hall for £290. Dining room same price as the hall plus £80 for coving and fit a door for £120, more work to follow.", "£80",
+      [hall, ["Dining room same price as the hall plus", null], ["fit a door", 12000]]],
   ] as const)("extra on top: %s", async (text, extra, rows) => {
     const proposal = await extractCaptureFixture("xm7-source", text, "xm7-extra");
     expect(proposal.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual(rows);
