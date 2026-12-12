@@ -11,7 +11,6 @@
         "packages/ai/src/context-reader.ts",
         "packages/ai/src/golden-run-record.ts",
         "packages/ai/src/redteam/xm-6f-supplier-followup.test.ts",
-        "packages/ai/src/redteam/sq-st/SQ-ST-07-cross-model.v1.json",
         "docs/fixtures/ai/golden-run.v1.json"
       ]
     }
