@@ -68,6 +68,28 @@ describe("XM-7: work priced only by reference to another price", () => {
     expect(proposal.questions.some(item => item.question.value.includes("extra on top of the other price"))).toBe(false);
   });
 
+  // #1402 desktop Codex (7641983578): "£80 more with prep included" is still an extra; "same price as bedroom one plus
+  // £80" and "same price as that plus £80" compare prices; a long inclusion after a whole price keeps that price.
+  it.each([
+    "Skim the hall for £290. Dining room like the hall but £80 more with prep included.",
+    "Skim the hall for £290. Dining room like the hall but £80 on top, prep included.",
+    "Skim bedroom one for £290. Bedroom two same price as bedroom one plus £80.",
+    "Skim the hall for £290. Dining room same price as that plus £80.",
+  ])("round 1: %s keeps the first price and leaves the extra open", async text => {
+    const proposal = await extractCaptureFixture("xm7-source", text, "xm7-r1");
+    const prices = proposal.lines.map(line => line.unitPricePence.value);
+    expect(prices).toContain(29000);
+    expect(prices).not.toContain(8000);
+    expect(prices).not.toContain(37000);
+    expect(proposal.questions.some(item => item.question.value.includes("Is “£80” extra on top of the other price"))).toBe(true);
+  });
+
+  it("round 1: a long inclusion after the whole price keeps that price", async () => {
+    const proposal = await extractCaptureFixture("xm7-source", "Paint the lounge like the hall for £300, extra coat of paint included.", "xm7-r1");
+    expect(proposal.lines.map(line => line.unitPricePence.value)).toContain(30000);
+    expect(proposal.questions.some(item => item.question.value.includes("extra on top of the other price"))).toBe(false);
+  });
+
   it("opens a price said as an extra on top of another room's price", async () => {
     const { rows } = await read("Hall skim two hundred and ninety pounds. Lounge same as the hall. Dining room like the hall but with coving so add eighty quid. Stairwell double the hall.");
     const proposal = await extractCaptureFixture("xm7-source", "Hall skim two hundred and ninety pounds. Dining room like the hall but with coving so add eighty quid.", "xm7");

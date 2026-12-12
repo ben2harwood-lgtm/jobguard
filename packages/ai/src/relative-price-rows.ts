@@ -5,6 +5,7 @@
 // and "a third of that" can point at a labour part, a rate or a total, so the builder confirms it.
 import type { JobRecordProposal } from "@jobguard/core";
 import { amounts } from "./capture-fixture-parser.js";
+import { roomPart } from "./room-words.js";
 
 type Line = JobRecordProposal["lines"][number];
 type Span = { sourceId: string; sourceVersion: number; start: number; end: number };
@@ -66,10 +67,12 @@ const names = (said: string) => said.toLowerCase().split(/[^\p{L}'’]+/u).filte
 // room's price, not the room's whole price.
 // "same price as the hall", "the same cost as the hall" and "same labour rate as the hall" compare prices too (#1367
 // after-merge review).
-const likeOther = /\b(?:like|same\s+(?:(?:labour|labor)\s+)?(?:(?:price|cost|rate|money|charge|amount)\s+)?as)\s+the\s+\p{L}+/iu;
+// "same price as bedroom one" and "same price as that" name the other price without "the" (#1402 review).
+const likeOther = new RegExp(String.raw`\b(?:like|same\s+(?:(?:labour|labor)\s+)?(?:(?:price|cost|rate|money|charge|amount)\s+)?as)\s+(?:the\s+\p{L}+|that\b|this\b|${roomPart}(?!\p{L}))`, "iu");
 const addBefore = /\b(?:add|adds|adding|plus|extra|another)\s+(?:an?\s+)?(?:extra\s+)?$/iu;
-// "£80 extra" is an extra; "£300, extra coat included" is a whole price that includes more work.
-const addAfter = /^[\s,]*(?:extra|more|on\s+top)\b(?![^,.;!?\n]*\b(?:included|inclusive|thrown\s+in|free|no\s+charge)\b)/iu;
+// "£80 extra" is an extra; "£300, extra coat included" is a whole price that includes more work. "More" and "on top"
+// always compare with the other price, so "£80 more with prep included" stays an extra (#1402 review).
+const addAfter = /^[\s,]*(?:more\b|on\s+top\b|extra\b(?![^,.;!?\n]*\b(?:included|inclusive|thrown\s+in|free|no\s+charge)\b))/iu;
 const priceSpanOf = (line: Line) => line.unitPricePence.provenance.kind === "extracted" ? line.unitPricePence.provenance.span as Span : null;
 // A sentence end, but not the point inside "£80.50".
 const stopAt = (text: string, i: number) => /[.;!?\n]/u.test(text[i]!) && !(text[i] === "." && /\d/u.test(text[i - 1] ?? "") && /\d/u.test(text[i + 1] ?? ""));
@@ -157,7 +160,8 @@ function withoutExtrasAsPrices(text: string, proposal: JobRecordProposal): JobRe
     if (line.unitPricePence.value === null || !price) return line;
     const [start, end] = sentenceAround(text, price.start);
     if (!likeOther.test(text.slice(start, price.start)) || !(addBefore.test(text.slice(Math.max(start, price.start - 25), price.start))
-      || addAfter.test(text.slice(price.end, Math.min(end, price.end + 25))))) return line;
+      // The rest of the sentence after the price, so a long "extra coat of paint included" is read whole.
+      || addAfter.test(text.slice(price.end, end)))) return line;
     changed = true;
     const said = text.slice(start, end).trim();
     questions.push(question(`You said “${quoted(said, 280)}”. Is “${quoted(text.slice(price.start, price.end), 100)}” extra on top of the other price, or the whole price? Confirm it before quoting.`));
