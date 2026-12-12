@@ -14,8 +14,10 @@ import { DatabaseSyntheticStorage, finalizeFailure, generatePracticePng, ProofAp
 export const V2_PROOF_STATEMENT_REFUSED = "On the practice V2 stack, record an electrical certificate photo instead.";
 
 export class V2ProofError extends Error {
-  constructor(readonly code: "V2_PROOF_STATEMENT_UNAVAILABLE" | "V2_PROOF_ACTION_UNAVAILABLE") {
-    super(code === "V2_PROOF_STATEMENT_UNAVAILABLE" ? V2_PROOF_STATEMENT_REFUSED : "Not on the practice V2 stack yet.");
+  constructor(readonly code: "V2_PROOF_STATEMENT_UNAVAILABLE" | "V2_PROOF_ACTION_UNAVAILABLE" | "V2_PROOF_UPLOAD_IN_PROGRESS") {
+    super(code === "V2_PROOF_STATEMENT_UNAVAILABLE" ? V2_PROOF_STATEMENT_REFUSED
+      : code === "V2_PROOF_UPLOAD_IN_PROGRESS" ? "An image is already being attached here. Check it, or wait until it runs out of time."
+        : "Not on the practice V2 stack yet.");
   }
 }
 
@@ -136,6 +138,25 @@ export class V2ProofApplication {
         classifications: { action: "operational" } } }]);
   }
 
+  /**
+   * H1 PR-04 (#1383 desktop Codex P1): before a new image is attached, an earlier upload for this stage that is still
+   * live refuses it (a lost answer retried under a new command id must not hide the first), and one that ran past its
+   * expiry is retired as refused, with an audit event, in the same transaction. A retired upload no longer counts as
+   * in progress, so it can't block the final-account lock (0735 refuses every quarantined upload).
+   */
+  private async retireExpired(db: TenantTransaction, editor: string, jobId: string, scopeItemId: string, newUploadId: string) {
+    const open = (await db.$client.query<{ id: string; expired: boolean }>(
+      `SELECT id,expires_at<=clock_timestamp() expired FROM app.evidence_upload WHERE tenant_id=$1 AND job_id=$2 AND scope_item_id=$3
+       AND id<>$4 AND state IN ('pending','quarantined') ORDER BY id FOR UPDATE`, [DEMO_TENANT_ID, jobId, scopeItemId, newUploadId])).rows;
+    if (open.some(row => !row.expired)) throw new V2ProofError("V2_PROOF_UPLOAD_IN_PROGRESS");
+    if (!open.length) return;
+    await db.$client.query(`UPDATE app.evidence_upload SET state='rejected',rejection_code='expired_replaced'
+      WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND state IN ('pending','quarantined')`, [DEMO_TENANT_ID, open.map(row => row.id)]);
+    await appendAuditBatch(db, open.map(row => ({ id: randomUUID(), version: "audit.v1" as const, actorRef: `membership:${editor}`,
+      eventType: "v2.proof.upload_retired", subjectType: "job", subjectRef: jobId,
+      payload: { references: { jobId, uploadId: row.id, replacedBy: newUploadId, rejectionCode: "expired_replaced" }, classifications: { action: "operational" } } })));
+  }
+
   /** Main's proof view (ProofApplication.project), with the requirement read from the V2 mirror. */
   private async project(db: TenantTransaction, jobId: string) {
     const statement = await readV2JobProofStatement(db, this.linkedSession(), jobId).catch(proofReadFailure);
@@ -181,6 +202,7 @@ export class V2ProofApplication {
         expiresAt: new Date(Date.now() + 3600000) }, async (db, upload) => {
         // A replayed upload runs this too: the binding is checked in the transaction either way.
         await this.bound(db, editor);
+        await this.retireExpired(db, editor, jobId, command.scopeItemId, upload.id);
         const version = await this.storage.putGenerated(upload.objectKey, bytes, digest);
         await db.$client.query(`INSERT INTO app.synthetic_evidence_original(tenant_id,upload_id,job_id,scope_item_id,object_key,object_version_id,environment,content_type,bytes)
           VALUES($1,$2,$3,$4,$5,$6,'synthetic_demo','image/png',$7) ON CONFLICT(tenant_id,upload_id) DO NOTHING`,

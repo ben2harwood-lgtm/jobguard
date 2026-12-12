@@ -10,7 +10,10 @@
         "apps/api/src/proof/v2-proof.application.ts",
         "apps/web/app/ui/proof-stage.tsx",
         "apps/web/app/ui/proof-stage.test.tsx",
-        "tools/v2/seed.integration.test.mjs"
+        "tools/v2/seed.integration.test.mjs",
+        "apps/web/app/api/jobs/[id]/proof/route.ts",
+        "apps/web/app/practice-company/walkthrough/voice-journey.tsx",
+        "apps/web/app/practice-company/walkthrough/voice-journey.test.tsx"
       ]
     }
   }

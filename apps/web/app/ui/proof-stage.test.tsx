@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ProofStage, proofUploadControls } from "./proof-stage";
+import { commandKey, ProofStage, proofUploadControls } from "./proof-stage";
 vi.mock("./watchdog-panel", () => ({ useWatchdogActive: () => true }));
 afterEach(() => vi.unstubAllGlobals());
 it("names the work proof honestly as a practice certificate and preserves the journey controls and identities", () => {
@@ -27,4 +27,12 @@ it("H1: a refused or timed-out upload lets the builder attach a new image; an in
   // Main's read sends no flag: its controls stay as they were.
   expect(proofUploadControls(upload("rejected"))).toMatchObject({ canAttach: false, canCheck: false });
   expect(proofUploadControls(upload("verified"))).toMatchObject({ canAttach: false, canCheck: false, state: "File integrity checked · synthetic example" });
+});
+
+// #1383 desktop Codex P2: a lost answer keeps the command id for that press, so pressing again replays it.
+it("keys a command by its action and target, so a retry of the same press reuses its id", () => {
+  const attach = { action: "select_generated", scopeItemId: "s", fixture: "completion-photo" };
+  expect(commandKey(attach)).toBe(commandKey({ ...attach }));
+  expect(commandKey(attach)).not.toBe(commandKey({ action: "finalize", uploadId: "u", objectVersionId: "v" }));
+  expect(commandKey({ action: "finalize", uploadId: "u1" })).not.toBe(commandKey({ action: "finalize", uploadId: "u2" }));
 });

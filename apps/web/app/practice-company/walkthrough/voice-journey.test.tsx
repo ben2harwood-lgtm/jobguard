@@ -146,7 +146,7 @@ describe("step 5 saved evidence", () => {
     expect(visibleTarget(step.target)).toBe(proof);
     expect(step.isDone()).toBe(false); // Target readiness cannot establish saved completion.
   });
-  function proofScreen(initial: number) {
+  function proofScreen(initial: number, words = ["Not attached", "Uploading", "File integrity checked · synthetic example", "File integrity checked · synthetic example"]) {
     let state = initial;
     const names = ["Attach generated practice image", "Check file integrity", "Complete this stage"];
     const clicks: string[] = [];
@@ -161,13 +161,24 @@ describe("step 5 saved evidence", () => {
         ? buttons.find(button => !button.disabled) ?? null
         : { textContent: selector.includes('stage-status') ? state === 3 ? "Complete" : "In progress"
           : selector.includes('stage-review') ? ""
-          : ["Not attached", "Uploading", "File integrity checked · synthetic example", "File integrity checked · synthetic example"][state] ?? "" },
+          : words[state] ?? "" },
     };
     vi.stubGlobal("document", { getElementById: () => root, querySelectorAll: () => [] });
     return { clicks, load: (next: number) => { state = next; } };
   }
   it.each([0, 1, 2, 3])("uses only remaining proof controls from saved state %s", async state => {
     const proof = proofScreen(state);
+    await addOnSiteEvidence({} as HTMLElement, new AbortController().signal);
+    expect(proof.clicks).toEqual(["Attach generated practice image", "Check file integrity", "Complete this stage"].slice(state));
+    expect(evidenceDone()).toBe(true);
+  });
+  // #1383 desktop Codex P2: a timed-out or refused upload (Attach is enabled again) and an interrupted check (Check is
+  // enabled, the state says "Checking file") resume from the enabled control, not from the words.
+  it.each([
+    [0, "This upload ran out of time. Attach a new image."], [0, "This file was refused. Attach a new image."], [1, "Checking file"],
+  ] as const)("resumes from state %s showing %s", async (state, words) => {
+    const proof = proofScreen(state, [state === 0 ? words : "Not attached", state === 1 ? words : "Uploading",
+      "File integrity checked · synthetic example", "File integrity checked · synthetic example"]);
     await addOnSiteEvidence({} as HTMLElement, new AbortController().signal);
     expect(proof.clicks).toEqual(["Attach generated practice image", "Check file integrity", "Complete this stage"].slice(state));
     expect(evidenceDone()).toBe(true);
@@ -186,7 +197,7 @@ describe("step 5 saved evidence", () => {
     const clicks: string[] = [];
     const root = {
       querySelector: (selector: string) => {
-        if (selector === '.proof-actions button:not(:disabled)') return state < 3 ? {} : null;
+        if (selector === '.proof-actions button:not(:disabled)') return state < 3 ? { textContent: names[state] } : null;
         if (selector.includes("job-diary")) return { getAttribute: () => "false" };
         return { textContent: selector.includes("stage-status") ? state === 3 ? "Complete" : "In progress"
           : selector.includes("stage-review") ? ""
