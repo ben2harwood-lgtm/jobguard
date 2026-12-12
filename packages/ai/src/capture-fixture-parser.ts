@@ -6,6 +6,7 @@ import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-pric
 import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
 import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
 import { applyOptionPriceHolds, optionPriceHolds } from "./option-price-holds.js";
+import { applyMinimumChargeHolds, minimumChargeHolds, readingPlaced } from "./minimum-charge-holds.js";
 import { applyAsidePriceHolds, asidePriceHolds } from "./aside-price-holds.js";
 import { conversationalOpenWork } from "./conversation-open-work.js";
 
@@ -2209,6 +2210,11 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("One of several options not yet chosen; confirm the price") } }));
   lines = optionHeld.lines;
   questions.push(...optionHeld.questions.map(value => question(value)));
+  // XM-5: a minimum charge, an insurance excess or a deposit is never the price of the work.
+  const minimumHeld = applyMinimumChargeHolds(minimumChargeHolds(text, readingPlaced(amounts, lines.map(line => line.unitPricePence))), lines,
+    line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("A minimum charge, excess or deposit; confirm the price") } }));
+  lines = minimumHeld.lines;
+  questions.push(...minimumHeld.questions.map(value => question(value)));
   // XM-9: an amount said as an aside (a bundle offer, work done or free, a base rate, a cut-off or included figure) stays open.
   const asideHeld = applyAsidePriceHolds(asidePriceHolds(text, amounts), lines,
     line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("An amount said as an aside; confirm the price") } }));

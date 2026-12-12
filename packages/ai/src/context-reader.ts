@@ -6,6 +6,7 @@ import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-pric
 import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
 import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
 import { applyOptionPriceHolds, optionPriceHolds } from "./option-price-holds.js";
+import { applyMinimumChargeHolds, isMinimumChargeHeld, minimumChargeHolds, readingPlaced } from "./minimum-charge-holds.js";
 import { applyAsidePriceHolds, asidePriceHolds, isAsidePriceHeld } from "./aside-price-holds.js";
 import { namedPriceRecap } from "./named-price-recap.js";
 import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, misheardHallSpans, roomLead, roomOnly, roomPart } from "./room-words.js";
@@ -164,6 +165,24 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
       unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note: "One of several options not yet chosen; confirm the price" } } }));
     output.lines = optionHeld.lines;
     output.questions.push(...optionHeld.questions.map(text => ({ text })));
+    // XM-5: the same minimum-charge, excess and deposit holds as the capture reader.
+    const minimumHolds = minimumChargeHolds(sourceText, readingPlaced(amounts, [...output.lines.map(line => line.unitPricePence),
+      ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
+      ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])]));
+    const minimumHeld = applyMinimumChargeHolds(minimumHolds, output.lines, line => ({ ...line, priceBasis: "none" as const,
+      unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note: "A minimum charge, excess or deposit; confirm the price" } } }));
+    output.lines = minimumHeld.lines;
+    output.questions.push(...minimumHeld.questions.map(text => ({ text })));
+    // Desktop review P1-5: a room or whole-job total read from the same held amount is dropped and asked once.
+    const heldTotals = new Set<string>();
+    output.areaPrices = output.areaPrices.filter(price => {
+      const hold = isMinimumChargeHeld(minimumHolds, price.pence, price.provenance);
+      if (hold) heldTotals.add(hold.question);
+      return !hold;
+    });
+    const wholeHold = output.wholeJobPrice && isMinimumChargeHeld(minimumHolds, output.wholeJobPrice.pence, output.wholeJobPrice.provenance);
+    if (wholeHold) { heldTotals.add(wholeHold.question); output.wholeJobPrice = null; }
+    output.questions.push(...[...heldTotals].filter(text => !minimumHeld.questions.includes(text)).map(text => ({ text })));
     // XM-9: the same aside holds as the capture reader.
     // Desktop review P2-6: this reader also places bare figures ("Fit a door for 300, free of charge") that the amount
     // reader leaves out, so its own extracted prices are read as amounts too.
@@ -184,15 +203,15 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
     output.lines = asideHeld.lines;
     output.questions.push(...asideHeld.questions.map(text => ({ text })));
     // Desktop review P2-7: a room or whole-job total read from the same held amount is dropped and asked once.
-    const heldTotals = new Set<string>();
+    const asideTotals = new Set<string>();
     output.areaPrices = output.areaPrices.filter(price => {
       const hold = isAsidePriceHeld(asideHolds, price.pence, price.provenance);
-      if (hold) heldTotals.add(hold.question);
+      if (hold) asideTotals.add(hold.question);
       return !hold;
     });
-    const wholeHold = output.wholeJobPrice && isAsidePriceHeld(asideHolds, output.wholeJobPrice.pence, output.wholeJobPrice.provenance);
-    if (wholeHold) { heldTotals.add(wholeHold.question); output.wholeJobPrice = null; }
-    output.questions.push(...[...heldTotals].filter(text => !asideHeld.questions.includes(text)).map(text => ({ text })));
+    const wholeAside = output.wholeJobPrice && isAsidePriceHeld(asideHolds, output.wholeJobPrice.pence, output.wholeJobPrice.provenance);
+    if (wholeAside) { asideTotals.add(wholeAside.question); output.wholeJobPrice = null; }
+    output.questions.push(...[...asideTotals].filter(text => !asideHeld.questions.includes(text)).map(text => ({ text })));
     const placedPrices = [...output.lines.map(line => line.unitPricePence),
       ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
       ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];
@@ -886,14 +905,21 @@ function readSpokenNote(sourceId: string, text: string): JobUnderstanding & { ti
     questions.push({ text: `You said more than one price for ${areas.find(area => area.key === held[0]!.areaKey)?.name.value ?? gross}, one including VAT. Check which applies.`.slice(0, 500), areaKey: held[0]!.areaKey });
     areaPrices.splice(0, areaPrices.length, ...areaPrices.filter(price => !held.includes(price)));
   }
+  let heldHere: ReturnType<typeof minimumChargeHolds> | undefined;
   // Two different totals for one room ("Bathroom all in 500 pounds. Bathroom all in 600 pounds."): neither is offered.
   // The same figure said twice is kept once.
   for (const key of new Set(areaPrices.map(price => price.areaKey))) {
     const said = areaPrices.filter(price => price.areaKey === key);
     if (said.length < 2) continue;
-    const keep = new Set(said.map(price => price.pence)).size === 1 ? [said[0]!] : [];
+    // #1365 desktop review round 3 P2-7: a held figure (an excess, a minimum, a deposit) never competes with the room's own
+    // total; it stays for the hold to drop and ask about.
+    heldHere ??= minimumChargeHolds(text, readingPlaced(amounts, areaPrices.map(price => ({ value: price.pence, provenance: price.provenance }))));
+    const held = said.filter(price => isMinimumChargeHeld(heldHere!, price.pence, price.provenance));
+    const own = said.filter(price => !held.includes(price));
+    if (own.length < 2) continue;
+    const keep = new Set(own.map(price => price.pence)).size === 1 ? [own[0]!] : [];
     if (!keep.length) questions.push({ text: `You said more than one price for ${areas.find(area => area.key === key)?.name.value ?? key}. Check which applies.`.slice(0, 500), areaKey: key });
-    areaPrices.splice(0, areaPrices.length, ...areaPrices.filter(price => price.areaKey !== key || keep.includes(price)));
+    areaPrices.splice(0, areaPrices.length, ...areaPrices.filter(price => price.areaKey !== key || keep.includes(price) || held.includes(price)));
   }
   const opening = lines[0];
   if (opening && runOn && !isWork(opening.description.value) && (wholeJobPrice || areaPrices.length))
