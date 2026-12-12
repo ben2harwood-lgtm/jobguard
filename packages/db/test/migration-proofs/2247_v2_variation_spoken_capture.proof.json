@@ -1,0 +1,6 @@
+{
+  "migration": "2247_v2_variation_spoken_capture.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

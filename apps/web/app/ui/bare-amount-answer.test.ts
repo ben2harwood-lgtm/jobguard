@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bareAmountAsk, confirmsBareAmount, unconfirmedBareRows } from "./bare-amount-answer";
+import { bareAmountAsk, bareAmountConfirmation, confirmsBareAmount, unconfirmedBareRows } from "./bare-amount-answer";
 
 // Q137 second pre-review P2: a "no" to "Is that £600?" must not leave the pre-filled £600 on the row.
 // The exact wording the readers write (pinned on the reader side in packages/ai q137-bare-amounts.test.ts).
@@ -13,9 +13,14 @@ describe("Q137 bare-amount answers", () => {
     expect(bareAmountAsk("You said “twenty four hundred” with no pounds. Is that £2,400 for “Fit the boiler”?")).toEqual({ pence: 240000, description: "Fit the boiler" });
     expect(bareAmountAsk("Confirm price: Fit the vanity unit")).toBeNull();
   });
-  it.each(["yes", "Yes, that's right", "correct", "ok", "£600", "it's £600"])("%s confirms", answer => {
-    expect(confirmsBareAmount(answer, 60000)).toBe(true);
-    expect(unconfirmedBareRows([row(60000)], answered(answer))).toEqual([]);
+  // Narrowed after Codex round 5: only the confirm button's exact answer confirms; typed replies never do.
+  it("the confirm button's answer clears the block", () => {
+    expect(confirmsBareAmount(bareAmountConfirmation(60000), 60000)).toBe(true);
+    expect(unconfirmedBareRows([row(60000)], answered(bareAmountConfirmation(60000)))).toEqual([]);
+  });
+  it.each(["yes", "Yes, that's right", "correct", "ok", "£600", "it's £600"])("typed %s no longer confirms", answer => {
+    expect(confirmsBareAmount(answer, 60000)).toBe(false);
+    expect(unconfirmedBareRows([row(60000)], answered(answer))).toEqual([row(60000)]);
   });
   it.each(["no", "No, it's 600 mm", "nope", "yes, no wait", "£700", "it's 600 mm wide", "not sure", "No, not £600", "No it isn't £600", "£600? No.", "not £600, it's 600mm", "£600 is wrong", "never £600"])("%s keeps the row blocked while the £600 stays", answer => {
     expect(unconfirmedBareRows([row(60000)], answered(answer))).toEqual([row(60000)]);
