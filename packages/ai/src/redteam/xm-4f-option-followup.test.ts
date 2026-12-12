@@ -33,6 +33,12 @@ describe("XM-4 follow-up: unchosen options", () => {
     ["other work between the options", "Either oak or pine, they'll pick. Fit the oak door for £110. Fit a lock for £40 and fit the pine door for £90.", [null, 4000, null]],
     ["part of an option's name on other work", "Either gas hob or induction, they'll pick. Fit a gas hob for £110. Fit an induction hob for £175. Fit the gas boiler for £900.", [null, null, 90000]],
     ["bare digit prices", "Either oak or pine, they'll pick. Fit the oak door for 110. Fit the pine door for 90.", [null, null]],
+    // #1399 desktop round 3 P1-2 to P1-4, P1-6 and P1-7.
+    ["an option said without its shared word", "Either oak flooring or pine flooring, they'll pick. Lay the oak for £110, lay the pine for £90.", [null, null]],
+    ["an option inside the other", "Either laminate or laminate with underlay, they'll pick. Lay laminate for £110, lay laminate with underlay for £175.", [null, null]],
+    ["a teen quantity with its noun in the choice", "Either a pendant or sixteen downlights, they'll pick. Fit the pendant for £110, fit the downlights for £175.", [null, null]],
+    ["prices introduced with that'll be", "Either oak or pine, they'll pick. Fit the oak door, that'll be £110, fit the pine door, that'll be £90.", [null, null]],
+    ["a priced item before the choice", "Fit a lock for £40; either oak or pine, they'll pick. Fit the oak door for £110, fit the pine door for £90.", [4000, null, null, null]],
   ] as const)("%s", (_name, text, expected) => {
     for (const read of [capture(text), reader(text)]) expect(read.prices).toEqual(expected);
     // Reader A leaves bare-digit prices open on v2/main with its own "Confirm price" question; Reader B asks the option one.
@@ -58,5 +64,11 @@ describe("XM-4 follow-up: unchosen options", () => {
       expect(read.prices).toEqual([6000, 4000]);
       expect(read.questions.some(question => optionAsk.test(question))).toBe(false);
     }
+  });
+  // #1399 desktop round 3 P1-7: Reader B places the bare "40" itself; the lock keeps it and both doors are held.
+  it("a bare figure before the choice keeps its own price", () => {
+    const text = "Fit a lock for 40; either oak or pine, they'll pick. Fit the oak door for £110, fit the pine door for £90.";
+    expect(reader(text).prices.filter(price => price !== null)).toEqual([4000]);
+    expect(capture(text).prices.filter(price => price !== null)).toEqual([]);
   });
 });

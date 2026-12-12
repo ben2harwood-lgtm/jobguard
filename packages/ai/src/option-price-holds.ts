@@ -29,7 +29,7 @@ const choiceOpen = /\beither\b[^.!?]{1,120}?\bor\b[^.!?]{0,160}?\b(?:(?:they|she
 // The option words of "either X or Y": the content words of X and of Y, never filler ("the", "they'll", "pick").
 const notOptionWord = /^(?:the|and|one|new|with|for|they|she|his|her|you|customer|pick|choose|decide|say|tell|let|know|ring|picking|choosing|deciding|haven|said|decided|chosen|their|call|choice|them|him|will|ll|either|just|full|fit|fitted|fitting|supply|install|installed|going|might|want|wants)$/u;
 const grammarWord = /^(?:the|and|with|for|they|she|his|her|you|them|him|will|either|just)$/u;
-type OptionSide = { distinct: string[]; shared: string[] };
+type OptionSide = { distinct: string[]; shared: string[]; excludes?: string[] };
 // #1399 desktop review P1-3 and P2-5: each option keeps its own words. A side that is only a filler word ("new or
 // reclaimed") keeps that word; a word both options share ("gas hob or induction hob") only counts with a word that tells
 // them apart, so "Fit the gas boiler" is not the gas hob's price.
@@ -50,19 +50,29 @@ function optionSides(choice: string): OptionSide[] {
   return [first, second].map((side, at) => {
     const other = at ? first : second;
     const distinct = [...side.content].filter(word => !shared.includes(word));
-    return { distinct: distinct.length ? distinct : side.modifiers.filter(word => !shared.includes(word) && !other.modifiers.includes(word)).slice(0, 1), shared };
+    const told = distinct.length ? distinct : side.modifiers.filter(word => !shared.includes(word) && !other.modifiers.includes(word)).slice(0, 1);
+    // #1399 desktop round 3 P1-3: "laminate or laminate with underlay": an option wholly inside the other is named by its
+    // own words, said without the other option's extra words.
+    const extra = [...other.content].filter(word => !side.content.has(word));
+    if (!told.length && side.content.size && extra.length) return { distinct: [...side.content], shared: [], excludes: extra };
+    return { distinct: told, shared };
   }).filter(side => side.distinct.length);
 }
 // #1399 desktop round 2 P2-6: a side of more than one word ("gas hob") is named by its last word, or by a word said with no
 // other thing after it ("the oak for £110"); "Fit the gas boiler" names a boiler, not the gas hob.
-const namesOption = (clause: Set<string>, said: string, sides: OptionSide[]) => sides.some(side =>
-  (side.distinct.length < 2 || clause.has(side.distinct.at(-1)!) || side.distinct.some(word =>
-    new RegExp(`\\b${word}\\b(?!\\s+(?!(?:for|at|is|are|was|that['’]?s|it['’]?s|costs?|comes|in|on|and|so|then|£|pounds?|quid)\\b)\\p{L})`, "iu").test(said)))
-  && side.distinct.some(word => clause.has(word)) && (!side.shared.length || side.shared.some(word => clause.has(word))));
+// #1399 desktop round 3 P1-2: a telling word said on its own ("lay the oak for £110") names "oak flooring" without the
+// shared word too.
+const namesOption = (clause: Set<string>, said: string, sides: OptionSide[]) => sides.some(side => {
+  const alone = side.distinct.some(word =>
+    new RegExp(`\\b${word}\\b(?!\\s+(?!(?:for|at|is|are|was|that['’]?s|it['’]?s|costs?|comes|in|on|and|so|then|£|pounds?|quid)\\b)\\p{L})`, "iu").test(said));
+  return (side.distinct.length < 2 || clause.has(side.distinct.at(-1)!) || alone)
+    && side.distinct.some(word => clause.has(word)) && (!side.shared.length || side.shared.some(word => clause.has(word)) || alone)
+    && !(side.excludes ?? []).some(word => clause.has(word));
+});
 // #1399 desktop review P1-2: a number said for a size or a rating ("thirteen amp induction") is not a price in the
 // choice's own sentence; a money-like number is (£, "at", "for", "is", or pounds after it).
 const numberWords = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred";
-const pricedInChoice = new RegExp(`£\\s?\\d|\\b(?:at|for|is|costs?|about|around|or)\\s+(?:\\d|\\b(?:${numberWords})\\b)(?![\\d\\s-]*(?:(?:${numberWords})[\\s-]*)*(?:amps?|a|v|w|mm|mil|cm|met(?:re|er)s?|kw|kilowatts?|watts?|inch(?:es)?|ft|feet|foot|litres?|gang|way|panels?|bar|volts?|years?|days?|weeks?|coats?)\\b)|(?:\\d|\\b(?:${numberWords})\\b)[\\s\\w-]{0,30}?\\b(?:pounds?|quid|grand)\\b`, "iu");
+const pricedInChoice = new RegExp(`£\\s?\\d|\\b(?:at|for|is|costs?|about|around|or)\\s+(?:\\d|\\b(?:${numberWords})\\b)(?![\\d\\s-]*(?:(?:${numberWords})[\\s-]*)*(?:amps?|a|v|w|mm|mil|cm|met(?:re|er)s?|kw|kilowatts?|watts?|inch(?:es)?|ft|feet|foot|litres?|gang|way|panels?|bar|volts?|years?|days?|weeks?|coats?|(?!(?:pounds|bucks|quids)\\b)\\p{L}{2,}s)\\b)|(?:\\d|\\b(?:${numberWords})\\b)[\\s\\w-]{0,30}?\\b(?:pounds?|quid|grand)\\b`, "iu");
 
 // A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
 const fitQuestion = (said: string, rest: string) => {
@@ -108,7 +118,8 @@ export function optionPriceHolds(text: string, readAmounts: (value: string) => A
     const sentence = sentenceOf(choice.index);
     const start = sentence < stops.length ? stops[sentence]! : text.length;
     // Options priced in their own sentence (even as bare numbers) are not the next sentences' prices.
-    const inChoice = found.some(amount => sentenceOf(amount.index) === sentence)
+    // #1399 desktop round 3 P1-7: only amounts from the choice on ("Fit a lock for 40; either oak or pine" prices the lock).
+    const inChoice = found.some(amount => sentenceOf(amount.index) === sentence && amount.index >= choice.index)
       || pricedInChoice.test(text.slice(choice.index, start));
     if (inChoice) continue;
     const sides = optionSides(choice[0]);
@@ -129,7 +140,7 @@ export function optionPriceHolds(text: string, readAmounts: (value: string) => A
       // "Fit a gas hob, £110": a price with no words of its own in its clause takes the clause before it.
       let from = lead.search(/[^,;]*$/u);
       // #1399 desktop round 2 P1-2: a clause that only introduces the price ("that's £110") takes the clause before too.
-      if (!/\p{L}/u.test(lead.slice(from)) || /^\s*(?:that['’]?s|that\s+is|it['’]?s|it\s+is|which\s+is|call\s+it|say|so|for|at|and)\s*$/iu.test(lead.slice(from)))
+      if (!/\p{L}/u.test(lead.slice(from)) || /^\s*(?:that['’]?s|that\s+is|it['’]?s|it\s+is|which\s+is|(?:that|it|which)(?:['’](?:ll|d)|\s+(?:will|would))\s+be|(?:that|it)\s+comes?\s+to|call\s+it|say|so|for|at|and)\s*$/iu.test(lead.slice(from)))
         from = lead.slice(0, Math.max(0, from - 1)).search(/[^,;]*$/u);
       const tail = text.slice(end, sentenceTo);
       // #1399 desktop round 2 P2-5: the tail also ends where the next work starts ("£40 and fit the pine door").
