@@ -163,8 +163,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2270_v2_final_check_disposition_key.sql", import.meta.url), "utf8"));
   // V2-DF-3: crew working days and days off (2277), after the crew records (2027) it references.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2277_v2_crew_availability.sql", import.meta.url), "utf8"));
-  // H1 FI-01 (2285): runtime can't ask the job rule about any id; the receipt check reads the receipt itself.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2285_v2_job_existence_oracle.sql", import.meta.url), "utf8"));
+  // H1 FI-01 (2290): runtime can't ask the job rule about any id; the receipt check reads the receipt itself.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2290_v2_job_existence_oracle.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
