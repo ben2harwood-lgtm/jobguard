@@ -105,7 +105,7 @@ export class CustomerImportRepository {
 
   /**
    * The firm's customers now, each with the places saved with them: on its own jobs' current parties, or imported with
-   * it. Row security (2106's party rule, 2249's import arm) already limits every read to this firm.
+   * it. Row security (2106's party rule, 2284's import arm) already limits every read to this firm.
    */
   private async known(client: PoolClient, tenantId: string): Promise<KnownCustomer[]> {
     const customers = (await client.query<{ id: string; name: string }>(`

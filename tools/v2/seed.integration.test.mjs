@@ -4890,8 +4890,8 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   // K6A's 2184 adds inbound_mail to 2106's audit firm resolver, so a rerun of 2106 alone takes it back out;
   // the bootstrap always runs 2184 after 2106. Rerun it here as the bootstrap would, and the resolver is unchanged.
   await admin.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
-  // Q151's 2249 adds imported_party to the same resolver and an import arm to 2106's party rule, after 2184.
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2249_v2_imported_party.sql", import.meta.url), "utf8"));
+  // Q151's 2284 adds imported_party to the same resolver and an import arm to 2106's party rule, after 2184.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2284_v2_imported_party.sql", import.meta.url), "utf8"));
   assert.equal(await firmResolver(), resolver);
   // Q74 B1's 2223 adds the terms-acceptance arm to 2106's v2_audit_event_hidden, so a rerun of 2106 alone takes it
   // back out (every firm then loses its own Final Check terms events); rerun it as the bootstrap would.
@@ -9716,7 +9716,7 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
   await retireAll(book, [...added, ...after]);
 });
 
-// Q151 V2-DF-6a (migration 2249): a builder's customer list, pasted or from a CSV file, is read first, then the rows
+// Q151 V2-DF-6a (migration 2284): a builder's customer list, pasted or from a CSV file, is read first, then the rows
 // the builder confirms are added as ordinary customers and places of their own firm. The same rows again add nothing,
 // a possible existing customer is added only after the builder says it is a new one, and no other firm sees any of it.
 const customerImportApp = sessionId => createWorkspaceApplication({ pool: runtime, sessionId }).customerImport;
@@ -9979,7 +9979,7 @@ test("audit-chain: packages/db/src/v2-customer-import-repository.ts#CustomerImpo
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
-test("Q151: migration 2249 is safe to run twice", async () => {
+test("Q151: migration 2284 is safe to run twice", async () => {
   const shape = async () => (await admin.query(`SELECT
     (SELECT array_agg(conname::text ORDER BY conname) FROM pg_constraint WHERE conrelid = 'app.v2_imported_party'::regclass) AS constraints,
     (SELECT array_agg(polname::text || ':' || pg_get_expr(polqual, polrelid) ORDER BY polname) FROM pg_policy
@@ -9989,14 +9989,14 @@ test("Q151: migration 2249 is safe to run twice", async () => {
   const before = await shape();
   assert.match(before.party, /v2_imported_party/u);
   assert.match(before.firm, /'inbound_mail'/u, "2184's arm is kept");
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2249_v2_imported_party.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2284_v2_imported_party.sql", import.meta.url), "utf8"));
   assert.deepEqual(await shape(), before);
 });
 
-// Upgrade proof for 2249 over a database that already has 2106 and 2184: the two functions it replaces keep every
-// earlier rule word for word, and add only the import's own arm. (A populated pre-2249 stack upgraded with 2249 is
+// Upgrade proof for 2284 over a database that already has 2106 and 2184: the two functions it replaces keep every
+// earlier rule word for word, and add only the import's own arm. (A populated pre-2284 stack upgraded with 2284 is
 // also run by hand for the PR: Q151, Q140 and FL-DF6A pass on it.)
-test("Q151 upgrade: 2249 keeps 2106's party rule and 2184's audit firm arms word for word, and adds only its own", async () => {
+test("Q151 upgrade: 2284 keeps 2106's party rule and 2184's audit firm arms word for word, and adds only its own", async () => {
   const source = (file, name) => {
     const text = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
     const start = text.indexOf("$fn$", text.indexOf(`FUNCTION app.${name}(`)) + 4;

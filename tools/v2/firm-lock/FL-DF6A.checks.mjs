@@ -1,4 +1,4 @@
-// Q151 V2-DF-6a (migration 2249): firm A/B proof for imported customers. Customer and site revisions are proved by
+// Q151 V2-DF-6a (migration 2284): firm A/B proof for imported customers. Customer and site revisions are proved by
 // 2106's party rule (practice-catalog.json); the "Q151" seed tests prove an imported one is its firm's alone.
 import { registerFirmChecks } from "./checks-lib.mjs";
 

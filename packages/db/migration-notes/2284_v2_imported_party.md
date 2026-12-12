@@ -1,4 +1,4 @@
-# 2249 — Q151 V2-DF-6a bring your customers in (RED firm)
+# 2284 — Q151 V2-DF-6a bring your customers in (RED firm)
 
 Local V2 only: the migration is a no-op outside jobguard_v2_local or without the
 v2_practice_firm policy on app.job. Bootstrap applies it after 2106, 2184 and 2223.
@@ -22,7 +22,7 @@ Builder-only: the route resolves the firm's owner (app.v2_work_plan_editor) befo
 read or write. No import file is kept.
 
 Expand-only. Restart bootstrap is safe. A rerun of 2106 or 2184 alone takes the new
-arms out, so rerun 2249 after them (the bootstrap always does).
+arms out, so rerun 2284 after them (the bootstrap always does).
 
 Fresh install and upgrade: the bootstrap applies it on a fresh stack. It was also
 applied over a populated stack built without it: Q151, FL-DF6A and Q98's
@@ -36,4 +36,4 @@ the rows. To back the migration out fully, re-run 2184's tools/v2/migrations fil
 from 2106. That removes only the two new arms: imported customers with no job go back
 to hidden from every firm (fail closed), and their import events stay hidden. The
 v2_imported_party table and the customer and site rows stay as they are, so a later
-re-run of 2249 brings both back with no data step.
+re-run of 2284 brings both back with no data step.
