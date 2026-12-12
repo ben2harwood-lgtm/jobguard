@@ -18,6 +18,8 @@ import { AccountsExportRepository } from "../../packages/db/dist/index.js";
 import { SiteAttendanceRepository } from "../../packages/db/dist/index.js";
 // V2-SQ-E
 import { FirmProfileRepository, QuoteDeliveryRepository, QuoteDocumentRepository } from "../../packages/db/dist/index.js";
+// V2-DF-12
+import { SPOKEN_NOTES_LINE, quotePdfText } from "../../packages/core/dist/index.js";
 // V2-E7 reminders.
 import { FactReminderRepository } from "../../packages/db/dist/index.js";
 import { daysBefore, londonEight } from "../../packages/db/dist/v2-fact-reminder-policy.js";
@@ -410,14 +412,17 @@ const uuidPattern = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const customTaskKey = "custom-scope-item";
 
 async function draftForPlan(categories = ["Tiling", "Decorating", "Joinery", "Metalwork"],
-  descriptions = ["Tile the kitchen", "Decorate the hall", "Fit a shelf", "Repair a rail"], localPart = "builder") {
+  descriptions = ["Tile the kitchen", "Decorate the hall", "Fit a shelf", "Repair a rail"], localPart = "builder", spoken = false) {
   const { sessionId, realContext } = await signIn(localPart);
   const { capture, quote, workPlan } = createWorkspaceApplication({ pool: runtime, sessionId });
   const saved = await capture.create({
     contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
     fixtureId: "v2-c2-draft-editing",
-    source: { kind: "text", text: ["JOB: Plan a fictional renovation",
-      ...descriptions.map(description => `ITEM: ${description} | QTY: 1 | UNIT: item | RATE: £95.00`)].join("\n") },
+    // V2-DF-12: spoken, the same words arrive as an on-device transcript.
+    source: { kind: spoken ? "browser_local_transcript" : "text", text: ["JOB: Plan a fictional renovation",
+      ...descriptions.map(description => `ITEM: ${description} | QTY: 1 | UNIT: item | RATE: £95.00`)].join("\n"),
+      ...(spoken ? { acquisition: { contractVersion: "browser_local_dictation_v1", language: "en-GB", processLocally: true,
+        audioUploaded: false, audioStored: false, humanEdited: false } } : {}) },
   });
   const draftJob = saved.jobId;
   const review = await capture.save(draftJob, {
@@ -4874,6 +4879,7 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   const hiddenRule = async () => (await admin.query(
     "SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_audit_event_hidden(uuid, text, text, jsonb, uuid)'::regprocedure")).rows[0].prosrc;
   const hidden = await hiddenRule();
+  const spokenExtras = await q144Shape();
   // The stack runs 2135 straight after 2106, so a rerun of both leaves the policy as it was.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
@@ -4893,6 +4899,9 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
   await admin.query(q74bSql);
   assert.deepEqual(await policy(), before, "2135 then 2229 rerun without change");
+  // Q144's 2247 redefines 2106's capture-source claim checks and policy; rerun it as the bootstrap would.
+  await admin.query(q144Sql);
+  assert.deepEqual(await q144Shape(), spokenExtras, "2247 after 2106 restores the spoken-extra claim rules");
 });
 
 test("V2-PAIR-1: a linked session without its exact browser pairing is refused on every V2 route, and nothing is written", async () => {
@@ -7067,6 +7076,194 @@ test("E6: another firm can't apply or replay a swap on this firm's job", async (
   assert.equal((await e6Counts(ours.jobId)).swaps, before.swaps + 1);
 });
 
+// V2-DF-12 (Q143, migration 2238): a job's records and saved spoken words are kept 6 years after it ends, 12 for a
+// deed. The builder answers the deed question, can download everything held about the job, and can erase the saved
+// words only once that time is over. A quote made from spoken notes says the recording isn't kept.
+async function df12Preview(draftJob, sessionId) {
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const party = await app.parties.view({ sessionId }, draftJob);
+  await app.parties.command({ sessionId }, draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: party.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Keeping Customer",
+      email: "customer@jobguard-v2.invalid", phone: "+447700900044" }, customerRef: null,
+    site: { version: "site.v1", addressLines: ["14 Fictional Lane"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { view: { documentId } } = await app.quote.preview(draftJob, {
+    version: "quote-preview-command.v1", recipient: "customer@jobguard-v2.invalid" });
+  return quoteDocumentV1.parse((await admin.query("SELECT snapshot FROM app.quote_document_version WHERE id = $1", [documentId])).rows[0].snapshot);
+}
+const df12Command = (action, fields = {}) => ({ version: "v2-data-keeping-command.v1", action, commandId: randomUUID(), ...fields });
+const df12Events = async (job, type) => (await admin.query(`SELECT payload FROM app.audit_event
+  WHERE subject_type = 'job' AND subject_ref = $1 AND event_type = $2 ORDER BY sequence`, [job, type])).rows;
+// Moves the job's work events back by the given interval, as if the job had ended that long ago.
+async function df12Backdate(job, interval) {
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SET LOCAL session_replication_role = replica");
+    await admin.query(`UPDATE app.job_work_state_event SET recorded_at = recorded_at - $2::interval, fact_at = fact_at - $2::interval
+      WHERE job_id = $1`, [job, interval]);
+    await admin.query("COMMIT");
+  } catch (error) { await admin.query("ROLLBACK"); throw error; }
+}
+
+test("V2-DF-12: a quote made from spoken notes says the recording isn't kept; a typed one doesn't", async () => {
+  const spoken = await draftForPlan(undefined, undefined, "builder", true);
+  const document = await df12Preview(spoken.draftJob, spoken.sessionId);
+  assert.equal(document.spokenNotes, true);
+  assert.ok(quotePdfText(document).includes(SPOKEN_NOTES_LINE));
+  const typed = await draftForPlan();
+  const plain = await df12Preview(typed.draftJob, typed.sessionId);
+  assert.equal(plain.spokenNotes, undefined);
+  assert.ok(!quotePdfText(plain).includes(SPOKEN_NOTES_LINE));
+});
+
+test("V2-DF-12: the deed answer sets the keep period, and saved words are erased only once it is over", async () => {
+  const { draftJob: job } = await draftForPlan(undefined, undefined, "builder", true);
+  const owner = await signIn("builder");
+  const { dataKeeping } = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId });
+  const said = (await admin.query(`SELECT s.id, s.content_text, s.sha256 FROM app.job_record_proposal p
+    JOIN app.capture_source s ON (s.tenant_id, s.id) = (p.tenant_id, p.source_id) WHERE p.job_id = $1`, [job])).rows[0];
+  assert.match(said.content_text, /Tile the kitchen/u);
+  const first = await dataKeeping.status(job);
+  assert.equal(first.version, "v2-data-keeping.v1");
+  assert.deepEqual([first.contractForm, first.contractFormChosen, first.endedOn, first.keepUntil, first.periodOver],
+    ["simple", false, null, null, false]);
+  assert.deepEqual(first.savedWords, { sources: 1, erased: 0, erasedAt: null });
+  assert.equal(first.backupKeepDays, 35);
+  assert.deepEqual(first.subProcessors.filter(item => item.inUse).map(item => item.name), ["Cloudflare"]);
+
+  // The deed answer: an exact retry replays; the same id with another answer is a conflict.
+  const deed = df12Command("set_contract_form", { contractForm: "deed" });
+  const saved = await dataKeeping.command(job, deed);
+  assert.equal(saved.contractForm, "deed");
+  assert.deepEqual(await dataKeeping.command(job, deed), saved);
+  await assert.rejects(dataKeeping.command(job, { ...deed, contractForm: "simple" }), { code: "KEEPING_COMMAND_CONFLICT" });
+  await assert.rejects(dataKeeping.command(job, { ...deed, action: "erase_saved_words", contractForm: undefined }), error =>
+    ["KEEPING_COMMAND_CONFLICT", "KEEPING_INVALID_COMMAND"].includes(error.code));
+  assert.deepEqual([(await dataKeeping.status(job)).contractForm, (await dataKeeping.status(job)).contractFormChosen], ["deed", true]);
+
+  // Nothing can be erased while the job is open. A normal finish on site ends it (no close needed); resuming
+  // the work makes it open again.
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_JOB_NOT_ENDED" });
+  await plantWorkEvent(job, "finished_on_site");
+  assert.ok((await dataKeeping.status(job)).endedOn);
+  await plantWorkEvent(job, "resumed");
+  assert.equal((await dataKeeping.status(job)).endedOn, null);
+  // A cancelled finish (new site work after finishing) restarts the job too.
+  await plantWorkEvent(job, "finished_on_site");
+  const finished = (await admin.query(`SELECT id FROM app.job_work_state_event WHERE job_id = $1 AND kind = 'finished_on_site'
+    ORDER BY sequence DESC LIMIT 1`, [job])).rows[0].id;
+  await plantWorkEvent(job, "finished_cancelled", finished);
+  assert.equal((await dataKeeping.status(job)).endedOn, null);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_JOB_NOT_ENDED" });
+  await plantWorkEvent(job, "finished_on_site");
+  const ended = await dataKeeping.status(job);
+  const today = (await admin.query("SELECT ((clock_timestamp() AT TIME ZONE 'Europe/London')::date)::text AS d")).rows[0].d;
+  assert.equal(ended.endedOn, today);
+  assert.equal(ended.keepUntil, `${Number(today.slice(0, 4)) + 12}${today.slice(4)}`.replace(/-02-29$/u, "-02-28"));
+  assert.equal(ended.periodOver, false);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_PERIOD_NOT_OVER" });
+  // Once the job has ended a deed can't be shortened: the app refuses, and a "simple" row written straight to the
+  // database is outweighed by the deed answer.
+  await assert.rejects(dataKeeping.command(job, df12Command("set_contract_form", { contractForm: "simple" })), { code: "KEEPING_DEED_LOCKED" });
+  await admin.query(`INSERT INTO app.v2_job_keeping (tenant_id, job_id, command_id, request_digest, contract_form, actor_membership_id)
+    SELECT tenant_id, id, $2, repeat('b', 64), 'simple', $2 FROM app.job WHERE id = $1`, [job, randomUUID()]);
+  assert.equal((await dataKeeping.status(job)).contractForm, "deed");
+  // Nor through a reopen: resume, answer "simple", finish again, and the deed still counts.
+  await plantWorkEvent(job, "resumed");
+  await assert.rejects(dataKeeping.command(job, df12Command("set_contract_form", { contractForm: "simple" })), { code: "KEEPING_DEED_LOCKED" });
+  await admin.query(`INSERT INTO app.v2_job_keeping (tenant_id, job_id, command_id, request_digest, contract_form, actor_membership_id)
+    SELECT tenant_id, id, $2, repeat('c', 64), 'simple', $2 FROM app.job WHERE id = $1`, [job, randomUUID()]);
+  await plantWorkEvent(job, "finished_on_site");
+  assert.equal((await dataKeeping.status(job)).contractForm, "deed");
+  // The database refuses too, whatever the caller writes for the dates, and capture_source stays immutable.
+  await assert.rejects(admin.query(`INSERT INTO app.v2_saved_words_erasure (tenant_id, job_id, source_id, command_id, request_digest,
+    actor_membership_id, job_ended_at, contract_form, keep_until)
+    SELECT tenant_id, id, $2, $3, repeat('a', 64), $3, 'epoch', 'simple', 'epoch' FROM app.job WHERE id = $1`,
+    [job, said.id, randomUUID()]), /KEEPING_PERIOD_NOT_OVER/u);
+  await assert.rejects(admin.query("UPDATE app.capture_source SET content_text = '', content_bytes = ''::bytea WHERE id = $1", [said.id]),
+    /immutable/u);
+  // Naming the source in the erase setting is not enough: only the erase routine's own role may blank it.
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SELECT set_config('app.v2_erasing_source', tenant_id::text || ':' || id::text, true) FROM app.capture_source WHERE id = $1",
+      [said.id]);
+    await assert.rejects(admin.query("UPDATE app.capture_source SET content_text = '', content_bytes = ''::bytea WHERE id = $1", [said.id]),
+      /immutable/u);
+  } finally { await admin.query("ROLLBACK"); }
+
+  // Six years and a day on, the deed job is still kept; twelve years and two days on, it is due.
+  await df12Backdate(job, "6 years 1 day");
+  assert.equal((await dataKeeping.status(job)).periodOver, false);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_PERIOD_NOT_OVER" });
+  await df12Backdate(job, "6 years 1 day");
+  assert.equal((await dataKeeping.status(job)).periodOver, true);
+
+  // The export holds the saved words before they are erased, and every job-bound table the firm can read.
+  const exported = await request(`/api/jobs/${job}/data-export`, { cookies: owner.cookies });
+  assert.equal(exported.status, 200);
+  assert.match(exported.headers.get("content-disposition"), /attachment; filename="job-[0-9a-f-]+-records\.json"/u);
+  const before = await exported.json();
+  assert.equal(before.version, "v2-job-data-export.v1");
+  assert.equal(before.records.job[0].id, job);
+  assert.ok(before.records.job_record_proposal?.length === 1);
+  assert.ok(before.records.v2_job_keeping?.length === 3);
+  assert.deepEqual(before.notIncluded, []);
+  assert.deepEqual(before.savedWords.map(word => [word.sourceId, word.text, word.erasedAt]), [[said.id, said.content_text, null]]);
+  const keys = Object.values(before.records).flat().flatMap(row => Object.keys(row));
+  assert.deepEqual(keys.filter(key => /token|secret|credential|session|password|cookie/iu.test(key)), []);
+  assert.equal((await df12Events(job, "v2_job_data.export")).length, 1);
+
+  // A source another firm's job also quotes from (only possible before 2106) is never erased.
+  const { draftJob: firmBJob } = await draftForPlan(undefined, undefined, "second-builder");
+  const sharedId = randomUUID();
+  const shareSource = async sql => { await admin.query("BEGIN"); try {
+    await admin.query("SET LOCAL session_replication_role = replica"); await admin.query(sql, [sharedId, firmBJob, said.id]);
+    await admin.query("COMMIT"); } catch (error) { await admin.query("ROLLBACK"); throw error; } };
+  await shareSource(`INSERT INTO app.job_record_proposal (id, tenant_id, capture_id, job_id, source_id, source_version, source_sha256,
+      prompt_version, schema_version, model, proposal)
+    SELECT $1, tenant_id, $1, $2, source_id, source_version, source_sha256, prompt_version, schema_version, model, proposal
+    FROM app.job_record_proposal WHERE source_id = $3 LIMIT 1`);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_SOURCE_SHARED" });
+  await shareSource("DELETE FROM app.job_record_proposal WHERE id = $1 AND job_id = $2 AND source_id = $3");
+
+  // The erase: once, with a replay, and the words are gone but their hash stays.
+  const erase = df12Command("erase_saved_words");
+  const erased = await dataKeeping.command(job, erase);
+  assert.equal(erased.erased, 1);
+  assert.deepEqual(await dataKeeping.command(job, erase), erased);
+  await assert.rejects(dataKeeping.command(job, df12Command("erase_saved_words")), { code: "KEEPING_NOTHING_TO_ERASE" });
+  const after = (await admin.query("SELECT content_text, length(content_bytes)::int AS bytes, sha256 FROM app.capture_source WHERE id = $1",
+    [said.id])).rows[0];
+  assert.deepEqual(after, { content_text: "", bytes: 0, sha256: said.sha256 });
+  const record = (await admin.query("SELECT contract_form, keep_until::text AS until FROM app.v2_saved_words_erasure WHERE source_id = $1",
+    [said.id])).rows[0];
+  assert.equal(record.contract_form, "deed");
+  assert.ok(record.until <= today);
+  const status = await dataKeeping.status(job);
+  assert.equal(status.savedWords.erased, 1);
+  const events = await df12Events(job, "v2_saved_words.erase");
+  assert.equal(events.length, 1);
+  assert.ok(!JSON.stringify(events).includes("Tile the kitchen"), "audit: references only");
+  const later = await json(await request(`/api/jobs/${job}/data-export`, { cookies: owner.cookies }));
+  assert.equal(later.savedWords[0].text, null);
+  assert.ok(later.savedWords[0].erasedAt);
+
+  // The Work-tab route reads for the builder; the second firm can't read, change or export the job.
+  const read = await json(await request(`/api/jobs/${job}/data-keeping`, { cookies: owner.cookies }));
+  assert.equal(read.jobId, job);
+  const outsider = await signIn("second-builder");
+  const other = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  await assert.rejects(other.dataKeeping.status(job), { code: "NOT_FOUND" });
+  await assert.rejects(other.dataKeeping.command(job, df12Command("set_contract_form", { contractForm: "deed" })), { code: "NOT_FOUND" });
+  await assert.rejects(other.dataKeeping.exportJob(job), { code: "NOT_FOUND" });
+  assert.equal((await request(`/api/jobs/${job}/data-keeping`, { cookies: outsider.cookies })).status, 404);
+  assert.equal((await request(`/api/jobs/${job}/data-export`, { cookies: outsider.cookies })).status, 404);
+});
+
 // V2-FL (Q35 to Q39): the firm-lock guard, then every slice's firm A/B checks in name order.
 
 test("FL guard: every job-bound table runtime can touch is firm-locked or named in a pending slice", async () => {
@@ -7972,7 +8169,7 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
     if (!shapes.has(table)) {
       const { rows: columns } = await client.query(`SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
           EXISTS (SELECT FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisunique AND a.attnum = ANY(i.indkey)) AS keyed
-        FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''`, [table]);
+        FROM pg_attribute a WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '' AND a.attidentity <> 'a'`, [table]);
       const keys = keysOf[table] ?? [];
       const outside = new Set(keys.filter(({ parent }) => !jobBound.has(parent)).flatMap(({ pairs }) => pairs.map(([child]) => child)));
       const mapped = new Set(columns.filter(c => c.type === "uuid" && !["tenant_id", "job_id"].includes(c.name) && !outside.has(c.name))
@@ -12693,10 +12890,17 @@ async function q74bChecked() {
   const ready = await q74ReadyToLock();
   const { app, draftJob, account } = ready;
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
-  await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  // Once on CI (#1366 at d3fc117f) a request made the instant after the lock was refused FINAL_CHECK_SOURCE_CHANGED.
+  // Locking already queues this lock's Final Check (final_check_request_after_lock), and the scheduled worker may
+  // freeze and finish it at any moment, so the explicit request may find it running (FINAL_CHECK_PENDING) or done
+  // (FINAL_CHECK_SOURCE_CHANGED: nothing to re-run). Both mean this lock's check is under way, as DEMO-J3 handles it;
+  // anything else still fails. The check is then waited for against this lock's id, never just any status.
+  try { await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" }); }
+  catch (error) { if (!["FINAL_CHECK_PENDING", "FINAL_CHECK_SOURCE_CHANGED"].includes(error?.code)) throw error; }
   let view;
   for (let tries = 0; tries < 90; tries += 1) {
     view = await app.closeOut.read(draftJob);
+    assert.equal(view.lock?.id, locked.id, "the check read is this lock's");
     if (view.checkStatus === "completed" || view.checkStatus === "failed") break;
     await new Promise(resolve => setTimeout(resolve, 2000));
   }
@@ -13219,6 +13423,171 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
     { relation: "app.v2_unlisted_probe", kind: "r", invoker: false, restrictive: [], permissive: [] }];
   assert.deepEqual(await practiceCatalogProblems(probe, jobBound, classes, async relation => relation === "app.journal" ? 1 : practiceRows(relation)), [
     "app.journal: 1 practice rows", "app.customer_revision: no runtime read rule names the bound firm", "app.v2_unlisted_probe: unclassified"]);
+});
+
+// 2247 redefines 2106's capture-source claim checks and policy and 2238's erase checks, so any test that reruns 2106
+// or 2238 reruns 2247 after it, as the bootstrap does. This is what it must leave as it was.
+async function q144Shape() {
+  return (await admin.query(`SELECT
+      (SELECT array_agg(p.proname || ':' || md5(p.prosrc) ORDER BY p.proname) FROM pg_proc p
+        WHERE p.pronamespace = 'app'::regnamespace AND p.proname IN ('v2_capture_source_one_firm', 'v2_capture_source_claimed',
+          'v2_capture_source_hidden_claim', 'v2_saved_words_source_shared', 'v2_saved_words_erasure_check', 'v2_variation_capture_owner')) AS functions,
+      (SELECT pg_get_expr(polqual, polrelid) FROM pg_policy WHERE polrelid = 'app.capture_source'::regclass AND polname = 'v2_practice_firm') AS policy`)).rows[0];
+}
+const q144Sql = readFileSync(new URL("../../packages/db/migrations/2247_v2_variation_spoken_capture.sql", import.meta.url), "utf8");
+
+// Q144 DF-13 (2247): the words said for an extra are an ordinary on-device capture source, linked to the extra by a
+// firm-locked, insert-only row. The extra stays a typed capture of its description; nothing is priced from the words.
+const q144Words = "Customer wants the fictional landing skirting done as well, about four metres, I'll price it after";
+const q144Acquisition = (humanEdited = false) => ({ contractVersion: "browser_local_dictation_v1", language: "en-GB",
+  processLocally: true, audioUploaded: false, audioStored: false, humanEdited });
+async function q144Extra() {
+  const { jobId, sessionId } = await pxLiveJob();
+  const { variation } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const propose = (fields = {}) => {
+    const proposalId = randomUUID();
+    return variation.command(jobId, { version: "variation-command.v1", action: "propose", proposalId, scopeItemId: randomUUID(),
+      existingScopeItemId: null, lineageParentScopeItemId: null, description: "Fictional landing skirting",
+      captureText: "Fictional landing skirting", price: null, ...fields }).then(view => ({ view, id: proposalId }));
+  };
+  return { jobId, sessionId, context, variation, propose };
+}
+
+test("Q144 a spoken extra keeps its words as an on-device source, shows them back, and leaves the extra typed and unpriced", async () => {
+  const x = await q144Extra();
+  const { view, id } = await x.propose({ spoken: { text: q144Words, acquisition: q144Acquisition(true) } });
+  const saved = view.variations.find(item => item.id === id);
+  assert.equal(saved.saidText, q144Words);
+  assert.equal(view.keepsSaidWords, true);
+  assert.equal(saved.currentRevisionId, null, "nothing is priced from the words");
+  const { rows: [row] } = await admin.query(`SELECT v.capture_kind, v.capture_text, s.kind, s.content_text, s.audio_byte_length,
+      s.sha256, s.acquisition_metadata FROM app.v2_variation_capture c JOIN app.variation v ON (v.tenant_id, v.id) = (c.tenant_id, c.variation_id)
+      JOIN app.capture_source s ON (s.tenant_id, s.id) = (c.tenant_id, c.source_id) WHERE c.variation_id = $1`, [id]);
+  assert.deepEqual({ ...row, acquisition_metadata: undefined }, { capture_kind: "text", capture_text: "Fictional landing skirting",
+    kind: "browser_local_transcript", content_text: q144Words, audio_byte_length: 0,
+    sha256: createHash("sha256").update(q144Words, "utf8").digest("hex"), acquisition_metadata: undefined });
+  assert.deepEqual(row.acquisition_metadata, q144Acquisition(true));
+  // A typed extra on the same job has no words and no link.
+  const typed = await x.propose();
+  assert.equal(typed.view.variations.find(item => item.id === typed.id).saidText, undefined);
+  assert.equal((await admin.query("SELECT 1 FROM app.v2_variation_capture WHERE variation_id = $1", [typed.id])).rowCount, 0);
+  // An exact retry is one extra; the same id with other words is a conflict, never a quiet replay.
+  const retryId = randomUUID(), retry = { proposalId: retryId, scopeItemId: randomUUID(), spoken: { text: q144Words, acquisition: q144Acquisition() } };
+  await x.propose(retry);
+  await x.propose(retry);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_variation_capture WHERE variation_id = $1", [retryId])).rows[0].n, 1);
+  await assert.rejects(x.propose({ ...retry, spoken: { text: `${q144Words}, and the hall`, acquisition: q144Acquisition() } }));
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_variation_capture WHERE variation_id = $1", [retryId])).rows[0].n, 1);
+  // Words longer than the cap are refused whole, not cut.
+  await assert.rejects(x.propose({ spoken: { text: "a".repeat(50_001), acquisition: q144Acquisition() } }), /INVALID_VARIATION_COMMAND/u);
+});
+
+test("Q144 spoken words are refused outside local V2 before anything is written", async () => {
+  const x = await q144Extra(), original = process.env.JOBGUARD_LOCAL_V2;
+  const before = (await admin.query("SELECT count(*)::int AS n FROM app.variation WHERE job_id = $1", [x.jobId])).rows[0].n;
+  try {
+    process.env.JOBGUARD_LOCAL_V2 = "0";
+    await assert.rejects(x.propose({ spoken: { text: q144Words, acquisition: q144Acquisition() } }), /INVALID_VARIATION_COMMAND/u);
+  } finally { process.env.JOBGUARD_LOCAL_V2 = original; }
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.variation WHERE job_id = $1", [x.jobId])).rows[0].n, before);
+});
+
+test("Q144 2247's redefinitions are in place: six functions follow the link and the source policy names it", async () => {
+  const shape = await q144Shape();
+  assert.equal(shape.functions.length, 6);
+  assert.match(shape.policy, /v2_variation_capture/u);
+  for (const name of ["v2_capture_source_one_firm", "v2_capture_source_claimed", "v2_capture_source_hidden_claim",
+    "v2_saved_words_source_shared", "v2_saved_words_erasure_check"])
+    assert.match((await admin.query(`SELECT prosrc FROM pg_proc WHERE pronamespace = 'app'::regnamespace AND proname = $1`, [name])).rows[0].prosrc,
+      /v2_variation_capture/u, name);
+});
+
+test("Q144 the link is firm-locked and insert-only; a source has one owner; the second firm sees neither link nor words", async () => {
+  const x = await q144Extra();
+  const { id } = await x.propose({ spoken: { text: q144Words, acquisition: q144Acquisition() } });
+  const { rows: [link] } = await admin.query("SELECT tenant_id, job_id, source_id FROM app.v2_variation_capture WHERE variation_id = $1", [id]);
+  // Positive control: firm A reads its own link and words.
+  await withTenant(runtime, x.context, async db => {
+    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_variation_capture WHERE variation_id = $1", [id])).rowCount, 1);
+    assert.equal((await db.$client.query("SELECT content_text FROM app.capture_source WHERE id = $1", [link.source_id])).rows[0].content_text, q144Words);
+  });
+  const second = await signIn("second-builder");
+  const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const scope of [second.realContext, secondContext]) await withTenant(runtime, scope, async db => {
+    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_variation_capture WHERE variation_id = $1", [id])).rowCount, 0);
+    assert.equal((await db.$client.query("SELECT 1 FROM app.capture_source WHERE id = $1", [link.source_id])).rowCount, 0);
+  });
+  await json(await request(`/api/jobs/${x.jobId}/variations`, { cookies: second.cookies }), 404);
+  // Insert-only for runtime.
+  for (const sql of ["UPDATE app.v2_variation_capture SET created_at = created_at WHERE variation_id = $1",
+    "DELETE FROM app.v2_variation_capture WHERE variation_id = $1"])
+    await assert.rejects(withTenant(runtime, x.context, db => db.$client.query(sql, [id])), { code: "42501" });
+  const { rows: [catalog] } = await admin.query(`SELECT c.relrowsecurity, c.relforcerowsecurity FROM pg_class c WHERE c.oid = 'app.v2_variation_capture'::regclass`);
+  assert.deepEqual(catalog, { relrowsecurity: true, relforcerowsecurity: true });
+  // One owner: a second extra can't take the same source, and a typed (non-spoken) source can't be linked.
+  const other = await x.propose();
+  await assert.rejects(withTenant(runtime, x.context, db => db.$client.query(`INSERT INTO app.v2_variation_capture(tenant_id, job_id, variation_id, source_id)
+    VALUES ($1, $2, $3, $4)`, [link.tenant_id, x.jobId, other.id, link.source_id])), { code: "23505" });
+  const typedSource = randomUUID();
+  await withTenant(runtime, x.context, db => db.$client.query(`INSERT INTO app.capture_source(id, tenant_id, kind, content_bytes, content_text, sha256, audio_byte_length)
+    VALUES ($1, $2, 'text', $3, 'typed', $4, 0)`, [typedSource, link.tenant_id, Buffer.from("typed"), createHash("sha256").update("typed").digest("hex")]))
+    .then(() => assert.rejects(withTenant(runtime, x.context, db => db.$client.query(`INSERT INTO app.v2_variation_capture(tenant_id, job_id, variation_id, source_id)
+      VALUES ($1, $2, $3, $4)`, [link.tenant_id, x.jobId, other.id, typedSource])), { code: "23514", message: "V2_VARIATION_CAPTURE_KIND" }));
+  // A spoken source a quote proposal already claims can't be linked, and a linked source can't become a quote's source.
+  // Both checks run as the firm's own runtime session, as the app would.
+  const quoteSource = randomUUID(), quoteWords = "Fictional quote words said on the device";
+  await admin.query(`INSERT INTO app.capture_source(id, tenant_id, kind, content_bytes, content_text, sha256, acquisition_metadata, audio_byte_length)
+    VALUES ($1, $2, 'browser_local_transcript', $3, $4, $5, $6, 0)`, [quoteSource, link.tenant_id, Buffer.from(quoteWords),
+    quoteWords, createHash("sha256").update(quoteWords).digest("hex"), q144Acquisition()]);
+  const claimProposal = (sourceId, proposalId = randomUUID()) => `INSERT INTO app.job_record_proposal(id, tenant_id, capture_id, job_id, source_id,
+    source_version, source_sha256, prompt_version, schema_version, model, proposal)
+    VALUES ('${proposalId}', '${link.tenant_id}', '${proposalId}', '${x.jobId}', '${sourceId}', 1, repeat('a', 64), 'p', 's', 'm', '{}'::jsonb)`;
+  await admin.query(claimProposal(quoteSource));
+  await assert.rejects(withTenant(runtime, x.context, db => db.$client.query(`INSERT INTO app.v2_variation_capture(tenant_id, job_id, variation_id, source_id)
+    VALUES ($1, $2, $3, $4)`, [link.tenant_id, x.jobId, other.id, quoteSource])), { message: "V2_CAPTURE_SOURCE_CLAIMED" });
+  await assert.rejects(withTenant(runtime, x.context, db => db.$client.query(claimProposal(link.source_id))),
+    { message: "V2_CAPTURE_SOURCE_CLAIMED" });
+  // Rerunning 2247 changes nothing.
+  const before = (await admin.query("SELECT count(*)::int AS n FROM app.v2_variation_capture")).rows[0].n;
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2247_v2_variation_spoken_capture.sql", import.meta.url), "utf8"));
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_variation_capture")).rows[0].n, before);
+  await withTenant(runtime, x.context, async db =>
+    assert.equal((await db.$client.query("SELECT content_text FROM app.capture_source WHERE id = $1", [link.source_id])).rows[0].content_text, q144Words));
+});
+
+test("Q144 with DF-12: an extra's said words count as the job's saved words, are exported, and are erased once the keep period is over", async () => {
+  const x = await q144Extra();
+  const { id } = await x.propose({ spoken: { text: q144Words, acquisition: q144Acquisition() } });
+  const { rows: [link] } = await admin.query("SELECT source_id FROM app.v2_variation_capture WHERE variation_id = $1", [id]);
+  const { dataKeeping } = createWorkspaceApplication({ pool: runtime, sessionId: x.sessionId });
+  const quoteSources = (await admin.query("SELECT count(DISTINCT source_id)::int AS n FROM app.job_record_proposal WHERE job_id = $1",
+    [x.jobId])).rows[0].n;
+  assert.equal((await dataKeeping.status(x.jobId)).savedWords.sources, quoteSources + 1, "the extra's words are counted");
+  const exported = await dataKeeping.exportJob(x.jobId);
+  const word = exported.savedWords.find(item => item.sourceId === link.source_id);
+  assert.equal(word?.text, q144Words);
+  assert.equal(word?.kind, "browser_local_transcript");
+  // Not before the period is over; then erased with the job's other saved words.
+  await plantWorkEvent(x.jobId, "finished_on_site");
+  await assert.rejects(dataKeeping.command(x.jobId, df12Command("erase_saved_words")), { code: "KEEPING_PERIOD_NOT_OVER" });
+  await df12Backdate(x.jobId, "6 years 2 days");
+  const erased = await dataKeeping.command(x.jobId, df12Command("erase_saved_words"));
+  assert.equal(erased.erased, quoteSources + 1);
+  const { rows: [blank] } = await admin.query("SELECT content_text, octet_length(content_bytes) AS bytes, sha256 FROM app.capture_source WHERE id = $1",
+    [link.source_id]);
+  assert.deepEqual({ text: blank.content_text, bytes: blank.bytes }, { text: "", bytes: 0 });
+  assert.equal(blank.sha256, createHash("sha256").update(q144Words, "utf8").digest("hex"), "the hash stays as the record");
+  assert.equal((await x.variation.get(x.jobId)).variations.find(item => item.id === id).saidText, undefined, "erased words are not shown");
+  assert.equal((await admin.query("SELECT 1 FROM app.v2_variation_capture WHERE variation_id = $1", [id])).rowCount, 1, "the link stays");
+  // The erase check takes an extra's source only for its own job.
+  const other = await q144Extra();
+  const { id: otherId } = await other.propose({ spoken: { text: q144Words, acquisition: q144Acquisition() } });
+  const { rows: [otherLink] } = await admin.query("SELECT source_id FROM app.v2_variation_capture WHERE variation_id = $1", [otherId]);
+  await assert.rejects(admin.query(`INSERT INTO app.v2_saved_words_erasure (tenant_id, job_id, source_id, command_id, request_digest,
+    actor_membership_id, job_ended_at, contract_form, keep_until)
+    SELECT tenant_id, id, $2, $3, repeat('a', 64), $3, 'epoch', 'simple', 'epoch' FROM app.job WHERE id = $1`,
+    [x.jobId, otherLink.source_id, randomUUID()]), /KEEPING_SOURCE_NOT_ON_JOB/u);
 });
 
 // The FL slices run after Q98's end-of-run practice catalog (and before the SX signout, which stays last): their
