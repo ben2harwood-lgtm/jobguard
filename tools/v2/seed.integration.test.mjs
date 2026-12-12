@@ -13375,7 +13375,7 @@ test("Q104A quote to paid: typed quote, customer accepts by link, plan, live and
   }
 });
 
-// V2-DF-3 (Q128, migration 2255): crew working days and days off, the crew import, and the plan's away warning.
+// V2-DF-3 (Q128, migration 2277): crew working days and days off, the crew import, and the plan's away warning.
 const daysTable = "app.v2_crew_availability";
 const daysCommand = (crewId, changes = {}) => ({ version: "crew-availability.v1", commandId: randomUUID(), crewId,
   expectedRevision: 0, workingDays: [1, 2, 3, 4, 5], daysOff: ["2027-03-03"], ...changes });

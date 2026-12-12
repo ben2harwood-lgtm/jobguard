@@ -1,5 +1,5 @@
 {
-  "migration": "2255_v2_crew_availability.sql",
+  "migration": "2277_v2_crew_availability.sql",
   "lp0": [],
   "upgrade": [],
   "tenancy": []
