@@ -24,13 +24,32 @@ const optionBefore = new RegExp(`(?:£|\\b(?:at|for|is)\\s+)${numberish}[^.!?]{0
 // A sentence that names the options and leaves the choice open: "Either gas hob or induction, they'll pick."
 const choiceOpen = /\beither\b[^.!?]{1,120}?\bor\b[^.!?]{0,160}?\b(?:(?:they|she|he|you|customer)['’]?(?:ll|s|re|\s+will|\s+is|\s+are|\s+has|\s+have)?\s+(?:pick|choose|decide|say|tell|let\s+me\s+know|ring|picking|choosing|deciding)|haven['’]?t\s+(?:said|decided|chosen)|(?:their|her|his|your)\s+(?:call|choice)|up\s+to\s+(?:them|her|him|you))/iu;
 
-// The option words of "either X or Y": the content words of X and Y, never filler ("the", "they'll", "pick").
+// The option words of "either X or Y": the content words of X and of Y, never filler ("the", "they'll", "pick").
 const notOptionWord = /^(?:the|and|one|new|with|for|they|she|his|her|you|customer|pick|choose|decide|say|tell|let|know|ring|picking|choosing|deciding|haven|said|decided|chosen|their|call|choice|them|him|will|ll|either|just|full|fit|fitted|fitting|supply|install|installed|going|might|want|wants)$/u;
-function optionWords(choice: string): Set<string> {
+const grammarWord = /^(?:the|and|with|for|they|she|his|her|you|them|him|will|either|just)$/u;
+type OptionSide = { distinct: string[]; shared: string[] };
+// #1399 desktop review P1-3 and P2-5: each option keeps its own words. A side that is only a filler word ("new or
+// reclaimed") keeps that word; a word both options share ("gas hob or induction hob") only counts with a word that tells
+// them apart, so "Fit the gas boiler" is not the gas hob's price.
+function optionSides(choice: string): OptionSide[] {
   const options = /\beither\b([^.!?]{1,120}?)\bor\b([^.!?,;]{0,80})/iu.exec(choice);
-  if (!options) return new Set();
-  return new Set(`${options[1]} ${options[2]}`.toLowerCase().match(/\p{L}{3,}/gu)?.filter(word => !notOptionWord.test(word)) ?? []);
+  if (!options) return [];
+  const words = (side: string) => {
+    const all = side.toLowerCase().match(/\p{L}{3,}/gu) ?? [];
+    const content = all.filter(word => !notOptionWord.test(word));
+    return new Set(content.length ? content : all.filter(word => !grammarWord.test(word)).slice(0, 1));
+  };
+  // The second side ends at its own filler ("induction, they'll pick" is cut at the comma already).
+  const [first, second] = [words(options[1]!), words(options[2]!.replace(/\b(?:they|she|he|you|customer)\b[\s\S]*$/iu, ""))];
+  const shared = [...first].filter(word => second.has(word));
+  return [first, second].map(side => ({ distinct: [...side].filter(word => !shared.includes(word)), shared })).filter(side => side.distinct.length);
 }
+const namesOption = (clause: Set<string>, sides: OptionSide[]) => sides.some(side =>
+  side.distinct.some(word => clause.has(word)) && (!side.shared.length || side.shared.some(word => clause.has(word))));
+// #1399 desktop review P1-2: a number said for a size or a rating ("thirteen amp induction") is not a price in the
+// choice's own sentence; a money-like number is (£, "at", "for", "is", or pounds after it).
+const numberWords = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred";
+const pricedInChoice = new RegExp(`£\\s?\\d|\\b(?:at|for|is|costs?|about|around|or)\\s+(?:\\d|\\b(?:${numberWords})\\b)(?![\\d\\s-]*(?:(?:${numberWords})[\\s-]*)*(?:amps?|mm|mil|cm|met(?:re|er)s?|kw|kilowatts?|watts?|inch(?:es)?|ft|feet|foot|litres?|gang|way|panels?|bar|volts?|years?|days?|weeks?|coats?)\\b)|(?:\\d|\\b(?:${numberWords})\\b)[\\s\\w-]{0,30}?\\b(?:pounds?|quid|grand)\\b`, "iu");
 
 // A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
 const fitQuestion = (said: string, rest: string) => {
@@ -43,7 +62,13 @@ export function optionPriceHolds(text: string, readAmounts: (value: string) => A
   if (text.length > 50_000 || !/\b(?:or|might|may|could|cheaper|dearer|pricier)\b/iu.test(text)) return [];
   const found = readAmounts(text).filter((amount): amount is Amount & { pence: number } => amount.pence !== null);
   // Sentence stops: a full stop that is not a decimal point, "!", "?" or a new line (a JOB: header is not an ITEM row).
-  const stops = [...text.matchAll(/(?<!\d)\.|\.(?!\d)|[!?\n]/gu)].map(match => match.index);
+  // #1399 desktop review P1-1: separators with nothing between them ("pick.\nFit") are one stop, not two sentences.
+  const stops: number[] = [];
+  for (const match of text.matchAll(/(?<!\d)\.|\.(?!\d)|[!?\n]/gu)) {
+    const last = stops.at(-1);
+    if (last !== undefined && !text.slice(last + 1, match.index).trim()) stops[stops.length - 1] = match.index;
+    else stops.push(match.index);
+  }
   const sentenceOf = (at: number) => { // index of the sentence an offset is in (stops are few per amount; walked forward)
     let low = 0, high = stops.length;
     while (low < high) { const middle = (low + high) >> 1; if (stops[middle]! < at) low = middle + 1; else high = middle; }
@@ -71,19 +96,30 @@ export function optionPriceHolds(text: string, readAmounts: (value: string) => A
     const start = sentence < stops.length ? stops[sentence]! : text.length;
     // Options priced in their own sentence (even as bare numbers) are not the next sentences' prices.
     const inChoice = found.some(amount => sentenceOf(amount.index) === sentence)
-      || new RegExp(numberish, "iu").test(text.slice(choice.index, start));
+      || pricedInChoice.test(text.slice(choice.index, start));
     if (inChoice) continue;
-    const named = optionWords(choice[0]);
-    if (!named.size) continue;
+    const sides = optionSides(choice[0]);
+    if (!sides.length) continue;
     // Only the amounts in the next 400 characters and three sentences (found by binary search, so many choices stay fast).
     let index = 0, high = found.length;
     while (index < high) { const middle = (index + high) >> 1; if (found[middle]!.index <= start) index = middle + 1; else high = middle; }
     for (; index < found.length; index += 1) {
       const amount = found[index]!, at = sentenceOf(amount.index);
       if (at > sentence + 3 || amount.index - start > 400) break;
-      const previous = found[index - 1];
-      const clauseStart = Math.max(at ? stops[at - 1]! + 1 : 0, previous && previous.index > start ? previous.index + previous.text.length : 0);
-      if ((text.slice(clauseStart, amount.index).toLowerCase().match(/\p{L}{3,}/gu) ?? []).some(word => named.has(word))) hold(index);
+      // #1399 desktop review P1-4: the amount's own work clause, both sides of it ("Fit the door for £110 in oak"), up to
+      // a comma, a semicolon, its sentence or the next or previous amount, never into the next item ("fit a lock for £40").
+      const previous = found[index - 1], following = found[index + 1];
+      const end = amount.index + amount.text.length;
+      const sentenceFrom = Math.max(at ? stops[at - 1]! + 1 : 0, previous && previous.index > start ? previous.index + previous.text.length : 0);
+      const sentenceTo = Math.min(stops[at] ?? text.length, following ? following.index : text.length);
+      const lead = text.slice(sentenceFrom, amount.index);
+      // "Fit a gas hob, £110": a price with no words of its own in its clause takes the clause before it.
+      let from = lead.search(/[^,;]*$/u);
+      if (!/\p{L}/u.test(lead.slice(from))) from = lead.slice(0, Math.max(0, from - 1)).search(/[^,;]*$/u);
+      const tail = text.slice(end, sentenceTo);
+      const to = tail.search(/[,;]/u);
+      const clause = new Set(`${lead.slice(from)} ${to < 0 ? tail : tail.slice(0, to)}`.toLowerCase().match(/\p{L}{3,}/gu) ?? []);
+      if (namesOption(clause, sides)) hold(index);
     }
   }
   return [...held].sort((a, b) => a - b).map(index => {

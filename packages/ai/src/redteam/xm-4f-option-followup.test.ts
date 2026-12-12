@@ -18,6 +18,12 @@ describe("XM-4 follow-up: unchosen options", () => {
   it.each([
     ["options priced in separate sentences", "Either gas hob or induction, they'll pick. Fit a gas hob for £110. Fit an induction hob for £175. Fit the door £60.", [null, null, 6000]],
     ["options priced on new lines", "Either gas hob or induction, they'll pick.\nFit a gas hob for £110\nFit an induction hob for £175\nFit the door £60", [null, null, 6000]],
+    // #1399 desktop review P1-1 to P1-4 and P2-5.
+    ["punctuated new lines", "Either gas hob or induction, they'll pick.\nFit a gas hob for £110.\nFit an induction hob for £175.\nFit the door £60.", [null, null, 6000]],
+    ["a size in words in the choice", "Either gas hob or thirteen amp induction, they'll pick. Fit a gas hob for £110, fit an induction hob for £175. Fit the door £60.", [null, null, 6000]],
+    ["an option that is a filler word", "Either new or reclaimed, they'll pick. Fit a new door for £180, fit a reclaimed door for £90. Paint the gate £60.", [null, null, 6000]],
+    ["an option named after its price", "Either oak or pine, they'll pick. Fit the door for £110 in oak, fit a lock for £40.", [null, 4000]],
+    ["a word both options share", "Either a gas hob or an induction hob, they'll pick. Fit the gas hob for £110. Fit the induction hob for £175. Fit the gas boiler for £900.", [null, null, 90000]],
     ["a teen number as the other option", "Fit a curtain pole for twelve pounds or eighteen with the bracket kit, she'll choose. Fit the door £60.", [null, 6000]],
   ] as const)("%s", (_name, text, expected) => {
     for (const read of [capture(text), reader(text)]) expect(read.prices).toEqual(expected);
