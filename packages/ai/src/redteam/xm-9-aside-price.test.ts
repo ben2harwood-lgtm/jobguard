@@ -2,16 +2,26 @@ import { describe, expect, it } from "vitest";
 import { parseCaptureFixture } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
 import { extractCaptureFixture } from "../capture.js";
+import { asidePriceHolds, isAsidePriceHeld } from "../aside-price-holds.js";
 
 // XM-9 (8 Dec 2026 cross-model stress test): an amount said as an aside (a bundle offer, work done or free, the base rate
 // a weekend price is worked from, a figure cut off by an inaudible gap, a part included in another price, or a price
 // that changes before the work) is never saved as the price of the work. It only opens the row and asks.
-const prices = (text: string) => [parseCaptureFixture("s", text).lines.map(line => line.unitPricePence.value),
-  readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)];
-const questions = (text: string) => [...parseCaptureFixture("s", text).questions.map(question => question.question.value),
-  ...readSpokenJob("s", text).questions.map(question => question.text)];
-const asks = (text: string) => questions(text).some(question =>
-  /offer for doing more than one|already done|aren't charging for|normal rate|partly inaudible|part of another price|changes before the work|supplier's price/u.test(question));
+// Desktop review P2-9: each reader is checked on its own (prices, rooms, whole-job total and its own question).
+const readers = (text: string) => {
+  const capture = parseCaptureFixture("s", text), reader = readSpokenJob("s", text);
+  return [
+    { name: "capture", prices: capture.lines.map(line => line.unitPricePence.value), rooms: [] as number[],
+      whole: capture.wholeJobPrice?.pence ?? null, questions: capture.questions.map(question => question.question.value) },
+    { name: "reader", prices: reader.lines.map(line => line.unitPricePence.value), rooms: reader.areaPrices.map(price => price.pence),
+      whole: reader.wholeJobPrice?.pence ?? null, questions: reader.questions.map(question => question.text) },
+  ];
+};
+const xm9Ask = /offer for doing more than one|already done|aren't charging for|normal rate|partly inaudible|part of another price|changes before the work|supplier's price/u;
+// A row an earlier check already opened carries that check's own question about it.
+const openAsk = /Confirm price|Which work is this price for|confirm what the stated amount includes|Add a price to each line/u;
+const prices = (text: string) => readers(text).map(read => read.prices);
+const asksAny = (text: string) => readers(text).some(read => read.questions.some(question => xm9Ask.test(question)));
 
 describe("XM-9 an amount said as an aside is never the work's price", () => {
   it.each([
@@ -24,15 +34,58 @@ describe("XM-9 an amount said as an aside is never the work's price", () => {
     ["a part included in another price", "Replacing the boiler, one thousand eight hundred pounds fitted. I've done the maths on the flue, two metres at forty a metre, eighty pounds, but the flue's included in the boiler price.", 8000],
     ["an early bird price", "Painting the landing ceiling, two hundred and sixty pounds, that's the early bird price until the end of March, after that it goes up to three hundred.", 26000],
     ["a supplier's item with 's", "Bathroom: Screwfix toilet's a hundred and twenty pounds, I'll fit it for eighty pounds labour only.", 12000],
+    // Desktop review #1369 P1-1 to P1-3, P2-4, P2-6.
+    ["a decimal price said free", "Fit the latch for £12.50, free of charge. Paint the gate £60.", 1250],
+    ["a figure cut after thousand", "Fit a new boiler for two thousand [inaudible] fifty pounds.", 5000],
+    ["work done, said the other way round", "I've already done the first fix, that's two thousand one hundred pounds gone. Second fix is nine hundred pounds.", 210000],
+    ["work done last week for a price", "Fixed the tap last week for twenty-five quid. Paint the hall £100.", 2500],
+    ["the price nearest a bundle offer", "Fit the letterbox £40, fit the deadlock £110. If they take a second lock I'll do both for £190.", 11000],
+    ["a bare figure said free", "Fit a door for 300, free of charge. Paint the gate £60.", 30000],
   ] as const)("%s", (_name, text, held) => {
-    for (const read of prices(text)) expect(read).not.toContain(held);
-    // Every hold asks: a cleared price with no question would be a silent loss.
-    expect(asks(text)).toBe(true);
+    for (const read of readers(text)) {
+      expect(read.prices, read.name).not.toContain(held);
+      expect(read.rooms, read.name).not.toContain(held);
+      expect(read.whole, read.name).not.toBe(held);
+      // Every hold asks in each reader: a cleared price with no question would be a silent loss.
+      expect(read.questions.some(question => xm9Ask.test(question) || openAsk.test(question)), `${read.name} asks`).toBe(true);
+    }
+    expect(asksAny(text)).toBe(true);
+  });
+
+  // Each reader keeps the other work's exact price beside the held amount.
+  it.each([
+    ["Fit the latch for £12.50, free of charge. Paint the gate £60.", [6000]],
+    ["I've already done the first fix, that's two thousand one hundred pounds gone. Second fix is nine hundred pounds.", [90000]],
+    ["Fixed the tap last week for twenty-five quid. Paint the hall £100.", [10000]],
+    ["Fit the letterbox £40, fit the deadlock £110. If they take a second lock I'll do both for £190.", [4000]],
+    ["Fit a door for 300, free of charge. Paint the gate £60.", [6000]],
+  ] as const)("keeps the other work's price: %s", (text, kept) => {
+    for (const read of readers(text)) expect(read.prices.filter(price => price !== null), read.name).toEqual(kept);
+  });
+
+  it("a room total from a held amount is held in the reader (P2-7)", () => {
+    const text = "In the bathroom tile the floor. Bathroom all in £500, that's the early bird price.";
+    for (const read of readers(text)) {
+      expect(read.rooms, read.name).not.toContain(50000);
+      expect(read.whole, read.name).not.toBe(50000);
+      expect(read.prices, read.name).not.toContain(50000);
+    }
+    const holds = asidePriceHolds(text, () => [{ text: "£500", index: 48, pence: 50000 }]);
+    expect(isAsidePriceHeld(holds, 50000, { kind: "extracted", span: { start: 48, end: 52 } })).toBe(holds[0]);
+    expect(isAsidePriceHeld(holds, 40000, { kind: "extracted", span: { start: 48, end: 52 } })).toBeUndefined();
+  });
+
+  it("a JOB total that no longer matches the lines after a hold is dropped (P2-8)", () => {
+    const record = parseCaptureFixture("s", "JOB: Front door £300\nITEM: Fit the front door £300, that's the early bird price until March, after that it goes up to £350");
+    expect(record.lines.map(line => line.unitPricePence.value)).toEqual([null]);
+    expect(record.wholeJobPrice ?? null).toBeNull();
   });
 
   it("keeps the builder's own fit price after a supplier's item", () => {
     for (const read of prices("Screwfix toilet's a hundred and twenty pounds and fit it for eighty pounds.")) expect(read).not.toContain(12000);
-    expect(prices("Screwfix toilet's £120 and fit it for eighty pounds.")[0]).toContain(8000);
+    for (const read of readers("Screwfix toilet's £120 and fit it for eighty pounds.")) expect(read.prices, read.name).toEqual([null, 8000]);
+    // P2-5: the builder's own price for work on a supplier's item.
+    for (const read of readers("Replace the Screwfix tap's cartridge for £60.")) expect(read.prices, read.name).toEqual([6000]);
   });
 
   it("a repeated offer cue stays fast", () => {
@@ -54,8 +107,9 @@ describe("XM-9 an amount said as an aside is never the work's price", () => {
     ["material the customer already has", "Flat pack chest of drawers, she's got it already, forty quid to build."],
     ["a whole amount after an inaudible gap", "then replace the consumer unit [inaudible] eight hundred and fifty pounds, and three smoke alarms at forty five pounds each"],
     ["first fix as work to do", "First fix electrics in the extension, eight hundred and fifty pounds."],
+    ["first fix done, then a new price", "I've already done the first fix, second fix is £900."],
   ])("%s keeps its price", (_name, text) => {
-    expect(asks(text)).toBe(false);
+    expect(asksAny(text)).toBe(false);
   });
 
   it("an aside's question never removes another amount's question", () => {
@@ -65,7 +119,7 @@ describe("XM-9 an amount said as an aside is never the work's price", () => {
 
   it("a long note's question stays inside the 500-character cap", async () => {
     const text = `${"Strip out the old bathroom suite and the tiles behind the bath and the boxing round the pipes ".repeat(3)}and the first fix in the loft is already done that was nine hundred and ninety nine thousand nine hundred and ninety nine pounds and ninety nine pence.`;
-    expect(questions(text).every(question => question.length <= 500)).toBe(true);
+    for (const read of readers(text)) expect(read.questions.every(question => question.length <= 500), read.name).toBe(true);
     await expect(extractCaptureFixture("00000000-0000-4000-8000-000000000001", text, "xm-9")).resolves.toBeDefined();
   });
 });

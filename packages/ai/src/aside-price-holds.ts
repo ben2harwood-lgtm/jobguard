@@ -26,13 +26,20 @@ const reason: Record<Kind, string> = {
 // "both for" in its own sentence), never one backtracking pattern: "£5 if we " repeated 5,000 times stays fast.
 const offerIf = /\bif\s+(?:they|you|she|he|we)\b/iu;
 const offerFor = /^[^.!?]{0,80}\b(?:both|the\s+two|the\s+pair|all\s+(?:three|four|of\s+them))\s+for\b/iu;
-const bundleOffer = (after: string) => {
+// Desktop review P2-4: only when no other price is said between this amount and the offer ("fit the letterbox £40, fit
+// the deadlock £110. If they take a second lock I'll do both for £190" holds the £110, never the £40).
+const bundleOffer = (after: string, nextAmountAt: number) => {
   const at = after.slice(0, 160).search(offerIf);
-  return at >= 0 && (after.slice(0, at).match(/[.!?]/gu)?.length ?? 0) <= 1 && offerFor.test(after.slice(at, at + 100));
+  return at >= 0 && at < nextAmountAt && (after.slice(0, at).match(/[.!?]/gu)?.length ?? 0) <= 1 && offerFor.test(after.slice(at, at + 100));
 };
 // The amount follows "that was", or a clause saying the work is done or happened earlier.
 // "Fixed the shed door earlier," counts; "she's got it already," (the customer has the material) does not.
-const doneBefore = /(?:\bthat\s+(?:was|were|came\s+to)\s*$|\b(?:is|are|was|were|been|all)\s+done\s*,?\s*$|\b(?:done|did|fitted|fixed|finished|sorted|replaced|painted|cut|put)\b(?:\s+[\p{L}'’-]+){0,4}?\s+(?:already|earlier|yesterday|last\s+week)\s*,?\s*$)/iu;
+// Desktop review P1-3: "Fixed the tap last week for twenty-five quid" ("for" after the time) counts too.
+const doneBefore = /(?:\bthat\s+(?:was|were|came\s+to)\s*$|\b(?:is|are|was|were|been|all)\s+done\s*,?\s*$|\b(?:done|did|fitted|fixed|finished|sorted|replaced|painted|cut|put)\b(?:\s+[\p{L}'’-]+){0,4}?\s+(?:already|earlier|yesterday|last\s+week)\s*,?\s*(?:for\s+)?$)/iu;
+// Desktop review P1-3: the other word order, "I've already done the first fix, that's £2,100": the completion is said in
+// the clause before, and the amount's own clause is only "that's", "that was", "it was" or "which cost".
+const doneAhead = /\b(?:i['’]?ve|we['’]?ve|they['’]?ve|i|we|they|he['’]?s|she['’]?s)\s+(?:already|just)\s+(?:done|did|fitted|fixed|finished|sorted|replaced|painted|put\s+in|had)\b[^.!?;,]{0,60},?\s*$/iu;
+const onlyThatWas = /^\s*(?:that['’]?s|that\s+(?:was|were|came\s+to)|it\s+was|which\s+(?:was|cost))?\s*$/iu;
 // "ten pounds, on the house", "£20 free of charge", "£15, no charge".
 const freeAfter = /^\s*(?:pounds?|quid)?\s*,?\s*(?:on\s+the\s+house|free\s+of\s+charge|for\s+free|no\s+charge)\b/iu;
 // "double the weekday, which is £90", "twice the normal rate of £45", "time and a half the usual, £60".
@@ -57,10 +64,11 @@ const fitQuestion = (said: string, rest: string) => {
 export function asidePriceHolds(text: string, readAmounts: (value: string) => Amount[]): AsidePriceHold[] {
   if (text.length > 50_000 || !cues.test(text)) return [];
   const found = readAmounts(text);
-  const stops = [...text.matchAll(/[.!?]/gu)].map(match => match.index);
+  // Desktop review P1-1: a decimal point ("£12.50, free of charge") never ends a sentence; a new line does.
+  const stops = [...text.matchAll(/[!?\n]|\.(?!\d)|(?<!\d)\./gu)].map(match => match.index);
   const holds: AsidePriceHold[] = [];
   let stop = 0, lastEnd = 0;
-  for (const amount of found) {
+  for (const [index, amount] of found.entries()) {
     const end = amount.index + amount.text.length, previousEnd = lastEnd;
     lastEnd = end;
     while (stop < stops.length && stops[stop]! < amount.index) stop += 1;
@@ -72,14 +80,16 @@ export function asidePriceHolds(text: string, readAmounts: (value: string) => Am
     const after = text.slice(end, Math.min(text.length, end + 250));
     const sameSentenceAfter = text.slice(end, sentenceEnd);
     let kind: Kind | undefined;
-    if (cutBefore.test(before.slice(-20))) kind = "cut";
+    // Desktop review P1-2: the whole bounded lead-in, never a fixed slice ("two thousand [inaudible] fifty pounds").
+    if (cutBefore.test(before)) kind = "cut";
     else if (amount.pence === null) continue;
     else if (freeAfter.test(sameSentenceAfter)) kind = "free";
-    else if (doneBefore.test(clause) || (clause.trim() === "" && doneBefore.test(priorClause))) kind = "done";
+    else if (doneBefore.test(clause) || (clause.trim() === "" && doneBefore.test(priorClause))
+      || (onlyThatWas.test(clause) && doneAhead.test(before.slice(0, before.length - clause.length)))) kind = "done";
     else if (baseBefore.test(priorClause)) kind = "base";
     else if (includedAfter.test(sameSentenceAfter)) kind = "included";
     else if (supersededAfter.test(sameSentenceAfter)) kind = "superseded";
-    else if (bundleOffer(after)) kind = "bundle";
+    else if (bundleOffer(after, found[index + 1] ? found[index + 1]!.index - end : Infinity)) kind = "bundle";
     if (!kind) continue;
     holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,
       // The question quotes only the held amount's own words, never another amount: a quote that covers a later amount
@@ -106,4 +116,11 @@ export function applyAsidePriceHolds<L extends { unitPricePence: { value: number
     return line;
   });
   return { lines: out, questions: holds.filter(hold => asked.has(hold)).map(hold => hold.question) };
+}
+
+/** Desktop review P2-7: a room or whole-job total read from a held amount (same words, same value) is held too. */
+export function isAsidePriceHeld(holds: readonly AsidePriceHold[], pence: number,
+  provenance: { kind: string; span?: { start: number; end: number } }): AsidePriceHold | undefined {
+  const span = provenance.kind === "extracted" ? provenance.span : undefined;
+  return span ? holds.find(hold => (hold.pence === null || hold.pence === pence) && hold.priceStart < span.end && hold.priceEnd > span.start) : undefined;
 }

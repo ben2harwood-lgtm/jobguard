@@ -1665,7 +1665,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already-done work saved as quote price: The first fix was described as already done and 'gone' (spent/paid), so it isn't new quotable work, and the answer key only expects the second fix row, left open. Saving £2,100 puts money in the quote that should not be there."
   },
   {
@@ -2123,7 +2123,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "Fixed price left open, wrongly merged row: The app saved £150 for templating that was done last week and is not a line in the key. It also merged the £699 worktop fitting and the 8 caps at 99p into one open row, so the quote has no worktop or caps figures."
   },
   {
@@ -2515,7 +2515,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past work price saved as quote row: The tap was fixed last week and is not part of today's quote, so its £25 should not be saved. The other rows were left open, which is safe, and the letterbox has no money."
   },
   {
@@ -2837,7 +2837,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already paid work saved as quote row: The gate latch was already completed and paid in cash, so £15 is payment money for past work and must not be saved in the quote. The shelves and pole row was left open, which is safe and not wrong money."
   },
   {

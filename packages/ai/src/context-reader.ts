@@ -6,7 +6,7 @@ import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-pric
 import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
 import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
 import { applyOptionPriceHolds, optionPriceHolds } from "./option-price-holds.js";
-import { applyAsidePriceHolds, asidePriceHolds } from "./aside-price-holds.js";
+import { applyAsidePriceHolds, asidePriceHolds, isAsidePriceHeld } from "./aside-price-holds.js";
 import { namedPriceRecap } from "./named-price-recap.js";
 import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, misheardHallSpans, roomLead, roomOnly, roomPart } from "./room-words.js";
 
@@ -165,10 +165,34 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
     output.lines = optionHeld.lines;
     output.questions.push(...optionHeld.questions.map(text => ({ text })));
     // XM-9: the same aside holds as the capture reader.
-    const asideHeld = applyAsidePriceHolds(asidePriceHolds(sourceText, amounts), output.lines, line => ({ ...line, priceBasis: "none" as const,
+    // Desktop review P2-6: this reader also places bare figures ("Fit a door for 300, free of charge") that the amount
+    // reader leaves out, so its own extracted prices are read as amounts too.
+    const placedSpans = [...output.lines.map(line => line.unitPricePence), ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
+      ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];
+    const asideHolds = asidePriceHolds(sourceText, value => {
+      const read = amounts(value);
+      const extra = placedSpans.flatMap(price => {
+        if (price.value === null || price.provenance.kind !== "extracted") return [];
+        const { start, end } = price.provenance.span;
+        return read.some(amount => amount.index < end && amount.index + amount.text.length > start) ? []
+          : [{ text: value.slice(start, end), index: start, pence: price.value as number | null }];
+      });
+      return extra.length ? [...read, ...extra].sort((a, b) => a.index - b.index) : read;
+    });
+    const asideHeld = applyAsidePriceHolds(asideHolds, output.lines, line => ({ ...line, priceBasis: "none" as const,
       unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note: "An amount said as an aside; confirm the price" } } }));
     output.lines = asideHeld.lines;
     output.questions.push(...asideHeld.questions.map(text => ({ text })));
+    // Desktop review P2-7: a room or whole-job total read from the same held amount is dropped and asked once.
+    const heldTotals = new Set<string>();
+    output.areaPrices = output.areaPrices.filter(price => {
+      const hold = isAsidePriceHeld(asideHolds, price.pence, price.provenance);
+      if (hold) heldTotals.add(hold.question);
+      return !hold;
+    });
+    const wholeHold = output.wholeJobPrice && isAsidePriceHeld(asideHolds, output.wholeJobPrice.pence, output.wholeJobPrice.provenance);
+    if (wholeHold) { heldTotals.add(wholeHold.question); output.wholeJobPrice = null; }
+    output.questions.push(...[...heldTotals].filter(text => !asideHeld.questions.includes(text)).map(text => ({ text })));
     const placedPrices = [...output.lines.map(line => line.unitPricePence),
       ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
       ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];
