@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { QuoteLine } from "@jobguard/core";
 import { jobPageFetch as fetch } from "./job-page-fetch";
 import { addedLine, addLineAddedText, addLineButton, addLineHeading, addLineHelp, addLineInputLabel,
-  addLineProblemText, descriptionAfterAdd, pendingAddLineCommand, settleAddLineCommand, unsettledAddLineCommands, ADD_LINE_SETTLED_EVENT, addLineUnsettledText, type AddLineCommand, type AddLineReceipt } from "./v2-quote-add-line";
+  addLineProblemText, descriptionAfterAdd, pendingAddLineCommand, settleAddLineCommand, unsettledAddLineCommands, ADD_LINE_SETTLED_EVENT, announceAddLineChange, addLineUnsettledText, type AddLineCommand, type AddLineReceipt } from "./v2-quote-add-line";
 
 type AddLineResult = { line: QuoteLine; notice: string; unsettled?: undefined } | { line: null; notice: string; unsettled?: AddLineCommand };
 
@@ -24,13 +24,16 @@ export async function sendAddLine(jobId: string, command: AddLineCommand): Promi
       settleAddLineCommand(command.commandId);
       return { line: addedLine(body), notice: addLineAddedText(body.description) };
     }
-    // A refusal the server named is final; anything else may have been saved, so the attempt is kept for a retry.
-    if (response.status < 500 && body?.code) {
+    // A refusal the server named about this command is final. A sign-in or access refusal is answered before the
+    // command is looked at, so it says nothing about an earlier send: that attempt is kept for a retry, as is anything else.
+    if (response.status < 500 && response.status !== 401 && response.status !== 403 && body?.code) {
       settleAddLineCommand(command.commandId);
       return { line: null, notice: addLineProblemText(body.code) };
     }
+    announceAddLineChange();
     return { line: null, notice: addLineProblemText(undefined), unsettled: command };
   } catch {
+    announceAddLineChange();
     return { line: null, notice: addLineProblemText(undefined), unsettled: command };
   }
 }
@@ -61,7 +64,10 @@ export function V2QuoteAddLine({ jobId, ready = true, onAdded }: { jobId: string
     setNotice(result.notice);
     setUnsettled(unsettledAddLineCommands(jobId));
     // The box stays editable while the add is pending: clear it only if the builder has not typed the next line since.
-    if (result.line) { onAdded(result.line); setDescription(current => descriptionAfterAdd(current, submitted)); }
+    // An add whose outcome is unknown is cleared too: it is now in the Retry list, and pressing Add on the same text
+    // would send a new attempt and could add the line twice.
+    if (result.line) onAdded(result.line);
+    if (result.line || result.unsettled) setDescription(current => descriptionAfterAdd(current, submitted));
   }
   // One line, one Retry: each answer is applied as soon as it arrives.
   async function retry(command: AddLineCommand) {
@@ -69,11 +75,7 @@ export function V2QuoteAddLine({ jobId, ready = true, onAdded }: { jobId: string
     setRetrying(all => [...all, command.commandId]);
     const result = await sendAddLine(jobId, command);
     setRetrying(all => all.filter(id => id !== command.commandId));
-    if (result.line) {
-      onAdded(result.line);
-      // An added line leaves the box empty if it still holds those words, so it is not added again by mistake.
-      setDescription(current => (current.trim() === command.description ? "" : current));
-    }
+    if (result.line) onAdded(result.line);
     setNotice(result.line ? result.notice : `${command.description}: ${result.notice}`);
     setUnsettled(unsettledAddLineCommands(jobId));
   }

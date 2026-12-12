@@ -64,13 +64,16 @@ export function pendingAddLineCommand(jobId: string, description: string, prompt
   keepStored(command.commandId, { jobId, command });
   return command;
 }
-/** Fired on the window when an attempt settles, so every control that lists unsettled attempts can update. */
+/** Fired on the window when an attempt settles or is found unsettled, so every control listing them can update. */
 export const ADD_LINE_SETTLED_EVENT = "jobguard:v2-quote-add-line-settled";
+export function announceAddLineChange() {
+  try { if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") window.dispatchEvent(new Event(ADD_LINE_SETTLED_EVENT)); } catch { /* no window events */ }
+}
 /** The attempt has an answer (added, replayed or refused by name): forget it here and in the tab. */
 export function settleAddLineCommand(commandId: string) {
   unsettled.delete(commandId);
   keepStored(commandId, null);
-  try { if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") window.dispatchEvent(new Event(ADD_LINE_SETTLED_EVENT)); } catch { /* no window events */ }
+  announceAddLineChange();
 }
 /** Every unsettled attempt for this job: this page's, and any an earlier load of the page saved in the tab (adopted
  * onto this page). Read again on each mount, so a remounted box still lists them. */
