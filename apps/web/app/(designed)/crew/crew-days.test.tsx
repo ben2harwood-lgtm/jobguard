@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CrewPicker } from "../jobs/[id]/work/work-plan";
 import { AVAILABILITY_PATH, AvailabilitySaveError, availabilityCommand, availabilityRefusal, availabilitySummary,
-  saveAvailability } from "./crew-availability";
+  saveAvailability, withPendingDayOff } from "./crew-availability";
 import { CREW_PATH, CrewContext, CrewStore, awayOn, type CrewContact } from "./crew-contacts";
 import { IMPORT_MAX_CHARS, IMPORT_PATH, ImportError, ImportRows, fileImport, sendImport, tooLongMessage,
   type ImportResult } from "./crew-import";
@@ -20,6 +20,14 @@ beforeEach(() => { request.mockReset(); vi.stubGlobal("fetch", request); vi.stub
 afterEach(() => vi.unstubAllGlobals());
 
 describe("V2-DF-3 crew working days and days off", () => {
+  it("saves a day off that was picked but not added yet, instead of dropping it", () => {
+    const draft = { workingDays: [1, 2, 3, 4, 5], daysOff: ["2027-01-08"] };
+    expect(withPendingDayOff(draft, "2027-01-05")).toEqual({ workingDays: [1, 2, 3, 4, 5], daysOff: ["2027-01-05", "2027-01-08"] });
+    expect(withPendingDayOff(draft, "")).toBe(draft);
+    expect(withPendingDayOff(draft, "2027-01-08")).toBe(draft);
+    expect(withPendingDayOff(draft, "5 Jan")).toBe(draft);
+  });
+
   it("says why someone is away on a day, and never when nothing is set", () => {
     expect(awayOn(weekdays, "2027-01-04")).toBeNull();
     expect(awayOn(weekdays, "2027-01-05")).toBe("day_off");

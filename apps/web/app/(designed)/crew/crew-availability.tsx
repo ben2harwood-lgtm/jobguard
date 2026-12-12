@@ -9,6 +9,12 @@ export const AVAILABILITY_PATH = "/api/v2-backend/crew/availability";
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 export type AvailabilityDraft = { workingDays: number[]; daysOff: string[] };
 
+/** The draft with a picked date added to its days off (sorted, once). A blank or unreadable date changes nothing. */
+export function withPendingDayOff(draft: AvailabilityDraft, dayOff: string): AvailabilityDraft {
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(dayOff) || draft.daysOff.includes(dayOff)) return draft;
+  return { ...draft, daysOff: [...draft.daysOff, dayOff].sort() };
+}
+
 export const availabilityRefusals: Record<string, string> = {
   CREW_AVAILABILITY_INVALID: "Check the days. A day off must be a real date, and each one only once. Nothing was saved.",
   CREW_AVAILABILITY_VERSION_CONFLICT: "Their days changed in another window. Reload the page and try again. Nothing was saved.",
@@ -64,8 +70,7 @@ export function AvailabilityEditor({ contact, availability, onDone }: {
   const toggle = (day: number) => setDraft(current => ({ ...current, workingDays: current.workingDays.includes(day)
     ? current.workingDays.filter(value => value !== day) : [...current.workingDays, day] }));
   const addDayOff = () => {
-    if (!/^\d{4}-\d{2}-\d{2}$/u.test(dayOff)) return;
-    setDraft(current => current.daysOff.includes(dayOff) ? current : { ...current, daysOff: [...current.daysOff, dayOff].sort() });
+    setDraft(current => withPendingDayOff(current, dayOff));
     setDayOff("");
   };
 
@@ -73,7 +78,8 @@ export function AvailabilityEditor({ contact, availability, onDone }: {
     setBusy(true);
     setProblem("");
     try {
-      availabilitySaved([await saveAvailability(contact.crewId, availability?.revision ?? 0, draft, pending)]);
+      // A date picked but not yet added still counts: Save never drops it.
+      availabilitySaved([await saveAvailability(contact.crewId, availability?.revision ?? 0, withPendingDayOff(draft, dayOff), pending)]);
       onDone();
     } catch (error) {
       setProblem(availabilityRefusal(error instanceof AvailabilitySaveError ? error.message : undefined));

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { appendAuditBatch } from "./audit.js";
+import { appendAuditBatch, type AuditEventInput } from "./audit.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { crewEditor } from "./v2-crew-contact-repository.js";
 
@@ -87,9 +87,12 @@ export class CrewAvailabilityRepository {
     });
   }
 
-  /** One crew-availability.v1 command inside the caller's transaction (the DF-3 import sets working days with it). */
+  /**
+   * One crew-availability.v1 command inside the caller's transaction (the DF-3 import sets working days with it).
+   * With `events`, the audit event is collected for the caller to append once after all its writes (AGENTS 5.4).
+   */
   async recordIn(database: TenantTransaction, tenantId: string, editor: string,
-    input: CrewAvailabilityCommand): Promise<CrewAvailability> {
+    input: CrewAvailabilityCommand, events?: AuditEventInput[]): Promise<CrewAvailability> {
     const parsed = crewAvailabilityV1.safeParse(input);
     if (!parsed.success) throw new CrewAvailabilityError("CREW_AVAILABILITY_INVALID");
     const command = normalise(parsed.data);
@@ -121,14 +124,15 @@ export class CrewAvailabilityRepository {
       });
     const availability = saved.rows[0]!;
     // A replay returned above, so each recorded availability appends exactly one event in this transaction.
-    await this.audit(database, editor, command, availability.revision);
+    const event = this.event(editor, command, availability.revision);
+    if (events) events.push(event); else await appendAuditBatch(database, [event]);
     return availability;
   }
 
-  private audit(database: TenantTransaction, actor: string, command: CrewAvailabilityCommand, revision: number) {
+  private event(actor: string, command: CrewAvailabilityCommand, revision: number): AuditEventInput {
     const { workingDays, daysOff } = command;
     // The crew record is the subject, so 2106 resolves the event to the crew record's firm.
-    return appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
+    return { id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
       eventType: "v2.crew_availability.recorded", subjectType: "crew_contact", subjectRef: command.crewId,
       payload: {
         references: { commandId: command.commandId, crewId: command.crewId,
@@ -136,7 +140,7 @@ export class CrewAvailabilityRepository {
         // The days stay out of the payload; only their digest is kept.
         hashes: { availability: createHash("sha256").update(JSON.stringify({ workingDays, daysOff })).digest("hex") },
         classifications: { action: "operational" },
-      } }]);
+      } };
   }
 
   private async replay(client: PoolClient, actor: string, command: CrewAvailabilityCommand) {

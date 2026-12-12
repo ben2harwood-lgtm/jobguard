@@ -18,6 +18,8 @@ export const openReasons: Record<string, string> = {
   email: "The email doesn't end in .invalid",
   working_days: "Working days not understood (try Mon-Fri, or Mon, Wed, Fri)",
   columns: "The columns can't be read (name, trade, phone, then email and working days if you have them)",
+  repeated_column: "Two columns have the same heading (for example Phone and Mobile). Keep one, then check the list again",
+  line_break: "A cell has a line break in it, so this person can't be read. Put each person on one line",
   repeated_phone: "The same phone is on an earlier row",
   already_on_crew: "Someone with this phone is already on your crew",
 };

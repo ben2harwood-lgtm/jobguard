@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { appendAuditBatch } from "./audit.js";
+import { appendAuditBatch, type AuditEventInput } from "./audit.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
@@ -68,9 +68,11 @@ export class CrewContactRepository {
 
   /**
    * One crew-contact.v1 command inside the caller's transaction (DF-3 import records many in one). The editor is the
-   * membership crewEditor resolved in the same transaction.
+   * membership crewEditor resolved in the same transaction. With `events`, the audit event is collected there for the
+   * caller to append once after all its writes (AGENTS 5.4: the audit head is the transaction's last lock).
    */
-  async recordIn(database: TenantTransaction, tenantId: string, editor: string, input: CrewContactCommand): Promise<CrewContact> {
+  async recordIn(database: TenantTransaction, tenantId: string, editor: string, input: CrewContactCommand,
+    events?: AuditEventInput[]): Promise<CrewContact> {
     const parsed = crewContactV1.safeParse(input);
     if (!parsed.success) throw new CrewContactError("CREW_CONTACT_INVALID");
     const command = { ...parsed.data, email: parsed.data.email ?? null };
@@ -96,14 +98,14 @@ export class CrewContactRepository {
       });
     const contact = saved.rows[0]!;
     // A replay returned above, so each recorded contact appends exactly one event in this transaction.
-    await this.audit(database, editor, command, contact.revision);
+    const event = this.event(editor, command, contact.revision);
+    if (events) events.push(event); else await appendAuditBatch(database, [event]);
     return contact;
   }
 
-  private audit(database: TenantTransaction, actor: string, command: CrewContactCommand & { email: string | null },
-    revision: number) {
+  private event(actor: string, command: CrewContactCommand & { email: string | null }, revision: number): AuditEventInput {
     const { displayName, trade, phone, email } = command;
-    return appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
+    return { id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
       eventType: "v2.crew_contact.recorded", subjectType: "crew_contact", subjectRef: command.crewId,
       payload: {
         references: { commandId: command.commandId, crewId: command.crewId,
@@ -111,7 +113,7 @@ export class CrewContactRepository {
         // Name, phone and email stay out of the payload; only their digest is kept.
         hashes: { contact: createHash("sha256").update(JSON.stringify({ displayName, trade, phone, email })).digest("hex") },
         classifications: { action: "operational" },
-      } }]);
+      } };
   }
 
   private async replay(client: PoolClient, actor: string, command: CrewContactCommand & { email: string | null }) {

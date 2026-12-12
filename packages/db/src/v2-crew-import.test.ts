@@ -65,6 +65,26 @@ describe("V2-DF-3 crew import parser", () => {
     expect(parseCrewImport(many.slice(1).join("\n"))).toHaveLength(CREW_IMPORT_MAX_ROWS);
   });
 
+  it("keeps a quoted cell with a line break as one open record, and never imports a fragment of it", () => {
+    const text = "Name,Trade,Phone\n\"Sam\nFictional\",Tiler,07700900120\nJo Fictional,Plumber,07700900121\n" +
+      "Al Fictional,\"Joiner\r\nand fixer\",07700900122";
+    const rows = parseCrewImport(text);
+    expect(rows.map(row => [row.line, row.status === "open" ? row.reason : row.status]))
+      .toEqual([[2, "line_break"], [4, "ready"], [5, "line_break"]]);
+    expect(rows.filter(row => row.status === "ready").map(row => row.status === "ready" && row.displayName))
+      .toEqual(["Jo Fictional"]);
+    // A tab-separated paste has no quoting, so a quote there never joins lines.
+    expect(parseCrewImport("\"Sam\tTiler\t07700900123\nJo\tPlumber\t07700900124").map(row => row.status))
+      .toEqual(["ready", "ready"]);
+  });
+
+  it("leaves every row open when two headings name one field, rather than guess which is meant", () => {
+    const rows = parseCrewImport("Name,Trade,Phone,Mobile\nSam Fictional,Tiler,07700900125,07700900126\n" +
+      "Jo Fictional,Plumber,07700900127,");
+    expect(rows.map(row => row.status === "open" && row.reason)).toEqual(["repeated_column", "repeated_column"]);
+    expect(parseCrewImport("Name,Trade,Phone,Notes\nSam Fictional,Tiler,07700900125,x")[0]?.status).toBe("ready");
+  });
+
   it("gives each row of one import a stable id of its own", () => {
     const command = "11111111-1111-4111-8111-111111111111";
     expect(importRowId(command, 2, "crew")).toBe(importRowId(command, 2, "crew"));

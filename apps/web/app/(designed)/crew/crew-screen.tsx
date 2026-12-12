@@ -28,7 +28,7 @@ export function CrewList() {
           <span data-testid="crew-days">{availabilitySummary(days, today)}</span>
           {/* Days can be set once the full list (with everyone's days) has loaded, so a revision is never guessed. */}
           {editing === contact.crewId
-            ? <AvailabilityEditor contact={contact} availability={days} onDone={() => setEditing(null)}/>
+            ? <AvailabilityEditor contact={contact} availability={days} onDone={() => setEditing(current => current === contact.crewId ? null : current)}/>
             : <button type="button" className="btn small" disabled={!complete} onClick={() => setEditing(contact.crewId)}>
               Working days and days off</button>}
         </li>;

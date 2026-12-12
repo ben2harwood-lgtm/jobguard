@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
+import { appendAuditBatch, type AuditEventInput } from "./audit.js";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
 import { CrewAvailabilityError, CrewAvailabilityRepository } from "./v2-crew-availability-repository.js";
 import { CrewContactError, CrewContactRepository, crewEditor, type CrewContact } from "./v2-crew-contact-repository.js";
@@ -19,8 +20,8 @@ export const crewImportV1 = z.strictObject({
   text,
 });
 
-export type CrewImportReason = "name" | "trade" | "phone" | "email" | "working_days" | "columns" | "repeated_phone" |
-  "already_on_crew";
+export type CrewImportReason = "name" | "trade" | "phone" | "email" | "working_days" | "columns" | "repeated_column" |
+  "line_break" | "repeated_phone" | "already_on_crew";
 export type CrewImportRow =
   | { line: number; status: "ready" | "imported"; displayName: string; trade: string; phone: string; email: string | null;
     workingDays: number[] | null; text: string; crewId?: string }
@@ -80,6 +81,38 @@ export function parseWorkingDays(value: string): number[] | null | undefined {
   return days.size ? [...days].sort((a, b) => a - b) : undefined;
 }
 
+/**
+ * The text's records, each with the line it starts on. A quote that opens a cell runs on to its closing quote, so a
+ * cell with a line break inside it stays one record (left open whole, never read as two people).
+ */
+function records(input: string, delimiter: string): { raw: string; line: number }[] {
+  const out: { raw: string; line: number }[] = [];
+  let raw = "", line = 1, start = 1, quoted = false, cellStart = true;
+  for (let i = 0; i < input.length; i += 1) {
+    const char = input[i]!;
+    const newline = char === "\n" || char === "\r";
+    if (newline && char === "\r" && input[i + 1] === "\n") i += 1;
+    if (quoted) {
+      if (char === "\"" && input[i + 1] === "\"") { raw += "\"\""; i += 1; }
+      else if (char === "\"") { quoted = false; raw += char; }
+      else if (newline) { raw += "\n"; line += 1; }
+      else raw += char;
+      continue;
+    }
+    if (newline) {
+      out.push({ raw, line: start });
+      raw = ""; line += 1; start = line; cellStart = true;
+      continue;
+    }
+    raw += char;
+    if (char === delimiter) cellStart = true;
+    else if (char === "\"" && cellStart && delimiter === ",") { quoted = true; cellStart = false; }
+    else if (char.trim()) cellStart = false;
+  }
+  out.push({ raw, line: start });
+  return out;
+}
+
 /** One line of a CSV (quotes allowed, "" inside quotes) or of a tab-separated paste. */
 function cells(line: string, delimiter: string): string[] | null {
   if (delimiter === "\t") {
@@ -119,16 +152,18 @@ const positional: Column[] = ["displayName", "trade", "phone", "email", "working
 
 /** Pure. Reads the pasted text into rows. Line numbers count every line of the text, from 1. */
 export function parseCrewImport(input: string): CrewImportRow[] {
-  const lines = input.replace(/^﻿/u, "").split(/\r\n|\n|\r/u).map((raw, index) => ({ raw, line: index + 1 }))
-    .filter(({ raw }) => raw.trim());
-  if (lines.length > CREW_IMPORT_MAX_ROWS + 1) throw new CrewImportError("CREW_IMPORT_TOO_MANY_ROWS");
   const delimiter = input.includes("\t") ? "\t" : ",";
+  const lines = records(input.replace(/^﻿/u, ""), delimiter).filter(({ raw }) => raw.trim());
+  if (lines.length > CREW_IMPORT_MAX_ROWS + 1) throw new CrewImportError("CREW_IMPORT_TOO_MANY_ROWS");
   let columns = positional;
   const first = lines[0] && cells(lines[0].raw, delimiter);
   const named = first?.map(cell => headings[cell.trim().toLowerCase().replace(/\s+/gu, " ")]);
+  let repeated = false;
   if (named?.some(Boolean)) {
     // A header row names its columns; one it doesn't know is ignored. Name, trade and phone must all be there.
     columns = named.map(column => column ?? null) as Column[];
+    // Two headings for one field (Phone and Mobile, Days and Working days): which one is meant isn't guessed.
+    repeated = new Set(named.filter(Boolean)).size !== named.filter(Boolean).length;
     lines.shift();
   }
   if (lines.length > CREW_IMPORT_MAX_ROWS) throw new CrewImportError("CREW_IMPORT_TOO_MANY_ROWS");
@@ -136,7 +171,9 @@ export function parseCrewImport(input: string): CrewImportRow[] {
   const phones = new Map<string, number>();
   return lines.map(({ raw, line }): CrewImportRow => {
     const open = (reason: CrewImportReason): CrewImportRow => ({ line, status: "open", reason, text: raw.trim().slice(0, 300) });
+    if (repeated) return open("repeated_column");
     if (missing) return open("columns");
+    if (raw.includes("\n")) return open("line_break");
     const values = cells(raw, delimiter);
     // A row with more cells than columns has a value nobody named, so it is not read.
     if (!values || values.length > columns.length) return open("columns");
@@ -205,13 +242,16 @@ export class CrewImportRepository {
       const mine = new Set(rows.map(row => importRowId(commandId, row.line, "crew")));
       const existing = await this.crewPhones(client, mine);
       const out: CrewImportRow[] = [];
+      // AGENTS 5.4: every record is written first, then the audit events go in one batch, so the audit head is the
+      // last lock this transaction takes.
+      const events: AuditEventInput[] = [];
       for (const row of rows.map(row => onCrew(row, existing))) {
         if (row.status !== "ready") { out.push(row); continue; }
         const crewId = importRowId(commandId, row.line, "crew");
         const contact = await this.contacts.recordIn(database, context.tenantId, editor, {
           version: "crew-contact.v1", commandId: importRowId(commandId, row.line, "contact"), crewId, expectedRevision: 0,
           displayName: row.displayName, trade: row.trade, phone: row.phone, email: row.email,
-        }).catch((error: unknown) => {
+        }, events).catch((error: unknown) => {
           // The same import id with a different row in this place is a different import.
           if (error instanceof CrewContactError && error.code !== "CREW_CONTACT_INVALID") {
             throw new CrewImportError("CREW_IMPORT_COMMAND_CONFLICT");
@@ -222,7 +262,7 @@ export class CrewImportRepository {
           await this.availability.recordIn(database, context.tenantId, editor, {
             version: "crew-availability.v1", commandId: importRowId(commandId, row.line, "availability"), crewId,
             expectedRevision: 0, workingDays: row.workingDays, daysOff: [],
-          }).catch((error: unknown) => {
+          }, events).catch((error: unknown) => {
             if (error instanceof CrewAvailabilityError && error.code !== "CREW_AVAILABILITY_INVALID") {
               throw new CrewImportError("CREW_IMPORT_COMMAND_CONFLICT");
             }
@@ -231,6 +271,7 @@ export class CrewImportRepository {
         }
         out.push({ ...row, status: "imported", crewId: contact.crewId });
       }
+      await appendAuditBatch(database, events);
       return { version: "crew-import-result.v1", confirmed: true, rows: out };
     });
   }

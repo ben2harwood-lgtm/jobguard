@@ -13495,7 +13495,10 @@ test("DF-3: a crew list is checked without saving, then added once; unreadable r
   const path = "/api/v2-backend/crew/import";
   // Phones unique to this run, so earlier tests' crew never match.
   const suffix = () => String(100 + Math.floor(Math.random() * 900));
-  const [p1, p2, p3] = [suffix(), suffix(), suffix()].map(n => `01632 960${n}`);
+  // Three different numbers: a repeat between them would turn a ready row into repeated_phone.
+  const picked = new Set();
+  while (picked.size < 3) picked.add(suffix());
+  const [p1, p2, p3] = [...picked].map(n => `01632 960${n}`);
   const already = await crewApp(owner.sessionId).record(crewCommand({ phone: `020 7946 0${suffix()}` }));
   const text = ["Name,Trade,Phone,Email,Working days", `Ida Fictional,Tiler,${p1},ida@crew.jobguard-v2.invalid,Mon-Fri`,
     `Ben Fictional,Joiner,${p2},,`, "Cal Fictional,Plumber,07911 123456,,", `Dee Fictional,Plasterer,${p3},,most days`,
