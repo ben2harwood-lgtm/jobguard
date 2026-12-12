@@ -58,6 +58,8 @@ export const builderGetRoutes = [
   { path: "/api/jobs/{jobId}/fact-reminders", expect: body => assert.ok(Array.isArray(body.reminders)) },
   // V2-DF-7: questions from the reviewed spoken quote, offered as draft open questions.
   { path: "/api/jobs/{jobId}/spoken-questions", expect: body => { assert.equal(body.version, "v2-spoken-questions.v1"); assert.ok(Array.isArray(body.offers)); } },
+  // V2-DF-12: how long the job is kept.
+  { path: "/api/jobs/{jobId}/data-keeping", expect: (body, { jobId }) => { assert.equal(body.version, "v2-data-keeping.v1"); assert.equal(body.jobId, jobId); } },
 ];
 
 export function bindBuilderRoutes({ jobId, tenantId }) {
