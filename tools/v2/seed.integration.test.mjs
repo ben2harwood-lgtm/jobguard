@@ -5606,8 +5606,9 @@ test("F1: the second firm can't read or record progress on the first firm's job,
     { code: "NOT_FOUND" });
   await json(await request(`/api/v2-backend/jobs/${ours.draftJob}/task-progress`, { cookies: outsider.cookies }), 404);
   assert.deepEqual(await f1Writes(), writes);
-  // The second firm's own job reads none of the first firm's progress.
-  const theirs = await f1Fixture("second-builder");
+  // The second firm's own job reads none of the first firm's progress. It stays a draft: going live would save a
+  // customer for the second firm, which DF-9's later "never offered to another firm" check counts as a leak.
+  const theirs = await f1Fixture("second-builder", false);
   assert.deepEqual((await theirs.apps.taskProgress.read(theirs.draftJob)).progress, []);
   assert.ok((await theirs.paintRow()).reasons.includes(`Not recorded as done yet: ${theirs.decorate.title}`));
 });
