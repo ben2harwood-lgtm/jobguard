@@ -227,3 +227,35 @@ describe("XM-2 Codex round 3", () => {
     expect(got.capture).toContain(420000); expect(got.reader).toContain(420000);
   });
 });
+
+describe("XM-2 Codex round 4", () => {
+  const rows = async (text: string) => {
+    const capture = await extractCaptureFixture(sourceId, text, "xm2"), reader = readSpokenJob(sourceId, text);
+    const of = (lines: readonly { description: { value: string }; unitPricePence: { value: number | null } }[]) => lines.map(line => [line.description.value, line.unitPricePence.value]);
+    return { capture: of(capture.lines), reader: of(reader.lines) };
+  };
+  it("P1-1: a redo row naming its own work is never dropped", async () => {
+    const got = await rows("Paint the kitchen £200. Paint the bathroom £350. Repaint the hall and stairs together £550.");
+    for (const lines of [got.capture, got.reader]) expect(lines).toEqual([["Paint the kitchen", 20000], ["Paint the bathroom", 35000], ["Repaint the hall and stairs together", 55000]]);
+  });
+  it.each(["£550", "£600"])("P1-2: \"Painting and tiling together %s\" after the painting and tiling is asked", async figure => {
+    const got = await prices(`Paint the walls £250. Tile the floor £300. Painting and tiling together ${figure}.`);
+    expect(got.capture).toEqual([25000, 30000, null]); expect(got.reader).toEqual([25000, 30000, null]); expect(got.asked).toHaveLength(1);
+  });
+  it("P1-3: a leading total over rows named by a noun alone is asked", async () => {
+    const got = await prices("Kitchen at CF10 3AX, total is £2,600. Fit the units £900. Worktops £1,100. Plumbing £650.");
+    expect(got.capture).toEqual([null, 90000, 110000, 65000]); expect(got.reader).toEqual([null, 90000, 110000, 65000]); expect(got.asked).toHaveLength(1);
+  });
+  it("P1-4: a weaker leading total that the rows after it add up to is asked", async () => {
+    const got = await prices("Whole bathroom £750. Fit the bath £450. Fit the basin £300.");
+    expect(got.capture).toEqual([null, 45000, 30000]); expect(got.reader).toEqual([null, 45000, 30000]); expect(got.asked).toHaveLength(1);
+  });
+  it("P1-5: \"All told £600\" after priced work is asked even when it doesn't add up", async () => {
+    const got = await prices("Paint the hall £250. Paint the stairs £300. All told £600.");
+    expect(got.capture).toEqual([25000, 30000, null]); expect(got.reader).toEqual([25000, 30000, null]); expect(got.asked).toHaveLength(1);
+  });
+  it("P2-6: an indented ITEM record keeps its price", async () => {
+    const capture = await extractCaptureFixture(sourceId, "JOB: Kitchen £300 total\n  ITEM: Total rewire | £300", "xm2");
+    expect(capture.lines.map(line => line.unitPricePence.value)).toEqual([30000]);
+  });
+});
