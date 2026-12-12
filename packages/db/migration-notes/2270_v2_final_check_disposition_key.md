@@ -15,4 +15,17 @@ before 2270 keep their old key; nothing reads that key.
 Proof (tools/v2/seed.integration.test.mjs, "Q154 FINAL-CHECK-KEY"): body parity with main (one line changed),
 owner/security/config/grants; two revealed items on one job answered through V2 close-out and both replayed.
 
-Rollback: rerun 0749's definition in the V2 database (forward fix preferred). Main is unaffected.
+Main byte-identity (checked 12 Dec 2026): in a database not named jobguard_v2_local, as superuser, with app.job
+and the v2_practice_firm policy present so only the name gate stands, running 2270 twice left main's routine with the
+same pg_get_functiondef (md5 19a5a351f3937bea4bf6f3460bf8fae4).
+
+Upgrade (checked on a populated V2 stack, 145 receipts): rolling back to 0749 and then applying 2270 twice gives the
+same definition as a fresh install, keeps owner jobguard_migration and EXECUTE for jobguard_runtime, and changes no
+row in command_receipt, shadow_signal_disposition, final_check_disposition_binding or shadow_commercial_signal. The
+pg_get_functiondef diff is the one VALUES line. Receipts written before 2270 keep their job-only key: a later item's
+key is job:signal, so the two never collide, and a replay finds its receipt by command id.
+
+Recovery: to roll back, run 0749's CREATE OR REPLACE for app.record_final_check_disposition as the V2 administrator
+(checked: it restores main's definition exactly, data untouched). While rolled back, only one item per job can be
+answered again. Forward fix preferred. Main is unaffected. Check script:
+/mnt/project-files/jobguard-v2/q154/check2270.mjs (project files, not in the repo).
