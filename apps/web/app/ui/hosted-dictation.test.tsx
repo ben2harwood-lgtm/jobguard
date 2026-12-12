@@ -117,6 +117,20 @@ it("records, sends on Stop, and puts the returned words in the review box withou
   expect(local.created).toBe(0);
 });
 
+it("Q144: tells the form when words are waiting unused, and stops once they are used", async () => {
+  const onUse = vi.fn(), onPending = vi.fn();
+  const render = () => { hooks.render("pending"); return LocalDictation({ onUse, submitLabel: "Add proposed variation", hostedSpeech: true, onPending }); };
+  const button = (label: string) => all(render(), node => node.type === "button" && text(node.props.children) === label)[0];
+  render(); await flush();
+  expect(onPending).toHaveBeenLastCalledWith(false);
+  button("Talk through a quote")!.props.onClick(); await flush(); render();
+  expect(onPending).toHaveBeenLastCalledWith(true);
+  button("Finish and show my words")!.props.onClick(); await flush(); render();
+  expect(onPending).toHaveBeenLastCalledWith(true); // words to review, not used yet
+  button("Use these words")!.props.onClick(); render();
+  expect(onPending).toHaveBeenLastCalledWith(false);
+});
+
 it("a second clip adds to the words already there", async () => {
   const s = solo();
   s.render(); await flush();
@@ -529,6 +543,21 @@ describe("words as you speak", () => {
     s.button("Finish and show my words")!.props.onClick(); await flush();
     expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. (missed a few words) Tiles, £300. (missed a few words)");
     expect(text(s.render())).toContain("Part of the recording failed on this device.");
+  });
+
+  it("HS-05: a lost first part does not stop Try again for a later part the speech service failed", async () => {
+    const reply = controlled();
+    hosted.recording.stop = async () => null;
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    hosted.onSegment!({ lost: true }); hosted.onSegment!(clipOf("c2")); await flush();
+    await reply("c2", { ok: false, code: "SPEECH_FAILED" } as never); await reply("c2", { ok: false, code: "SPEECH_FAILED" } as never);
+    s.button("Finish and show my words")!.props.onClick(); await flush();
+    expect(text(s.render())).toContain("Code: SPEECH_FAILED");
+    s.button("Try again")!.props.onClick(); await flush();
+    await reply("c2", { ok: true, text: "Tiles, £300." });
+    expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("(missed a few words) Tiles, £300.");
   });
 
   it("a failed phrase is resent once by itself; if that works, nothing is missed", async () => {
