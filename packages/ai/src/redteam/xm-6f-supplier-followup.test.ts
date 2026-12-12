@@ -83,6 +83,10 @@ describe("XM-6 follow-up: supplier and uncharged amounts", () => {
     ["Paint the walls for £200. Caulk is £8 but I won't charge you for any of it.", 20000],
     ["Fit the basin for £90. Fit the Wickes tap at £60, that's what it costs me.", 9000],
     ["Fit the basin for £90. Fit the Wickes tap that the supplier quoted me £60.", 9000],
+    // #1398 desktop round 4 P1-1 to P1-3.
+    ["Fit the basin for £90. Fit the Wickes tap at £60, that's what Wickes charge me.", 9000],
+    ["Paint the walls for £200. Caulk is £8 but I won't charge you for the tube of caulk.", 20000],
+    ["Paint the walls for £200. Caulk is £8, I'm not charging you for it.", 20000],
   ] as const)("only the other job's price is kept: %s", (text, kept) => {
     for (const read of [capture(text), reader(text)]) {
       expect(read.prices.filter(price => price !== null)).toEqual([kept]);
