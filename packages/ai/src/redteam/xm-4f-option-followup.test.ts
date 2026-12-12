@@ -38,6 +38,12 @@ describe("XM-4 follow-up: unchosen options", () => {
     ["an option inside the other", "Either laminate or laminate with underlay, they'll pick. Lay laminate for £110, lay laminate with underlay for £175.", [null, null]],
     ["a teen quantity with its noun in the choice", "Either a pendant or sixteen downlights, they'll pick. Fit the pendant for £110, fit the downlights for £175.", [null, null]],
     ["prices introduced with that'll be", "Either oak or pine, they'll pick. Fit the oak door, that'll be £110, fit the pine door, that'll be £90.", [null, null]],
+    // #1399 desktop round 4 P1-1 to P1-5.
+    ["a qualified teen quantity in the choice", "Either a pendant or sixteen LED downlights, they'll pick. Fit the pendant for £110, fit the downlights for £175.", [null, null]],
+    ["plural option names priced singular", "Either oak doors or pine doors, they'll pick. Fit the oak door for £110, fit the pine door for £90.", [null, null]],
+    ["prices introduced with that'll cost", "Either oak or pine, they'll pick. Fit the oak door, that'll cost £110, fit the pine door, that'll cost £90.", [null, null]],
+    ["a short name in capitals", "Either a TV or a projector, they'll pick. Fit the TV for £110, fit the projector for £90.", [null, null]],
+    ["a hyphenated size before the or", "Fit a shelf for £30 with sixteen-inch brackets or forty with longer brackets, she'll choose.", [null]],
     ["a priced item before the choice", "Fit a lock for £40; either oak or pine, they'll pick. Fit the oak door for £110, fit the pine door for £90.", [4000, null, null, null]],
   ] as const)("%s", (_name, text, expected) => {
     for (const read of [capture(text), reader(text)]) expect(read.prices).toEqual(expected);

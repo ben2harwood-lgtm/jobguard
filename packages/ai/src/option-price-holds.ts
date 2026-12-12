@@ -17,7 +17,8 @@ const offeringOr = "(?<!\\bgive\\s)\\bor\\b(?!\\s+(?:so|thereabouts|more|less|un
 // The "or" must belong to this price: no other number comes between them ("£260, the hall either full skim at £190 or
 // just patch at £75" leaves the £260 alone).
 // #1399 desktop round 2 P1-3: a quantity said with its noun ("with sixteen rings", "16 rings") is not a price between them.
-const quantityNoun = "(?!\\s+(?:pounds?|quid|grand|hundred|thousand|and|or|each|a|per|for|at|p|k|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\\b)\\s+\\p{L}";
+// #1399 desktop round 4 P1-5: a hyphenated size ("sixteen-inch brackets") is a quantity too.
+const quantityNoun = "(?![\\s-]+(?:pounds?|quid|grand|hundred|thousand|and|or|each|a|per|for|at|p|k|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\\b)[\\s-]+\\p{L}";
 const plainUntilOr = `(?:(?!\\bor\\b|£|\\d(?![\\d,.]*${quantityNoun})|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\\b(?!${quantityNoun}))[^.!?]){0,100}?`;
 const optionGap = new RegExp(`^${plainUntilOr}(?:${offeringOr}|\\b(?:might|may|could)\\s+(?:go\\s+for|want|have|pick|choose|prefer)\\b|\\b(?:cheaper|dearer|pricier)\\s+(?:one|option)\\b)[^.!?]*$`, "iu");
 const optionAfter = new RegExp(`^${plainUntilOr}(?:${offeringOr}|\\b(?:cheaper|dearer|pricier)\\s+(?:one|option)\\b)[^.!?]{0,60}?${numberish}`, "iu");
@@ -29,6 +30,10 @@ const choiceOpen = /\beither\b[^.!?]{1,120}?\bor\b[^.!?]{0,160}?\b(?:(?:they|she
 // The option words of "either X or Y": the content words of X and of Y, never filler ("the", "they'll", "pick").
 const notOptionWord = /^(?:the|and|one|new|with|for|they|she|his|her|you|customer|pick|choose|decide|say|tell|let|know|ring|picking|choosing|deciding|haven|said|decided|chosen|their|call|choice|them|him|will|ll|either|just|full|fit|fitted|fitting|supply|install|installed|going|might|want|wants)$/u;
 const grammarWord = /^(?:the|and|with|for|they|she|his|her|you|them|him|will|either|just)$/u;
+// #1399 desktop round 4 P1-2 and P1-4: words are compared singular ("oak doors" names "the oak door"), and a short name
+// said in capitals ("TV", "PC") is a word too.
+const singular = (word: string) => word.length > 3 && /[^s]s$/u.test(word) ? word.slice(0, -1) : word;
+const optionWords = (said: string) => (said.match(/\p{L}{3,}|\b\p{Lu}{2}\b/gu) ?? []).map(word => singular(word.toLowerCase()));
 type OptionSide = { distinct: string[]; shared: string[]; excludes?: string[] };
 // #1399 desktop review P1-3 and P2-5: each option keeps its own words. A side that is only a filler word ("new or
 // reclaimed") keeps that word; a word both options share ("gas hob or induction hob") only counts with a word that tells
@@ -37,7 +42,7 @@ function optionSides(choice: string): OptionSide[] {
   const options = /\beither\b([^.!?]{1,120}?)\bor\b([^.!?,;]{0,80})/iu.exec(choice);
   if (!options) return [];
   const words = (side: string) => {
-    const all = side.toLowerCase().match(/\p{L}{3,}/gu) ?? [];
+    const all = optionWords(side);
     const content = all.filter(word => !notOptionWord.test(word));
     return { content: new Set(content.length ? content : all.filter(word => !grammarWord.test(word)).slice(0, 1)),
       modifiers: all.filter(word => !grammarWord.test(word)) };
@@ -64,7 +69,7 @@ function optionSides(choice: string): OptionSide[] {
 // shared word too.
 const namesOption = (clause: Set<string>, said: string, sides: OptionSide[]) => sides.some(side => {
   const alone = side.distinct.some(word =>
-    new RegExp(`\\b${word}\\b(?!\\s+(?!(?:for|at|is|are|was|that['’]?s|it['’]?s|costs?|comes|in|on|and|so|then|£|pounds?|quid)\\b)\\p{L})`, "iu").test(said));
+    new RegExp(`\\b${word}s?\\b(?!\\s+(?!(?:for|at|is|are|was|that['’]?s|it['’]?s|costs?|comes|in|on|and|so|then|£|pounds?|quid)\\b)\\p{L})`, "iu").test(said));
   return (side.distinct.length < 2 || clause.has(side.distinct.at(-1)!) || alone)
     && side.distinct.some(word => clause.has(word)) && (!side.shared.length || side.shared.some(word => clause.has(word)) || alone)
     && !(side.excludes ?? []).some(word => clause.has(word));
@@ -72,7 +77,7 @@ const namesOption = (clause: Set<string>, said: string, sides: OptionSide[]) => 
 // #1399 desktop review P1-2: a number said for a size or a rating ("thirteen amp induction") is not a price in the
 // choice's own sentence; a money-like number is (£, "at", "for", "is", or pounds after it).
 const numberWords = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred";
-const pricedInChoice = new RegExp(`£\\s?\\d|\\b(?:at|for|is|costs?|about|around|or)\\s+(?:\\d|\\b(?:${numberWords})\\b)(?![\\d\\s-]*(?:(?:${numberWords})[\\s-]*)*(?:amps?|a|v|w|mm|mil|cm|met(?:re|er)s?|kw|kilowatts?|watts?|inch(?:es)?|ft|feet|foot|litres?|gang|way|panels?|bar|volts?|years?|days?|weeks?|coats?|(?!(?:pounds|bucks|quids)\\b)\\p{L}{2,}s)\\b)|(?:\\d|\\b(?:${numberWords})\\b)[\\s\\w-]{0,30}?\\b(?:pounds?|quid|grand)\\b`, "iu");
+const pricedInChoice = new RegExp(`£\\s?\\d|\\b(?:at|for|is|costs?|about|around|or)\\s+(?:\\d|\\b(?:${numberWords})\\b)(?![\\d\\s-]*(?:(?:${numberWords})[\\s-]*)*(?:amps?|a|v|w|mm|mil|cm|met(?:re|er)s?|kw|kilowatts?|watts?|inch(?:es)?|ft|feet|foot|litres?|gang|way|panels?|bar|volts?|years?|days?|weeks?|coats?|(?:(?!(?:with|for|at|and|or|the|an?|on|in|to|plus|each|per|pounds?|quid)\\b)\\p{L}+[\\s-]+){0,2}(?!(?:pounds|bucks|quids)\\b)\\p{L}{2,}s)\\b)|(?:\\d|\\b(?:${numberWords})\\b)[\\s\\w-]{0,30}?\\b(?:pounds?|quid|grand)\\b`, "iu");
 
 // A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
 const fitQuestion = (said: string, rest: string) => {
@@ -140,13 +145,13 @@ export function optionPriceHolds(text: string, readAmounts: (value: string) => A
       // "Fit a gas hob, £110": a price with no words of its own in its clause takes the clause before it.
       let from = lead.search(/[^,;]*$/u);
       // #1399 desktop round 2 P1-2: a clause that only introduces the price ("that's £110") takes the clause before too.
-      if (!/\p{L}/u.test(lead.slice(from)) || /^\s*(?:that['’]?s|that\s+is|it['’]?s|it\s+is|which\s+is|(?:that|it|which)(?:['’](?:ll|d)|\s+(?:will|would))\s+be|(?:that|it)\s+comes?\s+to|call\s+it|say|so|for|at|and)\s*$/iu.test(lead.slice(from)))
+      if (!/\p{L}/u.test(lead.slice(from)) || /^\s*(?:that['’]?s|that\s+is|it['’]?s|it\s+is|which\s+is|(?:that|it|which)(?:['’](?:ll|d|s)|\s+(?:will|would|does|is))?\s+(?:be|cost|costs|costing|comes?\s+to|come\s+in\s+at|sets?\s+(?:you|them|her|him)\s+back)|call\s+it|say|so|for|at|and)\s*$/iu.test(lead.slice(from)))
         from = lead.slice(0, Math.max(0, from - 1)).search(/[^,;]*$/u);
       const tail = text.slice(end, sentenceTo);
       // #1399 desktop round 2 P2-5: the tail also ends where the next work starts ("£40 and fit the pine door").
       const to = tail.search(/[,;]|\b(?:and|then|plus|also)\b/iu);
       const said = `${lead.slice(from)} ${to < 0 ? tail : tail.slice(0, to)}`;
-      const clause = new Set(said.toLowerCase().match(/\p{L}{3,}/gu) ?? []);
+      const clause = new Set(optionWords(said));
       if (namesOption(clause, said, sides)) hold(index);
     }
   }
