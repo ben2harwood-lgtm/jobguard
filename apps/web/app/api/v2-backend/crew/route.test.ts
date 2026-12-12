@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthError } from "@jobguard/api/identity";
 import { CrewContactError, PracticeAccessError } from "@jobguard/db";
 
-const { cookie, session, pair, workspace, list, record } = vi.hoisted(() => ({
+const { cookie, session, pair, workspace, list, record, listAvailability } = vi.hoisted(() => ({
   cookie: vi.fn(), session: vi.fn(), pair: vi.fn(), workspace: vi.fn(), list: vi.fn(), record: vi.fn(),
+  listAvailability: vi.fn(),
 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: cookie }) }));
 vi.mock("../../../lib/synthetic-server", async () => {
@@ -28,8 +29,9 @@ beforeEach(() => {
   cookie.mockReturnValue({ value: sessionId });
   session.mockReturnValue(true);
   pair.mockResolvedValue(false);
-  workspace.mockResolvedValue({ crewContacts: { list, record } });
+  workspace.mockResolvedValue({ crewContacts: { list, record, listAvailability } });
   list.mockResolvedValue([]);
+  listAvailability.mockResolvedValue([]);
   record.mockResolvedValue({ crewId: sessionId, revision: 1 });
   vi.stubEnv("JOBGUARD_ALLOWED_ORIGINS", allowed);
   vi.stubEnv("NODE_ENV", "production");
@@ -51,8 +53,9 @@ describe("V2-C3C-UI crew route", () => {
     const read = await GET();
     expect(read.status).toBe(200);
     expect(read.headers.get("cache-control")).toBe("no-store");
-    expect(await read.json()).toEqual({ crew: [] });
+    expect(await read.json()).toEqual({ crew: [], availability: [] });
     expect(list).toHaveBeenCalledWith({ version: "crew-contact-query.v1" });
+    expect(listAvailability).toHaveBeenCalledWith({ version: "crew-availability-query.v1" });
     const saved = await POST(post(command));
     expect(saved.status).toBe(201);
     expect(record).toHaveBeenCalledWith(command);

@@ -161,6 +161,8 @@ try {
   await client.query(readFileSync(new URL("./migrations/2263_v2_receipt_line_allocation_firm_lock.sql", import.meta.url), "utf8"));
   // Q154 FINAL-CHECK-KEY (2270): main's Final Check answer, with its receipt keyed per job and item, so a second item can be answered.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2270_v2_final_check_disposition_key.sql", import.meta.url), "utf8"));
+  // V2-DF-3: crew working days and days off (2277), after the crew records (2027) it references.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2277_v2_crew_availability.sql", import.meta.url), "utf8"));
   // Q133 V2 VAT safety gate (2285): the firm's VAT registration and each issue's standard-rated answers, firm-locked.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2285_v2_vat_gate.sql", import.meta.url), "utf8"));
   // Q150 per-firm invoice number run (2286), after 2222's V2 final invoice routine, which it switches to the firm's run.
