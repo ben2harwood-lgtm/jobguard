@@ -160,3 +160,41 @@ describe("XM-2 Codex round 1", () => {
     expect(readSpokenJob(sourceId, text).lines.filter(line => line.unitPricePence.value === null).every(line => "note" in line.unitPricePence.provenance && line.unitPricePence.provenance.note === "Said as a total over other work")).toBe(true);
   });
 });
+
+describe("XM-2 Codex round 2", () => {
+  const rows = async (text: string) => {
+    const capture = await extractCaptureFixture(sourceId, text, "xm2"), reader = readSpokenJob(sourceId, text);
+    const of = (lines: readonly { description: { value: string }; unitPricePence: { value: number | null } }[]) => lines.map(line => [line.description.value, line.unitPricePence.value]);
+    return { capture: of(capture.lines), reader: of(reader.lines) };
+  };
+  it("P1-1: a row naming its own work is never dropped because earlier prices happen to add up to it", async () => {
+    const got = await rows("Paint the kitchen £200. Paint the bathroom £350. Paint the hall and stairs together £550.");
+    for (const lines of [got.capture, got.reader]) expect(lines).toEqual([["Paint the kitchen", 20000], ["Paint the bathroom", 35000], ["Paint the hall and stairs together", 55000]]);
+  });
+
+  it("P1-2: a total naming the rows before it is asked even when it doesn't add up", async () => {
+    const got = await prices("Paint the hall £250. Paint the stairs £300. Hall and stairs together £600.");
+    expect(got.capture).toEqual([25000, 30000, null]); expect(got.reader).toEqual([25000, 30000, null]);
+    expect(got.asked).toHaveLength(1);
+  });
+
+  it("P1-3: a dropped subtotal never counts towards a later total", async () => {
+    const got = await rows("Fit a door £100. Paint the back bedroom £200. Paint the front bedroom £300. Both bedrooms together £500. Together £600.");
+    for (const lines of [got.capture, got.reader]) expect(lines).toEqual([["Fit a door", 10000], ["Paint the back bedroom", 20000], ["Paint the front bedroom", 30000]]);
+  });
+
+  it("P1-4: a total said first and then itemised row by row is asked", async () => {
+    const got = await prices("Kitchen at CF10 3AX, total is £2,600. Fit the units £900. Tile the floor £1,100. Fit the sink £600.");
+    expect(got.capture).toEqual([null, 90000, 110000, 60000]); expect(got.reader).toEqual([null, 90000, 110000, 60000]);
+  });
+
+  it("P2-5: a deposit said first is not priced work", async () => {
+    const got = await prices("Deposit paid £100. Full kitchen, total for labour is £4,200. Plinth heater install, £145.");
+    expect(got.capture).toContain(420000); expect(got.reader).toContain(420000); expect(got.asked).toHaveLength(0);
+  });
+
+  it("P2-6: a unit-priced row with no count can't be added up, so the total is asked, never kept or dropped", async () => {
+    const got = await rows("Fit handles £10 each. Fit a latch £40. Together £50.");
+    for (const lines of [got.capture, got.reader]) expect(lines).toEqual([["Fit handles", 1000], ["Fit a latch", 4000], ["Together", null]]);
+  });
+});

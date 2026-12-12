@@ -58,23 +58,31 @@ function coversPricedWork(text: string, price: Span, firstMoney: number, priced:
   return firstMoney >= 0 && firstMoney < price.start || (priced[0]?.start ?? Infinity) < price.start
     || PARTS_AFTER.test(text.slice(price.end, price.end + 300));
 }
-const firstMoneyAt = (text: string) => { MONEY.lastIndex = 0; const found = MONEY.exec(text); MONEY.lastIndex = 0; return found ? found.index : -1; };
-type Priced = { start: number; pence: number | null };
+/** Round 2 P2-5: a payment or reference figure ("Deposit paid £100") is not priced work. */
+const PAYMENT = /(?<![\p{L}])(?:deposit|paid|payment|up\s*front|already|budget|estimate)(?![\p{L}])[^.!?;\n]{0,30}$/iu;
+const firstMoneyAt = (text: string) => {
+  for (const found of text.matchAll(MONEY)) if (!PAYMENT.test(text.slice(Math.max(0, found.index - 40), found.index))) return found.index;
+  return -1;
+};
+type Priced = { start: number; pence: number | null; words: string };
 /** Review P1-3: the row's total the way the quote works it out (core's half-even line maths, never Math.round); null when
  * it can't be worked out, which never adds up to anything. A "line" price is already the row's total. */
 const lineTotal = (unit: number, quantity: string | null | undefined, basis?: string) => {
+  // Round 2 P2-6: a unit-priced row with no count read ("Fit handles £10 each") has no total.
+  if (!quantity && basis !== "line" && basis !== "none") return null;
   try {
     const count = parseQuantity(basis === "line" || basis === "none" || !quantity ? "1" : quantity);
     return count.scaled <= 0n ? null : calculateNetLine(count, money(unit)).pence;
   } catch { return null; }
 };
-/** Do the rows priced just before `at` (one or more in a row, nearest first) add up to `pence`? */
-function earlierRowsAddUpTo(priced: Priced[], at: number, pence: number): boolean {
+/** Do the rows priced just before `at` (one or more in a row, nearest first) add up to `pence`? null: a row on the way
+ * has no total to add (round 2 P2-6, "Fit handles £10 each"), so it can't be told either way. */
+function earlierRowsAddUpTo(priced: Priced[], at: number, pence: number): boolean | null {
   let sum = 0, rows = 0;
   for (let i = priced.length - 1; i >= 0; i--) {
     if (priced[i]!.start >= at) continue;
     const row = priced[i]!.pence;
-    if (row === null) return false;
+    if (row === null) return rows || priced.some(other => other !== priced[i] && other.start < at) ? null : false;
     sum += row; rows++; // whole pence, far below 2^53: exact
     if (rows >= 2 && sum === pence) return true;
     if (sum > pence) return false;
@@ -86,28 +94,64 @@ export const saidTotalQuestion = (said: string) =>
   `Is “${said.trim().slice(0, 120)}” a total for the work said with it, not one more piece of work? It is not saved as its own row; confirm the prices it covers.`;
 // Review P2-6: a fresh object for every opened row, so a caller changing one result never changes another.
 const opened = () => ({ value: null, provenance: { kind: "defaulted" as const, note: "Said as a total over other work" } });
-type PricedLine = { unitPricePence: Cited & { value: number | null }; quantity?: { value: string | null }; priceBasis?: string };
+type PricedLine = { description: { value: string }; unitPricePence: Cited & { value: number | null }; quantity?: { value: string | null }; priceBasis?: string };
 /** Review P2-4: a written "JOB:" / "ITEM:" line is the builder's own structure, checked by its own reconciliation; its
  * prices are never opened here and never count as spoken work. */
 const STRUCTURED = /^[ \t]*(?:JOB|ITEM)[ \t]*:/iu;
 const structured = (text: string, at: number) => STRUCTURED.test(text.slice(text.lastIndexOf("\n", at - 1) + 1, at + 1));
-function pricedRows(text: string, lines: readonly PricedLine[]): Priced[] {
-  const priced: Priced[] = [];
-  for (const line of lines) {
-    const span = line.unitPricePence.value === null ? null : spanOf(line.unitPricePence);
-    if (span && !structured(text, span.start)) priced.push({ start: span.start, pence: lineTotal(line.unitPricePence.value!, line.quantity?.value, line.priceBasis) });
-  }
-  return priced.sort((a, b) => a.start - b.start);
+/** A job verb: a row naming one is work of its own, never only a recap of other rows. */
+const JOB_VERB = /(?<![\p{L}])(?:paint|fit|fitt|tile|til|lay|hang|skim|plaster|strip|supply|install|replace|repair|fix|build|clean|seal|sand|render|board|rewire|decorat|remov|take|put|chang|servic|patch|point|repoint|clear|knock|move|level|screed|grout|box|bleed|flush|cut|make|lin|paper|glos|prim|fill)\p{L}*/iu;
+const NOT_NAMES = /^(?:together|both|total|whole|that|this|with|them|those|rooms?|all|lot|thing|job|comes?|came|adds?|makes?|everything|altogether|into|from|just)$/iu;
+const stem = (word: string) => word.toLowerCase().replace(/['’]s$|s$/u, "");
+/** Round 2 P1-2: the row names at least two rows already priced ("Hall and stairs together £600" after the hall and the
+ * stairs), so it is about them whatever its figure. */
+function namesEarlier(words: string, kept: readonly Priced[]): boolean {
+  const names = new Set((words.match(/\p{L}{4,}/gu) ?? []).filter(word => !NOT_NAMES.test(word) && !JOB_VERB.test(word)).map(stem));
+  if (!names.size) return false;
+  return kept.filter(row => (row.words.match(/\p{L}{4,}/gu) ?? []).some(word => names.has(stem(word)))).length >= 2;
 }
-/** "keep" = one piece of work; "open" = said as a total, price opened with a question; "recap" = the rows priced just
- * before it add up to it exactly, so it is only a recap of them: not kept as a row at all (review P2-5), still asked. */
-function reading(text: string, price: Span, pence: number, firstMoney: number, priced: Priced[]): "keep" | "open" | "recap" {
-  if (structured(text, price.start)) return "keep";
-  const said = saidAsTotal(text, price);
-  if (said === 0) return "keep";
-  const sum = earlierRowsAddUpTo(priced, price.start, pence);
-  if (said === 2) return sum ? "recap" : coversPricedWork(text, price, firstMoney, priced) ? "open" : "keep";
-  return sum ? "recap" : wholeOfPricedThing(text, price.start) ? "open" : "keep";
+/** Round 2 P1-4: the rows priced straight after it (two or more in a row) add up to it ("total is £2,600. Fit the units
+ * £900. Tile the floor £1,100. Fit the sink £600"). */
+function laterRowsAddUpTo(later: readonly { pence: number | null }[], pence: number): boolean {
+  let sum = 0, rows = 0;
+  for (const row of later) {
+    if (row.pence === null) return false;
+    sum += row.pence; rows++;
+    if (rows >= 2 && sum === pence) return true;
+    if (sum > pence) return false;
+  }
+  return false;
+}
+type Reading = "keep" | "open" | "recap";
+/**
+ * Each priced row's reading, decided in the order the prices were said, against the rows kept so far only (round 2
+ * P1-3: a recap or opened total never counts towards a later one). "keep" = one piece of work; "open" = said as a total,
+ * its price opened with a question; "recap" = only the words of a total (no job of its own) that the rows just before
+ * it add up to exactly: not kept as a row (round 1 P2-5), still asked. A row naming its own work is never dropped (round
+ * 2 P1-1): with weaker words it is opened only when it names earlier rows.
+ */
+function readings(text: string, lines: readonly PricedLine[]): Reading[] {
+  const firstMoney = firstMoneyAt(text);
+  const items = lines.flatMap((line, index) => {
+    const span = line.unitPricePence.value === null ? null : spanOf(line.unitPricePence);
+    return span && !structured(text, span.start) ? [{ index, span, pence: line.unitPricePence.value!, words: line.description.value,
+      total: lineTotal(line.unitPricePence.value!, line.quantity?.value, line.priceBasis) }] : [];
+  }).sort((a, b) => a.span.start - b.span.start);
+  const out: Reading[] = lines.map(() => "keep"), kept: Priced[] = [];
+  items.forEach((item, at) => {
+    const said = saidAsTotal(text, item.span);
+    let read: Reading = "keep";
+    if (said) {
+      const sum = earlierRowsAddUpTo(kept, item.span.start, item.pence), pure = !JOB_VERB.test(item.words);
+      if (sum === null) read = "open";
+      else if (said === 2) read = sum ? pure ? "recap" : "open"
+        : coversPricedWork(text, item.span, firstMoney, kept) || laterRowsAddUpTo(items.slice(at + 1).map(row => ({ pence: row.total })), item.pence) ? "open" : "keep";
+      else read = sum && pure ? "recap" : namesEarlier(item.words, kept) || wholeOfPricedThing(text, item.span.start) ? "open" : "keep";
+    }
+    out[item.index] = read;
+    if (read === "keep") kept.push({ start: item.span.start, pence: item.total, words: item.words });
+  });
+  return out;
 }
 /** "Bathroom: tiles £504, suite £3,400. Whole bathroom £5,504": the "whole" names something already priced in the note
  * (its name said before other money), so it is the total over that work; "Fix tap £60. Whole kitchen £8,000" stays. */
@@ -127,16 +171,14 @@ const CUE = /total|all in|all told|together|altogether|in all|come|came|adds? up
 /** Capture reader: opens a row whose price was said as a total over other work, when the note has other work. */
 export function openSaidTotalProposal(text: string, proposal: JobRecordProposal): JobRecordProposal {
   if (!CUE.test(text)) return proposal;
-  const firstMoney = firstMoneyAt(text);
-  const priced = pricedRows(text, proposal.lines);
+  const read = readings(text, proposal.lines);
   let questions: JobRecordProposal["questions"] | null = null;
   const lines: JobRecordProposal["lines"] = [];
-  for (const line of proposal.lines) {
-    const price = line.unitPricePence.value === null ? null : spanOf(line.unitPricePence);
-    const read = price ? reading(text, price, line.unitPricePence.value!, firstMoney, priced) : "keep";
-    if (read === "keep") { lines.push(line); continue; }
+  for (const [index, line] of proposal.lines.entries()) {
+    const price = spanOf(line.unitPricePence), reading = read[index]!;
+    if (reading === "keep") { lines.push(line); continue; }
     (questions ??= [...proposal.questions]).push({ question: { value: saidTotalQuestion(text.slice(price!.start, price!.end)), provenance: { kind: "inferred", note: "A human must resolve the source ambiguity" } } });
-    if (read === "open") lines.push({ ...line, unitPricePence: opened() });
+    if (reading === "open") lines.push({ ...line, unitPricePence: opened() });
   }
   return questions ? { ...proposal, lines: lines.length ? lines : proposal.lines, questions } : proposal;
 }
@@ -144,12 +186,10 @@ export function openSaidTotalProposal(text: string, proposal: JobRecordProposal)
 /** Reader A: the same for its lines. */
 export function openSaidTotalUnderstanding<T extends JobUnderstanding>(text: string, understanding: T): T {
   if (!CUE.test(text)) return understanding;
-  const firstMoney = firstMoneyAt(text);
-  const priced = pricedRows(text, understanding.lines);
+  const reads = readings(text, understanding.lines);
   const asks: T["questions"] = [], lines: T["lines"][number][] = [], moved = new Map<number, number>();
   understanding.lines.forEach((line, lineIndex) => {
-    const price = line.unitPricePence.value === null ? null : spanOf(line.unitPricePence);
-    const read = price ? reading(text, price, line.unitPricePence.value!, firstMoney, priced) : "keep";
+    const price = spanOf(line.unitPricePence), read = reads[lineIndex]!;
     const said = price ? saidTotalQuestion(text.slice(price.start, price.end)) : "";
     if (read === "recap") { asks.push({ text: said }); return; }
     moved.set(lineIndex, lines.length);
