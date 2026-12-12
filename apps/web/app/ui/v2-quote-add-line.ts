@@ -6,6 +6,7 @@ export const addLineInputLabel = "Describe the line to add";
 export const addLineButton = "Add this line";
 export const addLineHelp = "It is added without a price. Price it, or exclude it with a reason, then save a draft revision.";
 
+export type AddLineCommand = ReturnType<typeof addLineCommand>;
 export type AddLineReceipt = { scopeItemId: string; scopeRevisionId: string; description: string };
 
 export function addLineCommand(description: string, promptId?: string) {
@@ -13,12 +14,12 @@ export function addLineCommand(description: string, promptId?: string) {
     ...(promptId ? { promptId } : {}) };
 }
 
-// QE-01: an add whose outcome is not known yet (no answer, or an unreadable one) is an unsettled attempt. On this page
-// a retry of the same line resends that attempt's command id, so the server replays it instead of adding a second
-// item. The attempt is also kept in this tab's session storage, keyed by its own command id: after a reload the add
-// box replays each saved attempt once, on its own, and the attempt is cleared once it settles. A new add is a new
-// attempt with a fresh command id, even with the same words, so two identical lines added on purpose are two lines.
-type AddLineCommand = ReturnType<typeof addLineCommand>;
+// QE-01: an add whose outcome is not known yet (no answer, or an unreadable one) is an unsettled attempt. It is kept in
+// this tab's session storage, keyed by its own command id: after a reload the add box replays each saved attempt once,
+// on its own, and the attempt is cleared once it settles. A typed add is always a new attempt with a fresh command id,
+// even with the same words, so two identical lines added on purpose are two lines. An unsettled typed add is retried
+// only through the box's explicit Retry button, which resends that attempt's own command id. A prompt button names one
+// prompt, so pressing it again while its earlier attempt is unsettled resends that attempt.
 type AddLineAttempt = { jobId: string; command: AddLineCommand };
 export const ADD_LINE_UNSETTLED_STORE = "jobguard.v2.quote-add-line.unsettled.v2";
 const unsettled = new Map<string, AddLineAttempt>();
@@ -52,10 +53,12 @@ function keepStored(commandId: string, attempt: AddLineAttempt | null) {
     else store.removeItem(ADD_LINE_UNSETTLED_STORE);
   } catch { /* full or blocked storage: the in-memory attempt still covers retries without a reload */ }
 }
-/** The command to send for this line: this page's unsettled attempt at the same line, if any, else a new attempt. */
+/** The command to send. A prompt reuses this page's unsettled attempt at the same prompt; a typed line is always new. */
 export function pendingAddLineCommand(jobId: string, description: string, promptId?: string): AddLineCommand {
-  for (const attempt of unsettled.values()) {
-    if (attempt.jobId === jobId && attempt.command.description === description.trim() && (attempt.command.promptId ?? null) === (promptId ?? null)) return attempt.command;
+  if (promptId !== undefined) {
+    for (const attempt of unsettled.values()) {
+      if (attempt.jobId === jobId && attempt.command.promptId === promptId && attempt.command.description === description.trim()) return attempt.command;
+    }
   }
   const command = addLineCommand(description, promptId);
   unsettled.set(command.commandId, { jobId, command });
@@ -111,7 +114,7 @@ export function addLineProblemText(code: string | undefined) {
   if (code === "QUOTE_NOT_EDITABLE") return "Not added: this quote has been sent or accepted. Add it as a change to the job instead.";
   if (code === "QUOTE_ADD_LINE_INVALID") return "Not added: describe the line in 1 to 500 characters.";
   if (code === "QUOTE_COMMAND_CONFLICT") return "Not added: that request was already used for a different line. Try again.";
-  if (code === undefined) return "We could not confirm the line was added. Try again: the same line will not be added twice.";
+  if (code === undefined) return "We could not confirm the line was added. Retry it: the same line will not be added twice.";
   return "Not added. Nothing was changed. Try again.";
 }
 
