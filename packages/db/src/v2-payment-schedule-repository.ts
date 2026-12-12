@@ -74,8 +74,12 @@ export class PaymentScheduleRepository {
     await this.lock(client, tenantId, jobId);
     const found = await reached();
     if (!found) return now;
-    for (const fact of found.open) {
-      await this.freeze(db, Number(found.head.net), found.saved, [fact.index], fact.at, randomUUID(), "system:billing_schedule");
+    // PS-05 (desktop Codex P1 at a5b0d7ea): stages due at the same instant freeze together, from one approval read.
+    // Frozen one by one, an approval committing between the reads would count on the second stage and not the first.
+    const groups = new Map<string, number[]>();
+    for (const fact of found.open) groups.set(fact.at, [...groups.get(fact.at) ?? [], fact.index]);
+    for (const [at, indexes] of groups) {
+      await this.freeze(db, Number(found.head.net), found.saved, indexes, at, randomUUID(), "system:billing_schedule");
     }
     return now;
   }
@@ -201,7 +205,19 @@ export class PaymentScheduleRepository {
           = ($2,$3,$5,$6,$7,$8) AS matches, recorded_at AS "recordedAt"
         FROM app.v2_payment_schedule_task_done WHERE tenant_id=$1 AND command_id=$4`, values);
       if (replay) {
-        if (!replay.matches) throw new PaymentScheduleError("SCHEDULE_REPLAY_CONFLICT");
+        // PS-04 (desktop Codex P2 at 896b4799): the extra revision a confirmation named is part of the request. It is
+        // kept on the confirmation's audit event (written in the same transaction), so a retry naming another
+        // revision, or dropping or adding one, conflicts. Confirmations from before PS-04 named none.
+        const { rows: [named] } = await client.query<{ revision: string | null }>(`SELECT
+          nullif(payload->'references'->>'variationRevisionId','none') AS revision FROM app.audit_event
+          WHERE tenant_id=$1 AND event_type='v2.billing_schedule.task_recorded'
+            AND lower(payload->'references'->>'commandId')=lower($2)`, [context.tenantId, command.commandId]);
+        // Desktop Codex P2 at dc05f285: the confirmation row matches the command id as a UUID, so the audit event is
+        // matched case-blind too. A confirmation with no audit event can't show what it named, so its replay conflicts;
+        // one recorded before PS-04 named no revision.
+        if (!replay.matches || !named || named.revision !== (command.variationRevisionId?.toLowerCase() ?? null)) {
+          throw new PaymentScheduleError("SCHEDULE_REPLAY_CONFLICT");
+        }
         return {commandId:command.commandId,version:command.expectedVersion+1,recordedAt:replay.recordedAt.toISOString()};
       }
       if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("SCHEDULE_REPLAY_CONFLICT");
@@ -215,8 +231,12 @@ export class PaymentScheduleRepository {
         throw new PaymentScheduleError("SCHEDULE_INVALID");
       }
       // K5A-2: the task must still be in the effective plan, read in this transaction under the lock.
-      if (!hasTask(await this.effectiveTasks(client, context.tenantId, jobId, head.revision), command.scopeItemId, command.taskKey)) {
-        throw new PaymentScheduleError("SCHEDULE_INVALID");
+      const planned = await this.effectiveTasks(client, context.tenantId, jobId, head.revision);
+      if (!hasTask(planned, command.scopeItemId, command.taskKey)) throw new PaymentScheduleError("SCHEDULE_INVALID");
+      // PS-04: an extra approved again since the builder's view (it grew, or shrank) keeps its scope id and task key,
+      // so the view is stale: refuse it before anything is frozen.
+      if (!taskAtRevision(planned, command.scopeItemId, command.taskKey, command.variationRevisionId)) {
+        throw new PaymentScheduleError("SCHEDULE_STALE");
       }
       const {rows:[already]} = await client.query(`SELECT 1 FROM app.v2_payment_schedule_task_done
         WHERE (tenant_id,job_id,quote_revision_id,scope_item_id,template_task_key)=($1,$2,$3,$4,$5)`,
@@ -236,13 +256,18 @@ export class PaymentScheduleRepository {
       // commits. An omission approved after the plan check but before the freeze would be counted in the frozen amount
       // while its task is recorded done. Read the plan again now: whatever the freeze counted is visible here too, so
       // the task is still planned under exactly the approvals the freeze used, or the whole command is refused.
-      if (!hasTask(await this.effectiveTasks(client, context.tenantId, jobId, head.revision), command.scopeItemId, command.taskKey)) {
-        throw new PaymentScheduleError("SCHEDULE_INVALID");
+      const after = await this.effectiveTasks(client, context.tenantId, jobId, head.revision);
+      if (!hasTask(after, command.scopeItemId, command.taskKey)) throw new PaymentScheduleError("SCHEDULE_INVALID");
+      // PS-04: the same holds for a revision of the extra approved during this command: the freeze counted it, so
+      // the builder never saw the amount it froze.
+      if (!taskAtRevision(after, command.scopeItemId, command.taskKey, command.variationRevisionId)) {
+        throw new PaymentScheduleError("SCHEDULE_STALE");
       }
       await appendAuditBatch(db,[{id:randomUUID(),version:"audit.v1",actorRef:`membership:${actor.id}`,
         eventType:"v2.billing_schedule.task_recorded",subjectType:"job",subjectRef:jobId,
         payload:{references:{commandId:command.commandId,quoteRevisionId:head.revision,scopeItemId:command.scopeItemId,
-          taskKey:command.taskKey,scheduleVersion:String(command.expectedVersion+1)},classifications:{action:"operational"}}}]);
+          taskKey:command.taskKey,scheduleVersion:String(command.expectedVersion+1),
+          variationRevisionId:command.variationRevisionId?.toLowerCase() ?? "none"},classifications:{action:"operational"}}}]);
       return {commandId:command.commandId,version:command.expectedVersion+1,recordedAt:saved!.recordedAt.toISOString()};
     });
   }
@@ -279,7 +304,12 @@ export class PaymentScheduleRepository {
         const { facts } = await this.facts(client, context.tenantId, jobId, saved);
         const due = facts.find(fact => fact.kind === "due" && fact.index === command.stageIndex);
         if (!due || due.at > await this.clock(client)) throw new PaymentScheduleError("STAGE_NOT_DUE");
-        await this.freeze(db, Number(head.net), saved, [command.stageIndex], due.at, command.commandId, `membership:${actor}`);
+        // PS-05: every unfrozen stage due at this same instant freezes with it, from the same approval read, so a
+        // draft can't give this stage an approval its sibling (frozen later) would count differently.
+        const already = new Set((await this.frozenRows(client, ...key)).map(row => row.index));
+        const together = facts.flatMap(fact => fact.kind === "due" && fact.at === due.at && !already.has(fact.index)
+          ? [fact.index] : []).sort((a, b) => a - b);
+        await this.freeze(db, Number(head.net), saved, together, due.at, command.commandId, `membership:${actor}`);
         frozen = (await this.frozenRows(client, ...key)).find(row => row.index === command.stageIndex)!;
       }
       const drafts = (await this.drafts(client, ...key)).filter(draft => draft.stageIndex === command.stageIndex);
@@ -465,7 +495,20 @@ export class PaymentScheduleRepository {
 
   private async effectiveTasks(client: PoolClient, tenantId: string, jobId: string, revision: string) {
     const plan = await this.plans.readEffectivePlan(client, [tenantId, jobId, revision]);
-    return (plan?.tasks ?? []).map(task => ({ scopeItemId: task.scopeItemId, taskKey: task.key }));
+    // PS-04: an approved extra's task carries the extra's current approved revision, read in the same plan snapshot.
+    const revisions = new Map((plan?.scopeItems ?? []).flatMap(item =>
+      item.variationRevisionId ? [[item.scopeItemId, item.variationRevisionId] as const] : []));
+    // PS-04 (desktop Codex P1 at 896b4799): the screen shows what the builder confirms, so each extra's task carries
+    // that approved revision's own wording and quantity, from the same transaction.
+    const { rows: shown } = await client.query<{ id: string; description: string; quantity: string; unit: string }>(`SELECT
+      id::text, description, quantity_decimal AS quantity, unit FROM app.variation_revision
+      WHERE tenant_id=$1 AND job_id=$2 AND id = ANY($3::uuid[])`, [tenantId, jobId, [...new Set(revisions.values())]]);
+    const work = new Map(shown.map(row => [row.id, { description: row.description, quantity: row.quantity, unit: row.unit }]));
+    return (plan?.tasks ?? []).map(task => {
+      const variationRevisionId = revisions.get(task.scopeItemId);
+      return { scopeItemId: task.scopeItemId, taskKey: task.key,
+        ...(variationRevisionId && { variationRevisionId, extra: work.get(variationRevisionId) ?? null }) };
+    });
   }
 
   private async frozenRows(client: PoolClient, tenantId: string, jobId: string, revision: string): Promise<FrozenStage[]> {
@@ -486,6 +529,19 @@ export class PaymentScheduleRepository {
     const { facts, approvalTimes } = await this.facts(client, key[0], key[1], saved);
     const existing = await this.frozenRows(client, ...key);
     const now = await this.clock(client);
+    // PS-05: stages due at one instant freeze together. Before PS-05 a draft could freeze one of them alone, and no
+    // replay can say what its open twin should be: the stored twin may predate approvals that committed later, or hold
+    // an amount older code worked out (desktop Codex P1s at dc05f285, e12af6b2 and f21c34ea). While any such
+    // half-frozen group exists, nothing more freezes and nothing is written; the schedule needs reconciling first.
+    // Only date stages were ever frozen one by one (an acceptance stage freezes when the schedule is set, and a task
+    // confirmation freezes every stage on its task), so a date stage due at the schedule start beside the frozen
+    // acceptance stage is not a half-frozen group.
+    const isDate = (index: number) => saved.stages[index]?.trigger.kind === "date";
+    const frozenAt = new Set(existing.filter(row => isDate(row.index)).map(row => row.at));
+    if (facts.some(fact => fact.kind === "due" && isDate(fact.index) && frozenAt.has(fact.at) &&
+      !existing.some(row => row.index === fact.index))) {
+      throw new PaymentScheduleError("SCHEDULE_RECONCILE_CONFLICT");
+    }
     // K5B-1 plan-check condition 1, kept in the projection's own order: count the extras the screen places before
     // this due fact (an approval at the same instant comes after the stage), plus the extras from before the schedule.
     // For a stage frozen as it becomes due that is every visible approval. For a date stage frozen later by a draft it
@@ -528,4 +584,11 @@ const publicDraft = (row: DraftRow) => ({ stageIndex: row.stageIndex, draftNo: r
   label: "Draft · not an invoice · not sent" as const });
 const hasTask = (tasks: {scopeItemId: string; taskKey: string}[], scopeItemId: string, taskKey: string) =>
   tasks.some(task => task.scopeItemId === scopeItemId && task.taskKey === taskKey);
+// PS-04: the task is planned, and (for an approved extra) at exactly the approved revision the builder was shown.
+// A quoted item has no revision, so naming one is refused too.
+const taskAtRevision = (tasks: {scopeItemId: string; taskKey: string; variationRevisionId?: string}[],
+  scopeItemId: string, taskKey: string, named: string | undefined) => {
+  const task = tasks.find(item => item.scopeItemId === scopeItemId && item.taskKey === taskKey);
+  return task ? (task.variationRevisionId ?? null) === (named?.toLowerCase() ?? null) : false;
+};
 export type PaymentScheduleView = Awaited<ReturnType<PaymentScheduleRepository["read"]>>;
