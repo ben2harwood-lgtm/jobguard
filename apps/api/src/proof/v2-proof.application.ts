@@ -7,7 +7,7 @@ import {
   practiceProofEvidenceType, v2ProofEditor, WatchdogError, withTenant, type PracticeProofFixture, type TenantTransaction,
 } from "@jobguard/db";
 import { PracticeAccess } from "../practice-access.js";
-import { proofCommandV1, proofQueryV1 } from "./contracts.js";
+import { proofQueryV1, v2ProofCommandV1 } from "./contracts.js";
 import { DatabaseSyntheticStorage, finalizeFailure, generatePracticePng, ProofApplicationError } from "./proof.application.js";
 
 /** The answer on V2 when the builder says the job has no electrical work (Q81 option A). */
@@ -19,7 +19,7 @@ export class V2ProofError extends Error {
   }
 }
 
-type Command = z.infer<typeof proofCommandV1>;
+type Command = z.infer<typeof v2ProofCommandV1>;
 type WriteCommand = Extract<Command, { action: "select_generated" | "finalize" | "complete" }>;
 type Spec = { commandId: string; jobId: string; action: WriteCommand["action"]; requestHash: string };
 
@@ -28,6 +28,9 @@ type Spec = { commandId: string; jobId: string; action: WriteCommand["action"]; 
 const GENERATED: ReadonlyMap<string, ReturnType<typeof practiceProofEvidenceType>> = new Map(
   (["completion-photo", "j3-drainage-photo", "electrical-certificate"] as PracticeProofFixture[])
     .map(fixture => [createHash("sha256").update(generatePracticePng(fixture)).digest("hex"), practiceProofEvidenceType(fixture)]));
+
+/** What a generated original really is, by its digest; anything else is a photo. */
+const originalType = (sha256: string) => GENERATED.get(sha256.trim()) ?? "completion_photo";
 
 /**
  * V2-AUTH-1 (Q81): the job proof read, progress photo and site-complete commands for a linked V2
@@ -69,7 +72,7 @@ export class V2ProofApplication {
 
   async command(jobId: string, raw: unknown) {
     const practice = await this.access.job(jobId);
-    const parsed = proofCommandV1.safeParse(raw);
+    const parsed = v2ProofCommandV1.safeParse(raw);
     if (!parsed.success || !proofQueryV1.safeParse({ jobId }).success) throw new ProofApplicationError("INVALID_COMMAND");
     const command = parsed.data;
     const editor = await withTenant(this.pool, practice.context, db => this.editor(db));
@@ -150,8 +153,8 @@ export class V2ProofApplication {
     if (!job) throw new ProofApplicationError("NOT_FOUND");
     const scope = (await listConfirmedPracticeScopes(db, DEMO_TENANT_ID, jobId, 1))[0];
     if (!scope) throw new ProofApplicationError("NOT_FOUND");
-    const upload = (await db.$client.query<{ id: string; state: string; object_version_id: string; evidence_id: string | null }>(
-      `SELECT u.id,u.state,COALESCE(u.object_version_id,s.object_version_id) object_version_id,e.id evidence_id FROM app.evidence_upload u
+    const upload = (await db.$client.query<{ id: string; state: string; object_version_id: string; evidence_id: string | null; expected_sha256: string }>(
+      `SELECT u.id,u.state,COALESCE(u.object_version_id,s.object_version_id) object_version_id,e.id evidence_id,u.expected_sha256 FROM app.evidence_upload u
        LEFT JOIN app.synthetic_evidence_original s ON(s.tenant_id,s.upload_id)=(u.tenant_id,u.id)
        LEFT JOIN app.evidence_object e ON(e.tenant_id,e.upload_id)=(u.tenant_id,u.id)
        WHERE u.tenant_id=$1 AND u.job_id=$2 AND u.scope_item_id=$3 ORDER BY u.created_at DESC LIMIT 1`, [DEMO_TENANT_ID, jobId, scope.id])).rows[0];
@@ -168,7 +171,10 @@ export class V2ProofApplication {
       requiredEvidenceType: requiredType,
       // The generated example that can meet the requirement; the screen attaches this one.
       generatedFixture: requiredType === "completion_photo" ? "completion-photo" as const : "electrical-certificate" as const,
-      upload: upload ? { id: upload.id, state: upload.state, objectVersionId: upload.object_version_id, evidenceId: upload.evidence_id } : null,
+      // #1386 review: whether the attached original is what the stage needs, so a builder who attached the wrong one can
+      // attach the right one (the first stays recorded).
+      upload: upload ? { id: upload.id, state: upload.state, objectVersionId: upload.object_version_id, evidenceId: upload.evidence_id,
+        matchesRequirement: originalType(upload.expected_sha256) === requiredType } : null,
       completion: completion ? { id: completion.id, reviewRequired: completion.review } : null,
       decisionId: decision?.id ?? null, mandatoryDecisionCount: completion && !completion.review ? 0 : 1, realExternalActions: 0 };
   }
@@ -203,7 +209,7 @@ export class V2ProofApplication {
       if (!expected) throw new ProofApplicationError("NOT_FOUND");
       try {
         await this.evidence.finalize(practice.context, { commandId: command.commandId, uploadId: command.uploadId,
-          objectVersionId: command.objectVersionId, evidenceType: GENERATED.get(expected.expected_sha256.trim()) ?? "completion_photo" }, completing,
+          objectVersionId: command.objectVersionId, evidenceType: originalType(expected.expected_sha256) }, completing,
           // Desktop Codex P1: every transaction that changes the upload re-checks the binding, not only the registering one.
           db => this.bound(db, editor));
       } catch (error) { throw error instanceof ProofApplicationError ? error : refusal(error) ?? finalizeFailure(error); }
@@ -211,6 +217,15 @@ export class V2ProofApplication {
     }
     const current = await this.get(jobId);
     if (command.scopeItemId !== current.scopeItemId) throw new ProofApplicationError("NOT_FOUND");
+    // #1386 review P2: a fresh completion checks the immutable original's own digest, not the stored type, so a photo
+    // verified before PR-03 under the certificate's type can't complete the electrical stage. A replay returned its
+    // receipt before this point, so historical completions are unchanged.
+    const original = (await withTenant(this.pool, practice.context, db => db.$client.query<{ sha256: string }>(
+      "SELECT sha256 FROM app.evidence_object WHERE tenant_id=$1 AND job_id=$2 AND (id=$3 OR upload_id=$3) AND kind='original'",
+      [DEMO_TENANT_ID, jobId, command.evidenceId]))).rows[0];
+    if (original && originalType(original.sha256) !== (current.requiredEvidenceType ?? "electrical_certificate")) {
+      throw new ProofApplicationError("PROOF_INVALID");
+    }
     try {
       await this.commands.complete(practice.context, { version: "proof.complete.v1", commandId: command.commandId,
         actorMembershipId: DEMO_MEMBERSHIP_ID, jobId, scopeItemId: command.scopeItemId, stage: current.stage ?? "electrical-stage",
