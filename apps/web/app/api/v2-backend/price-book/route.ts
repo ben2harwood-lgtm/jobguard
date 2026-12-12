@@ -4,6 +4,7 @@ import { isTrustedBrowserOrigin } from "../../contractor/origin";
 import { enforcePracticePair } from "../../../lib/linked-practice-entry";
 import { syntheticPool } from "../../../lib/synthetic-server";
 import { workspaceApplication } from "../../../lib/workspace-server";
+import { pageSessionRefusal } from "../../../lib/page-session";
 import { failure, headers, refusal, sameSession, sessionBinding, signedIn } from "./shared";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,9 @@ export const dynamic = "force-dynamic";
 // The workspace enforces V2-PAIR-1 for a linked session before anything is read.
 // `session` binds later saves to this session. `canEdit` is false for the unlinked practice firm, which has no editor:
 // the screen then hides its editing controls. The price book itself still decides every save (EDITOR_REQUIRED).
-export async function GET() {
+export async function GET(request?: Request) {
+  const switched = request ? pageSessionRefusal(request, (await cookies()).get("jg_session")?.value) : null;
+  if (switched) return switched;
   const refused = await signedIn();
   if (refused) return refused;
   try {

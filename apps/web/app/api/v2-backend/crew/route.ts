@@ -6,6 +6,7 @@ import { enforcePracticePair } from "../../../lib/linked-practice-entry";
 import { hasSyntheticSession, practiceFailure, syntheticPool } from "../../../lib/synthetic-server";
 import { isTrustedBrowserOrigin } from "../../contractor/origin";
 import { workspaceApplication } from "../../../lib/workspace-server";
+import { pageSessionRefusal } from "../../../lib/page-session";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
@@ -44,12 +45,16 @@ async function signedIn() {
 
 // V2-C3C-UI, V2 only. The signed-in firm's crew records (the current revision of each).
 // Row security keeps every other firm's records out of the list.
-export async function GET() {
+export async function GET(request?: Request) {
+  const switched = request ? pageSessionRefusal(request, (await cookies()).get("jg_session")?.value) : null;
+  if (switched) return switched;
   const refused = await signedIn();
   if (refused) return refused;
   try {
     const crew = await (await workspaceApplication()).crewContacts.list({ version: "crew-contact-query.v1" });
-    return NextResponse.json({ crew }, { headers });
+    // canEdit is false for the unlinked practice firm, which has no editor (as on the price book).
+    const canEdit = await enforcePracticePair(syntheticPool(), (await cookies()).get("jg_session")?.value);
+    return NextResponse.json({ crew, canEdit }, { headers });
   } catch (error) {
     return refusal(error);
   }

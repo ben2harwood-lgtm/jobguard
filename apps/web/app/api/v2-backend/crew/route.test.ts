@@ -5,6 +5,7 @@ import { CrewContactError, PracticeAccessError } from "@jobguard/db";
 const { cookie, session, pair, workspace, list, record } = vi.hoisted(() => ({
   cookie: vi.fn(), session: vi.fn(), pair: vi.fn(), workspace: vi.fn(), list: vi.fn(), record: vi.fn(),
 }));
+vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: cookie }) }));
 vi.mock("../../../lib/synthetic-server", async () => {
   return { hasSyntheticSession: session, syntheticPool: () => ({}),
@@ -14,6 +15,7 @@ vi.mock("../../../lib/synthetic-server", async () => {
 vi.mock("../../../lib/linked-practice-entry", () => ({ enforcePracticePair: pair }));
 vi.mock("../../../lib/workspace-server", () => ({ workspaceApplication: workspace }));
 import { GET, POST } from "./route";
+import { pageSessionBinding } from "../../../lib/page-session";
 
 const sessionId = "11111111-1111-4111-8111-111111111111";
 const allowed = "https://v2.jobguard.invalid";
@@ -51,13 +53,23 @@ describe("V2-C3C-UI crew route", () => {
     const read = await GET();
     expect(read.status).toBe(200);
     expect(read.headers.get("cache-control")).toBe("no-store");
-    expect(await read.json()).toEqual({ crew: [] });
+    expect(await read.json()).toEqual({ crew: [], canEdit: false });
     expect(list).toHaveBeenCalledWith({ version: "crew-contact-query.v1" });
     const saved = await POST(post(command));
     expect(saved.status).toBe(201);
     expect(record).toHaveBeenCalledWith(command);
-    expect(pair).toHaveBeenCalledTimes(2);
+    expect(pair).toHaveBeenCalledTimes(3);
     expect(pair).toHaveBeenCalledWith(expect.anything(), sessionId);
+  });
+
+  // #1370 desktop Codex P2 (7640748609): a designed page's read is bound to the session it was loaded under.
+  it("refuses a read bound to another session before reading anything, and serves the page's own", async () => {
+    const bound = (value: string) => new Request("http://localhost/api/v2-backend/crew", { headers: { "x-jobguard-page-session": value } });
+    const refused = await GET(bound(pageSessionBinding("another-session")));
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ code: "SESSION_CHANGED" });
+    expect(list).not.toHaveBeenCalled();
+    expect((await GET(bound(pageSessionBinding(sessionId)))).status).toBe(200);
   });
 
   it("refuses a linked session without its exact pairing before any read or write", async () => {

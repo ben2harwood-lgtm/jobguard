@@ -4,6 +4,7 @@ import { PriceBookError } from "@jobguard/db";
 const { cookie, session, workspace, list, record, price, failure, pair } = vi.hoisted(() => ({
   cookie: vi.fn(), session: vi.fn(), workspace: vi.fn(), list: vi.fn(), record: vi.fn(), price: vi.fn(), failure: vi.fn(), pair: vi.fn(),
 }));
+vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: cookie }) }));
 vi.mock("../../../lib/synthetic-server", () => ({ hasSyntheticSession: session, practiceFailure: failure, syntheticPool: () => "pool" }));
 vi.mock("../../../lib/linked-practice-entry", () => ({ enforcePracticePair: pair }));
