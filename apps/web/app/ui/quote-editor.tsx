@@ -97,7 +97,7 @@ const[savedSections,setSavedSections]=useState("null");const layoutUnsaved=roomL
         }
       } catch {
         if(!latestLoad())return;setNotice("Quote data could not be loaded. Nothing was changed.");
-      } finally { if(currentJob())setQuoteReady(true); }
+      } finally { if(latestLoad())setQuoteReady(true); }
     }
     void loadQuote();
   }, [jobId]);

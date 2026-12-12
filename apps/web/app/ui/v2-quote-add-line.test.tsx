@@ -104,7 +104,8 @@ describe("V2-C6 add a line to the quote", () => {
 
 // QE-01: a lost answer followed by a reload must not add the line twice, and two identical lines added on purpose
 // must stay two lines. Each add is its own attempt with its own command id; an unsettled attempt is kept in this tab's
-// session storage under that id, and after a reload the add box replays it once.
+// session storage under that id. Nothing is resent on its own: the add box lists unsettled attempts with a Retry
+// button each, which resends under the attempt's own id. A prompt pressed again resends its own unsettled attempt.
 describe("QE-01: an unconfirmed add survives a reload", () => {
   function memoryStorage() {
     const values = new Map<string, string>();
@@ -113,12 +114,11 @@ describe("QE-01: an unconfirmed add survives a reload", () => {
   }
   const receipt = (status: number, body: unknown) => () => Promise.resolve(new Response(JSON.stringify(body), { status }));
   const second = { ...item, scopeItemId: "10000000-0000-8000-8000-000000000003", scopeRevisionId: "10000000-0000-8000-8000-000000000004" };
-  const replayAll = async (panel: typeof import("./v2-quote-add-line-panel.js"), jobId: string) =>
-    (await Promise.all(panel.replayUnsettledAddLines(jobId))).map(answer => answer.result);
   const reload = async () => {
     vi.resetModules();
     return { lines: await import("./v2-quote-add-line.js"), panel: await import("./v2-quote-add-line-panel.js") };
   };
+  const ids = (commands: Array<{ commandId: string }>) => commands.map(command => command.commandId);
 
   it("adds two identical lines added on purpose as two lines, each with its own command id", async () => {
     vi.stubGlobal("window", { sessionStorage: memoryStorage() });
@@ -133,110 +133,69 @@ describe("QE-01: an unconfirmed add survives a reload", () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
-  it("after a lost answer and a reload, replays that add once under its own id, then a new identical add is a new line", async () => {
+  it("after a lost answer and a reload, nothing is sent on its own; Retry resends the attempt under its own id", async () => {
     const sessionStorage = memoryStorage();
     vi.stubGlobal("window", { sessionStorage });
     try {
       const before = await reload();
       sent.bodies.length = 0;
       sent.answers.push(() => Promise.reject(new TypeError("network")));
-      expect((await before.panel.postAddLine("job-qe", "Skip hire", "waste")).line).toBeNull();
-      const lost = sent.bodies[0]!.commandId;
-      const after = await reload(); // the page reloaded: this page has no attempts of its own
-      expect(await (await reload()).lines.takeStoredAddLineCommands("job-other")).toEqual([]); // another job's page takes nothing
-      sent.answers.push(receipt(201, { ...item, description: "Skip hire" }));
-      const replayed = await replayAll(after.panel, "job-qe");
-      expect(replayed.map(result => result.line?.scopeItemId)).toEqual([item.scopeItemId]);
-      expect(sent.bodies[1]).toMatchObject({ commandId: lost, description: "Skip hire", promptId: "waste" });
-      expect(sessionStorage.getItem(after.lines.ADD_LINE_UNSETTLED_STORE)).toBeNull();
-      expect(await replayAll((await reload()).panel, "job-qe")).toEqual([]); // settled: nothing left to replay
-      // The builder now adds the same words on purpose: a fresh attempt, so a second line.
-      sent.answers.push(receipt(201, { ...second, description: "Skip hire" }));
-      expect((await after.panel.postAddLine("job-qe", "Skip hire", "waste")).line?.scopeItemId).toBe(second.scopeItemId);
-      expect(sent.bodies[2]!.commandId).not.toBe(lost);
-    } finally { vi.unstubAllGlobals(); }
-  });
-
-  it("an unsettled replay stays saved, Retry resends its own id, and a deliberate identical add meanwhile is a new line", async () => {
-    const sessionStorage = memoryStorage();
-    vi.stubGlobal("window", { sessionStorage });
-    try {
-      const before = await reload();
-      sent.bodies.length = 0;
-      sent.answers.push(() => Promise.reject(new TypeError("network")), receipt(502, {}));
       const lost = await before.panel.postAddLine("job-qe", "Fit a tap");
       expect(lost.unsettled?.commandId).toBe(sent.bodies[0]!.commandId);
-      const after = await reload();
-      const [replayed] = await replayAll(after.panel, "job-qe");
-      expect(replayed!.line).toBeNull();
-      expect(replayed!.unsettled?.commandId).toBe(sent.bodies[0]!.commandId);
-      // Codex P1: while that replay is unresolved, the builder adds the same words on purpose. It is a new attempt,
-      // so the server adds a second line instead of replaying the first one.
+      const after = await reload(); // the page reloaded: this page has no attempts of its own
+      expect((await reload()).lines.unsettledAddLineCommands("job-other")).toEqual([]); // another job lists nothing
+      const listed = after.lines.unsettledAddLineCommands("job-qe");
+      expect(ids(listed)).toEqual([sent.bodies[0]!.commandId]);
+      expect(sent.bodies).toHaveLength(1); // listing sends nothing
+      // A deliberate identical typed add meanwhile is a new attempt, so a second line.
       sent.answers.push(receipt(201, { ...second, description: "Fit a tap" }));
       expect((await after.panel.postAddLine("job-qe", "Fit a tap")).line?.scopeItemId).toBe(second.scopeItemId);
-      expect(sent.bodies[2]!.commandId).not.toBe(sent.bodies[0]!.commandId);
-      // Retry sends the unconfirmed attempt under its own id, and settles it.
+      expect(sent.bodies[1]!.commandId).not.toBe(sent.bodies[0]!.commandId);
+      // Retry resends the lost attempt under its own id; the server replays it, and it is settled.
       sent.answers.push(receipt(201, { ...item, description: "Fit a tap" }));
-      expect((await after.panel.sendAddLine("job-qe", replayed!.unsettled!)).line?.scopeItemId).toBe(item.scopeItemId);
-      expect(sent.bodies[3]!.commandId).toBe(sent.bodies[0]!.commandId);
+      expect((await after.panel.sendAddLine("job-qe", listed[0]!)).line?.scopeItemId).toBe(item.scopeItemId);
+      expect(sent.bodies[2]!.commandId).toBe(sent.bodies[0]!.commandId);
+      expect(after.lines.unsettledAddLineCommands("job-qe")).toEqual([]);
       expect(sessionStorage.getItem(after.lines.ADD_LINE_UNSETTLED_STORE)).toBeNull();
     } finally { vi.unstubAllGlobals(); }
   });
 
-  it("replays once per page load: a remounted box gets the same answers, nothing is sent twice", async () => {
+  it("a prompt pressed again after a reload resends its saved attempt, so it is never added twice", async () => {
     const sessionStorage = memoryStorage();
     vi.stubGlobal("window", { sessionStorage });
     try {
       const before = await reload();
       sent.bodies.length = 0;
       sent.answers.push(() => Promise.reject(new TypeError("network")));
-      await before.panel.postAddLine("job-remount", "Fit a tap");
+      await before.panel.postAddLine("job-qe", "Parking permit", "parking");
       const after = await reload();
-      let answer!: (response: Response) => void;
-      sent.answers.push(() => new Promise<Response>(resolve => { answer = resolve; }));
-      const first = after.panel.replayUnsettledAddLines("job-remount"); // the first effect, then cleaned up
-      const second = after.panel.replayUnsettledAddLines("job-remount"); // the remounted box
-      expect(second).toBe(first);
-      answer(new Response(JSON.stringify({ ...item, description: "Fit a tap" }), { status: 201 }));
-      expect((await Promise.all(second)).map(answer => answer.result.line?.scopeItemId)).toEqual([item.scopeItemId]);
-      expect(sent.bodies).toHaveLength(2);
+      sent.answers.push(receipt(201, { ...item, description: "Parking permit" }));
+      await after.panel.postAddLine("job-qe", "Parking permit", "parking");
+      expect(sent.bodies.map(body => body.commandId)).toEqual([sent.bodies[0]!.commandId, sent.bodies[0]!.commandId]);
+      expect(after.lines.unsettledAddLineCommands("job-qe")).toEqual([]);
     } finally { vi.unstubAllGlobals(); }
   });
 
-  it("each replayed add is answered on its own: a slow one does not hold back a line already added", async () => {
-    // Codex P1 (round 3): with Promise.all, a stalled second replay hid the first one's recovered line, and its prompt
-    // could be pressed again under a fresh id. Each attempt now has its own answer, shown as soon as it arrives.
+  it("an attempt still unsettled stays listed (a remounted box lists it again), and settling tells every listener", async () => {
     const sessionStorage = memoryStorage();
-    vi.stubGlobal("window", { sessionStorage });
+    const listeners = new Set<() => void>();
+    vi.stubGlobal("window", { sessionStorage, addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn), dispatchEvent: () => { listeners.forEach(fn => fn()); return true; } });
     try {
-      const before = await reload();
+      const { lines, panel } = await reload();
       sent.bodies.length = 0;
-      sent.answers.push(() => Promise.reject(new TypeError("network")), () => Promise.reject(new TypeError("network")));
-      await before.panel.postAddLine("job-two", "Parking permit", "parking");
-      await before.panel.postAddLine("job-two", "Skip hire", "waste");
-      const after = await reload();
-      sent.answers.push(receipt(201, { ...item, description: "Parking permit" }), () => new Promise<Response>(() => {}));
-      const [parking, skip] = after.panel.replayUnsettledAddLines("job-two");
-      const answer = await parking!;
-      expect([answer.command.description, answer.result.line?.scopeItemId]).toEqual(["Parking permit", item.scopeItemId]);
-      expect(await Promise.race([skip!.then(() => "answered"), Promise.resolve("still pending")])).toBe("still pending");
+      sent.answers.push(receipt(502, {}), receipt(502, {}));
+      const typed = await panel.postAddLine("job-qe", "Fit a tap");
+      expect(ids(lines.unsettledAddLineCommands("job-qe"))).toEqual([typed.unsettled!.commandId]);
+      expect((await panel.sendAddLine("job-qe", typed.unsettled!)).unsettled?.commandId).toBe(typed.unsettled!.commandId);
+      expect(ids(lines.unsettledAddLineCommands("job-qe"))).toEqual([typed.unsettled!.commandId]); // same list after a remount
+      let told = 0;
+      listeners.add(() => { told++; });
+      sent.answers.push(receipt(409, { code: "QUOTE_NOT_EDITABLE" }));
+      await panel.sendAddLine("job-qe", typed.unsettled!);
+      expect(told).toBe(1);
+      expect(lines.unsettledAddLineCommands("job-qe")).toEqual([]);
     } finally { vi.unstubAllGlobals(); }
-  });
-
-  it("the editor replays saved adds only after a successful read of the latest quote load", async () => {
-    // Codex P1/P2: a replay that lands before the quote load, or before an overlapping older load finishes, would be
-    // overwritten by the older saved lines; a failed read must not lead to a write. There is no DOM harness in this
-    // package, so pin the wiring: the box waits for linesLoaded, which only the latest successful load sets.
-    const { readFile } = await import("node:fs/promises");
-    const editor = await readFile("app/ui/quote-editor.tsx", "utf8");
-    const panel = await readFile("app/ui/v2-quote-add-line-panel.tsx", "utf8");
-    expect(editor).toContain("<V2QuoteAddLine jobId={jobId} ready={linesLoaded} onAdded=");
-    expect(panel).toMatch(/useEffect\(\(\) => \{\n\s+if \(!ready\) return;/u);
-    expect(editor).toContain("const seq = ++quoteLoadSeq.current; const latestLoad = () => currentJob() && seq === quoteLoadSeq.current;");
-    const load = editor.slice(editor.indexOf("async function loadQuote()"), editor.indexOf("void loadQuote();"));
-    expect(load).not.toMatch(/currentJob\(\)\)return/u); // every early return in the load checks it is the latest
-    expect(load.match(/setLinesLoaded\(true\)/gu)).toHaveLength(2); // after the lines are set, never in catch/finally
-    expect(load.slice(load.indexOf("catch"))).not.toContain("setLinesLoaded");
   });
 
   it("drops a saved entry that is not exactly a command under its own id, and works when storage is unreadable", async () => {
@@ -249,16 +208,29 @@ describe("QE-01: an unconfirmed add survives a reload", () => {
         [id]: { jobId: "job-qe", command: { version: "v2-quote-add-line.v1", commandId: "10000000-0000-4000-8000-0000000000bb", description: "Fit a tap" } },
         "not-a-uuid": { jobId: "job-qe", command: { version: "v2-quote-add-line.v1", commandId: "not-a-uuid", description: "Fit a tap" } },
       }));
-      expect(lines.takeStoredAddLineCommands("job-qe")).toEqual([]);
+      expect(lines.unsettledAddLineCommands("job-qe")).toEqual([]);
       expect(sessionStorage.getItem(lines.ADD_LINE_UNSETTLED_STORE)).toBeNull();
       sessionStorage.setItem(lines.ADD_LINE_UNSETTLED_STORE, "{broken");
-      expect((await reload()).lines.takeStoredAddLineCommands("job-qe")).toEqual([]);
+      expect((await reload()).lines.unsettledAddLineCommands("job-qe")).toEqual([]);
       vi.stubGlobal("window", { get sessionStorage(): Storage { throw new Error("blocked"); } });
       const blocked = (await reload()).lines;
       const command = blocked.pendingAddLineCommand("job-qe", "Fit a tap", "tap");
       expect(blocked.pendingAddLineCommand("job-qe", "Fit a tap", "tap")).toEqual(command);
       expect(blocked.pendingAddLineCommand("job-qe", "Fit a tap").commandId).not.toBe(command.commandId);
-      expect(blocked.takeStoredAddLineCommands("job-qe")).toEqual([]);
     } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("the box lists unsettled adds only after a successful read of the latest quote load", async () => {
+    // There is no DOM harness in this package, so pin the wiring: the box waits for linesLoaded, which only the
+    // latest successful load sets, and the quote is ready only from the latest load.
+    const { readFile } = await import("node:fs/promises");
+    const editor = await readFile("app/ui/quote-editor.tsx", "utf8");
+    const panel = await readFile("app/ui/v2-quote-add-line-panel.tsx", "utf8");
+    expect(editor).toContain("<V2QuoteAddLine jobId={jobId} ready={linesLoaded} onAdded=");
+    expect(panel).toMatch(/useEffect\(\(\) => \{\n\s+if \(!ready\) return;/u);
+    const load = editor.slice(editor.indexOf("async function loadQuote()"), editor.indexOf("void loadQuote();"));
+    expect(load).not.toMatch(/currentJob\(\)\)/u); // every check in the load is that it is the latest
+    expect(load.match(/setLinesLoaded\(true\)/gu)).toHaveLength(2);
+    expect(load.slice(load.indexOf("catch"))).not.toContain("setLinesLoaded");
   });
 });

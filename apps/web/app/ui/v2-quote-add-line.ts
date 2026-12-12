@@ -15,11 +15,11 @@ export function addLineCommand(description: string, promptId?: string) {
 }
 
 // QE-01: an add whose outcome is not known yet (no answer, or an unreadable one) is an unsettled attempt. It is kept in
-// this tab's session storage, keyed by its own command id: after a reload the add box replays each saved attempt once,
-// on its own, and the attempt is cleared once it settles. A typed add is always a new attempt with a fresh command id,
-// even with the same words, so two identical lines added on purpose are two lines. An unsettled typed add is retried
-// only through the box's explicit Retry button, which resends that attempt's own command id. A prompt button names one
-// prompt, so pressing it again while its earlier attempt is unsettled resends that attempt.
+// memory and in this tab's session storage, keyed by its own command id, until it settles. Nothing is ever resent on
+// its own: once the quote has loaded, the add box lists each unsettled attempt with a Retry button that resends it
+// under its own id, so the server replays it if it was saved. A typed add is always a new attempt with a fresh id, so
+// two identical lines added on purpose are two lines. A prompt names one prompt, so pressing it again resends that
+// prompt's unsettled attempt, including one saved by an earlier load of the page.
 type AddLineAttempt = { jobId: string; command: AddLineCommand };
 export const ADD_LINE_UNSETTLED_STORE = "jobguard.v2.quote-add-line.unsettled.v2";
 const unsettled = new Map<string, AddLineAttempt>();
@@ -53,37 +53,37 @@ function keepStored(commandId: string, attempt: AddLineAttempt | null) {
     else store.removeItem(ADD_LINE_UNSETTLED_STORE);
   } catch { /* full or blocked storage: the in-memory attempt still covers retries without a reload */ }
 }
-/** The command to send. A prompt reuses this page's unsettled attempt at the same prompt; a typed line is always new. */
+/** The command to send. A prompt reuses its unsettled attempt (this page's or a saved one); a typed line is always new. */
 export function pendingAddLineCommand(jobId: string, description: string, promptId?: string): AddLineCommand {
   if (promptId !== undefined) {
-    for (const attempt of unsettled.values()) {
-      if (attempt.jobId === jobId && attempt.command.promptId === promptId && attempt.command.description === description.trim()) return attempt.command;
-    }
+    const earlier = unsettledAddLineCommands(jobId).find(command => command.promptId === promptId && command.description === description.trim());
+    if (earlier) return earlier;
   }
   const command = addLineCommand(description, promptId);
   unsettled.set(command.commandId, { jobId, command });
   keepStored(command.commandId, { jobId, command });
   return command;
 }
+/** Fired on the window when an attempt settles, so every control that lists unsettled attempts can update. */
+export const ADD_LINE_SETTLED_EVENT = "jobguard:v2-quote-add-line-settled";
 /** The attempt has an answer (added, replayed or refused by name): forget it here and in the tab. */
 export function settleAddLineCommand(commandId: string) {
   unsettled.delete(commandId);
   keepStored(commandId, null);
+  try { if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") window.dispatchEvent(new Event(ADD_LINE_SETTLED_EVENT)); } catch { /* no window events */ }
 }
-/** Attempts an earlier load of this page left unsettled for this job, for the add box to replay once. Each is taken
- * onto this page, so a retry of the same line before it settles still sends the same command id. */
-export function takeStoredAddLineCommands(jobId: string): AddLineCommand[] {
+/** Every unsettled attempt for this job: this page's, and any an earlier load of the page saved in the tab (adopted
+ * onto this page). Read again on each mount, so a remounted box still lists them. */
+export function unsettledAddLineCommands(jobId: string): AddLineCommand[] {
   const store = sessionStore();
-  if (!store) return [];
-  const taken: AddLineCommand[] = [];
-  for (const [id, saved] of Object.entries(storedAttempts(store))) {
-    const attempt = validAttempt(id, saved);
-    if (!attempt) { keepStored(id, null); continue; }
-    if (attempt.jobId !== jobId || unsettled.has(id)) continue;
-    unsettled.set(id, attempt);
-    taken.push(attempt.command);
+  if (store) {
+    for (const [id, saved] of Object.entries(storedAttempts(store))) {
+      const attempt = validAttempt(id, saved);
+      if (!attempt) { keepStored(id, null); continue; }
+      if (attempt.jobId === jobId && !unsettled.has(id)) unsettled.set(id, attempt);
+    }
   }
-  return taken;
+  return [...unsettled.values()].filter(attempt => attempt.jobId === jobId).map(attempt => attempt.command);
 }
 
 /** The new quote line: added by the builder, included, and not priced yet. */
@@ -122,3 +122,6 @@ export function addLineProblemText(code: string | undefined) {
 export function descriptionAfterAdd(current: string, submitted: string): string {
   return current === submitted ? "" : current;
 }
+
+/** QE-01: shown above the Retry buttons while an add's outcome is not known. */
+export const addLineUnsettledText = "An added line may not have saved. Check the list below.";
