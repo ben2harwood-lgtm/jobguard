@@ -26,7 +26,7 @@ const WHEN_RE = W(WHEN);
 const VERB_RE = W(String.raw`(?<!(?:a|an|the|new|this|that|these|those|some|my|your|our|their|his|her)\s)(?:${PAST_VERB})(?!\s+(?:price|rate|fee|cost|quote|sum|amount|charge))|was|were`);
 const FUTURE = W(String.raw`will|['’]ll|going\s+to|gonna|tomorrow|next\s+(?:week|month|time|${WEEKDAY})|to\s+do|still\s+to|plan(?:ning)?\s+to|should\s+be|by\s+(?:${WEEKDAY}|the\s+end|next|then)|in\s+a\s+day`);
 /** What may open the words after the price: the cue itself, never a new subject ("£600, the screed was done…"). */
-const TAIL_START = new RegExp(String.raw`^[\s,:–—-]*(?:(?:pounds?|quid)\b[\s,]*)?(?:already|done|last|yesterday|earlier|this\s+morning|the\s+other\s+day|in\s+${MONTH}|on\s+${WEEKDAY}|that\s+was|which\s+was|(?:it|that|this)(?:\s+(?:was|were|has\s+been|had\s+been)|['’]s\s+been)\s+(?:already\s+)?(?:all\s+)?(?:done|${PAST_VERB})|(?:was|were|been)\s+(?:all\s+)?(?:done|${PAST_VERB})|did|which\s+(?:i|we)\s+did|took|finished|fitted|invoiced|charged|paid|settled|(?:i|we)(?:['’]ve)?\s+(?:already\s+)?(?:did|billed|been\s+paid|${PAST_VERB})|they['’]ve\s+(?:already\s+)?paid)(?![\p{L}])`, "iu");
+const TAIL_START = new RegExp(String.raw`^[\s,:–—-]*(?:(?:pounds?|quid)\b[\s,]*)?(?:already|done|last|yesterday|earlier|this\s+morning|the\s+other\s+day|in\s+${MONTH}|on\s+${WEEKDAY}|that\s+was|which\s+was|(?:it|that|this)(?:\s+(?:was|were|has\s+been|had\s+been)|['’]s\s+been)\s+(?:already\s+)?(?:all\s+)?(?:done|${PAST_VERB})|(?:was|were|been)\s+(?:all\s+)?(?:done|${PAST_VERB})|did|which\s+(?:i|we)\s+did|took|finished|fitted|invoiced|charged|paid|settled|(?:i|we)(?:['’]ve|\s+have)?\s+(?:already\s+)?(?:did|billed|been\s+paid|${PAST_VERB})|(?:it|that|this)['’]s\s+(?:already\s+)?(?:invoiced|charged|billed|paid)|they['’]ve\s+(?:already\s+)?paid)(?![\p{L}])`, "iu");
 const LEAD_PAST = new RegExp(String.raw`^[\s,:–—-]*(?:(?:i|we)\s+(?:already\s+)?)?${PAST_VERB}(?![\p{L}])`, "iu");
 const REDO = /^(?:repaint|retile|re-tile|redo|rehang|refit|reseal|rebed|renew|rewire)$/iu;
 const THING_HISTORY = /^[\s,:–—-]*(?:it|they|this|these|that)\s+(?:was|were|had\s+been)\s+(?!(?:all\s+)?(?:done|finished|fitted|completed)(?![\p{L}]))/iu;
@@ -36,20 +36,22 @@ const BILLED = W(String.raw`already\s+(?:invoiced|charged|billed|paid)|(?:i|we)(
 const RELATIVE_PAST = /(?<![\p{L}])(?:that|which|who)\s+(?:was|were|had\s+been|we|i|they)(?![\p{L}])[^,]*[,\s]*$/iu;
 /** A job verb in its plain form opening the price's clause ("Tile the floor £600", "and fit new toilet £150"): new work. */
 const IMPERATIVE = /^(?:replace|fit|fix|supply|install|paint|repaint|hang|rehang|tile|retile|re-tile|lay|strip|skim|plaster|clean|unblock|repair|rebuild|seal|reseal|refit|rebed|bleed|change|remove|swap|renew|redo|sort|patch|service|rewire|decorate|take\s+out|put\s+in)$/iu;
-const STOP = /[.!?;\n]/u, WINDOW = 240, WHEN_WORD = /^(?:today|this\s+time)$/iu;
+const STOP = /[.!?;\n]/u, WINDOW = 240,
+  // Round 3 P1-4: a decimal point ("12.5 square metres") does not end the sentence.
+  stopAt = (text: string, i: number) => STOP.test(text[i]!) && !(text[i] === "." && /\d/u.test(text[i - 1] ?? "") && /\d/u.test(text[i + 1] ?? "")), WHEN_WORD = /^(?:today|this\s+time)$/iu;
 
 const MONEY = /£\s?\d|(?<![\p{L}])(?:pounds?|quid|grand)(?![\p{L}])/giu;
 /** Words that start the next piece of work: a cue after one of these is about that work, not this price. */
-const NEXT = /(?<![\p{L}'’])(?<!(?:first|second|the|a|this|my|your)\s)(?:so|then|now|next|new|plus|also|and|actually|but|replacing|fitting|fixing|painting|hanging|tiling|laying|stripping|cleaning|repairing|sealing|changing|removing|installing|supplying|replace|fit|fix|supply|install|paint|repaint|hang|rehang|tile|retile|re-tile|lay|strip|skim|plaster|clean|unblock|repair|rebuild|seal|reseal|refit|rebed|bleed|change|remove|swap|renew|redo|sort|patch|service|rewire|decorate|want|wants|need|needs|take\s+out|put\s+in|after\s+that|this\s+time|today|on\s+top|still\s+to\s+do|remaining|what['’]s\s+left)(?![\p{L}])/giu;
+const NEXT = /(?<![\p{L}'’])(?<!(?:first|second|the|a|this|my|your)\s)(?:so|then|now|next|new|plus|also|and|actually|but|replacing|fitting|fixing|painting|hanging|tiling|laying|stripping|cleaning|repairing|sealing|changing|removing|installing|supplying|replace|fit|fix|supply|install|paint|repaint|hang|rehang|tile|retile|re-tile|lay|strip|skim|plaster|clean|unblock|repair|rebuild|seal|reseal|refit|rebed|bleed|change|remove|swap|renew|redo|sort|patch|service|rewire|decorate|wire|plumb|board|fill|build|move|mount|box\s+in|hook\s+up|want|wants|need|needs|take\s+out|put\s+in|after\s+that|this\s+time|today|on\s+top|still\s+to\s+do|remaining|what['’]s\s+left)(?![\p{L}])/giu;
 /** Is the price at `price` said as work already done or already charged? The words looked at run from the sentence
  * start, the last money said or the last "so / then / now / new …" before the price, to the next money, "so / then …"
  * or the sentence end after it. Words after the price count only when no more money follows in the sentence. */
 export function saidAsPastWork(text: string, price: Span): boolean {
   // At most WINDOW characters each side, so a long run-on note is read in linear time (rows x window).
   let start = price.start;
-  while (start > 0 && price.start - start < WINDOW && !STOP.test(text[start - 1]!)) start--;
+  while (start > 0 && price.start - start < WINDOW && !stopAt(text, start - 1)) start--;
   let end = price.end;
-  while (end < text.length && end - price.end < WINDOW && !STOP.test(text[end]!)) end++;
+  while (end < text.length && end - price.end < WINDOW && !stopAt(text, end)) end++;
   const sentence = text.slice(start, end), at = price.start - start, after = price.end - start;
   let from = 0, to = sentence.length, moneyAt = sentence.length, cutBy = "";
   for (const found of sentence.matchAll(MONEY)) {
@@ -72,6 +74,8 @@ export function saidAsPastWork(text: string, price: Span): boolean {
   // A row that opens on a plain job verb is new work: a clause about what the thing it names went through before is
   // background ("Redo the plastering that was skimmed last month, £600"), so that clause is left out of its lead.
   let lead = sentence.slice(from, at);
+  // Round 3 P1-3: money already billed counts even inside a relative clause ("Fit the tap, which was already invoiced, £90").
+  const billedLead = BILLED.test(lead);
   // Round 2 P1-3: "Fit the tap, which I did yesterday, £90" is about the quoted job itself, so it stays.
   if (IMPERATIVE.test(cutBy.trim()) && !OWN_ACTION.test(lead)) lead = lead.replace(RELATIVE_PAST, " ");
   // Words after the price count only when they open on the cue itself, never on a new subject ("£600, the screed was
@@ -82,7 +86,7 @@ export function saidAsPastWork(text: string, price: Span): boolean {
   // thing before is background. Its own words still count ("Redo the patio £400, did it last week").
   const history = REDO.test(cutBy.trim()) && THING_HISTORY.test(rest);
   const tail = !history && (TAIL_START.test(rest) || LEAD_PAST.test(lead)) && !FUTURE.test(firstClause) ? rest : "", both = `${lead} £ ${tail}`;
-  if (BILLED.test(lead) || TAIL_START.test(rest) && BILLED.test(firstClause)) return true;
+  if (billedLead || TAIL_START.test(rest) && BILLED.test(firstClause)) return true;
   if (FUTURE.test(lead)) return false;
   // Said before the price, or around it ("Took £40 cash for the call out already", "that was £300 last week").
   return ALREADY.test(both) || OWN_DONE.test(both) || SETTLED.test(both) || (WHEN_RE.test(both) && VERB_RE.test(both));
@@ -137,8 +141,14 @@ export function openPastWorkUnderstanding<T extends JobUnderstanding>(text: stri
   });
   // Review P2-5: a room price or whole-job price said as past work ("Bathroom all in £500, already invoiced") is
   // dropped and asked like a row; a whole-job total no longer reconciles once any row is opened, so it goes too.
+  const openedAreas = new Set(understanding.lines.filter((line, index) => lines[index] !== line).map(line => line.areaKey));
   const areaPrices = understanding.areaPrices.filter(price => {
-    if (!saidAsPastWork(text, price.provenance.span)) return true;
+    // Round 3 P2-7: a room price over a row just opened no longer matches its rows, so it is asked, never offered.
+    if (!saidAsPastWork(text, price.provenance.span)) {
+      if (!openedAreas.has(price.areaKey)) return true;
+      ask({ text: totalQuestion(text, price.provenance.span).replace("The whole-job price", "The room price"), areaKey: price.areaKey });
+      return false;
+    }
     ask({ text: pastWorkQuestion(understanding.areas.find(area => area.key === price.areaKey)?.name.value ?? "this room", text, price.provenance.span), areaKey: price.areaKey });
     return false;
   });

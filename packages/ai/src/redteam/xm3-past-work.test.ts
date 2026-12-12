@@ -195,3 +195,26 @@ describe("XM-3 Codex round 2", () => {
     expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(question)).toBe(false);
   });
 });
+
+describe("XM-3 Codex round 3", () => {
+  it("P1-1: a billing cue stays with its own price when the next work starts on a verb the check didn't know", async () => {
+    const got = await prices("Fit the tap £90, already invoiced, wire the fan £150.");
+    expect(got.capture).toEqual([null, 15000]); expect(got.reader).toEqual([null, 15000]); expect(got.asked).toHaveLength(1);
+  });
+  it.each([
+    ["P1-2", "Fit the tap £90, it's already invoiced."],
+    ["P1-2", "Fit the tap £90, I have billed that."],
+    ["P1-3", "Fit the tap, which was already invoiced, £90."],
+    ["P1-4", "Tile the floor, already done, 12.5 square metres at £40 per square metre."],
+  ])("%s: %s opens the price in both readers", async (_, text) => {
+    const got = await prices(text);
+    expect(got.capture).toEqual([null]); expect(got.reader).toEqual([null]); expect(got.asked).toHaveLength(1);
+  });
+  it("P2-7: a room price over a row just opened is asked, never offered", () => {
+    const text = "Kitchen. Fit the tap £90, already invoiced. Fit the sink £150. Kitchen all in £240.";
+    const reader = readSpokenJob(sourceId, text);
+    expect(reader.areaPrices).toEqual([]);
+    expect(reader.questions.some(item => /^The room price “£240” \(source characters /u.test(item.text))).toBe(true);
+    expect(readSpokenJob(sourceId, "Kitchen. Fit the tap £90. Fit the sink £150. Kitchen all in £240.").areaPrices).toHaveLength(1);
+  });
+});
