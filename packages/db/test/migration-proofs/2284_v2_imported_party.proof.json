@@ -1,0 +1,6 @@
+{
+  "migration": "2284_v2_imported_party.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

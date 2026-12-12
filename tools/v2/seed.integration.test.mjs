@@ -4890,6 +4890,8 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   // K6A's 2184 adds inbound_mail to 2106's audit firm resolver, so a rerun of 2106 alone takes it back out;
   // the bootstrap always runs 2184 after 2106. Rerun it here as the bootstrap would, and the resolver is unchanged.
   await admin.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
+  // Q151's 2284 adds imported_party to the same resolver and an import arm to 2106's party rule, after 2184.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2284_v2_imported_party.sql", import.meta.url), "utf8"));
   assert.equal(await firmResolver(), resolver);
   // Q74 B1's 2223 adds the terms-acceptance arm to 2106's v2_audit_event_hidden, so a rerun of 2106 alone takes it
   // back out (every firm then loses its own Final Check terms events); rerun it as the bootstrap would.
@@ -9714,6 +9716,306 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
   await retireAll(book, [...added, ...after]);
 });
 
+// Q151 V2-DF-6a (migration 2284): a builder's customer list, pasted or from a CSV file, is read first, then the rows
+// the builder confirms are added as ordinary customers and places of their own firm. The same rows again add nothing,
+// a possible existing customer is added only after the builder says it is a new one, and no other firm sees any of it.
+const customerImportApp = sessionId => createWorkspaceApplication({ pool: runtime, sessionId }).customerImport;
+const partiesFor = sessionId => { const app = createWorkspaceApplication({ pool: runtime, sessionId }).parties;
+  return { view: job => app.view({ sessionId }, job), command: (job, body) => app.command({ sessionId }, job, body) }; };
+const customerList = word => [
+  "Name,Phone,Email,Address,Town,Postcode",
+  `Fictional ${word} One,07700 900111,one-${word}@jobguard-v2.invalid,1 Pretend Road,Sampleford,ZY3 0QA`,
+  `Fictional ${word} Two,,,"2 Pretend Road, ZY3 0QB",Sampleford,`,
+  `No postcode ${word},,,3 Pretend Road,Sampleford,`,
+  `Fictional ${word} Three,01632 960111,,,,`,
+].join("\n");
+const readyRows = preview => preview.rows.flatMap(row => row.status === "ready" ? [row] : []);
+const confirmRows = (preview, importId = randomUUID(), newCustomer = false) => ({ version: "customer-import.v1", importId,
+  rows: readyRows(preview).map(row => ({ customer: row.customer, site: row.site, newCustomer })) });
+const previewFor = (app, text) => app.preview({ version: "customer-import-preview.v1", text, type: "person" });
+const saveParties = async (parties, job, changes) => {
+  const view = await parties.view(job);
+  return parties.command(job, { version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: view.jobRevision, expectedBindingId: view.currentIds?.bindingId ?? null, customerRef: null,
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false, ...changes });
+};
+
+test("Q151: a pasted customer list is read first, then added to its own firm only, and the same list again adds nothing", async () => {
+  const owner = await signIn("builder"), outsider = await signIn("second-builder");
+  const mine = customerImportApp(owner.sessionId), theirs = customerImportApp(outsider.sessionId);
+  const word = runWord(), text = customerList(word);
+  // #1374 desktop P3: the baseline is taken before the preview, so a preview that wrote would fail.
+  const counts = async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.customer) AS customers,
+    (SELECT count(*)::int FROM app.site) AS sites, (SELECT count(*)::int FROM app.v2_imported_party) AS imports`)).rows[0];
+  const beforePreview = await counts();
+  const preview = await previewFor(mine, text);
+  assert.equal(preview.ok, true);
+  assert.deepEqual(preview.rows.map(row => row.status), ["ready", "ready", "open", "ready"]);
+  assert.match(preview.rows[2].reasons.join(" "), /no postcode/u);
+  assert.deepEqual(preview.rows[1].site, { version: "site.v1", addressLines: ["2 Pretend Road"], town: "Sampleford", postcode: "ZY3 0QB" });
+  assert.equal(preview.rows[3].site, null, "a customer with no address comes in with no place");
+  assert.deepEqual(await counts(), beforePreview, "reading saves nothing");
+
+  const result = await mine.confirm(confirmRows(preview));
+  assert.equal(result.added.length, 3);
+  assert.equal(result.alreadyImported, 0);
+  const ids = result.added.map(row => row.customerId);
+  assert.deepEqual(result.added.map(row => row.siteId === null), [false, false, true]);
+
+  // The firm's job form lists them, with their places, and asks "same customer?" for a matching name and postcode.
+  const { draftJob } = await draftForPlan();
+  const parties = partiesFor(owner.sessionId);
+  const view = await parties.view(draftJob);
+  assert.ok(ids.every(id => view.customers.some(c => c.id === id)), "imported customers are in the picker");
+  assert.ok(result.added.every(row => !row.siteId || view.pairs.some(p => p.customerId === row.customerId && p.siteId === row.siteId)));
+  const [proposal] = sameCustomerProposals(view, { name: `fictional ${word} one`, postcode: "zy30qa", addressLine: "", unit: "" });
+  assert.equal(proposal?.customer.id, ids[0]);
+  // ...and binds one by id after a yes, with no new customer or place made.
+  const rows = async () => (await admin.query("SELECT (SELECT count(*) FROM app.customer)::int AS c, (SELECT count(*) FROM app.site)::int AS s")).rows[0];
+  const rowsBefore = await rows();
+  await saveParties(parties, draftJob, { customer: proposal.customer.customer,
+    customerRef: { id: proposal.customer.id, revisionId: proposal.customer.revisionId, expectedRevision: proposal.customer.revision },
+    site: proposal.site.site, reuseSiteId: proposal.site.id, expectedReuseRevisionId: proposal.site.revisionId, confirmSamePlace: true });
+  assert.deepEqual([(await parties.view(draftJob)).currentIds.customerId, (await parties.view(draftJob)).currentIds.siteId],
+    [ids[0], result.added[0].siteId]);
+  assert.deepEqual(await rows(), rowsBefore);
+
+  // The same list again: read as already imported, and confirming it (same or new import id) adds nothing.
+  const again = await previewFor(mine, text);
+  assert.deepEqual(again.rows.map(row => row.status), ["open", "open", "open", "open"]);
+  assert.match(again.rows[0].reasons.join(" "), /earlier import/u);
+  const replay = await mine.confirm(confirmRows(preview));
+  assert.deepEqual(replay, { added: [], alreadyImported: 3 });
+  await Promise.all([mine.confirm(confirmRows(preview)), mine.confirm(confirmRows(preview))]);
+  const imported = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_imported_party WHERE customer_id = ANY($1::uuid[])", [ids])).rows[0].n;
+  assert.equal(await imported(), 3);
+
+  // Another firm: reads the same list as new (it can't see firm A's), never sees or binds firm A's, and gets its own ids.
+  const outsiderPreview = await previewFor(theirs, text);
+  assert.ok(readyRows(outsiderPreview).every(row => row.sameAs.length === 0));
+  const { draftJob: otherJob } = await draftForPlan(undefined, undefined, "second-builder");
+  const other = partiesFor(outsider.sessionId);
+  const outsiderView = await other.view(otherJob);
+  assert.equal(outsiderView.customers.some(c => ids.includes(c.id)), false);
+  assert.equal(outsiderView.pairs.some(p => ids.includes(p.customerId)), false);
+  await assert.rejects(saveParties(other, otherJob, { customer: proposal.customer.customer,
+    customerRef: { id: proposal.customer.id, revisionId: proposal.customer.revisionId, expectedRevision: proposal.customer.revision },
+    site: proposal.site.site, reuseSiteId: proposal.site.id, expectedReuseRevisionId: proposal.site.revisionId, confirmSamePlace: true }),
+  { code: "NOT_FOUND" });
+  const theirResult = await theirs.confirm(confirmRows(outsiderPreview));
+  assert.equal(theirResult.added.length, 3);
+  assert.ok(theirResult.added.every(row => !ids.includes(row.customerId)), "ids are per firm");
+  assert.equal((await mine.confirm(confirmRows(outsiderPreview))).added.length, 0, "firm A's own rows stay its own");
+  assert.ok(!(await parties.view(draftJob)).customers.some(c => theirResult.added.some(row => row.customerId === c.id)));
+  const { context: shared } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  for (const scope of [shared, outsider.realContext]) {
+    const seen = await withTenant(runtime, scope, db => db.$client.query(`SELECT
+      (SELECT count(*)::int FROM app.v2_imported_party WHERE customer_id = ANY($1::uuid[])) AS imported,
+      (SELECT count(*)::int FROM app.customer_revision WHERE customer_id = ANY($1::uuid[])) AS customers,
+      (SELECT count(*)::int FROM app.site_revision WHERE site_id = ANY($2::uuid[])) AS sites`,
+    [ids, result.added.flatMap(row => row.siteId ? [row.siteId] : [])]));
+    assert.deepEqual(seen.rows[0], { imported: 0, customers: 0, sites: 0 });
+  }
+});
+
+test("Q151: a row that may be a customer the firm already has is added only after the builder says it is a new one", async () => {
+  const owner = await signIn("builder");
+  const app = customerImportApp(owner.sessionId), parties = partiesFor(owner.sessionId);
+  const word = runWord();
+  // A customer saved on one of the firm's jobs, the DF-9 way.
+  const { draftJob } = await draftForPlan();
+  await saveParties(parties, draftJob, { customer: { version: "customer.v1", type: "person", name: `Fictional ${word} Saved` },
+    site: { version: "site.v1", addressLines: ["9 Pretend Parade"], town: "Sampleford", postcode: "ZY3 0QD" } });
+  const saved = (await parties.view(draftJob)).currentIds.customerId;
+  const text = `Name,Phone,Address,Town,Postcode\nMr Fictional ${word} Saved,07700 900222,1 Other Road,Sampleford,ZY3 0QD`;
+  const preview = await previewFor(app, text);
+  assert.deepEqual(preview.rows[0].sameAs.map(match => match.customerId), [saved]);
+  const before = (await admin.query("SELECT count(*)::int AS n FROM app.customer")).rows[0].n;
+  await assert.rejects(app.confirm(confirmRows(preview)), { code: "CUSTOMER_IMPORT_SAME_CUSTOMER" });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer")).rows[0].n, before, "nothing added, nothing merged");
+  const result = await app.confirm(confirmRows(preview, randomUUID(), true));
+  assert.equal(result.added.length, 1);
+  assert.notEqual(result.added[0].customerId, saved, "a new customer, never merged into the saved one");
+  const { rows: [kept] } = await admin.query(`SELECT payload FROM app.customer_revision WHERE customer_id = $1 ORDER BY revision DESC LIMIT 1`, [saved]);
+  assert.equal(kept.payload.name, `Fictional ${word} Saved`, "the saved customer is unchanged");
+  // Now both are the firm's: a third row with that name and postcode asks about both.
+  const third = await previewFor(app, `Name,Phone,Address,Town,Postcode\nFictional ${word} Saved,07700 900333,1 Third Road,Sampleford,ZY3 0QD`);
+  assert.deepEqual(third.rows[0].sameAs.map(match => match.customerId).sort(), [saved, result.added[0].customerId].sort());
+});
+
+test("Q151: only the firm's builder imports; signed-out callers, another firm's session and unreadable commands are refused", async () => {
+  const owner = await signIn("builder"), outsider = await signIn("second-builder");
+  const word = runWord(), text = customerList(word);
+  await assert.rejects(createWorkspaceApplication({ pool: runtime }).customerImport.preview({ version: "customer-import-preview.v1", text, type: null }),
+    { code: "UNAUTHENTICATED" });
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const { CustomerImportRepository } = await import("../../packages/db/dist/index.js");
+  const repository = new CustomerImportRepository(runtime);
+  await assert.rejects(repository.preview(context, outsider.sessionId, text, { type: "person" }), { code: "CUSTOMER_IMPORT_EDITOR_REQUIRED" });
+  const preview = await previewFor(customerImportApp(owner.sessionId), text);
+  await assert.rejects(repository.confirm(context, outsider.sessionId, confirmRows(preview)), { code: "CUSTOMER_IMPORT_EDITOR_REQUIRED" });
+  const app = customerImportApp(owner.sessionId);
+  const [row] = confirmRows(preview).rows;
+  await assert.rejects(app.confirm({ version: "customer-import.v1", importId: randomUUID(), rows: [row, row] }), { code: "CUSTOMER_IMPORT_DUPLICATE" });
+  await assert.rejects(app.confirm({ version: "customer-import.v1", importId: randomUUID(),
+    rows: [{ ...row, customer: { ...row.customer, email: "someone@example.com" } }] }), { code: "CUSTOMER_IMPORT_INVALID" });
+  await assert.rejects(app.confirm({ version: "customer-import.v1", importId: "not-a-uuid", rows: [row] }), { code: "CUSTOMER_IMPORT_INVALID" });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer_revision WHERE payload->>'name' LIKE $1", [`%${word}%`])).rows[0].n, 0);
+
+  // Through the web: signed out is refused; the preview and the add both need the page's own session binding, so a
+  // firm switch in another tab before the preview (#1374 desktop Codex 7638456956 P1-1) or after it is refused.
+  const body = { version: "customer-import-preview.v1", text, type: "person" };
+  const binding = (await json(await request("/api/session", { cookies: owner.cookies }))).pageSession;
+  assert.ok(binding, "the page's session binding");
+  const call = (path, cookies, sent, payload) => fetch(origin + path, { method: "POST",
+    headers: { origin, "content-type": "application/json", cookie: cookies, ...(sent ? { "x-jobguard-page-session": sent } : {}) },
+    body: JSON.stringify(payload) });
+  const readFor = (cookies, sent) => call("/api/v2-backend/customers/import/preview", cookies, sent, body);
+  assert.equal((await readFor(undefined, binding)).status, 401);
+  assert.equal((await json(await readFor(owner.cookies), 409)).code, "CUSTOMER_IMPORT_SESSION_CHANGED");
+  assert.equal((await json(await readFor(outsider.cookies, binding), 409)).code, "CUSTOMER_IMPORT_SESSION_CHANGED", "switched before the preview");
+  const read = await json(await readFor(owner.cookies, binding));
+  assert.deepEqual(read.preview.rows.map(r => r.status), preview.rows.map(r => r.status));
+  assert.equal("session" in read, false);
+  const post = (cookies, sent) => call("/api/v2-backend/customers/import", cookies, sent, confirmRows(read.preview));
+  assert.equal((await json(await post(owner.cookies), 409)).code, "CUSTOMER_IMPORT_SESSION_CHANGED");
+  assert.equal((await json(await post(outsider.cookies, binding), 409)).code, "CUSTOMER_IMPORT_SESSION_CHANGED", "switched after the preview");
+  const foreign = await fetch(origin + "/api/v2-backend/customers/import/preview", { method: "POST",
+    headers: { origin: "https://elsewhere.invalid", "content-type": "application/json", cookie: owner.cookies, "x-jobguard-page-session": binding },
+    body: JSON.stringify(body) });
+  assert.equal(foreign.status, 403);
+  assert.equal((await json(await post(owner.cookies, binding), 201)).added.length, 3);
+  assert.deepEqual(await json(await post(owner.cookies, binding)), { added: [], alreadyImported: 3 });
+
+  const { rows: [acl] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+    has_table_privilege('jobguard_runtime',oid,'SELECT') AS can_read, has_table_privilege('jobguard_runtime',oid,'INSERT') AS can_insert,
+    has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate
+    FROM pg_class WHERE oid='app.v2_imported_party'::regclass`);
+  assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false });
+});
+
+// #1374 desktop Codex at aa3234aa (7638456956), through real job reuse.
+test("Q151 round 2: a Flat column keeps flats apart on a job, Mr and Mrs are two customers, and an email's domain case is kept usable", async () => {
+  const owner = await signIn("builder");
+  const app = customerImportApp(owner.sessionId), parties = partiesFor(owner.sessionId);
+  const word = runWord(), name = `Fictional ${word} Flats`;
+  // P1-2: a Flat column is the place's unit; a lettered flat inside the street line is left open.
+  const flats = await previewFor(app, ["Name,Flat,Address,Town,Postcode", `${name},Flat A,12 Pretend Street,Sampleford,ZY3 0QE`,
+    `Lettered ${word},,Flat B 12 Pretend Street,Sampleford,ZY3 0QE`].join("\n"));
+  assert.deepEqual(flats.rows.map(row => row.status), ["ready", "open"]);
+  assert.equal(flats.rows[0].site.unit, "Flat A");
+  const [flatA] = (await app.confirm(confirmRows(flats))).added;
+  const { draftJob } = await draftForPlan();
+  const offer = async unit => sameCustomerProposals(await parties.view(draftJob), { name, postcode: "ZY3 0QE", addressLine: "12 Pretend Street", town: "Sampleford", unit });
+  assert.deepEqual((await offer("Flat B")).map(match => [match.customer.id, match.sameUnit]), [[flatA.customerId, false]]);
+  assert.deepEqual((await offer("Flat A")).map(match => [match.customer.id, match.sameUnit]), [[flatA.customerId, true]]);
+  // Round 3 (7639149544 P1): a different street line at the same postcode is offered the customer, never the saved place.
+  assert.deepEqual(sameCustomerProposals(await parties.view(draftJob), { name, postcode: "ZY3 0QE", addressLine: "14 Pretend Street", unit: "Flat A" })
+    .map(match => [match.customer.id, match.sameUnit]), [[flatA.customerId, false]]);
+  // Round 3 P3: an over-long list is the parser's own "too long" answer, not a generic refusal.
+  assert.deepEqual(await previewFor(app, `Name\n${"x".repeat(200_001)}`), { ok: false, problem: "too_long" });
+  // The same customer on a job at Flat B gets a new place: Flat A's place is never bound to it.
+  const [match] = await offer("Flat B");
+  await saveParties(parties, draftJob, { customer: match.customer.customer,
+    customerRef: { id: match.customer.id, revisionId: match.customer.revisionId, expectedRevision: match.customer.revision },
+    site: { version: "site.v1", addressLines: ["12 Pretend Street"], town: "Sampleford", postcode: "ZY3 0QE", unit: "Flat B" } });
+  const bound = (await parties.view(draftJob)).currentIds;
+  assert.equal(bound.customerId, flatA.customerId);
+  assert.notEqual(bound.siteId, flatA.siteId, "Flat B is its own place");
+
+  // P2-3: Mr and Mrs at one address are two rows: the second is asked about, never taken as already imported.
+  const at = `,1 Pretend Close,Sampleford,ZY3 0QF`, head = "Name,Address,Town,Postcode";
+  const mr = await app.confirm(confirmRows(await previewFor(app, `${head}\nMr J ${word}${at}`)));
+  assert.equal(mr.added.length, 1);
+  const mrs = await previewFor(app, `${head}\nMrs J ${word}${at}`);
+  assert.equal(mrs.rows[0].status, "ready");
+  assert.deepEqual(mrs.rows[0].sameAs.map(m => m.customerId), [mr.added[0].customerId]);
+  assert.equal((await app.confirm(confirmRows(mrs, randomUUID(), true))).added.length, 1);
+
+  // P2-7: an email with an upper-case domain, even sent so by a client, is kept as the job form takes it.
+  const mail = await previewFor(app, `Name,Email\nFictional ${word} Mail,Jane@JOBGUARD-V2.INVALID`);
+  assert.equal(mail.rows[0].customer.email, "Jane@jobguard-v2.invalid");
+  const sent = confirmRows(mail);
+  sent.rows[0].customer.email = "Jane@JOBGUARD-V2.INVALID";
+  const [mailed] = (await app.confirm(sent)).added;
+  const { draftJob: mailJob } = await draftForPlan();
+  const picked = (await parties.view(mailJob)).customers.find(c => c.id === mailed.customerId);
+  assert.equal(picked.customer.email, "Jane@jobguard-v2.invalid");
+  await saveParties(parties, mailJob, { customer: picked.customer,
+    customerRef: { id: picked.id, revisionId: picked.revisionId, expectedRevision: picked.revision },
+    site: { version: "site.v1", addressLines: ["3 Pretend Close"], town: "Sampleford", postcode: "ZY3 0QF" } });
+  assert.equal((await parties.view(mailJob)).currentIds.customerId, mailed.customerId);
+});
+
+test("audit-chain: packages/db/src/v2-customer-import-repository.ts#CustomerImportRepository.confirm", async () => {
+  const owner = await signIn("builder");
+  const app = customerImportApp(owner.sessionId);
+  const word = runWord();
+  const preview = await previewFor(app, customerList(word));
+  const command = confirmRows(preview);
+  const events = async id => (await admin.query(`SELECT tenant_id, actor_ref, event_type, subject_type, payload FROM app.audit_event
+    WHERE subject_type = 'imported_party' AND subject_ref = $1`, [id])).rows;
+  const { CustomerImportRepository } = await import("../../packages/db/dist/index.js");
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  await assert.rejects(new CustomerImportRepository(failingAuditPool(runtime)).confirm(context, owner.sessionId, command), { code: "FORCED" });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer_revision WHERE payload->>'name' LIKE $1", [`%${word}%`])).rows[0].n, 0,
+    "audit-chain: rollback");
+  const result = await app.confirm(command);
+  for (const { customerId, siteId } of result.added) {
+    const [event, ...extra] = await events(customerId);
+    assert.equal(extra.length, 0, "audit-chain: event");
+    assert.equal(event.event_type, "v2.customer_import.recorded");
+    assert.equal(event.tenant_id, DEMO_TENANT_ID);
+    assert.match(event.actor_ref, /^membership:/u);
+    assert.deepEqual(event.payload.references, { ...event.payload.references, customerId, ...(siteId ? { siteId } : {}) });
+    assert.equal(JSON.stringify(event.payload).includes(command.importId), false, "the client's import id is kept only as a digest");
+    assert.equal(event.payload.hashes.importId, createHash("sha256").update(command.importId).digest("hex"));
+    assert.equal("siteId" in event.payload.references, Boolean(siteId));
+    assert.doesNotMatch(JSON.stringify(event.payload), new RegExp(`${word}|07700|Pretend`, "u"), "no names or contact details in the payload");
+  }
+  await app.confirm(command);
+  for (const { customerId } of result.added) assert.equal((await events(customerId)).length, 1, "audit-chain: replay");
+  await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+test("Q151: migration 2284 is safe to run twice", async () => {
+  const shape = async () => (await admin.query(`SELECT
+    (SELECT array_agg(conname::text ORDER BY conname) FROM pg_constraint WHERE conrelid = 'app.v2_imported_party'::regclass) AS constraints,
+    (SELECT array_agg(polname::text || ':' || pg_get_expr(polqual, polrelid) ORDER BY polname) FROM pg_policy
+      WHERE polrelid = 'app.v2_imported_party'::regclass) AS policies,
+    (SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_party_hidden(uuid, text, uuid)'::regprocedure) AS party,
+    (SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_audit_event_firm(uuid, text, text)'::regprocedure) AS firm`)).rows[0];
+  const before = await shape();
+  assert.match(before.party, /v2_imported_party/u);
+  assert.match(before.firm, /'inbound_mail'/u, "2184's arm is kept");
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2284_v2_imported_party.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await shape(), before);
+});
+
+// Upgrade proof for 2284 over a database that already has 2106 and 2184: the two functions it replaces keep every
+// earlier rule word for word, and add only the import's own arm. (A populated pre-2284 stack upgraded with 2284 is
+// also run by hand for the PR: Q151, Q140 and FL-DF6A pass on it.)
+test("Q151 upgrade: 2284 keeps 2106's party rule and 2184's audit firm arms word for word, and adds only its own", async () => {
+  const source = (file, name) => {
+    const text = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+    const start = text.indexOf("$fn$", text.indexOf(`FUNCTION app.${name}(`)) + 4;
+    return text.slice(start, text.indexOf("$fn$", start));
+  };
+  const plain = text => text.replace(/--[^\n]*/gu, "").replace(/\s+/gu, " ").trim();
+  const live = async signature => (await admin.query("SELECT prosrc FROM pg_proc WHERE oid = $1::regprocedure", [signature])).rows[0].prosrc;
+  const party = plain(await live("app.v2_party_hidden(uuid, text, uuid)"));
+  const importArm = /IF EXISTS \(SELECT 1 FROM app\.v2_imported_party i .*?THEN RETURN false; END IF; /u;
+  assert.match(party, importArm, "the import arm comes first");
+  assert.equal(party.replace(importArm, ""), plain(source("packages/db/migrations/2106_v2_job_firm_owned_import.sql", "v2_party_hidden")),
+    "the rest is 2106's party rule unchanged");
+  const arms = text => plain(text).split(/(?=WHEN ')/u).filter(arm => arm.startsWith("WHEN '")).map(arm => arm.replace(/ END; END$/u, "").trim());
+  const now = arms(await live("app.v2_audit_event_firm(uuid, text, text)"));
+  const earlier = arms(source("tools/v2/migrations/2184_v2_inbound_mail.sql", "v2_audit_event_firm"));
+  assert.deepEqual(now.slice(0, earlier.length), earlier, "2184's arms unchanged and in order");
+  assert.deepEqual(now.slice(earlier.length).map(arm => arm.match(/^WHEN '([^']+)'/u)[1]), ["imported_party"], "only the import's arm is added");
+});
+
 // V2-Q93 (migration 2117): a quote line priced from the firm's book is saved through the usual quote save and says
 // its rate came from the book; a line the book cannot price stays open and blocks sending.
 test("Q93: a book price saves as price_book provenance with its observation, and an open line blocks sending", async () => {
@@ -10334,6 +10636,7 @@ test("Q98 V2-FL-CATALOG: no practice firm reads another firm's firm-owned audit 
         AND coalesce(CASE e.subject_type WHEN 'firm_profile' THEN e.subject_ref
           WHEN 'crew_contact' THEN (SELECT min(x.firm_key) FROM app.v2_crew_contact x WHERE x.tenant_id = e.tenant_id AND x.crew_id::text = e.subject_ref)
           WHEN 'price_book_rate' THEN (SELECT min(x.firm_key) FROM app.v2_price_book_rate x WHERE x.tenant_id = e.tenant_id AND x.rate_id::text = e.subject_ref)
+          WHEN 'imported_party' THEN (SELECT x.firm_key FROM app.v2_imported_party x WHERE x.tenant_id = e.tenant_id AND x.customer_id::text = e.subject_ref)
           WHEN 'audit-export' THEN (SELECT x.v2_firm_key FROM app.audit_export x WHERE x.tenant_id = e.tenant_id AND x.id::text = e.subject_ref) END, '') <> $3`,
     [DEMO_TENANT_ID, Object.keys(subjects.firm), firm.key]);
     const leaked = firm.seen.filter(row => foreign.some(f => f.subject_type === row.subject_type && f.subject_ref === row.subject_ref));

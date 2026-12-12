@@ -135,8 +135,8 @@ function MoneyHome({ workspace }: { workspace: Workspace }) {
 }
 
 // ---------- More ----------
-export function DesignedMore({ prices = false, crew = false, accounts = false }: { prices?: boolean; crew?: boolean; accounts?: boolean } = {}) {
-  return <Screen title="Built to protect your profit." active="more">{workspace => <More workspace={workspace} prices={prices} crew={crew} accounts={accounts}/>}</Screen>;
+export function DesignedMore({ prices = false, crew = false, accounts = false, customers = false }: { prices?: boolean; crew?: boolean; accounts?: boolean; customers?: boolean } = {}) {
+  return <Screen title="Built to protect your profit." active="more">{workspace => <More workspace={workspace} prices={prices} crew={crew} accounts={accounts} customers={customers}/>}</Screen>;
 }
 const BENEFITS: [string, string, string][] = [
   ["01", "Never miss work at the quote", "Type or paste the job, confirm the list and price it from your own numbers."],
@@ -156,8 +156,10 @@ const CREW_LINK: [string, string] = ["/crew", "Your crew"];
 const PRICES_LINK: [string, string] = ["/prices", "Your prices"];
 // V2-DF-11: the accounts CSV export, likewise V2 only.
 const ACCOUNTS_LINK: [string, string] = ["/accounts", "Export for your accounts"];
+// Q151 V2-DF-6a: bring your customers in from a list, likewise V2 only.
+const CUSTOMERS_LINK: [string, string] = ["/customers/import", "Bring your customers in"];
 
-function More({ workspace, prices, crew, accounts }: { workspace: Workspace; prices: boolean; crew: boolean; accounts: boolean }) {
+function More({ workspace, prices, crew, accounts, customers }: { workspace: Workspace; prices: boolean; crew: boolean; accounts: boolean; customers: boolean }) {
   const router = useRouter();
   const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const [tool, setTool] = useState<keyof typeof TOOLS | null>(null);
@@ -170,7 +172,7 @@ function More({ workspace, prices, crew, accounts }: { workspace: Workspace; pri
       {tool === "fee" && <div className="card-body" style={{ paddingTop: 0 }}><Note>The fee example needs a job whose quote has been accepted and started. If nothing appears below, no practice job has reached that step yet.</Note></div>}
     </Card></div>
     {tool && <div style={{ marginTop: 18 }}><Legacy label={TOOLS[tool]} cards>{tool === "proof" ? <ProofCapture close={close}/> : tool === "extra" ? <VariationFlow close={close}/> : tool === "final" ? <FinalAccount close={close}/> : <FeeStatement jobId={jobs?.[0]?.id ?? ""}/>}</Legacy></div>}
-    <div style={{ marginTop: 20 }}><Card title="Other practice views"><div className="work-list">{[...(prices ? [PRICES_LINK] : []), ...(crew ? [CREW_LINK] : []), ...(accounts ? [ACCOUNTS_LINK] : []), ...LINKS].map(([href, label]) => <div className="work-item" key={href}><div className="work-text"><strong>{label}</strong></div><a className="btn small" href={href}>Open →</a></div>)}</div>
+    <div style={{ marginTop: 20 }}><Card title="Other practice views"><div className="work-list">{[...(prices ? [PRICES_LINK] : []), ...(crew ? [CREW_LINK] : []), ...(accounts ? [ACCOUNTS_LINK] : []), ...(customers ? [CUSTOMERS_LINK] : []), ...LINKS].map(([href, label]) => <div className="work-item" key={href}><div className="work-text"><strong>{label}</strong></div><a className="btn small" href={href}>Open →</a></div>)}</div>
       <div className="card-body"><Note>This is a practice workspace with made-up records. Nothing here sends a real message, takes a payment or creates a JobGuard fee.</Note></div>
     </Card></div>
   </Shell>;

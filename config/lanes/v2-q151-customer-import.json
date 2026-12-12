@@ -1,0 +1,43 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q151-customer-import": {
+      "branches": [
+        "claude/q151-customer-import-1797030000"
+      ],
+      "note": "RED (firm). Q151 / DF-6a: a pasted customer list (CSV or spreadsheet) read into customers and places, preview then confirm. Rows that cannot be read plainly stay open, never guessed; a possible existing customer is added only after the builder says it is new, never merged; the same rows again add nothing. Migration 2284 (app.v2_imported_party, firm-keyed; 2106's party rule and audit firm resolver gain one arm each).",
+      "test": "tools/v2/seed.integration.test.mjs",
+      "allow": [
+        "packages/core/src/customer-import.ts",
+        "packages/core/src/job-parties.ts",
+        "packages/core/src/customer-import.test.ts",
+        "packages/core/src/index.ts",
+        "packages/db/migrations/2284_v2_imported_party.sql",
+        "packages/db/migration-notes/2284_v2_imported_party.md",
+        "packages/db/test/migration-proofs/2284_v2_imported_party.proof.json",
+        "packages/db/src/v2-customer-import-repository.ts",
+        "packages/db/src/job-parties-repository.ts",
+        "packages/db/src/index.ts",
+        "apps/api/src/workspace/customer-import.application.ts",
+        "apps/api/src/workspace/application.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/web/app/api/v2-backend/customers/import/shared.ts",
+        "apps/web/app/api/v2-backend/customers/import/route.ts",
+        "apps/web/app/api/v2-backend/customers/import/preview/route.ts",
+        "apps/web/app/(designed)/customers/import/page.tsx",
+        "apps/web/app/(designed)/customers/import/customer-import-screen.tsx",
+        "apps/web/app/(designed)/customers/import/customer-import-screen.test.tsx",
+        "apps/web/app/(designed)/home-screens.tsx",
+        "apps/web/app/(designed)/more/page.tsx",
+        "apps/web/app/(designed)/prices/page.test.tsx",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/firm-lock/FL-DF6A.checks.mjs",
+        "tools/v2/firm-lock/practice-catalog.json",
+        "tools/v2/seed.integration.test.mjs",
+        "apps/web/app/ui/job-parties.tsx",
+        "apps/web/app/ui/job-parties.test.tsx",
+        "packages/core/src/job-parties.test.ts"
+      ]
+    }
+  }
+}
