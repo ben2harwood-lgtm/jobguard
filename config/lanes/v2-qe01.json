@@ -5,8 +5,9 @@
       "branches": [
         "claude/project-thread-dhtmmg-qe01"
       ],
-      "note": "QE-01 (pre-pilot MUST): an unconfirmed V2 quote add-line command id is kept in the tab's session storage as well as memory, so a retry after a lost answer and a reload replays the same command instead of adding the line twice. Client only; the server's command-id replay is unchanged.",
+      "note": "QE-01 (pre-pilot MUST): each V2 quote add-line is its own attempt with its own command id. An attempt whose answer is unknown is kept in memory and in the tab's session storage under its id; a retry on the page resends it, and after a reload the add box replays it once, so a lost answer never adds the line twice. A new add always gets a fresh id, so two identical lines added on purpose are two lines (planner: a merged pair would make the quote total low). Client only; the server's command-id replay is unchanged.",
       "allow": [
+        "apps/web/app/ui/v2-quote-add-line-panel.tsx",
         "apps/web/app/ui/v2-quote-add-line.test.tsx",
         "apps/web/app/ui/v2-quote-add-line.ts"
       ]

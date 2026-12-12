@@ -13,52 +13,74 @@ export function addLineCommand(description: string, promptId?: string) {
     ...(promptId ? { promptId } : {}) };
 }
 
-// A command whose outcome is not known yet (no answer, or an unreadable one) is kept, so a retry of the same line
-// sends the same command id and the server replays it instead of adding a second item.
-// QE-01: it is also kept in this tab's session storage, so a retry after a reload still sends the same command id.
+// QE-01: an add whose outcome is not known yet (no answer, or an unreadable one) is an unsettled attempt. On this page
+// a retry of the same line resends that attempt's command id, so the server replays it instead of adding a second
+// item. The attempt is also kept in this tab's session storage, keyed by its own command id: after a reload the add
+// box replays each saved attempt once, on its own, and the attempt is cleared once it settles. A new add is a new
+// attempt with a fresh command id, even with the same words, so two identical lines added on purpose are two lines.
 type AddLineCommand = ReturnType<typeof addLineCommand>;
-export const ADD_LINE_UNSETTLED_STORE = "jobguard.v2.quote-add-line.unsettled.v1";
-const unsettled = new Map<string, AddLineCommand>();
-const unsettledKey = (jobId: string, description: string, promptId?: string) => JSON.stringify([jobId, description.trim(), promptId ?? null]);
+type AddLineAttempt = { jobId: string; command: AddLineCommand };
+export const ADD_LINE_UNSETTLED_STORE = "jobguard.v2.quote-add-line.unsettled.v2";
+const unsettled = new Map<string, AddLineAttempt>();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 function sessionStore(): Storage | null {
   try { return typeof window !== "undefined" && window.sessionStorage ? window.sessionStorage : null; } catch { return null; }
 }
-function storedCommands(store: Storage): Record<string, unknown> {
+function storedAttempts(store: Storage): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(store.getItem(ADD_LINE_UNSETTLED_STORE) ?? "{}");
     return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
   } catch { return {}; }
 }
-/** A saved command is reused only if it is exactly the command this line and prompt would send. */
-function storedCommand(store: Storage, key: string, description: string, promptId?: string): AddLineCommand | undefined {
-  const saved = storedCommands(store)[key] as Partial<AddLineCommand> & { promptId?: unknown } | undefined;
-  if (!saved || saved.version !== "v2-quote-add-line.v1" || typeof saved.commandId !== "string" || !uuid.test(saved.commandId)
-    || saved.description !== description.trim() || (saved.promptId ?? null) !== (promptId ?? null)) return undefined;
-  return { version: saved.version, commandId: saved.commandId, description: saved.description, ...(promptId ? { promptId } : {}) };
+/** A saved attempt is used only if it is exactly a command this box could have sent, under its own id. */
+function validAttempt(id: string, saved: unknown): AddLineAttempt | undefined {
+  if (saved === null || typeof saved !== "object") return undefined;
+  const { jobId, command } = saved as { jobId?: unknown; command?: Partial<AddLineCommand> & { promptId?: unknown } };
+  if (typeof jobId !== "string" || !command || command.version !== "v2-quote-add-line.v1" || command.commandId !== id || !uuid.test(id)
+    || typeof command.description !== "string" || !command.description.trim() || command.description.length > 500
+    || (command.promptId !== undefined && typeof command.promptId !== "string")) return undefined;
+  return { jobId, command: { version: command.version, commandId: id, description: command.description,
+    ...(typeof command.promptId === "string" ? { promptId: command.promptId } : {}) } };
 }
-function keepStored(key: string, command: AddLineCommand | null) {
+function keepStored(commandId: string, attempt: AddLineAttempt | null) {
   const store = sessionStore();
   if (!store) return;
   try {
-    const all = storedCommands(store);
-    if (command) all[key] = command; else delete all[key];
+    const all = storedAttempts(store);
+    if (attempt) all[commandId] = attempt; else delete all[commandId];
     if (Object.keys(all).length) store.setItem(ADD_LINE_UNSETTLED_STORE, JSON.stringify(all));
     else store.removeItem(ADD_LINE_UNSETTLED_STORE);
-  } catch { /* full or blocked storage: the in-memory command still covers retries without a reload */ }
+  } catch { /* full or blocked storage: the in-memory attempt still covers retries without a reload */ }
 }
+/** The command to send for this line: this page's unsettled attempt at the same line, if any, else a new attempt. */
 export function pendingAddLineCommand(jobId: string, description: string, promptId?: string): AddLineCommand {
-  const key = unsettledKey(jobId, description, promptId);
-  const store = sessionStore();
-  const command = unsettled.get(key) ?? (store ? storedCommand(store, key, description, promptId) : undefined) ?? addLineCommand(description, promptId);
-  unsettled.set(key, command);
-  keepStored(key, command);
+  for (const attempt of unsettled.values()) {
+    if (attempt.jobId === jobId && attempt.command.description === description.trim() && (attempt.command.promptId ?? null) === (promptId ?? null)) return attempt.command;
+  }
+  const command = addLineCommand(description, promptId);
+  unsettled.set(command.commandId, { jobId, command });
+  keepStored(command.commandId, { jobId, command });
   return command;
 }
-export function settleAddLineCommand(jobId: string, description: string, promptId?: string) {
-  const key = unsettledKey(jobId, description, promptId);
-  unsettled.delete(key);
-  keepStored(key, null);
+/** The attempt has an answer (added, replayed or refused by name): forget it here and in the tab. */
+export function settleAddLineCommand(commandId: string) {
+  unsettled.delete(commandId);
+  keepStored(commandId, null);
+}
+/** Attempts an earlier load of this page left unsettled for this job, for the add box to replay once. Each is taken
+ * onto this page, so a retry of the same line before it settles still sends the same command id. */
+export function takeStoredAddLineCommands(jobId: string): AddLineCommand[] {
+  const store = sessionStore();
+  if (!store) return [];
+  const taken: AddLineCommand[] = [];
+  for (const [id, saved] of Object.entries(storedAttempts(store))) {
+    const attempt = validAttempt(id, saved);
+    if (!attempt) { keepStored(id, null); continue; }
+    if (attempt.jobId !== jobId || unsettled.has(id)) continue;
+    unsettled.set(id, attempt);
+    taken.push(attempt.command);
+  }
+  return taken;
 }
 
 /** The new quote line: added by the builder, included, and not priced yet. */

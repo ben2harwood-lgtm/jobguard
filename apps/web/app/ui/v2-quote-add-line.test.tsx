@@ -102,46 +102,95 @@ describe("V2-C6 add a line to the quote", () => {
   });
 });
 
-// QE-01: a lost answer followed by a reload must not add the line twice. The unsettled command id is kept in this
-// tab's session storage, so the first retry after the reload sends the same id and the server replays it.
+// QE-01: a lost answer followed by a reload must not add the line twice, and two identical lines added on purpose
+// must stay two lines. Each add is its own attempt with its own command id; an unsettled attempt is kept in this tab's
+// session storage under that id, and after a reload the add box replays it once.
 describe("QE-01: an unconfirmed add survives a reload", () => {
   function memoryStorage() {
     const values = new Map<string, string>();
     return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); },
       removeItem: (key: string) => { values.delete(key); }, clear: () => values.clear(), key: () => null, get length() { return values.size; } } as Storage;
   }
-  const reloadModule = async () => { vi.resetModules(); return await import("./v2-quote-add-line.js"); };
+  const receipt = (status: number, body: unknown) => () => Promise.resolve(new Response(JSON.stringify(body), { status }));
+  const second = { ...item, scopeItemId: "10000000-0000-8000-8000-000000000003", scopeRevisionId: "10000000-0000-8000-8000-000000000004" };
+  const reload = async () => {
+    vi.resetModules();
+    return { lines: await import("./v2-quote-add-line.js"), panel: await import("./v2-quote-add-line-panel.js") };
+  };
 
-  it("reuses the saved command id after a reload, and forgets it once the answer is settled", async () => {
-    const sessionStorage = memoryStorage();
-    vi.stubGlobal("window", { sessionStorage });
+  it("adds two identical lines added on purpose as two lines, each with its own command id", async () => {
+    vi.stubGlobal("window", { sessionStorage: memoryStorage() });
     try {
-      const before = await reloadModule();
-      const first = before.pendingAddLineCommand("job-qe", "Skip or waste removal", "waste");
-      const after = await reloadModule(); // the page reloaded: the in-memory map is gone
-      expect(after.pendingAddLineCommand("job-qe", " Skip or waste removal ", "waste")).toEqual(first);
-      expect(after.pendingAddLineCommand("job-qe", "Skip or waste removal").commandId).not.toBe(first.commandId); // another prompt
-      expect(after.pendingAddLineCommand("job-other", "Skip or waste removal", "waste").commandId).not.toBe(first.commandId);
-      after.settleAddLineCommand("job-qe", "Skip or waste removal", "waste");
-      const settled = await reloadModule();
-      expect(settled.pendingAddLineCommand("job-qe", "Skip or waste removal", "waste").commandId).not.toBe(first.commandId);
+      const { panel } = await reload();
+      sent.bodies.length = 0;
+      sent.answers.push(receipt(201, { ...item, description: "Hang a door" }), receipt(201, { ...second, description: "Hang a door" }));
+      const first = await panel.postAddLine("job-doors", "Hang a door");
+      const again = await panel.postAddLine("job-doors", "Hang a door");
+      expect([first.line?.scopeItemId, again.line?.scopeItemId]).toEqual([item.scopeItemId, second.scopeItemId]);
+      expect(new Set(sent.bodies.map(body => body.commandId)).size).toBe(2);
     } finally { vi.unstubAllGlobals(); }
   });
 
-  it("ignores a saved entry that is not exactly this line's command, and works when storage is unreadable", async () => {
+  it("after a lost answer and a reload, replays that add once under its own id, then a new identical add is a new line", async () => {
     const sessionStorage = memoryStorage();
     vi.stubGlobal("window", { sessionStorage });
     try {
-      const module = await reloadModule();
-      const key = JSON.stringify(["job-qe", "Fit a tap", null]);
-      sessionStorage.setItem(module.ADD_LINE_UNSETTLED_STORE, JSON.stringify({ [key]: { version: "v2-quote-add-line.v1", commandId: "not-a-uuid", description: "Fit a tap" } }));
-      expect(module.pendingAddLineCommand("job-qe", "Fit a tap").commandId).toMatch(/^[0-9a-f-]{36}$/u);
-      sessionStorage.setItem(module.ADD_LINE_UNSETTLED_STORE, "{broken");
-      expect((await reloadModule()).pendingAddLineCommand("job-qe", "Fit a tap").commandId).toMatch(/^[0-9a-f-]{36}$/u);
+      const before = await reload();
+      sent.bodies.length = 0;
+      sent.answers.push(() => Promise.reject(new TypeError("network")));
+      expect((await before.panel.postAddLine("job-qe", "Skip hire", "waste")).line).toBeNull();
+      const lost = sent.bodies[0]!.commandId;
+      const after = await reload(); // the page reloaded: this page has no attempts of its own
+      expect(await (await reload()).lines.takeStoredAddLineCommands("job-other")).toEqual([]); // another job's page takes nothing
+      sent.answers.push(receipt(201, { ...item, description: "Skip hire" }));
+      const replayed = await after.panel.replayUnsettledAddLines("job-qe");
+      expect(replayed.map(result => result.line?.scopeItemId)).toEqual([item.scopeItemId]);
+      expect(sent.bodies[1]).toMatchObject({ commandId: lost, description: "Skip hire", promptId: "waste" });
+      expect(sessionStorage.getItem(after.lines.ADD_LINE_UNSETTLED_STORE)).toBeNull();
+      expect(await after.panel.replayUnsettledAddLines("job-qe")).toEqual([]); // settled: nothing left to replay
+      // The builder now adds the same words on purpose: a fresh attempt, so a second line.
+      sent.answers.push(receipt(201, { ...second, description: "Skip hire" }));
+      expect((await after.panel.postAddLine("job-qe", "Skip hire", "waste")).line?.scopeItemId).toBe(second.scopeItemId);
+      expect(sent.bodies[2]!.commandId).not.toBe(lost);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("an unsettled replay stays saved for the next load, and a retry on this page before it settles sends the same id", async () => {
+    const sessionStorage = memoryStorage();
+    vi.stubGlobal("window", { sessionStorage });
+    try {
+      const before = await reload();
+      sent.bodies.length = 0;
+      sent.answers.push(() => Promise.reject(new TypeError("network")), receipt(502, {}));
+      await before.panel.postAddLine("job-qe", "Fit a tap");
+      const after = await reload();
+      expect((await after.panel.replayUnsettledAddLines("job-qe"))[0]!.line).toBeNull();
+      sent.answers.push(receipt(201, { ...item, description: "Fit a tap" }));
+      expect((await after.panel.postAddLine("job-qe", "Fit a tap")).line?.scopeItemId).toBe(item.scopeItemId);
+      expect(new Set(sent.bodies.map(body => body.commandId)).size).toBe(1);
+      expect(sessionStorage.getItem(after.lines.ADD_LINE_UNSETTLED_STORE)).toBeNull();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("drops a saved entry that is not exactly a command under its own id, and works when storage is unreadable", async () => {
+    const sessionStorage = memoryStorage();
+    vi.stubGlobal("window", { sessionStorage });
+    try {
+      const { lines } = await reload();
+      const id = "10000000-0000-4000-8000-0000000000aa";
+      sessionStorage.setItem(lines.ADD_LINE_UNSETTLED_STORE, JSON.stringify({
+        [id]: { jobId: "job-qe", command: { version: "v2-quote-add-line.v1", commandId: "10000000-0000-4000-8000-0000000000bb", description: "Fit a tap" } },
+        "not-a-uuid": { jobId: "job-qe", command: { version: "v2-quote-add-line.v1", commandId: "not-a-uuid", description: "Fit a tap" } },
+      }));
+      expect(lines.takeStoredAddLineCommands("job-qe")).toEqual([]);
+      expect(sessionStorage.getItem(lines.ADD_LINE_UNSETTLED_STORE)).toBeNull();
+      sessionStorage.setItem(lines.ADD_LINE_UNSETTLED_STORE, "{broken");
+      expect((await reload()).lines.takeStoredAddLineCommands("job-qe")).toEqual([]);
       vi.stubGlobal("window", { get sessionStorage(): Storage { throw new Error("blocked"); } });
-      const blocked = await reloadModule();
+      const blocked = (await reload()).lines;
       const command = blocked.pendingAddLineCommand("job-qe", "Fit a tap");
       expect(blocked.pendingAddLineCommand("job-qe", "Fit a tap")).toEqual(command);
+      expect(blocked.takeStoredAddLineCommands("job-qe")).toEqual([]);
     } finally { vi.unstubAllGlobals(); }
   });
 });
