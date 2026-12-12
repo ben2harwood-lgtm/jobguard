@@ -25,10 +25,17 @@ BEGIN
     CREATE POLICY v2_audit_firm_resolver ON app.v2_inbound_item FOR SELECT TO jobguard_migration
       USING (tenant_id = (SELECT app.lp11_policy_tenant()) AND firm_key = (SELECT app.current_firm_profile_key()));
   END IF;
+  -- Except the command table. An address_created event names its client command id, which is unique only per firm, and
+  -- 2184's resolver gives it an owner only when exactly one firm used that id. Bound to the caller's firm, the resolver
+  -- would see only the caller's use of an id, call it unique, and show another firm's address event (and its address)
+  -- to whichever firm reused the id. So the owner reads every firm's command rows in the request's tenant: an id used
+  -- by two firms stays unresolved, and its events stay hidden from both (fail closed), exactly as the administrator
+  -- resolves them. The resolver still returns only a firm key, never a row, and a caller only ever compares it with
+  -- its own firm.
   IF to_regclass('app.v2_inbound_command') IS NOT NULL THEN
     DROP POLICY IF EXISTS v2_audit_firm_resolver ON app.v2_inbound_command;
     CREATE POLICY v2_audit_firm_resolver ON app.v2_inbound_command FOR SELECT TO jobguard_migration
-      USING (tenant_id = (SELECT app.lp11_policy_tenant()) AND firm_key = (SELECT app.current_firm_profile_key()));
+      USING (tenant_id = (SELECT app.lp11_policy_tenant()));
   END IF;
 END $v2$;
 COMMIT;
