@@ -24,6 +24,8 @@ const ownAsk: Record<string, readonly string[]> = {
   "a spoken minimum said after the amount": ["capture"], "a minimum in quid said after the amount": ["capture"],
   "an insurance excess payable by the customer": ["capture"], "an amount said to be the insurance excess": ["capture"],
   "an insurance excess label after the amount": ["capture"], "an insurance excess that applies": ["capture"], "a minimum said after the amount": ["capture"],
+  "an amount said to be his insurance excess": ["capture"], "an amount said to be her excess": ["capture"],
+  "an insurance excess in total": ["reader"],
 };
 const opened: Record<string, readonly string[]> = {
   "Replace the washing machine hose, thirty eight pounds fitted.": ["reader"],
@@ -74,6 +76,13 @@ describe("XM-5 a minimum charge, excess or deposit is never the work's price", (
     ["an amount said to be the insurance excess", "Repair the ceiling, £250 is the insurance excess. Fit the door £300.", 25000, "£250"],
     ["a minimum for the job", "Fix the tap, my minimum charge for the job is £60. Fit the door £300.", 6000, "£60"],
     ["a pause before the minimum's amount", "Fix the tap, my minimum charge, sixty pounds. Fit the door £300.", 6000, "sixty pounds"],
+    // Desktop review #1365 round 7 P1-2 and P1-3: a minimum is released only on an affirmative statement; an amount whose own
+    // clause names someone's or an insurance excess is held.
+    ["the minimum waived with not to", "Fix the tap, my minimum charge is £60. I've decided not to charge the minimum.", 6000, "£60"],
+    ["the minimum asked about", "Fix the tap, my minimum charge is £60. Should I charge the minimum?", 6000, "£60"],
+    ["an amount said to be his insurance excess", "Repair the ceiling, £250 is his insurance excess. Fit the door £300.", 25000, "£250"],
+    ["an amount said to be her excess", "Repair the ceiling, £250 is her excess. Fit the door £300.", 25000, "£250"],
+    ["an insurance excess in total", "Repair the ceiling, £250 insurance excess in total. Fit the door £300.", 25000, "£250"],
   ] as const)("%s", (_name, text, held, said) => {
     for (const read of readers(text)) {
       expect(read.prices, read.name).not.toContain(held);
@@ -144,6 +153,9 @@ describe("XM-5 a minimum charge, excess or deposit is never the work's price", (
     // Round 6 P1-1: a room said inside the minimum's label, both orders.
     "Paint the bathroom walls. Insurance excess is £250 in total for the bathroom. My minimum charge for the bathroom is £100 all in.",
     "Paint the bathroom walls. My minimum charge for the bathroom is £100 all in. Insurance excess is £250 in total for the bathroom.",
+    // Round 7 P1-1: "will be", both orders.
+    "Paint the bathroom walls. Insurance excess will be £250 in total for the bathroom. My minimum charge is £100 all in for the bathroom.",
+    "Paint the bathroom walls. My minimum charge is £100 all in for the bathroom. Insurance excess will be £250 in total for the bathroom.",
   ])("neither held total is offered: %s", text => {
     for (const read of readers(text)) {
       expect(read.rooms, read.name).toEqual([]);
@@ -176,6 +188,8 @@ describe("XM-5 a minimum charge, excess or deposit is never the work's price", (
     ["the excess as a thing to trim", "Trim the excess £45.", 4500],
     ["the excess pipework taken away", "Cap off the old radiator, sixty pounds, take away the excess pipework.", 6000],
     ["the minimum said to be the price", "Changing the tap washer will just be the minimum, my minimum charge is £60.", 6000],
+    // Desktop review round 7 P2-4: a minimum quantity before a pause is not a minimum charge.
+    ["a minimum quantity before a pause", "Paint the walls, two coats minimum, £250.", 25000],
     ["the next sentence says the minimum is the price", "Our minimum charge is seventy five pounds. Changing the tap washer in the landlord's bathroom will just be the minimum.", 7500],
   ] as const)("%s keeps its price", (_name, text, kept) => {
     // XM-5 holds nothing here; each reader's own other checks may still open a one-line note.

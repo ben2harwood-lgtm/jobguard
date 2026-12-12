@@ -54,6 +54,16 @@ const minimumIsPrice = /\b([\p{L}]+)(?:\s+(?:will|is)|['’](?:ll|s))\s+(?:just\
 const restated = /^(?:that|this|it|which|what|there|thats|its|whats|minimum|charge|fee|call[\s-]?out|price|amount|figure|sum|total|cost|rate|one|pounds?|quid|squid|grand|pence|p)$/iu;
 const saysMinimumIsPrice = (said: string) => [...said.matchAll(minimumIsPrice)].some(match => !match[1] || !restated.test(match[1]));
 const priceSaid = /\bthat['’]?s\s+(?:the|my|your|our)\s+price\b/iu;
+// #1365 desktop review round 7: a conservative rule replaces chasing each new phrasing. An amount whose own clause (between
+// commas or sentence ends) names an excess is held whenever the sentence has an insurance word or the excess is someone's
+// ("his excess", "Insurance excess will be £250 in total", "£250 insurance excess in total"). "Trim the excess £45" keeps.
+const excessWord = /\bexcess\b/iu;
+const ownedExcess = /\b(?:their|your|his|her|my|our|insurance|policy|claim)\s+excess\b/iu;
+// A minimum is the price only on an affirmative statement: any negation, waiver or question in that window keeps it held
+// ("I've decided not to charge the minimum", "Should I charge the minimum?").
+const notAffirmed = /\b(?:not|never|no|nothing|without|waive[ds]?|waiving|free|unless|if|whether|should|maybe|might|perhaps)\b|n['’]t\b|\?/iu;
+// The pause-comma fallback only for a money label ("my minimum charge, sixty pounds"), never "two coats minimum, £250".
+const moneyMinimum = /\b(?:minimum|min)\s+(?:call[\s-]?out|charge|fee|price)\b/iu;
 const insurer = /\b(?:insurer|insurers|insurance|insured|claim|policy|loss\s+adjuster|tenant\s+pays|landlord\s+pays)\b/iu;
 
 // A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
@@ -92,8 +102,13 @@ export function minimumChargeHolds(text: string, readAmounts: (value: string) =>
     // charge is £60. That's just the minimum.").
     // #1365 desktop review round 5 P1-5: "my minimum charge, sixty pounds": a pause comma with nothing after it reads the
     // clause before.
-    if (minimumBefore.test(clause) || minimumAfter.test(after) || !/\p{L}/u.test(clause) && minimumBefore.test(twoClauses.replace(/,\s*$/u, "")))
-      kind = saysMinimumIsPrice(text.slice(sentenceStart, Math.min(stops[stop + 1] ?? text.length, sentenceEnd + 300))) || priceSaid.test(sentence) ? undefined : "minimum";
+    const ownClause = clause + text.slice(amount.index, sentenceEnd).split(",")[0];
+    if (minimumBefore.test(clause) || minimumAfter.test(after)
+      || !/\p{L}/u.test(clause) && moneyMinimum.test(twoClauses) && minimumBefore.test(twoClauses.replace(/,\s*$/u, ""))) {
+      const window = text.slice(sentenceStart, Math.min(stops[stop + 1] ?? text.length, sentenceEnd + 300));
+      kind = (saysMinimumIsPrice(window) || priceSaid.test(sentence)) && !notAffirmed.test(window) ? undefined : "minimum";
+    }
+    else if (excessWord.test(ownClause) && (insurer.test(sentence) || ownedExcess.test(ownClause))) kind = "excess";
     else if (excessBefore.test(twoClauses) || excessAfter.test(after) || bareExcess.test(clause)
       || (plainExcessBefore.test(twoClauses) && insurer.test(sentence))
       || (firstBefore.test(clause) && insurer.test(sentence))
