@@ -198,8 +198,10 @@ describe("SQ-ST-07 after-merge review", () => {
     const got = await read(text);
     const totals = got.lines.map(([, total]) => total);
     expect(totals).not.toContain(half);
-    expect(totals).not.toContain(4000);
+    // #1403 desktop Codex P3: each case's own material price (£15 for the fan, £40 for the paint) is never saved alone.
+    expect(totals).not.toContain(text.includes("fan's fifteen") ? 1500 : 4000);
     expect(totals).toContain(10000);
+    expect(got.lines.some(([description, total]) => total === null && /extractor fan|Paint the kitchen/iu.test(description))).toBe(true);
     expect(got.questions).toMatch(/said in parts/u);
   });
   it("P1-4: a supply price and a fitting price for one thing are never one of them alone", async () => {
@@ -208,5 +210,35 @@ describe("SQ-ST-07 after-merge review", () => {
     expect(totals).not.toContain(3000);
     expect(totals).not.toContain(4000);
     expect(totals).toContain(10000);
+    // #1403 desktop Codex P3: the builder is asked for the bracket's whole price.
+    expect(got.questions).toMatch(/whole price/u);
+  });
+});
+
+// #1403 desktop Codex round 1 (7642058770). Each work's part price is never kept as its whole, an independent job keeps
+// its price, and a house number or a duration is not a price.
+describe("SQ-ST-07 after-merge review round 1", () => {
+  const read = async (text: string) => {
+    const got = await savedQuote(text);
+    return { totals: got.lines.map(line => line.total), questions: got.questions.join(" / ") };
+  };
+  it.each([
+    ["P1-1: a multiword supply item with 'for'", "Supply the TV bracket for thirty quid and fit it for forty, so seventy. Paint the hall, a hundred pounds.", [3000, 4000]],
+    ["P1-2: an unpriced supply clause before the fitting price", "Supply the bracket, thirty and fit it for £40. Paint the hall, a hundred pounds.", [3000, 4000]],
+    ["P1-2: the fitting price before the supply price", "Fit the bracket for £40 and supply it for thirty quid. Paint the hall, a hundred pounds.", [3000, 4000]],
+    ["P1-3: a small material figure after plus", "Fit the extractor fan, labour sixty quid plus fifteen for the fan. Paint the hall, a hundred pounds.", [6000, 1500]],
+    ["P1-4: a scope qualifier on the labour", "Paint the kitchen, labour one hundred and twenty for the walls, paint's £40. Paint the hall, a hundred pounds.", [12000, 4000]],
+  ] as const)("%s", async (_name, text, halves) => {
+    const got = await read(text);
+    for (const half of halves) expect(got.totals, `${half}`).not.toContain(half);
+    expect(got.totals).toContain(10000);
+    expect(got.questions).toMatch(/whole price/u);
+  });
+  it.each([
+    ["P2-5: an independent fitting job keeps its price", "Paint the kitchen labour £120 and fit that radiator for £300.", 30000],
+    ["P2-6: a house number is not a price", "Paint walls for Mr Example at 9 Notreal Road, labour £200; woodwork in gloss £90.", 20000],
+    ["P2-7: a duration is not a price", "Fit the extractor fan, labour two hours for £60. Paint the hall, a hundred pounds.", 6000],
+  ] as const)("%s", async (_name, text, kept) => {
+    expect((await read(text)).totals).toContain(kept);
   });
 });
