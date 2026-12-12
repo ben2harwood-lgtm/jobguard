@@ -97,7 +97,7 @@ services:
     image: caddy:2.10.2-alpine
     restart: unless-stopped
     depends_on: [web, api]
-    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "./next-routes.caddy:/etc/caddy/next-routes.caddy:ro"]
   tunnel:
     image: cloudflare/cloudflared:${CLOUDFLARED_TAG:?}  # pinned in .env, never "latest"
     restart: unless-stopped

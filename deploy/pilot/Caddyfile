@@ -1,14 +1,17 @@
 # Same-origin front door behind Cloudflare Tunnel (plain HTTP inside Docker;
-# TLS ends at Cloudflare). Mirrors the local V2 rewrite in apps/web/next.config.mjs.
+# TLS ends at Cloudflare). Mirrors apps/web/next.config.mjs: Next's own
+# /api/v2-backend route handlers win, the rest falls back to Nest with the
+# prefix stripped. `route` keeps this exact order.
 {
 	auto_https off
 	admin off
 }
 :8080 {
-	handle_path /api/v2-backend/* {
-		reverse_proxy api:3401
-	}
-	handle {
+	route {
+		import /etc/caddy/next-routes.caddy
+		handle_path /api/v2-backend/* {
+			reverse_proxy api:3401
+		}
 		reverse_proxy web:3400
 	}
 }
