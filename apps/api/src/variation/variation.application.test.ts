@@ -90,3 +90,53 @@ it("approval command distinguishes written customer evidence from the existing b
   expect(variationCommandV1.safeParse(bad).success).toBe(false);
  }
 });
+
+// Q144 DF-13: the words said for an extra ride beside the typed extra, in local V2 only.
+const spoken = { text: "Fictional landing skirting as well, about four metres", acquisition: { contractVersion: "browser_local_dictation_v1",
+ language: "en-GB", processLocally: true, audioUploaded: false, audioStored: false, humanEdited: false } };
+it("Q144 local V2 passes the said words to the capture and leaves the extra a typed, unpriced capture of its description", async () => {
+ vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
+ vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+ const f = fixture(true), app = new VariationApplication(f.pool, session);
+ const said = vi.spyOn(VariationRepository.prototype, "readSpokenSources").mockResolvedValue(new Map());
+ const result = await app.command(job, { ...input, price: null, spoken });
+ expect(f.capture).toHaveBeenCalledOnce();
+ const [, extra, words] = f.capture.mock.calls[0]!;
+ expect(words).toEqual(spoken);
+ expect(extra).toMatchObject({ price: null, proposal: { captureKind: "text", captureText: input.captureText, description: input.description } });
+ expect(said).toHaveBeenCalled();
+ expect(result.keepsSaidWords).toBe(true);
+});
+
+it("Q144 outside local V2 said words are refused before any capture, and the view offers no dictation", async () => {
+ vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
+ vi.stubEnv("JOBGUARD_LOCAL_V2", "0");
+ const f = fixture(true), app = new VariationApplication(f.pool, session);
+ const said = vi.spyOn(VariationRepository.prototype, "readSpokenSources");
+ await expect(app.command(job, { ...input, spoken })).rejects.toThrow("INVALID_VARIATION_COMMAND");
+ expect(f.capture).not.toHaveBeenCalled();
+ const view = await app.get(job);
+ expect(view.keepsSaidWords).toBeUndefined();
+ expect(said).not.toHaveBeenCalled();
+});
+
+it("Q144 the command contract refuses over-long words, uploaded audio and unknown fields", () => {
+ expect(variationCommandV1.safeParse({ ...input, spoken }).success).toBe(true);
+ expect(variationCommandV1.safeParse({ ...input, spoken: { ...spoken, text: "a".repeat(50_001) } }).success).toBe(false);
+ expect(variationCommandV1.safeParse({ ...input, spoken: { ...spoken, text: "" } }).success).toBe(false);
+ expect(variationCommandV1.safeParse({ ...input, spoken: { ...spoken, acquisition: { ...spoken.acquisition, audioUploaded: true } } }).success).toBe(false);
+ expect(variationCommandV1.safeParse({ ...input, spoken: { ...spoken, audio: "x" } }).success).toBe(false);
+});
+
+it("Q144 a view with saidText merges the words onto the right extra only", async () => {
+ vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
+ vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+ const f = fixture(true), app = new VariationApplication(f.pool, session);
+ const row = (id: string) => ({ id, scopeItemId: input.scopeItemId, existingScopeItemId: null, lineageParentScopeItemId: null,
+  description: "Synthetic", captureText: "Synthetic", state: "proposed", currentRevisionId: null, revisions: [] });
+ const a = "18000000-0000-4000-8000-00000000000a", b = "18000000-0000-4000-8000-00000000000b";
+ f.read.mockResolvedValue({ ...view, variations: [row(a), row(b)] });
+ vi.spyOn(VariationRepository.prototype, "readSpokenSources").mockResolvedValue(new Map([[b, "Said for b"]]));
+ const result = await app.get(job);
+ expect(result.variations.map(v => v.saidText)).toEqual([undefined, "Said for b"]);
+});
