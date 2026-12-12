@@ -1,4 +1,4 @@
-import { CrewContactRepository, OpenFactRepository, StockRepository, WorkPlanError, WorkPlanRepository, type OpenFact } from "@jobguard/db";
+import { CrewContactRepository, OpenFactRepository, PlanClashRepository, StockRepository, WorkPlanError, WorkPlanRepository, type OpenFact } from "@jobguard/db";
 import type { Pool } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PracticeAccess } from "../practice-access.js";
@@ -34,6 +34,7 @@ describe("V2-E4 afternoon check application (fake repositories)", () => {
       { scopeItemId: tiling, lineKey: "t", product: "Fictional tile", setAsidePacks: "0", receivedPacks: "4",
         availablePacks: "4", requiredPacks: "6", shortPacks: "2" },
     ] } as never);
+    vi.spyOn(PlanClashRepository.prototype, "bookedElsewhere").mockResolvedValue([]);
     edits = vi.spyOn(WorkPlanRepository.prototype, "editTogether").mockResolvedValue([] as never);
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
@@ -45,10 +46,20 @@ describe("V2-E4 afternoon check application (fake repositories)", () => {
     expect(view).toMatchObject({ planMade: true, quoteRevisionId, workday: "2026-12-11", calendar: "known", calendarName: "England and Wales calendar" });
     expect(view.tasks).toEqual([
       { scopeItemId: tiling, taskKey: "tile", title: "tile title", state: "blocked", reasons: ["2 packs of Fictional tile still needed"],
-        swap: { withScopeItemId: painting, withTaskKey: "skirting", withTitle: "skirting title", fromDate: "2026-12-15", toDate: "2026-12-11", planVersion: 3 } },
+        swap: { withScopeItemId: painting, withTaskKey: "skirting", withTitle: "skirting title", fromDate: "2026-12-15", toDate: "2026-12-11", planVersion: 3 }, crewClash: "no clash" },
       { scopeItemId: painting, taskKey: "paint", title: "paint title", state: "waiting", reasons: ["Waiting for a delivery date: Fictional paint"],
-        swap: { withScopeItemId: painting, withTaskKey: "skirting", withTitle: "skirting title", fromDate: "2026-12-15", toDate: "2026-12-11", planVersion: 3 } },
+        swap: { withScopeItemId: painting, withTaskKey: "skirting", withTitle: "skirting title", fromDate: "2026-12-15", toDate: "2026-12-11", planVersion: 3 }, crewClash: "no clash" },
     ]);
+  });
+  it("says clash for a task whose crew record is booked on another of the firm's jobs that day, and never which job", async () => {
+    const booked = vi.mocked(PlanClashRepository.prototype.bookedElsewhere).mockResolvedValue([`${crew}/2026-12-11`]);
+    const view = await app().read(job, now);
+    // The lookup is given the same plan revision the check assesses, so the two can't disagree.
+    const plan = await vi.mocked(WorkPlanRepository.prototype.readCurrent).mock.results[0]!.value as { tasks: unknown[] };
+    expect(booked).toHaveBeenCalledWith(context, job, plan.tasks);
+    expect(view.tasks.map(row => [row.taskKey, row.state, row.crewClash, row.reasons.includes("Crew booked on another job that day")]))
+      .toEqual([["tile", "blocked", "clash", true], ["paint", "blocked", "clash", true]]);
+    expect(view.tasks.every(row => row.swap === undefined)).toBe(true);
   });
   it("treats a crew ref that is not one of the firm's crew records as no crew", async () => {
     vi.mocked(CrewContactRepository.prototype.list).mockResolvedValue([]);

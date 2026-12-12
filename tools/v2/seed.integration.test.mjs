@@ -9216,9 +9216,10 @@ test("E4: tomorrow shows blocked, waiting and a same-crew swap; the swap moves b
     quoteRevisionId: plan.quoteRevisionId,
     workday: "2026-12-11", calendar: "known", calendarName: "England and Wales calendar", tasks: [
       { scopeItemId: prepare.scopeItemId, taskKey: "tiling-prepare", title: prepare.title, state: "blocked",
-        reasons: ["6 packs of Fictional white metro tile still needed"], swap },
+        reasons: ["6 packs of Fictional white metro tile still needed"], swap, crewClash: "no clash" },
       { scopeItemId: decorate.scopeItemId, taskKey: "decorating-prepare", title: decorate.title, state: "waiting",
-        reasons: ["Materials not listed yet: Dust sheets, Filler", "Waiting for a delivery date: Fictional hall paint"], swap },
+        reasons: ["Materials not listed yet: Dust sheets, Filler", "Waiting for a delivery date: Fictional hall paint"], swap,
+        crewClash: "no clash" },
     ] });
   assert.doesNotMatch(JSON.stringify(check), new RegExp(`${fixture.tiler.crewId}|Tia Fictional`, "u"), "no crew names or ids");
 
@@ -9290,6 +9291,46 @@ test("E4: the second firm sees none of the first firm's tasks, facts, stock or c
   await assert.rejects(theirs.edit(planEdit(plan, shelf, { assigneeRef: ours.tiler.crewId })), { code: "WORK_PLAN_INVALID_EDIT" });
   // The first firm's check is unchanged by the second firm's activity.
   assert.equal((await ours.apps.afternoonCheck.read(ours.draftJob, e4Now)).tasks.length, 2);
+});
+
+// V2-E5 (Q106): tomorrow's check says clash or no clash when a crew record is booked on another of the firm's jobs.
+test("E5: tomorrow says clash when the crew is booked on another of the firm's jobs that day, never which job, and moving it clears it", async () => {
+  const fixture = await e4Fixture();
+  const { apps, draftJob } = fixture;
+  const clashOf = async () => (await apps.afternoonCheck.read(draftJob, e4Now)).tasks.map(row => [row.taskKey, row.crewClash]);
+  assert.deepEqual(await clashOf(), [["tiling-prepare", "no clash"], ["decorating-prepare", "no clash"]]);
+  const other = await bookedPlan(fixture.tiler.crewId, "2026-12-11");
+  const before = await writeCounts();
+  const check = await apps.afternoonCheck.read(draftJob, e4Now);
+  assert.deepEqual(await writeCounts(), before, "the check still writes nothing");
+  assert.deepEqual(check.tasks.map(row => [row.taskKey, row.state, row.crewClash, row.reasons.includes("Crew booked on another job that day"),
+    Boolean(row.swap)]), [["tiling-prepare", "blocked", "clash", true, false], ["decorating-prepare", "blocked", "clash", true, false]]);
+  assert.doesNotMatch(JSON.stringify(check), new RegExp(`${other.draftJob}|${await jobTitle(other.draftJob)}|${other.task.scopeItemId}`, "u"),
+    "never which job, nor its task");
+  // The other job's check says the same from its side.
+  const theirs = await apps.afternoonCheck.read(other.draftJob, e4Now);
+  assert.deepEqual(theirs.tasks.map(row => [row.taskKey, row.crewClash]), [[other.task.key, "clash"]]);
+  // Moving the other booking off the workday clears it on both; booking the crew on the swap partner's day stops the swap.
+  await other.edit(planEdit(await other.read(), other.task, { scheduledDate: "2026-12-14" }));
+  const moved = await apps.afternoonCheck.read(draftJob, e4Now);
+  assert.deepEqual(moved.tasks.map(row => [row.crewClash, Boolean(row.swap)]), [["no clash", false], ["no clash", false]]);
+  await other.edit(planEdit(await other.read(), other.task, { scheduledDate: "2026-12-16" }));
+  assert.deepEqual((await apps.afternoonCheck.read(draftJob, e4Now)).tasks.map(row => [row.crewClash, Boolean(row.swap)]),
+    [["no clash", true], ["no clash", true]]);
+});
+
+test("E5: the second firm's bookings never make the first firm's crew clash, and it learns nothing of them", async () => {
+  const ours = await e4Fixture();
+  const theirs = await e4Fixture("second-builder");
+  // Both firms book their own crew on the same workday: neither is a clash.
+  for (const fixture of [ours, theirs]) {
+    const check = await fixture.apps.afternoonCheck.read(fixture.draftJob, e4Now);
+    assert.deepEqual(check.tasks.map(row => row.crewClash), ["no clash", "no clash"]);
+  }
+  // The second firm can't name the first firm's crew on its plan, so it can't book (or learn of) them.
+  const plan = await theirs.read();
+  await assert.rejects(theirs.edit(planEdit(plan, plan.tasks[0], { assigneeRef: ours.tiler.crewId })), { code: "WORK_PLAN_INVALID_EDIT" });
+  await assert.rejects(theirs.apps.afternoonCheck.read(ours.draftJob, e4Now), { code: "NOT_FOUND" });
 });
 
 // Issues a booked draft's quote through the app's own commands, as the acceptance test does.

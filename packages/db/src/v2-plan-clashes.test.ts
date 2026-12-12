@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchPlanClashes, type OtherPlan } from "./v2-plan-clashes.js";
+import { bookedSlots, matchPlanClashes, type OtherPlan } from "./v2-plan-clashes.js";
 
 const scopeA = "6a1f0d1e-2c3b-4d5e-8f90-a1b2c3d4e5f6";
 const scopeB = "7b2e1f2a-3d4c-4e5f-9a01-b2c3d4e5f6a7";
@@ -42,5 +42,16 @@ describe("V2-E5A same-firm clash matcher", () => {
 
   it("returns nothing when there are no other plans", () => {
     expect(matchPlanClashes([task("tile")], [])).toEqual([]);
+  });
+});
+
+describe("V2-E5 booked slots", () => {
+  it("gives only this plan's crew slots on other jobs, never another crew member's", () => {
+    const crewC = "0b5c7a8e-3333-4a2b-9c3d-4e5f6a7b8c9d";
+    const own = [task("a"), task("b", { assigneeRef: null })];
+    const mixed = other("job-2", "Other", [task("x", { scheduledDate: "2026-12-02" }), task("y", { assigneeRef: crewB }),
+      task("z", { assigneeRef: crewC, scheduledDate: "2026-12-03" }), task("w", { scheduledDate: null })]);
+    expect(bookedSlots(own, [mixed, other("job-3", "Third", [task("v")])])).toEqual([`${crewA}/2026-12-01`, `${crewA}/2026-12-02`]);
+    expect(bookedSlots([task("a", { assigneeRef: null })], [mixed])).toEqual([]);
   });
 });
