@@ -143,7 +143,10 @@ export async function addOnSiteEvidence(_: HTMLElement, signal: AbortSignal) {
   const next = () => screen()?.querySelector('.proof-actions button:not(:disabled)')?.textContent ?? "";
   if (next() === "Attach generated practice image") {
     await click("Attach generated practice image", signal);
-    await until(() => next() !== "Attach generated practice image", signal);
+    // #1383 round 2: while Attach saves every control is disabled, so wait for the control that follows it (or the
+    // check already done), never for "nothing enabled".
+    await until(() => evidenceDone() || text("proof-state") === "File integrity checked · synthetic example"
+      || ["Check file integrity", "Complete this stage"].includes(next()), signal);
   }
   if (next() === "Check file integrity") await click("Check file integrity", signal);
   await until(() => text("proof-state") === "File integrity checked · synthetic example", signal);

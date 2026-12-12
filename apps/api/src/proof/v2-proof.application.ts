@@ -149,12 +149,14 @@ export class V2ProofApplication {
       `SELECT id,expires_at<=clock_timestamp() expired FROM app.evidence_upload WHERE tenant_id=$1 AND job_id=$2 AND scope_item_id=$3
        AND id<>$4 AND state IN ('pending','quarantined') ORDER BY id FOR UPDATE`, [DEMO_TENANT_ID, jobId, scopeItemId, newUploadId])).rows;
     if (open.some(row => !row.expired)) throw new V2ProofError("V2_PROOF_UPLOAD_IN_PROGRESS");
-    if (!open.length) return;
+    if (!open.length) return [];
     await db.$client.query(`UPDATE app.evidence_upload SET state='rejected',rejection_code='expired_replaced'
       WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND state IN ('pending','quarantined')`, [DEMO_TENANT_ID, open.map(row => row.id)]);
-    await appendAuditBatch(db, open.map(row => ({ id: randomUUID(), version: "audit.v1" as const, actorRef: `membership:${editor}`,
+    // Desktop Codex round 2 P3: the caller appends these after the replacement original is saved, so the audit lock is
+    // taken last, alongside the upload-start event, and not held while storage is written.
+    return open.map(row => ({ id: randomUUID(), version: "audit.v1" as const, actorRef: `membership:${editor}`,
       eventType: "v2.proof.upload_retired", subjectType: "job", subjectRef: jobId,
-      payload: { references: { jobId, uploadId: row.id, replacedBy: newUploadId, rejectionCode: "expired_replaced" }, classifications: { action: "operational" } } })));
+      payload: { references: { jobId, uploadId: row.id, replacedBy: newUploadId, rejectionCode: "expired_replaced" }, classifications: { action: "operational" as const } } }));
   }
 
   /** Main's proof view (ProofApplication.project), with the requirement read from the V2 mirror. */
@@ -202,11 +204,12 @@ export class V2ProofApplication {
         expiresAt: new Date(Date.now() + 3600000) }, async (db, upload) => {
         // A replayed upload runs this too: the binding is checked in the transaction either way.
         await this.bound(db, editor);
-        await this.retireExpired(db, editor, jobId, command.scopeItemId, upload.id);
+        const retired = await this.retireExpired(db, editor, jobId, command.scopeItemId, upload.id);
         const version = await this.storage.putGenerated(upload.objectKey, bytes, digest);
         await db.$client.query(`INSERT INTO app.synthetic_evidence_original(tenant_id,upload_id,job_id,scope_item_id,object_key,object_version_id,environment,content_type,bytes)
           VALUES($1,$2,$3,$4,$5,$6,'synthetic_demo','image/png',$7) ON CONFLICT(tenant_id,upload_id) DO NOTHING`,
         [DEMO_TENANT_ID, upload.id, jobId, command.scopeItemId, upload.objectKey, version, bytes]);
+        if (retired.length) await appendAuditBatch(db, retired);
         await completing(db);
       });
       return this.get(jobId);
