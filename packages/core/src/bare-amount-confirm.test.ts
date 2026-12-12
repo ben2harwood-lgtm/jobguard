@@ -52,3 +52,33 @@ describe("unconfirmedBareRows tied to the captured row", () => {
     expect(unconfirmedBareRows(lines, answered("yes"), proposed)).toEqual([]);
   });
 });
+
+describe("SQ-29 Codex review round 2", () => {
+  it("P1-1: a combined row whose price is still its parts' sum carries the refused £600", () => {
+    const tapRow = row(tap, "Fit the mixer tap", 10000, { disposition: "merged" });
+    const parent = row(vanity, "Fit the vanity unit", 60000, { disposition: "merged" });
+    const merged = row("00000304-0000-4000-8000-000000000000", "Fit the vanity unit + Fit the mixer tap", 70000, { parentScopeItemIds: [vanity, tap] });
+    const asked: ProposedRow[] = [{ scopeItemId: vanity, description: "Fit the vanity unit", unitPricePence: 60000 }, { scopeItemId: tap, description: "Fit the mixer tap", unitPricePence: 10000 }];
+    expect(unconfirmedBareRows([parent, tapRow, merged], answered("no"), asked)).toEqual([merged]);
+    // Priced again by the builder, the combined row is clear; so is a merge of a row repriced first.
+    expect(unconfirmedBareRows([parent, tapRow, { ...merged, unitPricePence: 55000 }], answered("no"), asked)).toEqual([]);
+    const repriced = { ...parent, unitPricePence: 45000 };
+    expect(unconfirmedBareRows([repriced, tapRow, { ...merged, unitPricePence: 55000 }], answered("no"), asked)).toEqual([]);
+    // A yes clears it.
+    expect(unconfirmedBareRows([parent, tapRow, merged], answered("yes"), asked)).toEqual([]);
+  });
+
+  it.each(["Don't use £600", "I didn't say £600", "dont use £600", "£600 is wrong", "use £600 for the tap", "£600 for something else", "£600 was the old price"])(
+    "P1-2: %s does not confirm £600", answer => { expect(confirmsBareAmount(answer, 60000)).toBe(false); });
+  it.each(["£600", "Yes, £600", "It's £600, correct", "£600 please", "that's £600"])("P1-2: %s confirms £600", answer => {
+    expect(confirmsBareAmount(answer, 60000)).toBe(true);
+  });
+
+  it("P1-3: a quoted product name in the description still ties the question to its row", () => {
+    const question = "You said “six hundred” with no pounds. Is that £600 for “Fit the “Heritage” vanity unit”?";
+    const lines = [row(vanity, "Fit the “Heritage” vanity unit", 60000)];
+    const asked: ProposedRow[] = [{ scopeItemId: vanity, description: "Fit the “Heritage” vanity unit", unitPricePence: 60000 }];
+    expect(unconfirmedBareRows(lines, [{ question, answer: "no", disposition: "answered" }], asked)).toEqual(lines);
+    expect(unconfirmedBareRows(lines, [{ question, answer: "no", disposition: "answered" }])).toEqual(lines);
+  });
+});
