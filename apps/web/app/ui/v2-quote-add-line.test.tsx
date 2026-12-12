@@ -198,14 +198,14 @@ describe("QE-01: an unconfirmed add survives a reload", () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
-  it("a sign-in refusal keeps the attempt for Retry, since it says nothing about an earlier send", async () => {
+  it("sign-in, access and not-found refusals keep the attempt for Retry, since it says nothing about an earlier send", async () => {
     vi.stubGlobal("window", { sessionStorage: memoryStorage() });
     try {
       const { lines, panel } = await reload();
-      sent.answers.push(receipt(502, {}), receipt(401, { code: "UNAUTHENTICATED" }));
+      sent.answers.push(receipt(502, {}), receipt(401, { code: "UNAUTHENTICATED" }), receipt(404, { code: "NOT_FOUND" }),
+        receipt(403, { code: "FORBIDDEN" }));
       const typed = await panel.postAddLine("job-auth", "Fit a tap");
-      const refused = await panel.sendAddLine("job-auth", typed.unsettled!);
-      expect(refused.unsettled?.commandId).toBe(typed.unsettled!.commandId);
+      for (let i = 0; i < 3; i++) expect((await panel.sendAddLine("job-auth", typed.unsettled!)).unsettled?.commandId).toBe(typed.unsettled!.commandId);
       expect(ids(lines.unsettledAddLineCommands("job-auth"))).toEqual([typed.unsettled!.commandId]);
     } finally { vi.unstubAllGlobals(); }
   });
@@ -244,5 +244,6 @@ describe("QE-01: an unconfirmed add survives a reload", () => {
     expect(load).not.toMatch(/currentJob\(\)\)/u); // every check in the load is that it is the latest
     expect(load.match(/setLinesLoaded\(true\)/gu)).toHaveLength(2);
     expect(load.slice(load.indexOf("catch"))).not.toContain("setLinesLoaded");
+    expect(editor).toContain("onAdd={async prompt=>{/* QE-01: no add before the saved quote has loaded, so an unsettled add is never sent twice. */if(!linesLoaded)return");
   });
 });

@@ -5,6 +5,8 @@ import { jobPageFetch as fetch } from "./job-page-fetch";
 import { addedLine, addLineAddedText, addLineButton, addLineHeading, addLineHelp, addLineInputLabel,
   addLineProblemText, descriptionAfterAdd, pendingAddLineCommand, settleAddLineCommand, unsettledAddLineCommands, ADD_LINE_SETTLED_EVENT, announceAddLineChange, addLineUnsettledText, type AddLineCommand, type AddLineReceipt } from "./v2-quote-add-line";
 
+const ADD_LINE_FINAL_REFUSALS = ["QUOTE_NOT_EDITABLE", "QUOTE_ADD_LINE_INVALID", "QUOTE_COMMAND_CONFLICT"];
+
 type AddLineResult = { line: QuoteLine; notice: string; unsettled?: undefined } | { line: null; notice: string; unsettled?: AddLineCommand };
 
 /** V2-C6: posts one add-line command and returns the new unpriced line, or the reason it was not added. A typed line
@@ -24,9 +26,9 @@ export async function sendAddLine(jobId: string, command: AddLineCommand): Promi
       settleAddLineCommand(command.commandId);
       return { line: addedLine(body), notice: addLineAddedText(body.description) };
     }
-    // A refusal the server named about this command is final. A sign-in or access refusal is answered before the
-    // command is looked at, so it says nothing about an earlier send: that attempt is kept for a retry, as is anything else.
-    if (response.status < 500 && response.status !== 401 && response.status !== 403 && body?.code) {
+    // Only a refusal of this command itself is final. Sign-in, access and not-found refusals are answered before the
+    // command is looked at, so they say nothing about an earlier send: that attempt is kept for a retry, as is anything else.
+    if (body?.code && ADD_LINE_FINAL_REFUSALS.includes(body.code)) {
       settleAddLineCommand(command.commandId);
       return { line: null, notice: addLineProblemText(body.code) };
     }
