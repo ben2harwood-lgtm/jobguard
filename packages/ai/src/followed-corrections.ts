@@ -21,7 +21,7 @@ const UNSURE = W(String.raw`(?:cancel|scrap|forget)\s+(?:that|it)(?:\s+\p{L}+)?|
 const CHANGE = W(String.raw`not\s+${NUMBER}|more\s+like|call\s+it|make\s+(?:it|that)|say|no(?=[\s,]+${NUMBER})|actually|instead|with\s+(?:the\s+)?[\p{L}-]+(?:\s+[\p{L}-]+){0,2}(?:\s+(?:it['’]s|that['’]s|it\s+is)|(?:,?(?=\s+${NUMBER})))|(?:that['’]s|it['’]s)\s+(?:just|only)|double|go\s+on\s+then|right\s+so|right,?(?=\s+${NUMBER})|yeah,?(?=\s+${NUMBER})|${NUMBER}[\p{L}\s-]{0,30}\s+with\s+the(?=\s)|easter|weekend|saturday|sunday`);
 const CUES = new RegExp(String.raw`(${UNSURE})|(${CHANGE})|^[\s,.:;…-]*(?:no|nah|sorry)(?![\p{L}])`, "giu");
 const NUMBER_RE = new RegExp(NUMBER, "iu");
-const CUE = /cancel|scrap|forget|not|check|was that|more like|call it|make|say|no|actually|instead|with|just|only|double|go on|right|yeah|yes|easter|weekend|saturday|sunday/iu;
+const CUE = /sorry|wait|hang on|unsure|rather|nope|yep|nah|cancel|scrap|forget|not|check|was that|more like|call it|make|say|no|actually|instead|with|just|only|double|go on|right|yeah|yes|easter|weekend|saturday|sunday/iu;
 /** The whole quote changed, not this row ("That's £594.65, call it £590", "call it a hundred quid for the lot"). */
 const WHOLE = /(?<![\p{L}])(?:total|all\s+told|altogether|for\s+(?:the\s+lot|everything|the\s+(?:whole|job))|the\s+lot|whole\s+(?:lot|thing|job)|comes?\s+to|came\s+to|percent|per\s+cent|knock|mates\s+rates|that['’]s\s+it)(?![\p{L}])/iu;
 /** Words that may stand between the price and the change: fillers, a speaker's name, a customer's question. */
@@ -208,7 +208,45 @@ function lastPoundBefore(text: string, at: number): number {
   for (const match of text.slice(Math.max(0, at - REACH), at).matchAll(POUND_FIGURE)) found = Math.max(0, at - REACH) + match.index;
   return found;
 }
-function openRows(text: string, lines: readonly Row[]): Open[] {
+/** Round 5 narrowing (coordinator, 12 Dec): a correction or doubt cue anywhere in a sentence ("More like £120", "Yes,
+ * £120", "Dave: actually £120", "I am not sure about that price") opens every price in that sentence and in the sentence
+ * before it, totals included, with one question each. No word order, speaker or row boundary is read; a correction is
+ * never kept as a priced row. */
+const DOUBT = new RegExp(W(String.raw`more\s+like|(?:make\s+(?:it|that)|call\s+it)(?=[\s,]+(?:${NUMBER}))|actually|instead|or\s+rather|not\s+sure|unsure|hang\s+on|sorry|wait|(?:let\s+me|i['’]?ll|i\s+will|need\s+to|have\s+to)\s+check(?=\s+(?:that|it|this)(?![\p{L}])|\s+(?:the|my|on\s+(?:the|that))\s+(?:price|prices|figure|figures|sheet|rate|cost|quote|numbers?|book|notes?)(?![\p{L}])|[\s,]*(?:[.!?;]|$))|(?:cancel|scrap|forget)\s+(?:that|it)|not\s+${NUMBER}|(?:yes|yeah|yep|no|nah|nope)[\s,.!…-]+${NUMBER}`), "iu");
+const SAID_MONEY = /(?<![£\d.,])(?:\d[\d,.]*\s*(?:pounds?|quid))(?![\p{L}])[^.!?;\n£]{0,20}?(?<![\p{L}])(?:total|all\s+in|all\s+told|altogether|for\s+(?:the\s+)?(?:whole\s+)?(?:job|lot|room)|for\s+everything)(?![\p{L}])/iu;
+const DOUBT_ONLY = /not\s+sure|unsure|check/iu;
+const SENTENCE_STOP = /[.!?;\n]/u;
+/** [start, end) of each sentence; a decimal point ("£12.50") does not end one. */
+function sentences(text: string): [number, number][] {
+  const out: [number, number][] = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (!SENTENCE_STOP.test(text[i]!) || text[i] === "." && /\d/u.test(text[i - 1] ?? "") && /\d/u.test(text[i + 1] ?? "")) continue;
+    out.push([start, i + 1]); start = i + 1;
+  }
+  if (start < text.length) out.push([start, text.length]);
+  return out;
+}
+/** The spans to open: for each sentence with a cue, its region runs from the sentence before it to its end. A region
+ * opens only when a price (a row's, a room's or the whole job's) was said in it before the cue: a correction the readers
+ * already applied ("Fit door £100, make that £200") leaves no price before the cue, so nothing opens. */
+function hotSpans(text: string, said: readonly number[]): (at: number) => boolean {
+  const all = sentences(text), regions: [number, number][] = [];
+  all.forEach(([start, end], index) => {
+    const cue = DOUBT.exec(text.slice(start, end));
+    if (!cue) return;
+    const from = index > 0 ? all[index - 1]![0] : start, before = start + cue.index;
+    // Both prices still standing (one before the cue, one after it in its sentence), or a doubt said about a price.
+    // Round 5 P1-1: a said total the readers kept as no row's price ("160 pounds for the whole job") counts too.
+    const priceBefore = said.some(at => at >= from && at < before) || SAID_MONEY.test(text.slice(from, before));
+    if (priceBefore && (DOUBT_ONLY.test(cue[0]) || said.some(at => at >= before && at < end))) regions.push([from, end]);
+  });
+  return at => regions.some(([from, end]) => at >= from && at < end);
+}
+const pricedAt = (text: string, lines: readonly Row[], totals: readonly Span[]) => [
+  ...lines.flatMap(line => { const price = line.unitPricePence.value === null ? null : spanOf(line.unitPricePence); return price ? [price.start] : []; }),
+  ...totals.map(span => span.start)];
+function phraseRows(text: string, lines: readonly Row[]): Open[] {
   const starts = nextStarts(text, lines);
   const priced = new Set(lines.flatMap(line => { const span = spanOf(line.unitPricePence); return span ? [span.start] : []; }));
   let last = false, lastPence: number | null = null, lastOpen = false;
@@ -228,6 +266,15 @@ function openRows(text: string, lines: readonly Row[]): Open[] {
     const open = reaction && last || changedAfter(text, price, nextAfter(starts, price.end - 1, text), rowWords(text, line.description, price), line.unitPricePence.value);
     if (!reaction || !open) { last = open; lastPence = line.unitPricePence.value; }
     return open ? "changed" : false;
+  });
+}
+/** The phrase reading (rounds 1-4) plus the round 5 backstop: no correction ever leaves both prices kept. */
+function openRows(text: string, lines: readonly Row[], totals: readonly Span[] = []): Open[] {
+  const hot = hotSpans(text, pricedAt(text, lines, totals));
+  return phraseRows(text, lines).map((open, index) => {
+    if (open) return open;
+    const price = lines[index]!.unitPricePence.value === null ? null : spanOf(lines[index]!.unitPricePence);
+    return price && hot(price.start) ? "changed" : false;
   });
 }
 export const repeatQuestion = (said: string) =>
@@ -250,11 +297,20 @@ const keptCheckFor = (question: string, opened: readonly string[]) => {
 };
 /** Round 2 P2-7: a room or whole-job price changed or questioned straight after it. */
 const TOTAL_TAIL = /^[\s,]*(?:all\s+in|in\s+total|all\s+told|altogether|for\s+(?:the\s+)?(?:whole\s+)?(?:job|lot|room)|for\s+everything)(?![\p{L}])/iu;
-function changedSaid(text: string, span: Span, starts: readonly number[], pence: number): boolean {
+// Round 5 narrowing: a room or whole-job total in a sentence with a cue, or just before one, is opened too.
+function phraseSaid(text: string, span: Span, starts: readonly number[], pence: number): boolean {
   // Round 3 P1-6: the scan starts after the total's own words ("£500 all in. Not sure about that price").
   const tail = TOTAL_TAIL.exec(text.slice(span.end, span.end + 60));
   const from = tail ? { start: span.start, end: span.end + tail[0].length } : span;
   return changedAfter(text, from, nextAfter(starts, from.end - 1, text), "", pence);
+}
+function changedSaid(text: string, span: Span, lines: readonly Row[], totals: readonly Span[], pence: number): boolean {
+  if (phraseSaid(text, span, nextStarts(text, lines), pence)) return true;
+  // Round 5 P2-7: the readers keep one citation for a total said twice, so each later saying (within reach) counts too.
+  const said = text.slice(span.start, span.end), again: number[] = [];
+  for (let at = span.start, seen = 0; at >= 0 && at - span.start <= REACH * 2 && seen < 4; at = text.indexOf(said, at + 1), seen++) again.push(at);
+  const hot = hotSpans(text, [...pricedAt(text, lines, totals), ...again]);
+  return again.some(hot);
 }
 function nextAfter(starts: readonly number[], at: number, text: string): number {
   let low = 0, high = starts.length;
@@ -265,10 +321,10 @@ function nextAfter(starts: readonly number[], at: number, text: string): number 
 /** Capture reader: opens each row whose price is changed or questioned straight after it, with one question each. */
 export function openChangedPriceProposal(text: string, proposal: JobRecordProposal): JobRecordProposal {
   if (!CUE.test(text)) return proposal;
-  const open = openRows(text, proposal.lines);
-  const starts = nextStarts(text, proposal.lines);
   const total = proposal.wholeJobPrice ? spanOf(proposal.wholeJobPrice) : null;
-  const totalChanged = !!total && changedSaid(text, total, starts, proposal.wholeJobPrice!.pence);
+  const totals = total ? [total] : [];
+  const open = openRows(text, proposal.lines, totals);
+  const totalChanged = !!total && changedSaid(text, total, proposal.lines, totals, proposal.wholeJobPrice!.pence);
   if (!open.some(Boolean) && !totalChanged) return proposal;
   const inferred = { kind: "inferred" as const, note: "A human must resolve the source ambiguity" };
   const dropped = proposal.lines.filter((_, index) => open[index]);
@@ -295,11 +351,11 @@ export function openChangedPriceProposal(text: string, proposal: JobRecordPropos
 /** Reader A: the same for its lines. */
 export function openChangedPriceUnderstanding<T extends JobUnderstanding>(text: string, understanding: T): T {
   if (!CUE.test(text)) return understanding;
-  const open = openRows(text, understanding.lines);
-  const starts = nextStarts(text, understanding.lines);
-  const areaChanged = understanding.areaPrices.map(price => changedSaid(text, price.provenance.span, starts, price.pence));
   const total = understanding.wholeJobPrice;
-  const totalChanged = !!total && changedSaid(text, total.provenance.span, starts, total.pence);
+  const totals = [...understanding.areaPrices.map(price => price.provenance.span), ...total ? [total.provenance.span] : []];
+  const open = openRows(text, understanding.lines, totals);
+  const areaChanged = understanding.areaPrices.map(price => changedSaid(text, price.provenance.span, understanding.lines, totals, price.pence));
+  const totalChanged = !!total && changedSaid(text, total.provenance.span, understanding.lines, totals, total.pence);
   if (!open.some(Boolean) && !areaChanged.includes(true) && !totalChanged) return understanding;
   const questions: T["questions"] = understanding.questions.filter(item => item.lineIndex === undefined || !open[item.lineIndex]
     || !bareAsk(item.text, understanding.lines[item.lineIndex]!.description.value, understanding.lines[item.lineIndex]!.unitPricePence.value))

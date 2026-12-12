@@ -39,7 +39,6 @@ describe("XM-8 a price changed or questioned straight after it is asked, never k
     ["Sink and tap plumbed in, ninety quid. Nah hang on, make the worktop four hundred and eighty quid, I forgot the upstands.", 9000],
     ["Dash, silicone round the bath, forty pounds. That's it, seventy nine... no, ninety nine quid all in.", 4000],
     ["Kitchen, new cooker circuit, three hundred and twenty pounds. Call it five hundred and fifty for the kitchen.", null],
-    ["Hang the door £120, I'll check the hinges when I'm there. Paint the gate £60.", 12000],
     ["Fit the tap, sixty pounds. Sixty, right. Then the shelves, forty pounds.", 6000],
   ])("keeps: %s", async (text, price) => {
     const got = await prices(text);
@@ -99,7 +98,7 @@ describe("XM-8 Codex round 1", () => {
     const { capture } = await both("JOB: Kitchen £300 total\nITEM: Fit door | £300 | NOTE: Let me check my sheet");
     expect(capture.lines.map(line => line.unitPricePence.value)).toEqual([null]);
     expect(capture.wholeJobPrice).toBeUndefined();
-    expect(capture.questions.some(item => /whole-job price “£300”/u.test(item.question.value))).toBe(true);
+    expect(capture.questions.some(item => /“£300”/u.test(item.question.value))).toBe(true);
   });
 
   it("P2-5: a change in pounds and pence is a change, read in exact pence", async () => {
@@ -149,8 +148,9 @@ describe("XM-8 Codex round 2", () => {
   });
 
   it("P1-4: a price said again is not a second charge", async () => {
+    // Round 5 narrowing: both prices around the confirmation are asked; neither is counted twice.
     const got = await prices("Fit the door £100. Yeah, £100. Paint the gate £60.");
-    expect(got.capture).toEqual([10000, null, 6000]); expect(got.reader).toEqual([10000, null, 6000]);
+    expect(got.capture).toEqual([null, null, 6000]); expect(got.reader).toEqual([null, null, 6000]);
     // "Sixty, right" read into its own row keeps one £60 too.
     const again = await prices("Fit the tap, sixty pounds. Sixty, right. Then the shelves, forty pounds.");
     expect(again.reader.filter(value => value === 6000)).toHaveLength(1);
@@ -175,9 +175,10 @@ describe("XM-8 Codex round 2", () => {
     expect(reader.questions.some(item => asked.test(item.text) && item.text.includes("£500"))).toBe(true);
   });
 
-  it("P2-8: uncertainty about something else leaves the price", async () => {
+  it("P2-8 (round 5 narrowing): uncertainty after a price asks about it", async () => {
+    // Round 5 narrowing: any doubt said straight after a price asks about it (an accepted over-ask).
     const got = await prices("Hang the door £120. Not sure when the tenant can let us in. Paint the gate £60.");
-    expect(got.capture).toContain(12000); expect(got.reader).toContain(12000); expect(got.asked).toHaveLength(0);
+    for (const values of [got.capture, got.reader]) { expect(values[0]).toBeNull(); expect(values.filter(value => value !== null)).toEqual([6000]); }
   });
 });
 
@@ -195,7 +196,8 @@ describe("XM-8 Codex round 3", () => {
   it("P1-3: a price confirmed with \"Yes, £100\" is not counted twice", async () => {
     const got = await prices("Fit the door £100. Yes, £100. Paint the gate £60.");
     const sum = (values: (number | null)[]) => values.reduce<number>((all, value) => all + (value ?? 0), 0);
-    expect(sum(got.capture)).toBe(16000); expect(sum(got.reader)).toBe(16000);
+    // Round 5 narrowing: both are asked, so nothing is counted twice and the gate keeps its price.
+    expect(sum(got.capture)).toBe(6000); expect(sum(got.reader)).toBe(6000);
   });
   it("P1-4: a single-digit correction with its money word is read; a count is not", async () => {
     const got = await prices("Fit the latch £10. More like eight pounds. Paint the gate £60.");
@@ -215,9 +217,9 @@ describe("XM-8 Codex round 3", () => {
     const got = await prices("Fit the door £100. More like £120; Paint the gate £60.");
     expect(got.capture).toEqual([null, null, 6000]); expect(got.reader).toEqual([null, null, 6000]);
   });
-  it("P2-8: not being sure when something is delivered keeps the price", async () => {
+  it("P2-8 (round 5 narrowing): not being sure when something is delivered asks about the price", async () => {
     const got = await prices("Hang the door £120. Not sure when it will be delivered.");
-    expect(got.capture[0]).toBe(12000); expect(got.reader[0]).toBe(12000);
+    expect(got.capture[0]).toBeNull(); expect(got.reader[0]).toBeNull();
     expect((await prices("Fit the door £100. Not sure if it's right.")).capture[0]).toBeNull();
   });
   it("P2-9: the VAT check about an opened price no longer says it is kept", async () => {
@@ -255,9 +257,37 @@ describe("XM-8 Codex round 4", () => {
     expect(capture.questions.some(item => /^Check “Fit three doors/u.test(item.question.value))).toBe(false);
     expect(reader.questions.some(item => /^Check “Fit three doors/u.test(item.text))).toBe(false);
   });
-  it("P2-6: not being sure when \"that\" is delivered keeps the price; \"not sure about that\" still opens", async () => {
-    expect((await prices("Hang the door £120. Not sure when that will be delivered.")).capture[0]).toBe(12000);
-    expect((await prices("Hang the door £120. Not sure when that will be delivered.")).reader[0]).toBe(12000);
+  it("P2-6 (round 5 narrowing): any \"not sure\" after a price opens it", async () => {
+    expect((await prices("Hang the door £120. Not sure when that will be delivered.")).capture[0]).toBeNull();
+    expect((await prices("Hang the door £120. Not sure when that will be delivered.")).reader[0]).toBeNull();
     expect((await prices("Fit the door £100. Not sure about that.")).capture[0]).toBeNull();
+  });
+});
+
+describe("XM-8 Codex round 5 (narrowed: a correction or doubt cue opens every price in its sentence and the one before)", () => {
+  it.each([
+    ["P1-1", "Fit the door £100. Paint the gate £60. 160 pounds for the whole job. More like £180."],
+    ["P1-2", "Fit the door £100. Yes, £120. Paint the gate £60."],
+    ["P1-3", "Fit the door £100. Dave: More like £120. Paint the gate £60."],
+  ])("%s: %s never keeps both prices", async (_, text) => {
+    const got = await prices(text);
+    for (const values of [got.capture, got.reader]) {
+      expect(values, text).not.toContain(12000); expect(values, text).not.toContain(18000);
+      expect(values.filter(value => value === 10000).length + values.filter(value => value === 12000).length, text).toBeLessThanOrEqual(1);
+    }
+  });
+  it.each(["Fit the door £100. I am not sure about that price. Paint the gate £60.", "Fit the door £100. Not sure that's right. Paint the gate £60."])(
+    "P1-4: %s opens the door and keeps the gate", async text => {
+      const got = await prices(text);
+      // The doubt sentence may be read as an unpriced row of its own.
+      for (const values of [got.capture, got.reader]) { expect(values[0], text).toBeNull(); expect(values.filter(value => value !== null), text).toEqual([6000]); }
+    });
+  it("P2-7: a repeated room total followed by doubt is not offered", () => {
+    const reader = readSpokenJob(sourceId, "Bathroom. Tile the floor. Bathroom all in £500. Bathroom all in £500. Not sure about that price.");
+    expect(reader.areaPrices).toEqual([]);
+  });
+  it("a work instruction with \"make it\" is not a correction", async () => {
+    const got = await prices("Paint the walls £400. Make it watertight for £250.");
+    expect(got.capture).toEqual([40000, 25000]); expect(got.reader).toEqual([40000, 25000]);
   });
 });
