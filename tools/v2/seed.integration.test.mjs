@@ -12693,15 +12693,17 @@ async function q74bChecked() {
   const ready = await q74ReadyToLock();
   const { app, draftJob, account } = ready;
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
-  // Once on CI (#1366 at d3fc117f) a request made the instant after the lock was refused FINAL_CHECK_SOURCE_CHANGED:
-  // the Final Check source moved between the lock and the request while queued background work (the proof photos, the
-  // lock's own follow-up) was still running. The refusal is fail-safe (nothing is written; asking again works) and a
-  // builder never asks that fast, so the fixture lets the worker queue settle first, as Q74 done when's replays do.
-  await settleQueue();
-  await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  // Once on CI (#1366 at d3fc117f) a request made the instant after the lock was refused FINAL_CHECK_SOURCE_CHANGED.
+  // Locking already queues this lock's Final Check (final_check_request_after_lock), and the scheduled worker may
+  // freeze and finish it at any moment, so the explicit request may find it running (FINAL_CHECK_PENDING) or done
+  // (FINAL_CHECK_SOURCE_CHANGED: nothing to re-run). Both mean this lock's check is under way, as DEMO-J3 handles it;
+  // anything else still fails. The check is then waited for against this lock's id, never just any status.
+  try { await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" }); }
+  catch (error) { if (!["FINAL_CHECK_PENDING", "FINAL_CHECK_SOURCE_CHANGED"].includes(error?.code)) throw error; }
   let view;
   for (let tries = 0; tries < 90; tries += 1) {
     view = await app.closeOut.read(draftJob);
+    assert.equal(view.lock?.id, locked.id, "the check read is this lock's");
     if (view.checkStatus === "completed" || view.checkStatus === "failed") break;
     await new Promise(resolve => setTimeout(resolve, 2000));
   }
