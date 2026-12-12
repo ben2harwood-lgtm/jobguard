@@ -50,3 +50,30 @@ export function closeOutStatement(name, pair, count = 1) {
   return { file, sql: header.replace(/^CREATE (?:OR REPLACE )?FUNCTION/u, "CREATE OR REPLACE FUNCTION") +
     expectedCloseOutBody(name, pair, count) + tail };
 }
+
+/** Q150 (2253): the one other change the V2 final invoice routine carries. Main's two DEMO-CUST sequence lines become
+ * the firm's own invoice number run; nothing else in the body differs from 2222's. */
+export const invoiceNumberRun = { name: "app.issue_lock_bound_customer_invoice",
+  from: "INSERT INTO app.customer_invoice_sequence(id,tenant_id,next_number) VALUES(gen_random_uuid(),p_tenant,2) ON CONFLICT(tenant_id) DO UPDATE SET next_number=app.customer_invoice_sequence.next_number+1 RETURNING next_number-1 INTO n;\n number:='DEMO-CUST-'||lpad(n::text,6,'0');",
+  to: "PERFORM app.v2_vat_gate_hold(p_tenant,p_job,p_command); number:=app.v2_allocate_invoice_number(p_tenant,'final',invoice_id);" };
+
+/** Q150 (2253): main's older practice invoice issue gets one added line on V2, a refusal straight after its tenant
+ * check, so no V2 invoice skips the VAT gate or takes a DEMO-CUST number. */
+export const practiceInvoiceRefusal = { name: "app.issue_practice_customer_invoice",
+  anchor: "THEN RAISE EXCEPTION 'tenant context mismatch' USING ERRCODE='42501'; END IF;",
+  line: "\n IF current_database()='jobguard_v2_local' THEN RAISE EXCEPTION 'V2_INVOICE_GATE_REQUIRED' USING ERRCODE='42501'; END IF;" };
+
+/** What a V2 body must be once 2253 has run: 2222's body, plus exactly one of the two changes above. */
+export function expectedV2Body(name, pair) {
+  const body = expectedCloseOutBody(name, pair);
+  if (name === invoiceNumberRun.name) {
+    if (body.split(invoiceNumberRun.from).length !== 2) throw new Error(`${name}: main's sequence lines must appear exactly once`);
+    return body.split(invoiceNumberRun.from).join(invoiceNumberRun.to);
+  }
+  if (name === practiceInvoiceRefusal.name) {
+    const { anchor, line } = practiceInvoiceRefusal;
+    if (body.split(anchor).length !== 2) throw new Error(`${name}: main's tenant check must appear exactly once`);
+    return body.split(anchor).join(anchor + line);
+  }
+  return body;
+}

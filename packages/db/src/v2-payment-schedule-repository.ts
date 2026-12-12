@@ -525,7 +525,7 @@ const draftSelect = `SELECT d.stage_index AS "stageIndex", d.draft_no AS "draftN
 const publicDraft = (row: DraftRow) => ({ stageIndex: row.stageIndex, draftNo: row.draftNo, commandId: row.commandId,
   amount: pounds(Number(row.amountPence)), countedApprovalIds: row.countedApprovalIds, madeAt: row.recordedAt.toISOString(),
   withdrawnAt: row.withdrawnAt?.toISOString() ?? null, withdrawReason: row.withdrawReason, extras: row.extras ?? [], basis: "net" as const,
-  label: "Draft · not an invoice · not sent" as const });
+  label: "Draft · this is not a VAT invoice · not sent" as const });
 const hasTask = (tasks: {scopeItemId: string; taskKey: string}[], scopeItemId: string, taskKey: string) =>
   tasks.some(task => task.scopeItemId === scopeItemId && task.taskKey === taskKey);
 export type PaymentScheduleView = Awaited<ReturnType<PaymentScheduleRepository["read"]>>;

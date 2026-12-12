@@ -207,3 +207,4 @@ export * from "./snag.js";
 export * from "./v2-job-profit.js";
 // V2-DF-11: the formula-safe CSV cell (main's billing rule, space-aware), for the accounts export.
 export { csvCell } from "./csv-cell.js";
+export * from "./v2-vat-gate.js";

@@ -23,6 +23,9 @@
     "app.v2_crew_contact": "keyed by the bound firm (current_firm_profile_key)",
     "app.v2_inbound_address": "K6A 2184: keyed by the bound firm (current_firm_profile_key)",
     "app.v2_inbound_command": "K6A 2184: keyed by the bound firm (current_firm_profile_key)",
+    "app.v2_firm_vat_registration": "Q133 2252: keyed by the bound firm (current_firm_profile_key)",
+    "app.v2_invoice_number_run": "Q150 2253: keyed by the bound firm (current_firm_profile_key)",
+    "app.v2_invoice_number": "Q150 2253: keyed by the bound firm (current_firm_profile_key)",
     "app.v2_price_book_rate": "keyed by the bound firm (current_firm_profile_key)"
   },
   "views": {

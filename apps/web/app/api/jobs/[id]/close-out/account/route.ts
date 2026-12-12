@@ -9,7 +9,7 @@ import { routeErrorCode } from "../../../../../lib/route-error-code";
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
 type RouteContext = { params: Promise<{ id: string }> };
-const conflict = /ALREADY_LOCKED|IDEMPOTENCY|STALE|SOURCE_CHANGED|UPLOADS_IN_PROGRESS|COMMAND_CONFLICT|V2_STAGE_DRAFT_OPEN|FINAL_CHECK_NOT_COMPLETE|FINAL_ACCOUNT_LOCK_REQUIRED/u;
+const conflict = /ALREADY_LOCKED|IDEMPOTENCY|STALE|SOURCE_CHANGED|UPLOADS_IN_PROGRESS|COMMAND_CONFLICT|V2_STAGE_DRAFT_OPEN|FINAL_CHECK_NOT_COMPLETE|FINAL_ACCOUNT_LOCK_REQUIRED|^VAT_(?!CHECKLIST_INVALID|CHECKLIST_REQUIRED|REGISTRATION_INVALID)/u;
 const authenticated = async () => hasSyntheticSession((await cookies()).get("jg_session")?.value);
 async function invoke(run: () => Promise<unknown>) {
   if (!await authenticated()) return NextResponse.json({ code: "UNAUTHENTICATED" }, { status: 401, headers });
@@ -19,10 +19,13 @@ async function invoke(run: () => Promise<unknown>) {
     if (denied) return denied;
     const code = routeErrorCode(error, "CLOSE_OUT_COMMAND_INVALID");
     const existingLockId = error !== null && typeof error === "object" && "existingLockId" in error ? error.existingLockId : undefined;
-    if (code === "FORBIDDEN" || code === "FINAL_CHECK_FORBIDDEN" || code === "WORK_PLAN_EDITOR_REQUIRED") return NextResponse.json({ code }, { status: 403, headers });
+    if (code === "FORBIDDEN" || code === "FINAL_CHECK_FORBIDDEN" || code === "WORK_PLAN_EDITOR_REQUIRED" || code === "VAT_GATE_EDITOR_REQUIRED") return NextResponse.json({ code }, { status: 403, headers });
     if (code === "NOT_FOUND") return NextResponse.json({ code }, { status: 404, headers });
     if (!/^[A-Z][A-Z0-9_]{2,80}$/u.test(code)) return NextResponse.json({ code: "DATABASE_UNAVAILABLE" }, { status: 503, headers });
-    return NextResponse.json({ code, ...(existingLockId ? { existingLockId } : {}) }, { status: conflict.test(code) ? 409 : 400, headers });
+    // Q133: a VAT gate refusal carries its plain reason for the builder.
+    const reason = error !== null && typeof error === "object" && "reason" in error && typeof error.reason === "string" ? error.reason : undefined;
+    return NextResponse.json({ code, ...(existingLockId ? { existingLockId } : {}), ...(reason ? { reason } : {}) },
+      { status: conflict.test(code) ? 409 : 400, headers });
   }
 }
 export async function GET(_request: Request, { params }: RouteContext) {

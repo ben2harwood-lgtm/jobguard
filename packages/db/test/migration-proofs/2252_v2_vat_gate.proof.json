@@ -1,0 +1,6 @@
+{
+  "migration": "2252_v2_vat_gate.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
