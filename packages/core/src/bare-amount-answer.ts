@@ -30,7 +30,8 @@ export function bareAmountAsk(question: string): BareAmountAsk | null {
  * correction word, any other figure (with or without £) or a £ the rule cannot read refuses.
  */
 export function confirmsBareAmount(answer: string | null | undefined, asked: number): boolean {
-  if (!answer?.trim() || refuses.test(answer)) return false;
+  // Review round 4 P1-2: a question back ("Is that correct?", "You sure?") is never a yes.
+  if (!answer?.trim() || refuses.test(answer) || /[?？]/u.test(answer)) return false;
   // Review round 3 P2: a sign or sum ("-£600", "£600 + £600") is not the figure said back; one £ figure at most.
   if (/[-−–+]\s*£|[+*×÷=/]/u.test(answer)) return false;
   const figures = [...answer.matchAll(pounds)].map(match => pence(match[1]!));
@@ -66,23 +67,22 @@ export function unconfirmedBareRows<T extends Row>(lines: readonly T[], question
     let found: T[];
     if (proposed) {
       const atPrice = proposed.filter(row => row.unitPricePence === asked.pence);
-      const named = atPrice.filter(row => row.description.trim() === asked.description.trim());
-      const ids = new Set((named.length ? named : atPrice).map(row => row.scopeItemId));
-      // The rows carrying the asked figure: the asked row while it keeps it, and any row split or merged from a carrier
-      // that keeps it too, and any combined row made from a carrier.
-      const carriers = new Set(lines.filter(line => line.scopeItemId && ids.has(line.scopeItemId) && line.unitPricePence === asked.pence).map(line => line.scopeItemId!));
+      const same = (row: ProposedRow) => row.description.trim() === asked.description.trim();
+      // Review round 4 P2-3: the question is tied to the captured row it names, at whatever price it was captured (an
+      // unsure figure is captured with none). Only when no captured row has that name is the one row at that price used.
+      const named = atPrice.filter(same), namedAny = proposed.filter(same);
+      const ids = new Set((named.length ? named : namedAny.length ? namedAny : atPrice.length === 1 ? atPrice : []).map(row => row.scopeItemId));
+      // Every row made from the asked row, whatever its price now: its splits, and anything combined from it.
+      const lineage = new Set(ids);
       for (let grew = true; grew;) {
         grew = false;
-        for (const line of lines) {
-          const parents = line.parentScopeItemIds ?? [];
-          if (!line.scopeItemId || carriers.has(line.scopeItemId) || !parents.some(parent => carriers.has(parent))) continue;
-          // Review round 3 P1-1: a combined row (two or more parents) always carries a refused figure inside it. Its
-          // parts' sum can't prove a reprice, since a replaced row's quantity can still change after the combine, so
-          // the builder undoes the combine and prices the asked row first. A split part carries it only at the figure.
-          if (line.unitPricePence !== null && (line.unitPricePence === asked.pence || parents.length > 1)) { carriers.add(line.scopeItemId); grew = true; }
-        }
+        for (const line of lines) if (line.scopeItemId && !lineage.has(line.scopeItemId) && (line.parentScopeItemIds ?? []).some(parent => lineage.has(parent))) { lineage.add(line.scopeItemId); grew = true; }
       }
-      found = lines.filter(line => live(line) && line.scopeItemId !== undefined && carriers.has(line.scopeItemId));
+      // A row of that lineage carries the refused figure while it keeps it. Review rounds 3 and 4 P1-1: a combined row
+      // (two or more parents) made from it carries it whatever any price says now, since a replaced row can still be
+      // re-accepted, repriced or re-measured after the combine; it is dismissed and its rows priced again instead.
+      found = lines.filter(line => live(line) && line.scopeItemId !== undefined && lineage.has(line.scopeItemId) && line.unitPricePence !== null
+        && (line.unitPricePence === asked.pence || (line.parentScopeItemIds?.length ?? 0) > 1));
     } else {
       const priced = lines.filter(line => live(line) && line.unitPricePence === asked.pence);
       const named = priced.filter(line => line.description.trim() === asked.description.trim());
@@ -95,5 +95,5 @@ export function unconfirmedBareRows<T extends Row>(lines: readonly T[], question
 
 /** The one refusal sentence the screen and the server both show. */
 export const bareAmountRefusal = (line: { description: string; parentScopeItemIds?: readonly string[] }) => (line.parentScopeItemIds?.length ?? 0) > 1
-  ? `Undo the combine for ‘${line.description.trim() || "Untitled line"}’ and price the row inside it again: a £ figure in it was not confirmed`
+  ? `Dismiss ‘${line.description.trim() || "Untitled line"}’, accept the rows inside it again and price them: a £ figure in it was not confirmed`
   : `Enter the price for ‘${line.description.trim() || "Untitled line"}’: the £ figure was not confirmed`;

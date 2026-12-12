@@ -60,11 +60,11 @@ describe("SQ-29 Codex review round 2", () => {
     const merged = row("00000304-0000-4000-8000-000000000000", "Fit the vanity unit + Fit the mixer tap", 70000, { parentScopeItemIds: [vanity, tap] });
     const asked: ProposedRow[] = [{ scopeItemId: vanity, description: "Fit the vanity unit", unitPricePence: 60000 }, { scopeItemId: tap, description: "Fit the mixer tap", unitPricePence: 10000 }];
     expect(unconfirmedBareRows([parent, tapRow, merged], answered("no"), asked)).toEqual([merged]);
-    // Round 3 P1-1: a combined row stays blocked even when priced again (its parts' sum proves nothing); a merge of a
-    // row repriced first is clear.
+    // Round 3 P1-1: a combined row stays blocked even when priced again (its parts' sum proves nothing). Round 4 P1-1:
+    // so does a combine of a row repriced first, since a replaced row can be re-accepted and repriced afterwards.
     expect(unconfirmedBareRows([parent, tapRow, { ...merged, unitPricePence: 55000 }], answered("no"), asked)).toEqual([{ ...merged, unitPricePence: 55000 }]);
     const repriced = { ...parent, unitPricePence: 45000 };
-    expect(unconfirmedBareRows([repriced, tapRow, { ...merged, unitPricePence: 55000 }], answered("no"), asked)).toEqual([]);
+    expect(unconfirmedBareRows([repriced, tapRow, { ...merged, unitPricePence: 55000 }], answered("no"), asked)).toEqual([{ ...merged, unitPricePence: 55000 }]);
     // A yes clears it.
     expect(unconfirmedBareRows([parent, tapRow, merged], answered("yes"), asked)).toEqual([]);
   });
@@ -91,7 +91,7 @@ describe("SQ-29 Codex review round 3", () => {
     const tapRow = { ...row(tap, "Fit the mixer tap", 10000, { disposition: "merged" }), quantity: "2" };
     const merged = row("00000305-0000-4000-8000-000000000000", "Fit the vanity unit + Fit the mixer tap", 70000, { parentScopeItemIds: [vanity, tap] });
     expect(unconfirmedBareRows([parent, tapRow, merged], answered("no"), asked)).toEqual([merged]);
-    expect(bareAmountRefusal(merged)).toBe("Undo the combine for ‘Fit the vanity unit + Fit the mixer tap’ and price the row inside it again: a £ figure in it was not confirmed");
+    expect(bareAmountRefusal(merged)).toBe("Dismiss ‘Fit the vanity unit + Fit the mixer tap’, accept the rows inside it again and price them: a £ figure in it was not confirmed");
     expect(bareAmountRefusal(parent)).toBe("Enter the price for ‘Fit the vanity unit’: the £ figure was not confirmed");
   });
   it.each(["OK, use four hundred and fifty pounds", "yes, four fifty", "Yes, use the tap price", "ok go with five hundred", "yes but cheaper"])(
@@ -101,5 +101,28 @@ describe("SQ-29 Codex review round 3", () => {
   });
   it.each(["-£600", "−£600", "£600 + £600", "£600 £600", "yes, £600 + £0", "£600/2", "£600 x 2", "+£600"])("P2-3: %s does not confirm £600", answer => {
     expect(confirmsBareAmount(answer, 60000)).toBe(false);
+  });
+});
+
+describe("SQ-29 Codex review round 4", () => {
+  const asked: ProposedRow[] = [{ scopeItemId: vanity, description: "Fit the vanity unit", unitPricePence: 60000 }, { scopeItemId: tap, description: "Fit the mixer tap", unitPricePence: 10000 }];
+  const merged = row("00000306-0000-4000-8000-000000000000", "Fit the vanity unit + Fit the mixer tap", 70000, { parentScopeItemIds: [vanity, tap] });
+  it("P1-1: re-accepting, repricing and dismissing the replaced row cannot clear the combined row", () => {
+    const vanityRow = row(vanity, "Fit the vanity unit", 45000, { disposition: "dismissed" });
+    const tapRow = row(tap, "Fit the mixer tap", 10000, { disposition: "merged" });
+    expect(unconfirmedBareRows([vanityRow, tapRow, merged], answered("no"), asked)).toEqual([merged]);
+    // The recovery the refusal names: dismiss the combined row, accept its rows again, price the vanity.
+    const recovered = [row(vanity, "Fit the vanity unit", 45000), row(tap, "Fit the mixer tap", 10000), { ...merged, disposition: "dismissed" }];
+    expect(unconfirmedBareRows(recovered, answered("no"), asked)).toEqual([]);
+    expect(unconfirmedBareRows([vanityRow, tapRow, merged], answered("yes"), asked)).toEqual([]);
+  });
+  it.each(["Is that correct?", "You sure?", "Is £600 correct?", "yes?", "£600?"])("P1-2: %s does not confirm £600", answer => {
+    expect(confirmsBareAmount(answer, 60000)).toBe(false);
+  });
+  it("P2-3: an unsure vanity captured with no price never blocks a painting explicitly priced at £600", () => {
+    const captured: ProposedRow[] = [{ scopeItemId: vanity, description: "Fit the vanity unit", unitPricePence: null }, { scopeItemId: tap, description: "Paint the hall", unitPricePence: 60000 }];
+    const lines = [row(vanity, "Fit the vanity unit", 45000), row(tap, "Paint the hall", 60000)];
+    expect(unconfirmedBareRows(lines, answered("no"), captured)).toEqual([]);
+    expect(unconfirmedBareRows([row(vanity, "Fit the vanity unit", 60000), lines[1]!], answered("no"), captured)).toEqual([row(vanity, "Fit the vanity unit", 60000)]);
   });
 });
