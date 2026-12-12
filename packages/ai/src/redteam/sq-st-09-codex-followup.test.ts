@@ -18,6 +18,14 @@ describe("SQ-ST-09 Codex follow-up", () => {
     ["P1-2: 'all three' that counts something else", "Fit six sockets across all three bedrooms for £60", [null]],
     ["P1-3: a recapped price", "Put £112 on hanging two mirrors. The wall is solid.", [null]],
     ["P2-4: a count said before the line in its sentence", "Three bedrooms, skim the ceilings for £260. Paint the hall for £100.", [null, 10000]],
+    // Codex round 3 (7642477122) P1-1 to P1-5.
+    ["round 3 P1-1: 'all three' placing the same count", "Fit three sockets across all three bedrooms for £60.", [null]],
+    ["round 3 P1-2: a count before a size in millimetres", "Fit three 600mm radiators for £120.", [null]],
+    ["round 3 P1-2: a count before a size in amps", "Fit three 13 amp sockets for £60.", [null]],
+    ["round 3 P1-3: the price said first", "I'd charge £95 to fit the two doors.", [null]],
+    ["round 3 P1-4: 'different' describing the counted work", "Fit the three different blinds for £120.", [null]],
+    ["round 3 P1-4: 'separate' describing the counted work", "Fit the three separate blinds for £120.", [null]],
+    ["round 3 P1-5: a digit count in an all-capitals note", "FIT THE 3 SOCKETS FOR £60.", [null]],
   ] as const)("%s stays open and is asked in each reader", (_name, text, prices) => {
     for (const read of readers(text)) {
       expect(read.prices, read.name).toEqual(prices);
@@ -29,6 +37,9 @@ describe("SQ-ST-09 Codex follow-up", () => {
     ["'all three' for the counted work itself", "Fit all three doors, £300.", 30000],
     ["P2-5: 'all in' said after the price", "I can fit three blinds for £120 all in.", 12000],
     ["one item with a size in words", "Fit a two-gang socket for £60.", 6000],
+    ["round 3: one item with a size in millimetres", "Fit one 600mm radiator for £120.", 12000],
+    ["round 3: the price said first for one item", "I'd charge £95 to fit the door.", 9500],
+    ["round 3: a model name in capitals", "Fix the CAT 6 patch lead for £40.", 4000],
   ] as const)("keeps the price: %s", (_name, text, pence) => {
     for (const read of readers(text)) {
       expect(read.prices, read.name).toEqual([pence]);
