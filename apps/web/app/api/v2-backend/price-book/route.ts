@@ -13,8 +13,8 @@ export const dynamic = "force-dynamic";
 // The workspace enforces V2-PAIR-1 for a linked session before anything is read.
 // `session` binds later saves to this session. `canEdit` is false for the unlinked practice firm, which has no editor:
 // the screen then hides its editing controls. The price book itself still decides every save (EDITOR_REQUIRED).
-export async function GET(request?: Request) {
-  const switched = request ? pageSessionRefusal(request, (await cookies()).get("jg_session")?.value) : null;
+export async function GET(request: Request) {
+  const switched = pageSessionRefusal(request, (await cookies()).get("jg_session")?.value);
   if (switched) return switched;
   const refused = await signedIn();
   if (refused) return refused;

@@ -29,7 +29,7 @@ it("reads a signed-in company's saved profile through the actual package reposit
  state.identityToken = "fictional-identity-session";
  state.session.mockResolvedValue({ memberships: [{ tenantId: tenant }], csrfToken: "csrf" });
  state.context.mockResolvedValue(verifiedTenantContextFromMembership({ tenantId: tenant, membershipId: actor, identityUserId: user } as AuthenticatedMembership, { kind: "real", credential: "a".repeat(64) }));
- const response = await GET();
+ const response = await GET(new Request("http://localhost/"));
  expect(response.status).toBe(200);
  expect(await response.json()).toMatchObject({ profile: { tradingName: "Fictional Oak Works" }, isPractice: false, canSave: true });
  expect(state.query).toHaveBeenCalledWith("SELECT app.bind_request($1, $2, $3)", ["real", "a".repeat(64), tenant]);
@@ -37,7 +37,7 @@ it("reads a signed-in company's saved profile through the actual package reposit
 });
 it("reads blank practice as a sample profile and refuses its save through the actual repository", async () => {
  practice = true;
- const response = await GET();
+ const response = await GET(new Request("http://localhost/"));
  expect(response.status).toBe(200);
  expect(await response.json()).toMatchObject({ profile: null, isPractice: true, canSave: false });
  expect(state.query).toHaveBeenCalledWith("SELECT app.bind_request($1, $2, $3)", ["practice", expect.any(String), tenant]);

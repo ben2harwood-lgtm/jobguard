@@ -45,8 +45,8 @@ async function signedIn() {
 
 // V2-C3C-UI, V2 only. The signed-in firm's crew records (the current revision of each).
 // Row security keeps every other firm's records out of the list.
-export async function GET(request?: Request) {
-  const switched = request ? pageSessionRefusal(request, (await cookies()).get("jg_session")?.value) : null;
+export async function GET(request: Request) {
+  const switched = pageSessionRefusal(request, (await cookies()).get("jg_session")?.value);
   if (switched) return switched;
   const refused = await signedIn();
   if (refused) return refused;

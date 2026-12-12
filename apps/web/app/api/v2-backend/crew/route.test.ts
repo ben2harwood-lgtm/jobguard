@@ -43,14 +43,14 @@ describe("V2-C3C-UI crew route", () => {
   it("is not found outside V2, and reads or writes nothing", async () => {
     for (const value of ["", "0", "true"]) {
       vi.stubEnv("JOBGUARD_LOCAL_V2", value);
-      expect((await GET()).status).toBe(404);
+      expect((await GET(new Request("http://localhost/"))).status).toBe(404);
       expect((await POST(post(command))).status).toBe(404);
     }
     expect(workspace).not.toHaveBeenCalled();
   });
 
   it("lists and records through CrewContactApplication unchanged, after the browser pairing check", async () => {
-    const read = await GET();
+    const read = await GET(new Request("http://localhost/"));
     expect(read.status).toBe(200);
     expect(read.headers.get("cache-control")).toBe("no-store");
     expect(await read.json()).toEqual({ crew: [], canEdit: false });
@@ -76,7 +76,7 @@ describe("V2-C3C-UI crew route", () => {
     for (const [error, status, code] of [[new PracticeAccessError("UNAUTHENTICATED"), 401, "UNAUTHENTICATED"],
       [new AuthError("UNAUTHENTICATED"), 401, "UNAUTHENTICATED"], [new AuthError("TENANT_FORBIDDEN"), 403, "FORBIDDEN"]] as const) {
       pair.mockRejectedValue(error);
-      for (const response of [await GET(), await POST(post(command))]) {
+      for (const response of [await GET(new Request("http://localhost/")), await POST(post(command))]) {
         expect(response.status).toBe(status);
         expect((await response.json()).code).toBe(code);
       }
@@ -86,7 +86,7 @@ describe("V2-C3C-UI crew route", () => {
 
   it("refuses no session, a foreign or missing origin, and a bad body, with nothing recorded", async () => {
     session.mockReturnValueOnce(false).mockReturnValueOnce(false);
-    expect((await GET()).status).toBe(401);
+    expect((await GET(new Request("http://localhost/"))).status).toBe(401);
     expect((await POST(post(command))).status).toBe(401);
     for (const headers of [{ origin: "https://other.invalid" }, {} as Record<string, string>]) {
       const response = await POST(post(command, headers));
