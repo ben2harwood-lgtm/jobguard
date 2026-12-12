@@ -50,43 +50,39 @@ describe("XM-7: work priced only by reference to another price", () => {
     expect(before.asks.filter(value => !value.includes("Base units"))).toEqual([]);
   });
 
-  // #1367 after-merge desktop Codex (7636401406): "same price as" and a decimal amount still let an extra become the
-  // whole price.
+  // An extra on top of another room's price never becomes a whole price: the first room keeps its price, the second
+  // room keeps its own row with no price, and the builder is asked. Rows are asserted exactly, so a lost row fails
+  // (#1402 round 2 P2).
+  // #1367 after-merge desktop Codex (7636401406): "same price as" and a decimal amount.
+  // #1402 round 1 (7641983578): "more"/"on top" with an inclusion, a bare room name, "that".
+  // #1402 round 2 (7643508519): "extra with prep included", "add on", a typed "+".
+  const hall = ["Skim the hall", 29000] as const;
   it.each([
-    ["Skim the hall for £290. Dining room same price as the hall but with coving so add £80.", "£80"],
-    ["Skim the hall for £290. Dining room like the hall but £80.50 extra.", "£80.50"],
-    ["Skim the hall for two hundred and ninety pounds. Dining room the same cost as the hall, plus eighty quid for coving.", "eighty quid"],
-  ])("after merge: %s leaves the extra open", async (text, extra) => {
-    const proposal = await extractCaptureFixture("xm7-source", text, "xm7-after");
-    expect(proposal.lines.map(line => line.unitPricePence.value)).not.toContain(extra === "£80.50" ? 8050 : 8000);
+    ["Skim the hall for £290. Dining room same price as the hall but with coving so add £80.", "£80", [hall, ["Dining room same price as the hall but with coving so add", null]]],
+    ["Skim the hall for £290. Dining room like the hall but £80.50 extra.", "£80.50", [hall, ["Dining room like the hall but", null]]],
+    ["Skim the hall for two hundred and ninety pounds. Dining room the same cost as the hall, plus eighty quid for coving.", "eighty quid", [hall, ["Dining room the same cost as the hall, plus", null]]],
+    ["Skim the hall for £290. Dining room like the hall but £80 more with prep included.", "£80", [hall, ["Dining room like the hall but", null]]],
+    ["Skim the hall for £290. Dining room like the hall but £80 on top, prep included.", "£80", [hall, ["Dining room like the hall but", null]]],
+    ["Skim bedroom one for £290. Bedroom two same price as bedroom one plus £80.", "£80", [["Skim bedroom one", 29000], ["Bedroom two same price as bedroom one plus", null]]],
+    ["Skim the hall for £290. Dining room same price as that plus £80.", "£80", [hall, ["Dining room same price as that plus", null]]],
+    ["Skim the hall for £290. Dining room like the hall but £80 extra with prep included.", "£80", [hall, ["Dining room like the hall but", null]]],
+    ["Skim the hall for £290. Dining room like the hall but £80.50 extra with prep included.", "£80.50", [hall, ["Dining room like the hall but", null]]],
+    ["Skim the hall for £290. Dining room same price as the hall but add on £80.", "£80", [hall, ["Dining room same price as the hall but add on", null]]],
+    ["Skim the hall for £290. Dining room same price as the hall + £80.", "£80", [hall, ["Dining room same price as the hall +", null]]],
+    ["Skim the hall for £290. Dining room same price as the hall + £80.50.", "£80.50", [hall, ["Dining room same price as the hall +", null]]],
+  ] as const)("extra on top: %s", async (text, extra, rows) => {
+    const proposal = await extractCaptureFixture("xm7-source", text, "xm7-extra");
+    expect(proposal.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual(rows);
     expect(proposal.questions.some(item => item.question.value.includes(`Is “${extra}” extra on top of the other price`))).toBe(true);
   });
 
-  it("after merge: included work is not an extra, so its price stays", async () => {
-    const proposal = await extractCaptureFixture("xm7-source", "Paint the lounge like the hall for £300, extra coat included.", "xm7-after");
-    expect(proposal.lines.map(line => line.unitPricePence.value)).toContain(30000);
-    expect(proposal.questions.some(item => item.question.value.includes("extra on top of the other price"))).toBe(false);
-  });
-
-  // #1402 desktop Codex (7641983578): "£80 more with prep included" is still an extra; "same price as bedroom one plus
-  // £80" and "same price as that plus £80" compare prices; a long inclusion after a whole price keeps that price.
+  // Included work named straight after "extra" is part of a whole price, so that price stays and nothing is asked.
   it.each([
-    "Skim the hall for £290. Dining room like the hall but £80 more with prep included.",
-    "Skim the hall for £290. Dining room like the hall but £80 on top, prep included.",
-    "Skim bedroom one for £290. Bedroom two same price as bedroom one plus £80.",
-    "Skim the hall for £290. Dining room same price as that plus £80.",
-  ])("round 1: %s keeps the first price and leaves the extra open", async text => {
-    const proposal = await extractCaptureFixture("xm7-source", text, "xm7-r1");
-    const prices = proposal.lines.map(line => line.unitPricePence.value);
-    expect(prices).toContain(29000);
-    expect(prices).not.toContain(8000);
-    expect(prices).not.toContain(37000);
-    expect(proposal.questions.some(item => item.question.value.includes("Is “£80” extra on top of the other price"))).toBe(true);
-  });
-
-  it("round 1: a long inclusion after the whole price keeps that price", async () => {
-    const proposal = await extractCaptureFixture("xm7-source", "Paint the lounge like the hall for £300, extra coat of paint included.", "xm7-r1");
-    expect(proposal.lines.map(line => line.unitPricePence.value)).toContain(30000);
+    "Paint the lounge like the hall for £300, extra coat included.",
+    "Paint the lounge like the hall for £300, extra coat of paint included.",
+  ])("whole price with included work: %s", async text => {
+    const proposal = await extractCaptureFixture("xm7-source", text, "xm7-included");
+    expect(proposal.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([["Paint the lounge like the hall", 30000]]);
     expect(proposal.questions.some(item => item.question.value.includes("extra on top of the other price"))).toBe(false);
   });
 

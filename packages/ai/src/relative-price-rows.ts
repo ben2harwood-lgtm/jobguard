@@ -69,10 +69,13 @@ const names = (said: string) => said.toLowerCase().split(/[^\p{L}'’]+/u).filte
 // after-merge review).
 // "same price as bedroom one" and "same price as that" name the other price without "the" (#1402 review).
 const likeOther = new RegExp(String.raw`\b(?:like|same\s+(?:(?:labour|labor)\s+)?(?:(?:price|cost|rate|money|charge|amount)\s+)?as)\s+(?:the\s+\p{L}+|that\b|this\b|${roomPart}(?!\p{L}))`, "iu");
-const addBefore = /\b(?:add|adds|adding|plus|extra|another)\s+(?:an?\s+)?(?:extra\s+)?$/iu;
+// "add on £80" and a typed "+ £80" add to the other price too (#1402 round 2).
+const addBefore = /(?:\b(?:add|adds|adding|plus|extra|another)(?:\s+on)?\s+(?:an?\s+)?(?:extra\s+)?|\+\s*)$/iu;
 // "£80 extra" is an extra; "£300, extra coat included" is a whole price that includes more work. "More" and "on top"
-// always compare with the other price, so "£80 more with prep included" stays an extra (#1402 review).
-const addAfter = /^[\s,]*(?:more\b|on\s+top\b|extra\b(?![^,.;!?\n]*\b(?:included|inclusive|thrown\s+in|free|no\s+charge)\b))/iu;
+// always compare with the other price, so "£80 more with prep included" stays an extra (#1402 review). The inclusion
+// only counts when "extra" names the included work itself ("extra coat (of paint) included"): "£80 extra with prep
+// included" is still £80 on top (#1402 round 2).
+const addAfter = /^[\s,]*(?:more\b|on\s+top\b|extra\b(?!\s+(?:(?!(?:with|and|but|plus|for|on|including)\b)\p{L}+\s+){1,4}(?:included|inclusive|thrown\s+in|free|(?:at\s+)?no\s+charge)\b))/iu;
 const priceSpanOf = (line: Line) => line.unitPricePence.provenance.kind === "extracted" ? line.unitPricePence.provenance.span as Span : null;
 // A sentence end, but not the point inside "£80.50".
 const stopAt = (text: string, i: number) => /[.;!?\n]/u.test(text[i]!) && !(text[i] === "." && /\d/u.test(text[i - 1] ?? "") && /\d/u.test(text[i + 1] ?? ""));
