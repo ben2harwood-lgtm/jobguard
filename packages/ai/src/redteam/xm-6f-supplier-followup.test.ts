@@ -92,11 +92,17 @@ describe("XM-6 follow-up: supplier and uncharged amounts", () => {
     ["Fit the basin for £90. Fit the Wickes tap at £60, that's the cost to me.", 9000],
     ["Fit the basin for £90. Fit the Wickes tap at £60, that's what I pay for it.", 9000],
     ["Paint the walls for £200. Caulk is £8 but I won't charge you for a tube of it.", 20000],
+    // #1398 desktop round 6 P1-1 to P1-3: a waiver naming the priced item's own words, a ", supply …" that starts no job, and
+    // a waiver said on the next line.
+    ["Paint the walls for £200. Skirting is £80 but I won't charge you for the skirting.", 20000],
+    ["Paint the walls for £200. Skip hire is £250 but I won't charge you for the skip hire.", 20000],
+    ["Fit the basin for £90. Fit the Wickes tap at £60, supply cost to me.", 9000],
+    ["Paint the walls for £200\nCaulk is £8\nI won't charge for it", 20000],
   ] as const)("only the other job's price is kept: %s", (text, kept) => {
     for (const read of [capture(text), reader(text)]) {
       expect(read.prices.filter(price => price !== null)).toEqual([kept]);
       // Reader B already opens the caulk on v2/main with its own "Confirm price" question quoting the words.
-      expect(read.questions.some(question => supplierAsk.test(question) || question.includes("Caulk is £8"))).toBe(true);
+      expect(read.questions.some(question => supplierAsk.test(question) || /(?:Caulk|Skirting|Skip hire) is £/u.test(question))).toBe(true);
     }
   });
 

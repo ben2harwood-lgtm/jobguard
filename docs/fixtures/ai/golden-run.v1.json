@@ -14,7 +14,7 @@
     "packages/ai/src/conversation-open-work.ts": "a68419bdb97362d36276c0ca290008dfd84dae4b7ebf63126e11c676a0e1e21f",
     "packages/ai/src/field-price-recap.ts": "451b8a8a06feeeb0526f897e3b8356334c6334c34f90b755ab34f85ab14b5f2a",
     "packages/ai/src/rate-basis-holds.ts": "9b75a01f5ef14a5a44bdcddf5045060e2518104eaef9609b48fa94eb922bad90",
-    "packages/ai/src/supplier-price-holds.ts": "052457024cdcaf6476e3e4c10d5b0e6e08db9f4ac58cc3d8971ed4de8e8c1cc2",
+    "packages/ai/src/supplier-price-holds.ts": "a3583b2e8c4962cf9041f86355ccdeb948934db1745de1cbc1c7046cda33f23c",
     "packages/ai/src/held-prices.ts": "69227eba0de50e27665c8211cb802dce62fa09983e8d6a4a1c105ac57fc2bf2f",
     "packages/ai/src/relative-price-rows.ts": "a7d26a8eb153410a4706d2f65e848f937fb32fe450406cf39fb8dbefc5be437e",
     "packages/ai/src/option-price-holds.ts": "6550daae522789feb499a7f5aeafcf2e64a53733f1836165922c2c3712531e69",
