@@ -18,24 +18,22 @@ const notCharged = /\b(?:not\s+charg(?:ing|ed)|won['’]?t\s+(?:be\s+)?charg(?:e
 // #1398 desktop review P2-4: "I won't charge for delivery" waives something else, so the amount before it stays the price.
 // #1398 desktop round 2 P1-1: unless the thing named is the priced item itself ("Caulk is £8 but I won't charge for the
 // caulk"); P2-5: "I won't charge you for delivery" names delivery too.
-const namesOther = (rest: string, match: RegExpExecArray, said = "") => {
-  // #1398 desktop round 3 P1-1: "for any of it" names nothing else; only a real thing after the determiner does.
-  const target = /^\s+(?:(?:you|them|her|him|the\s+customer)\s+)?for\s+(?!(?:it|them|those|that|these|this)\b)(?:(?:the|a|an|any|your|their|all|some|none)\s+)?(?!(?:of|it|them|those|that|these|this|any|all|some|none|the|a|an|your|their)\b)([\p{L}-]+(?:\s+(?:of\s+(?:the\s+)?)?[\p{L}-]+){0,2})/iu.exec(rest.slice(match.index + match[0].length));
-  // #1398 desktop round 4 P1-2: the whole target phrase ("the tube of caulk") names the priced item if any of its words do.
-  return !!target && !target[1]!.split(/\s+/u).filter(word => word.length > 2 && !/^(?:of|the|and|for|this|that|job|one|you|now)$/iu.test(word))
-    .some(word => new RegExp(`(?<![\\p{L}])${word.replace(/s$/u, "")}`, "iu").test(said));
-};
+// #1398 desktop round 5 (conservative, after four rounds of new phrasings): a waiver names something else only when it
+// names a known separate charge ("delivery", "the call-out", "travel", "VAT" …). Any other words ("the tube of caulk",
+// "a tube of it") are taken as the priced item; other work said as "-ing" ("bleeding the radiators") is something else too, so the price is held and asked about.
+const otherCharge = /^\s+(?:(?:you|them|her|him|the\s+customer)\s+)?for\s+(?:(?:the|a|an|any|my|your|their)\s+)?(?:deliver(?:y|ies|ing)|call[\s-]?outs?|travel(?:l?ing)?|parking|congestion|mileage|petrol|fuel|disposal|skips?|tip(?:ping)?|removal|waste|labour|vat|fitting|installation|visits?|surveys?|quotes?|first\s+hour|time|\p{L}{3,}ing)\b/iu;
+const namesOther = (rest: string, match: RegExpExecArray) => otherCharge.test(rest.slice(match.index + match[0].length));
 // After the amount, the "not charged" words must belong to it: "£9 are what she's buying herself" does, but in run-on
 // speech "£1,200 the laminate theyre getting themselves" names a new thing first, so the £1,200 is still the work's price.
-const notChargedNext = (rest: string, said = "") => {
+const notChargedNext = (rest: string) => {
   const match = notCharged.exec(rest);
-  return !!match && match.index <= 20 && !namesOther(rest, match, said) && !/\b(?:the|a|an|this|that|those|these|his|her|their|my|your)\b/iu.test(rest.slice(0, match.index));
+  return !!match && match.index <= 20 && !namesOther(rest, match) && !/\b(?:the|a|an|this|that|those|these|his|her|their|my|your)\b/iu.test(rest.slice(0, match.index));
 };
 // #1354 desktop review P1: "Caulk is £8, I won't charge for it" refers back across the comma. Only filler may sit between
 // ("£350 labour, they're buying it themselves" names the labour, so that £350 stays the work's price).
-const notChargedAfterComma = (rest: string, said = "") => {
+const notChargedAfterComma = (rest: string) => {
   const match = notCharged.exec(rest.slice(0, 80));
-  return !!match && !namesOther(rest, match, said) && /^[\s,;:-]*(?:(?:pounds?|quid|and|but|so|though|mind|mind\s+you|oh|mate|i|i['’]?m|i\s+am|we['’]?re|we\s+are|we)[\s,;:-]+)*$/iu.test(rest.slice(0, match.index));
+  return !!match && !namesOther(rest, match) && /^[\s,;:-]*(?:(?:pounds?|quid|and|but|so|though|mind|mind\s+you|oh|mate|i|i['’]?m|i\s+am|we['’]?re|we\s+are|we)[\s,;:-]+)*$/iu.test(rest.slice(0, match.index));
 };
 // #1354 desktop review P2: "Fitting the Screwfix tap is £60" prices the fitting, not the supplier's tap.
 // #1398 desktop review P1-1: only when the amount prices the fitting; "Fit the Screwfix tap which costs £60" still says what
@@ -43,7 +41,7 @@ const notChargedAfterComma = (rest: string, said = "") => {
 // #1398 desktop round 2 P1-2: the builder's own cost too ("at a cost to me of £60", "costing me £60"); such an item cost
 // is a supplier's price in its own right.
 const itemCost = /\b(?:which|that|it)(?:['’]s|\s+(?:costs?|is|are|was|were|comes?\s+(?:in\s+)?at|sells?\s+(?:for|at)))\b|\b(?:costing|priced\s+at|going\s+for|retails?)\b|\bat\s+a\s+cost\b|\bcost(?:s|ing)?\s+(?:me|us)\b/iu;
-const costAfter = /^\s*(?:pounds?|quid)?[\s,;:-]*(?:(?:that['’]?s|that\s+is|which\s+is|it['’]?s|it\s+is)\s+)?(?:what\s+(?:it|they|that|those)\s+(?:costs?|cost)\s+(?:me|us)|(?:my|our)\s+cost\b|(?:the\s+)?cost\s+price|(?:the\s+)?trade\s+price|costing\s+(?:me|us)|cost\s+to\s+(?:me|us))/iu;
+const restPlain = /^\s*(?:pounds?|quid)?(?:[\s,]*(?:labour|fitted|to\s+fit|for\s+fitting|fitting|only|all\s+in|inc(?:l|luding)?\.?\s+vat|plus\s+vat|\+\s*vat|(?:the\s+)?lot))*\s*(?:$|[.!?\n]|[,;]\s*(?:(?:and|then|also)\s+)?(?:fit|fitting|lay|hang|install|paint|supply|tile|plaster|fix|replace|put|build|strip|remove)\b|\s+and\s+(?:fit|lay|hang|install|paint|supply|tile|plaster|fix|replace|put|build|strip|remove)\b)/iu;
 const fittingLead = /\b(?:fit|fitting|install|installing|plumb(?:ing)?\s+in|hang|hanging|lay|laying|labour\s+(?:for|on))\s+(?:the\s+|a\s+|an\s+|your\s+|their\s+|her\s+|his\s+)?$/iu;
 
 // A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
@@ -81,15 +79,17 @@ export function supplierPriceHolds(text: string, readAmounts: (value: string) =>
     const afterSupplier = supplierAt >= 0 ? clause.slice(supplierAt).replace(new RegExp(`^${supplier}`, "iu"), "") : "";
     // #1398 desktop round 4 P1-1: "that's what Wickes charge me" after the amount names the supplier's charge too.
     const restSentence = text.slice(end, sentenceEnd);
-    const itemCosted = supplierAt >= 0 && (itemCost.test(clause.slice(supplierAt)) || costAfter.test(rest.slice(0, 60))
-      || new RegExp(`\\b${supplier}\\b`, "iu").test(restSentence.slice(0, 80)) || /\b(?:costs?|charges?|charged|quoted?|wants?)\s+(?:me|us)\b/iu.test(restSentence.slice(0, 80))
+    const itemCosted = supplierAt >= 0 && (itemCost.test(clause.slice(supplierAt))
       || new RegExp(`\\b${supplier}\\b`, "iu").test(afterSupplier) && supplierPrice.test(afterSupplier));
-    const fitting = supplierAt >= 0 && fittingLead.test(clause.slice(0, supplierAt)) && !itemCosted;
+    // #1398 desktop round 5 (conservative): fitting a supplier's item keeps its price only when nothing but fitting words, or
+    // the next job, follows the amount in its sentence ("Fit the Wickes tap for £90, fit the basin …"). Anything else
+    // ("that's the cost to me", "that's what I pay for it") holds the price and asks.
+    const fitting = supplierAt >= 0 && fittingLead.test(clause.slice(0, supplierAt)) && !itemCosted && restPlain.test(restSentence);
     // #1398 desktop review P2-3: the words after the amount end at the sentence (or line) and the next amount.
     if (!fitting && (supplierPrice.test(clause) || itemCosted) || supplierAfter.test(rest.slice(0, 80))) {
       holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,
         question: fitQuestion(said, `”. ${money} sounds like a supplier's price, not your price for the work. Confirm the price before quoting.`) });
-    } else if (notCharged.test(clause.slice(-60)) || notChargedNext(rest.split(/[,;]/u)[0]!.slice(0, 80), before) || notChargedAfterComma(rest, before)) {
+    } else if (notCharged.test(clause.slice(-60)) || notChargedNext(rest.split(/[,;]/u)[0]!.slice(0, 80)) || notChargedAfterComma(rest)) {
       holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,
         question: fitQuestion(said, `”. ${money} sounds like material you aren't charging for or the customer is buying. Confirm whether it belongs in the quote.`) });
     }

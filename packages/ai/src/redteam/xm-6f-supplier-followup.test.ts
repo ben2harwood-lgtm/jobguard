@@ -87,12 +87,23 @@ describe("XM-6 follow-up: supplier and uncharged amounts", () => {
     ["Fit the basin for £90. Fit the Wickes tap at £60, that's what Wickes charge me.", 9000],
     ["Paint the walls for £200. Caulk is £8 but I won't charge you for the tube of caulk.", 20000],
     ["Paint the walls for £200. Caulk is £8, I'm not charging you for it.", 20000],
+    // #1398 desktop round 5 P1-1 and P1-2 (conservative: only fitting words or the next job may follow a fitted supplier
+    // item's price, and a waiver names something else only when it names a known separate charge).
+    ["Fit the basin for £90. Fit the Wickes tap at £60, that's the cost to me.", 9000],
+    ["Fit the basin for £90. Fit the Wickes tap at £60, that's what I pay for it.", 9000],
+    ["Paint the walls for £200. Caulk is £8 but I won't charge you for a tube of it.", 20000],
   ] as const)("only the other job's price is kept: %s", (text, kept) => {
     for (const read of [capture(text), reader(text)]) {
       expect(read.prices.filter(price => price !== null)).toEqual([kept]);
       // Reader B already opens the caulk on v2/main with its own "Confirm price" question quoting the words.
       expect(read.questions.some(question => supplierAsk.test(question) || question.includes("Caulk is £8"))).toBe(true);
     }
+  });
+
+  // #1398 desktop round 5 P2-3: fitting one supplier's item then another's keeps both fitting prices.
+  it("two fitted supplier items keep their own prices", () => {
+    const text = "Fit the Wickes tap for £90, fit the Screwfix basin for £120.";
+    for (const read of [capture(text), reader(text)]) expect(read.prices).toEqual([9000, 12000]);
   });
 
   // #1398 desktop review P2-7: the builder's own total is kept whichever order the supplier's figure is said in.
