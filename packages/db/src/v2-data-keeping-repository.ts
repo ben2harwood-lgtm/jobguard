@@ -22,6 +22,11 @@ export type DataKeepingErrorCode = "KEEPING_INVALID_COMMAND" | "KEEPING_EDITOR_R
   "KEEPING_JOB_NOT_ENDED" | "KEEPING_PERIOD_NOT_OVER" | "KEEPING_NOTHING_TO_ERASE" | "KEEPING_SOURCE_SHARED" |
   "KEEPING_DEED_LOCKED";
 
+/** A job's saved-words sources, for the query's $1 tenant and $2 job: its quote proposals' sources and (Q144, 2247) the
+ * words said for its extras. source_version is null for an extra's source, which has only one version. */
+const JOB_SOURCES = `SELECT p.tenant_id, p.source_id, p.source_version FROM app.job_record_proposal p WHERE (p.tenant_id, p.job_id) = ($1, $2)
+  UNION SELECT c.tenant_id, c.source_id, NULL::integer FROM app.v2_variation_capture c WHERE (c.tenant_id, c.job_id) = ($1, $2)`;
+
 export class DataKeepingError extends Error {
   constructor(readonly code: DataKeepingErrorCode) { super(code); }
 }
@@ -124,8 +129,8 @@ export class DataKeepingRepository {
         return { action: command.action, commandId: command.commandId, contractForm: command.contractForm, recordedAt: saved!.recordedAt };
       }
       const { rows: sources } = await $client.query<{ sourceId: string }>(`
-        SELECT DISTINCT p.source_id AS "sourceId" FROM app.job_record_proposal p
-        WHERE (p.tenant_id, p.job_id) = ($1, $2) AND NOT EXISTS (SELECT FROM app.v2_saved_words_erasure e
+        SELECT DISTINCT p.source_id AS "sourceId" FROM (${JOB_SOURCES}) p
+        WHERE NOT EXISTS (SELECT FROM app.v2_saved_words_erasure e
           WHERE (e.tenant_id, e.source_id) = (p.tenant_id, p.source_id))
         ORDER BY 1
       `, [context.tenantId, jobId]);
@@ -156,10 +161,10 @@ export class DataKeepingRepository {
       const { rows: words } = await $client.query<JobDataExport["savedWords"][number]>(`
         SELECT DISTINCT ON (s.id) s.id AS "sourceId", s.kind, s.created_at AS "createdAt", s.sha256,
           CASE WHEN e.source_id IS NULL THEN s.content_text END AS text, e.erased_at AS "erasedAt"
-        FROM app.job_record_proposal p
-        JOIN app.capture_source s ON (s.tenant_id, s.id, s.source_version) = (p.tenant_id, p.source_id, p.source_version)
+        FROM (${JOB_SOURCES}) p
+        JOIN app.capture_source s ON (s.tenant_id, s.id) = (p.tenant_id, p.source_id)
+          AND (p.source_version IS NULL OR s.source_version = p.source_version)
         LEFT JOIN app.v2_saved_words_erasure e ON (e.tenant_id, e.source_id) = (s.tenant_id, s.id)
-        WHERE (p.tenant_id, p.job_id) = ($1, $2)
         ORDER BY s.id
       `, [context.tenantId, jobId]);
       // Every table with a tenant and a job column that runtime may read, so a table added later is exported too.
@@ -208,7 +213,7 @@ export class DataKeepingRepository {
       SELECT t.contract_form AS form, t.answered,
         ((t.ended_at AT TIME ZONE 'Europe/London')::date)::text AS "endedOn",
         ((clock_timestamp() AT TIME ZONE 'Europe/London')::date)::text AS today,
-        (SELECT count(DISTINCT p.source_id)::int FROM app.job_record_proposal p WHERE (p.tenant_id, p.job_id) = ($1, $2)) AS sources,
+        (SELECT count(DISTINCT p.source_id)::int FROM (${JOB_SOURCES}) p) AS sources,
         (SELECT count(*)::int FROM app.v2_saved_words_erasure e WHERE (e.tenant_id, e.job_id) = ($1, $2)) AS erased,
         (SELECT max(e.erased_at) FROM app.v2_saved_words_erasure e WHERE (e.tenant_id, e.job_id) = ($1, $2)) AS "erasedAt"
       FROM app.v2_job_keeping_terms($1, $2) t
