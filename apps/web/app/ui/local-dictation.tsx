@@ -83,7 +83,7 @@ export const MISSED_WORDS = "(missed a few words)";
 const spoken = (words:(string|null)[])=>words.map(word=>word===null?MISSED_WORDS:word.trim()).filter(Boolean).join(" ");
 const clock = (seconds:number)=>`${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,"0")}`;
 export const HOSTED_UNAVAILABLE_MESSAGE = (startLabel:string)=>`The speech service can't take another recording right now, so voice now works on this device instead. Press ${startLabel} to start, or type below.`;
-export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel="Talk through a quote",designed=false,hostedSpeech=false}:{onUse:(text:string,raw:string,method?:DictationMethod,unsure?:UnsureSpan[])=>void;submitLabel:string;applyDisabled?:boolean;startLabel?:string;designed?:boolean;hostedSpeech?:boolean}){
+export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel="Talk through a quote",designed=false,hostedSpeech=false,onPending}:{onUse:(text:string,raw:string,method?:DictationMethod,unsure?:UnsureSpan[])=>void;submitLabel:string;applyDisabled?:boolean;startLabel?:string;designed?:boolean;hostedSpeech?:boolean;/** Q144: told whether words are being heard or wait unused, so a form can hold its own save until they are used or dropped. */onPending?:(pending:boolean)=>void}){
   const[adapter,setAdapter]=useState<LocalSpeechAdapter|null>(null),[availability,setAvailability]=useState<LocalAvailability|"checking">("installed"),[listening,setListening]=useState(false),[loading,setLoading]=useState(false),[interim,setInterim]=useState(""),[finalText,setFinalText]=useState(""),[message,setMessage]=useState("");
   const session=useRef<LocalSpeechSession|null>(null), seen=useRef(new Set<string>()),raw=useRef<string[]>([]),book=useRef(new SpanBook());
   const recordingSnapshot=useRef({text:"",rawLength:0,hosted:false});
@@ -124,6 +124,9 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
     }
     return()=>{active.current=false;stopTicker();session.current?.cancel();cancelLocalSpeech(engine.current);session.current=null;hosted.current?.cancel();hosted.current=null;request.current?.abort()};
   },[]);
+  const[usedText,setUsedText]=useState("");
+  const pendingWords=listening||loading||transcribing||!!pendingClip||(finalText.trim()!==""&&finalText!==usedText);
+  useEffect(()=>{onPending?.(pendingWords);},[pendingWords,onPending]);
   const failed=(code:DictationFailure)=>setMessage(dictationMessage(code,startLabel));
   // One press: ask for the microphone, load the on-device model if needed, then listen.
   async function tapHosted(){
@@ -276,7 +279,7 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
       <button type="button" className={buttonClass} onClick={cancel}>Cancel dictation</button></>}
     {liveWords&&<div data-testid="words-so-far" aria-live="polite"><strong>Words so far</strong><p>{liveWords}</p></div>}
     {interim&&<p className="dictation-interim" data-testid="interim-transcript"><span>Provisional: </span>{interim}</p>}
-    {finalText&&<><label htmlFor="dictation-final">Words to review</label><textarea id="dictation-final" disabled={applyDisabled} value={finalText} onChange={e=>{if(applyDisabled)return;const next=e.target.value;book.current.set(next,editSpans(finalText,next,book.current.get(finalText)));setFinalText(next)}}/><button type="button" className={buttonClass} disabled={applyDisabled||recordingHosted||transcribing||!!pendingClip} onClick={()=>{if(applyDisabled||recordingHosted||transcribing||pendingClip)return;cancelHosted();session.current?.cancel();cancelLocalSpeech(engine.current);setListening(false);if(hostedUsed.current){const unsure=book.current.get(finalText);if(unsure.length)onUse(finalText,raw.current.join(" "),"hosted",unsure);else onUse(finalText,raw.current.join(" "),"hosted")}else onUse(finalText,raw.current.join(" "))}}>Use these words</button></>}
+    {finalText&&<><label htmlFor="dictation-final">Words to review</label><textarea id="dictation-final" disabled={applyDisabled} value={finalText} onChange={e=>{if(applyDisabled)return;const next=e.target.value;book.current.set(next,editSpans(finalText,next,book.current.get(finalText)));setFinalText(next)}}/><button type="button" className={buttonClass} disabled={applyDisabled||recordingHosted||transcribing||!!pendingClip} onClick={()=>{if(applyDisabled||recordingHosted||transcribing||pendingClip)return;setUsedText(finalText);cancelHosted();session.current?.cancel();cancelLocalSpeech(engine.current);setListening(false);if(hostedUsed.current){const unsure=book.current.get(finalText);if(unsure.length)onUse(finalText,raw.current.join(" "),"hosted",unsure);else onUse(finalText,raw.current.join(" "),"hosted")}else onUse(finalText,raw.current.join(" "))}}>Use these words</button></>}
     {message&&<p role="status">{message}{failureCode&&<> <small data-testid="speech-code">Code: {failureCode}</small></>}</p>}
     {retry&&<><button type="button" className={buttonClass} onClick={retryTake}>Try again</button><button type="button" className={buttonClass} onClick={useDeviceInstead}>Use on-device voice instead</button></>}
   </section>;

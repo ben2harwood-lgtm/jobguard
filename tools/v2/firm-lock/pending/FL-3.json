@@ -16,7 +16,6 @@
     "app.commercial_integrity_activity_fact",
     "app.commercial_integrity_value_fact",
     "app.contractor_party_binding",
-    "app.contractor_receipt_line_allocation",
     "app.counterparty_check",
     "app.discrepancy_finding_revision",
     "app.discrepancy_review_outcome",
