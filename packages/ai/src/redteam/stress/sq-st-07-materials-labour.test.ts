@@ -60,6 +60,8 @@ describe("SQ-ST-07 part price rules", () => {
     // exactly one row, every row holding a part is open, and the builder is asked.
     const got = await savedQuote(text);
     expect(got.lines.filter(line => line.total === pence)).toHaveLength(1);
+    // #1401 desktop review round 6 P3-5: the kept price sits on the other job's own row, never on a part row.
+    expect(got.lines.find(line => line.total === pence)!.description).not.toMatch(/labour|materials/u);
     const parts = got.lines.filter(line => /labour|materials/u.test(line.description));
     expect(parts.length).toBeGreaterThan(0);
     for (const line of parts) expect(line.total, line.description).toBeNull();

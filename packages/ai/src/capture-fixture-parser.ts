@@ -2316,6 +2316,16 @@ const partsTogether = /\b(?:labou?r|materials?|parts)\s*(?:and|&|n['’]?)\s*(?:
 // #1401 desktop review round 5 P1-1: conservative. Any add-on word anywhere in the window ("…, plus materials on top",
 // "cost extra") means the parts are not one inclusive price, so the builder is asked.
 const addOnSaid = /\b(?:plus|extra|on\s+top|separate(?:ly)?|additional|excluded|not\s+included|as\s+well|to\s+come|tbc|after(?:wards)?|later|on\s+top)\b/iu;
+// #1401 desktop review round 6 P1-1: conservative. The inclusive wording counts only when it is tied straight to this
+// line's own price ("£300 for labour and materials", "twenty five quid parts and labour", "labour and materials £300") and nothing but closing words follow it;
+// "I still need to price parts and materials" or "…, add fifteen for hinges" keeps the builder asked.
+const inclusiveTail = /^[\s,.;:!?]*(?:(?:all\s+in|(?:are\s+|is\s+)?included|inclusive|together|both|for\s+the\s+(?:lot|job))\b[\s,.;:!?]*)?$/iu;
+const tiedToPrice = (window: string, own: { start: number; end: number }) => [...window.matchAll(partsTogether)].some(match => {
+  const end = match.index + match[0].length;
+  return (/^\s*(?:pounds?|quid)?\s*(?:(?:for|covers?|covering|including|incl?\.?)\s+(?:the\s+|all\s+the\s+|both\s+)?)?$/iu.test(window.slice(own.end, Math.max(own.end, match.index))) && match.index >= own.end
+    || end <= own.start && /^\s*(?:(?:is|are|comes?\s+to|together|all\s+in)\s*)*[,:\u2013\u2014-]?\s*$/iu.test(window.slice(end, own.start)))
+    && inclusiveTail.test(window.slice(Math.max(end, own.end)));
+});
 function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, lines: L[],
   extracted: (start: number, length: number) => L["unitPricePence"]["provenance"], defaulted: (note: string) => L["unitPricePence"]["provenance"],
   ask: (question: string) => void): L[] {
@@ -2408,7 +2418,7 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
     const namedParts = new Set(partMatches.map(match => match.index)).size;
     // "plus a few quid for clips", "materials I'll price when I've measured": a part said without a figure counts too.
     const unpriced = /\b(?:a\s+few\s+(?:quid|pounds|bob)|a\s+bit\s+(?:extra|more|on\s+top))\b/iu.test(window)
-      || new Set([...(addOnSaid.test(window) ? window : window.replace(partsTogether, " ")).matchAll(/\b(labou?r|materials?|parts)\b/giu)].map(match => match[1]!.toLowerCase().replace(/s$|ou/gu, m => m === "ou" ? "o" : ""))).size > 1;
+      || new Set([...(addOnSaid.test(window) || !tiedToPrice(window, own) ? window : window.replace(partsTogether, " ")).matchAll(/\b(labou?r|materials?|parts)\b/giu)].map(match => match[1]!.toLowerCase().replace(/s$|ou/gu, m => m === "ou" ? "o" : ""))).size > 1;
     if (figures.length < 2 && namedParts < 2 && !unpriced && !corrected) return;
     // Desktop review #1314 round 7, narrowed: a whole said after the parts ("so £160") is never promoted onto this line,
     // because which work it covers cannot be told from the words ("for the kitchen and hall", "for both rooms"). The line

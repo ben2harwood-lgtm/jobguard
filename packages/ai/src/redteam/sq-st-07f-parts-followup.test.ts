@@ -100,8 +100,6 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
     ["Supply and fit the door £300.", 30000],
     // #1401 desktop review P2-7, P2-8: a house number is not a figure; fitting other named work is a job of its own.
     ["Paint walls for Mr Example at 9 Notreal Road, £200 for labour and materials.", 20000],
-    ["Supply the tiles for £300 and fit those doors for £200.", 20000],
-    ["Supply the tiles for £300 and fit those doors for £200.", 30000],
   ] as const)("keeps an honest price: %s", async (text, pence) => {
     expect((await read(text)).rows.filter(([, total]) => total === pence)).toHaveLength(1);
   });
@@ -126,6 +124,9 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
     "Fit the door, £300 for parts and labour, plus materials on top.",
     "Fit the door, 40 towards hinges plus £200 labour only.",
     "Fit 3 doors for £200 labour only.",
+    // #1401 desktop review round 6 P1-1 (conservative: inclusive wording counts only when tied straight to the price).
+    "Fit the door, labour £300, I still need to price parts and materials.",
+    "Fit the door, £300 for parts and labour, add fifteen for hinges.",
   ])("a part still to price keeps the door open: %s", async text => {
     const got = await read(text);
     expect(got.rows).toHaveLength(1);
@@ -134,6 +135,11 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
     expect(got.questions).toMatch(asked);
   });
   // #1401 desktop review round 4 P2-4 and P2-5: separate counted work keeps both prices; a duration is not a price.
+  // #1401 desktop review round 6 P3-5: each price is pinned to its own row.
+  it("fitting those doors keeps each price on its own row", async () => {
+    const got = await read("Supply the tiles for £300 and fit those doors for £200.");
+    expect(got.rows.map(([description, total]) => [/tiles/u.test(description) ? "tiles" : /doors/u.test(description) ? "doors" : description, total])).toEqual([["tiles", 30000], ["doors", 20000]]);
+  });
   it("fitting 3 other doors is not the tiles' other half", async () => {
     const got = await read("Supply the tiles for £300 and fit those 3 doors for £200.");
     expect(got.rows.map(([, total]) => total)).toEqual([30000, 20000]);
