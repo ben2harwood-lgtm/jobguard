@@ -44,12 +44,15 @@ describe("a detached comparison that repeats confirmed work", () => {
   it.each(references)("reads a current price before an unpunctuated change of subject: %s", async ref => {
     const text = current.slice(0, -1) + " " + ref.slice(0, -1).toLowerCase();
     const draft = await capture(text), job = readSpokenJob(id, text);
+    // XM-3 round 5 narrowing: with no full stop, "we charged" shares the price's sentence, so the price is asked, never kept.
+    const pastWord = /we charged/iu.test(text);
     for (const rows of [draft.lines, job.lines]) {
       expect(rows.map(row => row.description.value)).toEqual(["Fit the loft hatch"]);
-      expect(rows[0]!.unitPricePence.value).toBe(12500);
+      expect(rows[0]!.unitPricePence.value).toBe(pastWord ? null : 12500);
       const proof = rows[0]!.unitPricePence.provenance;
-      expect(proof.kind === "extracted" && proof.span.start).toBe(text.indexOf("£125"));
+      if (!pastWord) expect(proof.kind === "extracted" && proof.span.start).toBe(text.indexOf("£125"));
     }
+    if (pastWord) expect(job.questions.some(q => /already done or charged/u.test(q.text) && q.text.includes("“£125”"))).toBe(true);
   });
 
   it.each([
@@ -60,11 +63,13 @@ describe("a detached comparison that repeats confirmed work", () => {
   ] as const)("keeps the second price on a repeated complete job: %s", async (prior, work, price, pence) => {
     const text = `${prior} ${work} for ${price}`;
     const draft = await capture(text), job = readSpokenJob(id, text);
+    // XM-3 round 5 narrowing: "we charged" in the same sentence asks about the price instead of keeping it.
+    const pastWord = /we charged/iu.test(prior);
     for (const rows of [draft.lines, job.lines]) {
       expect(rows.map(row => row.description.value.toLowerCase())).toEqual([work]);
-      expect(rows[0]!.unitPricePence.value).toBe(pence);
+      expect(rows[0]!.unitPricePence.value).toBe(pastWord ? null : pence);
       const proof = rows[0]!.unitPricePence.provenance;
-      expect(proof.kind === "extracted" && proof.span.start).toBe(text.lastIndexOf(price));
+      if (!pastWord) expect(proof.kind === "extracted" && proof.span.start).toBe(text.lastIndexOf(price));
       const description = rows[0]!.description.provenance;
       expect(description.kind === "extracted" && description.span.start).toBe(prior.length + 1);
     }

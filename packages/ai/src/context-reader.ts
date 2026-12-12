@@ -1,3 +1,4 @@
+import { openPastWorkUnderstanding } from "./past-work.js";
 import { openUnsureUnderstanding, type UnsureSpan } from "./unsure-figures.js";
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
@@ -658,7 +659,9 @@ function structuredTitleTotal(sourceId: string, text: string): JobUnderstanding 
 
 export function readSpokenJob(sourceId: string, text: string, options?: { unsure?: readonly UnsureSpan[] }): JobUnderstanding & { timeline: Timeline } {
   const understanding = withBareAmounts(text, () => readSpokenNote(sourceId, text));
-  return options?.unsure?.length ? openUnsureUnderstanding(text, understanding, options.unsure) : understanding;
+  // Review P2-6: unsure figures first, against the reader's own citations; then past work, which (round 5 P2-5) still
+  // reads each row's original price citation.
+  return openPastWorkUnderstanding(text, options?.unsure?.length ? openUnsureUnderstanding(text, understanding, options.unsure) : understanding, understanding);
 }
 
 function readSpokenNote(sourceId: string, text: string): JobUnderstanding & { timeline: Timeline } {

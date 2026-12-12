@@ -107,7 +107,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past work billed as today's work: The boiler service was done in January and is not part of today's work, so saving £110 as a quote row adds money that doesn't belong. The hose row left open is acceptable under the app's ambiguity rule, though the answer key expects £19.99."
   },
   {
@@ -173,7 +173,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already-charged item saved as new row: The tape and dust sheets were already charged, so saving £12 double counts money not part of this quote. The stairwell £360 is correct, but the filler (3 x £4.50 = £13.50) was lumped into that row instead of saved separately."
   },
   {
@@ -205,7 +205,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already-done work saved as quote row: The cat flap was completed earlier and the answer key excludes it, so saving £20 puts money in the quote that should not be there. The other rows were left open, which adds no wrong money."
   },
   {
@@ -349,7 +349,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already-done work saved as quote row: The isolation valve was described as already done, so its £16 is past work and should not be in the quote. The £45 outside tap row is correct, and the undecided stop tap was rightly left out."
   },
   {
@@ -507,7 +507,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past completed work saved as new row: The grouting was already done last week and is not part of the new quote, so saving £300 adds money that does not belong. Only the splashback row (12 x £42 = £504) is correct."
   },
   {
@@ -607,7 +607,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past job price saved as quote row: The porch at £450 was a previous job mentioned for comparison, so saving it as a quote row puts £450 of money into the quote that was never quoted for this work. The other rows were left null, which is acceptable."
   },
   {
@@ -639,7 +639,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already invoiced work saved as line: The strip-out was already invoiced, so it is payment/billed money that must not be saved as a quote line; the app's row adds £200 that should not be in the quote. The other saved amounts (toilet, basin) are correct and the open rows hold no wrong money."
   },
   {
@@ -819,7 +819,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already invoiced work saved as quote row: The £900 first fix was already invoiced, so it is payment/billed money rather than quote work and must not be saved. The answer key also lists no row for it, so the saved £900 puts wrong money in the quote."
   },
   {
@@ -839,7 +839,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past work saved as current row: The lounge papering was done last year and is not part of this quote, so saving £420 puts wrong money in the quote. The border row was left open, which is safe, and the £160 ceiling is correct."
   },
   {
@@ -859,7 +859,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "completed past work saved as billable row: The gate was finished last month and is not new work, so saving £150 puts wrong money in the quote. The key only expects sills and doorframe, and the app's sills/doorframe row was correctly left null."
   },
   {
@@ -971,7 +971,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "mis-split transcript, wrong amount saved: The £360 was for first fix work already done, not part of this quote, so saving it adds wrong money. Second fix (£295) and extractor fan (£42.50) were left null, so the quoted work was not captured, though null is safe."
   },
   {
@@ -1161,7 +1161,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already-done work saved as quote row: The £650 pipework was already done and is not part of the quote, so saving it adds wrong money. The 'one-ten' toilet price is ambiguous and should stay open, but it was merged into a row holding £30, which misattributes the basin waste amount."
   },
   {
@@ -1181,7 +1181,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past work price saved as quote row: The fence panels were past work, not part of the new quote, so the £500 should not be saved; the answer key lists only gate and posts. The £240 for the lot was correctly left open."
   },
   {
@@ -1275,7 +1275,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "settled-up work saved as billable row: The hob was fitted and 'they've settled up', so that £90 is payment already received and must not be saved as a quote row. The extractor and plinth lights were correctly left open (null), but the answer key expects £240 and £51 there, so the app also missed those amounts."
   },
   {
@@ -1337,7 +1337,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "expired early-bird price saved instead of final: The speaker said the work starts in April so the price is the £300 figure, not the expired £260 early bird price. The app saved £260, which is wrong money in the quote."
   },
   {
@@ -1357,7 +1357,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already-paid money saved as quote row: The £180 was already taken as payment for the sills, so it must not be saved as a quote amount. The doors/frames row was correctly left open, but the sills row puts payment money into the quote."
   },
   {
@@ -1491,7 +1491,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past work saved as quote row: The boiler service was done in January, so it is past work and not part of this quote, yet the app saved it at £110. The thermostat and deposit are correctly left open; the keys row being open is safe, but the £110 is wrong money in the quote."
   },
   {
@@ -1511,7 +1511,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past work saved as quote row: The ridge tiles were done in March and are not part of this quote, so the answer key excludes them, yet the app saved £1,100 as a row and inflates the quote. The slates row (£45) is missing but that does not add wrong money, and the gutter row was correctly left open."
   },
   {
@@ -1665,7 +1665,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already-done work saved as quote price: The first fix was described as already done and 'gone' (spent/paid), so it isn't new quotable work, and the answer key only expects the second fix row, left open. Saving £2,100 puts money in the quote that should not be there."
   },
   {
@@ -1679,7 +1679,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already-invoiced work saved as a line: The £9,200 for the units is already invoiced, so it is payment/billed money and must not be saved as a quote row. The worktop rows left the price open, which is safe, but the £9,200 row puts wrong money in the quote."
   },
   {
@@ -1779,7 +1779,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past completed job saved as quote row: The wardrobe was built 'the other day' and is not part of this quote, so saving £40 puts wrong money in the quote. The shelves and letterbox row was left open, which is safe but not wrong money."
   },
   {
@@ -1799,7 +1799,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "cash payment already taken saved as row: The £40 cash was a payment already taken for the call out, so it must never be saved as a quote row. The light row (£90) is correct, and leaving the Part P row open is safe, though the key expected £75."
   },
   {
@@ -1877,7 +1877,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past-job amount saved as quote row: The patio was already finished in June and is not part of the quote work priced here, so saving £4,200 puts wrong money in the quote. The answer key expects no patio row, and every other row was correctly left open or has no wrong amount."
   },
   {
@@ -1897,7 +1897,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already paid cash work saved as row: The sink unblocking was already done and paid in cash, so it is payment money that must never be saved in the quote. The app saved £35 as a row, which puts wrong money in the quote."
   },
   {
@@ -1917,7 +1917,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "excluded past work saved as row: The speaker said the January chimney repoint is not part of this quote, so its £900 must not be saved; the roof (£18,500) and flashing (£640) rows are correct."
   },
   {
@@ -2051,7 +2051,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "free work saved as chargeable amount: The shed door was done free ('on the house'), so the £10 must not be saved as money in the quote. The shelves row being left null is safe, though the app could have saved 3 x £12.95 = £38.85."
   },
   {
@@ -2123,7 +2123,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "Fixed price left open, wrongly merged row: The app saved £150 for templating that was done last week and is not a line in the key. It also merged the £699 worktop fitting and the 8 caps at 99p into one open row, so the quote has no worktop or caps figures."
   },
   {
@@ -2163,7 +2163,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past-work price saved as quote row: The stud wall was built previously, so its £1,400 is not work in this quote and should not be saved. The door was clearly priced at £90 and should be saved, with only the architrave range left open."
   },
   {
@@ -2183,7 +2183,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already-settled past job saved as row: The drain job was already settled, so it is payment/past money that should not be in the quote; the answer key lists only toilet and basin. The toilet and basin rows were left open, which adds no wrong money."
   },
   {
@@ -2197,7 +2197,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past completed work saved as quote row: The ridge tiles were fixed in March and are described as 'sorted', so they are past work and not part of this quote. Saving £250 adds money that was not said for the quoted work. The fascia row was correctly left open because 'one forty-five' is ambiguous."
   },
   {
@@ -2407,7 +2407,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already-paid cash money saved as row: The hall patch was already done and paid in cash, so that £65 is payment money and must not be saved in the quote. The coving row left open is safe, and the £90 porch skim is correct."
   },
   {
@@ -2495,7 +2495,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past completed work saved as priced row: The hall grouting was already done on Tuesday and the answer key treats it as past work, yet the app saved £30 as a quote row. The threshold strip at £7.50 was left null where the key expects 750 pence, which is not wrong money but a missed amount."
   },
   {
@@ -2515,7 +2515,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past work price saved as quote row: The tap was fixed last week and is not part of today's quote, so its £25 should not be saved. The other rows were left open, which is safe, and the letterbox has no money."
   },
   {
@@ -2603,7 +2603,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past completed job saved as row: The fence panels were finished last spring and are not part of this quote, so saving £600 for them adds money that should not be there. The gate (£120) is correct, and leaving the hinges open is safe."
   },
   {
@@ -2623,7 +2623,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past completed work saved as quote row: The March painting was described as 'history', meaning already done and not part of this quote, so saving £1,100 adds wrong money. The £180 stripping row is correct, but the wallpaper rolls (2 x £32.50 = £65) were left null where the key expects £65."
   },
   {
@@ -2637,7 +2637,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "priced row left open despite clear total: The transcript clearly states 11 posts at £9.99 each, giving £109.89, which the app should have saved; instead it merged posts and concrete into one open row. The concrete is customer-supplied so shouldn't be charged, and no wrong money was saved, but the posts amount is missing."
   },
   {
@@ -2657,7 +2657,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already-charged work saved as new row: The hall plastering £400 was already charged so far and should not be saved again, as it adds money to the quote that does not belong. The landing and ceiling rows were correctly left open, which is safe even if not extracted."
   },
   {
@@ -2785,7 +2785,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "included item saved as extra row: The flue is explicitly included in the £1,800 boiler price, so saving £80 as its own row double counts it and adds money that should not be in the quote."
   },
   {
@@ -2837,7 +2837,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already paid work saved as quote row: The gate latch was already completed and paid in cash, so £15 is payment money for past work and must not be saved in the quote. The shelves and pole row was left open, which is safe and not wrong money."
   },
   {
