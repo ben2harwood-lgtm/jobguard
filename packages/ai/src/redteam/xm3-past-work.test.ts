@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { extractCaptureFixture } from "../capture.js";
 import { readSpokenJob } from "../context-reader.js";
 import { parseCaptureFixture } from "../capture-fixture-parser.js";
-import { openPastWorkProposal, saidAsPastWork } from "../past-work.js";
+import { openPastWorkProposal, pastWorkQuestion, saidAsPastWork } from "../past-work.js";
 import { amountAccounting } from "./amount-accounting.js";
 
 // XM-3 (8 Dec cross-model stress test, SQ-ST-07): work said as already done or already charged is not part of this
@@ -156,5 +156,42 @@ describe("XM-3 Codex round 1", () => {
       expect(got.reader, text).not.toContain(null);
       expect(got.asked, text).toHaveLength(0);
     }
+  });
+});
+
+describe("XM-3 Codex round 2", () => {
+  it.each([
+    ["P1-1", "Fit the tap £90, I've billed that."],
+    ["P1-2", "Fit the tap £90, it was already invoiced."],
+    ["P1-3", "Fit the tap, which I did yesterday, £90."],
+    ["P1-4", "Fit the tap tomorrow for £90, already invoiced."],
+  ])("%s: %s opens £90 in both readers", async (_, text) => {
+    const got = await prices(text);
+    expect(got.capture).toEqual([null]); expect(got.reader).toEqual([null]); expect(got.asked).toHaveLength(1);
+  });
+
+  it("P1-3: a clause about what the thing went through before is still background", async () => {
+    expect((await prices("Redo the plastering that was skimmed last month, £600.")).reader).toEqual([60000]);
+  });
+
+  it("P2-5: a total that no longer matches its rows is asked, citing where it was said", async () => {
+    const text = "JOB: Kitchen £300 total\nITEM: Fit door already done | £100\nITEM: Paint walls | £200";
+    const capture = await extractCaptureFixture(sourceId, text, "xm3");
+    expect(capture.lines.map(line => line.unitPricePence.value)).toEqual([null, 20000]);
+    expect(capture.wholeJobPrice).toBeUndefined();
+    const at = text.indexOf("£300");
+    expect(capture.questions.filter(item => item.question.value.includes(`“£300” (source characters ${at + 1}-${at + 4})`))).toHaveLength(1);
+    expect(amountAccounting(capture, text).issues).toEqual([]);
+  });
+
+  it("P2-6: \"fixed price\" on scheduled work is not work done", async () => {
+    const got = await prices("Fit the tap on Monday, fixed price £90.");
+    expect(got.capture).toEqual([9000]); expect(got.reader).toEqual([9000]); expect(got.asked).toHaveLength(0);
+  });
+
+  it("P3-7: a question never ends on half an emoji", () => {
+    const description = `${"x".repeat(119)}😀 tap`;
+    const question = pastWorkQuestion(description, "£90", { start: 0, end: 3 });
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(question)).toBe(false);
   });
 });

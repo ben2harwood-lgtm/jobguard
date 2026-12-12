@@ -9,7 +9,7 @@ import type { JobRecordProposal, JobUnderstanding } from "@jobguard/core";
 type Span = { start: number; end: number };
 type Cited = { provenance: { kind: string; span?: Span } };
 
-const PAST_VERB = String.raw`(?:did|done|fitted|built|made|fixed|finished|completed|went\s+in|stripped(?:\s+out)?|ran|run|papered|repointed|patched|unblocked|took|charged|invoiced|laid|hung|replaced|installed|serviced|cleared|tiled|painted|plastered|skimmed|settled|paid|(?:i|we)(?:['’]ve|\s+have|\s+had)?\s+put)`;
+const PAST_VERB = String.raw`(?:did|done|fitted|built|made|fixed|finished|completed|went\s+in|stripped(?:\s+out)?|ran|run|papered|repointed|patched|unblocked|took|charged|invoiced|billed|laid|hung|replaced|installed|serviced|cleared|tiled|painted|plastered|skimmed|settled|paid|(?:i|we)(?:['’]ve|\s+have|\s+had)?\s+put)`;
 const WEEKDAY = String.raw`(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)`;
 const MONTH = String.raw`(?:january|february|march|april|may|june|july|august|september|october|november|december)`;
 const WHEN = String.raw`(?:last\s+(?:week|month|year|time|spring|summer|autumn|winter|night|weekend|visit|job|${WEEKDAY})|yesterday|earlier(?:\s+(?:today|on|this\s+week))?|the\s+other\s+day|this\s+morning|in\s+(?:the\s+)?(?:${MONTH}|spring|summer|autumn|winter)|on\s+${WEEKDAY}|${WEEKDAY})`;
@@ -20,16 +20,19 @@ const ALREADY = W(String.raw`already\s+(?:\p{L}+\s+){0,2}${PAST_VERB}|${PAST_VER
 const OWN_DONE = /\p{L}['’]s\s+(?:all\s+|half\s+|been\s+)?done(?![\p{L}])(?!\s+(?:by|for|in|properly|right|before|once|when|first))/iu;
 /** Money already settled ("already invoiced", "they've settled up", "cash in hand", "not part of this"). */
 const TERMS = String.raw`(?!\s+(?:on\s+(?:completion|finish|the\s+day\s+we\s+finish)|at\s+the\s+end|when|once|monthly|weekly|after|every|per|upon|in\s+stages|then|with|by))`;
-const SETTLED = W(String.raw`(?:i|we)(?:['’]ve)?\s+(?:charged|invoiced|taken|been\s+paid)|invoiced${TERMS}|settled(?:\s+up)?${TERMS}|(?:been|they've|they\s+have|it's|that's)\s+paid|paid\s+(?:up|for\s+already)|that's\s+sorted|not\s+part\s+of\s+this(?:\s+(?:quote|job))?`);
+const SETTLED = W(String.raw`(?:i|we)(?:['’]ve)?\s+(?:charged|invoiced|billed|taken|been\s+paid)|(?:invoiced|billed)${TERMS}|settled(?:\s+up)?${TERMS}|(?:been|they've|they\s+have|it's|that's)\s+paid|paid\s+(?:up|for\s+already)|that's\s+sorted|not\s+part\s+of\s+this(?:\s+(?:quote|job))?`);
 const WHEN_RE = W(WHEN);
 /** Review P2-8: a past verb said as a describing word ("a fixed shower screen", "the painted wall") is not work done. */
-const VERB_RE = W(String.raw`(?<!(?:a|an|the|new|this|that|these|those|some|my|your|our|their|his|her)\s)(?:${PAST_VERB})|was|were`);
+const VERB_RE = W(String.raw`(?<!(?:a|an|the|new|this|that|these|those|some|my|your|our|their|his|her)\s)(?:${PAST_VERB})(?!\s+(?:price|rate|fee|cost|quote|sum|amount|charge))|was|were`);
 const FUTURE = W(String.raw`will|['’]ll|going\s+to|gonna|tomorrow|next\s+(?:week|month|time|${WEEKDAY})|to\s+do|still\s+to|plan(?:ning)?\s+to|should\s+be|by\s+(?:${WEEKDAY}|the\s+end|next|then)|in\s+a\s+day`);
 /** What may open the words after the price: the cue itself, never a new subject ("£600, the screed was done…"). */
-const TAIL_START = new RegExp(String.raw`^[\s,:–—-]*(?:(?:pounds?|quid)\b[\s,]*)?(?:already|done|last|yesterday|earlier|this\s+morning|the\s+other\s+day|in\s+${MONTH}|on\s+${WEEKDAY}|that\s+was|which\s+was|(?:it|that|this)\s+(?:was|were)\s+(?:all\s+)?(?:done|${PAST_VERB})|(?:was|were|been)\s+(?:all\s+)?(?:done|${PAST_VERB})|did|which\s+(?:i|we)\s+did|took|finished|fitted|invoiced|charged|paid|settled|(?:i|we)(?:['’]ve)?\s+(?:already\s+)?(?:did|billed|been\s+paid|${PAST_VERB})|they['’]ve\s+(?:already\s+)?paid)(?![\p{L}])`, "iu");
+const TAIL_START = new RegExp(String.raw`^[\s,:–—-]*(?:(?:pounds?|quid)\b[\s,]*)?(?:already|done|last|yesterday|earlier|this\s+morning|the\s+other\s+day|in\s+${MONTH}|on\s+${WEEKDAY}|that\s+was|which\s+was|(?:it|that|this)(?:\s+(?:was|were|has\s+been|had\s+been)|['’]s\s+been)\s+(?:already\s+)?(?:all\s+)?(?:done|${PAST_VERB})|(?:was|were|been)\s+(?:all\s+)?(?:done|${PAST_VERB})|did|which\s+(?:i|we)\s+did|took|finished|fitted|invoiced|charged|paid|settled|(?:i|we)(?:['’]ve)?\s+(?:already\s+)?(?:did|billed|been\s+paid|${PAST_VERB})|they['’]ve\s+(?:already\s+)?paid)(?![\p{L}])`, "iu");
 const LEAD_PAST = new RegExp(String.raw`^[\s,:–—-]*(?:(?:i|we)\s+(?:already\s+)?)?${PAST_VERB}(?![\p{L}])`, "iu");
 const REDO = /^(?:repaint|retile|re-tile|redo|rehang|refit|reseal|rebed|renew|rewire)$/iu;
 const THING_HISTORY = /^[\s,:–—-]*(?:it|they|this|these|that)\s+(?:was|were|had\s+been)\s+(?!(?:all\s+)?(?:done|finished|fitted|completed)(?![\p{L}]))/iu;
+const OWN_ACTION = /(?<![\p{L}])(?:which|that)\s+(?:i|we)(?:['’]ve|\s+have|\s+had)?\s+(?:already\s+)?(?:did|done|finished|completed|invoiced|charged|billed)(?![\p{L}])/iu;
+/** Round 2 P1-4: money already billed, whatever the work's schedule ("Fit the tap tomorrow for £90, already invoiced"). */
+const BILLED = W(String.raw`already\s+(?:invoiced|charged|billed|paid)|(?:i|we)(?:['’]ve|\s+have)?\s+(?:already\s+)?(?:invoiced|charged|billed|been\s+paid)|(?:it|that|this)(?:['’]s|\s+(?:was|is|has\s+been))\s+(?:already\s+)?(?:invoiced|charged|billed|paid)`);
 const RELATIVE_PAST = /(?<![\p{L}])(?:that|which|who)\s+(?:was|were|had\s+been|we|i|they)(?![\p{L}])[^,]*[,\s]*$/iu;
 /** A job verb in its plain form opening the price's clause ("Tile the floor £600", "and fit new toilet £150"): new work. */
 const IMPERATIVE = /^(?:replace|fit|fix|supply|install|paint|repaint|hang|rehang|tile|retile|re-tile|lay|strip|skim|plaster|clean|unblock|repair|rebuild|seal|reseal|refit|rebed|bleed|change|remove|swap|renew|redo|sort|patch|service|rewire|decorate|take\s+out|put\s+in)$/iu;
@@ -69,7 +72,8 @@ export function saidAsPastWork(text: string, price: Span): boolean {
   // A row that opens on a plain job verb is new work: a clause about what the thing it names went through before is
   // background ("Redo the plastering that was skimmed last month, £600"), so that clause is left out of its lead.
   let lead = sentence.slice(from, at);
-  if (IMPERATIVE.test(cutBy.trim())) lead = lead.replace(RELATIVE_PAST, " ");
+  // Round 2 P1-3: "Fit the tap, which I did yesterday, £90" is about the quoted job itself, so it stays.
+  if (IMPERATIVE.test(cutBy.trim()) && !OWN_ACTION.test(lead)) lead = lead.replace(RELATIVE_PAST, " ");
   // Words after the price count only when they open on the cue itself, never on a new subject ("£600, the screed was
   // done yesterday"), and not when their first clause speaks of time to come ("I'll have it done by Tuesday"). A row
   // said in the past tense from its first word ("Took £40 cash for the call out already") keeps all of them.
@@ -78,16 +82,20 @@ export function saidAsPastWork(text: string, price: Span): boolean {
   // thing before is background. Its own words still count ("Redo the patio £400, did it last week").
   const history = REDO.test(cutBy.trim()) && THING_HISTORY.test(rest);
   const tail = !history && (TAIL_START.test(rest) || LEAD_PAST.test(lead)) && !FUTURE.test(firstClause) ? rest : "", both = `${lead} £ ${tail}`;
+  if (BILLED.test(lead) || TAIL_START.test(rest) && BILLED.test(firstClause)) return true;
   if (FUTURE.test(lead)) return false;
   // Said before the price, or around it ("Took £40 cash for the call out already", "that was £300 last week").
   return ALREADY.test(both) || OWN_DONE.test(both) || SETTLED.test(both) || (WHEN_RE.test(both) && VERB_RE.test(both));
 }
 const spanOf = (cited: Cited | null | undefined) => cited?.provenance.kind === "extracted" ? cited.provenance.span ?? null : null;
-const clip = (value: string, max: number) => value.trim().slice(0, max);
+/** Round 2 P3-7: never ends on half a surrogate pair (jsonb refuses one), as capture-fixture-parser's excerpts. */
+const clip = (value: string, max: number) => { const cut = value.trim().slice(0, max); return /[\uD800-\uDBFF]$/u.test(cut) ? cut.slice(0, -1) : cut; };
 /** Review P2-7: the question quotes the amount it holds open and where it was said, so every opened figure is still
  * accounted for. */
 export const pastWorkQuestion = (description: string, text: string, price: Span) =>
   `Was “${clip(description, 120)}” already done or charged? Its price “${clip(text.slice(price.start, price.end), 40)}” (source characters ${price.start + 1}-${price.end}) is not kept in this quote; add it back if it belongs.`;
+const totalQuestion = (text: string, total: Span) =>
+  `The whole-job price “${clip(text.slice(total.start, total.end), 40)}” (source characters ${total.start + 1}-${total.end}) no longer matches the rows once a price is left open. What is the right total?`;
 const opened = () => ({ value: null, provenance: { kind: "defaulted" as const, note: "Said as work already done or charged" } });
 /** Every word the check can open on (review P1-1: "I've charged that" has no "already"). */
 const PAST_CUE = /already|done|put|invoiced|charged|billed|taken|settled|paid|cash in hand|sorted|part of this|last|yesterday|earlier|other day|morning|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|spring|summer|autumn|winter/iu;
@@ -109,6 +117,8 @@ export function openPastWorkProposal(text: string, proposal: JobRecordProposal):
   const { wholeJobPrice, ...rest } = proposal;
   const total = wholeJobPrice ? spanOf(wholeJobPrice) : null;
   if (total && saidAsPastWork(text, total)) ask("the whole job", total);
+  // Round 2 P2-5: a total that no longer matches its rows is asked about, citing where it was said.
+  else if (total && changed) questions.push({ question: { value: totalQuestion(text, total), provenance: { kind: "inferred", note: "A human must resolve the source ambiguity" } } });
   if (!changed) return proposal;
   return { ...rest, lines, questions } as JobRecordProposal;
 }
@@ -135,6 +145,7 @@ export function openPastWorkUnderstanding<T extends JobUnderstanding>(text: stri
   const total = understanding.wholeJobPrice;
   const pastTotal = !!total && saidAsPastWork(text, total.provenance.span);
   if (pastTotal) ask({ text: pastWorkQuestion("the whole job", text, total!.provenance.span) });
+  else if (total && opens) ask({ text: totalQuestion(text, total.provenance.span) });
   if (!changed) return understanding;
   return { ...understanding, lines, areaPrices, wholeJobPrice: total && !pastTotal && !opens ? total : null, questions };
 }
