@@ -16,7 +16,8 @@ const reason: Record<Kind, string> = {
 
 // Before the amount, in its own clause: "my minimum charge is", "minimum call-out is", "minimum's", "the excess, that's",
 // "insurer pays everything above the first", "a deposit of", "deposit is".
-const minimumBefore = /\b(?:minimum|min(?=['’]s|\s+(?:is|was|of|charge|call[\s-]?out|fee)\b))(?:\s+(?:call[\s-]?out|charge|fee|price|job))?(?:['’]s|\s+(?:is|was|of|would\s+be|will\s+be|being))?(?:\s+(?:just|only|about|around))?\s*$/iu;
+// Desktop review P1-4: compound labels ("minimum call-out charge is") and a colon ("minimum charge: £60") too.
+const minimumBefore = /\b(?:minimum|min(?=['’]s|\s*:|\s+(?:is|was|of|charge|call[\s-]?out|fee)\b))(?:\s+(?:call[\s-]?out|charge|fee|price|job)){0,2}(?:['’]s|\s*[:\u2013\u2014-]|\s+(?:is|was|of|would\s+be|will\s+be|being))?(?:\s+(?:just|only|about|around))?\s*$/iu;
 // "their excess is", "your excess's", "the excess, that's", "excess which is" hold on their own; a plain "the excess" is also
 // plain English ("Trim the excess £45"), so it needs insurance words in the sentence.
 const excessBefore = /\b(?:(?:their|your|his|her|my|our)\s+excess(?:['’]s|\s+(?:is|was|of|being))?|excess\s*,?\s*(?:that['’]?s|which\s+is))\s*(?:just|only|about|around)?\s*$/iu;
@@ -31,10 +32,13 @@ const excessAfter = /^\s*(?:pounds?|quid)?\s*(?:excess\b|(?:for|towards?|on)\s+t
 const depositAfter = /^\s*(?:pounds?|quid)?\s*(?:deposit\b|up[\s-]?front\b|in\s+advance\b)/iu;
 // A price followed in its own sentence by taking an excess off it: "£230, take off the first hundred for the excess".
 // Only straight after the price: "£18,500, and the insurer's paying all of that less a £500 excess" keeps the price.
+// Desktop review P1-2: taking an amount off "for the excess" says it on its own; no insurance word is needed. "Take away the
+// excess pipework" never says "for the excess".
+const excessDeductedFor = /^\s*(?:pounds?|quid)?\s*,?\s*(?:then\s+|and\s+)?(?:take|knock|minus|deduct|subtract)\b[^.!?;]{0,50}\b(?:for|as)\s+(?:the|their|your|his|her|an?)\s+(?:insurance\s+|policy\s+)?excess\b/iu;
 const excessDeductedAfter = /^\s*(?:pounds?|quid)?\s*,?\s*(?:then\s+|and\s+)?(?:take|knock|minus|deduct|subtract)\b[^.!?;]{0,50}\bexcess\b/iu;
 // The builder says the minimum is the price: "my minimum charge is £75 and that's the price", "we'll bill the minimum",
 // "changing the tap washer will just be the minimum". Then the minimum is not held.
-const minimumIsPrice = /\b(?:(?:will|['’]ll|it['’]?s|is)\s+(?:just\s+|only\s+)?(?:be\s+)?(?:the|my|our)\s+minimum\b(?!\s+(?:charge|call[\s-]?out|fee)\s+(?:is|of))|(?:bill|charge|invoice)\s+(?:you\s+|them\s+|her\s+|him\s+)?(?:just\s+)?(?:the|my|our)\s+minimum\b|just\s+the\s+minimum\b)/iu;
+const minimumIsPrice = /\b(?:(?:will|['’]ll|it['’]?s|is)\s+(?:just\s+|only\s+)?(?:be\s+)?(?:the|my|our)\s+minimum\b(?!\s+(?:charge|call[\s-]?out|fee)\s+(?:is|of))|(?:bill|charge|invoice)\s+(?:you\s+|them\s+|her\s+|him\s+)?(?:just\s+)?(?:the|my|our)\s+minimum\b)/iu;
 const priceSaid = /\bthat['’]?s\s+(?:the|my|your|our)\s+price\b/iu;
 const insurer = /\b(?:insurer|insurers|insurance|insured|claim|policy|loss\s+adjuster|tenant\s+pays|landlord\s+pays)\b/iu;
 
@@ -48,9 +52,9 @@ const fitQuestion = (said: string, rest: string) => {
 export function minimumChargeHolds(text: string, readAmounts: (value: string) => Amount[]): MinimumChargeHold[] {
   if (text.length > 50_000 || !/\b(?:minimum|min|excess|deposit|up[\s-]?front|in\s+advance|first)\b/iu.test(text)) return [];
   const found = readAmounts(text);
-  const stops = [...text.matchAll(/[.!?]/gu)].map(match => match.index);
+  // Desktop review P1-1: a new line ends a sentence, and a decimal point ("£250.00 excess") never does.
+  const stops = [...text.matchAll(/[!?\n]|\.(?!\d)|(?<!\d)\./gu)].map(match => match.index);
   const holds: MinimumChargeHold[] = [];
-  const minimumIsTheirPrice = minimumIsPrice.test(text);
   let stop = 0;
   let lastEnd = 0;
   for (const amount of found) {
@@ -68,10 +72,15 @@ export function minimumChargeHolds(text: string, readAmounts: (value: string) =>
     const after = text.slice(end, Math.min(end + 60, sentenceEnd));
     const sentence = text.slice(sentenceStart, sentenceEnd);
     let kind: Kind | undefined;
-    if (minimumBefore.test(clause) || minimumAfter.test(after)) kind = minimumIsTheirPrice || priceSaid.test(sentence) ? undefined : "minimum";
+    // Desktop review P1-3: only the amount's own sentence, or the next ("Our minimum charge is £75. Changing the tap washer
+    // will just be the minimum."), can say the minimum is the price; "just the minimum" alone never does ("my minimum
+    // charge is £60. That's just the minimum.").
+    if (minimumBefore.test(clause) || minimumAfter.test(after))
+      kind = minimumIsPrice.test(text.slice(sentenceStart, Math.min(stops[stop + 1] ?? text.length, sentenceEnd + 300))) || priceSaid.test(sentence) ? undefined : "minimum";
     else if (excessBefore.test(twoClauses) || excessAfter.test(after) || bareExcess.test(clause)
       || (plainExcessBefore.test(twoClauses) && insurer.test(sentence))
       || (firstBefore.test(clause) && insurer.test(sentence))
+      || excessDeductedFor.test(text.slice(end, sentenceEnd))
       || (excessDeductedAfter.test(text.slice(end, sentenceEnd)) && insurer.test(sentence))) kind = "excess";
     else if (depositBefore.test(clause) || depositAfter.test(after)) kind = "deposit";
     if (!kind) continue;
@@ -100,4 +109,11 @@ export function applyMinimumChargeHolds<L extends { unitPricePence: { value: num
     return line;
   });
   return { lines: out, questions: holds.filter(hold => asked.has(hold)).map(hold => hold.question) };
+}
+
+/** Desktop review P1-5: a room or whole-job total read from a held amount (same words, same value) is held too. */
+export function isMinimumChargeHeld(holds: readonly MinimumChargeHold[], pence: number,
+  provenance: { kind: string; span?: { start: number; end: number } }): MinimumChargeHold | undefined {
+  const span = provenance.kind === "extracted" ? provenance.span : undefined;
+  return span ? holds.find(hold => hold.pence === pence && hold.priceStart < span.end && hold.priceEnd > span.start) : undefined;
 }

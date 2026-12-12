@@ -6,7 +6,7 @@ import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-pric
 import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
 import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
 import { applyOptionPriceHolds, optionPriceHolds } from "./option-price-holds.js";
-import { applyMinimumChargeHolds, minimumChargeHolds } from "./minimum-charge-holds.js";
+import { applyMinimumChargeHolds, isMinimumChargeHeld, minimumChargeHolds } from "./minimum-charge-holds.js";
 import { namedPriceRecap } from "./named-price-recap.js";
 import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, misheardHallSpans, roomLead, roomOnly, roomPart } from "./room-words.js";
 
@@ -165,10 +165,21 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
     output.lines = optionHeld.lines;
     output.questions.push(...optionHeld.questions.map(text => ({ text })));
     // XM-5: the same minimum-charge, excess and deposit holds as the capture reader.
-    const minimumHeld = applyMinimumChargeHolds(minimumChargeHolds(sourceText, amounts), output.lines, line => ({ ...line, priceBasis: "none" as const,
+    const minimumHolds = minimumChargeHolds(sourceText, amounts);
+    const minimumHeld = applyMinimumChargeHolds(minimumHolds, output.lines, line => ({ ...line, priceBasis: "none" as const,
       unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note: "A minimum charge, excess or deposit; confirm the price" } } }));
     output.lines = minimumHeld.lines;
     output.questions.push(...minimumHeld.questions.map(text => ({ text })));
+    // Desktop review P1-5: a room or whole-job total read from the same held amount is dropped and asked once.
+    const heldTotals = new Set<string>();
+    output.areaPrices = output.areaPrices.filter(price => {
+      const hold = isMinimumChargeHeld(minimumHolds, price.pence, price.provenance);
+      if (hold) heldTotals.add(hold.question);
+      return !hold;
+    });
+    const wholeHold = output.wholeJobPrice && isMinimumChargeHeld(minimumHolds, output.wholeJobPrice.pence, output.wholeJobPrice.provenance);
+    if (wholeHold) { heldTotals.add(wholeHold.question); output.wholeJobPrice = null; }
+    output.questions.push(...[...heldTotals].filter(text => !minimumHeld.questions.includes(text)).map(text => ({ text })));
     const placedPrices = [...output.lines.map(line => line.unitPricePence),
       ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
       ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];
