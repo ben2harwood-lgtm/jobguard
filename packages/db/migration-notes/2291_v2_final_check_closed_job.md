@@ -1,6 +1,6 @@
 # Q154B CLOSED-JOB-ANSWER · Final Check answers refuse a closed job · RED
 
-2272 runs only in jobguard_v2_local, in the V2 bootstrap's administrator pass (as 2103, 2145 and 2270 do); the shared
+2291 runs only in jobguard_v2_local, in the V2 bootstrap's administrator pass (as 2103, 2145 and 2270 do); the shared
 runner and every main database treat it as a no-op. It redefines two routines, each with its earlier body and one
 added line, `PERFORM app.ch4_require_open(t,j);`, straight after the stored-replay return:
 - app.record_final_check_disposition: 2270's V2 body (main's 0749 body with the receipt keyed by job and item).

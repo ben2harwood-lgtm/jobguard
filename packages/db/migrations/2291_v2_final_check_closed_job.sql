@@ -1,4 +1,4 @@
--- Q154B CLOSED-JOB-ANSWER (migration 2272). A V2 owner could close a job after its Final Check completed and then
+-- Q154B CLOSED-JOB-ANSWER (migration 2291). A V2 owner could close a job after its Final Check completed and then
 -- answer a revealed item or confirm it as extra work, though job-work-state-v1 says new completed-result use needs the
 -- job open (under the job lock). Main's app.confirm_final_check_catch (0749) and app.record_final_check_disposition
 -- (2270's V2 body) both lock the job row FOR UPDATE through final_check_builder(.., true), then return a stored replay.
