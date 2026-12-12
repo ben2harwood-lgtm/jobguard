@@ -21,7 +21,9 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
     const got = await read("Fit the extractor fan, labour sixty quid, fan’s fifteen. Paint the hall, a hundred pounds.");
     expect(got.rows.filter(([, total]) => total !== null)).toEqual([["Paint the hall", 10000]]);
     expect(got.rows.some(([description, total]) => /extractor fan/u.test(description) && total === null)).toBe(true);
-    expect(got.questions).toMatch(asked);
+    // Lane C (#1403) P3: the fan's own £15 is never saved either.
+    expect(got.rows.map(([, total]) => total)).not.toContain(1500);
+    expect(got.questions).toMatch(/said in parts/u);
   });
 
   it("P1-3: a material said as its own row reads back to the labour", async () => {
@@ -34,7 +36,7 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
     const got = await read("I'll supply the bracket, thirty quid, and fit it for forty. Paint the hall, a hundred pounds.");
     expect(got.rows.filter(([, total]) => total !== null)).toEqual([["Paint the hall", 10000]]);
     for (const pence of [3000, 4000, 7000]) expect(got.rows.map(([, total]) => total)).not.toContain(pence);
-    expect(got.questions).toMatch(asked);
+    expect(got.questions).toMatch(/said in parts/u);
   });
 
   // Lane C's variants (#1403): the same parts with another job after them, and with a stated whole.
@@ -63,6 +65,30 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
     const got = await read(text);
     expect(got.rows).toEqual(rows);
     expect(got.questions).toMatch(/said in parts/u);
+  });
+
+  // Lane C's cases from #1403 desktop round 1 (fixtures in /mnt/project-files/jobguard-v2/hardening/sqst07-1403/fixtures.json).
+  it.each([
+    ["multiword supply with 'for'", "Supply the TV bracket for thirty quid and fit it for forty, so seventy. Paint the hall, a hundred pounds.", [3000, 4000]],
+    ["an unpriced supply before the fit", "Supply the bracket, thirty and fit it for £40. Paint the hall, a hundred pounds.", [3000, 4000]],
+    ["the fit said before the supply", "Fit the bracket for £40 and supply it for thirty quid. Paint the hall, a hundred pounds.", [3000, 4000]],
+    ["plus fifteen for the fan", "Fit the extractor fan, labour sixty quid plus fifteen for the fan. Paint the hall, a hundred pounds.", [6000, 1500]],
+    ["labour for the walls", "Paint the kitchen, labour one hundred and twenty for the walls, paint's £40. Paint the hall, a hundred pounds.", [12000, 4000]],
+  ] as const)("Lane C: no part saved alone: %s", async (_name, text, parts) => {
+    const got = await read(text);
+    for (const pence of parts) expect(got.rows.map(([, total]) => total)).not.toContain(pence);
+    expect(got.rows.filter(([, total]) => total !== null)).toEqual([["Paint the hall", 10000]]);
+    expect(got.questions).toMatch(/said in parts/u);
+  });
+
+  it.each([
+    ["a separate fitting job", "Paint the kitchen labour £120 and fit that radiator for £300.", [30000]],
+    ["a house number", "Paint walls for Mr Example at 9 Notreal Road, labour £200; woodwork in gloss £90.", [20000, 9000]],
+    ["a duration", "Fit the extractor fan, labour two hours for £60. Paint the hall, a hundred pounds.", [6000, 10000]],
+    ["batch-xm-0098-20", "Customer's getting the tiles themselves at 2 Mill Road, I'll just lay them, six hundred pounds labour. Grout is mine, thirty pounds.", [60000, 3000]],
+  ] as const)("Lane C: keeps the price: %s", async (_name, text, kept) => {
+    const totals = (await read(text)).rows.map(([, total]) => total);
+    for (const pence of kept) expect(totals).toContain(pence);
   });
 
   // Never over-reads: a supply noun, "supply only", the customer supplying, other named work, and inclusive prices.

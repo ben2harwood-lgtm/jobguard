@@ -2301,6 +2301,10 @@ const figureWords = new RegExp(`(?<![\\p{L}\\d])${partFigure}`, "giu");
 // Only the builder supplying a thing ("supply the bracket", "supplying them"), never a supply noun ("32 amp supply,
 // fitted £950"), "supply only", or the customer supplying it ("customer's supplying them, fitting's £650").
 const supplyThenFit = /(?<!\b(?:customer|client|homeowner|owner|they|he|she|they['’]re|he['’]s|she['’]s)['’]?s?\s+(?:(?:is|are|will|['’]ll)\s+)?)\bsuppl(?:y|ying|ied)\s+(?:the|a|an|it|them|those|that|this|all|my|our)\b(?!\s+(?:and|&|n['’]?)\s+fit)(?:[^.!?;\n]|\.(?=\d)){0,120}?\bfit(?:ting|ted)?\b/iu;
+// Lane C (#1403 desktop round 1): the other order, "Fit the bracket for £40 and supply it for thirty quid".
+const fitThenSupply = /\bfit(?:ting)?\s+(?:the|a|an|my|our)\b(?:[^.!?;\n]|\.(?=\d)){0,120}?\bsuppl(?:y|ying)\s+(?:it|them|those|that)\b/iu;
+// A row that is only the other half of a supply and fit ("fit it", "supply it for thirty quid").
+const pairHalf = /^\s*(?:and\s+|then\s+)?(?:fit(?:ting)?|suppl(?:y|ying))\s+(?:it|them|that|those)(?=\s*(?:[,.;:!?]|$|(?:in|on|up|for|as|too|and|after|later|then|at|£|\d)\b|£|\d))/iu;
 // P2-5: "£300 for labour and materials" names both parts of one inclusive price, not two prices.
 // #1401 desktop review P1-1: "labour plus materials on top" adds a part still to price, so it is not inclusive.
 const partsTogether = /\b(?:labou?r|materials?|parts)\s*(?:and|&|n['’]?)\s*(?:labou?r|materials?|parts)\b(?!\s*(?:on\s+top|extra|separate(?:ly)?|to\s+come|tbc|after(?:wards)?|on\s+top|added|as\s+well)\b)/giu;
@@ -2336,7 +2340,7 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
       || /^\s*(?:plus|so|and|that['’]?s|labou?r|materials?|parts)\b/iu.test(other.description.value)
       // P1-4: "… supply the bracket, thirty quid, and fit it for forty": fitting "it" is the same item's other part.
       // #1401 desktop review P2-8: "fit those doors" names other work, so only a bare "it/them/that/those" is the same item.
-      || /^\s*(?:and\s+|then\s+)?fit(?:ting)?\s+(?:it|them|that|those)(?=\s*(?:[,.;:!?]|$|(?:in|on|up|for|as|too|and|after|later|then|at|£|\d)\b|£|\d))/iu.test(other.description.value);
+      || pairHalf.test(other.description.value);
     const next = out.slice(index + 1).find(other => { const start = startOf(other); return start !== null && start > from && !fragment(other); });
     const nextStart = next ? startOf(next)! : undefined;
     // Never back into an earlier row's words, unless that row is only another part ("labour's £3,200" before
@@ -2357,10 +2361,15 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
     // part), so "Fit outside light £180, paint the kitchen, labour …, paint’s £40" leaves the light's price alone.
     const workRow = lines.slice(0, index).findLastIndex((_row, other) => !partOnly[other]);
     const workStart = workRow >= 0 ? startOf(lines[workRow]!) ?? -1 : -1;
-    const sentenceStart = Math.max((ends.filter(end => end < from).at(-1) ?? -1) + 1, from - 300, readBack ? workStart : earlier);
+    // Lane C (#1403): "fit it" after "Supply the bracket, thirty" is the same item's other half, so it reads back too.
+    // Only when the work before says the other half ("Supply the bracket, thirty and fit it"), never "the customer is buying
+    // it so I'll just fit it, forty pounds labour".
+    const pairBack = pairHalf.test(line.description.value) && workStart >= 0
+      && (/^\s*(?:and\s+|then\s+)?fit/iu.test(line.description.value) ? /\bsuppl(?:y|ying)\s+(?:the|a|an|my|our)\b/iu : /\bfit(?:ting)?\s+(?:the|a|an|my|our)\b/iu).test(text.slice(workStart, from));
+    const sentenceStart = Math.max((ends.filter(end => end < from).at(-1) ?? -1) + 1, from - 300, readBack || pairBack ? workStart : earlier);
     const to = Math.min(sentenceEnd, nextStart ?? text.length, span.end + 300);
     const window = text.slice(sentenceStart, to), at = sentenceStart;
-    const supplyFit = supplyThenFit.test(window);
+    const supplyFit = supplyThenFit.test(window) || fitThenSupply.test(window);
     if (!partBefore.test(window) && !partAfter.test(window) && !supplyFit) { partBefore.lastIndex = 0; partAfter.lastIndex = 0; return; }
     partBefore.lastIndex = 0; partAfter.lastIndex = 0;
     // Desktop review #1314 P1-3: a correction inside the parts ("labour £120, paint's £40, sorry £50") never leaves one
@@ -2381,7 +2390,7 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
       // P2-5: "Fit 3 doors for £200 labour only": the price says it is labour alone, and a bare count before the thing
       // counted is not a second figure. Without "only" a count still makes the builder confirm ("14 units, £2,800 labour").
       // #1401 desktop review P1-4: "fit it for fifteen" is a price however small, said after "for" or "at".
-      || /\b(?:for|at)\s+$/iu.test(window.slice(Math.max(0, match.index - 5), match.index)) && /^[\p{L}\s-]+$/u.test(match[0].trim()))
+      || /\b(?:for|at|plus|another)\s+$/iu.test(window.slice(Math.max(0, match.index - 8), match.index)) && /^[\p{L}\s-]+$/u.test(match[0].trim()))
       // #1401 desktop review P1-2: only a count before this row's price; "plus 40 for hinges" after it is another figure.
       && !(labourOnly && match.index < own.start && /^\d+$/u.test(match[0].trim()) && /^\s+\p{L}/u.test(window.slice(match.index + match[0].length)))
       // #1401 desktop review P2-7: a house number ("at 9 Notreal Road") is an address, never a figure.
