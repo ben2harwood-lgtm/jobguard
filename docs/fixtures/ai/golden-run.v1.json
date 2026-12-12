@@ -9,6 +9,7 @@
     "packages/core/src/capture.ts": "086599190b6f914a03a161a3690528cea8c27a61724ad9d1b5cdb82a7d97f1a5",
     "packages/ai/src/capture.ts": "619bc4c6c0f3fcfd960c38a2de655a7c3775fbc38f0788d96027534857627bf3",
     "packages/ai/src/capture-fixture-parser.ts": "4b9d1184a3ea64fed13dd48c98a9442d65c6240550cade2cb113897cb7590a56",
+    "packages/ai/src/followed-corrections.ts": "2ba41920f5e1e615e43e20f5476fe8751a0533afdb1124ccc312b4a80f9d062e",
     "packages/ai/src/room-words.ts": "dc9b3f98bdc90738001472cb2104d763ac564a030f40016752982327031f8c10",
     "packages/ai/src/named-price-recap.ts": "b57f6aa7822f948759eb432735aa02c33b7666b3e8412c311633266fdfefc925",
     "packages/ai/src/conversation-open-work.ts": "a68419bdb97362d36276c0ca290008dfd84dae4b7ebf63126e11c676a0e1e21f",
@@ -22,7 +23,7 @@
     "packages/ai/src/types.ts": "5ec490f7e93cecadb3c6e672beb9eebf23e53f2acaf99bfde83e5f585b4b0911",
     "packages/ai/src/capture-evaluation.ts": "4bcecbf1c87f34dcc7e4d3d13dfeae069d31aad2e22201b7b1ef85d5b5f20eaf",
     "packages/ai/src/evaluation-runner.ts": "e4b9cdb8f6f51cd1e3eff4f5338dd5f09aedc081e0c7150fcb77d1cd5fefb65a",
-    "packages/ai/src/golden-run-record.ts": "9bbc368695045093f4ed2d1f256395ca404e5e818058e72f8d057adf7cc5acbe"
+    "packages/ai/src/golden-run-record.ts": "95b29fe77119df9cc3166cb117a0d9e7fac2bd7088794a9ef7c3266d9a96672a"
   },
   "schema": "jobguard-capture-evaluation/1",
   "status": "PASS",

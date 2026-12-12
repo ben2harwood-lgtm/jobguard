@@ -62,3 +62,62 @@ describe("XM-8 a price changed or questioned straight after it is asked, never k
     expect(performance.now() - began).toBeLessThan(250);
   });
 });
+
+describe("XM-8 Codex round 1", () => {
+  const both = async (text: string) => ({ capture: await extractCaptureFixture(sourceId, text, "xm8"), reader: readSpokenJob(sourceId, text) });
+  it("P1-1: a correction read as its own priced row opens both prices, never charges both", async () => {
+    const got = await prices("Fit the door £100. More like £120. Paint the gate £60.");
+    expect(got.capture).toEqual([null, null, 6000]); expect(got.reader).toEqual([null, null, 6000]);
+    const unsure = await prices("Fit the door £100. Not sure about that price. Paint the gate £60.");
+    expect(unsure.capture).toEqual([null, null, 6000]); expect(unsure.reader).toEqual([null, null, 6000]);
+  });
+
+  it("P1-2: a big explicit change still opens the price", async () => {
+    const got = await prices("Strip the wallpaper, sixty pounds. That's more like two hundred. Hmm, not sure.");
+    expect(got.capture[0]).toBeNull(); expect(got.reader[0]).toBeNull();
+  });
+
+  it("P1-3: a missing space or a \";\" elsewhere in the note doesn't turn the check off", async () => {
+    for (const text of ["Strip the wallpaper, a hundred and sixty pounds. That's more like two hundred. Hmm, not sure. Lining paper on the landing,forty-five pounds.",
+      "Strip the wallpaper, a hundred and sixty pounds. That's more like two hundred. Hmm, not sure. Lining paper on the landing; forty-five pounds."]) {
+      const got = await prices(text);
+      expect(got.capture, text).not.toContain(16000); expect(got.reader, text).not.toContain(16000);
+    }
+    // With a missing space the next row's own price is still kept.
+    expect((await prices("Strip the wallpaper, a hundred and sixty pounds. That's more like two hundred. Hmm, not sure. Lining paper on the landing,forty-five pounds.")).reader).toContain(4500);
+  });
+
+  it("P2-4: a whole-job total checked against the rows as first said is dropped and asked once a row opens", async () => {
+    const { capture } = await both("JOB: Kitchen £300 total\nITEM: Fit door | £300 | NOTE: Let me check my sheet");
+    expect(capture.lines.map(line => line.unitPricePence.value)).toEqual([null]);
+    expect(capture.wholeJobPrice).toBeUndefined();
+    expect(capture.questions.some(item => /whole-job price “£300”/u.test(item.question.value))).toBe(true);
+  });
+
+  it("P2-5: a change in pounds and pence is a change, read in exact pence", async () => {
+    const got = await prices("Fit the tap £160. That's more like a hundred and sixty pounds and fifty pence. Paint the gate £60.");
+    expect(got.capture).toEqual([null, 6000]); expect(got.reader).toEqual([null, 6000]);
+    // The same figure said again in pence is not a change.
+    expect((await prices("Fit the tap £160.50. Yeah, a hundred and sixty pounds fifty pence. Paint the gate £60.")).asked).toHaveLength(0);
+  });
+
+  it("P2-6: \"I'll check with the tenant about access\" leaves the price alone", async () => {
+    const got = await prices("Hang the door £120, I'll check with the tenant about access. Paint the gate £60.");
+    expect(got.capture).toEqual([12000, 6000]); expect(got.reader).toEqual([12000, 6000]); expect(got.asked).toHaveLength(0);
+    expect((await prices("Hang the door £120, I'll check with the supplier on that price. Paint the gate £60.")).reader).toEqual([null, 6000]);
+  });
+
+  it("P2-7: the cancelled garage row stays, opened and asked, and the shed keeps its price in both readers", async () => {
+    const text = "Garage consumer unit, five hundred pounds. Oh, you're not doing the garage now? Okay cancel that. Shed supply, two hundred and sixty pounds.";
+    const { capture, reader } = await both(text);
+    for (const lines of [capture.lines, reader.lines]) {
+      const garage = lines.find(line => /garage consumer unit/iu.test(line.description.value));
+      expect(garage?.unitPricePence.value).toBeNull();
+      // The readers split "Shed supply" after "cancel that." (their own row split); its £260 is kept either way.
+      expect(lines.filter(line => line.unitPricePence.value === 26000)).toHaveLength(1);
+      expect(lines.filter(line => line.unitPricePence.value !== null)).toHaveLength(1);
+    }
+    expect(capture.questions.filter(item => asked.test(item.question.value) && item.question.value.includes("five hundred pounds"))).toHaveLength(1);
+    expect(reader.questions.filter(item => asked.test(item.text) && item.text.includes("five hundred pounds"))).toHaveLength(1);
+  });
+});
