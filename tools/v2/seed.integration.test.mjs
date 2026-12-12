@@ -11910,9 +11910,12 @@ test("K6A forwards fixtures, holds real files, replays once and isolates both fi
   assert.deepEqual(await addressEvents(second.context), [otherAddressCommand.commandId], "firm B reads its own address event only");
   const inboundSet = async (context) => (await withTenant(runtime, context, db => db.$client.query(`SELECT id::text AS id FROM app.audit_event
     WHERE event_type LIKE 'v2.inbound.%' ORDER BY id`))).rows.map(row => row.id);
-  const madeBy = async principal => (await admin.query(`SELECT id::text AS id FROM app.audit_event WHERE event_type LIKE 'v2.inbound.%'
-    AND actor_ref = $1 ORDER BY id`, [`membership:${principal.membershipId}`])).rows.map(row => row.id);
-  const [madeByA, madeByB] = [await madeBy(auth), await madeBy(second)];
+  // Both firms' practice sessions share the demo membership, so the split is by record: firm B has made only its
+  // address (K6A is the only test that sends inbound mail), and firm A made every other inbound event.
+  const allInbound = (await admin.query(`SELECT id::text AS id, subject_ref FROM app.audit_event WHERE event_type LIKE 'v2.inbound.%'
+    ORDER BY id`)).rows;
+  const madeByB = allInbound.filter(row => row.subject_ref === otherAddressCommand.commandId).map(row => row.id);
+  const madeByA = allInbound.filter(row => row.subject_ref !== otherAddressCommand.commandId).map(row => row.id);
   assert.ok(madeByA.length >= 5 && madeByB.length === 1, "firm A made the K6A events above and firm B made its address");
   assert.deepEqual(await inboundSet(auth.context), madeByA, "firm A's complete inbound event set");
   assert.deepEqual(await inboundSet(second.context), madeByB, "firm B's complete inbound event set");
