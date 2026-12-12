@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q104b": {
+      "branches": [
+        "claude/project-thread-dhtmmg-q104b"
+      ],
+      "note": "Q104B quote-to-paid browser journey, test only: typed quote, customer accepts the exact version by practice link, work plan live, deposit draft, finished on site, at 360 and 1280 px through the screens, penny-exact, firm B sees nothing, catcher only. CI runs it in v2-seed. Final account onward are named blockers (close-out screens for #1330's route, #1362).",
+      "allow": [
+        ".github/workflows/ci.yml",
+        "tools/v2/quote-to-paid.browser.test.mjs"
+      ]
+    }
+  }
+}

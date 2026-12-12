@@ -225,7 +225,11 @@ jobs:
     # ubuntu-24.04, like web: Playwright has no Chromium build for newer hosted images yet.
     runs-on: ubuntu-24.04
     # The suite is ~280 tests (45-60 min on a normal runner); 120 leaves room for a slow runner (11 Dec: 1.8x, cut off at 90).
-    timeout-minutes: 120
+    # The Q104B journey adds about 20 minutes, so a push to v2/main or a full-ci PR, which run it, get 150.
+    timeout-minutes: ${{ (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && 150 || 120 }}
+    # Job-level, so the seed step's script stays free of expressions (tools/ci-workflow.test.mjs).
+    env:
+      RUN_JOURNEY: ${{ github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
     steps:
       - uses: actions/checkout@v4.2.2
         with: { fetch-depth: 0, persist-credentials: false }
@@ -273,6 +277,11 @@ jobs:
           # Browser journeys on the same stack, over plain-HTTP loopback (a secure context for Chromium).
           if [ "$status" -eq 0 ]; then
             "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs || status=$?
+          fi
+          # Q104B: the quote-to-paid journey through the screens, at 360 and 1280 px (about 10 minutes per width).
+          # Only on pushes to v2/main and on pull requests carrying the full-ci label, so every other PR keeps its time.
+          if [ "$status" -eq 0 ] && [ "$RUN_JOURNEY" = "true" ]; then
+            "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/quote-to-paid.browser.test.mjs || status=$?
           fi
           if [ "$status" -ne 0 ]; then tail -n 200 "$log"; fi
           exit "$status"
