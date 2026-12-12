@@ -113,6 +113,8 @@ describe("QE-01: an unconfirmed add survives a reload", () => {
   }
   const receipt = (status: number, body: unknown) => () => Promise.resolve(new Response(JSON.stringify(body), { status }));
   const second = { ...item, scopeItemId: "10000000-0000-8000-8000-000000000003", scopeRevisionId: "10000000-0000-8000-8000-000000000004" };
+  const replayAll = async (panel: typeof import("./v2-quote-add-line-panel.js"), jobId: string) =>
+    (await Promise.all(panel.replayUnsettledAddLines(jobId))).map(answer => answer.result);
   const reload = async () => {
     vi.resetModules();
     return { lines: await import("./v2-quote-add-line.js"), panel: await import("./v2-quote-add-line-panel.js") };
@@ -143,11 +145,11 @@ describe("QE-01: an unconfirmed add survives a reload", () => {
       const after = await reload(); // the page reloaded: this page has no attempts of its own
       expect(await (await reload()).lines.takeStoredAddLineCommands("job-other")).toEqual([]); // another job's page takes nothing
       sent.answers.push(receipt(201, { ...item, description: "Skip hire" }));
-      const replayed = await after.panel.replayUnsettledAddLines("job-qe");
+      const replayed = await replayAll(after.panel, "job-qe");
       expect(replayed.map(result => result.line?.scopeItemId)).toEqual([item.scopeItemId]);
       expect(sent.bodies[1]).toMatchObject({ commandId: lost, description: "Skip hire", promptId: "waste" });
       expect(sessionStorage.getItem(after.lines.ADD_LINE_UNSETTLED_STORE)).toBeNull();
-      expect(await (await reload()).panel.replayUnsettledAddLines("job-qe")).toEqual([]); // settled: nothing left to replay
+      expect(await replayAll((await reload()).panel, "job-qe")).toEqual([]); // settled: nothing left to replay
       // The builder now adds the same words on purpose: a fresh attempt, so a second line.
       sent.answers.push(receipt(201, { ...second, description: "Skip hire" }));
       expect((await after.panel.postAddLine("job-qe", "Skip hire", "waste")).line?.scopeItemId).toBe(second.scopeItemId);
@@ -165,7 +167,7 @@ describe("QE-01: an unconfirmed add survives a reload", () => {
       const lost = await before.panel.postAddLine("job-qe", "Fit a tap");
       expect(lost.unsettled?.commandId).toBe(sent.bodies[0]!.commandId);
       const after = await reload();
-      const [replayed] = await after.panel.replayUnsettledAddLines("job-qe");
+      const [replayed] = await replayAll(after.panel, "job-qe");
       expect(replayed!.line).toBeNull();
       expect(replayed!.unsettled?.commandId).toBe(sent.bodies[0]!.commandId);
       // Codex P1: while that replay is unresolved, the builder adds the same words on purpose. It is a new attempt,
@@ -196,20 +198,45 @@ describe("QE-01: an unconfirmed add survives a reload", () => {
       const second = after.panel.replayUnsettledAddLines("job-remount"); // the remounted box
       expect(second).toBe(first);
       answer(new Response(JSON.stringify({ ...item, description: "Fit a tap" }), { status: 201 }));
-      expect((await second).map(result => result.line?.scopeItemId)).toEqual([item.scopeItemId]);
+      expect((await Promise.all(second)).map(answer => answer.result.line?.scopeItemId)).toEqual([item.scopeItemId]);
       expect(sent.bodies).toHaveLength(2);
     } finally { vi.unstubAllGlobals(); }
   });
 
-  it("the editor replays saved adds only after it has loaded the saved quote", async () => {
-    // Codex P1: a replay that lands before the quote load would be overwritten by the older saved lines. There is
-    // no DOM harness in this package, so pin the wiring: the box waits for the editor's quoteReady.
+  it("each replayed add is answered on its own: a slow one does not hold back a line already added", async () => {
+    // Codex P1 (round 3): with Promise.all, a stalled second replay hid the first one's recovered line, and its prompt
+    // could be pressed again under a fresh id. Each attempt now has its own answer, shown as soon as it arrives.
+    const sessionStorage = memoryStorage();
+    vi.stubGlobal("window", { sessionStorage });
+    try {
+      const before = await reload();
+      sent.bodies.length = 0;
+      sent.answers.push(() => Promise.reject(new TypeError("network")), () => Promise.reject(new TypeError("network")));
+      await before.panel.postAddLine("job-two", "Parking permit", "parking");
+      await before.panel.postAddLine("job-two", "Skip hire", "waste");
+      const after = await reload();
+      sent.answers.push(receipt(201, { ...item, description: "Parking permit" }), () => new Promise<Response>(() => {}));
+      const [parking, skip] = after.panel.replayUnsettledAddLines("job-two");
+      const answer = await parking!;
+      expect([answer.command.description, answer.result.line?.scopeItemId]).toEqual(["Parking permit", item.scopeItemId]);
+      expect(await Promise.race([skip!.then(() => "answered"), Promise.resolve("still pending")])).toBe("still pending");
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("the editor replays saved adds only after a successful read of the latest quote load", async () => {
+    // Codex P1/P2: a replay that lands before the quote load, or before an overlapping older load finishes, would be
+    // overwritten by the older saved lines; a failed read must not lead to a write. There is no DOM harness in this
+    // package, so pin the wiring: the box waits for linesLoaded, which only the latest successful load sets.
     const { readFile } = await import("node:fs/promises");
     const editor = await readFile("app/ui/quote-editor.tsx", "utf8");
     const panel = await readFile("app/ui/v2-quote-add-line-panel.tsx", "utf8");
-    expect(editor).toContain("<V2QuoteAddLine jobId={jobId} ready={quoteReady} onAdded=");
+    expect(editor).toContain("<V2QuoteAddLine jobId={jobId} ready={linesLoaded} onAdded=");
     expect(panel).toMatch(/useEffect\(\(\) => \{\n\s+if \(!ready\) return;/u);
-    expect(editor.indexOf("setLines(v2AddLine?withAddedScope(current.lines,parsed.scope)")).toBeLessThan(editor.indexOf("finally { if(currentJob())setQuoteReady(true); }"));
+    expect(editor).toContain("const seq = ++quoteLoadSeq.current; const latestLoad = () => currentJob() && seq === quoteLoadSeq.current;");
+    const load = editor.slice(editor.indexOf("async function loadQuote()"), editor.indexOf("void loadQuote();"));
+    expect(load).not.toMatch(/currentJob\(\)\)return/u); // every early return in the load checks it is the latest
+    expect(load.match(/setLinesLoaded\(true\)/gu)).toHaveLength(2); // after the lines are set, never in catch/finally
+    expect(load.slice(load.indexOf("catch"))).not.toContain("setLinesLoaded");
   });
 
   it("drops a saved entry that is not exactly a command under its own id, and works when storage is unreadable", async () => {

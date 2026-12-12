@@ -37,39 +37,49 @@ export async function sendAddLine(jobId: string, command: AddLineCommand): Promi
 
 /** QE-01: after a reload, each add this tab left unsettled for the job is sent once more with its own command id.
  * The server replays one that was saved (the line shows once) and adds one that never arrived. It runs once per job
- * on this page load: a remounted box gets the same answers, so none is lost to an effect cleanup. */
-const replays = new Map<string, Promise<AddLineResult[]>>();
-export function replayUnsettledAddLines(jobId: string): Promise<AddLineResult[]> {
+ * on this page load, one answer per attempt: a remounted box gets the same answers, and each line is shown as soon
+ * as its own answer arrives, not after the slowest one. */
+type ReplayAnswer = { command: AddLineCommand; result: AddLineResult };
+const replays = new Map<string, Array<Promise<ReplayAnswer>>>();
+export function replayUnsettledAddLines(jobId: string): Array<Promise<ReplayAnswer>> {
   let replay = replays.get(jobId);
   if (!replay) {
-    replay = Promise.all(takeStoredAddLineCommands(jobId).map(command => sendAddLine(jobId, command)));
+    replay = takeStoredAddLineCommands(jobId).map(command => sendAddLine(jobId, command).then(result => ({ command, result })));
     replays.set(jobId, replay);
   }
   return replay;
 }
 
-/** One line per attempt, so a failed line is not hidden behind another line's success. */
-function noticeFor(results: readonly AddLineResult[]) {
-  return results.map(result => (result.line ? addLineAddedText(result.line.description) : `${result.unsettled ? `${result.unsettled.description}: ` : ""}${result.notice}`)).join(" ");
+/** The words for one attempt's answer, naming the line when it was not added. */
+function noticeFor(command: AddLineCommand, result: AddLineResult) {
+  return result.line ? addLineAddedText(result.line.description) : `${command.description}: ${result.notice}`;
 }
 
 /** The quote editor's "Add a line" box. Shown only where the prompts are, before the quote is sent. `ready` is true
- * once the editor has loaded the saved quote: saved adds are replayed only then, so the loaded quote cannot replace
- * a line the replay brought back. */
+ * once the editor has read the saved quote successfully: saved adds are replayed only then, so the loaded quote
+ * cannot replace a line the replay brought back, and a failed read never leads to a write. */
 export function V2QuoteAddLine({ jobId, ready = true, onAdded }: { jobId: string; ready?: boolean; onAdded: (line: QuoteLine) => void }) {
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [retry, setRetry] = useState<AddLineCommand[]>([]);
+  // One answer for one attempt: show its line, and keep or drop that attempt (and only that one) in the Retry list.
+  function answered(command: AddLineCommand, result: AddLineResult) {
+    if (result.line) onAdded(result.line);
+    setRetry(all => [...all.filter(kept => kept.commandId !== command.commandId), ...(result.unsettled ? [result.unsettled] : [])]);
+  }
   useEffect(() => {
     if (!ready) return;
     let current = true;
-    void replayUnsettledAddLines(jobId).then(results => {
-      if (!current || !results.length) return;
-      for (const result of results) if (result.line) onAdded(result.line);
-      setRetry(results.flatMap(result => (result.unsettled ? [result.unsettled] : [])));
-      setNotice(noticeFor(results));
-    });
+    const notices: string[] = [];
+    for (const pending of replayUnsettledAddLines(jobId)) {
+      void pending.then(({ command, result }) => {
+        if (!current) return;
+        answered(command, result);
+        notices.push(noticeFor(command, result));
+        setNotice(notices.join(" "));
+      });
+    }
     return () => { current = false; };
     // Once per job, after the quote is loaded: onAdded changes on every editor render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -88,11 +98,15 @@ export function V2QuoteAddLine({ jobId, ready = true, onAdded }: { jobId: string
   async function retryUnsettled() {
     if (busy || !retry.length) return;
     setBusy(true);
-    const results = await Promise.all(retry.map(command => sendAddLine(jobId, command)));
+    const sent = retry;
+    const results = await Promise.all(sent.map(command => sendAddLine(jobId, command)));
     setBusy(false);
-    for (const result of results) if (result.line) onAdded(result.line);
-    setRetry(results.flatMap(result => (result.unsettled ? [result.unsettled] : [])));
-    setNotice(noticeFor(results));
+    results.forEach((result, index) => {
+      answered(sent[index]!, result);
+      // A retried line that is now added leaves the box empty if it still holds those words, so it is not added again.
+      if (result.line) { const words = sent[index]!.description; setDescription(current => (current.trim() === words ? "" : current)); }
+    });
+    setNotice(results.map((result, index) => noticeFor(sent[index]!, result)).join(" "));
   }
   return (
     <section className="quote-add-line" aria-labelledby="quote-add-line-title" data-testid="v2-quote-add-line">
