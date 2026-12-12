@@ -149,3 +149,14 @@ describe("Q137 confirm question wording is fixed", () => {
     expect(readSpokenJob(sourceId, text).questions.map(item => item.text)).toContain("You said “six hundred” with no pounds. Is that £600 for “Fit the vanity unit”?");
   });
 });
+
+describe("SQ-29 review round 2 P1-3: a quoted product name", () => {
+  it("the bare-amount question still names its row exactly", async () => {
+    const { bareAmountAsk } = await import("@jobguard/core");
+    for (const text of ["Fit the “Heritage” vanity unit, six hundred.", "Fit the \"Heritage\" vanity unit, six hundred."]) {
+      const proposal = parseCaptureFixture(sourceId, text);
+      const asks = proposal.questions.map(item => bareAmountAsk(item.question.value)).filter(Boolean);
+      expect(asks, text).toEqual([{ pence: 60000, description: proposal.lines[0]!.description.value }]);
+    }
+  });
+});
