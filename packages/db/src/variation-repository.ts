@@ -3,12 +3,15 @@ import { rethrowJobWorkState, checkPostLockSourceLifecycle } from "./job-work-st
 import { FinalAccountLockError } from "@jobguard/core";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { confirmedVariationPriceV1, priceVariation, instantV1 } from "@jobguard/core";
+import { confirmedVariationPriceV1, priceVariation, instantV1, browserLocalDictationAcquisitionV1 } from "@jobguard/core";
 import{randomUUID}from"node:crypto";import{appendAuditBatch}from"./audit.js";import{withTenant,type TenantTransaction,type VerifiedTenantContext}from"./tenant-context.js";import type{Pool}from"pg";import{variationProposalV1,type VariationApproval,type VariationRevision}from"@jobguard/core";
 /** Typed stale-commercial-revision refusal shared by HTTP and persistence. */
 export class VariationRevisionConflict extends Error {
  constructor(readonly code: string = "VARIATION_REVISION_CONFLICT") { super(code); this.name = "VariationRevisionConflict"; }
 }
+/** Q144 DF-13: the words said on the device for an extra, as the quote's on-device dictation records them. */
+export const spokenExtraSourceV1=z.object({text:z.string().min(1).max(50_000),acquisition:browserLocalDictationAcquisitionV1.extend({}).strict()}).strict();
+export type SpokenExtraSource=z.infer<typeof spokenExtraSourceV1>;
 export async function insertVariationProposal(db:TenantTransaction,tenantId:string,raw:unknown){const p=variationProposalV1.parse(raw);if(!p.existingScopeItemId){await db.$client.query(`INSERT INTO app.scope_identity(id,tenant_id,job_id,state)VALUES($1,$2,$3,'reserved') ON CONFLICT DO NOTHING`,[p.scopeItemId,tenantId,p.jobId]);if(p.lineageParentScopeItemId)await db.$client.query(`INSERT INTO app.scope_lineage(tenant_id,job_id,parent_scope_item_id,child_scope_item_id,kind)VALUES($1,$2,$3,$4,'variation') ON CONFLICT DO NOTHING`,[tenantId,p.jobId,p.lineageParentScopeItemId,p.scopeItemId]);}const s=p.suggestion;await db.$client.query(`INSERT INTO app.variation(id,tenant_id,job_id,scope_item_id,existing_scope_item_id,lineage_parent_scope_item_id,capture_kind,capture_text,description,ai_rate_pence,ai_source_ref,ai_source_hash,ai_rate_version)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,[p.id,tenantId,p.jobId,p.scopeItemId,p.existingScopeItemId,p.lineageParentScopeItemId,p.captureKind,p.captureText,p.description,s?.unitRatePence??null,s?.sourceRef??null,s?.sourceHash??null,s?.rateVersion??null]);return p;}
 /** Writes the priced revision rows. Returns false for an exact replay of an already committed revision (no second effect).
  * The replay look-up rides in the variation row-lock statement (sequential replay; a stale writer costs one query). If it finds
@@ -91,7 +94,7 @@ export async function approvePricedVariation(db:TenantTransaction,tenantId:strin
  } catch(error) { rethrowVariationLock(error); }
 }
 
-export type VariationWorkspaceRow={id:string;scopeItemId:string;existingScopeItemId:string|null;lineageParentScopeItemId:string|null;description:string;captureText:string;state:string;currentRevisionId:string|null;revisions:Array<{id:string;revision:number;description:string;quantity:string;unit:string;unitRatePence:number;signedDeltaPence:number;contentHash:string;approved:boolean;approvalMethod:string|null;rejected:boolean;actor:string;source:string}>};
+export type VariationWorkspaceRow={id:string;scopeItemId:string;existingScopeItemId:string|null;lineageParentScopeItemId:string|null;description:string;captureText:string;saidText?:string;state:string;currentRevisionId:string|null;revisions:Array<{id:string;revision:number;description:string;quantity:string;unit:string;unitRatePence:number;signedDeltaPence:number;contentHash:string;approved:boolean;approvalMethod:string|null;rejected:boolean;actor:string;source:string}>};
 const builderCaptureV1 = z.object({
  version: z.literal("log-builder-extra.v1"), proposal: z.unknown(), actorMembershipId: z.guid({ error: "Invalid uuid" }),
  price: z.unknown(), deviceId: z.string().min(1).max(200).nullable(), deviceCapturedAt: z.string().nullable(),
@@ -147,7 +150,9 @@ export class VariationRepository{
  }
 
  /** Non-commercial capture: same receipt/origin contract as SH-1, without send or fee authority. */
- async logBuilderExtra(context: VerifiedTenantContext, raw: unknown): Promise<{variationId:string}> {
+ /** Q144 DF-13: `spoken` (V2 only, 2247) keeps the words said for the extra as an ordinary on-device capture source,
+  * linked to the extra; the extra itself stays a typed capture of its description. */
+ async logBuilderExtra(context: VerifiedTenantContext, raw: unknown, spoken?: SpokenExtraSource): Promise<{variationId:string}> {
   const parsed=builderCaptureV1.safeParse(raw);
   if(!parsed.success)throw new BuilderCaptureError("INVALID_BUILDER_CAPTURE");
   const proposalResult=variationProposalV1.safeParse(parsed.data.proposal);
@@ -155,7 +160,10 @@ export class VariationRepository{
   if(!proposalResult.success || !priceResult.success || !instantV1.nullable().safeParse(parsed.data.deviceCapturedAt).success)throw new BuilderCaptureError("INVALID_BUILDER_CAPTURE");
   const input={...parsed.data,proposal:proposalResult.data,price:priceResult.data},p=input.proposal;
   if(input.price && input.price.confirmedByMembershipId!==input.actorMembershipId)throw new BuilderCaptureError("FORBIDDEN");
-  const legacyJson=captureCanonical(input);
+  const said=spoken===undefined?null:spokenExtraSourceV1.parse(spoken),saidBytes=said?Buffer.from(said.text,"utf8"):null;
+  const saidHash=saidBytes?createHash("sha256").update(saidBytes).digest("hex"):null;
+  // A spoken extra's replay key includes its words' hash, so a retry with other words is a conflict, never a quiet replay.
+  const legacyJson=captureCanonical(said?{...input,spoken:{sha256:saidHash,acquisition:said.acquisition}}:input);
   return withTenant(this.pool,context,async db=>{
    const membershipSql=`SELECT role FROM app.membership WHERE tenant_id=$1 AND id=$2 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())`;
    let member=(await db.$client.query<{role:string}>(membershipSql,[context.tenantId,input.actorMembershipId])).rows[0];
@@ -182,6 +190,11 @@ export class VariationRepository{
    await insertVariationProposal(db,context.tenantId,p);
    await db.$client.query(`INSERT INTO app.extra_origin(tenant_id,job_id,variation_id,job_track,kind,command_id,raising_membership_id,raising_role,device_id,device_captured_at,provenance)
     VALUES($1,$2,$3,'small_builder','builder_logged',$3,$4,$5,$6,$7,'command')`,[context.tenantId,p.jobId,p.id,input.actorMembershipId,member.role,input.deviceId,input.deviceCapturedAt]);
+   if(said){
+    const sourceId=randomUUID();
+    await db.$client.query(`INSERT INTO app.capture_source(id,tenant_id,kind,content_bytes,content_text,sha256,acquisition_metadata,audio_byte_length) VALUES($1,$2,'browser_local_transcript',$3,$4,$5,$6,0)`,[sourceId,context.tenantId,saidBytes,said.text,saidHash,said.acquisition]);
+    await db.$client.query(`INSERT INTO app.v2_variation_capture(tenant_id,job_id,variation_id,source_id) VALUES($1,$2,$3,$4)`,[context.tenantId,p.jobId,p.id,sourceId]);
+   }
    if(input.price){
     const revision=priceVariation({id:randomUUID(),variationId:p.id,previous:null,proposal:p,description:p.description,
      contentHash:createHash("sha256").update(captureCanonical({description:p.description,price:input.price})).digest("hex"),confirmed:input.price});
@@ -205,6 +218,12 @@ export class VariationRepository{
    await appendAuditBatch(db,[{id:randomUUID(),version:"audit.v1",actorRef:`membership:${input.actorMembershipId}`,eventType:"variation.withdrawal_recorded",subjectType:"variation",subjectRef:input.variationId,payload:{references:{withdrawalId:input.id,jobId:input.jobId}}}]);
   }).catch(rethrowJobWorkState);
  }
+ /** Q144 DF-13 (V2 database only, 2247): the words said for each of the job's extras, through their firm-locked links.
+  * Erased words (DF-12) come back empty and are left out. */
+ async readSpokenSources(context:VerifiedTenantContext,jobId:string):Promise<Map<string,string>>{return withTenant(this.pool,context,async db=>{
+  const rows=(await db.$client.query<{variation_id:string;content_text:string}>(`SELECT c.variation_id,s.content_text FROM app.v2_variation_capture c JOIN app.capture_source s ON(s.tenant_id,s.id)=(c.tenant_id,c.source_id) WHERE c.tenant_id=$1 AND c.job_id=$2`,[context.tenantId,jobId])).rows;
+  return new Map(rows.filter(row=>row.content_text!=="").map(row=>[row.variation_id,row.content_text]));
+ })}
  async read(context:VerifiedTenantContext,jobId:string){return withTenant(this.pool,context,async db=>{const activation=await db.$client.query(`SELECT accepted_net_value_pence AS accepted_net_pence,recovery_cap_pence FROM app.job WHERE tenant_id=$1 AND id=$2 AND status IN('live','invoiced','paid')`,[context.tenantId,jobId]);if(!activation.rowCount)throw new Error("ACTIVATION_REQUIRED");const scope=await db.$client.query(`SELECT id FROM app.scope_identity WHERE tenant_id=$1 AND job_id=$2 AND state='confirmed' ORDER BY id LIMIT 1`,[context.tenantId,jobId]);if(!scope.rowCount)throw new Error("SCOPE_REQUIRED");const values=await db.$client.query(`SELECT v.id,v.scope_item_id,v.existing_scope_item_id,v.lineage_parent_scope_item_id,v.description,v.capture_text,v.state,v.current_revision_id,r.id revision_id,r.revision,r.description revision_description,r.quantity_decimal,r.unit,r.unit_rate_pence,r.signed_delta_pence,r.content_hash,r.confirmed_by_membership_id,r.rate_source_ref,(a.id IS NOT NULL) approved,a.method approval_method,(x.id IS NOT NULL) rejected FROM app.variation v LEFT JOIN app.variation_revision r ON r.tenant_id=v.tenant_id AND r.variation_id=v.id LEFT JOIN app.variation_approval a ON a.tenant_id=r.tenant_id AND a.revision_id=r.id LEFT JOIN app.variation_rejection x ON x.tenant_id=r.tenant_id AND x.revision_id=r.id WHERE v.tenant_id=$1 AND v.job_id=$2 ORDER BY v.created_at,r.revision`,[context.tenantId,jobId]);const map=new Map<string,VariationWorkspaceRow>();for(const row of values.rows){let item=map.get(row.id);if(!item){item={id:row.id,scopeItemId:row.scope_item_id,existingScopeItemId:row.existing_scope_item_id,lineageParentScopeItemId:row.lineage_parent_scope_item_id,description:row.description,captureText:row.capture_text,state:row.state,currentRevisionId:row.current_revision_id,revisions:[]};map.set(row.id,item)}if(row.revision_id)item.revisions.push({id:row.revision_id,revision:row.revision,description:row.revision_description,quantity:row.quantity_decimal,unit:row.unit,unitRatePence:Number(row.unit_rate_pence),signedDeltaPence:Number(row.signed_delta_pence),contentHash:row.content_hash,approved:row.approved,approvalMethod:row.approval_method??null,rejected:row.rejected,actor:`membership:${row.confirmed_by_membership_id}`,source:row.rate_source_ref});}return{baselinePence:Number(activation.rows[0].accepted_net_pence),capPence:Number(activation.rows[0].recovery_cap_pence),parentScopeItemId:scope.rows[0].id,variations:[...map.values()]};}).catch(rethrowJobWorkState)}
  async transact<T>(context:VerifiedTenantContext,fn:(db:TenantTransaction)=>Promise<T>){return withTenant(this.pool,context,fn).catch(rethrowJobWorkState)}
  async reject(db:TenantTransaction,tenantId:string,input:{id:string;variationId:string;revisionId:string;actorMembershipId:string}){
