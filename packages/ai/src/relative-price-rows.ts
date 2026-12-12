@@ -5,7 +5,6 @@
 // and "a third of that" can point at a labour part, a rate or a total, so the builder confirms it.
 import type { JobRecordProposal } from "@jobguard/core";
 import { amounts } from "./capture-fixture-parser.js";
-import { roomPart } from "./room-words.js";
 
 type Line = JobRecordProposal["lines"][number];
 type Span = { sourceId: string; sourceVersion: number; start: number; end: number };
@@ -63,23 +62,14 @@ function clausesOf(text: string): Clause[] {
 const hasMoney = (said: string) => moneyWords.test(said) || amounts(said).length > 0;
 const names = (said: string) => said.toLowerCase().split(/[^\p{L}'’]+/u).filter(word => word.length >= 3 && !filler.has(word.replace(/’/gu, "'")));
 
-// "Dining room like the hall but with coving so add eighty quid": the said amount is an extra on top of another
-// room's price, not the room's whole price.
-// "same price as the hall", "the same cost as the hall" and "same labour rate as the hall" compare prices too (#1367
-// after-merge review).
-// "same price as bedroom one" and "same price as that" name the other price without "the" (#1402 review).
-// An explicit "same price/cost/rate as …" compares prices whatever the other work is called ("same price as downstairs",
-// #1402 round 3); a bare "like"/"same as" still needs a recognisable reference.
-const likeOther = new RegExp(String.raw`\b(?:same\s+(?:(?:labour|labor)\s+)?(?:price|cost|rate|money|charge|amount)\s+as\s+\p{L}|(?:like|same\s+(?:(?:labour|labor)\s+)?as)\s+(?:the\s+\p{L}+|that\b|this\b|${roomPart}(?!\p{L})))`, "iu");
-// "add on £80" and a typed "+ £80" add to the other price too (#1402 round 2).
-const addBefore = /(?:\b(?:add|adds|adding|plus|extra|another)(?:\s+on)?\s+(?:an?\s+)?(?:extra\s+)?|\+\s*)$/iu;
-// "£80 extra" is an extra; "£300, extra coat included" is a whole price that includes more work. "More" and "on top"
-// always compare with the other price, so "£80 more with prep included" stays an extra (#1402 review). The inclusion
-// only counts when "extra" names the included work itself ("extra coat (of paint) included"): "£80 extra with prep
-// included" is still £80 on top (#1402 round 2), and so is "£80 extra to have the coving included": the included work must
-// be named straight after "extra", with no verb or linking word but "of" (#1402 round 3).
-const linking = "with|and|but|plus|for|on|including|to|so|if|have|has|having|get|getting|got|make|making|the|a|an|it|its|is|be|being|that|this|which";
-const addAfter = new RegExp(String.raw`^[\s,]*(?:more\b|on\s+top\b|extra\b(?!\s+(?:(?!(?:${linking})\b)\p{L}+\s+){1,4}(?:included|inclusive|thrown\s+in|free|(?:at\s+)?no\s+charge)\b))`, "iu");
+// "Dining room like the hall but with coving so add eighty quid": the said amount may be an extra on top of another
+// room's price, not the room's whole price. Reading which wording is which proved endless (#1367 and #1402 rounds 1-4
+// each found a new phrasing that kept an extra as a whole price), so the rule is deliberately conservative: an amount
+// in a sentence that compares with another price ("like", "same … as") AND has any adding or inclusion word (extra,
+// add, plus, more, on top, another, with, included, including, inclusive, "+") is never saved as the whole price. The
+// row opens and the builder is asked. Asking is never a wrong price; fewer questions is LATER tuning.
+const comparing = /\b(?:like|same(?:\s+\p{L}+){0,2}\s+as)\b/iu;
+const adding = /\b(?:extra|add|adds|adding|added|plus|more|on\s+top|another|with|included|including|inclusive)\b|\+/iu;
 const priceSpanOf = (line: Line) => line.unitPricePence.provenance.kind === "extracted" ? line.unitPricePence.provenance.span as Span : null;
 // A sentence end, but not the point inside "£80.50".
 const stopAt = (text: string, i: number) => /[.;!?\n]/u.test(text[i]!) && !(text[i] === "." && /\d/u.test(text[i - 1] ?? "") && /\d/u.test(text[i + 1] ?? ""));
@@ -162,17 +152,12 @@ export function withRelativePriceRows(text: string, proposal: JobRecordProposal)
 function withoutExtrasAsPrices(text: string, proposal: JobRecordProposal): JobRecordProposal {
   const questions = [...proposal.questions];
   let changed = false;
-  const priced = proposal.lines.map(priceSpanOf).filter((span): span is Span => span !== null);
   const lines = proposal.lines.map(line => {
     const price = priceSpanOf(line);
     if (line.unitPricePence.value === null || !price) return line;
     const [start, end] = sentenceAround(text, price.start);
-    // The comparison must be said for this work: an earlier priced item in the same sentence ends the look back, so
-    // "… plus £80 for coving and fit a door for £120" doesn't open the door's own price (#1402 round 3).
-    const from = priced.reduce((at, span) => span.end <= price.start && span.end > at ? span.end : at, start);
-    if (!likeOther.test(text.slice(from, price.start)) || !(addBefore.test(text.slice(Math.max(start, price.start - 25), price.start))
-      // The rest of the sentence after the price, so a long "extra coat of paint included" is read whole.
-      || addAfter.test(text.slice(price.end, end)))) return line;
+    const sentence = text.slice(start, price.start) + " " + text.slice(price.end, end);
+    if (!comparing.test(sentence) || !adding.test(sentence)) return line;
     changed = true;
     const said = text.slice(start, end).trim();
     questions.push(question(`You said “${quoted(said, 280)}”. Is “${quoted(text.slice(price.start, price.end), 100)}” extra on top of the other price, or the whole price? Confirm it before quoting.`));

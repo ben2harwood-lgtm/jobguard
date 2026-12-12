@@ -75,23 +75,33 @@ describe("XM-7: work priced only by reference to another price", () => {
     ["Skim the hall for £290. Dining room like the hall but £80.50 extra to have the coving included.", "£80.50", [hall, ["Dining room like the hall but", null]]],
     ["Skim downstairs for £290. Upstairs same price as downstairs plus £80.", "£80", [["Skim downstairs", 29000], ["Upstairs same price as downstairs plus", null]]],
     ["Skim downstairs for £290. Upstairs same price as downstairs plus £80.50.", "£80.50", [["Skim downstairs", 29000], ["Upstairs same price as downstairs plus", null]]],
-    // An independent priced job later in the same sentence keeps its own price.
+    // #1402 round 4 (7645004818): a negated inclusion, and a second increment after the first.
+    ["Skim the hall for £290. Dining room like the hall but £80 extra because coving was not included.", "£80", [hall, ["Dining room like the hall but", null]]],
+    // Conservative rule: every amount in a comparing sentence with an adding word is asked about, never saved whole.
+    // That includes a separate job said in the same sentence (asked, not wrong); fewer questions is LATER tuning.
     ["Skim the hall for £290. Dining room same price as the hall plus £80 for coving and fit a door for £120, more work to follow.", "£80",
-      [hall, ["Dining room same price as the hall plus", null], ["fit a door", 12000]]],
+      [hall, ["Dining room same price as the hall plus", null], ["fit a door", null]]],
   ] as const)("extra on top: %s", async (text, extra, rows) => {
     const proposal = await extractCaptureFixture("xm7-source", text, "xm7-extra");
     expect(proposal.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual(rows);
     expect(proposal.questions.some(item => item.question.value.includes(`Is “${extra}” extra on top of the other price`))).toBe(true);
   });
 
-  // Included work named straight after "extra" is part of a whole price, so that price stays and nothing is asked.
+  // Conservative rule (#1402 round 4): even "extra coat included" beside a comparison is asked about, not kept whole,
+  // and a second increment keeps its comparison.
   it.each([
-    "Paint the lounge like the hall for £300, extra coat included.",
-    "Paint the lounge like the hall for £300, extra coat of paint included.",
-  ])("whole price with included work: %s", async text => {
-    const proposal = await extractCaptureFixture("xm7-source", text, "xm7-included");
-    expect(proposal.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([["Paint the lounge like the hall", 30000]]);
-    expect(proposal.questions.some(item => item.question.value.includes("extra on top of the other price"))).toBe(false);
+    ["Paint the lounge like the hall for £300, extra coat included.", ["£300"], [["Paint the lounge like the hall", null]]],
+    ["Paint the lounge like the hall for £300, extra coat of paint included.", ["£300"], [["Paint the lounge like the hall", null]]],
+    ["Skim the hall for £290. Dining room like the hall but £80 more and skim the lounge for £120 more.", ["£80", "£120"],
+      [hall, ["Dining room like the hall but", null], ["skim the lounge", null]]],
+    ["Skim the hall for £290. Dining room same price as the hall and fit a door for £120, more work to follow.", ["£120"],
+      [hall, ["Dining room same price as the hall", null], ["fit a door", null]]],
+  ] as const)("asked, never saved whole: %s", async (text, asked, rows) => {
+    const proposal = await extractCaptureFixture("xm7-source", text, "xm7-asked");
+    expect(proposal.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual(rows);
+    for (const amount of asked) {
+      expect(proposal.questions.some(item => item.question.value.includes(`Is “${amount}” extra on top of the other price`))).toBe(true);
+    }
   });
 
   it("opens a price said as an extra on top of another room's price", async () => {
