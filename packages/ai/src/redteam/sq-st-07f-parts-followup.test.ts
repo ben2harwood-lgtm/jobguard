@@ -97,7 +97,6 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
     ["Single storey extension, 4 by 5 metres, full build to plaster, £24,500. Bifold doors, 3.6 metre, 3 panel, customer's supplying them, fitting's £650.", 65000],
     ["Tile the splashback, labour £120 and materials £40, so £160, and the hall paint's £90.", 9000],
     ["Fit the door, £300 for labour and materials.", 30000],
-    ["Fit 3 doors for £200 labour only.", 20000],
     ["Supply and fit the door £300.", 30000],
     // #1401 desktop review P2-7, P2-8: a house number is not a figure; fitting other named work is a job of its own.
     ["Paint walls for Mr Example at 9 Notreal Road, £200 for labour and materials.", 20000],
@@ -123,10 +122,14 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
     "Fit the door, £300 labour and materials cost extra.",
     "Fit the door, 40 extra for hinges plus £200 labour only.",
     "Fit the door, £300 for parts and labour plus materials on top.",
+    // #1401 desktop review round 5 P1-1 and P1-2 (conservative: a count before a labour-only price is asked about too).
+    "Fit the door, £300 for parts and labour, plus materials on top.",
+    "Fit the door, 40 towards hinges plus £200 labour only.",
+    "Fit 3 doors for £200 labour only.",
   ])("a part still to price keeps the door open: %s", async text => {
     const got = await read(text);
     expect(got.rows).toHaveLength(1);
-    expect(got.rows[0]![0]).toMatch(/^Fit the door/u);
+    expect(got.rows[0]![0]).toMatch(/^Fit (?:the door|3 doors)/u);
     expect(got.rows[0]![1]).toBeNull();
     expect(got.questions).toMatch(asked);
   });

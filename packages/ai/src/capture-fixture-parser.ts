@@ -2313,6 +2313,9 @@ const pairHalf = /^\s*(?:and\s+|then\s+)?(?:fit(?:ting)?|suppl(?:y|ying))\s+(?:i
 // #1401 desktop review round 4 P1-1 and P1-3: only clearly inclusive wording ("for labour and materials." or "… all in",
 // "included", "together"), never "cost extra" or "plus materials on top" after it.
 const partsTogether = /\b(?:labou?r|materials?|parts)\s*(?:and|&|n['’]?)\s*(?:labou?r|materials?|parts)\b(?=\s*(?:$|[,.;:!?]|(?:all\s+in|(?:are\s+|is\s+)?included|inclusive|together|both|for\s+the\s+(?:lot|job))\b))/giu;
+// #1401 desktop review round 5 P1-1: conservative. Any add-on word anywhere in the window ("…, plus materials on top",
+// "cost extra") means the parts are not one inclusive price, so the builder is asked.
+const addOnSaid = /\b(?:plus|extra|on\s+top|separate(?:ly)?|additional|excluded|not\s+included|as\s+well|to\s+come|tbc|after(?:wards)?|later|on\s+top)\b/iu;
 function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, lines: L[],
   extracted: (start: number, length: number) => L["unitPricePence"]["provenance"], defaulted: (note: string) => L["unitPricePence"]["provenance"],
   ask: (question: string) => void): L[] {
@@ -2390,24 +2393,22 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
     if (!partMatches.some(match => match.index <= own.start && match.index + match[0].length >= own.end)
       && !partSaid(window.slice(saidBefore, own.end)) && !(supplyFit && /\b(?:suppl|fit)/iu.test(window.slice(saidBefore, own.end)))) return;
     // Two figures at least: a part and something else (another part, or a price).
-    const labourOnly = /\blabou?r\s+only\b|\bonly\s+(?:the\s+)?labou?r\b/iu.test(window);
     const figures = [...window.matchAll(figureWords)].filter(match => (/\d|pounds?|quid|hundred|thousand|grand|\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b/iu.test(match[0])
-      // P2-5: "Fit 3 doors for £200 labour only": the price says it is labour alone, and a bare count before the thing
-      // counted is not a second figure. Without "only" a count still makes the builder confirm ("14 units, £2,800 labour").
+      // #1401 desktop review round 5 P1-2: conservative. A bare number before a labour-only price ("3 doors", "40 towards
+      // hinges") is always a second figure, so the builder is asked.
       // #1401 desktop review P1-4: "fit it for fifteen" is a price however small, said after "for" or "at".
       || /\b(?:for|at|plus|another)\s+$/iu.test(window.slice(Math.max(0, match.index - 8), match.index)) && /^[\p{L}\s-]+$/u.test(match[0].trim())
         // #1401 desktop review round 4 P2-5: "for two hours" is a duration, not a price.
         && !/^\s+(?:hours?|hrs?|days?|weeks?|mins?|minutes?|coats?|metres?|meters?|feet|foot|ft|mm|cm|men|people|blokes|lads)\b/iu.test(window.slice(match.index + match[0].length)))
       // #1401 desktop review P1-2: only a count before this row's price; "plus 40 for hinges" after it is another figure.
       // #1401 desktop review round 3 P1-1: "40 for hinges" is a price, so a count needs a counted thing after it.
-      && !(labourOnly && match.index < own.start && /^\d+$/u.test(match[0].trim()) && /^\s+(?!(?:pounds|quids|bucks|plus|less|this|its|his|hers|ours|yours|theirs)\b)\p{L}{2,}s\b/iu.test(window.slice(match.index + match[0].length)))
       // #1401 desktop review P2-7: a house number ("at 9 Notreal Road") is an address, never a figure.
       && !(/^\d+[a-z]?$/iu.test(match[0].trim()) && /^\s+(?:\p{Lu}[\p{L}'’-]*\s+){1,3}(?:Road|Rd|Street|St|Avenue|Ave|Lane|Ln|Close|Drive|Dr|Way|Crescent|Place|Court|Gardens|Grove|Terrace|Mews|Row|Hill|Park|View|Walk|Square)\b/u.test(window.slice(match.index + match[0].length))));
     // P1-2: "labour sixty quid, fan’s fifteen": two figures each said as a named part count, even under twenty.
     const namedParts = new Set(partMatches.map(match => match.index)).size;
     // "plus a few quid for clips", "materials I'll price when I've measured": a part said without a figure counts too.
     const unpriced = /\b(?:a\s+few\s+(?:quid|pounds|bob)|a\s+bit\s+(?:extra|more|on\s+top))\b/iu.test(window)
-      || new Set([...window.replace(partsTogether, " ").matchAll(/\b(labou?r|materials?|parts)\b/giu)].map(match => match[1]!.toLowerCase().replace(/s$|ou/gu, m => m === "ou" ? "o" : ""))).size > 1;
+      || new Set([...(addOnSaid.test(window) ? window : window.replace(partsTogether, " ")).matchAll(/\b(labou?r|materials?|parts)\b/giu)].map(match => match[1]!.toLowerCase().replace(/s$|ou/gu, m => m === "ou" ? "o" : ""))).size > 1;
     if (figures.length < 2 && namedParts < 2 && !unpriced && !corrected) return;
     // Desktop review #1314 round 7, narrowed: a whole said after the parts ("so £160") is never promoted onto this line,
     // because which work it covers cannot be told from the words ("for the kitchen and hall", "for both rooms"). The line
