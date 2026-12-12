@@ -94,6 +94,7 @@
         "packages/core/src/capture.ts",
         "packages/ai/src/said-total-rows.ts",
         "packages/ai/src/redteam/xm2-said-totals.test.ts",
+        "packages/ai/src/redteam/rt08-reader-isolation.test.ts",
         "packages/ai/src/redteam/sq-st/SQ-ST-07-cross-model.v1.json"
       ]
     }

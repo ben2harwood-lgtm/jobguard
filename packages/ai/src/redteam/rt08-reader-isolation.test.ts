@@ -43,4 +43,17 @@ describe("RT-08 readers share no last-source or mutable output across requests",
     expect((await extractCaptureFixture(id, text, "same-fictional-fixture")).lines[0]!.description.value.toLowerCase()).toContain(description);
     expect(readSpokenJob(id, text).lines[0]!.description.value.toLowerCase()).toContain(description);
   });
+
+  it("XM-2 opened total prices are fresh objects for every row and every call", async () => {
+    const text = "Skim the back bedroom £640. Float and set the front bedroom £520. Both bedrooms together £1,200. Paint the kitchen £300. Paint the hall £200. Both rooms together £600.";
+    for (const read of [async () => (await extractCaptureFixture("RT-08-xm2", text, "same-fictional-fixture")).lines, async () => readSpokenJob("RT-08-xm2", text).lines]) {
+      const first = (await read()).filter(line => line.unitPricePence.value === null);
+      expect(first.length).toBeGreaterThanOrEqual(2);
+      expect(first[0]!.unitPricePence).not.toBe(first[1]!.unitPricePence);
+      expect(first[0]!.unitPricePence.provenance).not.toBe(first[1]!.unitPricePence.provenance);
+      first[0]!.unitPricePence.provenance = { kind: "defaulted", note: "Changed by another caller" };
+      const again = (await read()).filter(line => line.unitPricePence.value === null);
+      expect(again.every(line => "note" in line.unitPricePence.provenance && line.unitPricePence.provenance.note === "Said as a total over other work")).toBe(true);
+    }
+  });
 });

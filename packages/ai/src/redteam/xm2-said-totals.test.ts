@@ -82,11 +82,81 @@ describe("XM-2 a total over priced work is asked, never saved as its own row", (
   });
 
   it("stays linear on a long run-on note full of cues", () => {
+    // Review P3-8: time a proposal whose prices are still set, so the timed pass really does the matching and opening.
     const text = "skim the wall £40 both rooms together total all in comes to £80 ".repeat(700);
-    const proposal = parseCaptureFixture(sourceId, text);
+    const parsed = parseCaptureFixture(sourceId, text);
+    const extracted = (start: number, end: number) => ({ kind: "extracted" as const, span: { sourceId, sourceVersion: 1 as const, start, end } });
+    const lines = [...text.matchAll(/£(\d+)/gu)].map(found => ({ ...parsed.lines[0]!,
+      description: { value: "skim the wall", provenance: extracted(found.index!, found.index! + 1) },
+      quantity: { value: "1", provenance: { kind: "defaulted" as const, note: "test" } },
+      unitPricePence: { value: Number(found[1]) * 100, provenance: extracted(found.index!, found.index! + found[0].length) } }));
+    const proposal = { ...parsed, lines, questions: [] };
     openSaidTotalProposal(text, proposal);
     const began = performance.now();
-    openSaidTotalProposal(text, proposal);
+    const opened = openSaidTotalProposal(text, proposal);
     expect(performance.now() - began).toBeLessThan(250);
+    expect(opened.lines.filter(line => line.unitPricePence.value === null).length).toBeGreaterThan(600);
+  });
+});
+
+describe("XM-2 Codex round 1", () => {
+  it("P1-1: a total over bare spoken prices (no £ or pounds before it) is not saved again", async () => {
+    const text = "Plaster the back bedroom, six hundred and fifty. Plaster the front bedroom, five hundred and ten. Both bedrooms together one thousand one hundred and sixty pounds.";
+    const got = await prices(text);
+    expect(got.capture).toEqual([65000, 51000]); expect(got.reader).toEqual([65000, 51000]);
+    expect(got.asked).toHaveLength(1);
+    // A said total that doesn't add up is still opened over the bare prices before it.
+    const off = await prices(text.replace("one thousand one hundred and sixty", "one thousand two hundred"));
+    expect(off.capture).toEqual([65000, 51000, null]); expect(off.reader).toEqual([65000, 51000, null]);
+  });
+
+  it("P1-2: a comma after \"together\" still reads it as a sum", async () => {
+    const text = "Kitchen. Tile the floor, eight hundred and forty pounds. Splashback, two hundred and ten pounds. Conservatory. Tile the floor, one thousand three hundred and twenty pounds. Kitchen and conservatory together, two thousand three hundred and seventy pounds.";
+    for (const note of [text, "Hall £250. Stairs £300. Hall and stairs together, £550."]) {
+      const got = await prices(note);
+      expect(got.capture, note).not.toContain(note === text ? 237000 : 55000);
+      expect(got.reader, note).not.toContain(note === text ? 237000 : 55000);
+      if (note === text) expect(got.asked, note).toHaveLength(1);
+    }
+    // The sum check still guards a single piece of work said with a comma.
+    expect((await prices("Boiler service £90. Socket swap £45. Extractor fan supply and fit, together, £150.")).reader).toContain(15000);
+  });
+
+  it("P1-3: rows add up the way the quote does (half-even), never Math.round", async () => {
+    // 2.5 × £20.01 = £50.025, which the quote keeps as £50.02; Math.round made it £50.03 and missed the total.
+    const got = await prices("Lay 2.5 metres at £20.01 per metre. Fit a door £100. Together £150.02.");
+    expect(got.capture).toEqual([2001, 10000]); expect(got.reader).toEqual([2001, 10000]);
+    expect(got.asked).toHaveLength(1);
+  });
+
+  it("P2-4: written JOB: / ITEM: prices are never opened by the spoken check", async () => {
+    const text = "JOB: Kitchen £300 total\nITEM: Total rewire | £300";
+    const capture = await extractCaptureFixture(sourceId, text, "xm2");
+    expect(capture.lines.map(line => line.unitPricePence.value)).toEqual([30000]);
+    expect(capture.wholeJobPrice?.pence ?? 30000).toBe(30000);
+    expect(readSpokenJob(sourceId, text).lines.map(line => line.unitPricePence.value)).toEqual([30000]);
+  });
+
+  it("P2-5: a pure recap is not kept as a row; a total that doesn't add up keeps its row, opened", async () => {
+    const recap = await extractCaptureFixture(sourceId, "Hall £250. Stairs £300. Hall and stairs together £550.", "xm2");
+    const reader = readSpokenJob(sourceId, "Hall £250. Stairs £300. Hall and stairs together £550.");
+    expect(reader.lines.map(line => line.description.value)).toEqual(["Hall", "Stairs"]);
+    expect(reader.questions.every(question => question.lineIndex === undefined || question.lineIndex < reader.lines.length)).toBe(true);
+    expect(recap.lines.some(line => line.unitPricePence.value === 55000)).toBe(false);
+    const bedrooms = await extractCaptureFixture(sourceId, "Skim the back bedroom £640. Float and set the front bedroom £520. Both bedrooms together £1,160.", "xm2");
+    expect(bedrooms.lines.map(line => line.unitPricePence.value)).toEqual([64000, 52000]);
+    expect(bedrooms.questions.some(item => /a total for the work said with it/u.test(item.question.value))).toBe(true);
+    const off = await extractCaptureFixture(sourceId, "Skim the back bedroom £640. Float and set the front bedroom £520. Both bedrooms together £1,200.", "xm2");
+    expect(off.lines.map(line => line.unitPricePence.value)).toEqual([64000, 52000, null]);
+  });
+
+  it("P2-6: every opened price is its own object", async () => {
+    const text = "Skim the back bedroom £640. Float and set the front bedroom £520. Both bedrooms together £1,200. Whole lot comes to £1,300.";
+    const first = readSpokenJob(sourceId, text), again = readSpokenJob(sourceId, text);
+    const open = first.lines.filter(line => line.unitPricePence.value === null);
+    expect(open.length).toBeGreaterThanOrEqual(1);
+    open[0]!.unitPricePence.provenance = { kind: "defaulted", note: "Changed by another caller" };
+    expect(again.lines.filter(line => line.unitPricePence.value === null).every(line => line.unitPricePence.provenance.kind === "defaulted" && line.unitPricePence.provenance.note === "Said as a total over other work")).toBe(true);
+    expect(readSpokenJob(sourceId, text).lines.filter(line => line.unitPricePence.value === null).every(line => "note" in line.unitPricePence.provenance && line.unitPricePence.provenance.note === "Said as a total over other work")).toBe(true);
   });
 });

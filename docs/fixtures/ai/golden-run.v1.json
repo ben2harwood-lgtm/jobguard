@@ -16,13 +16,14 @@
     "packages/ai/src/rate-basis-holds.ts": "9b75a01f5ef14a5a44bdcddf5045060e2518104eaef9609b48fa94eb922bad90",
     "packages/ai/src/supplier-price-holds.ts": "bbeb190a6202cad79872ae19caed0a3649b67bc083a627ee89fb374a4e2f310e",
     "packages/ai/src/relative-price-rows.ts": "a7d26a8eb153410a4706d2f65e848f937fb32fe450406cf39fb8dbefc5be437e",
+    "packages/ai/src/said-total-rows.ts": "e77e2f97d251918605e9713b1c018a2881aee2f14152ab2d7aa38bde4a03f746",
     "packages/ai/src/option-price-holds.ts": "6550daae522789feb499a7f5aeafcf2e64a53733f1836165922c2c3712531e69",
     "packages/ai/src/fixture-provider.ts": "c4b11ef40797f2dfd3ced96cad708e1f450e42e055f3af1d7a1fcb5565573d1d",
     "packages/ai/src/gateway.ts": "f123bc0a187e12f2ed7b512c36aba40fe6d0bb69a1d1af3487552b44edcd7c66",
     "packages/ai/src/types.ts": "5ec490f7e93cecadb3c6e672beb9eebf23e53f2acaf99bfde83e5f585b4b0911",
     "packages/ai/src/capture-evaluation.ts": "4bcecbf1c87f34dcc7e4d3d13dfeae069d31aad2e22201b7b1ef85d5b5f20eaf",
     "packages/ai/src/evaluation-runner.ts": "e4b9cdb8f6f51cd1e3eff4f5338dd5f09aedc081e0c7150fcb77d1cd5fefb65a",
-    "packages/ai/src/golden-run-record.ts": "9bbc368695045093f4ed2d1f256395ca404e5e818058e72f8d057adf7cc5acbe"
+    "packages/ai/src/golden-run-record.ts": "7fe6336fd7605c3811e01c75c484b9748427ef038c21914267f071aebf7c0f06"
   },
   "schema": "jobguard-capture-evaluation/1",
   "status": "PASS",
