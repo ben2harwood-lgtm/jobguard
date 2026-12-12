@@ -18,8 +18,7 @@
         "apps/api/src/shadow-detection.worker.test.ts",
         "apps/api/src/watchdog-registry.test.ts",
         "packages/db/src/audit-checkpoint-handoff.test.ts",
-        "packages/db/src/subscription-webhook-verifier.test.ts",
-        "config/lanes/v2-source-scan-timeouts.json"
+        "packages/db/src/subscription-webhook-verifier.test.ts"
       ]
     }
   }
