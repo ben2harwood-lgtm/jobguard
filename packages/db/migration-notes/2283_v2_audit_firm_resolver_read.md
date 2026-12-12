@@ -1,4 +1,4 @@
-# 2265 · V2 audit firm resolver can read its own firm's firm-owned rows (RED: firm, H1 AU-01)
+# 2283 · V2 audit firm resolver can read its own firm's firm-owned rows (RED: firm, H1 AU-01)
 
 V2 bootstrap applies this after DF-12 (2238). Like the other V2 migrations, it does nothing unless both the dedicated
 jobguard_v2_local database and the V2 firm policy exist. Ordinary databases gain no policy.
@@ -19,7 +19,7 @@ re-run leaves exactly one per table.
 
 Proof (seed): the Q98 catalog test now also reads every firm-owned event as its own firm's bound runtime connection
 (`runtimeUnresolvedAuditEvents`); with the rate policy dropped it reports the firm's rate events, and on v2/main
-without 2265 it reports crew, rate and inbound mail events. C3C, Q92 and K6A check own-firm-visible and
+without 2283 it reports crew, rate and inbound mail events. C3C, Q92 and K6A check own-firm-visible and
 other-firm-reads-none per family.
 
 Recovery: the change is four SELECT policies and nothing else. To back it out, `DROP POLICY v2_audit_firm_resolver`
