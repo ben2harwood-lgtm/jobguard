@@ -2307,7 +2307,9 @@ const fitThenSupply = /\bfit(?:ting)?\s+(?:the|a|an|my|our)\b(?:[^.!?;\n]|\.(?=\
 const pairHalf = /^\s*(?:and\s+|then\s+)?(?:fit(?:ting)?|suppl(?:y|ying))\s+(?:it|them|that|those)(?=\s*(?:[,.;:!?]|$|(?:in|on|up|for|as|too|and|after|later|then|at|£|\d)\b|£|\d))/iu;
 // P2-5: "£300 for labour and materials" names both parts of one inclusive price, not two prices.
 // #1401 desktop review P1-1: "labour plus materials on top" adds a part still to price, so it is not inclusive.
-const partsTogether = /\b(?:labou?r|materials?|parts)\s*(?:and|&|n['’]?)\s*(?:labou?r|materials?|parts)\b(?!\s*(?:on\s+top|extra|separate(?:ly)?|to\s+come|tbc|after(?:wards)?|on\s+top|added|as\s+well)\b)/giu;
+// #1401 desktop review round 3 P1-2: "labour and materials charged separately" (or "are extra", "not included") adds a
+// part still to price too.
+const partsTogether = /\b(?:labou?r|materials?|parts)\s*(?:and|&|n['’]?)\s*(?:labou?r|materials?|parts)\b(?!\s*(?:(?:are|is|will\s+be|to\s+be|charged|priced|billed|invoiced|costed|paid|done|quoted)\s+)*(?:on\s+top|extra|separate(?:ly)?|to\s+come|tbc|after(?:wards)?|added|as\s+well|not\s+included|excluded|later)\b)/giu;
 function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, lines: L[],
   extracted: (start: number, length: number) => L["unitPricePence"]["provenance"], defaulted: (note: string) => L["unitPricePence"]["provenance"],
   ask: (question: string) => void): L[] {
@@ -2392,7 +2394,8 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
       // #1401 desktop review P1-4: "fit it for fifteen" is a price however small, said after "for" or "at".
       || /\b(?:for|at|plus|another)\s+$/iu.test(window.slice(Math.max(0, match.index - 8), match.index)) && /^[\p{L}\s-]+$/u.test(match[0].trim()))
       // #1401 desktop review P1-2: only a count before this row's price; "plus 40 for hinges" after it is another figure.
-      && !(labourOnly && match.index < own.start && /^\d+$/u.test(match[0].trim()) && /^\s+\p{L}/u.test(window.slice(match.index + match[0].length)))
+      // #1401 desktop review round 3 P1-1: "40 for hinges" is a price, so a count needs a counted thing after it.
+      && !(labourOnly && match.index < own.start && /^\d+$/u.test(match[0].trim()) && /^\s+(?!(?:for|on|to|towards?|of|in|at|plus|and|quid|pounds?|squid|worth|each|per)\b)\p{L}/iu.test(window.slice(match.index + match[0].length)))
       // #1401 desktop review P2-7: a house number ("at 9 Notreal Road") is an address, never a figure.
       && !(/^\d+[a-z]?$/iu.test(match[0].trim()) && /^\s+(?:\p{Lu}[\p{L}'’-]*\s+){1,3}(?:Road|Rd|Street|St|Avenue|Ave|Lane|Ln|Close|Drive|Dr|Way|Crescent|Place|Court|Gardens|Grove|Terrace|Mews|Row|Hill|Park|View|Walk|Square)\b/u.test(window.slice(match.index + match[0].length))));
     // P1-2: "labour sixty quid, fan’s fifteen": two figures each said as a named part count, even under twenty.

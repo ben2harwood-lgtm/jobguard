@@ -112,4 +112,18 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
     expect(got.rows.map(([, total]) => total)).not.toContain(280000);
     expect(got.questions).toMatch(/£2,800/u);
   });
+  // #1401 desktop review round 3 P1-1 and P1-2: a figure said "for" a material is a price, not a count, and materials
+  // "charged separately" are a part still to price. Each door row stays open (both price orders).
+  it.each([
+    "Fit the door, 40 for hinges plus £200 labour only.",
+    "Fit the door, £200 labour only plus 40 for hinges.",
+    "Fit the door, £300 labour and materials charged separately.",
+    "Fit the door, £300 labour and materials are extra.",
+  ])("a part still to price keeps the door open: %s", async text => {
+    const got = await read(text);
+    expect(got.rows).toHaveLength(1);
+    expect(got.rows[0]![0]).toMatch(/^Fit the door/u);
+    expect(got.rows[0]![1]).toBeNull();
+    expect(got.questions).toMatch(asked);
+  });
 });
