@@ -31,12 +31,6 @@ describe("XM-2 a total over priced work is asked, never saved as its own row", (
   });
 
   it.each([
-    // The job's own price, said first with nothing priced before it.
-    ["Full rewire of the three bed semi, new consumer unit and the test certificate included, the whole lot comes to four thousand two hundred pounds. If they want outside lights, that's another hundred and sixty on top.", 420000],
-    ["Item one, lay the patio, twenty two square metres, total two thousand six hundred and forty pounds. Item two, skip hire, two hundred and sixty pounds.", 264000],
-    ["Kitchen wall tiles, fit only, labour and adhesive together three hundred and ten pounds. Utility floor, somewhere between one eighty and two hundred.", 31000],
-    ["Full kitchen, total for labour is four thousand two hundred pounds. Plinth heater install, a hundred and forty five.", 420000],
-    ["Whole house exterior, render painting four thousand two hundred pounds. Woodwork, all windows and doors, one thousand six hundred and fifty.", 420000],
     // "in all" naming the rooms, not summing them; "put … together" is a job.
     ["Paint the five bedroom doors, a hundred pounds. Gloss skirting in all bedrooms, two hundred and twenty pounds.", 22000],
     ["hang three doors at sixty quid a door fit the curtain poles two fifty put the flatpack wardrobe together eighty-five pounds", 8500],
@@ -50,8 +44,13 @@ describe("XM-2 a total over priced work is asked, never saved as its own row", (
   });
 
   it.each([
-    // Pre-review P2: weaker words ("whole X", "together", "in all", "all told") after other work are one more piece of
-    // work unless the earlier rows add up to the figure, or the "whole" names something already priced.
+    // Round 5 narrowing (coordinator, 12 Dec): any row said with total words in a note with other rows is opened and
+    // asked, whatever the figures add up to; the builder says whether it is a total or a separate job.
+    ["Full rewire of the three bed semi, new consumer unit and the test certificate included, the whole lot comes to four thousand two hundred pounds. If they want outside lights, that's another hundred and sixty on top.", 420000],
+    ["Item one, lay the patio, twenty two square metres, total two thousand six hundred and forty pounds. Item two, skip hire, two hundred and sixty pounds.", 264000],
+    ["Kitchen wall tiles, fit only, labour and adhesive together three hundred and ten pounds. Utility floor, somewhere between one eighty and two hundred.", 31000],
+    ["Full kitchen, total for labour is four thousand two hundred pounds. Plinth heater install, a hundred and forty five.", 420000],
+    ["Whole house exterior, render painting four thousand two hundred pounds. Woodwork, all windows and doors, one thousand six hundred and fifty.", 420000],
     ["Fix tap sixty pounds. Whole bathroom refit two thousand pounds.", 200000],
     ["Tap sixty pounds. Then the whole kitchen ceiling, two hundred and forty pounds.", 24000],
     ["Fix the tap £60. Whole kitchen £8,000.", 800000],
@@ -60,10 +59,13 @@ describe("XM-2 a total over priced work is asked, never saved as its own row", (
     ["Boiler service £90. Extractor fan supply and fit, together £150.", 15000],
     ["Bathroom tiles £400. Tiling in all, £800.", 80000],
     ["Socket swap £45. Rewire, all told, £3,200.", 320000],
-  ])("keeps a single piece of work said with weaker words: %s", async (text, price) => {
+  ])("opens and asks any total-looking row beside other rows: %s", async (text, price) => {
     const got = await prices(text);
-    expect(got.reader, text).toContain(price);
-    expect(got.asked, text).toHaveLength(0);
+    expect(got.capture, text).not.toContain(price);
+    expect(got.reader, text).not.toContain(price);
+    // Either reader may already have opened a run-on line for its own reasons; the other asks this question.
+    const readerAsks = readSpokenJob(sourceId, text).questions.some(question => /a total for the work said with it/u.test(question.text));
+    expect(readerAsks || got.asked.length > 0, text).toBe(true);
   });
 
   it.each([
@@ -74,6 +76,18 @@ describe("XM-2 a total over priced work is asked, never saved as its own row", (
     const got = await prices(text);
     expect(got.capture, text).not.toContain(total);
     expect(got.reader, text).not.toContain(total);
+  });
+
+  it.each([
+    // Round 5 narrowing: total words with no other row are the job's own price (the capture reader may still ask for
+    // its own reasons, never with the said-total question).
+    ["Full rewire of the three bed semi, new consumer unit and the test certificate included, the whole lot comes to four thousand two hundred pounds.", 420000],
+    ["Kitchen wall tiles, fit only, labour and adhesive together three hundred and ten pounds.", 31000],
+  ])("keeps a lone total-worded row's price: %s", async (text, price) => {
+    const got = await prices(text);
+    expect(got.reader, text).toEqual([price]);
+    expect(got.asked, text).toHaveLength(0);
+    expect(readSpokenJob(sourceId, text).questions, text).toHaveLength(0);
   });
 
   it("a cue said several pieces of work before the price belongs to that work", async () => {
@@ -103,7 +117,7 @@ describe("XM-2 Codex round 1", () => {
   it("P1-1: a total over bare spoken prices (no £ or pounds before it) is not saved again", async () => {
     const text = "Plaster the back bedroom, six hundred and fifty. Plaster the front bedroom, five hundred and ten. Both bedrooms together one thousand one hundred and sixty pounds.";
     const got = await prices(text);
-    expect(got.capture).toEqual([65000, 51000]); expect(got.reader).toEqual([65000, 51000]);
+    expect(got.capture).toEqual([65000, 51000, null]); expect(got.reader).toEqual([65000, 51000, null]);
     expect(got.asked).toHaveLength(1);
     // A said total that doesn't add up is still opened over the bare prices before it.
     const off = await prices(text.replace("one thousand one hundred and sixty", "one thousand two hundred"));
@@ -118,14 +132,14 @@ describe("XM-2 Codex round 1", () => {
       expect(got.reader, note).not.toContain(note === text ? 237000 : 55000);
       if (note === text) expect(got.asked, note).toHaveLength(1);
     }
-    // The sum check still guards a single piece of work said with a comma.
-    expect((await prices("Boiler service £90. Socket swap £45. Extractor fan supply and fit, together, £150.")).reader).toContain(15000);
+    // Round 5 narrowing: with a comma and no sum it is still asked, never kept.
+    expect((await prices("Boiler service £90. Socket swap £45. Extractor fan supply and fit, together, £150.")).reader).not.toContain(15000);
   });
 
   it("P1-3: rows add up the way the quote does (half-even), never Math.round", async () => {
     // 2.5 × £20.01 = £50.025, which the quote keeps as £50.02; Math.round made it £50.03 and missed the total.
     const got = await prices("Lay 2.5 metres at £20.01 per metre. Fit a door £100. Together £150.02.");
-    expect(got.capture).toEqual([2001, 10000]); expect(got.reader).toEqual([2001, 10000]);
+    expect(got.capture).toEqual([2001, 10000, null]); expect(got.reader).toEqual([2001, 10000, null]);
     expect(got.asked).toHaveLength(1);
   });
 
@@ -137,14 +151,14 @@ describe("XM-2 Codex round 1", () => {
     expect(readSpokenJob(sourceId, text).lines.map(line => line.unitPricePence.value)).toEqual([30000]);
   });
 
-  it("P2-5: a pure recap is not kept as a row; a total that doesn't add up keeps its row, opened", async () => {
+  it("P2-5 (round 5 narrowing): a recap row is kept, opened and asked, never deleted", async () => {
     const recap = await extractCaptureFixture(sourceId, "Hall £250. Stairs £300. Hall and stairs together £550.", "xm2");
     const reader = readSpokenJob(sourceId, "Hall £250. Stairs £300. Hall and stairs together £550.");
-    expect(reader.lines.map(line => line.description.value)).toEqual(["Hall", "Stairs"]);
+    expect(reader.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([["Hall", 25000], ["Stairs", 30000], ["Hall and stairs together", null]]);
     expect(reader.questions.every(question => question.lineIndex === undefined || question.lineIndex < reader.lines.length)).toBe(true);
     expect(recap.lines.some(line => line.unitPricePence.value === 55000)).toBe(false);
     const bedrooms = await extractCaptureFixture(sourceId, "Skim the back bedroom £640. Float and set the front bedroom £520. Both bedrooms together £1,160.", "xm2");
-    expect(bedrooms.lines.map(line => line.unitPricePence.value)).toEqual([64000, 52000]);
+    expect(bedrooms.lines.map(line => line.unitPricePence.value)).toEqual([64000, 52000, null]);
     expect(bedrooms.questions.some(item => /a total for the work said with it/u.test(item.question.value))).toBe(true);
     const off = await extractCaptureFixture(sourceId, "Skim the back bedroom £640. Float and set the front bedroom £520. Both bedrooms together £1,200.", "xm2");
     expect(off.lines.map(line => line.unitPricePence.value)).toEqual([64000, 52000, null]);
@@ -169,7 +183,7 @@ describe("XM-2 Codex round 2", () => {
   };
   it("P1-1: a row naming its own work is never dropped because earlier prices happen to add up to it", async () => {
     const got = await rows("Paint the kitchen £200. Paint the bathroom £350. Paint the hall and stairs together £550.");
-    for (const lines of [got.capture, got.reader]) expect(lines).toEqual([["Paint the kitchen", 20000], ["Paint the bathroom", 35000], ["Paint the hall and stairs together", 55000]]);
+    for (const lines of [got.capture, got.reader]) expect(lines).toEqual([["Paint the kitchen", 20000], ["Paint the bathroom", 35000], ["Paint the hall and stairs together", null]]);
   });
 
   it("P1-2: a total naming the rows before it is asked even when it doesn't add up", async () => {
@@ -178,9 +192,9 @@ describe("XM-2 Codex round 2", () => {
     expect(got.asked).toHaveLength(1);
   });
 
-  it("P1-3: a dropped subtotal never counts towards a later total", async () => {
+  it("P1-3: a subtotal and a later total are each kept, opened and asked", async () => {
     const got = await rows("Fit a door £100. Paint the back bedroom £200. Paint the front bedroom £300. Both bedrooms together £500. Together £600.");
-    for (const lines of [got.capture, got.reader]) expect(lines).toEqual([["Fit a door", 10000], ["Paint the back bedroom", 20000], ["Paint the front bedroom", 30000]]);
+    for (const lines of [got.capture, got.reader]) expect(lines.map(line => line[1])).toEqual([10000, 20000, 30000, null, null]);
   });
 
   it("P1-4: a total said first and then itemised row by row is asked", async () => {
@@ -188,9 +202,9 @@ describe("XM-2 Codex round 2", () => {
     expect(got.capture).toEqual([null, 90000, 110000, 60000]); expect(got.reader).toEqual([null, 90000, 110000, 60000]);
   });
 
-  it("P2-5: a deposit said first is not priced work", async () => {
+  it("P2-5 (round 5 narrowing): a total beside a deposit and other work is asked", async () => {
     const got = await prices("Deposit paid £100. Full kitchen, total for labour is £4,200. Plinth heater install, £145.");
-    expect(got.capture).toContain(420000); expect(got.reader).toContain(420000); expect(got.asked).toHaveLength(0);
+    expect(got.capture).not.toContain(420000); expect(got.reader).not.toContain(420000); expect(got.asked).toHaveLength(1);
   });
 
   it("P2-6: a unit-priced row with no count can't be added up, so the total is asked, never kept or dropped", async () => {
@@ -219,12 +233,12 @@ describe("XM-2 Codex round 3", () => {
 
   it("P1-4: a spoken \"Job:\" heading is ordinary speech, so its totals are still read", async () => {
     const got = await rows("Job: Redecoration. Paint the back bedroom £200. Paint the front bedroom £300. Both bedrooms together £500.");
-    for (const lines of [got.capture, got.reader]) expect(lines).toEqual([["Paint the back bedroom", 20000], ["Paint the front bedroom", 30000]]);
+    for (const lines of [got.capture, got.reader]) expect(lines.map(line => line[1])).toEqual([20000, 30000, null]);
   });
 
-  it("P2-5: a deposit said with the word after the figure is not priced work", async () => {
+  it("P2-5 (round 5 narrowing): a total beside a deposit said after its figure is asked", async () => {
     const got = await prices("£100 deposit. Full kitchen, total for labour is £4,200. Plinth heater install, £145.");
-    expect(got.capture).toContain(420000); expect(got.reader).toContain(420000);
+    expect(got.capture).not.toContain(420000); expect(got.reader).not.toContain(420000); expect(got.asked).toHaveLength(1);
   });
 });
 
@@ -236,7 +250,7 @@ describe("XM-2 Codex round 4", () => {
   };
   it("P1-1: a redo row naming its own work is never dropped", async () => {
     const got = await rows("Paint the kitchen £200. Paint the bathroom £350. Repaint the hall and stairs together £550.");
-    for (const lines of [got.capture, got.reader]) expect(lines).toEqual([["Paint the kitchen", 20000], ["Paint the bathroom", 35000], ["Repaint the hall and stairs together", 55000]]);
+    for (const lines of [got.capture, got.reader]) expect(lines).toEqual([["Paint the kitchen", 20000], ["Paint the bathroom", 35000], ["Repaint the hall and stairs together", null]]);
   });
   it.each(["£550", "£600"])("P1-2: \"Painting and tiling together %s\" after the painting and tiling is asked", async figure => {
     const got = await prices(`Paint the walls £250. Tile the floor £300. Painting and tiling together ${figure}.`);
@@ -257,5 +271,35 @@ describe("XM-2 Codex round 4", () => {
   it("P2-6: an indented ITEM record keeps its price", async () => {
     const capture = await extractCaptureFixture(sourceId, "JOB: Kitchen £300 total\n  ITEM: Total rewire | £300", "xm2");
     expect(capture.lines.map(line => line.unitPricePence.value)).toEqual([30000]);
+  });
+});
+
+describe("XM-2 Codex round 5 (narrowed: a total-looking row is never deleted or kept priced; it is opened and asked)", () => {
+  it.each([
+    ["Paint the kitchen £200. Paint the bathroom £350. Prepare the hall and stairs together £550.", 55000, [20000, 35000, null]],
+    ["Paint the hall £250. Paint the stairs £300. Hall and stairs together for £550.", 55000, [25000, 30000, null]],
+    ["Paint the hall £250. Paint the stairs £300. Hall and stairs together for £600.", 60000, [25000, 30000, null]],
+    ["Fit the tap £100. Fit the sink £200. Tap and sink together £350.", 35000, [10000, 20000, null]],
+    ["Whole bathroom £750. Fit the bath £450. Fit the basin £320.", 75000, [null, 45000, 32000]],
+    ["Full kitchen, total for labour is £4,200. Paint the porch £145. Fit the loft hatch £180.", 420000, [null, 14500, 18000]],
+  ] as const)("P1/P2-6: %s", async (text, total, want) => {
+    const got = await prices(text);
+    expect(got.capture, text).toEqual(want); expect(got.reader, text).toEqual(want); expect(got.asked, text).toHaveLength(1);
+    // Unpunctuated speech may run rows together (the base readers open those); the total is still never kept.
+    const said = await prices(spoken(text));
+    expect(said.capture, spoken(text)).not.toContain(total); expect(said.reader, spoken(text)).not.toContain(total);
+  });
+  it("P2-5: a rate after \"a total of\" a quantity is not a total", async () => {
+    for (const text of ["Paint the hall £250. Tile the kitchen floor a total of 12 square metres at £40 per square metre.", "Paint the hall £250. Tile the kitchen floor, a total of 12 square metres, £40 a square metre."]) {
+      const got = await prices(text), reader = readSpokenJob(sourceId, text);
+      expect(got.reader, text).toContain(4000); expect(got.asked, text).toHaveLength(0);
+      expect(reader.questions.some(question => /a total for the work said with it/u.test(question.text)), text).toBe(false);
+    }
+  });
+  it("a reader A question about another row keeps pointing at that row", async () => {
+    const reader = readSpokenJob(sourceId, "Paint the hall £250. Paint the stairs £300. Together £550.");
+    expect(reader.lines).toHaveLength(3);
+    expect(reader.questions.every(question => question.lineIndex === undefined || question.lineIndex < 3)).toBe(true);
+    expect(reader.questions.some(question => question.lineIndex === 2 && /a total for the work said with it/u.test(question.text))).toBe(true);
   });
 });

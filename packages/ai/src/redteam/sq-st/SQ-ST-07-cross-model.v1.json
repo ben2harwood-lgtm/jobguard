@@ -1611,7 +1611,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "combined price saved on one row: The £110 was said for the certificate and service together, so splitting it across rows is not possible and the key leaves each open. The app saved £110 as a single row (with the detector text merged in), which attaches a shared price to a combined, mislabelled row instead of leaving it open."
   },
   {
@@ -2077,7 +2077,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "whole-job total saved as a row: The £4,200 covers the suite, tiling and fitting together and is not split between them. The answer key leaves all three lines open, so saving it as its own row puts money in the quote that the key says should not be there."
   },
   {
