@@ -310,9 +310,35 @@ describe("Q153: on a V2 job page", () => {
   const add = find(render(), "Add final-review extra")!;
   expect(add.props.disabled).toBe(false);
   (add.props.onClick as () => void)(); await tick();
-  const [[path, init]] = posts(fetch);
+  const sent = posts(fetch);
+  expect(sent).toHaveLength(1);
+  const [path, init] = sent[0]!;
   expect(path).toBe(`/api/jobs/${jobId}/close-out/account`);
   expect(JSON.parse(init.body)).toMatchObject({ version: "final-review-extra.v1", description: "Forgotten skirting",
    captureText: "Forgotten skirting", price: { quantity: "1", unit: "item", unitRatePence: 3000, direction: "addition" } });
+ });
+ it("retries a forgotten line whose response was lost with the same command, so the saved extra replays instead of a second one", async () => {
+  const { render, fetch } = await setupReady();
+  const inputs = (node: React.ReactNode): React.ReactElement<Record<string, unknown>>[] => {
+   if (Array.isArray(node)) return node.flatMap(inputs);
+   if (!React.isValidElement<Record<string, unknown>>(node)) return [];
+   return node.type === "input" ? [node] : inputs(node.props.children as React.ReactNode);
+  };
+  const type = (index: number, value: string) => (inputs(render())[index]!.props.onChange as (event: unknown) => void)({ target: { value } });
+  const add = async () => { (find(render(), "Add final-review extra")!.props.onClick as () => void)(); await tick(); };
+  type(0, "Forgotten skirting"); type(1, "30");
+  fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await add();
+  await add();
+  const bodies = () => posts(fetch).map(([, init]) => JSON.parse(init.body) as { commandId: string; scopeItemId: string; description: string });
+  expect(bodies()).toHaveLength(2);
+  expect(bodies()[1]!.commandId).toBe(bodies()[0]!.commandId);
+  expect(bodies()[1]!.scopeItemId).toBe(bodies()[0]!.scopeItemId);
+  // Once saved, the next line is a new extra with its own command.
+  type(0, "Forgotten threshold strip"); type(1, "12");
+  await add();
+  expect(bodies()).toHaveLength(3);
+  expect(bodies()[2]!.description).toBe("Forgotten threshold strip");
+  expect(bodies()[2]!.commandId).not.toBe(bodies()[0]!.commandId);
  });
 });

@@ -98,10 +98,21 @@ export function JobInvoices({ jobId }: { jobId: string }) {
       {error ? <><p role="alert">The final account could not load. Check the saved account before issuing an invoice.</p><button className="btn" onClick={() => void load()}>Try final account again</button></>
         : !saved ? <p role="status">Loading the saved final account…</p>
         : !account || !saved.lock ? <p><a href={`/jobs/${jobId}/work#final-account-title`}>Build the final account in Work</a> to prepare an invoice.</p>
-        : <>
-          <CustomerInvoices jobId={jobId} finalAccount={account} designed/>
-          <CustomerInvoices jobId={jobId} {...lockBoundInvoiceProps(saved.lock, account)} designed/>
-        </>}
+        : <InvoiceActions jobId={jobId} account={account} lock={saved.lock} v2={v2}/>}
     </div>
   </Card>;
+}
+
+/**
+ * The invoice issuers under a locked final account. On JobGuard Ultimate both are held: each issues through main's
+ * command routes, which refuse a V2 session, and a V2 final invoice waits on each firm's own number run (Q150). No
+ * invoice can be issued on a V2 job yet, so there is no history to show; the hold says what comes next.
+ */
+export function InvoiceActions({ jobId, account, lock, v2 }: { jobId: string; account: NonNullable<FinalAccountResponse["account"]>;
+  lock: NonNullable<SavedAccount["lock"]>; v2: boolean }) {
+  if (v2) return <p role="status" data-testid="money-invoice-held">The final account is locked. Issuing the final invoice on this job comes next, so there is nothing to press here yet.</p>;
+  return <>
+    <CustomerInvoices jobId={jobId} finalAccount={account} designed/>
+    <CustomerInvoices jobId={jobId} {...lockBoundInvoiceProps(lock, account)} designed/>
+  </>;
 }

@@ -51,6 +51,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
   const errorTarget = useRef<HTMLParagraphElement | null>(null);
   useEffect(() => { if (error) errorTarget.current?.focus(); }, [error]);
   const writing = useRef(false), active = useRef<AbortController | null>(null), lifetime = useRef(0), readGeneration = useRef(0), currentJob = useRef(jobId);
+  const pendingExtra = useRef<{ key: string; commandId: string; scopeItemId: string } | null>(null);
   currentJob.current = jobId;
   const load = useCallback(async () => {
     const request = ++readGeneration.current;
@@ -102,11 +103,16 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
     let price: number | null = null;
     try { if (amount.trim()) price = parsePoundsToPence(amount.trim()); }
     catch { setError("INVALID_FINAL_ACCOUNT_LOCK_INPUT"); return; }
+    // The same words and price keep the same command until it is known to be saved, so a retry after a lost response
+    // replays the saved extra instead of proposing a second one. New words or a new price are a new extra.
+    const key = JSON.stringify([jobId, description.trim(), price]);
+    if (pendingExtra.current?.key !== key) pendingExtra.current = { key, commandId: crypto.randomUUID(), scopeItemId: crypto.randomUUID() };
+    const { commandId, scopeItemId } = pendingExtra.current;
     await command("review-extras", {
-      version: "final-review-extra.v1", commandId: crypto.randomUUID(), scopeItemId: crypto.randomUUID(),
+      version: "final-review-extra.v1", commandId, scopeItemId,
       description: description.trim(), captureText: description.trim(),
       price: price === null ? null : { quantity: "1", unit: "item", unitRatePence: price, direction: "addition" },
-    }, () => { setDescription(""); setAmount(""); void onChanged(); });
+    }, () => { pendingExtra.current = null; setDescription(""); setAmount(""); void onChanged(); });
   }
   const waiting = view?.captures.filter(isWaiting) ?? [];
   const hasUntickedExtra = waiting.some(capture => !leftOff.includes(capture.id));
