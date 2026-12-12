@@ -165,7 +165,8 @@ export class FinalCheckCompletionRepository {
  * honestly: verified diary/message originals through the bounded practice reader (runtime login), the
  * generated practice proof photo through a practice-only reader; verified readable typed text may yield
  * an examined zero. Other unsupported evidence never becomes a claimed zero result. Reconciliation is the same pure rule as the test harness. */
-export function practiceFinalCheckPorts(shadowPool: Pool, runtimePool: Pool, practicePhotoSha256: string, drainagePhotoSha256?: string) {
+export function practiceFinalCheckPorts(shadowPool: Pool, runtimePool: Pool, practicePhotoSha256: string, drainagePhotoSha256?: string,
+  certificateSha256?: string) {
   const repo = new FinalCheckRepository(shadowPool), sink = new ShadowDetectionRepository(shadowPool);
   const baselineCaptures = (context: VerifiedTenantContext, m: FinalCheckManifest) => m.comparisons.baseline.map(line => shadowCaptureV1.parse({ version: "shadow-capture.v1", tenantId: context.tenantId, jobId: m.comparisons.jobId, id: line.scope_item_id, scopeItemId: line.scope_item_id,
     revisionId: line.commercial_revision_id, serverRecordedAt: m.comparisons.baselineRecordedAt, valuePence: null, kind: "baseline", state: null, scopeArea: "job", description: line.description, recordedPhase: "pre_lock", aiStructured: false, sourceRef: String(line.id) }));
@@ -253,6 +254,11 @@ export function practiceFinalCheckPorts(shadowPool: Pool, runtimePool: Pool, pra
               SELECT 1 FROM app.authenticate_practice_session(j.practice_session_digest::text,j.tenant_id)))`),
         [context.tenantId,m.comparisons.jobId,s.evidenceId,s.sourceRef,s.sourceKind,s.objectVersionId,s.sha256,s.receivedAt,m.cutoff,JSON.stringify(s.input)])).rows[0]) : undefined;
         if (!verified) return { version: "final-check.source-result.v1", inputHash: s.inputHash, status: "unsupported", failureCode: "SOURCE_INVALID", signalIds: [] };
+        // H1 PR-03 (#1386 review P1): the generated practice certificate is a verified certificate with no work in it to
+        // reconcile, so it is examined and yields nothing. Any other unknown certificate is still unsupported.
+        if (s.sourceKind === "electrical_certificate" && certificateSha256 !== undefined && s.sha256 === certificateSha256) {
+          return { version: "final-check.source-result.v1", inputHash: s.inputHash, status: "zero_result", failureCode: null, signalIds: [] };
+        }
         if (s.sourceKind === "electrical_certificate" && (drainagePhotoSha256 === undefined || s.sha256 !== drainagePhotoSha256)) {
           if (s.sha256 !== practicePhotoSha256) return { version: "final-check.source-result.v1", inputHash: s.inputHash, status: "unsupported", failureCode: "UNSUPPORTED_SOURCE", signalIds: [] };
           const existing = await sourceResult(context, m, s);
