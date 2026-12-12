@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-sn01": {
+      "branches": [
+        "claude/sn01-snag-check-1797041000"
+      ],
+      "note": "RED (firm path). SN-01 pre-pilot MUST, migration 2260: V2-gated redefine of 2194's app.v2_snag_register_guard. Only a crew member is refused as the checker of their own fix (builder rows name no person, so a lone builder can close snags, as main's route allows), and the firm check also passes an imported job the bound firm owns by 2106's rule (app.v2_firm_owns_imported_job), matching 2193's app.snag_practice_actor. UI: checkerRefused follows the same rule. Seed: SN-01 lone builder, crew refusal, imported job and two-firm check, catalog and rerun; G1 agreed case updated.",
+      "allow": [
+        "apps/web/app/ui/v2-snag-register-label.test.tsx",
+        "apps/web/app/ui/v2-snag-register-label.ts",
+        "apps/web/app/ui/v2-snag-register.tsx",
+        "packages/db/migration-notes/2260_v2_snag_register_check.md",
+        "packages/db/migrations/2260_v2_snag_register_check.sql",
+        "packages/db/test/migration-proofs/2260_v2_snag_register_check.proof.json",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

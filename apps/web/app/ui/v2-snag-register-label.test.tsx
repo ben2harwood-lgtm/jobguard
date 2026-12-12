@@ -1,7 +1,7 @@
 import React from "react";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { agreedLine, checkedTag, checkerOption, fixedTag, personName, samePerson, snagDue, snagOwnerLine, snagPeople,
+import { agreedLine, checkedTag, checkerOption, checkerRefused, fixedTag, personName, samePerson, snagDue, snagOwnerLine, snagPeople,
   snagProblemText } from "./v2-snag-register-label";
 
 const jordan = { kind: "crew" as const, crewId: "j", name: "Jordan", trade: "joiner" };
@@ -37,6 +37,12 @@ describe("V2-G1 snag register wording", () => {
     expect(samePerson({ kind: "builder" }, { kind: "builder" })).toBe(true);
     expect(samePerson({ kind: "unknown" }, { kind: "unknown" })).toBe(false);
     expect(samePerson(null, jordan)).toBe(false);
+    // SN-01: only a crew member checking their own fix is refused; the builder may check the builder's fix.
+    expect(checkerRefused(jordan, { ...jordan })).toBe(true);
+    expect(checkerRefused(jordan, sam)).toBe(false);
+    expect(checkerRefused({ kind: "builder" }, { kind: "builder" })).toBe(false);
+    expect(checkerRefused(jordan, { kind: "builder" })).toBe(false);
+    expect(checkerRefused(null, jordan)).toBe(false);
     expect(snagProblemText("V2_SNAG_CHECKER_IS_FIXER")).toBe("Choose someone other than the person who fixed it.");
     expect(snagProblemText(undefined)).toBe("Not saved. Try again.");
   });
