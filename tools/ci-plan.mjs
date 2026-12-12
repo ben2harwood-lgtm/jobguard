@@ -1,13 +1,15 @@
 /**
  * CI plan (workflow change 4, Ben 29 Nov 2026): decide which heavy CI jobs a run needs.
  *
- * - quick: a draft pull request without the "full-ci" label. Only core-checks (typecheck, lint, tools and unit tests) and
- *   secrets run. The aggregate gates fail on purpose, so a draft never shows a green `checks`.
+ * - quick: a draft pull request without the "full-ci" label. The aggregate gates fail on
+ *   purpose, so a draft never shows a green `checks`.
+ * - ready-quick: a ready code pull request without "full-ci". Core DB checks stay on,
+ *   but browser shards and V2 seed wait for the label. The merge gate fails on purpose.
  * - docs: a ready pull request that changes only plain documentation or lane files. The DB,
  *   browser and V2 seed suites are skipped; core-checks (which runs lane lint) still runs.
  *   A draft that carries the "full-ci" label is planned like a ready pull request, so its
  *   `checks` can go green without marking it ready (which would start the cloud reviewer).
- * - full: everything else, including pushes and any pull request whose state or diff is unknown.
+ * - full: pushes, labelled code pull requests, and pull requests whose draft state is unknown.
  *
  * The DB suite reads web and mobile handlers, contracts and fixtures under docs/, and Markdown
  * under packages/, so no code or contract change can skip it. The plan only ever skips work;
@@ -23,16 +25,19 @@ const EXECUTABLE_PREFIXES = ["apps/", "packages/", "tools/", "docs/contracts/", 
 export const isPlainDoc = (file) => file.startsWith("config/lanes/") ||
   (file.endsWith(".md") && !EXECUTABLE_PREFIXES.some((prefix) => file.startsWith(prefix)));
 
-/** @returns {{ mode: "quick" | "docs" | "full", runDb: boolean, runWeb: boolean, runSeed: boolean, reason: string }} */
+/** @returns {{ mode: "quick" | "ready-quick" | "docs" | "full", runDb: boolean, runWeb: boolean, runSeed: boolean, reason: string }} */
 export function planCi({ event, draft, files, fullCi = false }) {
   const all = (reason) => ({ mode: "full", runDb: true, runWeb: true, runSeed: true, reason });
   const none = (mode, reason) => ({ mode, runDb: false, runWeb: false, runSeed: false, reason });
   if (event !== "pull_request") return all(`${event} event`);
   if (draft === true && fullCi !== true) return none("quick", "draft pull request");
   if (draft !== true && draft !== false) return all("draft state unknown");
-  if (!Array.isArray(files) || files.length === 0) return all("changed files unknown");
+  const knownFiles = Array.isArray(files) && files.length > 0;
+  if (knownFiles && files.every(isPlainDoc)) return none("docs", "documentation only");
+  if (fullCi !== true) return { mode: "ready-quick", runDb: true, runWeb: false, runSeed: false, reason: "full-ci label required" };
+  if (!knownFiles) return all("changed files unknown");
   const code = files.find((file) => !isPlainDoc(file));
-  return code === undefined ? none("docs", "documentation only") : all(`code or contract change: ${code}`);
+  return all(`code or contract change: ${code}`);
 }
 
 // pull_request runs check out the merge commit: its first parent is the base tip. Rename
