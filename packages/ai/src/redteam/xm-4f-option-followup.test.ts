@@ -56,6 +56,10 @@ describe("XM-4 follow-up: unchosen options", () => {
     ["a place after the options", "Either oak or pine in the hall, they'll pick. Fit the oak door for £110, fit the pine door for £90. Fit a lock in the hall for £40.", [null, null, null]],
     ["a hyphenated modifier on a quantity", "Either a pendant or sixteen fire-rated LED downlights, they'll pick. Fit the pendant for £110, fit the downlights for £175.", [null, null]],
     ["a pack of a number before the or", "Fit a curtain pole for £30 with a pack of sixteen, or forty with the bracket kit, she'll choose.", [null]],
+    // #1399 desktop round 8 P1-1, P1-3 and P1-4.
+    ["a quantity with its noun in the choice", "Either chrome or brass for sixteen handles, they'll pick. Fit the chrome handles for £160, fit the brass handles for £200.", [null, null]],
+    ["rating-only options", "Either 13A or 32A, they'll pick. Fit the 13A socket for £110. Fit the 32A socket for £175.", [null, null]],
+    ["a fractional size said with for", "Fit a shelf, £30 for sixteen-and-a-half-inch brackets or forty with longer brackets, she'll choose.", [null]],
     // #1399 desktop round 7 P1-1 to P1-5.
     ["alternatives said as coats", "Paint the fence with one coat for £100; or two coats for £180. They'll choose.", [null, null, null]],
     ["a quantity said with for", "Fit a curtain pole, £30 for sixteen rings or forty with the bracket kit, she'll choose.", [null]],

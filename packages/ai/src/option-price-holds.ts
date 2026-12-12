@@ -23,7 +23,9 @@ const offeringOr = "(?<!\\bgive\\s)\\bor\\b(?!(?<=(?:\\d|\\b(?:one|two|three|fou
 const moneyNumber = "(?:\\d[\\d,.]*|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\\b)";
 // #1399 desktop round 7 P1-2: "for sixteen rings" is a quantity, so a number word with its noun after it never counts.
 const nounAfter = "(?=[\\s-]+(?!(?:pounds?|quid|grand|k|hundred|thousand|and|or|each|per|a|an|the|with|for|to|on|in|at|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\\b)\\p{L})";
-const plainUntilOr = `(?:(?!\\bor\\b|£|\\b(?:at|for|is|costs?)\\s+(?!${moneyNumber}${nounAfter})${moneyNumber}|${moneyNumber}[\\s-]*(?:pounds?|quid|grand|k)\\b)[^.!?]){0,100}?`;
+// #1399 desktop round 8 P1-4: a fractional size ("sixteen-and-a-half-inch") is a quantity too.
+const quantity = `(?:${nounAfter}|[\\s-]+and[\\s-]+a[\\s-]+(?:half|quarter)\\b)`;
+const plainUntilOr = `(?:(?!\\bor\\b|£|\\b(?:at|for|is|costs?)\\s+(?!${moneyNumber}${quantity})${moneyNumber}|${moneyNumber}[\\s-]*(?:pounds?|quid|grand|k)\\b)[^.!?]){0,100}?`;
 const optionGap = new RegExp(`^${plainUntilOr}(?:${offeringOr}|\\b(?:might|may|could)\\s+(?:go\\s+for|want|have|pick|choose|prefer)\\b|\\b(?:cheaper|dearer|pricier)\\s+(?:one|option)\\b)[^.!?]*$`, "iu");
 const optionAfter = new RegExp(`^${plainUntilOr}(?:${offeringOr}|\\b(?:cheaper|dearer|pricier)\\s+(?:one|option)\\b)[^.!?]{0,60}?${numberish}`, "iu");
 const optionBefore = new RegExp(`(?:£|\\b(?:at|for|is)\\s+)${numberish}[^.!?]{0,80}?${offeringOr}${plainUntilOr.replace("\\bor\\b|", "")}$`, "iu");
@@ -66,7 +68,8 @@ const numberWords = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twe
 // #1399 desktop round 5 (conservative): only an amount said as money (£, or "… pounds/quid/grand") prices the choice in its
 // own sentence; a bare number there (a size, a count) never stops the later prices being held.
 // #1399 desktop round 7: "either stone at two hundred and fifty or wood at …" prices the options in their own sentence too.
-const pricedInChoice = new RegExp(`£\\s?\\d|\\b(?:at|for)\\s+(?:\\d|\\b(?:${numberWords})\\b)(?![\\w\\s-]{0,30}?\\b(?:inch|inches|mm|cm|metres?|meters?|amps?|rings|brackets|coats?)\\b)|(?:\\d|\\b(?:${numberWords})\\b)[\\s\\w-]{0,30}?\\b(?:pounds?|quid|grand)\\b`, "iu");
+// #1399 desktop round 8 P1-1: "for sixteen handles" is a quantity (a number with its noun), never the options' price.
+const pricedInChoice = new RegExp(`£\\s?\\d|\\b(?:at|for)\\s+(?!${moneyNumber}${quantity})(?:\\d|\\b(?:${numberWords})\\b)(?![\\w\\s-]{0,30}?\\b(?:inch|inches|mm|cm|metres?|meters?|amps?|rings|brackets|coats?)\\b)|(?:\\d|\\b(?:${numberWords})\\b)[\\s\\w-]{0,30}?\\b(?:pounds?|quid|grand)\\b`, "iu");
 
 // A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
 const fitQuestion = (said: string, rest: string) => {
@@ -117,7 +120,7 @@ export function optionPriceHolds(text: string, readAmounts: (value: string) => A
       || pricedInChoice.test(text.slice(choice.index, start));
     if (inChoice) continue;
     const sides = optionSides(choice[0]);
-    if (!sides.length) continue;
+    // #1399 desktop round 8 P1-3: options with no word ("13A or 32A") still hold the first two prices.
     // Only the amounts in the next 400 characters and three sentences (found by binary search, so many choices stay fast).
     let index = 0, high = found.length;
     while (index < high) { const middle = (index + high) >> 1; if (found[middle]!.index <= start) index = middle + 1; else high = middle; }
