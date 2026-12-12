@@ -10,6 +10,7 @@ export * from "./capture.js";
 export * from "./money.js";
 export * from "./quantity.js";
 export * from "./review.js";
+export * from "./bare-amount-answer.js";
 export * from "./rational.js";
 export * from "./tax.js";
 export * from "./quote.js";
