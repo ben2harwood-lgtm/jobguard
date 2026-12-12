@@ -1,3 +1,4 @@
+import { openChangedPriceProposal } from "./followed-corrections.js";
 import { openUnsureProposal, type UnsureSpan } from "./unsure-figures.js";
 import { fixedLinesMatchTotal, suggestCapturePartyClause, type JobRecordProposal, type NamedPriceBinding } from "@jobguard/core";
 import { namedPriceRecap, repeatedSummaryItems, unverifiedNamedPrice } from "./named-price-recap.js";
@@ -1878,8 +1879,9 @@ function capQuestion(value: string): string {
  * Legacy ITEM recipes retain their visibly defaulted one-item quantity/unit.
  */
 export function parseCaptureFixture(sourceId: string, text: string, options?: { unsure?: readonly UnsureSpan[] }): JobRecordProposal {
+  // Round 2 P1-1: unsure figures are checked against the reader's own citations first, then corrections.
   const proposal = withBareAmounts(text, () => parseCaptureNote(sourceId, text));
-  return options?.unsure?.length ? openUnsureProposal(text, proposal, options.unsure) : proposal;
+  return openChangedPriceProposal(text, options?.unsure?.length ? openUnsureProposal(text, proposal, options.unsure) : proposal);
 }
 
 function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {

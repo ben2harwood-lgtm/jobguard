@@ -887,7 +887,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The tradesperson corrected the refit price to £5,250 for the walk-in shower, but the app kept the superseded £4,800 on the refit row. It left only the correction itself open, so the wrong figure stays in the quote."
   },
   {
