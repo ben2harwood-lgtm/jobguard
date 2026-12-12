@@ -152,7 +152,9 @@ describe("V2-SQ-N focused review screen", () => {
       questions: [question(answer)] } }) as never;
     expect(savedConfirmable(saved("Correct it to £45", 10000))).toBe(false);
     expect(savedConfirmable(saved("Correct it to £45", 4500))).toBe(true);
-    expect(savedConfirmable(saved("yes", 10000))).toBe(true);
+    // Narrowed after Codex round 5: a typed "yes" is not a confirmation; the confirm button's answer is.
+    expect(savedConfirmable(saved("yes", 10000))).toBe(false);
+    expect(savedConfirmable(saved("Yes, £100 is right", 10000))).toBe(true);
   });
 
   it("reads rows still proposed and empty answers from the review on screen", () => {

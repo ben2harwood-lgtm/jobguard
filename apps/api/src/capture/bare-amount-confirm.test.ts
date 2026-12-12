@@ -39,7 +39,13 @@ describe("SQ-29 server confirm keeps the bare-amount block", () => {
       expect(dispatch).not.toHaveBeenCalled();
     }
   });
-  it.each([["yes", 60000], ["no", 45000], ["no", null]] as const)("confirms after %s with the price at %s", async (answer, price) => {
+  // Narrowed after Codex round 5: only the confirm button's exact answer confirms the £600; a typed "yes" does not.
+  it("refuses a typed yes while the £600 stays", async () => {
+    const { capture, dispatch } = app(review("yes"));
+    await expect(capture.confirm(id(3), command())).rejects.toMatchObject({ code: "REVIEW_INCOMPLETE" });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+  it.each([["Yes, £600 is right", 60000], ["no", 45000], ["no", null]] as const)("confirms after %s with the price at %s", async (answer, price) => {
     const { capture, dispatch } = app(review(answer, price));
     await expect(capture.confirm(id(3), command())).resolves.toMatchObject({ status: "quoting" });
     expect(dispatch).toHaveBeenCalledTimes(1);

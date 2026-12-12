@@ -73,6 +73,7 @@
         "apps/web/app/ui/bare-amount-answer.ts",
         "apps/web/app/ui/bare-amount-answer.test.ts",
         "apps/web/app/ui/review-proposal.tsx",
+        "apps/web/app/ui/review-proposal.test.tsx",
         "apps/web/app/(designed)/jobs/[id]/review/focused-review.tsx",
         "apps/web/app/(designed)/jobs/[id]/review/focused-review.test.tsx",
         "apps/api/src/capture/capture.application.ts",

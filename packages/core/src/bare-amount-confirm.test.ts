@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bareAmountRefusal, confirmsBareAmount, unconfirmedBareRows, type ProposedRow } from "./bare-amount-answer.js";
+import { bareAmountConfirmation, bareAmountRefusal, confirmsBareAmount, unconfirmedBareRows, type ProposedRow } from "./bare-amount-answer.js";
 
 // SQ-29 and desktop Codex review 7635972984: the rule the server confirm and the review screen both enforce.
 const ask = "You said “six hundred” with no pounds. Is that £600 for “Fit the vanity unit”?";
@@ -14,8 +14,9 @@ const row = (scopeItemId: string, description: string, unitPricePence: number | 
 const answered = (answer: string, disposition = "answered") => [{ question: ask, answer: disposition === "answered" ? answer : null, disposition }];
 
 describe("confirmsBareAmount", () => {
-  it.each(["yes", "Yes, that's right", "correct", "Correct.", "ok", "£600", "it's £600", "£600.00", "yes £600"])("%s confirms £600", answer => {
-    expect(confirmsBareAmount(answer, 60000)).toBe(true);
+  // Narrowed after Codex round 5: no free-text reply is a yes, only the confirm button's exact answer.
+  it.each(["yes", "Yes, that's right", "correct", "Correct.", "ok", "£600", "it's £600", "£600.00", "yes £600"])("%s no longer confirms £600", answer => {
+    expect(confirmsBareAmount(answer, 60000)).toBe(false);
   });
   it.each(["Correct it to £450", "correct to 450", "yes, but make it £450", "yes, 450", "Right, should be £450", "£6,00", "£60,0", "£600 and £450",
     "yes, actually £450", "ok £450", "change it", "no", "not sure", "£600? No."])("%s does not confirm £600", answer => {
@@ -49,7 +50,7 @@ describe("unconfirmedBareRows tied to the captured row", () => {
     const lines = [row(vanity, "Fit the vanity unit", 60000)];
     expect(unconfirmedBareRows(lines, answered("", "carry_to_quote"), proposed)).toEqual(lines);
     expect(unconfirmedBareRows(lines, answered("", "unresolved"), proposed)).toEqual([]);
-    expect(unconfirmedBareRows(lines, answered("yes"), proposed)).toEqual([]);
+    expect(unconfirmedBareRows(lines, answered(bareAmountConfirmation(60000)), proposed)).toEqual([]);
   });
 });
 
@@ -66,13 +67,13 @@ describe("SQ-29 Codex review round 2", () => {
     const repriced = { ...parent, unitPricePence: 45000 };
     expect(unconfirmedBareRows([repriced, tapRow, { ...merged, unitPricePence: 55000 }], answered("no"), asked)).toEqual([{ ...merged, unitPricePence: 55000 }]);
     // A yes clears it.
-    expect(unconfirmedBareRows([parent, tapRow, merged], answered("yes"), asked)).toEqual([]);
+    expect(unconfirmedBareRows([parent, tapRow, merged], answered(bareAmountConfirmation(60000)), asked)).toEqual([]);
   });
 
   it.each(["Don't use £600", "I didn't say £600", "dont use £600", "£600 is wrong", "use £600 for the tap", "£600 for something else", "£600 was the old price"])(
     "P1-2: %s does not confirm £600", answer => { expect(confirmsBareAmount(answer, 60000)).toBe(false); });
-  it.each(["£600", "Yes, £600", "It's £600, correct", "£600 please", "that's £600"])("P1-2: %s confirms £600", answer => {
-    expect(confirmsBareAmount(answer, 60000)).toBe(true);
+  it.each(["£600", "Yes, £600", "It's £600, correct", "£600 please", "that's £600"])("P1-2: %s no longer confirms £600 (narrowed: button only)", answer => {
+    expect(confirmsBareAmount(answer, 60000)).toBe(false);
   });
 
   it("P1-3: a quoted product name in the description still ties the question to its row", () => {
@@ -96,8 +97,8 @@ describe("SQ-29 Codex review round 3", () => {
   });
   it.each(["OK, use four hundred and fifty pounds", "yes, four fifty", "Yes, use the tap price", "ok go with five hundred", "yes but cheaper"])(
     "P1-2: %s does not confirm £600", answer => { expect(confirmsBareAmount(answer, 60000)).toBe(false); });
-  it.each(["yes", "Yes please", "Yes, that's right", "sure", "OK thanks", "spot on", "Correct."])("P1-2: %s still confirms £600", answer => {
-    expect(confirmsBareAmount(answer, 60000)).toBe(true);
+  it.each(["yes", "Yes please", "Yes, that's right", "sure", "OK thanks", "spot on", "Correct."])("P1-2: %s no longer confirms £600 (narrowed: button only)", answer => {
+    expect(confirmsBareAmount(answer, 60000)).toBe(false);
   });
   it.each(["-£600", "−£600", "£600 + £600", "£600 £600", "yes, £600 + £0", "£600/2", "£600 x 2", "+£600"])("P2-3: %s does not confirm £600", answer => {
     expect(confirmsBareAmount(answer, 60000)).toBe(false);
@@ -114,7 +115,7 @@ describe("SQ-29 Codex review round 4", () => {
     // The recovery the refusal names: dismiss the combined row, accept its rows again, price the vanity.
     const recovered = [row(vanity, "Fit the vanity unit", 45000), row(tap, "Fit the mixer tap", 10000), { ...merged, disposition: "dismissed" }];
     expect(unconfirmedBareRows(recovered, answered("no"), asked)).toEqual([]);
-    expect(unconfirmedBareRows([vanityRow, tapRow, merged], answered("yes"), asked)).toEqual([]);
+    expect(unconfirmedBareRows([vanityRow, tapRow, merged], answered(bareAmountConfirmation(60000)), asked)).toEqual([]);
   });
   it.each(["Is that correct?", "You sure?", "Is £600 correct?", "yes?", "£600?"])("P1-2: %s does not confirm £600", answer => {
     expect(confirmsBareAmount(answer, 60000)).toBe(false);
@@ -131,8 +132,8 @@ describe("SQ-29 Codex review round 5", () => {
   it.each(["Please correct £600", "Please correct that", "Is that correct", "correct me", "you sure", "thanks", "please"])("P1-1: %s does not confirm £600", answer => {
     expect(confirmsBareAmount(answer, 60000)).toBe(false);
   });
-  it.each(["Yes", "yes please", "Yes, that's right", "OK thanks", "spot on", "That's correct", "£600", "Yes, £600", "It's £600, correct", "£600 please"])("P1-1: %s still confirms £600", answer => {
-    expect(confirmsBareAmount(answer, 60000)).toBe(true);
+  it.each(["Yes", "yes please", "Yes, that's right", "OK thanks", "spot on", "That's correct", "£600", "Yes, £600", "It's £600, correct", "£600 please"])("P1-1: %s no longer confirms £600 (narrowed: button only)", answer => {
+    expect(confirmsBareAmount(answer, 60000)).toBe(false);
   });
   it("P1-2: a description longer than the question quotes is still tied to its row", () => {
     const long = `Fit the vanity unit ${"with the matching panels ".repeat(14)}`.trim();
@@ -141,5 +142,19 @@ describe("SQ-29 Codex review round 5", () => {
     const lines = [row(vanity, long, 60000), row(tap, "Paint the hall", 60000)];
     expect(long.length).toBeGreaterThan(300);
     expect(unconfirmedBareRows(lines, [{ question, answer: "no", disposition: "answered" }], captured)).toEqual([lines[0]]);
+  });
+});
+
+describe("SQ-29 narrowed: only the confirm button's answer confirms", () => {
+  it("the button's exact answer confirms its own figure and no other", () => {
+    expect(bareAmountConfirmation(60000)).toBe("Yes, £600 is right");
+    expect(bareAmountConfirmation(150000)).toBe("Yes, £1,500 is right");
+    expect(confirmsBareAmount("Yes, £600 is right", 60000)).toBe(true);
+    expect(confirmsBareAmount("Yes, £600 is right", 45000)).toBe(false);
+    expect(confirmsBareAmount("yes, £600 is right", 60000)).toBe(false);
+  });
+  it.each(["yes", "Yes please", "£600", "Yes, £600", "Please correct £600", "Is that correct", null, ""])("%s keeps the row blocked", answer => {
+    const lines = [row(vanity, "Fit the vanity unit", 60000)];
+    expect(unconfirmedBareRows(lines, [{ question: ask, answer, disposition: "answered" }], proposed)).toEqual(lines);
   });
 });
