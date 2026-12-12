@@ -1,8 +1,8 @@
-# 2239 · V2 handover pack versions
+# 2281 · V2 handover pack versions
 
 The table carries the same restrictive `v2_practice_firm` lock as every V2 table, joined to `app.job`.
 
-The checked V2 bootstrap applies 2239 after 2194 (G1). The shared runner leaves
+The checked V2 bootstrap applies 2281 after 2194 (G1). The shared runner leaves
 databases without the dedicated V2 database name or the firm policy untouched.
 
 It adds `app.v2_handover_version`: one row per saved handover pack version

@@ -44,7 +44,7 @@ export class HandoverReleaseRepository {
       WHERE (r.tenant_id, r.job_id) = ($1, $2) ORDER BY r.released_at, r.id`, [tenantId, jobId])).rows;
   }
 
-  /** The same rule as the 2240 guard, for the screen: WorkState's finish marker (the latest finish or cancelled finish) is
+  /** The same rule as the 2282 guard, for the screen: WorkState's finish marker (the latest finish or cancelled finish) is
    * "Finished on site", or the final account is locked (a finish can't be pressed after the lock, 0749). */
   private async siteComplete(client: PoolClient, tenantId: string, jobId: string) {
     return (await client.query<{ complete: boolean }>(`SELECT EXISTS (SELECT FROM (SELECT kind, recorded_at FROM app.job_work_state_event

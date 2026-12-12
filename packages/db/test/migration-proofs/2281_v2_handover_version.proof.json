@@ -1,5 +1,5 @@
 {
-  "migration": "2240_v2_handover_release.sql",
+  "migration": "2281_v2_handover_version.sql",
   "lp0": [],
   "upgrade": [],
   "tenancy": []

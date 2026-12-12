@@ -12457,7 +12457,7 @@ test("G1 tables are forced, append only, firm-locked; person rows bind their own
   assert.equal((await json(await request(g1.path(job), { cookies: second.cookies }), 404)).code, "NOT_FOUND");
 });
 
-// V2-G2 (Q56, migration 2239): handover pack versions. The builder ticks what goes in, previews, and saves frozen versions.
+// V2-G2 (Q56, migration 2281): handover pack versions. The builder ticks what goes in, previews, and saves frozen versions.
 const g2 = {
   async job() {
     const { jobId: job, scopeItemId, sessionId } = await pxLiveJob();
@@ -12627,14 +12627,14 @@ test("G2 replay and conflict, append-only, firm A/B read check and route refusal
   await verifyTenantChain(f.context.tenantId);
 });
 
-test("G2 migration 2239 reruns without changing policies, triggers or rows", async () => {
+test("G2 migration 2281 reruns without changing policies, triggers or rows", async () => {
   const catalog = async () => (await admin.query(`SELECT
     (SELECT string_agg(polname, ',' ORDER BY polname) FROM pg_policy WHERE polrelid='app.v2_handover_version'::regclass) AS policies,
     (SELECT string_agg(tgname, ',' ORDER BY tgname) FROM pg_trigger WHERE tgrelid='app.v2_handover_version'::regclass AND NOT tgisinternal) AS triggers,
     (SELECT relacl::text FROM pg_class WHERE oid='app.v2_handover_version'::regclass) AS acl,
     (SELECT count(*)::int FROM app.v2_handover_version) AS rows`)).rows[0];
   const before = await catalog();
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2239_v2_handover_version.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2281_v2_handover_version.sql", import.meta.url), "utf8"));
   assert.deepEqual(await catalog(), before);
 });
 
@@ -12655,7 +12655,7 @@ test("G2 an approved extra stays on the handover while its replacement is priced
   assert.deepEqual(await changes(), [{ variationId: f.variationId, revisionId, description: "splashback extended round the corner" }]);
 });
 
-// V2-G3 (Q57, migration 2240): release a saved handover version by customer link, and "Acknowledge receipt".
+// V2-G3 (Q57, migration 2282): release a saved handover version by customer link, and "Acknowledge receipt".
 const g3 = {
   // The builder's own "Finished on site" (WorkState.finish) and its other lifecycle buttons, over HTTP as the job page sends them.
   // Release reads that finish, never scope_progress, so a job of any number of lines releases with no per-item completion.
@@ -12904,7 +12904,7 @@ test("G3 a superseded link stays read-only: v1 released, v2 released, then v1 ca
   assert.equal((await g3.acknowledge(second.result.token)).replayed, false, "the newest link still records receipt");
 });
 
-test("G3 firm A/B read check, and migration 2240 reruns without changing policies, triggers or rows", async () => {
+test("G3 firm A/B read check, and migration 2282 reruns without changing policies, triggers or rows", async () => {
   const f = await g3.ready();
   const { result } = await g3.direct(f, g3.release(1));
   await g3.acknowledge(result.token);
@@ -12923,7 +12923,7 @@ test("G3 firm A/B read check, and migration 2240 reruns without changing policie
       'app.v2_handover_acknowledgement'::regclass)) AS acl,
     (SELECT count(*)::int FROM app.v2_handover_release) + (SELECT count(*)::int FROM app.v2_handover_acknowledgement) AS rows`)).rows[0];
   const before = await catalog();
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2240_v2_handover_release.sql", import.meta.url), "utf8"));
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2282_v2_handover_release.sql", import.meta.url), "utf8"));
   assert.deepEqual(await catalog(), before);
 });
 
