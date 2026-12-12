@@ -9906,6 +9906,11 @@ test("Q151 round 2: a Flat column keeps flats apart on a job, Mr and Mrs are two
   const offer = async unit => sameCustomerProposals(await parties.view(draftJob), { name, postcode: "ZY3 0QE", addressLine: "12 Pretend Street", unit });
   assert.deepEqual((await offer("Flat B")).map(match => [match.customer.id, match.sameUnit]), [[flatA.customerId, false]]);
   assert.deepEqual((await offer("Flat A")).map(match => [match.customer.id, match.sameUnit]), [[flatA.customerId, true]]);
+  // Round 3 (7639149544 P1): a different street line at the same postcode is offered the customer, never the saved place.
+  assert.deepEqual(sameCustomerProposals(await parties.view(draftJob), { name, postcode: "ZY3 0QE", addressLine: "14 Pretend Street", unit: "Flat A" })
+    .map(match => [match.customer.id, match.sameUnit]), [[flatA.customerId, false]]);
+  // Round 3 P3: an over-long list is the parser's own "too long" answer, not a generic refusal.
+  assert.deepEqual(await previewFor(app, `Name\n${"x".repeat(200_001)}`), { ok: false, problem: "too_long" });
   // The same customer on a job at Flat B gets a new place: Flat A's place is never bound to it.
   const [match] = await offer("Flat B");
   await saveParties(parties, draftJob, { customer: match.customer.customer,

@@ -9,6 +9,7 @@
       "test": "tools/v2/seed.integration.test.mjs",
       "allow": [
         "packages/core/src/customer-import.ts",
+        "packages/core/src/job-parties.ts",
         "packages/core/src/customer-import.test.ts",
         "packages/core/src/index.ts",
         "packages/db/migrations/2249_v2_imported_party.sql",

@@ -35,7 +35,7 @@ const HEADERS: Readonly<Record<CustomerListField, readonly string[]>> = {
   type: ["type", "customer type", "client type"],
   email: ["email", "e mail", "email address", "e mail address"],
   phone: ["phone", "telephone", "tel", "mobile", "phone number", "telephone number", "mobile number", "contact number"],
-  unit: ["flat", "unit", "flat or unit", "unit or flat", "flat number", "flat no", "unit number", "unit no", "apartment", "apartment number"],
+  unit: ["flat", "unit", "flat or unit", "unit or flat", "flat unit", "unit flat", "flat number", "flat no", "unit number", "unit no", "apartment", "apartment number"],
   address: ["address", "address 1", "address line 1", "address1", "site address", "job address", "property address", "street"],
   address2: ["address 2", "address line 2", "address2"],
   address3: ["address 3", "address line 3", "address3"],
@@ -58,7 +58,7 @@ const PHONE = /^\+?[0-9][0-9 ()-]*[0-9]$/u;
 const UNIT_LINE = /^(?:flat|apartment|apt|unit|suite|studio|room|maisonette)\.?\s*(?:no\.?\s*)?[\p{L}\p{N}][\p{L}\p{N}/-]{0,9}$/iu;
 // A flat or unit named inside a street line, numbered or lettered ("Flat 2 12 High St", "Flat A 12 High St"); a street
 // called Flat Lane is not one.
-const UNIT_WORD = /\b(?:flat|apartment|apt|unit|suite|maisonette)\b\.?\s*(?:no\.?\s*)?(?:\p{N}|\p{L}{1,2}\b)/iu;
+const UNIT_WORD = /\b(?:flat|apartment|apt|unit|suite|maisonette)\b\.?\s*(?:no\.?\s*)?(?:\p{N}|\p{L}{1,2}(?:\p{N}[\p{L}\p{N}]*)?\b)/iu;
 /** The domain of an email address in lower case, as the job form keeps it; the mailbox name is left as written. */
 export function normaliseImportEmail(email: string): string {
   const at = email.lastIndexOf("@");
@@ -103,7 +103,13 @@ function readAddress(cells: { unit: string; address: string; address2: string; a
   const lines = [cells.address, cells.address2, cells.address3].flatMap(cell => cell.split(/\s*[\n,]\s*/u)).map(clean).filter(Boolean);
   const town = cells.town;
   let postcode = cells.postcode;
-  if (!postcode && lines.length && ukPostcodeV1.safeParse(lines.at(-1)!).success) postcode = lines.pop()!;
+  // A postcode at the end of the address is taken off it. With a Postcode column too, the two must be the same
+  // postcode; two different ones are left for the builder.
+  if (lines.length && ukPostcodeV1.safeParse(lines.at(-1)!).success) {
+    const inAddress = lines.pop()!, plain = (code: string) => code.replace(/\s/gu, "").toUpperCase();
+    if (!postcode) postcode = inAddress;
+    else if (plain(postcode) !== plain(inAddress)) reasons.push(`The address has two postcodes, “${inAddress}” and “${postcode}”. Keep the right one.`);
+  }
   // A flat or unit in its own column, or on its own line, is the place's unit, so two flats at one address are never the
   // same place. One inside a street line, or two of them, is left for the builder.
   const units = [...(cells.unit ? [cells.unit] : []), ...lines.filter(line => UNIT_LINE.test(line))];

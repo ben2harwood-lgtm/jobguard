@@ -19,11 +19,16 @@ const listProblems: Record<CustomerListProblem, string> = {
 };
 const refusals: Record<string, string> = {
   CUSTOMER_IMPORT_SAME_CUSTOMER: "One of these may be a customer you already have. Your list has been read again: say which are new customers.",
-  CUSTOMER_IMPORT_SESSION_CHANGED: "You signed in as someone else in another tab. Read the list again before adding.",
+  CUSTOMER_IMPORT_SESSION_CHANGED: "You signed in as someone else in another tab. Nothing was added. Reload this page to bring customers into the account you are signed in as now, and paste the list again.",
   CUSTOMER_IMPORT_INVALID: "JobGuard could not accept these customers. Nothing was added. Check the list and try again.",
   FORBIDDEN: "Only the firm’s builder can bring customers in.",
   ORIGIN_FORBIDDEN: "Open JobGuard from its own address to add customers.",
 };
+/**
+ * A refusal that ends this page: the page is bound to the session it was loaded under, so after a sign-in as someone
+ * else no read or add from it can work again. Its list is dropped and only a reload goes on.
+ */
+export const endsPage = (code: string | undefined) => code === "CUSTOMER_IMPORT_SESSION_CHANGED";
 /** A failed add: a named refusal added nothing; any other answer may have been kept, so it never says so. */
 export function addProblemText(code: string | undefined): string {
   return refusals[code ?? ""] ?? "JobGuard could not confirm the add. Read the list again: customers already added show as already in your customers, and are never added twice.";
@@ -59,7 +64,8 @@ export function CustomerImport({ pageSession }: { pageSession: string | undefine
   const [text, setText] = useState(""), [type, setType] = useState<CustomerType | "">("");
   const [read, setRead] = useState<{ preview: CustomerListPreview } | null>(null);
   const [fresh, setFresh] = useState<Set<number>>(new Set()), [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState(""), [failed, setFailed] = useState("");
+  const [message, setMessage] = useState(""), [failed, setFailed] = useState(""), [ended, setEnded] = useState(false);
+  const refused = (code: string | undefined) => { setFailed(addProblemText(code)); if (endsPage(code)) { setEnded(true); setRead(null); setText(""); } };
   const edit = <T,>(set: (value: T) => void) => (value: T) => { set(value); setRead(null); setMessage(""); };
   const bound = { "content-type": "application/json", ...(pageSession ? { "x-jobguard-page-session": pageSession } : {}) };
   async function preview() {
@@ -68,7 +74,7 @@ export function CustomerImport({ pageSession }: { pageSession: string | undefine
       const response = await fetch("/api/v2-backend/customers/import/preview", { method: "POST", cache: "no-store", headers: bound,
         body: JSON.stringify({ version: "customer-import-preview.v1", text, type: type || null }) });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) { setFailed(addProblemText(body.code)); return; }
+      if (!response.ok) { refused(body.code); setRead(null); return; }
       setRead({ preview: body.preview }); setFresh(new Set());
     } catch { setFailed("JobGuard could not read the list just now. Try again."); } finally { setBusy(false); }
   }
@@ -86,7 +92,7 @@ export function CustomerImport({ pageSession }: { pageSession: string | undefine
         body: JSON.stringify({ version: "customer-import.v1", importId: crypto.randomUUID(),
           rows: adding.map(row => ({ customer: row.customer, site: row.site, newCustomer: fresh.has(row.line) })) }) });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) { setFailed(addProblemText(body.code)); setRead(null); return; }
+      if (!response.ok) { refused(body.code); setRead(null); return; }
       setMessage(`${body.added.length} ${body.added.length === 1 ? "customer" : "customers"} added.${body.alreadyImported ? ` ${body.alreadyImported} already in your customers.` : ""} They are ready to pick on any job.`);
       // Only what was added leaves the screen: rows still open, or not ticked, stay until the builder clears them.
       const rest = afterAdd(list, new Set(adding.map(row => row.line)));
@@ -97,13 +103,14 @@ export function CustomerImport({ pageSession }: { pageSession: string | undefine
   return <Card title="Bring your customers in" sub="Paste from a spreadsheet or a CSV file. Nothing is saved until you press Add.">
     <div className="card-body form" data-testid="customer-import">
       <p className="helper">Put headings on the first line, such as <strong>Name, Phone, Email, Address, Town, Postcode</strong>. Only Name is needed. A row JobGuard cannot read plainly is left for you to add by hand: nothing is guessed.</p>
-      <label>Your customer list<textarea style={{ minHeight: 160 }} value={text} disabled={busy} onChange={e => edit(setText)(e.target.value)}
+      <label>Your customer list<textarea style={{ minHeight: 160 }} value={text} disabled={busy || ended} onChange={e => edit(setText)(e.target.value)}
         placeholder={"Name,Phone,Email,Address,Town,Postcode\nJane Example,07700 900123,jane@example.invalid,12 High Street,Sampleford,ZY3 0QA"}/></label>
       <label>Kind of customer, for rows that don’t say<select style={tap} value={type} disabled={busy} onChange={e => edit(setType)(e.target.value as CustomerType | "")}>
         <option value="">Don’t choose: leave those rows for me</option>{customerTypes.map(t => <option key={t} value={t}>{typeLabel[t]}</option>)}</select></label>
-      <div className="form-actions"><button type="button" className="btn" style={tap} disabled={busy || !text.trim() || !pageSession} onClick={preview}>Show what JobGuard reads</button></div>
+      <div className="form-actions"><button type="button" className="btn" style={tap} disabled={busy || ended || !text.trim() || !pageSession} onClick={preview}>Show what JobGuard reads</button></div>
       {message && <p role="status">{message}</p>}
       {failed && <div role="alert"><Note tone="warning">{failed}</Note></div>}
+      {ended && <div className="form-actions"><button type="button" className="btn primary" style={tap} onClick={() => window.location.reload()}>Reload this page</button></div>}
       {read && !read.preview.ok && <div role="alert"><Note tone="warning">{listProblems[read.preview.problem]}</Note></div>}
       {read?.preview.ok && <div data-testid="customer-import-preview" className="form">
         <p role="status">{ready.length} ready. {rows.length - ready.length} left for you.{read.preview.ignored.length ? ` Columns not used: ${read.preview.ignored.join(", ")}.` : ""}</p>

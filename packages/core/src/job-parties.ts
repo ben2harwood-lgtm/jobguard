@@ -108,7 +108,10 @@ export function sameCustomerProposals(view: Pick<PartiesWorkspace, "customers" |
     const placeMatches = postcode ? matchPostcode(site.site.postcode) === postcode : normalized(site.site.addressLines[0] ?? "") === line;
     if (!placeMatches) continue;
     seen.add(`${customer.id}|${site.id}`);
-    out.push({ customer, site, sameUnit: normalized(site.site.unit ?? "") === normalized(draft.unit) });
+    // The saved place is offered for reuse only for the same flat or unit, and only when the street line the builder
+    // typed (if any) is the saved one: a yes never swaps 14 High Street for the saved 12 High Street.
+    const sameLine = !line || normalized(site.site.addressLines[0] ?? "") === line;
+    out.push({ customer, site, sameUnit: sameLine && normalized(site.site.unit ?? "") === normalized(draft.unit) });
   }
   return out;
 }

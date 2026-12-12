@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { previewCustomerList } from "@jobguard/core";
 import { describe, expect, it, vi } from "vitest";
 vi.stubGlobal("React", React);
-import { addProblemText, afterAdd, ReadyRow } from "./customer-import-screen";
+import { addProblemText, afterAdd, endsPage, ReadyRow } from "./customer-import-screen";
 
 const read = (text: string) => {
   const preview = previewCustomerList(text, { type: "person" }, { practiceOnly: true });
@@ -16,6 +16,11 @@ describe("Q151 customer import screen", () => {
     expect(addProblemText("CUSTOMER_IMPORT_SAME_CUSTOMER")).toContain("say which are new customers");
     expect(addProblemText("FORBIDDEN")).toContain("Only the firm’s builder");
     expect(addProblemText("CUSTOMER_IMPORT_SESSION_CHANGED")).toContain("signed in as someone else");
+    // #1374 desktop Codex at 4e3217d5: a firm switch can't be retried from this page (it keeps its old binding), so the
+    // page drops its list and offers only a reload.
+    expect(addProblemText("CUSTOMER_IMPORT_SESSION_CHANGED")).toContain("Reload this page");
+    expect(endsPage("CUSTOMER_IMPORT_SESSION_CHANGED")).toBe(true);
+    expect(endsPage("CUSTOMER_IMPORT_SAME_CUSTOMER")).toBe(false);
     expect(addProblemText(undefined)).toContain("never added twice");
     expect(addProblemText("SOMETHING_ELSE")).not.toContain("Nothing was added");
   });

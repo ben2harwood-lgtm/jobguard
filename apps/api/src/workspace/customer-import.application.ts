@@ -1,5 +1,5 @@
 import { CustomerImportError, CustomerImportRepository, PracticeAccessError, type CustomerImportResult } from "@jobguard/db";
-import { customerTypes, type CustomerImportCommand, type CustomerListPreview, type CustomerType } from "@jobguard/core";
+import { CUSTOMER_IMPORT_MAX_CHARS, customerTypes, type CustomerImportCommand, type CustomerListPreview, type CustomerType } from "@jobguard/core";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { PracticeAccess } from "../practice-access.js";
@@ -8,7 +8,7 @@ export { CustomerImportError, type CustomerImportResult };
 
 const previewRequestV1 = z.strictObject({
   version: z.literal("customer-import-preview.v1"),
-  text: z.string().max(200_000),
+  text: z.string(),
   type: z.enum(customerTypes).nullable(),
 });
 
@@ -26,6 +26,8 @@ export class CustomerImportApplication {
     const parsed = previewRequestV1.safeParse(input);
     const { context } = await this.authorize();
     if (!parsed.success) throw new CustomerImportError("CUSTOMER_IMPORT_INVALID");
+    // An over-long list is the parser's own "too long" answer, so the builder is told to paste fewer rows.
+    if (parsed.data.text.length > CUSTOMER_IMPORT_MAX_CHARS) return { ok: false, problem: "too_long" };
     return this.customers.preview(context, this.sessionId!, parsed.data.text, { type: parsed.data.type as CustomerType | null });
   }
 
