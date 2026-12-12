@@ -24,7 +24,8 @@ const moneyNumber = "(?:\\d[\\d,.]*|\\b(?:one|two|three|four|five|six|seven|eigh
 // #1399 desktop round 7 P1-2: "for sixteen rings" is a quantity, so a number word with its noun after it never counts.
 const nounAfter = "(?=[\\s-]+(?!(?:pounds?|quid|grand|k|hundred|thousand|and|or|each|per|a|an|the|with|for|to|on|in|at|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\\b)\\p{L})";
 // #1399 desktop round 8 P1-4: a fractional size ("sixteen-and-a-half-inch") is a quantity too.
-const quantity = `(?:${nounAfter}|[\\s-]+and[\\s-]+a[\\s-]+(?:half|quarter)\\b)`;
+// #1399 desktop round 9 P1-1: a range ("sixteen to eighteen handles") is a quantity too.
+const quantity = `(?:${nounAfter}|[\\s-]+and[\\s-]+a[\\s-]+(?:half|quarter)\\b|[\\s-]+(?:to|or)[\\s-]+${moneyNumber}${nounAfter})`;
 const plainUntilOr = `(?:(?!\\bor\\b|£|\\b(?:at|for|is|costs?)\\s+(?!${moneyNumber}${quantity})${moneyNumber}|${moneyNumber}[\\s-]*(?:pounds?|quid|grand|k)\\b)[^.!?]){0,100}?`;
 const optionGap = new RegExp(`^${plainUntilOr}(?:${offeringOr}|\\b(?:might|may|could)\\s+(?:go\\s+for|want|have|pick|choose|prefer)\\b|\\b(?:cheaper|dearer|pricier)\\s+(?:one|option)\\b)[^.!?]*$`, "iu");
 const optionAfter = new RegExp(`^${plainUntilOr}(?:${offeringOr}|\\b(?:cheaper|dearer|pricier)\\s+(?:one|option)\\b)[^.!?]{0,60}?${numberish}`, "iu");
@@ -60,7 +61,8 @@ function optionSides(choice: string): string[] {
     return content.length ? content : all.filter(word => !grammarWord.test(word)).slice(0, 1);
   });
 }
-const byPlace = /\b(?:(?:first|second|third|other|cheaper|dearer|pricier|last|former|latter)\s+(?:option|one|choice)|option\s+(?:one|two|three|[123ab])|(?:the\s+)?(?:former|latter))\b/iu;
+// #1399 desktop round 9 P1-2: any ordinal ("the second hob", "the other one") points at an option.
+const byPlace = /\b(?:first|second|third|other|last|former|latter|option\s+(?:one|two|three|[123ab]))\b/iu;
 const namesOption = (said: string, words: string[]) => optionWords(said).some(word => words.some(option => sameWord(word, option)));
 // #1399 desktop review P1-2: a number said for a size or a rating ("thirteen amp induction") is not a price in the
 // choice's own sentence; a money-like number is (£, "at", "for", "is", or pounds after it).
