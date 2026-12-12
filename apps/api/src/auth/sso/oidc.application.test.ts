@@ -178,7 +178,7 @@ describe("the fictional issuer is test-only (B1)", () => {
     for (const file of production) {
       expect(readFileSync(join(root, file), "utf8"), file).not.toMatch(/test-oidc-issuer|TestOidcIssuer/u);
     }
-  }, 60_000);
+  });
 
   it("is never passed to a production OidcApplication constructor", () => {
     const constructions: string[] = [];
@@ -196,5 +196,5 @@ describe("the fictional issuer is test-only (B1)", () => {
       visit(source);
     }
     expect(constructions).toEqual(["apps/api/src/workspace/application.ts"]);
-  }, 60_000);
+  });
 });

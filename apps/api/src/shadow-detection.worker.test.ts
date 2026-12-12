@@ -175,5 +175,5 @@ describe("SV-3 structural isolation of every builder success/error/effect path",
   for(const name of ["shadow_commercial_signal","shadow_signal_evidence","shadow_disclosure_event","surface_shadow_signal_early"])
    expect(forbidden.test(`SELECT * FROM app.${name}`)).toBe(true);
   expect(capabilities.has("ShadowObservationReader")).toBe(true);expect(capabilities.has("ShadowDetectionRepository")).toBe(true);
- }, 60_000);
+ });
 });

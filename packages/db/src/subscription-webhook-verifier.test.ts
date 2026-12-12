@@ -85,5 +85,5 @@ describe("MON-2B timestamped raw-byte verifier candidate (no provider evidence)"
     for (const source of [...sources(new URL("../../../apps/", import.meta.url)), readFileSync(new URL("../src/index.ts", import.meta.url), "utf8")]) {
       expect(source).not.toMatch(/SubscriptionStripeSandboxAdapter|signSubscriptionSandboxEvent|subscription-stripe-sandbox-adapter/u);
     }
-  }, 60_000);
+  });
 });
