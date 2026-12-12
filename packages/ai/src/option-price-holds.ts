@@ -14,13 +14,16 @@ export type OptionPriceHold = { priceStart: number; priceEnd: number; pence: num
 // money-like number ("at …", "for …", "£…") then "or" before this price, still makes it an option.
 const numberish = "(?:£\\s?\\d|\\d|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\\b)";
 // #1399 desktop round 6: a range said with its unit ("four or five hours") is a count, not an option.
-const offeringOr = "(?<!\\bgive\\s)\\bor\\b(?!\\s+(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\\s+(?:hours?|hrs?|days?|weeks?|coats?|men|lads|people|times|metres?|meters?|feet|foot|inch(?:es)?|mm|cm)\\b)(?!\\s+(?:so|thereabouts|more|less|under|over|near\\s+enough|rather|should\\s+i\\s+say|make\\s+that|i\\s+mean|even|anything|something|was\\s+it|is\\s+it|take)\\b)";
+// #1399 desktop round 7 P1-1: only with a bare number straight before the "or" too ("one coat for £100; or two coats" offers).
+const offeringOr = "(?<!\\bgive\\s)\\bor\\b(?!(?<=(?:\\d|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety))\\s+or)\\s+(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\\s+(?:hours?|hrs?|days?|weeks?|coats?|men|lads|people|times|metres?|meters?|feet|foot|inch(?:es)?|mm|cm)\\b)(?!\\s+(?:so|thereabouts|more|less|under|over|near\\s+enough|rather|should\\s+i\\s+say|make\\s+that|i\\s+mean|even|anything|something|was\\s+it|is\\s+it|take)\\b)";
 // The "or" must belong to this price: no other number comes between them ("£260, the hall either full skim at £190 or
 // just patch at £75" leaves the £260 alone).
 // #1399 desktop round 6 P1-4 (conservative): only a number said as money ("£…", "at/for/is …", "… pounds/quid/grand")
 // between the price and the "or" breaks the option; any other number ("sixteen-and-a-half-inch", "a pack of 16") is a size.
 const moneyNumber = "(?:\\d[\\d,.]*|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\\b)";
-const plainUntilOr = `(?:(?!\\bor\\b|£|\\b(?:at|for|is|costs?)\\s+${moneyNumber}|${moneyNumber}[\\s-]*(?:pounds?|quid|grand|k)\\b)[^.!?]){0,100}?`;
+// #1399 desktop round 7 P1-2: "for sixteen rings" is a quantity, so a number word with its noun after it never counts.
+const nounAfter = "(?=[\\s-]+(?!(?:pounds?|quid|grand|k|hundred|thousand|and|or|each|per|a|an|the|with|for|to|on|in|at|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\\b)\\p{L})";
+const plainUntilOr = `(?:(?!\\bor\\b|£|\\b(?:at|for|is|costs?)\\s+(?!${moneyNumber}${nounAfter})${moneyNumber}|${moneyNumber}[\\s-]*(?:pounds?|quid|grand|k)\\b)[^.!?]){0,100}?`;
 const optionGap = new RegExp(`^${plainUntilOr}(?:${offeringOr}|\\b(?:might|may|could)\\s+(?:go\\s+for|want|have|pick|choose|prefer)\\b|\\b(?:cheaper|dearer|pricier)\\s+(?:one|option)\\b)[^.!?]*$`, "iu");
 const optionAfter = new RegExp(`^${plainUntilOr}(?:${offeringOr}|\\b(?:cheaper|dearer|pricier)\\s+(?:one|option)\\b)[^.!?]{0,60}?${numberish}`, "iu");
 const optionBefore = new RegExp(`(?:£|\\b(?:at|for|is)\\s+)${numberish}[^.!?]{0,80}?${offeringOr}${plainUntilOr.replace("\\bor\\b|", "")}$`, "iu");
@@ -39,12 +42,15 @@ const shortStop = /^(?:an|as|at|be|by|do|go|he|if|in|is|it|me|my|no|of|on|or|so|
 const optionWords = (said: string) => (said.toLowerCase().match(/\p{L}{2,}/gu) ?? []).filter(word => word.length > 2 || !shortStop.test(word));
 // #1399 desktop round 6 P2-5: only a real ending ("doors", "fitted", "switches"), never "study" for "stud".
 const endings = ["s", "es", "ed", "d", "ing", "er", "ers"];
-const sameWord = (a: string, b: string) => a === b || endings.some(ending => a + ending === b || b + ending === a);
+// #1399 desktop round 7 P1-3: a dropped "e" or doubled last letter too ("tile"/"tiling", "skim"/"skimming").
+const stem = (word: string) => word.replace(/(?:ing|ers|er|ed|es|s)$/u, "").replace(/e$/u, "").replace(/(\p{L})\1$/u, "$1");
+const sameWord = (a: string, b: string) => a === b || endings.some(ending => a + ending === b || b + ending === a)
+  || a.length > 3 && b.length > 3 && stem(a).length >= 3 && stem(a) === stem(b) && (a.endsWith("ing") || b.endsWith("ing") || a.endsWith("ed") || b.endsWith("ed"));
 // The option words of "either X or Y": each side's content words, cut at a place said after it ("pine in the hall").
 function optionSides(choice: string): string[] {
   const options = /\beither\b([^.!?]{1,120}?)\bor\b([^.!?,;]{0,80})/iu.exec(choice);
   if (!options) return [];
-  return [options[1]!, options[2]!.replace(/\b(?:they|she|he|you|customer)\b[\s\S]*$/iu, "")].flatMap(side => {
+  return [options[1]!, options[2]!.replace(/\b(?:they|she|he|you|customer)\b(?!-)[\s\S]*$/iu, "")].flatMap(side => {
     // #1399 desktop round 6 P1-1 (conservative): every word of each side counts, the place or material after it too
     // ("a worktop in granite"); a later price that shares only the place ("paint the hall") is asked about, never kept wrong.
     const all = optionWords(side);
@@ -59,7 +65,8 @@ const namesOption = (said: string, words: string[]) => optionWords(said).some(wo
 const numberWords = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred";
 // #1399 desktop round 5 (conservative): only an amount said as money (£, or "… pounds/quid/grand") prices the choice in its
 // own sentence; a bare number there (a size, a count) never stops the later prices being held.
-const pricedInChoice = new RegExp(`£\\s?\\d|(?:\\d|\\b(?:${numberWords})\\b)[\\s\\w-]{0,30}?\\b(?:pounds?|quid|grand)\\b`, "iu");
+// #1399 desktop round 7: "either stone at two hundred and fifty or wood at …" prices the options in their own sentence too.
+const pricedInChoice = new RegExp(`£\\s?\\d|\\b(?:at|for)\\s+(?:\\d|\\b(?:${numberWords})\\b)(?![\\w\\s-]{0,30}?\\b(?:inch|inches|mm|cm|metres?|meters?|amps?|rings|brackets|coats?)\\b)|(?:\\d|\\b(?:${numberWords})\\b)[\\s\\w-]{0,30}?\\b(?:pounds?|quid|grand)\\b`, "iu");
 
 // A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
 const fitQuestion = (said: string, rest: string) => {
@@ -114,9 +121,14 @@ export function optionPriceHolds(text: string, readAmounts: (value: string) => A
     // Only the amounts in the next 400 characters and three sentences (found by binary search, so many choices stay fast).
     let index = 0, high = found.length;
     while (index < high) { const middle = (index + high) >> 1; if (found[middle]!.index <= start) index = middle + 1; else high = middle; }
+    // #1399 desktop round 7 (conservative): the first two prices after an open choice are the options' own, however they are
+    // named ("the first hob", "customer-supplied pine", "Tile the walls"), so they are always held; later ones when they
+    // name an option.
+    const first = index;
     for (; index < found.length; index += 1) {
       const amount = found[index]!, at = sentenceOf(amount.index);
       if (at > sentence + 3 || amount.index - start > 400) break;
+      if (index - first < 2) { hold(index); continue; }
       // #1399 desktop review P1-4: the amount's own work clause, both sides of it ("Fit the door for £110 in oak"), up to
       // a comma, a semicolon, its sentence or the next or previous amount, never into the next item ("fit a lock for £40").
       const previous = found[index - 1], following = found[index + 1];

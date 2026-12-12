@@ -33,7 +33,8 @@ describe("XM-4 follow-up: unchosen options", () => {
     ["prices introduced with that's", "Either oak or pine, they'll pick. Fit the oak door, that's £110, fit the pine door, that's £90.", [null, null]],
     ["a quantity with its noun before the or", "Fit a curtain pole for £30 with sixteen rings or forty with the bracket kit, she'll choose.", [null]],
     ["an abbreviated rating in the choice", "Either gas hob or 13A induction, they'll pick. Fit a gas hob for £110, fit an induction hob for £175.", [null, null]],
-    ["other work between the options", "Either oak or pine, they'll pick. Fit the oak door for £110. Fit a lock for £40 and fit the pine door for £90.", [null, 4000, null]],
+    // Round 7 (conservative): the first two prices after an open choice are always held, so the lock is asked about too.
+    ["other work between the options", "Either oak or pine, they'll pick. Fit the oak door for £110. Fit a lock for £40 and fit the pine door for £90.", [null, null, null]],
     ["part of an option's name on other work", "Either gas hob or induction, they'll pick. Fit a gas hob for £110. Fit an induction hob for £175. Fit the gas boiler for £900.", [null, null, null]],
     ["bare digit prices", "Either oak or pine, they'll pick. Fit the oak door for 110. Fit the pine door for 90.", [null, null]],
     // #1399 desktop round 3 P1-2 to P1-4, P1-6 and P1-7.
@@ -55,6 +56,12 @@ describe("XM-4 follow-up: unchosen options", () => {
     ["a place after the options", "Either oak or pine in the hall, they'll pick. Fit the oak door for £110, fit the pine door for £90. Fit a lock in the hall for £40.", [null, null, null]],
     ["a hyphenated modifier on a quantity", "Either a pendant or sixteen fire-rated LED downlights, they'll pick. Fit the pendant for £110, fit the downlights for £175.", [null, null]],
     ["a pack of a number before the or", "Fit a curtain pole for £30 with a pack of sixteen, or forty with the bracket kit, she'll choose.", [null]],
+    // #1399 desktop round 7 P1-1 to P1-5.
+    ["alternatives said as coats", "Paint the fence with one coat for £100; or two coats for £180. They'll choose.", [null, null, null]],
+    ["a quantity said with for", "Fit a curtain pole, £30 for sixteen rings or forty with the bracket kit, she'll choose.", [null]],
+    ["options said as work", "Either tiling or skimming, they'll pick. Tile the walls for £300, skim the walls for £200.", [null, null]],
+    ["a customer-supplied option", "Either oak or customer-supplied pine, they'll pick. Fit the oak door for £110, fit the pine door for £90.", [null, null]],
+    ["options named by their order", "Either gas or induction, they'll pick. Fit the first hob for £110, fit the second hob for £175.", [null, null]],
     // #1399 desktop round 6 P1-1 to P1-4 and P2-5 (conservative: every word of each option, the whole lead, positions).
     ["a material after the option", "Either a worktop in granite or a worktop in quartz, they'll pick. Fit the granite for £850, fit the quartz for £650.", [null, null]],
     ["options named by position", "Either oak or pine, they'll pick. Fit the first option for £110, fit the second option for £90.", [null, null]],
@@ -84,11 +91,13 @@ describe("XM-4 follow-up: unchosen options", () => {
       expect(read.questions.some(question => question.includes("twelve pounds"))).toBe(true);
   });
 
-  it("prices that name neither option keep their price", () => {
-    const text = "Either black or white, they'll pick. Paint the door for £60, fit a lock for £40.";
+  // Round 7 (conservative): the first two prices after an open choice are asked about even when they name neither option;
+  // a third that names neither keeps its price.
+  it("prices after an open choice are asked about; later unrelated work keeps its price", () => {
+    const text = "Either black or white, they'll pick. Paint the door for £60, fit a lock for £40. Fit the gate latch for £25.";
     for (const read of [capture(text), reader(text)]) {
-      expect(read.prices).toEqual([6000, 4000]);
-      expect(read.questions.some(question => optionAsk.test(question))).toBe(false);
+      expect(read.prices).toEqual([null, null, 2500]);
+      expect(read.questions.some(question => optionAsk.test(question))).toBe(true);
     }
   });
   // #1399 desktop round 3 P1-7: Reader B places the bare "40" itself; the lock keeps it and both doors are held.
