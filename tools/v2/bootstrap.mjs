@@ -161,6 +161,8 @@ try {
   await client.query(readFileSync(new URL("./migrations/2263_v2_receipt_line_allocation_firm_lock.sql", import.meta.url), "utf8"));
   // Q154 FINAL-CHECK-KEY (2270): main's Final Check answer, with its receipt keyed per job and item, so a second item can be answered.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2270_v2_final_check_disposition_key.sql", import.meta.url), "utf8"));
+  // V2-DF-3: crew working days and days off (2277), after the crew records (2027) it references.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2277_v2_crew_availability.sql", import.meta.url), "utf8"));
   // Q151 V2-DF-6a imported customers (2284): the firm that imported a customer sees it with no job yet. It redefines
   // 2106's party rule and 2184's audit firm resolver, so it runs after both.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2284_v2_imported_party.sql", import.meta.url), "utf8"));
