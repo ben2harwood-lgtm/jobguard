@@ -15,7 +15,9 @@
         "packages/db/test/migration-proofs/2271_v2_job_existence_oracle.proof.json",
         "packages/db/src/audit-export-repository.ts",
         "packages/db/src/audit-chain-stub.test.ts",
-        "packages/db/tools/verify-audit-export.mjs"
+        "packages/db/tools/verify-audit-export.mjs",
+        "packages/db/test/verify-audit-export-cli.test.ts",
+        "docs/contracts/audit-export-v1.md"
       ]
     }
   }

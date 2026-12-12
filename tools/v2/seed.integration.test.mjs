@@ -13435,15 +13435,6 @@ for (const file of readdirSync(new URL("./firm-lock/", import.meta.url)).filter(
   (await import(`./firm-lock/${file}`)).register(firmLockHelpers);
 }
 
-// must stay the last test: it signs the cached builder out
-// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
-test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
-  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
-  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
-    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
-  });
-});
-
 // H1 FI-01 (#1110 desktop Codex P2, 7311764452; migration 2271): practice firms share one backing tenant, so a firm
 // holding another firm's job id must not be able to tell it from an id that names nothing. Runtime can no longer run
 // the job rule (app.v2_job_hidden) or the audit rule behind it; the receipt policy reads the receipt itself, so its
@@ -13465,17 +13456,26 @@ test("H1 FI-01: another firm can't tell a firm's job from a missing one through 
     ["SELECT app.v2_decision_subject_hidden($1, 'other', 'job:' || $2::text, $3::uuid) AS v", id => [DEMO_TENANT_ID, id, randomUUID()]],
     ["SELECT app.v2_audit_event_hidden($1, 'job', $2::text, jsonb_build_object('references', jsonb_build_object('jobId', $2::text)), $3::uuid) AS v",
       id => [DEMO_TENANT_ID, id, randomUUID()]],
-    ["SELECT app.v2_receipt_row_hidden($1, $2::uuid) AS v", id => [DEMO_TENANT_ID, id]],
     ["SELECT app.v2_firm_owns_imported_job($1, $2::uuid) AS v", id => [DEMO_TENANT_ID, id]],
   ];
   for (const [sql, args] of probes) {
     const [job, none] = [(await ask(sql, args(draftJob))).rows[0].v, (await ask(sql, args(missing))).rows[0].v];
     assert.equal(job, none, `${sql}: another firm's job answers like a missing one`);
   }
+  // The receipt row check runtime can call itself: firm B gets the same answer for firm A's receipt as for a command
+  // id that names nothing, and firm A still sees its own receipt.
+  const { rows: [receipt] } = await admin.query(`SELECT command_id FROM app.command_receipt WHERE tenant_id = $1
+    AND (result::text LIKE '%' || $2 || '%' OR semantic_key LIKE '%' || $2 || '%') LIMIT 1`, [DEMO_TENANT_ID, draftJob]);
+  assert.ok(receipt, "the job has a receipt to probe");
+  const rowHidden = (scope, commandId) => withTenant(runtime, scope, db => db.$client.query(
+    "SELECT app.v2_receipt_row_hidden($1, $2::uuid) AS v", [DEMO_TENANT_ID, commandId])).then(r => r.rows[0].v);
+  assert.equal(await rowHidden(shared, receipt.command_id), true, "firm A's receipt is hidden from firm B");
+  assert.equal(await rowHidden(shared, randomUUID()), true, "a receipt that doesn't exist answers the same");
   // The receipt check still answers for real receipts: the owner reads its own job's receipts and the other firm none.
   const receipts = async (scope, job) => (await withTenant(runtime, scope, db => db.$client.query(
     "SELECT count(*)::int AS n FROM app.command_receipt WHERE result::text LIKE '%' || $1 || '%' OR semantic_key LIKE '%' || $1 || '%'", [job]))).rows[0].n;
   const { context: owner } = await authenticatePracticeSession(runtime, sessionId);
+  assert.equal(await rowHidden(owner, receipt.command_id), false, "firm A sees its own receipt");
   const all = (await admin.query("SELECT count(*)::int AS n FROM app.command_receipt WHERE result::text LIKE '%' || $1 || '%' OR semantic_key LIKE '%' || $1 || '%'", [draftJob])).rows[0].n;
   assert.ok(all > 0, "the job has receipts to prove");
   assert.equal(await receipts(owner, draftJob), all);
@@ -13490,13 +13490,21 @@ test("H1 FI-01: another firm can't add a revision to a firm's crew contact or pr
   const rate = await bookApp(owner.sessionId).record(rateCommand({ name: "FI-01 rate", trade: "Tiling", unit: "each", pencePerUnit: 1000 }));
   const { context: theirs } = await authenticatePracticeSession(runtime, outsider.sessionId);
   const as = sql => withTenant(runtime, theirs, db => db.$client.query(sql, [DEMO_TENANT_ID, rate.rateId]));
-  const columns = `(tenant_id, firm_key, rate_id, revision, previous_revision, command_id, kind, name, trade, unit, pence_per_unit,
-    markup_basis_points, retired, actor_membership_id) SELECT $1, app.current_firm_profile_key(), $2`;
+  const columns = `${rateInsert} SELECT $1, app.current_firm_profile_key(), $2`;
   const values = `gen_random_uuid(), 'item', 'FI-01 rate', 'Tiling', 'each', 1, 0, false, gen_random_uuid()`;
-  await assert.rejects(as(`INSERT INTO app.v2_price_book_rate ${columns}, 1, NULL, ${values}`), { code: "23505" });
-  await assert.rejects(as(`INSERT INTO app.v2_price_book_rate ${columns}, 2, 1, ${values}`), { code: "23503" });
+  await assert.rejects(as(`${columns}, 1, NULL, ${values}`), { code: "23505" });
+  await assert.rejects(as(`${columns}, 2, 1, ${values}`), { code: "23503" });
   const firms = async (table, id) => (await admin.query(`SELECT count(DISTINCT firm_key)::int AS n FROM app.${table} GROUP BY tenant_id, ${id}
     ORDER BY n DESC LIMIT 1`)).rows[0]?.n ?? 1;
   assert.equal(await firms("v2_price_book_rate", "rate_id"), 1, "every rate id has one firm");
   assert.equal(await firms("v2_crew_contact", "crew_id"), 1, "every crew id has one firm");
+});
+
+// must stay the last test: it signs the cached builder out
+// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
+test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
+  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
+  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
+    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
+  });
 });
