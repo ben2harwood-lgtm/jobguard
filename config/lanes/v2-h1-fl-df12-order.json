@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-fl-df12-order": {
+      "branches": [
+        "claude/h1-fl-df12-order-1797150000"
+      ],
+      "note": "Test only. FL-DF12's run-twice check compared policy and trigger lists aggregated with ORDER BY 1 (a constant), so their order was heap order and flipped when 2238 re-created a policy, failing v2-seed on unrelated PRs (#1388, #1392). It now sorts by table and name.",
+      "allow": [
+        "tools/v2/firm-lock/FL-DF12.checks.mjs"
+      ]
+    }
+  }
+}
