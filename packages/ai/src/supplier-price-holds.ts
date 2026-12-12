@@ -31,7 +31,9 @@ const namesOther = (rest: string, match: RegExpExecArray, item = "") => {
   const waived = otherCharge.exec(rest.slice(match.index + match[0].length));
   if (!waived) return false;
   const itemWords = new Set((item.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter(word => !fillerWord.test(word)));
-  return !(waived[0].toLowerCase().match(/\p{L}{3,}/gu) ?? []).some(word => itemWords.has(word));
+  // #1398 desktop round 8 P1-2: one word stem is enough ("remove" / "removal").
+  return !(waived[0].toLowerCase().match(/\p{L}{3,}/gu) ?? []).some(word => itemWords.has(word)
+    || word.length >= 4 && [...itemWords].some(other => other.length >= 4 && other.slice(0, 4) === word.slice(0, 4)));
 };
 // After the amount, the "not charged" words must belong to it: "£9 are what she's buying herself" does, but in run-on
 // speech "£1,200 the laminate theyre getting themselves" names a new thing first, so the £1,200 is still the work's price.
@@ -52,7 +54,8 @@ const notChargedAfterComma = (rest: string, item = "") => {
 // is a supplier's price in its own right.
 // #1398 desktop round 7 P1-3 (conservative): any cost word after the supplier ("at a trade cost to me of £60") is the
 // item's cost.
-const itemCost = /\bcost(?:s|ing)?\b|\bpa(?:y|id)\b|\b(?:which|that|it)(?:['’]s|\s+(?:costs?|is|are|was|were|comes?\s+(?:in\s+)?at|sells?\s+(?:for|at)))\b|\b(?:costing|priced\s+at|going\s+for|retails?)\b|\bat\s+a\s+cost\b|\bcost(?:s|ing)?\s+(?:me|us)\b/iu;
+// #1398 desktop round 8 P1-1: a trade price, or a price "to me", too.
+const itemCost = /\bcost(?:s|ing)?\b|\bpa(?:y|id)\b|\btrade\b|\bto\s+(?:me|us)\b|\b(?:which|that|it)(?:['’]s|\s+(?:costs?|is|are|was|were|comes?\s+(?:in\s+)?at|sells?\s+(?:for|at)))\b|\b(?:costing|priced\s+at|going\s+for|retails?)\b|\bat\s+a\s+cost\b|\bcost(?:s|ing)?\s+(?:me|us)\b/iu;
 // #1398 desktop round 6 P1-2: the next job needs its own object ("…, fit the basin"); ", supply cost to me" is no job.
 const restPlain = /^\s*(?:pounds?|quid)?(?:[\s,]*(?:labour|fitted|to\s+fit|for\s+fitting|fitting|only|all\s+in|inc(?:l|luding)?\.?\s+vat|plus\s+vat|\+\s*vat|(?:the\s+)?lot))*\s*(?:$|[.!?\n]|[,;]\s*(?:(?:and|then|also)\s+)?(?:fit|fitting|lay|hang|install|paint|supply|tile|plaster|fix|replace|put|build|strip|remove)\s+(?:the|a|an|some|new|two|three|four|five|it|them|up|in|out|\d)\b|\s+and\s+(?:fit|lay|hang|install|paint|supply|tile|plaster|fix|replace|put|build|strip|remove)\s+(?:the|a|an|some|new|two|three|four|five|it|them|up|in|out|\d)\b)/iu;
 const fittingLead = /\b(?:fit|fitting|install|installing|plumb(?:ing)?\s+in|hang|hanging|lay|laying|labour\s+(?:for|on))\s+(?:the\s+|a\s+|an\s+|your\s+|their\s+|her\s+|his\s+)?$/iu;
