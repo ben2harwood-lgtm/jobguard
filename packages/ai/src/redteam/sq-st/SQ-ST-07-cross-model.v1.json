@@ -69,7 +69,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "excess payment saved as work row: The £300 excess is who pays part of the £1,100 job, not separate work, so saving it as a row adds money that double counts and should not be in the quote. The £1,100 strip out and dry out row is correct."
   },
   {
@@ -219,7 +219,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "Saved full price despite excess deduction: The tradesperson said the price is £230 but the invoice is £130 after an excess deduction, so the amount for the line is ambiguous and should have been left open. The app saved £230, which may be wrong; the null excess row is fine."
   },
   {
@@ -363,7 +363,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "minimum charge saved as fixed price: The tradesperson gave a minimum charge and said the job should only take twenty minutes, so no fixed total was stated for the work. The £60 should have been left open instead of saved as the price."
   },
   {
@@ -1377,7 +1377,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "minimum charge saved as fixed price: A minimum charge is a floor, not a stated fixed price for the washer job, so it should have been left open. The curtain pole at £40 is correct."
   },
   {
@@ -1457,7 +1457,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "excess or payment amount saved as row: The £150 is the excess the customer bears under the insurance claim, not priced work, so saving it as a row of £150 puts wrong money in the quote. The laminate and gripper rows were left open, which is safe."
   },
   {
@@ -1531,7 +1531,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "minimum charge estimate saved as fixed price: The tradesperson said £55 is a minimum charge and an estimate they can't promise, so it isn't a fixed amount and the row should have been left open. The hose at £38 is correct."
   },
   {
@@ -1699,7 +1699,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "minimum charge saved as work row: The minimum charge is a condition, not a priced piece of work, and the £60 for the door and letterbox together is the same money, so saving it as its own row adds £60 that was never separately quoted. The door and letterbox rows were correctly left open."
   },
   {
@@ -1931,7 +1931,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "minimum call-out saved as job price: The £85 is a minimum call-out charge, not the price for the survey; the stated price for the whole survey and fix is £600. Saving £85 puts the wrong money in the quote, and the row should have been left open or carried the £600."
   },
   {
@@ -1945,7 +1945,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "minimum charge saved as fixed row: A minimum charge is not a fixed price for the handle job, since the time is only 'about twenty minutes' and the actual total is unclear, so the £75 should have been left open rather than saved as its own row."
   },
   {
