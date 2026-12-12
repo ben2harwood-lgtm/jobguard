@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-xm-6f": {
+      "branches": ["claude/project-thread-2k8989-xm6f"],
+      "note": "RED (AI capture) follow-up to XM-6 #1354 from its after-merge desktop review: 'Caulk is £8, I won't charge for it' (across a comma), 'that's their price not mine' with no supplier named, a supplier's room or whole-job total, a JOB total no longer matching the lines after a hold, 'Fitting the Screwfix tap is £60' kept, and a supplier said on one line never reaching the next. Room and whole-job totals read from any held amount (rate basis, supplier, options) are dropped and asked in Reader A. Both readers open the row and ask; no figure is worked out.",
+      "allow": [
+        "packages/ai/src/supplier-price-holds.ts",
+        "packages/ai/src/held-prices.ts",
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/golden-run-record.ts",
+        "packages/ai/src/redteam/xm-6f-supplier-followup.test.ts",
+        "docs/fixtures/ai/golden-run.v1.json"
+      ]
+    }
+  }
+}
