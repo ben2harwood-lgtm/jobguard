@@ -119,11 +119,24 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
     "Fit the door, £200 labour only plus 40 for hinges.",
     "Fit the door, £300 labour and materials charged separately.",
     "Fit the door, £300 labour and materials are extra.",
+    // #1401 desktop review round 4 P1-1 to P1-3.
+    "Fit the door, £300 labour and materials cost extra.",
+    "Fit the door, 40 extra for hinges plus £200 labour only.",
+    "Fit the door, £300 for parts and labour plus materials on top.",
   ])("a part still to price keeps the door open: %s", async text => {
     const got = await read(text);
     expect(got.rows).toHaveLength(1);
     expect(got.rows[0]![0]).toMatch(/^Fit the door/u);
     expect(got.rows[0]![1]).toBeNull();
     expect(got.questions).toMatch(asked);
+  });
+  // #1401 desktop review round 4 P2-4 and P2-5: separate counted work keeps both prices; a duration is not a price.
+  it("fitting 3 other doors is not the tiles' other half", async () => {
+    const got = await read("Supply the tiles for £300 and fit those 3 doors for £200.");
+    expect(got.rows.map(([, total]) => total)).toEqual([30000, 20000]);
+  });
+  it("a duration after for is not a second price", async () => {
+    const got = await read("Fit the extractor fan, £60 labour for two hours.");
+    expect(got.rows.map(([, total]) => total)).toEqual([6000]);
   });
 });
