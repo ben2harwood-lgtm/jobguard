@@ -13,14 +13,14 @@ export type OptionPriceHold = { priceStart: number; priceEnd: number; pence: num
 // "the cheaper one at two seventy"), which isn't read as an amount: an offering "or" with a number after it, or a
 // money-like number ("at …", "for …", "£…") then "or" before this price, still makes it an option.
 const numberish = "(?:£\\s?\\d|\\d|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\\b)";
-const offeringOr = "(?<!\\bgive\\s)\\bor\\b(?!\\s+(?:so|thereabouts|more|less|under|over|near\\s+enough|rather|should\\s+i\\s+say|make\\s+that|i\\s+mean|even|anything|something|was\\s+it|is\\s+it|take)\\b)";
+// #1399 desktop round 6: a range said with its unit ("four or five hours") is a count, not an option.
+const offeringOr = "(?<!\\bgive\\s)\\bor\\b(?!\\s+(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\\s+(?:hours?|hrs?|days?|weeks?|coats?|men|lads|people|times|metres?|meters?|feet|foot|inch(?:es)?|mm|cm)\\b)(?!\\s+(?:so|thereabouts|more|less|under|over|near\\s+enough|rather|should\\s+i\\s+say|make\\s+that|i\\s+mean|even|anything|something|was\\s+it|is\\s+it|take)\\b)";
 // The "or" must belong to this price: no other number comes between them ("£260, the hall either full skim at £190 or
 // just patch at £75" leaves the £260 alone).
-// #1399 desktop round 2 P1-3: a quantity said with its noun ("with sixteen rings", "16 rings") is not a price between them.
-// #1399 desktop round 4 P1-5: a hyphenated size ("sixteen-inch brackets") is a quantity too.
-const quantityNoun = "(?![\\s-]+(?:pounds?|quid|grand|hundred|thousand|and|or|each|a|per|for|at|p|k|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\\b)[\\s-]+\\p{L}";
-// #1399 desktop round 5 P1-6: "a pack of sixteen" is a quantity too.
-const plainUntilOr = `(?:(?!\\bor\\b|£|\\d(?![\\d,.]*${quantityNoun})|(?<!\\b(?:pack|set|box|bag|roll|tin|tub|pair)s?\\s+of\\s+)\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\\b(?!${quantityNoun}))[^.!?]){0,100}?`;
+// #1399 desktop round 6 P1-4 (conservative): only a number said as money ("£…", "at/for/is …", "… pounds/quid/grand")
+// between the price and the "or" breaks the option; any other number ("sixteen-and-a-half-inch", "a pack of 16") is a size.
+const moneyNumber = "(?:\\d[\\d,.]*|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\\b)";
+const plainUntilOr = `(?:(?!\\bor\\b|£|\\b(?:at|for|is|costs?)\\s+${moneyNumber}|${moneyNumber}[\\s-]*(?:pounds?|quid|grand|k)\\b)[^.!?]){0,100}?`;
 const optionGap = new RegExp(`^${plainUntilOr}(?:${offeringOr}|\\b(?:might|may|could)\\s+(?:go\\s+for|want|have|pick|choose|prefer)\\b|\\b(?:cheaper|dearer|pricier)\\s+(?:one|option)\\b)[^.!?]*$`, "iu");
 const optionAfter = new RegExp(`^${plainUntilOr}(?:${offeringOr}|\\b(?:cheaper|dearer|pricier)\\s+(?:one|option)\\b)[^.!?]{0,60}?${numberish}`, "iu");
 const optionBefore = new RegExp(`(?:£|\\b(?:at|for|is)\\s+)${numberish}[^.!?]{0,80}?${offeringOr}${plainUntilOr.replace("\\bor\\b|", "")}$`, "iu");
@@ -37,18 +37,22 @@ const grammarWord = /^(?:the|and|with|for|they|she|his|her|you|them|him|will|eit
 // hob"); that row is asked about, never kept wrong.
 const shortStop = /^(?:an|as|at|be|by|do|go|he|if|in|is|it|me|my|no|of|on|or|so|to|up|us|we)$/u;
 const optionWords = (said: string) => (said.toLowerCase().match(/\p{L}{2,}/gu) ?? []).filter(word => word.length > 2 || !shortStop.test(word));
-const sameWord = (a: string, b: string) => a === b || a.length >= 3 && b.length >= 3 && Math.abs(a.length - b.length) <= 2
-  && (a.startsWith(b) || b.startsWith(a));
+// #1399 desktop round 6 P2-5: only a real ending ("doors", "fitted", "switches"), never "study" for "stud".
+const endings = ["s", "es", "ed", "d", "ing", "er", "ers"];
+const sameWord = (a: string, b: string) => a === b || endings.some(ending => a + ending === b || b + ending === a);
 // The option words of "either X or Y": each side's content words, cut at a place said after it ("pine in the hall").
 function optionSides(choice: string): string[] {
   const options = /\beither\b([^.!?]{1,120}?)\bor\b([^.!?,;]{0,80})/iu.exec(choice);
   if (!options) return [];
   return [options[1]!, options[2]!.replace(/\b(?:they|she|he|you|customer)\b[\s\S]*$/iu, "")].flatMap(side => {
-    const all = optionWords(side.replace(/\b(?:in|on|at|from|to|for)\b[\s\S]*$/iu, ""));
+    // #1399 desktop round 6 P1-1 (conservative): every word of each side counts, the place or material after it too
+    // ("a worktop in granite"); a later price that shares only the place ("paint the hall") is asked about, never kept wrong.
+    const all = optionWords(side);
     const content = all.filter(word => !notOptionWord.test(word));
     return content.length ? content : all.filter(word => !grammarWord.test(word)).slice(0, 1);
   });
 }
+const byPlace = /\b(?:(?:first|second|third|other|cheaper|dearer|pricier|last|former|latter)\s+(?:option|one|choice)|option\s+(?:one|two|three|[123ab])|(?:the\s+)?(?:former|latter))\b/iu;
 const namesOption = (said: string, words: string[]) => optionWords(said).some(word => words.some(option => sameWord(word, option)));
 // #1399 desktop review P1-2: a number said for a size or a rating ("thirteen amp induction") is not a price in the
 // choice's own sentence; a money-like number is (£, "at", "for", "is", or pounds after it).
@@ -122,11 +126,13 @@ export function optionPriceHolds(text: string, readAmounts: (value: string) => A
       // #1399 desktop round 5 (conservative): the whole lead back to the sentence or the previous amount ("Fit the oak door,
       // it comes in at £110"), and the tail up to the next work ("£40 and fit the pine door").
       // A last clause that starts new work ("…in oak, fit a lock for £40") is the price's own lead.
-      const whole = text.slice(sentenceFrom, amount.index), last = whole.slice(whole.search(/[^,;]*$/u));
-      const lead = /^\s*(?:(?:and|then|also)\s+)?(?:fit|fitting|lay|laying|paint|painting|hang|hanging|install|installing|supply|supplying|tile|tiling|plaster|fix|fixing|replace|replacing|build|building|put|putting)\b/iu.test(last) ? last : whole;
+      // #1399 desktop round 6 P1-2 and P1-3 (conservative): the whole lead counts ("For oak, fit the door for £110"), and a
+      // price said for an option by its place in the list ("the first option", "option two", "the second one") is held.
+      const lead = text.slice(sentenceFrom, amount.index);
       const tail = text.slice(end, sentenceTo);
       const to = tail.search(/[,;]|\b(?:and|then|plus|also)\b/iu);
-      if (namesOption(`${lead} ${to < 0 ? tail : tail.slice(0, to)}`, sides)) hold(index);
+      const said = `${lead} ${to < 0 ? tail : tail.slice(0, to)}`;
+      if (namesOption(said, sides) || byPlace.test(said)) hold(index);
     }
   }
   return [...held].sort((a, b) => a - b).map(index => {

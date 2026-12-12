@@ -22,7 +22,8 @@ describe("XM-4 follow-up: unchosen options", () => {
     ["punctuated new lines", "Either gas hob or induction, they'll pick.\nFit a gas hob for £110.\nFit an induction hob for £175.\nFit the door £60.", [null, null, 6000]],
     ["a size in words in the choice", "Either gas hob or thirteen amp induction, they'll pick. Fit a gas hob for £110, fit an induction hob for £175. Fit the door £60.", [null, null, 6000]],
     ["an option that is a filler word", "Either new or reclaimed, they'll pick. Fit a new door for £180, fit a reclaimed door for £90. Paint the gate £60.", [null, null, 6000]],
-    ["an option named after its price", "Either oak or pine, they'll pick. Fit the door for £110 in oak, fit a lock for £40.", [null, 4000]],
+    // Round 6 (conservative): the lock shares the oak sentence's lead, so it is asked about too (never kept wrong).
+    ["an option named after its price", "Either oak or pine, they'll pick. Fit the door for £110 in oak, fit a lock for £40.", [null, null]],
     // Round 5 (conservative): a later price whose clause shares any option word is asked about too ("the gas boiler"),
     // never kept wrong.
     ["a word both options share", "Either a gas hob or an induction hob, they'll pick. Fit the gas hob for £110. Fit the induction hob for £175. Fit the gas boiler for £900.", [null, null, null]],
@@ -51,9 +52,16 @@ describe("XM-4 follow-up: unchosen options", () => {
     ["plural names ending in es", "Either white switches or black switches, they'll pick. Fit the white switch for £110, fit the black switch for £90.", [null, null]],
     ["a short name in lower case", "Either a tv or a projector, they'll pick. Fit the tv for £110, fit the projector for £90.", [null, null]],
     ["options named as options", "Either a gas hob or an induction hob, they'll pick. Fit the gas option for £110, fit the induction option for £175.", [null, null]],
-    ["a place after the options", "Either oak or pine in the hall, they'll pick. Fit the oak door for £110, fit the pine door for £90. Fit a lock in the hall for £40.", [null, null, 4000]],
+    ["a place after the options", "Either oak or pine in the hall, they'll pick. Fit the oak door for £110, fit the pine door for £90. Fit a lock in the hall for £40.", [null, null, null]],
     ["a hyphenated modifier on a quantity", "Either a pendant or sixteen fire-rated LED downlights, they'll pick. Fit the pendant for £110, fit the downlights for £175.", [null, null]],
     ["a pack of a number before the or", "Fit a curtain pole for £30 with a pack of sixteen, or forty with the bracket kit, she'll choose.", [null]],
+    // #1399 desktop round 6 P1-1 to P1-4 and P2-5 (conservative: every word of each option, the whole lead, positions).
+    ["a material after the option", "Either a worktop in granite or a worktop in quartz, they'll pick. Fit the granite for £850, fit the quartz for £650.", [null, null]],
+    ["options named by position", "Either oak or pine, they'll pick. Fit the first option for £110, fit the second option for £90.", [null, null]],
+    ["an option said before a comma", "Either oak or pine, they'll pick. For oak, fit the door for £110, fit the pine door for £90.", [null, null, null]],
+    ["a fractional size before the or", "Fit a shelf for £30 with sixteen-and-a-half-inch brackets or forty with longer brackets, she'll choose.", [null]],
+    ["a pack of a digit before the or", "Fit a curtain pole for £30 with a pack of 16, or forty with the bracket kit, she'll choose.", [null]],
+    ["a word that only starts like an option", "Either a stud wall or a block wall, they'll pick. Build the stud wall for £400. Build the block wall for £600. Fit a lock in the study for £40.", [null, null, 4000]],
     ["a priced item before the choice", "Fit a lock for £40; either oak or pine, they'll pick. Fit the oak door for £110, fit the pine door for £90.", [4000, null, null, null]],
   ] as const)("%s", (_name, text, expected) => {
     for (const read of [capture(text), reader(text)]) expect(read.prices).toEqual(expected);
@@ -64,7 +72,9 @@ describe("XM-4 follow-up: unchosen options", () => {
     const held = [...text.matchAll(/£\d+|(?<=for )\d+(?=\.)|twelve pounds/gu)].map(match => match[0])
       .filter(said => !expected.includes(Number(said.replace(/\D/gu, "")) * 100 as never));
     for (const read of [capture(text), reader(text)])
-      for (const said of held) expect(read.questions.some(question => question.includes(said)), said).toBe(true);
+      // Round 6 P3-6: each amount has its own question (one quoting both amounts never stands for two).
+      for (const said of held) expect(read.questions.some(question => question.includes(`${said} is one of the options`)
+        || question.includes(said) && !held.some(other => other !== said && question.includes(other))), said).toBe(true);
   });
 
   it.each(["thirteen", "fourteen", "sixteen", "seventeen", "nineteen"])("a curtain pole for twelve pounds or %s stays open", word => {
