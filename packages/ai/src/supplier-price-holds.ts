@@ -28,8 +28,10 @@ const otherCharge = /^\s+(?:(?:you|them|her|him|the\s+customer)\s+)?for\s+(?:(?:
 // I won't charge you for the skirting", "skip hire … for the skip hire") names the item, never something else.
 const fillerWord = /^(?:the|and|for|are|was|but|its|that|this|those|these|which|with|our|your|their|his|her|you|them|him|customer|any|charge|charging|cost|costs|is)$/u;
 const namesOther = (rest: string, match: RegExpExecArray, item = "") => {
-  const waived = otherCharge.exec(rest.slice(match.index + match[0].length));
-  if (!waived) return false;
+  const after = rest.slice(match.index + match[0].length);
+  const waived = otherCharge.exec(after);
+  // #1398 desktop round 9 P1-2: the waiver must name only that other charge ("for delivery or fitting" also waives fitting).
+  if (!waived || !/^\s*(?:$|[.,;!?]|(?:on\s+(?:this|that)|this\s+time|though|mate|either)\b)/iu.test(after.slice(waived.index + waived[0].length))) return false;
   const itemWords = new Set((item.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter(word => !fillerWord.test(word)));
   // #1398 desktop round 8 P1-2: one word stem is enough ("remove" / "removal").
   return !(waived[0].toLowerCase().match(/\p{L}{3,}/gu) ?? []).some(word => itemWords.has(word)
@@ -100,7 +102,10 @@ export function supplierPriceHolds(text: string, readAmounts: (value: string) =>
     // #1398 desktop round 5 (conservative): fitting a supplier's item keeps its price only when nothing but fitting words, or
     // the next job, follows the amount in its sentence ("Fit the Wickes tap for £90, fit the basin …"). Anything else
     // ("that's the cost to me", "that's what I pay for it") holds the price and asks.
-    const fitting = supplierAt >= 0 && fittingLead.test(clause.slice(0, supplierAt)) && !itemCosted && restPlain.test(restSentence);
+    // #1398 desktop round 9 P1-1: the next sentence may say whose price it was ("That's their price, not mine").
+    const nextSentence = text.slice(sentenceEnd + 1, Math.min(stops[stop + 1] ?? text.length, sentenceEnd + 80));
+    const fitting = supplierAt >= 0 && fittingLead.test(clause.slice(0, supplierAt)) && !itemCosted && restPlain.test(restSentence)
+      && !/\b(?:their|supplier['’]?s?|not\s+mine|cost|costs|paid|pay|trade)\b/iu.test(nextSentence.split(/£|\d/u)[0]!);
     // #1398 desktop review P2-3: the words after the amount end at the sentence (or line) and the next amount.
     if (!fitting && (supplierPrice.test(clause) || itemCosted) || supplierAfter.test(rest.slice(0, 80))) {
       holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,

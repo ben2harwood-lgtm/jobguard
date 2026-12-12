@@ -118,6 +118,14 @@ describe("XM-6 follow-up: supplier and uncharged amounts", () => {
       expect(read.prices).toEqual([null]);
   });
 
+  // #1398 desktop round 9 P1-1 and P1-2: a supplier named in the next sentence, and a waiver that also names fitting.
+  it.each([
+    ["Fit the Wickes tap at £60. That's their price, not mine.", [null, null]],
+    ["Fit the basin for £90 but I won't charge you for delivery or fitting.", [null]],
+  ] as const)("held in both readers: %s", (text, expected) => {
+    for (const read of [capture(text), reader(text)]) expect(read.prices).toEqual(expected);
+  });
+
   // #1398 desktop round 8 P1-2: waiving the removal of the priced removal holds its price in both readers.
   it("a waived removal is asked about", () => {
     const text = "Remove the old bath for £50 but I won't charge you for the removal.";
