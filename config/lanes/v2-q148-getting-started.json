@@ -19,7 +19,8 @@
         "apps/web/app/api/v2-backend/price-book/route.ts",
         "apps/web/app/api/v2-backend/price-book/route.test.ts",
         "apps/web/app/api/v2-backend/crew/route.ts",
-        "apps/web/app/api/v2-backend/crew/route.test.ts"
+        "apps/web/app/api/v2-backend/crew/route.test.ts",
+        "apps/web/app/api/firm-profile/route-context.test.ts"
       ]
     }
   }
