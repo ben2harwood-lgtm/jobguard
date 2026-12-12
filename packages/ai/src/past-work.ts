@@ -26,13 +26,13 @@ const WHEN_RE = W(WHEN);
 const VERB_RE = W(String.raw`(?<!(?:a|an|the|new|this|that|these|those|some|my|your|our|their|his|her)\s)(?:${PAST_VERB})(?!\s+(?:price|rate|fee|cost|quote|sum|amount|charge))|was|were`);
 const FUTURE = W(String.raw`will|['’]ll|going\s+to|gonna|tomorrow|next\s+(?:week|month|time|${WEEKDAY})|to\s+do|still\s+to|plan(?:ning)?\s+to|should\s+be|by\s+(?:${WEEKDAY}|the\s+end|next|then)|in\s+a\s+day`);
 /** What may open the words after the price: the cue itself, never a new subject ("£600, the screed was done…"). */
-const TAIL_START = new RegExp(String.raw`^[\s,:–—-]*(?:(?:pounds?|quid)\b[\s,]*)?(?:already|done|last|yesterday|earlier|this\s+morning|the\s+other\s+day|in\s+${MONTH}|on\s+${WEEKDAY}|that\s+was|which\s+was|(?:it|that|this)(?:\s+(?:was|were|has\s+been|had\s+been)|['’]s\s+been)\s+(?:already\s+)?(?:all\s+)?(?:done|${PAST_VERB})|(?:was|were|been)\s+(?:all\s+)?(?:done|${PAST_VERB})|did|which\s+(?:i|we)\s+did|took|finished|fitted|invoiced|charged|paid|settled|(?:i|we)(?:['’]ve|\s+have)?\s+(?:already\s+)?(?:did|billed|been\s+paid|${PAST_VERB})|(?:it|that|this)['’]s\s+(?:already\s+)?(?:invoiced|charged|billed|paid)|they['’]ve\s+(?:already\s+)?paid)(?![\p{L}])`, "iu");
+const TAIL_START = new RegExp(String.raw`^[\s,:–—-]*(?:(?:pounds?|quid)\b[\s,]*)?(?:(?:a|an|per|each)\s+\p{L}+[\s,]*)?(?:(?:plus|inc|incl|including|ex|excluding)\s+vat[\s,]*)?(?:but\s+)?(?:already|(?:it|that|this)['’]s\s+(?:already\s+(?:done|finished|completed|fitted|invoiced|charged|billed|paid)|(?:all\s+)?(?:done|finished|completed))|done|last|yesterday|earlier|this\s+morning|the\s+other\s+day|in\s+${MONTH}|on\s+${WEEKDAY}|that\s+was|which\s+was|(?:it|that|this)(?:\s+(?:was|were|has\s+been|had\s+been)|['’]s\s+been)\s+(?:already\s+)?(?:all\s+)?(?:done|${PAST_VERB})|(?:was|were|been)\s+(?:all\s+)?(?:done|${PAST_VERB})|did|which\s+(?:i|we)\s+did|took|finished|fitted|invoiced|charged|paid|settled|(?:i|we)(?:['’]ve|\s+have)?\s+(?:already\s+)?(?:did|billed|been\s+paid|${PAST_VERB})|(?:it|that|this)['’]s\s+(?:already\s+)?(?:invoiced|charged|billed|paid)|they['’]ve\s+(?:already\s+)?paid)(?![\p{L}])`, "iu");
 const LEAD_PAST = new RegExp(String.raw`^[\s,:–—-]*(?:(?:i|we)\s+(?:already\s+)?)?${PAST_VERB}(?![\p{L}])`, "iu");
 const REDO = /^(?:repaint|retile|re-tile|redo|rehang|refit|reseal|rebed|renew|rewire)$/iu;
 const THING_HISTORY = /^[\s,:–—-]*(?:it|they|this|these|that)\s+(?:was|were|had\s+been)\s+(?!(?:all\s+)?(?:done|finished|fitted|completed)(?![\p{L}]))/iu;
 const OWN_ACTION = /(?<![\p{L}])(?:which|that)\s+(?:i|we)(?:['’]ve|\s+have|\s+had)?\s+(?:already\s+)?(?:did|done|finished|completed|invoiced|charged|billed)(?![\p{L}])/iu;
 /** Round 2 P1-4: money already billed, whatever the work's schedule ("Fit the tap tomorrow for £90, already invoiced"). */
-const BILLED = W(String.raw`already\s+(?:invoiced|charged|billed|paid)|(?:i|we)(?:['’]ve|\s+have)?\s+(?:already\s+)?(?:invoiced|charged|billed|been\s+paid)|(?:it|that|this)(?:['’]s|\s+(?:was|is|has\s+been))\s+(?:already\s+)?(?:invoiced|charged|billed|paid)`);
+const BILLED = W(String.raw`already\s+(?:invoiced|charged|billed|paid)|(?:i|we)(?:['’]ve|\s+have)?\s+(?:already\s+)?(?:invoiced|charged|billed|been\s+paid)|(?:it|that|this)(?:['’]s|\s+(?:was|is|has\s+been))\s+(?:already\s+)?(?:invoiced|charged|billed|paid)${TERMS}`);
 const RELATIVE_PAST = /(?<![\p{L}])(?:that|which|who)\s+(?:was|were|had\s+been|we|i|they)(?![\p{L}])[^,]*[,\s]*$/iu;
 /** A job verb in its plain form opening the price's clause ("Tile the floor £600", "and fit new toilet £150"): new work. */
 const IMPERATIVE = /^(?:replace|fit|fix|supply|install|paint|repaint|hang|rehang|tile|retile|re-tile|lay|strip|skim|plaster|clean|unblock|repair|rebuild|seal|reseal|refit|rebed|bleed|change|remove|swap|renew|redo|sort|patch|service|rewire|decorate|take\s+out|put\s+in)$/iu;
@@ -42,11 +42,22 @@ const STOP = /[.!?;\n]/u, WINDOW = 240,
 
 const MONEY = /£\s?\d|(?<![\p{L}])(?:pounds?|quid|grand)(?![\p{L}])/giu;
 /** Words that start the next piece of work: a cue after one of these is about that work, not this price. */
-const NEXT = /(?<![\p{L}'’])(?<!(?:first|second|the|a|this|my|your)\s)(?:so|then|now|next|new|plus|also|and|actually|but|replacing|fitting|fixing|painting|hanging|tiling|laying|stripping|cleaning|repairing|sealing|changing|removing|installing|supplying|replace|fit|fix|supply|install|paint|repaint|hang|rehang|tile|retile|re-tile|lay|strip|skim|plaster|clean|unblock|repair|rebuild|seal|reseal|refit|rebed|bleed|change|remove|swap|renew|redo|sort|patch|service|rewire|decorate|wire|plumb|board|fill|build|move|mount|box\s+in|hook\s+up|want|wants|need|needs|take\s+out|put\s+in|after\s+that|this\s+time|today|on\s+top|still\s+to\s+do|remaining|what['’]s\s+left)(?![\p{L}])/giu;
+const NEXT = /(?<![\p{L}'’])(?<!(?:first|second|the|a|this|my|your)\s)(?:so|then|now|next|new|plus(?!\s+vat)|also|and|actually|but(?!\s+(?:i|we)(?:['’]ve|\s+have)?\s+(?:already\s+)?(?:invoiced|charged|billed|done|did|been\s+paid)|\s+(?:it|that|this)['’]s\s+(?:already\s+)?(?:invoiced|charged|billed|paid|done))|replacing|fitting|fixing|painting|hanging|tiling|laying|stripping|cleaning|repairing|sealing|changing|removing|installing|supplying|replace|fit|fix|supply|install|paint|repaint|hang|rehang|tile|retile|re-tile|lay|strip|skim|plaster|clean|unblock|repair|rebuild|seal|reseal|refit|rebed|bleed|change|remove|swap|renew|redo|sort|patch|service|rewire|decorate|wire|plumb|board|fill|build|move|mount|box\s+in|hook\s+up|sand|render|grout|screed|level|prime|glaze|sweep|lag|insulate|varnish|stain|oil|wax|caulk|mastic|bleed|flush|drain|dig|lift|pave|point|repoint|felt|clad|knock|demolish|clear|skip|deliver|want|wants|need|needs|take\s+out|put\s+in|after\s+that|this\s+time|today|on\s+top|still\s+to\s+do|remaining|what['’]s\s+left)(?![\p{L}])/giu;
 /** Is the price at `price` said as work already done or already charged? The words looked at run from the sentence
  * start, the last money said or the last "so / then / now / new …" before the price, to the next money, "so / then …"
  * or the sentence end after it. Words after the price count only when no more money follows in the sentence. */
+/** Round 4 P1-5: a written ITEM record whose other cells say it is already billed or done ("ITEM: Fit door | £300 | NOTE:
+ * already invoiced"). */
+const ITEM_LINE = /^[\s\p{Cf}\p{Default_Ignorable_Code_Point}]*ITEM:/u;
+function itemCellsSayPast(text: string, price: Span): boolean {
+  const start = text.lastIndexOf("\n", price.start - 1) + 1, stop = text.indexOf("\n", price.end);
+  const line = text.slice(start, stop < 0 ? text.length : stop);
+  if (!ITEM_LINE.test(line)) return false;
+  const cells = `${text.slice(start, price.start)} | ${text.slice(price.end, stop < 0 ? text.length : stop)}`.replace(/(?<![\p{L}])NOTE:/gu, " ");
+  return BILLED.test(cells) || ALREADY.test(cells) || SETTLED.test(cells);
+}
 export function saidAsPastWork(text: string, price: Span): boolean {
+  if (itemCellsSayPast(text, price)) return true;
   // At most WINDOW characters each side, so a long run-on note is read in linear time (rows x window).
   let start = price.start;
   while (start > 0 && price.start - start < WINDOW && !stopAt(text, start - 1)) start--;
@@ -77,7 +88,8 @@ export function saidAsPastWork(text: string, price: Span): boolean {
   // Round 3 P1-3: money already billed counts even inside a relative clause ("Fit the tap, which was already invoiced, £90").
   const billedLead = BILLED.test(lead);
   // Round 2 P1-3: "Fit the tap, which I did yesterday, £90" is about the quoted job itself, so it stays.
-  if (IMPERATIVE.test(cutBy.trim()) && !OWN_ACTION.test(lead)) lead = lead.replace(RELATIVE_PAST, " ");
+  // Round 4 P1-4: "which was already done" says the quoted work itself is done, so it stays.
+  if (IMPERATIVE.test(cutBy.trim()) && !OWN_ACTION.test(lead) && !/(?<![\p{L}])already(?![\p{L}])/iu.test(lead)) lead = lead.replace(RELATIVE_PAST, " ");
   // Words after the price count only when they open on the cue itself, never on a new subject ("£600, the screed was
   // done yesterday"), and not when their first clause speaks of time to come ("I'll have it done by Tuesday"). A row
   // said in the past tense from its first word ("Took £40 cash for the call out already") keeps all of them.
@@ -150,6 +162,8 @@ export function openPastWorkUnderstanding<T extends JobUnderstanding>(text: stri
       return false;
     }
     ask({ text: pastWorkQuestion(understanding.areas.find(area => area.key === price.areaKey)?.name.value ?? "this room", text, price.provenance.span), areaKey: price.areaKey });
+    // Round 4 P2-7: a whole-job total over a room price just dropped no longer stands either.
+    opens = true;
     return false;
   });
   const total = understanding.wholeJobPrice;

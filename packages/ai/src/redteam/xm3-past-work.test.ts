@@ -218,3 +218,38 @@ describe("XM-3 Codex round 3", () => {
     expect(readSpokenJob(sourceId, "Kitchen. Fit the tap £90. Fit the sink £150. Kitchen all in £240.").areaPrices).toHaveLength(1);
   });
 });
+
+describe("XM-3 Codex round 4", () => {
+  it("P1-1: the billing cue stays with its own price before \"sand the door\"", async () => {
+    const got = await prices("Fit the tap £90, already invoiced, sand the door £150.");
+    expect(got.capture).toEqual([null, 15000]); expect(got.reader).toEqual([null, 15000]);
+  });
+  it.each([
+    ["P1-2", "Fit six doors at fifty pounds a door, already invoiced."],
+    ["P1-3", "Fit the tap £90, but I've already invoiced that."],
+    ["P1-3", "Fit the tap £90 plus VAT, already invoiced."],
+    ["P1-4", "Fit the tap £90, it's already done."],
+    ["P1-4", "Fit the tap, which was already done, £90."],
+  ])("%s: %s opens the price in both readers", async (_, text) => {
+    const got = await prices(text);
+    expect(got.capture).toEqual([null]); expect(got.reader).toEqual([null]); expect(got.asked).toHaveLength(1);
+  });
+  it("P1-5: an ITEM record noted as already invoiced is opened, and its JOB total is asked", async () => {
+    const capture = await extractCaptureFixture(sourceId, "JOB: Kitchen £300 total\nITEM: Fit door | £300 | NOTE: already invoiced", "xm3");
+    expect(capture.lines.map(line => line.unitPricePence.value)).toEqual([null]);
+    expect(capture.wholeJobPrice ?? null).toBeNull();
+  });
+  it("P2-6: invoiced on completion is a payment term, not money already billed", async () => {
+    const got = await prices("Fit the boiler tomorrow for £1,800, it's invoiced on completion.");
+    expect(got.capture).toEqual([180000]); expect(got.reader).toEqual([180000]);
+  });
+  it("P2-7: a whole-job total over a room price dropped as past work is asked too", () => {
+    const reader = readSpokenJob(sourceId, "Bathroom all in £500, already invoiced. Kitchen fit the sink £150. That's £650 for the whole job.");
+    expect(reader.areaPrices.some(price => price.pence === 50000)).toBe(false);
+    expect(reader.wholeJobPrice).toBeNull();
+  });
+  it("but \"but fit the sink\" still starts new work", async () => {
+    const got = await prices("Fit the tap £90, but fit the sink £150, already invoiced.");
+    expect(got.capture).toEqual([9000, null]); expect(got.reader).toEqual([9000, null]);
+  });
+});
