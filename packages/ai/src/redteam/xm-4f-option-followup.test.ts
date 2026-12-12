@@ -25,16 +25,31 @@ describe("XM-4 follow-up: unchosen options", () => {
     ["an option named after its price", "Either oak or pine, they'll pick. Fit the door for £110 in oak, fit a lock for £40.", [null, 4000]],
     ["a word both options share", "Either a gas hob or an induction hob, they'll pick. Fit the gas hob for £110. Fit the induction hob for £175. Fit the gas boiler for £900.", [null, null, 90000]],
     ["a teen number as the other option", "Fit a curtain pole for twelve pounds or eighteen with the bracket kit, she'll choose. Fit the door £60.", [null, 6000]],
+    // #1399 desktop round 2 P1-1 to P1-4, P2-5 to P2-7.
+    ["a modifier that tells the options apart", "Either a new door or a reclaimed door, they'll pick. Fit a new door for £180, fit a reclaimed door for £90.", [null, null]],
+    ["prices introduced with that's", "Either oak or pine, they'll pick. Fit the oak door, that's £110, fit the pine door, that's £90.", [null, null]],
+    ["a quantity with its noun before the or", "Fit a curtain pole for £30 with sixteen rings or forty with the bracket kit, she'll choose.", [null]],
+    ["an abbreviated rating in the choice", "Either gas hob or 13A induction, they'll pick. Fit a gas hob for £110, fit an induction hob for £175.", [null, null]],
+    ["other work between the options", "Either oak or pine, they'll pick. Fit the oak door for £110. Fit a lock for £40 and fit the pine door for £90.", [null, 4000, null]],
+    ["part of an option's name on other work", "Either gas hob or induction, they'll pick. Fit a gas hob for £110. Fit an induction hob for £175. Fit the gas boiler for £900.", [null, null, 90000]],
+    ["bare digit prices", "Either oak or pine, they'll pick. Fit the oak door for 110. Fit the pine door for 90.", [null, null]],
   ] as const)("%s", (_name, text, expected) => {
     for (const read of [capture(text), reader(text)]) expect(read.prices).toEqual(expected);
-    expect(capture(text).questions.some(question => optionAsk.test(question))).toBe(true);
-    // Reader A already leaves "twelve pounds or eighteen" open on v2/main with its own price question; it still asks.
-    expect(reader(text).questions.some(question => optionAsk.test(question) || /twelve pounds|£110|£175/u.test(question))).toBe(true);
+    // Reader A leaves bare-digit prices open on v2/main with its own "Confirm price" question; Reader B asks the option one.
+    expect([capture(text), reader(text)].some(read => read.questions.some(question => optionAsk.test(question)))).toBe(true);
+    // Round 2 P3-8: every held amount is asked about in each reader, on its own (the option question, or where that reader
+    // already opens the row on v2/main, its own question quoting the amount).
+    const held = [...text.matchAll(/£\d+|(?<=for )\d+(?=\.)|twelve pounds/gu)].map(match => match[0])
+      .filter(said => !expected.includes(Number(said.replace(/\D/gu, "")) * 100 as never));
+    for (const read of [capture(text), reader(text)])
+      for (const said of held) expect(read.questions.some(question => question.includes(said)), said).toBe(true);
   });
 
   it.each(["thirteen", "fourteen", "sixteen", "seventeen", "nineteen"])("a curtain pole for twelve pounds or %s stays open", word => {
     for (const read of [capture(`Fit a curtain pole for twelve pounds or ${word} with the bracket kit, she'll choose.`), reader(`Fit a curtain pole for twelve pounds or ${word} with the bracket kit, she'll choose.`)])
       expect(read.prices).toEqual([null]);
+    for (const read of [capture(`Fit a curtain pole for twelve pounds or ${word} with the bracket kit, she'll choose.`), reader(`Fit a curtain pole for twelve pounds or ${word} with the bracket kit, she'll choose.`)])
+      expect(read.questions.some(question => question.includes("twelve pounds"))).toBe(true);
   });
 
   it("prices that name neither option keep their price", () => {

@@ -159,7 +159,19 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
     output.lines = supplierHeld.lines;
     output.questions.push(...supplierHeld.questions.map(text => ({ text })));
     // XM-4: the same unchosen-option holds as the capture reader.
-    const optionHeld = applyOptionPriceHolds(optionPriceHolds(sourceText, amounts), output.lines, line => ({ ...line, priceBasis: "none" as const,
+    // #1399 desktop round 2 P2-7: this reader also places bare figures ("Fit the oak door for 110") that the amount reader
+    // leaves out, so its own extracted line prices are read as amounts too.
+    const optionAmounts = (value: string) => {
+      const read = amounts(value);
+      const extra = output.lines.flatMap(({ unitPricePence: price }) => {
+        if (price.value === null || price.provenance.kind !== "extracted") return [];
+        const { start, end } = price.provenance.span;
+        return end > value.length || read.some(amount => amount.index < end && amount.index + amount.text.length > start) ? []
+          : [{ text: value.slice(start, end), index: start, pence: price.value as number | null }];
+      });
+      return extra.length ? [...read, ...extra].sort((a, b) => a.index - b.index) : read;
+    };
+    const optionHeld = applyOptionPriceHolds(optionPriceHolds(sourceText, optionAmounts), output.lines, line => ({ ...line, priceBasis: "none" as const,
       unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note: "One of several options not yet chosen; confirm the price" } } }));
     output.lines = optionHeld.lines;
     output.questions.push(...optionHeld.questions.map(text => ({ text })));
