@@ -1,0 +1,6 @@
+{
+  "migration": "2272_v2_final_check_closed_job.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
