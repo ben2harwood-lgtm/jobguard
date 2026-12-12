@@ -304,3 +304,5 @@ export * from "./v2-diary-share-repository.js";
 // V2-DF-11: accounts CSV export for Xero or QuickBooks.
 export * from "./v2-accounts-export.js";
 export { AiSpendLedger } from "./ai-spend-repository.js";
+// V2-F1: builder-recorded trade progress (observations only).
+export * from "./v2-task-progress-repository.js";

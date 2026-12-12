@@ -64,6 +64,8 @@ beforeAll(async () => {
         "_v2_friday_update.sql",
         // V2-E8 crew day lists, provisioned by the V2 bootstrap.
         "_v2_crew_day_list.sql",
+        // V2-F1 trade progress, provisioned by the V2 bootstrap.
+        "_v2_task_progress.sql",
         // V2-E2 fact replies.
         "_v2_fact_reply.sql",
         // V2-E7 fact reminders.
@@ -111,6 +113,7 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_crew_day_list') AS list")).rows[0].list).toBeNull();
   // Q144 DF-13: the spoken-extra link stays absent outside the V2 database.
   expect((await admin.query("SELECT to_regclass('app.v2_variation_capture') AS link")).rows[0].link).toBeNull();
+  expect((await admin.query("SELECT to_regclass('app.v2_task_progress') AS progress")).rows[0].progress).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_fact_reply_request') AS request, to_regclass('app.v2_reply_recipient') AS recipient")).rows[0]).toEqual({ request: null, recipient: null });
   // V2 b1a walk session record
   expect((await admin.query("SELECT to_regclass('app.v2_walk_session') AS session, to_regclass('app.v2_walk_entry') AS entry")).rows[0]).toEqual({ session: null, entry: null });
