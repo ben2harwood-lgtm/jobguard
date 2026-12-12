@@ -533,8 +533,13 @@ export class PaymentScheduleRepository {
     // replay can say what its open twin should be: the stored twin may predate approvals that committed later, or hold
     // an amount older code worked out (desktop Codex P1s at dc05f285, e12af6b2 and f21c34ea). While any such
     // half-frozen group exists, nothing more freezes and nothing is written; the schedule needs reconciling first.
-    const frozenAt = new Set(existing.map(row => row.at));
-    if (facts.some(fact => fact.kind === "due" && frozenAt.has(fact.at) && !existing.some(row => row.index === fact.index))) {
+    // Only date stages were ever frozen one by one (an acceptance stage freezes when the schedule is set, and a task
+    // confirmation freezes every stage on its task), so a date stage due at the schedule start beside the frozen
+    // acceptance stage is not a half-frozen group.
+    const isDate = (index: number) => saved.stages[index]?.trigger.kind === "date";
+    const frozenAt = new Set(existing.filter(row => isDate(row.index)).map(row => row.at));
+    if (facts.some(fact => fact.kind === "due" && isDate(fact.index) && frozenAt.has(fact.at) &&
+      !existing.some(row => row.index === fact.index))) {
       throw new PaymentScheduleError("SCHEDULE_RECONCILE_CONFLICT");
     }
     // K5B-1 plan-check condition 1, kept in the projection's own order: count the extras the screen places before
