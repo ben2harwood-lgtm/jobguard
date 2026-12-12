@@ -11,7 +11,11 @@
         "apps/api/src/proof/contracts.ts",
         "apps/api/src/proof/v2-proof.application.ts",
         "apps/web/app/ui/proof-stage.tsx",
-        "tools/v2/seed.integration.test.mjs"
+        "tools/v2/seed.integration.test.mjs",
+        "packages/db/src/shadow-detection-repository.ts",
+        "apps/api/src/worker.ts",
+        "apps/api/src/proof/contracts.test.ts",
+        "apps/web/app/ui/proof-stage.test.tsx"
       ]
     }
   }
