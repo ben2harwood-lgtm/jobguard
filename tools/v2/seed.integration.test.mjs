@@ -4879,6 +4879,15 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   const hiddenRule = async () => (await admin.query(
     "SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_audit_event_hidden(uuid, text, text, jsonb, uuid)'::regprocedure")).rows[0].prosrc;
   const hidden = await hiddenRule();
+  // H1 FI-01's 2271 takes runtime's EXECUTE off 2106's job and audit rules and moves the receipt policy to the receipt's key.
+  const exposure = async () => (await admin.query(`SELECT
+    (SELECT array_agg(has_function_privilege('jobguard_runtime', f::regprocedure, 'EXECUTE') ORDER BY f) FROM unnest(array[
+      'app.v2_job_hidden(uuid, text)', 'app.v2_audit_hidden(uuid, text, jsonb)', 'app.v2_receipt_hidden(uuid, text, jsonb)']) f) AS runtime,
+    (SELECT pg_get_expr(polqual, polrelid) FROM pg_policy WHERE polrelid = 'app.command_receipt'::regclass
+      AND polname = 'v2_practice_job_receipt') AS receipt`)).rows[0];
+  const closed = await exposure();
+  assert.deepEqual(closed.runtime, [false, false, false]);
+  assert.match(closed.receipt, /v2_receipt_row_hidden\(tenant_id, command_id\)/u);
   // The stack runs 2135 straight after 2106, so a rerun of both leaves the policy as it was.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
@@ -4894,6 +4903,11 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   // back out (every firm then loses its own Final Check terms events); rerun it as the bootstrap would.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2223_v2_terms_event_firm.sql", import.meta.url), "utf8"));
   assert.equal(await hiddenRule(), hidden);
+  // A rerun of 2106 alone gives runtime the job rule again; the bootstrap runs 2271 after it, so rerun that too (twice).
+  for (let run = 0; run < 2; run += 1) {
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2271_v2_job_existence_oracle.sql", import.meta.url), "utf8"));
+    assert.deepEqual(await exposure(), closed);
+  }
   assert.doesNotMatch(before[0].q, /SELECT app\.current_firm_profile_key\(\)/u, "2135 review: the firm key is a live call per row, not cached");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
   await admin.query(q74bSql);
@@ -13428,4 +13442,61 @@ test("SX signed-out builder cannot reuse the old real or practice cookies", asyn
   await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
     record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
   });
+});
+
+// H1 FI-01 (#1110 desktop Codex P2, 7311764452; migration 2271): practice firms share one backing tenant, so a firm
+// holding another firm's job id must not be able to tell it from an id that names nothing. Runtime can no longer run
+// the job rule (app.v2_job_hidden) or the audit rule behind it; the receipt policy reads the receipt itself, so its
+// check answers "hidden" alike for another firm's job and for nothing. Every other runtime helper that takes a job id
+// already answers alike.
+test("H1 FI-01: another firm can't tell a firm's job from a missing one through the job helpers", async () => {
+  const { draftJob, sessionId } = await draftForPlan();
+  const outsider = await signIn("second-builder");
+  const missing = randomUUID();
+  const { context: shared } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const ask = (sql, params) => withTenant(runtime, shared, db => db.$client.query(sql, params));
+  assert.equal((await ask("SELECT count(*)::int AS n FROM app.job WHERE id = $1", [draftJob])).rows[0].n, 0, "firm B can't see firm A's job");
+  for (const sql of ["SELECT app.v2_job_hidden($1, $2::text)", "SELECT app.v2_audit_hidden($1, 'job', jsonb_build_object('jobId', $2::text))",
+    "SELECT app.v2_receipt_hidden($1, 'import:' || $2::text, jsonb_build_object('jobId', $2::text))"]) {
+    for (const id of [draftJob, missing]) await assert.rejects(ask(sql, [DEMO_TENANT_ID, id]), { code: "42501" }, sql);
+  }
+  const probes = [
+    ["SELECT app.v2_decision_subject_hidden($1, 'job', $2::text, $3::uuid) AS v", id => [DEMO_TENANT_ID, id, randomUUID()]],
+    ["SELECT app.v2_decision_subject_hidden($1, 'other', 'job:' || $2::text, $3::uuid) AS v", id => [DEMO_TENANT_ID, id, randomUUID()]],
+    ["SELECT app.v2_audit_event_hidden($1, 'job', $2::text, jsonb_build_object('references', jsonb_build_object('jobId', $2::text)), $3::uuid) AS v",
+      id => [DEMO_TENANT_ID, id, randomUUID()]],
+    ["SELECT app.v2_receipt_row_hidden($1, $2::uuid) AS v", id => [DEMO_TENANT_ID, id]],
+    ["SELECT app.v2_firm_owns_imported_job($1, $2::uuid) AS v", id => [DEMO_TENANT_ID, id]],
+  ];
+  for (const [sql, args] of probes) {
+    const [job, none] = [(await ask(sql, args(draftJob))).rows[0].v, (await ask(sql, args(missing))).rows[0].v];
+    assert.equal(job, none, `${sql}: another firm's job answers like a missing one`);
+  }
+  // The receipt check still answers for real receipts: the owner reads its own job's receipts and the other firm none.
+  const receipts = async (scope, job) => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT count(*)::int AS n FROM app.command_receipt WHERE result::text LIKE '%' || $1 || '%' OR semantic_key LIKE '%' || $1 || '%'", [job]))).rows[0].n;
+  const { context: owner } = await authenticatePracticeSession(runtime, sessionId);
+  const all = (await admin.query("SELECT count(*)::int AS n FROM app.command_receipt WHERE result::text LIKE '%' || $1 || '%' OR semantic_key LIKE '%' || $1 || '%'", [draftJob])).rows[0].n;
+  assert.ok(all > 0, "the job has receipts to prove");
+  assert.equal(await receipts(owner, draftJob), all);
+  assert.equal(await receipts(shared, draftJob), 0);
+});
+
+// H1 FI-01: app.v2_audit_event_firm reads a crew or rate id's firm as min(firm_key) over its revisions. That can't be
+// steered: revision 1 is unique per id, and each later revision's foreign key names the previous revision with the
+// same firm, so every revision of an id has the first one's firm. Another firm can't add a revision to this firm's id.
+test("H1 FI-01: another firm can't add a revision to a firm's crew contact or price book rate", async () => {
+  const owner = await signIn("builder"), outsider = await signIn("second-builder");
+  const rate = await bookApp(owner.sessionId).record(rateCommand({ name: "FI-01 rate", trade: "Tiling", unit: "each", pencePerUnit: 1000 }));
+  const { context: theirs } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const as = sql => withTenant(runtime, theirs, db => db.$client.query(sql, [DEMO_TENANT_ID, rate.rateId]));
+  const columns = `(tenant_id, firm_key, rate_id, revision, previous_revision, command_id, kind, name, trade, unit, pence_per_unit,
+    markup_basis_points, retired, actor_membership_id) SELECT $1, app.current_firm_profile_key(), $2`;
+  const values = `gen_random_uuid(), 'item', 'FI-01 rate', 'Tiling', 'each', 1, 0, false, gen_random_uuid()`;
+  await assert.rejects(as(`INSERT INTO app.v2_price_book_rate ${columns}, 1, NULL, ${values}`), { code: "23505" });
+  await assert.rejects(as(`INSERT INTO app.v2_price_book_rate ${columns}, 2, 1, ${values}`), { code: "23503" });
+  const firms = async (table, id) => (await admin.query(`SELECT count(DISTINCT firm_key)::int AS n FROM app.${table} GROUP BY tenant_id, ${id}
+    ORDER BY n DESC LIMIT 1`)).rows[0]?.n ?? 1;
+  assert.equal(await firms("v2_price_book_rate", "rate_id"), 1, "every rate id has one firm");
+  assert.equal(await firms("v2_crew_contact", "crew_id"), 1, "every crew id has one firm");
 });

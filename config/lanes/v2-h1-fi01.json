@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-fi01": {
+      "branches": [
+        "claude/h1-fi01-firm-oracle-1797140000"
+      ],
+      "note": "H1 pre-pilot FI-01 (RED firm, migration 2271): #1110 LATER items. Runtime can no longer ask the job rule or the audit rule about any id, and the command receipt policy reads the receipt by its key, so another practice firm can't tell a firm's job from a missing one. A signed audit export with stubs is never reported complete and says how many it left out. The min(firm_key) crew/rate resolver is proven safe by the revision foreign key (test only).",
+      "allow": [
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/firm-lock/practice-catalog.json",
+        "packages/db/migrations/2271_v2_job_existence_oracle.sql",
+        "packages/db/migration-notes/2271_v2_job_existence_oracle.md",
+        "packages/db/test/migration-proofs/2271_v2_job_existence_oracle.proof.json",
+        "packages/db/src/audit-export-repository.ts",
+        "packages/db/src/audit-chain-stub.test.ts",
+        "packages/db/tools/verify-audit-export.mjs"
+      ]
+    }
+  }
+}
