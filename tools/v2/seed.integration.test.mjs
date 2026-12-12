@@ -34,7 +34,7 @@ import { joineryTemplate } from "./fixtures/joinery-template.mjs";
 import { uploadPracticePhoto } from "./test/practice-photo.mjs";
 // Q99 V2-CUST-LINK
 import { ShadowDemoGuideRepository } from "../../packages/db/dist/index.js";
-import { customerLinkRoutines, expectedIssuerBody, expectedV2Body, issuerRoutine, mainDefinition, v2Definition } from "./test/main-routines.mjs";
+import { customerLinkRoutines, expectedIssuerBody, expectedLiveBody, expectedV2Body, issuerRoutine, mainDefinition, v2Definition } from "./test/main-routines.mjs";
 // V2-FL
 import { readdirSync } from "node:fs";
 import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lockProblems, pendingTables, practiceCatalogClasses, practiceCatalogProblems, runtimeReadable, unresolvedAuditEvents } from "./firm-lock/guard.mjs";
@@ -9773,6 +9773,7 @@ const q99Authority = {
     "{jobguard_session_lookup=X/jobguard_session_lookup,jobguard_migration=X/jobguard_session_lookup,jobguard_binding_owner=X/jobguard_session_lookup}"],
 };
 const q99Sql = readFileSync(new URL("../../packages/db/migrations/2103_v2_customer_link.sql", import.meta.url), "utf8");
+const cl04Sql = readFileSync(new URL("../../packages/db/migrations/2262_v2_customer_signout.sql", import.meta.url), "utf8");
 const q99Refused = { code: "42501" };
 const q99Hash = value => createHash("sha256").update(value).digest("hex");
 const q99Customer = { version: "customer.v1", type: "person", name: "Fictional Link Customer",
@@ -9868,7 +9869,8 @@ const q99Effects = async () => (await admin.query(`SELECT
 test("Q99 parity: the live V2 catalog holds main's six bodies with only the predicate changed, and main's owners and grants", async () => {
   for (const name of q99Routines) {
     const live = await q99Catalog(name);
-    assert.equal(live.prosrc, expectedV2Body(name), name);
+    // CL-04 (2262) adds one sign-out block to customer_portal_use; every other body is 2103's exactly.
+    assert.equal(live.prosrc, expectedLiveBody(name), name);
     assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], q99Authority[name], name);
   }
   // The practice link never calls the issuer, so 2103 leaves it as main has it.
@@ -9887,6 +9889,8 @@ test("Q99: 2103 does nothing outside the V2 database and is safe to run twice", 
   const before = await Promise.all(q99Routines.map(q99Catalog));
   await admin.query(q99Sql);
   await admin.query(q99Sql);
+  // Re-running 2103 puts back its own customer_portal_use; the bootstrap applies 2262 after it, so this does too.
+  await admin.query(cl04Sql);
   assert.deepEqual(await Promise.all(q99Routines.map(q99Catalog)), before);
   const probe = `jobguard_q99_outside_${randomUUID().slice(0, 8)}`;
   await admin.query(`CREATE DATABASE ${probe}`);
@@ -10141,6 +10145,45 @@ test("Q99: a link stops working when the builder who issued it leaves, before or
     // Control: with the builder back, the same customer session reads again.
     assert.equal((await q99Read(signedIn.cookie, signedIn.job)).status, 200, leave);
   }
+});
+
+test("CL-04: a customer signs out while the link's builder has left, and the kept cookie stays dead when the builder is back", async () => {
+  const localPart = "second-builder";
+  const signedIn = await q99Linked(localPart);
+  assert.equal((await q99Read(signedIn.cookie, signedIn.job)).status, 200);
+  const { membershipId } = await signIn(localPart);
+  const signedOut = async () => (await admin.query(`SELECT count(*)::int AS n FROM app.customer_portal_session
+    WHERE job_id = $1 AND revoked_at IS NOT NULL`, [signedIn.job])).rows[0].n;
+  await admin.query("UPDATE app.membership SET revoked_at = clock_timestamp() WHERE id = $1", [membershipId]);
+  try {
+    assert.equal((await q99Read(signedIn.cookie, signedIn.job)).status, 401, "the link isn't current while the builder is away");
+    const out = await request("/api/customer-portal/signout", { cookies: signedIn.cookie, body: { version: "customer-signout.v1" } });
+    assert.deepEqual([out.status, await out.json()], [200, { version: "customer-signed-out.v1" }], "sign-out still works");
+    assert.match(out.headers.get("set-cookie") ?? "", /Max-Age=0/u);
+    assert.equal(await signedOut(), 1, "the server revoked the session");
+  } finally {
+    await admin.query("UPDATE app.membership SET revoked_at = NULL WHERE id = $1", [membershipId]);
+  }
+  // The builder is back, so the link is current again, but the kept cookie's session was revoked.
+  assert.equal((await q99Read(signedIn.cookie, signedIn.job)).status, 401, "a kept cookie doesn't come back");
+  const again = await request("/api/customer-portal/signout", { cookies: signedIn.cookie, body: { version: "customer-signout.v1" } });
+  assert.equal(again.status, 401, "a second sign-out on a revoked session is refused, as before");
+  const { rows } = await admin.query(`SELECT count(*)::int AS n FROM app.audit_event
+    WHERE subject_ref = $1 AND event_type = 'customer_portal.signed_out'`, [(await admin.query(
+    "SELECT id::text FROM app.customer_portal_session WHERE job_id = $1", [signedIn.job])).rows[0].id]);
+  assert.equal(rows[0].n, 1, "one signed-out audit event");
+});
+
+test("CL-04: a sign-out on another job's or a made-up cookie is still refused and revokes nothing", async () => {
+  const one = await q99Linked();
+  const other = await q99Linked();
+  const forged = one.cookie.replace(/\.([A-Za-z0-9_-]+)$/u, ".AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+  assert.notEqual(forged, one.cookie);
+  assert.equal((await request("/api/customer-portal/signout", { cookies: forged, body: { version: "customer-signout.v1" } })).status, 401);
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM app.customer_portal_session WHERE job_id = ANY($1)
+    AND revoked_at IS NOT NULL`, [[one.job, other.job]])).rows[0].n, 0);
+  assert.equal((await q99Read(one.cookie, one.job)).status, 200);
+  assert.equal((await q99Read(other.cookie, other.job)).status, 200);
 });
 
 test("Q99 round 2: the shared migration runner's pass is a no-op, so an upgraded rehearsal gets the same owners", async () => {
