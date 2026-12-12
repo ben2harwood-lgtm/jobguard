@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-seed-timeout": {
+      "branches": ["claude/project-thread-jh4bou-ci"],
+      "note": "CI-only: the v2-seed job's timeout goes from 90 to 120 minutes. The suite is about 280 tests and takes 45-60 min on a normal runner; on 11 Dec a slow runner ran it 1.8x slower and the 90-minute limit cut it off twice with no failing test (#1331).",
+      "allow": [".github/workflows/ci.yml"]
+    }
+  }
+}
