@@ -47,6 +47,7 @@ import { QuoteApplication } from "../quote/quote.application.js";
 import { WorkPlanApplication } from "./work-plan.application.js";
 import { MeasurementApplication } from "./measurement.application.js";
 import { MaterialsApplication } from "./materials.application.js";
+import { FirmDefaultApplication } from "./firm-default.application.js";
 // V2 b1a walk session record
 import { WalkApplication } from "./walk.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
@@ -169,6 +170,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     crewDayLists: new CrewDayListApplication(dependencies.pool, dependencies.sessionId),
     // V2-K8: no outbound actions.
     hires: new HireApplication(dependencies.pool, dependencies.sessionId),
+    // Q147 V2-DF-16: the firm's own defaults, pre-fill only, builder-only.
+    firmDefaults: new FirmDefaultApplication(dependencies.pool, dependencies.sessionId),
     // V2-E1 open facts.
     openFacts: new OpenFactApplication(dependencies.pool, dependencies.sessionId),
     // V2-DF-12: how long the job is kept, its export, and erasing saved words once that time is over.

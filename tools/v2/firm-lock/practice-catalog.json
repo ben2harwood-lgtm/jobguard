@@ -21,6 +21,7 @@
     "app.site_revision": "2106 (found by this catalog): the site address, by the same rule as the customer (v2_party_hidden)",
     "app.v2_chase_setting": "keyed by the bound firm (current_firm_profile_key)",
     "app.v2_crew_contact": "keyed by the bound firm (current_firm_profile_key)",
+    "app.v2_firm_default": "Q147 2258: keyed by the bound firm (current_firm_profile_key)",
     "app.v2_inbound_address": "K6A 2184: keyed by the bound firm (current_firm_profile_key)",
     "app.v2_inbound_command": "K6A 2184: keyed by the bound firm (current_firm_profile_key)",
     "app.v2_price_book_rate": "keyed by the bound firm (current_firm_profile_key)"
@@ -109,7 +110,8 @@
     "firm": {
       "audit-export": "audit_export.v2_firm_key (a refusal names only the tenant)",
       "crew_contact": "v2_crew_contact.firm_key",
-      "firm_profile": "the profile's own company_key",
+      "firm_default": "v2_firm_default.firm_key, when that firm has defaults (2258)",
+    "firm_profile": "the profile's own company_key",
       "inbound_mail": "v2_inbound_item.firm_key, or v2_inbound_command.firm_key for the address command (2184)",
       "price_book_rate": "v2_price_book_rate.firm_key"
     },

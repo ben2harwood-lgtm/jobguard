@@ -1,0 +1,6 @@
+{
+  "migration": "2258_v2_firm_default.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
