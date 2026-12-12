@@ -60,8 +60,11 @@ function coversPricedWork(text: string, price: Span, firstMoney: number, priced:
 }
 /** Round 2 P2-5: a payment or reference figure ("Deposit paid £100") is not priced work. */
 const PAYMENT = /(?<![\p{L}])(?:deposit|paid|payment|up\s*front|already|budget|estimate)(?![\p{L}])[^.!?;\n]{0,30}$/iu;
+const PAYMENT_AFTER = /^\s*(?:deposit|paid|payment|up\s*front|already|budget|estimate)(?![\p{L}])/iu;
 const firstMoneyAt = (text: string) => {
-  for (const found of text.matchAll(MONEY)) if (!PAYMENT.test(text.slice(Math.max(0, found.index - 40), found.index))) return found.index;
+  // Round 3 P2-5: the payment word may come straight after the figure ("£100 deposit").
+  for (const found of text.matchAll(MONEY)) if (!PAYMENT.test(text.slice(Math.max(0, found.index - 40), found.index))
+    && !PAYMENT_AFTER.test(text.slice(found.index + found[0].length, found.index + found[0].length + 40))) return found.index;
   return -1;
 };
 type Priced = { start: number; pence: number | null; words: string };
@@ -97,7 +100,8 @@ const opened = () => ({ value: null, provenance: { kind: "defaulted" as const, n
 type PricedLine = { description: { value: string }; unitPricePence: Cited & { value: number | null }; quantity?: { value: string | null }; priceBasis?: string };
 /** Review P2-4: a written "JOB:" / "ITEM:" line is the builder's own structure, checked by its own reconciliation; its
  * prices are never opened here and never count as spoken work. */
-const STRUCTURED = /^[ \t]*(?:JOB|ITEM)[ \t]*:/iu;
+// Round 3 P1-4: only the parser's own records (upper-case "JOB:" / "ITEM:" starting the line); "Job: Redecoration" is speech.
+const STRUCTURED = /^(?:JOB|ITEM):/u;
 const structured = (text: string, at: number) => STRUCTURED.test(text.slice(text.lastIndexOf("\n", at - 1) + 1, at + 1));
 /** A job verb: a row naming one is work of its own, never only a recap of other rows. */
 const JOB_VERB = /(?<![\p{L}])(?:paint|fit|fitt|tile|til|lay|hang|skim|plaster|strip|supply|install|replace|repair|fix|build|clean|seal|sand|render|board|rewire|decorat|remov|take|put|chang|servic|patch|point|repoint|clear|knock|move|level|screed|grout|box|bleed|flush|cut|make|lin|paper|glos|prim|fill)\p{L}*/iu;
@@ -122,6 +126,13 @@ function laterRowsAddUpTo(later: readonly { pence: number | null }[], pence: num
   }
   return false;
 }
+/** Round 3 P1-2: a row whose words are only total words ("Together £600") after priced work is a total over it, even
+ * when the figures disagree; it is opened and asked, never kept as more work. */
+const onlyRecapWords = (words: string) => { const all = words.match(/\p{L}+/gu) ?? []; return all.length > 0 && all.every(word => /^(?:and|the|for|it|is|all|in|of)$/iu.test(word) || NOT_NAMES.test(word)); };
+/** Round 3 P1-3: a strong total said before any other price ("total is £2,600" then the units, floor and sink) that two or
+ * more priced work rows follow is a total over them, even when the figures disagree: opened and asked. */
+const leadsItemisedRows = (items: readonly { pence: number; words: string }[], at: number) =>
+  at === 0 && items.slice(1).filter(row => JOB_VERB.test(row.words)).length >= 2;
 type Reading = "keep" | "open" | "recap";
 /**
  * Each priced row's reading, decided in the order the prices were said, against the rows kept so far only (round 2
@@ -145,8 +156,9 @@ function readings(text: string, lines: readonly PricedLine[]): Reading[] {
       const sum = earlierRowsAddUpTo(kept, item.span.start, item.pence), pure = !JOB_VERB.test(item.words);
       if (sum === null) read = "open";
       else if (said === 2) read = sum ? pure ? "recap" : "open"
-        : coversPricedWork(text, item.span, firstMoney, kept) || laterRowsAddUpTo(items.slice(at + 1).map(row => ({ pence: row.total })), item.pence) ? "open" : "keep";
-      else read = sum && pure ? "recap" : namesEarlier(item.words, kept) || wholeOfPricedThing(text, item.span.start) ? "open" : "keep";
+        : coversPricedWork(text, item.span, firstMoney, kept) || laterRowsAddUpTo(items.slice(at + 1).map(row => ({ pence: row.total })), item.pence)
+          || leadsItemisedRows(items, at) ? "open" : "keep";
+      else read = sum && pure ? "recap" : namesEarlier(item.words, kept) || wholeOfPricedThing(text, item.span.start) || (onlyRecapWords(item.words) && kept.length > 0) ? "open" : "keep";
     }
     out[item.index] = read;
     if (read === "keep") kept.push({ start: item.span.start, pence: item.total, words: item.words });

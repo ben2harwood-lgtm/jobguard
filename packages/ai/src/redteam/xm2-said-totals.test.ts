@@ -198,3 +198,32 @@ describe("XM-2 Codex round 2", () => {
     for (const lines of [got.capture, got.reader]) expect(lines).toEqual([["Fit handles", 1000], ["Fit a latch", 4000], ["Together", null]]);
   });
 });
+
+describe("XM-2 Codex round 3", () => {
+  const rows = async (text: string) => {
+    const capture = await extractCaptureFixture(sourceId, text, "xm2"), reader = readSpokenJob(sourceId, text);
+    const of = (lines: readonly { description: { value: string }; unitPricePence: { value: number | null } }[]) => lines.map(line => [line.description.value, line.unitPricePence.value]);
+    return { capture: of(capture.lines), reader: of(reader.lines) };
+  };
+  it("P1-2: a row of only total words after priced work is asked even when the figures disagree", async () => {
+    const got = await rows("Paint the hall £250. Paint the stairs £300. Together £600.");
+    for (const lines of [got.capture, got.reader]) expect(lines).toEqual([["Paint the hall", 25000], ["Paint the stairs", 30000], ["Together", null]]);
+    expect((await prices("Paint the hall £250. Paint the stairs £300. Together £600.")).asked).toHaveLength(1);
+  });
+
+  it("P1-3: a total said first is asked even when its itemised rows disagree", async () => {
+    const got = await prices("Kitchen at CF10 3AX, total is £2,600. Fit the units £900. Tile the floor £1,100. Fit the sink £650.");
+    expect(got.capture).toEqual([null, 90000, 110000, 65000]); expect(got.reader).toEqual([null, 90000, 110000, 65000]);
+    expect(got.asked).toHaveLength(1);
+  });
+
+  it("P1-4: a spoken \"Job:\" heading is ordinary speech, so its totals are still read", async () => {
+    const got = await rows("Job: Redecoration. Paint the back bedroom £200. Paint the front bedroom £300. Both bedrooms together £500.");
+    for (const lines of [got.capture, got.reader]) expect(lines).toEqual([["Paint the back bedroom", 20000], ["Paint the front bedroom", 30000]]);
+  });
+
+  it("P2-5: a deposit said with the word after the figure is not priced work", async () => {
+    const got = await prices("£100 deposit. Full kitchen, total for labour is £4,200. Plinth heater install, £145.");
+    expect(got.capture).toContain(420000); expect(got.reader).toContain(420000);
+  });
+});
