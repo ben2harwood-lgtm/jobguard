@@ -56,9 +56,17 @@ describe("SQ-ST-07 part price rules", () => {
     ["Fit new toilet £150, fit outside light £120, so £270 together, labour £200 materials £70.", 15000],
     ["Fit new toilet £150, fit outside light £120, plus labour £200 for the bathroom, so £470 all in.", 15000],
   ] as const)("never moves a stated whole onto another job: %s", async (text, pence) => {
-    const got = await read(text);
-    expect(got.totals).toContain(pence);
-    for (const whole of [80000, 16000, 50000, 27000, 47000]) expect(got.totals).not.toContain(whole);
+    // #1314 desktop review (after merge) P2-6: each row on its own, not quote-wide. The other job keeps its exact price on
+    // exactly one row, every row holding a part is open, and the builder is asked.
+    const got = await savedQuote(text);
+    expect(got.lines.filter(line => line.total === pence)).toHaveLength(1);
+    // #1401 desktop review round 6 P3-5: the kept price sits on the other job's own row, never on a part row.
+    expect(got.lines.find(line => line.total === pence)!.description).not.toMatch(/labour|materials/u);
+    const parts = got.lines.filter(line => /labour|materials/u.test(line.description));
+    expect(parts.length).toBeGreaterThan(0);
+    for (const line of parts) expect(line.total, line.description).toBeNull();
+    expect(got.questions.join(" / ")).toMatch(/whole price|Confirm price/u);
+    for (const whole of [80000, 16000, 50000, 27000, 47000]) expect(got.lines.map(line => line.total)).not.toContain(whole);
   });
 
   // Desktop review #1314: a counted row, a qualified whole and a correction inside the parts all stay open.
