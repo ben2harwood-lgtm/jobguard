@@ -2,7 +2,9 @@
   "version": 2,
   "lanes": {
     "v2-sq-st09": {
-      "branches": ["claude/project-thread-2k8989-sq09"],
+      "branches": [
+        "claude/project-thread-2k8989-sq09"
+      ],
       "note": "RED (AI capture) SQ-ST-09 each or for all (packet SQ-ST-stress-fixes-2026-12-07, Lane B, coordinator ruling): a count above one with a price and no each, per, lot or all-in word opens the price and asks each or for all, in both readers. Stress family f3 (153 confirmed + 88 debatable) checked in as a regression fixture. Tests that pinned the old keep-the-line-price rule move to the ruling. The golden record changes only its parser source hash.",
       "allow": [
         "packages/ai/src/capture-fixture-parser.ts",
@@ -22,7 +24,8 @@
         "packages/ai/src/redteam/stress/sq-st-06-spoken-numbers.test.ts",
         "packages/ai/src/redteam/xm-1-rate-basis.test.ts",
         "tools/v2/seed.integration.test.mjs",
-        "docs/fixtures/ai/golden-run.v1.json"
+        "docs/fixtures/ai/golden-run.v1.json",
+        "packages/ai/src/redteam/sq-st-09-codex-followup.test.ts"
       ]
     }
   }

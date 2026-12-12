@@ -9,6 +9,58 @@ import { savedQuote, type StressCase } from "./saved.js";
 // answer: 153 confirmed and 88 debatable, and the debatable ones must ask too.
 type Case = StressCase & { family: "app_wrong" | "debatable" };
 const cases = JSON.parse(readFileSync(new URL("./sq-st-09-each-or-for-all.v1.json", import.meta.url), "utf8")) as Case[];
+// Codex P2-8: rows this check cannot find in one reader, each the same on v2/main (checked 12 Dec): the row is merged
+// into a neighbour or named by other words, or the answer is open for another reason (a range, a contingency, an hourly
+// rate) that another packet owns. One occurrence each, by case, reader and work.
+const unchecked = new Set<string>([
+  "batch-0010-24/capture/Regrout",
+  "batch-0021-1/reader/radiator",
+  "batch-0056-4/capture/battens",
+  "batch-0058-23/capture/Rewire",
+  "batch-0078-16/capture/Rewire",
+  "batch-0098-9/capture/lights",
+  "batch-0099-19/capture/patch",
+  "batch-0130-20/capture/charger",
+  "batch-0160-24/capture/spindles",
+  "batch-0167-20/capture/reseal",
+  "batch-0167-22/capture/paper",
+  "batch-0189-17/capture/Rewire",
+  "batch-0238-12/reader/bedroom",
+  "batch-0242-9/capture/shelves",
+  "batch-0268-10/capture/charger",
+  "batch-0293-20/capture/Combi",
+  "batch-0298-19/capture/Curtain",
+  "batch-0352-20/capture/bleed",
+  "batch-0356-2/capture/contingency",
+  "batch-0378-6/capture/radiators",
+  "batch-0413-22/capture/tank",
+  "batch-0431-19/capture/appliances",
+  "batch-0452-19/capture/Patch",
+  "batch-0455-15/capture/cupboard",
+  "batch-0476-3/capture/contingency",
+  "batch-0592-11/capture/internal",
+  "batch-0598-18/capture/Outside",
+  "batch-0056-4/reader/battens",
+  "batch-0098-9/reader/lights",
+  "batch-0099-19/reader/patch",
+  "batch-0130-20/reader/charger",
+  "batch-0160-24/reader/spindles",
+  "batch-0167-20/reader/reseal",
+  "batch-0167-22/reader/paper",
+  "batch-0242-9/reader/shelves",
+  "batch-0268-10/reader/charger",
+  "batch-0293-20/reader/Combi",
+  "batch-0298-19/reader/Curtain",
+  "batch-0352-20/reader/bleed",
+  "batch-0356-2/reader/contingency",
+  "batch-0378-6/reader/radiators",
+  "batch-0413-22/reader/tank",
+  "batch-0431-19/reader/appliances",
+  "batch-0452-19/reader/Patch",
+  "batch-0455-15/reader/cupboard",
+  "batch-0476-3/reader/contingency",
+  "batch-0598-18/reader/Outside"
+]);
 const word = (text: string, work: string) => new RegExp(`(?<![\\p{L}])${work.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(?![\\p{L}])`, "iu").test(text);
 
 describe("SQ-ST-09 each or for all (stress family f3)", () => {
@@ -29,6 +81,19 @@ describe("SQ-ST-09 each or for all (stress family f3)", () => {
       if (item.truth.filter(other => word(other.work, line.work) || word(line.work, other.work)).length > 1) continue;
       const priced = got.lines.filter(row => row.total !== null && word(row.description, line.work) && !later.includes(row.total));
       expect(priced.map(row => `${row.description}=${row.total}`), `${item.id}: ${line.work} is asked, never priced`).toEqual([]);
+    }
+    // Codex P2-8: the asked work survives as its own open row with its question, in each reader (never dropped).
+    const reader = readSpokenJob("s", item.text);
+    const rows = { capture: got.lines.map(line => ({ description: line.description, total: line.total })),
+      reader: reader.lines.map(line => ({ description: line.description.value, total: line.unitPricePence.value })) };
+    const asked = { capture: got.questions, reader: reader.questions.map(question => question.text) };
+    for (const line of item.truth.filter(line => line.total_pence === null)) {
+      if (item.truth.filter(other => word(other.work, line.work) || word(line.work, other.work)).length > 1) continue;
+      for (const name of ["capture", "reader"] as const) {
+        if (unchecked.has(`${item.id}/${name}/${line.work}`)) continue;
+        expect(rows[name].some(row => row.total === null && word(row.description, line.work)), `${item.id} ${name}: ${line.work} kept as an open row`).toBe(true);
+        expect(asked[name].some(question => word(question, line.work) || /each or for/u.test(question)), `${item.id} ${name}: ${line.work} asked`).toBe(true);
+      }
     }
   });
 });

@@ -1836,6 +1836,42 @@ export const gluedPrice = /\b(?:pounds|quid|pence)\p{L}|£\s?\d[\d,.]*(?!(?:k|m|
 // part of the work ("between the pair of windows", "for both bedrooms for £120"). Desktop round 4: "between them"
 // is dropped, as it is placement as often as price ("three shelves between them"), so the price stays open.
 export const lotSaid = new RegExp(`\\b(?:(?<=(?:£\\s?[\\d,.]+|\\d|\\b(?:pounds?|quid|grand|hundred|thousand|fifty|twenty|thirty|forty|sixty|seventy|eighty|ninety|ten|five))[\\s,]{1,4})for\\s+(?:(?:all\\s+)?that|this|the\\s+(?:job|work)|(?:the\\s+)?(?:lot|pair|both|whole\\s+lot|two|three|four|five|six|seven|eight|nine|ten|twelve|\\d+))(?:\\s+of\\s+(?:them|those|these))?|(?:for\\s+)?the\\s+(?:lot|pair|both|whole\\s+lot)(?=\\s*(?:$|[^\\p{L}\\s]|(?:for|at|is|are|was|that['’]?s|comes|costs?|it['’]?s|and|so|then|pounds?|quid|please|altogether|all\\s+in|in\\s+total|${numberWord}|a\\s+hundred)(?![\\p{L}])))|all[\\s-]+in|(?<=(?:^|[,;:.!?]|£\\s?[\\d,.]+|\\d|\\b(?:pounds?|quid|grand|that['’]?s|so|it['’]?s|for|is|comes\\s+to|costs?))\\s{0,3})(?:altogether|all\\s+together)|in\\s+total|(?:the|a)\\s+total(?:\\s+of)?(?=\\s*(?:[£\\d,.]|$|${numberWord}|a\\s+hundred))|(?:that['’]?s|so|comes\\s+to)\\s+(?:a\\s+)?total|for\\s+(?:both|all|the\\s+(?:two|three|four|five|six|seven|eight|nine|ten|twelve|\\d+))(?:\\s+of\\s+(?:them|those))?(?=\\s*(?:$|[^\\p{L}\\s]|(?:for|at|is|are|was|that['’]?s|comes|costs?|it['’]?s|and|so|then|pounds?|quid|please|altogether|all\\s+in|in\\s+total|${numberWord}|a\\s+hundred)(?![\\p{L}])))|all\\s+(?:of\\s+them|(?:two|three|four|five|six|seven|eight|nine|ten|twelve|\\d+)))\\b`, "iu");
+/** Desktop review #1311 (Codex) P1-2: "all three" says the lot only for the counted work itself ("Fit all three doors,
+ * £300"), never for another count ("six sockets across all three bedrooms for £60"). Also reads a lot word said right after
+ * the line's own words ("three blinds for £120 all in", P2-5) when `after` is given. */
+export function lotSaidFor(value: string, after = ""): boolean {
+  const tail = /^[\s,]*(?:all[\s-]+in|for\s+the\s+(?:lot|whole\s+lot)|in\s+total|altogether|all\s+together)(?![\p{L}])/iu.test(after);
+  if (tail) return true;
+  if (!lotSaid.test(value)) return false;
+  const lots = [...value.matchAll(new RegExp(lotSaid.source, "giu"))];
+  return lots.some(lot => {
+    const allN = /^all\s+(\d+|\p{L}+)$/iu.exec(lot[0]);
+    if (allN && !/^\d/u.test(allN[1]!) && numberWords[allN[1]!.toLowerCase()] === undefined) return true;
+    if (!allN) return true;
+    const n = /^\d/u.test(allN[1]!) ? Number(allN[1]) : numberWords[allN[1]!.toLowerCase()];
+    // Another count before it ("six sockets across all three bedrooms") means "all three" counts something else.
+    return ![...value.slice(0, lot.index).matchAll(manyCount)].some(match => {
+      const said = /^\d/u.test(match[1]!) ? Number(match[1]) : match[1]!.toLowerCase().split(/[\s-]+/u).reduce((sum, word) => sum + (numberWords[word] ?? 0), 0);
+      return said > 1 && said !== n;
+    });
+  });
+}
+/** Desktop review #1311 P2 (round 2) and Codex P2-4: a count said earlier in the same sentence ("Three bedrooms, skim the
+ * ceilings for £260"), with no price or job of its own in between, counts for this price too. Shared by both readers. */
+export function sharedLeadCount(text: string, chunkStart: number, chunkLead: string): boolean {
+  const before = text.slice(Math.max(0, chunkStart - 80), chunkStart);
+  // A sentence ends at ". ! ? ; or a new line", never at the point inside "£1,200.50".
+  const leadIn = before.slice(Math.max(0, ...[...before.matchAll(/[.!?;\n](?!\d)/gu)].map(end => end.index + 1)));
+  // Desktop review #1311 P2: a job of its own ("then paint the hall for £100") never takes an earlier job's count.
+  const lead = chunkLead.replace(/^[\s,]*(?:(?:and|then|also|next)\s+)+/iu, "");
+  const ownWork = workClause(lead, true) && (lead.replace(/^(?:supply\s+and\s+fit|supply\s+only|fit\s+only|re-?\p{L}+|\p{L}+)(?:\s+(?:and|&)\s+\p{L}+)?/iu, "")
+    .match(/\p{L}{3,}/gu) ?? []).some(word => !/^(?:for|the|and|only|each|supply|fit|fitted|supplied|pounds?|quid|cost|costs|price|that['’]?s|its|is|are|was|about|included|including|inc|incl)$/iu.test(word))
+    // …and the count was said with a job of its own ("Fit two doors, then paint the hall"), not a room ("Three bedrooms, skim the ceilings").
+    && workClause(leadIn.replace(/^[\s,.;!?]*(?:(?:and|then|also|next|so|right)[\s,]+)*/iu, ""), true);
+  // A bare figure of three digits or more ("for 450 then fix the guttering", "all in 1100 Office") is a price said
+  // without a pound sign, never a count for the next job.
+  return !ownWork && leadIn.trim() !== "" && !amounts(leadIn).length && !mentionedAmounts(leadIn).length && !new RegExp(`\\d{3,}(?!\\s*(?:${sizeOrMaterial}|mm|mil|cm|m|met(?:re|er)s?)(?![\\p{L}]))`, "iu").test(leadIn) && saysMany(leadIn);
+}
 // SQ-ST-09 base merge: a size ("762 wide", "24 kilowatt", "2 minute timer"), materials ("4 rolls", "2 tubes of
 // silicone") or the sides of one thing ("both gables") say what the work needs, not how many jobs a price is for.
 const sizeOrMaterial = String.raw`wide|high|deep|long|thick|tall|kilowatts?|kilo|minutes?|mins?|seconds?|rolls?|tubes?|sheets?|packs?|boxes|cartridges?|sides|ends|gables|series`;
@@ -1849,16 +1885,20 @@ const manyAfter = new RegExp(`,\\s*(?:there['’]?s\\s+|there\\s+(?:are|is)\\s+|
 const notCountUnit = new RegExp(String.raw`^(?:${sizeOrMaterial}|coats?|layers?|passes|tins?|gang|panel(?:led)?|core|pin|port|burner|ring|seater|tier|storey|story|sided|piece|part|way|bar|kw|amps?|mil|litres?|kg|tonnes?|bags?|days?|hours?|weeks?|months?|years?|nights?|visits?|trips|times|met(?:re|er)s?|m|m2|mm|cm|sq|square|linear|foot|feet|ft|inch(?:es)?)(?![\p{L}])`, "iu");
 export function saysMany(description: string): boolean {
   // Desktop review #1311 round 3: "three 2 gang sockets": an item count before a size said in digits is still a count.
-  const sized = new RegExp(`(?<![\\p{L}\\d£.,])(\\d{1,3}|${numberWord})\\s+\\d{1,2}[\\s-]*(?:gang|panel(?:led)?|way|core|pin|port|burner|seater|tier|light|drawer|door|bar)(?![\\p{L}])`, "iu").exec(description);
-  if (sized && (/^\d/u.test(sized[1]!) ? Number(sized[1]) : numberWords[sized[1]!.toLowerCase()] ?? 0) > 1) return true;
+  // Desktop review #1311 (Codex) P1-1: the size in words too ("three two-gang sockets").
+  const sized = new RegExp(`(?<![\\p{L}\\d£.,])(\\d{1,3}|${numberWord})\\s+(?:\\d{1,2}|${numberWord})[\\s-]*(?:gang|panel(?:led)?|way|core|pin|port|burner|seater|tier|light|drawer|door|bar)(?![\\p{L}])`, "iu").exec(description);
+  // "an eight two six door" is one longer number, not a count and a size.
+  if (sized && !new RegExp(`(?:^|[^\\p{L}])(?:${numberWord})[\\s-]+$`, "iu").test(description.slice(Math.max(0, sized.index - 12), sized.index))
+    && (/^\d/u.test(sized[1]!) ? Number(sized[1]) : numberWords[sized[1]!.toLowerCase()] ?? 0) > 1) return true;
   const countOf = (said: string) => /^\d/u.test(said) ? Number(said) : said.toLowerCase().split(/[\s-]+/u).reduce((total, word) => total + (numberWords[word] ?? 0), 0);
   // Only the last 200 characters: the trailing strip below is linear on any input (pre-review #1311 P1-1).
   const after = manyAfter.exec(description.slice(-200).replace(/(?:[\s,]+(?:at|for|@|that['’]?s|that is|which is|it['’]?s|call it))*[\s,]*$/iu, ""));
   if (after && countOf(after[1]!) > 1 && !/\b(?:item|point|number|no\.?|bedroom|room|flat|unit|plot|phase|stage|option|step|floor|level)\s*,?\s*$/iu.test(description.slice(0, after.index))) return true;
   for (const match of description.matchAll(manyCount)) {
     if (countOf(match[1]!) < 2) continue;
-    // "Boiler service for 2025", "IKEA PAX 236 wardrobe", "an eight two six door": a year, a model or part of a longer number.
-    if (/^(?:19|20)\d\d$/u.test(match[1]!) || /^\d/u.test(match[1]!) && /\b\p{Lu}{2,}\s+$/u.test(description.slice(Math.max(0, match.index - 12), match.index))
+    // "Boiler service for 2025", "IKEA PAX 236 wardrobe", "the CAT six patch lead", "an eight two six door": a year, a model
+    // or part of a longer number (a word number only when the note is not all capitals: "FIT TWO SOCKETS" is a count).
+    if (/^(?:19|20)\d\d$/u.test(match[1]!) || (/^\d/u.test(match[1]!) || /\p{Ll}/u.test(description)) && /\b\p{Lu}{2,}\s+$/u.test(description.slice(Math.max(0, match.index - 12), match.index))
       || new RegExp(`(?:^|[^\\p{L}])(?:${numberWord})[\\s-]+$`, "iu").test(description.slice(Math.max(0, match.index - 12), match.index))) continue;
     // SQ-ST-09 base merge (#1316 desktop P2): "the wall between two windows" says where the work is, not how many.
     if (/\b(?:between|beside|behind|above|below|under(?:neath)?|over|around|across|near|next\s+to|either\s+side\s+of)\s+(?:the\s+)?$/iu.test(description.slice(Math.max(0, match.index - 24), match.index))) continue;
@@ -2001,12 +2041,18 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
       questions[0] = question("Confirm disposal and waste allowance");
       questions.push(...draft.notes.map(question));
       lines = draft.chunks.map(chunk => {
-        if (chunk.recap) return {
-          description: { value: chunk.value, provenance: extracted(chunk.start, chunk.value.length) },
-          quantity: { value: "1", provenance: defaulted("One item per draft line; confirm before quoting") },
-          unit: { value: "item", provenance: defaulted("Draft work item; confirm before quoting") },
-          unitPricePence: { value: chunk.recap.pence, provenance: extracted(chunk.recap.priceStart, chunk.recap.priceEnd - chunk.recap.priceStart) },
-        };
+        if (chunk.recap) {
+          // Codex P1-3: a recapped price ("Put £112 on hanging two mirrors") gets the same each-or-all check.
+          const many = saysMany(chunk.value) && !lotSaidFor(chunk.value);
+          if (many) questions.push(question(`Check “${chunk.value.slice(0, 300)}”: is ${text.slice(chunk.recap.priceStart, chunk.recap.priceEnd)} each or for all of them? Confirm before quoting.`));
+          return {
+            description: { value: chunk.value, provenance: extracted(chunk.start, chunk.value.length) },
+            quantity: { value: "1", provenance: defaulted("One item per draft line; confirm before quoting") },
+            unit: { value: "item", provenance: defaulted("Draft work item; confirm before quoting") },
+            unitPricePence: many ? { value: null, provenance: defaulted("Each or for all was not said") }
+              : { value: chunk.recap.pence, provenance: extracted(chunk.recap.priceStart, chunk.recap.priceEnd - chunk.recap.priceStart) },
+          };
+        }
         const found = draft.openWalkthrough ? null : plainPrice(chunk);
         const after = found ? chunk.value.slice(found.at + found.value.length) : "";
         // "fit six doors at fifty pounds each": the price is for one of the counted items.
@@ -2086,17 +2132,10 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
         // way. The price stays open and the builder is asked which it is.
         // "Garden, two outside lights, supply and fit, ninety pounds": a count said earlier in the same sentence, with no
         // price of its own in between, counts for this price too.
-        const before = text.slice(Math.max(0, chunk.start - 80), chunk.start);
-        // A sentence ends at ". ! ? ; or a new line", never at the point inside "£1,200.50".
-        const leadIn = before.slice(Math.max(0, ...[...before.matchAll(/[.!?;\n](?!\d)/gu)].map(end => end.index + 1)));
-        // Desktop review #1311 P2: a job of its own ("then paint the hall for £100") never takes an earlier job's count.
-        const lead = chunk.value.slice(0, rate ? rate.at : chunk.value.length).replace(/^[\s,]*(?:(?:and|then|also|next)\s+)+/iu, "");
-        const ownWork = workClause(lead, true) && (lead.replace(/^(?:supply\s+and\s+fit|supply\s+only|fit\s+only|re-?\p{L}+|\p{L}+)(?:\s+(?:and|&)\s+\p{L}+)?/iu, "")
-          .match(/\p{L}{3,}/gu) ?? []).some(word => !/^(?:for|the|and|only|each|supply|fit|fitted|supplied|pounds?|quid|cost|costs|price|that['’]?s|its|is|are|was|about|included|including|inc|incl)$/iu.test(word))
-          // …and the count was said with a job of its own ("Fit two doors, then paint the hall"), not a room ("Three bedrooms, skim the ceilings").
-          && workClause(leadIn.replace(/^[\s,.;!?]*(?:(?:and|then|also|next|so|right)[\s,]+)*/iu, ""), true);
-        const sharedCount = !ownWork && leadIn.trim() !== "" && !amounts(leadIn).length && !mentionedAmounts(leadIn).length && saysMany(leadIn);
-        const countOpen = !atRate && !!rate && !each && !measured && (!!counted && counted.count > 1 && !notCountUnit.test(counted.unit) || !counted && (saysMany(chunk.value.slice(0, rate.at)) || sharedCount || /^[\s,]*(?:there['’]?s|there\s+are)\s/iu.test(after) && saysMany(after))) && !lotSaid.test(chunk.value);
+        const sharedCount = sharedLeadCount(text, chunk.start, chunk.value.slice(0, rate ? rate.at : chunk.value.length));
+        // Codex P2-7: "there's three of them in the house already, just this one" counts what is there, not this work.
+        const afterCount = /^[\s,]*(?:there['’]?s|there\s+are)\s/iu.test(after) && saysMany(after) && !/\b(?:just|only)\s+(?:this|the\s+one|the\s+new)\b|\balready\b/iu.test(after);
+        const countOpen = !atRate && !!rate && !each && !measured && (!!counted && counted.count > 1 && !notCountUnit.test(counted.unit) || !counted && (saysMany(chunk.value.slice(0, rate.at)) || sharedCount || afterCount)) && !lotSaidFor(chunk.value, text.slice(chunk.start + chunk.value.length, chunk.start + chunk.value.length + 40));
         if (atRate) questions.push(question(`Check “${kept.slice(0, 200)}”: is ${rate!.value} for each or for all of them? Confirm before quoting.`));
         else if (countOpen) {
           // The quote holds the amount, so it answers for it: no second "which work is this price for?".

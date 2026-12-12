@@ -48,7 +48,14 @@ describe("XM-1 a price whose basis is unsettled stays open", () => {
     ["a weekend rate only if asked", "Replace the basin tap upstairs, ninety pounds. Same again for the cloakroom but if they want Saturday the weekend rate is double."],
     ["minutes of driving", "Fit new toilet £150, there's twenty two minutes drive."],
   ])("%s keeps its price", (_name, text) => {
-    expect(questions(text).some(question => /for each one or for all|different rate|hourly rate follows/u.test(question))).toBe(false);
+    // SQ-ST-09 Codex P2-7: the each-or-all question's own wording counts too.
+    expect(questions(text).some(question => /for each one or for all|different rate|hourly rate follows|each or for (?:all|both)/u.test(question))).toBe(false);
+  });
+
+  // SQ-ST-09 Codex P2-7: the capture reader keeps the one radiator's price.
+  it("keeps £310 for the one radiator", () => {
+    expect(parseCaptureFixture("s", "Fit new radiator £310, there's three of them in the house already, just this one.").lines
+      .map(line => line.unitPricePence.value)).toEqual([31000]);
   });
 });
 

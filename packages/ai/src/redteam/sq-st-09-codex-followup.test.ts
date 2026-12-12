@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { parseCaptureFixture } from "../capture-fixture-parser.js";
+import { readSpokenJob } from "../context-reader.js";
+
+// SQ-ST-09 desktop Codex review (7639680993): each reader on its own keeps the right rows open and asks "each or for all".
+const readers = (text: string) => {
+  const capture = parseCaptureFixture("s", text), reader = readSpokenJob("s", text);
+  return [
+    { name: "capture", prices: capture.lines.map(line => line.unitPricePence.value), questions: capture.questions.map(question => question.question.value) },
+    { name: "reader", prices: reader.lines.map(line => line.unitPricePence.value), questions: reader.questions.map(question => question.text) },
+  ];
+};
+const eachOrAll = /each or for (?:all|both)/u;
+
+describe("SQ-ST-09 Codex follow-up", () => {
+  it.each([
+    ["P1-1: a count before a size in words", "Fit three two-gang sockets for £60", [null]],
+    ["P1-2: 'all three' that counts something else", "Fit six sockets across all three bedrooms for £60", [null]],
+    ["P1-3: a recapped price", "Put £112 on hanging two mirrors. The wall is solid.", [null]],
+    ["P2-4: a count said before the line in its sentence", "Three bedrooms, skim the ceilings for £260. Paint the hall for £100.", [null, 10000]],
+  ] as const)("%s stays open and is asked in each reader", (_name, text, prices) => {
+    for (const read of readers(text)) {
+      expect(read.prices, read.name).toEqual(prices);
+      expect(read.questions.some(question => eachOrAll.test(question) || /is the price each or for all/u.test(question)), `${read.name} asks`).toBe(true);
+    }
+  });
+
+  it.each([
+    ["'all three' for the counted work itself", "Fit all three doors, £300.", 30000],
+    ["P2-5: 'all in' said after the price", "I can fit three blinds for £120 all in.", 12000],
+    ["one item with a size in words", "Fit a two-gang socket for £60.", 6000],
+  ] as const)("keeps the price: %s", (_name, text, pence) => {
+    for (const read of readers(text)) {
+      expect(read.prices, read.name).toEqual([pence]);
+      expect(read.questions.some(question => eachOrAll.test(question) || /is the price each or for all/u.test(question)), `${read.name} asks`).toBe(false);
+    }
+  });
+});

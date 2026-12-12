@@ -1,7 +1,7 @@
 import { openUnsureUnderstanding, type UnsureSpan } from "./unsure-figures.js";
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
-import { excludedWorkLines, excludedWorkQuestion, retainedScheduledWork, documentRevision, CaptureFixtureError, allPricesGross, lotSaid, saysMany, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, detachedOfferCondition, dictatedSpokenOffer, dictatedOfferMoney, correctionWorkClauses, correctionWorkQuestion, discountedLines, discountQuestion, wholeQuoteDiscountQuestion, estimatedPriceLines, estimatedPriceQuestion, revisedPriceLines, revisedPriceQuestion, withBareAmounts, bareAmountPrice, bareAmountQuestion } from "./capture-fixture-parser.js";
+import { excludedWorkLines, excludedWorkQuestion, retainedScheduledWork, documentRevision, CaptureFixtureError, allPricesGross, lotSaidFor, sharedLeadCount, saysMany, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, detachedOfferCondition, dictatedSpokenOffer, dictatedOfferMoney, correctionWorkClauses, correctionWorkQuestion, discountedLines, discountQuestion, wholeQuoteDiscountQuestion, estimatedPriceLines, estimatedPriceQuestion, revisedPriceLines, revisedPriceQuestion, withBareAmounts, bareAmountPrice, bareAmountQuestion } from "./capture-fixture-parser.js";
 import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-price-recap.js";
 import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
 import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
@@ -329,7 +329,7 @@ type Field<T> = { value: T; provenance: { kind: "extracted"; span: { sourceId: s
   | { kind: "inferred" | "defaulted"; note: string } };
 type Built = { line: JobUnderstanding["lines"][number]; questions: string[] };
 
-function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string | null, holdPrice: boolean): Built {
+function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string | null, holdPrice: boolean, sharedCount = false, afterChunk = ""): Built {
   const cite = (start: number, length: number) => ({ kind: "extracted" as const, span: { sourceId, sourceVersion: 1 as const, start: chunk.start + start, end: chunk.start + start + length } });
   const value = chunk.value, questions: string[] = [];
   let descriptionEnd = value.length;
@@ -462,7 +462,7 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
       }
       if (price.value !== null && priceBasis === "line" && count > 1) {
         // SQ-ST-09: without each, per or a lot word the price is opened and asked about below.
-        if (lotSaid.test(value)) questions.push(`Check “${label()}”: the price is kept for the whole line, not for each.`);
+        if (lotSaidFor(value, afterChunk)) questions.push(`Check “${label()}”: the price is kept for the whole line, not for each.`);
         break;
       }
       quantity = { value: String(count), provenance: cite(scopeStart + match.index, match[1]!.length) };
@@ -508,7 +508,8 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
     questions.push(`Check “${value.slice(0, 200)}”: is the price for each or for all of them? Confirm before quoting.`);
   }
   // SQ-ST-09: "three blinds, forty quid": a count above one with no each, per, lot or "all in" is never read either way.
-  if (price.value !== null && priceBasis === "line" && saysMany(value.slice(0, descriptionEnd)) && !lotSaid.test(value)) {
+  // Codex P2-4: a count said before the line in its sentence counts too, the same as the capture reader.
+  if (price.value !== null && priceBasis === "line" && (saysMany(value.slice(0, descriptionEnd)) || sharedCount) && !lotSaidFor(value, afterChunk)) {
     price = { value: null, provenance: { kind: "defaulted", note: "Each or for all was not said" } };
     questions.push(`Check “${value.slice(0, 200)}”: is the price each or for all of them? Confirm before quoting.`);
   }
@@ -517,7 +518,12 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
     price = { value: null, provenance: { kind: "defaulted", note: "Opening work kept for review; price not fixed" } };
     questions.push(`Confirm price: ${value.slice(0, 450)}`);
   }
-  if (chunk.recap) {
+  // Codex P1-3: a recapped price is restored only when no each-or-all question is open for it.
+  if (chunk.recap && saysMany(value) && !lotSaidFor(value, afterChunk)) {
+    price = { value: null, provenance: { kind: "defaulted", note: "Each or for all was not said" } };
+    const asked = `Check “${value.slice(0, 200)}”: is the price each or for all of them? Confirm before quoting.`;
+    if (!questions.includes(asked)) questions.push(asked);
+  } else if (chunk.recap) {
     price = { value: chunk.recap.pence, provenance: { kind: "extracted", span: { sourceId, sourceVersion: 1, start: chunk.recap.priceStart, end: chunk.recap.priceEnd } } };
     priceBasis = "line";
   }
@@ -792,7 +798,8 @@ function readSpokenNote(sourceId: string, text: string): JobUnderstanding & { ti
     }
     const areaKey = current?.key ?? wholeJob();
     const inTotal = priced.some(price => chunk.start < price.phraseEnd && chunk.start + chunk.value.length > price.phraseStart);
-    const built = readLine(sourceId, chunk, areaKey, current?.name ?? null, inTotal || !!draft.openWalkthrough);
+    const built = readLine(sourceId, chunk, areaKey, current?.name ?? null, inTotal || !!draft.openWalkthrough,
+      sharedLeadCount(text, chunk.start, chunk.value), text.slice(chunk.start + chunk.value.length, chunk.start + chunk.value.length + 40));
     lines.push(chunk.correction ? openNumbers(built.line) : built.line);
     const lineIndex = lines.length - 1;
     questions.push(...built.questions.filter(question => !chunk.correction || !/^Confirm price:/u.test(question))
