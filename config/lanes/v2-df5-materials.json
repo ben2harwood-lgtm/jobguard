@@ -1,0 +1,33 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-df5-materials": {
+      "branches": [
+        "claude/project-thread-trp08u-q130"
+      ],
+      "note": "RED money. Q130 V2-DF-5: the price-book material lines on the job's exact accepted quote revision seed the materials list with their cost, once per accepted revision (migration 2257, was 2205 then 2237: app.v2_material_seed, app.v2_material_cost, firm-locked). The accepted line keeps only its sell price, so the cost is the one material rate revision, as the book stood when the revision was made, whose sell price equals the accepted price to the penny; otherwise the line is listed as unknown, never guessed. Cost never enters v2_material_line or the merchant enquiry. An item already on the list gets its cost but no second line. Mounts on main-owned files: workspace/application.ts and workspace/index.ts (wire materialCosts).",
+      "allow": [
+        "packages/core/src/v2-quote-material-cost.ts",
+        "packages/core/src/v2-quote-material-cost.test.ts",
+        "packages/core/src/index.ts",
+        "packages/db/migrations/2257_v2_material_cost.sql",
+        "packages/db/migration-notes/2257_v2_material_cost.md",
+        "packages/db/test/migration-proofs/2257_v2_material_cost.proof.json",
+        "packages/db/src/v2-material-cost-repository.ts",
+        "packages/db/src/index.ts",
+        "apps/api/src/workspace/material-cost.application.ts",
+        "apps/api/src/workspace/application.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/materials/costs/route.ts",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/firm-lock/FL-DF5.checks.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "apps/web/app/(designed)/jobs/[id]/work/material-costs.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/material-costs.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/materials.tsx",
+        "tools/v2/test/refusals.mjs",
+        "tools/v2-refusals.test.mjs"
+      ]
+    }
+  }
+}
