@@ -67,8 +67,8 @@ const moneyMinimum = /\b(?:minimum|min)\s+(?:call[\s-]?out|charge|fee|price)\b/i
 // #1365 desktop review round 8 P1-3: the next sentence names the amount as one ("£100. That's just the deposit.").
 const nextNames = /^\s*(?:that|this|it|which)(?:['’]s|\s+(?:is|was|will\s+be|['’]ll\s+be))\s+(?:just\s+|only\s+)?(?:the|a|an|my|our|your|their|his|her)\s+(?:(?:insurance|policy|claim)\s+)?(minimum|min|excess|deposit)\b/iu;
 // #1365 desktop review round 8 P2-4: "£800 including the insurance excess" is a price that covers the excess, not the excess.
-// #1365 desktop review round 9 P2-5: "which includes", "inclusive of", "covers" too.
-const coversExcess = /\b(?:including|includes|included|inclusive\s+of|covers|covering|inc|incl|plus|excluding|exc|excl|with|without|on\s+top\s+of|as\s+well\s+as|after|before|less|minus)\b[^,]{0,30}\bexcess\b/iu;
+// #1365 desktop review round 9 P2-5: "which includes", "inclusive of", "covers" too; round 10 P2-4: "the excess is included".
+const coversExcess = /\b(?:including|includes|included|inclusive\s+of|covers|covering|inc|incl|plus|excluding|exc|excl|with|without|on\s+top\s+of|as\s+well\s+as|after|before|less|minus)\b[^,]{0,30}\bexcess\b|\bexcess\s+(?:is\s+|are\s+|was\s+)?(?:included|covered|inclusive|in\s+(?:there|it|that))\b/iu;
 const insurer = /\b(?:insurer|insurers|insurance|insured|claim|policy|loss\s+adjuster|tenant\s+pays|landlord\s+pays)\b/iu;
 
 // A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
