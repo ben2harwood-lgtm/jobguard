@@ -55,11 +55,19 @@ describe("XM-8 a price changed or questioned straight after it is asked, never k
 
   it("stays linear on a long run-on note full of changes", () => {
     const text = "Fit the tap £60. Oi, that's more like seventy not sixty, hmm not sure, call it eighty. ".repeat(550);
-    const proposal = parseCaptureFixture(sourceId, text);
+    // Round 2 P3-9: time a proposal whose prices are still set, so the timed pass really matches and opens them.
+    const parsed = parseCaptureFixture(sourceId, text);
+    const extracted = (start: number, end: number) => ({ kind: "extracted" as const, span: { sourceId, sourceVersion: 1 as const, start, end } });
+    const lines = [...text.matchAll(/Fit the tap (£60)/gu)].map(found => ({ ...parsed.lines[0]!,
+      description: { value: "Fit the tap", provenance: extracted(found.index!, found.index! + 11) },
+      quantity: { value: "1", provenance: { kind: "defaulted" as const, note: "test" } },
+      unitPricePence: { value: 6000, provenance: extracted(found.index! + 12, found.index! + 15) } }));
+    const proposal = { ...parsed, lines, questions: [] };
     openChangedPriceProposal(text, proposal);
     const began = performance.now();
-    openChangedPriceProposal(text, proposal);
+    const opened = openChangedPriceProposal(text, proposal);
     expect(performance.now() - began).toBeLessThan(250);
+    expect(opened.lines.filter(line => line.unitPricePence.value === null)).toHaveLength(550);
   });
 });
 
@@ -119,5 +127,56 @@ describe("XM-8 Codex round 1", () => {
     }
     expect(capture.questions.filter(item => asked.test(item.question.value) && item.question.value.includes("five hundred pounds"))).toHaveLength(1);
     expect(reader.questions.filter(item => asked.test(item.text) && item.text.includes("five hundred pounds"))).toHaveLength(1);
+  });
+});
+
+describe("XM-8 Codex round 2", () => {
+  it("P1-1: an unsure count stays open when the rate is also corrected", () => {
+    const text = "Tile the floor, 12 square metres at £40 per square metre. More like £45.";
+    const unsure = [{ start: text.indexOf("12"), end: text.indexOf("12") + 2 }];
+    for (const lines of [parseCaptureFixture(sourceId, text, { unsure }).lines, readSpokenJob(sourceId, text, { unsure }).lines]) {
+      const floor = lines.find(line => /tile the floor/iu.test(line.description.value))!;
+      expect(floor.quantity.value).toBeNull(); expect(floor.unitPricePence.value).toBeNull();
+    }
+  });
+
+  it.each([
+    ["P1-2", "Fit the door £100. Hmm more like £120. Paint the gate £60."],
+    ["P1-3", "Fit the door £100 plus VAT. More like £120. Paint the gate £60."],
+  ])("%s: %s opens both door figures", async (_, text) => {
+    const got = await prices(text);
+    expect(got.capture).toEqual([null, null, 6000]); expect(got.reader).toEqual([null, null, 6000]);
+  });
+
+  it("P1-4: a price said again is not a second charge", async () => {
+    const got = await prices("Fit the door £100. Yeah, £100. Paint the gate £60.");
+    expect(got.capture).toEqual([10000, null, 6000]); expect(got.reader).toEqual([10000, null, 6000]);
+    // "Sixty, right" read into its own row keeps one £60 too.
+    const again = await prices("Fit the tap, sixty pounds. Sixty, right. Then the shelves, forty pounds.");
+    expect(again.reader.filter(value => value === 6000)).toHaveLength(1);
+    expect(again.reader).toContain(4000);
+  });
+
+  it("P1-5: digits with pence after them read to the pence", async () => {
+    const got = await prices("Fit the tap £160. That's more like 160 pounds and 50p. Paint the gate £60.");
+    expect(got.capture).toEqual([null, 6000]); expect(got.reader).toEqual([null, 6000]);
+  });
+
+  it("P2-6: the bare-amount question about a price now opened is not asked", async () => {
+    const text = "Fit the vanity unit, six hundred. Not sure. Paint the gate £600.";
+    const capture = await extractCaptureFixture(sourceId, text, "xm8"), reader = readSpokenJob(sourceId, text);
+    expect([...capture.questions.map(item => item.question.value), ...reader.questions.map(item => item.text)].filter(value => /with no pounds/u.test(value))).toEqual([]);
+    expect(capture.lines.map(line => line.unitPricePence.value)).toContain(60000);
+  });
+
+  it("P2-7: a room price questioned straight after it is not offered", () => {
+    const reader = readSpokenJob(sourceId, "Bathroom. Tile the floor. Bathroom all in £500. Not sure about that price.");
+    expect(reader.areaPrices).toEqual([]);
+    expect(reader.questions.some(item => asked.test(item.text) && item.text.includes("£500"))).toBe(true);
+  });
+
+  it("P2-8: uncertainty about something else leaves the price", async () => {
+    const got = await prices("Hang the door £120. Not sure when the tenant can let us in. Paint the gate £60.");
+    expect(got.capture).toContain(12000); expect(got.reader).toContain(12000); expect(got.asked).toHaveLength(0);
   });
 });

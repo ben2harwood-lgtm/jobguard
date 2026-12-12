@@ -658,8 +658,9 @@ function structuredTitleTotal(sourceId: string, text: string): JobUnderstanding 
 }
 
 export function readSpokenJob(sourceId: string, text: string, options?: { unsure?: readonly UnsureSpan[] }): JobUnderstanding & { timeline: Timeline } {
-  const understanding = openChangedPriceUnderstanding(text, withBareAmounts(text, () => readSpokenNote(sourceId, text)));
-  return options?.unsure?.length ? openUnsureUnderstanding(text, understanding, options.unsure) : understanding;
+  // Round 2 P1-1: unsure figures first, against the reader's own citations; then corrections.
+  const understanding = withBareAmounts(text, () => readSpokenNote(sourceId, text));
+  return openChangedPriceUnderstanding(text, options?.unsure?.length ? openUnsureUnderstanding(text, understanding, options.unsure) : understanding);
 }
 
 function readSpokenNote(sourceId: string, text: string): JobUnderstanding & { timeline: Timeline } {
