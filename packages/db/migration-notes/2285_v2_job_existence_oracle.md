@@ -1,4 +1,4 @@
-# 2271 · Another practice firm can't tell a firm's job from a missing one (RED: firm, H1 FI-01)
+# 2285 · Another practice firm can't tell a firm's job from a missing one (RED: firm, H1 FI-01)
 
 V2 bootstrap applies this after DF-12 (2238). Like the other V2 migrations, it does nothing unless both the dedicated
 jobguard_v2_local database and the V2 firm policy exist. Ordinary databases are unchanged.
@@ -27,7 +27,7 @@ proves another firm's runtime insert of revision 1 (23505) and of revision 2 (23
 that no crew or rate id has two firms. Leaving the function alone also avoids clashing with open PRs that redefine it.
 
 Proof (seed): `H1 FI-01: another firm can't tell…` fails on v2/main (runtime runs `v2_job_hidden`, and the answers
-differ) and passes with 2271. The owner still reads its own job's receipts, and the other firm reads none. Q89 and
+differ) and passes with 2285. The owner still reads its own job's receipts, and the other firm reads none. Q89 and
 Q99 receipt cases pass unchanged.
 
 Later migrations: a `CREATE OR REPLACE` of any of these functions keeps the revoke. Only an explicit `GRANT EXECUTE

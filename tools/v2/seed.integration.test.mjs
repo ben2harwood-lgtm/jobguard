@@ -4880,7 +4880,7 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
     "SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_audit_event_hidden(uuid, text, text, jsonb, uuid)'::regprocedure")).rows[0].prosrc;
   const hidden = await hiddenRule();
   const spokenExtras = await q144Shape();
-  // H1 FI-01's 2271 takes runtime's EXECUTE off 2106's job and audit rules and moves the receipt policy to the receipt's key.
+  // H1 FI-01's 2285 takes runtime's EXECUTE off 2106's job and audit rules and moves the receipt policy to the receipt's key.
   const exposure = async () => (await admin.query(`SELECT
     (SELECT array_agg(has_function_privilege('jobguard_runtime', f::regprocedure, 'EXECUTE') ORDER BY f) FROM unnest(array[
       'app.v2_job_hidden(uuid, text)', 'app.v2_audit_hidden(uuid, text, jsonb)', 'app.v2_receipt_hidden(uuid, text, jsonb)']) f) AS runtime,
@@ -4904,9 +4904,9 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   // back out (every firm then loses its own Final Check terms events); rerun it as the bootstrap would.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2223_v2_terms_event_firm.sql", import.meta.url), "utf8"));
   assert.equal(await hiddenRule(), hidden);
-  // A rerun of 2106 alone gives runtime the job rule again; the bootstrap runs 2271 after it, so rerun that too (twice).
+  // A rerun of 2106 alone gives runtime the job rule again; the bootstrap runs 2285 after it, so rerun that too (twice).
   for (let run = 0; run < 2; run += 1) {
-    await admin.query(readFileSync(new URL("../../packages/db/migrations/2271_v2_job_existence_oracle.sql", import.meta.url), "utf8"));
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2285_v2_job_existence_oracle.sql", import.meta.url), "utf8"));
     assert.deepEqual(await exposure(), closed);
   }
   assert.doesNotMatch(before[0].q, /SELECT app\.current_firm_profile_key\(\)/u, "2135 review: the firm key is a live call per row, not cached");
@@ -14003,7 +14003,7 @@ for (const file of readdirSync(new URL("./firm-lock/", import.meta.url)).filter(
   (await import(`./firm-lock/${file}`)).register(firmLockHelpers);
 }
 
-// H1 FI-01 (#1110 desktop Codex P2, 7311764452; migration 2271): practice firms share one backing tenant, so a firm
+// H1 FI-01 (#1110 desktop Codex P2, 7311764452; migration 2285): practice firms share one backing tenant, so a firm
 // holding another firm's job id must not be able to tell it from an id that names nothing. Runtime can no longer run
 // the job rule (app.v2_job_hidden) or the audit rule behind it; the receipt policy reads the receipt itself, so its
 // check answers "hidden" alike for another firm's job and for nothing. Every other runtime helper that takes a job id
