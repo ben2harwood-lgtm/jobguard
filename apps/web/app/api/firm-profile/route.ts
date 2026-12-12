@@ -9,6 +9,7 @@ import { AuthError, identityStatus } from "@jobguard/api/identity";
 import { identityApplication } from "../../lib/identity-server";
 import { isTrustedBrowserOrigin } from "../contractor/origin";
 import { practiceFailure, syntheticPool } from "../../lib/synthetic-server";
+import { pageSessionRefusal } from "../../lib/page-session";
 const headers = { "Cache-Control": "no-store" };
 async function profileContext(pool: Pool): Promise<VerifiedTenantContext> {
  const jar = await cookies();
@@ -37,7 +38,10 @@ function failure(error: unknown) {
  if ((error as { code?: string })?.code === "UNAUTHENTICATED" || (error instanceof Error && error.message === "UNAUTHENTICATED")) return NextResponse.json({ code: "UNAUTHENTICATED" }, { status: 401, headers });
  return practiceFailure(error) ?? NextResponse.json({ code: "DATABASE_UNAVAILABLE" }, { status: 503, headers });
 }
-export async function GET() {
+// A designed page sends the session it was loaded under; after an account switch in another tab it is refused (409).
+export async function GET(request: Request) {
+ const switched = pageSessionRefusal(request, (await cookies()).get("jg_session")?.value);
+ if (switched) return switched;
  try { const pool = syntheticPool(); const context: VerifiedTenantContext = await profileContext(pool); return NextResponse.json(await new FirmProfileRepository(pool).read(context), { headers }); }
  catch (error) { return failure(error); }
 }

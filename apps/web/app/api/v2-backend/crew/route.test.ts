@@ -5,6 +5,7 @@ import { CrewContactError, PracticeAccessError } from "@jobguard/db";
 const { cookie, session, pair, workspace, list, record } = vi.hoisted(() => ({
   cookie: vi.fn(), session: vi.fn(), pair: vi.fn(), workspace: vi.fn(), list: vi.fn(), record: vi.fn(),
 }));
+vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: cookie }) }));
 vi.mock("../../../lib/synthetic-server", async () => {
   return { hasSyntheticSession: session, syntheticPool: () => ({}),
@@ -14,6 +15,7 @@ vi.mock("../../../lib/synthetic-server", async () => {
 vi.mock("../../../lib/linked-practice-entry", () => ({ enforcePracticePair: pair }));
 vi.mock("../../../lib/workspace-server", () => ({ workspaceApplication: workspace }));
 import { GET, POST } from "./route";
+import { pageSessionBinding } from "../../../lib/page-session";
 
 const sessionId = "11111111-1111-4111-8111-111111111111";
 const allowed = "https://v2.jobguard.invalid";
@@ -41,30 +43,40 @@ describe("V2-C3C-UI crew route", () => {
   it("is not found outside V2, and reads or writes nothing", async () => {
     for (const value of ["", "0", "true"]) {
       vi.stubEnv("JOBGUARD_LOCAL_V2", value);
-      expect((await GET()).status).toBe(404);
+      expect((await GET(new Request("http://localhost/"))).status).toBe(404);
       expect((await POST(post(command))).status).toBe(404);
     }
     expect(workspace).not.toHaveBeenCalled();
   });
 
   it("lists and records through CrewContactApplication unchanged, after the browser pairing check", async () => {
-    const read = await GET();
+    const read = await GET(new Request("http://localhost/"));
     expect(read.status).toBe(200);
     expect(read.headers.get("cache-control")).toBe("no-store");
-    expect(await read.json()).toEqual({ crew: [] });
+    expect(await read.json()).toEqual({ crew: [], canEdit: false });
     expect(list).toHaveBeenCalledWith({ version: "crew-contact-query.v1" });
     const saved = await POST(post(command));
     expect(saved.status).toBe(201);
     expect(record).toHaveBeenCalledWith(command);
-    expect(pair).toHaveBeenCalledTimes(2);
+    expect(pair).toHaveBeenCalledTimes(3);
     expect(pair).toHaveBeenCalledWith(expect.anything(), sessionId);
+  });
+
+  // #1370 desktop Codex P2 (7640748609): a designed page's read is bound to the session it was loaded under.
+  it("refuses a read bound to another session before reading anything, and serves the page's own", async () => {
+    const bound = (value: string) => new Request("http://localhost/api/v2-backend/crew", { headers: { "x-jobguard-page-session": value } });
+    const refused = await GET(bound(pageSessionBinding("another-session")));
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ code: "SESSION_CHANGED" });
+    expect(list).not.toHaveBeenCalled();
+    expect((await GET(bound(pageSessionBinding(sessionId)))).status).toBe(200);
   });
 
   it("refuses a linked session without its exact pairing before any read or write", async () => {
     for (const [error, status, code] of [[new PracticeAccessError("UNAUTHENTICATED"), 401, "UNAUTHENTICATED"],
       [new AuthError("UNAUTHENTICATED"), 401, "UNAUTHENTICATED"], [new AuthError("TENANT_FORBIDDEN"), 403, "FORBIDDEN"]] as const) {
       pair.mockRejectedValue(error);
-      for (const response of [await GET(), await POST(post(command))]) {
+      for (const response of [await GET(new Request("http://localhost/")), await POST(post(command))]) {
         expect(response.status).toBe(status);
         expect((await response.json()).code).toBe(code);
       }
@@ -74,7 +86,7 @@ describe("V2-C3C-UI crew route", () => {
 
   it("refuses no session, a foreign or missing origin, and a bad body, with nothing recorded", async () => {
     session.mockReturnValueOnce(false).mockReturnValueOnce(false);
-    expect((await GET()).status).toBe(401);
+    expect((await GET(new Request("http://localhost/"))).status).toBe(401);
     expect((await POST(post(command))).status).toBe(401);
     for (const headers of [{ origin: "https://other.invalid" }, {} as Record<string, string>]) {
       const response = await POST(post(command, headers));
