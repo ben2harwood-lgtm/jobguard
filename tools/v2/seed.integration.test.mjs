@@ -2842,6 +2842,61 @@ test("H1 MT-02: received packs come off the materials enquiry, and a receipt mak
   void owner;
 });
 
+// #1406 desktop Codex (7642155730) P1: a builder's pack count corrected after a delivery is set against the sum the
+// enquiry shows (the shortage), so it fits, and reconfirming it doesn't raise a clash.
+test("H1 MT-02 review: a pack count corrected after a delivery fits the shortage, and reconfirming it clears", async () => {
+  const { stock, lineKey, forecast, line, tilingId, generate } = await stockSetup();
+  assert.equal(enquiryLine(await generate(), lineKey).neededPacks, "5");
+  const add = await forecast();
+  await stock.execute(jobId, add);
+  await stock.execute(jobId, { version: add.version, action: "record_receipt", commandId: randomUUID(), deliveryId: add.deliveryId,
+    expectedVersion: 1, packsReceived: "3" });
+  await line(tilingId, lineKey, { packsOverride: "3" });
+  const corrected = pick(enquiryLine(await generate(), lineKey), ["calculatedPacks", "neededPacks", "builderPacks", "packsClash"]);
+  assert.deepEqual(corrected, { calculatedPacks: "2", neededPacks: "3", builderPacks: "3", packsClash: false });
+  await line(tilingId, lineKey, { packsOverride: "3" });
+  assert.deepEqual(pick(enquiryLine(await generate(), lineKey), ["neededPacks", "packsClash"]), { neededPacks: "3", packsClash: false });
+});
+
+// #1406 desktop Codex P2: a pack size change voids the set-aside packs for E3, and for the enquiry too, so the two agree
+// after a receipt against the new pack.
+test("H1 MT-02 review: a replaced pack size voids the set-aside in the enquiry, which then asks for E3's shortage", async () => {
+  const { stock, lineKey, forecast, line, tilingId, generate } = await stockSetup();
+  const position = async () => (await stock.read(jobId, stockQuery)).lines.find(item => item.lineKey === lineKey);
+  await line(tilingId, lineKey, { setAsidePacks: "2" });
+  await line(tilingId, lineKey, { packSize: { quantity: "2", unit: "m²" } });
+  const add = await forecast();
+  await stock.execute(jobId, add);
+  await stock.execute(jobId, { version: add.version, action: "record_receipt", commandId: randomUUID(), deliveryId: add.deliveryId,
+    expectedVersion: 1, packsReceived: "1" });
+  assert.deepEqual(pick(await position(), ["setAsidePacks", "receivedPacks", "requiredPacks", "shortPacks"]),
+    { setAsidePacks: "0", receivedPacks: "1", requiredPacks: "3", shortPacks: "2" });
+  const row = enquiryLine(await generate(), lineKey);
+  assert.deepEqual(pick(row, ["grossPacks", "setAsidePacksUsed", "receivedPacksUsed", "neededPacks"]),
+    { grossPacks: "3", setAsidePacksUsed: "0", receivedPacksUsed: "1", neededPacks: (await position()).shortPacks });
+});
+
+// #1406 desktop Codex P3: once set-aside and delivered packs cover a line, the enquiry asks the merchant for nothing
+// and the builder for no supplier or date for it; the line keeps its live state.
+test("H1 MT-02 review: a fully or over-delivered line leaves the enquiry and asks no supplier or date", async () => {
+  const { stock, lineKey, forecast, line, tilingId, generate, materials } = await stockSetup();
+  const receive = async packs => {
+    const add = await forecast();
+    await stock.execute(jobId, add);
+    await stock.execute(jobId, { version: add.version, action: "record_receipt", commandId: randomUUID(), deliveryId: add.deliveryId,
+      expectedVersion: 1, packsReceived: packs });
+  };
+  await receive("5");
+  await line(tilingId, lineKey, { supplier: null });
+  for (const view of [await generate(), await (async () => { await receive("2"); return generate(); })()]) {
+    assert.equal(enquiryLine(view, lineKey), undefined, "no merchant line");
+    assert.equal(view.enquiry.questions.some(item => item.lineKey === lineKey), false, "no supplier or date question");
+    const live = (await materials.read(jobId, materialsQuery)).lines.find(item => item.lineKey === lineKey);
+    assert.equal(live.calculation.neededPacks, "0");
+  }
+  assert.equal((await stock.read(jobId, stockQuery)).lines.find(item => item.lineKey === lineKey).receivedPacks, "7");
+});
+
 test("V2-E3 refuses stale, changed replay, over-receipt and invalid transitions; races have one winner", async () => {
   const { stock, owner, forecast } = await stockSetup();
   const add = await forecast();
