@@ -180,3 +180,52 @@ describe("XM-8 Codex round 2", () => {
     expect(got.capture).toContain(12000); expect(got.reader).toContain(12000); expect(got.asked).toHaveLength(0);
   });
 });
+
+describe("XM-8 Codex round 3", () => {
+  it("P1-1: a correction after an unsure figure is opened too, never kept as more work", () => {
+    const text = "Fit the door £100. More like £120. Paint the gate £60.";
+    const unsure = [{ start: text.indexOf("£100"), end: text.indexOf("£100") + 4 }];
+    for (const lines of [parseCaptureFixture(sourceId, text, { unsure }).lines, readSpokenJob(sourceId, text, { unsure }).lines])
+      expect(lines.map(line => line.unitPricePence.value)).toEqual([null, null, 6000]);
+  });
+  it.each(["Erm more like £120", "Um, more like £120", "Er more like £120"])("P1-2: %s is the change, not more work", async said => {
+    const got = await prices(`Fit the door £100. ${said}. Paint the gate £60.`);
+    expect(got.capture).toEqual([null, null, 6000]); expect(got.reader).toEqual([null, null, 6000]);
+  });
+  it("P1-3: a price confirmed with \"Yes, £100\" is not counted twice", async () => {
+    const got = await prices("Fit the door £100. Yes, £100. Paint the gate £60.");
+    const sum = (values: (number | null)[]) => values.reduce<number>((all, value) => all + (value ?? 0), 0);
+    expect(sum(got.capture)).toBe(16000); expect(sum(got.reader)).toBe(16000);
+  });
+  it("P1-4: a single-digit correction with its money word is read; a count is not", async () => {
+    const got = await prices("Fit the latch £10. More like eight pounds. Paint the gate £60.");
+    expect(got.capture).toEqual([null, null, 6000]); expect(got.reader).toEqual([null, null, 6000]);
+  });
+  it("P1-5: opening one row never drops another row's bare-amount question", async () => {
+    const text = "Bathroom. Fit the vanity unit, six hundred. Ensuite. Fit the vanity unit £600. Not sure.";
+    const capture = await extractCaptureFixture(sourceId, text, "xm8"), reader = readSpokenJob(sourceId, text);
+    expect(capture.questions.some(item => /^You said “six hundred” with no pounds/u.test(item.question.value))).toBe(true);
+    expect(reader.questions.some(item => /^You said “six hundred” with no pounds/u.test(item.text))).toBe(true);
+  });
+  it("P1-6: a room or whole-job price questioned after its total words is not offered", () => {
+    expect(readSpokenJob(sourceId, "In bedroom two paint the walls. Bedroom two £500 all in. Not sure about that price.").areaPrices).toEqual([]);
+    expect(readSpokenJob(sourceId, "900 pounds for the whole job. Not sure about that price.").wholeJobPrice).toBeNull();
+  });
+  it("P2-7: a \";\" after the correction in a spoken note doesn't turn the check off", async () => {
+    const got = await prices("Fit the door £100. More like £120; Paint the gate £60.");
+    expect(got.capture).toEqual([null, null, 6000]); expect(got.reader).toEqual([null, null, 6000]);
+  });
+  it("P2-8: not being sure when something is delivered keeps the price", async () => {
+    const got = await prices("Hang the door £120. Not sure when it will be delivered.");
+    expect(got.capture[0]).toBe(12000); expect(got.reader[0]).toBe(12000);
+    expect((await prices("Fit the door £100. Not sure if it's right.")).capture[0]).toBeNull();
+  });
+  it("P2-9: the VAT check about an opened price no longer says it is kept", async () => {
+    const text = "Fit the door £100 plus VAT. More like £120.";
+    const capture = await extractCaptureFixture(sourceId, text, "xm8"), reader = readSpokenJob(sourceId, text);
+    const vat = [...capture.questions.map(item => item.question.value), ...reader.questions.map(item => item.text)].filter(value => value.startsWith("Confirm VAT"));
+    expect(vat.length).toBeGreaterThan(0);
+    for (const value of vat) expect(value).toMatch(/That price is left open for you to set; VAT is not added or taken off\.$/u);
+    expect(capture.lines.map(line => line.unitPricePence.value)).toEqual([null, null]);
+  });
+});
