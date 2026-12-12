@@ -17,7 +17,8 @@ const reason: Record<Kind, string> = {
 // Before the amount, in its own clause: "my minimum charge is", "minimum call-out is", "minimum's", "the excess, that's",
 // "insurer pays everything above the first", "a deposit of", "deposit is".
 // Desktop review P1-4: compound labels ("minimum call-out charge is") and a colon ("minimum charge: £60") too.
-const minimumBefore = /\b(?:minimum|min(?=['’]s|\s*:|\s+(?:is|was|of|charge|call[\s-]?out|fee)\b))(?:\s+(?:call[\s-]?out|charge|fee|price|job)){0,2}(?:['’]s|\s*[:\u2013\u2014-]|\s+(?:is|was|of|would\s+be|will\s+be|being))?(?:\s+(?:just|only|about|around))?\s*$/iu;
+// #1365 desktop review round 6 P1-1: a room said between ("my minimum charge for the bathroom is £100") too.
+const minimumBefore = /\b(?:minimum|min(?=['’]s|\s*:|\s+(?:is|was|of|charge|call[\s-]?out|fee)\b))(?:\s+(?:call[\s-]?out|charge|fee|price|job)){0,2}(?:\s+(?:for|on|in)\s+(?:the|this|that|your|their|his|her|a)\s+[\p{L}-]+(?:\s+[\p{L}-]+)?)?(?:['’]s|\s*[:\u2013\u2014-]|\s+(?:is|was|of|would\s+be|will\s+be|being))?(?:\s+(?:just|only|about|around))?\s*$/iu;
 // "their excess is", "your excess's", "the excess, that's", "excess which is" hold on their own; a plain "the excess" is also
 // plain English ("Trim the excess £45"), so it needs insurance words in the sentence.
 // #1365 desktop review round 4 P1-2: a qualified label anywhere before the amount ("with an insurance excess of £250").
@@ -34,7 +35,8 @@ const material = String.raw`(?!\s+(?!(?:is|was|applies|apply|payable|due|owed|ow
 // #1365 desktop review round 4 P1-3: "£60 is my minimum charge" links the amount to the minimum too.
 const minimumAfter = /^\s*(?:pounds?|quid|squid)?\s*(?:(?:is|was|['’]s)\s+(?:just\s+|only\s+)?(?:my|our|the|your|their)\s+)?(?:minimum|min)\b/iu;
 // #1365 desktop review round 3 P1-3: a qualified label after the amount ("£250 insurance excess") too.
-const excessAfter = new RegExp(String.raw`^\s*(?:pounds?|quid)?\s*(?:(?:insurance|policy|claim)\s+)?(?:excess\b|(?:for|towards?|on)\s+the\s+(?:(?:insurance|policy)\s+)?excess\b)${material}`, "iu");
+// #1365 desktop review round 6 P1-3: "£250 is the insurance excess" too.
+const excessAfter = new RegExp(String.raw`^\s*(?:pounds?|quid)?\s*(?:(?:is|was|['’]s)\s+(?:just\s+|only\s+)?(?:the|their|your|my|our|an?)\s+)?(?:(?:insurance|policy|claim)\s+)?(?:excess\b|(?:for|towards?|on)\s+the\s+(?:(?:insurance|policy)\s+)?excess\b)${material}`, "iu");
 const depositAfter = /^\s*(?:pounds?|quid)?\s*(?:deposit\b|up[\s-]?front\b|in\s+advance\b)/iu;
 // A price followed in its own sentence by taking an excess off it: "£230, take off the first hundred for the excess".
 // Only straight after the price: "£18,500, and the insurer's paying all of that less a £500 excess" keeps the price.
@@ -47,7 +49,7 @@ const excessDeductedAfter = new RegExp(String.raw`^\s*(?:pounds?|quid)?\s*,?\s*(
 // "changing the tap washer will just be the minimum". Then the minimum is not held.
 // #1365 desktop review round 3 P1-1: the work must be what is said to be the minimum; "That is just the minimum", "that'll
 // only be the minimum" or "it's the minimum" restate the minimum and never settle the price.
-const minimumIsPrice = /\b([\p{L}]+)(?:\s+(?:will|is)|['’](?:ll|s))\s+(?:just\s+|only\s+)?(?:be\s+)?(?:the|my|our)\s+minimum\b(?!\s+(?:charge|call[\s-]?out|fee)\s+(?:is|of))|(?<!\b(?:won['’]?t|not|don['’]?t|never|wouldn['’]?t|can['’]?t|shan['’]?t)\s+(?:be\s+)?)\b(?:bill|charge|invoice)\s+(?:you\s+|them\s+|her\s+|him\s+)?(?:just\s+)?(?:the|my|our)\s+minimum\b/giu;
+const minimumIsPrice = /\b([\p{L}]+)(?:\s+(?:will|is)|['’](?:ll|s))\s+(?:just\s+|only\s+)?(?:be\s+)?(?:the|my|our)\s+minimum\b(?!\s+(?:charge|call[\s-]?out|fee)\s+(?:is|of))|(?<!\b(?:won['’]?t|not|don['’]?t|never|wouldn['’]?t|can['’]?t|shan['’]?t|not\s+going\s+to|no\s+need\s+to|shouldn['’]?t)\s+(?:be\s+)?)\b(?:bill|charge|invoice)\s+(?:you\s+|them\s+|her\s+|him\s+)?(?:just\s+)?(?:the|my|our)\s+minimum\b/giu;
 // #1365 desktop review round 4 P1-1: "That amount is just the minimum" restates it too.
 const restated = /^(?:that|this|it|which|what|there|thats|its|whats|minimum|charge|fee|call[\s-]?out|price|amount|figure|sum|total|cost|rate|one|pounds?|quid|squid|grand|pence|p)$/iu;
 const saysMinimumIsPrice = (said: string) => [...said.matchAll(minimumIsPrice)].some(match => !match[1] || !restated.test(match[1]));
