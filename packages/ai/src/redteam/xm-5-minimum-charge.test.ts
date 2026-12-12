@@ -166,6 +166,8 @@ describe("XM-5 a minimum charge, excess or deposit is never the work's price", (
     // Round 9 P2-5: "which includes".
     "Paint the bathroom walls. Bathroom all in £800 which includes the insurance excess. Bathroom all in £600.",
     "Paint the bathroom walls. Bathroom all in £800 and the insurance excess is included. Bathroom all in £600.",
+    // Round 11 P2-5: an excess said beside a price ("and the insurance excess is separate") is not that price.
+    "Paint the bathroom walls. Bathroom all in £800 and the insurance excess is separate. Bathroom all in £600.",
     // Round 7 P1-1: "will be", both orders.
     "Paint the bathroom walls. Insurance excess will be £250 in total for the bathroom. My minimum charge is £100 all in for the bathroom.",
     "Paint the bathroom walls. My minimum charge is £100 all in for the bathroom. Insurance excess will be £250 in total for the bathroom.",

@@ -69,6 +69,11 @@ const nextNames = /^\s*(?:that|this|it|which)(?:['’]s|\s+(?:is|was|will\s+be|[
 // #1365 desktop review round 8 P2-4: "£800 including the insurance excess" is a price that covers the excess, not the excess.
 // #1365 desktop review round 9 P2-5: "which includes", "inclusive of", "covers" too; round 10 P2-4: "the excess is included".
 const coversExcess = /\b(?:including|includes|included|inclusive\s+of|covers|covering|inc|incl|plus|excluding|exc|excl|with|without|on\s+top\s+of|as\s+well\s+as|after|before|less|minus)\b[^,]{0,30}\bexcess\b|\bexcess\s+(?:is\s+|are\s+|was\s+)?(?:included|covered|inclusive|in\s+(?:there|it|that))\b/iu;
+const excessNear = (before: string, after: string) => {
+  const ahead = /\bexcess\b/iu.exec(after), behind = [...before.matchAll(/\bexcess\b/giu)].at(-1);
+  const between = (gap: string) => gap.length <= 30 && !/\b(?:and|but|while|whereas|plus)\b/iu.test(gap);
+  return !!ahead && between(after.slice(0, ahead.index)) || !!behind && between(before.slice(behind.index + behind[0].length));
+};
 const insurer = /\b(?:insurer|insurers|insurance|insured|claim|policy|loss\s+adjuster|tenant\s+pays|landlord\s+pays)\b/iu;
 
 // A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
@@ -115,7 +120,9 @@ export function minimumChargeHolds(text: string, readAmounts: (value: string) =>
       const window = text.slice(sentenceStart, Math.min((stops[stop + 1] ?? text.length) + 1, sentenceEnd + 300));
       kind = (saysMinimumIsPrice(window) || priceSaid.test(sentence)) && !notAffirmed.test(window) ? undefined : "minimum";
     }
-    else if (excessWord.test(ownClause) && !coversExcess.test(text.slice(end, sentenceEnd).split(",")[0]!) && (insurer.test(sentence) || ownedExcess.test(ownClause))) kind = "excess";
+    // #1365 desktop review round 11 P2-5: the excess must sit next to the amount (30 characters, no "and"/"but" between):
+    // "£800 and the insurance excess is separate" is a price beside an excess.
+    else if (excessNear(clause, text.slice(end, sentenceEnd).split(",")[0]!) && !coversExcess.test(text.slice(end, sentenceEnd).split(",")[0]!) && (insurer.test(sentence) || ownedExcess.test(ownClause))) kind = "excess";
     else if (excessBefore.test(twoClauses) || excessAfter.test(after) || bareExcess.test(clause)
       || (plainExcessBefore.test(twoClauses) && insurer.test(sentence))
       || (firstBefore.test(clause) && insurer.test(sentence))
