@@ -37,7 +37,7 @@ export const accountsExportLimit = (kind: AccountsExportKind, format: AccountsEx
 
 export class AccountsExportError extends Error {
   constructor(readonly code: "ACCOUNTS_EXPORT_INVALID" | "ACCOUNTS_EXPORT_TOO_MANY_ROWS" | "ACCOUNTS_EXPORT_BUILDER_REQUIRED" |
-    "ACCOUNTS_EXPORT_CREDIT_NOT_SPLIT", readonly limit?: number) {
+    "ACCOUNTS_EXPORT_CREDIT_NOT_SPLIT" | "ACCOUNTS_EXPORT_TOO_MANY_CREDITS", readonly limit?: number) {
     super(code);
   }
 }
@@ -50,8 +50,13 @@ export type PaymentRow = { kind: "payment" | "payment_reversal"; date: string; a
 export type BillRow = { kind: "bill" | "supplier_credit"; date: string; supplier: string; number: string | null; job: string;
   netPence: string };
 export type AccountsRow = InvoiceRow | PaymentRow | BillRow;
-/** A record the file can't carry, named on the screen so it is entered by hand rather than lost. */
-export type LeftOut = { kind: "credit_note" | "supplier_credit"; number: string | null; date: string; netPence: string };
+/** A record the file can't carry, named on the screen so it is entered by hand rather than lost. A credit note carries its
+ * stored VAT and total (H1 EX-01); a supplier credit is net only, as every supplier bill in these files is. */
+export type LeftOut = { kind: "credit_note" | "supplier_credit"; number: string | null; date: string; netPence: string;
+  taxPence: string | null; totalPence: string | null };
+/** H1 EX-01: the most credits a QuickBooks file may leave out. The list travels in one response header, and a builder types
+ * each one by hand, so more is refused (choose a shorter range, or Xero), never cut short. */
+export const ACCOUNTS_EXPORT_LEFT_OUT_LIMIT = 20;
 
 /** Pence as pounds with two places, from the stored whole number. Never text a person typed, so never a formula. */
 function pounds(pence: string | bigint, negate = false) {
@@ -135,8 +140,10 @@ export function splitForFormat(format: AccountsExportFormat, rows: readonly Acco
   if (format === "xero") return { rows: [...rows], leftOut: [] as LeftOut[] };
   const kept: AccountsRow[] = [], leftOut: LeftOut[] = [];
   for (const row of rows) {
-    if (row.kind === "credit_note") leftOut.push({ kind: row.kind, number: row.number, date: row.date, netPence: row.netPence });
-    else if (row.kind === "supplier_credit") leftOut.push({ kind: row.kind, number: row.number, date: row.date, netPence: `-${row.netPence}` });
+    if (row.kind === "credit_note") leftOut.push({ kind: row.kind, number: row.number, date: row.date, netPence: row.netPence,
+      taxPence: row.taxPence, totalPence: String(BigInt(row.netPence) + BigInt(row.taxPence)) });
+    else if (row.kind === "supplier_credit") leftOut.push({ kind: row.kind, number: row.number, date: row.date, netPence: `-${row.netPence}`,
+      taxPence: null, totalPence: null });
     else kept.push(row);
   }
   return { rows: kept, leftOut };
@@ -234,10 +241,16 @@ export class AccountsExportRepository {
   async export(context: VerifiedTenantContext, sessionId: string, input: unknown) {
     const all = await this.rows(context, sessionId, input);
     const query = accountsExportQueryV1.parse(input);
-    const { rows, leftOut } = splitForFormat(query.format, all);
     // A file cut short would read as the whole period in the accounts, so too many rows is refused, never trimmed.
     const limit = accountsExportLimit(query.kind, query.format);
+    // H1 EX-01: the read stops one past the largest limit, so check that before QuickBooks' credits are taken out;
+    // otherwise a period full of credits could hide the invoices or bills after the read stopped.
+    if (all.length > accountsExportLimit("payments", "xero")) throw new AccountsExportError("ACCOUNTS_EXPORT_TOO_MANY_ROWS", limit);
+    const { rows, leftOut } = splitForFormat(query.format, all);
     if (rows.length > limit) throw new AccountsExportError("ACCOUNTS_EXPORT_TOO_MANY_ROWS", limit);
+    if (leftOut.length > ACCOUNTS_EXPORT_LEFT_OUT_LIMIT) {
+      throw new AccountsExportError("ACCOUNTS_EXPORT_TOO_MANY_CREDITS", ACCOUNTS_EXPORT_LEFT_OUT_LIMIT);
+    }
     return { fileName: accountsFileName(query), csv: accountsCsv(query.kind, query.format, rows), rowCount: rows.length, leftOut };
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountsCsv, accountsExportLimit, accountsExportQueryV1, accountsFileName, splitForFormat, type BillRow, type InvoiceRow,
+import { AccountsExportRepository, accountsCsv, accountsExportLimit, accountsExportQueryV1, accountsFileName, splitForFormat, type AccountsRow, type BillRow, type InvoiceRow,
   type PaymentRow } from "./v2-accounts-export.js";
 
 const query = { version: "accounts-export-query.v1", kind: "invoices", format: "xero", from: "2026-11-01", to: "2026-11-30" } as const;
@@ -77,13 +77,33 @@ describe("V2-DF-11 what each tool's file can carry", () => {
   });
   it("QuickBooks gets the invoices and bills only, and every credit is named as left out, never dropped silently", () => {
     expect(splitForFormat("quickbooks", [invoice, credit])).toEqual({ rows: [invoice],
-      leftOut: [{ kind: "credit_note", number: "CN-0002", date: "2026-11-03", netPence: "-25000" }] });
+      leftOut: [{ kind: "credit_note", number: "CN-0002", date: "2026-11-03", netPence: "-25000", taxPence: "-5000", totalPence: "-30000" }] });
     expect(splitForFormat("quickbooks", [bill, supplierCredit])).toEqual({ rows: [bill],
-      leftOut: [{ kind: "supplier_credit", number: "SC-1", date: "2026-11-04", netPence: "-500" }] });
+      leftOut: [{ kind: "supplier_credit", number: "SC-1", date: "2026-11-04", netPence: "-500", taxPence: null, totalPence: null }] });
     expect(splitForFormat("quickbooks", [payment])).toEqual({ rows: [payment], leftOut: [] });
   });
   it("caps a file at what the tool imports whole: Xero 500 lines, QuickBooks 100 documents", () => {
     expect([accountsExportLimit("invoices", "xero"), accountsExportLimit("bills", "xero"), accountsExportLimit("invoices", "quickbooks"),
       accountsExportLimit("bills", "quickbooks"), accountsExportLimit("payments", "quickbooks")]).toEqual([500, 500, 100, 100, 5000]);
+  });
+  // H1 EX-01: export() checks the read's own cap before QuickBooks' credits come out, and refuses a credit list too long
+  // to carry in the header or enter by hand.
+  class Rows extends AccountsExportRepository {
+    constructor(private readonly all: AccountsRow[]) { super(null as never); }
+    override async rows() { return this.all; }
+  }
+  const query = (format: "xero" | "quickbooks") => ({ version: "accounts-export-query.v1", kind: "invoices", format, from: "2026-11-01", to: "2026-11-30" });
+  const run = (all: AccountsRow[], format: "xero" | "quickbooks") => new Rows(all).export(null as never, "session", query(format));
+  const credits = (n: number) => Array.from({ length: n }, (_, i) => ({ ...credit, number: `CN-${i}` }));
+  it("refuses a QuickBooks file when the read stopped at its cap, even if the credits taken out would leave room", async () => {
+    await expect(run([...credits(5000), invoice], "quickbooks")).rejects.toMatchObject({ code: "ACCOUNTS_EXPORT_TOO_MANY_ROWS", limit: 100 });
+  });
+  it("names up to 20 left-out credits and refuses more, never cutting the list short", async () => {
+    expect((await run([invoice, ...credits(20)], "quickbooks")).leftOut).toHaveLength(20);
+    await expect(run([invoice, ...credits(21)], "quickbooks")).rejects.toMatchObject({ code: "ACCOUNTS_EXPORT_TOO_MANY_CREDITS", limit: 20 });
+    expect((await run([invoice, ...credits(21)], "xero")).rowCount).toBe(22);
+  });
+  it("still refuses more than 100 QuickBooks invoices after the credits come out", async () => {
+    await expect(run([...Array.from({ length: 101 }, () => invoice), credit], "quickbooks")).rejects.toMatchObject({ code: "ACCOUNTS_EXPORT_TOO_MANY_ROWS", limit: 100 });
   });
 });

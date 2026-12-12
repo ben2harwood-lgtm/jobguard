@@ -13219,7 +13219,7 @@ test("V2-DF-11 accounts export: each builder downloads only their own firm's mon
   assert.ok(theirs.text.includes(`"${b.number}"`) && !theirs.text.includes(a.number), "and the other way round");
   // QuickBooks can't import credits from a file: its file leaves the credit out and names it, for entering by hand.
   assert.ok(!theirs.text.includes(b.creditNumber));
-  assert.deepEqual(theirs.leftOut, [{ kind: "credit_note", number: b.creditNumber, date: "2026-11-21", netPence: "-25000" }]);
+  assert.deepEqual(theirs.leftOut, [{ kind: "credit_note", number: b.creditNumber, date: "2026-11-21", netPence: "-25000", taxPence: "-5000", totalPence: "-30000" }]);
   assert.deepEqual(invoices.leftOut, []);
 
   const payments = await download(firmA.cookies, "payments", "xero", "2026-11-01", a.reversalDay > "2026-11-30" ? a.reversalDay : "2026-11-30");
