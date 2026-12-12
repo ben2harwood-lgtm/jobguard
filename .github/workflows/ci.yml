@@ -225,8 +225,8 @@ jobs:
     # ubuntu-24.04, like web: Playwright has no Chromium build for newer hosted images yet.
     runs-on: ubuntu-24.04
     # The suite is ~280 tests (45-60 min on a normal runner); 120 leaves room for a slow runner (11 Dec: 1.8x, cut off at 90).
-    # The Q104B journey adds about 20 minutes, so a push to v2/main or a full-ci PR, which run it, get 150.
-    timeout-minutes: ${{ (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && 150 || 120 }}
+    # The Q104B journey adds about 30 minutes with its own fresh stack, so a push to v2/main or a full-ci PR, which run it, get 165.
+    timeout-minutes: ${{ (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && 165 || 120 }}
     # Job-level, so the seed step's script stays free of expressions (tools/ci-workflow.test.mjs).
     env:
       RUN_JOURNEY: ${{ github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
@@ -280,7 +280,27 @@ jobs:
           fi
           # Q104B: the quote-to-paid journey through the screens, at 360 and 1280 px (about 10 minutes per width).
           # Only on pushes to v2/main and on pull requests carrying the full-ci label, so every other PR keeps its time.
+          # It gets its own fresh stack: after the seed suite's long run, next dev no longer serves the job page's reads
+          # in time (12 Dec: two CI runs stalled after "Save customer and site"; it passes on a fresh stack).
           if [ "$status" -eq 0 ] && [ "$RUN_JOURNEY" = "true" ]; then
+            stop; trap - EXIT; sleep 10
+            rm -rf .jobguard
+            log="$RUNNER_TEMP/v2-launcher-journey.log"
+            "${clean[@]}" setsid node tools/v2/start.mjs >"$log" 2>&1 &
+            launcher=$!
+            trap stop EXIT
+            deadline=$((SECONDS + 1200))
+            until grep -q '^JobGuard V2 API: ' "$log"; do
+              if ! kill -0 "$launcher" 2>/dev/null; then
+                cat "$log"; echo "The V2 launcher for the journey refused to start or exited early." >&2; exit 1
+              fi
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                cat "$log"; echo "The V2 launcher for the journey did not become ready in 20 minutes." >&2; exit 1
+              fi
+              sleep 5
+            done
+            # next dev compiles the sign-in page on first use; open it once so the journey's sign-in meets a built page.
+            curl -s -o /dev/null --max-time 600 http://127.0.0.1:3400/sign-in || true
             "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/quote-to-paid.browser.test.mjs || status=$?
           fi
           if [ "$status" -ne 0 ]; then tail -n 200 "$log"; fi
