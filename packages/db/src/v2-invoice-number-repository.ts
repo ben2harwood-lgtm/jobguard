@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { appendAuditBatch } from "./audit.js";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
@@ -34,24 +34,27 @@ const typed = (error: unknown): never => {
 };
 const digest = (sessionId: string) => createHash("sha256").update(sessionId).digest("hex");
 
+type Queryable = { query: PoolClient["query"] };
+async function readOn(client: Queryable, sessionId: string): Promise<InvoiceNumberRun | null> {
+  const editor = await client.query<{ id: string | null }>("SELECT app.v2_work_plan_editor($1) AS id", [digest(sessionId)])
+    .then(result => result.rows[0]?.id ?? null, (error: { code?: string }) => {
+      if (error.code === "28000" || error.code === "42501") return null;
+      throw error;
+    });
+  if (!editor) throw new InvoiceNumberRunError("INVOICE_NUMBER_EDITOR_REQUIRED");
+  const { rows: [run] } = await client.query<{ prefix: string; nextNumber: string; highestIssued: string; revision: number }>(`
+    SELECT prefix, next_number AS "nextNumber", highest_issued AS "highestIssued", revision
+    FROM app.v2_invoice_number_run WHERE firm_key = app.current_firm_profile_key()`);
+  return run ? { prefix: run.prefix, nextNumber: Number(run.nextNumber), highestIssued: Number(run.highestIssued),
+    revision: run.revision } : null;
+}
+
 export class InvoiceNumberRunRepository {
   constructor(private readonly pool: Pool) {}
 
   /** The firm's run, or null before the owner sets one. Owner only. */
   async read(context: VerifiedTenantContext, sessionId: string): Promise<InvoiceNumberRun | null> {
-    return withTenant(this.pool, context, async ({ $client: client }) => {
-      const editor = await client.query<{ id: string | null }>("SELECT app.v2_work_plan_editor($1) AS id", [digest(sessionId)])
-        .then(result => result.rows[0]?.id ?? null, (error: { code?: string }) => {
-          if (error.code === "28000" || error.code === "42501") return null;
-          throw error;
-        });
-      if (!editor) throw new InvoiceNumberRunError("INVOICE_NUMBER_EDITOR_REQUIRED");
-      const { rows: [run] } = await client.query<{ prefix: string; nextNumber: string; highestIssued: string; revision: number }>(`
-        SELECT prefix, next_number AS "nextNumber", highest_issued AS "highestIssued", revision
-        FROM app.v2_invoice_number_run WHERE firm_key = app.current_firm_profile_key()`);
-      return run ? { prefix: run.prefix, nextNumber: Number(run.nextNumber), highestIssued: Number(run.highestIssued),
-        revision: run.revision } : null;
-    });
+    return withTenant(this.pool, context, async ({ $client: client }) => readOn(client, sessionId));
   }
 
   /**
@@ -71,7 +74,8 @@ export class InvoiceNumberRunRepository {
         const saved = prior.payload.references;
         if (saved.prefix !== command.prefix || saved.nextNumber !== String(command.nextNumber)
           || saved.revision !== String(command.expectedRevision + 1)) throw new InvoiceNumberRunError("INVOICE_NUMBER_RUN_VERSION_CONFLICT");
-        const current = await this.read(context, sessionId);
+        // Read on this transaction's own client: a second connection here stalls a one-connection pool (Codex P2-9).
+        const current = await readOn(client, sessionId);
         if (!current || current.revision !== command.expectedRevision + 1) throw new InvoiceNumberRunError("INVOICE_NUMBER_RUN_VERSION_CONFLICT");
         return current;
       }
