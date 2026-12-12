@@ -8,7 +8,8 @@
   "implementationSha256": {
     "packages/core/src/capture.ts": "086599190b6f914a03a161a3690528cea8c27a61724ad9d1b5cdb82a7d97f1a5",
     "packages/ai/src/capture.ts": "619bc4c6c0f3fcfd960c38a2de655a7c3775fbc38f0788d96027534857627bf3",
-    "packages/ai/src/capture-fixture-parser.ts": "bdeac8fc893b3f8e0ae37e7153661c1d89898611de62fe8b71fe997b574fcd6b",
+    "packages/ai/src/capture-fixture-parser.ts": "297673becd4fd15d08cc19eefb231eb2fda6937b137b282ac5d9f1b36d51a9a2",
+    "packages/ai/src/past-work.ts": "7360385e050e0d5eccff5a817afbddbc4fc508bdd81a0ab77abe029bec4d2704",
     "packages/ai/src/room-words.ts": "dc9b3f98bdc90738001472cb2104d763ac564a030f40016752982327031f8c10",
     "packages/ai/src/named-price-recap.ts": "b57f6aa7822f948759eb432735aa02c33b7666b3e8412c311633266fdfefc925",
     "packages/ai/src/conversation-open-work.ts": "a68419bdb97362d36276c0ca290008dfd84dae4b7ebf63126e11c676a0e1e21f",
@@ -22,7 +23,7 @@
     "packages/ai/src/types.ts": "5ec490f7e93cecadb3c6e672beb9eebf23e53f2acaf99bfde83e5f585b4b0911",
     "packages/ai/src/capture-evaluation.ts": "4bcecbf1c87f34dcc7e4d3d13dfeae069d31aad2e22201b7b1ef85d5b5f20eaf",
     "packages/ai/src/evaluation-runner.ts": "e4b9cdb8f6f51cd1e3eff4f5338dd5f09aedc081e0c7150fcb77d1cd5fefb65a",
-    "packages/ai/src/golden-run-record.ts": "9bbc368695045093f4ed2d1f256395ca404e5e818058e72f8d057adf7cc5acbe"
+    "packages/ai/src/golden-run-record.ts": "6b9bf8228d930b81dfa12f52d639824e782339dd719be3f4059112e256f9f40e"
   },
   "schema": "jobguard-capture-evaluation/1",
   "status": "PASS",

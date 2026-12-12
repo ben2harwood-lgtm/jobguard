@@ -1879,8 +1879,10 @@ function capQuestion(value: string): string {
  * Legacy ITEM recipes retain their visibly defaulted one-item quantity/unit.
  */
 export function parseCaptureFixture(sourceId: string, text: string, options?: { unsure?: readonly UnsureSpan[] }): JobRecordProposal {
-  const proposal = openPastWorkProposal(text, withBareAmounts(text, () => parseCaptureNote(sourceId, text)));
-  return options?.unsure?.length ? openUnsureProposal(text, proposal, options.unsure) : proposal;
+  // Review P2-6: unsure figures are checked against the reader's own citations first (an unsure count is found through
+  // its price's words), then past work opens what is left.
+  const proposal = withBareAmounts(text, () => parseCaptureNote(sourceId, text));
+  return openPastWorkProposal(text, options?.unsure?.length ? openUnsureProposal(text, proposal, options.unsure) : proposal);
 }
 
 function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {

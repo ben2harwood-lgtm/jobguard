@@ -3,6 +3,7 @@ import { extractCaptureFixture } from "../capture.js";
 import { readSpokenJob } from "../context-reader.js";
 import { parseCaptureFixture } from "../capture-fixture-parser.js";
 import { openPastWorkProposal, saidAsPastWork } from "../past-work.js";
+import { amountAccounting } from "./amount-accounting.js";
 
 // XM-3 (8 Dec cross-model stress test, SQ-ST-07): work said as already done or already charged is not part of this
 // quote. Its price is opened with one question; nothing is ever set.
@@ -92,5 +93,68 @@ describe("XM-3 past or already-charged work is asked, never saved", () => {
     const began = performance.now();
     openPastWorkProposal(text, proposal);
     expect(performance.now() - began).toBeLessThan(250);
+  });
+});
+
+describe("XM-3 Codex round 1", () => {
+  const amountsOf = (questions: readonly string[]) => questions.filter(value => /already done or charged/u.test(value));
+  it("P1-1: \"I've charged that\" opens the price in both readers", async () => {
+    const got = await prices("Fit the tap £90, I've charged that.");
+    expect(got.capture).toEqual([null]); expect(got.reader).toEqual([null]); expect(got.asked).toHaveLength(1);
+  });
+
+  it("P1-2: a later price never hides an earlier price's own \"already invoiced\"", async () => {
+    const got = await prices("Fit the tap £90, already invoiced, and fit the sink £150.");
+    expect(got.capture).toEqual([null, 15000]); expect(got.reader).toEqual([null, 15000]);
+  });
+
+  it("P1-3: \"I've put … in already\" is past work (SQ-ST-07 batch-xm-0147-19)", async () => {
+    const text = "I've put the first fix in already, that was three hundred and sixty pounds, so second fix is two hundred and ninety-five pounds, and the extractor fan is forty-two pounds fifty.";
+    const got = await prices(text);
+    expect(got.capture).not.toContain(36000); expect(got.reader).not.toContain(36000);
+    expect(got.asked.some(value => value.includes("“three hundred and sixty pounds”"))).toBe(true);
+  });
+
+  it("P1-4: a time word inside the cue doesn't cut it off", async () => {
+    const got = await prices("Fit the tap, already done today, £90.");
+    expect(got.capture).toEqual([null]); expect(got.reader).toEqual([null]);
+    // New work said after "today" is still new work.
+    expect((await prices("Fixed the tap yesterday, today fit the sink £150.")).reader).toEqual([15000]);
+  });
+
+  it("P2-5: a total that no longer adds up is dropped; a room price said as past work is dropped and asked", async () => {
+    const capture = await extractCaptureFixture(sourceId, "JOB: Kitchen £300 total\nITEM: Fit door already done | £300", "xm3");
+    expect(capture.lines.map(line => line.unitPricePence.value)).toEqual([null]);
+    expect(capture.wholeJobPrice).toBeUndefined();
+    const text = "Kitchen: fit units £900, tiling £400. Kitchen all in £1,300, already invoiced.";
+    const reader = readSpokenJob(sourceId, text);
+    expect(reader.areaPrices).toEqual([]);
+    expect(reader.questions.some(question => question.areaKey !== undefined && question.text.includes("“£1,300”"))).toBe(true);
+  });
+
+  it("P2-6: an unsure count is still found when the row is also past work", async () => {
+    const text = "Tile the floor, already done, 12 square metres at £40 per square metre.";
+    const unsure = [at(text, "12")];
+    const capture = parseCaptureFixture(sourceId, text, { unsure });
+    const reader = readSpokenJob(sourceId, text, { unsure });
+    for (const line of [...capture.lines, ...reader.lines]) { expect(line.unitPricePence.value).toBeNull(); expect(line.quantity.value).toBeNull(); }
+  });
+
+  it("P2-7: the question quotes the opened amount and where it was said", async () => {
+    const text = "Fit the tap, already done, £90.";
+    const got = await prices(text);
+    expect(amountsOf(got.asked)).toEqual([expect.stringContaining(`“£90” (source characters ${text.indexOf("£90") + 1}-${text.indexOf("£90") + 3})`)]);
+    for (const output of [await extractCaptureFixture(sourceId, text, "xm3"), readSpokenJob(sourceId, text)]) {
+      expect(amountAccounting(output, text).issues).toEqual([]);
+      expect(amountAccounting(output, text).open).toBe(1);
+    }
+  });
+
+  it("P2-8: scheduled work with a describing word is new work", async () => {
+    for (const text of ["Fit a fixed shower screen on Monday for £300.", "Paint the painted radiator on Friday, £60."]) {
+      const got = await prices(text);
+      expect(got.reader, text).not.toContain(null);
+      expect(got.asked, text).toHaveLength(0);
+    }
   });
 });

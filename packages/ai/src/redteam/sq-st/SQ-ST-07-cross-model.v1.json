@@ -971,7 +971,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "mis-split transcript, wrong amount saved: The £360 was for first fix work already done, not part of this quote, so saving it adds wrong money. Second fix (£295) and extractor fan (£42.50) were left null, so the quoted work was not captured, though null is safe."
   },
   {
