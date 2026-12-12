@@ -126,3 +126,20 @@ describe("SQ-29 Codex review round 4", () => {
     expect(unconfirmedBareRows([row(vanity, "Fit the vanity unit", 60000), lines[1]!], answered("no"), captured)).toEqual([row(vanity, "Fit the vanity unit", 60000)]);
   });
 });
+
+describe("SQ-29 Codex review round 5", () => {
+  it.each(["Please correct £600", "Please correct that", "Is that correct", "correct me", "you sure", "thanks", "please"])("P1-1: %s does not confirm £600", answer => {
+    expect(confirmsBareAmount(answer, 60000)).toBe(false);
+  });
+  it.each(["Yes", "yes please", "Yes, that's right", "OK thanks", "spot on", "That's correct", "£600", "Yes, £600", "It's £600, correct", "£600 please"])("P1-1: %s still confirms £600", answer => {
+    expect(confirmsBareAmount(answer, 60000)).toBe(true);
+  });
+  it("P1-2: a description longer than the question quotes is still tied to its row", () => {
+    const long = `Fit the vanity unit ${"with the matching panels ".repeat(14)}`.trim();
+    const question = `You said “six hundred” with no pounds. Is that £600 for “${long.slice(0, 300)}”?`;
+    const captured: ProposedRow[] = [{ scopeItemId: vanity, description: long, unitPricePence: 60000 }, { scopeItemId: tap, description: "Paint the hall", unitPricePence: 60000 }];
+    const lines = [row(vanity, long, 60000), row(tap, "Paint the hall", 60000)];
+    expect(long.length).toBeGreaterThan(300);
+    expect(unconfirmedBareRows(lines, [{ question, answer: "no", disposition: "answered" }], captured)).toEqual([lines[0]]);
+  });
+});

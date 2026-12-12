@@ -7,13 +7,11 @@ import { parsePoundsToPence } from "./money.js";
 // Review round 2 P1-3: the description runs to the final ”? ("for “Fit the “Heritage” vanity unit”?").
 const ask = /^You said “[^”]*” with no pounds\. Is that £((?:\d{1,3}(?:,\d{3})+|\d+)) for “(.*)”\?$/su;
 // A yes stands alone: the yes word, then punctuation or the end ("Correct it to £450" is not a yes).
-// Review round 3 P1-2: the whole answer must be yes words ("OK, use four hundred and fifty pounds" is not a yes).
-const YES = /^(?:yes|yeah|yep|yup|y|correct|right|ok|okay|confirmed|sure|fine|exactly|spot)$/iu;
-const YES_TOO = /^(?:yes|yeah|yep|yup|y|correct|right|ok|okay|confirmed|sure|fine|exactly|that['’]?s|it['’]?s|is|that|please|thanks|thank|you|cheers|spot|on)$/iu;
 const refuses = /(?<![\p{L}])(?:no|nope|nah|never|not|isn['’]?t|wasn['’]?t|don['’]?t|didn['’]?t|doesn['’]?t|won['’]?t|wrong|incorrect|change|make it|should be|instead|actually|rather)(?![\p{L}])|n['’]t(?![\p{L}])/iu;
-// Review round 2 P1-2: a figure said back confirms only when nothing else is said with it but these words
-// ("£600", "Yes, £600", "It's £600, correct"); "Don't use £600" or "I didn't say £600" never do.
-const FIGURE_ONLY = /^(?:yes|yeah|yep|yup|correct|right|ok|okay|confirmed|that['’]?s|it['’]?s|is|please|thanks)$/iu;
+const YES_WORD = String.raw`(?:yes|yeah|yep|yup|y|ok|okay|sure|correct|right|confirmed|exactly|fine|spot on|that's (?:right|correct|fine)|it's (?:right|correct|fine)|that is (?:right|correct))`;
+const AFTER = String.raw`(?:please|thanks|thank you|cheers|mate|correct|right|spot on|that's (?:right|correct|fine)|yes|yeah|ok|okay)`;
+const YES_SAID = new RegExp(String.raw`^${YES_WORD}(?: ${AFTER})*$`, "u");
+const FIGURE_SAID = new RegExp(String.raw`^(?:${YES_WORD} )?(?:(?:it's|that's|it is|that is) )?£(?: ${AFTER})*$`, "u");
 // A £ figure with well-formed thousands groups; anything else after a £ is a figure this rule cannot read.
 const pounds = /£\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)(?![\d,.]*\d)/gu;
 
@@ -39,9 +37,11 @@ export function confirmsBareAmount(answer: string | null | undefined, asked: num
   // Every £ must be one read above, and no other number may stand in the answer (a "yes, 450" is not a yes to £600).
   const rest = answer.replace(pounds, " ");
   if (rest.includes("£") || /\d/u.test(rest)) return false;
-  const words = rest.match(/[\p{L}'’]+/gu) ?? [];
-  if (!figures.length) return words.some(word => YES.test(word)) && words.every(word => YES_TOO.test(word));
-  return figures.length > 0 && words.every(word => FIGURE_ONLY.test(word));
+  // Review round 5 P1-1: the words must read as a yes in order, not just come from the yes list ("Please correct £600",
+  // "Is that correct" are not yeses): a yes first, then only thanks or a second yes; with a figure, "(yes) (it's) £600
+  // (please / correct / that's right)".
+  const said = answer.toLowerCase().replace(pounds, " £ ").replace(/[’]/gu, "'").replace(/[.!,;:]+/gu, " ").replace(/\s+/gu, " ").trim();
+  return figures.length ? FIGURE_SAID.test(said) : YES_SAID.test(said);
 }
 
 type Row = { scopeItemId?: string; description: string; unitPricePence: number | null; disposition: string; parentScopeItemIds?: readonly string[]; quantity?: string | null };
@@ -67,7 +67,8 @@ export function unconfirmedBareRows<T extends Row>(lines: readonly T[], question
     let found: T[];
     if (proposed) {
       const atPrice = proposed.filter(row => row.unitPricePence === asked.pence);
-      const same = (row: ProposedRow) => row.description.trim() === asked.description.trim();
+      // Review round 5 P1-2: the question quotes at most 300 characters of the description (capture-fixture-parser).
+      const same = (row: ProposedRow) => row.description.trim().slice(0, 300).trim() === asked.description.trim();
       // Review round 4 P2-3: the question is tied to the captured row it names, at whatever price it was captured (an
       // unsure figure is captured with none). Only when no captured row has that name is the one row at that price used.
       const named = atPrice.filter(same), namedAny = proposed.filter(same);
