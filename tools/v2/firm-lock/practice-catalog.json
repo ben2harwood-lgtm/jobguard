@@ -7,7 +7,7 @@
     "app.audit_event": "2106 (Q100): hidden in the practice tenant unless it resolves to the caller's firm, through jobs, a decision, authorization or outbox action that resolves to jobs, or a firm-owned record (v2_audit_event_hidden)",
     "app.audit_export": "2106: a saved export is the bound firm's that saved it (v2_firm_key = current_firm_profile_key); one saved with no firm is nobody's",
     "app.capture_source": "2106: a source claimed by a hidden job's proposal (v2_capture_source_hidden_claim); in the practice tenant an unclaimed source fails closed",
-    "app.command_receipt": "2106: a receipt naming a hidden job, quote document or decision (v2_receipt_hidden)",
+    "app.command_receipt": "2106: a receipt naming a hidden job, quote document or decision; 2271 reads the receipt by its key (v2_receipt_row_hidden)",
     "app.customer_revision": "2106 (found by this catalog): the customer's name and contact details, the firm's only when a job it can see binds the customer or the job.parties command that made it names one (v2_party_hidden)",
     "app.decision": "2106: hidden in the practice tenant unless it resolves to jobs and none is hidden (v2_decision_subject_hidden)",
     "app.decision_resolution": "2106: follows its decision (v2_decision_hidden)",

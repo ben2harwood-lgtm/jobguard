@@ -161,6 +161,8 @@ try {
   await client.query(readFileSync(new URL("./migrations/2263_v2_receipt_line_allocation_firm_lock.sql", import.meta.url), "utf8"));
   // Q154 FINAL-CHECK-KEY (2270): main's Final Check answer, with its receipt keyed per job and item, so a second item can be answered.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2270_v2_final_check_disposition_key.sql", import.meta.url), "utf8"));
+  // H1 FI-01 (2271): runtime can't ask the job rule about any id; the receipt check reads the receipt itself.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2271_v2_job_existence_oracle.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

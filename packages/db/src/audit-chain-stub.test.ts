@@ -38,3 +38,26 @@ describe("verifyAuditChain with another firm's events as stubs", () => {
     expect(() => verifyAuditChain([events[0]!, stub(events[1]!), { ...events[2]!, subjectRef: randomUUID() }])).toThrow(AuditVerificationError);
   });
 });
+
+// FI-01 (#1110 desktop Codex P2, 7311764452): an export with another firm's events cut to stubs is never "complete",
+// even with a trusted key, and says how many events it could not check.
+describe("a signed export with stubs", () => {
+  it("reports the stubs and is complete only when none are left out", async () => {
+    const { signAuditExport, verifySignedAuditExport, AUDIT_EXPORT_NOTICE, AUDIT_EXPORT_SANDBOX } = await import("./audit-export-repository.js");
+    const events = chain(3);
+    const tail: AuditEvent = { ...events[2]!, eventType: "audit.export.created", subjectType: "audit-export", subjectRef: events[2]!.id } as AuditEvent;
+    tail.eventHash = canonicalAuditHash(tail);
+    const sign = (entries: (AuditEvent | AuditEventStub)[]) => signAuditExport({ version: "audit-export.v1", environment: "synthetic_demo",
+      notice: AUDIT_EXPORT_NOTICE, sandbox: AUDIT_EXPORT_SANDBOX, tenantId, exportId: tail.id, createdAt: tail.occurredAt.toISOString(),
+      entryCount: entries.length, headHash: tail.eventHash,
+      checkpoints: [{ tenantId, sequence: 1, eventHash: events[0]!.eventHash, recordedAt: events[0]!.occurredAt.toISOString() }],
+      entries: entries.map(e => "redacted" in e ? e : { ...e, occurredAt: e.occurredAt.toISOString() }) });
+    const trusted = (file: ReturnType<typeof sign>) => verifySignedAuditExport(file, file.publicKeyPem);
+    const redacted = sign([events[0]!, stub(events[1]!), tail]);
+    expect(trusted(redacted)).toMatchObject({ integrityValid: true, signerTrusted: true, complete: false, redactedCount: 1 });
+    expect(verifySignedAuditExport(redacted)).toMatchObject({ complete: false, redactedCount: 1 });
+    const whole = sign([events[0]!, events[1]!, tail]);
+    expect(trusted(whole)).toMatchObject({ complete: true, redactedCount: 0 });
+    expect(verifySignedAuditExport(whole)).toMatchObject({ complete: false, redactedCount: 0 });
+  });
+});
