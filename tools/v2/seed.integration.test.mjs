@@ -6152,22 +6152,47 @@ test("V2-E2: expired and cancelled links are refused plainly, and failed token a
   const view = await factReplies.read(jobId);
   assert.deepEqual([cancelled.id, expired.id].map(id => view.requests.find(entry => entry.id === id).status), ["cancelled", "expired"]);
 
-  // After 20 failed attempts in ten minutes, even a good token is refused until the window passes.
+  // OF-02 (2259): 20 failed attempts in ten minutes no longer lock out a live link. Only tokens that open nothing
+  // meet the count, and at the limit they add no more failure rows.
   const good = await request(factId);
   assert.equal((await factReplies.open(tokenOf(good))).status, "open");
-  const { rows: [{ failures }] } = await admin.query(`SELECT count(*)::int AS failures FROM control_plane.v2_fact_reply_failure
-    WHERE failed_at > clock_timestamp() - interval '10 minutes'`);
+  const recentFailures = async () => (await admin.query(`SELECT count(*)::int AS failures FROM control_plane.v2_fact_reply_failure
+    WHERE failed_at > clock_timestamp() - interval '10 minutes'`)).rows[0].failures;
+  const failures = await recentFailures();
   assert.ok(failures >= 4, String(failures));
+  // Under the limit, a made-up token still adds one failure.
+  await assert.rejects(factReplies.open("b".repeat(43)), { code: "REPLY_LINK_REFUSED" });
+  assert.equal(await recentFailures(), failures + 1);
   await admin.query(`INSERT INTO control_plane.v2_fact_reply_failure SELECT clock_timestamp() FROM generate_series(1, 20)`);
   try {
-    await assert.rejects(factReplies.open(tokenOf(good)), { code: "REPLY_LINK_REFUSED" });
-    await assert.rejects(factReplies.receive(tokenOf(good), linkAnswer({ arrangement: "Yes" })), { code: "REPLY_LINK_REFUSED" });
+    const atLimit = await recentFailures();
+    assert.equal((await factReplies.open(tokenOf(good))).status, "open", "a live link opens past the global count");
+    for (const token of ["c".repeat(43), tokenOf(cancelled), tokenOf(expired)]) {
+      await assert.rejects(factReplies.open(token), { code: "REPLY_LINK_REFUSED" });
+      await assert.rejects(factReplies.receive(token, linkAnswer({ arrangement: "Yes" })), { code: "REPLY_LINK_REFUSED" });
+    }
+    assert.equal(await recentFailures(), atLimit, "refusals at the limit add no failure rows");
+    const answered = await factReplies.receive(tokenOf(good), linkAnswer({ arrangement: "Side gate, code 1234" }));
+    assert.deepEqual([answered.action, answered.replayed], ["receive", false], "a live link takes its answer past the global count");
   } finally {
     await admin.query("DELETE FROM control_plane.v2_fact_reply_failure");
   }
-  assert.equal((await factReplies.open(tokenOf(good))).status, "open");
+  assert.equal((await factReplies.open(tokenOf(good))).status, "answered");
   // The scope table never keeps a row after a transaction.
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM control_plane.v2_fact_reply_scope")).rows[0].n, 0);
+});
+
+// OF-02 (migration 2259): 2158's scope open with the live-link lookup before the failed-token count.
+test("OF-02: the reply scope open keeps 2158's owner, security and grants, checks the link before the count, and 2259 is safe to run twice", async () => {
+  const routine = "app.v2_fact_reply_scope_open";
+  const before = await q99Catalog(routine);
+  assert.deepEqual([before.owner, before.prosecdef, before.proconfig], ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp"]]);
+  assert.ok(!/(^\{|,)=X\//.test(before.acl ?? ""), `no PUBLIC execute: ${before.acl}`);
+  const lookup = before.prosrc.indexOf("SELECT * INTO r FROM app.v2_fact_reply_request WHERE token_hash = h;");
+  const count = before.prosrc.indexOf("FROM control_plane.v2_fact_reply_failure WHERE failed_at > clock_timestamp() - interval '10 minutes'");
+  assert.ok(lookup > 0 && count > lookup, "the token is looked up before the failed-token count");
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2259_v2_fact_reply_link_limit.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await q99Catalog(routine), before);
 });
 
 test("V2-E2: forced reply policies hide every row from the second firm, and recorded rows are immutable", async () => {
