@@ -7487,6 +7487,63 @@ test("AUTH-1 the linked builder adds a progress photo and completes the stage; r
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.job_proof_statement WHERE job_id = $1", [jobId])).rows[0].n, 0);
 });
 
+// H1 PR-04/BL-05: an upload that ran out of time, or was refused, never strands the builder: a new image can be attached
+// and that one completes the stage. An interrupted check (left quarantined, still in time) can be run again.
+test("H1 proof: an expired upload is replaceable and a new image completes the stage; an interrupted check runs again", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const first = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  assert.equal(first.upload.replaceable, false);
+  // #1383 desktop Codex P2: a second attach while the first is still live (a lost answer retried under a new command id)
+  // is refused, so the first is never hidden.
+  const twice = await auth1Post(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  assert.equal(twice.status, 409);
+  assert.equal((await twice.json()).code, "V2_PROOF_UPLOAD_IN_PROGRESS");
+  // The upload's hour passes while its check was interrupted after quarantine (test administrator fixture): the case
+  // that used to block the final-account lock for good (0735 refuses every quarantined upload).
+  await auth1Fixture(`UPDATE app.evidence_upload SET state = 'quarantined', object_version_id = $2,
+    expires_at = clock_timestamp() - interval '1 minute' WHERE id = $1`, [first.upload.id, first.upload.objectVersionId]);
+  const stale = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([stale.upload.id, stale.upload.state, stale.upload.replaceable], [first.upload.id, "quarantined", true]);
+  const late = await auth1Post(jobId, builder, auth1Command("finalize", { uploadId: first.upload.id, objectVersionId: first.upload.objectVersionId }));
+  assert.equal(late.status, 422, "the expired upload still can't be checked");
+  assert.equal((await late.json()).code, "PROOF_INVALID");
+  // A new image replaces it, and is the one the panel shows. The expired one is retired as refused, with an audit event.
+  const second = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  assert.notEqual(second.upload.id, first.upload.id);
+  assert.deepEqual([second.upload.state, second.upload.replaceable], ["pending", false]);
+  assert.deepEqual((await admin.query("SELECT state, rejection_code FROM app.evidence_upload WHERE id = $1", [first.upload.id])).rows[0],
+    { state: "rejected", rejection_code: "expired_replaced" });
+  const retired = (await admin.query(`SELECT payload FROM app.audit_event WHERE event_type = 'v2.proof.upload_retired' AND subject_ref = $1`, [jobId])).rows;
+  assert.deepEqual(retired.map(row => [row.payload.references.uploadId, row.payload.references.replacedBy]), [[first.upload.id, second.upload.id]]);
+  // Its check is interrupted after the upload was quarantined: it stays checkable and a second check verifies it.
+  await auth1Fixture("UPDATE app.evidence_upload SET state = 'quarantined', object_version_id = $2 WHERE id = $1",
+    [second.upload.id, second.upload.objectVersionId]);
+  const interrupted = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([interrupted.upload.state, interrupted.upload.replaceable], ["quarantined", false]);
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: second.upload.id, objectVersionId: second.upload.objectVersionId }));
+  assert.equal(verified.upload.state, "verified");
+  const done = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  assert.equal(Boolean(done.completion), true);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.stage_completion WHERE job_id = $1", [jobId])).rows[0].n, 1);
+  // Nothing left counts as an upload in progress for the final-account lock (0735's own test).
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM app.evidence_upload u WHERE u.job_id = $1
+    AND (u.state = 'quarantined' OR (u.state = 'pending' AND u.expires_at > clock_timestamp()))`, [jobId])).rows[0].n, 0);
+});
+
+// #1383 desktop Codex P3: a refused upload is replaceable too, through the database.
+test("H1 proof: a refused upload is replaceable and the new image is the one shown", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const first = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  await auth1Fixture("UPDATE app.evidence_upload SET state = 'rejected', rejection_code = 'object_invalid' WHERE id = $1", [first.upload.id]);
+  const refused = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([refused.upload.state, refused.upload.replaceable], ["rejected", true]);
+  const second = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  assert.deepEqual([second.upload.id !== first.upload.id, second.upload.state, second.upload.replaceable], [true, "pending", false]);
+  assert.equal((await admin.query("SELECT rejection_code FROM app.evidence_upload WHERE id = $1", [first.upload.id])).rows[0].rejection_code, "object_invalid");
+});
+
 // Revocation and expiry are separate cases: linked_practice_authority checks both on the credential.
 for (const [name, column, broken, restored] of [
   ["revoked", "revoked_at", () => new Date(), () => null],

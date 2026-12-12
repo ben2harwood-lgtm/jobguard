@@ -146,14 +146,16 @@ describe("step 5 saved evidence", () => {
     expect(visibleTarget(step.target)).toBe(proof);
     expect(step.isDone()).toBe(false); // Target readiness cannot establish saved completion.
   });
-  function proofScreen(initial: number) {
+  function proofScreen(initial: number, words = ["Not attached", "Uploading", "File integrity checked · synthetic example", "File integrity checked · synthetic example"], delayAttach = false) {
     let state = initial;
     const names = ["Attach generated practice image", "Check file integrity", "Complete this stage"];
     const clicks: string[] = [];
     const buttons = names.map((textContent, index) => ({
       textContent, get disabled() { return state !== index; }, closest: () => null,
       getClientRects: () => [{}], setAttribute: vi.fn(), scrollIntoView: vi.fn(),
-      click: () => { clicks.push(textContent); state = index + 1; },
+      click: () => { clicks.push(textContent);
+        // #1383 round 2: a slow Attach disables every control (busy) before the upload shows.
+        if (delayAttach && index === 0) { state = -2; setTimeout(() => { state = 1; }, 60); } else state = index + 1; },
     }));
     const root = {
       querySelectorAll: () => buttons,
@@ -161,7 +163,7 @@ describe("step 5 saved evidence", () => {
         ? buttons.find(button => !button.disabled) ?? null
         : { textContent: selector.includes('stage-status') ? state === 3 ? "Complete" : "In progress"
           : selector.includes('stage-review') ? ""
-          : ["Not attached", "Uploading", "File integrity checked · synthetic example", "File integrity checked · synthetic example"][state] ?? "" },
+          : words[state] ?? "" },
     };
     vi.stubGlobal("document", { getElementById: () => root, querySelectorAll: () => [] });
     return { clicks, load: (next: number) => { state = next; } };
@@ -170,6 +172,25 @@ describe("step 5 saved evidence", () => {
     const proof = proofScreen(state);
     await addOnSiteEvidence({} as HTMLElement, new AbortController().signal);
     expect(proof.clicks).toEqual(["Attach generated practice image", "Check file integrity", "Complete this stage"].slice(state));
+    expect(evidenceDone()).toBe(true);
+  });
+  // #1383 desktop Codex P2: a timed-out or refused upload (Attach is enabled again) and an interrupted check (Check is
+  // enabled, the state says "Checking file") resume from the enabled control, not from the words.
+  it.each([
+    [0, "This upload ran out of time. Attach a new image."], [0, "This file was refused. Attach a new image."], [1, "Checking file"],
+  ] as const)("resumes from state %s showing %s", async (state, words) => {
+    const proof = proofScreen(state, [state === 0 ? words : "Not attached", state === 1 ? words : "Uploading",
+      "File integrity checked · synthetic example", "File integrity checked · synthetic example"]);
+    await addOnSiteEvidence({} as HTMLElement, new AbortController().signal);
+    expect(proof.clicks).toEqual(["Attach generated practice image", "Check file integrity", "Complete this stage"].slice(state));
+    expect(evidenceDone()).toBe(true);
+  });
+  // #1383 desktop Codex round 2 P1: while a slow Attach saves, every control is disabled; the walkthrough waits for Check
+  // (or Complete) instead of taking "nothing enabled" as moved on, and still checks the file.
+  it("waits through a slow Attach with every control disabled, then checks and completes", async () => {
+    const proof = proofScreen(0, undefined, true);
+    await addOnSiteEvidence({} as HTMLElement, new AbortController().signal);
+    expect(proof.clicks).toEqual(["Attach generated practice image", "Check file integrity", "Complete this stage"]);
     expect(evidenceDone()).toBe(true);
   });
   it.each([1, 2, 3])("observes saved state %s arriving after Show me starts", async state => {
@@ -186,7 +207,7 @@ describe("step 5 saved evidence", () => {
     const clicks: string[] = [];
     const root = {
       querySelector: (selector: string) => {
-        if (selector === '.proof-actions button:not(:disabled)') return state < 3 ? {} : null;
+        if (selector === '.proof-actions button:not(:disabled)') return state < 3 ? { textContent: names[state] } : null;
         if (selector.includes("job-diary")) return { getAttribute: () => "false" };
         return { textContent: selector.includes("stage-status") ? state === 3 ? "Complete" : "In progress"
           : selector.includes("stage-review") ? ""
