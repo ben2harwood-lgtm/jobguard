@@ -27,18 +27,26 @@ const bareExcess = /^\s*(?:(?:the|their|your|his|her|an?)\s+)?(?:(?:insurance|po
 const firstBefore = /\b(?:above|over|after|beyond|bar|except(?:\s+for)?|apart\s+from|minus|less|take\s+off|knock\s+off)\s+(?:the\s+)?first\s*$/iu;
 const depositBefore = /\bdeposit(?:['’]s|\s+(?:is|was|of|will\s+be|would\s+be))?(?:\s+(?:just|only|about|around))?\s*$/iu;
 // After the amount: "sixty pound minimum", "£300 excess", "a ten pound deposit", "£100 up front".
+// #1365 desktop review round 3 P2-6: "the excess soil" is spare material, not an insurance excess.
+const material = String.raw`(?!\s+(?!(?:is|was|of|and|on|for|to|that|which|then|so|but|payment|fee|charge|amount|figure|they|he|she|we|i|you|it|as|already|first)\b)[\p{L}])`;
 const minimumAfter = /^\s*(?:pounds?|quid|squid)?\s*(?:minimum|min)\b/iu;
-const excessAfter = /^\s*(?:pounds?|quid)?\s*(?:excess\b|(?:for|towards?|on)\s+the\s+excess\b)/iu;
+// #1365 desktop review round 3 P1-3: a qualified label after the amount ("£250 insurance excess") too.
+const excessAfter = new RegExp(String.raw`^\s*(?:pounds?|quid)?\s*(?:(?:insurance|policy|claim)\s+)?(?:excess\b|(?:for|towards?|on)\s+the\s+(?:(?:insurance|policy)\s+)?excess\b)${material}`, "iu");
 const depositAfter = /^\s*(?:pounds?|quid)?\s*(?:deposit\b|up[\s-]?front\b|in\s+advance\b)/iu;
 // A price followed in its own sentence by taking an excess off it: "£230, take off the first hundred for the excess".
 // Only straight after the price: "£18,500, and the insurer's paying all of that less a £500 excess" keeps the price.
 // Desktop review P1-2: taking an amount off "for the excess" says it on its own; no insurance word is needed. "Take away the
 // excess pipework" never says "for the excess".
-const excessDeductedFor = /^\s*(?:pounds?|quid)?\s*,?\s*(?:then\s+|and\s+)?(?:take|knock|minus|deduct|subtract)\b[^.!?;]{0,50}\b(?:for|as)\s+(?:the|their|your|his|her|an?)\s+(?:insurance\s+|policy\s+)?excess\b/iu;
-const excessDeductedAfter = /^\s*(?:pounds?|quid)?\s*,?\s*(?:then\s+|and\s+)?(?:take|knock|minus|deduct|subtract)\b[^.!?;]{0,50}\bexcess\b/iu;
+// #1365 desktop review round 3 P1-4: a decimal point inside the deduction ("take off £100.00") is not a sentence end.
+const excessDeductedFor = new RegExp(String.raw`^\s*(?:pounds?|quid)?\s*,?\s*(?:then\s+|and\s+)?(?:take|knock|minus|deduct|subtract)\b(?:[^.!?;]|\.(?=\d)){0,50}\b(?:for|as)\s+(?:the|their|your|his|her|an?)\s+(?:insurance\s+|policy\s+)?excess\b${material}`, "iu");
+const excessDeductedAfter = new RegExp(String.raw`^\s*(?:pounds?|quid)?\s*,?\s*(?:then\s+|and\s+)?(?:take|knock|minus|deduct|subtract)\b(?:[^.!?;]|\.(?=\d)){0,50}\bexcess\b${material}`, "iu");
 // The builder says the minimum is the price: "my minimum charge is £75 and that's the price", "we'll bill the minimum",
 // "changing the tap washer will just be the minimum". Then the minimum is not held.
-const minimumIsPrice = /\b(?:(?:will|['’]ll|it['’]?s|is)\s+(?:just\s+|only\s+)?(?:be\s+)?(?:the|my|our)\s+minimum\b(?!\s+(?:charge|call[\s-]?out|fee)\s+(?:is|of))|(?:bill|charge|invoice)\s+(?:you\s+|them\s+|her\s+|him\s+)?(?:just\s+)?(?:the|my|our)\s+minimum\b)/iu;
+// #1365 desktop review round 3 P1-1: the work must be what is said to be the minimum; "That is just the minimum", "that'll
+// only be the minimum" or "it's the minimum" restate the minimum and never settle the price.
+const minimumIsPrice = /\b([\p{L}]+)(?:\s+(?:will|is)|['’](?:ll|s))\s+(?:just\s+|only\s+)?(?:be\s+)?(?:the|my|our)\s+minimum\b(?!\s+(?:charge|call[\s-]?out|fee)\s+(?:is|of))|\b(?:bill|charge|invoice)\s+(?:you\s+|them\s+|her\s+|him\s+)?(?:just\s+)?(?:the|my|our)\s+minimum\b/giu;
+const restated = /^(?:that|this|it|which|what|there|thats|its|whats|minimum|charge|fee|call[\s-]?out|price)$/iu;
+const saysMinimumIsPrice = (said: string) => [...said.matchAll(minimumIsPrice)].some(match => !match[1] || !restated.test(match[1]));
 const priceSaid = /\bthat['’]?s\s+(?:the|my|your|our)\s+price\b/iu;
 const insurer = /\b(?:insurer|insurers|insurance|insured|claim|policy|loss\s+adjuster|tenant\s+pays|landlord\s+pays)\b/iu;
 
@@ -53,7 +61,8 @@ export function minimumChargeHolds(text: string, readAmounts: (value: string) =>
   if (text.length > 50_000 || !/\b(?:minimum|min|excess|deposit|up[\s-]?front|in\s+advance|first)\b/iu.test(text)) return [];
   const found = readAmounts(text);
   // Desktop review P1-1: a new line ends a sentence, and a decimal point ("£250.00 excess") never does.
-  const stops = [...text.matchAll(/[!?\n]|\.(?!\d)|(?<!\d)\./gu)].map(match => match.index);
+  // #1365 desktop review round 3 P1-2: a semicolon or carriage return ends it too, as the draft reader splits there.
+  const stops = [...text.matchAll(/[!?;\n\r]|\.(?!\d)|(?<!\d)\./gu)].map(match => match.index);
   const holds: MinimumChargeHold[] = [];
   let stop = 0;
   let lastEnd = 0;
@@ -76,7 +85,7 @@ export function minimumChargeHolds(text: string, readAmounts: (value: string) =>
     // will just be the minimum."), can say the minimum is the price; "just the minimum" alone never does ("my minimum
     // charge is £60. That's just the minimum.").
     if (minimumBefore.test(clause) || minimumAfter.test(after))
-      kind = minimumIsPrice.test(text.slice(sentenceStart, Math.min(stops[stop + 1] ?? text.length, sentenceEnd + 300))) || priceSaid.test(sentence) ? undefined : "minimum";
+      kind = saysMinimumIsPrice(text.slice(sentenceStart, Math.min(stops[stop + 1] ?? text.length, sentenceEnd + 300))) || priceSaid.test(sentence) ? undefined : "minimum";
     else if (excessBefore.test(twoClauses) || excessAfter.test(after) || bareExcess.test(clause)
       || (plainExcessBefore.test(twoClauses) && insurer.test(sentence))
       || (firstBefore.test(clause) && insurer.test(sentence))
@@ -116,4 +125,20 @@ export function isMinimumChargeHeld(holds: readonly MinimumChargeHold[], pence: 
   provenance: { kind: string; span?: { start: number; end: number } }): MinimumChargeHold | undefined {
   const span = provenance.kind === "extracted" ? provenance.span : undefined;
   return span ? holds.find(hold => hold.pence === pence && hold.priceStart < span.end && hold.priceEnd > span.start) : undefined;
+}
+
+type Placed = { value: number | null; provenance: { kind: string; span?: { start: number; end: number } } };
+/** #1365 desktop review round 3 P1-5: Reader B also places bare figures ("Insurance excess is 250 in total for the bathroom")
+ * that the amount reader leaves out, so its own extracted prices are read as amounts too. */
+export function readingPlaced(read: (value: string) => Amount[], placed: readonly Placed[]): (value: string) => Amount[] {
+  return value => {
+    const found = read(value);
+    const extra = placed.flatMap(price => {
+      const span = price.provenance.kind === "extracted" ? price.provenance.span : undefined;
+      if (price.value === null || !span || span.end > value.length
+        || found.some(amount => amount.index < span.end && amount.index + amount.text.length > span.start)) return [];
+      return [{ text: value.slice(span.start, span.end), index: span.start, pence: price.value }];
+    });
+    return extra.length ? [...found, ...extra].sort((a, b) => a.index - b.index) : found;
+  };
 }

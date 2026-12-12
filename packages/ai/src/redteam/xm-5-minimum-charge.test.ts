@@ -17,6 +17,15 @@ const readers = (text: string) => {
   ];
 };
 const xm5Ask = /minimum charge, not the price|insurance excess|sounds like a deposit/u;
+const ownAsk: Record<string, readonly string[]> = {
+  "a minimum charge": ["capture"], "a minimum charge said first": ["capture"], "the excess, that's": ["capture"],
+  "above the first": ["reader"], "an excess with pence": ["capture"], "an excess said as a bare room total": ["reader"],
+};
+const opened: Record<string, readonly string[]> = {
+  "Replace the washing machine hose, thirty eight pounds fitted.": ["reader"],
+  "First fix electrics in the extension, eight hundred and fifty pounds.": ["capture"],
+  "Trim the excess £45.": ["capture"],
+};
 const asksAny = (text: string) => readers(text).some(read => read.questions.some(question => xm5Ask.test(question)));
 
 describe("XM-5 a minimum charge, excess or deposit is never the work's price", () => {
@@ -38,6 +47,13 @@ describe("XM-5 a minimum charge, excess or deposit is never the work's price", (
     ["the minimum said again", "Fix the tap, my minimum charge is £60. That's just the minimum.", 6000, "£60"],
     ["a minimum charge with a colon", "Fix the tap, minimum charge: £60", 6000, "£60"],
     ["a minimum call-out charge", "Fix the tap, my minimum call-out charge is £85", 8500, "£85"],
+    // Desktop review #1365 round 3 P1-1 to P1-5.
+    ["the minimum restated in full", "Fix the tap, my minimum charge is £60. That is just the minimum.", 6000, "£60"],
+    ["the minimum restated with 'll", "Fix the tap, my minimum charge is £60. That'll only be the minimum.", 6000, "£60"],
+    ["an excess after a semicolon", "Repair the ceiling £1,200; Excess £250", 25000, "£250"],
+    ["an insurance excess label after the amount", "Repair the ceiling, £250 insurance excess. Fit the door £300.", 25000, "£250"],
+    ["an excess taken off with pence", "Repair the ceiling £1,200, take off £100.00 for the excess.", 120000, "£1,200"],
+    ["an excess said as a bare room total", "Paint the bathroom walls. Insurance excess is 250 in total for the bathroom.", 25000, "250"],
   ] as const)("%s", (_name, text, held, said) => {
     for (const read of readers(text)) {
       expect(read.prices, read.name).not.toContain(held);
@@ -46,7 +62,10 @@ describe("XM-5 a minimum charge, excess or deposit is never the work's price", (
       // Its own XM-5 question, or (where an earlier check already opened the row) that check's question about these words.
       expect(read.questions.some(question => xm5Ask.test(question) || question.includes(said)), `${read.name} asks`).toBe(true);
     }
-    expect(readers(text).some(read => read.questions.some(question => xm5Ask.test(question)))).toBe(true);
+    // Desktop review round 3 P2-8: each reader is pinned on its own. Where another of that reader's checks already opened the
+    // row (its own question quotes the words), only the other reader asks the XM-5 question; every other case asks it in both.
+    const own = ownAsk[_name] ?? ["capture", "reader"];
+    for (const read of readers(text)) expect(read.questions.some(question => xm5Ask.test(question)), `${read.name} XM-5`).toBe(own.includes(read.name));
   });
 
   // Each reader keeps the other work's exact price beside the held amount.
@@ -55,11 +74,43 @@ describe("XM-5 a minimum charge, excess or deposit is never the work's price", (
     ["Repair the ceiling, £250.00 excess. Fit the door £300.", [30000]],
     ["Minimum charge is sixty pounds, the dripping tap washer took ten minutes. Then fit the curtain pole forty quid.", [4000]],
     ["Fit the front door lock, thirty five pounds, they've paid a ten pound deposit already. Paint the gate, sixty pounds.", [6000]],
+    ["Repair the ceiling, £250 insurance excess. Fit the door £300.", [30000]],
   ] as const)("keeps the other work's price: %s", (text, kept) => {
     for (const read of readers(text)) {
       expect(read.prices.filter(price => price !== null), read.name).toEqual(kept);
       expect(read.prices, read.name).not.toContain(1000);
     }
+  });
+
+  // Desktop review round 3 P2-8: a recognised £10 deposit is never a price, and each reader asks about it.
+  it("a £10 deposit is asked about, never priced", () => {
+    const text = "Fit the front door lock, £35. They've paid a £10 deposit already. Paint the gate, £60.";
+    for (const read of readers(text)) {
+      expect(read.prices, read.name).not.toContain(1000);
+      expect(read.rooms, read.name).not.toContain(1000);
+      expect(read.whole, read.name).not.toBe(1000);
+      expect(read.prices.filter(price => price !== null), read.name).toEqual([3500, 6000]);
+      expect(read.questions.some(question => question.includes("£10")), read.name).toBe(true);
+    }
+  });
+
+  // Desktop review round 3 P2-6: excess soil is material, never an insurance excess. Reader A keeps £80; Reader B already
+  // opens that row on v2/main with its own "Confirm price" question.
+  it("excess soil is material, not an insurance excess", () => {
+    const text = "Remove the spoil, £80 for the excess soil. Paint the gate, sixty pounds.";
+    const [capture, reader] = readers(text);
+    expect(capture!.prices).toEqual([8000, 6000]);
+    expect(reader!.prices).toEqual([null, 6000]);
+    expect(reader!.questions.some(question => question.startsWith("Confirm price: Remove the spoil, £80"))).toBe(true);
+    expect(asksAny(text)).toBe(false);
+  });
+
+  // Desktop review round 3 P2-7: an excess said for a room never knocks out the room's own total.
+  it("a room's own total is kept beside its insurance excess", () => {
+    const text = "Paint the bathroom walls. Insurance excess is £250 for the bathroom. Bathroom all in £800.";
+    const reader = readers(text)[1]!;
+    expect(reader.rooms).toEqual([80000]);
+    expect(reader.questions.some(question => question.includes("£250"))).toBe(true);
   });
 
   it.each([
@@ -75,7 +126,9 @@ describe("XM-5 a minimum charge, excess or deposit is never the work's price", (
     // XM-5 holds nothing here; each reader's own other checks may still open a one-line note.
     expect(asksAny(text)).toBe(false);
     for (const read of readers(text)) expect(read.prices.filter(price => price !== null && price !== kept), read.name).toEqual([]);
-    expect(readers(text).some(read => read.prices.includes(kept))).toBe(true);
+    // Desktop review round 3 P2-8: each reader is pinned on its own (a reader whose other checks open the row on v2/main
+    // already is listed).
+    for (const read of readers(text)) expect(read.prices.filter(price => price !== null), read.name).toEqual(opened[text]?.includes(read.name) ? [] : [kept]);
   });
 
   // Desktop review P1-5: a room or whole-job total read from a held amount is held too (same words, same value).
