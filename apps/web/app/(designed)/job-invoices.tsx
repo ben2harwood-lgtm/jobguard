@@ -6,6 +6,7 @@ import { CustomerInvoices } from "../ui/customer-invoices";
 import { finalAccountLockViewV1, lockBoundInvoiceProps } from "../ui/final-account-lock";
 import { FINAL_CHECK_CHANGED_EVENT } from "../ui/final-check-reveal-view";
 import { Card, onJobRefresh, readJson } from "./designed-ui";
+import { closeOutReadPath, finalAccountFromCloseOut, useV2CloseOut } from "../ui/close-out-route";
 
 type SavedAccount = {
   account: FinalAccountResponse["account"];
@@ -17,6 +18,7 @@ export function JobInvoices({ jobId }: { jobId: string }) {
   const [error, setError] = useState(false);
   const request = useRef<AbortController | null>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const v2 = useV2CloseOut();
   const load = useCallback(async () => {
     request.current?.abort();
     const controller = new AbortController();
@@ -24,9 +26,11 @@ export function JobInvoices({ jobId }: { jobId: string }) {
     const { signal } = controller;
     const path = `/api/jobs/${encodeURIComponent(jobId)}/final-account`;
     try {
-      const final = finalAccountResponseV1.parse(await readJson(path, signal));
+      // On JobGuard Ultimate one close-out read carries both the account and the lock; main's reads refuse a V2 session.
+      const closeOut = v2 ? await readJson(closeOutReadPath(jobId, true, "final-account"), signal) : null;
+      const final = finalAccountResponseV1.parse(closeOut ? finalAccountFromCloseOut(closeOut) : await readJson(path, signal));
       if (final.jobId !== jobId) throw new Error("WRONG_JOB_RESPONSE");
-      const lock = final.account ? finalAccountLockViewV1.parse(await readJson(`${path}/lock`, signal)) : null;
+      const lock = final.account ? finalAccountLockViewV1.parse(closeOut ?? await readJson(`${path}/lock`, signal)) : null;
       if (lock && lock.jobId !== jobId) throw new Error("WRONG_JOB_RESPONSE");
       if (!signal.aborted) {
         setSaved({ account: final.account, lock });
@@ -35,7 +39,7 @@ export function JobInvoices({ jobId }: { jobId: string }) {
     } catch {
       if (!signal.aborted) setError(true);
     }
-  }, [jobId]);
+  }, [jobId, v2]);
   useEffect(() => {
     const refresh = () => void load();
     const checkChanged = (event: Event) => {
@@ -94,10 +98,21 @@ export function JobInvoices({ jobId }: { jobId: string }) {
       {error ? <><p role="alert">The final account could not load. Check the saved account before issuing an invoice.</p><button className="btn" onClick={() => void load()}>Try final account again</button></>
         : !saved ? <p role="status">Loading the saved final account…</p>
         : !account || !saved.lock ? <p><a href={`/jobs/${jobId}/work#final-account-title`}>Build the final account in Work</a> to prepare an invoice.</p>
-        : <>
-          <CustomerInvoices jobId={jobId} finalAccount={account} designed/>
-          <CustomerInvoices jobId={jobId} {...lockBoundInvoiceProps(saved.lock, account)} designed/>
-        </>}
+        : <InvoiceActions jobId={jobId} account={account} lock={saved.lock} v2={v2}/>}
     </div>
   </Card>;
+}
+
+/**
+ * The invoice issuers under a locked final account. On JobGuard Ultimate both are held: each issues through main's
+ * command routes, which refuse a V2 session, and a V2 final invoice waits on each firm's own number run (Q150). No
+ * invoice can be issued on a V2 job yet, so there is no history to show; the hold says what comes next.
+ */
+export function InvoiceActions({ jobId, account, lock, v2 }: { jobId: string; account: NonNullable<FinalAccountResponse["account"]>;
+  lock: NonNullable<SavedAccount["lock"]>; v2: boolean }) {
+  if (v2) return <p role="status" data-testid="money-invoice-held">The final account is locked. Issuing the final invoice on this job comes next, so there is nothing to press here yet.</p>;
+  return <>
+    <CustomerInvoices jobId={jobId} finalAccount={account} designed/>
+    <CustomerInvoices jobId={jobId} {...lockBoundInvoiceProps(lock, account)} designed/>
+  </>;
 }

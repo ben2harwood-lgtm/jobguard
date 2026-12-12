@@ -1,0 +1,34 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q153": {
+      "branches": [
+        "claude/project-thread-dhtmmg-q153"
+      ],
+      "note": "Q153 V2 final account and Final Check screens (RED: money route wiring). On a V2 job page the designed final-account build, dispositions, terms, lock, Final Check run request and the electrical-work statement post to #1330's /api/jobs/{id}/close-out/account instead of main's command routes, which refuse a V2 session. The final account and lock reads (panels and practice progress) use the same route's read, because main's reads refuse V2 once an account exists. Final Check reads stay on main's route. Review round 1 (#1382 desktop Codex): V2's close-out command also takes main's final-review-extra.v1, so a forgotten line can be added after site work closes and before the lock; the designed layout chooses the V2 route once, so Money's invoices card and the shared job checks read close-out too; on V2 a finished Final Check with no invoice shows the numbering hold. No table, migration or figure change.",
+      "allow": [
+        "apps/api/src/workspace/v2-close-out.application.ts",
+        "apps/web/app/(designed)/designed-ui.tsx",
+        "apps/web/app/(designed)/job-invoices.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
+        "apps/web/app/(designed)/layout.tsx",
+        "apps/web/app/(designed)/real-designed-screens.test.tsx",
+        "apps/web/app/ui/close-out-route.tsx",
+        "apps/web/app/ui/final-account-lock.test.tsx",
+        "apps/web/app/ui/final-account-lock.tsx",
+        "apps/web/app/ui/final-check-reveal.test.tsx",
+        "apps/web/app/ui/final-check-reveal.tsx",
+        "apps/web/app/ui/historical-evidence.test.tsx",
+        "apps/web/app/ui/job-final-account.test.tsx",
+        "apps/web/app/ui/job-final-account.tsx",
+        "apps/web/app/ui/practice-journey-anchors.test.tsx",
+        "apps/web/app/ui/practice-journey.test.tsx",
+        "apps/web/app/ui/practice-journey.tsx",
+        "apps/web/app/ui/proof-stage.test.tsx",
+        "apps/web/app/ui/proof-stage.tsx",
+        "tools/v2/seed.integration.test.mjs",
+        "apps/web/app/(designed)/job-invoices.test.tsx"
+      ]
+    }
+  }
+}

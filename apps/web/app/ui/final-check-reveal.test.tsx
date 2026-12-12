@@ -30,6 +30,9 @@ const hooks = vi.hoisted(() => {
     },
   };
 });
+// Q153: these renders call components outside React, so the V2 close-out context comes from this flag (main page by default).
+const closeOut = vi.hoisted(() => ({ v2: false }));
+vi.mock("./close-out-route", async original => ({ ...await original<typeof import("./close-out-route")>(), useV2CloseOut: () => closeOut.v2 }));
 vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof React>(), ...hooks }));
 beforeEach(() => { vi.stubGlobal("React", React); vi.stubGlobal("window", new EventTarget()); vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" })); });
 afterEach(() => { hooks.reset(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -438,4 +441,15 @@ it.each(["job change", "unmount"])("%s discards a late disputes reply and cleans
  expect(fetch).toHaveBeenCalledTimes(calls);
  expect(signals.every(signal => !signal.aborted)).toBe(true);
  expect(vi.getTimerCount()).toBe(0);
+});
+it("Q153: on a V2 job page Try again requests the run through V2's close-out route and still reads from main's route",async()=>{
+ closeOut.v2=true;
+ try{
+  const fetch=server();status="failed";render();await tick();const tree=render();
+  click(tree,"Try again");await tick();
+  const posts=fetch.mock.calls.filter(call=>(call[1] as RequestInit|undefined)?.method==="POST");
+  expect(posts.map(call=>call[0])).toEqual([`/api/jobs/${jobId}/close-out/account`]);
+  expect(JSON.parse(String((posts[0]![1] as RequestInit).body))).toEqual({version:"final-check-run.request.v1"});
+  expect(fetch.mock.calls.some(call=>call[0]===`/api/jobs/${jobId}/final-check`)).toBe(true);
+ }finally{closeOut.v2=false;}
 });

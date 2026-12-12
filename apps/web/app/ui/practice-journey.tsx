@@ -10,6 +10,7 @@ import { finalAccountResponseV1 } from "@jobguard/api/final-account-contracts";
 import { finalCheckReadV1 } from "./final-check-reveal-view";
 import { derivePracticeNextStep } from "./practice-next-step";
 import { variationWorkspaceResponseV1 } from "@jobguard/api/variation-contracts";
+import { closeOutReadPath, finalAccountFromCloseOut, useV2CloseOut } from "./close-out-route";
 
 const proofView = z.object({
  version: z.literal("practice-proof-view.v1"), environment: z.literal("synthetic_demo"), jobId: z.string().uuid(),
@@ -39,6 +40,7 @@ export function PracticeJourney({ jobId, status, onSavedLabel, onNavigate }: { j
  const navigationCleanup = useRef<(() => void) | null>(null);
  const generation = useRef(0), activeRequest = useRef<AbortController | null>(null);
  const currentJob = useRef({ jobId, status }); currentJob.current = { jobId, status };
+ const v2 = useV2CloseOut();
  const errorHeading = useRef<HTMLHeadingElement>(null), retryButton = useRef<HTMLButtonElement>(null);
  const load = useCallback(async (userInitiated = false) => {
   const request = ++generation.current;
@@ -47,6 +49,8 @@ export function PracticeJourney({ jobId, status, onSavedLabel, onNavigate }: { j
   const isCurrent = () => request === generation.current && !controller.signal.aborted && currentJob.current.jobId === jobId && currentJob.current.status === status;
   setState({ jobId, status, phase: "loading" });
   try {
+   // Q153: on a V2 job page, V2's close-out read carries both the final account and the lock (main's reads refuse V2).
+   const closeOutRead = v2 ? readJson(closeOutReadPath(jobId, true, "final-account"), controller.signal) : null;
    const path = `/api/jobs/${jobId}`, beforeActivation = ["draft", "quoting", "accepted", "lost"].includes(status);
    const [proposalRaw, quoteRaw, deliveryRaw, proofRaw, variationsRaw, accountRaw, lockRaw, checkRaw, invoicesRaw, feeRaw] = await Promise.all([
     readJson(`${path}/proposal`, controller.signal),
@@ -54,8 +58,8 @@ export function PracticeJourney({ jobId, status, onSavedLabel, onNavigate }: { j
     readJson(`${path}/quotes/delivery`, controller.signal),
     readJson(`${path}/proof`, controller.signal, beforeActivation ? { status: 404, code: "NOT_FOUND" } : undefined),
     readJson(`${path}/variations`, controller.signal, beforeActivation ? { status: 400, code: "ACTIVATION_REQUIRED" } : undefined),
-    readJson(`${path}/final-account`, controller.signal),
-    readJson(`${path}/final-account/lock`, controller.signal),
+    closeOutRead ? closeOutRead.then(finalAccountFromCloseOut) : readJson(`${path}/final-account`, controller.signal),
+    closeOutRead ?? readJson(`${path}/final-account/lock`, controller.signal),
     readJson(`${path}/final-check`, controller.signal, beforeActivation ? { status: 403, code: "FINAL_CHECK_FORBIDDEN" } : undefined),
     readJson(`${path}/customer-invoices`, controller.signal),
     readJson(`${path}/fee-illustration`, controller.signal, { status: 404, code: "NOT_FOUND" }),
@@ -82,7 +86,7 @@ export function PracticeJourney({ jobId, status, onSavedLabel, onNavigate }: { j
   } catch {
    if (isCurrent()) setState({ jobId, status, phase: "failed", userInitiated });
   }
- }, [jobId, status]);
+ }, [jobId, status, v2]);
  useEffect(() => { void load(); return () => { generation.current++; if (currentJob.current.jobId !== jobId) activeRequest.current?.abort(); navigationCleanup.current?.(); }; }, [load]);
  useEffect(() => {
   if (typeof window === "undefined") return;
@@ -197,7 +201,9 @@ export function PracticeJourney({ jobId, status, onSavedLabel, onNavigate }: { j
  const money = (pence: bigint) => `GBP ${(pence / 100n).toLocaleString("en-GB")}.${(pence % 100n).toString().padStart(2, "0")}`;
  return <section className="journey-progress" aria-label="Practice journey progress" data-testid="uiwire15-journey">
   <p className="eyebrow">One persisted practice job</p>
-  {completed ? <><h2>You finished this practice job</h2><p>{result.completion === "paid" ? "Customer paid. The saved receipts settle every invoice." : result.completion === "credit_assisted" ? "Customer payments and credits settle every invoice." : result.completion === "credit_only" ? "Settled by credit; no customer cash payment recorded." : "Zero-value job complete; no customer payment due."}</p><a className="primary" href={`/jobs/${jobId}/value`}>How JobGuard helps protect your money</a></> : <><h2>Continue this job</h2><a className="primary" data-testid="uiwire15-continue" href={target} onClick={navigate}>{label}</a></>}
+  {/* On JobGuard Ultimate the final invoice is held until each firm has its own number run (Q150): no button to send to. */}
+  {v2 && step === "issue_invoice" ? <><h2>Continue this job</h2><p role="status" data-testid="journey-invoice-held">JobGuard's final check is complete. Issuing the final invoice on this job comes next, so there is nothing to press yet.</p></>
+  : completed ? <><h2>You finished this practice job</h2><p>{result.completion === "paid" ? "Customer paid. The saved receipts settle every invoice." : result.completion === "credit_assisted" ? "Customer payments and credits settle every invoice." : result.completion === "credit_only" ? "Settled by credit; no customer cash payment recorded." : "Zero-value job complete; no customer payment due."}</p><a className="primary" href={`/jobs/${jobId}/value`}>How JobGuard helps protect your money</a></> : <><h2>Continue this job</h2><a className="primary" data-testid="uiwire15-continue" href={target} onClick={navigate}>{label}</a></>}
   <dl><div><dt>Customer balance</dt><dd data-testid="journey-customer-balance">{money(balancePence)}</dd></div><div><dt>Recorded customer payments</dt><dd data-testid="journey-customer-paid">{money(paidPence)}</dd></div><div><dt>Real external actions</dt><dd data-testid="journey-real-external-actions">{snapshot.realExternalActions}</dd></div></dl>{retry}
  </section>;
 }

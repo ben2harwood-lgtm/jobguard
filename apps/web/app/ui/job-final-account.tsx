@@ -2,16 +2,17 @@
 import { jobPageFetch as fetch } from "./job-page-fetch";
 import{useCallback,useEffect,useRef,useState,type ReactNode}from"react";import{finalAccountResponseV1,type FinalAccountResponse}from"@jobguard/api/final-account-contracts";
 import { FinalAccountLock } from "./final-account-lock";
+import { closeOutCommandPath, closeOutReadPath, finalAccountFromCloseOut, useV2CloseOut, v2CloseOutMessage } from "./close-out-route";
 import{CustomerInvoices}from"./customer-invoices";
 const pounds=(p:number)=>`${p<0?"−":""}£${(Math.abs(p)/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
-export function JobFinalAccount({jobId,beforeInvoices,designed=false}:{jobId:string;beforeInvoices?:ReactNode;designed?:boolean}){const[view,setView]=useState<FinalAccountResponse|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(false),[notice,setNotice]=useState("");const buildingRef=useRef(false),currentJob=useRef(jobId),epoch=useRef(0);currentJob.current=jobId;const[building,setBuilding]=useState(false);const load=useCallback(async()=>{const request=++epoch.current;setLoading(true);setError(false);for(let attempt=0;attempt<6;attempt++){try{const response=await fetch(`/api/jobs/${jobId}/final-account`,{cache:"no-store"});if(response.ok){const saved=finalAccountResponseV1.parse(await response.json());if(currentJob.current!==jobId||epoch.current!==request)return;if(saved.jobId!==jobId)throw new Error("WRONG_JOB_RESPONSE");setView(saved);setLoading(false);return}}catch{}if(currentJob.current!==jobId||epoch.current!==request)return;await new Promise(resolve=>setTimeout(resolve,300))}setError(true);setLoading(false)},[jobId]);useEffect(()=>{setView(null);buildingRef.current=false;setBuilding(false);setNotice("");void load();return()=>{epoch.current++;}},[load]);async function build(){
+export function JobFinalAccount({jobId,beforeInvoices,designed=false}:{jobId:string;beforeInvoices?:ReactNode;designed?:boolean}){const[view,setView]=useState<FinalAccountResponse|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(false),[notice,setNotice]=useState("");const buildingRef=useRef(false),currentJob=useRef(jobId),epoch=useRef(0);currentJob.current=jobId;const v2=useV2CloseOut();const[building,setBuilding]=useState(false);const load=useCallback(async()=>{const request=++epoch.current;setLoading(true);setError(false);for(let attempt=0;attempt<6;attempt++){try{const response=await fetch(closeOutReadPath(jobId,v2,"final-account"),{cache:"no-store"});if(response.ok){const raw=await response.json();const saved=finalAccountResponseV1.parse(v2?finalAccountFromCloseOut(raw):raw);if(currentJob.current!==jobId||epoch.current!==request)return;if(saved.jobId!==jobId)throw new Error("WRONG_JOB_RESPONSE");setView(saved);setLoading(false);return}}catch{}if(currentJob.current!==jobId||epoch.current!==request)return;await new Promise(resolve=>setTimeout(resolve,300))}setError(true);setLoading(false)},[jobId,v2]);useEffect(()=>{setView(null);buildingRef.current=false;setBuilding(false);setNotice("");void load();return()=>{epoch.current++;}},[load]);async function build(){
  if(buildingRef.current)return;
  const request=++epoch.current;
  buildingRef.current=true;
  setBuilding(true);
  setNotice("");
  try{
-  const response=await fetch(`/api/jobs/${jobId}/final-account`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({version:"final-account.assemble.v1",commandId:crypto.randomUUID(),expectedRevision:view?.account?.revision??0})});
+  const response=await fetch(closeOutCommandPath(jobId,v2,"final-account"),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({version:"final-account.assemble.v1",commandId:crypto.randomUUID(),expectedRevision:view?.account?.revision??0})});
   if(currentJob.current!==jobId||epoch.current!==request)return;
   if(response.status===409){
    const conflict=await response.json();
@@ -21,7 +22,10 @@ export function JobFinalAccount({jobId,beforeInvoices,designed=false}:{jobId:str
     :"The approved sources changed. Reload and rebuild the final account.");
    return;
   }
-  if(!response.ok){setNotice("The final account could not be built. Your accepted history was not changed.");return}
+  if(!response.ok){
+   const code=v2?String((await response.json().catch(()=>({}))).code??""):"";
+   if(currentJob.current!==jobId||epoch.current!==request)return;
+   setNotice(v2CloseOutMessage(code)??"The final account could not be built. Your accepted history was not changed.");return}
   const saved=finalAccountResponseV1.parse(await response.json());
   if(currentJob.current!==jobId||epoch.current!==request)return;
   if(saved.jobId!==jobId)throw new Error("WRONG_JOB_RESPONSE");

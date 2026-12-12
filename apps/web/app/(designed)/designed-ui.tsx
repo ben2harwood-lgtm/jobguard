@@ -13,6 +13,7 @@ import { jobValueResponseV1, catchAttentionV1 } from "@jobguard/api/value-contra
 import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contracts";
 import { deriveJobPaymentState, type JobPaymentState } from "../lib/invoice-payment-state";
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
+import { useV2CloseOut } from "../ui/close-out-route";
 
 const RAIL_ICONS: Record<string, string> = {
   home: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z", jobs: "M4 6h16v15H4ZM8 6V3h8v3M4 11h16", bell: "M5 17h14l-2-3V9c0-7-10-7-10 0v5ZM10 21h4",
@@ -218,7 +219,8 @@ export function projectBillCheck(raw: unknown, jobId: string, tenantId: string) 
   if (view.checkStatus !== "completed" || view.invoiceGuard) return "Waiting for the Final Check — this bill stays locked. No invoice can be issued yet.";
   return null;
 }
-export async function readJobFacts(jobId: string, tenantId: string, signal?: AbortSignal): Promise<JobFacts> {
+// v2: on JobGuard Ultimate the bill check reads V2's close-out read (the same lock view); main's read refuses a V2 session.
+export async function readJobFacts(jobId: string, tenantId: string, signal?: AbortSignal, v2 = false): Promise<JobFacts> {
   const path = `/api/jobs/${encodeURIComponent(jobId)}`;
   // Establish workspace membership before reading private facts; UUIDs alone are not authority.
   const { job } = jobWorkspaceResponseV1.parse(await readJson(path, signal));
@@ -248,7 +250,7 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
       }
       return value;
     }),
-    optional(async () => projectBillCheck(await readBound("/final-account/lock"), jobId, tenantId)),
+    optional(async () => projectBillCheck(await readBound(v2 ? "/close-out/account" : "/final-account/lock"), jobId, tenantId)),
   ]);
   signal?.throwIfAborted();
   if (revoked) return unavailableFacts;
@@ -279,7 +281,8 @@ export function onJobRefresh(jobIds: readonly string[], refresh: () => void) {
 /** Identity is part of the render key as well as the effect: old-company data is never rendered for one frame. */
 export function useJobFacts(tenantId: string, jobIds: readonly string[]) {
   const ids = JSON.stringify(jobIds);
-  const key = `${tenantId}:${ids}`;
+  const v2 = useV2CloseOut();
+  const key = `${tenantId}:${ids}:${v2}`;
   const [saved, setSaved] = useState<{ key: string; facts: Record<string, JobFacts> } | null>(null);
   useEffect(() => {
     let current = true, generation = 0;
@@ -290,12 +293,12 @@ export function useJobFacts(tenantId: string, jobIds: readonly string[]) {
       controller?.abort(); controller = new AbortController();
       const signal = controller.signal;
       setSaved(null);
-      void Promise.all(requested.map(async id => [id, await readJobFacts(id, tenantId, signal).catch(() => unavailableFacts)] as const))
+      void Promise.all(requested.map(async id => [id, await readJobFacts(id, tenantId, signal, v2).catch(() => unavailableFacts)] as const))
         .then(entries => { if (current && run === generation) setSaved({ key, facts: Object.fromEntries(entries) }); });
     };
     load(); const cleanup = onJobRefresh(requested, load);
     return () => { current = false; controller?.abort(); cleanup(); };
-  }, [key, ids, tenantId]);
+  }, [key, ids, tenantId, v2]);
   return saved?.key === key ? saved.facts : null;
 }
 export type AttentionLink = { label: string; href: string };
