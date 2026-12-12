@@ -12911,7 +12911,8 @@ test("G3 firm A/B read check, and migration 2240 reruns without changing policie
       assert.equal((await db.$client.query(`SELECT 1 FROM ${table} WHERE job_id=$1`, [f.job])).rowCount, 0, `${table} hidden`);
   });
   const catalog = async () => (await admin.query(`SELECT
-    (SELECT string_agg(polrelid::regclass::text || ':' || polname, ',' ORDER BY 1) FROM pg_policy WHERE polname LIKE 'v2_handover_%') AS policies,
+    (SELECT string_agg(polrelid::regclass::text || ':' || polname, ',' ORDER BY polrelid::regclass::text, polname) FROM pg_policy
+      WHERE polname LIKE 'v2_handover_%') AS policies,
     (SELECT string_agg(tgname, ',' ORDER BY tgname) FROM pg_trigger WHERE tgrelid IN ('app.v2_handover_release'::regclass,
       'app.v2_handover_acknowledgement'::regclass) AND NOT tgisinternal) AS triggers,
     (SELECT string_agg(relacl::text, ',' ORDER BY relname) FROM pg_class WHERE oid IN ('app.v2_handover_release'::regclass,
