@@ -38,13 +38,31 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
   });
 
   // Lane C's variants (#1403): the same parts with another job after them, and with a stated whole.
+  // #1401 desktop review P3-10: every row is checked (the parts kept as open rows, the other job priced, the parts asked).
   it.each([
-    "Paint the kitchen, labour one hundred and twenty, paint's £40. Paint the hall, a hundred pounds.",
-    "TV bracket, I'll supply the bracket, thirty quid, and fit it for forty, so seventy. Paint the hall, a hundred pounds.",
-  ])("parts with another job after them: %s", async text => {
+    ["Paint the kitchen, labour one hundred and twenty, paint's £40. Paint the hall, a hundred pounds.",
+      [["Paint the kitchen, labour one hundred and twenty", null], ["paint's", null], ["Paint the hall", 10000]]],
+    ["TV bracket, I'll supply the bracket, thirty quid, and fit it for forty, so seventy. Paint the hall, a hundred pounds.",
+      [["supply the bracket", null], ["fit it for forty, so seventy", null], ["Paint the hall", 10000]]],
+  ] as const)("parts with another job after them: %s", async (text, rows) => {
     const got = await read(text);
-    expect(got.rows.filter(([, total]) => total !== null)).toEqual([["Paint the hall", 10000]]);
-    expect(got.questions).toMatch(/said in parts|Confirm price/u);
+    expect(got.rows).toEqual(rows);
+    expect(got.questions).toMatch(/said in parts/u);
+  });
+
+  // #1401 desktop review (after the follow-up): more ways a part slipped through, and the work beside it kept.
+  it.each([
+    ["P1-1 materials added on top", "Fit the door, £300 labour plus materials on top.", [["Fit the door, £300 labour plus materials on top", null]]],
+    ["P1-2 a figure after labour only", "Fit the door, £200 labour only plus 40 for hinges.", [["Fit the door, £200 labour only plus 40 for hinges", null]]],
+    ["P1-3 parts joined by 'and'", "Paint the kitchen, labour one hundred and twenty and paint’s £40.", [["Paint the kitchen, labour one hundred and twenty", null], ["paint’s", null]]],
+    ["P1-4 a small fitting figure", "I'll supply the bracket, thirty quid, and fit it for fifteen.", [["supply the bracket", null], ["fit it for fifteen", null]]],
+    ["P1-5 a supply price with pence", "I'll supply the bracket, £30.50, and fit it for forty.", [["supply the bracket", null], ["fit it for forty", null]]],
+    ["P2-6 other work before the parts", "Fit outside light £180, paint the kitchen, labour one hundred and twenty, paint’s £40.",
+      [["Fit outside light", 18000], ["paint the kitchen, labour one hundred and twenty", null], ["paint’s", null]]],
+  ] as const)("%s", async (_name, text, rows) => {
+    const got = await read(text);
+    expect(got.rows).toEqual(rows);
+    expect(got.questions).toMatch(/said in parts/u);
   });
 
   // Never over-reads: a supply noun, "supply only", the customer supplying, other named work, and inclusive prices.
@@ -55,6 +73,10 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
     ["Fit the door, £300 for labour and materials.", 30000],
     ["Fit 3 doors for £200 labour only.", 20000],
     ["Supply and fit the door £300.", 30000],
+    // #1401 desktop review P2-7, P2-8: a house number is not a figure; fitting other named work is a job of its own.
+    ["Paint walls for Mr Example at 9 Notreal Road, £200 for labour and materials.", 20000],
+    ["Supply the tiles for £300 and fit those doors for £200.", 20000],
+    ["Supply the tiles for £300 and fit those doors for £200.", 30000],
   ] as const)("keeps an honest price: %s", async (text, pence) => {
     expect((await read(text)).rows.filter(([, total]) => total === pence)).toHaveLength(1);
   });

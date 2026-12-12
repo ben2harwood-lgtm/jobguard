@@ -61,7 +61,8 @@ describe("RT-FIX-21 speed at the input limit", () => {
   it("SQ-ST-07: a valid 45-row part-priced draft parses and stays fast", () => {
     const rooms = ["kitchen", "hall", "bathroom", "landing", "lounge", "utility", "porch", "garage", "study", "nursery", "cloakroom", "dining room", "en suite", "loft", "conservatory"]
       .flatMap(room => ["front", "back", "side"].map(side => `${side} ${room}`));
-    const text = rooms.map(room => `Tile the ${room} splashback, labour £60 and materials £40.`).join(" ");
+    // #1401 desktop review P3-9: one amount read as a price and one bare spoken part, so every row reaches the part check.
+    const text = rooms.map(room => `Tile the ${room} splashback, labour £60 and materials forty.`).join(" ");
     for (const read of [parseCaptureFixture, readSpokenJob]) {
       expect(() => read("s", text)).not.toThrow();
       expect(bestOfThree(() => read("s", text))).toBeLessThan(1_000);
@@ -70,6 +71,8 @@ describe("RT-FIX-21 speed at the input limit", () => {
     const record = parseCaptureFixture("s", text);
     expect(record.lines.length).toBe(45);
     expect(record.lines.every(line => line.unitPricePence.value === null)).toBe(true);
+    const partsAsked = record.questions.filter(question => /said in parts/u.test(question.question.value));
+    expect(partsAsked).toHaveLength(45);
   }, 30_000);
 });
 
