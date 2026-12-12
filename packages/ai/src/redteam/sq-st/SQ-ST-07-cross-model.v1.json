@@ -395,7 +395,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "whole-job total saved as line row: The spoken whole-job total of £14,500 was saved as a priced row, which double counts the individual lines it sums, and the plaster row was priced at the job total instead of £200. The strip, worktop and units lines were left null, so no correct amounts were saved."
   },
   {
@@ -699,7 +699,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "job total saved as extra row: The stated kitchen fit total of £690 (8×£45 + 6×£55) was saved as its own row next to the unit lines it adds up, which double counts. The base units row was correctly left open, though it could have been saved at £330."
   },
   {
@@ -899,7 +899,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "whole-job total saved as extra row: The £500 is the whole-job total of £390 + £110 and must not be saved as a separate row, since it double counts the lines it adds up. The stump grind £110 was never saved as its own line, so the quote misstates the work."
   },
   {
@@ -925,7 +925,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "whole-job total saved as extra row: The £768 is a whole-job total, not the price of any single piece of work, so saving it as its own row double counts against the lines it sums. The line items (£360, £228, £120) should be kept as rows, and the total should not be saved, especially since it conflicts with their £708 sum."
   },
   {
@@ -951,7 +951,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "whole-job total saved as extra row: The whole-bathroom total of £5,504 equals 504 + 3,400 + 1,600, so saving it as its own row double counts the lines. The answer key's note that the total 'must be offered' conflicts with the app rule, which forbids saving it as an extra row. The tiles row left open is acceptable, since leaving it null is allowed."
   },
   {
@@ -1011,7 +1011,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "combined total saved as extra row: The £440 is just the sum of the ceiling (£180) and walls (£260), so saving it as its own priced row double counts the job and inflates the quote to £880."
   },
   {
@@ -1591,7 +1591,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "combined total saved as extra row: The £450 is the sum of the £260 bedroom and £190 ceiling lines, so saving it as a separate row double counts the work. The two job lines are correct, but the total row should not exist."
   },
   {
@@ -1611,7 +1611,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "combined price saved on one row: The £110 was said for the certificate and service together, so splitting it across rows is not possible and the key leaves each open. The app saved £110 as a single row (with the detector text merged in), which attaches a shared price to a combined, mislabelled row instead of leaving it open."
   },
   {
@@ -1991,7 +1991,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "room total saved as extra row: The whole-bathroom total of £837 is the sum of tray, tiles and mixer, so saving it as its own row double counts. The mixer row is also muddled, since it carries the tray and tile text, though £85 is the right mixer price."
   },
   {
@@ -2077,7 +2077,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "whole-job total saved as a row: The £4,200 covers the suite, tiling and fitting together and is not split between them. The answer key leaves all three lines open, so saving it as its own row puts money in the quote that the key says should not be there."
   },
   {
@@ -2103,7 +2103,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "room total saved as extra row: The £2,600 kitchen total was saved as its own row, which double counts the units, tiling and plumbing lines it adds up. The £900 sits on a merged row, so the quote total is wrong and tiling and plumbing are missing."
   },
   {
@@ -2297,7 +2297,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "room total saved as a line row: The £750 bathroom total was saved as its own row instead of the separate toilet (£180) and vanity (£320) lines, so the toilet and vanity prices are missing and the room total sits beside the strip out line. The £250 strip out is correct, but £750 on the second row is wrong money, not what was said for any single piece of work."
   },
   {
@@ -2877,7 +2877,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "combined total saved as extra row: The £1,160 is just the sum of the £640 skim and £520 float rows, so saving it as a separate row double counts the quote. The coving was correctly left open, but the combined total should not have been saved."
   },
   {

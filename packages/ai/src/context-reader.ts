@@ -1,3 +1,4 @@
+import { openSaidTotalUnderstanding } from "./said-total-rows.js";
 import { openUnsureUnderstanding, type UnsureSpan } from "./unsure-figures.js";
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
@@ -657,7 +658,7 @@ function structuredTitleTotal(sourceId: string, text: string): JobUnderstanding 
 }
 
 export function readSpokenJob(sourceId: string, text: string, options?: { unsure?: readonly UnsureSpan[] }): JobUnderstanding & { timeline: Timeline } {
-  const understanding = withBareAmounts(text, () => readSpokenNote(sourceId, text));
+  const understanding = openSaidTotalUnderstanding(text, withBareAmounts(text, () => readSpokenNote(sourceId, text)));
   return options?.unsure?.length ? openUnsureUnderstanding(text, understanding, options.unsure) : understanding;
 }
 

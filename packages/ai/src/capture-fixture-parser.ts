@@ -1,3 +1,4 @@
+import { openSaidTotalProposal } from "./said-total-rows.js";
 import { openUnsureProposal, type UnsureSpan } from "./unsure-figures.js";
 import { fixedLinesMatchTotal, suggestCapturePartyClause, type JobRecordProposal, type NamedPriceBinding } from "@jobguard/core";
 import { namedPriceRecap, repeatedSummaryItems, unverifiedNamedPrice } from "./named-price-recap.js";
@@ -1878,7 +1879,7 @@ function capQuestion(value: string): string {
  * Legacy ITEM recipes retain their visibly defaulted one-item quantity/unit.
  */
 export function parseCaptureFixture(sourceId: string, text: string, options?: { unsure?: readonly UnsureSpan[] }): JobRecordProposal {
-  const proposal = withBareAmounts(text, () => parseCaptureNote(sourceId, text));
+  const proposal = openSaidTotalProposal(text, withBareAmounts(text, () => parseCaptureNote(sourceId, text)));
   return options?.unsure?.length ? openUnsureProposal(text, proposal, options.unsure) : proposal;
 }
 
