@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, Note, Tag, shortDate } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
+import { BRIEF_SAVED_EVENT } from "./briefs";
 import { PLAN_SAVED_EVENT } from "./work-plan";
 
 // V2-E8: the crew-lists route's JSON, as this card reads it. Client code keeps server packages out.
@@ -23,13 +24,21 @@ export function isCrewListView(value: unknown, jobId: string): value is View {
 }
 
 const STATE: Record<State, readonly [string, string]> = {
-  sent: ["green", "Sent"], ready: ["blue", "Goes at 6pm"], brief_out_of_date: ["amber", "Brief out of date"],
+  sent: ["green", "Sent"], ready: ["blue", "Ready from 6pm"], brief_out_of_date: ["amber", "Brief out of date"],
   no_practice_address: ["amber", "No practice address"],
 };
 const MESSAGES: Record<string, string> = {
   CREW_LIST_TOO_EARLY: "Crew lists go from 6pm. Nothing was sent.",
   CREW_LIST_WORKDAY_UNKNOWN: "Tomorrow's date isn't known, so no list was sent.",
 };
+
+/** Milliseconds until 6pm London today, or null once it has passed: the card reads again then, so Send turns on. */
+export function untilSixLondon(now: Date): number | null {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit",
+    second: "2-digit", hourCycle: "h23" }).formatToParts(now).map(part => [part.type, part.value]));
+  const seconds = Number(parts.hour) * 3600 + Number(parts.minute) * 60 + Number(parts.second);
+  return seconds < 18 * 3600 ? (18 * 3600 - seconds) * 1000 - now.getMilliseconds() + 1000 : null;
+}
 
 /** Lists go to the practice catcher only, once per crew per day. A brief out of date holds that crew's list. */
 export function CrewLists({ jobId }: { jobId: string }) {
@@ -44,7 +53,7 @@ export function CrewLists({ jobId }: { jobId: string }) {
     void fetch(path, { cache: "no-store" }).then(async response => {
       const body: unknown = response.ok ? await response.json() : null;
       if (read !== reads.current) return;
-      if (isCrewListView(body, jobId)) setView(body);
+      if (isCrewListView(body, jobId)) { setView(body); setProblem(null); }
       else setProblem("Crew lists could not open. Nothing was sent.");
     }).catch(() => { if (read === reads.current) setProblem("Crew lists could not open. Nothing was sent."); });
   }, [jobId, path]);
@@ -56,10 +65,27 @@ export function CrewLists({ jobId }: { jobId: string }) {
       const id = typeof detail === "string" ? detail : (detail as { jobId?: unknown } | null)?.jobId;
       if (id === jobId) refresh();
     };
-    const names = [PLAN_SAVED_EVENT, JOB_SAVED_EVENT];
+    const names = [PLAN_SAVED_EVENT, JOB_SAVED_EVENT, BRIEF_SAVED_EVENT];
     names.forEach(name => window.addEventListener(name, changed));
-    return () => names.forEach(name => window.removeEventListener(name, changed));
+    // Back on the page (another tab, or the phone woken), the lists may have changed or 6pm may have passed.
+    const back = () => { if (document.visibilityState === "visible") refresh(); };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      names.forEach(name => window.removeEventListener(name, changed));
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
+    };
   }, [jobId, refresh]);
+  // Open before 6pm: read again at 6pm London, so Send turns on without a reload.
+  const due = view?.due;
+  useEffect(() => {
+    if (due !== false) return;
+    const wait = untilSixLondon(new Date());
+    if (wait === null) return;
+    const timer = window.setTimeout(refresh, wait);
+    return () => window.clearTimeout(timer);
+  }, [due, refresh]);
 
   async function send() {
     if (busy) return;
@@ -91,6 +117,7 @@ export function CrewLists({ jobId }: { jobId: string }) {
           <p>{crew.taskCount === 1 ? "1 task" : `${crew.taskCount} tasks`}{crew.state === "brief_out_of_date" ? ": make the brief again to send it." : ""}</p>
         </li>)}
       </ul>}
+      {view && waiting && <p>Nothing goes on its own: from 6pm, press Send to put the ready lists in the practice inbox.</p>}
       {view && waiting && <div className="form-actions">
         <button type="button" className="btn small primary" disabled={busy || !view.due} onClick={() => void send()}>
           {view.due ? "Send crew lists now" : "Sends from 6pm"}</button>

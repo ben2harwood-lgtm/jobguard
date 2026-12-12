@@ -18,6 +18,8 @@ async function read<T>(path: string, command?: CrewBriefCommand): Promise<T> {
 }
 
 const ACCESS_EXAMPLE = "Weekdays 08:30 to 16:00";
+/** V2-E8: a brief was saved on this job (detail: { jobId }), so cards built from the briefs read again. */
+export const BRIEF_SAVED_EVENT = "v2-brief-saved";
 
 function TradeBrief({ path, trade, brief, planned, saved }: {
   path: string; trade: string; brief: Brief | undefined; planned: boolean; saved: (brief: Brief) => void;
@@ -161,8 +163,9 @@ export function Briefs({ jobId }: { jobId: string }) {
           ? "Accept the quote before making crew briefs." : "Assign a planned task to a trade first."}/>
         : <div className="card-body form">{trades.map(trade => <TradeBrief key={`${jobId}/${trade}`} path={path} trade={trade}
           planned={view.trades.includes(trade)} brief={view.briefs.find(brief => brief.trade === trade)}
-          saved={brief => setView(previous => previous && { ...previous,
-            briefs: [...previous.briefs.filter(row => row.trade !== trade), brief] })}/>)}</div>}
+          saved={brief => { setView(previous => previous && { ...previous,
+            briefs: [...previous.briefs.filter(row => row.trade !== trade), brief] });
+            window.dispatchEvent(new CustomEvent(BRIEF_SAVED_EVENT, { detail: { jobId } })); }}/>)}</div>}
     </Card>
   </section>;
 }

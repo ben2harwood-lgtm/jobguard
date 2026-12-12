@@ -12,6 +12,9 @@ const context = { tenantId: "00000000-0000-4000-8000-0000000000ee" };
 const afternoon = new Date("2026-12-10T15:00:00Z"), evening = new Date("2026-12-10T18:00:00Z");
 const task = (title: string, ownerRef: string) => ({ position: 1, scopeItemId: "s", taskKey: title, title,
   scope: { quantity: null, unit: null }, durationMinutes: 60, visit: "2026-12-11", owner: null, ownerRef, proofNeeded: [] });
+// A plan task: same scope item, key and stored trade as the brief's task.
+const planned = (key: string, assigneeRef: string, scheduledDate = "2026-12-11") => ({ scopeItemId: "s", key, trade: "tiler",
+  assigneeRef, scheduledDate });
 const brief = (current = true) => ({ trade: "tiler", version: 1, current, content: { version: "v2-crew-brief.v4", trade: "Tiler",
   quoteRevisionId: "q", accessWindow: "Mon-Fri 08:00-17:00", tasks: [task("Tile", tia), task("Prep", sam)], photos: [], proofNeeded: [] } });
 
@@ -28,8 +31,7 @@ describe("V2-E8 crew day list application (fake repositories)", () => {
     vi.spyOn(CrewDayListRepository.prototype, "sent").mockResolvedValue(new Map());
     send = vi.spyOn(CrewDayListRepository.prototype, "send").mockResolvedValue([]);
     vi.spyOn(WorkPlanRepository.prototype, "readCurrent").mockResolvedValue({ tasks: [
-      { assigneeRef: tia, scheduledDate: "2026-12-11" }, { assigneeRef: sam, scheduledDate: "2026-12-11" },
-      { assigneeRef: tia, scheduledDate: "2026-12-14" }] } as never);
+      planned("Tile", tia), planned("Prep", sam), planned("Grout", tia, "2026-12-14")] } as never);
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
   const app = () => new CrewDayListApplication({} as Pool, "session");
@@ -63,8 +65,8 @@ describe("V2-E8 crew day list application (fake repositories)", () => {
     expect(send).toHaveBeenCalledWith(context, job, "session", "2026-12-11", []);
   });
   it("holds a crew the plan gives a task tomorrow that no brief holds yet", async () => {
-    vi.mocked(WorkPlanRepository.prototype.readCurrent).mockResolvedValue({ tasks: [{ assigneeRef: tia, scheduledDate: "2026-12-11" },
-      { assigneeRef: tia, scheduledDate: "2026-12-11" }, { assigneeRef: sam, scheduledDate: "2026-12-11" }] } as never);
+    vi.mocked(WorkPlanRepository.prototype.readCurrent).mockResolvedValue({ tasks: [planned("Tile", tia),
+      planned("Seal", tia), planned("Prep", sam)] } as never);
     expect((await app().read(job, evening)).crews.map(crew => [crew.displayName, crew.taskCount, crew.state]))
       .toEqual([["Tia Fictional", 2, "brief_out_of_date"], ["Sam Fictional", 1, "no_practice_address"]]);
   });
