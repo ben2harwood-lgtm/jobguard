@@ -41,7 +41,7 @@ function v2CloseOutAccess(v2Pool: Pool, v2SessionId?: string): PracticeAccess {
 
 /**
  * V2 close-out: build the final account, answer the proof statement, accept the Final Check terms, record scope
- * dispositions, lock, request Final Check and issue the lock-bound final invoice. Each command is main's own
+ * dispositions, lock, request Final Check, answer its revealed items and issue the lock-bound final invoice. Each command is main's own
  * application method, called with V2's access; main's computation, replay and conflict rules apply unchanged.
  */
 export class V2CloseOutApplication {
@@ -76,6 +76,10 @@ export class V2CloseOutApplication {
       case "final-account.disposition.v1": return this.lock.disposition(jobId, raw);
       case "final-account.lock.v1": return this.lock.lock(jobId, raw);
       case "final-check-run.request.v1": return this.check.requestRun(jobId, raw);
+      // Q154: answering a revealed Final Check item ("not done", "already included" and so on) or confirming it as
+      // extra work. Main's own disposition and catch, behind V2's owner and firm check like the rest of close-out.
+      case "final-check.disposition.v1": return this.check.disposition(jobId, raw);
+      case "final-check.catch.v1": return this.check.confirmCatch(jobId, raw);
       // Q133: on V2 an invoice is issued only through the VAT gate, never main's bare issue command.
       case "lock-bound-invoice.issue.v1": throw new V2CloseOutError("VAT_CHECKLIST_REQUIRED");
       case "v2-final-invoice.issue.v1": return this.issueWithVatGate(jobId, raw);

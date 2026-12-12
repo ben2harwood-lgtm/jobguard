@@ -13834,6 +13834,186 @@ test("Q74 terms event: the Final Check terms event is read by the firm that acce
   assert.deepEqual(fn, { prosecdef: true, owner: "jobguard_migration", runtime: false });
 });
 
+// Q154: a V2 owner answers a revealed Final Check item ("not done", "already included" and so on) or confirms it as
+// extra work through close-out, never through main's routes. Each answer is main's own record_final_check_disposition
+// or catch behind V2's owner and firm check.
+// Fixture: main's worker decides from the evidence whether a checked signal is revealed. This one takes the signal
+// that the completed check classified and records the worker's verdict as a reveal (administrator, local database
+// only), so the answer path is what is tested, not the detector. The fixture's check classifies one signal; for a
+// second item it copies that signal, its classification and its reveal proof under a new signal id, in the same run.
+async function q154Revealed(items = 1) {
+  const checked = await q74bChecked();
+  assert.equal(checked.view.checkStatus, "completed");
+  const proofRows = async () => (await admin.query(`SELECT run_id, signal_id, lock_id, signal_revision FROM app.final_check_reveal_proof
+    WHERE job_id = $1 ORDER BY first_available_at, signal_id`, [checked.draftJob])).rows;
+  let proofs = await proofRows();
+  assert.equal(proofs.length, 1, "the completed check classified one signal on this job");
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    const [first] = proofs;
+    for (let copy = 1; copy < items; copy += 1) {
+      const signal = randomUUID();
+      await client.query(`INSERT INTO app.shadow_commercial_signal SELECT (jsonb_populate_record(NULL::app.shadow_commercial_signal,
+        to_jsonb(s) || jsonb_build_object('id', $3::uuid))).* FROM app.shadow_commercial_signal s WHERE s.job_id = $1 AND s.id = $2`,
+      [checked.draftJob, first.signal_id, signal]);
+      await client.query(`INSERT INTO app.shadow_signal_classification SELECT (jsonb_populate_record(NULL::app.shadow_signal_classification,
+        to_jsonb(c) || jsonb_build_object('id', gen_random_uuid(), 'signal_id', $3::uuid))).* FROM app.shadow_signal_classification c
+        WHERE c.job_id = $1 AND c.run_id = $4 AND c.signal_id = $2`, [checked.draftJob, first.signal_id, signal, first.run_id]);
+      await client.query(`INSERT INTO app.final_check_reveal_proof SELECT (jsonb_populate_record(NULL::app.final_check_reveal_proof,
+        to_jsonb(r) || jsonb_build_object('signal_id', $3::uuid))).* FROM app.final_check_reveal_proof r
+        WHERE r.job_id = $1 AND r.run_id = $4 AND r.signal_id = $2`, [checked.draftJob, first.signal_id, signal, first.run_id]);
+    }
+    proofs = (await client.query(`SELECT run_id, signal_id, lock_id, signal_revision FROM app.final_check_reveal_proof
+      WHERE job_id = $1 ORDER BY first_available_at, signal_id = $2 DESC, signal_id`, [checked.draftJob, first.signal_id])).rows;
+    assert.equal(proofs.length, items);
+    for (const proof of proofs) {
+      await client.query("UPDATE app.shadow_signal_classification SET outcome = 'reveal' WHERE job_id = $1 AND run_id = $2 AND signal_id = $3",
+        [checked.draftJob, proof.run_id, proof.signal_id]);
+      await client.query("UPDATE app.shadow_commercial_signal SET state = 'revealed', outcome = NULL WHERE job_id = $1 AND id = $2",
+        [checked.draftJob, proof.signal_id]);
+    }
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  const [proof] = proofs;
+  const answer = (overrides = {}, item = proof) => ({ version: "final-check.disposition.v1", commandId: randomUUID(), lockId: item.lock_id,
+    runId: item.run_id, signalId: item.signal_id, expectedSignalRevision: item.signal_revision, answer: "not_completed",
+    referenceId: null, ...overrides });
+  const extra = (item = proof) => ({ version: "final-check.catch.v1", commandId: randomUUID(), lockId: item.lock_id, runId: item.run_id,
+    signalId: item.signal_id, expectedSignalRevision: item.signal_revision });
+  const answers = async (item = proof) => (await admin.query(`SELECT d.disposition, s.state, s.revision FROM app.shadow_signal_disposition d
+    JOIN app.shadow_commercial_signal s ON s.tenant_id = d.tenant_id AND s.job_id = d.job_id AND s.id = d.signal_id
+    WHERE d.job_id = $1 AND d.signal_id = $2`, [checked.draftJob, item.signal_id])).rows;
+  return { ...checked, proof, proofs, answer, extra, answers };
+}
+
+test("Q154 done when: a V2 owner answers a revealed Final Check item through close-out, on that job only, and a replay changes nothing", async () => {
+  const { app, draftJob, proof, answer, answers } = await q154Revealed();
+  const shown = await app.closeOut.finalCheck(draftJob);
+  assert.deepEqual(shown.items.map(item => item.signalId), [proof.signal_id], "the owner sees the revealed item");
+  const body = answer();
+  const first = await app.closeOut.command(draftJob, body);
+  assert.deepEqual((await answers()).map(row => row.disposition), ["not_completed"]);
+  assert.deepEqual(await app.closeOut.command(draftJob, body), first, "the same command replays its saved result");
+  assert.equal((await answers()).length, 1, "a replay writes nothing");
+  await assert.rejects(app.closeOut.command(draftJob, { ...body, answer: "not_chargeable" }), { code: "IDEMPOTENCY_CONFLICT" });
+  // A new answer to the item that was just answered names a revision that has moved on: refused, nothing written.
+  const builder = await signIn("builder");
+  const again = await request(`/api/jobs/${draftJob}/close-out/account`, { cookies: builder.cookies, csrf: builder.csrfToken,
+    body: answer({ answer: "not_chargeable" }) });
+  assert.equal(again.status, 409, "a stale signal revision is a conflict");
+  assert.deepEqual((await answers()).map(row => row.disposition), ["not_completed"]);
+  const after = await app.closeOut.finalCheck(draftJob);
+  assert.equal(after.items.find(item => item.signalId === proof.signal_id)?.disposition, "not_completed");
+});
+
+test("Q154 firm B, crew and a stale revision are refused on the close-out route, and nothing is written", async () => {
+  const { app, draftJob, sessionId, cookies, csrfToken, proof, answer, extra, answers } = await q154Revealed();
+  const path = `/api/jobs/${draftJob}/close-out/account`;
+  const before = { effects: await effectCounts(), answers: await answers() };
+  assert.deepEqual(before.answers, []);
+  const outsider = await signIn("second-builder");
+  for (const body of [answer(), extra()]) {
+    assert.equal((await request(path, { cookies: outsider.cookies, csrf: outsider.csrfToken, body })).status, 404, body.version);
+    await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).closeOut.command(draftJob, body),
+      { code: "NOT_FOUND" }, body.version);
+  }
+  assert.equal((await request(path, { cookies: outsider.cookies })).status, 404, "firm B can't read the job's close-out");
+  await assert.rejects(app.closeOut.command(draftJob, answer({ expectedSignalRevision: proof.signal_revision + 1 })), { code: "STALE_REVISION" });
+  // An item this job's check never revealed (a made-up run) is refused by main's routine: exactly 403 FINAL_CHECK_FORBIDDEN.
+  for (const body of [answer({ runId: randomUUID() }), { ...extra(), runId: randomUUID() }]) {
+    await assert.rejects(app.closeOut.command(draftJob, body), { code: "FINAL_CHECK_FORBIDDEN" }, body.version);
+    const refused = await request(path, { cookies, csrf: csrfToken, body: { ...body, commandId: randomUUID() } });
+    assert.deepEqual(await json(refused, 403), { code: "FINAL_CHECK_FORBIDDEN" }, `${body.version}: the route refuses`);
+  }
+  // A linked member who isn't the owner (crew, finance) can't answer for the firm: a practice session authenticates
+  // only its owner, so theirs is refused before the item is read (exactly 401 UNAUTHENTICATED).
+  const credential = createHash("sha256").update(sessionId).digest("hex");
+  const { rows: [held] } = await admin.query(`SELECT identity_tenant_id AS tenant, membership_id AS member
+    FROM control_plane.identity_practice_credential WHERE token_digest = $1`, [credential]);
+  await admin.query("UPDATE app.membership SET role = 'finance' WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member]);
+  try {
+    for (const body of [answer(), extra()]) {
+      await assert.rejects(app.closeOut.command(draftJob, body), { code: "UNAUTHENTICATED" }, body.version);
+      const refused = await request(path, { cookies, csrf: csrfToken, body: { ...body, commandId: randomUUID() } });
+      assert.deepEqual(await json(refused, 401), { code: "UNAUTHENTICATED" }, `${body.version}: the route refuses`);
+    }
+  } finally {
+    await admin.query("UPDATE app.membership SET role = 'owner' WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member]);
+  }
+  assert.deepEqual({ effects: await effectCounts(), answers: await answers() }, before, "nothing written");
+});
+
+// Q154 FINAL-CHECK-KEY (migration 2270): main's answer receipt was keyed by the job alone, and receipts are unique
+// on (tenant, command type, key), so a second revealed item on the same job could never be answered. 2270 keys it by
+// job and item, inside the V2 database only.
+const q154KeyRoutine = "app.record_final_check_disposition";
+const q154Key = {
+  main: " VALUES(t,cid,'RecordFinalCheckDisposition',j::text,request_digest,'succeeded',result,actor.member_id,clock_timestamp());\n",
+  v2: " VALUES(t,cid,'RecordFinalCheckDisposition',j::text||':'||proof.signal_id::text,request_digest,'succeeded',result,actor.member_id,clock_timestamp());\n",
+};
+
+test("Q154 FINAL-CHECK-KEY parity: the live routine is main's body with only the receipt key changed, and main's owner, security and grants", async () => {
+  const main = mainDefinition(q154KeyRoutine);
+  assert.equal(main.body.split(q154Key.main).length, 2, "main's receipt line appears exactly once");
+  const expected = main.body.replace(q154Key.main, q154Key.v2);
+  assert.equal(v2Definition(q154KeyRoutine, "2270_v2_final_check_disposition_key.sql").body, expected, "2270 carries main's body with one change");
+  const authority = ["jobguard_migration", true, ["search_path=pg_catalog, app"],
+    "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"];
+  const live = await q99Catalog(q154KeyRoutine);
+  assert.equal(live.prosrc, expected);
+  assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], authority);
+  // Safe to run twice, and it leaves the routine as it was.
+  const sql = readFileSync(new URL("../../packages/db/migrations/2270_v2_final_check_disposition_key.sql", import.meta.url), "utf8");
+  await admin.query(sql);
+  await admin.query(sql);
+  const again = await q99Catalog(q154KeyRoutine);
+  assert.deepEqual([again.prosrc, again.owner, again.prosecdef, again.proconfig, again.acl], [expected, ...authority]);
+});
+
+test("Q154 FINAL-CHECK-KEY: two revealed items on one job are both answered through close-out, and both replay", async () => {
+  const { app, draftJob, proofs, answer, answers } = await q154Revealed(2);
+  assert.notEqual(proofs[0].signal_id, proofs[1].signal_id);
+  const bodies = [answer({ answer: "not_completed" }, proofs[0]), answer({ answer: "not_chargeable" }, proofs[1])];
+  const results = [];
+  for (const body of bodies) results.push(await app.closeOut.command(draftJob, body));
+  assert.deepEqual(results.map(result => result.signalId), proofs.map(item => item.signal_id));
+  assert.deepEqual((await answers(proofs[0])).map(row => row.disposition), ["not_completed"]);
+  assert.deepEqual((await answers(proofs[1])).map(row => row.disposition), ["not_chargeable"]);
+  for (const [index, body] of bodies.entries()) {
+    assert.deepEqual(await app.closeOut.command(draftJob, body), results[index], `answer ${index + 1} replays its saved result`);
+  }
+  const { rows: receipts } = await admin.query(`SELECT semantic_key FROM app.command_receipt
+    WHERE tenant_id = $1 AND command_type = 'RecordFinalCheckDisposition' AND command_id = ANY($2::uuid[]) ORDER BY semantic_key`,
+  [DEMO_TENANT_ID, bodies.map(body => body.commandId)]);
+  assert.deepEqual(receipts.map(row => row.semantic_key), proofs.map(item => `${draftJob}:${item.signal_id}`).sort(),
+    "one receipt per item, keyed by job and item");
+  assert.equal((await answers(proofs[0])).length + (await answers(proofs[1])).length, 2, "the replays wrote nothing");
+});
+
+test("Q154 an owner confirms a revealed item as extra work through close-out: one unpriced JobGuard catch, linked to the item, no invoice or fee, and a replay changes nothing", async () => {
+  const { app, draftJob, proof, extra, answers } = await q154Revealed();
+  const money = async () => (await admin.query(`SELECT
+    (SELECT count(*)::int FROM app.customer_invoice WHERE job_id = $1) AS invoices,
+    (SELECT count(*)::int FROM app.variation WHERE job_id = $1) AS variations`, [draftJob])).rows[0];
+  const before = { effects: await effectCounts(), money: await money() };
+  const body = extra();
+  const first = await app.closeOut.command(draftJob, body);
+  assert.equal(first.disposition, "confirmed_extra");
+  assert.equal(first.variationId, body.commandId);
+  assert.deepEqual(await app.closeOut.command(draftJob, body), first, "the same command replays its saved result");
+  const { rows: catches } = await admin.query(`SELECT v.id, v.origin, o.kind, o.source_signal_id,
+      (SELECT count(*)::int FROM app.variation_revision r WHERE r.tenant_id = v.tenant_id AND r.variation_id = v.id) AS prices
+    FROM app.variation v JOIN app.extra_origin o ON o.tenant_id = v.tenant_id AND o.job_id = v.job_id AND o.variation_id = v.id
+    WHERE v.job_id = $1 AND v.origin = 'jobguard_catch'`, [draftJob]);
+  assert.deepEqual(catches, [{ id: body.commandId, origin: "jobguard_catch", kind: "jobguard_catch", source_signal_id: proof.signal_id,
+    prices: 0 }], "exactly one unpriced catch, linked to the revealed item");
+  assert.deepEqual((await answers()).map(row => [row.disposition, row.state]), [["confirmed_extra", "confirmed_extra"]]);
+  assert.deepEqual(await money(), { ...before.money, variations: before.money.variations + 1 }, "no invoice");
+  assert.deepEqual(await effectCounts(), before.effects, "no fee, obligation or queued work");
+});
+
 // V2-DF-11 (Q142, no migration): the accounts CSV export. Each firm's builder downloads only their own firm's issued
 // invoices, recorded payments (and reversals) and confirmed supplier bills, for the dates asked, formula-safe.
 async function df11Money(job, { invoiceDay, paidDay, billDay, creditDay, hostile }) {

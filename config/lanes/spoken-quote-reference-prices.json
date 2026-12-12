@@ -98,7 +98,9 @@
         "packages/core/src/bare-amount-confirm.test.ts",
         "packages/core/src/review.ts",
         "packages/core/src/index.ts",
-        "apps/api/src/capture/bare-amount-confirm.test.ts"
+        "apps/api/src/capture/bare-amount-confirm.test.ts",
+        "apps/web/app/lib/speech-quota.ts",
+        "tools/v2/firm-lock/FL-DF12.checks.mjs"
       ]
     }
   }

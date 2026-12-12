@@ -163,6 +163,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2253_v2_invoice_number_run.sql", import.meta.url), "utf8"));
   // V2 FL-03 receipt line allocation firm lock (2263): its run's invoice and its own line job, after 2189.
   await client.query(readFileSync(new URL("./migrations/2263_v2_receipt_line_allocation_firm_lock.sql", import.meta.url), "utf8"));
+  // Q154 FINAL-CHECK-KEY (2270): main's Final Check answer, with its receipt keyed per job and item, so a second item can be answered.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2270_v2_final_check_disposition_key.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
