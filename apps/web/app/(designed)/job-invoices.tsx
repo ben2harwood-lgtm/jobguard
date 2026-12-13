@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { finalAccountResponseV1, type FinalAccountResponse } from "@jobguard/api/final-account-contracts";
 import { CustomerInvoices } from "../ui/customer-invoices";
+import { V2InvoiceIssue } from "../ui/v2-invoice-issue";
 import { finalAccountLockViewV1, lockBoundInvoiceProps } from "../ui/final-account-lock";
 import { FINAL_CHECK_CHANGED_EVENT } from "../ui/final-check-reveal-view";
 import { Card, onJobRefresh, readJson } from "./designed-ui";
@@ -104,15 +105,15 @@ export function JobInvoices({ jobId }: { jobId: string }) {
 }
 
 /**
- * The invoice issuers under a locked final account. On JobGuard Ultimate both are held: each issues through main's
- * command routes, which refuse a V2 session, and a V2 final invoice waits on each firm's own number run (Q150). No
- * invoice can be issued on a V2 job yet, so there is no history to show; the hold says what comes next.
+ * The invoice issuers under a locked final account. On JobGuard Ultimate (Q133) the final invoice is issued through the
+ * VAT check panel, which posts to the close-out route; main's issue buttons are hidden there. Main keeps its own issuers.
  */
 export function InvoiceActions({ jobId, account, lock, v2 }: { jobId: string; account: NonNullable<FinalAccountResponse["account"]>;
   lock: NonNullable<SavedAccount["lock"]>; v2: boolean }) {
-  if (v2) return <p role="status" data-testid="money-invoice-held">The final account is locked. Issuing the final invoice on this job comes next, so there is nothing to press here yet.</p>;
   return <>
-    <CustomerInvoices jobId={jobId} finalAccount={account} designed/>
-    <CustomerInvoices jobId={jobId} {...lockBoundInvoiceProps(lock, account)} designed/>
+    <V2InvoiceIssue jobId={jobId} blocked={!!lock.invoiceGuard}
+      locked={lock.lock ? { id: lock.lock.finalAccountRevisionId, sourceHash: lock.lock.sourceHash } : null}/>
+    <CustomerInvoices jobId={jobId} finalAccount={account} designed issueElsewhere={v2}/>
+    <CustomerInvoices jobId={jobId} {...lockBoundInvoiceProps(lock, account)} designed issueElsewhere={v2}/>
   </>;
 }
