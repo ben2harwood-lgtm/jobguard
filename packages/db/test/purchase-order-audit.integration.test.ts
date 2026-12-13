@@ -64,6 +64,8 @@ beforeAll(async () => {
         "_v2_friday_update.sql",
         // V2-E8 crew day lists, provisioned by the V2 bootstrap.
         "_v2_crew_day_list.sql",
+        // V2-F1 trade progress, provisioned by the V2 bootstrap.
+        "_v2_task_progress.sql",
         // V2-E2 fact replies.
         "_v2_fact_reply.sql",
         // V2-E7 fact reminders.
@@ -77,7 +79,11 @@ beforeAll(async () => {
         // V2-E6 apply and tell, provisioned by the V2 bootstrap.
         "_v2_swap_tell.sql",
         // V2-DF-12 keeping and deleting job data, provisioned by the V2 bootstrap.
-        "_v2_data_keeping.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_v2_data_keeping.sql",
+        // V2-DF-3 crew availability, provisioned by the V2 bootstrap.
+        "_v2_crew_availability.sql",
+        // V2-G2 handover versions and V2-G3 release.
+        "_v2_handover_version.sql", "_v2_handover_release.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration") &&
       (String(values?.[0]).endsWith("_v2_payment_schedule.sql") || String(values?.[0]).endsWith("_v2_payment_stage_due.sql") ||
@@ -104,6 +110,8 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_stock_delivery') AS stock")).rows[0].stock).toBeNull();
   // V2-G1: the snag list and register stay absent outside the V2 database.
   expect((await admin.query("SELECT to_regclass('app.snag') AS snag, to_regclass('app.v2_snag_owner') AS owner")).rows[0]).toEqual({ snag: null, owner: null });
+  // V2-G2 and V2-G3: handover versions and releases stay absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_handover_version') AS version, to_regclass('app.v2_handover_release') AS release")).rows[0]).toEqual({ version: null, release: null });
   expect((await admin.query("SELECT to_regclass('app.v2_measurement') AS measurement")).rows[0].measurement).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_crew_brief') AS brief")).rows[0].brief).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_material_line') AS line, to_regclass('app.v2_material_enquiry') AS enquiry, to_regclass('app.v2_material_enquiry_command') AS command")).rows[0]).toEqual({ line: null, enquiry: null, command: null });
@@ -111,6 +119,8 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_crew_day_list') AS list")).rows[0].list).toBeNull();
   // Q144 DF-13: the spoken-extra link stays absent outside the V2 database.
   expect((await admin.query("SELECT to_regclass('app.v2_variation_capture') AS link")).rows[0].link).toBeNull();
+  expect((await admin.query("SELECT to_regclass('app.v2_crew_availability') AS availability")).rows[0].availability).toBeNull();
+  expect((await admin.query("SELECT to_regclass('app.v2_task_progress') AS progress")).rows[0].progress).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_fact_reply_request') AS request, to_regclass('app.v2_reply_recipient') AS recipient")).rows[0]).toEqual({ request: null, recipient: null });
   // V2 b1a walk session record
   expect((await admin.query("SELECT to_regclass('app.v2_walk_session') AS session, to_regclass('app.v2_walk_entry') AS entry")).rows[0]).toEqual({ session: null, entry: null });
