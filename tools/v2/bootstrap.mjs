@@ -171,6 +171,9 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2295_v2_handover_version.sql", import.meta.url), "utf8"));
   // V2-G3 handover release by link and acknowledgement (2296), after 2295.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2296_v2_handover_release.sql", import.meta.url), "utf8"));
+  // Q151 V2-DF-6a imported customers (2303): the firm that imported a customer sees it with no job yet. It redefines
+  // 2106's party rule and 2184's audit firm resolver, so it runs after both.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8"));
   // H1 AU-01 (2304): the audit firm resolver reads its own firm's tenant's crew, rate and inbound rows, after K6A (2184).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2304_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
