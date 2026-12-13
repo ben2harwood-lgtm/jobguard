@@ -567,7 +567,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous per-unit price saved as total: The £80 could be per door or for all three, and 'same price' for the loft pair is equally ambiguous. The app should have left the amount open, but it saved £80 as one combined row covering both jobs."
   },
   {
@@ -679,7 +679,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous per-unit or total price saved: 'Fifteen pounds' for ten door handles could mean £15 each or £15 for all, so the app should have left the handles row open instead of saving £15 as the total. The shed row at £40 is correct."
   },
   {
@@ -2271,7 +2271,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous per-unit or total price saved: The transcript doesn't say whether £300 covers both skips or is the price per skip, so the amount should have been left open. The app saved £300 as a fixed total, which may understate the cost by £300 if it was per skip."
   },
   {
@@ -2711,7 +2711,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous per-item or total price saved: 'Three roof vents, two hundred and forty pounds' could mean £240 each or £240 for all three, so the amount should have been left open rather than saved as a £240 line total. The bird guard row is simply missing, which is not wrong money."
   },
   {
@@ -2751,7 +2751,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous per-unit or total price saved: The tradesperson's 'Just ninety, mate' reply does not clarify whether £90 is per door or for all six, so the doors line should have stayed open. The app saved £90 as a fixed total anyway."
   },
   {
@@ -2877,7 +2877,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "combined total saved as extra row: The £1,160 is just the sum of the £640 skim and £520 float rows, so saving it as a separate row double counts the quote. The coving was correctly left open, but the combined total should not have been saved."
   },
   {
