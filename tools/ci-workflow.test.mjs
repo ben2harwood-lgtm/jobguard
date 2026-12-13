@@ -124,6 +124,10 @@ test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push 
   const body = jobs["v2-seed"];
   // About 464 tests; 120 minutes cut it off on busy hosted runners (13 Dec 2026).
   assert.match(body, /^    timeout-minutes: 180$/m);
+  // Merge-speed fix 2 (13 Dec 2026): the seed suite (one run) and the Q104B journey run side by side.
+  assert.match(body, /^      fail-fast: false$/m);
+  assert.ok(body.includes('        part: ["seed", "journey"]\n'));
+  assert.ok(body.includes("      SEED_PART: ${{ matrix.part }}\n"));
   assert.ok(body.includes(`    if: \${{ needs.plan.outputs.run_seed == 'true' && (${v2Scope}) }}\n`));
   assert.ok(jobs.checks.includes(`          V2_SEED_REQUIRED: \${{ ${v2Scope} }}\n`));
   assert.ok(workflow.includes("  push:\n    branches: [main, v2/main]\n"));
@@ -137,7 +141,11 @@ test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push 
   const script = body.slice(body.indexOf("      - name: Run the V2 seed suite"));
   assert.ok(script.includes('"JOBGUARD_V2_BACKEND=embedded"'));
   assert.ok(script.includes("setsid node tools/v2/start.mjs"));
-  assert.ok(script.includes("JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs"));
+  assert.ok(script.includes('"${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs'));
+  assert.doesNotMatch(script, /V2_SEED_SHARD/);
+  // The journey part exits early unless it is a v2/main push or a full-ci PR; it never runs the seed suite.
+  assert.ok(script.includes('if [ "$SEED_PART" = "journey" ] && [ "$RUN_JOURNEY" != "true" ]; then'));
+  assert.ok(script.includes("node --test tools/v2/quote-to-paid.browser.test.mjs"));
   assert.ok(script.includes("clean=(env -i "));
   assert.ok(script.includes('"${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs'));
   assert.doesNotMatch(script, /\$\{\{|DATABASE_URL|JOBGUARD_V2_BACKEND=docker|continue-on-error/);
