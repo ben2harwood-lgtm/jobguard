@@ -95,6 +95,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2079_v2_materials_enquiry.sql", import.meta.url), "utf8"));
   // V2-E3: separate stock deliveries (2126), after D3 material lines.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2126_v2_stock.sql", import.meta.url), "utf8"));
+  // V2-F1: builder-recorded trade progress (2278), after the work plan and scope identity.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2278_v2_task_progress.sql", import.meta.url), "utf8"));
   // V2-D4 crew brief firm lock (2060).
   await client.query(readFileSync(new URL("./migrations/2060_v2_crew_brief_firm_lock.sql", import.meta.url), "utf8"));
   // V2-Q92 the firm's price book (2095), after the firm lock.
@@ -155,6 +157,14 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2230_v2_crew_day_list.sql", import.meta.url), "utf8"));
   // V2-DF-12 keeping and deleting job data (2238): deed answer, saved-words erasure, firm-locked in the same migration.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2238_v2_data_keeping.sql", import.meta.url), "utf8"));
+  // Q144 DF-13: words said for an extra, kept as a firm-locked spoken capture source (2247).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2247_v2_variation_spoken_capture.sql", import.meta.url), "utf8"));
+  // V2 FL-03 receipt line allocation firm lock (2263): its run's invoice and its own line job, after 2189.
+  await client.query(readFileSync(new URL("./migrations/2263_v2_receipt_line_allocation_firm_lock.sql", import.meta.url), "utf8"));
+  // Q154 FINAL-CHECK-KEY (2270): main's Final Check answer, with its receipt keyed per job and item, so a second item can be answered.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2270_v2_final_check_disposition_key.sql", import.meta.url), "utf8"));
+  // V2-DF-3: crew working days and days off (2277), after the crew records (2027) it references.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2277_v2_crew_availability.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
