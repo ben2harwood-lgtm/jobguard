@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "merge-speed-journey-vat-label": {
+      "branches": [
+        "claude/project-thread-h9rz7l-journey-vat-label"
+      ],
+      "note": "T1, test only. #1362 (Q133/Q150) changed the stage draft label to \"Draft · this is not a VAT invoice · not sent\" while #1373's Q104B journey still expected the old words, so v2-seed (journey) fails on v2/main. One expected string changes; no product code.",
+      "test": "tools/v2/quote-to-paid.browser.test.mjs",
+      "allow": [
+        "tools/v2/quote-to-paid.browser.test.mjs"
+      ]
+    }
+  }
+}
