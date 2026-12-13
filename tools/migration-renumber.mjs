@@ -49,7 +49,7 @@ export function renumber({ cwd = process.cwd(), base = "origin/main", write = fa
   // Merge-speed fix 1: a V2 migration keeps its register number unless the base already uses that number.
   const baseNumbers = new Set(baseFiles.filter((file) => MIGRATION_PATH.test(file)).map(numberOf));
   const added = allAdded.filter((file) => !(MIGRATION_PATH.test(file) && !baseNumbers.has(numberOf(file)) &&
-    isV2MigrationText(file, git(["show", `HEAD:${file}`]))));
+    isV2MigrationText(file, git(["show", `HEAD:${file}`])) === true));
   const plan = planRenumber(baseFiles, added);
   if (!write || !plan.length) return { plan, rewritten: [], renamed: [] };
   const stems = plan.map(({ from, to }) => [stemOf(from), stemOf(to)]);
