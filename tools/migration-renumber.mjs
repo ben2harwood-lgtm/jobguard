@@ -9,13 +9,16 @@
  * old file stem (for example 0156_quote_fix) in files this branch added or changed is rewritten, and files whose name
  * carries the stem (a migration note) are renamed. Merged files are never touched. Without --write it only reports and
  * exits 1 when a renumber is needed. With --write it stages the result for the caller to review and commit.
+ *
+ * Merge-speed fix 1 (13 Dec 2026): V2 migrations (2xxx with the V2 gate; tools/v2/migration-order.mjs) are left alone
+ * unless the base already has their number. They run in the bootstrap's order, not by being above the base.
  */
 import { execFileSync } from "node:child_process";
 import fs, { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MIGRATION_PATH } from "./agent-lane-boundary-lint.mjs";
+import { MIGRATION_PATH, isV2MigrationText } from "./agent-lane-boundary-lint.mjs";
 
 const MIGRATIONS = "packages/db/migrations/";
 const split = (value) => value.split("\0").filter(Boolean);
@@ -42,7 +45,11 @@ export function renumber({ cwd = process.cwd(), base = "origin/main", write = fa
   const fork = git(["merge-base", baseSha, "HEAD"]).trim();
   if (write && git(["status", "--porcelain"]).trim()) throw new Error("The worktree must be clean before renumbering.");
   const baseFiles = split(git(["ls-tree", "-r", "--name-only", "-z", baseSha, "--", MIGRATIONS]));
-  const added = split(git(["diff", "--no-renames", "--diff-filter=A", "--name-only", "-z", `${fork}`, "HEAD", "--", MIGRATIONS]));
+  const allAdded = split(git(["diff", "--no-renames", "--diff-filter=A", "--name-only", "-z", `${fork}`, "HEAD", "--", MIGRATIONS]));
+  // Merge-speed fix 1: a V2 migration keeps its register number unless the base already uses that number.
+  const baseNumbers = new Set(baseFiles.filter((file) => MIGRATION_PATH.test(file)).map(numberOf));
+  const added = allAdded.filter((file) => !(MIGRATION_PATH.test(file) && !baseNumbers.has(numberOf(file)) &&
+    isV2MigrationText(file, git(["show", `HEAD:${file}`]))));
   const plan = planRenumber(baseFiles, added);
   if (!write || !plan.length) return { plan, rewritten: [], renamed: [] };
   const stems = plan.map(({ from, to }) => [stemOf(from), stemOf(to)]);

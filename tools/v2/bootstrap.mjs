@@ -5,6 +5,7 @@ import { provisionSyntheticSchema } from "../../packages/db/dist/demo-bootstrap.
 import { database, migrationUrl, validateSettings } from "./settings.mjs";
 import { authSecret, checkLocalTargets, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { printSeedLinks, seedV2 } from "./seed.mjs";
+import { lateV2Migrations } from "./migration-order.mjs";
 
 const { NODE_OPTIONS, ...env } = process.env;
 const { settings } = validateSettings(env);
@@ -174,6 +175,10 @@ try {
   // Q151 V2-DF-6a imported customers (2303): the firm that imported a customer sees it with no job yet. It redefines
   // 2106's party rule and 2184's audit firm resolver, so it runs after both.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8"));
+  // THE LIST ABOVE IS CLOSED (merge-speed fix 1, 13 Dec 2026). Do not add a line for a new V2 migration: every V2
+  // migration not listed above runs here, after the list, in number order (tools/v2/migration-order.mjs). A migration
+  // that must follow another new one says so in a header line "-- v2-after: <stem>" and carries the higher number.
+  for (const migration of lateV2Migrations()) await client.query(migration.sql);
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

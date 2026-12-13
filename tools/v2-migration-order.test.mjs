@@ -1,0 +1,96 @@
+// Merge-speed fix 1 (Ben, 13 Dec 2026): V2 migration numbers that never need renumbering.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { migrationOrderViolations, isV2MigrationText } from "./agent-lane-boundary-lint.mjs";
+import { renumber } from "./migration-renumber.mjs";
+import { LISTED_V2_MIGRATIONS, declaredAfter, definedObjects, lateV2Migrations, listedInBootstrap, v2MigrationOrderProblems } from "./v2/migration-order.mjs";
+
+const gate = (body = "") => `BEGIN;\nDO $v2$\nBEGIN\n  IF current_database() <> 'jobguard_v2_local' THEN RETURN; END IF;\n${body}\nEND $v2$;\nCOMMIT;\n`;
+const P = "packages/db/migrations/";
+
+test("the bootstrap's explicit V2 list is closed and nothing on this tree is late yet, or is in order", () => {
+  const source = readFileSync(new URL("./v2/bootstrap.mjs", import.meta.url), "utf8");
+  assert.deepEqual(listedInBootstrap(source), [...LISTED_V2_MIGRATIONS]);
+  assert.equal(LISTED_V2_MIGRATIONS.at(-1), "2303_v2_imported_party.sql");
+  assert.ok(source.includes("for (const migration of lateV2Migrations()) await client.query(migration.sql);"));
+  // Late migrations run after the whole closed list, before the seed.
+  assert.ok(source.indexOf("lateV2Migrations()) await") > source.indexOf("2303_v2_imported_party.sql"));
+  assert.ok(source.indexOf("lateV2Migrations()) await") < source.indexOf("await seedV2("));
+  lateV2Migrations(); // throws on any problem in this tree
+});
+
+test("adding a line to the closed list is refused", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "v2-order-")); t.after(() => rmSync(root, { recursive: true, force: true }));
+  const source = readFileSync(new URL("./v2/bootstrap.mjs", import.meta.url), "utf8")
+    .replace("  for (const migration", '  await client.query(readFileSync(new URL("../../packages/db/migrations/2313_v2_new.sql", import.meta.url), "utf8"));\n  for (const migration');
+  assert.throws(() => lateV2Migrations({ bootstrapSource: source }), /explicit V2 migration list is closed/u);
+});
+
+test("late migrations run in number order, from both directories, gate required in packages/db", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "v2-order-")); t.after(() => rmSync(root, { recursive: true, force: true }));
+  const pkg = join(root, "pkg"), tools = join(root, "tools"); mkdirSync(pkg); mkdirSync(tools);
+  for (const name of LISTED_V2_MIGRATIONS) writeFileSync(join(pkg, name), gate());
+  writeFileSync(join(pkg, "2320_v2_b.sql"), gate("-- b"));
+  writeFileSync(join(pkg, "2313_v2_a.sql"), gate("-- a"));
+  writeFileSync(join(pkg, "2108_main_only.sql"), "BEGIN;\nCOMMIT;\n"); // no V2 gate: the shared runner's, not the bootstrap's
+  writeFileSync(join(tools, "2315_v2_lock.sql"), "DO $$ BEGIN END $$;\n");
+  const source = readFileSync(new URL("./v2/bootstrap.mjs", import.meta.url), "utf8");
+  const late = lateV2Migrations({ packagesDir: pathToFileURL(pkg + "/"), toolsDir: pathToFileURL(tools + "/"), bootstrapSource: source });
+  assert.deepEqual(late.map((m) => m.name), ["2313_v2_a.sql", "2315_v2_lock.sql", "2320_v2_b.sql"]);
+});
+
+test("order problems: shared numbers, after a higher number, and two definitions of one object without v2-after", () => {
+  const fn = (body) => gate(`CREATE OR REPLACE FUNCTION app.v2_party_hidden(t uuid) RETURNS boolean AS $f$ ${body} $f$ LANGUAGE sql;`);
+  assert.deepEqual(v2MigrationOrderProblems([{ name: "2313_v2_a.sql", sql: gate() }, { name: "2314_v2_b.sql", sql: gate() }]), []);
+  assert.match(v2MigrationOrderProblems([{ name: "2303_v2_dup.sql", sql: gate() }]).join(), /shares number 2303/u);
+  assert.match(v2MigrationOrderProblems([{ name: "2313_v2_a.sql", sql: gate() }, { name: "2313_v2_b.sql", sql: gate() }]).join(), /shares number 2313/u);
+  assert.match(v2MigrationOrderProblems([{ name: "2313_v2_a.sql", sql: `-- v2-after: 2320_v2_b\n${gate()}` }, { name: "2320_v2_b.sql", sql: gate() }]).join(), /lower number/u);
+  assert.match(v2MigrationOrderProblems([{ name: "2313_v2_a.sql", sql: `-- v2-after: 2399_v2_nope\n${gate()}` }]).join(), /not a V2 migration/u);
+  // Two late migrations replacing the same routine: the later one must know it runs last.
+  const both = [{ name: "2313_v2_a.sql", sql: fn("a") }, { name: "2320_v2_b.sql", sql: fn("b") }];
+  assert.match(v2MigrationOrderProblems(both).join(), /both define function:app\.v2_party_hidden/u);
+  both[1].sql = `-- v2-after: 2313_v2_a\n${both[1].sql}`;
+  assert.deepEqual(v2MigrationOrderProblems(both), []);
+  // Redefining a closed-list migration's routine is fine: late always runs after the list.
+  assert.deepEqual(v2MigrationOrderProblems([{ name: "2313_v2_a.sql", sql: `-- v2-after: 2106_v2_job_firm_lock\n${fn("a")}` }]).filter((p) => !/not a V2/u.test(p)), []);
+});
+
+test("definedObjects and declaredAfter read functions, views, triggers and policies, not comments", () => {
+  const sql = `-- CREATE OR REPLACE FUNCTION app.commented()\n-- v2-after: 2295_v2_handover_version, 2296_v2_handover_release\nCREATE OR REPLACE FUNCTION app.f(x int)\nCREATE VIEW app.v AS SELECT 1;\nCREATE TRIGGER t1 BEFORE INSERT ON app.x FOR EACH ROW EXECUTE FUNCTION app.f();\nCREATE POLICY p1 ON app.y USING (true);`;
+  assert.deepEqual([...definedObjects(sql)].sort(), ["function:app.f", "policy:app.y.p1", "trigger:app.x.t1", "view:app.v"]);
+  assert.deepEqual(declaredAfter(sql), ["2295_v2_handover_version", "2296_v2_handover_release"]);
+});
+
+test("the lane lint lets a V2 migration keep a number below the base's highest, but never a used number", () => {
+  const base = [`${P}0806_main.sql`, `${P}2303_v2_imported_party.sql`, `${P}2310_v2_landed.sql`];
+  const late = (file) => file.includes("_v2_");
+  assert.deepEqual(migrationOrderViolations(base, [`${P}2305_v2_mine.sql`], late), [], "a free number below 2310 is fine");
+  assert.match(migrationOrderViolations(base, [`${P}2310_v2_mine.sql`], late).join(), /shares number 2310/u);
+  assert.match(migrationOrderViolations(base, [`${P}2305_v2_a.sql`, `${P}2305_v2_b.sql`], late).join(), /shares number 2305/u);
+  // A main (ordered) migration still has to be above the base's highest.
+  assert.match(migrationOrderViolations(base, [`${P}0807_main_fix.sql`]).join(), /must be numbered above 2310/u);
+  assert.equal(isV2MigrationText(`${P}2305_v2_x.sql`, gate()), true);
+  assert.equal(isV2MigrationText(`${P}2305_v2_x.sql`, "BEGIN;\nCOMMIT;\n"), false, "no V2 gate: ordered like main");
+  assert.equal(isV2MigrationText(`${P}0805_x.sql`, gate()), false);
+});
+
+test("renumber leaves a V2 migration alone after another lands, and moves it only on a real clash", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "v2-renumber-")), cwd = join(root, "repo");
+  mkdirSync(cwd); t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }).trim();
+  const write = (path, text) => { mkdirSync(dirname(join(cwd, path)), { recursive: true }); writeFileSync(join(cwd, path), text); };
+  git("init", "-b", "main"); git("config", "user.name", "t"); git("config", "user.email", "t@example.invalid"); git("config", "commit.gpgsign", "false");
+  write(`${P}2303_v2_imported_party.sql`, gate()); git("add", "-A"); git("commit", "-m", "base");
+  git("switch", "-c", "piece"); write(`${P}2313_v2_mine.sql`, gate("-- mine")); git("add", "-A"); git("commit", "-m", "mine");
+  git("switch", "main"); write(`${P}2320_v2_other.sql`, gate("-- other")); git("add", "-A"); git("commit", "-m", "other landed first");
+  git("switch", "piece"); git("merge", "--no-edit", "main");
+  assert.deepEqual(renumber({ cwd, base: "main" }).plan, [], "2313 stays 2313 though the base now has 2320");
+  git("switch", "main"); write(`${P}2313_v2_taken.sql`, gate("-- taken")); git("add", "-A"); git("commit", "-m", "someone used 2313");
+  git("switch", "piece"); git("merge", "--no-edit", "main");
+  assert.equal(renumber({ cwd, base: "main" }).plan.length, 1, "a real number clash still renumbers");
+});
