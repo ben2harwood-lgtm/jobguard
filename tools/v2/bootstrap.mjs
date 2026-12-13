@@ -180,6 +180,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2308_v2_invoice_number_run.sql", import.meta.url), "utf8"));
   // H1 IP-01 (2312), after 2303: import ownership only through a definer that refuses a party another firm reaches.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2312_v2_imported_party_record.sql", import.meta.url), "utf8"));
+  // H1 AU-01 (2314): the audit firm resolver reads its own firm's tenant's crew, rate and inbound rows, after K6A (2184).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2314_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
