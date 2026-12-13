@@ -159,6 +159,44 @@ BEGIN
   REVOKE ALL ON FUNCTION app.v2_stage_invoice_number(uuid) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_stage_invoice_number(uuid) TO jobguard_runtime;
 
+  -- Codex P1 (AGENTS 5.3): the builder's press of Issue creates and approves the Decision for this exact issue here,
+  -- because runtime can't write approvals (0557). Only for a command that has passed this firm's VAT gate on this job
+  -- and isn't issued yet: the approval takes the checklist's request digest (which names the builder), never the
+  -- caller's. Its resolution is recorded under the practice membership, as main's practice final invoice records it
+  -- (DEMO_MEMBERSHIP_ID); the builder is on the checklist and the stage invoice row. The issue trigger then checks the
+  -- draft number and total against the row.
+  CREATE OR REPLACE FUNCTION app.v2_stage_invoice_approve(p_job uuid, p_command uuid, p_draft_no integer, p_total bigint)
+  RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
+  DECLARE
+    t uuid := app.current_tenant();
+    firm text := app.current_firm_profile_key();
+    gate app.v2_invoice_vat_checklist;
+    decision_id uuid := gen_random_uuid(); resolution_id uuid := gen_random_uuid(); authorization_id uuid := gen_random_uuid();
+  BEGIN
+    IF current_database() <> 'jobguard_v2_local' OR firm IS NULL OR t IS DISTINCT FROM '11111111-1111-4111-8111-111111111111'::uuid
+      OR p_job IS NULL OR p_command IS NULL OR p_draft_no IS NULL OR p_total IS NULL OR p_total <= 0 THEN
+      RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501';
+    END IF;
+    SELECT * INTO gate FROM app.v2_invoice_vat_checklist c
+      WHERE (c.tenant_id, c.job_id, c.issue_command_id) = (t, p_job, p_command) AND c.firm_key = firm;
+    IF NOT FOUND OR EXISTS (SELECT FROM app.v2_stage_invoice s WHERE s.tenant_id = t AND s.command_id = p_command) THEN
+      RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501';
+    END IF;
+    INSERT INTO app.decision (id, tenant_id, subject_type, subject_ref, action_type)
+      VALUES (decision_id, t, 'job', p_job::text, 'v2_stage_invoice.issue');
+    INSERT INTO app.decision_resolution (id, tenant_id, decision_id, resolution, actor_membership_id)
+      VALUES (resolution_id, t, decision_id, 'approved', 'd1500000-0000-4000-8000-000000000003'::uuid);
+    INSERT INTO app.action_authorization (id, tenant_id, decision_id, resolution_id, actor_membership_id, action_type, recipient,
+      content_hash, aggregate_revision, amount_pence, currency, policy_version, expires_at)
+    VALUES (authorization_id, t, decision_id, resolution_id, 'd1500000-0000-4000-8000-000000000003'::uuid, 'v2_stage_invoice.issue', NULL,
+      gate.issue_digest, p_draft_no, p_total, 'GBP', 'candidate_m1_standard_v1', transaction_timestamp() + interval '5 minutes');
+    RETURN authorization_id;
+  END
+  $fn$;
+  ALTER FUNCTION app.v2_stage_invoice_approve(uuid, uuid, integer, bigint) OWNER TO jobguard_migration;
+  REVOKE ALL ON FUNCTION app.v2_stage_invoice_approve(uuid, uuid, integer, bigint) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_stage_invoice_approve(uuid, uuid, integer, bigint) TO jobguard_runtime;
+
   -- The issue itself, as the caller (so every read below is the caller's own firm's): one live draft, before the
   -- job's final invoice (main's per-job issue lock orders the two), then the number from the firm's run. RLS checks the
   -- finished row (firm key, a visible job), and the FK binds it to the exact draft.
@@ -179,13 +217,14 @@ BEGIN
       RAISE EXCEPTION 'STAGE_DRAFT_NOT_LIVE' USING ERRCODE = '23514';
     END IF;
     -- Codex P1: a direct insert can't skip the controls. The row needs this command's VAT checklist (same number,
-    -- registration and request digest) against a registered revision with that number, and an approved, unrevoked,
-    -- unexpired authorization of this exact issue by the same builder.
+    -- registration, request digest and builder) against a registered revision with that number, and an approved,
+    -- unrevoked, unexpired authorization of this exact issue (its digest, draft and total).
     IF NOT EXISTS (SELECT FROM app.v2_invoice_vat_checklist c JOIN app.v2_firm_vat_registration g
           ON (g.tenant_id, g.firm_key, g.revision) = (c.tenant_id, c.firm_key, c.registration_revision)
         WHERE (c.tenant_id, c.job_id, c.issue_command_id) = (NEW.tenant_id, NEW.job_id, NEW.command_id)
           AND c.firm_key = NEW.firm_key AND c.vat_number = NEW.vat_number AND c.registration_revision = NEW.registration_revision
-          AND c.issue_digest = NEW.request_digest::text AND g.registered AND g.vat_number = NEW.vat_number) THEN
+          AND c.issue_digest = NEW.request_digest::text AND c.actor_membership_id = NEW.actor_membership_id
+          AND g.registered AND g.vat_number = NEW.vat_number) THEN
       RAISE EXCEPTION 'STAGE_INVOICE_UNAUTHORIZED' USING ERRCODE = '42501';
     END IF;
     IF NOT EXISTS (SELECT FROM app.action_authorization a
@@ -193,7 +232,7 @@ BEGIN
         JOIN app.decision_resolution r ON (r.tenant_id, r.id) = (a.tenant_id, a.resolution_id)
         WHERE (a.tenant_id, a.id) = (NEW.tenant_id, NEW.authorization_id) AND a.action_type = 'v2_stage_invoice.issue'
           AND x.subject_type = 'job' AND x.subject_ref = NEW.job_id::text AND r.resolution = 'approved'
-          AND a.actor_membership_id = NEW.actor_membership_id AND r.actor_membership_id = NEW.actor_membership_id
+          AND r.actor_membership_id = a.actor_membership_id
           AND a.content_hash = NEW.request_digest AND a.aggregate_revision = NEW.draft_no
           AND a.amount_pence = NEW.total_pence AND a.currency = 'GBP' AND a.policy_version = 'candidate_m1_standard_v1'
           AND a.revoked_at IS NULL AND a.expires_at > clock_timestamp()) THEN

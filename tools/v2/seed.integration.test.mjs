@@ -15516,7 +15516,8 @@ test("Q149 review: a draft's issue raced against its withdrawal settles as one; 
     withdrawn = app.paymentSchedule.set(draftJob, withdrawal).then(() => "withdrawn", error => String(error?.code ?? error?.message));
     let waiting = 0;
     for (let tries = 0; tries < 100 && waiting < 2; tries++) {
-      waiting = (await admin.query("SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")).rows[0].n;
+      // The admin pool has one connection, held here, so the holder itself reads pg_locks.
+      waiting = (await holder.query("SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")).rows[0].n;
       if (waiting < 2) await new Promise(resolve => setTimeout(resolve, 100));
     }
     assert.ok(waiting >= 2, "the issue and the withdrawal both wait on the draft's lock");
@@ -15558,13 +15559,27 @@ test("Q149 review: a draft's issue raced against its withdrawal settles as one; 
   await assert.rejects(raw(made.command_id, randomUUID()), /STAGE_INVOICE_UNAUTHORIZED/u);
   await assert.rejects(raw(made.command_id, made.authorization_id), /STAGE_INVOICE_UNAUTHORIZED/u);
   assert.deepEqual(await q149Rows(draftJob), before, "nothing written, no number taken");
+  // Runtime can't write approvals itself (0557); only 2309's routine makes one, for a gated command not yet issued.
+  const { rows: [writes] } = await admin.query(`SELECT has_table_privilege('jobguard_runtime', 'app.action_authorization', 'INSERT') AS auth,
+    has_table_privilege('jobguard_runtime', 'app.decision_resolution', 'INSERT') AS resolution`);
+  assert.deepEqual(writes, { auth: false, resolution: false });
+  await assert.rejects(withTenant(runtime, context, db => db.$client.query("SELECT app.v2_stage_invoice_approve($1, $2, 1, 100)",
+    [draftJob, randomUUID()])), /FORBIDDEN/u);
+  await assert.rejects(withTenant(runtime, context, db => db.$client.query("SELECT app.v2_stage_invoice_approve($1, $2, 1, 100)",
+    [draftJob, made.command_id])), /FORBIDDEN/u);
+  // Codex P2: two identical tries of one command at once both get the same invoice; one number, one row.
+  const same = q149Issue(target);
+  const [one, two] = await Promise.all([app.stageInvoices.command(draftJob, same), app.stageInvoices.command(draftJob, same)]);
+  assert.deepEqual(two.invoice, one.invoice);
+  assert.deepEqual(await q149Rows(draftJob), { ...before, invoices: before.invoices + 1, numbers: before.numbers + 1,
+    checklists: before.checklists + 1 });
 });
 
 test("Q149: 2309 is safe to run twice, adds one line to the final invoice routine, and the four tables are firm-locked and insert-only", async () => {
   const sql = readFileSync(new URL("../../packages/db/migrations/2309_v2_stage_invoice.sql", import.meta.url), "utf8");
   const catalog = async () => (await admin.query(`SELECT p.proname, p.prosrc FROM pg_proc p
     WHERE p.proname IN ('issue_lock_bound_customer_invoice', 'v2_stage_invoice_number', 'v2_record_final_deductions',
-      'v2_stage_invoice_issue_guard', 'v2_stage_draft_issued_guard', 'v2_stage_draft_lock') ORDER BY p.proname`)).rows;
+      'v2_stage_invoice_issue_guard', 'v2_stage_draft_issued_guard', 'v2_stage_draft_lock', 'v2_stage_invoice_approve') ORDER BY p.proname`)).rows;
   const before = await catalog();
   await admin.query(sql);
   await admin.query(sql);
