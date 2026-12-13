@@ -36,7 +36,7 @@ describe("WALK-3 honest journey boundaries", () => {
     expect(stages[5]![1]).toContain("the builder records approval of the exact practice revision");
     expect(stages[5]![1]).toContain("this practice job cannot receive approval from the customer");
     expect(stages[4]![1]).toContain("forget to add it to the bill");
-    expect(stages[6]![1]).toContain("JobGuard checks your records against the bill");
+    expect(stages[6]![1]).toContain("Complete Works checks your records against the bill");
     expect(stages[7]![1]).toContain("awaiting customer approval");
     expect(stages[7]![1]).toContain("no supplementary invoice");
     expect(stages[7]![1]).toContain("not bank-confirmed");
