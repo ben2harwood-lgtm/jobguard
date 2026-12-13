@@ -15499,11 +15499,72 @@ test("Q149 review: a stage invoice raced against a number-run change settles bot
   assert.equal(rows.numbers, 3);
 });
 
+test("Q149 review: a draft's issue raced against its withdrawal settles as one; a direct insert without its checklist and approval is refused", async () => {
+  const { app, draftJob, drafts, sessionId } = await q149Drafted();
+  const { rows: [{ tenant }] } = await admin.query("SELECT tenant_id AS tenant FROM app.job WHERE id = $1", [draftJob]);
+  // Codex P1: an issue and a withdrawal of the same draft both take the draft's lock, so the second waits and then sees
+  // the first. Both are released only once PostgreSQL shows both waiting on it; a draft is never issued and withdrawn.
+  const draft = drafts[1];
+  const withdrawal = await k5bWithdraw(draftJob, draft.stageIndex, draft.draftNo);
+  const holder = await admin.connect();
+  let issued, withdrawn;
+  try {
+    await holder.query("BEGIN");
+    await holder.query("SELECT app.v2_stage_draft_lock($1, $2, $3, $4, $5)",
+      [tenant, draftJob, draft.quoteRevisionId, draft.stageIndex, draft.draftNo]);
+    issued = app.stageInvoices.command(draftJob, q149Issue(draft)).then(() => "issued", error => String(error?.code ?? error?.message));
+    withdrawn = app.paymentSchedule.set(draftJob, withdrawal).then(() => "withdrawn", error => String(error?.code ?? error?.message));
+    let waiting = 0;
+    for (let tries = 0; tries < 100 && waiting < 2; tries++) {
+      waiting = (await admin.query("SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")).rows[0].n;
+      if (waiting < 2) await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(waiting >= 2, "the issue and the withdrawal both wait on the draft's lock");
+  } finally {
+    await holder.query("COMMIT");
+    holder.release();
+  }
+  const outcomes = [await issued, await withdrawn];
+  if (outcomes[0] === "issued") assert.match(outcomes[1], /STAGE_DRAFT_ISSUED/u);
+  else assert.deepEqual(outcomes, ["STAGE_DRAFT_NOT_LIVE", "withdrawn"]);
+  const { rows: [settled] } = await admin.query(`SELECT
+      (SELECT count(*)::int FROM app.v2_stage_invoice s WHERE (s.job_id, s.quote_revision_id, s.stage_index, s.draft_no) = ($1, $2, $3, $4)) AS invoices,
+      (SELECT count(*)::int FROM app.v2_stage_invoice_draft_withdrawal w WHERE (w.job_id, w.quote_revision_id, w.stage_index, w.draft_no) = ($1, $2, $3, $4)) AS withdrawals`,
+  [draftJob, draft.quoteRevisionId, draft.stageIndex, draft.draftNo]);
+  assert.equal(settled.invoices + settled.withdrawals, 1, JSON.stringify(settled));
+
+  // Codex P1: runtime can't insert a stage invoice that skipped the VAT checklist or the builder's approved Decision.
+  const first = (await app.stageInvoices.command(draftJob, q149Issue(drafts[0]))).invoice;
+  const { rows: [made] } = await admin.query(`SELECT command_id, request_digest, vat_number, registration_revision,
+    actor_membership_id, authorization_id FROM app.v2_stage_invoice WHERE id = $1`, [first.id]);
+  const { rows: [authorization] } = await admin.query(`SELECT a.action_type, a.content_hash, a.amount_pence::text AS amount,
+    r.resolution FROM app.action_authorization a JOIN app.decision_resolution r ON (r.tenant_id, r.id) = (a.tenant_id, a.resolution_id)
+    WHERE a.id = $1`, [made.authorization_id]);
+  assert.deepEqual(authorization, { action_type: "v2_stage_invoice.issue", content_hash: made.request_digest,
+    amount: first.totalPence, resolution: "approved" });
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const target = drafts[2];
+  const net = BigInt(target.amount), tax = q149Vat(net);
+  const raw = (commandId, authorizationId) => withTenant(runtime, context, db => db.$client.query(`INSERT INTO app.v2_stage_invoice
+      (tenant_id, firm_key, id, job_id, quote_revision_id, stage_index, draft_no, command_id, request_digest, issued_on, vat_number,
+       registration_revision, net_pence, tax_pence, total_pence, actor_membership_id, authorization_id)
+    VALUES ($1, app.current_firm_profile_key(), $2, $3, $4, $5, $6, $7, $8, current_date, $9, $10, $11, $12, $13, $14, $15)`,
+  [context.tenantId, randomUUID(), draftJob, target.quoteRevisionId, target.stageIndex, target.draftNo, commandId, made.request_digest,
+    made.vat_number, made.registration_revision, String(net), String(tax), String(net + tax), made.actor_membership_id, authorizationId]));
+  const before = await q149Rows(draftJob);
+  // No checklist for this command; then the first issue's checklist with no approval, and with the first issue's own
+  // approval (a different draft and amount).
+  await assert.rejects(raw(randomUUID(), made.authorization_id), /STAGE_INVOICE_UNAUTHORIZED/u);
+  await assert.rejects(raw(made.command_id, randomUUID()), /STAGE_INVOICE_UNAUTHORIZED/u);
+  await assert.rejects(raw(made.command_id, made.authorization_id), /STAGE_INVOICE_UNAUTHORIZED/u);
+  assert.deepEqual(await q149Rows(draftJob), before, "nothing written, no number taken");
+});
+
 test("Q149: 2309 is safe to run twice, adds one line to the final invoice routine, and the four tables are firm-locked and insert-only", async () => {
   const sql = readFileSync(new URL("../../packages/db/migrations/2309_v2_stage_invoice.sql", import.meta.url), "utf8");
   const catalog = async () => (await admin.query(`SELECT p.proname, p.prosrc FROM pg_proc p
     WHERE p.proname IN ('issue_lock_bound_customer_invoice', 'v2_stage_invoice_number', 'v2_record_final_deductions',
-      'v2_stage_invoice_issue_guard', 'v2_stage_draft_issued_guard') ORDER BY p.proname`)).rows;
+      'v2_stage_invoice_issue_guard', 'v2_stage_draft_issued_guard', 'v2_stage_draft_lock') ORDER BY p.proname`)).rows;
   const before = await catalog();
   await admin.query(sql);
   await admin.query(sql);

@@ -117,14 +117,34 @@ export class StageInvoiceRepository {
       const { vatNumber, registrationRevision, auditEvent } = await this.vat.gateIn(database, editor, context.tenantId, jobId,
         command.commandId, standardAccount, command.checklist, requestDigest, `SELECT 1 FROM app.v2_stage_invoice WHERE tenant_id = $1 AND command_id = $2`,
         { deferAudit: true });
+      // Codex P2: a second try of this command that read before the first committed waited on the gate's command lock
+      // above, so it now sees the first's invoice and replays it.
+      const raced = await this.stageByCommand(client, context.tenantId, command.commandId);
+      if (raced) {
+        if (raced.requestDigest !== requestDigest) throw new StageInvoiceError("STAGE_INVOICE_COMMAND_CONFLICT");
+        return { invoice: publicStage(raced), ...await this.view(client, context.tenantId, jobId) };
+      }
       const net = BigInt(draft.amount), tax = stageVat(net), id = randomUUID();
+      // Codex P1 (AGENTS 5.3): pressing Issue creates and approves the Decision for this exact issue (amount, request
+      // digest, draft) in the same transaction, as main's final invoice does; the insert's trigger checks it.
+      const decisionId = randomUUID(), resolutionId = randomUUID(), authorizationId = randomUUID();
+      await client.query(`INSERT INTO app.decision (id, tenant_id, subject_type, subject_ref, action_type)
+        VALUES ($1, $2, 'job', $3::uuid::text, 'v2_stage_invoice.issue')`, [decisionId, context.tenantId, jobId]);
+      await client.query(`INSERT INTO app.decision_resolution (id, tenant_id, decision_id, resolution, actor_membership_id)
+        VALUES ($1, $2, $3, 'approved', $4)`, [resolutionId, context.tenantId, decisionId, editor]);
+      await client.query(`INSERT INTO app.action_authorization (id, tenant_id, decision_id, resolution_id, actor_membership_id,
+          action_type, recipient, content_hash, aggregate_revision, amount_pence, currency, policy_version, expires_at)
+        VALUES ($1, $2, $3, $4, $5, 'v2_stage_invoice.issue', NULL, $6, $7, $8, 'GBP', 'candidate_m1_standard_v1',
+          transaction_timestamp() + interval '5 minutes')`,
+      [authorizationId, context.tenantId, decisionId, resolutionId, editor, requestDigest, command.draftNo, String(net + tax)]);
       const inserted = await client.query<{ id: string }>(`
         INSERT INTO app.v2_stage_invoice (tenant_id, firm_key, id, job_id, quote_revision_id, stage_index, draft_no, command_id,
-          request_digest, issued_on, vat_number, registration_revision, net_pence, tax_pence, total_pence, actor_membership_id)
-        VALUES ($1, app.current_firm_profile_key(), $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11, $12, $13, $14, $15)
+          request_digest, issued_on, vat_number, registration_revision, net_pence, tax_pence, total_pence, actor_membership_id,
+          authorization_id)
+        VALUES ($1, app.current_firm_profile_key(), $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11, $12, $13, $14, $15, $16)
         RETURNING id`, [context.tenantId, id, jobId, command.quoteRevisionId, command.stageIndex, command.draftNo, command.commandId,
-        requestDigest, command.issuedOn, vatNumber, registrationRevision, String(net), String(tax), String(net + tax), editor])
-        .catch(mapIssueError);
+        requestDigest, command.issuedOn, vatNumber, registrationRevision, String(net), String(tax), String(net + tax), editor,
+        authorizationId]).catch(mapIssueError);
       const issued = (await this.stageByCommand(client, context.tenantId, command.commandId))!;
       await appendAuditBatch(database, [...(auditEvent ? [auditEvent] : []), { id: randomUUID(), version: "audit.v1", actorRef: `membership:${editor}`,
         eventType: "v2.stage_invoice.raised", subjectType: "job", subjectRef: jobId,

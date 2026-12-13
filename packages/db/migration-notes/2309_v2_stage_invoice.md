@@ -14,6 +14,12 @@ Local V2 only: the migration does nothing outside jobguard_v2_local or without t
   `app.issue_lock_bound_customer_invoice`, after 2308's) with each issued stage invoice's number, net and VAT copied
   from its row. Main's customer_invoice keeps full figures; V2 reads due = full less deductions (stage invoice view,
   chase balance, DF-11 accounts export). A final invoice smaller than its deductions is refused.
+- Codex review: the row needs the builder's approved Decision for that exact issue (`authorization_id`, FK to
+  `app.action_authorization`: action `v2_stage_invoice.issue`, request digest, draft number, total, same builder, not
+  revoked or expired) and the command's VAT checklist (same number, registration revision and digest, a registered
+  revision). The trigger refuses a direct insert without them (`STAGE_INVOICE_UNAUTHORIZED`).
+- An issue and a withdrawal of the same draft both take `app.v2_stage_draft_lock`, so the second waits and sees the
+  first: a draft is never both issued and withdrawn.
 - An issued draft can't be withdrawn. All four tables are insert-only and firm-locked (RESTRICTIVE firm key); the stage
   invoice also needs a job the runtime can see.
 - Credit notes on V2 stay unreachable (Q133), so a stage invoice is never credited: REAL-ISSUE BLOCKER for a later piece.

@@ -46,10 +46,14 @@ BEGIN
     tax_pence bigint NOT NULL CHECK (tax_pence >= 0),
     total_pence bigint NOT NULL CHECK (total_pence = net_pence + tax_pence),
     actor_membership_id uuid NOT NULL,
+    -- Codex P1 (AGENTS 5.3): the builder's approved Decision for this exact issue (amount, request digest, draft).
+    authorization_id uuid NOT NULL,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (tenant_id, id),
     UNIQUE (tenant_id, command_id),
     UNIQUE (tenant_id, invoice_number),
+    UNIQUE (tenant_id, authorization_id),
+    FOREIGN KEY (tenant_id, authorization_id) REFERENCES app.action_authorization (tenant_id, id),
     UNIQUE (tenant_id, job_id, id),
     -- One issue per draft, ever.
     UNIQUE (tenant_id, job_id, quote_revision_id, stage_index, draft_no),
@@ -115,11 +119,20 @@ BEGIN
     RAISE EXCEPTION 'V2_STAGE_INVOICE_IMMUTABLE' USING ERRCODE = '42501';
   END
   $fn$;
+  -- One lock per draft, taken by its issue and its withdrawal (Codex P1): whichever comes second waits, then sees the
+  -- first's committed row, so a draft is never both issued and withdrawn (and redrafted and issued again).
+  CREATE OR REPLACE FUNCTION app.v2_stage_draft_lock(t uuid, j uuid, r uuid, s integer, d integer) RETURNS void
+  LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $fn$
+    SELECT pg_advisory_xact_lock(hashtextextended(concat_ws(':', 'v2-stage-draft', t, j, r, s, d), 149));
+  $fn$;
+  REVOKE ALL ON FUNCTION app.v2_stage_draft_lock(uuid, uuid, uuid, integer, integer) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_stage_draft_lock(uuid, uuid, uuid, integer, integer) TO jobguard_runtime;
   -- An issued draft can't be withdrawn: it is history behind an issued invoice. Runs as the caller, so it sees the
   -- caller's own firm's stage invoices.
   CREATE OR REPLACE FUNCTION app.v2_stage_draft_issued_guard() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
   BEGIN
+    PERFORM app.v2_stage_draft_lock(NEW.tenant_id, NEW.job_id, NEW.quote_revision_id, NEW.stage_index, NEW.draft_no);
     IF EXISTS (SELECT FROM app.v2_stage_invoice s WHERE (s.tenant_id, s.job_id, s.quote_revision_id, s.stage_index, s.draft_no)
       = (NEW.tenant_id, NEW.job_id, NEW.quote_revision_id, NEW.stage_index, NEW.draft_no)) THEN
       RAISE EXCEPTION 'STAGE_DRAFT_ISSUED' USING ERRCODE = '23514';
@@ -156,6 +169,7 @@ BEGIN
     IF EXISTS (SELECT FROM app.customer_invoice i WHERE (i.tenant_id, i.job_id) = (NEW.tenant_id, NEW.job_id)) THEN
       RAISE EXCEPTION 'STAGE_INVOICE_AFTER_FINAL' USING ERRCODE = '23514';
     END IF;
+    PERFORM app.v2_stage_draft_lock(NEW.tenant_id, NEW.job_id, NEW.quote_revision_id, NEW.stage_index, NEW.draft_no);
     IF NOT EXISTS (SELECT FROM app.v2_stage_invoice_draft d
         WHERE (d.tenant_id, d.job_id, d.quote_revision_id, d.stage_index, d.draft_no, d.amount_pence)
           = (NEW.tenant_id, NEW.job_id, NEW.quote_revision_id, NEW.stage_index, NEW.draft_no, NEW.net_pence))
@@ -163,6 +177,27 @@ BEGIN
         WHERE (w.tenant_id, w.job_id, w.quote_revision_id, w.stage_index, w.draft_no)
           = (NEW.tenant_id, NEW.job_id, NEW.quote_revision_id, NEW.stage_index, NEW.draft_no)) THEN
       RAISE EXCEPTION 'STAGE_DRAFT_NOT_LIVE' USING ERRCODE = '23514';
+    END IF;
+    -- Codex P1: a direct insert can't skip the controls. The row needs this command's VAT checklist (same number,
+    -- registration and request digest) against a registered revision with that number, and an approved, unrevoked,
+    -- unexpired authorization of this exact issue by the same builder.
+    IF NOT EXISTS (SELECT FROM app.v2_invoice_vat_checklist c JOIN app.v2_firm_vat_registration g
+          ON (g.tenant_id, g.firm_key, g.revision) = (c.tenant_id, c.firm_key, c.registration_revision)
+        WHERE (c.tenant_id, c.job_id, c.issue_command_id) = (NEW.tenant_id, NEW.job_id, NEW.command_id)
+          AND c.firm_key = NEW.firm_key AND c.vat_number = NEW.vat_number AND c.registration_revision = NEW.registration_revision
+          AND c.issue_digest = NEW.request_digest::text AND g.registered AND g.vat_number = NEW.vat_number) THEN
+      RAISE EXCEPTION 'STAGE_INVOICE_UNAUTHORIZED' USING ERRCODE = '42501';
+    END IF;
+    IF NOT EXISTS (SELECT FROM app.action_authorization a
+        JOIN app.decision x ON (x.tenant_id, x.id) = (a.tenant_id, a.decision_id)
+        JOIN app.decision_resolution r ON (r.tenant_id, r.id) = (a.tenant_id, a.resolution_id)
+        WHERE (a.tenant_id, a.id) = (NEW.tenant_id, NEW.authorization_id) AND a.action_type = 'v2_stage_invoice.issue'
+          AND x.subject_type = 'job' AND x.subject_ref = NEW.job_id::text AND r.resolution = 'approved'
+          AND a.actor_membership_id = NEW.actor_membership_id AND r.actor_membership_id = NEW.actor_membership_id
+          AND a.content_hash = NEW.request_digest AND a.aggregate_revision = NEW.draft_no
+          AND a.amount_pence = NEW.total_pence AND a.currency = 'GBP' AND a.policy_version = 'candidate_m1_standard_v1'
+          AND a.revoked_at IS NULL AND a.expires_at > clock_timestamp()) THEN
+      RAISE EXCEPTION 'STAGE_INVOICE_UNAUTHORIZED' USING ERRCODE = '42501';
     END IF;
     NEW.invoice_number := app.v2_stage_invoice_number(NEW.id);
     RETURN NEW;
