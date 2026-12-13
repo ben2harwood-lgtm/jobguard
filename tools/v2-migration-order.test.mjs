@@ -46,18 +46,18 @@ test("late migrations run in number order, from both directories, gate required 
 
 test("order problems: shared numbers, after a higher number, and two definitions of one object without v2-after", () => {
   const fn = (body) => gate(`CREATE OR REPLACE FUNCTION app.v2_party_hidden(t uuid) RETURNS boolean AS $f$ ${body} $f$ LANGUAGE sql;`);
-  assert.deepEqual(v2MigrationOrderProblems([{ name: "2313_v2_a.sql", sql: gate() }, { name: "2314_v2_b.sql", sql: gate() }]), []);
+  assert.deepEqual(v2MigrationOrderProblems([{ name: "2391_v2_a.sql", sql: gate() }, { name: "2392_v2_b.sql", sql: gate() }]), []);
   assert.match(v2MigrationOrderProblems([{ name: "2303_v2_dup.sql", sql: gate() }]).join(), /shares number 2303/u);
-  assert.match(v2MigrationOrderProblems([{ name: "2313_v2_a.sql", sql: gate() }, { name: "2313_v2_b.sql", sql: gate() }]).join(), /shares number 2313/u);
-  assert.match(v2MigrationOrderProblems([{ name: "2313_v2_a.sql", sql: `-- v2-after: 2320_v2_b\n${gate()}` }, { name: "2320_v2_b.sql", sql: gate() }]).join(), /lower number/u);
-  assert.match(v2MigrationOrderProblems([{ name: "2313_v2_a.sql", sql: `-- v2-after: 2399_v2_nope\n${gate()}` }]).join(), /not a V2 migration/u);
+  assert.match(v2MigrationOrderProblems([{ name: "2391_v2_a.sql", sql: gate() }, { name: "2391_v2_b.sql", sql: gate() }]).join(), /shares number 2391/u);
+  assert.match(v2MigrationOrderProblems([{ name: "2391_v2_a.sql", sql: `-- v2-after: 2395_v2_b\n${gate()}` }, { name: "2395_v2_b.sql", sql: gate() }]).join(), /lower number/u);
+  assert.match(v2MigrationOrderProblems([{ name: "2391_v2_a.sql", sql: `-- v2-after: 2399_v2_nope\n${gate()}` }]).join(), /not a V2 migration/u);
   // Two late migrations replacing the same routine: the later one must know it runs last.
-  const both = [{ name: "2313_v2_a.sql", sql: fn("a") }, { name: "2320_v2_b.sql", sql: fn("b") }];
+  const both = [{ name: "2391_v2_a.sql", sql: fn("a") }, { name: "2395_v2_b.sql", sql: fn("b") }];
   assert.match(v2MigrationOrderProblems(both).join(), /both define function:app\.v2_party_hidden/u);
-  both[1].sql = `-- v2-after: 2313_v2_a\n${both[1].sql}`;
+  both[1].sql = `-- v2-after: 2391_v2_a\n${both[1].sql}`;
   assert.deepEqual(v2MigrationOrderProblems(both), []);
   // Redefining a closed-list migration's routine is fine: late always runs after the list.
-  assert.deepEqual(v2MigrationOrderProblems([{ name: "2313_v2_a.sql", sql: `-- v2-after: 2106_v2_job_firm_lock\n${fn("a")}` }]).filter((p) => !/not a V2/u.test(p)), []);
+  assert.deepEqual(v2MigrationOrderProblems([{ name: "2391_v2_a.sql", sql: `-- v2-after: 2106_v2_job_firm_lock\n${fn("a")}` }]).filter((p) => !/not a V2/u.test(p)), []);
 });
 
 test("definedObjects and declaredAfter read functions, views, triggers and policies, not comments", () => {
