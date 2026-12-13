@@ -171,6 +171,9 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2295_v2_handover_version.sql", import.meta.url), "utf8"));
   // V2-G3 handover release by link and acknowledgement (2296), after 2295.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2296_v2_handover_release.sql", import.meta.url), "utf8"));
+  // Q151 V2-DF-6a imported customers (2303): the firm that imported a customer sees it with no job yet. It redefines
+  // 2106's party rule and 2184's audit firm resolver, so it runs after both.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8"));
   // Q133 V2 VAT safety gate (2298): the firm's VAT registration and each issue's standard-rated answers, firm-locked.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2298_v2_vat_gate.sql", import.meta.url), "utf8"));
   // Q150 per-firm invoice number run (2299), after 2222's V2 final invoice routine, which it switches to the firm's run.

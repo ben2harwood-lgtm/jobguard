@@ -8,6 +8,7 @@ export * from "./crew-contact.application.js";
 export * from "./accounts-export.application.js";
 export * from "./crew-brief.application.js";
 export * from "./price-book.application.js";
+export * from "./customer-import.application.js";
 export * from "./vat-registration.application.js";
 export * from "./invoice-number-run.application.js";
 export * from "./site-attendance.application.js";
