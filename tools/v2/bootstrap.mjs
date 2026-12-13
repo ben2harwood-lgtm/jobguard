@@ -175,6 +175,10 @@ try {
   // Q151 V2-DF-6a imported customers (2303): the firm that imported a customer sees it with no job yet. It redefines
   // 2106's party rule and 2184's audit firm resolver, so it runs after both.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8"));
+  // Q133 V2 VAT safety gate (2307): the firm's VAT registration and each issue's standard-rated answers, firm-locked.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2307_v2_vat_gate.sql", import.meta.url), "utf8"));
+  // Q150 per-firm invoice number run (2308), after 2222's V2 final invoice routine, which it switches to the firm's run.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2308_v2_invoice_number_run.sql", import.meta.url), "utf8"));
   // THE LIST ABOVE IS CLOSED (merge-speed fix 1, 13 Dec 2026). Do not add a line for a new V2 migration: every V2
   // migration not listed above runs here, after the list, in number order (tools/v2/migration-order.mjs). A migration
   // that must follow another new one says so in a header line "-- v2-after: <stem>" and carries the higher number.

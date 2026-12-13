@@ -4409,7 +4409,6 @@
     "id": "corpus/RV-01-money-review.v1.json/RV1-R2-C01/capture",
     "finding": "NOPUNC-N274",
     "issues": [
-      "fewer-priced-lines",
       "line-count"
     ]
   },
@@ -4417,7 +4416,6 @@
     "id": "corpus/RV-01-money-review.v1.json/RV1-R2-C01/reader",
     "finding": "NOPUNC-N274",
     "issues": [
-      "fewer-priced-lines",
       "line-count"
     ]
   },
@@ -4425,7 +4423,6 @@
     "id": "corpus/RV-01-money-review.v1.json/RV1-R2-C01/checked",
     "finding": "NOPUNC-N274",
     "issues": [
-      "fewer-priced-lines",
       "line-count"
     ]
   },
