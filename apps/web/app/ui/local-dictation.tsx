@@ -184,7 +184,10 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
     if(t.words.length===0){take.current=null;if(!t.discarded)failed("no_speech");return}
     // Every clip failed: say why, keep the recording, and offer one resend before voice moves to this device.
     if(t.words.every(word=>word===null)){
-      if(!t.retried&&code&&!NO_RETRY.has(code)){setRetry(t);setMessage(hostedFailureReason(code));return}
+      // HS-05: the resend is offered when any kept clip failed in a way a resend can fix, even if an earlier part of the
+      // take was lost on the device (RECORDING_FAILED first); the lost part stays a missed-words marker.
+      const resend=[...t.clips.keys()].map(n=>t.codes.get(n)).find(c=>c!==undefined&&!NO_RETRY.has(c));
+      if(!t.retried&&resend){setFailureCode(resend);setRetry(t);setMessage(hostedFailureReason(resend));return}
       take.current=null;setRetry(null);setMode("local");setMessage(`${hostedFailureReason(code??"")} ${HOSTED_FALLBACK_MESSAGE(startLabel)}`);return}
     take.current=null;setRetry(null);
     // Q134: the same words as spoken(t.words), with each clip's unsure figure spans placed in them.

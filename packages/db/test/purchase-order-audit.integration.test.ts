@@ -79,7 +79,9 @@ beforeAll(async () => {
         // V2-E6 apply and tell, provisioned by the V2 bootstrap.
         "_v2_swap_tell.sql",
         // V2-DF-12 keeping and deleting job data, provisioned by the V2 bootstrap.
-        "_v2_data_keeping.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_v2_data_keeping.sql",
+        // V2-DF-3 crew availability, provisioned by the V2 bootstrap.
+        "_v2_crew_availability.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration") &&
       (String(values?.[0]).endsWith("_v2_payment_schedule.sql") || String(values?.[0]).endsWith("_v2_payment_stage_due.sql") ||
@@ -113,6 +115,7 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_crew_day_list') AS list")).rows[0].list).toBeNull();
   // Q144 DF-13: the spoken-extra link stays absent outside the V2 database.
   expect((await admin.query("SELECT to_regclass('app.v2_variation_capture') AS link")).rows[0].link).toBeNull();
+  expect((await admin.query("SELECT to_regclass('app.v2_crew_availability') AS availability")).rows[0].availability).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_task_progress') AS progress")).rows[0].progress).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_fact_reply_request') AS request, to_regclass('app.v2_reply_recipient') AS recipient")).rows[0]).toEqual({ request: null, recipient: null });
   // V2 b1a walk session record
