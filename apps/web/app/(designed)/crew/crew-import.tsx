@@ -27,6 +27,7 @@ export const importRefusals: Record<string, string> = {
   CREW_IMPORT_TOO_MANY_ROWS: "That's more than 200 people. Split the list and add it in parts. Nothing was added.",
   CREW_IMPORT_INVALID: "The list couldn't be read. Nothing was added.",
   CREW_IMPORT_COMMAND_CONFLICT: "Your crew changed in another window. Check the list again. Nothing was added.",
+  IDEMPOTENCY_CONFLICT: "This list differs from the one you already submitted. Check the list again. Nothing was added.",
   FORBIDDEN: "Only the signed-in builder can add crew. Reload the page and check you are signed in. Nothing was added.",
   UNAUTHENTICATED: "You are signed out. Sign in again to add crew. Nothing was added.",
 };
