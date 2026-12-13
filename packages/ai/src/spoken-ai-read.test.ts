@@ -4,7 +4,7 @@ import { extractCaptureFixture } from "./capture.js";
 import { CrossCheckCallError, type CrossCheckModel, type CrossCheckSwitch } from "./spoken-cross-check.js";
 import { aiReadProposal, aiReadPrompt, aiReadQuestion, runAiRead, saidBare, type AiReadAnswer } from "./spoken-ai-read.js";
 import { bareAmountAsk, unconfirmedBareRows } from "@jobguard/core";
-import { findSaid, spokenCount, spokenFigurePence } from "./spoken-figure.js";
+import { findSaid, narrowSaid, spokenCount, spokenFigurePence } from "./spoken-figure.js";
 
 const ID = "6f1f0c38-4f6e-4e4f-9d6b-3d7a1d0c2b10";
 const PRACTICE = "11111111-1111-4111-8111-111111111111";
@@ -151,6 +151,49 @@ describe("SQ-AIREAD proposal", () => {
     expect(out.status).toBe("read");
     expect(saved(out.proposal)).toEqual([null, 18000, null]);
     expect(out.proposal.questions.some(q => q.question.value.includes("unclear"))).toBe(true);
+  });
+
+  it("narrows cited words to the figure itself, and still saves only what reads exactly", async () => {
+    const note = "Labourer 260 quid a day for 2 days. Fit fascia, the fascia and soffit replacement is 1900 pounds.";
+    const out = aiReadProposal(await fallback(note), ID, note, answer([
+      L({ work: "labourer", work_words: "Labourer", price_words: "260 quid a day", pence: 26000, per_unit: true, quantity_words: "2 days", quantity: 2, unit: "day" }),
+      L({ work: "fascia", work_words: "Fit fascia", price_words: "the fascia and soffit replacement is 1900 pounds", pence: 190000 }),
+    ]));
+    expect(saved(out.proposal)).toEqual([52000, 190000]);
+    everyFigureTraces(note, out.proposal);
+    const span = narrowSaid(note, findSaid(note, "260 quid a day")[0]!, spokenFigurePence, 26000)!;
+    expect(note.slice(span.start, span.end)).toBe("260 quid");
+    expect(narrowSaid(note, findSaid(note, "260 quid a day")[0]!, spokenFigurePence, 27000)).toBeNull();
+  });
+
+  it("opens both figures when options are given, and asks about materials charged on top", async () => {
+    const note = "Kitchen floor tiling, five ninety for the plain or 740 pounds for the designer, she's going with the plain. Garage rewire 410 quid and then materials extra.";
+    const out = aiReadProposal(await fallback(note), ID, note, answer([
+      L({ work: "tiling", work_words: "Kitchen floor tiling", price_words: "740 pounds", pence: 74000 }),
+      L({ work: "rewire", work_words: "Garage rewire", price_words: "410 quid", pence: 41000 }),
+    ]));
+    expect(saved(out.proposal)).toEqual([null, 41000]);
+    expect(out.proposal.questions.some(q => q.question.value.startsWith("Materials were said"))).toBe(true);
+  });
+
+  it("stays fast on a long note with no full stops", async () => {
+    const note = `Fit sink £180 ${"or maybe the other one or ".repeat(2000)}`;
+    const t = performance.now();
+    aiReadProposal(await fallback("Fit sink £180."), ID, note, answer([L({ work: "sink", work_words: "Fit sink", price_words: "£180", pence: 18000 })]));
+    expect(performance.now() - t).toBeLessThan(1000);
+  });
+
+  it("opens, rather than discards, lines with a zero price, a missing rate flag or an unknown unit", async () => {
+    const note = "Fit basin for nothing. Labourer £25 a go, nine visits. Fit sink £180.";
+    const raw = { version: "sq_airead_answer_v1", whole_job: null, lines: [
+      { work: "basin", work_words: "Fit basin", price_words: "for nothing", pence: 0, per_unit: false, quantity_words: null, quantity: null, unit: null, open_reason: "free ".repeat(100) },
+      { work: "labourer", work_words: "Labourer", price_words: "£25", pence: 2500, open_reason: null },
+      { work: "labourer", work_words: "Labourer", price_words: "£25", pence: 2500, per_unit: true, quantity_words: "nine", quantity: 9, unit: "visit", open_reason: null },
+      { work: "sink", work_words: "Fit sink", price_words: "£180", pence: 18000, per_unit: false, quantity_words: null, quantity: null, unit: null, open_reason: null },
+    ] };
+    const out = aiReadProposal(await fallback(note), ID, note, raw);
+    expect(out.status).toBe("read");
+    expect(saved(out.proposal)).toEqual([null, null, null, 18000]);
   });
 
   it("keeps questions inside the 500-character limit", () => {

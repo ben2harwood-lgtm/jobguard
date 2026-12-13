@@ -143,3 +143,24 @@ export function findSaid(note: string, words: string): { start: number; end: num
   }
   return found;
 }
+
+/**
+ * The part of a cited span that reads as exactly `want`: the longest run of whole words inside `span` for which
+ * `read` gives `want` ("260 quid a day" -> "260 quid"), or null. It only narrows what the model cited; it never
+ * looks outside it, so the figure is still the note's own words.
+ */
+export function narrowSaid(note: string, span: { start: number; end: number }, read: (words: string) => number | null, want: number): { start: number; end: number } | null {
+  const words = [...note.slice(span.start, span.end).matchAll(/\S+/gu)].slice(0, 60).map(m => ({ start: span.start + m.index, end: span.start + m.index + m[0].length }));
+  let best: { start: number; end: number } | null = null;
+  for (let i = 0; i < words.length; i++) {
+    for (let j = i; j < words.length && j - i < MAX_WORDS; j++) {
+      const candidate = { start: words[i]!.start, end: words[j]!.end };
+      if ((!best || candidate.end - candidate.start > best.end - best.start) && read(note.slice(candidate.start, candidate.end)) === want) best = candidate;
+    }
+  }
+  if (!best) return null;
+  // Trailing punctuation stays out of the span ("£180," cites "£180").
+  let end = best.end;
+  while (end > best.start && /[,.;:!?)"”]/u.test(note[end - 1]!)) end--;
+  return { start: best.start, end };
+}
