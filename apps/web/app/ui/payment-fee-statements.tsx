@@ -48,7 +48,7 @@ export function PaymentFeeStatements({jobId}:{jobId:string}){
    <dl>
     <dt>Payment received</dt><dd data-testid="payment-received">{pounds(s.paymentReceivedPence)}</dd>
     <dt>Qualifying net principal</dt><dd data-testid="payment-qualifying-net">{pounds(paymentFeeDisplayPence(s.qualifyingNet))}</dd>
-    <dt>JobGuard success fee</dt><dd data-testid="payment-fee">{pounds(s.feePence)}</dd>
+    <dt>Complete Works success fee</dt><dd data-testid="payment-fee">{pounds(s.feePence)}</dd>
     <dt>Yours before VAT and tax</dt><dd data-testid="payment-yours-before-tax">{pounds(paymentFeeDisplayPence(s.qualifyingNet,s.feePence))}</dd>
    </dl>
    <p role="status">{stateText[state]}</p>

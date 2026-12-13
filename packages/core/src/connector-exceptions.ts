@@ -77,7 +77,7 @@ const refusalLabels: Record<ConnectorRefusalReason, string> = {
   SCHEMA_INVALID: "The sender's message wasn't in the agreed format. Ask the sender to check their export version.",
   CAPABILITY_NOT_LISTED: "The machine connection sent a kind of record it isn't allowed to send. Check the connection's capabilities.",
   CONNECTION_INACTIVE: "The connection is revoked, disconnected or expired. Renew it or tell the sender to stop.",
-  INTAKE_REFUSED: "JobGuard refused to store this record, usually because the sender reused an event id or revision number. Ask the sender to send the next revision.",
+  INTAKE_REFUSED: "Complete Works refused to store this record, usually because the sender reused an event id or revision number. Ask the sender to send the next revision.",
 };
 export function connectorRefusalLabel(reason: ConnectorRefusalReason): string { return refusalLabels[reason]; }
 

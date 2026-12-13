@@ -147,7 +147,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild }: {
       </> : <>
         {/* Lock-check rows certify reconciliation, not the current run state. The
             FinalCheckReveal panel reads that state and owns failure/retry UI. */}
-        <p data-testid="final-check-state" role="status">{view.checkStatus === "completed" ? "JobGuard's final check is complete." : FINAL_CHECK_RUNNING_TEXT}</p>
+        <p data-testid="final-check-state" role="status">{view.checkStatus === "completed" ? "Complete Works' final check is complete." : FINAL_CHECK_RUNNING_TEXT}</p>
       </>}
       <CustomerInvoices jobId={jobId} finalAccount={view.account ?? { ...account, issueBlocked: true }} lockGuard={{ code: view.invoiceGuard, kind: "final", ...(view.lock ? {lockedRevision:{id:view.lock.finalAccountRevisionId,sourceHash:view.lock.sourceHash,issueBlocked:false}} : {}) }} />
     </> : null}

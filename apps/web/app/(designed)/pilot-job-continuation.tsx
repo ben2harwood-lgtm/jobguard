@@ -162,7 +162,7 @@ export function PilotJobContinuation({ jobId, pilotFetch, canWrite, onLive }: {
         post("quotes/activation", { version: "pilot-switch-live.v1", ...quoteCommand(job.acceptance!) }))}>
         Switch this job live
       </button>}
-      {job?.baselineDocumentId && <p>Job live on the accepted quote. No JobGuard charge.</p>}
+      {job?.baselineDocumentId && <p>Job live on the accepted quote. No Complete Works charge.</p>}
     </Card>
     {job?.baselineDocumentId && <Card title="On-site progress">
       {!live ? <p role="status">Loading site work…</p> : live.scope.map(item => {
