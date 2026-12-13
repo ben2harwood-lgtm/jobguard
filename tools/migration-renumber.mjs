@@ -30,19 +30,22 @@ const pad = (n) => String(n).padStart(4, "0");
 
 /**
  * Pure plan: baseFiles are paths on the base, added are this branch's added paths that must sit above the base, and
- * reserved are numbers the branch keeps elsewhere (its retained V2 migrations), which are never handed out. Returns
- * [{ from, to }].
+ * reserved are numbers the branch keeps elsewhere (its retained V2 migrations). Moved files are numbered above both the
+ * base's highest and every reserved number. Returns [{ from, to }].
  */
 export function planRenumber(baseFiles, added, reserved = []) {
   const own = added.filter((file) => MIGRATION_PATH.test(file)).sort();
   const base = baseFiles.filter((file) => MIGRATION_PATH.test(file));
   const highest = base.length ? Math.max(...base.map(numberOf)) : -1;
   const kept = new Set(reserved);
+  // A moved file may depend (v2-after) on a kept V2 file, so moved files go above every kept number too: that keeps
+  // every dependency below its dependent without reading headers here.
+  const floor = Math.max(highest, ...kept);
   const numbers = own.map(numberOf);
   const ok = numbers.every((n, i) => n > highest && !kept.has(n) && (i === 0 || n > numbers[i - 1]));
   if (ok) return [];
   const free = [];
-  for (let n = highest + 1; free.length < own.length; n += 1) {
+  for (let n = floor + 1; free.length < own.length; n += 1) {
     if (n > 9999) throw new Error("No free four-digit migration numbers remain.");
     if (!kept.has(n)) free.push(n);
   }

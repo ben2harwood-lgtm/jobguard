@@ -170,6 +170,18 @@ test("renumber --write reserves kept V2 numbers, splits a shared number, and fol
   assert.match(depText, new RegExp(`^-- v2-after: ${y.replace(/\.sql$/u, "")}$`, "mu"), "the header follows y's new name");
   assert.equal(depText.replace(/^-- v2-after:.*\n/u, ""), gate("-- dep"), "every other SQL byte is unchanged");
   assert.ok(result.rewritten.some((f) => f.endsWith("_v2_dep.sql")));
+  git("commit", "-qm", "renumbered two");
+  // Case 4 (Codex re-check at cd730a50): a moved file that depends on a KEPT one must still land above it.
+  git("switch", "main"); git("switch", "-c", "three");
+  write(`${P}2320_v2_a.sql`, gate("-- a")); write(`${P}2321_v2_b.sql`, `-- v2-after: 2320_v2_a\n${gate("-- b")}`);
+  write(`${P}2321_v2_c.sql`, gate("-- c"));
+  git("add", "-A"); git("commit", "-m", "a b c");
+  renumber({ cwd, base: "main", write: true });
+  const three = files().filter((f) => !["2313_v2_taken.sql", "2314_v2_base.sql"].includes(f));
+  const num = (suffix) => Number(three.find((f) => f.endsWith(suffix)).slice(0, 4));
+  assert.equal(num("_v2_a.sql"), 2320, "a keeps its number");
+  assert.ok(num("_v2_b.sql") > 2320, `b still runs after the kept a: ${three.join(", ")}`);
+  assert.equal(new Set(three.map((f) => f.slice(0, 4))).size, three.length, "no shared numbers");
 });
 
 test("a packages/db/migrations file can't depend on a late tools/v2/migrations file (the shared runner runs it first)", () => {

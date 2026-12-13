@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-h9rz7l-v2-gate-shape"
       ],
-      "note": "T2 tooling, migration class. Follow-up to #1431 (pre-review P2): a V2 migration counts as V2 only when the whole file is gated DO blocks; gate text in a comment or SQL outside the block is not V2, and a 2xxx file naming the V2 database without that shape is refused. No migration, product code or seed change.",
+      "note": "T2 tooling, migration class. Follow-up to #1431 (pre-review P2): a V2 migration counts as V2 only when the whole file is gated DO blocks; gate text in a comment or SQL outside the block is not V2, and a 2xxx file naming the V2 database without that shape is refused. No migration, product code or seed change. Also: renumber numbers moved files above every kept V2 number, so a moved file that depends on a kept one stays after it (Codex P2 re-check on #1431 at cd730a50).",
       "test": "tools/v2-migration-order.test.mjs",
       "allow": [
         "tools/v2/migration-gate.mjs",
