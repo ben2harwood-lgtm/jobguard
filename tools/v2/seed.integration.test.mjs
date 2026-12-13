@@ -6839,7 +6839,7 @@ test("V2-DF-7: a confirmed spoken quote's questions are offered, and only the bu
   await assert.rejects(app.openFacts.dismissSpoken(job, df7Dismiss(proposalId, 2)), { code: "OPEN_FACT_OFFER_CLOSED" });
   const [fact] = await app.openFacts.read(job, { ...factQuery, factId: add.commandId });
   assert.equal(fact.source, "spoken_quote");
-  assert.deepEqual(fact.spokenSource, { proposalId, captureId, questionIndex: 2, span: { start: 0, end: 13 } });
+  assert.deepEqual(fact.spokenSource, { proposalId, captureId, questionIndex: 2, span: { start: 0, end: 22 } });
   assert.deepEqual(fact.detail, add.detail);
   assert.deepEqual([fact.owner, fact.neededBy, fact.status, fact.version], [{ kind: "customer" }, "2026-12-18", "open", 1]);
   // It is an ordinary open question: the replies card can ask for it.
