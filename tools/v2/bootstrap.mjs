@@ -171,8 +171,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2295_v2_handover_version.sql", import.meta.url), "utf8"));
   // V2-G3 handover release by link and acknowledgement (2296), after 2295.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2296_v2_handover_release.sql", import.meta.url), "utf8"));
-  // H1 AU-01 (2293): the audit firm resolver reads its own firm's tenant's crew, rate and inbound rows, after K6A (2184).
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2293_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
+  // H1 AU-01 (2304): the audit firm resolver reads its own firm's tenant's crew, rate and inbound rows, after K6A (2184).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2304_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

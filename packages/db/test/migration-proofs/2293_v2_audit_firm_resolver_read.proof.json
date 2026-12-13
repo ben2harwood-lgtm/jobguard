@@ -1,6 +1,0 @@
-{
-  "migration": "2293_v2_audit_firm_resolver_read.sql",
-  "lp0": [],
-  "upgrade": [],
-  "tenancy": []
-}

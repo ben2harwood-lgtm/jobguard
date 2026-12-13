@@ -83,7 +83,7 @@ beforeAll(async () => {
         // V2-DF-3 crew availability, provisioned by the V2 bootstrap.
         "_v2_crew_availability.sql",
         // V2-G2 handover versions and V2-G3 release.
-        "_v2_handover_version.sql", "_v2_handover_release.sql",.some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_v2_handover_version.sql", "_v2_handover_release.sql",
         // H1 MM-03 audit firm resolver read policies, provisioned by the V2 bootstrap.
         "_v2_audit_firm_resolver_read.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
