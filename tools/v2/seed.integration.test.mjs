@@ -9757,8 +9757,12 @@ test("Q140 DF-9: a saved customer and site are offered on the firm's next job, r
   assert.equal(before.current, null);
   assert.ok(before.pairs.some(pair => pair.customerId === saved.currentIds.customerId && pair.siteId === saved.currentIds.siteId));
   for (const pair of before.pairs) assert.ok(before.customers.some(c => c.id === pair.customerId) && before.sites.some(s => s.id === pair.siteId), "only listed ids");
-  const proposals = sameCustomerProposals(before, { name: "fictional repeat customer", postcode: "zy30qq", addressLine: "", unit: "" });
+  // Q151 follow-up P3-7: the reuse below follows the matching decision, so the draft is the whole saved address (any
+  // spacing or case) and the proposal says sameUnit; a blank street line offers the customer only.
+  const proposals = sameCustomerProposals(before, { name: "fictional repeat customer", postcode: "zy30qq", addressLine: "7  pretend parade", town: "SAMPLEFORD", unit: "" });
   assert.equal(proposals.length, 1);
+  assert.equal(proposals[0].sameUnit, true, "the whole typed address is the saved place");
+  assert.deepEqual(sameCustomerProposals(before, { name: "fictional repeat customer", postcode: "zy30qq", addressLine: "", town: "Sampleford", unit: "" }).map(p => p.sameUnit), [false]);
   assert.equal((await parties.view(nextJob)).current, null, "viewing a proposal saves nothing");
 
   // Yes: the same customer and site ids are bound; no new customer or site row is made.

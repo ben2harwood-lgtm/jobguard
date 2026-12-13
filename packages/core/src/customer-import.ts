@@ -106,6 +106,18 @@ function readAddress(cells: { unit: string; address: string; address2: string; a
   const lines = [cells.address, cells.address2, cells.address3].flatMap(cell => cell.split(/\s*[\n,]\s*/u)).map(clean).filter(Boolean);
   const town = cells.town;
   let postcode = cells.postcode;
+  // The flat or unit is taken off first, so a postcode is checked against the address lines that are left: a
+  // "Flat 2" line after "12 High Street, LS1 4AB" must not hide that address's postcode (Q151 follow-up P2-1).
+  // A flat or unit in its own column, or on its own line, is the place's unit, so two flats at one address are never the
+  // same place. One inside a street line, or two of them, is left for the builder.
+  const units = [...(cells.unit ? [cells.unit] : []), ...lines.filter(line => UNIT_LINE.test(line))];
+  // A line that starts with a flat word but isn't a plain flat or unit ("Flat Lane", "Studio Cottage") may be a street,
+  // a house name or a flat: it is left for the builder too.
+  if (units.length > 1 || lines.some(line => !UNIT_LINE.test(line) && (UNIT_WORD.test(line) || UNIT_START.test(line)))) {
+    reasons.push("The address names a flat or unit that JobGuard can't separate from the street. Put the flat or unit on its own line, or add it by hand.");
+  } else if (cells.unit.length > 160) reasons.push("The flat or unit is longer than 160 characters.");
+  const unit = units.length === 1 ? units[0]! : null;
+  if (unit && unit !== cells.unit) lines.splice(lines.indexOf(unit), 1);
   // A postcode at the end of the address is taken off it. With a Postcode column too, the two must be the same
   // postcode; two different ones are left for the builder.
   // A postcode inside the last line with no comma before it ("12 High Street LS1 4AB") is not split off by guesswork:
@@ -119,16 +131,9 @@ function readAddress(cells: { unit: string; address: string; address2: string; a
     if (!postcode) postcode = inAddress;
     else if (plain(postcode) !== plain(inAddress)) reasons.push(`The address has two postcodes, “${inAddress}” and “${postcode}”. Keep the right one.`);
   }
-  // A flat or unit in its own column, or on its own line, is the place's unit, so two flats at one address are never the
-  // same place. One inside a street line, or two of them, is left for the builder.
-  const units = [...(cells.unit ? [cells.unit] : []), ...lines.filter(line => UNIT_LINE.test(line))];
-  // A line that starts with a flat word but isn't a plain flat or unit ("Flat Lane", "Studio Cottage") may be a street,
-  // a house name or a flat: it is left for the builder too.
-  if (units.length > 1 || lines.some(line => !UNIT_LINE.test(line) && (UNIT_WORD.test(line) || UNIT_START.test(line)))) {
-    reasons.push("The address names a flat or unit that JobGuard can't separate from the street. Put the flat or unit on its own line, or add it by hand.");
-  } else if (cells.unit.length > 160) reasons.push("The flat or unit is longer than 160 characters.");
-  const unit = units.length === 1 ? units[0]! : null;
-  if (unit && unit !== cells.unit) lines.splice(lines.indexOf(unit), 1);
+  // A postcode left anywhere else in the address (before another line) is never kept as a street line.
+  const stray = lines.find(line => ukPostcodeV1.safeParse(line).success);
+  if (stray) reasons.push(`The address has the postcode “${stray}” in the middle of it. Put the postcode in its own column, or at the end.`);
   if (!lines.length) reasons.push("The address has no street line.");
   else if (lines.length > 4) reasons.push("The address has more than four lines.");
   else if (lines.some(line => line.length > 160)) reasons.push("An address line is longer than 160 characters.");
