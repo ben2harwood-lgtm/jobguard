@@ -167,6 +167,10 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2277_v2_crew_availability.sql", import.meta.url), "utf8"));
   // Q154B CLOSED-JOB-ANSWER (2291): a closed job takes no new Final Check answer or catch; a true replay still returns. After 2270.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2291_v2_final_check_closed_job.sql", import.meta.url), "utf8"));
+  // V2-G2 handover pack versions (2295), after the snag register it reads.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2295_v2_handover_version.sql", import.meta.url), "utf8"));
+  // V2-G3 handover release by link and acknowledgement (2296), after 2295.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2296_v2_handover_release.sql", import.meta.url), "utf8"));
   // Q133 V2 VAT safety gate (2298): the firm's VAT registration and each issue's standard-rated answers, firm-locked.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2298_v2_vat_gate.sql", import.meta.url), "utf8"));
   // Q150 per-firm invoice number run (2299), after 2222's V2 final invoice routine, which it switches to the firm's run.
