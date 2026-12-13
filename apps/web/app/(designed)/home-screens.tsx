@@ -154,6 +154,8 @@ const LINKS: [string, string][] = [["/demo-s", "Small-builder practice chooser"]
 const CREW_LINK: [string, string] = ["/crew", "Your crew"];
 // V2-Q92-UI: "Your prices" likewise, only where V2's price book exists.
 const PRICES_LINK: [string, string] = ["/prices", "Your prices"];
+// V2-DF-17: the setup checklist sits with the V2 setup screens it links to.
+const START_LINK: [string, string] = ["/start", "Getting started: what to set up"];
 // V2-DF-11: the accounts CSV export, likewise V2 only.
 const ACCOUNTS_LINK: [string, string] = ["/accounts", "Export for your accounts"];
 
@@ -170,7 +172,7 @@ function More({ workspace, prices, crew, accounts }: { workspace: Workspace; pri
       {tool === "fee" && <div className="card-body" style={{ paddingTop: 0 }}><Note>The fee example needs a job whose quote has been accepted and started. If nothing appears below, no practice job has reached that step yet.</Note></div>}
     </Card></div>
     {tool && <div style={{ marginTop: 18 }}><Legacy label={TOOLS[tool]} cards>{tool === "proof" ? <ProofCapture close={close}/> : tool === "extra" ? <VariationFlow close={close}/> : tool === "final" ? <FinalAccount close={close}/> : <FeeStatement jobId={jobs?.[0]?.id ?? ""}/>}</Legacy></div>}
-    <div style={{ marginTop: 20 }}><Card title="Other practice views"><div className="work-list">{[...(prices ? [PRICES_LINK] : []), ...(crew ? [CREW_LINK] : []), ...(accounts ? [ACCOUNTS_LINK] : []), ...LINKS].map(([href, label]) => <div className="work-item" key={href}><div className="work-text"><strong>{label}</strong></div><a className="btn small" href={href}>Open →</a></div>)}</div>
+    <div style={{ marginTop: 20 }}><Card title="Other practice views"><div className="work-list">{[...(prices ? [START_LINK, PRICES_LINK] : []), ...(crew ? [CREW_LINK] : []), ...(accounts ? [ACCOUNTS_LINK] : []), ...LINKS].map(([href, label]) => <div className="work-item" key={href}><div className="work-text"><strong>{label}</strong></div><a className="btn small" href={href}>Open →</a></div>)}</div>
       <div className="card-body"><Note>This is a practice workspace with made-up records. Nothing here sends a real message, takes a payment or creates a JobGuard fee.</Note></div>
     </Card></div>
   </Shell>;

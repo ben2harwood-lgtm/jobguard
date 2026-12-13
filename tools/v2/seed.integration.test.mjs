@@ -11,7 +11,7 @@ import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, sameCustomerProposals
 import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
 // V2-C3C
-import { CrewContactRepository } from "../../packages/db/dist/index.js";
+import { CrewAvailabilityRepository, CrewContactRepository } from "../../packages/db/dist/index.js";
 // V2-DF-11
 import { AccountsExportRepository } from "../../packages/db/dist/index.js";
 // V2-F8
@@ -5434,6 +5434,21 @@ test("E8: from 6pm each crew's list goes once to the catcher, built from its cur
   assert.deepEqual(await e8Writes(liveJob), { lists: 2, events: 2 }, "two racing re-runs send nothing more");
 });
 
+test("E8: a task moved to another trade goes with its new brief; the old trade's brief no longer holds the list", async () => {
+  const fixture = await e8Fixture();
+  const { apps, jobId: liveJob, tia, dee } = fixture;
+  // Tia's only task tomorrow moves from tiling to decorating (same crew, same day); only the decorating brief is made again.
+  await fixture.edit("tiling-prepare", { trade: "decorator" });
+  await fixture.brief("decorator");
+  const view = await apps.crewDayLists.read(liveJob, e8Evening);
+  const states = Object.fromEntries(view.crews.map(crew => [crew.displayName, [crew.taskCount, crew.state]]));
+  assert.deepEqual([states[tia.displayName], states[dee.displayName]], [[1, "ready"], [1, "ready"]]);
+  await apps.crewDayLists.send(liveJob, e8Evening);
+  const { rows: [sent] } = await admin.query(`SELECT message FROM app.v2_crew_day_list WHERE job_id = $1 AND crew_id = $2`,
+    [liveJob, tia.crewId]);
+  assert.equal(sent.message.split("\n").filter(line => /^\d+\. /u.test(line)).length, 1, "the moved task, once");
+});
+
 test("E8: the second firm can't read or send the first firm's crew lists, and over HTTP a send needs a trusted origin", async () => {
   const fixture = await e8Fixture();
   const outsider = await signIn("second-builder");
@@ -5448,7 +5463,180 @@ test("E8: the second firm can't read or send the first firm's crew lists, and ov
   assert.equal(view.jobId, fixture.jobId);
   await json(await request(`/api/v2-backend/jobs/${fixture.jobId}/crew-lists`, { cookies, csrf: csrfToken,
     body: { version: "v2-crew-day-lists-send.v1", recipient: "someone@example.com" } }), 400);
+  // A well-formed send from a foreign origin, or with no origin, is refused before anything runs.
+  for (const headers of [{ origin: "https://elsewhere.invalid" }, {}]) {
+    const refused = await fetch(`${origin}/api/v2-backend/jobs/${fixture.jobId}/crew-lists`, { method: "POST",
+      headers: { "content-type": "application/json", cookie: cookies, "x-csrf-token": csrfToken, ...headers },
+      body: JSON.stringify({ version: "v2-crew-day-lists-send.v1" }) });
+    assert.deepEqual([refused.status, await refused.json()], [403, { code: "ORIGIN_FORBIDDEN" }], JSON.stringify(headers));
+  }
   assert.deepEqual(await e8Writes(fixture.jobId), { lists: 0, events: 0 });
+});
+
+// V2-F1 (Q105): builder-recorded progress on planned tasks, and E4's afternoon check reading it. Before the FL block,
+// so FL-F1 has a firm A row to prove. Fixed at 3pm London on Thursday 10 Dec 2026, as E4's cases are.
+const f1Now = new Date("2026-12-10T15:00:00Z");
+// Progress rows and progress audit events only: reading a plan after a quote save may make (and audit) a new plan.
+const f1Writes = async () => (await admin.query(`SELECT
+  (SELECT count(*)::int FROM app.audit_event WHERE event_type LIKE 'v2\\_task\\_progress.%') AS events,
+  (SELECT count(*)::int FROM app.v2_task_progress) AS progress`)).rows[0];
+// CH-2: progress is a site fact, so the job goes live first, through the real send, accept and switch-live commands.
+async function f1GoLive({ apps, sessionId, draftJob, cookies, read }) {
+  const partyView = await apps.parties.view({ sessionId }, draftJob);
+  await apps.parties.command({ sessionId }, draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: partyView.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Progress Customer",
+      email: "customer@jobguard-v2.invalid", phone: "+447700900042" }, customerRef: null,
+    site: { version: "site.v1", addressLines: ["45 Make-Believe Mews"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { view } = await apps.quote.preview(draftJob, { version: "quote-preview-command.v1", recipient: "customer@jobguard-v2.invalid" });
+  await apps.quote.issue(draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
+    documentId: view.documentId, contentHash: view.contentHash, recipient: "customer@jobguard-v2.invalid" });
+  await json(await request(`/api/jobs/${draftJob}/quotes/delivery/execute`, { cookies,
+    body: { version: "quote-execute-command.v1", documentId: view.documentId, mode: "success" } }));
+  await apps.quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
+    documentId: view.documentId, documentVersion: view.documentVersion, documentHash: view.contentHash,
+    statedCustomerName: "Fictional Progress Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
+  await apps.quote.activate(draftJob, switchLive());
+  await read();
+}
+async function f1Fixture(localPart = "builder", live = true) {
+  const fixture = await e4Fixture(localPart);
+  const paint = (await fixture.read()).tasks.find(task => task.scopeItemId === fixture.decorate.scopeItemId && task.key === "decorating-paint");
+  const edit = async (task, changes) => fixture.edit(planEdit(await fixture.read(), task, changes));
+  // The hall is prepared today and painted tomorrow: the paint task waits on its predecessor being done.
+  await edit(fixture.decorate, { scheduledDate: "2026-12-10" });
+  await edit(paint, { assigneeRef: fixture.tiler.crewId });
+  await edit(paint, { scheduledDate: "2026-12-11" });
+  if (live) await f1GoLive(fixture);
+  const progress = async (task, kind, note = "", changes = {}) => {
+    const plan = await fixture.read();
+    const latest = (await fixture.apps.taskProgress.read(fixture.draftJob)).progress
+      .filter(row => row.scopeItemId === task.scopeItemId && row.taskKey === task.key).at(-1);
+    return { version: "v2-task-progress-command.v1", commandId: randomUUID(), quoteRevisionId: plan.quoteRevisionId,
+      scopeItemId: task.scopeItemId, taskKey: task.key, expectedVersion: latest?.version ?? 0, kind, note, ...changes };
+  };
+  const paintRow = async () => (await fixture.apps.afternoonCheck.read(fixture.draftJob, f1Now)).tasks
+    .find(row => row.taskKey === "decorating-paint");
+  return { ...fixture, paint, progress, paintRow };
+}
+
+test("F1: Done, Blocked and Changed on a predecessor drive tomorrow's check; each records once, with one audit event", async () => {
+  const fixture = await f1Fixture();
+  const { apps, draftJob, decorate, progress, paintRow } = fixture;
+  const notDoneYet = `Not recorded as done yet: ${decorate.title}`;
+  assert.ok((await paintRow()).reasons.includes(notDoneYet), "with no record the predecessor is an open question");
+
+  const before = await f1Writes();
+  const done = await progress(decorate, "done");
+  const saved = await apps.taskProgress.record(draftJob, done);
+  assert.deepEqual({ ...saved, recordedAt: undefined, actorMembershipId: undefined }, { commandId: done.commandId,
+    quoteRevisionId: done.quoteRevisionId, scopeItemId: decorate.scopeItemId, taskKey: decorate.key, version: 1, kind: "done",
+    note: "", recordedAt: undefined, actorMembershipId: undefined });
+  assert.deepEqual(await f1Writes(), { events: before.events + 1, progress: before.progress + 1 }, "one row and one audit event");
+  const { rows: [event] } = await admin.query(`SELECT event_type, subject_type, subject_ref, payload FROM app.audit_event
+    WHERE payload->'references'->>'commandId' = $1`, [done.commandId]);
+  assert.equal(event.event_type, "v2_task_progress.done");
+  assert.deepEqual([event.subject_type, event.subject_ref], ["job", draftJob]);
+  assert.equal(event.payload.hashes.taskKey.length, 64);
+  // A predecessor recorded Done counts as complete: the open question goes.
+  assert.ok(!(await paintRow()).reasons.some(reason => reason.includes(decorate.title)), "Done clears the predecessor reason");
+
+  // A retry with the same command id replays the saved row and writes nothing; any other field conflicts.
+  const writes = await f1Writes();
+  assert.deepEqual(await apps.taskProgress.record(draftJob, done), saved);
+  await assert.rejects(apps.taskProgress.record(draftJob, { ...done, kind: "blocked", note: "No paint" }),
+    { code: "TASK_PROGRESS_COMMAND_CONFLICT" });
+  // A stale progress version (someone recorded since) is refused, as is Blocked without a reason.
+  await assert.rejects(apps.taskProgress.record(draftJob, { ...done, commandId: randomUUID() }), { code: "TASK_PROGRESS_VERSION_CONFLICT" });
+  await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "blocked", "   ")), { code: "TASK_PROGRESS_INVALID_COMMAND" });
+  assert.deepEqual(await f1Writes(), writes);
+
+  // Blocked: the predecessor is not done, so tomorrow's paint is blocked by it.
+  await apps.taskProgress.record(draftJob, await progress(decorate, "blocked", "Filler has not set"));
+  const blocked = await paintRow();
+  assert.equal(blocked.state, "blocked");
+  assert.ok(blocked.reasons.includes(`${decorate.title} is not done`));
+  // Changed says nothing about completion: the predecessor is an open question again.
+  await apps.taskProgress.record(draftJob, await progress(decorate, "changed", "Ceiling added to the prep"));
+  assert.ok((await paintRow()).reasons.includes(notDoneYet));
+  const view = await apps.taskProgress.read(draftJob);
+  assert.deepEqual(view.progress.map(row => [row.taskKey, row.version, row.kind, row.note]), [
+    ["decorating-prepare", 1, "done", ""], ["decorating-prepare", 2, "blocked", "Filler has not set"],
+    ["decorating-prepare", 3, "changed", "Ceiling added to the prep"]]);
+  const { rows: notes } = await admin.query(`SELECT count(*)::int AS n FROM app.audit_event
+    WHERE event_type LIKE 'v2_task_progress.%' AND payload::text LIKE '%Filler has not set%'`);
+  assert.equal(notes[0].n, 0, "the note never enters the audit chain in clear");
+
+  // Over HTTP: the route reads the same view, and recording needs a trusted origin and a fresh version.
+  const http = await json(await request(`/api/v2-backend/jobs/${draftJob}/task-progress`, { cookies: fixture.cookies }));
+  assert.equal(http.version, "v2-task-progress-view.v1");
+  assert.equal(http.progress.length, 3);
+  const stale = await progress(decorate, "done", "", { expectedVersion: 1 });
+  assert.equal((await json(await request(`/api/v2-backend/jobs/${draftJob}/task-progress`, { cookies: fixture.cookies,
+    csrf: fixture.csrfToken, body: stale }), 409)).code, "TASK_PROGRESS_VERSION_CONFLICT");
+  const viaHttp = await json(await request(`/api/v2-backend/jobs/${draftJob}/task-progress`, { cookies: fixture.cookies,
+    csrf: fixture.csrfToken, body: await progress(decorate, "done") }));
+  assert.equal(viaHttp.version, 4);
+  assert.ok(!(await paintRow()).reasons.some(reason => reason.includes(decorate.title)));
+});
+
+test("F1: a job that isn't live takes no progress, through the service, over HTTP or by a direct insert", async () => {
+  const { apps, draftJob, decorate, progress, sessionId, cookies, csrfToken } = await f1Fixture("builder", false);
+  const writes = await f1Writes();
+  const command = await progress(decorate, "done");
+  await assert.rejects(apps.taskProgress.record(draftJob, command), { code: "TASK_PROGRESS_JOB_NOT_LIVE" });
+  assert.equal((await json(await request(`/api/v2-backend/jobs/${draftJob}/task-progress`, { cookies, csrf: csrfToken,
+    body: await progress(decorate, "blocked", "Not live yet") }), 409)).code, "TASK_PROGRESS_JOB_NOT_LIVE");
+  // The table's own guard: a runtime insert that skips the service is refused before any row exists.
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  await assert.rejects(withTenant(runtime, context, db => db.$client.query(`INSERT INTO app.v2_task_progress
+    (tenant_id, job_id, scope_item_id, task_key, command_id, request_digest, quote_revision_id, expected_version, kind, note,
+      actor_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 'done', '', $8)`,
+  [context.tenantId, draftJob, decorate.scopeItemId, decorate.key, randomUUID(), "0".repeat(64), command.quoteRevisionId,
+    randomUUID()])), { message: "JOB_NOT_LIVE" });
+  assert.deepEqual(await f1Writes(), writes, "no row and no audit event");
+  assert.deepEqual((await apps.taskProgress.read(draftJob)).progress, []);
+});
+
+test("F1: a stale plan revision or a task off the plan is refused, and a closed job takes no progress", async () => {
+  const { apps, draftJob, decorate, progress } = await f1Fixture();
+  const writes = await f1Writes();
+  await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "done", "", { quoteRevisionId: randomUUID() })),
+    { code: "TASK_PROGRESS_PLAN_CHANGED" });
+  await assert.rejects(apps.taskProgress.record(draftJob, await progress({ ...decorate, key: "no-such-task" }, "done")),
+    { code: "TASK_PROGRESS_PLAN_CHANGED" });
+  await plantWorkEvent(draftJob, "closed");
+  try {
+    await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "done")), { code: "TASK_PROGRESS_JOB_CLOSED" });
+  } finally {
+    await plantWorkEvent(draftJob, "reopened", (await lastCloseEvent(draftJob)).id);
+  }
+  assert.deepEqual(await f1Writes(), writes, "nothing refused was recorded");
+  // Reopened, the live job takes progress again.
+  await apps.taskProgress.record(draftJob, await progress(decorate, "done"));
+  assert.equal((await apps.taskProgress.read(draftJob)).progress.length, 1);
+});
+
+test("F1: the second firm can't read or record progress on the first firm's job, nor see it in its own check", async () => {
+  const ours = await f1Fixture();
+  await ours.apps.taskProgress.record(ours.draftJob, await ours.progress(ours.decorate, "done"));
+  const outsider = await signIn("second-builder");
+  const theirApps = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  const writes = await f1Writes();
+  await assert.rejects(theirApps.taskProgress.read(ours.draftJob), { code: "NOT_FOUND" });
+  await assert.rejects(theirApps.taskProgress.record(ours.draftJob, await ours.progress(ours.decorate, "blocked", "Not ours")),
+    { code: "NOT_FOUND" });
+  await json(await request(`/api/v2-backend/jobs/${ours.draftJob}/task-progress`, { cookies: outsider.cookies }), 404);
+  assert.deepEqual(await f1Writes(), writes);
+  // The second firm's own job reads none of the first firm's progress. It stays a draft: going live would save a
+  // customer for the second firm, which DF-9's later "never offered to another firm" check counts as a leak.
+  const theirs = await f1Fixture("second-builder", false);
+  assert.deepEqual((await theirs.apps.taskProgress.read(theirs.draftJob)).progress, []);
+  assert.ok((await theirs.paintRow()).reasons.includes(`Not recorded as done yet: ${theirs.decorate.title}`));
 });
 
 // V2-K8: hire persistence, audit, replay, failure and firm boundary proofs.
@@ -13588,6 +13776,218 @@ test("Q104A quote to paid: typed quote, customer accepts by link, plan, live and
     assert.match(row.recipient, /@[a-z0-9.-]+\.invalid"?\]?$/u);
     assert.equal(row.amount_pence, null);
   }
+});
+
+// V2-DF-3 (Q128, migration 2277): crew working days and days off, the crew import, and the plan's away warning.
+const daysTable = "app.v2_crew_availability";
+const daysCommand = (crewId, changes = {}) => ({ version: "crew-availability.v1", commandId: randomUUID(), crewId,
+  expectedRevision: 0, workingDays: [1, 2, 3, 4, 5], daysOff: ["2027-03-03"], ...changes });
+// The crew record is the subject of both its contact and its days events.
+const contactEvents = async crewId => (await crewEvents(crewId)).filter(event => event.event_type === "v2.crew_contact.recorded");
+const daysEvents = async crewId => (await admin.query(`SELECT tenant_id, actor_ref, event_type, payload FROM app.audit_event
+  WHERE subject_type = 'crew_contact' AND subject_ref = $1 AND event_type = 'v2.crew_availability.recorded' ORDER BY sequence`,
+[crewId])).rows;
+
+test("DF-3: crew working days are forced to their own firm, in the shared practice tenant and the second firm's real tenant", async () => {
+  const owner = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const mine = await crewApp(owner.sessionId).record(crewCommand());
+  const days = await crewApp(owner.sessionId).recordAvailability(daysCommand(mine.crewId));
+  assert.deepEqual([days.revision, days.workingDays, days.daysOff], [1, [1, 2, 3, 4, 5], ["2027-03-03"]]);
+  const { rows: [acl] } = await admin.query(`SELECT
+    relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+    has_table_privilege('jobguard_runtime',c.oid,'SELECT') AS can_read,
+    has_table_privilege('jobguard_runtime',c.oid,'INSERT') AS can_insert,
+    has_table_privilege('jobguard_runtime',c.oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate,
+    has_table_privilege('jobguard_identity',c.oid,'SELECT,INSERT,UPDATE,DELETE') AS identity_access,
+    has_table_privilege('jobguard_worker',c.oid,'SELECT,INSERT,UPDATE,DELETE') AS worker_access,
+    has_table_privilege('jobguard_infrastructure',c.oid,'SELECT,INSERT,UPDATE,DELETE') AS infra_access,
+    EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'v2_practice_firm' AND NOT p.polpermissive) AS firm_lock
+    FROM pg_class c WHERE c.oid=$1::regclass`, [daysTable]);
+  assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false,
+    identity_access: false, worker_access: false, infra_access: false, firm_lock: true });
+
+  const { context: shared } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  assert.equal(shared.tenantId, DEMO_TENANT_ID, "both firms' practice sessions share one backing tenant");
+  const { rows: [row] } = await admin.query(`SELECT tenant_id, firm_key FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId]);
+  assert.ok(!(await crewApp(outsider.sessionId).listAvailability({ version: "crew-availability-query.v1" }))
+    .some(entry => entry.crewId === mine.crewId));
+  for (const scope of [shared, outsider.realContext]) {
+    const query = (sql, params) => withTenant(runtime, scope, db => db.$client.query(sql, params));
+    assert.equal((await query(`SELECT * FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId])).rowCount, 0);
+    assert.equal((await query(`SELECT * FROM ${daysTable}`)).rows.filter(r => r.firm_key === row.firm_key).length, 0);
+    await assert.rejects(query(`INSERT INTO ${daysTable} (tenant_id, firm_key, crew_id, revision, previous_revision, command_id,
+      working_days, days_off, actor_membership_id) VALUES ($1, $2, $3, 2, 1, $4, '{1}', '{}', $5)`,
+    [row.tenant_id, row.firm_key, mine.crewId, randomUUID(), days.actorMembershipId]), { code: "42501", message: /row-level security/u });
+    await assert.rejects(query(`UPDATE ${daysTable} SET days_off = '{}' WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
+    await assert.rejects(query(`DELETE FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
+  }
+  // In its own firm's name, the second firm still can't give the first firm's crew record days: the foreign key needs
+  // a crew record in the same firm (here one with no days yet, so only that key can refuse it). Through the application
+  // it reads as not found, never revealed.
+  const bare = await crewApp(owner.sessionId).record(crewCommand({ phone: "07700900321" }));
+  await assert.rejects(withTenant(runtime, shared, async db => {
+    const { rows: [{ key }] } = await db.$client.query("SELECT app.current_firm_profile_key() AS key");
+    return db.$client.query(`INSERT INTO ${daysTable} (tenant_id, firm_key, crew_id, revision, command_id, working_days,
+      days_off, actor_membership_id) VALUES ($1, $2, $3, 1, $4, '{1}', '{}', $5)`,
+    [DEMO_TENANT_ID, key, bare.crewId, randomUUID(), days.actorMembershipId]);
+  }), { code: "23503" });
+  await assert.rejects(crewApp(outsider.sessionId).recordAvailability(daysCommand(bare.crewId)),
+    { code: "CREW_AVAILABILITY_CREW_NOT_FOUND" });
+  for (const expectedRevision of [0, 1]) {
+    await assert.rejects(crewApp(outsider.sessionId).recordAvailability(daysCommand(mine.crewId, { expectedRevision })),
+      { code: "CREW_AVAILABILITY_CREW_NOT_FOUND" });
+  }
+  const { rows } = await admin.query(`SELECT revision FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId]);
+  assert.deepEqual(rows, [{ revision: 1 }]);
+  // The owner's own firm sees its row; the runtime still cannot change it.
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const own = (sql, params) => withTenant(runtime, context, db => db.$client.query(sql, params));
+  assert.equal((await own(`SELECT * FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId])).rowCount, 1);
+  await assert.rejects(own(`UPDATE ${daysTable} SET days_off = '{}' WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
+  // The database refuses a weekday outside 1 to 7 even when the application check is bypassed.
+  await assert.rejects(own(`INSERT INTO ${daysTable} (tenant_id, firm_key, crew_id, revision, previous_revision, command_id,
+    working_days, days_off, actor_membership_id) VALUES ($1, $2, $3, 2, 1, $4, '{0,8}', '{}', $5)`,
+  [DEMO_TENANT_ID, row.firm_key, mine.crewId, randomUUID(), days.actorMembershipId]), { code: "23514" });
+});
+
+test("audit-chain: packages/db/src/v2-crew-availability-repository.ts#CrewAvailabilityRepository.record", async () => {
+  const owner = await signIn("builder");
+  const crew = crewApp(owner.sessionId);
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const contact = await crew.record(crewCommand());
+  const command = daysCommand(contact.crewId, { workingDays: [5, 1, 3], daysOff: ["2027-04-02", "2027-03-03"] });
+  const saved = await crew.recordAvailability(command);
+  assert.deepEqual([saved.workingDays, saved.daysOff], [[1, 3, 5], ["2027-03-03", "2027-04-02"]], "stored sorted");
+  const [event, ...extra] = await daysEvents(contact.crewId);
+  assert.equal(extra.length, 0, "audit-chain: event");
+  assert.equal(event.tenant_id, DEMO_TENANT_ID);
+  assert.equal(event.actor_ref, `membership:${saved.actorMembershipId}`);
+  assert.deepEqual(event.payload.references, { ...event.payload.references, commandId: command.commandId,
+    crewId: contact.crewId, expectedRevision: "0", revision: "1" });
+  assert.match(event.payload.hashes.availability, /^[a-f0-9]{64}$/u);
+  assert.doesNotMatch(JSON.stringify(event.payload), /2027-0|workingDays|daysOff/u, "no days in the payload");
+
+  assert.deepEqual(await crew.recordAvailability(command), saved);
+  await Promise.all([crew.recordAvailability(command), crew.recordAvailability(command)]);
+  assert.equal((await daysEvents(contact.crewId)).length, 1, "audit-chain: replay");
+  await assert.rejects(crew.recordAvailability({ ...command, daysOff: [] }), { code: "CREW_AVAILABILITY_COMMAND_CONFLICT" });
+  await assert.rejects(crew.recordAvailability(daysCommand(contact.crewId)), { code: "CREW_AVAILABILITY_VERSION_CONFLICT" });
+  for (const bad of [{ workingDays: [0] }, { workingDays: [1, 1] }, { daysOff: ["2027-02-30"] }, { daysOff: ["2027-03-03", "2027-03-03"] }]) {
+    await assert.rejects(crew.recordAvailability(daysCommand(contact.crewId, { expectedRevision: 1, ...bad })),
+      { code: "CREW_AVAILABILITY_INVALID" });
+  }
+  const next = daysCommand(contact.crewId, { expectedRevision: 1, daysOff: [] });
+  await assert.rejects(new CrewAvailabilityRepository(failingAuditPool(runtime)).record(context, owner.sessionId, next),
+    { code: "FORCED" });
+  const { rows: [{ count }] } = await admin.query(`SELECT count(*)::int AS count FROM ${daysTable} WHERE command_id = $1`,
+    [next.commandId]);
+  assert.equal(count, 0, "audit-chain: rollback");
+  assert.equal((await daysEvents(contact.crewId)).length, 1, "audit-chain: rollback");
+  const changed = await crew.recordAvailability(next);
+  assert.deepEqual([changed.revision, changed.daysOff], [2, []]);
+  const listed = (await crew.listAvailability({ version: "crew-availability-query.v1" })).filter(row => row.crewId === contact.crewId);
+  assert.deepEqual(listed.map(row => row.revision), [2], "the list shows the newest revision only");
+  assert.equal((await daysEvents(contact.crewId)).length, 2);
+  await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+test("DF-3: a crew list is checked without saving, then added once; unreadable rows are left open and never guessed", async () => {
+  const owner = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const path = "/api/v2-backend/crew/import";
+  // Phones unique to this run, so earlier tests' crew never match.
+  const suffix = () => String(100 + Math.floor(Math.random() * 900));
+  // Three different numbers: a repeat between them would turn a ready row into repeated_phone.
+  const picked = new Set();
+  while (picked.size < 3) picked.add(suffix());
+  const [p1, p2, p3] = [...picked].map(n => `01632 960${n}`);
+  const already = await crewApp(owner.sessionId).record(crewCommand({ phone: `020 7946 0${suffix()}` }));
+  const text = ["Name,Trade,Phone,Email,Working days", `Ida Fictional,Tiler,${p1},ida@crew.jobguard-v2.invalid,Mon-Fri`,
+    `Ben Fictional,Joiner,${p2},,`, "Cal Fictional,Plumber,07911 123456,,", `Dee Fictional,Plasterer,${p3},,most days`,
+    `Eve Fictional,Tiler,${p1},,`, `Fay Fictional,Sparky,${already.phone},,`].join("\n");
+  const before = await admin.query(`SELECT (SELECT count(*)::int FROM ${crewTable}) AS crew, (SELECT count(*)::int FROM ${daysTable}) AS days,
+    (SELECT count(*)::int FROM app.audit_event) AS events`);
+  const preview = await json(await request(path, { cookies: owner.cookies, body: { version: "crew-import-preview.v1", text } }));
+  assert.deepEqual(preview.rows.map(row => [row.line, row.status, row.reason ?? row.displayName]), [[2, "ready", "Ida Fictional"],
+    [3, "ready", "Ben Fictional"], [4, "open", "phone"], [5, "open", "working_days"], [6, "open", "repeated_phone"],
+    [7, "open", "already_on_crew"]]);
+  assert.deepEqual((await admin.query(`SELECT (SELECT count(*)::int FROM ${crewTable}) AS crew, (SELECT count(*)::int FROM ${daysTable}) AS days,
+    (SELECT count(*)::int FROM app.audit_event) AS events`)).rows, before.rows, "checking writes nothing");
+  // The other firm doesn't see this firm's crew: the same row is ready to add for them.
+  const theirs = await json(await request(path, { cookies: outsider.cookies, body: { version: "crew-import-preview.v1", text } }));
+  assert.equal(theirs.rows.find(row => row.line === 7).status, "ready");
+
+  const command = { version: "crew-import.v1", commandId: randomUUID(), text };
+  const added = await json(await request(path, { cookies: owner.cookies, body: command }), 201);
+  assert.deepEqual(added.rows.map(row => [row.line, row.status]), [[2, "imported"], [3, "imported"], [4, "open"], [5, "open"],
+    [6, "open"], [7, "open"]]);
+  const [ida, ben] = added.rows;
+  const { rows: contacts } = await admin.query(`SELECT crew_id::text, display_name, phone, email FROM ${crewTable}
+    WHERE crew_id = ANY($1::uuid[]) ORDER BY display_name`, [[ida.crewId, ben.crewId]]);
+  assert.deepEqual(contacts.map(row => [row.display_name, row.email]), [["Ben Fictional", null], ["Ida Fictional", "ida@crew.jobguard-v2.invalid"]]);
+  const { rows: days } = await admin.query(`SELECT crew_id::text, working_days::int[] AS days FROM ${daysTable} WHERE crew_id = ANY($1::uuid[])`,
+    [[ida.crewId, ben.crewId]]);
+  assert.deepEqual(days, [{ crew_id: ida.crewId, days: [1, 2, 3, 4, 5] }], "only a row with working days gets them");
+  assert.equal((await contactEvents(ida.crewId)).length, 1);
+  assert.equal((await daysEvents(ida.crewId)).length, 1);
+
+  // A retry replays: the same records, no new rows or events, and the imported rows are not "already on your crew".
+  assert.deepEqual(await json(await request(path, { cookies: owner.cookies, body: command }), 201), added);
+  assert.equal((await contactEvents(ida.crewId)).length, 1);
+  assert.equal((await daysEvents(ida.crewId)).length, 1);
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM ${crewTable} WHERE phone = $1`, [p1.replace(/\s/gu, "")])).rows[0].n, 1);
+  // The same id with a changed row is a different import.
+  assert.equal((await json(await request(path, { cookies: owner.cookies,
+    body: { ...command, text: text.replace("Ida Fictional,Tiler", "Ida Fictional,Roofer") } }), 409)).code, "CREW_IMPORT_COMMAND_CONFLICT");
+  // A new import of the same list now leaves the added people for the builder to check.
+  const again = await json(await request(path, { cookies: owner.cookies, body: { version: "crew-import-preview.v1", text } }));
+  assert.deepEqual(again.rows.slice(0, 2).map(row => row.reason), ["already_on_crew", "already_on_crew"]);
+  // The other firm can add the same people to its own crew without touching or seeing this firm's records.
+  const outsiderAdded = await json(await request(path, { cookies: outsider.cookies, body: { ...command, commandId: randomUUID() } }), 201);
+  assert.equal(outsiderAdded.rows.filter(row => row.status === "imported").length, 3);
+  assert.ok(!(await crewApp(outsider.sessionId).list({ version: "crew-contact-query.v1" })).some(row => row.crewId === ida.crewId));
+  assert.equal((await json(await request(path, { cookies: owner.cookies,
+    body: { version: "crew-import-preview.v1", text: Array.from({ length: 202 }, () => "a,b,07700900123").join("\n") } }), 400)).code,
+  "CREW_IMPORT_TOO_MANY_ROWS");
+  assert.equal((await json(await request(path, { body: command }), 401)).code, "UNAUTHENTICATED");
+  // The crew read carries each person's days for the picker.
+  const listed = await json(await request("/api/v2-backend/crew", { cookies: owner.cookies }));
+  assert.deepEqual(listed.availability.find(row => row.crewId === ida.crewId).workingDays, [1, 2, 3, 4, 5]);
+});
+
+test("DF-3: the plan's check says when the assigned crew member is off, and never for someone with no days set", async () => {
+  const { sessionId, cookies } = await signIn("builder");
+  const crew = crewApp(sessionId);
+  const tia = await crew.record(crewCommand({ displayName: "Tia Fictional" }));
+  const kit = await crew.record(crewCommand({ displayName: "Kit Fictional", phone: "07700900789" }));
+  // 2027-03-03 is a Wednesday, 2027-03-06 a Saturday.
+  const booked = await bookedPlan(tia.crewId, "2027-03-03");
+  const away = async () => (await clashApp(sessionId).read(booked.draftJob)).tasks;
+  assert.deepEqual(await away(), [], "no days set: never away");
+  await crew.recordAvailability(daysCommand(tia.crewId));
+  const before = await writeCounts();
+  assert.deepEqual(await away(), [{ scopeItemId: booked.task.scopeItemId, taskKey: booked.task.key, scheduledDate: "2027-03-03",
+    clashes: [], away: "day_off" }]);
+  assert.deepEqual(await writeCounts(), before, "the check still writes nothing");
+  await booked.edit(planEdit(await booked.read(), booked.task, { scheduledDate: "2027-03-06" }));
+  assert.equal((await away())[0].away, "not_working_day");
+  await booked.edit(planEdit(await booked.read(), booked.task, { scheduledDate: "2027-03-04" }));
+  assert.deepEqual(await away(), []);
+  // A warning only: the plan still saves the day off, and the HTTP check carries the same answer.
+  await booked.edit(planEdit(await booked.read(), booked.task, { scheduledDate: "2027-03-03" }));
+  const overHttp = await json(await request(`/api/v2-backend/jobs/${booked.draftJob}/plan-clashes`, { cookies }));
+  assert.equal(overHttp.tasks[0].away, "day_off");
+  // Reassigning to someone with no days set clears it.
+  await booked.edit(planEdit(await booked.read(), booked.task, { assigneeRef: kit.crewId }));
+  assert.deepEqual(await away(), []);
+  // A clash and a day off on the same task come back as one row.
+  await crew.recordAvailability(daysCommand(kit.crewId));
+  await bookedPlan(kit.crewId, "2027-03-03");
+  const [row, ...rest] = await away();
+  assert.equal(rest.length, 0);
+  assert.equal(row.away, "day_off");
+  assert.equal(row.clashes.length, 1);
 });
 
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
