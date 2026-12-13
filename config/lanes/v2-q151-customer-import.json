@@ -5,16 +5,16 @@
       "branches": [
         "claude/q151-customer-import-1797030000"
       ],
-      "note": "RED (firm). Q151 / DF-6a: a pasted customer list (CSV or spreadsheet) read into customers and places, preview then confirm. Rows that cannot be read plainly stay open, never guessed; a possible existing customer is added only after the builder says it is new, never merged; the same rows again add nothing. Migration 2292 (app.v2_imported_party, firm-keyed; 2106's party rule and audit firm resolver gain one arm each).",
+      "note": "RED (firm). Q151 / DF-6a: a pasted customer list (CSV or spreadsheet) read into customers and places, preview then confirm. Rows that cannot be read plainly stay open, never guessed; a possible existing customer is added only after the builder says it is new, never merged; the same rows again add nothing. Migration 2303 (app.v2_imported_party, firm-keyed; 2106's party rule and audit firm resolver gain one arm each).",
       "test": "tools/v2/seed.integration.test.mjs",
       "allow": [
         "packages/core/src/customer-import.ts",
         "packages/core/src/job-parties.ts",
         "packages/core/src/customer-import.test.ts",
         "packages/core/src/index.ts",
-        "packages/db/migrations/2292_v2_imported_party.sql",
-        "packages/db/migration-notes/2292_v2_imported_party.md",
-        "packages/db/test/migration-proofs/2292_v2_imported_party.proof.json",
+        "packages/db/migrations/2303_v2_imported_party.sql",
+        "packages/db/migration-notes/2303_v2_imported_party.md",
+        "packages/db/test/migration-proofs/2303_v2_imported_party.proof.json",
         "packages/db/src/v2-customer-import-repository.ts",
         "packages/db/src/job-parties-repository.ts",
         "packages/db/src/index.ts",
