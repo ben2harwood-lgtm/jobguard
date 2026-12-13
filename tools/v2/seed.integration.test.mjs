@@ -15026,6 +15026,120 @@ test("Q144 with DF-12: an extra's said words count as the job's saved words, are
     [x.jobId, otherLink.source_id, randomUUID()]), /KEEPING_SOURCE_NOT_ON_JOB/u);
 });
 
+// FM-W1. V2 issuance is held for firm numbering. As in DF-11, only the fixture
+// uses admin. All projections use the signed-in builder and the runtime pool.
+async function fmInvoice(job, account, adjustment = 0) {
+  const invoice = randomUUID(), number = `FMW1-${invoice.slice(0, 8)}`;
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.tenant_id',$1,true)", [DEMO_TENANT_ID]);
+    const { rows: [{ authorization_id: authorization }] } = await client.query(
+      "SELECT authorization_id FROM app.quote_send WHERE tenant_id=$1 AND job_id=$2", [DEMO_TENANT_ID, job]);
+    await client.query(`INSERT INTO app.customer_invoice(id,tenant_id,job_id,final_account_revision_id,authorization_id,
+      invoice_number,issued_on,issuer_details,tax_policy_version,currency,net_pence,tax_pence,total_pence,source_hash,
+      pdf_sha256,pdf_bytes,synthetic,watermark)
+      VALUES($1,$2,$3,$4,$5,$6,'2026-12-10','{}','candidate_m1_standard_v1','GBP',$7,$8,$9,$10,$10,$11,true,
+      'SYNTHETIC - NOT A REAL INVOICE')`, [invoice, DEMO_TENANT_ID, job, account.id, authorization, number,
+      account.totals.net.pence + adjustment, account.totals.tax.pence, account.totals.total.pence + adjustment,
+      account.sourceHash, Buffer.from("synthetic fixture")]);
+    await client.query("COMMIT");
+    return { invoice, number, authorization };
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+}
+
+function fmSettlementRace(job, { invoice, authorization, number }) {
+  const payment = randomUUID(), reversal = randomUUID(), credit = randomUUID();
+  const racing = k5RacingPool("FROM app.customer_payment p", async () => {
+    const client = await admin.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(`SELECT set_config('app.tenant_id',$1,true),
+        set_config('app.practice_material_digest',practice_session_digest,true) FROM app.job WHERE id=$2`, [DEMO_TENANT_ID, job]);
+      await client.query(`INSERT INTO app.customer_payment(id,tenant_id,job_id,invoice_id,authorization_id,paid_on,
+        amount_pence,currency,method,reference,builder_attested,provenance)
+        VALUES($1,$2,$3,$4,$5,'2026-12-11',12000,'GBP','cash','private receipt',true,'manual_builder_attestation')`,
+      [payment, DEMO_TENANT_ID, job, invoice, authorization]);
+      await client.query(`INSERT INTO app.customer_payment_reversal(id,tenant_id,job_id,payment_id,authorization_id,reason)
+        VALUES($1,$2,$3,$4,$5,'private reversal')`, [reversal, DEMO_TENANT_ID, job, payment, authorization]);
+      await client.query(`INSERT INTO app.customer_credit_note(id,tenant_id,job_id,invoice_id,authorization_id,credit_number,
+        amount_pence,currency,reason,net_pence,tax_pence,total_pence,tax_policy_version)
+        VALUES($1,$2,$3,$4,$5,$6,600,'GBP','private credit',-500,-100,-600,'candidate_m1_standard_v1')`,
+      [credit, DEMO_TENANT_ID, job, invoice, authorization, `CN-${number}`]);
+      await client.query("COMMIT");
+    } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  });
+  return { racing, payment, reversal, credit };
+}
+
+test("FM-W1: £380 plus one approved cupboard, pending and declined outside, invoice settlement in one snapshot", async () => {
+  const { app, draftJob: job, cookies, sessionId } = await k5bSchedule(q74Triggers);
+  const path = `/api/v2-backend/jobs/${job}/changes`;
+  const read = async () => {
+    const response = await request(path, { cookies });
+    assert.match(response.headers.get("cache-control"), /no-store/u);
+    return json(response);
+  };
+  assert.equal((await read()).state, "awaiting_bill");
+  const proposalId = randomUUID(), approvalId = randomUUID(), scopeItemId = randomUUID();
+  const proposed = await app.variation.command(job, { version: "variation-command.v1", action: "propose", proposalId,
+    scopeItemId, existingScopeItemId: null, lineageParentScopeItemId: null, description: "Fit cupboard",
+    spoken: { text: "Private spoken cupboard request", acquisition: q144Acquisition() },
+    captureText: "Private cupboard capture", price: { quantity: "1", unit: "item", unitRatePence: 9500, direction: "addition" } });
+  const revisionId = proposed.variations.find(item => item.id === proposalId).currentRevisionId;
+  await app.variation.command(job, { version: "variation-command.v1", action: "approve", variationId: proposalId,
+    revisionId, approvalId, attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+  const pending = await k5a1Propose(app, job, 1234), declined = await k5a1Propose(app, job, 4321);
+  await app.variation.command(job, { version: "variation-command.v1", action: "reject", ...declined, rejectionId: randomUUID() });
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const photo = await uploadPracticePhoto(runtime, context, { jobId: job, scopeItemId });
+  const { rows: [capture] } = await admin.query("SELECT source_id FROM app.v2_variation_capture WHERE variation_id=$1", [proposalId]);
+  const account = await q74Account(app, job, 0);
+  const events = async () => (await admin.query("SELECT count(*) FROM app.audit_event WHERE subject_ref=$1", [job])).rows[0].count;
+  const before = await events(), draft = await read();
+  assert.deepEqual(await read(), draft);
+  assert.equal(await events(), before);
+  assert.equal(draft.state, "ready");
+  assert.deepEqual([draft.acceptedQuote.net.pence, draft.latestBill.net.pence, draft.netChange.pence], [38000, 47500, 9500]);
+  assert.deepEqual([draft.acceptedQuote.vat.pence, draft.latestBill.vat.pence], [7600, 9500]);
+  assert.equal(draft.latestBill.invoice, null);
+  assert.equal(draft.stages[0].kind, "deposit");
+  assert.deepEqual(draft.differences.filter(row => row.inBill).map(row => row.amount.pence), [9500]);
+  const cupboard = draft.differences.find(row => row.variationId === proposalId);
+  const { rows: [approved] } = await admin.query("SELECT content_hash FROM app.variation_approval WHERE id=$1", [approvalId]);
+  assert.deepEqual(cupboard.approval, { approvalId, revisionId, revisionHash: approved.content_hash });
+  assert.deepEqual(cupboard.evidence, { photoIds: [photo.evidenceId], captureIds: [capture.source_id] });
+  assert.equal(draft.differences.find(row => row.variationId === pending.variationId).approval, "pending");
+  assert.equal(draft.differences.find(row => row.variationId === declined.variationId).approval, "declined");
+  assert.doesNotMatch(JSON.stringify(draft), /Private|captureText|objectKey|findings|customer@/iu);
+
+  const { invoice, number, authorization } = await fmInvoice(job, account);
+  const { racing, payment, reversal, credit } = fmSettlementRace(job, { invoice, authorization, number });
+  const earlier = await createWorkspaceApplication({ pool: racing.pool, sessionId }).jobChanges.read(job);
+  assert.equal(racing.hits(), 1);
+  assert.deepEqual([earlier.payments, earlier.credits], [[], []]);
+  const issued = await read();
+  assert.deepEqual(issued.latestBill.invoice, { id: invoice, number });
+  assert.deepEqual(issued.differences, draft.differences);
+  assert.deepEqual(issued.netChange, draft.netChange);
+  assert.deepEqual(issued.payments.map(p => [p.id, p.amount.pence, p.reversalId]), [[payment, 12000, reversal]]);
+  assert.deepEqual(issued.credits.map(c => [c.id, c.net.pence, c.vat.pence, c.total.pence]), [[credit, -500, -100, -600]]);
+  assert.doesNotMatch(JSON.stringify(issued), /private receipt|private reversal|private credit/iu);
+
+  const other = await pxLiveJob(undefined, undefined, "second-builder");
+  const second = await signIn("second-builder"), own = `/api/v2-backend/jobs/${other.jobId}/changes`;
+  assert.deepEqual(await json(await request(path, { cookies: second.cookies }), 404), { code: "NOT_FOUND" });
+  assert.equal((await request(path, { cookies: "jg_customer_session=fictional-customer-token" })).status, 401);
+  assert.equal((await json(await request(own, { cookies: second.cookies }))).state, "awaiting_bill");
+  for (const query of [`approvalId=${approvalId}`, `invoiceId=${invoice}`]) {
+    assert.deepEqual(await json(await request(`${own}?${query}`, { cookies: second.cookies }), 400), { code: "INVALID_QUERY" });
+  }
+  const otherApp = createWorkspaceApplication({ pool: runtime, sessionId: other.sessionId });
+  await fmInvoice(other.jobId, await q74Account(otherApp, other.jobId, 0), 1);
+  assert.deepEqual(await json(await request(own, { cookies: second.cookies })),
+    { version: "job-changes.v1", jobId: other.jobId, state: "held" });
+});
+
 // The FL slices run after Q98's end-of-run practice catalog (and before the SX signout, which stays last): their
 // fixtures write contractor rows (clients, contracts, org units) into the shared practice tenant that no product flow
 // writes, and Q96 copies every table.
