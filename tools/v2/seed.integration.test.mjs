@@ -3,7 +3,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { after, before, test } from "node:test";
+import { after, before, test as nodeTest } from "node:test";
+// Merge-speed fix 2: CI runs this suite in contiguous parts (V2_SEED_SHARD=2/4); unset runs every test.
+import { shardSeedTests } from "./test/seed-shard.mjs";
+const { test, check: checkSeedShard } = shardSeedTests(nodeTest, process.env.V2_SEED_SHARD);
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
 import { SwapTellApplication, createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
@@ -129,6 +132,7 @@ before(async () => {
   await installEnqueueLog();
 });
 after(async () => Promise.all([admin.end(), runtime.end(), identity.provider.repository.pool.end()]));
+after(() => checkSeedShard());
 
 // V2-SX revision 5: fixed GET boundaries, using this suite's existing cache.
 // Pilot gate: these tests do not prove main's MON-5/MON-8 real-role refusals.
