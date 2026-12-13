@@ -38,6 +38,9 @@ export * from "../proof/contracts.js";
 export * from "../snag.application.js";
 export * from "./snag-register.application.js";
 export * from "../proof/proof.application.js";
+// V2-G2 handover pack versions and V2-G3 release.
+export * from "./handover.application.js";
+export * from "./handover-release.application.js";
 export * from "./fee-illustration.contracts.js";
 export * from "./fee-illustration.application.js";
 

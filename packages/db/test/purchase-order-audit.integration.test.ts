@@ -82,6 +82,8 @@ beforeAll(async () => {
         "_v2_data_keeping.sql",
         // V2-DF-3 crew availability, provisioned by the V2 bootstrap.
         "_v2_crew_availability.sql",
+        // V2-G2 handover versions and V2-G3 release.
+        "_v2_handover_version.sql", "_v2_handover_release.sql",.some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
         // H1 MM-03 audit firm resolver read policies, provisioned by the V2 bootstrap.
         "_v2_audit_firm_resolver_read.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
@@ -110,6 +112,8 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_stock_delivery') AS stock")).rows[0].stock).toBeNull();
   // V2-G1: the snag list and register stay absent outside the V2 database.
   expect((await admin.query("SELECT to_regclass('app.snag') AS snag, to_regclass('app.v2_snag_owner') AS owner")).rows[0]).toEqual({ snag: null, owner: null });
+  // V2-G2 and V2-G3: handover versions and releases stay absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_handover_version') AS version, to_regclass('app.v2_handover_release') AS release")).rows[0]).toEqual({ version: null, release: null });
   expect((await admin.query("SELECT to_regclass('app.v2_measurement') AS measurement")).rows[0].measurement).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_crew_brief') AS brief")).rows[0].brief).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_material_line') AS line, to_regclass('app.v2_material_enquiry') AS enquiry, to_regclass('app.v2_material_enquiry_command') AS command")).rows[0]).toEqual({ line: null, enquiry: null, command: null });
