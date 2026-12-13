@@ -5,13 +5,19 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { authenticatePracticeSession, contractorSessionContext, RequestBindingRefusedError } from "@jobguard/db";
 import { FirmProfileError, FirmProfileRepository } from "@jobguard/db";
-import { AuthError, identityStatus } from "@jobguard/api/identity";
+import { AuthError, identityStatus, isLinkedPracticeSession } from "@jobguard/api/identity";
 import { identityApplication } from "../../lib/identity-server";
 import { isTrustedBrowserOrigin } from "../contractor/origin";
 import { practiceFailure, syntheticPool } from "../../lib/synthetic-server";
+import { authenticateLinkedPractice } from "../../lib/linked-practice-entry";
 const headers = { "Cache-Control": "no-store" };
 async function profileContext(pool: Pool): Promise<VerifiedTenantContext> {
  const jar = await cookies();
+ const token = jar.get("jg_session")?.value;
+ // H1 trading name: a linked owner's practice quotes read the practice profile (app.job_saved_firm_name), so
+ // setup must read and save that same profile, not the identity company's. The pairing is checked; a broken
+ // pairing refuses rather than falling back to the identity company.
+ if (token && await isLinkedPracticeSession(pool, token)) return (await authenticateLinkedPractice(pool, token)).auth.context;
  const identityToken = jar.get("jobguard_session")?.value;
  if (identityToken) {
   const identity = identityApplication(), signedIn = await identity.session(identityToken);
@@ -20,7 +26,6 @@ async function profileContext(pool: Pool): Promise<VerifiedTenantContext> {
    csrfToken: signedIn.csrfToken, origin: identity.allowedOrigin });
   return context;
  }
- const token = jar.get("jg_session")?.value;
  // Both home and contractor cookies are opaque UUIDs. Only an explicit
  // authentication refusal tries the other persisted session store.
  try { return (await authenticatePracticeSession(pool, token)).context; }
