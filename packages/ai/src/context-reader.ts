@@ -1,4 +1,5 @@
 import { openUnsureUnderstanding, type UnsureSpan } from "./unsure-figures.js";
+import { correctedReading, unresolvedChanges, type VoiceLine, type VoiceReading } from "./voice-correction.js";
 import { checkUnderstandingNumbers, JOB_UNDERSTANDING_VERSION, jobUnderstandingV1, type JobTrade, type JobUnderstanding,
   type SpokenNumberReader } from "@jobguard/core";
 import { excludedWorkLines, excludedWorkQuestion, retainedScheduledWork, documentRevision, CaptureFixtureError, allPricesGross, mentionsAmount, saidNumber, saysPriceNumber, groupCount, gluedPrice, amountPoints, grossQuestion, grossVat, grossVatBefore, paymentWords, amounts, correctionQuestion, invisibleFormat, leadingContentOffset, namedClause, mentionedAmounts, parseCaptureFixture, numberWords, plainDraft, plainItemBoundary, plainNextItem, plainRecognition, priceCondition, punctuatedWorkTitle, saidAmountOpen, spokenCorrection, startsWithCorrection, spokenCount, spokenVerb, spokenPounds, timing, total, trimSourceText, unpunctuatedSpeech, unplacedAmountQuestions, withdrawnWorkQuestions, visibleWorkText, workClause, type Cell, detachedOfferCondition, dictatedSpokenOffer, dictatedOfferMoney, correctionWorkClauses, correctionWorkQuestion, discountedLines, discountQuestion, wholeQuoteDiscountQuestion, estimatedPriceLines, estimatedPriceQuestion, revisedPriceLines, revisedPriceQuestion, withBareAmounts, bareAmountPrice, bareAmountQuestion } from "./capture-fixture-parser.js";
@@ -14,8 +15,8 @@ import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, mi
 /**
  * V2-SQ-C Reader A, the context reader. Code only: no model, no network, no spend. It reads one spoken
  * description into rooms and trade lines (job-understanding.v1). It carries a named room forward, maps words
- * to trades from a checked list and reads measures. It never resolves a correction or a reference ("no, make that
- * three", "same again"); those are kept as said and asked about. Speech numbers pass `checkUnderstandingNumbers`;
+ * to trades from a checked list and reads measures. Only an explicit correction naming one item in a spoken room
+ * can revise a checked line. Other corrections and references stay open. Speech numbers pass `checkUnderstandingNumbers`;
  * sum-matched structured JOB/ITEM input is re-read exactly by the capture grammar.
  */
 export const CONTEXT_READER_VERSION = "context-reader/1" as const;
@@ -113,6 +114,18 @@ function sameValue(a: unknown, b: unknown): boolean {
 }
 /** Reader B (SQ-G) passes its output through the same check. */
 export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: string) => {
+  // The review flag is never authority. Only the exact reading reconstructed from the source can
+  // bind numbers across sentences. Otherwise open the changed line before the normal checks.
+  const flagged = understanding.lines.find((line: VoiceLine) => line.correctedByVoice || line.correctionSpans);
+  if (flagged) {
+    const words = flagged.unitPricePence.provenance;
+    if (words.kind === "extracted") {
+      const { timeline: _, ...fresh } = readSpokenJob(words.span.sourceId, sourceText);
+      if (sameValue(understanding, fresh)) return fresh;
+    }
+    understanding = { ...understanding, lines: understanding.lines.map(({ correctedByVoice, correctionSpans, ...line }: VoiceLine) =>
+      correctedByVoice || correctionSpans ? openNumbers(line) : line) };
+  }
   // Only an exact re-parse of the entire structured result can bypass the speech checker.
   // A mutated draft (including its questions/citations) still takes the normal fail-closed check.
   const provenance = understanding.title.provenance;
@@ -222,6 +235,7 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
     return output;
   };
   const corrections = spokenCorrection.test(sourceText) || documentRevision(sourceText) || /\b(?:corrected\s+quote|current\b[^.;!?]{0,60}\bprice)\b/iu.test(sourceText) ? plainDraft(sourceText, isWork, isTiming).corrections : [];
+  corrections.push(...unresolvedChanges(sourceText, understanding.lines));
   if (!corrections.length) return check(understanding);
   const questions = [...understanding.questions];
   const corrected = (provenance: JobUnderstanding["lines"][number]["description"]["provenance"]) => provenance.kind === "extracted"
@@ -705,8 +719,9 @@ function structuredTitleTotal(sourceId: string, text: string): JobUnderstanding 
   });
 }
 
-export function readSpokenJob(sourceId: string, text: string, options?: { unsure?: readonly UnsureSpan[] }): JobUnderstanding & { timeline: Timeline } {
-  const understanding = withBareAmounts(text, () => readSpokenNote(sourceId, text));
+export function readSpokenJob(sourceId: string, text: string, options?: { unsure?: readonly UnsureSpan[] }): VoiceReading {
+  const understanding = withBareAmounts(text, () => correctedReading(sourceId, text, spokenNumbers, readSpokenNote)
+    ?? readSpokenNote(sourceId, text));
   return options?.unsure?.length ? openUnsureUnderstanding(text, understanding, options.unsure) : understanding;
 }
 
@@ -996,8 +1011,10 @@ export function understoodLabels(sourceId: string, text: string, lines: { start:
   const { timeline, lines: understood, areas } = job;
   const names = new Map(areas.map(area => [area.key, area.name.value]));
   return lines.map(line => {
-    const same = line.start === null ? undefined : understood.find(item => item.description.provenance.kind === "extracted"
-      && item.description.provenance.span.start <= line.start! && line.start! < item.description.provenance.span.end + 1);
+    const same = line.start === null ? undefined : understood.find(item => {
+      const span = item.correctionSpans?.[0] ?? (item.description.provenance.kind === "extracted" ? item.description.provenance.span : null);
+      return span && span.start <= line.start! && line.start! < span.end + 1;
+    });
     // A room is "said" only when this line's own item sits in an area whose name the builder spoke.
     const said = same && areas.find(area => area.key === same.areaKey)?.name.provenance.kind === "extracted";
     if (same) return { room: names.get(same.areaKey) ?? "Whole job", category: same.trade.value, roomInferred: !said };
