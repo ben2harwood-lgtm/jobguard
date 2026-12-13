@@ -122,6 +122,8 @@ const v2Scope = "github.event_name == 'pull_request' || github.event_name == 'pu
 
 test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push the plan allows", () => {
   const body = jobs["v2-seed"];
+  // About 464 tests; 120 minutes cut it off on busy hosted runners (13 Dec 2026).
+  assert.match(body, /^    timeout-minutes: 180$/m);
   assert.ok(body.includes(`    if: \${{ needs.plan.outputs.run_seed == 'true' && (${v2Scope}) }}\n`));
   assert.ok(jobs.checks.includes(`          V2_SEED_REQUIRED: \${{ ${v2Scope} }}\n`));
   assert.ok(workflow.includes("  push:\n    branches: [main, v2/main]\n"));
