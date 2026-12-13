@@ -216,6 +216,9 @@ describe("SQ-AIREAD proposal", () => {
         ["Fit basin twenty five quid.", "twenty", 2000],
         ["Fit basin 1 200 pounds.", "200 pounds", 20000],
         ["Fit basin 2 thousand pounds.", "2", 200],
+        ["Fit basin three grand and five hundred.", "three grand and five hundred", 300000],
+        ["Fit basin three grand and five hundred.", "three grand", 300000],
+        ["Fit basin two grand and a half.", "two grand", 200000],
       ] as const) {
         const out = await one(note, { price_words: words, pence });
         expect(saved(out.proposal), note + words).toEqual([null]);

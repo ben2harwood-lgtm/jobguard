@@ -77,11 +77,6 @@ export function anthropicAiReadModel(key: string, transport: Fetch = fetch): Cro
   };
 }
 
-/** True when the switch is on with a key; the gate in runAiRead still checks the environment and tenant. */
-export function aiReadSwitchedOn(): boolean {
-  return process.env.JOBGUARD_SQ_AIREAD === "on" && Boolean(process.env.JOBGUARD_SQ_AIREAD_KEY);
-}
-
 /**
  * The AI reading of the note when it ran and passed every check ({ read: true }), else the rules reader's proposal
  * unchanged ({ read: false }). Never throws.

@@ -108,6 +108,11 @@ function wholeFigure(note: string, span: Span): boolean {
   const next = /^\s*([\p{L}\p{N}£][\p{L}\p{N}]*)/u.exec(note.slice(span.end, span.end + 30))?.[1] ?? "";
   const last = note.slice(span.start, span.end).trim().split(/\s+/u).at(-1)!.toLowerCase();
   if (/^(?:hundred|thousand|grand|k|point)$/iu.test(next) || /^\d/u.test(next)) return false;
+  // Re-check P1-1: "three grand and five hundred" is never read as "three grand"; nor "£180 and 50p".
+  if (/^and$/iu.test(next)) {
+    const after = /^\s*and\s+([\p{L}\p{N}£][\p{L}\p{N}]*)/iu.exec(note.slice(span.end, span.end + 40))?.[1] ?? "";
+    if (NUMBERISH.test(after) || /^(?:a|half|£)$/iu.test(after)) return false;
+  }
   // "six" cited from "six fifty", "twenty" from "twenty five".
   if (/^(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)$/u.test(last)
     && /^(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|oh)$/iu.test(next)) return false;

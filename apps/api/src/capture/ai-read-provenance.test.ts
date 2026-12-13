@@ -51,4 +51,22 @@ describe("SQ-AIREAD stored provenance", () => {
     expect(persist).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it("replays a stored AI reading after the switch is turned off", async () => {
+    delete process.env.JOBGUARD_SQ_AIREAD; delete process.env.JOBGUARD_SQ_AIREAD_KEY;
+    const { capture, persist } = app(request => request.model === "claude-haiku-5-5" ? { job_id: "job-ai" } : null);
+    await expect(capture.capture(body())).resolves.toEqual({ jobId: "job-ai" });
+    expect(persist).not.toHaveBeenCalled();
+  });
+  it("recovers an AI record committed by an overlapping retry, with the switch off", async () => {
+    delete process.env.JOBGUARD_SQ_AIREAD;
+    const capture = new CaptureApplication({} as never);
+    let calls = 0;
+    // First lookup pair misses; the AI record is committed before this caller's save.
+    const findExactRetry = vi.fn(async (_c: unknown, request: { model: string }) => (++calls > 2 && request.model === "claude-haiku-5-5" ? { job_id: "job-ai" } : null));
+    const persist = vi.fn(async () => { throw Object.assign(new Error("reused"), { code: "CAPTURE_ID_REUSED" }); });
+    Object.assign(capture as object, { access: { session: async () => ({ digest: "d", context: { tenantId: DEMO_TENANT_ID } }) }, captureRepo: { findExactRetry, persist } });
+    vi.spyOn(capture, "view").mockImplementation(async jobId => ({ jobId }) as never);
+    await expect(capture.capture(body())).resolves.toEqual({ jobId: "job-ai" });
+  });
 });
