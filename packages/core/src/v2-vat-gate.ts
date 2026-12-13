@@ -28,14 +28,14 @@ export type V2VatChecklist = z.infer<typeof v2VatChecklistV1>;
 export type V2VatRegistration = { revision: number; registered: boolean; vatNumber: string | null } | null;
 
 export const V2_VAT_REFUSALS = {
-  VAT_NOT_REGISTERED: "You're not set up as VAT-registered with a VAT number, so JobGuard can't issue an invoice that shows VAT. Your draft is kept.",
+  VAT_NOT_REGISTERED: "You're not set up as VAT-registered with a VAT number, so Complete Works can't issue an invoice that shows VAT. Your draft is kept.",
   VAT_NUMBER_CHANGED: "Your VAT number has changed since this screen was opened. Check the number and issue again. Your draft is kept.",
-  VAT_REDUCED_RATE_WORK: "New builds, homes empty for two years or more, conversions and work on buildings that aren't homes can be 0% or 5% VAT. JobGuard only issues 20% invoices for now. Your draft is kept.",
-  VAT_ENERGY_SAVING_WORK: "Installing insulation, solar panels, heat pumps, batteries or other energy-saving materials can be 0% or 5% VAT. JobGuard only issues 20% invoices for now. Your draft is kept.",
-  VAT_BUSINESS_CUSTOMER: "For a business, landlord or developer customer the VAT reverse charge or CIS can apply. JobGuard only issues invoices to private customers for now. Your draft is kept.",
-  VAT_RETENTION_HELD: "Retention money needs its own invoice and tax point. JobGuard can't issue invoices with retention yet. Your draft is kept.",
+  VAT_REDUCED_RATE_WORK: "New builds, homes empty for two years or more, conversions and work on buildings that aren't homes can be 0% or 5% VAT. Complete Works only issues 20% invoices for now. Your draft is kept.",
+  VAT_ENERGY_SAVING_WORK: "Installing insulation, solar panels, heat pumps, batteries or other energy-saving materials can be 0% or 5% VAT. Complete Works only issues 20% invoices for now. Your draft is kept.",
+  VAT_BUSINESS_CUSTOMER: "For a business, landlord or developer customer the VAT reverse charge or CIS can apply. Complete Works only issues invoices to private customers for now. Your draft is kept.",
+  VAT_RETENTION_HELD: "Retention money needs its own invoice and tax point. Complete Works can't issue invoices with retention yet. Your draft is kept.",
   VAT_NOT_GBP: "VAT invoices must be in pounds sterling. Your draft is kept.",
-  VAT_RATE_NOT_STANDARD: "JobGuard only issues invoices at the standard 20% rate for now. Your draft is kept.",
+  VAT_RATE_NOT_STANDARD: "Complete Works only issues invoices at the standard 20% rate for now. Your draft is kept.",
 } as const;
 export type V2VatRefusal = keyof typeof V2_VAT_REFUSALS;
 

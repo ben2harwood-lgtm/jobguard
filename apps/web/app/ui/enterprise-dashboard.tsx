@@ -14,7 +14,7 @@ type Query = z.infer<typeof dashboardQueryV1>;
 const pounds = (pence: number) => exactPounds({ numerator: String(pence), denominator: "1" });
 const fraction = (v: { numerator: string; denominator: string } | null) => v ? `${v.numerator}/${v.denominator}` : "Not computable";
 const stageLabels: Record<string, string> = { captured: "Captured", approved: "Approved", backlog: "Pending approval steps", overdue: "Overdue steps", onTime: "Approvals on time", late: "Late approvals", closeoutYes: "Yes close-outs", closeoutNo: "No close-outs", closeoutMissing: "Missing close-out answers" };
-const signalLabels = { billed_variation_without_extra: "Possible billed variation without a JobGuard extra", order_matches_unlinked_extra: "Order line matches an unlinked extra",
+const signalLabels = { billed_variation_without_extra: "Possible billed variation without a Complete Works extra", order_matches_unlinked_extra: "Order line matches an unlinked extra",
   withdrawn_then_quantity_increased: "Already-on-order withdrawal followed by a quantity increase", no_closeout_observation: '“No” close-out outlier' };
 function download(content: string, filename: string) {
   const url = URL.createObjectURL(new Blob([content], { type: filename.endsWith("csv") ? "text/csv" : "application/json" }));

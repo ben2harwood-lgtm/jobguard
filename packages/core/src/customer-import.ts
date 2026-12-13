@@ -125,7 +125,7 @@ function readAddress(cells: { unit: string; address: string; address2: string; a
   // A line that starts with a flat word but isn't a plain flat or unit ("Flat Lane", "Studio Cottage") may be a street,
   // a house name or a flat: it is left for the builder too.
   if (units.length > 1 || lines.some(line => !UNIT_LINE.test(line) && (UNIT_WORD.test(line) || UNIT_START.test(line)))) {
-    reasons.push("The address names a flat or unit that JobGuard can't separate from the street. Put the flat or unit on its own line, or add it by hand.");
+    reasons.push("The address names a flat or unit that Complete Works can't separate from the street. Put the flat or unit on its own line, or add it by hand.");
   } else if (cells.unit.length > 160) reasons.push("The flat or unit is longer than 160 characters.");
   const unit = units.length === 1 ? units[0]! : null;
   if (unit && unit !== cells.unit) lines.splice(lines.indexOf(unit), 1);
@@ -138,7 +138,7 @@ function readAddress(cells: { unit: string; address: string; address2: string; a
   else if (!ukPostcodeV1.safeParse(postcode).success) reasons.push(`“${postcode}” is not a UK postcode.`);
   if (reasons.length) return null;
   const site = siteV1.safeParse({ version: "site.v1", addressLines: lines, town, postcode, ...(unit ? { unit } : {}) });
-  if (!site.success) { reasons.push("JobGuard could not read this address."); return null; }
+  if (!site.success) { reasons.push("Complete Works could not read this address."); return null; }
   return site.data;
 }
 
@@ -154,7 +154,7 @@ function readRow(cells: readonly string[], at: Partial<Record<CustomerListField,
 
   const typeCell = clean(value("type")).toLowerCase();
   const type = typeCell ? TYPE_WORDS[typeCell] ?? null : defaults.type;
-  if (typeCell && !type) reasons.push(`“${clean(value("type"))}” is not a kind of customer JobGuard knows, such as person or business.`);
+  if (typeCell && !type) reasons.push(`“${clean(value("type"))}” is not a kind of customer Complete Works knows, such as person or business.`);
   else if (!type) reasons.push("The list does not say if this is a person or a business. Choose one for the whole list, or add it by hand.");
 
   const email = normaliseImportEmail(clean(value("email")));
@@ -169,7 +169,7 @@ function readRow(cells: readonly string[], at: Partial<Record<CustomerListField,
     town: clean(value("town")), postcode: clean(value("postcode")) }, reasons);
   if (reasons.length || !type) return { reasons };
   const customer = customerV1.safeParse({ version: "customer.v1", name, type, ...(email ? { email } : {}), ...(phone ? { phone } : {}) });
-  if (!customer.success) return { reasons: ["JobGuard could not read this row as a customer."] };
+  if (!customer.success) return { reasons: ["Complete Works could not read this row as a customer."] };
   return { customer: customer.data, site };
 }
 
