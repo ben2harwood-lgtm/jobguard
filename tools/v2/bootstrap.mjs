@@ -167,10 +167,10 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2277_v2_crew_availability.sql", import.meta.url), "utf8"));
   // Q154B CLOSED-JOB-ANSWER (2291): a closed job takes no new Final Check answer or catch; a true replay still returns. After 2270.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2291_v2_final_check_closed_job.sql", import.meta.url), "utf8"));
-  // Q133 V2 VAT safety gate (2285): the firm's VAT registration and each issue's standard-rated answers, firm-locked.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2285_v2_vat_gate.sql", import.meta.url), "utf8"));
-  // Q150 per-firm invoice number run (2286), after 2222's V2 final invoice routine, which it switches to the firm's run.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2286_v2_invoice_number_run.sql", import.meta.url), "utf8"));
+  // Q133 V2 VAT safety gate (2298): the firm's VAT registration and each issue's standard-rated answers, firm-locked.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2298_v2_vat_gate.sql", import.meta.url), "utf8"));
+  // Q150 per-firm invoice number run (2299), after 2222's V2 final invoice routine, which it switches to the firm's run.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2299_v2_invoice_number_run.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
