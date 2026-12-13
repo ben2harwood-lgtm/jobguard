@@ -6,6 +6,8 @@ import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-pric
 import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
 import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
 import { applyOptionPriceHolds, optionPriceHolds } from "./option-price-holds.js";
+import { applyMinimumChargeHolds, minimumChargeHolds, readingPlaced } from "./minimum-charge-holds.js";
+import { applyAsidePriceHolds, asidePriceHolds } from "./aside-price-holds.js";
 import { conversationalOpenWork } from "./conversation-open-work.js";
 
 export const CAPTURE_FIXTURE_PARSER_VERSION = "structured-capture-fixture/3" as const;
@@ -612,7 +614,8 @@ export function twoVisibleWords(text: string, start: number, i: number): boolean
   return nextWord[gap]! < i;
 }
 // RT-FIX-21 repair 5 (#1132 P1-8): one whitespace run between the figure and its tail, so a long run is scanned once.
-const wholeJobTail = new RegExp(`(?:£?\\d[\\d,.]*(?:\\s*(?:pounds|quid))?|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand)){0,12}\\s+(?:pounds|quid))\\s+(?:for the whole job|for the lot|for everything|all in|in total|altogether)$`, "iu");
+// H1 SQ-04: a digit run is tried from its first digit only (?<!\d[,.]?), so a long "1,1,1,…" run is linear, not quadratic.
+const wholeJobTail = new RegExp(`(?:£?(?<!\\d[,.]?)\\d[\\d,.]*(?:\\s*(?:pounds|quid))?|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand)){0,12}\\s+(?:pounds|quid))\\s+(?:for the whole job|for the lot|for everything|all in|in total|altogether)$`, "iu");
 
 /** Normalize once, retaining raw offsets. Full suffixes keep arbitrarily spaced/format-obscured
  * words and correction cues exact; a fixed window can cut any of those predicates in half.
@@ -2208,6 +2211,16 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("One of several options not yet chosen; confirm the price") } }));
   lines = optionHeld.lines;
   questions.push(...optionHeld.questions.map(value => question(value)));
+  // XM-5: a minimum charge, an insurance excess or a deposit is never the price of the work.
+  const minimumHeld = applyMinimumChargeHolds(minimumChargeHolds(text, readingPlaced(amounts, lines.map(line => line.unitPricePence))), lines,
+    line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("A minimum charge, excess or deposit; confirm the price") } }));
+  lines = minimumHeld.lines;
+  questions.push(...minimumHeld.questions.map(value => question(value)));
+  // XM-9: an amount said as an aside (a bundle offer, work done or free, a base rate, a cut-off or included figure) stays open.
+  const asideHeld = applyAsidePriceHolds(asidePriceHolds(text, amounts), lines,
+    line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("An amount said as an aside; confirm the price") } }));
+  lines = asideHeld.lines;
+  questions.push(...asideHeld.questions.map(value => question(value)));
   for (const { index, said } of revisedPriceLines(text, lines.map(line => ({ description: line.description.value, pence: line.unitPricePence.value,
       count: Number(line.quantity?.value ?? 1) || 1, start: line.description.provenance.kind === "extracted" ? line.description.provenance.span.start : text.indexOf(line.description.value) })))) {
     const line = lines[index]!;
@@ -2255,6 +2268,10 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     if (price.value !== null && span && bareAmountPrice(text.slice(span.start, span.end)))
       questions.push(question(bareAmountQuestion(text.slice(span.start, span.end), price.value, line.description.value)));
   }
+  // Codex round 3 P2-8: a JOB total left out because a hold changed the lines is still asked about, never dropped silently.
+  const keptWhole = wholeJobPrice && fixedLinesMatchTotal(lines, wholeJobPrice.pence) ? wholeJobPrice : undefined;
+  if (wholeJobPrice && !keptWhole) questions.push(...unplacedAmountQuestions(text, lines.map(line => line.unitPricePence),
+    questions.map(item => item.question.value)).map(question));
   return {
     title: titleValue && title
       ? { value: titleValue, provenance: extracted(title.start + title.raw.indexOf(titleValue, 4), titleValue.length) }
@@ -2263,7 +2280,8 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
       : roomsTitle && lines.length > 1 ? { value: roomsTitle, provenance: { kind: "inferred" as const, note: "Named from the rooms said; no job title was stated" } }
       : { value: "Work described in your words", provenance: defaulted("No job title was stated") },
     lines,
-    ...(wholeJobPrice ? { wholeJobPrice } : {}),
+    // XM-9 desktop review P2-8: the stated JOB total is checked again against the lines left after every hold.
+    ...(keptWhole ? { wholeJobPrice: keptWhole } : {}),
     materials: [{ description: { value: "Review materials required", provenance: {
       kind: "inferred", note: "Suggestion for human review only",
     } } }],
@@ -2556,9 +2574,10 @@ export const discountQuestion = (said: string, description: string) =>
 
 // Recognition-only fallback for unsupported money words (for example singular
 // "pound" and "three grand"). It creates questions, never numeric prices. The
-// word-chain bound prevents an unpriced number-word stream causing quadratic work.
+// word-chain bound prevents an unpriced number-word stream causing quadratic work, and a digit run is tried only
+// from its first digit (H1 SQ-04: "1,"x25,000 took 3.3 s here).
 const mentionWord = `(?:${numberWord}|a|an['’]|an|and|hundred|hunner|thousand|million|billion|half|quarter|point|dozen|couple)`;
-const moneyMention = new RegExp(`(?:[£€$][^\\s;!?|]+|(?:\\d[\\d,.]*|${mentionWord})(?:[\\s-]+${mentionWord}){0,25}\\s+(?:pounds?|quid|grand|euros?|dollars?|pence)(?![\\p{L}]))`, "giu");
+const moneyMention = new RegExp(`(?:[£€$][^\\s;!?|]+|(?:(?<!\\d[,.]?)\\d[\\d,.]*|${mentionWord})(?:[\\s-]+${mentionWord}){0,25}\\s+(?:pounds?|quid|grand|euros?|dollars?|pence)(?![\\p{L}]))`, "giu");
 export function mentionedAmounts(text: string): Amount[] {
   const exact = amounts(text);
   const exactLengths = new Map(exact.map(amount => [amount.index, amount.text.length]));

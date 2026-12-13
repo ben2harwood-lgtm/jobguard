@@ -1,4 +1,4 @@
--- DF-12B (migration 2266): erasing a job's saved words also erases their copies. Desktop Codex P1 on #1353: Final
+-- DF-12B (migration 2297): erasing a job's saved words also erases their copies. Desktop Codex P1 on #1353: Final
 -- Check freezes the whole capture row (its text and bytes) in app.final_check_processing_source.frozen_input for a
 -- 'builder_capture_not_scanned' source (0264/0295/0698), and the quote review keeps a verbatim
 -- app.proposal_review_line.source_excerpt. 2238's erase blanked only app.capture_source, so the words stayed
@@ -15,7 +15,7 @@
 -- 3. Backfills: a source erased before this migration (under 2238's routine) has its frozen copies and review
 --    excerpts erased now, the same way, so every erasure receipt means the copies are gone. Rerunning changes nothing.
 --    It runs as the migrating administrator (row security admits jobguard_migration only inside a bound request), so
---    the guard also admits a superuser that sets app.v2_erase_backfill = '2266', under the same row checks.
+--    the guard also admits a superuser that sets app.v2_erase_backfill = '2297', under the same row checks.
 -- Unchanged: 2238's check trigger and its keep-period rules, the capture_source guard, owners and grants (CREATE OR
 -- REPLACE keeps them). Main's databases: a no-op.
 BEGIN;
@@ -42,7 +42,7 @@ BEGIN
   AS $fn$
   BEGIN
     -- The erase routine's own role, or the administrator running this migration's backfill (step 3) under its setting.
-    IF (current_user = 'jobguard_migration' OR (coalesce(current_setting('app.v2_erase_backfill', true), '') = '2266'
+    IF (current_user = 'jobguard_migration' OR (coalesce(current_setting('app.v2_erase_backfill', true), '') = '2297'
           AND EXISTS (SELECT FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper)))
       AND OLD.source_kind = 'builder_capture_not_scanned'
       AND coalesce(current_setting('app.v2_erasing_source', true), '') = OLD.tenant_id::text || ':' || OLD.source_ref::text
@@ -96,10 +96,10 @@ BEGIN
   $fn$;
   REVOKE ALL ON FUNCTION app.v2_saved_words_erase() FROM PUBLIC;
 
-  -- 3. Sources erased before 2266: the same two steps, under the same setting the guard checks. Run as the migrating
+  -- 3. Sources erased before 2297: the same two steps, under the same setting the guard checks. Run as the migrating
   -- administrator, because row security admits jobguard_migration only inside a bound request.
   RESET ROLE;
-  PERFORM set_config('app.v2_erase_backfill', '2266', true);
+  PERFORM set_config('app.v2_erase_backfill', '2297', true);
   FOREACH pair IN ARRAY coalesce(erased, '{}'::text[]) LOOP
     PERFORM set_config('app.v2_erasing_source', pair, true);
     UPDATE app.final_check_processing_source ps SET frozen_input = to_jsonb(c)

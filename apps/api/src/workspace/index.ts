@@ -38,6 +38,9 @@ export * from "../proof/contracts.js";
 export * from "../snag.application.js";
 export * from "./snag-register.application.js";
 export * from "../proof/proof.application.js";
+// V2-G2 handover pack versions and V2-G3 release.
+export * from "./handover.application.js";
+export * from "./handover-release.application.js";
 export * from "./fee-illustration.contracts.js";
 export * from "./fee-illustration.application.js";
 
@@ -170,6 +173,8 @@ export * from "./afternoon-check.application.js";
 export * from "./swap-tell.application.js";
 // V2-E8: tomorrow's crew lists.
 export * from "./crew-day-list.application.js";
+// V2-F1: builder-recorded trade progress.
+export * from "./task-progress.application.js";
 // V2-K10: read-only builder budget.
 export { V2JobProfitApplication } from "./v2-job-profit.application.js";
 // V2-K8: builder-only hire application.

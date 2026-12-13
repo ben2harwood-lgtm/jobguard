@@ -1,6 +1,8 @@
 "use client";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { DataKeepingStatus } from "@jobguard/api/workspace";
+// Q144 review P2-4: a successful erase publishes the page's job-saved event, so the extras panel drops its said words.
+import { jobPageFetch as fetch } from "./job-page-fetch";
 
 const longDate = (date: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
   .format(new Date(`${date}T00:00:00Z`));
@@ -68,10 +70,10 @@ export function V2DataKeeping({ jobId }: { jobId: string }) {
       </fieldset>
       <p><a href={`/api/jobs/${jobId}/data-export`} download>Download everything held about this job</a></p>
       {words && words.sources > 0 && (left === 0
-        ? <p>The notes the quote was made from (spoken or typed) were erased{words.erasedAt ? ` on ${longDate(words.erasedAt.slice(0, 10))}` : ""}, with the Final Check copy and the quote review's quoted excerpts. The quote, its lines and questions, walk notes, diary entries and the job's other records stay until they are deleted with the job, and they can still hold short pieces of the words.</p>
+        ? <p>The notes the quote was made from (spoken or typed) and the words said for extras were erased{words.erasedAt ? ` on ${longDate(words.erasedAt.slice(0, 10))}` : ""}, with the Final Check copy and the quote review's quoted excerpts. The quote, its lines and questions, walk notes, diary entries and the job's other records stay until they are deleted with the job, and they can still hold short pieces of the words.</p>
         : status.periodOver
           ? (confirming
-            ? <p>Erase the notes this job's quote was made from (spoken or typed) for good, with their Final Check copy and the quote review's quoted excerpts? This can't be undone. The quote, walk notes, diary entries and the job's other records stay until they are deleted with the job. <button type="button" disabled={busy}
+            ? <p>Erase the notes this job's quote was made from (spoken or typed) and the words said for extras for good, with their Final Check copy and the quote review's quoted excerpts? This can't be undone. Quote lines and extra descriptions you kept, walk notes, diary entries and the job's other records stay until they are deleted with the job, and they may repeat some of the same words. <button type="button" disabled={busy}
                 onClick={() => void send("erase", commandId => ({ action: "erase_saved_words", commandId }),
                   "Could not erase the quote notes. Try again.")}>Erase them</button> <button type="button" disabled={busy}
                 onClick={() => setConfirming(false)}>Keep them</button></p>

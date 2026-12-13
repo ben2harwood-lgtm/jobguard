@@ -36,7 +36,7 @@ export const DATA_KEEPING_SCHEDULE: readonly KeepingRule[] = Object.freeze([
     basis: "Needed to answer a claim about the work, which can be brought for 6 years (12 for a deed).",
     deletedWithJob: true }),
   Object.freeze({ kind: "saved_words", label: "Saved spoken words",
-    covers: "The words the builder said or typed to make the quote. The recording itself is never kept.",
+    covers: "The words the builder said or typed to make the quote, and the words said for an extra. The recording itself is never kept.",
     keep: "The same as the job records.",
     basis: "Shows what was said if the quote is disputed.",
     deletedWithJob: true }),

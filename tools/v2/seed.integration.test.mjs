@@ -10,8 +10,10 @@ import { SwapTellApplication, createWorkspaceApplication } from "../../apps/api/
 import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, sameCustomerProposals, statesPrice } from "../../packages/core/dist/index.js";
 import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
+// V2-G3
+import { HandoverReleaseRepository, authorizePracticeJob } from "../../packages/db/dist/index.js";
 // V2-C3C
-import { CrewContactRepository } from "../../packages/db/dist/index.js";
+import { CrewAvailabilityRepository, CrewContactRepository } from "../../packages/db/dist/index.js";
 // V2-DF-11
 import { AccountsExportRepository } from "../../packages/db/dist/index.js";
 // V2-F8
@@ -4879,6 +4881,7 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   const hiddenRule = async () => (await admin.query(
     "SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_audit_event_hidden(uuid, text, text, jsonb, uuid)'::regprocedure")).rows[0].prosrc;
   const hidden = await hiddenRule();
+  const spokenExtras = await q144Shape();
   // The stack runs 2135 straight after 2106, so a rerun of both leaves the policy as it was.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
@@ -4898,6 +4901,9 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
   await admin.query(q74bSql);
   assert.deepEqual(await policy(), before, "2135 then 2229 rerun without change");
+  // Q144's 2247 redefines 2106's capture-source claim checks and policy; rerun it as the bootstrap would.
+  await admin.query(q144Sql);
+  assert.deepEqual(await q144Shape(), spokenExtras, "2247 after 2106 restores the spoken-extra claim rules");
 });
 
 test("V2-PAIR-1: a linked session without its exact browser pairing is refused on every V2 route, and nothing is written", async () => {
@@ -5430,6 +5436,21 @@ test("E8: from 6pm each crew's list goes once to the catcher, built from its cur
   assert.deepEqual(await e8Writes(liveJob), { lists: 2, events: 2 }, "two racing re-runs send nothing more");
 });
 
+test("E8: a task moved to another trade goes with its new brief; the old trade's brief no longer holds the list", async () => {
+  const fixture = await e8Fixture();
+  const { apps, jobId: liveJob, tia, dee } = fixture;
+  // Tia's only task tomorrow moves from tiling to decorating (same crew, same day); only the decorating brief is made again.
+  await fixture.edit("tiling-prepare", { trade: "decorator" });
+  await fixture.brief("decorator");
+  const view = await apps.crewDayLists.read(liveJob, e8Evening);
+  const states = Object.fromEntries(view.crews.map(crew => [crew.displayName, [crew.taskCount, crew.state]]));
+  assert.deepEqual([states[tia.displayName], states[dee.displayName]], [[1, "ready"], [1, "ready"]]);
+  await apps.crewDayLists.send(liveJob, e8Evening);
+  const { rows: [sent] } = await admin.query(`SELECT message FROM app.v2_crew_day_list WHERE job_id = $1 AND crew_id = $2`,
+    [liveJob, tia.crewId]);
+  assert.equal(sent.message.split("\n").filter(line => /^\d+\. /u.test(line)).length, 1, "the moved task, once");
+});
+
 test("E8: the second firm can't read or send the first firm's crew lists, and over HTTP a send needs a trusted origin", async () => {
   const fixture = await e8Fixture();
   const outsider = await signIn("second-builder");
@@ -5444,7 +5465,180 @@ test("E8: the second firm can't read or send the first firm's crew lists, and ov
   assert.equal(view.jobId, fixture.jobId);
   await json(await request(`/api/v2-backend/jobs/${fixture.jobId}/crew-lists`, { cookies, csrf: csrfToken,
     body: { version: "v2-crew-day-lists-send.v1", recipient: "someone@example.com" } }), 400);
+  // A well-formed send from a foreign origin, or with no origin, is refused before anything runs.
+  for (const headers of [{ origin: "https://elsewhere.invalid" }, {}]) {
+    const refused = await fetch(`${origin}/api/v2-backend/jobs/${fixture.jobId}/crew-lists`, { method: "POST",
+      headers: { "content-type": "application/json", cookie: cookies, "x-csrf-token": csrfToken, ...headers },
+      body: JSON.stringify({ version: "v2-crew-day-lists-send.v1" }) });
+    assert.deepEqual([refused.status, await refused.json()], [403, { code: "ORIGIN_FORBIDDEN" }], JSON.stringify(headers));
+  }
   assert.deepEqual(await e8Writes(fixture.jobId), { lists: 0, events: 0 });
+});
+
+// V2-F1 (Q105): builder-recorded progress on planned tasks, and E4's afternoon check reading it. Before the FL block,
+// so FL-F1 has a firm A row to prove. Fixed at 3pm London on Thursday 10 Dec 2026, as E4's cases are.
+const f1Now = new Date("2026-12-10T15:00:00Z");
+// Progress rows and progress audit events only: reading a plan after a quote save may make (and audit) a new plan.
+const f1Writes = async () => (await admin.query(`SELECT
+  (SELECT count(*)::int FROM app.audit_event WHERE event_type LIKE 'v2\\_task\\_progress.%') AS events,
+  (SELECT count(*)::int FROM app.v2_task_progress) AS progress`)).rows[0];
+// CH-2: progress is a site fact, so the job goes live first, through the real send, accept and switch-live commands.
+async function f1GoLive({ apps, sessionId, draftJob, cookies, read }) {
+  const partyView = await apps.parties.view({ sessionId }, draftJob);
+  await apps.parties.command({ sessionId }, draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: partyView.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Progress Customer",
+      email: "customer@jobguard-v2.invalid", phone: "+447700900042" }, customerRef: null,
+    site: { version: "site.v1", addressLines: ["45 Make-Believe Mews"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { view } = await apps.quote.preview(draftJob, { version: "quote-preview-command.v1", recipient: "customer@jobguard-v2.invalid" });
+  await apps.quote.issue(draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
+    documentId: view.documentId, contentHash: view.contentHash, recipient: "customer@jobguard-v2.invalid" });
+  await json(await request(`/api/jobs/${draftJob}/quotes/delivery/execute`, { cookies,
+    body: { version: "quote-execute-command.v1", documentId: view.documentId, mode: "success" } }));
+  await apps.quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
+    documentId: view.documentId, documentVersion: view.documentVersion, documentHash: view.contentHash,
+    statedCustomerName: "Fictional Progress Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
+  await apps.quote.activate(draftJob, switchLive());
+  await read();
+}
+async function f1Fixture(localPart = "builder", live = true) {
+  const fixture = await e4Fixture(localPart);
+  const paint = (await fixture.read()).tasks.find(task => task.scopeItemId === fixture.decorate.scopeItemId && task.key === "decorating-paint");
+  const edit = async (task, changes) => fixture.edit(planEdit(await fixture.read(), task, changes));
+  // The hall is prepared today and painted tomorrow: the paint task waits on its predecessor being done.
+  await edit(fixture.decorate, { scheduledDate: "2026-12-10" });
+  await edit(paint, { assigneeRef: fixture.tiler.crewId });
+  await edit(paint, { scheduledDate: "2026-12-11" });
+  if (live) await f1GoLive(fixture);
+  const progress = async (task, kind, note = "", changes = {}) => {
+    const plan = await fixture.read();
+    const latest = (await fixture.apps.taskProgress.read(fixture.draftJob)).progress
+      .filter(row => row.scopeItemId === task.scopeItemId && row.taskKey === task.key).at(-1);
+    return { version: "v2-task-progress-command.v1", commandId: randomUUID(), quoteRevisionId: plan.quoteRevisionId,
+      scopeItemId: task.scopeItemId, taskKey: task.key, expectedVersion: latest?.version ?? 0, kind, note, ...changes };
+  };
+  const paintRow = async () => (await fixture.apps.afternoonCheck.read(fixture.draftJob, f1Now)).tasks
+    .find(row => row.taskKey === "decorating-paint");
+  return { ...fixture, paint, progress, paintRow };
+}
+
+test("F1: Done, Blocked and Changed on a predecessor drive tomorrow's check; each records once, with one audit event", async () => {
+  const fixture = await f1Fixture();
+  const { apps, draftJob, decorate, progress, paintRow } = fixture;
+  const notDoneYet = `Not recorded as done yet: ${decorate.title}`;
+  assert.ok((await paintRow()).reasons.includes(notDoneYet), "with no record the predecessor is an open question");
+
+  const before = await f1Writes();
+  const done = await progress(decorate, "done");
+  const saved = await apps.taskProgress.record(draftJob, done);
+  assert.deepEqual({ ...saved, recordedAt: undefined, actorMembershipId: undefined }, { commandId: done.commandId,
+    quoteRevisionId: done.quoteRevisionId, scopeItemId: decorate.scopeItemId, taskKey: decorate.key, version: 1, kind: "done",
+    note: "", recordedAt: undefined, actorMembershipId: undefined });
+  assert.deepEqual(await f1Writes(), { events: before.events + 1, progress: before.progress + 1 }, "one row and one audit event");
+  const { rows: [event] } = await admin.query(`SELECT event_type, subject_type, subject_ref, payload FROM app.audit_event
+    WHERE payload->'references'->>'commandId' = $1`, [done.commandId]);
+  assert.equal(event.event_type, "v2_task_progress.done");
+  assert.deepEqual([event.subject_type, event.subject_ref], ["job", draftJob]);
+  assert.equal(event.payload.hashes.taskKey.length, 64);
+  // A predecessor recorded Done counts as complete: the open question goes.
+  assert.ok(!(await paintRow()).reasons.some(reason => reason.includes(decorate.title)), "Done clears the predecessor reason");
+
+  // A retry with the same command id replays the saved row and writes nothing; any other field conflicts.
+  const writes = await f1Writes();
+  assert.deepEqual(await apps.taskProgress.record(draftJob, done), saved);
+  await assert.rejects(apps.taskProgress.record(draftJob, { ...done, kind: "blocked", note: "No paint" }),
+    { code: "TASK_PROGRESS_COMMAND_CONFLICT" });
+  // A stale progress version (someone recorded since) is refused, as is Blocked without a reason.
+  await assert.rejects(apps.taskProgress.record(draftJob, { ...done, commandId: randomUUID() }), { code: "TASK_PROGRESS_VERSION_CONFLICT" });
+  await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "blocked", "   ")), { code: "TASK_PROGRESS_INVALID_COMMAND" });
+  assert.deepEqual(await f1Writes(), writes);
+
+  // Blocked: the predecessor is not done, so tomorrow's paint is blocked by it.
+  await apps.taskProgress.record(draftJob, await progress(decorate, "blocked", "Filler has not set"));
+  const blocked = await paintRow();
+  assert.equal(blocked.state, "blocked");
+  assert.ok(blocked.reasons.includes(`${decorate.title} is not done`));
+  // Changed says nothing about completion: the predecessor is an open question again.
+  await apps.taskProgress.record(draftJob, await progress(decorate, "changed", "Ceiling added to the prep"));
+  assert.ok((await paintRow()).reasons.includes(notDoneYet));
+  const view = await apps.taskProgress.read(draftJob);
+  assert.deepEqual(view.progress.map(row => [row.taskKey, row.version, row.kind, row.note]), [
+    ["decorating-prepare", 1, "done", ""], ["decorating-prepare", 2, "blocked", "Filler has not set"],
+    ["decorating-prepare", 3, "changed", "Ceiling added to the prep"]]);
+  const { rows: notes } = await admin.query(`SELECT count(*)::int AS n FROM app.audit_event
+    WHERE event_type LIKE 'v2_task_progress.%' AND payload::text LIKE '%Filler has not set%'`);
+  assert.equal(notes[0].n, 0, "the note never enters the audit chain in clear");
+
+  // Over HTTP: the route reads the same view, and recording needs a trusted origin and a fresh version.
+  const http = await json(await request(`/api/v2-backend/jobs/${draftJob}/task-progress`, { cookies: fixture.cookies }));
+  assert.equal(http.version, "v2-task-progress-view.v1");
+  assert.equal(http.progress.length, 3);
+  const stale = await progress(decorate, "done", "", { expectedVersion: 1 });
+  assert.equal((await json(await request(`/api/v2-backend/jobs/${draftJob}/task-progress`, { cookies: fixture.cookies,
+    csrf: fixture.csrfToken, body: stale }), 409)).code, "TASK_PROGRESS_VERSION_CONFLICT");
+  const viaHttp = await json(await request(`/api/v2-backend/jobs/${draftJob}/task-progress`, { cookies: fixture.cookies,
+    csrf: fixture.csrfToken, body: await progress(decorate, "done") }));
+  assert.equal(viaHttp.version, 4);
+  assert.ok(!(await paintRow()).reasons.some(reason => reason.includes(decorate.title)));
+});
+
+test("F1: a job that isn't live takes no progress, through the service, over HTTP or by a direct insert", async () => {
+  const { apps, draftJob, decorate, progress, sessionId, cookies, csrfToken } = await f1Fixture("builder", false);
+  const writes = await f1Writes();
+  const command = await progress(decorate, "done");
+  await assert.rejects(apps.taskProgress.record(draftJob, command), { code: "TASK_PROGRESS_JOB_NOT_LIVE" });
+  assert.equal((await json(await request(`/api/v2-backend/jobs/${draftJob}/task-progress`, { cookies, csrf: csrfToken,
+    body: await progress(decorate, "blocked", "Not live yet") }), 409)).code, "TASK_PROGRESS_JOB_NOT_LIVE");
+  // The table's own guard: a runtime insert that skips the service is refused before any row exists.
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  await assert.rejects(withTenant(runtime, context, db => db.$client.query(`INSERT INTO app.v2_task_progress
+    (tenant_id, job_id, scope_item_id, task_key, command_id, request_digest, quote_revision_id, expected_version, kind, note,
+      actor_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 'done', '', $8)`,
+  [context.tenantId, draftJob, decorate.scopeItemId, decorate.key, randomUUID(), "0".repeat(64), command.quoteRevisionId,
+    randomUUID()])), { message: "JOB_NOT_LIVE" });
+  assert.deepEqual(await f1Writes(), writes, "no row and no audit event");
+  assert.deepEqual((await apps.taskProgress.read(draftJob)).progress, []);
+});
+
+test("F1: a stale plan revision or a task off the plan is refused, and a closed job takes no progress", async () => {
+  const { apps, draftJob, decorate, progress } = await f1Fixture();
+  const writes = await f1Writes();
+  await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "done", "", { quoteRevisionId: randomUUID() })),
+    { code: "TASK_PROGRESS_PLAN_CHANGED" });
+  await assert.rejects(apps.taskProgress.record(draftJob, await progress({ ...decorate, key: "no-such-task" }, "done")),
+    { code: "TASK_PROGRESS_PLAN_CHANGED" });
+  await plantWorkEvent(draftJob, "closed");
+  try {
+    await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "done")), { code: "TASK_PROGRESS_JOB_CLOSED" });
+  } finally {
+    await plantWorkEvent(draftJob, "reopened", (await lastCloseEvent(draftJob)).id);
+  }
+  assert.deepEqual(await f1Writes(), writes, "nothing refused was recorded");
+  // Reopened, the live job takes progress again.
+  await apps.taskProgress.record(draftJob, await progress(decorate, "done"));
+  assert.equal((await apps.taskProgress.read(draftJob)).progress.length, 1);
+});
+
+test("F1: the second firm can't read or record progress on the first firm's job, nor see it in its own check", async () => {
+  const ours = await f1Fixture();
+  await ours.apps.taskProgress.record(ours.draftJob, await ours.progress(ours.decorate, "done"));
+  const outsider = await signIn("second-builder");
+  const theirApps = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  const writes = await f1Writes();
+  await assert.rejects(theirApps.taskProgress.read(ours.draftJob), { code: "NOT_FOUND" });
+  await assert.rejects(theirApps.taskProgress.record(ours.draftJob, await ours.progress(ours.decorate, "blocked", "Not ours")),
+    { code: "NOT_FOUND" });
+  await json(await request(`/api/v2-backend/jobs/${ours.draftJob}/task-progress`, { cookies: outsider.cookies }), 404);
+  assert.deepEqual(await f1Writes(), writes);
+  // The second firm's own job reads none of the first firm's progress. It stays a draft: going live would save a
+  // customer for the second firm, which DF-9's later "never offered to another firm" check counts as a leak.
+  const theirs = await f1Fixture("second-builder", false);
+  assert.deepEqual((await theirs.apps.taskProgress.read(theirs.draftJob)).progress, []);
+  assert.ok((await theirs.paintRow()).reasons.includes(`Not recorded as done yet: ${theirs.decorate.title}`));
 });
 
 // V2-K8: hire persistence, audit, replay, failure and firm boundary proofs.
@@ -7317,7 +7511,7 @@ async function df12bGone(f) {
   assert.ok(exported.length > 0 && !exported.includes(f.needle), "the export holds no copy of the words");
 }
 
-// DF-12B (migration 2266, desktop Codex P1 on #1353): erasing the saved words also erases Final Check's frozen copy
+// DF-12B (migration 2297, desktop Codex P1 on #1353): erasing the saved words also erases Final Check's frozen copy
 // of them and the quote review's quoted excerpts, so after the erase the words are found nowhere: not in any table,
 // not in the export. Another job's note with the same ordinary lines is left alone.
 test("DF-12B: after Final Check, erasing the saved words leaves them nowhere in the database or the export", async () => {
@@ -7344,7 +7538,7 @@ test("DF-12B: after Final Check, erasing the saved words leaves them nowhere in 
   // The backfill's setting admits only the erased row too.
   await admin.query("BEGIN");
   try {
-    await admin.query("SELECT set_config('app.v2_erasing_source', $1, true), set_config('app.v2_erase_backfill', '2266', true)",
+    await admin.query("SELECT set_config('app.v2_erasing_source', $1, true), set_config('app.v2_erase_backfill', '2297', true)",
       [`${f.said.tenant_id}:${f.said.id}`]);
     await assert.rejects(admin.query(`UPDATE app.final_check_processing_source SET frozen_input = '{}'::jsonb
       WHERE job_id = $1 AND source_ref = $2`, [f.draftJob, f.said.id]), /immutable/u);
@@ -7352,9 +7546,9 @@ test("DF-12B: after Final Check, erasing the saved words leaves them nowhere in 
   await assert.rejects(admin.query("DELETE FROM app.final_check_processing_source WHERE job_id = $1", [f.draftJob]), /immutable/u);
 });
 
-// Upgrade (desktop Codex P2 on #1400): words erased under 2238's routine, before 2266, kept their copies. Running 2266
+// Upgrade (desktop Codex P2 on #1400): words erased under 2238's routine, before 2297, kept their copies. Running 2297
 // erases those copies too, and running it again changes nothing.
-test("DF-12B: 2266 erases the copies of words that were erased before it ran", async () => {
+test("DF-12B: 2297 erases the copies of words that were erased before it ran", async () => {
   const migration = name => readFileSync(new URL(`../../packages/db/migrations/${name}.sql`, import.meta.url), "utf8");
   const f = await df12bChecked();
   await admin.query(migration("2238_v2_data_keeping"));
@@ -7365,14 +7559,14 @@ test("DF-12B: 2266 erases the copies of words that were erased before it ran", a
     const left = await df12bHolders(f.needle);
     assert.ok(left.includes("app.final_check_processing_source") && !left.includes("app.capture_source"), `2238 left the frozen copy: ${left}`);
   } finally {
-    await admin.query(migration("2266_v2_erase_saved_word_copies"));
+    await admin.query(migration("2297_v2_erase_saved_word_copies"));
   }
   await df12bGone(f);
-  await admin.query(migration("2266_v2_erase_saved_word_copies"));
+  await admin.query(migration("2297_v2_erase_saved_word_copies"));
   await df12bGone(f);
 });
 
-test("DF-12B: 2266 keeps the erase routine's owner and grants, and is safe to run twice", async () => {
+test("DF-12B: 2297 keeps the erase routine's owner and grants, and is safe to run twice", async () => {
   const routine = async name => (await admin.query(`SELECT p.prosrc, pg_get_userbyid(p.proowner) AS owner, p.prosecdef, p.proacl::text AS acl
     FROM pg_proc p WHERE p.oid = $1::regproc`, [name])).rows[0];
   const triggers = async () => (await admin.query(`SELECT tgname, tgtype, tgfoid::regproc::text AS fn FROM pg_trigger
@@ -7386,7 +7580,7 @@ test("DF-12B: 2266 keeps the erase routine's owner and grants, and is safe to ru
   const before = { erase, guard, triggers: await triggers() };
   assert.deepEqual(before.triggers.map(row => [row.tgname, row.fn]), [["final_check_no_mutation", "app.reject_immutable_commercial_mutation"],
     ["final_check_source_identity", "app.final_check_guard_fact"], ["v2_final_check_source_erase_guard", "app.v2_final_check_source_erase_guard"]]);
-  const sql = readFileSync(new URL("../../packages/db/migrations/2266_v2_erase_saved_word_copies.sql", import.meta.url), "utf8");
+  const sql = readFileSync(new URL("../../packages/db/migrations/2297_v2_erase_saved_word_copies.sql", import.meta.url), "utf8");
   await admin.query(sql);
   await admin.query(sql);
   assert.deepEqual({ erase: await routine("app.v2_saved_words_erase"), guard: await routine("app.v2_final_check_source_erase_guard"),
@@ -12584,6 +12778,478 @@ test("G1 tables are forced, append only, firm-locked; person rows bind their own
   assert.equal((await json(await request(g1.path(job), { cookies: second.cookies }), 404)).code, "NOT_FOUND");
 });
 
+// V2-G2 (Q56, migration 2295): handover pack versions. The builder ticks what goes in, previews, and saves frozen versions.
+const g2 = {
+  async job() {
+    const { jobId: job, scopeItemId, sessionId } = await pxLiveJob();
+    const owner = await signIn("builder");
+    const { context } = await authenticatePracticeSession(runtime, sessionId);
+    const app = createWorkspaceApplication({ pool: runtime, sessionId });
+    const photo = await uploadPracticePhoto(runtime, context, { jobId: job, scopeItemId });
+    const variationId = randomUUID();
+    const proposed = await app.variation.command(job, { version: "variation-command.v1", action: "propose", proposalId: variationId,
+      scopeItemId: randomUUID(), existingScopeItemId: null, lineageParentScopeItemId: null,
+      description: "splashback extended to the end of the worktop", captureText: "Customer asks to extend the splashback",
+      price: { quantity: "1", unit: "item", unitRatePence: 9500, direction: "addition" } });
+    await app.variation.command(job, { version: "variation-command.v1", action: "approve", variationId,
+      revisionId: proposed.variations.find(item => item.id === variationId).currentRevisionId, approvalId: randomUUID(),
+      attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+    const jordan = await g1.crew(owner, "Jordan Handover", "joiner"), sam = await g1.crew(owner, "Sam Handover", "decorator");
+    const snagId = randomUUID();
+    await json(await request(`/api/jobs/${job}/snags`, { cookies: owner.cookies, csrf: owner.csrfToken,
+      body: { version: "snag.v1", action: "add", commandId: randomUUID(), snagId, title: "Refit the hall door stop", dueOn: "2026-12-04" } }));
+    const register = body => request(`/api/jobs/${job}/snag-register`, { cookies: owner.cookies, csrf: owner.csrfToken, body }).then(response => json(response));
+    await register({ version: "v2-snag-owner-command.v1", commandId: randomUUID(), snagId, crewId: jordan.crewId });
+    await register({ version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId, agreed: true, note: "Visit agreed with Alex." });
+    return { job, owner, sessionId, context, photo, variationId, snagId, jordan, sam, register,
+      path: `/api/jobs/${job}/handover`,
+      post: (body, status = 200) => request(`/api/jobs/${job}/handover`, { cookies: owner.cookies, csrf: owner.csrfToken, body }).then(response => json(response, status)) };
+  },
+  save: (choice, expectedVersion = 0, commandId = randomUUID()) => ({ version: "v2-handover-save-command.v1", commandId, expectedVersion, choice }),
+  events: async commandId => (await admin.query(`SELECT payload FROM app.audit_event WHERE event_type='v2.handover.version_saved'
+    AND payload->'references'->>'commandId'=$1`, [commandId])).rows,
+};
+const g2Text = content => content.sections.flatMap(section => [section.title, ...section.lines]).join("\n");
+
+test("G2 done when: the builder ticks every section, previews, and saves version 1 with no amounts", async () => {
+  const f = await g2.job();
+  const view = await json(await request(f.path, { cookies: f.owner.cookies }));
+  assert.ok(view.sources.lines.length >= 3);
+  assert.deepEqual(view.versions, []);
+  assert.equal(JSON.stringify(view.sources).match(/pence|unitRate|netPence|signedDelta/iu), null, "the sources carry no money field");
+  const choice = { sections: ["done", "changes", "photos", "certificates", "snags", "contacts"],
+    lineIds: view.sources.lines.slice(0, 3).map(row => row.id), variationIds: [f.variationId], photoIds: [f.photo.evidenceId], snagIds: [f.snagId],
+    certificates: [{ text: "Tile adhesive and grout data sheets", status: "included" }, { text: "electrical certificate", status: "still_needed" }] };
+  const before = (await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_version WHERE job_id=$1", [f.job])).rows[0].n;
+  const { preview } = await f.post({ version: "v2-handover-preview.v1", choice });
+  assert.deepEqual(preview.refused, []);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_version WHERE job_id=$1", [f.job])).rows[0].n, before, "a preview writes nothing");
+  const command = g2.save(choice);
+  const { saved } = await f.post(command);
+  assert.equal(saved.version, 1);
+  assert.deepEqual(saved.content, preview.content, "the saved version is the previewed text");
+  const text = g2Text(saved.content);
+  assert.match(text, /Agreed change · splashback extended to the end of the worktop/u);
+  assert.match(text, /Refit the hall door stop · Jordan Handover · due 4 Dec\. Visit agreed with Alex\./u);
+  assert.match(text, /Still needed: electrical certificate\. Your builder will supply it separately\./u);
+  assert.match(text, /Site photo 1 · /u);
+  assert.deepEqual(saved.content.sections.find(section => section.key === "photos").photos, [{ id: f.photo.evidenceId, sha256: f.photo.sha256 }]);
+  const { rows: money } = await admin.query(`SELECT unit_rate_pence::text AS v FROM app.quote_line WHERE job_id=$1
+    UNION SELECT signed_delta_pence::text FROM app.variation_revision WHERE job_id=$1 UNION SELECT unit_rate_pence::text FROM app.variation_revision WHERE job_id=$1`, [f.job]);
+  const stored = (await admin.query("SELECT content FROM app.v2_handover_version WHERE job_id=$1 AND version=1", [f.job])).rows[0].content;
+  const storedText = g2Text(stored);
+  assert.doesNotMatch(storedText, /£|pence|pounds|\d+[.,]\d{2}\b/u);
+  for (const { v } of money.filter(row => Number(row.v) > 0)) {
+    assert.doesNotMatch(storedText, new RegExp(`\\b${v}\\b`, "u"));
+    assert.doesNotMatch(storedText, new RegExp(`\\b${(Number(v) / 100).toFixed(2).replace(".", "\\.")}\\b`, "u"));
+  }
+  assert.deepEqual((await f.post(command)).saved, { ...saved, replayed: true });
+  assert.equal((await g2.events(command.commandId)).length, 1);
+  const [event] = await g2.events(command.commandId);
+  assert.equal(event.payload.hashes.content, saved.contentHash);
+  assert.doesNotMatch(JSON.stringify(event.payload), /door stop|splashback|electrical/u);
+  const reloaded = await json(await request(f.path, { cookies: f.owner.cookies }));
+  assert.deepEqual(reloaded.versions.map(row => [row.version, row.contentHash]), [[1, saved.contentHash]]);
+});
+
+test("G2 a checked snag leaves Outstanding in version 2, and version 1 reads back unchanged", async () => {
+  const f = await g2.job();
+  const choice = { sections: ["snags", "contacts"], lineIds: [], variationIds: [], photoIds: [], snagIds: [f.snagId], certificates: [] };
+  const first = (await f.post(g2.save(choice))).saved;
+  await f.register({ version: "v2-snag-event-command.v1", commandId: randomUUID(), snagId: f.snagId, action: "mark_fixed", person: { kind: "crew", crewId: f.jordan.crewId } });
+  await f.register({ version: "v2-snag-event-command.v1", commandId: randomUUID(), snagId: f.snagId, action: "mark_checked", person: { kind: "crew", crewId: f.sam.crewId } });
+  const view = await json(await request(f.path, { cookies: f.owner.cookies }));
+  assert.equal(view.sources.snags.some(row => row.id === f.snagId), false, "a checked snag is not outstanding");
+  // Naming it again is refused; dropping it saves version 2.
+  assert.equal((await f.post(g2.save(choice, 1), 409)).code, "HANDOVER_SOURCE_CHANGED");
+  const second = (await f.post(g2.save({ ...choice, sections: ["contacts"], snagIds: [] }, 1))).saved;
+  assert.equal(second.version, 2);
+  assert.equal(second.content.sections.some(section => section.key === "snags"), false);
+  const again = (await admin.query("SELECT content, content_hash FROM app.v2_handover_version WHERE job_id=$1 AND version=1", [f.job])).rows[0];
+  assert.equal(again.content_hash, first.contentHash);
+  assert.deepEqual(again.content, first.content);
+});
+
+test("G2 refusals: an amount, a stale version, a snag checked after preview, another job's photo, nothing ticked", async () => {
+  const f = await g2.job();
+  const base = { sections: ["certificates"], lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: [{ text: "Spare tiles worth £40", status: "included" }] };
+  const amount = await f.post(g2.save(base), 409);
+  assert.deepEqual([amount.code, amount.refused], ["HANDOVER_LINE_REFUSED", [{ section: "certificates", line: "Spare tiles worth £40", reason: "amount" }]]);
+  assert.equal((await f.post(g2.save({ ...base, sections: [] }), 409)).code, "HANDOVER_NOTHING_CHOSEN");
+  const ok = { ...base, certificates: [{ text: "Spare tiles left in the loft", status: "included" }] };
+  await f.post(g2.save(ok));
+  assert.equal((await f.post(g2.save(ok, 0), 409)).code, "HANDOVER_VERSION_CONFLICT");
+  // Previewed with the snag, then the snag is checked before Save.
+  const withSnag = { ...ok, sections: ["snags"], certificates: [], snagIds: [f.snagId] };
+  assert.deepEqual((await f.post({ version: "v2-handover-preview.v1", choice: withSnag })).preview.refused, []);
+  await f.register({ version: "v2-snag-event-command.v1", commandId: randomUUID(), snagId: f.snagId, action: "mark_fixed", person: { kind: "builder" } });
+  await f.register({ version: "v2-snag-event-command.v1", commandId: randomUUID(), snagId: f.snagId, action: "mark_checked", person: { kind: "crew", crewId: f.sam.crewId } });
+  assert.equal((await f.post(g2.save(withSnag, 1), 409)).code, "HANDOVER_SOURCE_CHANGED");
+  // Another job's photo is never offered, and naming it is refused.
+  const other = await g2.job();
+  assert.equal((await json(await request(f.path, { cookies: f.owner.cookies }))).sources.photos.some(row => row.id === other.photo.evidenceId), false);
+  assert.equal((await f.post(g2.save({ ...ok, sections: ["photos"], certificates: [], photoIds: [other.photo.evidenceId] }, 1), 409)).code, "HANDOVER_SOURCE_CHANGED");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_version WHERE job_id=$1", [f.job])).rows[0].n, 1);
+});
+
+// Codex review on #998: a snag's note edited in another session after the preview must not be frozen unseen.
+test("G2 saves only the previewed text: a note changed after the preview refuses the save until it is previewed again", async () => {
+  const f = await g2.job();
+  const choice = { sections: ["snags"], lineIds: [], variationIds: [], photoIds: [], snagIds: [f.snagId], certificates: [] };
+  const first = (await f.post({ version: "v2-handover-preview.v1", choice })).preview;
+  assert.match(first.contentHash, /^[0-9a-f]{64}$/u);
+  await f.register({ version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId: f.snagId, agreed: true, note: "Visit moved to Friday." });
+  assert.equal((await f.post({ ...g2.save(choice), previewHash: first.contentHash }, 409)).code, "HANDOVER_SOURCE_CHANGED");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_version WHERE job_id=$1", [f.job])).rows[0].n, 0);
+  const again = (await f.post({ version: "v2-handover-preview.v1", choice })).preview;
+  assert.notEqual(again.contentHash, first.contentHash);
+  const { saved } = await f.post({ ...g2.save(choice), previewHash: again.contentHash });
+  assert.deepEqual(saved.content, again.content);
+  assert.equal(saved.contentHash, again.contentHash);
+  assert.match(g2Text(saved.content), /Visit moved to Friday\./u);
+});
+
+test("G2 the pack reads a snag's latest revision, and a revision after the preview refuses the save", async () => {
+  const f = await g2.job();
+  const choice = { sections: ["snags"], lineIds: [], variationIds: [], photoIds: [], snagIds: [f.snagId], certificates: [] };
+  const first = (await f.post({ version: "v2-handover-preview.v1", choice })).preview;
+  await json(await request(`/api/jobs/${f.job}/snags`, { cookies: f.owner.cookies, csrf: f.owner.csrfToken,
+    body: { version: "snag.v1", action: "revise", commandId: randomUUID(), snagId: f.snagId, expectedRevision: 1,
+      title: "Refit the hall door stop and buffer", location: null, assigneeLabel: null, dueOn: null } }));
+  assert.equal((await f.post({ ...g2.save(choice), previewHash: first.contentHash }, 409)).code, "HANDOVER_SOURCE_CHANGED");
+  const again = (await f.post({ version: "v2-handover-preview.v1", choice })).preview;
+  assert.match(g2Text(again.content), /Refit the hall door stop and buffer/u);
+  assert.doesNotMatch(g2Text(again.content), /2026-12-04|4 Dec/u, "the revision cleared the due date");
+  await f.post({ ...g2.save(choice), previewHash: again.contentHash });
+});
+
+test("G2 replay and conflict, append-only, firm A/B read check and route refusals", async () => {
+  const f = await g2.job();
+  const choice = { sections: ["contacts"], lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: [] };
+  const command = g2.save(choice);
+  await f.post(command);
+  assert.equal((await f.post({ ...command, choice: { ...choice, sections: ["contacts", "certificates"], certificates: [{ text: "Other", status: "included" }] } }, 409)).code,
+    "HANDOVER_COMMAND_CONFLICT");
+  for (const sql of ["UPDATE app.v2_handover_version SET content=content WHERE job_id=$1", "DELETE FROM app.v2_handover_version WHERE job_id=$1"])
+    await assert.rejects(withTenant(runtime, f.context, db => db.$client.query(sql, [f.job])), { code: "42501" });
+  const { rows: [catalog] } = await admin.query(`SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid='app.v2_handover_version'::regclass`);
+  assert.deepEqual(catalog, { relrowsecurity: true, relforcerowsecurity: true });
+  // Rule 29 / rule 30: no session, a bad session and the second firm see nothing.
+  await json(await request(f.path), 401);
+  const invalid = await request(f.path, { cookies: "jg_session=" + "x".repeat(43) });
+  assert.ok([401, 404].includes(invalid.status), String(invalid.status));
+  const second = await signIn("second-builder");
+  await json(await request(f.path, { cookies: second.cookies }), 404);
+  await json(await request(f.path, { cookies: second.cookies, csrf: second.csrfToken, body: g2.save(choice, 1) }), 404);
+  const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const scope of [second.realContext, secondContext]) await withTenant(runtime, scope, async db => {
+    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_handover_version WHERE job_id=$1", [f.job])).rowCount, 0);
+  });
+  await verifyTenantChain(f.context.tenantId);
+});
+
+test("G2 migration 2295 reruns without changing policies, triggers or rows", async () => {
+  const catalog = async () => (await admin.query(`SELECT
+    (SELECT string_agg(polname, ',' ORDER BY polname) FROM pg_policy WHERE polrelid='app.v2_handover_version'::regclass) AS policies,
+    (SELECT string_agg(tgname, ',' ORDER BY tgname) FROM pg_trigger WHERE tgrelid='app.v2_handover_version'::regclass AND NOT tgisinternal) AS triggers,
+    (SELECT relacl::text FROM pg_class WHERE oid='app.v2_handover_version'::regclass) AS acl,
+    (SELECT count(*)::int FROM app.v2_handover_version) AS rows`)).rows[0];
+  const before = await catalog();
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2295_v2_handover_version.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await catalog(), before);
+});
+
+test("G2 an approved extra stays on the handover while its replacement is priced but not approved, then shows the approved replacement", async () => {
+  const f = await g2.job();
+  const app = createWorkspaceApplication({ pool: runtime, sessionId: f.sessionId });
+  const changes = async () => (await json(await request(f.path, { cookies: f.owner.cookies }))).sources.variations
+    .filter(row => row.variationId === f.variationId);
+  const [approved] = await changes();
+  assert.equal(approved.description, "splashback extended to the end of the worktop");
+  const revisionId = randomUUID();
+  await app.variation.command(f.job, { version: "variation-command.v1", action: "revise", variationId: f.variationId, revisionId,
+    expectedRevisionId: approved.revisionId, description: "splashback extended round the corner",
+    price: { quantity: "1", unit: "item", unitRatePence: 12500, direction: "addition" } });
+  assert.deepEqual(await changes(), [approved], "the priced replacement isn't agreed yet, so the approved change stays");
+  await app.variation.command(f.job, { version: "variation-command.v1", action: "approve", variationId: f.variationId, revisionId,
+    approvalId: randomUUID(), attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+  assert.deepEqual(await changes(), [{ variationId: f.variationId, revisionId, description: "splashback extended round the corner" }]);
+});
+
+// V2-G3 (Q57, migration 2296): release a saved handover version by customer link, and "Acknowledge receipt".
+const g3 = {
+  // The builder's own "Finished on site" (WorkState.finish) and its other lifecycle buttons, over HTTP as the job page sends them.
+  // Release reads that finish, never scope_progress, so a job of any number of lines releases with no per-item completion.
+  workState: async (f, action, fields = () => ({})) => {
+    const path = `/api/jobs/${f.job}/work-state`;
+    const state = await json(await request(path, { cookies: f.owner.cookies }));
+    return json(await request(path, { cookies: f.owner.cookies, csrf: f.owner.csrfToken, body: { version: "job-work-state-command.v1",
+      commandId: randomUUID(), expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action, ...fields(state) } }), 201);
+  },
+  complete: f => g3.workState(f, "finish"),
+  release: (handoverVersion, commandId = randomUUID()) => ({ version: "v2-handover-release-command.v1", commandId, handoverVersion }),
+  releases: f => request(`${f.path}/releases`, { cookies: f.owner.cookies }).then(response => json(response)),
+  post: (f, body, status = 200) => request(`${f.path}/releases`, { cookies: f.owner.cookies, csrf: f.owner.csrfToken, body })
+    .then(response => json(response, status)),
+  open: token => request(`/handover/${token}`),
+  acknowledge: (token, status = 200, cookies) => request("/api/v2/handover", { cookies, body: { version: "v2-handover-acknowledge.v1", token } })
+    .then(response => json(response, status)),
+  // In process, for the catcher count and a past clock. The catcher logs metadata only, under local V2.
+  async direct(f, body, clock) {
+    const auth = await authorizePracticeJob(runtime, f.sessionId, f.job);
+    const repository = new HandoverReleaseRepository(practiceMaterialPool(runtime, auth.digest), clock);
+    const captured = [], info = console.info, local = process.env.JOBGUARD_LOCAL_V2;
+    console.info = line => captured.push(JSON.parse(line));
+    process.env.JOBGUARD_LOCAL_V2 = "1";
+    try { return { result: await repository.release(auth.context, f.job, f.sessionId, body).catch(error => error), captured }; }
+    finally { console.info = info; if (local === undefined) delete process.env.JOBGUARD_LOCAL_V2; else process.env.JOBGUARD_LOCAL_V2 = local; }
+  },
+  async ready() {
+    const f = await g2.job();
+    await g3.complete(f);
+    const view = await json(await request(f.path, { cookies: f.owner.cookies }));
+    const line = view.sources.lines[0].id;
+    const v1 = (await f.post(g2.save({ sections: ["done", "snags", "contacts"], lineIds: [line], variationIds: [], photoIds: [],
+      snagIds: [f.snagId], certificates: [] }))).saved;
+    return { ...f, line, v1 };
+  },
+};
+const linkTables = ["app.snag_event", "app.variation_approval", "app.final_account_lock", "app.customer_invoice", "app.v2_snag_owner",
+  "app.v2_snag_agreed", "app.v2_handover_version", "app.v2_handover_release"];
+const linkSnapshot = async jobId => Object.fromEntries(await Promise.all(linkTables.map(async table =>
+  [table, (await admin.query(`SELECT count(*)::int AS n, md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) AS rows
+    FROM ${table} t WHERE job_id=$1`, [jobId])).rows[0]])));
+
+test("G3 done when: the customer opens v1 by link, sees the outstanding snag, acknowledges, and later receives a corrected v2", async () => {
+  const f = await g3.ready();
+  const first = await g3.direct(f, g3.release(1));
+  assert.equal(first.result.replayed, false);
+  assert.deepEqual(first.captured, [{ event: "v2.delivery.captured", kind: "v2_handover_release" }], "one catcher delivery, metadata only");
+  const { rows: [stored] } = await admin.query("SELECT recipient_email, token_hash FROM app.v2_handover_release WHERE id=$1", [first.result.release.releaseId]);
+  assert.equal(stored.recipient_email, "customer@jobguard-v2.invalid");
+  assert.equal(stored.token_hash, createHash("sha256").update(first.result.token).digest("hex"), "only the hash is stored");
+  // The customer, with no sign-in.
+  const page = await g3.open(first.result.token);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get("cache-control")?.includes("no-store") ?? false, true);
+  const html = await page.text();
+  assert.match(html, /Outstanding snags/u);
+  assert.match(html, /Refit the hall door stop/u);
+  assert.match(html, /Receipt only: acknowledging this pack does not agree the account or sign off any snag\./u);
+  assert.doesNotMatch(html, /Newer version available/u);
+  assert.doesNotMatch(html, /£|pence/u);
+  const ack = await g3.acknowledge(first.result.token);
+  assert.equal(ack.replayed, false);
+  // The builder checks the snag, saves version 2 without it and releases it.
+  await f.register({ version: "v2-snag-event-command.v1", commandId: randomUUID(), snagId: f.snagId, action: "mark_fixed", person: { kind: "crew", crewId: f.jordan.crewId } });
+  await f.register({ version: "v2-snag-event-command.v1", commandId: randomUUID(), snagId: f.snagId, action: "mark_checked", person: { kind: "crew", crewId: f.sam.crewId } });
+  const v2 = (await f.post(g2.save({ sections: ["done", "contacts"], lineIds: [f.line], variationIds: [], photoIds: [], snagIds: [], certificates: [] }, 1))).saved;
+  const second = await g3.direct(f, g3.release(v2.version));
+  assert.equal(second.captured.length, 1, "one more delivery");
+  const old = await (await g3.open(first.result.token)).text();
+  assert.match(old, /Newer version available/u);
+  assert.match(old, /Refit the hall door stop/u, "version 1 still shows unchanged");
+  const corrected = await (await g3.open(second.result.token)).text();
+  assert.doesNotMatch(corrected, /Refit the hall door stop|Newer version available/u);
+  const { releases, siteComplete } = await g3.releases(f);
+  assert.equal(siteComplete, true);
+  assert.deepEqual(releases.map(row => [row.version, row.acknowledgedAt !== null, row.superseded]), [[1, true, true], [2, false, false]]);
+  assert.equal(JSON.stringify(releases).includes(first.result.token), false, "the history never carries a token");
+  // A replay returns the release without the link, and delivers nothing.
+  const replay = await g3.direct(f, { ...g3.release(1), commandId: (await admin.query("SELECT command_id FROM app.v2_handover_release WHERE id=$1",
+    [first.result.release.releaseId])).rows[0].command_id });
+  assert.deepEqual([replay.result.replayed, replay.result.token, replay.captured.length], [true, null, 0]);
+  const events = (await admin.query(`SELECT event_type, actor_ref, payload FROM app.audit_event WHERE subject_ref=$1
+    AND event_type IN ('v2.handover.released', 'v2.handover.acknowledged') ORDER BY sequence`, [f.job])).rows;
+  assert.deepEqual(events.map(row => row.event_type), ["v2.handover.released", "v2.handover.acknowledged", "v2.handover.released"]);
+  assert.equal(events[1].actor_ref, `handover_link:${first.result.release.releaseId}`);
+  assert.doesNotMatch(JSON.stringify(events), /door stop|customer@|jobguard-v2\.invalid/u);
+  await verifyTenantChain(f.context.tenantId);
+});
+
+test("G3 release is refused until the builder presses Finished on site, with no delivery and no row", async () => {
+  const f = await g2.job();
+  const saved = (await f.post(g2.save({ sections: ["contacts"], lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: [] }))).saved;
+  assert.equal((await g3.releases(f)).siteComplete, false);
+  const refused = await g3.direct(f, g3.release(saved.version));
+  assert.equal(refused.result.code, "HANDOVER_SITE_NOT_COMPLETE");
+  assert.deepEqual(refused.captured, []);
+  assert.equal((await g3.post(f, g3.release(saved.version), 409)).code, "HANDOVER_SITE_NOT_COMPLETE");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_release WHERE job_id=$1", [f.job])).rows[0].n, 0);
+  // "Finished on site" alone is enough: no scope item is completed one by one, and the financial lock is never read.
+  const finished = await g3.complete(f);
+  assert.equal(finished.events.at(-1).kind, "finished_on_site");
+  assert.equal((await g3.releases(f)).siteComplete, true);
+  const { rows: [scope] } = await admin.query(`SELECT (SELECT count(*)::int FROM app.scope_identity WHERE job_id=$1) AS items,
+    (SELECT count(*)::int FROM app.scope_progress WHERE job_id=$1 AND stage='complete') AS completed`, [f.job]);
+  assert.ok(scope.items >= 3, "a job of several lines");
+  assert.equal(scope.completed, 0, "no per-item completion was needed");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.final_account_lock WHERE job_id=$1", [f.job])).rows[0].n, 0);
+  assert.ok((await g3.post(f, g3.release(saved.version))).token);
+  // Cancelling the finish (new site work) closes release again until the builder finishes once more.
+  await g3.workState(f, "cancel_finish", state => ({ markerId: state.events.filter(event => event.kind === "finished_on_site").at(-1).id }));
+  assert.equal((await g3.releases(f)).siteComplete, false);
+  assert.equal((await g3.post(f, g3.release(saved.version), 409)).code, "HANDOVER_SITE_NOT_COMPLETE");
+  await g3.complete(f);
+  assert.ok((await g3.post(f, g3.release(saved.version))).token);
+  // A resume, a close and a reopen keep the finish, as WorkState reads it. In the practice sandbox an unlocked reopen
+  // needs capacity admission it doesn't have (see the work-plan close test), and finishing again after a locked
+  // reopen is refused (0749), so the resume and reopen are planted the way the lock journey would record them.
+  await g3.workState(f, "close", () => ({ reason: "other", note: "Fictional close after the work was finished" }));
+  assert.equal((await g3.releases(f)).siteComplete, true, "closed after the finish");
+  await plantWorkEvent(f.job, "reopened", (await admin.query(`SELECT id FROM app.job_work_state_event WHERE job_id=$1 AND kind='closed'
+    ORDER BY sequence DESC LIMIT 1`, [f.job])).rows[0].id);
+  await plantWorkEvent(f.job, "resumed");
+  assert.equal((await g3.releases(f)).siteComplete, true, "reopened and resumed after the finish");
+  assert.ok((await g3.post(f, g3.release(saved.version))).token, "a corrected handover can still be released");
+});
+
+test("G3 a job whose final account was locked without pressing Finished on site can still release its handover", async () => {
+  // Close-out can lock the account with no finish, and a finish is refused after the lock (0749).
+  const { draftJob: job, cookies, csrfToken, sessionId } = await q74ReadyToLock();
+  const account = (await json(await request(`/api/jobs/${job}/close-out/account`, { cookies }))).account;
+  const f = { job, sessionId, owner: { cookies, csrfToken }, path: `/api/jobs/${job}/handover`,
+    post: (body, status = 200) => request(`/api/jobs/${job}/handover`, { cookies, csrf: csrfToken, body }).then(response => json(response, status)) };
+  const saved = (await f.post(g2.save({ sections: ["contacts"], lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: [] }))).saved;
+  assert.equal((await g3.releases(f)).siteComplete, false, "not finished and not locked");
+  assert.equal((await g3.post(f, g3.release(saved.version), 409)).code, "HANDOVER_SITE_NOT_COMPLETE");
+  await json(await request(`/api/jobs/${job}/close-out/account`, { cookies, csrf: csrfToken, body: q74LockCommand(account) }));
+  const state = await json(await request(`/api/jobs/${job}/work-state`, { cookies }));
+  assert.equal(state.events.some(event => event.kind === "finished_on_site"), false, "locked with no finish");
+  assert.equal((await g3.releases(f)).siteComplete, true);
+  assert.ok((await g3.post(f, g3.release(saved.version))).token);
+});
+
+test("G3 a finish cancelled after the final account was locked doesn't strand the handover: the locked job can still release", async () => {
+  // 0749 refuses a new finish once the account is locked, so the lock has to stand in for it.
+  const { draftJob: job, cookies, csrfToken, sessionId } = await q74ReadyToLock();
+  const f = { job, sessionId, owner: { cookies, csrfToken }, path: `/api/jobs/${job}/handover`,
+    post: (body, status = 200) => request(`/api/jobs/${job}/handover`, { cookies, csrf: csrfToken, body }).then(response => json(response, status)) };
+  await g3.complete(f);
+  const account = (await json(await request(`/api/jobs/${job}/close-out/account`, { cookies }))).account;
+  await json(await request(`/api/jobs/${job}/close-out/account`, { cookies, csrf: csrfToken, body: q74LockCommand(account) }));
+  await g3.workState(f, "cancel_finish", state => ({ markerId: state.events.filter(event => event.kind === "finished_on_site").at(-1).id }));
+  const state = await json(await request(`/api/jobs/${job}/work-state`, { cookies }));
+  assert.equal(state.events.filter(event => ["finished_on_site", "finished_cancelled"].includes(event.kind)).at(-1)?.kind,
+    "finished_cancelled", "the finish was cancelled after the lock");
+  const saved = (await f.post(g2.save({ sections: ["contacts"], lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: [] }))).saved;
+  assert.equal((await g3.releases(f)).siteComplete, true);
+  assert.ok((await g3.post(f, g3.release(saved.version))).token);
+});
+
+test("G3 a stale tab can't release v1 after v2 is released: the older version is refused, with no delivery and no row", async () => {
+  const f = await g3.ready();
+  const v2 = (await f.post(g2.save({ sections: ["done", "contacts"], lineIds: [f.line], variationIds: [], photoIds: [], snagIds: [],
+    certificates: [] }, f.v1.version))).saved;
+  assert.ok((await g3.post(f, g3.release(f.v1.version))).token);
+  assert.ok((await g3.post(f, g3.release(v2.version))).token);
+  const stale = await g3.direct(f, g3.release(f.v1.version));
+  assert.equal(stale.result.code, "HANDOVER_RELEASE_STALE");
+  assert.deepEqual(stale.captured, []);
+  assert.equal((await g3.post(f, g3.release(f.v1.version), 409)).code, "HANDOVER_RELEASE_STALE");
+  const versions = (await admin.query("SELECT version FROM app.v2_handover_release WHERE job_id=$1 ORDER BY released_at, id", [f.job]))
+    .rows.map(row => row.version);
+  assert.deepEqual(versions, [f.v1.version, v2.version]);
+  // Re-sending the latest version is still allowed.
+  assert.ok((await g3.post(f, g3.release(v2.version))).token);
+  const view = await g3.releases(f);
+  assert.deepEqual(view.releases.map(row => [row.version, row.superseded]), [[f.v1.version, true], [v2.version, true], [v2.version, false]]);
+});
+
+test("G3 link refusals: a made-up token, an expired link and an altered link with the second firm signed in are one refusal", async () => {
+  const f = await g3.ready();
+  const expired = await g3.direct(f, { ...g3.release(1), expiresInDays: 30 }, () => Date.now() - 31 * 86_400_000);
+  const live = await g3.direct(f, g3.release(1));
+  const second = await signIn("second-builder");
+  const altered = live.result.token.slice(0, -1) + (live.result.token.endsWith("A") ? "B" : "A");
+  const bodies = [];
+  for (const [token, cookies] of [["x".repeat(43), undefined], [expired.result.token, undefined], [altered, second.cookies]]) {
+    bodies.push(await g3.acknowledge(token, 404, cookies));
+    const page = await (await g3.open(token)).text();
+    assert.match(page, /This link can’t be opened|This link can&#x27;t be opened|This link can’t/u);
+    assert.doesNotMatch(page, /Refit the hall door stop|£|pence/u);
+  }
+  assert.deepEqual(bodies, Array(3).fill({ code: "HANDOVER_LINK_REFUSED" }));
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_acknowledgement WHERE job_id=$1", [f.job])).rows[0].n, 0);
+  // The token is the capability: a valid link opens whoever is signed in, even the second firm's builder.
+  assert.match(await (await request(`/handover/${live.result.token}`, { cookies: second.cookies })).text(), /Refit the hall door stop/u);
+  // The firm check is on the builder routes: the second firm's builder cannot list or release the first firm's versions.
+  await json(await request(`${f.path}/releases`, { cookies: second.cookies }), 404);
+  await json(await request(`${f.path}/releases`, { cookies: second.cookies, csrf: second.csrfToken, body: g3.release(1) }), 404);
+});
+
+test("G3 acknowledging twice is one row, and both tables refuse UPDATE and DELETE", async () => {
+  const f = await g3.ready();
+  const { result } = await g3.direct(f, g3.release(1));
+  const first = await g3.acknowledge(result.token), again = await g3.acknowledge(result.token);
+  assert.deepEqual([again.replayed, again.acknowledgedAt], [true, first.acknowledgedAt]);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_acknowledgement WHERE job_id=$1", [f.job])).rows[0].n, 1);
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM app.audit_event WHERE subject_ref=$1 AND event_type='v2.handover.acknowledged'`, [f.job])).rows[0].n, 1);
+  for (const sql of ["UPDATE app.v2_handover_release SET firm_name=firm_name WHERE job_id=$1", "DELETE FROM app.v2_handover_release WHERE job_id=$1",
+    "UPDATE app.v2_handover_acknowledgement SET acknowledged_at=acknowledged_at WHERE job_id=$1", "DELETE FROM app.v2_handover_acknowledgement WHERE job_id=$1",
+    "INSERT INTO app.v2_handover_acknowledgement (tenant_id, job_id, release_id) SELECT tenant_id, job_id, id FROM app.v2_handover_release WHERE job_id=$1"])
+    await assert.rejects(withTenant(runtime, f.context, db => db.$client.query(sql, [f.job])), { code: "42501" });
+  for (const sql of ["UPDATE app.v2_handover_release SET firm_name=firm_name WHERE job_id=$1", "DELETE FROM app.v2_handover_acknowledgement WHERE job_id=$1"])
+    await assert.rejects(admin.query(sql, [f.job]));
+  const { rows } = await admin.query(`SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
+    WHERE oid IN ('app.v2_handover_release'::regclass, 'app.v2_handover_acknowledgement'::regclass) ORDER BY relname`);
+  assert.deepEqual(rows.map(row => [row.relrowsecurity, row.relforcerowsecurity]), [[true, true], [true, true]]);
+});
+
+test("G3 acknowledgement changes nothing else: snag, variation, lock, invoice and handover rows are identical", async () => {
+  const f = await g3.ready();
+  const { result } = await g3.direct(f, g3.release(1));
+  const before = await linkSnapshot(f.job);
+  await g3.acknowledge(result.token);
+  assert.deepEqual(await linkSnapshot(f.job), before);
+  const { rows: [{ triggers }] } = await admin.query(`SELECT coalesce(string_agg(tgname, ',' ORDER BY tgname), '') AS triggers FROM pg_trigger
+    WHERE tgrelid='app.v2_handover_acknowledgement'::regclass AND NOT tgisinternal`);
+  assert.equal(triggers, "v2_handover_acknowledgement_immutable", "no watchdog or other trigger on the receipt table");
+  const reloaded = await (await g3.open(result.token)).text();
+  assert.match(reloaded, /Receipt acknowledged/u);
+  assert.match(reloaded, /Refit the hall door stop/u, "the snag is still outstanding: receipt signs nothing off");
+});
+
+test("G3 a superseded link stays read-only: v1 released, v2 released, then v1 cannot be acknowledged", async () => {
+  const f = await g3.ready();
+  const first = await g3.direct(f, g3.release(1));
+  await f.register({ version: "v2-snag-event-command.v1", commandId: randomUUID(), snagId: f.snagId, action: "mark_fixed", person: { kind: "crew", crewId: f.jordan.crewId } });
+  await f.register({ version: "v2-snag-event-command.v1", commandId: randomUUID(), snagId: f.snagId, action: "mark_checked", person: { kind: "crew", crewId: f.sam.crewId } });
+  const v2 = (await f.post(g2.save({ sections: ["done", "contacts"], lineIds: [f.line], variationIds: [], photoIds: [], snagIds: [], certificates: [] }, 1))).saved;
+  const second = await g3.direct(f, g3.release(v2.version));
+  const old = await (await g3.open(first.result.token)).text();
+  assert.match(old, /This version can no longer be acknowledged/u);
+  assert.doesNotMatch(old, />Acknowledge receipt</u, "no receipt button on a superseded link");
+  assert.equal((await g3.acknowledge(first.result.token, 404)).code, "HANDOVER_LINK_REFUSED");
+  assert.equal((await admin.query("SELECT 1 FROM app.v2_handover_acknowledgement WHERE release_id=$1", [first.result.release.releaseId])).rowCount, 0);
+  assert.equal((await g3.acknowledge(second.result.token)).replayed, false, "the newest link still records receipt");
+});
+
+test("G3 firm A/B read check, and migration 2296 reruns without changing policies, triggers or rows", async () => {
+  const f = await g3.ready();
+  const { result } = await g3.direct(f, g3.release(1));
+  await g3.acknowledge(result.token);
+  const second = await signIn("second-builder");
+  const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const scope of [second.realContext, secondContext]) await withTenant(runtime, scope, async db => {
+    for (const table of ["app.v2_handover_release", "app.v2_handover_acknowledgement"])
+      assert.equal((await db.$client.query(`SELECT 1 FROM ${table} WHERE job_id=$1`, [f.job])).rowCount, 0, `${table} hidden`);
+  });
+  const catalog = async () => (await admin.query(`SELECT
+    (SELECT string_agg(polrelid::regclass::text || ':' || polname, ',' ORDER BY polrelid::regclass::text, polname) FROM pg_policy
+      WHERE polname LIKE 'v2_handover_%') AS policies,
+    (SELECT string_agg(tgname, ',' ORDER BY tgname) FROM pg_trigger WHERE tgrelid IN ('app.v2_handover_release'::regclass,
+      'app.v2_handover_acknowledgement'::regclass) AND NOT tgisinternal) AS triggers,
+    (SELECT string_agg(relacl::text, ',' ORDER BY relname) FROM pg_class WHERE oid IN ('app.v2_handover_release'::regclass,
+      'app.v2_handover_acknowledgement'::regclass)) AS acl,
+    (SELECT count(*)::int FROM app.v2_handover_release) + (SELECT count(*)::int FROM app.v2_handover_acknowledgement) AS rows`)).rows[0];
+  const before = await catalog();
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2296_v2_handover_release.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await catalog(), before);
+});
+
+
+
 // V2-K10: read-only profit, leak pair and access boundaries. Reuse suite sign-in.
 async function k10PricedJob() {
   const { draftJob, lines, save } = await draftForPlan();
@@ -13019,10 +13685,17 @@ async function q74bChecked(plan = []) {
   const ready = await q74ReadyToLock(plan);
   const { app, draftJob, account } = ready;
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
-  await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  // Once on CI (#1366 at d3fc117f) a request made the instant after the lock was refused FINAL_CHECK_SOURCE_CHANGED.
+  // Locking already queues this lock's Final Check (final_check_request_after_lock), and the scheduled worker may
+  // freeze and finish it at any moment, so the explicit request may find it running (FINAL_CHECK_PENDING) or done
+  // (FINAL_CHECK_SOURCE_CHANGED: nothing to re-run). Both mean this lock's check is under way, as DEMO-J3 handles it;
+  // anything else still fails. The check is then waited for against this lock's id, never just any status.
+  try { await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" }); }
+  catch (error) { if (!["FINAL_CHECK_PENDING", "FINAL_CHECK_SOURCE_CHANGED"].includes(error?.code)) throw error; }
   let view;
   for (let tries = 0; tries < 90; tries += 1) {
     view = await app.closeOut.read(draftJob);
+    assert.equal(view.lock?.id, locked.id, "the check read is this lock's");
     if (view.checkStatus === "completed" || view.checkStatus === "failed") break;
     await new Promise(resolve => setTimeout(resolve, 2000));
   }
@@ -13247,6 +13920,264 @@ test("Q74 terms event: the Final Check terms event is read by the firm that acce
       has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime FROM pg_proc p
     WHERE p.oid = 'app.v2_audit_event_record_firm(uuid, uuid)'::regprocedure`);
   assert.deepEqual(fn, { prosecdef: true, owner: "jobguard_migration", runtime: false });
+});
+
+// Q154: a V2 owner answers a revealed Final Check item ("not done", "already included" and so on) or confirms it as
+// extra work through close-out, never through main's routes. Each answer is main's own record_final_check_disposition
+// or catch behind V2's owner and firm check.
+// Fixture: main's worker decides from the evidence whether a checked signal is revealed. This one takes the signal
+// that the completed check classified and records the worker's verdict as a reveal (administrator, local database
+// only), so the answer path is what is tested, not the detector. The fixture's check classifies one signal; for a
+// second item it copies that signal, its classification and its reveal proof under a new signal id, in the same run.
+async function q154Revealed(items = 1) {
+  const checked = await q74bChecked();
+  assert.equal(checked.view.checkStatus, "completed");
+  const proofRows = async () => (await admin.query(`SELECT run_id, signal_id, lock_id, signal_revision FROM app.final_check_reveal_proof
+    WHERE job_id = $1 ORDER BY first_available_at, signal_id`, [checked.draftJob])).rows;
+  let proofs = await proofRows();
+  assert.equal(proofs.length, 1, "the completed check classified one signal on this job");
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    const [first] = proofs;
+    for (let copy = 1; copy < items; copy += 1) {
+      const signal = randomUUID(), classification = randomUUID();
+      await client.query(`INSERT INTO app.shadow_commercial_signal SELECT (jsonb_populate_record(NULL::app.shadow_commercial_signal,
+        to_jsonb(s) || jsonb_build_object('id', $3::uuid))).* FROM app.shadow_commercial_signal s WHERE s.job_id = $1 AND s.id = $2`,
+      [checked.draftJob, first.signal_id, signal]);
+      await client.query(`INSERT INTO app.shadow_signal_classification SELECT (jsonb_populate_record(NULL::app.shadow_signal_classification,
+        to_jsonb(c) || jsonb_build_object('id', $5::uuid, 'signal_id', $3::uuid))).* FROM app.shadow_signal_classification c
+        WHERE c.job_id = $1 AND c.run_id = $4 AND c.signal_id = $2`, [checked.draftJob, first.signal_id, signal, first.run_id, classification]);
+      await client.query(`INSERT INTO app.final_check_reveal_proof SELECT (jsonb_populate_record(NULL::app.final_check_reveal_proof,
+        to_jsonb(r) || jsonb_build_object('signal_id', $3::uuid, 'classification_id', $5::uuid))).* FROM app.final_check_reveal_proof r
+        WHERE r.job_id = $1 AND r.run_id = $4 AND r.signal_id = $2`, [checked.draftJob, first.signal_id, signal, first.run_id, classification]);
+    }
+    proofs = (await client.query(`SELECT run_id, signal_id, lock_id, signal_revision FROM app.final_check_reveal_proof
+      WHERE job_id = $1 ORDER BY first_available_at, signal_id = $2 DESC, signal_id`, [checked.draftJob, first.signal_id])).rows;
+    assert.equal(proofs.length, items);
+    // Each copy is whole: its proof names its own classification, for its own signal, in the same run.
+    const { rows: [broken] } = await client.query(`SELECT count(*)::int AS n FROM app.final_check_reveal_proof r
+      LEFT JOIN app.shadow_signal_classification c ON c.tenant_id = r.tenant_id AND c.job_id = r.job_id AND c.id = r.classification_id
+      WHERE r.job_id = $1 AND (c.id IS NULL OR c.signal_id <> r.signal_id OR c.run_id <> r.run_id)`, [checked.draftJob]);
+    assert.equal(broken.n, 0);
+    for (const proof of proofs) {
+      await client.query("UPDATE app.shadow_signal_classification SET outcome = 'reveal' WHERE job_id = $1 AND run_id = $2 AND signal_id = $3",
+        [checked.draftJob, proof.run_id, proof.signal_id]);
+      await client.query("UPDATE app.shadow_commercial_signal SET state = 'revealed', outcome = NULL WHERE job_id = $1 AND id = $2",
+        [checked.draftJob, proof.signal_id]);
+    }
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  const [proof] = proofs;
+  const answer = (overrides = {}, item = proof) => ({ version: "final-check.disposition.v1", commandId: randomUUID(), lockId: item.lock_id,
+    runId: item.run_id, signalId: item.signal_id, expectedSignalRevision: item.signal_revision, answer: "not_completed",
+    referenceId: null, ...overrides });
+  const extra = (item = proof) => ({ version: "final-check.catch.v1", commandId: randomUUID(), lockId: item.lock_id, runId: item.run_id,
+    signalId: item.signal_id, expectedSignalRevision: item.signal_revision });
+  const answers = async (item = proof) => (await admin.query(`SELECT d.disposition, s.state, s.revision FROM app.shadow_signal_disposition d
+    JOIN app.shadow_commercial_signal s ON s.tenant_id = d.tenant_id AND s.job_id = d.job_id AND s.id = d.signal_id
+    WHERE d.job_id = $1 AND d.signal_id = $2`, [checked.draftJob, item.signal_id])).rows;
+  return { ...checked, proof, proofs, answer, extra, answers };
+}
+
+test("Q154 done when: a V2 owner answers a revealed Final Check item through close-out, on that job only, and a replay changes nothing", async () => {
+  const { app, draftJob, proof, answer, answers } = await q154Revealed();
+  const shown = await app.closeOut.finalCheck(draftJob);
+  assert.deepEqual(shown.items.map(item => item.signalId), [proof.signal_id], "the owner sees the revealed item");
+  const body = answer();
+  const first = await app.closeOut.command(draftJob, body);
+  assert.deepEqual((await answers()).map(row => row.disposition), ["not_completed"]);
+  assert.deepEqual(await app.closeOut.command(draftJob, body), first, "the same command replays its saved result");
+  assert.equal((await answers()).length, 1, "a replay writes nothing");
+  await assert.rejects(app.closeOut.command(draftJob, { ...body, answer: "not_chargeable" }), { code: "IDEMPOTENCY_CONFLICT" });
+  // A new answer to the item that was just answered names a revision that has moved on: refused, nothing written.
+  const builder = await signIn("builder");
+  const again = await request(`/api/jobs/${draftJob}/close-out/account`, { cookies: builder.cookies, csrf: builder.csrfToken,
+    body: answer({ answer: "not_chargeable" }) });
+  assert.equal(again.status, 409, "a stale signal revision is a conflict");
+  assert.deepEqual((await answers()).map(row => row.disposition), ["not_completed"]);
+  const after = await app.closeOut.finalCheck(draftJob);
+  assert.equal(after.items.find(item => item.signalId === proof.signal_id)?.disposition, "not_completed");
+});
+
+test("Q154 firm B, crew and a stale revision are refused on the close-out route, and nothing is written", async () => {
+  const { app, draftJob, sessionId, cookies, csrfToken, proof, answer, extra, answers } = await q154Revealed();
+  const path = `/api/jobs/${draftJob}/close-out/account`;
+  const before = { effects: await effectCounts(), answers: await answers() };
+  assert.deepEqual(before.answers, []);
+  const outsider = await signIn("second-builder");
+  for (const body of [answer(), extra()]) {
+    assert.equal((await request(path, { cookies: outsider.cookies, csrf: outsider.csrfToken, body })).status, 404, body.version);
+    await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).closeOut.command(draftJob, body),
+      { code: "NOT_FOUND" }, body.version);
+  }
+  assert.equal((await request(path, { cookies: outsider.cookies })).status, 404, "firm B can't read the job's close-out");
+  await assert.rejects(app.closeOut.command(draftJob, answer({ expectedSignalRevision: proof.signal_revision + 1 })), { code: "STALE_REVISION" });
+  // An item this job's check never revealed (a made-up run) is refused by main's routine: exactly 403 FINAL_CHECK_FORBIDDEN.
+  for (const body of [answer({ runId: randomUUID() }), { ...extra(), runId: randomUUID() }]) {
+    await assert.rejects(app.closeOut.command(draftJob, body), { code: "FINAL_CHECK_FORBIDDEN" }, body.version);
+    const refused = await request(path, { cookies, csrf: csrfToken, body: { ...body, commandId: randomUUID() } });
+    assert.deepEqual(await json(refused, 403), { code: "FINAL_CHECK_FORBIDDEN" }, `${body.version}: the route refuses`);
+  }
+  // A linked member who isn't the owner (crew, finance) can't answer for the firm: a practice session authenticates
+  // only its owner, so theirs is refused before the item is read (exactly 401 UNAUTHENTICATED).
+  const credential = createHash("sha256").update(sessionId).digest("hex");
+  const { rows: [held] } = await admin.query(`SELECT identity_tenant_id AS tenant, membership_id AS member
+    FROM control_plane.identity_practice_credential WHERE token_digest = $1`, [credential]);
+  await admin.query("UPDATE app.membership SET role = 'finance' WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member]);
+  try {
+    for (const body of [answer(), extra()]) {
+      await assert.rejects(app.closeOut.command(draftJob, body), { code: "UNAUTHENTICATED" }, body.version);
+      const refused = await request(path, { cookies, csrf: csrfToken, body: { ...body, commandId: randomUUID() } });
+      assert.deepEqual(await json(refused, 401), { code: "UNAUTHENTICATED" }, `${body.version}: the route refuses`);
+    }
+  } finally {
+    await admin.query("UPDATE app.membership SET role = 'owner' WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member]);
+  }
+  assert.deepEqual({ effects: await effectCounts(), answers: await answers() }, before, "nothing written");
+});
+
+// Q154 FINAL-CHECK-KEY (migration 2270): main's answer receipt was keyed by the job alone, and receipts are unique
+// on (tenant, command type, key), so a second revealed item on the same job could never be answered. 2270 keys it by
+// job and item, inside the V2 database only.
+const q154KeyRoutine = "app.record_final_check_disposition";
+const q154Key = {
+  main: " VALUES(t,cid,'RecordFinalCheckDisposition',j::text,request_digest,'succeeded',result,actor.member_id,clock_timestamp());\n",
+  v2: " VALUES(t,cid,'RecordFinalCheckDisposition',j::text||':'||proof.signal_id::text,request_digest,'succeeded',result,actor.member_id,clock_timestamp());\n",
+};
+
+test("Q154 FINAL-CHECK-KEY parity: the live routine is main's body with only the receipt key changed, and main's owner, security and grants", async () => {
+  const main = mainDefinition(q154KeyRoutine);
+  assert.equal(main.body.split(q154Key.main).length, 2, "main's receipt line appears exactly once");
+  const expected = main.body.replace(q154Key.main, q154Key.v2);
+  assert.equal(v2Definition(q154KeyRoutine, "2270_v2_final_check_disposition_key.sql").body, expected, "2270 carries main's body with one change");
+  const authority = ["jobguard_migration", true, ["search_path=pg_catalog, app"],
+    "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"];
+  // 2291 (Q154B) runs after 2270 and adds one open-job check after the replay; the receipt key is 2270's either way.
+  const afterQ154b = expected.replace(q154bReplay[q154KeyRoutine], q154bReplay[q154KeyRoutine] + q154bOpen);
+  const live = await q99Catalog(q154KeyRoutine);
+  assert.equal(live.prosrc, afterQ154b);
+  assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], authority);
+  // Safe to run twice: 2270 alone gives its own body, and 2291 after it gives the live one back, as the bootstrap runs them.
+  const sql = readFileSync(new URL("../../packages/db/migrations/2270_v2_final_check_disposition_key.sql", import.meta.url), "utf8");
+  await admin.query(sql);
+  await admin.query(sql);
+  const again = await q99Catalog(q154KeyRoutine);
+  assert.deepEqual([again.prosrc, again.owner, again.prosecdef, again.proconfig, again.acl], [expected, ...authority]);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2291_v2_final_check_closed_job.sql", import.meta.url), "utf8"));
+  assert.equal((await q99Catalog(q154KeyRoutine)).prosrc, afterQ154b);
+});
+
+test("Q154 FINAL-CHECK-KEY: two revealed items on one job are both answered through close-out, and both replay", async () => {
+  const { app, draftJob, proofs, answer, answers } = await q154Revealed(2);
+  assert.notEqual(proofs[0].signal_id, proofs[1].signal_id);
+  const bodies = [answer({ answer: "not_completed" }, proofs[0]), answer({ answer: "not_chargeable" }, proofs[1])];
+  const results = [];
+  for (const body of bodies) results.push(await app.closeOut.command(draftJob, body));
+  assert.deepEqual(results.map(result => result.signalId), proofs.map(item => item.signal_id));
+  assert.deepEqual((await answers(proofs[0])).map(row => row.disposition), ["not_completed"]);
+  assert.deepEqual((await answers(proofs[1])).map(row => row.disposition), ["not_chargeable"]);
+  for (const [index, body] of bodies.entries()) {
+    assert.deepEqual(await app.closeOut.command(draftJob, body), results[index], `answer ${index + 1} replays its saved result`);
+  }
+  const { rows: receipts } = await admin.query(`SELECT semantic_key FROM app.command_receipt
+    WHERE tenant_id = $1 AND command_type = 'RecordFinalCheckDisposition' AND command_id = ANY($2::uuid[]) ORDER BY semantic_key`,
+  [DEMO_TENANT_ID, bodies.map(body => body.commandId)]);
+  assert.deepEqual(receipts.map(row => row.semantic_key), proofs.map(item => `${draftJob}:${item.signal_id}`).sort(),
+    "one receipt per item, keyed by job and item");
+  assert.equal((await answers(proofs[0])).length + (await answers(proofs[1])).length, 2, "the replays wrote nothing");
+});
+
+test("Q154 an owner confirms a revealed item as extra work through close-out: one unpriced JobGuard catch, linked to the item, no invoice or fee, and a replay changes nothing", async () => {
+  const { app, draftJob, proof, extra, answers } = await q154Revealed();
+  const money = async () => (await admin.query(`SELECT
+    (SELECT count(*)::int FROM app.customer_invoice WHERE job_id = $1) AS invoices,
+    (SELECT count(*)::int FROM app.variation WHERE job_id = $1) AS variations`, [draftJob])).rows[0];
+  const before = { effects: await effectCounts(), money: await money() };
+  const body = extra();
+  const first = await app.closeOut.command(draftJob, body);
+  assert.equal(first.disposition, "confirmed_extra");
+  assert.equal(first.variationId, body.commandId);
+  assert.deepEqual(await app.closeOut.command(draftJob, body), first, "the same command replays its saved result");
+  const { rows: catches } = await admin.query(`SELECT v.id, v.origin, o.kind, o.source_signal_id,
+      (SELECT count(*)::int FROM app.variation_revision r WHERE r.tenant_id = v.tenant_id AND r.variation_id = v.id) AS prices
+    FROM app.variation v JOIN app.extra_origin o ON o.tenant_id = v.tenant_id AND o.job_id = v.job_id AND o.variation_id = v.id
+    WHERE v.job_id = $1 AND v.origin = 'jobguard_catch'`, [draftJob]);
+  assert.deepEqual(catches, [{ id: body.commandId, origin: "jobguard_catch", kind: "jobguard_catch", source_signal_id: proof.signal_id,
+    prices: 0 }], "exactly one unpriced catch, linked to the revealed item");
+  assert.deepEqual((await answers()).map(row => [row.disposition, row.state]), [["confirmed_extra", "confirmed_extra"]]);
+  assert.deepEqual(await money(), { ...before.money, variations: before.money.variations + 1 }, "no invoice");
+  assert.deepEqual(await effectCounts(), before.effects, "no fee, obligation or queued work");
+});
+
+// Q154B CLOSED-JOB-ANSWER (migration 2291): once the job is closed, Final Check takes no new answer or catch, as
+// job-work-state-v1 says for any new use of a completed check. Both routines refuse after their stored-replay return,
+// so a true replay of an earlier answer still returns its saved result.
+const q154bOpen = " PERFORM app.ch4_require_open(t,j);\n";
+const q154bReplay = {
+  "app.record_final_check_disposition": " IF FOUND THEN IF prior.command_type<>'RecordFinalCheckDisposition' OR prior.request_hash<>request_digest OR prior.actor_membership_id<>actor.member_id THEN RAISE EXCEPTION 'IDEMPOTENCY_CONFLICT' USING ERRCODE='23505'; END IF;RETURN prior.result; END IF;\n",
+  "app.confirm_final_check_catch": " IF FOUND THEN IF prior.command_type<>'ConfirmJobGuardCatch' OR prior.request_hash<>request_digest OR prior.actor_membership_id<>actor.member_id OR prior.status<>'succeeded' THEN RAISE EXCEPTION 'IDEMPOTENCY_CONFLICT' USING ERRCODE='23505'; END IF;RETURN prior.result; END IF;\n",
+};
+
+test("Q154B CLOSED-JOB-ANSWER parity: both live routines are their earlier bodies with one open-job check after the replay, and main's owner, security and grants", async () => {
+  const earlier = {
+    "app.record_final_check_disposition": v2Definition("app.record_final_check_disposition", "2270_v2_final_check_disposition_key.sql").body,
+    "app.confirm_final_check_catch": mainDefinition("app.confirm_final_check_catch").body,
+  };
+  const sql = readFileSync(new URL("../../packages/db/migrations/2291_v2_final_check_closed_job.sql", import.meta.url), "utf8");
+  const check = async () => {
+    for (const [name, body] of Object.entries(earlier)) {
+      assert.equal(body.split(q154bReplay[name]).length, 2, `${name}: the replay return appears exactly once`);
+      const expected = body.replace(q154bReplay[name], q154bReplay[name] + q154bOpen);
+      assert.equal(v2Definition(name, "2291_v2_final_check_closed_job.sql").body, expected, `${name}: 2291 carries the earlier body with one line added`);
+      const live = await q99Catalog(name);
+      assert.equal(live.prosrc, expected, name);
+      assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], ["jobguard_migration", true, ["search_path=pg_catalog, app"],
+        "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"], name);
+    }
+  };
+  await check();
+  // Safe to run twice, and it leaves both routines as they were.
+  await admin.query(sql);
+  await admin.query(sql);
+  await check();
+});
+
+test("Q154B a closed job takes no new Final Check answer or catch on the close-out route, a true replay still returns its saved result, and nothing is written", async () => {
+  const { app, draftJob, cookies, csrfToken, proofs, answer, extra, answers } = await q154Revealed(3);
+  const path = `/api/jobs/${draftJob}/close-out/account`;
+  const post = body => request(path, { cookies, csrf: csrfToken, body });
+  const shown = async () => (await app.closeOut.finalCheck(draftJob)).items.map(item => item.signalId).sort();
+  assert.deepEqual(await shown(), proofs.map(item => item.signal_id).sort(), "the owner sees all three items");
+  // While the job is open, an answer and a catch go through the authenticated route, and each replays there.
+  const answered = answer({ answer: "not_completed" }, proofs[0]), caught = extra(proofs[2]);
+  const savedAnswer = await json(await post(answered)), savedCatch = await json(await post(caught));
+  assert.deepEqual([savedAnswer.signalId, savedAnswer.disposition], [proofs[0].signal_id, "not_completed"]);
+  assert.deepEqual([savedCatch.signalId, savedCatch.disposition, savedCatch.variationId], [proofs[2].signal_id, "confirmed_extra", caught.commandId]);
+  assert.deepEqual(await json(await post(answered)), savedAnswer, "the answer replays over the route");
+  assert.deepEqual(await json(await post(caught)), savedCatch, "the catch replays over the route");
+  // The owner closes the job.
+  const state = await app.workState.get(draftJob);
+  const closed = await app.workState.command(draftJob, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "close", reason: "cancelled_by_customer",
+    note: "Fictional customer cancelled the work" });
+  assert.equal(closed.events.at(-1).kind, "closed");
+  const written = async () => ({ effects: await effectCounts(), answers: await Promise.all(proofs.map(item => answers(item))),
+    variations: (await admin.query("SELECT count(*)::int AS n FROM app.variation WHERE job_id = $1", [draftJob])).rows[0].n,
+    receipts: (await admin.query("SELECT count(*)::int AS n FROM app.command_receipt WHERE tenant_id = $1", [DEMO_TENANT_ID])).rows[0].n });
+  const before = await written();
+  // A true replay of an earlier answer and catch still returns the saved result.
+  assert.deepEqual(await json(await post(answered)), savedAnswer, "the earlier answer still replays");
+  assert.deepEqual(await json(await post(caught)), savedCatch, "the earlier catch still replays");
+  // A new answer or catch on the closed job is refused on the route and the command.
+  for (const body of [answer({ answer: "not_chargeable" }, proofs[1]), extra(proofs[1])]) {
+    assert.deepEqual(await json(await post(body), 400), { code: "JOB_WORK_CLOSED" }, `${body.version}: the route refuses`);
+    await assert.rejects(app.closeOut.command(draftJob, { ...body, commandId: randomUUID() }), { code: "JOB_WORK_CLOSED" }, body.version);
+  }
+  assert.deepEqual(await written(), before, "nothing written");
+  assert.deepEqual(await answers(proofs[1]), [], "the second item is still unanswered");
+  assert.deepEqual(await shown(), proofs.map(item => item.signal_id).sort(), "the owner still sees all three items");
 });
 
 // V2-DF-11 (Q142, no migration): the accounts CSV export. Each firm's builder downloads only their own firm's issued
@@ -13508,6 +14439,218 @@ test("Q104A quote to paid: typed quote, customer accepts by link, plan, live and
   }
 });
 
+// V2-DF-3 (Q128, migration 2277): crew working days and days off, the crew import, and the plan's away warning.
+const daysTable = "app.v2_crew_availability";
+const daysCommand = (crewId, changes = {}) => ({ version: "crew-availability.v1", commandId: randomUUID(), crewId,
+  expectedRevision: 0, workingDays: [1, 2, 3, 4, 5], daysOff: ["2027-03-03"], ...changes });
+// The crew record is the subject of both its contact and its days events.
+const contactEvents = async crewId => (await crewEvents(crewId)).filter(event => event.event_type === "v2.crew_contact.recorded");
+const daysEvents = async crewId => (await admin.query(`SELECT tenant_id, actor_ref, event_type, payload FROM app.audit_event
+  WHERE subject_type = 'crew_contact' AND subject_ref = $1 AND event_type = 'v2.crew_availability.recorded' ORDER BY sequence`,
+[crewId])).rows;
+
+test("DF-3: crew working days are forced to their own firm, in the shared practice tenant and the second firm's real tenant", async () => {
+  const owner = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const mine = await crewApp(owner.sessionId).record(crewCommand());
+  const days = await crewApp(owner.sessionId).recordAvailability(daysCommand(mine.crewId));
+  assert.deepEqual([days.revision, days.workingDays, days.daysOff], [1, [1, 2, 3, 4, 5], ["2027-03-03"]]);
+  const { rows: [acl] } = await admin.query(`SELECT
+    relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+    has_table_privilege('jobguard_runtime',c.oid,'SELECT') AS can_read,
+    has_table_privilege('jobguard_runtime',c.oid,'INSERT') AS can_insert,
+    has_table_privilege('jobguard_runtime',c.oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate,
+    has_table_privilege('jobguard_identity',c.oid,'SELECT,INSERT,UPDATE,DELETE') AS identity_access,
+    has_table_privilege('jobguard_worker',c.oid,'SELECT,INSERT,UPDATE,DELETE') AS worker_access,
+    has_table_privilege('jobguard_infrastructure',c.oid,'SELECT,INSERT,UPDATE,DELETE') AS infra_access,
+    EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'v2_practice_firm' AND NOT p.polpermissive) AS firm_lock
+    FROM pg_class c WHERE c.oid=$1::regclass`, [daysTable]);
+  assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false,
+    identity_access: false, worker_access: false, infra_access: false, firm_lock: true });
+
+  const { context: shared } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  assert.equal(shared.tenantId, DEMO_TENANT_ID, "both firms' practice sessions share one backing tenant");
+  const { rows: [row] } = await admin.query(`SELECT tenant_id, firm_key FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId]);
+  assert.ok(!(await crewApp(outsider.sessionId).listAvailability({ version: "crew-availability-query.v1" }))
+    .some(entry => entry.crewId === mine.crewId));
+  for (const scope of [shared, outsider.realContext]) {
+    const query = (sql, params) => withTenant(runtime, scope, db => db.$client.query(sql, params));
+    assert.equal((await query(`SELECT * FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId])).rowCount, 0);
+    assert.equal((await query(`SELECT * FROM ${daysTable}`)).rows.filter(r => r.firm_key === row.firm_key).length, 0);
+    await assert.rejects(query(`INSERT INTO ${daysTable} (tenant_id, firm_key, crew_id, revision, previous_revision, command_id,
+      working_days, days_off, actor_membership_id) VALUES ($1, $2, $3, 2, 1, $4, '{1}', '{}', $5)`,
+    [row.tenant_id, row.firm_key, mine.crewId, randomUUID(), days.actorMembershipId]), { code: "42501", message: /row-level security/u });
+    await assert.rejects(query(`UPDATE ${daysTable} SET days_off = '{}' WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
+    await assert.rejects(query(`DELETE FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
+  }
+  // In its own firm's name, the second firm still can't give the first firm's crew record days: the foreign key needs
+  // a crew record in the same firm (here one with no days yet, so only that key can refuse it). Through the application
+  // it reads as not found, never revealed.
+  const bare = await crewApp(owner.sessionId).record(crewCommand({ phone: "07700900321" }));
+  await assert.rejects(withTenant(runtime, shared, async db => {
+    const { rows: [{ key }] } = await db.$client.query("SELECT app.current_firm_profile_key() AS key");
+    return db.$client.query(`INSERT INTO ${daysTable} (tenant_id, firm_key, crew_id, revision, command_id, working_days,
+      days_off, actor_membership_id) VALUES ($1, $2, $3, 1, $4, '{1}', '{}', $5)`,
+    [DEMO_TENANT_ID, key, bare.crewId, randomUUID(), days.actorMembershipId]);
+  }), { code: "23503" });
+  await assert.rejects(crewApp(outsider.sessionId).recordAvailability(daysCommand(bare.crewId)),
+    { code: "CREW_AVAILABILITY_CREW_NOT_FOUND" });
+  for (const expectedRevision of [0, 1]) {
+    await assert.rejects(crewApp(outsider.sessionId).recordAvailability(daysCommand(mine.crewId, { expectedRevision })),
+      { code: "CREW_AVAILABILITY_CREW_NOT_FOUND" });
+  }
+  const { rows } = await admin.query(`SELECT revision FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId]);
+  assert.deepEqual(rows, [{ revision: 1 }]);
+  // The owner's own firm sees its row; the runtime still cannot change it.
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const own = (sql, params) => withTenant(runtime, context, db => db.$client.query(sql, params));
+  assert.equal((await own(`SELECT * FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId])).rowCount, 1);
+  await assert.rejects(own(`UPDATE ${daysTable} SET days_off = '{}' WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
+  // The database refuses a weekday outside 1 to 7 even when the application check is bypassed.
+  await assert.rejects(own(`INSERT INTO ${daysTable} (tenant_id, firm_key, crew_id, revision, previous_revision, command_id,
+    working_days, days_off, actor_membership_id) VALUES ($1, $2, $3, 2, 1, $4, '{0,8}', '{}', $5)`,
+  [DEMO_TENANT_ID, row.firm_key, mine.crewId, randomUUID(), days.actorMembershipId]), { code: "23514" });
+});
+
+test("audit-chain: packages/db/src/v2-crew-availability-repository.ts#CrewAvailabilityRepository.record", async () => {
+  const owner = await signIn("builder");
+  const crew = crewApp(owner.sessionId);
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const contact = await crew.record(crewCommand());
+  const command = daysCommand(contact.crewId, { workingDays: [5, 1, 3], daysOff: ["2027-04-02", "2027-03-03"] });
+  const saved = await crew.recordAvailability(command);
+  assert.deepEqual([saved.workingDays, saved.daysOff], [[1, 3, 5], ["2027-03-03", "2027-04-02"]], "stored sorted");
+  const [event, ...extra] = await daysEvents(contact.crewId);
+  assert.equal(extra.length, 0, "audit-chain: event");
+  assert.equal(event.tenant_id, DEMO_TENANT_ID);
+  assert.equal(event.actor_ref, `membership:${saved.actorMembershipId}`);
+  assert.deepEqual(event.payload.references, { ...event.payload.references, commandId: command.commandId,
+    crewId: contact.crewId, expectedRevision: "0", revision: "1" });
+  assert.match(event.payload.hashes.availability, /^[a-f0-9]{64}$/u);
+  assert.doesNotMatch(JSON.stringify(event.payload), /2027-0|workingDays|daysOff/u, "no days in the payload");
+
+  assert.deepEqual(await crew.recordAvailability(command), saved);
+  await Promise.all([crew.recordAvailability(command), crew.recordAvailability(command)]);
+  assert.equal((await daysEvents(contact.crewId)).length, 1, "audit-chain: replay");
+  await assert.rejects(crew.recordAvailability({ ...command, daysOff: [] }), { code: "CREW_AVAILABILITY_COMMAND_CONFLICT" });
+  await assert.rejects(crew.recordAvailability(daysCommand(contact.crewId)), { code: "CREW_AVAILABILITY_VERSION_CONFLICT" });
+  for (const bad of [{ workingDays: [0] }, { workingDays: [1, 1] }, { daysOff: ["2027-02-30"] }, { daysOff: ["2027-03-03", "2027-03-03"] }]) {
+    await assert.rejects(crew.recordAvailability(daysCommand(contact.crewId, { expectedRevision: 1, ...bad })),
+      { code: "CREW_AVAILABILITY_INVALID" });
+  }
+  const next = daysCommand(contact.crewId, { expectedRevision: 1, daysOff: [] });
+  await assert.rejects(new CrewAvailabilityRepository(failingAuditPool(runtime)).record(context, owner.sessionId, next),
+    { code: "FORCED" });
+  const { rows: [{ count }] } = await admin.query(`SELECT count(*)::int AS count FROM ${daysTable} WHERE command_id = $1`,
+    [next.commandId]);
+  assert.equal(count, 0, "audit-chain: rollback");
+  assert.equal((await daysEvents(contact.crewId)).length, 1, "audit-chain: rollback");
+  const changed = await crew.recordAvailability(next);
+  assert.deepEqual([changed.revision, changed.daysOff], [2, []]);
+  const listed = (await crew.listAvailability({ version: "crew-availability-query.v1" })).filter(row => row.crewId === contact.crewId);
+  assert.deepEqual(listed.map(row => row.revision), [2], "the list shows the newest revision only");
+  assert.equal((await daysEvents(contact.crewId)).length, 2);
+  await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+test("DF-3: a crew list is checked without saving, then added once; unreadable rows are left open and never guessed", async () => {
+  const owner = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const path = "/api/v2-backend/crew/import";
+  // Phones unique to this run, so earlier tests' crew never match.
+  const suffix = () => String(100 + Math.floor(Math.random() * 900));
+  // Three different numbers: a repeat between them would turn a ready row into repeated_phone.
+  const picked = new Set();
+  while (picked.size < 3) picked.add(suffix());
+  const [p1, p2, p3] = [...picked].map(n => `01632 960${n}`);
+  const already = await crewApp(owner.sessionId).record(crewCommand({ phone: `020 7946 0${suffix()}` }));
+  const text = ["Name,Trade,Phone,Email,Working days", `Ida Fictional,Tiler,${p1},ida@crew.jobguard-v2.invalid,Mon-Fri`,
+    `Ben Fictional,Joiner,${p2},,`, "Cal Fictional,Plumber,07911 123456,,", `Dee Fictional,Plasterer,${p3},,most days`,
+    `Eve Fictional,Tiler,${p1},,`, `Fay Fictional,Sparky,${already.phone},,`].join("\n");
+  const before = await admin.query(`SELECT (SELECT count(*)::int FROM ${crewTable}) AS crew, (SELECT count(*)::int FROM ${daysTable}) AS days,
+    (SELECT count(*)::int FROM app.audit_event) AS events`);
+  const preview = await json(await request(path, { cookies: owner.cookies, body: { version: "crew-import-preview.v1", text } }));
+  assert.deepEqual(preview.rows.map(row => [row.line, row.status, row.reason ?? row.displayName]), [[2, "ready", "Ida Fictional"],
+    [3, "ready", "Ben Fictional"], [4, "open", "phone"], [5, "open", "working_days"], [6, "open", "repeated_phone"],
+    [7, "open", "already_on_crew"]]);
+  assert.deepEqual((await admin.query(`SELECT (SELECT count(*)::int FROM ${crewTable}) AS crew, (SELECT count(*)::int FROM ${daysTable}) AS days,
+    (SELECT count(*)::int FROM app.audit_event) AS events`)).rows, before.rows, "checking writes nothing");
+  // The other firm doesn't see this firm's crew: the same row is ready to add for them.
+  const theirs = await json(await request(path, { cookies: outsider.cookies, body: { version: "crew-import-preview.v1", text } }));
+  assert.equal(theirs.rows.find(row => row.line === 7).status, "ready");
+
+  const command = { version: "crew-import.v1", commandId: randomUUID(), text };
+  const added = await json(await request(path, { cookies: owner.cookies, body: command }), 201);
+  assert.deepEqual(added.rows.map(row => [row.line, row.status]), [[2, "imported"], [3, "imported"], [4, "open"], [5, "open"],
+    [6, "open"], [7, "open"]]);
+  const [ida, ben] = added.rows;
+  const { rows: contacts } = await admin.query(`SELECT crew_id::text, display_name, phone, email FROM ${crewTable}
+    WHERE crew_id = ANY($1::uuid[]) ORDER BY display_name`, [[ida.crewId, ben.crewId]]);
+  assert.deepEqual(contacts.map(row => [row.display_name, row.email]), [["Ben Fictional", null], ["Ida Fictional", "ida@crew.jobguard-v2.invalid"]]);
+  const { rows: days } = await admin.query(`SELECT crew_id::text, working_days::int[] AS days FROM ${daysTable} WHERE crew_id = ANY($1::uuid[])`,
+    [[ida.crewId, ben.crewId]]);
+  assert.deepEqual(days, [{ crew_id: ida.crewId, days: [1, 2, 3, 4, 5] }], "only a row with working days gets them");
+  assert.equal((await contactEvents(ida.crewId)).length, 1);
+  assert.equal((await daysEvents(ida.crewId)).length, 1);
+
+  // A retry replays: the same records, no new rows or events, and the imported rows are not "already on your crew".
+  assert.deepEqual(await json(await request(path, { cookies: owner.cookies, body: command }), 201), added);
+  assert.equal((await contactEvents(ida.crewId)).length, 1);
+  assert.equal((await daysEvents(ida.crewId)).length, 1);
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM ${crewTable} WHERE phone = $1`, [p1.replace(/\s/gu, "")])).rows[0].n, 1);
+  // The same id with a changed row is a different import.
+  assert.equal((await json(await request(path, { cookies: owner.cookies,
+    body: { ...command, text: text.replace("Ida Fictional,Tiler", "Ida Fictional,Roofer") } }), 409)).code, "CREW_IMPORT_COMMAND_CONFLICT");
+  // A new import of the same list now leaves the added people for the builder to check.
+  const again = await json(await request(path, { cookies: owner.cookies, body: { version: "crew-import-preview.v1", text } }));
+  assert.deepEqual(again.rows.slice(0, 2).map(row => row.reason), ["already_on_crew", "already_on_crew"]);
+  // The other firm can add the same people to its own crew without touching or seeing this firm's records.
+  const outsiderAdded = await json(await request(path, { cookies: outsider.cookies, body: { ...command, commandId: randomUUID() } }), 201);
+  assert.equal(outsiderAdded.rows.filter(row => row.status === "imported").length, 3);
+  assert.ok(!(await crewApp(outsider.sessionId).list({ version: "crew-contact-query.v1" })).some(row => row.crewId === ida.crewId));
+  assert.equal((await json(await request(path, { cookies: owner.cookies,
+    body: { version: "crew-import-preview.v1", text: Array.from({ length: 202 }, () => "a,b,07700900123").join("\n") } }), 400)).code,
+  "CREW_IMPORT_TOO_MANY_ROWS");
+  assert.equal((await json(await request(path, { body: command }), 401)).code, "UNAUTHENTICATED");
+  // The crew read carries each person's days for the picker.
+  const listed = await json(await request("/api/v2-backend/crew", { cookies: owner.cookies }));
+  assert.deepEqual(listed.availability.find(row => row.crewId === ida.crewId).workingDays, [1, 2, 3, 4, 5]);
+});
+
+test("DF-3: the plan's check says when the assigned crew member is off, and never for someone with no days set", async () => {
+  const { sessionId, cookies } = await signIn("builder");
+  const crew = crewApp(sessionId);
+  const tia = await crew.record(crewCommand({ displayName: "Tia Fictional" }));
+  const kit = await crew.record(crewCommand({ displayName: "Kit Fictional", phone: "07700900789" }));
+  // 2027-03-03 is a Wednesday, 2027-03-06 a Saturday.
+  const booked = await bookedPlan(tia.crewId, "2027-03-03");
+  const away = async () => (await clashApp(sessionId).read(booked.draftJob)).tasks;
+  assert.deepEqual(await away(), [], "no days set: never away");
+  await crew.recordAvailability(daysCommand(tia.crewId));
+  const before = await writeCounts();
+  assert.deepEqual(await away(), [{ scopeItemId: booked.task.scopeItemId, taskKey: booked.task.key, scheduledDate: "2027-03-03",
+    clashes: [], away: "day_off" }]);
+  assert.deepEqual(await writeCounts(), before, "the check still writes nothing");
+  await booked.edit(planEdit(await booked.read(), booked.task, { scheduledDate: "2027-03-06" }));
+  assert.equal((await away())[0].away, "not_working_day");
+  await booked.edit(planEdit(await booked.read(), booked.task, { scheduledDate: "2027-03-04" }));
+  assert.deepEqual(await away(), []);
+  // A warning only: the plan still saves the day off, and the HTTP check carries the same answer.
+  await booked.edit(planEdit(await booked.read(), booked.task, { scheduledDate: "2027-03-03" }));
+  const overHttp = await json(await request(`/api/v2-backend/jobs/${booked.draftJob}/plan-clashes`, { cookies }));
+  assert.equal(overHttp.tasks[0].away, "day_off");
+  // Reassigning to someone with no days set clears it.
+  await booked.edit(planEdit(await booked.read(), booked.task, { assigneeRef: kit.crewId }));
+  assert.deepEqual(await away(), []);
+  // A clash and a day off on the same task come back as one row.
+  await crew.recordAvailability(daysCommand(kit.crewId));
+  await bookedPlan(kit.crewId, "2027-03-03");
+  const [row, ...rest] = await away();
+  assert.equal(rest.length, 0);
+  assert.equal(row.away, "day_off");
+  assert.equal(row.clashes.length, 1);
+});
+
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
 test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-ruled, or holds no practice job data", async () => {
   const jobBound = new Set((await firmLockCatalog(admin)).map(row => row.relation));
@@ -13545,6 +14688,171 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
     { relation: "app.v2_unlisted_probe", kind: "r", invoker: false, restrictive: [], permissive: [] }];
   assert.deepEqual(await practiceCatalogProblems(probe, jobBound, classes, async relation => relation === "app.journal" ? 1 : practiceRows(relation)), [
     "app.journal: 1 practice rows", "app.customer_revision: no runtime read rule names the bound firm", "app.v2_unlisted_probe: unclassified"]);
+});
+
+// 2247 redefines 2106's capture-source claim checks and policy and 2238's erase checks, so any test that reruns 2106
+// or 2238 reruns 2247 after it, as the bootstrap does. This is what it must leave as it was.
+async function q144Shape() {
+  return (await admin.query(`SELECT
+      (SELECT array_agg(p.proname || ':' || md5(p.prosrc) ORDER BY p.proname) FROM pg_proc p
+        WHERE p.pronamespace = 'app'::regnamespace AND p.proname IN ('v2_capture_source_one_firm', 'v2_capture_source_claimed',
+          'v2_capture_source_hidden_claim', 'v2_saved_words_source_shared', 'v2_saved_words_erasure_check', 'v2_variation_capture_owner')) AS functions,
+      (SELECT pg_get_expr(polqual, polrelid) FROM pg_policy WHERE polrelid = 'app.capture_source'::regclass AND polname = 'v2_practice_firm') AS policy`)).rows[0];
+}
+const q144Sql = readFileSync(new URL("../../packages/db/migrations/2247_v2_variation_spoken_capture.sql", import.meta.url), "utf8");
+
+// Q144 DF-13 (2247): the words said for an extra are an ordinary on-device capture source, linked to the extra by a
+// firm-locked, insert-only row. The extra stays a typed capture of its description; nothing is priced from the words.
+const q144Words = "Customer wants the fictional landing skirting done as well, about four metres, I'll price it after";
+const q144Acquisition = (humanEdited = false) => ({ contractVersion: "browser_local_dictation_v1", language: "en-GB",
+  processLocally: true, audioUploaded: false, audioStored: false, humanEdited });
+async function q144Extra() {
+  const { jobId, sessionId } = await pxLiveJob();
+  const { variation } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const propose = (fields = {}) => {
+    const proposalId = randomUUID();
+    return variation.command(jobId, { version: "variation-command.v1", action: "propose", proposalId, scopeItemId: randomUUID(),
+      existingScopeItemId: null, lineageParentScopeItemId: null, description: "Fictional landing skirting",
+      captureText: "Fictional landing skirting", price: null, ...fields }).then(view => ({ view, id: proposalId }));
+  };
+  return { jobId, sessionId, context, variation, propose };
+}
+
+test("Q144 a spoken extra keeps its words as an on-device source, shows them back, and leaves the extra typed and unpriced", async () => {
+  const x = await q144Extra();
+  const { view, id } = await x.propose({ spoken: { text: q144Words, acquisition: q144Acquisition(true) } });
+  const saved = view.variations.find(item => item.id === id);
+  assert.equal(saved.saidText, q144Words);
+  assert.equal(view.keepsSaidWords, true);
+  assert.equal(saved.currentRevisionId, null, "nothing is priced from the words");
+  const { rows: [row] } = await admin.query(`SELECT v.capture_kind, v.capture_text, s.kind, s.content_text, s.audio_byte_length,
+      s.sha256, s.acquisition_metadata FROM app.v2_variation_capture c JOIN app.variation v ON (v.tenant_id, v.id) = (c.tenant_id, c.variation_id)
+      JOIN app.capture_source s ON (s.tenant_id, s.id) = (c.tenant_id, c.source_id) WHERE c.variation_id = $1`, [id]);
+  assert.deepEqual({ ...row, acquisition_metadata: undefined }, { capture_kind: "text", capture_text: "Fictional landing skirting",
+    kind: "browser_local_transcript", content_text: q144Words, audio_byte_length: 0,
+    sha256: createHash("sha256").update(q144Words, "utf8").digest("hex"), acquisition_metadata: undefined });
+  assert.deepEqual(row.acquisition_metadata, q144Acquisition(true));
+  // A typed extra on the same job has no words and no link.
+  const typed = await x.propose();
+  assert.equal(typed.view.variations.find(item => item.id === typed.id).saidText, undefined);
+  assert.equal((await admin.query("SELECT 1 FROM app.v2_variation_capture WHERE variation_id = $1", [typed.id])).rowCount, 0);
+  // An exact retry is one extra; the same id with other words is a conflict, never a quiet replay.
+  const retryId = randomUUID(), retry = { proposalId: retryId, scopeItemId: randomUUID(), spoken: { text: q144Words, acquisition: q144Acquisition() } };
+  await x.propose(retry);
+  await x.propose(retry);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_variation_capture WHERE variation_id = $1", [retryId])).rows[0].n, 1);
+  await assert.rejects(x.propose({ ...retry, spoken: { text: `${q144Words}, and the hall`, acquisition: q144Acquisition() } }));
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_variation_capture WHERE variation_id = $1", [retryId])).rows[0].n, 1);
+  // Words longer than the cap are refused whole, not cut.
+  await assert.rejects(x.propose({ spoken: { text: "a".repeat(50_001), acquisition: q144Acquisition() } }), /INVALID_VARIATION_COMMAND/u);
+});
+
+test("Q144 spoken words are refused outside local V2 before anything is written", async () => {
+  const x = await q144Extra(), original = process.env.JOBGUARD_LOCAL_V2;
+  const before = (await admin.query("SELECT count(*)::int AS n FROM app.variation WHERE job_id = $1", [x.jobId])).rows[0].n;
+  try {
+    process.env.JOBGUARD_LOCAL_V2 = "0";
+    await assert.rejects(x.propose({ spoken: { text: q144Words, acquisition: q144Acquisition() } }), /INVALID_VARIATION_COMMAND/u);
+  } finally { process.env.JOBGUARD_LOCAL_V2 = original; }
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.variation WHERE job_id = $1", [x.jobId])).rows[0].n, before);
+});
+
+test("Q144 2247's redefinitions are in place: six functions follow the link and the source policy names it", async () => {
+  const shape = await q144Shape();
+  assert.equal(shape.functions.length, 6);
+  assert.match(shape.policy, /v2_variation_capture/u);
+  for (const name of ["v2_capture_source_one_firm", "v2_capture_source_claimed", "v2_capture_source_hidden_claim",
+    "v2_saved_words_source_shared", "v2_saved_words_erasure_check"])
+    assert.match((await admin.query(`SELECT prosrc FROM pg_proc WHERE pronamespace = 'app'::regnamespace AND proname = $1`, [name])).rows[0].prosrc,
+      /v2_variation_capture/u, name);
+});
+
+test("Q144 the link is firm-locked and insert-only; a source has one owner; the second firm sees neither link nor words", async () => {
+  const x = await q144Extra();
+  const { id } = await x.propose({ spoken: { text: q144Words, acquisition: q144Acquisition() } });
+  const { rows: [link] } = await admin.query("SELECT tenant_id, job_id, source_id FROM app.v2_variation_capture WHERE variation_id = $1", [id]);
+  // Positive control: firm A reads its own link and words.
+  await withTenant(runtime, x.context, async db => {
+    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_variation_capture WHERE variation_id = $1", [id])).rowCount, 1);
+    assert.equal((await db.$client.query("SELECT content_text FROM app.capture_source WHERE id = $1", [link.source_id])).rows[0].content_text, q144Words);
+  });
+  const second = await signIn("second-builder");
+  const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const scope of [second.realContext, secondContext]) await withTenant(runtime, scope, async db => {
+    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_variation_capture WHERE variation_id = $1", [id])).rowCount, 0);
+    assert.equal((await db.$client.query("SELECT 1 FROM app.capture_source WHERE id = $1", [link.source_id])).rowCount, 0);
+  });
+  await json(await request(`/api/jobs/${x.jobId}/variations`, { cookies: second.cookies }), 404);
+  // Insert-only for runtime.
+  for (const sql of ["UPDATE app.v2_variation_capture SET created_at = created_at WHERE variation_id = $1",
+    "DELETE FROM app.v2_variation_capture WHERE variation_id = $1"])
+    await assert.rejects(withTenant(runtime, x.context, db => db.$client.query(sql, [id])), { code: "42501" });
+  const { rows: [catalog] } = await admin.query(`SELECT c.relrowsecurity, c.relforcerowsecurity FROM pg_class c WHERE c.oid = 'app.v2_variation_capture'::regclass`);
+  assert.deepEqual(catalog, { relrowsecurity: true, relforcerowsecurity: true });
+  // One owner: a second extra can't take the same source, and a typed (non-spoken) source can't be linked.
+  const other = await x.propose();
+  await assert.rejects(withTenant(runtime, x.context, db => db.$client.query(`INSERT INTO app.v2_variation_capture(tenant_id, job_id, variation_id, source_id)
+    VALUES ($1, $2, $3, $4)`, [link.tenant_id, x.jobId, other.id, link.source_id])), { code: "23505" });
+  const typedSource = randomUUID();
+  await withTenant(runtime, x.context, db => db.$client.query(`INSERT INTO app.capture_source(id, tenant_id, kind, content_bytes, content_text, sha256, audio_byte_length)
+    VALUES ($1, $2, 'text', $3, 'typed', $4, 0)`, [typedSource, link.tenant_id, Buffer.from("typed"), createHash("sha256").update("typed").digest("hex")]))
+    .then(() => assert.rejects(withTenant(runtime, x.context, db => db.$client.query(`INSERT INTO app.v2_variation_capture(tenant_id, job_id, variation_id, source_id)
+      VALUES ($1, $2, $3, $4)`, [link.tenant_id, x.jobId, other.id, typedSource])), { code: "23514", message: "V2_VARIATION_CAPTURE_KIND" }));
+  // A spoken source a quote proposal already claims can't be linked, and a linked source can't become a quote's source.
+  // Both checks run as the firm's own runtime session, as the app would.
+  const quoteSource = randomUUID(), quoteWords = "Fictional quote words said on the device";
+  await admin.query(`INSERT INTO app.capture_source(id, tenant_id, kind, content_bytes, content_text, sha256, acquisition_metadata, audio_byte_length)
+    VALUES ($1, $2, 'browser_local_transcript', $3, $4, $5, $6, 0)`, [quoteSource, link.tenant_id, Buffer.from(quoteWords),
+    quoteWords, createHash("sha256").update(quoteWords).digest("hex"), q144Acquisition()]);
+  const claimProposal = (sourceId, proposalId = randomUUID()) => `INSERT INTO app.job_record_proposal(id, tenant_id, capture_id, job_id, source_id,
+    source_version, source_sha256, prompt_version, schema_version, model, proposal)
+    VALUES ('${proposalId}', '${link.tenant_id}', '${proposalId}', '${x.jobId}', '${sourceId}', 1, repeat('a', 64), 'p', 's', 'm', '{}'::jsonb)`;
+  await admin.query(claimProposal(quoteSource));
+  await assert.rejects(withTenant(runtime, x.context, db => db.$client.query(`INSERT INTO app.v2_variation_capture(tenant_id, job_id, variation_id, source_id)
+    VALUES ($1, $2, $3, $4)`, [link.tenant_id, x.jobId, other.id, quoteSource])), { message: "V2_CAPTURE_SOURCE_CLAIMED" });
+  await assert.rejects(withTenant(runtime, x.context, db => db.$client.query(claimProposal(link.source_id))),
+    { message: "V2_CAPTURE_SOURCE_CLAIMED" });
+  // Rerunning 2247 changes nothing.
+  const before = (await admin.query("SELECT count(*)::int AS n FROM app.v2_variation_capture")).rows[0].n;
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2247_v2_variation_spoken_capture.sql", import.meta.url), "utf8"));
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_variation_capture")).rows[0].n, before);
+  await withTenant(runtime, x.context, async db =>
+    assert.equal((await db.$client.query("SELECT content_text FROM app.capture_source WHERE id = $1", [link.source_id])).rows[0].content_text, q144Words));
+});
+
+test("Q144 with DF-12: an extra's said words count as the job's saved words, are exported, and are erased once the keep period is over", async () => {
+  const x = await q144Extra();
+  const { id } = await x.propose({ spoken: { text: q144Words, acquisition: q144Acquisition() } });
+  const { rows: [link] } = await admin.query("SELECT source_id FROM app.v2_variation_capture WHERE variation_id = $1", [id]);
+  const { dataKeeping } = createWorkspaceApplication({ pool: runtime, sessionId: x.sessionId });
+  const quoteSources = (await admin.query("SELECT count(DISTINCT source_id)::int AS n FROM app.job_record_proposal WHERE job_id = $1",
+    [x.jobId])).rows[0].n;
+  assert.equal((await dataKeeping.status(x.jobId)).savedWords.sources, quoteSources + 1, "the extra's words are counted");
+  const exported = await dataKeeping.exportJob(x.jobId);
+  const word = exported.savedWords.find(item => item.sourceId === link.source_id);
+  assert.equal(word?.text, q144Words);
+  assert.equal(word?.kind, "browser_local_transcript");
+  // Not before the period is over; then erased with the job's other saved words.
+  await plantWorkEvent(x.jobId, "finished_on_site");
+  await assert.rejects(dataKeeping.command(x.jobId, df12Command("erase_saved_words")), { code: "KEEPING_PERIOD_NOT_OVER" });
+  await df12Backdate(x.jobId, "6 years 2 days");
+  const erased = await dataKeeping.command(x.jobId, df12Command("erase_saved_words"));
+  assert.equal(erased.erased, quoteSources + 1);
+  const { rows: [blank] } = await admin.query("SELECT content_text, octet_length(content_bytes) AS bytes, sha256 FROM app.capture_source WHERE id = $1",
+    [link.source_id]);
+  assert.deepEqual({ text: blank.content_text, bytes: blank.bytes }, { text: "", bytes: 0 });
+  assert.equal(blank.sha256, createHash("sha256").update(q144Words, "utf8").digest("hex"), "the hash stays as the record");
+  assert.equal((await x.variation.get(x.jobId)).variations.find(item => item.id === id).saidText, undefined, "erased words are not shown");
+  assert.equal((await admin.query("SELECT 1 FROM app.v2_variation_capture WHERE variation_id = $1", [id])).rowCount, 1, "the link stays");
+  // The erase check takes an extra's source only for its own job.
+  const other = await q144Extra();
+  const { id: otherId } = await other.propose({ spoken: { text: q144Words, acquisition: q144Acquisition() } });
+  const { rows: [otherLink] } = await admin.query("SELECT source_id FROM app.v2_variation_capture WHERE variation_id = $1", [otherId]);
+  await assert.rejects(admin.query(`INSERT INTO app.v2_saved_words_erasure (tenant_id, job_id, source_id, command_id, request_digest,
+    actor_membership_id, job_ended_at, contract_form, keep_until)
+    SELECT tenant_id, id, $2, $3, repeat('a', 64), $3, 'epoch', 'simple', 'epoch' FROM app.job WHERE id = $1`,
+    [x.jobId, otherLink.source_id, randomUUID()]), /KEEPING_SOURCE_NOT_ON_JOB/u);
 });
 
 // The FL slices run after Q98's end-of-run practice catalog (and before the SX signout, which stays last): their
