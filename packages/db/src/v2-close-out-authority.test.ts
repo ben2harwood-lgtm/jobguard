@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import { describe, expect, it, vi } from "vitest";
-import { assertV2CloseOutOnV2Database, v2CloseOutPool } from "./v2-close-out-authority.js";
+import { assertV2CloseOutOnV2Database, recordV2CloseOutActor, v2CloseOutPool } from "./v2-close-out-authority.js";
 
 const credential = "a".repeat(64);
 const tenantSetup = "SELECT set_config('app.tenant_id', $1, true)";
@@ -29,5 +29,24 @@ describe("Q74 V2 close-out authority", () => {
       .mockResolvedValueOnce({ rows: [{ ok }] }) } as never);
     await expect(run(false)).rejects.toMatchObject({ message: "FORBIDDEN", code: "42501" });
     await expect(run(true)).resolves.toBeUndefined();
+  });
+  const row = { event: "lock" as const, tenantId: "t", jobId: "j", rowId: "r", commandId: "c" };
+  it("Q74-D: off the V2 database records nothing and runs only current_database()", async () => {
+    const query = vi.fn(async () => ({ rows: [{ v2: false, credential: null }] }));
+    await recordV2CloseOutActor({ $client: { query } } as never, row);
+    expect(query).toHaveBeenCalledOnce();
+  });
+  it("Q74-D: on the V2 database a money write without the person's credential refuses 42501", async () => {
+    for (const credentialValue of [null, "namespace"]) {
+      const query = vi.fn(async () => ({ rows: [{ v2: true, credential: credentialValue }] }));
+      await expect(recordV2CloseOutActor({ $client: { query } } as never, row)).rejects.toMatchObject({ code: "42501" });
+    }
+  });
+  it("Q74-D: a replay finds the record already written and adds nothing", async () => {
+    const query = vi.fn().mockResolvedValueOnce({ rows: [{ v2: true, credential }] })
+      .mockResolvedValueOnce({ rows: [{ member: "m" }] }).mockResolvedValueOnce({ rows: [{}], rowCount: 1 });
+    await recordV2CloseOutActor({ $client: { query } } as never, row);
+    expect(query).toHaveBeenCalledTimes(3);
+    expect((query.mock.calls[2] as unknown[])[1]).toEqual(["t", "v2.close_out.lock_recorded", "j", "r"]);
   });
 });
