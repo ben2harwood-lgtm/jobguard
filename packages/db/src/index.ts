@@ -274,9 +274,13 @@ export * from "./v2-crew-availability-repository.js";
 export * from "./v2-crew-import.js";
 // V2-Q92 price book.
 export * from "./v2-price-book-repository.js";
+export * from "./v2-customer-import-repository.js";
 // V2-K10: read-only builder budget.
 export { V2JobProfitRepository } from "./v2-job-profit-repository.js";
 export * from "./v2-work-plan-templates.js";
+// V2-G2 handover pack versions and V2-G3 release.
+export * from "./v2-handover-repository.js";
+export * from "./v2-handover-release-repository.js";
 
 // V2-SQ-A practice Sent list (read only).
 export { PracticeSentRepository, type PracticeSentItem } from "./practice-sent-repository.js";
