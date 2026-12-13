@@ -23,7 +23,7 @@ const predictions = z.array(z.object({
 export async function captureImplementationHashes() {
   const paths = ["packages/core/src/capture.ts", "packages/ai/src/capture.ts",
     "packages/ai/src/capture-fixture-parser.ts", "packages/ai/src/room-words.ts", "packages/ai/src/named-price-recap.ts", "packages/ai/src/conversation-open-work.ts", "packages/ai/src/field-price-recap.ts", "packages/ai/src/rate-basis-holds.ts", "packages/ai/src/supplier-price-holds.ts", "packages/ai/src/relative-price-rows.ts", "packages/ai/src/option-price-holds.ts", "packages/ai/src/minimum-charge-holds.ts", "packages/ai/src/aside-price-holds.ts", "packages/ai/src/fixture-provider.ts",
-    "packages/ai/src/gateway.ts", "packages/ai/src/types.ts",
+    "packages/ai/src/possible-totals.ts", "packages/ai/src/gateway.ts", "packages/ai/src/types.ts",
     "packages/ai/src/capture-evaluation.ts", "packages/ai/src/evaluation-runner.ts",
     "packages/ai/src/golden-run-record.ts"];
   return Object.fromEntries(await Promise.all(paths.map(async path => [path,

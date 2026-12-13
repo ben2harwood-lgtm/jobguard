@@ -100,19 +100,28 @@ describe("RT-FIX-21 P1-1 (desktop review 7280983085): a spoken price correction 
   });
 });
 
+function expectTotalQuestion(proposal: ReturnType<typeof capture>, reader: ReturnType<typeof readSpokenJob>, amount: string) {
+  const question = expect.stringContaining(`Is ${amount} a total of other lines, or a separate item?`);
+  expect(proposal.questions.map(q => q.question.value)).toContainEqual(question);
+  expect(reader.questions).toContainEqual(expect.objectContaining({ lineIndex: 1, text: question }));
+  expect(reader.lines[1]!.priceBasis).toBe("none");
+}
+
 describe("RT-FIX-21 chatty hosted speech with -ing work verbs", () => {
   const text = "In the kitchen, we're taking out the old units for £400 and fitting a new worktop for £600. In the bathroom, we're tiling the floor, that's £200. And the hallway just needs painting, £300.";
-  it("gives four priced rows in their rooms, £1,500 in all", () => {
+  it("keeps all four rows in their rooms and asks about the £600 worktop", () => {
     expect(rows(text)).toEqual([
       { description: "taking out the old units", quantity: "1", price: 40000, total: 40000 },
-      { description: "fitting a new worktop", quantity: "1", price: 60000, total: 60000 },
+      { description: "fitting a new worktop", quantity: "1", price: null, total: null },
       { description: "tiling the floor", quantity: "1", price: 20000, total: 20000 },
       { description: "the hallway just needs painting", quantity: "1", price: 30000, total: 30000 },
     ]);
     expect(room(text)).toEqual(["Kitchen", "Kitchen", "Bathroom", "Hallway"]);
     expect(capture(text).title.value).toBe("Work described in your words");
-    expect(readSpokenJob("s", text).lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([
-      ["taking out the old units", 40000], ["fitting a new worktop", 60000], ["tiling the floor", 20000], ["the hallway just needs painting", 30000]]);
+    const reader = readSpokenJob("s", text);
+    expect(reader.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([
+      ["taking out the old units", 40000], ["fitting a new worktop", null], ["tiling the floor", 20000], ["the hallway just needs painting", 30000]]);
+    expectTotalQuestion(capture(text), reader, "£600.00");
   });
   it("keeps \"we're not …\" a withdrawal, never work", () => {
     expect(capture("We're not tiling the floor. Paint the hall £300.").lines.some(line => line.unitPricePence.value === 30000 && /tiling/iu.test(line.description.value))).toBe(false);
@@ -191,10 +200,12 @@ describe("RT-FIX-21 pre-review and desktop review 7282058581: inc VAT, slash cou
 
 describe("RT-FIX-21 demo variant: kitchen first, that'll be, we need to, wants painting, call it", () => {
   const text = "So we've got the kitchen first. We need to take out the old units, that'll be £400. Then we're fitting a new worktop for £600. In the bathroom we need to tile the floor, £200. And the hallway wants painting, call it £300.";
-  it("keeps each price on its own work, in its room, with the default title", () => {
+  it("keeps each row in its room with the default title and asks about the £600 worktop", () => {
     expect(rows(text).map(row => [row.description, row.price])).toEqual([
-      ["take out the old units", 40000], ["fitting a new worktop", 60000], ["tile the floor", 20000], ["the hallway wants painting, call it £300", null]]);
-    expect(readSpokenJob("s", text).lines.map(line => line.unitPricePence.value)).toEqual([40000, 60000, 20000, null]);
+      ["take out the old units", 40000], ["fitting a new worktop", null], ["tile the floor", 20000], ["the hallway wants painting, call it £300", null]]);
+    const reader = readSpokenJob("s", text);
+    expect(reader.lines.map(line => line.unitPricePence.value)).toEqual([40000, null, 20000, null]);
+    expectTotalQuestion(capture(text), reader, "£600.00");
     expect(room(text)).toEqual(["Kitchen", "Kitchen", "Bathroom", "Hallway"]);
     expect(capture(text).title.value).toBe("Work described in your words");
   });
@@ -304,13 +315,23 @@ describe("RT-FIX-21 packet items 8, 7, 5, 16 and 1", () => {
   });
   it.each([
     ["In the kitchen fit six doors at £50 each. In the bathroom replace the taps for £200.", [["fit six doors", "6", 5000], ["replace the taps", "1", 20000]], ["Kitchen", "Bathroom"]],
-    ["Kitchen fit six doors for £300. Tile the bathroom floor for £500. Paint the hall for £200.", [["fit six doors", "1", 30000], ["Tile the bathroom floor", "1", 50000], ["Paint the hall", "1", 20000]], ["Kitchen", "Bathroom", "Hall"]],
+    ["Kitchen fit six doors for £300. Tile the bathroom floor for £500. Paint the hall for £200.", [["fit six doors", "1", 30000], ["Tile the bathroom floor", "1", null], ["Paint the hall", "1", 20000]], ["Kitchen", "Bathroom", "Hall"]],
     ["kitchen fit six doors for three hundred pounds tile the bathroom floor for five hundred pounds paint the hall for two hundred pounds", null, ["Kitchen", "Bathroom", "Hall"]],
   ] as const)("1: saved rows per room, the first priced clause is work and never the title: %s", async (text, want, rooms) => {
-    const lines = await saved(text);
-    if (want) expect(lines.map(line => [line.description.value, line.quantity.value, line.unitPricePence.value])).toEqual(want);
-    if (want) expect(lines.every(line => !/^kitchen\b/iu.test(line.description.value))).toBe(true);
-    else expect(lines.map(line => line.unitPricePence.value)).toEqual([30000, 50000, 20000]);
+    const proposal = await extractCaptureFixture("s", text, "rt-fix-21-items");
+    const { lines } = proposal;
+    if (want) {
+      expect(lines.map(line => [line.description.value, line.quantity.value, line.unitPricePence.value])).toEqual(want);
+      expect(lines.every(line => !/^kitchen\b/iu.test(line.description.value))).toBe(true);
+    } else {
+      expect(lines.map(line => line.unitPricePence.value)).toEqual([30000, null, 20000]);
+      expect(lines[1]!.description.value).toBe("tile the bathroom floor");
+    }
+    if (!want || want[1][2] === null) {
+      const reader = readSpokenJob("s", text);
+      expect(reader.lines.map(line => line.unitPricePence.value)).toEqual([30000, null, 20000]);
+      expectTotalQuestion(proposal, reader, "£500.00");
+    }
     expect(capture(text).title.value).not.toMatch(/doors|£|pounds/iu);
     expect(room(text)).toEqual(rooms);
   });

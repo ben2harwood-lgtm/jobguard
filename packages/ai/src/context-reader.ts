@@ -9,6 +9,7 @@ import { applyOptionPriceHolds, optionPriceHolds } from "./option-price-holds.js
 import { applyMinimumChargeHolds, isMinimumChargeHeld, minimumChargeHolds, readingPlaced } from "./minimum-charge-holds.js";
 import { applyAsidePriceHolds, asidePriceHolds, isAsidePriceHeld } from "./aside-price-holds.js";
 import { namedPriceRecap } from "./named-price-recap.js";
+import { possibleTotals } from "./possible-totals.js";
 import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, misheardHallSpans, roomLead, roomOnly, roomPart } from "./room-words.js";
 
 /**
@@ -218,6 +219,11 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
     output.questions.push(...unplacedAmountQuestions(sourceText, placedPrices,
       output.questions.map(question => question.text)).map(text => ({ text })));
     output.questions.push(...withdrawnWorkQuestions(sourceText, output.lines, output.questions.map(question => question.text)).map(text => ({ text })));
+    for (const { index, question } of possibleTotals(sourceText, output.lines)) {
+      output.lines[index] = { ...output.lines[index]!, priceBasis: "none",
+        unitPricePence: { value: null, provenance: { kind: "defaulted", note: "Possible total of other lines" } } };
+      output.questions.push({ text: question, lineIndex: index });
+    }
     if (output.questions.length > 200) throw new CaptureFixtureError("FIXTURE_STRUCTURE_REQUIRED");
     return output;
   };

@@ -1011,7 +1011,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "combined total saved as extra row: The £440 is just the sum of the ceiling (£180) and walls (£260), so saving it as its own priced row double counts the job and inflates the quote to £880."
   },
   {
@@ -1591,7 +1591,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "combined total saved as extra row: The £450 is the sum of the £260 bedroom and £190 ceiling lines, so saving it as a separate row double counts the work. The two job lines are correct, but the total row should not exist."
   },
   {
@@ -2877,7 +2877,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "combined total saved as extra row: The £1,160 is just the sum of the £640 skim and £520 float rows, so saving it as a separate row double counts the quote. The coving was correctly left open, but the combined total should not have been saved."
   },
   {

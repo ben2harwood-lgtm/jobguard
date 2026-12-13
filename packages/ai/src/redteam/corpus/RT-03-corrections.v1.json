@@ -2809,7 +2809,8 @@
         },
         {
           "descriptionIncludes": "Lay the carpet",
-          "unitPricePence": 41000
+          "unitPricePence": null,
+          "priceBasis": "none"
         },
         {
           "descriptionIncludes": "Install the basin",
@@ -2819,10 +2820,12 @@
       "areaPrices": [],
       "wholeJobPricePence": null,
       "neverPence": [
-        24000
+        24000,
+        41000
       ],
       "questionsInclude": [
-        "£275"
+        "£275",
+        "Is £410.00 a total of other lines, or a separate item?"
       ],
       "lineCount": 9
     },
@@ -2869,7 +2872,8 @@
         },
         {
           "descriptionIncludes": "Lay the carpet",
-          "unitPricePence": 41000
+          "unitPricePence": null,
+          "priceBasis": "none"
         },
         {
           "descriptionIncludes": "Install the basin",
@@ -2879,10 +2883,12 @@
       "areaPrices": [],
       "wholeJobPricePence": null,
       "neverPence": [
-        24000
+        24000,
+        41000
       ],
       "questionsInclude": [
-        "£275"
+        "£275",
+        "Is £410.00 a total of other lines, or a separate item?"
       ],
       "lineCount": 9
     },

@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-c11": {
+      "branches": ["codex/sandbox/cdx-c11"],
+      "note": "T1 CX-2 XM-2. Ask about possible totals in the two deterministic spoken-quote readers.",
+      "allow": [
+        "packages/ai/src/possible-totals.ts",
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/golden-run-record.ts",
+        "docs/fixtures/ai/golden-run.v1.json",
+        "packages/ai/src/redteam/xm-2-possible-totals.test.ts",
+        "packages/ai/src/redteam/rt-fix-21.test.ts",
+        "packages/ai/src/redteam/corpus/RT-03-corrections.v1.json",
+        "packages/ai/src/redteam/sq-st/SQ-ST-01-said-totals.v1.json",
+        "packages/ai/src/redteam/sq-st/SQ-ST-07-cross-model.v1.json"
+      ]
+    }
+  }
+}
