@@ -119,7 +119,7 @@ export class V2CloseOutApplication {
       // 2308's hold: the VAT registration changed between the checklist and the issue, so nothing was issued.
       if (error?.message === "VAT_REGISTRATION_CHANGED") throw new V2CloseOutError("VAT_REGISTRATION_CHANGED",
         "Your VAT registration changed while this invoice was being issued. Nothing was issued. Check the details and try again.");
-      // Q149 hold (2309): stage invoices already charged part of the VAT, and the final invoice's paper can't show it yet.
+      // Q149 hold (2316): stage invoices already charged part of the VAT, and the final invoice's paper can't show it yet.
       if (error?.message === "V2_FINAL_DEDUCTIONS_PDF_PENDING") throw new V2CloseOutError("V2_FINAL_DEDUCTIONS_PDF_PENDING",
         "This job has stage invoices. The final invoice can't be issued yet because it doesn't take them off yet. Nothing was issued.");
       throw error;
