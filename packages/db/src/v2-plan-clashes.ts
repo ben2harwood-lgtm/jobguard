@@ -1,11 +1,14 @@
 import type { Pool } from "pg";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
+import { CrewAvailabilityRepository, crewAway, type CrewAvailability, type CrewAway } from "./v2-crew-availability-repository.js";
 import type { WorkPlanTask } from "./v2-work-plan-edits.js";
 import { WorkPlanError, WorkPlanRepository } from "./v2-work-plan-repository.js";
 
 /** V2-E5A: the other job is named only by its own firm's title and the clashing date. */
 export type PlanClash = { jobTitle: string; scheduledDate: string };
-export type TaskClashes = { scopeItemId: string; taskKey: string; scheduledDate: string; clashes: PlanClash[] };
+/** DF-3: away says the assigned crew member is off that day (a day off, or not one of their working days). */
+export type TaskClashes = { scopeItemId: string; taskKey: string; scheduledDate: string; clashes: PlanClash[];
+  away?: CrewAway };
 export type PlanClashes = { version: "v2-plan-clashes.v1"; jobId: string; tasks: TaskClashes[] };
 
 type Booked = Pick<WorkPlanTask, "key" | "scopeItemId" | "scheduledDate" | "assigneeRef">;
@@ -39,15 +42,37 @@ export function matchPlanClashes(own: readonly Booked[], others: readonly OtherP
   });
 }
 
+/**
+ * Pure. DF-3: adds each booked task's away reason to the clash list. A task that clashes and is away keeps one row.
+ * Crew with no availability set are never away.
+ */
+export function withAway(own: readonly Booked[], clashes: readonly TaskClashes[],
+  availability: readonly Pick<CrewAvailability, "crewId" | "workingDays" | "daysOff">[]): TaskClashes[] {
+  const byCrew = new Map(availability.map(row => [row.crewId, row]));
+  const rows = new Map(clashes.map(row => [`${row.scopeItemId}/${row.taskKey}`, { ...row }]));
+  for (const task of own) {
+    if (!slot(task)) continue;
+    const away = crewAway(byCrew.get(task.assigneeRef!.toLowerCase()), task.scheduledDate!);
+    if (!away) continue;
+    const key = `${task.scopeItemId}/${task.key}`;
+    const row = rows.get(key) ?? { scopeItemId: task.scopeItemId, taskKey: task.key, scheduledDate: task.scheduledDate!, clashes: [] };
+    rows.set(key, { ...row, away });
+  }
+  return [...rows.values()];
+}
+
 export class PlanClashRepository {
   private readonly plans: WorkPlanRepository;
+  private readonly availability: CrewAvailabilityRepository;
 
   constructor(private readonly pool: Pool) {
     this.plans = new WorkPlanRepository(pool);
+    this.availability = new CrewAvailabilityRepository(pool);
   }
 
   /**
-   * Read-only. Never generates a plan, writes nothing and appends no audit event.
+   * Read-only. Never generates a plan, writes nothing and appends no audit event. DF-3 adds whether each task's
+ * crew member is off that day, from the firm's own crew availability.
    * Other jobs are limited to the signed-in firm twice: by row security (v2_practice_firm)
    * and by the explicit firm key below, which also leaves out jobs with no practice firm.
    */
@@ -90,7 +115,9 @@ export class PlanClashRepository {
         });
         if (plan) others.push({ jobId: job.id, jobTitle: job.title, tasks: plan.tasks });
       }
-      return { ...empty, tasks: matchPlanClashes(own.tasks, others) };
+      // DF-3: the firm's own availability for this plan's crew (row security keeps other firms' out).
+      const availability = await this.availability.listIn(client, crew.filter(id => /^[0-9a-f-]{36}$/iu.test(id)));
+      return { ...empty, tasks: withAway(own.tasks, matchPlanClashes(own.tasks, others), availability) };
     });
   }
 }
