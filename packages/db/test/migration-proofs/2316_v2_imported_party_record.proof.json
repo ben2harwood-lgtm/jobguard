@@ -1,0 +1,6 @@
+{
+  "migration": "2316_v2_imported_party_record.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

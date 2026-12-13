@@ -4900,8 +4900,8 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   await admin.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
   // Q151's 2303 adds imported_party to the same resolver and an import arm to 2106's party rule, after 2184.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8"));
-  // H1 IP-01's 2312 takes back the runtime INSERT that 2303 grants, so it runs after 2303 here too.
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2312_v2_imported_party_record.sql", import.meta.url), "utf8"));
+  // H1 IP-01's 2316 takes back the runtime INSERT that 2303 grants, so it runs after 2303 here too.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2316_v2_imported_party_record.sql", import.meta.url), "utf8"));
   assert.equal(await firmResolver(), resolver);
   // Q74 B1's 2223 adds the terms-acceptance arm to 2106's v2_audit_event_hidden, so a rerun of 2106 alone takes it
   // back out (every firm then loses its own Final Check terms events); rerun it as the bootstrap would.
@@ -10113,7 +10113,7 @@ test("Q151: only the firm's builder imports; signed-out callers, another firm's 
     has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate
     FROM pg_class WHERE oid='app.v2_imported_party'::regclass`);
   assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: false, can_mutate: false },
-    "H1 IP-01 (2312): runtime records ownership only through app.v2_record_imported_party");
+    "H1 IP-01 (2316): runtime records ownership only through app.v2_record_imported_party");
 });
 
 // #1374 desktop Codex at aa3234aa (7638456956), through real job reuse.
@@ -10200,7 +10200,7 @@ test("audit-chain: packages/db/src/v2-customer-import-repository.ts#CustomerImpo
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
-// H1 IP-01 (migration 2312, desktop Codex 7671317926): an import row can no longer name a customer or site another
+// H1 IP-01 (migration 2316, desktop Codex 7671317926): an import row can no longer name a customer or site another
 // firm reaches. Runtime has no INSERT on app.v2_imported_party; the definer refuses a party a job binding, a
 // job.parties event or an earlier import already reaches, so firm B never sees firm A's customer's revisions.
 test("IP-01: another firm's customer or site can't be claimed through an import row, and runtime can't insert one", async () => {
@@ -10271,9 +10271,9 @@ test("Q151: migration 2303 is safe to run twice", async () => {
   assert.match(before.party, /v2_imported_party/u);
   assert.match(before.firm, /'inbound_mail'/u, "2184's arm is kept");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8"));
-  // H1 IP-01: re-running 2303 grants runtime INSERT again, so 2312 runs after it (as the bootstrap does), and is safe twice too.
+  // H1 IP-01: re-running 2303 grants runtime INSERT again, so 2316 runs after it (as the bootstrap does), and is safe twice too.
   for (let run = 0; run < 2; run += 1) {
-    await admin.query(readFileSync(new URL("../../packages/db/migrations/2312_v2_imported_party_record.sql", import.meta.url), "utf8"));
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2316_v2_imported_party_record.sql", import.meta.url), "utf8"));
   }
   assert.deepEqual(await shape(), before);
   assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', 'app.v2_imported_party', 'INSERT') AS can")).rows[0].can, false);
