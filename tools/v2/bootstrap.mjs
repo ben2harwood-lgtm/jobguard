@@ -165,6 +165,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2270_v2_final_check_disposition_key.sql", import.meta.url), "utf8"));
   // V2-DF-3: crew working days and days off (2277), after the crew records (2027) it references.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2277_v2_crew_availability.sql", import.meta.url), "utf8"));
+  // Q154B CLOSED-JOB-ANSWER (2291): a closed job takes no new Final Check answer or catch; a true replay still returns. After 2270.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2291_v2_final_check_closed_job.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
