@@ -222,17 +222,17 @@ jobs:
     # Keep the scope part identical to V2_SEED_REQUIRED in the checks gate.
     needs: [plan]
     if: ${{ needs.plan.outputs.run_seed == 'true' && (github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/v2/main') }}
-    # Merge-speed fix 2 (13 Dec 2026): the suite (~100 minutes of tests in one file) runs as four contiguous parts,
-    # each on its own fresh stack (tools/v2/test/seed-shard.mjs), plus the Q104B journey as a fifth part.
-    # One failing part fails v2-seed; the checks gate reads the matrix's combined result as before.
+    # Merge-speed fix 2 (13 Dec 2026): the Q104B journey runs beside the seed suite, on its own runner and fresh stack,
+    # instead of after it. The seed suite stays one run: its tests share one scenario (later tests and the end-of-run
+    # FL/Q98 checks need earlier tests' rows), so it can't be split. Either part failing fails v2-seed.
     strategy:
       fail-fast: false
       matrix:
-        part: ["1/4", "2/4", "3/4", "4/4", "journey"]
+        part: ["seed", "journey"]
     # ubuntu-24.04, like web: Playwright has no Chromium build for newer hosted images yet.
     runs-on: ubuntu-24.04
-    # Each part is about 26 minutes of tests; 90 leaves room for busy hosted runners.
-    timeout-minutes: 90
+    # The suite is now ~464 tests. 180 leaves room for busy hosted runners: at 120 it was cut off at 309/464 with 0 failures (#1362, 13 Dec).
+    timeout-minutes: 180
     # The Q104B journey (push to v2/main or a full-ci PR) runs in its own part, on its own fresh stack.
     # Job-level, so the seed step's script stays free of expressions (tools/ci-workflow.test.mjs).
     env:
@@ -291,9 +291,9 @@ jobs:
             curl -s -o /dev/null --max-time 600 http://127.0.0.1:3400/sign-in || true
             "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/quote-to-paid.browser.test.mjs || status=$?
           else
-            "${clean[@]}" V2_SEED_SHARD="$SEED_PART" JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs || status=$?
-            # Browser journeys on the same stack, over plain-HTTP loopback (a secure context for Chromium). Part 1 only.
-            if [ "$status" -eq 0 ] && [ "$SEED_PART" = "1/4" ]; then
+            "${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs || status=$?
+            # Browser journeys on the same stack, over plain-HTTP loopback (a secure context for Chromium).
+            if [ "$status" -eq 0 ]; then
               "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs || status=$?
             fi
           fi
