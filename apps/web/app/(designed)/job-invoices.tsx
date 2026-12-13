@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { finalAccountResponseV1, type FinalAccountResponse } from "@jobguard/api/final-account-contracts";
 import { CustomerInvoices } from "../ui/customer-invoices";
+import { V2InvoiceIssue } from "../ui/v2-invoice-issue";
 import { finalAccountLockViewV1, lockBoundInvoiceProps } from "../ui/final-account-lock";
 import { FINAL_CHECK_CHANGED_EVENT } from "../ui/final-check-reveal-view";
 import { Card, onJobRefresh, readJson } from "./designed-ui";
@@ -15,6 +16,8 @@ type SavedAccount = {
 export function JobInvoices({ jobId }: { jobId: string }) {
   const [saved, setSaved] = useState<SavedAccount | null>(null);
   const [error, setError] = useState(false);
+  // Q133: on V2 the final invoice is issued through the VAT check panel; main's issue buttons are hidden there.
+  const [v2, setV2] = useState(false);
   const request = useRef<AbortController | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const load = useCallback(async () => {
@@ -95,8 +98,10 @@ export function JobInvoices({ jobId }: { jobId: string }) {
         : !saved ? <p role="status">Loading the saved final account…</p>
         : !account || !saved.lock ? <p><a href={`/jobs/${jobId}/work#final-account-title`}>Build the final account in Work</a> to prepare an invoice.</p>
         : <>
-          <CustomerInvoices jobId={jobId} finalAccount={account} designed/>
-          <CustomerInvoices jobId={jobId} {...lockBoundInvoiceProps(saved.lock, account)} designed/>
+          <V2InvoiceIssue jobId={jobId} onV2={setV2} blocked={!!saved.lock.invoiceGuard}
+            locked={saved.lock.lock ? { id: saved.lock.lock.finalAccountRevisionId, sourceHash: saved.lock.lock.sourceHash } : null}/>
+          <CustomerInvoices jobId={jobId} finalAccount={account} designed issueElsewhere={v2}/>
+          <CustomerInvoices jobId={jobId} {...lockBoundInvoiceProps(saved.lock, account)} designed issueElsewhere={v2}/>
         </>}
     </div>
   </Card>;

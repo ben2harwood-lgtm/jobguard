@@ -1,4 +1,7 @@
+import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
+import { appendAuditBatch } from "./audit.js";
+import type { TenantTransaction } from "./tenant-context.js";
 
 /**
  * Q74 V2-G6A (jobguard_v2_local only). V2's close-out runs main's own final-account, proof, lock and Final Check
@@ -49,4 +52,42 @@ export async function assertV2CloseOutOnV2Database(client: Pick<PoolClient, "que
   if (!v2) return;
   const allowed = (await client.query<{ ok: boolean }>("SELECT app.v2_close_out_owner() AS ok")).rows[0]?.ok === true;
   if (!allowed) throw Object.assign(new Error("FORBIDDEN"), { code: "42501" });
+}
+
+/**
+ * Q74-D (jobguard_v2_local only). Main's close-out money rows name the practice tenant's shared member
+ * (DEMO_MEMBERSHIP_ID), because main's schema and owner checks need a member of that tenant. On V2 the record of who
+ * acted is this audit event, written in the same transaction as the money row: it names the signed-in person's own
+ * linked membership (app.v2_work_plan_editor of the transaction's credential), the command, the job and the money
+ * row. Exactly once per money row: a replay finds the event already there and adds nothing; a refusal or rollback
+ * takes it with the row. Off V2 it runs nothing but `current_database()`. On V2 a money write without the person's
+ * credential refuses (42501), so no V2 money row is ever written without its record.
+ */
+export const V2_CLOSE_OUT_EVENTS = {
+  lock: "v2.close_out.lock_recorded",
+  final_check: "v2.close_out.final_check_requested",
+  invoice: "v2.close_out.invoice_recorded",
+  receipt: "v2.close_out.receipt_recorded",
+} as const;
+export async function recordV2CloseOutActor(db: TenantTransaction, input: {
+  event: keyof typeof V2_CLOSE_OUT_EVENTS; tenantId: string; jobId: string; rowId: string; commandId: string | null;
+}): Promise<void> {
+  const client = db.$client;
+  const state = (await client.query<{ v2: boolean; credential: string | null }>(
+    "SELECT current_database()='jobguard_v2_local' AS v2, nullif(current_setting('app.v2_practice_credential', true), '') AS credential",
+  )).rows[0];
+  if (state?.v2 !== true) return;
+  const refused = () => Object.assign(new Error("FORBIDDEN"), { code: "42501" });
+  if (!state.credential || !CREDENTIAL.test(state.credential)) throw refused();
+  const member = (await client.query<{ member: string | null }>("SELECT app.v2_work_plan_editor($1) AS member", [state.credential])).rows[0]?.member;
+  if (!member) throw refused();
+  const eventType = V2_CLOSE_OUT_EVENTS[input.event];
+  const seen = (await client.query(
+    "SELECT 1 FROM app.audit_event WHERE tenant_id=$1 AND event_type=$2 AND subject_ref=$3 AND payload->'references'->>'rowId'=$4",
+    [input.tenantId, eventType, input.jobId, input.rowId])).rowCount;
+  if (seen) return;
+  await appendAuditBatch(db, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${member}`, eventType,
+    subjectType: "job", subjectRef: input.jobId,
+    payload: { references: { membershipId: member, jobId: input.jobId, rowId: input.rowId, ...(input.commandId ? { commandId: input.commandId } : {}) },
+      classifications: { action: "financial", environment: "operational" } } }]);
 }

@@ -211,3 +211,4 @@ export * from "./v2-job-changes.js";
 export { csvCell } from "./csv-cell.js";
 // V2-G2: the handover pack contents and versions.
 export * from "./v2-handover-pack.js";
+export * from "./v2-vat-gate.js";
