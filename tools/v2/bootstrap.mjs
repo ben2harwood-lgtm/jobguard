@@ -171,8 +171,11 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2295_v2_handover_version.sql", import.meta.url), "utf8"));
   // V2-G3 handover release by link and acknowledgement (2296), after 2295.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2296_v2_handover_release.sql", import.meta.url), "utf8"));
-  // DF-12B (2297): erasing saved words also erases Final Check's frozen copy and the review's quoted excerpts.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2297_v2_erase_saved_word_copies.sql", import.meta.url), "utf8"));
+  // Q151 V2-DF-6a imported customers (2303): the firm that imported a customer sees it with no job yet. It redefines
+  // 2106's party rule and 2184's audit firm resolver, so it runs after both.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8"));
+  // DF-12B (2306): erasing saved words also erases Final Check's frozen copy and the review's quoted excerpts.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2306_v2_erase_saved_word_copies.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
