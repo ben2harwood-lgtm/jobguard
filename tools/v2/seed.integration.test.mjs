@@ -7561,6 +7561,8 @@ test("DF-12B: 2306 erases the copies of words that were erased before it ran", a
     const left = await df12bHolders(f.needle);
     assert.ok(left.includes("app.final_check_processing_source") && !left.includes("app.capture_source"), `2238 left the frozen copy: ${left}`);
   } finally {
+    // As the bootstrap runs them: 2247 redefines two of 2238's erase checks, then 2306.
+    await admin.query(migration("2247_v2_variation_spoken_capture"));
     await admin.query(migration("2306_v2_erase_saved_word_copies"));
   }
   await df12bGone(f);
