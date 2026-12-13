@@ -224,7 +224,9 @@ jobs:
     if: ${{ needs.plan.outputs.run_seed == 'true' && (github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/v2/main') }}
     # ubuntu-24.04, like web: Playwright has no Chromium build for newer hosted images yet.
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # The suite is now ~464 tests. 180 leaves room for busy hosted runners: at 120 it was cut off at 309/464 with 0 failures (#1362, 13 Dec).
+    # Sharding the seed is the longer-term fix.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4.2.2
         with: { fetch-depth: 0, persist-credentials: false }
