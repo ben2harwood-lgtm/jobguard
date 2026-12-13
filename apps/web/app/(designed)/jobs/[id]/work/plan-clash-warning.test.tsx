@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { clashesFor, clashText, gatherReturns, isClashView, PlanClashWarning, readClashes } from "./plan-clash-warning";
+import { awayFor, awayText, clashesFor, clashText, gatherReturns, isClashView, PlanClashWarning, readClashes } from "./plan-clash-warning";
 
 const jobId = "00000000-0000-4000-8000-000000000001";
 const scopeItemId = "00000000-0000-4000-8000-000000000010";
@@ -63,7 +63,7 @@ describe("V2-E5A plan clash warning", () => {
   it("is mounted on every task of the Plan card, from the card's own clash read", () => {
     const card = readFileSync(join(__dirname, "work-plan.tsx"), "utf8");
     expect(card).toContain("const clashView = usePlanClashes(jobId, plan, refreshOnReturn);");
-    expect(card).toMatch(/<h3>\{task\.position\}\. \{task\.title\}<\/h3>[\s\S]*<PlanClashWarning clashes=\{clashesFor\(clashView, task\)\}\/>[\s\S]*\{taskEditor\(task\)\}/u);
+    expect(card).toMatch(/<h3>\{task\.position\}\. \{task\.title\}<\/h3>[\s\S]*<PlanClashWarning clashes=\{clashesFor\(clashView, task\)\} away=\{awayFor\(clashView, task\)\}\/>[\s\S]*\{taskEditor\(task\)\}/u);
   });
 
   it("shows nothing when the check is refused or cannot be read", async () => {
@@ -93,5 +93,21 @@ describe("V2-E5A plan clash warning", () => {
       expect(await readClashes(jobId), `reply ${version}`).toBeNull();
     }
     expect(isClashView(view, jobId)).toBe(true);
+  });
+
+  it("DF-3: shows an away warning only beside the day the check read, and accepts an older reply without one", () => {
+    const away = { ...view, tasks: [{ ...view.tasks[0]!, clashes: [], away: "day_off" as const }] };
+    expect(isClashView(away, jobId)).toBe(true);
+    expect(isClashView(view, jobId)).toBe(true);
+    expect(isClashView({ ...away, tasks: [{ ...away.tasks[0], away: "holiday" }] }, jobId)).toBe(false);
+    expect(awayFor(away, shown)).toBe("day_off");
+    expect(awayFor(away, { ...shown, scheduledDate: "2027-02-28" })).toBeNull();
+    expect(awayFor(view, shown)).toBeNull();
+    const markup = renderToStaticMarkup(<PlanClashWarning clashes={[]} away="not_working_day"/>);
+    expect(markup).toContain('data-testid="plan-away-warning"');
+    expect(markup).toContain("working days");
+    expect(markup).not.toContain("plan-clash-warning");
+    expect(awayText("day_off")).toMatch(/day off\. .*you can still save this plan\.$/u);
+    expect(renderToStaticMarkup(<PlanClashWarning clashes={[]}/>)).toBe("");
   });
 });
