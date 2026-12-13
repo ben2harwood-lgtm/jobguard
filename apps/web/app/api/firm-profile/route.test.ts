@@ -79,3 +79,11 @@ it("refuses a linked practice session whose pairing fails instead of saving to t
  expect((await POST(request("http://localhost:3000", { tradingName: "Harbour Build" }))).status).toBe(401);
  expect(stub.save).not.toHaveBeenCalled(); expect(stub.identityContext).not.toHaveBeenCalled();
 });
+it("refuses a linked owner who has since joined another business, reading and saving neither profile", async () => {
+ stub.identityToken = "owner-identity-session"; stub.linked.mockResolvedValue(true);
+ stub.identitySession.mockResolvedValue({ memberships: [{ tenantId: "practice" }, { tenantId: "other" }], csrfToken: "csrf" });
+ expect((await GET()).status).toBe(403);
+ expect((await POST(request("http://localhost:3000", { tradingName: "Harbour Build" }))).status).toBe(403);
+ expect(stub.linkedAuth).not.toHaveBeenCalled(); expect(stub.identityContext).not.toHaveBeenCalled();
+ expect(stub.read).not.toHaveBeenCalled(); expect(stub.save).not.toHaveBeenCalled();
+});

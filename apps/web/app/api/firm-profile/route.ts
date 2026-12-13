@@ -17,8 +17,12 @@ async function profileContext(pool: Pool): Promise<VerifiedTenantContext> {
  // H1 trading name: a linked owner's practice quotes read the practice profile (app.job_saved_firm_name), so
  // setup must read and save that same profile, not the identity company's. The pairing is checked; a broken
  // pairing refuses rather than falling back to the identity company.
- if (token && await isLinkedPracticeSession(pool, token)) return (await authenticateLinkedPractice(pool, token)).auth.context;
+ // An account that also belongs to another business is ambiguous: refuse (403) as the identity path does.
  const identityToken = jar.get("jobguard_session")?.value;
+ if (token && await isLinkedPracticeSession(pool, token)) {
+  if (identityToken && (await identityApplication().session(identityToken)).memberships.length !== 1) throw new FirmProfileError("FORBIDDEN");
+  return (await authenticateLinkedPractice(pool, token)).auth.context;
+ }
  if (identityToken) {
   const identity = identityApplication(), signedIn = await identity.session(identityToken);
   if (signedIn.memberships.length !== 1) throw new FirmProfileError("FORBIDDEN");
