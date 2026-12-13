@@ -26,15 +26,16 @@ entry that doesn't claim them, then checks 1, 2 and the head live on GitHub.
 3. **Build**: `node tools/merge-train.mjs build --approvals=train.json --name=20261213-a`. This merges each
    rider into `train/20261213-a` from v2/main's tip with plain `git merge --no-ff`, in PR order. A rider that
    conflicts is dropped and reported; it lands alone or on the next train. Nobody hand-edits a train. Then it runs
-   the V2 migration order check on the combined tree.
+   the V2 migration order check on the combined tree. Until #1431 is on v2/main that check isn't there, so a
+   train that adds a V2 migration is refused: land those pieces on their own.
 4. **Push and open** `train/<name>` as a **draft** PR into v2/main titled `Train <name>: #a #b #c ...`, with the
    `full-ci` label. The lane lint's train rule checks every commit is a clean merge of a registered piece's exact tip.
 5. **Wait for one green `checks`** on the train head. If it fails, find the piece that broke it from the failing
    test, drop that piece, and build `train/<name>-b`. Never push a fix onto a train. Train branches can't be
    force-pushed or deleted.
 6. **Land**: `node tools/merge-train.mjs land --approvals=train.json --name=<name> --pr=<train PR> --confirm`.
-   It refuses if v2/main moved since the build (rebuild as `-b`), if any rider's head moved, or if `checks` isn't
-   green. It then fast-forwards v2/main to the train head. GitHub marks every rider and the train PR as merged.
+   It refuses if v2/main moved since the build (rebuild as `-b`), if any rider was closed, merged, made draft,
+   retargeted or moved, or its own `checks` isn't green, or if the train's `checks` isn't green. It then fast-forwards v2/main to the train head. GitHub marks every rider and the train PR as merged.
    The require-checks ruleset still guards the move.
 7. **Record**: one comment on each rider (`Landed in train <name> at <sha>`), and update the migration register
    for any V2 migration that landed.

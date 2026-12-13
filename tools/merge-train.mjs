@@ -15,10 +15,12 @@
  *        at that head. Prints which pieces may ride.
  * build  makes train/<name> from the base's tip with one plain `git merge --no-ff` per piece, in PR-number order. A piece
  *        that conflicts leaves the train (reported; it lands on its own or rides the next train). It then runs the V2
- *        migration order check on the combined tree. It does not push: the merge thread pushes the branch and opens a
+ *        migration order check on the combined tree, and refuses a train that adds V2 migrations when that check
+ *        (tools/v2/migration-order.mjs, #1431) is not in the tree. It does not push: the merge thread pushes the branch and opens a
  *        DRAFT pull request into the base with the full-ci label (the lane lint's train rule needs a draft).
  * land   after the train PR's `checks` is green at its head: refuses unless the base's tip is still an ancestor of the
- *        train head (a fast-forward), every piece head is unchanged, and every RED piece has Ben's words; then moves the
+ *        train head (a fast-forward), every riding piece still passes check's live test (open, not draft, into the base,
+ *        head unchanged, checks green), and every RED piece has Ben's words; then moves the
  *        base to the train head with a non-forced ref update. GitHub then shows every piece and the train as merged.
  *        The require-checks ruleset still applies: the base only moves to a commit whose `checks` passed.
  */
@@ -95,8 +97,30 @@ function load(argv) {
   return { ...parsed, arg, flag: (key) => argv.includes(`--${key}`) };
 }
 
-function check(argv, api = gh) {
-  const { base, pieces, problems } = load(argv);
+/** Pure: the V2 migrations a train adds, as paths, from `git diff --name-only <base> <train>`. */
+export const V2_MIGRATION_PATH = /^(?:packages\/db\/migrations\/2\d{3}_[a-z0-9_]+\.sql|tools\/v2\/migrations\/[^/]+\.sql)$/u;
+export function addedV2Migrations(changedPaths) { return changedPaths.filter((path) => V2_MIGRATION_PATH.test(path)); }
+
+/** Pure: refuses a train that adds V2 migrations when the order validator (#1431) isn't in its tree. */
+export function migrationCheckRefusal(added, hasValidator) {
+  if (!added.length || hasValidator) return null;
+  return `The train adds V2 migrations (${added.join(", ")}) but tools/v2/migration-order.mjs is not in its tree, so their combined order can't be checked. Land those pieces on their own until #1431 is on the base.`;
+}
+
+/** Pure: why a train may not land. inTrain = piece heads the train merges; liveOf(pr) = what GitHub says now. */
+export function landRefusals({ base, pieces, inTrain, liveOf }) {
+  const refusals = [];
+  for (const piece of pieces) {
+    if (!inTrain.has(piece.head)) continue; // dropped at build: it does not ride
+    // The same live check as at build: a rider closed, merged, made draft or retargeted while the train ran is withdrawn.
+    for (const problem of pieceProblems(piece, liveOf(piece.pr), base)) refusals.push(`${problem}; it can't land with this train`);
+  }
+  for (const sha of inTrain) if (!pieces.some((p) => p.head === sha)) refusals.push(`the train merges ${sha.slice(0, 8)}, which is not in the approvals file`);
+  return refusals;
+}
+
+function check(argv, api = gh, approvals = load(argv)) {
+  const { base, pieces, problems } = approvals;
   if (problems.length) throw new Error(`Approvals refused:\n${problems.join("\n")}`);
   const riders = [], left = [];
   for (const piece of pieces) {
@@ -108,8 +132,9 @@ function check(argv, api = gh) {
 }
 
 function build(argv) {
-  const { base, riders, left } = check(argv);
-  const name = load(argv).arg("name");
+  const approvals = load(argv);
+  const { base, riders, left } = check(argv, gh, approvals);
+  const name = approvals.arg("name");
   if (!NAME.test(name ?? "") || `train/${name}`.length > 64) throw new Error("--name must be lowercase words joined by hyphens, e.g. 20261213-a");
   if (git(["status", "--porcelain"])) throw new Error("The worktree must be clean.");
   git(["fetch", "--quiet", "origin", base, ...riders.map((r) => r.branch)]);
@@ -125,9 +150,14 @@ function build(argv) {
     }
   }
   if (merged.length < MIN_PIECES) throw new Error(`Only ${merged.length} piece(s) merged cleanly; land them on their own.\n${dropped.join("\n")}`);
-  const order = git(["ls-tree", "--name-only", "HEAD", "tools/v2/migration-order.mjs"]);
-  if (order) {
-    execFileSync(process.execPath, ["--input-type=module", "-e", "import('./tools/v2/migration-order.mjs').then((m) => m.lateV2Migrations())"], { stdio: "inherit" });
+  const added = addedV2Migrations(git(["diff", "--name-only", `origin/${base}`, "HEAD"]).split("\n").filter(Boolean));
+  const hasValidator = Boolean(git(["ls-tree", "--name-only", "HEAD", "tools/v2/migration-order.mjs"]));
+  const refusal = migrationCheckRefusal(added, hasValidator);
+  if (refusal) throw new Error(refusal);
+  if (hasValidator) {
+    // Throws (non-zero exit) on any order problem in the combined tree: a shared number, a bad v2-after, or two pieces
+    // redefining the same function, view, trigger or policy without saying which runs last.
+    execFileSync(process.execPath, ["--input-type=module", "-e", "await (await import('./tools/v2/migration-order.mjs')).lateV2Migrations()"], { stdio: "inherit" });
   }
   return { name, base, merged, dropped, head: git(["rev-parse", "HEAD"]) };
 }
@@ -150,12 +180,7 @@ function land(argv, api = gh) {
   try { git(["merge-base", "--is-ancestor", tip, head]); }
   catch { refusals.push(`${base} moved to ${tip.slice(0, 8)} since the train was built; rebuild as a new train (train/${name}-b)`); }
   const inTrain = new Set(git(["rev-list", "--first-parent", "--parents", `${tip}..${head}`]).split("\n").filter(Boolean).map((line) => line.split(" ")[2]).filter(Boolean));
-  for (const piece of pieces) {
-    if (!inTrain.has(piece.head)) continue; // dropped at build: it does not ride
-    const live = livePiece(piece.pr, api);
-    if (live.head !== piece.head) refusals.push(`#${piece.pr} moved to ${String(live.head).slice(0, 8)} after the train was built; its new commits would be left out`);
-  }
-  for (const sha of inTrain) if (!pieces.some((p) => p.head === sha)) refusals.push(`the train merges ${sha.slice(0, 8)}, which is not in the approvals file`);
+  refusals.push(...landRefusals({ base, pieces, inTrain, liveOf: (n) => livePiece(n, api) }));
   if (refusals.length) throw new Error(`Landing refused:\n${refusals.join("\n")}`);
   if (!flag("confirm")) return { dryRun: true, base, head, pieces: [...inTrain] };
   api(["-X", "PATCH", `repos/${REPO}/git/refs/heads/${base}`, "-f", `sha=${head}`, "-F", "force=false"]);
