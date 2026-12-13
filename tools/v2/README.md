@@ -94,7 +94,7 @@ reference and provision fresh rehearsal state with the intended branch.
 
 Take the next free 2xxx number from the migration register and keep it. Put the V2 gate
 (`current_database() <> 'jobguard_v2_local'`) at the top, as every V2 migration does, and
-do **not** add a line to `bootstrap.mjs`: its explicit list is closed at 2308. Every V2
+do **not** add a line to `bootstrap.mjs`: its explicit list is closed at 2314. Every V2
 migration not on that list runs after it, in number order (`migration-order.mjs`).
 
 Another PR landing first never makes you renumber. You only take a new number if the

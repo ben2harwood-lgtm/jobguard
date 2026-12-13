@@ -179,6 +179,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2307_v2_vat_gate.sql", import.meta.url), "utf8"));
   // Q150 per-firm invoice number run (2308), after 2222's V2 final invoice routine, which it switches to the firm's run.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2308_v2_invoice_number_run.sql", import.meta.url), "utf8"));
+  // H1 AU-01 (2314): the audit firm resolver reads its own firm's tenant's crew, rate and inbound rows, after K6A (2184).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2314_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
   // THE LIST ABOVE IS CLOSED (merge-speed fix 1, 13 Dec 2026). Do not add a line for a new V2 migration: every V2
   // migration not listed above runs here, after the list, in number order (tools/v2/migration-order.mjs). A migration
   // that must follow another new one says so in a header line "-- v2-after: <stem>" and carries the higher number.
