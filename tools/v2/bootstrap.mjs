@@ -167,9 +167,9 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2277_v2_crew_availability.sql", import.meta.url), "utf8"));
   // Q154B CLOSED-JOB-ANSWER (2291): a closed job takes no new Final Check answer or catch; a true replay still returns. After 2270.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2291_v2_final_check_closed_job.sql", import.meta.url), "utf8"));
-  // Q151 V2-DF-6a imported customers (2284): the firm that imported a customer sees it with no job yet. It redefines
+  // Q151 V2-DF-6a imported customers (2292): the firm that imported a customer sees it with no job yet. It redefines
   // 2106's party rule and 2184's audit firm resolver, so it runs after both.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2284_v2_imported_party.sql", import.meta.url), "utf8"));
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2292_v2_imported_party.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
