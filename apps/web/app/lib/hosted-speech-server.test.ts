@@ -296,6 +296,18 @@ describe("shared quota core", () => {
     expect(applyQuota(state, { op: "nonsense" } as never)).toEqual({ ok: false, code: "BAD_REQUEST" });
   });
 
+  it("HS-05: a release removes its own hour entry, even beside another reserved in the same millisecond", () => {
+    const state = emptyQuota();
+    expect(applyQuota(state, { op: "reserve", principal: "a", neurons: 10, seconds: 100, now: NOON, id: "long" })).toEqual({ ok: true });
+    expect(applyQuota(state, { op: "reserve", principal: "a", neurons: 10, seconds: 5, now: NOON, id: "short" })).toEqual({ ok: true });
+    expect(applyQuota(state, { op: "release", id: "long", now: NOON })).toEqual({ ok: true });
+    expect(state.hours.a).toEqual([{ at: NOON, seconds: 5, id: "short" }]);
+    // An entry saved before HS-05 has no id: its hold still releases it by timestamp.
+    const old = { day: state.day, neurons: 10, hours: { b: [{ at: NOON, seconds: 30 }, { at: NOON, seconds: 60, id: "other" }] }, holds: { legacy: { principal: "b", at: NOON, neurons: 10 } } };
+    expect(applyQuota(old, { op: "release", id: "legacy", now: NOON })).toEqual({ ok: true });
+    expect(old.hours.b).toEqual([{ at: NOON, seconds: 60, id: "other" }]);
+  });
+
   it("carries in-flight clips and the last hour over midnight, and drops abandoned holds", () => {
     const state = emptyQuota();
     const late = Date.UTC(2026, 10, 30, 23, 59);
