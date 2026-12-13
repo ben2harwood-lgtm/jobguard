@@ -5,7 +5,7 @@
       "branches": [
         "codex/sandbox/v2-e8-crew-lists"
       ],
-      "note": "RED Q107 V2-E8 tomorrow's crew lists. From 6pm London, one list per crew record per job per day goes to the local practice catcher only, built from the job's current D4 unpriced crew briefs. Idempotent on (job, crew, day). Migration 2230 (append-only, firm-locked). Base v2/main. Local V2 only.",
+      "note": "RED Q107 V2-E8 tomorrow's crew lists. From 6pm London, one list per crew record per job per day goes to the local practice catcher only, built from the job's current D4 unpriced crew briefs. Idempotent on (job, crew, day). Migration 2230 (append-only, firm-locked). Base v2/main. Local V2 only. Follow-up (desktop Codex 7636627559): briefs.tsx publishes a job-scoped brief-saved event the crew-lists card reads again on.",
       "allow": [
         "packages/db/migrations/2230_v2_crew_day_list.sql",
         "packages/db/migration-notes/2230_v2_crew_day_list.md",
@@ -23,6 +23,7 @@
         "apps/web/app/api/v2-backend/jobs/[id]/crew-lists/route.ts",
         "apps/web/app/(designed)/jobs/[id]/work/crew-lists.tsx",
         "apps/web/app/(designed)/jobs/[id]/work/crew-lists.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/briefs.tsx",
         "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
         "tools/v2/firm-lock/FL-E8.checks.mjs",
         "tools/v2/seed.integration.test.mjs",
