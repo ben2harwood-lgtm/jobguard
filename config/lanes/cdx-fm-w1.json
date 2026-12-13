@@ -15,7 +15,8 @@
         "apps/web/app/api/v2-backend/jobs/[id]/changes/route.ts",
         "apps/web/app/api/v2-backend/jobs/[id]/changes/route.test.ts",
         "tools/v2/seed.integration.test.mjs",
-        "tools/v2/test/refusals.mjs"
+        "tools/v2/test/refusals.mjs",
+        "tools/v2-refusals.test.mjs"
       ]
     }
   }
