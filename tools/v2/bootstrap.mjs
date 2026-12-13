@@ -174,6 +174,8 @@ try {
   // Q151 V2-DF-6a imported customers (2303): the firm that imported a customer sees it with no job yet. It redefines
   // 2106's party rule and 2184's audit firm resolver, so it runs after both.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8"));
+  // H1 IP-01 (2312), after 2303: import ownership only through a definer that refuses a party another firm reaches.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2312_v2_imported_party_record.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
