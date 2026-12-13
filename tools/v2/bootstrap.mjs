@@ -167,8 +167,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2277_v2_crew_availability.sql", import.meta.url), "utf8"));
   // Q154B CLOSED-JOB-ANSWER (2291): a closed job takes no new Final Check answer or catch; a true replay still returns. After 2270.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2291_v2_final_check_closed_job.sql", import.meta.url), "utf8"));
-  // H1 AU-01 (2283): the audit firm resolver reads its own firm's tenant's crew, rate and inbound rows, after K6A (2184).
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2283_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
+  // H1 AU-01 (2293): the audit firm resolver reads its own firm's tenant's crew, rate and inbound rows, after K6A (2184).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2293_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
