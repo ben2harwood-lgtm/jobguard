@@ -94,3 +94,45 @@ test("renumber leaves a V2 migration alone after another lands, and moves it onl
   git("switch", "piece"); git("merge", "--no-edit", "main");
   assert.equal(renumber({ cwd, base: "main" }).plan.length, 1, "a real number clash still renumbers");
 });
+
+test("renumber --write reserves kept V2 numbers, splits a shared number, and follows v2-after headers", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "v2-renumber-write-")), cwd = join(root, "repo");
+  mkdirSync(cwd); t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }).trim();
+  const write = (path, text) => { mkdirSync(dirname(join(cwd, path)), { recursive: true }); writeFileSync(join(cwd, path), text); };
+  const files = () => git("ls-files", P).split("\n").filter(Boolean).map((f) => f.slice(P.length)).sort();
+  git("init", "-b", "main"); git("config", "user.name", "t"); git("config", "user.email", "t@example.invalid"); git("config", "commit.gpgsign", "false");
+  write(`${P}2314_v2_base.sql`, gate()); git("add", "-A"); git("commit", "-m", "base");
+  // Case 1: 2313 clashes with the base; the kept 2315 must not be handed out again.
+  git("switch", "-c", "one");
+  write(`${P}2315_v2_b.sql`, gate("-- b")); write(`${P}2316_v2_c.sql`, `-- v2-after: 2315_v2_b\n${gate("-- c")}`);
+  git("add", "-A"); git("commit", "-m", "b c");
+  git("switch", "main"); write(`${P}2313_v2_taken.sql`, gate()); git("add", "-A"); git("commit", "-m", "2313 used");
+  git("switch", "one"); write(`${P}2313_v2_a.sql`, gate("-- a")); git("add", "-A"); git("commit", "-m", "a clashes");
+  git("merge", "--no-edit", "main");
+  renumber({ cwd, base: "main", write: true });
+  assert.deepEqual(files(), ["2313_v2_taken.sql", "2314_v2_base.sql", "2315_v2_b.sql", "2316_v2_c.sql", "2317_v2_a.sql"], "a skips the kept 2315 and 2316");
+  git("commit", "-qm", "renumbered");
+  // Case 2: two added V2 files share a free number; one moves. Case 3: a dependent follows its renamed dependency.
+  git("switch", "main"); git("switch", "-c", "two");
+  write(`${P}2320_v2_x.sql`, gate("-- x")); write(`${P}2320_v2_y.sql`, gate("-- y"));
+  write(`${P}2321_v2_dep.sql`, `-- v2-after: 2320_v2_y\n${gate("-- dep")}`);
+  git("add", "-A"); git("commit", "-m", "x y dep");
+  const result = renumber({ cwd, base: "main", write: true });
+  const after = files().filter((f) => !["2313_v2_taken.sql", "2314_v2_base.sql"].includes(f));
+  assert.equal(new Set(after.map((f) => f.slice(0, 4))).size, after.length, `no shared numbers: ${after.join(", ")}`);
+  const y = after.find((f) => f.endsWith("_v2_y.sql")), dep = after.find((f) => f.endsWith("_v2_dep.sql"));
+  assert.ok(Number(dep.slice(0, 4)) > Number(y.slice(0, 4)), "the dependent still runs after y");
+  const depText = readFileSync(join(cwd, P, dep), "utf8");
+  assert.match(depText, new RegExp(`^-- v2-after: ${y.replace(/\.sql$/u, "")}$`, "mu"), "the header follows y's new name");
+  assert.equal(depText.replace(/^-- v2-after:.*\n/u, ""), gate("-- dep"), "every other SQL byte is unchanged");
+  assert.ok(result.rewritten.some((f) => f.endsWith("_v2_dep.sql")));
+});
+
+test("a packages/db/migrations file can't depend on a late tools/v2/migrations file (the shared runner runs it first)", () => {
+  const a = { name: "2391_v2_tool.sql", dir: "tools", sql: gate() };
+  const b = { name: "2392_v2_pkg.sql", dir: "packages", sql: `-- v2-after: 2391_v2_tool\n${gate()}` };
+  assert.match(v2MigrationOrderProblems([a, b]).join(), /2392_v2_pkg\.sql \(packages\/db\/migrations\) says v2-after 2391_v2_tool, a tools\/v2\/migrations file/u);
+  assert.deepEqual(v2MigrationOrderProblems([{ ...a, dir: "packages" }, b]), [], "packages on packages is fine: the shared runner keeps number order");
+  assert.deepEqual(v2MigrationOrderProblems([{ ...a }, { ...b, dir: "tools" }]), [], "tools on tools is fine: only the bootstrap runs them");
+});

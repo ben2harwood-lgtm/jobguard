@@ -11,7 +11,8 @@
  * exits 1 when a renumber is needed. With --write it stages the result for the caller to review and commit.
  *
  * Merge-speed fix 1 (13 Dec 2026): V2 migrations (2xxx with the V2 gate; tools/v2/migration-order.mjs) are left alone
- * unless the base already has their number. They run in the bootstrap's order, not by being above the base.
+ * unless the base or another added file has their number, or they depend on a renumbered file. Their numbers are
+ * reserved while the others are renumbered, and "-- v2-after:" header lines follow a renamed migration.
  */
 import { execFileSync } from "node:child_process";
 import fs, { readFileSync, writeFileSync, existsSync } from "node:fs";
@@ -19,6 +20,7 @@ import { randomUUID } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MIGRATION_PATH, isV2MigrationText } from "./agent-lane-boundary-lint.mjs";
+import { declaredAfter } from "./v2/migration-order.mjs";
 
 const MIGRATIONS = "packages/db/migrations/";
 const split = (value) => value.split("\0").filter(Boolean);
@@ -26,17 +28,48 @@ const stemOf = (file) => file.slice(MIGRATIONS.length, -".sql".length);
 const numberOf = (file) => Number(MIGRATION_PATH.exec(file)[1]);
 const pad = (n) => String(n).padStart(4, "0");
 
-/** Pure plan: baseFiles are paths on the base, added are this branch's added paths. Returns [{ from, to }]. */
-export function planRenumber(baseFiles, added) {
+/**
+ * Pure plan: baseFiles are paths on the base, added are this branch's added paths that must sit above the base, and
+ * reserved are numbers the branch keeps elsewhere (its retained V2 migrations), which are never handed out. Returns
+ * [{ from, to }].
+ */
+export function planRenumber(baseFiles, added, reserved = []) {
   const own = added.filter((file) => MIGRATION_PATH.test(file)).sort();
   const base = baseFiles.filter((file) => MIGRATION_PATH.test(file));
   const highest = base.length ? Math.max(...base.map(numberOf)) : -1;
+  const kept = new Set(reserved);
   const numbers = own.map(numberOf);
-  const ok = numbers.every((n, i) => n > highest && (i === 0 || n > numbers[i - 1]));
+  const ok = numbers.every((n, i) => n > highest && !kept.has(n) && (i === 0 || n > numbers[i - 1]));
   if (ok) return [];
-  if (highest + own.length > 9999) throw new Error("No free four-digit migration numbers remain.");
-  return own.map((from, i) => ({ from, to: `${MIGRATIONS}${pad(highest + 1 + i)}${stemOf(from).slice(4)}.sql` }))
+  const free = [];
+  for (let n = highest + 1; free.length < own.length; n += 1) {
+    if (n > 9999) throw new Error("No free four-digit migration numbers remain.");
+    if (!kept.has(n)) free.push(n);
+  }
+  return own.map((from, i) => ({ from, to: `${MIGRATIONS}${pad(free[i])}${stemOf(from).slice(4)}.sql` }))
     .filter(({ from, to }) => from !== to);
+}
+
+/**
+ * Pure: which added V2 migrations keep their number. A V2 file keeps it only if no base file and no other added file
+ * uses it, and it doesn't say v2-after a file that is being renumbered (that could flip their order). textOf(file)
+ * gives the file's SQL; isV2(file, text) is the lint's classifier.
+ */
+export function retainedV2(baseFiles, allAdded, textOf, isV2 = isV2MigrationText) {
+  const baseNumbers = new Set(baseFiles.filter((file) => MIGRATION_PATH.test(file)).map(numberOf));
+  const migrations = allAdded.filter((file) => MIGRATION_PATH.test(file));
+  const count = new Map();
+  for (const file of migrations) count.set(numberOf(file), (count.get(numberOf(file)) ?? 0) + 1);
+  const kept = new Set(migrations.filter((file) => !baseNumbers.has(numberOf(file)) && count.get(numberOf(file)) === 1
+    && isV2(file, textOf(file)) === true));
+  for (let changed = true; changed;) {
+    changed = false;
+    const moving = new Set(migrations.filter((file) => !kept.has(file)).map(stemOf));
+    for (const file of [...kept]) {
+      if (declaredAfter(textOf(file)).some((stem) => moving.has(stem))) { kept.delete(file); changed = true; }
+    }
+  }
+  return kept;
 }
 
 export function renumber({ cwd = process.cwd(), base = "origin/main", write = false } = {}) {
@@ -46,11 +79,11 @@ export function renumber({ cwd = process.cwd(), base = "origin/main", write = fa
   if (write && git(["status", "--porcelain"]).trim()) throw new Error("The worktree must be clean before renumbering.");
   const baseFiles = split(git(["ls-tree", "-r", "--name-only", "-z", baseSha, "--", MIGRATIONS]));
   const allAdded = split(git(["diff", "--no-renames", "--diff-filter=A", "--name-only", "-z", `${fork}`, "HEAD", "--", MIGRATIONS]));
-  // Merge-speed fix 1: a V2 migration keeps its register number unless the base already uses that number.
-  const baseNumbers = new Set(baseFiles.filter((file) => MIGRATION_PATH.test(file)).map(numberOf));
-  const added = allAdded.filter((file) => !(MIGRATION_PATH.test(file) && !baseNumbers.has(numberOf(file)) &&
-    isV2MigrationText(file, git(["show", `HEAD:${file}`]))));
-  const plan = planRenumber(baseFiles, added);
+  // Merge-speed fix 1: a V2 migration keeps its register number unless the base or another added file already uses
+  // it, or it depends (v2-after) on a file being renumbered. Kept numbers are reserved, never handed out again.
+  const kept = retainedV2(baseFiles, allAdded, (file) => git(["show", `HEAD:${file}`]));
+  const added = allAdded.filter((file) => !kept.has(file));
+  const plan = planRenumber(baseFiles, added, [...kept].map(numberOf));
   if (!write || !plan.length) return { plan, rewritten: [], renamed: [] };
   const stems = plan.map(({ from, to }) => [stemOf(from), stemOf(to)]);
   const touched = split(git(["diff", "--no-renames", "--diff-filter=AM", "--name-only", "-z", fork, "HEAD", "--"]))
@@ -91,6 +124,15 @@ export function renumber({ cwd = process.cwd(), base = "origin/main", write = fa
     throw error;
   }
   const rewritten = [];
+  // A renamed migration's dependents name it in "-- v2-after:" header lines. Rewrite only those lines in the branch's
+  // own migrations (after the moves); every other SQL byte stays the same.
+  for (const file of allAdded.filter((path) => MIGRATION_PATH.test(path)).map((path) => plan.find((p) => p.from === path)?.to ?? path)) {
+    const path = resolve(cwd, file);
+    if (!existsSync(path)) continue;
+    const before = readFileSync(path, "utf8");
+    const text = before.replace(/^(--\s*v2-after:)(.*)$/gmu, (_, head, list) => head + replaceStems(list));
+    if (text !== before) { writeFileSync(path, text); rewritten.push(file); }
+  }
   for (const { to: file } of files) {
     const path = resolve(cwd, file);
     if (!existsSync(path)) continue;

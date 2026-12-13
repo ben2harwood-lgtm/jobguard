@@ -102,3 +102,8 @@ base already uses yours. If your migration must run after another new one, give 
 higher number and add a header line `-- v2-after: <that file's stem>`. If two new
 migrations replace the same function, view, trigger or policy, the later one must carry
 both changes and name the other in `-- v2-after:`; otherwise CI refuses the pair.
+
+A V2 file in `packages/db/migrations` also runs in the shared runner, which the bootstrap
+calls first, so on an existing V2 database it runs before any new `tools/v2/migrations`
+file. It may depend only on listed migrations or lower-numbered `packages` files. If it
+needs a new `tools/v2/migrations` file, put it in `tools/v2/migrations` too.
