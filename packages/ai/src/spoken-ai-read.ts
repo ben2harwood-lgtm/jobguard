@@ -133,6 +133,16 @@ export function saidBare(note: string, span: Span): boolean {
   return !MONEY_WORD.test(note.slice(span.start, span.end)) && !/£\s*$/u.test(note.slice(Math.max(0, span.start - 3), span.start))
     && !/^\s*(?:pounds?|quid|nicker|k)(?![\p{L}])/iu.test(note.slice(span.end, span.end + 8));
 }
+const RATE_AFTER = /^\s*(?:(?:a|an|per|each|every)(?![\p{L}])|\/|p\/?(?:m|h|d)(?![\p{L}]))/iu;
+/** True when the figure is said as a rate: a rate word just after it, or "at" just before it with the count earlier. */
+export function saidAsRate(note: string, price: Span, count: Span): boolean {
+  let end = price.end;
+  // Skip a currency word cited outside the span ("80 quid each" narrowed to "80").
+  const currency = /^\s*(?:pounds?|quid|nicker)(?![\p{L}])/iu.exec(note.slice(end, end + 12));
+  if (currency) end += currency[0].length;
+  if (RATE_AFTER.test(note.slice(end, end + 12))) return true;
+  return count.end <= price.start && /(?<![\p{L}])at\s*£?\s*$/iu.test(note.slice(Math.max(0, price.start - 6), price.start));
+}
 /** The exact Q137 question (core bare-amount-answer.ts), so the row stays blocked until the confirm button is pressed. */
 function bareQuestion(said: string, pence: number, description: string): string {
   return `You said “${said.trim().slice(0, 80)}” with no pounds. Is that £${String(Math.round(pence / 100)).replace(/\B(?=(\d{3})+(?!\d))/gu, ",")} for “${description.trim().slice(0, 300)}”?`;
@@ -186,6 +196,9 @@ export function aiReadProposal(fallback: JobRecordProposal, sourceId: string, no
       const qSpan = entry.quantity_words && entry.quantity !== null ? pick(note, entry.quantity_words, [...used, priceSpan], workSpan ?? priceSpan) : null;
       const countSpan = qSpan && entry.quantity !== null ? narrowSaid(note, qSpan, spokenCount, entry.quantity) : null;
       if (!countSpan || overlaps(countSpan, priceSpan)) { openLine("a rate with no count or size that could be checked", priceSpan); continue; }
+      // Unseen run 13 Dec: "scaffold tower for 3 days, £150" was multiplied. A rate must be said as one: "£35 a metre",
+      // "eighty quid each", "£12 per metre", or "3 doors at £100". Otherwise the line is asked, never multiplied.
+      if (!saidAsRate(note, priceSpan, countSpan)) { openLine("it was not clear whether the price was per item or for the lot", priceSpan); continue; }
       quantity = { value: String(entry.quantity), provenance: at(countSpan) };
       unit = { value: (entry.unit ?? "each") as "each" | "m" | "m2" | "day" | "hour", provenance: inferred("SQ-AIREAD: unit named by a model reading of the note.") };
       claimed.push(countSpan);

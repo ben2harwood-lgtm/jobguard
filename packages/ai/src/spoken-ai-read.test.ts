@@ -196,6 +196,16 @@ describe("SQ-AIREAD proposal", () => {
     expect(saved(out.proposal)).toEqual([null, null, null, 18000]);
   });
 
+  it("multiplies only a figure said as a rate, and asks when it may be the price for the lot", async () => {
+    const note = "Scaffold tower for 3 days, £150. Fit 3 doors at £100. Labourer 260 quid a day for 2 days. Tile 12 square metres, £35 per square metre.";
+    const L3 = (work: string, price: string, pence: number, qw: string, q: number) => L({ work, work_words: work, price_words: price, pence, per_unit: true, quantity_words: qw, quantity: q });
+    const out = aiReadProposal(await fallback(note), ID, note, answer([
+      L3("Scaffold tower", "£150", 15000, "3 days", 3), L3("Fit 3 doors", "£100", 10000, "3", 3),
+      L3("Labourer", "260 quid", 26000, "2 days", 2), L3("Tile", "£35", 3500, "12 square metres", 12),
+    ]));
+    expect(saved(out.proposal)).toEqual([null, 30000, 52000, 42000]);
+  });
+
   it("keeps questions inside the 500-character limit", () => {
     expect(aiReadQuestion("x".repeat(900), "the price was not firm", "y".repeat(120)).length).toBeLessThanOrEqual(500);
   });
