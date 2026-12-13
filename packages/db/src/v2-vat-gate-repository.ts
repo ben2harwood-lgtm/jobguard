@@ -125,7 +125,7 @@ export class VatGateRepository {
       const decision = v2VatGate(await current(client), answers, account);
       if (!decision.allowed) throw new VatGateError(decision.code, decision.reason);
       // Codex round 3: the builder's "private customer" answer must match the job's saved customer and paying party.
-      // The issue checks this again inside its own transaction (2299's hold), in case the parties change after this.
+      // The issue checks this again inside its own transaction (2308's hold), in case the parties change after this.
       if (!(await privateParties(client, context.tenantId, jobId))) {
         throw new VatGateError("VAT_BUSINESS_CUSTOMER", V2_VAT_REFUSALS.VAT_BUSINESS_CUSTOMER);
       }

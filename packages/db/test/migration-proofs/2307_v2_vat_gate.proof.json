@@ -1,5 +1,5 @@
 {
-  "migration": "2298_v2_vat_gate.sql",
+  "migration": "2307_v2_vat_gate.sql",
   "lp0": [],
   "upgrade": [],
   "tenancy": []
