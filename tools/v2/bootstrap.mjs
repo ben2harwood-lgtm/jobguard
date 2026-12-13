@@ -165,6 +165,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2270_v2_final_check_disposition_key.sql", import.meta.url), "utf8"));
   // V2-DF-3: crew working days and days off (2277), after the crew records (2027) it references.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2277_v2_crew_availability.sql", import.meta.url), "utf8"));
+  // Q154B CLOSED-JOB-ANSWER (2291): a closed job takes no new Final Check answer or catch; a true replay still returns. After 2270.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2291_v2_final_check_closed_job.sql", import.meta.url), "utf8"));
   // V2-G2 handover pack versions (2281), after the snag register it reads.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2281_v2_handover_version.sql", import.meta.url), "utf8"));
   // V2-G3 handover release by link and acknowledgement (2282), after 2281.
