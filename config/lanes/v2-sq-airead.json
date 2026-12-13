@@ -14,6 +14,7 @@
         "packages/ai/src/index.ts",
         "apps/api/src/capture/ai-read-live.ts",
         "apps/api/src/capture/ai-read-live.test.ts",
+        "apps/api/src/capture/ai-read-provenance.test.ts",
         "apps/api/src/capture/capture.application.ts"
       ]
     }

@@ -206,6 +206,43 @@ describe("SQ-AIREAD proposal", () => {
     expect(saved(out.proposal)).toEqual([null, 30000, 52000, 42000]);
   });
 
+  describe("review findings (desktop Codex, c6bba3a7)", () => {
+    const one = async (note: string, line: Partial<Line>) => aiReadProposal(await fallback(note), ID, note, answer([L({ work: "w", work_words: null, ...line })]));
+    it("P1-1: never keeps part of a larger amount", async () => {
+      for (const [note, words, pence] of [
+        ["Fit basin two hundred and fifty quid.", "two hundred and fifty quid", 5000],
+        ["Fit basin two hundred and fifty quid.", "fifty quid", 5000],
+        ["Fit basin six fifty.", "six", 600],
+        ["Fit basin twenty five quid.", "twenty", 2000],
+        ["Fit basin 1 200 pounds.", "200 pounds", 20000],
+        ["Fit basin 2 thousand pounds.", "2", 200],
+      ] as const) {
+        const out = await one(note, { price_words: words, pence });
+        expect(saved(out.proposal), note + words).toEqual([null]);
+      }
+      expect(saved((await one("Fit basin £250, done.", { price_words: "250", pence: 25000 })).proposal)).toEqual([25000]);
+    });
+    it("P1-2: a price said including VAT is asked, with the gross question", async () => {
+      for (const note of ["Fit sink £120 including VAT.", "Fit sink £120 inc VAT.", "All prices include VAT. Fit sink £120."]) {
+        const out = await one(note, { price_words: "£120", pence: 12000 });
+        expect(saved(out.proposal), note).toEqual([null]);
+        expect(out.proposal.questions.some(q => q.question.value.includes("including VAT. Confirm the price before VAT")), note).toBe(true);
+      }
+      expect(saved((await one("Fit sink £120 plus VAT.", { price_words: "£120", pence: 12000 })).proposal)).toEqual([12000]);
+    });
+    it("P1-3: a rate is never saved as one price when the model says it is not a rate", async () => {
+      for (const note of ["Supply and fit six sockets at £45 each.", "Labourer £260 a day.", "Skirting £12 per metre, 11 metres."]) {
+        const out = await one(note, { price_words: note.match(/£\d+/u)![0], pence: Number(note.match(/£(\d+)/u)![1]) * 100, per_unit: false });
+        expect(saved(out.proposal), note).toEqual([null]);
+      }
+    });
+    it("P2-4: range ends and starting prices are asked", async () => {
+      for (const [note, words, pence] of [["Fit sink £200 to £300.", "£200", 20000], ["Fit sink £200 to £300.", "£300", 30000], ["Fit sink 200-300 quid.", "300 quid", 30000], ["Fit sink from £200.", "£200", 20000]] as const) {
+        expect(saved((await one(note, { price_words: words, pence })).proposal), note + words).toEqual([null]);
+      }
+    });
+  });
+
   it("keeps questions inside the 500-character limit", () => {
     expect(aiReadQuestion("x".repeat(900), "the price was not firm", "y".repeat(120)).length).toBeLessThanOrEqual(500);
   });

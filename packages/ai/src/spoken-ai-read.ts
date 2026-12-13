@@ -3,6 +3,7 @@ import { calculateNetLine, jobRecordProposalV1, money, parseQuantity, type JobRe
 import { CrossCheckCallError, type CrossCheckModel, type CrossCheckSwitch } from "./spoken-cross-check.js";
 import { findSaid, narrowSaid, spokenCount, spokenFigurePence } from "./spoken-figure.js";
 import { openUnsureProposal, type UnsureSpan } from "./unsure-figures.js";
+import { allPricesGross, grossQuestion, grossVat, grossVatBefore } from "./capture-fixture-parser.js";
 
 /**
  * SQ-AIREAD: a small model reads the spoken quote into a fixed line shape; code decides what is saved.
@@ -80,11 +81,37 @@ function priceUnsure(note: string, span: Span): string | null {
   const lead = note.slice(sentence.start, span.start);
   const orAt = [...lead.matchAll(/(?<![\p{L}])or(?![\p{L}])/giu)].at(-1)?.index ?? -1;
   if (orAt >= 0 && FIGURE.test(lead.slice(0, orAt))) return "options were given";
+  // Ranges: "£200 to £300", "200-300", "from £200" (review P2-4). Both ends are asked about.
+  if (/^\s*(?:to|-|–|—|till|until)\s*£?\s*(?:\d|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|a hundred|hundred)(?![\p{L}]))/iu.test(after)
+    || /(?:\d|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|grand|quid|pounds?|k)(?![\p{L}]))\s*(?:to|-|–|—)\s*£?\s*$/iu.test(before)
+    || /(?<![\p{L}])(?:from|starting at|starts at|at least|minimum of|upwards of)\s*£?\s*$/iu.test(before)) return "a range or a starting price was said";
   const rest = note.slice(span.end, sentence.end);
   const change = LATER_CHANGE.exec(rest);
   if (change && FIGURE.test(rest.slice(change.index))) return "the price was changed after it was said";
   if (change && /^\s*,?\s*(?:or|no|sorry|wait|hang on|hold on)\b/iu.test(rest)) return "the price was not finished";
   return null;
+}
+
+const NUMBERISH = /^(?:\d[\d,.]*k?|point|hundred|thousand|grand|k|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|oh)$/iu;
+/**
+ * Review P1-1: the cited figure must be the whole amount said. No number word, digit, "£" or "and <number>" may join
+ * it on either side within the same clause ("two hundred and fifty quid" is never read as "fifty quid").
+ */
+function wholeFigure(note: string, span: Span): boolean {
+  const before = /([\p{L}\p{N}£][\p{L}\p{N}.,]*)\s*$/u.exec(note.slice(Math.max(0, span.start - 30), span.start).replace(/[,;.!?:]\s*$/u, " |"));
+  const prev = before?.[1]?.replace(/[.,]+$/u, "") ?? "";
+  if (prev && NUMBERISH.test(prev)) return false;
+  if (/^and$/iu.test(prev)) {
+    const two = /([\p{L}\p{N}][\p{L}\p{N}.,]*)\s+and\s*$/iu.exec(note.slice(Math.max(0, span.start - 40), span.start));
+    if (two && NUMBERISH.test(two[1]!.replace(/[.,]+$/u, ""))) return false;
+  }
+  const next = /^\s*([\p{L}\p{N}£][\p{L}\p{N}]*)/u.exec(note.slice(span.end, span.end + 30))?.[1] ?? "";
+  const last = note.slice(span.start, span.end).trim().split(/\s+/u).at(-1)!.toLowerCase();
+  if (/^(?:hundred|thousand|grand|k|point)$/iu.test(next) || /^\d/u.test(next)) return false;
+  // "six" cited from "six fifty", "twenty" from "twenty five".
+  if (/^(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)$/u.test(last)
+    && /^(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|oh)$/iu.test(next)) return false;
+  return true;
 }
 
 function overlaps(a: Span, b: Span): boolean { return a.start < b.end && b.start < a.end; }
@@ -135,12 +162,15 @@ export function saidBare(note: string, span: Span): boolean {
 }
 const RATE_AFTER = /^\s*(?:(?:a|an|per|each|every)(?![\p{L}])|\/|p\/?(?:m|h|d)(?![\p{L}]))/iu;
 /** True when the figure is said as a rate: a rate word just after it, or "at" just before it with the count earlier. */
-export function saidAsRate(note: string, price: Span, count: Span): boolean {
+/** The words just after a price, past a currency word cited outside it ("80 quid each" narrowed to "80"). */
+function afterCurrency(note: string, price: Span): string {
   let end = price.end;
-  // Skip a currency word cited outside the span ("80 quid each" narrowed to "80").
   const currency = /^\s*(?:pounds?|quid|nicker)(?![\p{L}])/iu.exec(note.slice(end, end + 12));
   if (currency) end += currency[0].length;
-  if (RATE_AFTER.test(note.slice(end, end + 12))) return true;
+  return note.slice(end, end + 12);
+}
+export function saidAsRate(note: string, price: Span, count: Span): boolean {
+  if (RATE_AFTER.test(afterCurrency(note, price))) return true;
   return count.end <= price.start && /(?<![\p{L}])at\s*£?\s*$/iu.test(note.slice(Math.max(0, price.start - 6), price.start));
 }
 /** The exact Q137 question (core bare-amount-answer.ts), so the row stays blocked until the confirm button is pressed. */
@@ -162,14 +192,15 @@ export function aiReadProposal(fallback: JobRecordProposal, sourceId: string, no
   const lines: JobRecordProposal["lines"] = [];
   const questions: string[] = [];
   let saved = 0, open = 0, savedTotal = 0, bareAsks = 0;
+  const gross = allPricesGross.test(note);
   for (const entry of parsed.data.lines) {
     const workSpan = entry.work_words ? (findSaid(note, entry.work_words)[0] ?? null) : null;
     const description = workSpan
       ? { value: note.slice(workSpan.start, workSpan.end).slice(0, DESCRIPTION_LIMIT), provenance: at(workSpan) }
       : { value: entry.work.slice(0, DESCRIPTION_LIMIT), provenance: inferred("SQ-AIREAD: work named by a model reading of the note.") };
-    const openLine = (why: string, said: Span | null) => {
+    const openLine = (why: string, said: Span | null, question?: string) => {
       open++;
-      questions.push(aiReadQuestion(description.value, why, quote(note, said)));
+      questions.push(question ?? aiReadQuestion(description.value, why, quote(note, said)));
       lines.push({ description, quantity: { value: null, provenance: inferred("SQ-AIREAD: no checked quantity.") },
         unit: { value: null, provenance: inferred("SQ-AIREAD: no checked unit.") },
         unitPricePence: { value: null, provenance: inferred("SQ-AIREAD: price left for the builder.") } });
@@ -184,6 +215,15 @@ export function aiReadProposal(fallback: JobRecordProposal, sourceId: string, no
     // The model often cites a few words around the figure ("260 quid a day"): keep only words that read as exactly it.
     const priceSpan = narrowSaid(note, cited, spokenFigurePence, entry.pence);
     if (!priceSpan) { openLine("the price could not be read exactly", cited); continue; }
+    if (!wholeFigure(note, priceSpan)) { openLine("the price could not be read exactly", cited); continue; }
+    // Review P1-2: a price said including VAT is gross; ask for the price before VAT, as the rules reader does.
+    const clause = sentenceBounds(note, priceSpan);
+    if (gross || grossVat.test(note.slice(priceSpan.end, Math.min(clause.end, priceSpan.end + 40)))
+      || grossVatBefore.test(note.slice(Math.max(clause.start, priceSpan.start - 40), priceSpan.start).split(/,/u).at(-1)!)) {
+      openLine("the price included VAT", priceSpan, grossQuestion(note.slice(priceSpan.start, priceSpan.end))); continue;
+    }
+    // Review P1-3: a figure said as a rate ("£45 each", "£260 a day") is never saved as one price for the line.
+    if (!entry.per_unit && RATE_AFTER.test(afterCurrency(note, priceSpan))) { openLine("a rate was said but no count was checked", priceSpan); continue; }
     const unsure = priceUnsure(note, priceSpan);
     if (unsure) { openLine(unsure, priceSpan); continue; }
     const bare = saidBare(note, priceSpan);
