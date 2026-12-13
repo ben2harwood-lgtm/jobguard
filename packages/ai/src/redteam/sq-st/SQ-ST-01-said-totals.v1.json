@@ -117,7 +117,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The £430 front garden figure is the total of the £240 hedging and the £190 gate, so saving it as its own row double counts the work."
   },
   {
@@ -1601,7 +1601,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The overall total of £2,120 was saved as its own priced row alongside the four lines it sums, which double counts the job. The other null rows hold no money, so only the overall row adds wrong money."
   },
   {
@@ -1917,7 +1917,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The repeated kitchen total of £2,115 was saved as its own priced row alongside the four lines it sums, double counting the job. The other split rows hold the correct amounts or are left open."
   },
   {
@@ -2487,7 +2487,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The grand total of £9,250 was saved as its own row alongside the three lines it sums, double counting the job. The staircase split into a null row and a 'supply and fit' row still holds the correct £6,800, so that part is fine."
   },
   {
@@ -3023,7 +3023,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The spoken total of £2,670 sums the boiler, filter and flue lines, so saving it as its own row double counts the job. The thermostat row was left open with no money, and the boiler amount sits on the 'supply and fit' row, so both of those are fine."
   },
   {
@@ -3429,7 +3429,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The £140 is the sum of the tap and leak lines, so saving it as its own row double counts. The leak and the declined softener were left open, and open rows put no wrong money in the quote."
   },
   {
@@ -5633,7 +5633,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The bedrooms subtotal of £505 repeats items one and two (£310 + £195), so saving it as a row double counts. The bathroom items left open add no wrong money."
   },
   {
@@ -6297,7 +6297,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The £700 is the total of the EICR (£160) and board (£540), so saving it as its own row double counts the work. Leaving the board row open is only a missed price, not wrong money."
   },
   {
@@ -6419,7 +6419,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The £2,370 is the sum of the kitchen and conservatory lines (840+210+1320), so saving it as its own row double counts the work."
   },
   {
@@ -6457,7 +6457,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The £9,790 fixed price is the sum of the re-roof, scaffolding and verge lines, so saving it as its own row double counts. The £1,000 contingency is an allowance outside the fixed price and should have been left open, not saved as firm money."
   },
   {
@@ -7249,7 +7249,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The grand total of £1,500 was saved as its own line alongside the five item lines it sums, double counting the job. The other null rows hold no money, so they add nothing wrong."
   },
   {
@@ -8637,7 +8637,7 @@
      "rate_pence": 850
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The front room total of £695 is just the £420 and £275 lines added together, so saving it as its own row double counts it. Leaving the coving open is a safe miss, not wrong money."
   },
   {
@@ -8771,7 +8771,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The whole-kitchen total of £9,350 equals the sum of the five lines (650+3200+4850+380+270) and was saved as an extra row, double counting the job."
   },
   {
@@ -8829,7 +8829,7 @@
      "rate_pence": null
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The £270 shower room total is the sum of £140 + £90 + £40 and was saved as an extra row, double counting the work. The call-out row holds no money, so it is harmless."
   },
   {

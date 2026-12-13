@@ -9,6 +9,7 @@ import { applyOptionPriceHolds, optionPriceHolds } from "./option-price-holds.js
 import { applyMinimumChargeHolds, minimumChargeHolds, readingPlaced } from "./minimum-charge-holds.js";
 import { applyAsidePriceHolds, asidePriceHolds } from "./aside-price-holds.js";
 import { conversationalOpenWork } from "./conversation-open-work.js";
+import { possibleTotals } from "./possible-totals.js";
 
 export const CAPTURE_FIXTURE_PARSER_VERSION = "structured-capture-fixture/3" as const;
 const MAX_PENCE = 1_000_000_000_000n;
@@ -2267,6 +2268,10 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     const price = line.unitPricePence, span = price.provenance.kind === "extracted" ? price.provenance.span : null;
     if (price.value !== null && span && bareAmountPrice(text.slice(span.start, span.end)))
       questions.push(question(bareAmountQuestion(text.slice(span.start, span.end), price.value, line.description.value)));
+  }
+  for (const hold of possibleTotals(text, lines)) {
+    lines[hold.index] = { ...lines[hold.index]!, unitPricePence: { value: null, provenance: defaulted("Possible total of other lines") } };
+    questions.push(question(hold.question));
   }
   // Codex round 3 P2-8: a JOB total left out because a hold changed the lines is still asked about, never dropped silently.
   const keptWhole = wholeJobPrice && fixedLinesMatchTotal(lines, wholeJobPrice.pence) ? wholeJobPrice : undefined;
