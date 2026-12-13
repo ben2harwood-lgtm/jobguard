@@ -1,8 +1,10 @@
 -- H1 IP-01 (desktop Codex 7671317926 on #1362). 2303 let the runtime role INSERT into app.v2_imported_party directly,
 -- and its foreign keys check only the tenant, so a row could name a customer or site another firm reaches through its
 -- own jobs; 2303's v2_party_hidden arm would then show that party's revisions to the importing firm. The import now
--- records ownership only through app.v2_record_imported_party, which claims a party only while nothing else reaches it
--- (no job binding, no job.parties event, no earlier import), and runtime loses INSERT on the table.
+-- records ownership only through app.v2_record_imported_party, which creates the customer (and site) identity rows
+-- itself, in the same statement as the ownership row: an id that already exists, or that another transaction is
+-- creating, fails on the primary key (23505, after that transaction ends), so only a party this call made can be
+-- claimed, with no window between a check and the insert (desktop Codex 7672073363). Runtime loses INSERT on the table.
 -- The bootstrap runs this after 2303; anything that re-runs 2303 (which grants INSERT again) must re-run this after it.
 -- Main: no-op. Tests: "IP-01" in tools/v2/seed.integration.test.mjs.
 BEGIN;
@@ -31,17 +33,11 @@ BEGIN
     IF t IS NULL OR firm IS NULL OR customer IS NULL THEN
       RAISE EXCEPTION 'V2_IMPORTED_PARTY_REFUSED' USING ERRCODE = '42501';
     END IF;
-    -- A party is claimed only while nothing else reaches it: no job's binding, no job.parties event naming it (the
-    -- ways 2106's party rule finds its jobs) and no earlier import by any firm. The import writes the customer and
-    -- site in the same transaction just before this, so a party another firm reaches is refused, never shown.
-    IF EXISTS (SELECT 1 FROM app.job_party_binding b WHERE b.tenant_id = t
-          AND (b.customer_id = customer OR b.paying_party_id = customer OR (site IS NOT NULL AND b.site_id = site)))
-      OR EXISTS (SELECT 1 FROM app.audit_event e WHERE e.tenant_id = t
-          AND e.event_type IN ('job.parties.create_customer', 'job.parties.revise_customer', 'job.parties.create_site')
-          AND (e.payload -> 'references' ->> 'identityId') IN (customer::text, site::text))
-      OR EXISTS (SELECT 1 FROM app.v2_imported_party i WHERE i.tenant_id = t
-          AND (i.customer_id = customer OR (site IS NOT NULL AND i.site_id = site))) THEN
-      RAISE EXCEPTION 'V2_IMPORTED_PARTY_REFUSED' USING ERRCODE = '42501';
+    -- The identities are made here, never taken: a customer or site id that exists already (another firm's, or one
+    -- being made by an open transaction) fails on the primary key, so the import can only own what it creates.
+    INSERT INTO app.customer (tenant_id, id) VALUES (t, customer);
+    IF site IS NOT NULL THEN
+      INSERT INTO app.site (tenant_id, id) VALUES (t, site);
     END IF;
     INSERT INTO app.v2_imported_party (tenant_id, firm_key, row_key, customer_id, site_id, import_id, actor_membership_id)
       VALUES (t, firm, row_key, customer, site, import, actor);

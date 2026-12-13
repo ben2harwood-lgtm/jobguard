@@ -10187,21 +10187,33 @@ test("IP-01: another firm's customer or site can't be claimed through an import 
   const mine = customerImportApp(owner.sessionId);
   const [imported] = (await mine.confirm(confirmRows(await previewFor(mine,
     `Name,Phone,Address,Town,Postcode\nFictional ${word} Imported,07700 900444,5 Pretend Close,Sampleford,ZY3 0QF`)))).added;
-  // Firm B's own fresh customer and place, written the way the import writes them, to pair with A's ids.
+  // Fresh ids for firm B's own customer and place: the definer makes the identities itself, so only a new id is owned.
   const [freshCustomer, freshSite] = [randomUUID(), randomUUID()];
   const { context: firmB } = await authenticatePracticeSession(runtime, outsider.sessionId);
-  await withTenant(runtime, firmB, async db => {
-    await db.$client.query("INSERT INTO app.customer (tenant_id, id) VALUES ($1, $2)", [DEMO_TENANT_ID, freshCustomer]);
-    await db.$client.query("INSERT INTO app.site (tenant_id, id) VALUES ($1, $2)", [DEMO_TENANT_ID, freshSite]);
-  });
   const imports = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_imported_party")).rows[0].n;
-  const before = await imports();
+  const partyCount = async () => (await admin.query("SELECT (SELECT count(*) FROM app.customer)::int AS c, (SELECT count(*) FROM app.site)::int AS s")).rows[0];
+  const [before, partiesBefore] = [await imports(), await partyCount()];
   const claim = (customer, site) => withTenant(runtime, firmB, db => db.$client.query(
     "SELECT app.v2_record_imported_party($1, $2, $3, $4, $5)", ["c".repeat(64), customer, site, randomUUID(), randomUUID()]));
   for (const [customer, site] of [[boundCustomer, null], [freshCustomer, boundSite], [imported.customerId, null],
     [freshCustomer, imported.siteId]]) {
-    await assert.rejects(claim(customer, site), { message: /V2_IMPORTED_PARTY_REFUSED/u });
+    await assert.rejects(claim(customer, site), { code: "23505" }, "an existing id is never taken");
   }
+  // Desktop Codex 7672073363: firm A makes a customer (its job.parties save) in a transaction that is still open while
+  // firm B names that id. B waits on the key, then fails when A commits: there is no window between a check and a write.
+  const racing = randomUUID();
+  const holder = await admin.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query("INSERT INTO app.customer (tenant_id, id) VALUES ($1, $2)", [DEMO_TENANT_ID, racing]);
+    const raced = claim(racing, null).then(() => "claimed", error => error.code);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await holder.query("COMMIT");
+    assert.equal(await raced, "23505", "the claim waits for firm A's commit, then fails");
+  } finally {
+    holder.release();
+  }
+  assert.deepEqual(await partyCount(), { c: partiesBefore.c + 1, s: partiesBefore.s }, "only firm A's own customer was made");
   // The direct write 2303 allowed is gone.
   await assert.rejects(withTenant(runtime, firmB, db => db.$client.query(`INSERT INTO app.v2_imported_party
       (tenant_id, firm_key, row_key, customer_id, site_id, import_id, actor_membership_id)
