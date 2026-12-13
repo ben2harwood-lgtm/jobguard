@@ -4,7 +4,7 @@ import { WorkspaceShell } from "../../../../ui/workspace-shell";
 import { MerchantOrder } from "../../../../ui/merchant-order";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "JobGuard · Job work" };
+export const metadata = { title: "Job work" };
 // The existing job workspace (quote, proof, extras, materials, final bill), hosted in the design.
 export default async function JobWorkPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

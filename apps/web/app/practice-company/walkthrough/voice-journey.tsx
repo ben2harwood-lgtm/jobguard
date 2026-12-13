@@ -23,7 +23,7 @@ export const stages = [
   ["Customer says yes", "The existing control records practice acceptance recorded by you, not an authenticated customer response. Record it and start the practice job."],
   ["Add on-site evidence", "Attach the generated fictional photo, check file integrity and complete the stage. The customer asks for one more thing. You do it, but forget to add it to the bill. Save the fictional loft-hatch diary note as evidence, not a priced extra. Never upload a real site photo in this exercise."],
   ["Price extra work", "Add a £125 fictional extra and approve its exact revision. Here, the builder records approval of the exact practice revision; this practice job cannot receive approval from the customer."],
-  ["Lock and run Final Check", "Build the final bill, mark the baseline work done, accept the terms and lock. JobGuard checks your records against the bill. Run Final Check and load its saved result; it may take a few minutes. Inspect the fitted loft hatch and the answers before continuing."],
+  ["Lock and run Final Check", "Build the final bill, mark the baseline work done, accept the terms and lock. Complete Works checks your records against the bill. Run Final Check and load its saved result; it may take a few minutes. Inspect the fitted loft hatch and the answers before continuing."],
   ["Invoice and simulated payment", "Answer Yes — this was extra work and price the draft catch at £300. It stays a proposal awaiting customer approval, outside the locked bill; no supplementary invoice is issued here. Issue the invoice from the checked bill. Record its full amount as a fictional practice receipt. A recorded receipt is not bank-confirmed payment and cannot earn a recovery fee."],
   ["Read the end report", "Open the report in pounds and follow its saved source links. These are your practice job's recorded figures. The report does not guess money protected."],
 ] as const;
@@ -147,7 +147,7 @@ export async function addOnSiteEvidence(_: HTMLElement, signal: AbortSignal) {
   if (!evidenceDone()) await click("Complete this stage", signal);
 }
 
-export const finalCheckDone = () => { const status = text("final-check-status"); return status.startsWith("JobGuard's final check found") || status === FINAL_CHECK_EMPTY_TEXT; };
+export const finalCheckDone = () => { const status = text("final-check-status"); return status.startsWith("Complete Works' final check found") || status === FINAL_CHECK_EMPTY_TEXT; };
 
 export function stageWords(index: number, prepared: string) {
   const words = stages[index]![1];

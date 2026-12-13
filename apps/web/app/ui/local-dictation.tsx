@@ -47,7 +47,7 @@ export function LocalDictation({onUse,applyDisabled=false}:{onUse:(text:string,r
   async function install(){if(!adapter||applyDisabled)return;setAvailability("downloading");setMessage("Installing the on-device speech model… Progress is not provided by this browser.");try{const installed=await adapter.install(),next=installed?await adapter.available():"unavailable";if(next!=="installed"){setAvailability("unavailable");setMessage("");return}setAvailability(next);setMessage("On-device speech model installed. Choose Talk through the example when you are ready.")}catch{setAvailability("unavailable");setMessage("")}}
   const unavailable=availability==="unavailable"||availability==="checking";
   return <section className="dictation" aria-label="On-device dictation">
-    <h2>Talk through the example</h2><p>Speak fictional work only. Audio never leaves this device and is never saved. Voice downloads {LOCAL_SPEECH_DOWNLOAD_MIB} MiB from JobGuard on first use (browser caching may require a repeat download). Review and edit the words before using them.</p>
+    <h2>Talk through the example</h2><p>Speak fictional work only. Audio never leaves this device and is never saved. Voice downloads {LOCAL_SPEECH_DOWNLOAD_MIB} MiB from Complete Works on first use (browser caching may require a repeat download). Review and edit the words before using them.</p>
     {availability==="unavailable"&&<p>On-device voice is unavailable in this browser. Type or use the example.</p>}
     {availability==="downloadable"&&<button type="button" disabled={applyDisabled} onClick={()=>void install()}>Install on-device voice</button>}
     {availability==="downloading"&&<p role="status">Preparing on-device voice…</p>}

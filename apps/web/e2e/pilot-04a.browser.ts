@@ -179,7 +179,7 @@ for (const viewport of [{ width: 360, height: 800 }, { width: 1280, height: 800 
     await expect(page.getByText(/Acceptance recorded from a customer fixture/)).toBeVisible();
     const savedJob = page.url();
     await page.getByRole("button", { name: "Switch this job live" }).click();
-    await expect(page.getByText("Job live on the accepted quote. No JobGuard charge.")).toBeVisible();
+    await expect(page.getByText("Job live on the accepted quote. No Complete Works charge.")).toBeVisible();
     expect(page.url()).toBe(savedJob);
     await page.getByRole("button", { name: "Start work", exact: true }).click();
     await expect(page.getByText("In progress", { exact: true })).toBeVisible();
@@ -246,7 +246,7 @@ test("pilot customer reviews an exact quote and acts on their live job at 360px"
     await page.reload();
     await expect(page.getByText(/Accepted by the authenticated customer/)).toBeVisible();
     await page.getByRole("button", { name: "Switch this job live" }).click();
-    await expect(page.getByText("Job live on the accepted quote. No JobGuard charge.")).toBeVisible();
+    await expect(page.getByText("Job live on the accepted quote. No Complete Works charge.")).toBeVisible();
 
     const { member, digest } = identityFixture;
     const actor = (await admin.query("SELECT identity_user_id FROM app.membership WHERE tenant_id=$1 AND id=$2", [tenant, member])).rows[0];
@@ -367,7 +367,7 @@ test("pilot owner locks, waits for a certificate, disputes and confirms a draft 
   await page.getByRole("button", { name: "Record fixture acceptance" }).click();
   await expect(page.getByText(/Acceptance recorded from a customer fixture/)).toBeVisible();
   await page.getByRole("button", { name: "Switch this job live" }).click();
-  await expect(page.getByText("Job live on the accepted quote. No JobGuard charge.")).toBeVisible();
+  await expect(page.getByText("Job live on the accepted quote. No Complete Works charge.")).toBeVisible();
   const jobId = new URL(page.url()).pathname.split("/")[2]!;
   await page.getByRole("button", { name: "Start work", exact: true }).click();
   await expect(page.getByText("In progress", { exact: true })).toBeVisible();
@@ -437,7 +437,7 @@ test("pilot owner locks, waits for a certificate, disputes and confirms a draft 
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Complete final account" }).click();
   await expect(page.getByText("Final account locked.", { exact: true })).toBeVisible();
-  await expect(page.getByTestId("final-check-status")).toContainText("Running JobGuard's final check");
+  await expect(page.getByTestId("final-check-status")).toContainText("Running Complete Works' final check");
 
   const runtimeUrl = new URL(process.env.PILOT_RUNTIME_DATABASE_URL!);
   const shadowPassword = randomUUID();

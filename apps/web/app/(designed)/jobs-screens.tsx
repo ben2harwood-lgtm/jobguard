@@ -54,7 +54,7 @@ export function DesignedNewJob() {
 }
 function NewJob({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
-  return <Shell workspace={workspace} title="Start a new job." subtitle="Describe the work in your own words. JobGuard makes a draft for you to check — nothing is sent yet." active="jobs">
+  return <Shell workspace={workspace} title="Start a new job." subtitle="Describe the work in your own words. Complete Works makes a draft for you to check — nothing is sent yet." active="jobs">
     <Head kicker="NEW JOB" title="Describe the work" text="Type or paste what you plan to do. You can check and change everything before a quote."/>
     <Legacy label="Start a new job" cards><WalkIt mode="own" tenantId={workspace.tenantId} close={() => router.push("/jobs")} reviewHref={id => `/jobs/${id}/work`}/></Legacy>
   </Shell>;
@@ -183,7 +183,7 @@ export function Overview({ detail, site }: { detail: Detail; site: string }) {
     {!detail.attentionComplete && !detail.attentionFailed && <p role="status">Loading job checks…</p>}
     <div className="job-spot">
       <Card title="The job at a glance"><div className="photo-card"><img src={photo} alt="Illustrative photograph of a property"/><div className="photo-copy"><p className="photo-disclosure">Illustrative photograph of a property</p><div className="kicker">AGREED WORK</div><h3>{job.title}</h3><p style={{ fontSize: 12, lineHeight: 1.8 }}>{job.scopeIdentityIds.length ? `${job.scopeIdentityIds.length} confirmed ${job.scopeIdentityIds.length === 1 ? "item" : "items"} of work.` : "The agreed work has not been confirmed yet."}</p><div className="job-caption"><Tag tone="blue">{quoteLine(summary ?? { status: job.status, document: { kind: "unknown", reference: null, delivery: "unknown" } })}</Tag></div><button type="button" className="btn small" onClick={() => open("work")}>Open the work plan →</button></div></div></Card>
-      <Card title="Next action"><div className="card-body"><div className="kicker">JOBGUARD SUGGESTS</div><h3 style={{ fontSize: 17, margin: "8px 0" }}>{action.title}</h3><p>{action.body}</p><div style={{ marginTop: 20 }}><button type="button" className="btn primary wide" onClick={() => catchAction ? router.push(`/jobs/${job.id}/work#variation-${catchAction.id}`) : detail.facts?.blocker ? router.push(`/jobs/${job.id}/work#final-account-title`) : open(action.tab)}>{action.label} →</button></div>
+      <Card title="Next action"><div className="card-body"><div className="kicker">COMPLETE WORKS SUGGESTS</div><h3 style={{ fontSize: 17, margin: "8px 0" }}>{action.title}</h3><p>{action.body}</p><div style={{ marginTop: 20 }}><button type="button" className="btn primary wide" onClick={() => catchAction ? router.push(`/jobs/${job.id}/work#variation-${catchAction.id}`) : detail.facts?.blocker ? router.push(`/jobs/${job.id}/work#final-account-title`) : open(action.tab)}>{action.label} →</button></div>
         {job.status === "draft" && <div style={{ marginTop: 12, display: "grid", gap: 8 }}>
           {confirmDiscard ? <>
             <p>Discarding hides this draft. Nothing was sent to a customer.</p>
@@ -195,7 +195,7 @@ export function Overview({ detail, site }: { detail: Detail; site: string }) {
       </div></Card>
     </div>
     <div className="two-col">
-      <div><Card title="What JobGuard is watching" sub="The checks come from this job’s practice records." action={<button type="button" className="btn ghost small" onClick={() => open("work")}>See all →</button>}>
+      <div><Card title="What Complete Works is watching" sub="The checks come from this job’s practice records." action={<button type="button" className="btn ghost small" onClick={() => open("work")}>See all →</button>}>
         {checks ? <article className="risk-row compact"><div className="risk-icon"><Icon name="alert"/></div><div className="risk-copy"><div className="risk-kicker"><span>{site || job.title}</span><Tag tone="amber">Needs attention</Tag></div><h3>{checks} {checks === 1 ? "thing" : "things"} to check on this job</h3><p>Review them before they cost you time or money.</p><div className="risk-source">Why we flagged it: Things to check on this job</div></div><div className="risk-action"><button type="button" className="btn small primary" onClick={() => open("work")}>Review →</button></div></article>
           : <Empty title={!detail.attentionComplete && !detail.attentionFailed ? "Loading job checks…" : checks === null || !detail.attentionComplete ? "Job checks unavailable" : detail.attentionReasons?.length ? "Review the items above" : "No urgent checks"} text={!detail.attentionComplete && !detail.attentionFailed ? "Checking the saved job records." : checks === null || !detail.attentionComplete ? "We could not load the checks for this job. Open Work to see them." : detail.attentionReasons?.length ? "Open Work to review the saved checks." : "Nothing in this job currently needs an owner decision."}/>}
       </Card></div>
@@ -220,7 +220,7 @@ export function Overview({ detail, site }: { detail: Detail; site: string }) {
 
 function WorkTab({ children }: { children?: ReactNode }) {
   return <>
-    <div className="work-heading"><Head kicker="WORK / ONE CONNECTED JOB" title="Keep the work ready." text="The quote, materials, proof and extras belong to this job. A change here updates what JobGuard flags."/></div>
+    <div className="work-heading"><Head kicker="WORK / ONE CONNECTED JOB" title="Keep the work ready." text="The quote, materials, proof and extras belong to this job. A change here updates what Complete Works flags."/></div>
     <Legacy label="Job workspace" cards>{children}</Legacy>
   </>;
 }
