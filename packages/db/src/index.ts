@@ -269,6 +269,9 @@ export * from "./v2-crew-contact-repository.js";
 // QW-4 snag list and the V2-G1 snag register.
 export * from "./snag-repository.js";
 export * from "./v2-snag-register-repository.js";
+// V2-DF-3: crew working days, days off and the crew import.
+export * from "./v2-crew-availability-repository.js";
+export * from "./v2-crew-import.js";
 // V2-Q92 price book.
 export * from "./v2-price-book-repository.js";
 // V2-K10: read-only builder budget.
@@ -307,3 +310,5 @@ export * from "./v2-diary-share-repository.js";
 // V2-DF-11: accounts CSV export for Xero or QuickBooks.
 export * from "./v2-accounts-export.js";
 export { AiSpendLedger } from "./ai-spend-repository.js";
+// V2-F1: builder-recorded trade progress (observations only).
+export * from "./v2-task-progress-repository.js";
