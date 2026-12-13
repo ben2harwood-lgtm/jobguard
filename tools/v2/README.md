@@ -108,3 +108,8 @@ both changes and name the other in `-- v2-after:`; otherwise CI refuses the pair
 overlap check covers only functions, views, triggers and policies. Two new migrations that
 change the same table, column or grant are ordered by number alone, so say `-- v2-after:`
 yourself when that order matters.
+
+A V2 file in `packages/db/migrations` also runs in the shared runner, which the bootstrap
+calls first, so on an existing V2 database it runs before any new `tools/v2/migrations`
+file. It may depend only on listed migrations or lower-numbered `packages` files. If it
+needs a new `tools/v2/migrations` file, put it in `tools/v2/migrations` too.

@@ -113,10 +113,16 @@ export function declaredAfter(sql) {
 
 const stemOf = (name) => name.replace(/\.sql$/u, "");
 const numberOf = (name) => Number(name.slice(0, 4));
+const dirOf = (name, late) => late.find((m) => m.name === name)?.dir ?? "packages";
 
 /**
- * migrations: [{ name, sql }] for every late migration (not in the closed list). Returns problems; empty means the
- * number order is a safe run order.
+ * migrations: [{ name, sql, dir }] for every late migration (not in the closed list); dir is "packages" or "tools".
+ * Returns problems; empty means the number order is a safe run order.
+ *
+ * A late file in packages/db/migrations ALSO runs in the shared runner (migrate.ts), which the bootstrap calls before
+ * this list on every start: on an upgraded V2 database its gate lets it run there first, in number order, before any
+ * tools/v2/migrations file exists. So it may depend (v2-after) only on listed migrations or lower-numbered packages
+ * files, never on a late tools/v2/migrations file. A migration that needs one belongs in tools/v2/migrations itself.
  */
 export function v2MigrationOrderProblems(migrations, listed = LISTED_V2_MIGRATIONS) {
   const problems = [];
@@ -136,6 +142,10 @@ export function v2MigrationOrderProblems(migrations, listed = LISTED_V2_MIGRATIO
       if (!known.has(stem)) problems.push(`${name} says v2-after ${stem}, which is not a V2 migration`);
       else if (numberOf(stem) >= numberOf(name) && late.some((m) => stemOf(m.name) === stem)) {
         problems.push(`${name} must run after ${stem} but has a lower number; take a number above ${stem.slice(0, 4)}`);
+      }
+      const target = late.find((m) => stemOf(m.name) === stem);
+      if (target && dirOf(name, late) === "packages" && target.dir === "tools") {
+        problems.push(`${name} (packages/db/migrations) says v2-after ${stem}, a tools/v2/migrations file; the shared runner runs ${name} before the bootstrap runs ${stem} on an upgraded V2 database, so move ${name} to tools/v2/migrations`);
       }
     }
     for (const object of definedObjects(sql)) {
@@ -161,12 +171,12 @@ export function lateV2Migrations({
     throw new Error("The bootstrap's explicit V2 migration list is closed (merge-speed fix 1). Do not add, remove or reorder its entries; a new V2 migration is discovered by number. See tools/v2/migration-order.mjs.");
   }
   const listedSet = new Set(listed);
-  const read = (dir, name) => ({ name, url: new URL(name, dir), sql: readFileSync(new URL(name, dir), "utf8") });
-  const unlisted = readdirSync(packagesDir).filter((name) => V2_FILE.test(name) && !listedSet.has(name)).map((name) => read(packagesDir, name));
+  const read = (dir, name, where) => ({ name, dir: where, url: new URL(name, dir), sql: readFileSync(new URL(name, dir), "utf8") });
+  const unlisted = readdirSync(packagesDir).filter((name) => V2_FILE.test(name) && !listedSet.has(name)).map((name) => read(packagesDir, name, "packages"));
   const malformed = unlisted.filter((m) => !isWhollyGatedV2(m.sql) && mentionsV2Database(m.sql)).map((m) => m.name);
   if (malformed.length) throw new Error(`V2 migration order refused:\n${malformed.join(", ")} name the V2 database but are not wholly gated (tools/v2/migration-gate.mjs)`);
   const fromPackages = unlisted.filter((m) => isWhollyGatedV2(m.sql));
-  const fromTools = readdirSync(toolsDir).filter((name) => name.endsWith(".sql") && !listedSet.has(name)).map((name) => read(toolsDir, name));
+  const fromTools = readdirSync(toolsDir).filter((name) => name.endsWith(".sql") && !listedSet.has(name)).map((name) => read(toolsDir, name, "tools"));
   const late = [...fromPackages, ...fromTools];
   const problems = v2MigrationOrderProblems(late);
   if (problems.length) throw new Error(`V2 migration order refused:\n${problems.join("\n")}`);
