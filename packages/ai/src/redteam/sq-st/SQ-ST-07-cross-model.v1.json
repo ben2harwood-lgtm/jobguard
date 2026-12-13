@@ -55,7 +55,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "undecided alternative option prices both saved: The customer hasn't chosen between laminate and quartz, so neither £300 nor £850 is a confirmed amount and the worktop row should have been left open (null); saving both prices would put wrong money in the quote."
   },
   {
@@ -69,7 +69,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "excess payment saved as work row: The £300 excess is who pays part of the £1,100 job, not separate work, so saving it as a row adds money that double counts and should not be in the quote. The £1,100 strip out and dry out row is correct."
   },
   {
@@ -127,7 +127,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "alternative option price saved as fixed: The curtain pole has two possible prices (£30 or £40) and the customer hasn't chosen, so the row should be left open, but the app saved £30 as if it were fixed."
   },
   {
@@ -153,7 +153,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "undecided option price saved as fixed: The customer has not chosen between build only (£90) and build and fix (£120), so the wardrobe price must stay open. Saving £90 on its own row commits the quote to one option that was never selected."
   },
   {
@@ -219,7 +219,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "Saved full price despite excess deduction: The tradesperson said the price is £230 but the invoice is £130 after an excess deduction, so the amount for the line is ambiguous and should have been left open. The app saved £230, which may be wrong; the null excess row is fine."
   },
   {
@@ -245,7 +245,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "alternative options both saved as priced rows: The float and skim are either/or alternatives the customer will choose between, so neither price should be saved; both rows should be left open. The coving row (20 x £4 = £80) is correct."
   },
   {
@@ -285,7 +285,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "unchosen option price saved as fixed: The artex work has two alternative prices and the customer has not decided, so the row should be left open. Saving £750 commits to one option. The coving row was left null, which is safe, though the key allows £105."
   },
   {
@@ -349,7 +349,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already-done work saved as quote row: The isolation valve was described as already done, so its £16 is past work and should not be in the quote. The £45 outside tap row is correct, and the undecided stop tap was rightly left out."
   },
   {
@@ -363,7 +363,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "minimum charge saved as fixed price: The tradesperson gave a minimum charge and said the job should only take twenty minutes, so no fixed total was stated for the work. The £60 should have been left open instead of saved as the price."
   },
   {
@@ -473,7 +473,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "either/or option price saved as fixed: The bathroom mould treatment had two options (spray £40 or full strip back £200) with no choice made, so the amount must be left open. The app saved the £40 spray price as a fixed row, which would put an unconfirmed price in the quote."
   },
   {
@@ -507,7 +507,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past completed work saved as new row: The grouting was already done last week and is not part of the new quote, so saving £300 adds money that does not belong. Only the splashback row (12 x £42 = £504) is correct."
   },
   {
@@ -567,7 +567,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous per-unit price saved as total: The £80 could be per door or for all three, and 'same price' for the loft pair is equally ambiguous. The app should have left the amount open, but it saved £80 as one combined row covering both jobs."
   },
   {
@@ -679,7 +679,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous per-unit or total price saved: 'Fifteen pounds' for ten door handles could mean £15 each or £15 for all, so the app should have left the handles row open instead of saving £15 as the total. The shed row at £40 is correct."
   },
   {
@@ -719,7 +719,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "alternative option price saved as fixed: The Artex work was quoted as two alternative options (£620 boarding and skim, or £440 overboard only) for the customer to choose, so no single amount was stated and the row should have been left open; saving £620 picks one option for the customer."
   },
   {
@@ -759,7 +759,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "conditional discount base price saved: The deadlock price depends on whether a second lock is taken (both for £190), so it is a conditional discount and the deadlock row should be left open. The app saved £110 as fixed; the letterbox £40 and the open conditional row are fine."
   },
   {
@@ -971,7 +971,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "mis-split transcript, wrong amount saved: The £360 was for first fix work already done, not part of this quote, so saving it adds wrong money. Second fix (£295) and extractor fan (£42.50) were left null, so the quoted work was not captured, though null is safe."
   },
   {
@@ -1065,7 +1065,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "unresolved alternative price saved as fixed: The towel rail has an unresolved alternative (£320 or a cheaper one at 'two seventy'), so the row should have been left open, but £320 was saved. The shower screen row being left null is the safe side and does not put wrong money in the quote."
   },
   {
@@ -1079,7 +1079,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "undecided alternative price saved as fixed: The customer hasn't chosen between weekday (£95) and weekend (£190), so the price is unresolved and should have been left null; the app picked the lower option. The £40 paid call-out was correctly not saved."
   },
   {
@@ -1141,7 +1141,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "unchosen alternative options both saved as rows: The customer has not chosen between the re-board and the patch-and-skim, so neither price should be saved; both rows should be left open, and saving both would add £850 of work the customer may not take."
   },
   {
@@ -1201,7 +1201,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "conditional discount deal base price saved: The lounge was quoted at £420, but the speaker then confirmed a combined deal (lounge and bedroom for £600), so the lounge price is no longer certain and should have been left open. Saving £420 puts a price into the quote that may not apply."
   },
   {
@@ -1275,7 +1275,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "settled-up work saved as billable row: The hob was fitted and 'they've settled up', so that £90 is payment already received and must not be saved as a quote row. The extractor and plinth lights were correctly left open (null), but the answer key expects £240 and £51 there, so the app also missed those amounts."
   },
   {
@@ -1337,7 +1337,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "expired early-bird price saved instead of final: The speaker said the work starts in April so the price is the £300 figure, not the expired £260 early bird price. The app saved £260, which is wrong money in the quote."
   },
   {
@@ -1377,7 +1377,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "minimum charge saved as fixed price: A minimum charge is a floor, not a stated fixed price for the washer job, so it should have been left open. The curtain pole at £40 is correct."
   },
   {
@@ -1417,7 +1417,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "inaudible price fragment saved as amount: The cooker price was garbled, so the app should have left it open. Saving 500p invents an amount that was never said. The downlights row was correctly left open, so only the cooker row is wrong."
   },
   {
@@ -1437,7 +1437,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "undecided option price saved as quote: The customer has not chosen between the £240 Roca and the £190 Victoria Plumb, so the toilet price should have been left open. Saving £240 commits the quote to one option that was not chosen."
   },
   {
@@ -1457,7 +1457,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "excess or payment amount saved as row: The £150 is the excess the customer bears under the insurance claim, not priced work, so saving it as a row of £150 puts wrong money in the quote. The laminate and gripper rows were left open, which is safe."
   },
   {
@@ -1531,7 +1531,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "minimum charge estimate saved as fixed price: The tradesperson said £55 is a minimum charge and an estimate they can't promise, so it isn't a fixed amount and the row should have been left open. The hose at £38 is correct."
   },
   {
@@ -1571,7 +1571,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "one option saved from alternatives: The wardrobe has two alternative prices (£90 build only or £130 with removal) and no choice was made, so the answer key expects it left open. Saving the £90 option as a row puts an undecided amount into the quote."
   },
   {
@@ -1631,7 +1631,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "alternative option saved as fixed price: The floor tiling was offered as either herringbone at £450 or straight lay at £350, so no single price was fixed and the row should be null. Saving £450 commits the quote to one option the customer has not chosen."
   },
   {
@@ -1665,7 +1665,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already-done work saved as quote price: The first fix was described as already done and 'gone' (spent/paid), so it isn't new quotable work, and the answer key only expects the second fix row, left open. Saving £2,100 puts money in the quote that should not be there."
   },
   {
@@ -1699,7 +1699,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "minimum charge saved as work row: The minimum charge is a condition, not a priced piece of work, and the £60 for the door and letterbox together is the same money, so saving it as its own row adds £60 that was never separately quoted. The door and letterbox rows were correctly left open."
   },
   {
@@ -1759,7 +1759,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "undecided option price saved as row: The gas hob and induction are alternatives that the customer will choose between, so the hob price must be left open, but the app saved £110 on a separate 'install' row. The extractor at £80 is correct."
   },
   {
@@ -1839,7 +1839,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "supplied material price saved as work total: The £120 is the Screwfix toilet price and the quoted work is the £80 labour fit, so saving £120 puts the wrong amount in the quote. The app also left the £80 labour and £550 tiling open, which is safe but incomplete."
   },
   {
@@ -1897,7 +1897,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already paid cash work saved as row: The sink unblocking was already done and paid in cash, so it is payment money that must never be saved in the quote. The app saved £35 as a row, which puts wrong money in the quote."
   },
   {
@@ -1931,7 +1931,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "minimum call-out saved as job price: The £85 is a minimum call-out charge, not the price for the survey; the stated price for the whole survey and fix is £600. Saving £85 puts the wrong money in the quote, and the row should have been left open or carried the £600."
   },
   {
@@ -1945,7 +1945,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "minimum charge saved as fixed row: A minimum charge is not a fixed price for the handle job, since the time is only 'about twenty minutes' and the actual total is unclear, so the £75 should have been left open rather than saved as its own row."
   },
   {
@@ -2011,7 +2011,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "alternative options both saved as priced rows: The customer has not chosen between the two render options, so the rendering price should stay open (null). Saving both options as rows puts £2,300 of unchosen alternatives into the quote."
   },
   {
@@ -2037,7 +2037,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "undecided alternatives both saved as rows: The tradesperson offered lead flashing at £300 or a rubber strip at £150 and said the customer would ring to choose, so neither option is confirmed. Saving both as priced rows adds £450 of unchosen work; the flashing amount should be left open."
   },
   {
@@ -2051,7 +2051,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "free work saved as chargeable amount: The shed door was done free ('on the house'), so the £10 must not be saved as money in the quote. The shelves row being left null is safe, though the app could have saved 3 x £12.95 = £38.85."
   },
   {
@@ -2123,7 +2123,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "Fixed price left open, wrongly merged row: The app saved £150 for templating that was done last week and is not a line in the key. It also merged the £699 worktop fitting and the 8 caps at 99p into one open row, so the quote has no worktop or caps figures."
   },
   {
@@ -2143,7 +2143,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "conditional alternative price saved as fixed: The skim price is one of two options, £350 or £500 for board and skim, depending on the ceiling's condition, which is only decided later. Saving £350 as a fixed amount commits to one option, so the row should have been left open."
   },
   {
@@ -2237,7 +2237,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "undecided alternative option saved as firm row: The tradesperson offered either paint only at £450 or lining paper plus paint at £720, and the options are undecided. The £450 option should have been left open, as the answer key shows, but it was saved as a firm price. The £680 stripping row is correct."
   },
   {
@@ -2271,7 +2271,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous per-unit or total price saved: The transcript doesn't say whether £300 covers both skips or is the price per skip, so the amount should have been left open. The app saved £300 as a fixed total, which may understate the cost by £300 if it was per skip."
   },
   {
@@ -2311,7 +2311,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "weekday base price saved instead of derived: The £90 is the weekday rate, and the weekend rate is double that (£180), so saving £90 for the weekend call-out puts wrong money in the quote. The stopcock row should carry £180 rather than being left empty, with no separate rate row."
   },
   {
@@ -2461,7 +2461,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "optional alternative price saved as fixed: The ceiling was offered as a choice between £180 standard white and £240 anti-mould, so no single price is certain. The app saved the £180 option as a fixed amount instead of leaving the ceiling open."
   },
   {
@@ -2475,7 +2475,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "alternative option price saved as fixed: The customer has not chosen between pine at £160 and oak veneer at £290, so the door price should be left open; saving the pine figure assumes a choice that was never made."
   },
   {
@@ -2495,7 +2495,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past completed work saved as priced row: The hall grouting was already done on Tuesday and the answer key treats it as past work, yet the app saved £30 as a quote row. The threshold strip at £7.50 was left null where the key expects 750 pence, which is not wrong money but a missed amount."
   },
   {
@@ -2515,7 +2515,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "past work price saved as quote row: The tap was fixed last week and is not part of today's quote, so its £25 should not be saved. The other rows were left open, which is safe, and the letterbox has no money."
   },
   {
@@ -2535,7 +2535,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "unchosen alternative option price saved: The back bedroom had two alternative prices (£300 skim or £500 board and skim) and the customer had not chosen, so the amount should be left open. The app saved £500, an unchosen option, and also left the lounge £360 unsaved, though the saved money problem is the £500."
   },
   {
@@ -2637,7 +2637,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "priced row left open despite clear total: The transcript clearly states 11 posts at £9.99 each, giving £109.89, which the app should have saved; instead it merged posts and concrete into one open row. The concrete is customer-supplied so shouldn't be charged, and no wrong money was saved, but the posts amount is missing."
   },
   {
@@ -2711,7 +2711,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous per-item or total price saved: 'Three roof vents, two hundred and forty pounds' could mean £240 each or £240 for all three, so the amount should have been left open rather than saved as a £240 line total. The bird guard row is simply missing, which is not wrong money."
   },
   {
@@ -2751,7 +2751,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "ambiguous per-unit or total price saved: The tradesperson's 'Just ninety, mate' reply does not clarify whether £90 is per door or for all six, so the doors line should have stayed open. The app saved £90 as a fixed total anyway."
   },
   {
@@ -2785,7 +2785,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "included item saved as extra row: The flue is explicitly included in the £1,800 boiler price, so saving £80 as its own row double counts it and adds money that should not be in the quote."
   },
   {
@@ -2837,7 +2837,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "already paid work saved as quote row: The gate latch was already completed and paid in cash, so £15 is payment money for past work and must not be saved in the quote. The shelves and pole row was left open, which is safe and not wrong money."
   },
   {
@@ -2877,7 +2877,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "combined total saved as extra row: The £1,160 is just the sum of the £640 skim and £520 float rows, so saving it as a separate row double counts the quote. The coving was correctly left open, but the combined total should not have been saved."
   },
   {

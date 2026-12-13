@@ -12,7 +12,8 @@ const OLD_ROUTE_CLIP_SECONDS = 45;
 export const QUOTA_DAILY_NEURONS = 6_000;
 const HOUR_MS = 3_600_000;
 
-type HourEntry = { at: number; seconds: number };
+// HS-05: each entry keeps its reservation id, so a release removes its own entry even beside one of the same millisecond.
+type HourEntry = { at: number; seconds: number; id?: string };
 export type QuotaState = { day: string; neurons: number; hours: Record<string, HourEntry[]>; holds: Record<string, { principal: string; at: number; neurons: number }> };
 export type QuotaRequest =
   | { op: "status"; principal: string; need: number; seconds?: number; now: number }
@@ -68,7 +69,7 @@ export function applyQuota(state: QuotaState, request: QuotaRequest): QuotaAnswe
       const hour = recent(request.principal);
       if (full(hour, seconds)) return { ok: false, code: "TOO_MANY_CLIPS" };
       if (state.neurons + request.neurons > QUOTA_DAILY_NEURONS) return { ok: false, code: "DAILY_ALLOWANCE_USED" };
-      state.hours[request.principal] = [...hour, { at: request.now, seconds }];
+      state.hours[request.principal] = [...hour, { at: request.now, seconds, id: request.id }];
       state.holds[request.id] = { principal: request.principal, at: request.now, neurons: request.neurons };
       state.neurons += request.neurons;
       return { ok: true };
@@ -93,7 +94,9 @@ export function applyQuota(state: QuotaState, request: QuotaRequest): QuotaAnswe
       const hold = text(request.id) ? state.holds[request.id] : undefined;
       if (!hold) return { ok: false, code: "UNKNOWN_HOLD" };
       state.neurons = Math.max(0, state.neurons - hold.neurons);
-      const list = (state.hours[hold.principal] ?? []).map(entry), at = list.map(item => item.at).lastIndexOf(hold.at);
+      // Entries saved before HS-05 carry no id: those still fall back to the hold's timestamp.
+      const list = (state.hours[hold.principal] ?? []).map(entry), byId = list.findIndex(item => item.id === request.id);
+      const at = byId >= 0 ? byId : list.map(item => item.id === undefined ? item.at : -1).lastIndexOf(hold.at);
       state.hours[hold.principal] = list;
       if (at >= 0) list.splice(at, 1);
       delete state.holds[request.id];

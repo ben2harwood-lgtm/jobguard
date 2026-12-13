@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { cancellationKitRows, type CustomerQuoteDocument } from "@jobguard/core";
+import { SPOKEN_NOTES_LINE, cancellationKitRows, type CustomerQuoteDocument } from "@jobguard/core";
 import { QuoteLinesByRoom } from "../../ui/quote-rooms";
 type View = { jobId: string; jobRevision: number; status: string; quote: { id: string; revision: number; hash: string; document: CustomerQuoteDocument } | null };
 export default function CustomerQuote() {
@@ -31,6 +31,7 @@ export default function CustomerQuote() {
     <QuoteLinesByRoom document={d} gbp={gbp}/>
     <h3>Exclusions</h3><ul>{d.exclusions.map((text,i)=><li key={i}>{text}</li>)}</ul>
     <h3>Qualifications</h3><ul>{d.qualifications.map((text,i)=><li key={i}>{text}</li>)}</ul>
+    {d.spokenNotes&&<p>{SPOKEN_NOTES_LINE}</p>}
     <p>Subtotal {gbp(d.subtotalPence)} · Discount {gbp(d.discountPence)}</p><p>Net {gbp(d.netPence)} · VAT {gbp(d.taxPence)} · Total {gbp(d.totalPence)}</p>
     {d.cancellationKit&&<section aria-label="Domestic cancellation-notice kit"><h3>Domestic cancellation-notice kit</h3>{cancellationKitRows(d.cancellationKit).slice(1).map((row,i)=><p key={i}>{row}</p>)}</section>}
     {view?.status==="quoting"&&<button disabled={busy} onClick={()=>void accept()}>{busy?"Confirming…":"Accept this quote"}</button>}

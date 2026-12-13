@@ -1,0 +1,95 @@
+// XM-4 (8 Dec 2026 cross-model stress test): prices for options the customer hasn't chosen between are never saved
+// as fixed prices. Both readers hold every option's price open and ask; no figure is ever picked or worked out.
+//   "either the laminate at three hundred pounds or the quartz template and fit at eight hundred and fifty pounds"
+//   "Curtain pole, thirty pounds or forty with the bracket kit, she'll choose"
+//   "Towel rail three hundred and twenty pounds, but they might go for the cheaper one at two seventy"
+//   "Either gas hob or induction, they'll pick. Gas hob install £110, induction needs a new cable so £175 all in."
+type Amount = { text: string; index: number; pence: number | null };
+export type OptionPriceHold = { priceStart: number; priceEnd: number; pence: number; question: string };
+
+// Between two prices in one sentence: an "or" that offers another option (not "or so", "or rather", "or more" …), or
+// "might go for" another one.
+// The other option is often a bare number ("thirty pounds or forty with the bracket kit", "or one ninety weekend",
+// "the cheaper one at two seventy"), which isn't read as an amount: an offering "or" with a number after it, or a
+// money-like number ("at …", "for …", "£…") then "or" before this price, still makes it an option.
+const numberish = "(?:£\\s?\\d|\\d|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\\b)";
+const offeringOr = "(?<!\\bgive\\s)\\bor\\b(?!\\s+(?:so|thereabouts|more|less|under|over|near\\s+enough|rather|should\\s+i\\s+say|make\\s+that|i\\s+mean|even|anything|something|was\\s+it|is\\s+it|take)\\b)";
+// The "or" must belong to this price: no other number comes between them ("£260, the hall either full skim at £190 or
+// just patch at £75" leaves the £260 alone).
+const plainUntilOr = "(?:(?!\\bor\\b|£|\\d|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\\b)[^.!?]){0,100}?";
+const optionGap = new RegExp(`^${plainUntilOr}(?:${offeringOr}|\\b(?:might|may|could)\\s+(?:go\\s+for|want|have|pick|choose|prefer)\\b|\\b(?:cheaper|dearer|pricier)\\s+(?:one|option)\\b)[^.!?]*$`, "iu");
+const optionAfter = new RegExp(`^${plainUntilOr}(?:${offeringOr}|\\b(?:cheaper|dearer|pricier)\\s+(?:one|option)\\b)[^.!?]{0,60}?${numberish}`, "iu");
+const optionBefore = new RegExp(`(?:£|\\b(?:at|for|is)\\s+)${numberish}[^.!?]{0,80}?${offeringOr}${plainUntilOr.replace("\\bor\\b|", "")}$`, "iu");
+
+// A sentence that names the options and leaves the choice open: "Either gas hob or induction, they'll pick."
+const choiceOpen = /\beither\b[^.!?]{1,120}?\bor\b[^.!?]{0,160}?\b(?:(?:they|she|he|you|customer)['’]?(?:ll|s|re|\s+will|\s+is|\s+are|\s+has|\s+have)?\s+(?:pick|choose|decide|say|tell|let\s+me\s+know|ring|picking|choosing|deciding)|haven['’]?t\s+(?:said|decided|chosen)|(?:their|her|his|your)\s+(?:call|choice)|up\s+to\s+(?:them|her|him|you))/iu;
+
+// A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
+const fitQuestion = (said: string, rest: string) => {
+  const excerpt = said.slice(0, Math.max(0, 500 - "You said “".length - rest.length));
+  return `You said “${/[\uD800-\uDBFF]$/u.test(excerpt) ? excerpt.slice(0, -1) : excerpt}${rest}`;
+};
+
+/** Prices for options not yet chosen between. */
+export function optionPriceHolds(text: string, readAmounts: (value: string) => Amount[]): OptionPriceHold[] {
+  if (text.length > 50_000 || !/\b(?:or|might|may|could|cheaper|dearer|pricier)\b/iu.test(text)) return [];
+  const found = readAmounts(text).filter((amount): amount is Amount & { pence: number } => amount.pence !== null);
+  // Sentence stops: a full stop that is not a decimal point, "!", "?" or a new line (a JOB: header is not an ITEM row).
+  const stops = [...text.matchAll(/(?<!\d)\.|\.(?!\d)|[!?\n]/gu)].map(match => match.index);
+  const sentenceOf = (at: number) => { // index of the sentence an offset is in (stops are few per amount; walked forward)
+    let low = 0, high = stops.length;
+    while (low < high) { const middle = (low + high) >> 1; if (stops[middle]! < at) low = middle + 1; else high = middle; }
+    return low;
+  };
+  const held = new Set<number>();
+  const hold = (index: number) => held.add(index);
+  found.forEach((amount, index) => {
+    const next = found[index + 1];
+    const end = amount.index + amount.text.length;
+    const sentence = sentenceOf(amount.index);
+    const sentenceStart = Math.max(sentence ? stops[sentence - 1]! + 1 : 0, amount.index - 240);
+    const sentenceEnd = Math.min(stops[sentence] ?? text.length, end + 200);
+    if (optionAfter.test(text.slice(end, sentenceEnd)) || optionBefore.test(text.slice(sentenceStart, amount.index))) hold(index);
+    if (!next) return;
+    if (sentenceOf(next.index) !== sentence || next.index - end > 140) return;
+    if (optionGap.test(text.slice(end, next.index))) { hold(index); hold(index + 1); }
+  });
+  // The options named in the sentence before, priced in the next one: hold that next sentence's prices.
+  for (const choice of text.matchAll(new RegExp(choiceOpen.source, "giu"))) {
+    const sentence = sentenceOf(choice.index);
+    const start = sentence < stops.length ? stops[sentence]! : text.length;
+    // Options priced in their own sentence (even as bare numbers) are not the next sentence's prices.
+    const inChoice = found.some(amount => sentenceOf(amount.index) === sentence)
+      || new RegExp(numberish, "iu").test(text.slice(choice.index, start));
+    if (inChoice) continue;
+    const following = found.map((amount, index) => ({ amount, index })).filter(({ amount }) => amount.index > start && sentenceOf(amount.index) === sentence + 1);
+    if (following.length === 2) following.forEach(({ index }) => hold(index));
+  }
+  return [...held].sort((a, b) => a - b).map(index => {
+    const amount = found[index]!, end = amount.index + amount.text.length;
+    const sentence = sentenceOf(amount.index);
+    const from = Math.max(sentence ? stops[sentence - 1]! + 1 : 0, amount.index - 200);
+    const said = text.slice(from, Math.min(stops[sentence] ?? text.length, end + 200)).trim();
+    return { priceStart: amount.index, priceEnd: end, pence: amount.pence,
+      question: fitQuestion(said, `”. ${amount.text.trim().slice(0, 80)} is one of the options, and none is chosen yet. Confirm which option and its price before quoting.`) };
+  });
+}
+
+/** Opens each line whose price is a held amount (holds are in text order); asks each hold's question once. */
+export function applyOptionPriceHolds<L extends { unitPricePence: { value: number | null; provenance: { kind: string; span?: { start: number; end: number } } } }>(
+  holds: readonly OptionPriceHold[], lines: L[], open: (line: L) => L): { lines: L[]; questions: string[] } {
+  if (!holds.length) return { lines, questions: [] };
+  const asked = new Set<OptionPriceHold>();
+  const out = lines.map(line => {
+    const { value, provenance } = line.unitPricePence;
+    const span = provenance.kind === "extracted" ? provenance.span : undefined;
+    if (value === null || !span) return line;
+    let low = 0, high = holds.length;
+    while (low < high) { const middle = (low + high) >> 1; if (holds[middle]!.priceEnd <= span.start) low = middle + 1; else high = middle; }
+    for (let at = low; at < holds.length && holds[at]!.priceStart < span.end; at += 1) {
+      if (holds[at]!.pence === value) { asked.add(holds[at]!); return open(line); }
+    }
+    return line;
+  });
+  return { lines: out, questions: holds.filter(hold => asked.has(hold)).map(hold => hold.question) };
+}

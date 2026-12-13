@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-sq-st07": {
+      "branches": [
+        "claude/project-thread-2k8989-sq07"
+      ],
+      "note": "RED (AI capture) SQ-ST-07 materials or labour half (packet SQ-ST-stress-fixes-2026-12-07, Lane B): a line priced in parts (labour, materials, part nouns) never saves one part as the whole line; the line stays open and the builder is asked for the whole price. Stress family f9 (30 confirmed + 6 debatable) checked in as a regression fixture. The golden record changes only its parser source hash. Five SQ-ST-02/03 open findings that now ask instead of saving a part are marked pass.",
+      "allow": [
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/redteam/rt-fix-21-speed.test.ts",
+        "packages/ai/src/redteam/stress/saved.ts",
+        "packages/ai/src/redteam/stress/sq-st-07-materials-labour.test.ts",
+        "packages/ai/src/redteam/stress/sq-st-07-materials-labour.v1.json",
+        "docs/fixtures/ai/golden-run.v1.json",
+        "packages/ai/src/redteam/sq-st/SQ-ST-02-cancelled-work.v1.json",
+        "packages/ai/src/redteam/sq-st/SQ-ST-03-allowances-and-ranges.v1.json"
+      ]
+    }
+  }
+}

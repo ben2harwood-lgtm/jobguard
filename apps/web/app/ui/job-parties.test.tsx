@@ -287,6 +287,7 @@ describe("DF-9 same customer? on a job with no saved customer", () => {
   it("asks only when the name and postcode match, and reuses nothing until the builder says yes", async () => {
     const p = await open(fresh());
     expect(find(p.tree(), "Same customer?")).toBeUndefined(); // "Practice Customer" is not the saved name
+    p.change("More address lines (optional, one per line)", "Fictional Court"); // every address field matches the saved place
     p.change("Customer name", "fictional  CUSTOMER");
     expect(find(p.tree(), "Same customer?")).toBeDefined();
     expect(find(p.tree(), "Choose a customer")!.props.value).toBe(""); // asking is not choosing
@@ -300,6 +301,21 @@ describe("DF-9 same customer? on a job with no saved customer", () => {
     expect(p.sent).toHaveLength(1);
     expect(p.sent[0]).toMatchObject({ customer, customerRef: { id: id(3), revisionId: id(4), expectedRevision: 1 },
       reuseSiteId: id(5), expectedReuseRevisionId: id(6), confirmSamePlace: true, site: { addressLines: site.addressLines, postcode: "SW1A 1AA" } });
+  });
+  it("a yes keeps a different typed floor: the customer is reused but the place stays the builder's own (#1374 Codex P1)", async () => {
+    const p = await open(fresh());
+    p.change("More address lines (optional, one per line)", "Second Court");
+    p.change("Customer name", "Fictional customer");
+    p.press("Yes, same customer");
+    expect(find(p.tree(), "Choose a customer")!.props.value).toBe(id(3));
+    expect(find(p.tree(), "More address lines (optional, one per line)")!.props.value).toBe("Second Court");
+    expect(find(p.tree(), "Possible existing places")?.props.value ?? "").toBe("");
+    expect(find(p.tree(), "I confirm this is the same place")?.props.checked ?? false).toBe(false);
+    await (find(p.tree(), "Customer and site details")!.props.onSubmit as (e: unknown) => void)({ preventDefault() {} });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(p.sent).toHaveLength(1);
+    expect(p.sent[0]).toMatchObject({ customerRef: { id: id(3) }, reuseSiteId: null, confirmSamePlace: false,
+      site: { addressLines: ["14 Fictional Street", "Second Court"] } });
   });
   it("a no is kept: the builder saves a new customer and nothing is reused", async () => {
     const p = await open(fresh());

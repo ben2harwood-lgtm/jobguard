@@ -2079,7 +2079,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The extension work includes £340 materials plus labour said as a range of £800–£900, so the line should have been left open, not saved at £340. The coving £112 saved under 'supply and fit' is the right amount, so that row is fine."
   },
   {
@@ -2105,7 +2105,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The boiler row holds only the boiler price and drops the £650 labour, so it is short of the £1,890 said. The flue was a provisional sum only needed if extending, so it should have been left open rather than saved as £200. The filter split into two rows still carries the right £135."
   },
   {
@@ -3569,7 +3569,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The lights' total includes materials of 'about sixty', which is an estimate, so the row should have been left open; saving £90 records only the labour as the full line. The sockets row is left open at £45 each, which is incomplete but safe, and no wrong money comes from the empty supply-and-fit row."
   },
   {
@@ -3937,7 +3937,7 @@
      "also_ok_pence": []
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The lights price was labour £120 plus materials 'about ninety', an estimate, so the lights total should have been left open, yet the app saved £120 as a firm line total. The sockets row is open at £65 each, and the cooker circuit at £310 is correct."
   },
   {

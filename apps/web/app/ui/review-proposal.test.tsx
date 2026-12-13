@@ -726,3 +726,17 @@ it("V2-SQ-D: renaming a one-price room keeps its undo, which restores the rows u
   expect(heads(p.render())).toEqual(["Utility"]);
   expect(all(p.render(), n => n.type === "article").map(n => n.key)).toEqual(["a", "b"]);
 });
+it("SQ-29 narrowed: a bare-amount question has a confirm button, and only its answer confirms the £", async () => {
+  const result = validFixture();
+  const question = "You said “six hundred” with no pounds. Is that £600 for “Fit the vanity unit”?";
+  result.review!.questions = [{ id: crypto.randomUUID(), question, blocking: true, disposition: "unresolved", answer: null }];
+  result.review!.questions.push({ id: crypto.randomUUID(), question: "Who removes waste?", blocking: true, disposition: "unresolved", answer: null });
+  const fetch = server(result); vi.stubGlobal("fetch", fetch);
+  const p = panel(result);
+  // Only the bare-amount question gets the button.
+  expect(all(p.render(), n => n.type === "button" && text(n.props.children) === "Yes, £600 is right")).toHaveLength(1);
+  p.button(p.render(), "Yes, £600 is right").props.onClick();
+  const answer = all(p.render(), n => n.props["aria-label"] === `Answer ${question}`)[0]!;
+  expect(answer.props.value).toBe("Yes, £600 is right");
+  expect(p.button(p.render(), "Yes, £600 is right").props["aria-pressed"]).toBe(true);
+});

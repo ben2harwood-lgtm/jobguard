@@ -1,0 +1,43 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-df12": {
+      "branches": [
+        "claude/df12-keep-delete-1796760000"
+      ],
+      "note": "RED Q143 DF-12 personal data. Keep a job's records and saved spoken words 6 years after it ends (12 for a deed): deed answer, export, saved-words erasure once due, spoken-notes line on the quote, sub-processor list. apps/web/app/(designed)/jobs/[id]/work/page.tsx: mount only. quote-document.ts / quote-delivery-repository.ts / customer quote.tsx: the optional spokenNotes line only. commercial-integrity *.unresolved.json: re-key the two quote-delivery preview execute() baselines (lines and fingerprints moved with the spokenNotes lookup).",
+      "allow": [
+        "apps/api/src/workspace/application.ts",
+        "apps/api/src/workspace/data-keeping.application.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
+        "apps/web/app/api/jobs/[id]/data-export/route.ts",
+        "apps/web/app/api/jobs/[id]/data-keeping/route.ts",
+        "apps/web/app/customer/quote/quote.tsx",
+        "apps/web/app/lib/v2-data-keeping-server.ts",
+        "apps/web/app/ui/v2-data-keeping.test.tsx",
+        "apps/web/app/ui/v2-data-keeping.tsx",
+        "docs/operations/v2-data-keeping.md",
+        "packages/core/src/index.ts",
+        "packages/core/src/quote-document.ts",
+        "packages/core/src/v2-data-keeping.test.ts",
+        "packages/core/src/v2-data-keeping.ts",
+        "packages/core/src/watchdog.ts",
+        "packages/db/migration-notes/2238_v2_data_keeping.md",
+        "packages/db/migrations/2238_v2_data_keeping.sql",
+        "packages/db/src/index.ts",
+        "packages/db/src/quote-delivery-repository.ts",
+        "packages/db/src/v2-data-keeping-repository.ts",
+        "packages/db/test/migration-proofs/2238_v2_data_keeping.proof.json",
+        "packages/db/test/purchase-order-audit.integration.test.ts",
+        "tools/commercial-integrity-boundary.unresolved.json",
+        "tools/commercial-integrity-current-source-guard.unresolved.json",
+        "tools/v2-refusals.test.mjs",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/firm-lock/FL-DF12.checks.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/refusals.mjs"
+      ]
+    }
+  }
+}

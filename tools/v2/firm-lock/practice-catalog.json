@@ -20,12 +20,14 @@
     "app.merchant_sku_alias": "the bound practice session's own materials (practice_material_digest)",
     "app.site_revision": "2106 (found by this catalog): the site address, by the same rule as the customer (v2_party_hidden)",
     "app.v2_chase_setting": "keyed by the bound firm (current_firm_profile_key)",
+    "app.v2_crew_availability": "DF-3 2277: keyed by the bound firm (current_firm_profile_key), plus the restrictive v2_practice_firm lock",
     "app.v2_crew_contact": "keyed by the bound firm (current_firm_profile_key)",
+    "app.v2_imported_party": "keyed by the bound firm (current_firm_profile_key)",
     "app.v2_inbound_address": "K6A 2184: keyed by the bound firm (current_firm_profile_key)",
     "app.v2_inbound_command": "K6A 2184: keyed by the bound firm (current_firm_profile_key)",
-    "app.v2_firm_vat_registration": "Q133 2234: keyed by the bound firm (current_firm_profile_key)",
-    "app.v2_invoice_number_run": "Q150 2235: keyed by the bound firm (current_firm_profile_key)",
-    "app.v2_invoice_number": "Q150 2235: keyed by the bound firm (current_firm_profile_key)",
+    "app.v2_firm_vat_registration": "Q133 2307: keyed by the bound firm (current_firm_profile_key)",
+    "app.v2_invoice_number_run": "Q150 2308: keyed by the bound firm (current_firm_profile_key)",
+    "app.v2_invoice_number": "Q150 2308: keyed by the bound firm (current_firm_profile_key)",
     "app.v2_price_book_rate": "keyed by the bound firm (current_firm_profile_key)"
   },
   "views": {
@@ -113,6 +115,7 @@
       "audit-export": "audit_export.v2_firm_key (a refusal names only the tenant)",
       "crew_contact": "v2_crew_contact.firm_key",
       "firm_profile": "the profile's own company_key",
+      "imported_party": "v2_imported_party.firm_key",
       "inbound_mail": "v2_inbound_item.firm_key, or v2_inbound_command.firm_key for the address command (2184)",
       "price_book_rate": "v2_price_book_rate.firm_key"
     },

@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { PracticeAccessError, VatGateRepository, v2CloseOutPool, withTenant } from "@jobguard/db";
-import { v2VatChecklistV1 } from "@jobguard/core";
+import { V2_VAT_REFUSALS, v2VatChecklistV1 } from "@jobguard/core";
 import { z } from "zod";
 import { FinalAccountApplication } from "../final-account.application.js";
 import { FinalAccountLockApplication } from "../final-account-lock.application.js";
+import { lockBoundInvoiceCommandV1 } from "../final-account-lock.contracts.js";
 import { FinalCheckApplication } from "../final-check.application.js";
 import { PracticeAccess } from "../practice-access.js";
 import { ProofApplication } from "../proof/proof.application.js";
@@ -13,7 +14,8 @@ const localV2 = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGU
 
 export class V2CloseOutError extends Error {
   constructor(readonly code: "WORK_PLAN_EDITOR_REQUIRED" | "CLOSE_OUT_COMMAND_INVALID" | "VAT_CHECKLIST_REQUIRED" |
-    "INVOICE_NUMBER_RUN_REQUIRED" | "VAT_REGISTRATION_CHANGED" | "V2_FINAL_DEDUCTIONS_PDF_PENDING", readonly reason?: string) { super(code); }
+    "INVOICE_NUMBER_RUN_REQUIRED" | "VAT_REGISTRATION_CHANGED" | "VAT_BUSINESS_CUSTOMER" | "INVOICE_NUMBER_RUN_EXHAUSTED" |
+    "SUPPLEMENTARY_INVOICE_NOT_SUPPORTED" | "V2_FINAL_DEDUCTIONS_PDF_PENDING", readonly reason?: string) { super(code); }
 }
 
 /**
@@ -39,7 +41,7 @@ function v2CloseOutAccess(v2Pool: Pool, v2SessionId?: string): PracticeAccess {
 
 /**
  * V2 close-out: build the final account, answer the proof statement, accept the Final Check terms, record scope
- * dispositions, lock, request Final Check and issue the lock-bound final invoice. Each command is main's own
+ * dispositions, lock, request Final Check, answer its revealed items and issue the lock-bound final invoice. Each command is main's own
  * application method, called with V2's access; main's computation, replay and conflict rules apply unchanged.
  */
 export class V2CloseOutApplication {
@@ -74,6 +76,10 @@ export class V2CloseOutApplication {
       case "final-account.disposition.v1": return this.lock.disposition(jobId, raw);
       case "final-account.lock.v1": return this.lock.lock(jobId, raw);
       case "final-check-run.request.v1": return this.check.requestRun(jobId, raw);
+      // Q154: answering a revealed Final Check item ("not done", "already included" and so on) or confirming it as
+      // extra work. Main's own disposition and catch, behind V2's owner and firm check like the rest of close-out.
+      case "final-check.disposition.v1": return this.check.disposition(jobId, raw);
+      case "final-check.catch.v1": return this.check.confirmCatch(jobId, raw);
       // Q133: on V2 an invoice is issued only through the VAT gate, never main's bare issue command.
       case "lock-bound-invoice.issue.v1": throw new V2CloseOutError("VAT_CHECKLIST_REQUIRED");
       case "v2-final-invoice.issue.v1": return this.issueWithVatGate(jobId, raw);
@@ -92,16 +98,28 @@ export class V2CloseOutApplication {
   private async issueWithVatGate(jobId: string, raw: unknown) {
     const parsed = v2InvoiceIssueV1.safeParse(raw);
     if (!parsed.success) throw new V2CloseOutError("CLOSE_OUT_COMMAND_INVALID");
-    const { issue, checklist } = parsed.data;
+    const { checklist } = parsed.data;
+    // Codex round 3: the whole issue command is checked before anything is written, so a bad recipient or date never
+    // leaves a committed checklist behind.
+    const strict = lockBoundInvoiceCommandV1.safeParse(parsed.data.issue);
+    if (!strict.success) throw new V2CloseOutError("CLOSE_OUT_COMMAND_INVALID");
+    const issue = strict.data;
+    // The run numbers every V2 invoice as a final one (2308); a supplementary invoice waits until it has its own kind.
+    if (issue.invoiceKind !== "final") throw new V2CloseOutError("SUPPLEMENTARY_INVOICE_NOT_SUPPORTED",
+      "JobGuard can't issue a supplementary invoice through the VAT check yet. Your draft is kept.");
     const { context } = await this.access.job(jobId);
-    await this.vat.check(context, this.sessionId!, jobId, issue.commandId, issue.finalAccountRevisionId, checklist);
-    // Q150: the number comes from the firm's own run (2235); with no run set, the builder is asked to set one first.
-    return this.lock.issueInvoice(jobId, issue).catch((error: { message?: string }) => {
+    await this.vat.check(context, this.sessionId!, jobId, issue.commandId, issue.finalAccountRevisionId, checklist, issue);
+    // Q150: the number comes from the firm's own run (2308); with no run set, the builder is asked to set one first.
+    return this.lock.issueInvoice(jobId, parsed.data.issue).catch((error: { message?: string }) => {
       if (error?.message === "INVOICE_NUMBER_RUN_REQUIRED") throw new V2CloseOutError("INVOICE_NUMBER_RUN_REQUIRED");
-      // 2235's hold: the VAT registration changed between the checklist and the issue, so nothing was issued.
+      if (error?.message === "INVOICE_NUMBER_RUN_EXHAUSTED") throw new V2CloseOutError("INVOICE_NUMBER_RUN_EXHAUSTED",
+        "Your invoice numbers have reached 999999999, the last one JobGuard can issue. Nothing was issued.");
+      // 2308's hold: the job's customer or paying party is no longer a person, so nothing was issued.
+      if (error?.message === "VAT_BUSINESS_CUSTOMER") throw new V2CloseOutError("VAT_BUSINESS_CUSTOMER", V2_VAT_REFUSALS.VAT_BUSINESS_CUSTOMER);
+      // 2308's hold: the VAT registration changed between the checklist and the issue, so nothing was issued.
       if (error?.message === "VAT_REGISTRATION_CHANGED") throw new V2CloseOutError("VAT_REGISTRATION_CHANGED",
         "Your VAT registration changed while this invoice was being issued. Nothing was issued. Check the details and try again.");
-      // Q149 hold (2242): stage invoices already charged part of the VAT, and the final invoice's paper can't show it yet.
+      // Q149 hold (2309): stage invoices already charged part of the VAT, and the final invoice's paper can't show it yet.
       if (error?.message === "V2_FINAL_DEDUCTIONS_PDF_PENDING") throw new V2CloseOutError("V2_FINAL_DEDUCTIONS_PDF_PENDING",
         "This job has stage invoices. The final invoice can't be issued yet because it doesn't take them off yet. Nothing was issued.");
       throw error;

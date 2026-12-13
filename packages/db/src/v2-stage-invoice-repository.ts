@@ -40,7 +40,7 @@ export const stageReceiptReverseV1 = z.strictObject({
 
 export type StageInvoiceErrorCode = "STAGE_INVOICE_INVALID" | "STAGE_INVOICE_COMMAND_CONFLICT" | "STAGE_DRAFT_NOT_LIVE" |
   "STAGE_INVOICE_AFTER_FINAL" | "STAGE_DRAFT_ALREADY_ISSUED" | "INVOICE_NUMBER_RUN_REQUIRED" | "RECEIPT_TOTAL_LIMIT" |
-  "STAGE_PAYMENT_ALREADY_REVERSED" | "STAGE_INVOICE_CREDIT_NOT_AVAILABLE";
+  "STAGE_PAYMENT_ALREADY_REVERSED" | "STAGE_INVOICE_CREDIT_NOT_AVAILABLE" | "INVOICE_NUMBER_RUN_EXHAUSTED";
 export class StageInvoiceError extends Error {
   constructor(readonly code: StageInvoiceErrorCode) { super(code); }
 }
@@ -97,7 +97,7 @@ export class StageInvoiceRepository {
       if (prior) {
         if (prior.requestDigest !== requestDigest) throw new StageInvoiceError("STAGE_INVOICE_COMMAND_CONFLICT");
         // Same command, same answers: the issued invoice comes back unchanged.
-        await this.vat.gateIn(database, editor, context.tenantId, jobId, command.commandId, standardAccount, command.checklist,
+        await this.vat.gateIn(database, editor, context.tenantId, jobId, command.commandId, standardAccount, command.checklist, requestDigest,
           `SELECT 1 FROM app.v2_stage_invoice WHERE tenant_id = $1 AND command_id = $2`);
         return { invoice: publicStage(prior), ...await this.view(client, context.tenantId, jobId) };
       }
@@ -115,7 +115,7 @@ export class StageInvoiceRepository {
       // The checklist's audit event waits until after the insert, so this issue takes its locks in the same order as the
       // final invoice and a number-run setting (the job's issue lock, then the run, then the audit head): no deadlock.
       const { vatNumber, registrationRevision, auditEvent } = await this.vat.gateIn(database, editor, context.tenantId, jobId,
-        command.commandId, standardAccount, command.checklist, `SELECT 1 FROM app.v2_stage_invoice WHERE tenant_id = $1 AND command_id = $2`,
+        command.commandId, standardAccount, command.checklist, requestDigest, `SELECT 1 FROM app.v2_stage_invoice WHERE tenant_id = $1 AND command_id = $2`,
         { deferAudit: true });
       const net = BigInt(draft.amount), tax = stageVat(net), id = randomUUID();
       const inserted = await client.query<{ id: string }>(`
@@ -242,7 +242,7 @@ export class StageInvoiceRepository {
 const standardAccount = { currency: "GBP", taxPolicyVersion: V2_STANDARD_TAX_POLICY };
 
 function mapIssueError(error: { message?: string; code?: string }): never {
-  for (const code of ["STAGE_INVOICE_AFTER_FINAL", "STAGE_DRAFT_NOT_LIVE", "INVOICE_NUMBER_RUN_REQUIRED"] as const) {
+  for (const code of ["STAGE_INVOICE_AFTER_FINAL", "STAGE_DRAFT_NOT_LIVE", "INVOICE_NUMBER_RUN_REQUIRED", "INVOICE_NUMBER_RUN_EXHAUSTED"] as const) {
     if (error?.message === code) throw new StageInvoiceError(code);
   }
   if (error?.code === "23505") throw new StageInvoiceError("STAGE_DRAFT_ALREADY_ISSUED");

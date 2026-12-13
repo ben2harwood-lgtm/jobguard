@@ -10,10 +10,12 @@ export * from "./capture.js";
 export * from "./money.js";
 export * from "./quantity.js";
 export * from "./review.js";
+export * from "./bare-amount-answer.js";
 export * from "./rational.js";
 export * from "./tax.js";
 export * from "./quote.js";
 export * from "./quote-document.js";
+export * from "./v2-data-keeping.js";
 export * from "./acceptance.js";
 export * from "./activation.js";
 export * from "./decision-checks.js";
@@ -198,6 +200,7 @@ export * from "./offline-upload-contract.js";
 export * from "./job-understanding.js";
 export * from "./price-book.js";
 export * from "./price-book-import.js";
+export * from "./customer-import.js";
 // QW-4 snag list (V2-G1 brings it to JobGuard Ultimate).
 export * from "./snag.js";
 
@@ -205,4 +208,6 @@ export * from "./snag.js";
 export * from "./v2-job-profit.js";
 // V2-DF-11: the formula-safe CSV cell (main's billing rule, space-aware), for the accounts export.
 export { csvCell } from "./csv-cell.js";
+// V2-G2: the handover pack contents and versions.
+export * from "./v2-handover-pack.js";
 export * from "./v2-vat-gate.js";
