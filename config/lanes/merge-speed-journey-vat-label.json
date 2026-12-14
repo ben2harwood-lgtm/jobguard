@@ -5,10 +5,12 @@
       "branches": [
         "claude/project-thread-h9rz7l-journey-vat-label"
       ],
-      "note": "T1, test only. #1362 (Q133/Q150) changed the stage draft label to \"Draft · this is not a VAT invoice · not sent\" while #1373's Q104B journey still expected the old words, so v2-seed (journey) fails on v2/main. One expected string changes; no product code.",
-      "test": "tools/v2/quote-to-paid.browser.test.mjs",
+      "note": "T1, test only. #1362 (Q133/Q150) changed the stage draft label to \"Draft \u00b7 this is not a VAT invoice \u00b7 not sent\" while #1373's Q104B journey still expected the old words, so v2-seed (journey) fails on v2/main. One expected string changes; no product code. Also raises v2-seed's timeout from 180 to 300 minutes: slow hosted runners cut the seed off at 352/440 on 13-14 Dec, and the two fixes deadlock if landed separately (each PR's own seed run needs the other).",
+      "test": "tools/v2/quote-to-paid.browser.test.mjs tools/ci-workflow.test.mjs",
       "allow": [
-        "tools/v2/quote-to-paid.browser.test.mjs"
+        "tools/v2/quote-to-paid.browser.test.mjs",
+        ".github/workflows/ci.yml",
+        "tools/ci-workflow.test.mjs"
       ]
     }
   }
