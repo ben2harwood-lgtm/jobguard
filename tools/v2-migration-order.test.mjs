@@ -16,10 +16,10 @@ const P = "packages/db/migrations/";
 test("the bootstrap's explicit V2 list is closed and nothing on this tree is late yet, or is in order", () => {
   const source = readFileSync(new URL("./v2/bootstrap.mjs", import.meta.url), "utf8");
   assert.deepEqual(listedInBootstrap(source), [...LISTED_V2_MIGRATIONS]);
-  assert.equal(LISTED_V2_MIGRATIONS.at(-1), "2320_v2_job_existence_oracle.sql");
+  assert.equal(LISTED_V2_MIGRATIONS.at(-1), "2321_v2_imported_party_record.sql");
   assert.ok(source.includes("for (const migration of lateV2Migrations()) await client.query(migration.sql);"));
   // Late migrations run after the whole closed list, before the seed.
-  assert.ok(source.indexOf("lateV2Migrations()) await") > source.indexOf("2320_v2_job_existence_oracle.sql"));
+  assert.ok(source.indexOf("lateV2Migrations()) await") > source.indexOf("2321_v2_imported_party_record.sql"));
   assert.ok(source.indexOf("lateV2Migrations()) await") < source.indexOf("await seedV2("));
   lateV2Migrations(); // throws on any problem in this tree
 });

@@ -20,7 +20,7 @@ export const V2_GATE = "current_database() <> 'jobguard_v2_local'";
 const V2_FILE = /^(2\d{3})_[a-z0-9_]+\.sql$/u;
 const AFTER = /^--\s*v2-after:\s*(.+)$/gmu;
 
-/** The bootstrap's explicit list as it stood when it was closed (13 Dec 2026, after Q151 2303; Q133 2307, Q150 2308, H1 AU-01 2314 and H1 FI-01 2320 landed with lines before it closed). Never edit. */
+/** The bootstrap's explicit list as it stood when it was closed (13 Dec 2026, after Q151 2303; Q133 2307, Q150 2308, H1 AU-01 2314, H1 FI-01 2320 and H1 IP-01 2321 landed with lines before it closed). Never edit. */
 export const LISTED_V2_MIGRATIONS = Object.freeze([
   "2001_practice_quote.sql",
   "2002_v2_work_plan.sql",
@@ -88,6 +88,7 @@ export const LISTED_V2_MIGRATIONS = Object.freeze([
   "2308_v2_invoice_number_run.sql",
   "2314_v2_audit_firm_resolver_read.sql",
   "2320_v2_job_existence_oracle.sql",
+  "2321_v2_imported_party_record.sql",
 ]);
 
 /** File names the bootstrap source loads explicitly with readFileSync(new URL(...)). */
