@@ -8,7 +8,7 @@ Work tab's "Keeping this job's records" card shows it to the builder.
 | Data | What it covers | Kept | Why |
 |---|---|---|---|
 | Job records | Quote, work plan, crew briefs, open questions and replies, measurements, materials, extras, hire, diary, photos | 6 years after the job ends; 12 years if the contract was signed as a deed | A claim about the work can be brought for 6 years, or 12 for a deed (Limitation Act 1980, sections 5 and 8) |
-| Saved spoken words | The words the builder said or typed to make the quote (`app.capture_source`) | The same as the job records | Shows what was said if the quote is disputed |
+| Saved spoken words | The words the builder said or typed to make the quote, and the words said for an extra (`app.capture_source`, linked to extras through `app.v2_variation_capture`) | The same as the job records | Shows what was said if the quote is disputed |
 | Accounting records | Invoices, stage invoices, payments, supplier bills | Under the firm's own accounting rules; not deleted with the job | HMRC and Companies House record-keeping |
 | Backups | Copies of all of the above | Each backup is deleted 35 days after it is made | A deletion reaches backups when they expire. A restored backup must re-apply deletions before use |
 

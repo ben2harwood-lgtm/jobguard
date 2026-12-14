@@ -1,6 +1,8 @@
 "use client";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { DataKeepingStatus } from "@jobguard/api/workspace";
+// Q144 review P2-4: a successful erase publishes the page's job-saved event, so the extras panel drops its said words.
+import { jobPageFetch as fetch } from "./job-page-fetch";
 
 const longDate = (date: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
   .format(new Date(`${date}T00:00:00Z`));
@@ -71,14 +73,14 @@ export function V2DataKeeping({ jobId }: { jobId: string }) {
         ? <p>The saved spoken words were erased{words.erasedAt ? ` on ${longDate(words.erasedAt.slice(0, 10))}` : ""}. The quote and the job's other records stay until they are deleted with the job.</p>
         : status.periodOver
           ? (confirming
-            ? <p>Erase the saved spoken words for good? This can't be undone. <button type="button" disabled={busy}
+            ? <p>Erase the saved spoken words for good, both the words for the quote and the words said for extras? This can't be undone. Quote lines and extra descriptions you kept stay, and they may repeat some of the same words. <button type="button" disabled={busy}
                 onClick={() => void send("erase", commandId => ({ action: "erase_saved_words", commandId }),
                   "Could not erase the saved words. Try again.")}>Erase them</button> <button type="button" disabled={busy}
                 onClick={() => setConfirming(false)}>Keep them</button></p>
             : <p>The keep period is over. <button type="button" disabled={busy} onClick={() => setConfirming(true)}>Erase the saved spoken words</button></p>)
           : <p>The saved spoken words can be erased once the keep period is over.</p>)}
       <details>
-        <summary>What JobGuard keeps, and who else handles it</summary>
+        <summary>What Complete Works keeps, and who else handles it</summary>
         <ul>{status.schedule.map(rule => <li key={rule.kind}><strong>{rule.label}:</strong> {rule.covers} Kept: {rule.keep}</li>)}</ul>
         <p>Other companies that handle job data:</p>
         <ul>{status.subProcessors.map(item => <li key={item.name}><strong>{item.name}</strong> ({item.inUse ? "in use" : "only if switched on"}): {item.does} {item.data}</li>)}</ul>

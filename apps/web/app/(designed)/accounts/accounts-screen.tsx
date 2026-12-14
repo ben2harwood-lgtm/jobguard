@@ -121,7 +121,7 @@ export function AccountsExport() {
       </div>
       <Note>Check the file before you import. The Xero file uses Xero&apos;s standard codes, 200 for sales and 310 for supplier
         bills. Each due date is set to the document&apos;s own date, so change it to your terms in Xero or QuickBooks. Supplier
-        bills say No VAT because JobGuard keeps only the net: add the VAT you can reclaim. If your bank feed is already in your
+        bills say No VAT because Complete Works keeps only the net: add the VAT you can reclaim. If your bank feed is already in your
         accounts, payments in the bank feed will show twice. Practice only: these are made-up records.</Note>
     </form>
   </Card>;

@@ -213,7 +213,7 @@ export function RecoveryMessages({ caseId, caseRevision, evidenceTick = 0 }: { c
       </div>}
       <section className={styles.sink} aria-label="Practice sink">
         <h5>Practice sink — nothing leaves this practice sandbox</h5>
-        <p>This is the practice provider&apos;s own record. JobGuard learns of it by delivery, or by checking an unknown outcome.</p>
+        <p>This is the practice provider&apos;s own record. Complete Works learns of it by delivery, or by checking an unknown outcome.</p>
         <p>Records held: <span data-testid="pursuit-sink-count">{state!.sinkCount}</span> · real external actions: <span data-testid="pursuit-real-actions">{state!.realExternalActions}</span></p>
         <ul>{state!.sink.map(row => <li key={row.outboxActionId} data-testid="pursuit-sink-row">To {row.recipient} · message hash <code>{row.contentHash}</code> · attachment <code>{row.attachmentHash}</code></li>)}</ul>
       </section>

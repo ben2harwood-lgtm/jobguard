@@ -101,7 +101,7 @@ export function JobParties({ jobId, designed = false }: { jobId: string; designe
   const suggestions = view?.sites.filter(s => (key!==null&&JSON.stringify(JSON.parse(s.matchKey))===key)||s.site.postcode.replace(/\s/gu, "") === postcode.toUpperCase().replace(/\s/gu, "")) ?? [];
   // Asked only while the job has no saved customer and none is chosen; a "no" is remembered for that customer and place.
   const sameCustomer = view && !view.current && !customerId
-    ? sameCustomerProposals(view, { name, postcode, addressLine: address, unit }).filter(m => !declined.includes(`${m.customer.id}|${m.site.id}`)) : [];
+    ? sameCustomerProposals(view, { name, postcode, addressLine: address, unit, moreLines: site.addressLines.slice(1), town, uprn }).filter(m => !declined.includes(`${m.customer.id}|${m.site.id}`)) : [];
   async function command(input: JobPartiesCommandV1) {
     const response = await fetch(`/api/jobs/${jobId}/parties`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
     const result = await response.json();
