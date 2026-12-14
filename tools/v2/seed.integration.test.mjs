@@ -51,10 +51,10 @@ const admin = new Pool({ connectionString: migrationUrl, max: 1 });
 const runtime = new Pool({ connectionString: settings.DATABASE_URL, max: 3 });
 const identity = createIdentityApplication({ ...settings, AUTH_CODE_SECRET: authSecret });
 
-async function request(path, { body, cookies, csrf } = {}) {
+async function request(path, { body, cookies, csrf, pageSession } = {}) {
   return fetch(origin + path, {
     headers: { origin, "content-type": "application/json", ...(cookies && { cookie: cookies }),
-      ...(csrf && { "x-csrf-token": csrf }) },
+      ...(csrf && { "x-csrf-token": csrf }), ...(pageSession && { "x-jobguard-page-session": pageSession }) },
     ...(body && { method: "POST", body: JSON.stringify(body) }),
   });
 }
@@ -12799,7 +12799,9 @@ test("K3 all three commands roll back their row when audit append fails after in
   } };
   let snapshot = null;
   for (const action of ["prepare", "edit", "send"]) {
-    const command = fridayCommand(action, snapshot?.sequence ?? 0, { week: "2026-12-14",
+    // A fixed past week no other test writes: DV1 prepares the real current week on the same job, so a week that is
+    // (or becomes) the current one makes this test's first prepare stale (it failed on 14 Dec 2026 for that reason).
+    const command = fridayCommand(action, snapshot?.sequence ?? 0, { week: "2026-11-16",
       ...(action === "edit" ? { content: { ...snapshot.content, thisWeek: ["Reviewed customer wording"] } } : {}),
       ...(action === "send" ? { contentHash: snapshot.contentHash } : {}) });
     await assert.rejects(new FridayUpdateRepository(failing).command(context, jobId, sessionId, command), { code: "FORCED" });
@@ -15602,6 +15604,9 @@ test("DF-3: a crew list is checked without saving, then added once; unreadable r
   const owner = await signIn("builder");
   const outsider = await signIn("second-builder");
   const path = "/api/v2-backend/crew/import";
+  // H1 CX-2: the check and the add send the binding of the session the page was loaded under.
+  const binding = async who => (await json(await request("/api/session", { cookies: who.cookies }))).pageSession;
+  const [ownerPage, outsiderPage] = [await binding(owner), await binding(outsider)];
   // Phones unique to this run, so earlier tests' crew never match.
   const suffix = () => String(100 + Math.floor(Math.random() * 900));
   // Three different numbers: a repeat between them would turn a ready row into repeated_phone.
@@ -15614,18 +15619,25 @@ test("DF-3: a crew list is checked without saving, then added once; unreadable r
     `Eve Fictional,Tiler,${p1},,`, `Fay Fictional,Sparky,${already.phone},,`].join("\n");
   const before = await admin.query(`SELECT (SELECT count(*)::int FROM ${crewTable}) AS crew, (SELECT count(*)::int FROM ${daysTable}) AS days,
     (SELECT count(*)::int FROM app.audit_event) AS events`);
-  const preview = await json(await request(path, { cookies: owner.cookies, body: { version: "crew-import-preview.v1", text } }));
+  const preview = await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage, body: { version: "crew-import-preview.v1", text } }));
   assert.deepEqual(preview.rows.map(row => [row.line, row.status, row.reason ?? row.displayName]), [[2, "ready", "Ida Fictional"],
     [3, "ready", "Ben Fictional"], [4, "open", "phone"], [5, "open", "working_days"], [6, "open", "repeated_phone"],
     [7, "open", "already_on_crew"]]);
   assert.deepEqual((await admin.query(`SELECT (SELECT count(*)::int FROM ${crewTable}) AS crew, (SELECT count(*)::int FROM ${daysTable}) AS days,
     (SELECT count(*)::int FROM app.audit_event) AS events`)).rows, before.rows, "checking writes nothing");
   // The other firm doesn't see this firm's crew: the same row is ready to add for them.
-  const theirs = await json(await request(path, { cookies: outsider.cookies, body: { version: "crew-import-preview.v1", text } }));
+  const theirs = await json(await request(path, { cookies: outsider.cookies, pageSession: outsiderPage, body: { version: "crew-import-preview.v1", text } }));
   assert.equal(theirs.rows.find(row => row.line === 7).status, "ready");
 
   const command = { version: "crew-import.v1", commandId: randomUUID(), text };
-  const added = await json(await request(path, { cookies: owner.cookies, body: command }), 201);
+  // H1 CX-2: the owner's page checked the list, then the other firm signed in in another tab. The add (the owner's page
+  // binding with the other firm's cookie) is refused and writes nothing, and so is a request that sends no binding.
+  for (const [cookies, pageSession] of [[outsider.cookies, ownerPage], [owner.cookies, undefined]]) {
+    assert.equal((await json(await request(path, { cookies, pageSession, body: command }), 409)).code, "CREW_IMPORT_SESSION_CHANGED");
+  }
+  assert.deepEqual((await admin.query(`SELECT (SELECT count(*)::int FROM ${crewTable}) AS crew, (SELECT count(*)::int FROM ${daysTable}) AS days,
+    (SELECT count(*)::int FROM app.audit_event) AS events`)).rows, before.rows, "a switched session adds nothing");
+  const added = await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage, body: command }), 201);
   assert.deepEqual(added.rows.map(row => [row.line, row.status]), [[2, "imported"], [3, "imported"], [4, "open"], [5, "open"],
     [6, "open"], [7, "open"]]);
   const [ida, ben] = added.rows;
@@ -15639,21 +15651,21 @@ test("DF-3: a crew list is checked without saving, then added once; unreadable r
   assert.equal((await daysEvents(ida.crewId)).length, 1);
 
   // A retry replays: the same records, no new rows or events, and the imported rows are not "already on your crew".
-  assert.deepEqual(await json(await request(path, { cookies: owner.cookies, body: command }), 201), added);
+  assert.deepEqual(await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage, body: command }), 201), added);
   assert.equal((await contactEvents(ida.crewId)).length, 1);
   assert.equal((await daysEvents(ida.crewId)).length, 1);
   assert.equal((await admin.query(`SELECT count(*)::int AS n FROM ${crewTable} WHERE phone = $1`, [p1.replace(/\s/gu, "")])).rows[0].n, 1);
   // The same id with a changed row is a different import.
-  assert.equal((await json(await request(path, { cookies: owner.cookies,
+  assert.equal((await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage,
     body: { ...command, text: text.replace("Ida Fictional,Tiler", "Ida Fictional,Roofer") } }), 409)).code, "CREW_IMPORT_COMMAND_CONFLICT");
   // A new import of the same list now leaves the added people for the builder to check.
-  const again = await json(await request(path, { cookies: owner.cookies, body: { version: "crew-import-preview.v1", text } }));
+  const again = await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage, body: { version: "crew-import-preview.v1", text } }));
   assert.deepEqual(again.rows.slice(0, 2).map(row => row.reason), ["already_on_crew", "already_on_crew"]);
   // The other firm can add the same people to its own crew without touching or seeing this firm's records.
-  const outsiderAdded = await json(await request(path, { cookies: outsider.cookies, body: { ...command, commandId: randomUUID() } }), 201);
+  const outsiderAdded = await json(await request(path, { cookies: outsider.cookies, pageSession: outsiderPage, body: { ...command, commandId: randomUUID() } }), 201);
   assert.equal(outsiderAdded.rows.filter(row => row.status === "imported").length, 3);
   assert.ok(!(await crewApp(outsider.sessionId).list({ version: "crew-contact-query.v1" })).some(row => row.crewId === ida.crewId));
-  assert.equal((await json(await request(path, { cookies: owner.cookies,
+  assert.equal((await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage,
     body: { version: "crew-import-preview.v1", text: Array.from({ length: 202 }, () => "a,b,07700900123").join("\n") } }), 400)).code,
   "CREW_IMPORT_TOO_MANY_ROWS");
   assert.equal((await json(await request(path, { body: command }), 401)).code, "UNAUTHENTICATED");

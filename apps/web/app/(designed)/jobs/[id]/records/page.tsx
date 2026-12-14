@@ -4,7 +4,7 @@ import { CustomerMessages, JobDiary } from "../../../../ui/job-sources";
 import { SiteAttendanceCard } from "../../../../ui/v2-site-attendance";
 import { V2CertificatesPanel } from "../../../../ui/v2-certificates-panel";
 
-export const metadata = { title: "JobGuard · Job records" };
+export const metadata = { title: "Job records" };
 export default async function JobRecordsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const v2 = process.env.JOBGUARD_LOCAL_V2 === "1";

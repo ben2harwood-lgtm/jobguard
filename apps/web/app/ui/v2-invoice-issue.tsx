@@ -19,7 +19,7 @@ const REGISTRATION = "/api/v2-backend/firm/vat-registration";
 const RUN = "/api/v2-backend/firm/invoice-number-run";
 const tap = { minHeight: 44, minWidth: 44 } as const;
 const today = () => new Date().toISOString().slice(0, 10);
-export const V2_ISSUE_UNCONFIRMED = "JobGuard couldn't tell whether the invoice was issued. Press Issue again: it won't issue it twice.";
+export const V2_ISSUE_UNCONFIRMED = "Complete Works couldn't tell whether the invoice was issued. Press Issue again: it won't issue it twice.";
 
 /** The issue command for the locked account and these answers. The VAT number shown is the firm's own, as saved. */
 export function v2IssueCommand(commandId: string, locked: LockedRevision, vatNumber: string, answers: Answers, issuedOn = today()) {
@@ -37,8 +37,8 @@ export function v2IssueRefusal(body: { code?: string; reason?: string } | null):
     case "FINAL_INVOICE_ALREADY_ISSUED": return "This final invoice has already been issued.";
     case "STALE_REVISION": case "STALE_FINAL_ACCOUNT_AUTHORIZATION": case "STALE_OR_BLOCKED_FINAL_ACCOUNT":
       return "The final account changed. Rebuild it before issuing this invoice.";
-    case "FINAL_CHECK_NOT_COMPLETE": return "JobGuard's final check is still running.";
-    default: return "JobGuard refused this invoice. Nothing was issued. Check the saved account and try again.";
+    case "FINAL_CHECK_NOT_COMPLETE": return "Complete Works' final check is still running.";
+    default: return "Complete Works refused this invoice. Nothing was issued. Check the saved account and try again.";
   }
 }
 
@@ -109,7 +109,7 @@ export function V2InvoiceIssue({ jobId, locked, blocked, onV2 }: { jobId: string
   return <section data-testid="v2-invoice-issue" aria-label="Issue the final invoice">
     <h3>Issue the final invoice</h3>
     {!registration?.registered ? <form className="form" onSubmit={event => { event.preventDefault(); void register(); }}>
-      <p>JobGuard issues invoices that show 20% VAT. Add your VAT number first. If you aren&apos;t VAT-registered, JobGuard can&apos;t issue this invoice yet.</p>
+      <p>Complete Works issues invoices that show 20% VAT. Add your VAT number first. If you aren&apos;t VAT-registered, Complete Works can&apos;t issue this invoice yet.</p>
       <label>Your VAT number<input style={tap} value={vatText} onChange={event => setVatText(event.target.value)} placeholder="GB123456789"/></label>
       <button className="btn" style={tap} type="submit" disabled={busy}>Save VAT number</button>
     </form>
