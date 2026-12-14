@@ -157,7 +157,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
       </> : <>
         {/* Lock-check rows certify reconciliation, not the current run state. The
             FinalCheckReveal panel reads that state and owns failure/retry UI. */}
-        <p data-testid="final-check-state" role="status">{view.checkStatus === "completed" ? "JobGuard's final check is complete." : FINAL_CHECK_RUNNING_TEXT}</p>
+        <p data-testid="final-check-state" role="status">{view.checkStatus === "completed" ? "Complete Works' final check is complete." : FINAL_CHECK_RUNNING_TEXT}</p>
       </>}
       {!designed && <CustomerInvoices jobId={jobId} {...lockBoundInvoiceProps(view, account)}/>}
     </> : null}
