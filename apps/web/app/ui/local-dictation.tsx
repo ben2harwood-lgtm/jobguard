@@ -37,7 +37,7 @@ export function listeningFailure(code: string): DictationFailure {
 }
 export function dictationMessage(code: DictationFailure, startLabel = "Talk through a quote"): string {
   switch (code) {
-    case "denied": return `JobGuard can't use your microphone. To allow it, open this site's settings from the address bar, allow Microphone, then press ${startLabel} again. You can type the job below instead.`;
+    case "denied": return `Complete Works can't use your microphone. To allow it, open this site's settings from the address bar, allow Microphone, then press ${startLabel} again. You can type the job below instead.`;
     case "no_microphone": return "No microphone found. You can type the job below instead.";
     case "no_speech": return `We didn't hear anything. Press ${startLabel} to try again, or type below.`;
     case "unsupported": return "Voice doesn't work in this browser. Type the job below. It works the same way.";
@@ -264,7 +264,7 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
   const recordingHosted=listening&&engineUsed==="hosted";
   return <section className={designed?"dictation card card-body form":"dictation"} aria-label={onDevice?"On-device dictation":"Dictation"}>
     <h2>Say the job out loud</h2>
-    {!onDevice?<p>Uses your microphone on this phone or computer. Your recording is sent to Cloudflare's speech service to be turned into words. JobGuard does not keep the recording. The words you check are sent to JobGuard when you press {submitLabel}.</p>:availability==="unavailable"?<p>{dictationMessage("unsupported",startLabel)}</p>:<p>Uses your microphone on this phone or computer. The voice model ({LOCAL_SPEECH_DOWNLOAD_MIB} MiB) downloads once, the first time. Your voice is turned into words on this device and no audio leaves it. The words you check are sent to JobGuard when you press {submitLabel}.</p>}
+    {!onDevice?<p>Uses your microphone on this phone or computer. Your recording is sent to Cloudflare's speech service to be turned into words. Complete Works does not keep the recording. The words you check are sent to Complete Works when you press {submitLabel}.</p>:availability==="unavailable"?<p>{dictationMessage("unsupported",startLabel)}</p>:<p>Uses your microphone on this phone or computer. The voice model ({LOCAL_SPEECH_DOWNLOAD_MIB} MiB) downloads once, the first time. Your voice is turned into words on this device and no audio leaves it. The words you check are sent to Complete Works when you press {submitLabel}.</p>}
     {!recordingHosted&&<button type="button" className={buttonClass} disabled={!mounted||checking||applyDisabled||(onDevice&&(availability==="unavailable"||availability==="checking"))||listening||loading||transcribing||!!pendingClip} onClick={()=>void tap()}>{mounted&&!checking?startLabel:"Getting ready…"}</button>}
     {loading&&<><p role="status">{askingMic?MIC_PERMISSION_MESSAGE:"Getting the microphone ready…"}</p><button type="button" className={buttonClass} onClick={stopLoading}>Cancel</button></>}
     {/* A pending draft must never prevent stopping an already active microphone. */}

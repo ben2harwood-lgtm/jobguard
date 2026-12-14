@@ -77,7 +77,7 @@ export function GettingStarted({ pageSession, load = loadGettingStarted }: { pag
   }, []);
   const left = steps ? stepsLeft(steps) : 0, unknown = !steps?.length || steps.some(step => step.state === "unknown");
   const readOnly = steps?.some(step => step.state === "missing" && !step.editable);
-  return <Card title="Getting started" sub="Set these up once, and JobGuard uses them on every job." id="getting-started">
+  return <Card title="Getting started" sub="Set these up once, and Complete Works uses them on every job." id="getting-started">
     {ended ? <div className="card-body" role="alert"><Note tone="warning">{ENDED[ended]}</Note>
       <button type="button" className="btn primary" onClick={() => window.location.reload()}>Reload this page</button></div> : <>
       {!steps && <p className="card-body" role="status">Checking what you have set up…</p>}
@@ -94,7 +94,7 @@ export function GettingStarted({ pageSession, load = loadGettingStarted }: { pag
 
 export function GettingStartedScreen() {
   return <Screen title="Getting started." active="more">{workspace =>
-    <Shell workspace={workspace} title="Getting started." subtitle="What JobGuard knows about your firm, and what to add next." active="more">
+    <Shell workspace={workspace} title="Getting started." subtitle="What Complete Works knows about your firm, and what to add next." active="more">
       <GettingStarted pageSession={workspace.session.pageSession}/>
     </Shell>}
   </Screen>;
