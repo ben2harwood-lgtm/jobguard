@@ -7628,7 +7628,7 @@ test("AUTH-1 parity: the V2 read gives main's requirement in every state, and ma
     states.push([name, v2.requiredEvidenceType, v2.canChange, v2.statement?.includesElectricalWork ?? null]);
   };
   await check("no statement");
-  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
   await check("upload");
   const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
   await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
@@ -7666,7 +7666,7 @@ test("AUTH-1 the linked builder adds a progress photo and completes the stage; r
   assert.equal(read.scopeItemId, scopeItemId);
   assert.deepEqual([read.upload, read.completion, read.requiredEvidenceType, read.canChange], [null, null, "electrical_certificate", true]);
 
-  const select = auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" });
+  const select = auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" });
   const started = await auth1Proof(jobId, builder, select);
   assert.equal(started.upload.state, "pending");
   assert.deepEqual(await auth1Proof(jobId, builder, select), started, "a replay returns the recorded answer");
@@ -7700,6 +7700,49 @@ test("AUTH-1 the linked builder adds a progress photo and completes the stage; r
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.job_proof_statement WHERE job_id = $1", [jobId])).rows[0].n, 0);
 });
 
+test("H1 proof gate: a completion photo is filed as a photo and can't complete the electrical stage; the certificate can", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const read = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.equal(read.requiredEvidenceType, "electrical_certificate");
+  assert.equal(read.generatedFixture, "electrical-certificate", "the screen is told to attach the certificate");
+  const photo = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const checked = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: photo.upload.id, objectVersionId: photo.upload.objectVersionId }));
+  const { rows: [filed] } = await admin.query("SELECT evidence_type FROM app.evidence_object WHERE id=$1", [checked.upload.evidenceId]);
+  assert.equal(filed.evidence_type, "completion_photo", "the photo keeps its own type, not the stage's");
+  const refused = await auth1Post(jobId, builder, auth1Command("complete", { evidenceId: checked.upload.evidenceId, scopeItemId }));
+  assert.equal(refused.status, 422, "the electrical gate refuses a completion photo");
+  const { rows: [none] } = await admin.query("SELECT count(*)::int n FROM app.stage_completion WHERE job_id=$1", [jobId]);
+  assert.equal(none.n, 0, "no stage completion is written");
+  // #1386 review P2: the same job recovers. The screen is told the photo isn't what the stage needs, the builder attaches
+  // the certificate, and it completes the stage; the photo stays recorded.
+  const wrong = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.equal(wrong.upload.matchesRequirement, false, "the screen can offer a replacement");
+  const cert = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: cert.upload.id, objectVersionId: cert.upload.objectVersionId }));
+  assert.equal(verified.upload.matchesRequirement, true);
+  const { rows: [certificate] } = await admin.query("SELECT evidence_type FROM app.evidence_object WHERE id=$1", [verified.upload.evidenceId]);
+  assert.equal(certificate.evidence_type, "electrical_certificate");
+  const done = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  assert.ok(done.completion, "the certificate completes the stage");
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.evidence_object WHERE id=$1", [checked.upload.evidenceId])).rows[0].n, 1,
+    "the photo stays recorded");
+});
+
+// #1386 review P2: a photo verified before PR-03 kept the stage's type (electrical_certificate). A fresh completion
+// checks the original's own digest, so it can't complete the electrical stage.
+test("H1 proof gate: a photo filed under the certificate's type before the upgrade can't complete the electrical stage", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const photo = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const checked = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: photo.upload.id, objectVersionId: photo.upload.objectVersionId }));
+  // Test administrator fixture: the label main's finalize gave it before PR-03.
+  await auth1Fixture("UPDATE app.evidence_object SET evidence_type='electrical_certificate' WHERE id=$1", [checked.upload.evidenceId]);
+  const refused = await auth1Post(jobId, builder, auth1Command("complete", { evidenceId: checked.upload.evidenceId, scopeItemId }));
+  assert.equal(refused.status, 422, "the original is a photo, whatever its stored type");
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.stage_completion WHERE job_id=$1", [jobId])).rows[0].n, 0);
+});
+
 // Revocation and expiry are separate cases: linked_practice_authority checks both on the credential.
 for (const [name, column, broken, restored] of [
   ["revoked", "revoked_at", () => new Date(), () => null],
@@ -7707,7 +7750,7 @@ for (const [name, column, broken, restored] of [
 ]) test(`AUTH-1 a linked session that is ${name} is refused on read, write and replay, and nothing is written`, async () => {
   const { jobId, scopeItemId } = await pxLiveJob();
   const builder = await signIn("builder");
-  const select = auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" });
+  const select = auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" });
   await auth1Proof(jobId, builder, select);
   const v2Proof = createWorkspaceApplication({ pool: runtime, sessionId: builder.sessionId }).v2Proof;
   const counts = async () => (await admin.query(`SELECT
@@ -7740,7 +7783,7 @@ for (const [name, after, objectVersion, left] of [
 ]) test(`AUTH-1 review: a linked session revoked ${name}`, async () => {
   const { jobId, scopeItemId } = await pxLiveJob();
   const builder = await signIn("builder");
-  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
   const digest = auth1Digest(builder.sessionId);
   const events = async () => (await admin.query(`SELECT count(*)::int AS n FROM app.audit_event
     WHERE subject_ref = $1::text AND event_type LIKE 'v2.proof.%'`, [jobId])).rows[0].n;
@@ -7778,12 +7821,12 @@ for (const [name, after, objectVersion, left] of [
 test("AUTH-1 the other firm gets 404 on read and write, and the runtime can't reach the read or the completion rows directly", async () => {
   const { jobId, scopeItemId } = await pxLiveJob();
   const builder = await signIn("builder");
-  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
   const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
   await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
   const outsider = await signIn("second-builder");
   assert.equal((await request(`/api/jobs/${jobId}/proof`, { cookies: outsider.cookies })).status, 404);
-  assert.equal((await auth1Post(jobId, outsider, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }))).status, 404);
+  assert.equal((await auth1Post(jobId, outsider, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }))).status, 404);
   await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).v2Proof.get(jobId), { code: "NOT_FOUND" });
 
   const { context: own } = await authenticatePracticeSession(runtime, builder.sessionId);
@@ -7816,7 +7859,7 @@ test("AUTH-1 2137: another firm can't read or write this job's proof command ide
   // Desktop Codex review at e5ba6047: these 0096 tables had tenant-only policies, and the practice tenant holds several firms.
   const { jobId, scopeItemId } = await pxLiveJob();
   const builder = await signIn("builder");
-  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
   const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
   await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
   const outsider = await signIn("second-builder");
@@ -13786,7 +13829,7 @@ const q74LockCommand = account => ({ version: "final-account.lock.v1", commandId
 
 // Accepted 4 x £95 quote, one extra approved for £240, the deposit's stage draft drafted then withdrawn, and the
 // account built through V2's close-out with the proof statement and the completion photo in place.
-async function q74ReadyToLock(triggers = q74Triggers) {
+async function q74ReadyToLock({ electrical = false, triggers = q74Triggers } = {}) {
   const fixture = await k5bSchedule(triggers);
   const { app, draftJob, cookies } = fixture;
   const proposalId = randomUUID();
@@ -13800,12 +13843,13 @@ async function q74ReadyToLock(triggers = q74Triggers) {
   await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1));
   let account = await q74Account(app, draftJob, 0);
   await app.closeOut.command(draftJob, { version: "practice-proof-command.v1", action: "answer_statement", commandId: randomUUID(),
-    includesElectricalWork: false });
+    includesElectricalWork: electrical });
   account = await q74Account(app, draftJob, account.revision);
   for (const finding of account.findings.filter(item => item.code === "mandatory_proof_missing")) {
     const [scopeItemId, kind] = finding.subjectRef.split(":");
-    assert.equal(kind, "completion_photo");
-    const started = await auth1Proof(draftJob, { cookies }, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+    assert.equal(kind, electrical ? "electrical_certificate" : "completion_photo");
+    const fixture = electrical ? "electrical-certificate" : "completion-photo";
+    const started = await auth1Proof(draftJob, { cookies }, auth1Command("select_generated", { scopeItemId, fixture }));
     const verified = await auth1Proof(draftJob, { cookies }, auth1Command("finalize", { uploadId: started.upload.id,
       objectVersionId: started.upload.objectVersionId }));
     await auth1Proof(draftJob, { cookies }, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
@@ -13898,6 +13942,30 @@ test("Q74 done when: V2 builds, locks and requests Final Check through main's ow
   await assert.rejects(app.closeOut.command(draftJob, bare), { code: "VAT_CHECKLIST_REQUIRED" });
   await assert.rejects(q133Issue(app, draftJob, bare), { code: "FINAL_CHECK_NOT_COMPLETE" });
   assert.equal((await k5bMoney(draftJob)).invoices, 0);
+});
+
+// #1382 desktop Codex P1: after site work closes, ordinary extras refuse (JOB_WORK_CLOSED) but a forgotten line can still
+// be added at final review, before the lock. On V2 that command goes through the close-out route like the rest.
+test("Q153 a forgotten line added at final review after site work closes goes through V2 close-out, replays, and is billed once approved", async () => {
+  const { app, draftJob, cookies, csrfToken, account } = await q74ReadyToLock();
+  const state = await app.workState.get(draftJob);
+  const closed = await app.workState.command(draftJob, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "close", reason: "cancelled_by_customer",
+    note: "Fictional customer cancelled the rest of the work" });
+  assert.equal(closed.events.at(-1).kind, "closed");
+  const commandId = randomUUID();
+  const extra = { version: "final-review-extra.v1", commandId, scopeItemId: randomUUID(), description: "Fictional forgotten skirting",
+    captureText: "Found in final review", price: { quantity: "1", unit: "item", unitRatePence: 3000, direction: "addition" } };
+  await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken, body: extra }));
+  await app.closeOut.command(draftJob, extra); // a replay adds nothing
+  const forgotten = (await app.variation.get(draftJob)).variations.filter(item => item.id === commandId);
+  assert.equal(forgotten.length, 1);
+  assert.equal(forgotten[0].state, "priced");
+  await app.variation.command(draftJob, { version: "variation-command.v1", action: "approve", variationId: commandId,
+    revisionId: forgotten[0].currentRevisionId, approvalId: randomUUID(), attestation: egAttestation });
+  const rebuilt = await q74Account(app, draftJob, account.revision);
+  assert.equal(rebuilt.totals.net.pence, account.totals.net.pence + 3000, "the forgotten £30 is on the bill, once");
+  assert.equal(rebuilt.lines.filter(line => line.kind === "variation").reduce((sum, line) => sum + line.netPence, 0), 27000);
 });
 
 test("Q74 replay and conflict: building, the statement, terms and dispositions replay and refuse a changed body", async () => {
@@ -13997,7 +14065,7 @@ test("Q74 firm B gets 404 on the close-out route and nothing is written; a custo
 // Q74 V2-G6A B2 (2229): main's Final Check worker reads a V2 job and its completion photo under its observation scope,
 // so the check completes and the final invoice is issued through main's own code, penny-exact.
 async function q74bChecked(triggers) {
-  const ready = await q74ReadyToLock(triggers);
+  const ready = await q74ReadyToLock({ triggers });
   const { app, draftJob, account } = ready;
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
   // Once on CI (#1366 at d3fc117f) a request made the instant after the lock was refused FINAL_CHECK_SOURCE_CHANGED.
@@ -14016,6 +14084,26 @@ async function q74bChecked(triggers) {
   }
   return { ...ready, locked, view };
 }
+
+// #1386 review P1: the electrical journey. The builder says the job has electrical work, attaches the generated
+// certificate, locks, and main's Final Check worker examines the certificate and completes.
+test("H1 PR-03: Final Check completes on a V2 job whose electrical proof is the generated certificate", async () => {
+  const { app, draftJob, account } = await q74ReadyToLock({ electrical: true });
+  assert.ok(account.findings.every(item => item.code !== "mandatory_proof_missing"), JSON.stringify(account.findings));
+  const counts = (await admin.query(`SELECT (SELECT count(*)::int FROM app.evidence_object WHERE job_id = $1
+      AND evidence_type = 'electrical_certificate') AS certificates,
+    (SELECT count(*)::int FROM app.stage_completion WHERE job_id = $1) AS stages`, [draftJob])).rows[0];
+  assert.ok(counts.certificates >= 1 && counts.stages >= 1, `the electrical stage was completed with the certificate: ${JSON.stringify(counts)}`);
+  await app.closeOut.command(draftJob, q74LockCommand(account));
+  await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  let view;
+  for (let tries = 0; tries < 90; tries += 1) {
+    view = await app.closeOut.read(draftJob);
+    if (view.checkStatus === "completed" || view.checkStatus === "failed") break;
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  assert.equal(view.checkStatus, "completed");
+});
 
 // Runs before any V2 invoice is issued in this file, while the builder's firm has no number run yet.
 test("Q150: with no invoice number run the final invoice is refused, writes nothing, and issues once the owner sets one", async () => {
@@ -15457,7 +15545,7 @@ const q149Rows = async job => (await admin.query(`SELECT
     (SELECT count(*)::int FROM app.v2_stage_invoice_payment WHERE job_id = $1) AS payments`, [job])).rows[0];
 // Deposit (stage 0, redrafted after q74's withdrawn draft 1) and the two date stages, all due, each with a live draft.
 async function q149Drafted() {
-  const ready = await q74ReadyToLock(q149Triggers);
+  const ready = await q74ReadyToLock({ triggers: q149Triggers });
   const { app, draftJob } = ready;
   for (const stageIndex of [0, 1, 2]) await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, stageIndex));
   await q133Register(app);

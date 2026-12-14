@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { answerLabels, catchCommand, dispositionCommand, dispositionLabels, finalCheckReadV1, referenceChoices, revealStatus, type FinalCheckRead, type RevealAnswer, type RevealItem, FINAL_CHECK_CHANGED_EVENT } from "./final-check-reveal-view";
 import { pounds } from "../lib/pounds";
 import styles from "./practice-receipts.module.css";
+import { closeOutCommandPath, useV2CloseOut, v2CloseOutMessage } from "./close-out-route";
 
 const when = (value: string) => new Date(value).toLocaleString("en-GB", { timeZone: "Europe/London", dateStyle: "medium", timeStyle: "short" });
 const answers = Object.keys(answerLabels) as RevealAnswer[];
@@ -13,6 +14,7 @@ const pendingReadNotice = "The saved final check is temporarily unavailable. Weâ
 /** Reveal and non-confirming answers after the lock. "Yes, extra work" waits on SV-5 Q2. */
 export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; designed?: boolean }) {
  const [savedRead, setRead] = useState<FinalCheckRead | null>(null), [disputes, setDisputes] = useState(0), [busy, setBusy] = useState(true), [error, setError] = useState(""), [requested, setRequested] = useState(false);
+ const v2 = useV2CloseOut();
  const savedJob = useRef(jobId);
  const read = savedJob.current === jobId ? savedRead : null;
  const lifetime = useRef(0);
@@ -105,13 +107,13 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
   writing.current = true; uncertain.current = true; setBusy(true); setError("");
   let refusal = "";
   try {
-   const response = await fetch(`/api/jobs/${jobId}/final-check/runs`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: "final-check-run.request.v1" }) });
+   const response = await fetch(closeOutCommandPath(jobId, v2, "final-check/runs"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: "final-check-run.request.v1" }) });
    if (currentJob.current !== jobId || lifetime.current !== generation) return;
    if (response.ok) setRequested(true);
    else {
     if (response.status >= 500) throw new Error("UNKNOWN_REQUEST_OUTCOME");
     const body = await response.json();
-    if (body.code !== "FINAL_CHECK_PENDING") refusal = "The server refused this restart. Some older checks cannot be restarted here. The saved bill is unchanged.";
+    if (body.code !== "FINAL_CHECK_PENDING") refusal = (v2 && v2CloseOutMessage(String(body.code))) || "The server refused this restart. Some older checks cannot be restarted here. The saved bill is unchanged.";
    }
   } catch { refusal = "The request result is unknown. Check the saved final check before trying again."; }
   finally {
