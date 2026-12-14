@@ -5,8 +5,8 @@ import { FinalAccountLock } from "./final-account-lock";
 vi.mock("@jobguard/api/final-account-contracts", () => import("../../../api/src/final-account.contracts.js"));
 vi.mock("./customer-invoices", () => ({ CustomerInvoices: () => null, invoiceGuardMessages: {
  FINAL_ACCOUNT_LOCK_REQUIRED: "Complete the final account first",
- FINAL_CHECK_NOT_COMPLETE: "JobGuard's final check is still running",
- FINAL_CHECK_FAILED: "JobGuard's final check could not finish, so this bill stays locked",
+ FINAL_CHECK_NOT_COMPLETE: "Complete Works' final check is still running",
+ FINAL_CHECK_FAILED: "Complete Works' final check could not finish, so this bill stays locked",
 } }));
 vi.mock("./customer-payment-status", () => ({ INVOICE_CHANGED_EVENT: "invoice-changed" }));
 const hooks = vi.hoisted(() => {
@@ -91,7 +91,7 @@ it.each(["pending","failed","completed"])("saved %s status replaces unconditiona
  fetch.mockResolvedValue({ok:true,json:async()=>({version:"final-account-lock.view.v1",jobId,account,lock:{id:scopeItemId,finalAccountRevisionId:account.id,sourceHash:account.sourceHash,lockedAt:"2026-11-13T00:00:00Z"},captures:[],dispositions:[],termsAccepted:true,checkStatus:state,invoiceGuard:state==="completed"?null:state==="failed"?"FINAL_CHECK_FAILED":"FINAL_CHECK_NOT_COMPLETE"})});
  window.dispatchEvent(new CustomEvent("jobguard:final-check-changed",{detail:{jobId}}));await tick();
  const markup=renderToStaticMarkup(render());expect(markup).toContain('data-testid="final-check-state"');
- if(state==="pending")expect(markup).toContain("Running JobGuard");else expect(markup).not.toContain("still running");
+ if(state==="pending")expect(markup).toContain("Running Complete Works");else expect(markup).not.toContain("still running");
  if(state==="completed")expect(markup).toContain("final check is complete");
 });
 
@@ -105,7 +105,7 @@ it.each([null, "pending", "failed"])("keeps the lock progress text for a %s reco
   captures:[],dispositions:[],termsAccepted:true,checkStatus,invoiceGuard})});
  window.dispatchEvent(new CustomEvent("jobguard:final-check-changed",{detail:{jobId}}));await tick();
  const tree=render(),markup=renderToStaticMarkup(tree);
- expect(markup).toContain("Running JobGuard&#x27;s final check");
+ expect(markup).toContain("Running Complete Works&#x27; final check");
  expect(markup).not.toContain("status is unavailable");
  const invoices=(node:React.ReactNode):React.ReactElement<Record<string,unknown>>|undefined=>{
   if(Array.isArray(node))return node.map(invoices).find(Boolean);

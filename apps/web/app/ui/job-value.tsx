@@ -79,9 +79,9 @@ export function ValuePage({jobId,designed=false}:{jobId:string;designed?:boolean
   {!designed && <><p className="sandbox-banner">Practice sandbox — synthetic data; nothing is sent or charged</p><Link href={`/jobs/${jobId}`}>← Back to job</Link></>}
   <header>
    <p className="eyebrow">Inspectable facts, not estimated savings</p>
-   <h1>How JobGuard helps protect your money</h1>
+   <h1>How Complete Works helps protect your money</h1>
    {value.foundAfterLock.length > 0 && <section data-testid="value-found-after-lock" aria-label="Found after your bill was complete">
-    {priced.length > 0 && <p>Found after your bill was complete: {pounds(priced.reduce((sum, extra) => sum + extra.pence!, 0))} — from JobGuard's final check</p>}
+    {priced.length > 0 && <p>Found after your bill was complete: {pounds(priced.reduce((sum, extra) => sum + extra.pence!, 0))} — from Complete Works' final check</p>}
     {value.foundAfterLock.map(extra => <p key={extra.id}><Link href={sourceHref(extra.href, designedJob)}>{extra.description}</Link>{extra.pence === null ? " — found, not priced yet" : " — net, VAT excluded"}{!extra.approved && " · awaiting approval"}</p>)}
     <Link href={sourceHref(`/jobs/${jobId}#final-check`, designedJob)}>Inspect the Final Check result</Link>
    </section>}
