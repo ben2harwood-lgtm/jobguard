@@ -12731,7 +12731,9 @@ test("K3 all three commands roll back their row when audit append fails after in
   } };
   let snapshot = null;
   for (const action of ["prepare", "edit", "send"]) {
-    const command = fridayCommand(action, snapshot?.sequence ?? 0, { week: "2026-12-14",
+    // A fixed past week no other test writes: DV1 prepares the real current week on the same job, so a week that is
+    // (or becomes) the current one makes this test's first prepare stale (it failed on 14 Dec 2026 for that reason).
+    const command = fridayCommand(action, snapshot?.sequence ?? 0, { week: "2026-11-16",
       ...(action === "edit" ? { content: { ...snapshot.content, thisWeek: ["Reviewed customer wording"] } } : {}),
       ...(action === "send" ? { contentHash: snapshot.contentHash } : {}) });
     await assert.rejects(new FridayUpdateRepository(failing).command(context, jobId, sessionId, command), { code: "FORCED" });
