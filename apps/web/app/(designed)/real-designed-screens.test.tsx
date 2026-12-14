@@ -38,6 +38,8 @@ vi.mock("react", async original => {
     useState: (initial: unknown) => hooks.active ? hooks.useState(initial) : actual.useState(initial),
     useRef: (initial: unknown) => hooks.active ? hooks.useRef(initial) : actual.useRef(initial),
     useEffect: (callback: () => (() => void) | void, deps: unknown[]) => hooks.active ? hooks.useEffect(callback, deps) : actual.useEffect(callback, deps),
+    // Outside React a context reads its default (main's routes: no V2 close-out provider).
+    useContext: (context: React.Context<unknown>) => hooks.active ? (context as unknown as { _currentValue: unknown })._currentValue : actual.useContext(context),
   };
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -344,6 +346,16 @@ it.each([
   vi.stubGlobal("fetch", reads({ "/customer-invoices": response({ version: 1, environment: "synthetic_demo", jobId: job.id, invoices: [{ ...invoice, ...amounts }] }) }));
   const result = await readJobFacts(job.id, job.tenantId);
   expect(result.payment?.state).toBe(expected); expect(result.agreed).toBe(108000);
+});
+it("on JobGuard Ultimate reads the bill check from V2's close-out read, never main's lock read (which refuses V2)", async () => {
+  const fetch = reads({ "/final-account/lock": response({ code: "FORBIDDEN" }, 403), "/close-out/account": response(lock("failed", null)) });
+  vi.stubGlobal("fetch", fetch);
+  const result = await readJobFacts(job.id, job.tenantId, undefined, true);
+  expect(result.checksAvailable).toBe(true);
+  expect(result.blocker).toMatch(/^Final Check failed/u);
+  const paths = fetch.mock.calls.map(([url]) => String(url));
+  expect(paths).toContain(`/api/jobs/${job.id}/close-out/account`);
+  expect(paths.some(path => path.includes("/final-account"))).toBe(false);
 });
 it("uses every saved invoice, including an older outstanding balance", async () => {
   vi.stubGlobal("fetch", reads({ "/customer-invoices": response({ version: 1, environment: "synthetic_demo", jobId: job.id, invoices: [{ ...invoice, id: "10000000-0000-4000-8000-000000000002", balancePence: 108000, paidPence: 0 }, invoice] }) }));
