@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q74-final-check-hold": {
+      "branches": [
+        "claude/project-thread-trp08u-q74flake"
+      ],
+      "note": "Test-only fix: the Q74 'locks and requests Final Check' seed test asserted FINAL_CHECK_NOT_COMPLETE while the scheduled worker could finish that lock's Final Check first, so the final invoice was issued (#1407 rerun). The test now holds the job's final-check-cycle advisory lock (1430), which every worker path needs and the lock command doesn't, from before the lock until the refusal has been seen, and asserts no invoice or number was written. No app, migration or money change.",
+      "allow": [
+        "tools/v2/seed.integration.test.mjs"
+      ],
+      "test": "tools/ci-workflow.test.mjs"
+    }
+  }
+}
