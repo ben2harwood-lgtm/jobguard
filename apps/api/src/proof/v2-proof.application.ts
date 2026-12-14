@@ -4,10 +4,10 @@ import { z } from "zod";
 import {
   appendAuditBatch, DEMO_MEMBERSHIP_ID, DEMO_TENANT_ID, EvidenceError, EvidenceService, listConfirmedPracticeScopes,
   ProofApplicationRecords, ProofCommandError, ProofCommandService, readV2JobProofStatement, RequestBindingRefusedError, requireActiveActor,
-  v2ProofEditor, WatchdogError, withTenant, type TenantTransaction,
+  practiceProofEvidenceType, v2ProofEditor, WatchdogError, withTenant, type PracticeProofFixture, type TenantTransaction,
 } from "@jobguard/db";
 import { PracticeAccess } from "../practice-access.js";
-import { proofCommandV1, proofQueryV1 } from "./contracts.js";
+import { proofQueryV1, v2ProofCommandV1 } from "./contracts.js";
 import { DatabaseSyntheticStorage, finalizeFailure, generatePracticePng, ProofApplicationError } from "./proof.application.js";
 
 /** The answer on V2 when the builder says the job has no electrical work (Q81 option A). */
@@ -21,9 +21,18 @@ export class V2ProofError extends Error {
   }
 }
 
-type Command = z.infer<typeof proofCommandV1>;
+type Command = z.infer<typeof v2ProofCommandV1>;
 type WriteCommand = Extract<Command, { action: "select_generated" | "finalize" | "complete" }>;
 type Spec = { commandId: string; jobId: string; action: WriteCommand["action"]; requestHash: string };
+
+/** H1 PR-03: each generated original's hash and what it really is. An upload is filed under its own type, never the
+ * stage's required type, so a completion photo can't complete the electrical stage as the certificate. */
+const GENERATED: ReadonlyMap<string, ReturnType<typeof practiceProofEvidenceType>> = new Map(
+  (["completion-photo", "j3-drainage-photo", "electrical-certificate"] as PracticeProofFixture[])
+    .map(fixture => [createHash("sha256").update(generatePracticePng(fixture)).digest("hex"), practiceProofEvidenceType(fixture)]));
+
+/** What a generated original really is, by its digest; anything else is a photo. */
+const originalType = (sha256: string) => GENERATED.get(sha256.trim()) ?? "completion_photo";
 
 /**
  * V2-AUTH-1 (Q81): the job proof read, progress photo and site-complete commands for a linked V2
@@ -65,7 +74,7 @@ export class V2ProofApplication {
 
   async command(jobId: string, raw: unknown) {
     const practice = await this.access.job(jobId);
-    const parsed = proofCommandV1.safeParse(raw);
+    const parsed = v2ProofCommandV1.safeParse(raw);
     if (!parsed.success || !proofQueryV1.safeParse({ jobId }).success) throw new ProofApplicationError("INVALID_COMMAND");
     const command = parsed.data;
     const editor = await withTenant(this.pool, practice.context, db => this.editor(db));
@@ -144,17 +153,20 @@ export class V2ProofApplication {
    * expiry is retired as refused, with an audit event, in the same transaction. A retired upload no longer counts as
    * in progress, so it can't block the final-account lock (0735 refuses every quarantined upload).
    */
-  private async retireExpired(db: TenantTransaction, editor: string, jobId: string, scopeItemId: string, newUploadId: string) {
-    const open = (await db.$client.query<{ id: string; expired: boolean }>(
-      `SELECT id,expires_at<=clock_timestamp() expired FROM app.evidence_upload WHERE tenant_id=$1 AND job_id=$2 AND scope_item_id=$3
+  private async retireExpired(db: TenantTransaction, editor: string, jobId: string, scopeItemId: string, newUploadId: string,
+    requiredType: string) {
+    const open = (await db.$client.query<{ id: string; expired: boolean; expected_sha256: string }>(
+      `SELECT id,expires_at<=clock_timestamp() expired,expected_sha256 FROM app.evidence_upload WHERE tenant_id=$1 AND job_id=$2 AND scope_item_id=$3
        AND id<>$4 AND state IN ('pending','quarantined') ORDER BY id FOR UPDATE`, [DEMO_TENANT_ID, jobId, scopeItemId, newUploadId])).rows;
-    if (open.some(row => !row.expired)) throw new V2ProofError("V2_PROOF_UPLOAD_IN_PROGRESS");
-    if (!open.length) return [];
+    // #1386: a live upload of the wrong kind of file never blocks attaching the right one (it stays recorded as it is).
+    if (open.some(row => !row.expired && originalType(row.expected_sha256) === requiredType)) throw new V2ProofError("V2_PROOF_UPLOAD_IN_PROGRESS");
+    const expired = open.filter(row => row.expired);
+    if (!expired.length) return [];
     await db.$client.query(`UPDATE app.evidence_upload SET state='rejected',rejection_code='expired_replaced'
-      WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND state IN ('pending','quarantined')`, [DEMO_TENANT_ID, open.map(row => row.id)]);
+      WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND state IN ('pending','quarantined')`, [DEMO_TENANT_ID, expired.map(row => row.id)]);
     // Desktop Codex round 2 P3: the caller appends these after the replacement original is saved, so the audit lock is
     // taken last, alongside the upload-start event, and not held while storage is written.
-    return open.map(row => ({ id: randomUUID(), version: "audit.v1" as const, actorRef: `membership:${editor}`,
+    return expired.map(row => ({ id: randomUUID(), version: "audit.v1" as const, actorRef: `membership:${editor}`,
       eventType: "v2.proof.upload_retired", subjectType: "job", subjectRef: jobId,
       payload: { references: { jobId, uploadId: row.id, replacedBy: newUploadId, rejectionCode: "expired_replaced" }, classifications: { action: "operational" as const } } }));
   }
@@ -169,8 +181,8 @@ export class V2ProofApplication {
     if (!scope) throw new ProofApplicationError("NOT_FOUND");
     // H1 PR-04/BL-05: an upload that was refused, or that ran past its expiry before its check finished, can never be
     // checked again, so the builder may attach a new image instead of being stuck behind it.
-    const upload = (await db.$client.query<{ id: string; state: string; object_version_id: string; evidence_id: string | null; replaceable: boolean }>(
-      `SELECT u.id,u.state,COALESCE(u.object_version_id,s.object_version_id) object_version_id,e.id evidence_id,
+    const upload = (await db.$client.query<{ id: string; state: string; object_version_id: string; evidence_id: string | null; expected_sha256: string; replaceable: boolean }>(
+      `SELECT u.id,u.state,COALESCE(u.object_version_id,s.object_version_id) object_version_id,e.id evidence_id,u.expected_sha256,
          (u.state='rejected' OR (u.state IN ('pending','quarantined') AND u.expires_at<=clock_timestamp())) replaceable FROM app.evidence_upload u
        LEFT JOIN app.synthetic_evidence_original s ON(s.tenant_id,s.upload_id)=(u.tenant_id,u.id)
        LEFT JOIN app.evidence_object e ON(e.tenant_id,e.upload_id)=(u.tenant_id,u.id)
@@ -186,8 +198,12 @@ export class V2ProofApplication {
       [DEMO_TENANT_ID, jobId, `${scope.id}:${requiredType}`])).rows[0];
     return { version: "practice-proof-view.v1", environment: "synthetic_demo", jobId, scopeItemId: scope.id, ...statement,
       requiredEvidenceType: requiredType,
+      // The generated example that can meet the requirement; the screen attaches this one.
+      generatedFixture: requiredType === "completion_photo" ? "completion-photo" as const : "electrical-certificate" as const,
+      // #1386 review: whether the attached original is what the stage needs, so a builder who attached the wrong one can
+      // attach the right one (the first stays recorded). H1 PR-04/BL-05: replaceable when it can never be checked again.
       upload: upload ? { id: upload.id, state: upload.state, objectVersionId: upload.object_version_id, evidenceId: upload.evidence_id,
-        replaceable: upload.replaceable } : null,
+        matchesRequirement: originalType(upload.expected_sha256) === requiredType, replaceable: upload.replaceable } : null,
       completion: completion ? { id: completion.id, reviewRequired: completion.review } : null,
       decisionId: decision?.id ?? null, mandatoryDecisionCount: completion && !completion.review ? 0 : 1, realExternalActions: 0 };
   }
@@ -204,7 +220,8 @@ export class V2ProofApplication {
         expiresAt: new Date(Date.now() + 3600000) }, async (db, upload) => {
         // A replayed upload runs this too: the binding is checked in the transaction either way.
         await this.bound(db, editor);
-        const retired = await this.retireExpired(db, editor, jobId, command.scopeItemId, upload.id);
+        const retired = await this.retireExpired(db, editor, jobId, command.scopeItemId, upload.id,
+          current.requiredEvidenceType ?? "electrical_certificate");
         const version = await this.storage.putGenerated(upload.objectKey, bytes, digest);
         await db.$client.query(`INSERT INTO app.synthetic_evidence_original(tenant_id,upload_id,job_id,scope_item_id,object_key,object_version_id,environment,content_type,bytes)
           VALUES($1,$2,$3,$4,$5,$6,'synthetic_demo','image/png',$7) ON CONFLICT(tenant_id,upload_id) DO NOTHING`,
@@ -215,10 +232,16 @@ export class V2ProofApplication {
       return this.get(jobId);
     }
     if (command.action === "finalize") {
-      const current = await this.get(jobId);
+      await this.get(jobId);
+      const expected = (await withTenant(this.pool, practice.context, async db => {
+        await this.bound(db, editor);
+        return db.$client.query<{ expected_sha256: string }>("SELECT expected_sha256 FROM app.evidence_upload WHERE tenant_id=$1 AND job_id=$2 AND id=$3",
+          [DEMO_TENANT_ID, jobId, command.uploadId]);
+      })).rows[0];
+      if (!expected) throw new ProofApplicationError("NOT_FOUND");
       try {
         await this.evidence.finalize(practice.context, { commandId: command.commandId, uploadId: command.uploadId,
-          objectVersionId: command.objectVersionId, evidenceType: current.requiredEvidenceType ?? "electrical_certificate" }, completing,
+          objectVersionId: command.objectVersionId, evidenceType: originalType(expected.expected_sha256) }, completing,
           // Desktop Codex P1: every transaction that changes the upload re-checks the binding, not only the registering one.
           db => this.bound(db, editor));
       } catch (error) { throw error instanceof ProofApplicationError ? error : refusal(error) ?? finalizeFailure(error); }
@@ -226,6 +249,15 @@ export class V2ProofApplication {
     }
     const current = await this.get(jobId);
     if (command.scopeItemId !== current.scopeItemId) throw new ProofApplicationError("NOT_FOUND");
+    // #1386 review P2: a fresh completion checks the immutable original's own digest, not the stored type, so a photo
+    // verified before PR-03 under the certificate's type can't complete the electrical stage. A replay returned its
+    // receipt before this point, so historical completions are unchanged.
+    const original = (await withTenant(this.pool, practice.context, db => db.$client.query<{ sha256: string }>(
+      "SELECT sha256 FROM app.evidence_object WHERE tenant_id=$1 AND job_id=$2 AND (id=$3 OR upload_id=$3) AND kind='original'",
+      [DEMO_TENANT_ID, jobId, command.evidenceId]))).rows[0];
+    if (original && originalType(original.sha256) !== (current.requiredEvidenceType ?? "electrical_certificate")) {
+      throw new ProofApplicationError("PROOF_INVALID");
+    }
     try {
       await this.commands.complete(practice.context, { version: "proof.complete.v1", commandId: command.commandId,
         actorMembershipId: DEMO_MEMBERSHIP_ID, jobId, scopeItemId: command.scopeItemId, stage: current.stage ?? "electrical-stage",

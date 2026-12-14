@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { commandKey, newestOnly, ProofStage, proofUploadControls } from "./proof-stage";
+import { commandKey, newestOnly, ProofStage, proofUploadControls, wrongProofFile } from "./proof-stage";
 vi.mock("./watchdog-panel", () => ({ useWatchdogActive: () => true }));
 afterEach(() => vi.unstubAllGlobals());
 it("names the work proof honestly as a practice certificate and preserves the journey controls and identities", () => {
@@ -53,6 +53,16 @@ it("lets only the newest read or answer set the panel", () => {
   const retryAnswer = reads.start();
   expect(reads.isLatest(slowRecovery)).toBe(false);
   expect(reads.isLatest(retryAnswer)).toBe(true);
+});
+
+// #1386 desktop Codex P2: a builder who attached a photo where the certificate is needed can attach the certificate.
+it("lets a mismatched, finished upload be replaced before the stage completes", () => {
+  const upload = { id: "u", state: "verified", objectVersionId: "v", evidenceId: "e" };
+  expect(wrongProofFile({ ...upload, matchesRequirement: false }, false)).toBe(true);
+  expect(wrongProofFile({ ...upload, matchesRequirement: true }, false)).toBe(false);
+  expect(wrongProofFile({ ...upload, matchesRequirement: false }, true)).toBe(false);
+  expect(wrongProofFile({ ...upload, state: "pending", matchesRequirement: false }, false)).toBe(false);
+  expect(wrongProofFile(null, false)).toBe(false);
 });
 
 // Q153 (#1382 review P2): drive the real controls. On a V2 job page only the statement answer goes through the close-out
