@@ -27,6 +27,8 @@ export * from "./v2-measurement-repository.js";
 export * from "./v2-crew-brief-repository.js";
 export * from "./v2-crew-day-list-repository.js";
 export * from "./v2-materials-enquiry-repository.js";
+export * from "./v2-vat-gate-repository.js";
+export * from "./v2-invoice-number-repository.js";
 export * from "./v2-open-fact-repository.js";
 export * from "./v2-fact-reply-repository.js";
 // V2-E7 reminders.
@@ -274,9 +276,13 @@ export * from "./v2-crew-availability-repository.js";
 export * from "./v2-crew-import.js";
 // V2-Q92 price book.
 export * from "./v2-price-book-repository.js";
+export * from "./v2-customer-import-repository.js";
 // V2-K10: read-only builder budget.
 export { V2JobProfitRepository } from "./v2-job-profit-repository.js";
 export * from "./v2-work-plan-templates.js";
+// V2-G2 handover pack versions and V2-G3 release.
+export * from "./v2-handover-repository.js";
+export * from "./v2-handover-release-repository.js";
 
 // V2-SQ-A practice Sent list (read only).
 export { PracticeSentRepository, type PracticeSentItem } from "./practice-sent-repository.js";
@@ -307,3 +313,5 @@ export * from "./v2-diary-share-repository.js";
 // V2-DF-11: accounts CSV export for Xero or QuickBooks.
 export * from "./v2-accounts-export.js";
 export { AiSpendLedger } from "./ai-spend-repository.js";
+// V2-F1: builder-recorded trade progress (observations only).
+export * from "./v2-task-progress-repository.js";

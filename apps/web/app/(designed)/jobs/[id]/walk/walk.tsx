@@ -112,7 +112,7 @@ export function Walk({ jobId }: { jobId: string }) {
   return <section aria-label="Walk the job" className="form">
     <h2>Walk the job</h2>
     <Note>Practice sandbox — synthetic data; nothing is sent or charged. Use only the supplied fictional job.</Note>
-    <p>Online first. Saved entries are on the server. Dictate with your phone keyboard or type; JobGuard receives text only.</p>
+    <p>Online first. Saved entries are on the server. Dictate with your phone keyboard or type; Complete Works receives text only.</p>
     {problem && <p role="alert">{problem}</p>}
     {sessions === null ? <p role="status">{problem ? "Walk unavailable." : "Opening the walk…"}</p> : <>
       <div className="form-actions">
