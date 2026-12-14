@@ -13987,26 +13987,62 @@ test("Q74 done when: V2 builds, locks and requests Final Check through main's ow
   // Main's computation, not a copy: the revision the V2 route built is main's final_account_revision row.
   const { rows: [revision] } = await admin.query("SELECT source_hash FROM app.final_account_revision WHERE id = $1", [account.id]);
   assert.equal(revision.source_hash, account.sourceHash);
-  const lock = q74LockCommand(account);
-  const locked = await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken, body: lock }));
-  assert.equal(locked.finalAccountRevisionId, account.id);
-  // Replay returns the same lock; the same command id with a different body is a conflict; a new command is refused.
-  assert.equal((await app.closeOut.command(draftJob, lock)).id, locked.id);
-  await assert.rejects(app.closeOut.command(draftJob, { ...lock, expectedRevision: account.revision + 1 }), error => /IDEMPOTENCY|CONFLICT/u.test(error.code ?? error.message));
-  assert.equal((await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken,
-    body: q74LockCommand(account) }), 409)).code, "FINAL_ACCOUNT_ALREADY_LOCKED");
-  const run = await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
-  assert.equal(run.state, "requested");
-  assert.equal(run.lockId, locked.id);
-  const after = await app.closeOut.read(draftJob);
-  assert.equal(after.lock.id, locked.id);
-  // B1 stops here: Final Check has not completed, so the final invoice is refused, not issued.
-  const bare = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(),
-    finalAccountRevisionId: account.id, expectedSourceHash: account.sourceHash, invoiceKind: "final",
-    recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) };
-  // Q133: V2 never takes main's bare issue command; through the VAT gate it still stops at Final Check.
-  await assert.rejects(app.closeOut.command(draftJob, bare), { code: "VAT_CHECKLIST_REQUIRED" });
-  await assert.rejects(q133Issue(app, draftJob, bare), { code: "FINAL_CHECK_NOT_COMPLETE" });
+  // Locking queues this lock's Final Check, and the scheduled worker may finish it at any moment, which once let the
+  // refused issue below go through (#1407 rerun). Every worker path (discovery, claim, finish) needs the job's
+  // final-check-cycle advisory lock (1430) and the lock command doesn't, so holding it from before the lock keeps the
+  // check not complete, by state rather than timing, until the refusal has been seen. The pool has one admin
+  // connection, so admin reads go through the holder while it holds.
+  const holder = await admin.connect();
+  let holding = false;
+  try {
+    await holder.query("BEGIN");
+    await holder.query("SELECT pg_advisory_xact_lock(hashtextextended('final-check-cycle:' || $1::text || ':' || $2::text, 1430))",
+      [q74Tenant, draftJob]);
+    holding = true;
+    const lock = q74LockCommand(account);
+    const locked = await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken, body: lock }));
+    assert.equal(locked.finalAccountRevisionId, account.id);
+    // Replay returns the same lock; the same command id with a different body is a conflict; a new command is refused.
+    assert.equal((await app.closeOut.command(draftJob, lock)).id, locked.id);
+    await assert.rejects(app.closeOut.command(draftJob, { ...lock, expectedRevision: account.revision + 1 }), error => /IDEMPOTENCY|CONFLICT/u.test(error.code ?? error.message));
+    assert.equal((await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken,
+      body: q74LockCommand(account) }), 409)).code, "FINAL_ACCOUNT_ALREADY_LOCKED");
+    const after = await app.closeOut.read(draftJob);
+    assert.equal(after.lock.id, locked.id);
+    assert.notEqual(after.checkStatus, "completed", "the held check can't have completed");
+    // B1 stops here: Final Check has not completed, so the final invoice is refused, not issued, and no number is used.
+    const numbers = async () => (await holder.query(`SELECT (SELECT count(*)::int FROM app.v2_invoice_number) AS numbers,
+      (SELECT count(*)::int FROM app.customer_invoice WHERE job_id = $1) AS invoices`, [draftJob])).rows[0];
+    const before = await numbers();
+    assert.equal(before.invoices, 0);
+    const bare = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(),
+      finalAccountRevisionId: account.id, expectedSourceHash: account.sourceHash, invoiceKind: "final",
+      recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) };
+    // Q133: V2 never takes main's bare issue command; through the VAT gate it still stops at Final Check.
+    await assert.rejects(app.closeOut.command(draftJob, bare), { code: "VAT_CHECKLIST_REQUIRED" });
+    await assert.rejects(q133Issue(app, draftJob, bare), { code: "FINAL_CHECK_NOT_COMPLETE" });
+    assert.deepEqual(await numbers(), before, "the refused issue wrote no invoice and used no number");
+    // The explicit request takes the same cycle lock, so it queues behind the holder; once it waits, release the hold.
+    // Waiters are granted in order, so the request is admitted before the worker can take the lock: still "requested".
+    const requested = app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+    requested.catch(() => {}); // awaited below; this only keeps an early refusal from going unhandled while polling
+    for (let tries = 0; ; tries += 1) {
+      const { rows: [waiting] } = await holder.query(`SELECT count(*)::int AS n FROM pg_locks l, (SELECT hashtextextended(
+        'final-check-cycle:' || $1::text || ':' || $2::text, 1430) AS k) key WHERE l.locktype = 'advisory' AND NOT l.granted
+        AND l.classid::bigint = (key.k >> 32) & 4294967295 AND l.objid::bigint = key.k & 4294967295`, [q74Tenant, draftJob]);
+      if (waiting.n > 0) break;
+      assert.ok(tries < 200, "the explicit request waits for the cycle lock");
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    await holder.query("COMMIT");
+    holding = false;
+    const run = await requested;
+    assert.equal(run.state, "requested");
+    assert.equal(run.lockId, locked.id);
+  } finally {
+    if (holding) await holder.query("ROLLBACK").catch(() => {});
+    holder.release();
+  }
   assert.equal((await k5bMoney(draftJob)).invoices, 0);
 });
 
