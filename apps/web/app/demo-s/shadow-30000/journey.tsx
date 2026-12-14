@@ -97,7 +97,7 @@ export function ShadowJourney() {
   <ol>
    <li><p>Review the five £6,000 work items and save a £30,000 quote. Record practice acceptance and start this job.</p></li>
    <li><p>Log £3,200 of extras. Recording acceptance yourself is practice only; it is not a customer signature.</p></li>
-   <li><p>Add the made-up supplier documents, completion photos and diary note. JobGuard keeps possible missed extras for the final check, but must still show safety warnings straight away.</p></li>
+   <li><p>Add the made-up supplier documents, completion photos and diary note. Complete Works keeps possible missed extras for the final check, but must still show safety warnings straight away.</p></li>
    <li><p>Build the final bill from the accepted quote and approved extras. Add £400 at final review, then rebuild the bill: £33,600 before VAT.</p></li>
    <li><p>Finish adding proof of the work and record the outcome for every work item. Accept the terms and complete the final account. This saves a fixed copy of the bill for checking.</p></li>
    <li><p>Run Final Check and load its saved result. Confirm the £500 and £300 missing extras as drafts and price them. Ask the customer to approve both saved prices through their secure link in the customer portal; only saved customer responses count as approval.</p></li>

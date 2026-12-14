@@ -128,10 +128,10 @@ export function priceText(rate: Pick<Rate, "kind" | "unit" | "pencePerUnit" | "m
 const codes: Record<string, string> = {
   PRICE_BOOK_VERSION_CONFLICT: "Someone else saved this price first. Your changes are still here: compare them with the saved price below.",
   PRICE_BOOK_COMMAND_CONFLICT: "This price changed somewhere else. Your prices have been reloaded: check it and try again.",
-  PRICE_BOOK_INVALID: "JobGuard could not accept that price. Check each box and try again.",
+  PRICE_BOOK_INVALID: "Complete Works could not accept that price. Check each box and try again.",
   FORBIDDEN: "Only someone who can edit this firm’s quotes can change its prices.",
   UNAUTHENTICATED: "You are signed out. Sign in again to see your prices.",
-  ORIGIN_FORBIDDEN: "Open JobGuard from its own address to change your prices.",
+  ORIGIN_FORBIDDEN: "Open Complete Works from its own address to change your prices.",
   PRICE_BOOK_SESSION_CHANGED: "You signed in again, perhaps as someone else, in another tab. Nothing was saved. Reload this page to see the prices for the account you are signed in to now.",
 };
 export function problemText(code: string | undefined): string {
@@ -148,7 +148,7 @@ export function unconfirmed(code: string | undefined): boolean {
 }
 /** A save that got no clear answer may still have been kept, so it never says "nothing was changed". */
 export function saveProblemText(code: string | undefined): string {
-  return unconfirmed(code) ? "JobGuard could not confirm the save. Your prices have been reloaded: check the list. Saving the same thing again will not add it twice." : codes[code!]!;
+  return unconfirmed(code) ? "Complete Works could not confirm the save. Your prices have been reloaded: check the list. Saving the same thing again will not add it twice." : codes[code!]!;
 }
 
 /** When a quote line gets a rate of this kind, in the matcher's own terms (packages/core price-book). */
