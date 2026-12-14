@@ -5,10 +5,14 @@
       "branches": [
         "claude/h1-k3-week-timebomb-1797500000"
       ],
-      "note": "Test-only fix: the K3 audit-rollback seed test hard-coded week 2026-12-14, which DV1's seed test also prepares for on the same job when it runs in that real week, so v2-seed fails FRIDAY_STALE for the whole week of 14 Dec 2026. Use a fixed past week no other test writes. No app, migration or money change.",
+      "note": "Test-only fix: the K3 audit-rollback seed test hard-coded week 2026-12-14, which DV1's seed test also prepares for on the same job when it runs in that real week, so v2-seed fails FRIDAY_STALE for the whole week of 14 Dec 2026. Use a fixed past week no other test writes. No app, migration or money change. Folded in (coordinator, 14 Dec, to break the v2-seed deadlock): #1441/#1443's Q104B journey label fix (Q133 changed the stage draft label to \"Draft · this is not a VAT invoice · not sent\") and #1441's v2-seed timeout 180 -> 300 minutes (slow hosted runners cut the seed off at 352/440). Each fix alone can't go green without the others.",
       "allow": [
-        "tools/v2/seed.integration.test.mjs"
-      ]
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/quote-to-paid.browser.test.mjs",
+        ".github/workflows/ci.yml",
+        "tools/ci-workflow.test.mjs"
+      ],
+      "test": "tools/ci-workflow.test.mjs"
     }
   }
 }
