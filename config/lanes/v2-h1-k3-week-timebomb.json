@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-k3-week-timebomb": {
+      "branches": [
+        "claude/h1-k3-week-timebomb-1797500000"
+      ],
+      "note": "Test-only fix: the K3 audit-rollback seed test hard-coded week 2026-12-14, which DV1's seed test also prepares for on the same job when it runs in that real week, so v2-seed fails FRIDAY_STALE for the whole week of 14 Dec 2026. Use a fixed past week no other test writes. No app, migration or money change.",
+      "allow": [
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
