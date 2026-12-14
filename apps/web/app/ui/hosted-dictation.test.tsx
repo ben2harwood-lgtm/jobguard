@@ -73,7 +73,7 @@ function text(tree: React.ReactNode): string {
   return typeof tree === "string" || typeof tree === "number" ? String(tree) : "";
 }
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
-const HOSTED_NOTICE = "Your recording is sent to Cloudflare's speech service to be turned into words. JobGuard does not keep the recording. The words you check are sent to JobGuard when you press Make my draft.";
+const HOSTED_NOTICE = "Your recording is sent to Cloudflare's speech service to be turned into words. Complete Works does not keep the recording. The words you check are sent to Complete Works when you press Make my draft.";
 const LOCAL_NOTICE = "Your voice is turned into words on this device and no audio leaves it.";
 
 function solo(hostedSpeech = true) {
