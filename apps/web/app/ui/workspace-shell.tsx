@@ -126,7 +126,7 @@ export function WorkspaceShell({jobId,initialPricing=false,designed=false}:{jobI
    {legacy(<>
    <hr/>
    <h2 id="practice-tools">Practice tools — demo only, not part of your job</h2>
-   <p>These tools use fictional examples to explore JobGuard; they are separate from your job’s next steps.</p>
+   <p>These tools use fictional examples to explore Complete Works; they are separate from your job’s next steps.</p>
    <Materials jobId={jobId} scopeItemId={capture.proposal.lines[0]?.scopeItemId??""}/>
    <WatchdogPanel><PurchaseOrder jobId={jobId}/></WatchdogPanel>
    <WatchdogPanel><SupplierDocuments jobId={jobId}/></WatchdogPanel>

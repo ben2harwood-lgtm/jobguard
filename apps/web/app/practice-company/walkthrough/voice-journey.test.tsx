@@ -36,7 +36,7 @@ describe("WALK-3 honest journey boundaries", () => {
     expect(stages[5]![1]).toContain("the builder records approval of the exact practice revision");
     expect(stages[5]![1]).toContain("this practice job cannot receive approval from the customer");
     expect(stages[4]![1]).toContain("forget to add it to the bill");
-    expect(stages[6]![1]).toContain("JobGuard checks your records against the bill");
+    expect(stages[6]![1]).toContain("Complete Works checks your records against the bill");
     expect(stages[7]![1]).toContain("awaiting customer approval");
     expect(stages[7]![1]).toContain("no supplementary invoice");
     expect(stages[7]![1]).toContain("not bank-confirmed");
@@ -73,7 +73,7 @@ describe("WALK-TOUR-FIXES completion and reload", () => {
     vi.stubGlobal("document", { getElementById: () => ({ querySelector: () => ({ textContent: amount }) }) });
     expect(approvedExtraDone()).toBe(done);
   });
-  it.each([["JobGuard's final check found 2 possible extras.", true], ["JobGuard's final check didn't spot anything missing from your bill. It looks for prices and agreed extras in your notes and messages and can miss other wording, so read them through before you send the bill.", true], ["Final check queued", false], ["", false]])("Final Check result %s completes step 7: %s", (status, done) => {
+  it.each([["Complete Works' final check found 2 possible extras.", true], ["Complete Works' final check didn't spot anything missing from your bill. It looks for prices and agreed extras in your notes and messages and can miss other wording, so read them through before you send the bill.", true], ["Final check queued", false], ["", false]])("Final Check result %s completes step 7: %s", (status, done) => {
     vi.stubGlobal("document", { getElementById: () => ({ querySelector: () => ({ textContent: status }) }) });
     expect(finalCheckDone()).toBe(done);
   });
@@ -390,7 +390,7 @@ describe("step 3 prepared workspace loading", () => {
 
 describe("step 7 saved final check", () => {
   it.each([true, false])("waits for the saved read before requesting a run, already completed: %s", async completed => {
-    let busy = false, status = "Running JobGuard's final check";
+    let busy = false, status = "Running Complete Works' final check";
     const clicks: string[] = [];
     const names = ["Build final account", "Load the saved final check", "Run the final check (practice)"];
     const buttons = names.map(textContent => ({
@@ -400,13 +400,13 @@ describe("step 7 saved final check", () => {
         clicks.push(textContent);
         busy = true;
         setTimeout(() => {
-          if (completed || textContent === "Run the final check (practice)") status = "JobGuard's final check found 1 possible extra.";
+          if (completed || textContent === "Run the final check (practice)") status = "Complete Works' final check found 1 possible extra.";
           busy = false;
         }, 20);
       },
     }));
     const root = {
-      querySelectorAll: (selector: string) => selector === "[data-walk-action]" ? [] : status.startsWith("JobGuard's final check found") ? buttons.slice(0, 2) : buttons,
+      querySelectorAll: (selector: string) => selector === "[data-walk-action]" ? [] : status.startsWith("Complete Works' final check found") ? buttons.slice(0, 2) : buttons,
       querySelector: (selector: string) => ({
         getAttribute: () => String(busy),
         textContent: selector.includes("lock-state") ? "Final account completed"

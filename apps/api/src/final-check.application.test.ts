@@ -25,7 +25,7 @@ it("SV5-30 strict disposition refuses client authority after access",async()=>{
 
 it("closed-job rerun preserves the named refusal through HTTP",()=>{expect(finalCheckFailure(new FinalCheckError("JOB_WORK_CLOSED"))).toEqual({status:409,body:{code:"JOB_WORK_CLOSED"}});});
 
-it.each([['pending', "Running JobGuard's final check"], ['failed', null]] as const)("saved %s state has an agreeing message", async (state, message) => {
+it.each([['pending', "Running Complete Works' final check"], ['failed', null]] as const)("saved %s state has an agreeing message", async (state, message) => {
  const f=fixture();vi.spyOn(FinalCheckRepository.prototype,"read").mockResolvedValue({state,items:[]});
  expect((await f.app.get(id)).message).toBe(message);
 });

@@ -1,12 +1,12 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FinalAccountLock } from "./final-account-lock";
 vi.mock("@jobguard/api/final-account-contracts", () => import("../../../api/src/final-account.contracts.js"));
 vi.mock("./customer-invoices", () => ({ CustomerInvoices: () => null, invoiceGuardMessages: {
  FINAL_ACCOUNT_LOCK_REQUIRED: "Complete the final account first",
- FINAL_CHECK_NOT_COMPLETE: "JobGuard's final check is still running",
- FINAL_CHECK_FAILED: "JobGuard's final check could not finish, so this bill stays locked",
+ FINAL_CHECK_NOT_COMPLETE: "Complete Works' final check is still running",
+ FINAL_CHECK_FAILED: "Complete Works' final check could not finish, so this bill stays locked",
 } }));
 vi.mock("./customer-payment-status", () => ({ INVOICE_CHANGED_EVENT: "invoice-changed" }));
 const hooks = vi.hoisted(() => {
@@ -38,6 +38,9 @@ const hooks = vi.hoisted(() => {
     },
   };
 });
+// Q153: these renders call components outside React, so the V2 close-out context comes from this flag (main page by default).
+const closeOut = vi.hoisted(() => ({ v2: false }));
+vi.mock("./close-out-route", async original => ({ ...await original<typeof import("./close-out-route")>(), useV2CloseOut: () => closeOut.v2 }));
 vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof React>(), ...hooks }));
 beforeEach(() => { vi.stubGlobal("window", new EventTarget()); vi.stubGlobal("document", Object.assign(new EventTarget(), {visibilityState:"visible"})); });
 afterEach(() => { hooks.reset(); vi.unstubAllGlobals(); });
@@ -88,7 +91,7 @@ it.each(["pending","failed","completed"])("saved %s status replaces unconditiona
  fetch.mockResolvedValue({ok:true,json:async()=>({version:"final-account-lock.view.v1",jobId,account,lock:{id:scopeItemId,finalAccountRevisionId:account.id,sourceHash:account.sourceHash,lockedAt:"2026-11-13T00:00:00Z"},captures:[],dispositions:[],termsAccepted:true,checkStatus:state,invoiceGuard:state==="completed"?null:state==="failed"?"FINAL_CHECK_FAILED":"FINAL_CHECK_NOT_COMPLETE"})});
  window.dispatchEvent(new CustomEvent("jobguard:final-check-changed",{detail:{jobId}}));await tick();
  const markup=renderToStaticMarkup(render());expect(markup).toContain('data-testid="final-check-state"');
- if(state==="pending")expect(markup).toContain("Running JobGuard");else expect(markup).not.toContain("still running");
+ if(state==="pending")expect(markup).toContain("Running Complete Works");else expect(markup).not.toContain("still running");
  if(state==="completed")expect(markup).toContain("final check is complete");
 });
 
@@ -102,7 +105,7 @@ it.each([null, "pending", "failed"])("keeps the lock progress text for a %s reco
   captures:[],dispositions:[],termsAccepted:true,checkStatus,invoiceGuard})});
  window.dispatchEvent(new CustomEvent("jobguard:final-check-changed",{detail:{jobId}}));await tick();
  const tree=render(),markup=renderToStaticMarkup(tree);
- expect(markup).toContain("Running JobGuard&#x27;s final check");
+ expect(markup).toContain("Running Complete Works&#x27; final check");
  expect(markup).not.toContain("status is unavailable");
  const invoices=(node:React.ReactNode):React.ReactElement<Record<string,unknown>>|undefined=>{
   if(Array.isArray(node))return node.map(invoices).find(Boolean);
@@ -248,4 +251,94 @@ it.each([[409, "STALE_REVISION"], [400, "INVALID_FINAL_ACCOUNT_LOCK_INPUT"]])("h
   expect(markup).toContain(`>${code}<`);
   expect(rebuild).toBeUndefined();
  }
+});
+
+describe("Q153: on a V2 job page", () => {
+ beforeEach(() => { closeOut.v2 = true; });
+ afterEach(() => { closeOut.v2 = false; });
+ const posts = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls.filter(([, init]) => init?.method === "POST");
+ it("sends disposition, terms and lock to V2's close-out route with main's command bodies, and reads from V2's close-out read", async () => {
+  const { render, fetch } = await setupReady();
+  expect(fetch.mock.calls[0]![0]).toBe(`/api/jobs/${jobId}/close-out/account`);
+  expect(fetch.mock.calls.map(([path]) => path).filter(path => String(path).includes("/final-account"))).toEqual([]);
+  (find(render(), "Complete final account")!.props.onClick as () => void)(); await tick();
+  const lock = posts(fetch);
+  expect(lock.map(([path]) => path)).toEqual([`/api/jobs/${jobId}/close-out/account`]);
+  expect(JSON.parse(lock[0]![1].body)).toMatchObject({ version: "final-account.lock.v1", finalAccountRevisionId: account.id, expectedRevision: 1 });
+  // A fresh mount: the first render's hook state (terms already accepted) must not carry over.
+  hooks.reset();
+  const { render: fresh, fetch: second } = await setup(false, false);
+  expect(find(fresh(), "Accept final check terms")!.props.disabled).toBe(false);
+  (find(fresh(), "Accept final check terms")!.props.onClick as () => void)(); await tick();
+  expect(posts(second).map(([path, init]) => [path, JSON.parse(init.body).version])).toEqual([[`/api/jobs/${jobId}/close-out/account`, "final-check-terms.accept.v1"]]);
+  const select = (node: React.ReactNode): React.ReactElement<Record<string, unknown>> | undefined => {
+   if (Array.isArray(node)) return node.map(select).find(Boolean);
+   if (!React.isValidElement<Record<string, unknown>>(node)) return undefined;
+   return node.type === "select" ? node : select(node.props.children as React.ReactNode);
+  };
+  (select(fresh())!.props.onChange as (event: unknown) => void)({ target: { value: "done" } }); await tick();
+  expect(posts(second).at(-1)![0]).toBe(`/api/jobs/${jobId}/close-out/account`);
+  expect(JSON.parse(posts(second).at(-1)![1].body)).toMatchObject({ version: "final-account.disposition.v1", scopeItemId, disposition: "done" });
+  expect(posts(fetch).concat(posts(second)).some(([path]) => String(path).includes("/final-account/"))).toBe(false);
+ });
+ it("names an open deposit or stage draft and links to the payment schedule", async () => {
+  const { render, fetch } = await setupReady();
+  fetch.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ code: "V2_STAGE_DRAFT_OPEN" }) });
+  (find(render(), "Complete final account")!.props.onClick as () => void)(); await tick();
+  const markup = renderToStaticMarkup(render());
+  expect(markup).toContain("A deposit or stage draft is still open. Issue it or withdraw it in the payment schedule, then complete the final account.");
+  expect(markup).toContain(`href="/jobs/${jobId}/money#payment-schedule-heading"`);
+  expect(markup).toContain('data-error-code="V2_STAGE_DRAFT_OPEN"');
+ });
+ it("names the owner-only refusal", async () => {
+  const { render, fetch } = await setupReady();
+  fetch.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ code: "WORK_PLAN_EDITOR_REQUIRED" }) });
+  (find(render(), "Complete final account")!.props.onClick as () => void)(); await tick();
+  const markup = renderToStaticMarkup(render());
+  expect(markup).toContain("Only the firm&#x27;s owner can build, review or complete the final account.");
+ });
+ it("adds a forgotten line at final review through V2's close-out route, with main's command body", async () => {
+  const { render, fetch } = await setupReady();
+  const inputs = (node: React.ReactNode): React.ReactElement<Record<string, unknown>>[] => {
+   if (Array.isArray(node)) return node.flatMap(inputs);
+   if (!React.isValidElement<Record<string, unknown>>(node)) return [];
+   return node.type === "input" ? [node] : inputs(node.props.children as React.ReactNode);
+  };
+  const [description, price] = inputs(render());
+  (description!.props.onChange as (event: unknown) => void)({ target: { value: "Forgotten skirting" } });
+  (price!.props.onChange as (event: unknown) => void)({ target: { value: "30" } });
+  const add = find(render(), "Add final-review extra")!;
+  expect(add.props.disabled).toBe(false);
+  (add.props.onClick as () => void)(); await tick();
+  const sent = posts(fetch);
+  expect(sent).toHaveLength(1);
+  const [path, init] = sent[0]!;
+  expect(path).toBe(`/api/jobs/${jobId}/close-out/account`);
+  expect(JSON.parse(init.body)).toMatchObject({ version: "final-review-extra.v1", description: "Forgotten skirting",
+   captureText: "Forgotten skirting", price: { quantity: "1", unit: "item", unitRatePence: 3000, direction: "addition" } });
+ });
+ it("retries a forgotten line whose response was lost with the same command, so the saved extra replays instead of a second one", async () => {
+  const { render, fetch } = await setupReady();
+  const inputs = (node: React.ReactNode): React.ReactElement<Record<string, unknown>>[] => {
+   if (Array.isArray(node)) return node.flatMap(inputs);
+   if (!React.isValidElement<Record<string, unknown>>(node)) return [];
+   return node.type === "input" ? [node] : inputs(node.props.children as React.ReactNode);
+  };
+  const type = (index: number, value: string) => (inputs(render())[index]!.props.onChange as (event: unknown) => void)({ target: { value } });
+  const add = async () => { (find(render(), "Add final-review extra")!.props.onClick as () => void)(); await tick(); };
+  type(0, "Forgotten skirting"); type(1, "30");
+  fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await add();
+  await add();
+  const bodies = () => posts(fetch).map(([, init]) => JSON.parse(init.body) as { commandId: string; scopeItemId: string; description: string });
+  expect(bodies()).toHaveLength(2);
+  expect(bodies()[1]!.commandId).toBe(bodies()[0]!.commandId);
+  expect(bodies()[1]!.scopeItemId).toBe(bodies()[0]!.scopeItemId);
+  // Once saved, the next line is a new extra with its own command.
+  type(0, "Forgotten threshold strip"); type(1, "12");
+  await add();
+  expect(bodies()).toHaveLength(3);
+  expect(bodies()[2]!.description).toBe("Forgotten threshold strip");
+  expect(bodies()[2]!.commandId).not.toBe(bodies()[0]!.commandId);
+ });
 });
