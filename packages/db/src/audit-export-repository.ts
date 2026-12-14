@@ -67,7 +67,10 @@ export function verifySignedAuditExport(raw: unknown, trustedPublicKeyPem?: stri
     const tail = chain.at(-1)!;
     if (isAuditEventStub(tail)) throw new Error();
     if (tail.eventHash !== payload.headHash || tail.id !== payload.exportId || tail.eventType !== "audit.export.created" || tail.subjectRef !== payload.exportId || tail.occurredAt.toISOString() !== payload.createdAt) throw new Error();
-    return { version: "audit-export-verification.v1" as const, integrityValid: true, complete: trustedPublicKeyPem !== undefined, signerTrusted: trustedPublicKeyPem !== undefined, checkpointTrust: "signer attests restricted handoff; no external timestamp" as const, actorAttribution: events.map(event => ({ id: event.id, actorRef: event.version === "audit.v3" ? event.payload.references?.auditActorRef : event.actorRef, kind: auditActorAttribution(event) })), notice: AUDIT_EXPORT_NOTICE, evidenceTrust: events.map(event => ({ id: event.id, trust: auditEventTrust(event) })), payload };
+    // Another firm's events are stubs: their place in the chain is checked, their contents can't be. Such an export is
+    // never complete, even with a trusted signer, and says how many it left out (FI-01, #1110 desktop P2).
+    const redactedCount = chain.length - events.length;
+    return { version: "audit-export-verification.v1" as const, integrityValid: true, complete: trustedPublicKeyPem !== undefined && redactedCount === 0, redactedCount, signerTrusted: trustedPublicKeyPem !== undefined, checkpointTrust: "signer attests restricted handoff; no external timestamp" as const, actorAttribution: events.map(event => ({ id: event.id, actorRef: event.version === "audit.v3" ? event.payload.references?.auditActorRef : event.actorRef, kind: auditActorAttribution(event) })), notice: AUDIT_EXPORT_NOTICE, evidenceTrust: events.map(event => ({ id: event.id, trust: auditEventTrust(event) })), payload };
   } catch { throw new AuditExportError("AUDIT_EXPORT_INVALID"); }
 }
 export interface AuditExportActor { membershipId: string; identityUserId: string; }

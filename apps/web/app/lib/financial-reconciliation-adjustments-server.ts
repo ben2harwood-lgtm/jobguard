@@ -26,7 +26,7 @@ const messages: Record<string, string> = {
  RECONCILIATION_CONFLICT: "The report or adjustment has changed. Reload and review the exact content before trying again.",
  RECONCILIATION_SELF_APPROVAL: "Another finance user must approve your proposal.",
  INVALID_RECONCILIATION: "The correction was refused. Check its fields; company, actor, status and approval flags cannot be supplied.",
- ORIGIN_FORBIDDEN: "This request must come from the JobGuard page.",
+ ORIGIN_FORBIDDEN: "This request must come from the Complete Works page.",
  OUTCOME_UNKNOWN: "The result is uncertain. Retry the same command to check its outcome.",
 };
 function refuse(code: string): never { throw new Error(code); }

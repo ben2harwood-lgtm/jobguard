@@ -345,9 +345,9 @@ BEGIN
   -- The final invoice records its deductions in its own transaction: 2308's V2 body with one added line.
   SELECT pg_get_functiondef('app.issue_lock_bound_customer_invoice(uuid,uuid,uuid,uuid,uuid,text,text,date,text)'::regprocedure)
     INTO body;
-  IF position(deduction_line IN body) = 0 THEN -- already added: running 2316 twice changes nothing
+  IF position(deduction_line IN body) = 0 THEN -- already added: running 2322 twice changes nothing
     IF array_length(string_to_array(body, anchor), 1) <> 2 THEN
-      RAISE EXCEPTION '2316: the result line must appear exactly once in the V2 final invoice routine';
+      RAISE EXCEPTION '2322: the result line must appear exactly once in the V2 final invoice routine';
     END IF;
     EXECUTE replace(body, anchor, deduction_line || anchor);
   END IF;

@@ -122,7 +122,7 @@ export class StageInvoiceRepository {
         { deferAudit: true });
       const net = BigInt(draft.amount), tax = stageVat(net), id = randomUUID();
       // Codex P1 (AGENTS 5.3): pressing Issue creates and approves the Decision for this exact issue in the same
-      // transaction, through 2316's routine (runtime can't write approvals); the insert's trigger checks it.
+      // transaction, through 2322's routine (runtime can't write approvals); the insert's trigger checks it.
       const { rows: [approval] } = await client.query<{ authorizationId: string }>(
         `SELECT app.v2_stage_invoice_approve($1, $2, $3, $4) AS "authorizationId"`,
         [jobId, command.commandId, command.draftNo, String(net + tax)]);

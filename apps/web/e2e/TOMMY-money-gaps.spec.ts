@@ -242,7 +242,7 @@ async function finishAndInvoice(page: Page, jobId: string, netPence: number, gro
       (specifier: string) => Promise<typeof import("@jobguard/core")>)(pathToFileURL(join(process.cwd(), "../../packages/core/dist/final-check.js")).href);
     await expect.poll(async () => {
       const status = await page.getByTestId("final-check-status").textContent({ timeout: 10_000 });
-      return status === FINAL_CHECK_EMPTY_TEXT || status?.startsWith("JobGuard's final check found");
+      return status === FINAL_CHECK_EMPTY_TEXT || status?.startsWith("Complete Works' final check found");
     }, { timeout: 10_000 }).toBe(true);
     await expect(page.getByTestId("final-check-item")).toHaveCount(0);
   });

@@ -59,7 +59,7 @@ export function BusinessValueV3() {
    {value.summary&&<section aria-label="Business totals"><h2>Business totals — mapped, inspectable</h2>
     <p>What we checked: {value.summary.checkedCount??"Unavailable"} sources</p>
     <p>Tracked through to your bill: {mappedMoney(value.summary.tracked)} net · Fee £0.00</p>
-    <p>Found by JobGuard after your bill was complete: {mappedMoney(value.summary.recovered)} recovered · Fee {mappedMoney(value.summary.fee)} · Yours before VAT and tax {mappedMoney(value.summary.yoursBeforeVatAndTax)}</p>
+    <p>Found by Complete Works after your bill was complete: {mappedMoney(value.summary.recovered)} recovered · Fee {mappedMoney(value.summary.fee)} · Yours before VAT and tax {mappedMoney(value.summary.yoursBeforeVatAndTax)}</p>
     <RecoveryValueSection name="Supplier recoveries — business" id="business-supplier" value={"supplier" in value.summary?value.summary.supplier:null}/><RecoveryValueSection name="Withheld-payment recoveries — business" id="business-withheld" value={"withheld" in value.summary?value.summary.withheld:null}/>
     <p>Illustration — proposed policy; principal only. Inspect each job below.</p>
    </section>}

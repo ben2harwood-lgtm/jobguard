@@ -231,8 +231,10 @@ jobs:
         part: ["seed", "journey"]
     # ubuntu-24.04, like web: Playwright has no Chromium build for newer hosted images yet.
     runs-on: ubuntu-24.04
-    # The suite is now ~464 tests. 180 leaves room for busy hosted runners: at 120 it was cut off at 309/464 with 0 failures (#1362, 13 Dec).
-    timeout-minutes: 180
+    # The suite is now ~464 tests. At 120 it was cut off at 309/464 with 0 failures (#1362, 13 Dec). 180 is no longer
+    # enough on a slow hosted runner: on 13-14 Dec the same suite took 110 minutes on one runner and was cut off at
+    # 352/440 after 180 on others (#1431, #1441; the same test ran 68 s vs 110 s). 300 stays under the 360-minute cap.
+    timeout-minutes: 300
     # The Q104B journey (push to v2/main or a full-ci PR) runs in its own part, on its own fresh stack.
     # Job-level, so the seed step's script stays free of expressions (tools/ci-workflow.test.mjs).
     env:
