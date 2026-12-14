@@ -182,6 +182,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2314_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
   // H1 FI-01 (2320): runtime can't ask the job rule about any id; the receipt check reads the receipt itself.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2320_v2_job_existence_oracle.sql", import.meta.url), "utf8"));
+  // H1 IP-01 (2321), after 2303: import ownership only through a definer that refuses a party another firm reaches.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2321_v2_imported_party_record.sql", import.meta.url), "utf8"));
   // Q149 stage and deposit invoices (2322), after 2308's run; adds the final invoice's deduction line to its V2 routine.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2322_v2_stage_invoice.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
