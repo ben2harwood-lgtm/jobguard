@@ -6,7 +6,7 @@ import { Legacy } from "../../../designed-ui";
 import { ValuePage } from "../../../../ui/job-value";
 import { JobMappedValue } from "../../../../ui/mapped-value-receipt";
 
-export const metadata = { title: "JobGuard · Job money" };
+export const metadata = { title: "Job money" };
 // Same content rule as /jobs/[id]/value: a company-session owner without a practice session sees the mapped value only.
 // V2-SQ-I-3 (placement copied from #918): the invoices card and the paid report in the designed look; the mapped value
 // receipt keeps its legacy look.
