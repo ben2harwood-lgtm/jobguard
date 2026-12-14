@@ -4909,6 +4909,8 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   await admin.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
   // Q151's 2303 adds imported_party to the same resolver and an import arm to 2106's party rule, after 2184.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8"));
+  // H1 IP-01's 2321 takes back the runtime INSERT that 2303 grants, so it runs after 2303 here too.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2321_v2_imported_party_record.sql", import.meta.url), "utf8"));
   assert.equal(await firmResolver(), resolver);
   // Q74 B1's 2223 adds the terms-acceptance arm to 2106's v2_audit_event_hidden, so a rerun of 2106 alone takes it
   // back out (every firm then loses its own Final Check terms events); rerun it as the bootstrap would.
@@ -10167,7 +10169,8 @@ test("Q151: only the firm's builder imports; signed-out callers, another firm's 
     has_table_privilege('jobguard_runtime',oid,'SELECT') AS can_read, has_table_privilege('jobguard_runtime',oid,'INSERT') AS can_insert,
     has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate
     FROM pg_class WHERE oid='app.v2_imported_party'::regclass`);
-  assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false });
+  assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: false, can_mutate: false },
+    "H1 IP-01 (2321): runtime records ownership only through app.v2_record_imported_party");
 });
 
 // #1374 desktop Codex at aa3234aa (7638456956), through real job reuse.
@@ -10254,6 +10257,66 @@ test("audit-chain: packages/db/src/v2-customer-import-repository.ts#CustomerImpo
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
+// H1 IP-01 (migration 2321, desktop Codex 7671317926): an import row can no longer name a customer or site another
+// firm reaches. Runtime has no INSERT on app.v2_imported_party; the definer refuses a party a job binding, a
+// job.parties event or an earlier import already reaches, so firm B never sees firm A's customer's revisions.
+test("IP-01: another firm's customer or site can't be claimed through an import row, and runtime can't insert one", async () => {
+  const owner = await signIn("builder"), outsider = await signIn("second-builder");
+  const word = runWord();
+  // Firm A: a customer and place saved on its job (a binding and job.parties events), and one it imported.
+  const { draftJob } = await draftForPlan();
+  const parties = partiesFor(owner.sessionId);
+  await saveParties(parties, draftJob, { customer: { version: "customer.v1", type: "person", name: `Fictional ${word} Bound` },
+    site: { version: "site.v1", addressLines: ["4 Pretend Close"], town: "Sampleford", postcode: "ZY3 0QE" } });
+  const { customerId: boundCustomer, siteId: boundSite } = (await parties.view(draftJob)).currentIds;
+  const mine = customerImportApp(owner.sessionId);
+  const [imported] = (await mine.confirm(confirmRows(await previewFor(mine,
+    `Name,Phone,Address,Town,Postcode\nFictional ${word} Imported,07700 900444,5 Pretend Close,Sampleford,ZY3 0QF`)))).added;
+  // Fresh ids for firm B's own customer and place: the definer makes the identities itself, so only a new id is owned.
+  const [freshCustomer, freshSite] = [randomUUID(), randomUUID()];
+  const { context: firmB } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const imports = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_imported_party")).rows[0].n;
+  const partyCount = async () => (await admin.query("SELECT (SELECT count(*) FROM app.customer)::int AS c, (SELECT count(*) FROM app.site)::int AS s")).rows[0];
+  const [before, partiesBefore] = [await imports(), await partyCount()];
+  const claim = (customer, site) => withTenant(runtime, firmB, db => db.$client.query(
+    "SELECT app.v2_record_imported_party($1, $2, $3, $4, $5)", ["c".repeat(64), customer, site, randomUUID(), randomUUID()]));
+  for (const [customer, site] of [[boundCustomer, null], [freshCustomer, boundSite], [imported.customerId, null],
+    [freshCustomer, imported.siteId]]) {
+    await assert.rejects(claim(customer, site), { code: "23505" }, "an existing id is never taken");
+  }
+  // Desktop Codex 7672073363: firm A makes a customer (its job.parties save) in a transaction that is still open while
+  // firm B names that id. B waits on the key, then fails when A commits: there is no window between a check and a write.
+  const racing = randomUUID();
+  const holder = await admin.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query("INSERT INTO app.customer (tenant_id, id) VALUES ($1, $2)", [DEMO_TENANT_ID, racing]);
+    const raced = claim(racing, null).then(() => "claimed", error => error.code);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await holder.query("COMMIT");
+    assert.equal(await raced, "23505", "the claim waits for firm A's commit, then fails");
+  } finally {
+    holder.release();
+  }
+  assert.deepEqual(await partyCount(), { c: partiesBefore.c + 1, s: partiesBefore.s }, "only firm A's own customer was made");
+  // The direct write 2303 allowed is gone.
+  await assert.rejects(withTenant(runtime, firmB, db => db.$client.query(`INSERT INTO app.v2_imported_party
+      (tenant_id, firm_key, row_key, customer_id, site_id, import_id, actor_membership_id)
+    VALUES ($1, app.current_firm_profile_key(), $2, $3, NULL, $4, $4)`, [DEMO_TENANT_ID, "d".repeat(64), boundCustomer, randomUUID()])),
+  { code: "42501" });
+  assert.equal(await imports(), before, "nothing was recorded");
+  const seen = await withTenant(runtime, firmB, db => db.$client.query(`SELECT
+    (SELECT count(*)::int FROM app.customer_revision WHERE customer_id = ANY($1::uuid[])) AS customers,
+    (SELECT count(*)::int FROM app.site_revision WHERE site_id = ANY($2::uuid[])) AS sites`,
+  [[boundCustomer, imported.customerId], [boundSite, imported.siteId]]));
+  assert.deepEqual(seen.rows[0], { customers: 0, sites: 0 }, "firm B never sees firm A's customers or places");
+  // Firm B's own fresh pair is still claimed, for firm B alone.
+  await claim(freshCustomer, freshSite);
+  const firmKey = (await withTenant(runtime, firmB, db => db.$client.query("SELECT app.current_firm_profile_key() AS k"))).rows[0].k;
+  assert.deepEqual((await admin.query("SELECT firm_key FROM app.v2_imported_party WHERE customer_id = $1", [freshCustomer])).rows,
+    [{ firm_key: firmKey }]);
+});
+
 test("Q151: migration 2303 is safe to run twice", async () => {
   const shape = async () => (await admin.query(`SELECT
     (SELECT array_agg(conname::text ORDER BY conname) FROM pg_constraint WHERE conrelid = 'app.v2_imported_party'::regclass) AS constraints,
@@ -10265,7 +10328,12 @@ test("Q151: migration 2303 is safe to run twice", async () => {
   assert.match(before.party, /v2_imported_party/u);
   assert.match(before.firm, /'inbound_mail'/u, "2184's arm is kept");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8"));
+  // H1 IP-01: re-running 2303 grants runtime INSERT again, so 2321 runs after it (as the bootstrap does), and is safe twice too.
+  for (let run = 0; run < 2; run += 1) {
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2321_v2_imported_party_record.sql", import.meta.url), "utf8"));
+  }
   assert.deepEqual(await shape(), before);
+  assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', 'app.v2_imported_party', 'INSERT') AS can")).rows[0].can, false);
 });
 
 // Upgrade proof for 2303 over a database that already has 2106 and 2184: the two functions it replaces keep every
