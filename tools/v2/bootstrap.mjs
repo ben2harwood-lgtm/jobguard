@@ -180,8 +180,8 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2308_v2_invoice_number_run.sql", import.meta.url), "utf8"));
   // H1 AU-01 (2314): the audit firm resolver reads its own firm's tenant's crew, rate and inbound rows, after K6A (2184).
   await client.query(readFileSync(new URL("../../packages/db/migrations/2314_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
-  // H1 FI-01 (2290): runtime can't ask the job rule about any id; the receipt check reads the receipt itself.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2290_v2_job_existence_oracle.sql", import.meta.url), "utf8"));
+  // H1 FI-01 (2320): runtime can't ask the job rule about any id; the receipt check reads the receipt itself.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2320_v2_job_existence_oracle.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

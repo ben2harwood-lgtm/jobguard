@@ -1,6 +1,0 @@
-{
-  "migration": "2290_v2_job_existence_oracle.sql",
-  "lp0": [],
-  "upgrade": [],
-  "tenancy": []
-}
