@@ -16,10 +16,10 @@ const P = "packages/db/migrations/";
 test("the bootstrap's explicit V2 list is closed and nothing on this tree is late yet, or is in order", () => {
   const source = readFileSync(new URL("./v2/bootstrap.mjs", import.meta.url), "utf8");
   assert.deepEqual(listedInBootstrap(source), [...LISTED_V2_MIGRATIONS]);
-  assert.equal(LISTED_V2_MIGRATIONS.at(-1), "2314_v2_audit_firm_resolver_read.sql");
+  assert.equal(LISTED_V2_MIGRATIONS.at(-1), "2320_v2_job_existence_oracle.sql");
   assert.ok(source.includes("for (const migration of lateV2Migrations()) await client.query(migration.sql);"));
   // Late migrations run after the whole closed list, before the seed.
-  assert.ok(source.indexOf("lateV2Migrations()) await") > source.indexOf("2314_v2_audit_firm_resolver_read.sql"));
+  assert.ok(source.indexOf("lateV2Migrations()) await") > source.indexOf("2320_v2_job_existence_oracle.sql"));
   assert.ok(source.indexOf("lateV2Migrations()) await") < source.indexOf("await seedV2("));
   lateV2Migrations(); // throws on any problem in this tree
 });
@@ -35,13 +35,13 @@ test("late migrations run in number order, from both directories, gate required 
   const root = mkdtempSync(join(tmpdir(), "v2-order-")); t.after(() => rmSync(root, { recursive: true, force: true }));
   const pkg = join(root, "pkg"), tools = join(root, "tools"); mkdirSync(pkg); mkdirSync(tools);
   for (const name of LISTED_V2_MIGRATIONS) writeFileSync(join(pkg, name), gate());
-  writeFileSync(join(pkg, "2320_v2_b.sql"), gate("-- b"));
-  writeFileSync(join(pkg, "2313_v2_a.sql"), gate("-- a"));
+  writeFileSync(join(pkg, "2397_v2_b.sql"), gate("-- b"));
+  writeFileSync(join(pkg, "2393_v2_a.sql"), gate("-- a"));
   writeFileSync(join(pkg, "2108_main_only.sql"), "BEGIN;\nCOMMIT;\n"); // no V2 gate: the shared runner's, not the bootstrap's
-  writeFileSync(join(tools, "2315_v2_lock.sql"), "DO $$ BEGIN END $$;\n");
+  writeFileSync(join(tools, "2395_v2_lock.sql"), "DO $$ BEGIN END $$;\n");
   const source = readFileSync(new URL("./v2/bootstrap.mjs", import.meta.url), "utf8");
   const late = lateV2Migrations({ packagesDir: pathToFileURL(pkg + "/"), toolsDir: pathToFileURL(tools + "/"), bootstrapSource: source });
-  assert.deepEqual(late.map((m) => m.name), ["2313_v2_a.sql", "2315_v2_lock.sql", "2320_v2_b.sql"]);
+  assert.deepEqual(late.map((m) => m.name), ["2393_v2_a.sql", "2395_v2_lock.sql", "2397_v2_b.sql"]);
 });
 
 test("order problems: shared numbers, after a higher number, and two definitions of one object without v2-after", () => {
