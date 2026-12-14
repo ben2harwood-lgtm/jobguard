@@ -15612,7 +15612,8 @@ test("Q149 review: a draft's issue raced against its withdrawal settles as one; 
     await holder.query("SELECT app.v2_stage_draft_lock($1, $2, $3, $4, $5)",
       [tenant, draftJob, draft.quoteRevisionId, draft.stageIndex, draft.draftNo]);
     issued = app.stageInvoices.command(draftJob, q149Issue(draft)).then(() => "issued", error => String(error?.code ?? error?.message));
-    withdrawn = app.paymentSchedule.set(draftJob, withdrawal).then(() => "withdrawn", error => String(error?.code ?? error?.message));
+    // The guard's refusal reaches the caller as the raw database error (23514 with its message), as for any issued draft.
+    withdrawn = app.paymentSchedule.set(draftJob, withdrawal).then(() => "withdrawn", error => String(error?.message ?? error));
     let waiting = 0;
     for (let tries = 0; tries < 100 && waiting < 2; tries++) {
       // The admin pool has one connection, held here, so the holder itself reads pg_locks.
