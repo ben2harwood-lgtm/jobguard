@@ -8,15 +8,15 @@ import { JobVariations } from "./job-variations";
 import { JobFinalAccount } from "./job-final-account";
 import { CustomerInvoices } from "./customer-invoices";
 
-const hooks = vi.hoisted(() => ({ values: [] as unknown[] }));
+const hooks = vi.hoisted(() => ({ values: [] as unknown[], context: 0 as unknown }));
 vi.mock("react", async original => ({
- ...await original<typeof React>(), useContext: () => 0,
+ ...await original<typeof React>(), useContext: () => hooks.context,
  useState: (initial: unknown) => [hooks.values.length ? hooks.values.shift() : typeof initial === "function" ? initial() : initial, vi.fn()],
  useRef: (current: unknown) => ({ current }),
  useCallback: (fn: unknown) => fn,
  useEffect: () => undefined,
 }));
-afterEach(() => { hooks.values = []; vi.unstubAllGlobals(); });
+afterEach(() => { hooks.values = []; hooks.context = 0; vi.unstubAllGlobals(); });
 const jobId = "11111111-1111-4111-8111-111111111112";
 const invoiceId = "22222222-2222-4222-8222-222222222222";
 const invoice = (changes = {}) => ({ id: invoiceId, totalPence: 108000, balancePence: 0, paidPence: 108000, creditedPence: 0, customerCreditPence: 0, ...changes });
@@ -144,4 +144,15 @@ it("uses the shell navigation callback while retaining exact Continue focus", ()
  expect(onNavigate).toHaveBeenCalledExactlyOnceWith("#quote");
  expect(window.dispatchEvent).not.toHaveBeenCalled();
  expect(dom.action.focus).toHaveBeenCalledWith({preventScroll:true});
+});
+
+it("Q153: on a V2 job page a completed Final Check with no invoice names the numbering hold, not an invoice button", () => {
+ const saved = { invoices: { jobId, invoices: [] } };
+ expect(card("live", saved)).toContain("Issue the customer invoice");
+ hooks.context = true; // the V2 close-out route
+ const html = card("live", saved);
+ expect(html).toContain('data-testid="journey-invoice-held"');
+ expect(html).toContain("Issuing the final invoice on this job comes next");
+ expect(html).not.toContain("Issue the customer invoice");
+ expect(html).not.toContain("uiwire15-continue");
 });

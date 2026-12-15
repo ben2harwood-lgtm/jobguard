@@ -97,7 +97,7 @@ must be gated: an optional `BEGIN;`, then one or more `DO $v2$ ... END $v2$;` bl
 each start with `IF current_database() <> 'jobguard_v2_local' ... THEN RETURN; END IF;`,
 then `COMMIT;`, and nothing else (comments are fine). Gate text in a comment, or SQL
 outside the blocks, doesn't count. A 2xxx file that names `jobguard_v2_local` without
-that shape is refused (`migration-gate.mjs`). Do **not** add a line to `bootstrap.mjs`: its explicit list is closed at 2314. Every V2
+that shape is refused (`migration-gate.mjs`). Do **not** add a line to `bootstrap.mjs`: its explicit list is closed at 2321. Every V2
 migration not on that list runs after it, in number order (`migration-order.mjs`).
 
 Another PR landing first never makes you renumber. You only take a new number if the

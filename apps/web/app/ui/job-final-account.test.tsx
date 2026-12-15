@@ -38,12 +38,16 @@ const hooks = vi.hoisted(() => {
     },
   };
 });
+// Q153: these renders call components outside React, so the V2 close-out context comes from this flag (main page by default).
+const closeOut = vi.hoisted(() => ({ v2: false }));
+vi.mock("./close-out-route", async original => ({ ...await original<typeof import("./close-out-route")>(), useV2CloseOut: () => closeOut.v2 }));
 vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof React>(), ...hooks }));
 afterEach(() => { hooks.reset(); vi.unstubAllGlobals(); });
 
 
 const jobId = "11111111-1111-4111-8111-111111111111";
 const view = { version: 1, environment: "synthetic_demo", jobId, account: null };
+const lockView = { version: "final-account-lock.view.v1", jobId, account: null, captures: [], lock: null, dispositions: [], termsAccepted: false, checkStatus: null, invoiceGuard: "FINAL_ACCOUNT_LOCK_REQUIRED" };
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 type Node = React.ReactElement<Record<string, unknown>>;
 function findButton(node: React.ReactNode): Node | undefined {
@@ -59,7 +63,9 @@ function text(node: React.ReactNode): string {
 }
 async function setup() {
   vi.stubGlobal("React", React);
-  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => view });
+  // On a V2 page the read is V2's close-out read: main's lock view, which carries the final account.
+  const read = closeOut.v2 ? { ...lockView, account: null } : view;
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => read });
   vi.stubGlobal("fetch", fetch);
   const render = () => { hooks.render(); const tree = JobFinalAccount({ jobId }); hooks.effects(); return tree; };
   render();
@@ -143,4 +149,30 @@ it("passes the explicit build action to final-account completion", async () => {
  (lock!.props.onRebuild as () => Promise<void>)();
  await tick();
  expect(fetch.mock.calls.at(-1)?.[1]).toMatchObject({ method: "POST", body: expect.stringContaining('"expectedRevision":1') });
+});
+
+it("Q153: on a V2 job page the build posts to V2's close-out route, never to main's final-account route", async () => {
+  closeOut.v2 = true;
+  try {
+    const { fetch, button } = await setup();
+    fetch.mockResolvedValueOnce({ ok: true, json: async () => view });
+    (button.props.onClick as () => void)();
+    await tick();
+    expect(fetch.mock.calls[0]![0]).toBe(`/api/jobs/${jobId}/close-out/account`); // main's read refuses V2 once an account exists
+    expect(fetch.mock.calls.map(([path]) => path)).not.toContain(`/api/jobs/${jobId}/final-account`);
+    const posts = fetch.mock.calls.filter(([, init]) => init?.method === "POST");
+    expect(posts.map(([path]) => path)).toEqual([`/api/jobs/${jobId}/close-out/account`]);
+    expect(JSON.parse(posts[0]![1].body)).toMatchObject({ version: "final-account.assemble.v1", expectedRevision: 0 });
+  } finally { closeOut.v2 = false; }
+});
+
+it("Q153: a V2 owner-only refusal is named in plain words", async () => {
+  closeOut.v2 = true;
+  try {
+    const { fetch, render, button } = await setup();
+    fetch.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ code: "WORK_PLAN_EDITOR_REQUIRED" }) });
+    (button.props.onClick as () => void)();
+    await tick();
+    expect(text(render())).toContain("Only the firm's owner can build, review or complete the final account.");
+  } finally { closeOut.v2 = false; }
 });
