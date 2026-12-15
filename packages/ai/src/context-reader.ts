@@ -9,6 +9,7 @@ import { applyOptionPriceHolds, optionPriceHolds } from "./option-price-holds.js
 import { isHeldAmount, withoutHeldTotals, withPlacedAmounts, type HeldAmount } from "./held-prices.js";
 import { applyMinimumChargeHolds, isMinimumChargeHeld, minimumChargeHolds, readingPlaced } from "./minimum-charge-holds.js";
 import { applyAsidePriceHolds, asidePriceHolds, isAsidePriceHeld } from "./aside-price-holds.js";
+import { applyLeftoverPriceHolds, leftoverPriceHolds } from "./leftover-price-holds.js";
 import { namedPriceRecap } from "./named-price-recap.js";
 import { hideRoomNumbers, markRoomMoves, misheardHallQuestion, misheardHalls, misheardHallSpans, roomLead, roomOnly, roomPart } from "./room-words.js";
 
@@ -221,6 +222,11 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
     const wholeAside = output.wholeJobPrice && isAsidePriceHeld(asideHolds, output.wholeJobPrice.pence, output.wholeJobPrice.provenance);
     if (wholeAside) { asideTotals.add(wholeAside.question); output.wholeJobPrice = null; }
     output.questions.push(...[...asideTotals].filter(text => !asideHeld.questions.includes(text)).map(text => ({ text })));
+    // XM-10: the same leftover holds as the capture reader.
+    const leftoverHeld = applyLeftoverPriceHolds(leftoverPriceHolds(sourceText, amounts), output.lines, line => ({ ...line, priceBasis: "none" as const,
+      unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note: "Not this customer's price for the work; confirm the price" } } }));
+    output.lines = leftoverHeld.lines;
+    output.questions.push(...leftoverHeld.questions.map(text => ({ text })));
     const placedPrices = [...output.lines.map(line => line.unitPricePence),
       ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
       ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];

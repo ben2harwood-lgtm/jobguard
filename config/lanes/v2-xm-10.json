@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-xm-10": {
+      "branches": ["claude/h1-xm06-leftover-prices-1797400200"],
+      "note": "RED (AI capture) XM-10 from the 8 Dec 2026 cross-model stress test (Lane B, the leftovers): an amount that isn't this customer's price for the work (cancelled straight after it was said, 'the landlord's agent covers the first £200', '£1,400 without the grant', or a tile price replaced by a later '£150 for the pair of jobs') is never saved as the price. Both readers open the row and ask; no figure is worked out. One shared hold module; the golden record binds it and rehashes the parser. SQ-ST-07 pinned cases that now pass flip to pass.",
+      "allow": [
+        "packages/ai/src/leftover-price-holds.ts",
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/golden-run-record.ts",
+        "packages/ai/src/redteam/xm-10-leftover-price.test.ts",
+        "packages/ai/src/redteam/sq-st/SQ-ST-07-cross-model.v1.json",
+        "docs/fixtures/ai/golden-run.v1.json"
+      ]
+    }
+  }
+}
