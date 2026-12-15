@@ -291,7 +291,7 @@
           "expect": "Priya's browser session reads the job before her branch move and is refused after it, at the defined enforcement point.",
           "status": "pending",
           "dependsOn": [
-            "C2 access removal (claude/ep-c2-41auxy, after #1198)"
+            "a browser-session branch-move test on C2 (C2 merged as #1295, 0805; test not written yet)"
           ]
         },
         {
@@ -313,8 +313,7 @@
           "expect": "Alex (other branch) and Southbank get the same answer for Harbour's job as for a job that does not exist.",
           "status": "pending",
           "dependsOn": [
-            "#1196 C5 separation registry",
-            "#1214 one refusal outside the job's scope"
+            "a same-answer test for other-branch and other-company reads (#1196 and #1214 merged; test not written yet)"
           ]
         }
       ]
@@ -335,7 +334,7 @@
             "packages/core/src/offline-reconciliation.test.ts"
           ],
           "dependsOn": [
-            "E1 native build and runtime wiring (scope-item resolution)"
+            "an end-to-end scope-item binding test on the merged E-a/E-b/E-c phone path (#1347, #1285, #1357)"
           ]
         }
       ]
@@ -434,7 +433,7 @@
           "status": "pending",
           "dependsOn": [
             "E-series native checks",
-            "D6 browser journey after #1221",
+            "C4 sign-in pages in the F8 axe spec (D6 has its own axe journey from #1235)",
             "F8 human evaluation"
           ]
         }
