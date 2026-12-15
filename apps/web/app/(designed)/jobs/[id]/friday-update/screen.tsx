@@ -5,6 +5,10 @@ import { Card, Head, Note, Shell, Tag } from "../../../designed-ui";
 import { FridayDiaryList, diaryCardTitle, type FridayDiaryRow } from "../../../../ui/v2-friday-diary";
 
 const notice = "Practice sandbox — synthetic data; nothing is sent or charged";
+const contactHint = "Add the customer's email to the job, then try again.";
+async function conflictCode(response: Response) {
+  if (response.status === 409) return (await response.json().catch(() => null))?.code;
+}
 const empty = { thisWeek: "No work scheduled this week.", nextWeek: "Nothing planned for next week yet." };
 function thisMonday() {
   const date = new Date();
@@ -34,7 +38,10 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
     let current = true;
     setBusy(true); setError(""); setSnapshot(null); setMessage(""); setWeekLabel(""); setEditing(false); setPreview(false); pending.current = null;
     fetch(`${url}?week=${week}`, { cache: "no-store" }).then(async response => {
-      if (!response.ok) throw new Error("Update unavailable. Check that you are signed in to the practice workspace.");
+      if (!response.ok) {
+        if (await conflictCode(response) === "FRIDAY_CONTACT_REQUIRED") throw new Error(contactHint);
+        throw new Error("Update unavailable. Check that you are signed in to the practice workspace.");
+      }
       const data = await response.json();
       if (current) { setSnapshot(data.snapshot); setMessage(data.message ?? ""); setWeekLabel(data.weekLabel); setCsrf(data.csrfToken); }
     }).catch(cause => { if (current) setError(cause.message); }).finally(() => { if (current) setBusy(false); });
@@ -73,8 +80,10 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
       const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-csrf-token": csrf }, body: JSON.stringify(input) });
       if (!response.ok) {
         pending.current = null;
+        const code = await conflictCode(response);
+        if (code === "FRIDAY_CONTACT_REQUIRED") throw new Error(contactHint);
         // DV1 pre-review P1: the server refuses to send a draft prepared before a note was unticked.
-        if (response.status === 409 && (await response.json().catch(() => ({}))).code === "FRIDAY_MARKS_CHANGED") {
+        if (code === "FRIDAY_MARKS_CHANGED") {
           setMarksChanged(true);
           throw new Error("A diary note was unticked after this update was prepared. Prepare again before sending.");
         }
@@ -114,7 +123,7 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
           <p>Nothing is sent until you press Send. Practice inbox only.</p>
           <p>The plan shows scheduled work, not completion. Check and edit the wording before sending.</p>
           <p>Only diary notes you mark "Customer can see this" are offered, and only when you prepare the update.</p>
-          {!snapshot && <button className="btn primary" disabled={busy} onClick={() => void run("prepare")}>Prepare update</button>}
+          {!snapshot && <button className="btn primary" disabled={busy || !weekLabel} onClick={() => void run("prepare")}>Prepare update</button>}
           {snapshot && <>
             <p>Version {snapshot.contentVersion}</p>
             <div className="form-actions">

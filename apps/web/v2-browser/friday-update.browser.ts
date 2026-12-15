@@ -135,6 +135,33 @@ for (const width of [360, 1280]) test(`K3 preview/edit/send survives reload at $
   } finally { await context.close(); }
 });
 
+test("FU-01 asks for the customer's email on prepare and on load", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 360, height: 900 }, ignoreHTTPSErrors: true, storageState });
+  try {
+    const page = await context.newPage();
+    await page.goto(`${origin}/jobs/${jobId}/friday-update`);
+    const main = page.getByRole("main");
+    const week = main.getByLabel("Week starting Monday");
+    await expect(week).toBeEnabled();
+    await week.fill("2026-10-05");
+    await expect(main.getByText("Week of Monday 5 October 2026", { exact: true })).toBeVisible();
+    const prepare = main.getByRole("button", { name: "Prepare update", exact: true });
+    await expect(prepare).toBeEnabled();
+    // Inject only the error response on this job. The route tests exercise both causes.
+    await page.route(url => url.pathname === `/api/jobs/${jobId}/friday-update`, route =>
+      route.fulfill({ status: 409, json: { code: "FRIDAY_CONTACT_REQUIRED" } }));
+    const alert = main.getByTestId("friday-update").getByRole("alert");
+    const hint = "Add the customer's email to the job, then try again.";
+    await prepare.click();
+    await expect(alert).toHaveText(hint);
+    await expect(alert).toBeFocused();
+    await page.reload();
+    await expect(alert).toHaveText(hint);
+    await expect(alert).toBeFocused();
+    await expect(prepare).toBeDisabled();
+  } finally { await context.close(); }
+});
+
 // V2-DV1: a diary note the builder marks "Customer can see this" is offered in this week's draft, at phone width.
 test("DV1 marks a diary note and sees it in the prepared draft at 360", async ({ browser }) => {
   test.setTimeout(120000);
