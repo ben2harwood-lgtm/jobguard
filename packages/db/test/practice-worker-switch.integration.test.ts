@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { PracticeWorkerSwitchError } from "@jobguard/core";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { ContractorRepository, ContractorPracticeSessionRepository, JobSchedulingRepository, WorkOrderRepository, workOrderFailure, requireContractorRequestContext, contractorSessionContext, withTenant, type VerifiedTenantContext } from "../src/index.js";
 import { currentCommand, memberSessionPrincipal, companyRows, type Cluster } from "./contractor-practice-session-fixtures.js";
 import { cluster, company, start, end, state, lookup, repo, on, off, text, expireSwitch, makeSessionExpired, startSessionWithHomeRecord, endHomeRecord, resolvers, raw, requestContext } from "./practice-worker-switch-fixtures.js";
@@ -110,14 +110,39 @@ it("[PW11] concurrent duplicate and different commands serialize", async () => {
  }
  expect(await text(c, "control_plane.practice_worker_switch", f.p.tenantId)).toHaveLength(1);
  await end(c, f);
- const results = await Promise.allSettled([start(c, f), start(c, f)]);
- const started = results.filter(r => r.status === "fulfilled");
- expect(started).toHaveLength(1);
- for (const result of results) {
-  if (result.status === "fulfilled") expect(result.value).toEqual(started[0]!.value);
-  else { expect(result.reason).toBeInstanceOf(PracticeWorkerSwitchError); expect(result.reason).toMatchObject({ code: "SWITCH_OPEN" }); }
+ // Hold the session lock until both requests have bound as the owner. Either
+ // command can win, but the other must now reach the open-switch check.
+ const commands = [on(), on()];
+ const blocker = await c.admin.connect();
+ let race;
+ try {
+  await blocker.query("BEGIN");
+  await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended($1,16501))", [f.sessionRef]);
+  race = Promise.allSettled(commands.map(cmd => start(c, f, "operative", cmd)));
+  await vi.waitFor(async () => {
+   const waiting = await blocker.query("SELECT pid FROM pg_locks WHERE locktype='advisory' AND NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))");
+   expect(waiting.rowCount).toBe(2);
+  }, { timeout: 10000 });
+ } finally {
+  try { await blocker.query("ROLLBACK"); } finally { blocker.release(); }
+  await race;
+ }
+ const results = await race;
+ expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+ for (const [index, result] of results.entries()) {
+  if (result.status === "fulfilled") {
+   expect(result.value).toMatchObject({ state: "acting", workerMembershipId: f.members.operative });
+   expect(await state(c, f)).toEqual(result.value);
+   expect((await lookup(c, f)).membershipId).toBe(f.members.operative);
+   expect(await start(c, f, "operative", commands[index]!)).toEqual(result.value);
+  } else {
+   expect(result.reason).toBeInstanceOf(PracticeWorkerSwitchError);
+   expect(result.reason).toMatchObject({ code: "SWITCH_OPEN" });
+  }
  }
  expect(await text(c, "control_plane.practice_worker_switch", f.p.tenantId)).toHaveLength(2);
+ const events = await c.admin.query("SELECT id FROM app.audit_event WHERE tenant_id=$1 AND event_type='practice.worker_switch.started'", [f.p.tenantId]);
+ expect(events.rowCount).toBe(2);
 });
 it("[PW22] refusal records deduplicate and omit foreign targets", async () => {
  const f = await company(c), command = on(); for (let i = 0; i < 3; i++) await expect(start(c, f, "admin", command)).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -309,15 +334,37 @@ it.each(["membership.revoke", "grant.create"])("[PW11] [PW32] merged %s committe
 });
 it("[PW11] session revoke and switch settle without deadlock and no later lookup succeeds", async () => {
  const f = await company(c);
- const results = await Promise.allSettled([start(c, f), new ContractorPracticeSessionRepository(c.runtime).revoke(await requestContext(c, f), f.session)]);
- for (const result of results) if (result.status === "rejected") expect(result.reason.code).not.toBe("40P01");
- expect(results[1]!.status).toBe("fulfilled");
+ // Resolve both requests before racing the commands so neither gets a head start.
+ const startContext = await requestContext(c, f), revokeContext = await requestContext(c, f);
+ const [switching, revocation] = await Promise.allSettled([
+  repo(c).switchOn(startContext, f.p, f.session, { ...on(), workerId: f.members.operative }),
+  new ContractorPracticeSessionRepository(c.runtime).revoke(revokeContext, f.session),
+ ]);
+ // A switch may complete before revocation, but revocation must always take effect.
+ expect(revocation.status).toBe("fulfilled");
+ if (switching.status === "fulfilled") expect(switching.value).toMatchObject({ state: "acting", workerMembershipId: f.members.operative });
+ else expect(switching.reason).toMatchObject({ code: "UNAUTHENTICATED" });
  for (let n = 0; n < 3; n++) await expect(lookup(c, f)).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
 });
 it("[PW11] simultaneous start and end leave a consistent current state", async () => {
- const f = await company(c); await start(c, f);
- const results = await Promise.allSettled([start(c, f, "supervisor"), end(c, f)]); expect(results[1]!.status).toBe("fulfilled");
- const current = await state(c, f), actor = await lookup(c, f); expect(actor.membershipId).toBe(current.state === "acting" ? f.members.supervisor : f.p.membershipId);
+ const f = await company(c), original = await start(c, f);
+ const startContext = await requestContext(c, f), endContext = await requestContext(c, f);
+ const [switching, ending] = await Promise.allSettled([
+  repo(c).switchOn(startContext, f.p, f.session, { ...on(), workerId: f.members.supervisor }),
+  repo(c).switchOff(endContext, f.p, f.session, off()),
+ ]);
+ expect(ending).toMatchObject({ status: "fulfilled", value: { state: "owner", switchId: original.switchId } });
+ const current = await state(c, f), actor = await lookup(c, f);
+ if (switching.status === "fulfilled") {
+  expect(current).toEqual(switching.value);
+  expect(current).toMatchObject({ state: "acting", workerMembershipId: f.members.supervisor });
+  expect(actor.membershipId).toBe(f.members.supervisor);
+ } else {
+  expect(switching.reason).toBeInstanceOf(PracticeWorkerSwitchError);
+  expect(["SWITCH_OPEN", "SWITCH_FORBIDDEN"]).toContain(switching.reason.code);
+  expect(current).toMatchObject({ state: "owner", switchId: null });
+  expect(actor.membershipId).toBe(f.p.membershipId);
+ }
 });
 it.each(["owner membership", "owner grant", "small-builder track"])("[PW4] %s caller refusal is identical for every target", async change => {
  const f = await company(c), other = await company(c), contractors = new ContractorRepository(c.runtime);

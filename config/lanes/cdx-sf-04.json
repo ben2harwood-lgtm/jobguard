@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-sf-04": {
+      "branches": ["codex/sandbox/cdx-sf-04"],
+      "note": "PW11 database race test only. No web workflow changes.",
+      "allow": ["packages/db/test/practice-worker-switch.integration.test.ts"]
+    }
+  }
+}
