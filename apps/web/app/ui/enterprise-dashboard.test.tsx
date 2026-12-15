@@ -42,7 +42,7 @@ it("displays the possible unmatched-variation advisory with fact/run citations a
   const report = projectEnterpriseDashboard(facts, query), billing = projectStoredDashboardBilling(facts, query, [row]);
   const before = JSON.stringify([report, billing]);
   const html = renderToStaticMarkup(<DashboardView activity={{ report, signals: advisory }} billing={billing}/>);
-  for (const text of ["Possible billed variation without a JobGuard extra", "Advisory only", id(30), id(31), "They do not prove a variation or fee entitlement."]) expect(html).toContain(text);
+  for (const text of ["Possible billed variation without a Complete Works extra", "Advisory only", id(30), id(31), "They do not prove a variation or fee entitlement."]) expect(html).toContain(text);
   expect(html).not.toMatch(/<button[^>]*>(Approve|Charge|Price)/u);
   expect(JSON.stringify([report, billing])).toBe(before);
 });

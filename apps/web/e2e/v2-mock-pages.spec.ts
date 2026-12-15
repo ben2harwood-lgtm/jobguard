@@ -11,7 +11,7 @@ const states = {
 } as const;
 const byLink = (screen: string, view: string) => screen === "Reply page" || screen === "My brief" || view === "Customer message";
 const slug = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-const ramsWording = "Prepared by JobGuard from your plan. You must check and complete it. It is not a certificate.";
+const ramsWording = "Prepared by Complete Works from your plan. You must check and complete it. It is not a certificate.";
 
 // Records any attempt to print or reach the camera; the mock must not open the camera, and Print
 // is stubbed so no browser dialog opens.
