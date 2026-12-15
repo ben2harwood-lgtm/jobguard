@@ -146,6 +146,10 @@ test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push 
   // The journey part exits early unless it is a v2/main push or a full-ci PR; it never runs the seed suite.
   assert.ok(script.includes('if [ "$SEED_PART" = "journey" ] && [ "$RUN_JOURNEY" != "true" ]; then'));
   assert.ok(script.includes("node --test tools/v2/quote-to-paid.browser.test.mjs"));
+  const customerLink = script.indexOf('"${journey[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/customer-link.browser.test.mjs || status=$?');
+  assert.ok(customerLink > script.indexOf("node --test tools/v2/quote-to-paid.browser.test.mjs")
+    && customerLink < script.indexOf("\n          else\n", script.indexOf("node --test tools/v2/quote-to-paid.browser.test.mjs")),
+    "Q99 must run on the journey stack after Q104B, separate from the seed suite");
   assert.ok(script.includes("clean=(env -i "));
   assert.ok(script.includes('"${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs'));
   assert.doesNotMatch(script, /\$\{\{|DATABASE_URL|JOBGUARD_V2_BACKEND=docker|continue-on-error/);

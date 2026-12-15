@@ -290,8 +290,14 @@ jobs:
             # Q104B: the quote-to-paid journey through the screens, at 360 and 1280 px (about 10 minutes per width),
             # on a fresh stack of its own (12 Dec: after the seed suite's long run, next dev stalled on the job page).
             # next dev compiles the sign-in page on first use; open it once so the journey's sign-in meets a built page.
-            curl -s -o /dev/null --max-time 600 http://127.0.0.1:3400/sign-in || true
-            "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/quote-to-paid.browser.test.mjs || status=$?
+            V2_TEST_ORIGIN=http://127.0.0.1:3400
+            curl -s -o /dev/null --max-time 600 "$V2_TEST_ORIGIN/sign-in" || true
+            journey=("${clean[@]}" "V2_TEST_ORIGIN=$V2_TEST_ORIGIN" V2_TEST_LOOPBACK=1)
+            "${journey[@]}" node --test tools/v2/quote-to-paid.browser.test.mjs || status=$?
+            # Q99 creates its own jobs. Keep it off the seed stack, which must start with exactly one job.
+            if [ "$status" -eq 0 ]; then
+              "${journey[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/customer-link.browser.test.mjs || status=$?
+            fi
           else
             "${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs || status=$?
             # Browser journeys on the same stack, over plain-HTTP loopback (a secure context for Chromium).

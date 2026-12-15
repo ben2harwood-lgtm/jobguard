@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-cl-07": {
+      "branches": ["codex/sandbox/cdx-cl-07"],
+      "note": "T2 CL-07: Q99 customer-link tests and V2 journey CI only.",
+      "allow": [
+        ".github/workflows/ci.yml",
+        "apps/web/app/api/jobs/[id]/shadow-demo/source-hold/route.test.ts",
+        "tools/ci-workflow.test.mjs",
+        "tools/v2/customer-link.browser.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ],
+      "test": "tools/v2/customer-link.browser.test.mjs"
+    }
+  }
+}
