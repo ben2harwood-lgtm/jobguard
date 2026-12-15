@@ -60,6 +60,19 @@ function render(lockGuard?: Parameters<typeof CustomerInvoices>[0]["lockGuard"],
  hooks.effects(); return tree;
 }
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+it.each([
+ ["FINAL_ACCOUNT_LOCK_REQUIRED", false, "In Work, review the final account and select “Complete final account”."],
+ ["FINAL_CHECK_NOT_COMPLETE", true, "The final account is locked. The Final Check must finish before you can issue the invoice."],
+ ["FINAL_CHECK_FAILED", true, "The final account is locked. The Final Check failed. Open Work to try again."],
+ [null, true, null],
+] as const)("V2 Money shows the next step for %s and clears the hold after the check", (code, locked, message) => {
+ vi.stubGlobal("React", React);
+ const lockGuard = { code, kind: "final" as const, ...(locked ? { lockedRevision: finalAccount } : {}) };
+ const html = renderToStaticMarkup(<CustomerInvoices jobId={jobId} finalAccount={finalAccount} lockGuard={lockGuard} designed issueElsewhere/>);
+ if (message) expect(html).toContain(message);
+ else expect(html).not.toContain('role="alert"');
+ if (!locked) expect(html).not.toContain("The final account is locked");
+});
 it.each(cases)("%s keeps both lock-bound issue buttons disabled and the code in data", (code, message) => {
  vi.stubGlobal("React", React);
  const fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
