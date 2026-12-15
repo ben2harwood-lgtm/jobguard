@@ -14,7 +14,7 @@ vi.mock("../lib/synthetic-server", async original => ({ ...await original<typeof
 
 import { GET as session } from "../api/session/route";
 import { GET as practiceSent } from "../api/practice-sent/route";
-import { readPracticeSent, sentVisibilityStep } from "./designed-ui";
+import { readPracticeSent } from "./designed-ui";
 import { PAGE_SESSION_HEADER } from "../lib/page-session";
 import { PAGE_SESSION_HEADER as CLIENT_HEADER } from "../lib/page-session-header";
 import { sessionResponseV1 } from "../lib/contracts";
@@ -95,11 +95,6 @@ it("a page asking for a workspace its session does not hold gets no rows", async
   const pageA = await loadPage(FIRM_A);
   expect(await readPracticeSent(pageA, TENANT_B)).toBe("failed");
   expect(stub.list).not.toHaveBeenCalled();
-});
-
-it("SE-01: a hidden page clears its Sent rows and a page shown again reads again", () => {
-  expect(sentVisibilityStep("hidden")).toBe("clear");
-  expect(sentVisibilityStep("visible")).toBe("reread");
 });
 
 it("SE-01: pages and routes share one page-session header name", () => {

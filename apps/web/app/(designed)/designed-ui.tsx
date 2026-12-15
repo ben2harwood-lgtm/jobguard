@@ -439,32 +439,30 @@ export function SearchEntry({ workspace, close }: { workspace: Workspace | null;
   return <SearchPanel tenantId={workspace.tenantId} pageSession={workspace.session.pageSession} close={close}/>;
 }
 
-/** SE-01: a hidden page clears its Sent rows (another tab may switch account meanwhile); a page shown again reads again. */
-export function sentVisibilityStep(visibility: DocumentVisibilityState): "clear" | "reread" {
-  return visibility === "hidden" ? "clear" : "reread";
-}
-
 /** V2-SQ-A: Messages gains a Sent view of what this practice firm has "sent". Read only; every row says it was practice. */
 function MessagesPanel({ pageSession, tenantId, focus, close }: { pageSession: string | undefined; tenantId: string | undefined; focus: string | null; close: () => void }) {
   const [view, setView] = useState<"sent" | "messages">("sent");
   const [items, setItems] = useState<SentRead | null>(null);
   // Choosing Sent again reads it again, so a page left open never keeps showing rows from before an account switch.
   const [reads, setReads] = useState(0);
-  // Coming back to this tab reads again, so rows from before a switch elsewhere never linger. SE-01: the rows are cleared
-  // as the page is hidden, not on return, so the previous account's rows never flash before the new read starts.
+  // Coming back to this tab reads again, so rows from before a switch elsewhere never linger. SE-01: while the page is
+  // hidden it shows no rows and reads nothing; hiding also cancels a read in flight (the effect below is cleaned up), so
+  // an answer that lands while hidden can't put the previous account's rows back to flash on return.
+  const [hidden, setHidden] = useState(false);
   useEffect(() => {
-    const visibility = () => { if (sentVisibilityStep(document.visibilityState) === "clear") setItems(null); else setReads(n => n + 1); };
+    const visibility = () => setHidden(document.visibilityState === "hidden");
     const focus = () => setReads(n => n + 1);
     window.addEventListener("focus", focus); document.addEventListener("visibilitychange", visibility);
     return () => { window.removeEventListener("focus", focus); document.removeEventListener("visibilitychange", visibility); };
   }, []);
   useEffect(() => {
+    setItems(null);
+    if (hidden) return;
     let live = true;
     const controller = new AbortController();
-    setItems(null);
     void readPracticeSent(pageSession, tenantId, controller.signal).then(read => { if (live) setItems(read); });
     return () => { live = false; controller.abort(); };
-  }, [pageSession, tenantId, reads]);
+  }, [pageSession, tenantId, reads, hidden]);
   useEffect(() => { if (focus && Array.isArray(items)) document.querySelector(`[data-sent-document="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: "nearest" }); }, [focus, items]);
   return <Panel title="Your messages" text="No real customer or supplier messages are connected to this practice workspace. Practice sends are listed under Sent." close={close}>
     <div className="rr-sent-tabs" role="tablist" aria-label="Messages views">{(["sent", "messages"] as const).map(id => <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => { if (id === "sent") setReads(n => n + 1); setView(id); }}>{id === "sent" ? "Sent" : "Messages"}</button>)}</div>
