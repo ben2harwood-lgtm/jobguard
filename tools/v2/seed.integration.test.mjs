@@ -8677,19 +8677,15 @@ async function orphanKeys(client, table, foreignKeys, jobBound, jobId) {
   return orphans;
 }
 
-seedPart(2); // K4 builds its own rehearsal.
 // Run last: these synthetic cases add jobs after the seed's exact-count and
 // isolation assertions. They use the two sessions already exercised over HTTP.
 test("V2-K4 real PostgreSQL rehearsal", { timeout: 480_000 }, async t => {
   Object.assign(process.env, settings, { JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "synthetic_demo", AUTH_CODE_SECRET: authSecret });
   if (embedded) process.env.JOBGUARD_V2_STORAGE_DIR = storageData;
   const { runChasingProof } = await import("./chasing.integration.test.mjs");
-  // Seed parts: K4 runs in part 2, where the sessions part 1 keeps in firstSession and secondSession are opened here.
-  await runChasingProof(t, { admin, runtime, firstSession: firstSession ?? await signIn("builder"),
-    secondSession: secondSession ?? await signIn("second-builder") });
+  await runChasingProof(t, { admin, runtime, firstSession, secondSession });
 });
 
-seedPart(1);
 // Desktop P2 on aee9200f: after the chasing rehearsal, so its chase rows are on the inventory too.
 test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its firm's only", async t => {
   const whole = await firmLockCatalog(admin);
