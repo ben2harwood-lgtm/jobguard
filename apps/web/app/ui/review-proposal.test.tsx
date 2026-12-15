@@ -740,3 +740,12 @@ it("SQ-29 narrowed: a bare-amount question has a confirm button, and only its an
   expect(answer.props.value).toBe("Yes, £600 is right");
   expect(p.button(p.render(), "Yes, £600 is right").props["aria-pressed"]).toBe(true);
 });
+it.each(["draft", "quoting"] as const)("HS-04: a %s quote saved as text (including hosted speech) is not labelled Typed notes", status => {
+  const base = { ...validFixture(), status };
+  const label = (result: ReviewCaptureResult) => { hooks.reset(); return text(all(panel(result).render(), n => n.props["data-testid"] === "capture-method")[0]); };
+  const notes = label({ ...base, source: { kind: "text", text: base.source.text, version: 1, acquisition: null, audioByteLength: 0 } });
+  expect(notes).toBe("Notes · checked by you");
+  expect(notes).not.toContain("Typed notes");
+  expect(label({ ...base, source: { kind: "browser_local_transcript", text: base.source.text, version: 1, acquisition: null, audioByteLength: 0 } })).toBe("On-device dictation · checked by you");
+  expect(label({ ...base, source: { ...base.source, kind: "deepgram_transcript" } as ReviewCaptureResult["source"] })).toBe("Deepgram fixture transcript · checked by you");
+});
