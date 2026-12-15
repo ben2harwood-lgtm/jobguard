@@ -5,8 +5,9 @@ import { fileURLToPath } from "node:url";
 
 export const AUDIT_ARGS = Object.freeze(["audit", "--json", "--audit-level=low", "--ignore-registry-errors=false", "--ignore-unfixable=false"]);
 const severities = ["info", "low", "moderate", "high", "critical"];
-// Every tar advisory below is fixed only by tar 8 (or 7.5.24 / 8.0.2), all published 26-30 Nov 2026 and so still inside the
-// 14-day minimumReleaseAge. They all come from the one tar copy under Expo's @expo/cli (mobile dev tooling).
+// Every tar advisory below is fixed only by tar 8 (or 7.5.24 / 8.0.2). tar 8 is now past the 14-day minimumReleaseAge, but it
+// breaks Expo CLI 54's prebuild (its extract needs input or file), so the one tar copy under Expo's @expo/cli (mobile dev
+// tooling) stays on 7.5.22 under a renewed, time-boxed exception.
 const TAR_ADVISORIES = [
   ["GHSA-25mm-r35j-6hgm", "high", ">=8.0.0"],
   ["GHSA-mhqm-9wj8-w7r4", "high", ">=8.0.0"],
@@ -38,8 +39,8 @@ const tarException = ([advisory, severity, patched]) => Object.freeze({
   severity,
   patched,
   pathPrefix: "apps__mobile>expo>@expo/cli>",
-  reason: "fix is inside the 14-day release-age rule until 14 Dec; Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli); bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
-  expires: "2026-12-14",
+  reason: "the only fix, tar 8, breaks Expo CLI 54 prebuild (tar 8 extract needs input or file; mobile build failed on #1447, 15 Dec); Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli); re-check when Expo ships a CLI on tar 8; Ben full-autonomy 30 Nov 2026",
+  expires: "2026-12-31",
 });
 
 export const AUDIT_EXCEPTIONS = Object.freeze([Object.freeze({

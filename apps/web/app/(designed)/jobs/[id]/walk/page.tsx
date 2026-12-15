@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { DesignedJob } from "../../../jobs-screens";
 import { Walk } from "./walk";
 
-export const metadata = { title: "JobGuard · Walk the job" };
+export const metadata = { title: "Walk the job" };
 export default async function WalkPage({ params }: { params: Promise<{ id: string }> }) {
   if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") notFound();
   const { id } = await params;

@@ -66,7 +66,7 @@ export function V2CalendarFeed({ jobId }: { jobId: string }) {
     {status && <p role="status">{status}</p>}
     {view && !live && <button style={control} disabled={busy} onClick={() => void run(() => change("create"))}>Make calendar link</button>}
     {link && <div>
-      <p><strong>Copy this link now.</strong> JobGuard keeps only a fingerprint of it, so it can't show it again. Anyone with the link can see these tasks.</p>
+      <p><strong>Copy this link now.</strong> Complete Works keeps only a fingerprint of it, so it can't show it again. Anyone with the link can see these tasks.</p>
       <input style={{ ...control, width: "100%" }} readOnly aria-label="Calendar link address" value={link} onFocus={event => event.target.select()}/>
       <button style={control} disabled={busy} onClick={() => void navigator.clipboard?.writeText(link).then(
         () => setStatus("Calendar link copied."), () => setStatus("Copy didn't work. Select the link and copy it."))}>Copy calendar link</button>

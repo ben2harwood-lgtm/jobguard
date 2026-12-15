@@ -31,7 +31,7 @@ function CertificatesDraft({ jobId }: { jobId: string }) {
   return <section className={styles.panel} aria-labelledby="v2-certificates-title" aria-busy={!loaded}>
     <h2 id="v2-certificates-title">Certificates and product records</h2>
     <p className={styles.warning}>Saved on this device only. The handover pack (coming later) keeps the final list</p>
-    <p>You record what you have. JobGuard does not issue or verify certificates.</p>
+    <p>You record what you have. Complete Works does not issue or verify certificates.</p>
     {storageError && <p role="alert">{storageError}</p>}
     {!loaded && <p>Loading this device's list…</p>}
     {(v2Certificates[V2_CERTIFICATES_TEMPLATE_KEY] ?? []).map(certificate => {

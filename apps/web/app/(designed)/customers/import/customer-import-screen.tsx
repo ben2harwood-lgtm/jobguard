@@ -13,17 +13,17 @@ const listProblems: Record<CustomerListProblem, string> = {
   empty: "Paste your customer list first, with its headings on the first line.",
   too_long: "That list is too long to read in one go. Paste up to 500 rows at a time.",
   too_many_rows: "That list has more than 500 rows. Paste up to 500 rows at a time.",
-  no_name_column: "JobGuard could not find a name column. Give the first line headings, such as Name, Phone, Email, Address, Town, Postcode.",
+  no_name_column: "Complete Works could not find a name column. Give the first line headings, such as Name, Phone, Email, Address, Town, Postcode.",
   two_columns_for_one_field: "Two columns look like the same thing (such as Address and Site address). Keep one, so nothing is guessed.",
   unclosed_quote: "A quote mark (\") is never closed, so the list could not be read safely. Check the list and paste it again.",
 };
 const refusals: Record<string, string> = {
-  CUSTOMER_IMPORT_SAME_CUSTOMER: "One of these may be a customer you already have. Nothing was added. Press Show what JobGuard reads again, then say which are new customers.",
+  CUSTOMER_IMPORT_SAME_CUSTOMER: "One of these may be a customer you already have. Nothing was added. Press Show what Complete Works reads again, then say which are new customers.",
   UNAUTHENTICATED: "You are signed out, so nothing was added. Reload this page to sign in again, then paste the list again.",
   CUSTOMER_IMPORT_SESSION_CHANGED: "You signed in as someone else in another tab. Nothing was added. Reload this page to bring customers into the account you are signed in as now, and paste the list again.",
-  CUSTOMER_IMPORT_INVALID: "JobGuard could not accept these customers. Nothing was added. Check the list and try again.",
+  CUSTOMER_IMPORT_INVALID: "Complete Works could not accept these customers. Nothing was added. Check the list and try again.",
   FORBIDDEN: "Only the firm’s builder can bring customers in.",
-  ORIGIN_FORBIDDEN: "Open JobGuard from its own address to add customers.",
+  ORIGIN_FORBIDDEN: "Open Complete Works from its own address to add customers.",
 };
 /**
  * A refusal that ends this page: the page is bound to the session it was loaded under, so after a sign-in as someone
@@ -45,7 +45,7 @@ export function readPreviewBody(body: unknown): CustomerListPreview | null {
 }
 /** A failed add: a named refusal added nothing; any other answer may have been kept, so it never says so. */
 export function addProblemText(code: string | undefined): string {
-  return refusals[code ?? ""] ?? "JobGuard could not confirm the add. Read the list again: customers already added show as already in your customers, and are never added twice.";
+  return refusals[code ?? ""] ?? "Complete Works could not confirm the add. Read the list again: customers already added show as already in your customers, and are never added twice.";
 }
 type ReadList = Extract<CustomerListPreview, { ok: true }>;
 type Ready = Extract<ReadList["rows"][number], { status: "ready" }>;
@@ -90,9 +90,9 @@ export function CustomerImport({ pageSession }: { pageSession: string | undefine
       const body = await response.json().catch(() => ({}));
       if (!response.ok) { refused(refusalCode(response.status, body)); setRead(null); return; }
       const listRead = readPreviewBody(body);
-      if (!listRead) { setFailed("JobGuard could not read the list just now. Your list is still here: try again."); setRead(null); return; }
+      if (!listRead) { setFailed("Complete Works could not read the list just now. Your list is still here: try again."); setRead(null); return; }
       setRead({ preview: listRead }); setFresh(new Set());
-    } catch { setFailed("JobGuard could not read the list just now. Try again."); } finally { setBusy(false); }
+    } catch { setFailed("Complete Works could not read the list just now. Try again."); } finally { setBusy(false); }
   }
   const rows = read?.preview.ok ? read.preview.rows : [];
   const ready = rows.flatMap(row => row.status === "ready" ? [row] : []);
@@ -119,12 +119,12 @@ export function CustomerImport({ pageSession }: { pageSession: string | undefine
   }
   return <Card title="Bring your customers in" sub="Paste from a spreadsheet or a CSV file. Nothing is saved until you press Add.">
     <div className="card-body form" data-testid="customer-import">
-      <p className="helper">Put headings on the first line, such as <strong>Name, Phone, Email, Address, Town, Postcode</strong>. Only Name is needed. A row JobGuard cannot read plainly is left for you to add by hand: nothing is guessed.</p>
+      <p className="helper">Put headings on the first line, such as <strong>Name, Phone, Email, Address, Town, Postcode</strong>. Only Name is needed. A row Complete Works cannot read plainly is left for you to add by hand: nothing is guessed.</p>
       <label>Your customer list<textarea style={{ minHeight: 160 }} value={text} disabled={busy || ended} onChange={e => edit(setText)(e.target.value)}
         placeholder={"Name,Phone,Email,Address,Town,Postcode\nJane Example,07700 900123,jane@example.invalid,12 High Street,Sampleford,ZY3 0QA"}/></label>
       <label>Kind of customer, for rows that don’t say<select style={tap} value={type} disabled={busy} onChange={e => edit(setType)(e.target.value as CustomerType | "")}>
         <option value="">Don’t choose: leave those rows for me</option>{customerTypes.map(t => <option key={t} value={t}>{typeLabel[t]}</option>)}</select></label>
-      <div className="form-actions"><button type="button" className="btn" style={tap} disabled={busy || ended || !text.trim() || !pageSession} onClick={preview}>Show what JobGuard reads</button></div>
+      <div className="form-actions"><button type="button" className="btn" style={tap} disabled={busy || ended || !text.trim() || !pageSession} onClick={preview}>Show what Complete Works reads</button></div>
       {message && <p role="status">{message}</p>}
       {failed && <div role="alert"><Note tone="warning">{failed}</Note></div>}
       {ended && <div className="form-actions"><button type="button" className="btn primary" style={tap} onClick={() => window.location.reload()}>Reload this page</button></div>}
