@@ -1281,6 +1281,51 @@ test("DV1 a marked diary note reaches the Friday draft; an amount is refused; an
   assert.doesNotMatch(inbox[0].catcher_message, /socket|85\.00|Private note|£/u);
 });
 
+test("H1 DV-01: an untick committed while Prepare is reading the marks (a second tab) never reaches the customer", async () => {
+  const { cookies, sessionId, csrfToken } = await signIn("builder");
+  const { FridayUpdateRepository } = await import("../../packages/db/dist/index.js");
+  const { FridayUpdateApplication } = await import("../../apps/api/dist/workspace/index.js");
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const note = await diaryNote(sessionId, "Second tab note unticked during prepare");
+  const week = diaryWeekOf(note.evidence.serverReceivedAt);
+  const diaryPath = `/api/jobs/${jobId}/friday-update/diary`;
+  const path = `/api/jobs/${jobId}/friday-update`;
+  const share = body => request(diaryPath, { cookies, csrf: csrfToken, body }).then(response => json(response));
+  assert.equal((await share(shareBody(note.id, true))).share.shared, true);
+  // Tab A's Prepare has read the marks (the note is ticked) and pauses before it takes the Friday lock.
+  let paused, resume;
+  const reached = new Promise(resolve => { paused = resolve; });
+  const gate = new Promise(resolve => { resume = resolve; });
+  const pausing = {
+    query: (...args) => runtime.query(...args),
+    async connect() {
+      const client = await runtime.connect();
+      const query = client.query.bind(client);
+      client.query = async (sql, ...rest) => {
+        if (typeof sql === "string" && sql.includes("pg_advisory_xact_lock") && String(rest[0]?.[0]).startsWith("friday:")) { paused(); await gate; }
+        return query(sql, ...rest);
+      };
+      const release = client.release.bind(client);
+      client.release = (...args) => { client.query = query; return release(...args); };
+      return client;
+    },
+  };
+  const prior = await new FridayUpdateRepository(runtime).read(context, jobId, week);
+  const preparing = new FridayUpdateApplication(pausing, sessionId).command(jobId, fridayCommand("prepare", prior?.sequence ?? 0, { week }));
+  await reached;
+  // Tab B unticks the note and commits, milliseconds later.
+  assert.equal((await share(shareBody(note.id, false))).share.shared, false);
+  resume();
+  const prepared = await preparing;
+  assert.equal(prepared.content.thisWeek.includes("Second tab note unticked during prepare"), false,
+    "the draft is built from the marks as they stand under the lock");
+  const sent = (await json(await request(path, { cookies, csrf: csrfToken,
+    body: fridayCommand("send", prepared.sequence, { week, contentHash: prepared.contentHash }) }))).snapshot;
+  const { rows: [inbox] } = await admin.query(`SELECT catcher_message FROM app.v2_friday_update
+    WHERE job_id=$1 AND week=$2 AND command_id=$3 AND action='send'`, [jobId, week, sent.commandId]);
+  assert.doesNotMatch(inbox.catcher_message, /Second tab note/u, "the unticked note never reaches the catcher");
+});
+
 test("DV1 share replay, conflict, foreign entry, second firm and append-only; the audit holds no diary text", async () => {
   const { cookies, sessionId, csrfToken } = await signIn("builder");
   const { DiaryShareRepository } = await import("../../packages/db/dist/index.js");
