@@ -222,19 +222,19 @@ jobs:
     # Keep the scope part identical to V2_SEED_REQUIRED in the checks gate.
     needs: [plan]
     if: ${{ needs.plan.outputs.run_seed == 'true' && (github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/v2/main') }}
-    # Merge-speed fix 2 (13 Dec 2026): the Q104B journey runs beside the seed suite, on its own runner and fresh stack,
-    # instead of after it. The seed suite stays one run: its tests share one scenario (later tests and the end-of-run
-    # FL/Q98 checks need earlier tests' rows), so it can't be split. Either part failing fails v2-seed.
+    # Merge-speed fix 2 (13 Dec 2026): the Q104B journey runs beside the seed suite, on its own runner and fresh stack.
+    # Seed parts (15 Dec 2026): the seed suite runs as six parts, each on its own runner and fresh stack, with
+    # V2_SEED_PART set; tools/v2/test/seed-parts.mjs says which tests each part keeps (part 1 is the shared scenario on the
+    # seeded job; the others are blocks that build their own jobs; catalog and firm-lock checks run in every part).
+    # Any part failing fails v2-seed.
     strategy:
       fail-fast: false
       matrix:
-        part: ["seed", "journey"]
+        part: ["1", "2", "3", "4", "5", "6", "journey"]
     # ubuntu-24.04, like web: Playwright has no Chromium build for newer hosted images yet.
     runs-on: ubuntu-24.04
-    # The suite is now ~464 tests. At 120 it was cut off at 309/464 with 0 failures (#1362, 13 Dec). 180 is no longer
-    # enough on a slow hosted runner: on 13-14 Dec the same suite took 110 minutes on one runner and was cut off at
-    # 352/440 after 180 on others (#1431, #1441; the same test ran 68 s vs 110 s). 300 stays under the 360-minute cap.
-    timeout-minutes: 300
+    # Seed parts (15 Dec 2026): one part is about a sixth of the ~110-160 minute suite. 120 leaves room for a slow runner.
+    timeout-minutes: 120
     # The Q104B journey (push to v2/main or a full-ci PR) runs in its own part, on its own fresh stack.
     # Job-level, so the seed step's script stays free of expressions (tools/ci-workflow.test.mjs).
     env:
@@ -258,6 +258,8 @@ jobs:
       - name: Drop the hosted runner's Microsoft apt source (it returns 403 and fails apt update)
         run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
       - name: Install the browser used by the V2 browser journeys
+        # Only the journey and part 1 (which runs the prices browser test after its seed tests) open a browser.
+        if: ${{ matrix.part == 'journey' || matrix.part == '1' }}
         run: pnpm --filter @jobguard/web exec playwright install --with-deps chromium
       - name: Run the V2 seed suite and browser journeys against the embedded local stack
         # The launcher refuses inherited endpoints and proxies, so it and the suite get a
@@ -293,9 +295,9 @@ jobs:
             curl -s -o /dev/null --max-time 600 http://127.0.0.1:3400/sign-in || true
             "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/quote-to-paid.browser.test.mjs || status=$?
           else
-            "${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs || status=$?
-            # Browser journeys on the same stack, over plain-HTTP loopback (a secure context for Chromium).
-            if [ "$status" -eq 0 ]; then
+            "${clean[@]}" JOBGUARD_ENV=synthetic_demo "V2_SEED_PART=$SEED_PART" node --test tools/v2/seed.integration.test.mjs || status=$?
+            # Browser journeys on the same stack, over plain-HTTP loopback (a secure context for Chromium); part 1 only.
+            if [ "$status" -eq 0 ] && [ "$SEED_PART" = "1" ]; then
               "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs || status=$?
             fi
           fi
