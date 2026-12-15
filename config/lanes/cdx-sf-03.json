@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-sf-03": {
+      "branches": ["codex/sandbox/cdx-sf-03"],
+      "note": "SF-03 (CX-4) measures spoken-reader test budgets with thread CPU time. No web workflow changes.",
+      "allow": [
+        "packages/ai/src/redteam/reader-cpu.ts",
+        "packages/ai/src/redteam/q132-linear.test.ts",
+        "packages/ai/src/redteam/q137-bare-amounts.test.ts",
+        "packages/ai/src/redteam/rt-fix-21-speed.test.ts"
+      ]
+    }
+  }
+}
