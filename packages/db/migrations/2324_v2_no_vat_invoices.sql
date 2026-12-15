@@ -6,7 +6,7 @@
 -- (JOB_VAT_MODE_CHANGED), under the job's issue lock (130), so a builder who registers part-way through a job gets a
 -- plain reason. Main's VAT rounding is unchanged everywhere: a registered builder's invoices are exactly as before.
 -- On main's databases nothing happens.
--- v2-after: 2323_v2_final_invoice_deductions_pdf
+-- v2-after: 2322_v2_stage_invoice, 2323_v2_final_invoice_deductions_pdf
 BEGIN;
 
 DO $v2$
@@ -83,6 +83,54 @@ BEGIN
   $fn$;
   ALTER FUNCTION app.v2_invoice_no_vat(uuid, uuid, uuid) OWNER TO jobguard_migration;
   REVOKE ALL ON FUNCTION app.v2_invoice_no_vat(uuid, uuid, uuid) FROM PUBLIC;
+
+  -- 2322's issue guard, now for both modes: a not-registered builder's row has no VAT number and no VAT, and its
+  -- checklist and registration revision say so. Everything else is 2322's guard unchanged.
+  CREATE OR REPLACE FUNCTION app.v2_stage_invoice_issue_guard() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+  BEGIN
+    PERFORM pg_advisory_xact_lock(hashtextextended(NEW.tenant_id::text || ':' || NEW.job_id::text, 130));
+    IF EXISTS (SELECT FROM app.customer_invoice i WHERE (i.tenant_id, i.job_id) = (NEW.tenant_id, NEW.job_id)) THEN
+      RAISE EXCEPTION 'STAGE_INVOICE_AFTER_FINAL' USING ERRCODE = '23514';
+    END IF;
+    PERFORM app.v2_stage_draft_lock(NEW.tenant_id, NEW.job_id, NEW.quote_revision_id, NEW.stage_index, NEW.draft_no);
+    IF NOT EXISTS (SELECT FROM app.v2_stage_invoice_draft d
+        WHERE (d.tenant_id, d.job_id, d.quote_revision_id, d.stage_index, d.draft_no, d.amount_pence)
+          = (NEW.tenant_id, NEW.job_id, NEW.quote_revision_id, NEW.stage_index, NEW.draft_no, NEW.net_pence))
+      OR EXISTS (SELECT FROM app.v2_stage_invoice_draft_withdrawal w
+        WHERE (w.tenant_id, w.job_id, w.quote_revision_id, w.stage_index, w.draft_no)
+          = (NEW.tenant_id, NEW.job_id, NEW.quote_revision_id, NEW.stage_index, NEW.draft_no)) THEN
+      RAISE EXCEPTION 'STAGE_DRAFT_NOT_LIVE' USING ERRCODE = '23514';
+    END IF;
+    -- Codex P1: a direct insert can't skip the controls. The row needs this command's VAT checklist (same number,
+    -- registration, request digest and builder) against a registered revision with that number (or, Q152, a
+    -- not-registered revision with no number and no VAT), and an approved,
+    -- unrevoked, unexpired authorization of this exact issue (its digest, draft and total).
+    IF NOT EXISTS (SELECT FROM app.v2_invoice_vat_checklist c JOIN app.v2_firm_vat_registration g
+          ON (g.tenant_id, g.firm_key, g.revision) = (c.tenant_id, c.firm_key, c.registration_revision)
+        WHERE (c.tenant_id, c.job_id, c.issue_command_id) = (NEW.tenant_id, NEW.job_id, NEW.command_id)
+          AND c.firm_key = NEW.firm_key AND c.vat_number IS NOT DISTINCT FROM NEW.vat_number
+          AND c.registration_revision = NEW.registration_revision
+          AND c.issue_digest = NEW.request_digest::text AND c.actor_membership_id = NEW.actor_membership_id
+          AND ((g.registered AND g.vat_number = NEW.vat_number)
+            OR (NOT g.registered AND NEW.vat_number IS NULL AND NEW.tax_pence = 0))) THEN
+      RAISE EXCEPTION 'STAGE_INVOICE_UNAUTHORIZED' USING ERRCODE = '42501';
+    END IF;
+    IF NOT EXISTS (SELECT FROM app.action_authorization a
+        JOIN app.decision x ON (x.tenant_id, x.id) = (a.tenant_id, a.decision_id)
+        JOIN app.decision_resolution r ON (r.tenant_id, r.id) = (a.tenant_id, a.resolution_id)
+        WHERE (a.tenant_id, a.id) = (NEW.tenant_id, NEW.authorization_id) AND a.action_type = 'v2_stage_invoice.issue'
+          AND x.subject_type = 'job' AND x.subject_ref = NEW.job_id::text AND r.resolution = 'approved'
+          AND r.actor_membership_id = a.actor_membership_id
+          AND a.content_hash = NEW.request_digest AND a.aggregate_revision = NEW.draft_no
+          AND a.amount_pence = NEW.total_pence AND a.currency = 'GBP' AND a.policy_version = 'candidate_m1_standard_v1'
+          AND a.revoked_at IS NULL AND a.expires_at > clock_timestamp()) THEN
+      RAISE EXCEPTION 'STAGE_INVOICE_UNAUTHORIZED' USING ERRCODE = '42501';
+    END IF;
+    NEW.invoice_number := app.v2_stage_invoice_number(NEW.id);
+    RETURN NEW;
+  END
+  $fn$;
 
   -- A stage or deposit invoice: after 2322's issue guard (same table, earlier trigger name, takes lock 130).
   CREATE OR REPLACE FUNCTION app.v2_stage_invoice_vat_mode() RETURNS trigger
