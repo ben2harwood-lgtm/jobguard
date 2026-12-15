@@ -122,11 +122,11 @@ const v2Scope = "github.event_name == 'pull_request' || github.event_name == 'pu
 
 test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push the plan allows", () => {
   const body = jobs["v2-seed"];
-  // Seed parts (15 Dec 2026): each part is about a sixth of the suite; 120 minutes leaves room for a slow runner.
+  // Seed parts (15 Dec 2026): the longest part takes about 25 minutes; 120 minutes leaves room for a slow runner.
   assert.match(body, /^    timeout-minutes: 120$/m);
-  // The six seed parts and the Q104B journey run side by side, each on its own fresh stack.
+  // The four seed parts and the Q104B journey run side by side, each on its own fresh stack.
   assert.match(body, /^      fail-fast: false$/m);
-  assert.ok(body.includes('        part: ["1", "2", "3", "4", "5", "6", "journey"]\n'));
+  assert.ok(body.includes('        part: ["1", "2", "3", "4", "journey"]\n'));
   assert.ok(body.includes("        if: ${{ matrix.part == 'journey' || matrix.part == '1' }}\n"), "only browser parts install Chromium");
   assert.ok(body.includes("      SEED_PART: ${{ matrix.part }}\n"));
   assert.ok(body.includes(`    if: \${{ needs.plan.outputs.run_seed == 'true' && (${v2Scope}) }}\n`));

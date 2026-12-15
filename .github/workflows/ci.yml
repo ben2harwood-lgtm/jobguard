@@ -223,17 +223,17 @@ jobs:
     needs: [plan]
     if: ${{ needs.plan.outputs.run_seed == 'true' && (github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/v2/main') }}
     # Merge-speed fix 2 (13 Dec 2026): the Q104B journey runs beside the seed suite, on its own runner and fresh stack.
-    # Seed parts (15 Dec 2026): the seed suite runs as six parts, each on its own runner and fresh stack, with
+    # Seed parts (15 Dec 2026): the seed suite runs as four parts, each on its own runner and fresh stack, with
     # V2_SEED_PART set; tools/v2/test/seed-parts.mjs says which tests each part keeps (part 1 is the shared scenario on the
     # seeded job; the others are blocks that build their own jobs; catalog and firm-lock checks run in every part).
     # Any part failing fails v2-seed.
     strategy:
       fail-fast: false
       matrix:
-        part: ["1", "2", "3", "4", "5", "6", "journey"]
+        part: ["1", "2", "3", "4", "journey"]
     # ubuntu-24.04, like web: Playwright has no Chromium build for newer hosted images yet.
     runs-on: ubuntu-24.04
-    # Seed parts (15 Dec 2026): one part is about a sixth of the ~110-160 minute suite. 120 leaves room for a slow runner.
+    # Seed parts (15 Dec 2026): on its own fresh stack the longest part (part 1) takes about 25 minutes. 120 leaves room for a slow runner.
     timeout-minutes: 120
     # The Q104B journey (push to v2/main or a full-ci PR) runs in its own part, on its own fresh stack.
     # Job-level, so the seed step's script stays free of expressions (tools/ci-workflow.test.mjs).

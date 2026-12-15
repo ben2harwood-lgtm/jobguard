@@ -8677,15 +8677,19 @@ async function orphanKeys(client, table, foreignKeys, jobBound, jobId) {
   return orphans;
 }
 
+seedPart(2); // K4 builds its own rehearsal.
 // Run last: these synthetic cases add jobs after the seed's exact-count and
 // isolation assertions. They use the two sessions already exercised over HTTP.
 test("V2-K4 real PostgreSQL rehearsal", { timeout: 480_000 }, async t => {
   Object.assign(process.env, settings, { JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "synthetic_demo", AUTH_CODE_SECRET: authSecret });
   if (embedded) process.env.JOBGUARD_V2_STORAGE_DIR = storageData;
   const { runChasingProof } = await import("./chasing.integration.test.mjs");
-  await runChasingProof(t, { admin, runtime, firstSession, secondSession });
+  // Seed parts: K4 runs in part 2, where the sessions part 1 keeps in firstSession and secondSession are opened here.
+  await runChasingProof(t, { admin, runtime, firstSession: firstSession ?? await signIn("builder"),
+    secondSession: secondSession ?? await signIn("second-builder") });
 });
 
+seedPart(1);
 // Desktop P2 on aee9200f: after the chasing rehearsal, so its chase rows are on the inventory too.
 test("Q96 V2-FL-ROOT: every job-locked table's rows on an imported job are its firm's only", async t => {
   const whole = await firmLockCatalog(admin);
@@ -11068,6 +11072,7 @@ test("Q98 V2-FL-CATALOG: no practice firm reads another firm's firm-owned audit 
   assert.ok(firms.some(firm => firm.seen.length > 0), "a firm still reads its own firm-owned events");
 });
 
+seedPart(1); // reads the crew briefs part 1's D4 tests generate.
 // #1139 desktop review at 3d7ed6e2 (held for 2106): a crew brief's audit event is its firm's only. Firm A's bound
 // practice session reads every brief event on its own jobs; firm B's reads none of them.
 test("D4: a crew brief's audit event is read by its own firm and by no other", async () => {
@@ -11122,6 +11127,7 @@ const k5Command = (view, triggers) => ({ version: "payment-schedule-set.v1", com
 const k5Events = async commandId => (await admin.query(`SELECT actor_ref,payload FROM app.audit_event
   WHERE event_type='v2.billing_schedule.set' AND payload->'references'->>'commandId'=$1`, [commandId])).rows;
 
+seedPart(2);
 test("K5A saves 30/40/30, persists across reads, audits once, rejects replay changes and stale commands, sends nothing", async () => {
   const { app, draftJob, cookies, csrfToken } = await k5AcceptedJob();
   const view = await app.paymentSchedule.read(draftJob);
@@ -12356,7 +12362,7 @@ async function egExtras() {
   };
 }
 
-seedPart(3); // EXTRAS-GUARD.
+seedPart(2); // EXTRAS-GUARD.
 test("EXTRAS-GUARD: once site work is closed, Extras can't price, approve or withdraw, though the job is still live; final review still can", async () => {
   const x = await egExtras();
   const repriced = await x.propose("fictional skirting", 12500), approved = await x.propose("fictional trim", 4000);
@@ -13057,7 +13063,7 @@ const g1 = {
   mainEvents: async snagId => (await admin.query("SELECT sequence, kind FROM app.snag_event WHERE snag_id=$1 ORDER BY sequence", [snagId])).rows,
 };
 
-seedPart(3); // G1-G3 and K10.
+seedPart(2); // G1-G3 and K10.
 test("G1 snag list on a live Ultimate job: add, revise, fixed, checked and a photo; the second firm reads and writes none of it", async () => {
   const job = await g1Job(), owner = await signIn("builder"), second = await signIn("second-builder");
   const path = `/api/jobs/${job}/snags`, snagId = await g1.add(owner, job, "Fictional loose hall skirting", { dueOn: "2026-12-04" });
@@ -14014,7 +14020,7 @@ async function q74ReadyToLock({ electrical = false } = {}) {
   return { ...fixture, account };
 }
 
-seedPart(4); // Q74 B1-B3 and Q74-D close-out.
+seedPart(3); // Q74 B1-B3 and Q74-D close-out.
 test("Q74 parity: the live V2 catalog holds main's bodies with only the predicate or the proof resolver changed, and main's owners and grants", async () => {
   for (const [name, pair] of Object.entries(q74Routines)) {
     const live = await q74Catalog(name);
@@ -14632,7 +14638,7 @@ const q133Bare = account => ({ version: "lock-bound-invoice.issue.v1", commandId
   issuedOn: new Date().toISOString().slice(0, 10) });
 const q133Closeout = job => `/api/jobs/${job}/close-out/account`;
 
-seedPart(5); // Q133 VAT and Q150 invoice numbers.
+seedPart(4); // Q133 VAT and Q150 invoice numbers.
 test("Q133 done when: a registered builder's standard-rated answers issue the final invoice, penny-exact, and are kept with it", async () => {
   const { app, draftJob, account, cookies, csrfToken } = await q74bChecked();
   await q133Register(app);
@@ -15101,7 +15107,7 @@ test("Q150: 2308 is safe to run twice, does nothing outside the V2 database, and
   } finally { await admin.query(`DROP DATABASE ${probe}`); }
 });
 
-seedPart(6); // Q74 links and terms, Q154, DF-11, Q104A, DF-3 and Q144.
+seedPart(3); // Q74 links and terms, Q154, DF-11, Q104A, DF-3 and Q144.
 // Ported from #1111 (AUTH-2): a revoked or expired builder link refuses close-out on read, route and command, and
 // nothing is written; restored, the same lock goes through.
 test("Q74 a revoked or expired builder link is refused on the close-out route and command, with nothing written", async () => {
@@ -15898,6 +15904,11 @@ test("DF-3: the plan's check says when the assigned crew member is off, and neve
 seedPart(EVERY_PART); // each part checks the catalog against the rows its own flows left.
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
 test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-ruled, or holds no practice job data", async () => {
+  // Seed parts: each part runs this on its own rows. The rate-event probe below needs one of firm A's price book rates,
+  // which part 2's Q92 writes; a part without one records one first, through the same command Q92 uses.
+  if ((await admin.query("SELECT 1 FROM app.v2_price_book_rate WHERE tenant_id = $1 LIMIT 1", [DEMO_TENANT_ID])).rowCount === 0) {
+    await bookApp((await signIn("builder")).sessionId).record(rateCommand());
+  }
   const jobBound = new Set((await firmLockCatalog(admin)).map(row => row.relation));
   const readable = await runtimeReadable(admin);
   const classes = practiceCatalogClasses();
@@ -15990,7 +16001,7 @@ async function q144Extra() {
   return { jobId, sessionId, context, variation, propose };
 }
 
-seedPart(6);
+seedPart(3);
 test("Q144 a spoken extra keeps its words as an on-device source, shows them back, and leaves the extra typed and unpriced", async () => {
   const x = await q144Extra();
   const { view, id } = await x.propose({ spoken: { text: q144Words, acquisition: q144Acquisition(true) } });
