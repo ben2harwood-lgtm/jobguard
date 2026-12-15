@@ -69,7 +69,7 @@ export type JobDataExport = {
 const ROWS_PER_TABLE = 5000;
 // Column names never exported: sign-in material and link tokens, even hashed.
 const SECRET_KEY = /token|secret|credential|session|password|cookie/iu;
-const lockKey = (tenantId: string, jobId: string) => `${tenantId}:keeping:${jobId}`;
+const lockKey = (tenantId: string, jobId: string) => `${tenantId}:keeping:${jobId.toLowerCase()}`;
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -128,6 +128,8 @@ export class DataKeepingRepository {
           { commandId: command.commandId, contractForm: command.contractForm });
         return { action: command.action, commandId: command.commandId, contractForm: command.contractForm, recordedAt: saved!.recordedAt };
       }
+      // Serialize with a reopen or a cancelled finish (0201) before checking expiry.
+      await $client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 144))", [context.tenantId + ":" + jobId.toLowerCase()]);
       const { rows: sources } = await $client.query<{ sourceId: string }>(`
         SELECT DISTINCT p.source_id AS "sourceId" FROM (${JOB_SOURCES}) p
         WHERE NOT EXISTS (SELECT FROM app.v2_saved_words_erasure e
@@ -138,6 +140,9 @@ export class DataKeepingRepository {
       let erasedAt: Date | undefined;
       try {
         for (const { sourceId } of sources) {
+          // The same source claim lock as proposals and spoken extras (2247).
+          await $client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            [`v2-capture-source:${context.tenantId}:${sourceId}`]);
           const { rows: [row] } = await $client.query<{ erasedAt: Date }>(`
             INSERT INTO app.v2_saved_words_erasure (tenant_id, job_id, source_id, command_id, request_digest, actor_membership_id,
               job_ended_at, contract_form, keep_until)

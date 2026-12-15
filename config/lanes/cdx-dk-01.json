@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-dk-01": {
+      "branches": ["codex/sandbox/cdx-dk-01"],
+      "note": "RED personal data. DK-01 V2 proposal expiry and scheduled sweep, migration 2331. Existing erase command, no new web workflow.",
+      "test": "tools/v2/seed.integration.test.mjs",
+      "allow": [
+        "apps/api/src/worker.ts",
+        "apps/api/src/v2-data-keeping-task.ts",
+        "apps/api/src/v2-data-keeping-task.test.ts",
+        "docs/operations/v2-data-keeping.md",
+        "packages/db/migration-notes/2331_v2_proposal_expiry.md",
+        "packages/db/migrations/2331_v2_proposal_expiry.sql",
+        "packages/db/src/capture-repository.ts",
+        "packages/db/src/review-repository.ts",
+        "packages/db/src/v2-data-keeping-repository.ts",
+        "packages/db/test/migration-proofs/2331_v2_proposal_expiry.proof.json",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
