@@ -327,7 +327,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       if (label !== "Save review" && label !== "Confirm scope") return;
       if ([...root.querySelectorAll('[role="alert"]')].some(node => node.textContent?.startsWith("Check the price for"))) {
         event.preventDefault(); event.stopPropagation();
-        stay("A price above is not a number JobGuard can read. Fix it, or clear it to leave that row without a price, then save.");
+        stay("A price above is not a number Complete Works can read. Fix it, or clear it to leave that row without a price, then save.");
         return;
       }
       const room = pendingRoomChange(root, nav.applied);

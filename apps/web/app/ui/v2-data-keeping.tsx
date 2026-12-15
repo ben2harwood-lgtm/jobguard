@@ -80,7 +80,7 @@ export function V2DataKeeping({ jobId }: { jobId: string }) {
             : <p>The keep period is over. <button type="button" disabled={busy} onClick={() => setConfirming(true)}>Erase the notes the quote was made from</button></p>)
           : <p>The notes the quote was made from can be erased once the keep period is over.</p>)}
       <details>
-        <summary>What JobGuard keeps, and who else handles it</summary>
+        <summary>What Complete Works keeps, and who else handles it</summary>
         <ul>{status.schedule.map(rule => <li key={rule.kind}><strong>{rule.label}:</strong> {rule.covers} Kept: {rule.keep}</li>)}</ul>
         <p>Other companies that handle job data:</p>
         <ul>{status.subProcessors.map(item => <li key={item.name}><strong>{item.name}</strong> ({item.inUse ? "in use" : "only if switched on"}): {item.does} {item.data}</li>)}</ul>

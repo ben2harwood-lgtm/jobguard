@@ -5,7 +5,7 @@ import { CrewPicker } from "../jobs/[id]/work/work-plan";
 import { AVAILABILITY_PATH, AvailabilitySaveError, availabilityCommand, availabilityRefusal, availabilitySummary,
   saveAvailability, withPendingDayOff } from "./crew-availability";
 import { CREW_PATH, CrewContext, CrewStore, awayOn, type CrewContact } from "./crew-contacts";
-import { IMPORT_MAX_CHARS, IMPORT_PATH, ImportError, ImportRows, fileImport, sendImport, tooLongMessage,
+import { IMPORT_MAX_CHARS, IMPORT_PATH, ImportError, ImportRows, fileImport, importRefusals, sendImport, tooLongMessage,
   type ImportResult } from "./crew-import";
 import { CrewList } from "./crew-screen";
 
@@ -106,13 +106,23 @@ describe("V2-DF-3 crew import", () => {
 
   it("checks the list without adding, and adds under one commandId", async () => {
     request.mockImplementation(async () => Response.json(result));
-    expect(await sendImport("text")).toEqual(result);
+    expect(await sendImport("text", "page-a")).toEqual(result);
     expect(JSON.parse(String(request.mock.calls[0]![1]?.body))).toEqual({ version: "crew-import-preview.v1", text: "text" });
-    await sendImport("text", "c");
+    await sendImport("text", "page-a", "c");
     expect(JSON.parse(String(request.mock.calls[1]![1]?.body))).toEqual({ version: "crew-import.v1", commandId: "c", text: "text" });
     expect(request.mock.calls[0]![0]).toBe(IMPORT_PATH);
     request.mockResolvedValueOnce(Response.json({ code: "CREW_IMPORT_TOO_MANY_ROWS" }, { status: 400 }));
-    await expect(sendImport("text")).rejects.toEqual(new ImportError("CREW_IMPORT_TOO_MANY_ROWS"));
+    await expect(sendImport("text", "page-a")).rejects.toEqual(new ImportError("CREW_IMPORT_TOO_MANY_ROWS"));
+  });
+
+  it("H1 CX-2: the check and the add both send the page's own session, and a switched session says nothing was added", async () => {
+    request.mockImplementation(async () => Response.json(result));
+    await sendImport("text", "page-a");
+    await sendImport("text", "page-a", "c");
+    for (const call of request.mock.calls) expect(new Headers(call[1]?.headers).get("x-jobguard-page-session")).toBe("page-a");
+    request.mockResolvedValueOnce(Response.json({ code: "CREW_IMPORT_SESSION_CHANGED" }, { status: 409 }));
+    await expect(sendImport("text", "page-a", "c")).rejects.toEqual(new ImportError("CREW_IMPORT_SESSION_CHANGED"));
+    expect(importRefusals.CREW_IMPORT_SESSION_CHANGED).toContain("Nothing was added.");
   });
 
   it("shows ready rows and the rows left open with their line and reason", () => {
