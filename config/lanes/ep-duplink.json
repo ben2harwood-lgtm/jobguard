@@ -10,7 +10,6 @@
         "apps/web/app/api/contractor/jobs/[id]/duplicate-candidates/route.test.ts",
         "apps/web/app/api/contractor/jobs/[id]/duplicate-candidates/route.ts",
         "apps/web/app/approvals/extras/duplicate-candidates.tsx",
-        "config/lanes/ep-duplink.json",
         "packages/db/MIGRATIONS.md",
         "packages/db/migrations/0807_extra_duplicate_link_on_screen.sql",
         "packages/db/src/extra-approval-chain-repository.ts",
