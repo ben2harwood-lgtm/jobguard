@@ -81,7 +81,7 @@ export function blankQuoted(text) {
 
 /**
  * True when a DO body opens with the gate. An optional DECLARE section may only declare: it ends at the outer
- * BEGIN, holds no nested BEGIN, and its initializers call nothing (no function call, sub-select or FROM),
+ * BEGIN, holds no nested BEGIN, and its initializers hold no bracket (so no function call or sub-select) and no FROM,
  * because PL/pgSQL runs initializers before the gate. A type modifier such as numeric(10,2) is fine.
  */
 export function opensWithGate(body) {
@@ -91,8 +91,16 @@ export function opensWithGate(body) {
   if (/^DECLARE\b/iu.test(blank)) {
     const begin = /\bBEGIN\b/iu.exec(blank);
     if (!begin) return false;
-    const declarations = blank.slice("DECLARE".length, begin.index).replace(/\(\s*\d+(?:\s*,\s*\d+)?\s*\)/gu, "");
-    if (declarations.includes("(") || /\b(?:SELECT|FROM|BEGIN|DO|EXECUTE|PERFORM)\b/iu.test(declarations)) return false;
+    const declarations = blank.slice("DECLARE".length, begin.index);
+    if (/\b(?:SELECT|FROM|BEGIN|DO|EXECUTE|PERFORM)\b/iu.test(declarations)) return false;
+    for (const declaration of declarations.split(";")) {
+      // Split each declaration at its initializer (:=, = or DEFAULT). The type may carry a numeric modifier such as
+      // numeric(10,2); the initializer may hold no bracket at all, so it can't call anything.
+      const at = /:=|=|\bDEFAULT\b/iu.exec(declaration);
+      const type = at ? declaration.slice(0, at.index) : declaration;
+      const initializer = at ? declaration.slice(at.index) : "";
+      if (initializer.includes("(") || type.replace(/\(\s*\d+(?:\s*,\s*\d+)?\s*\)/gu, "").includes("(")) return false;
+    }
     rest = text.slice(begin.index);
   }
   return GATE.test(rest);

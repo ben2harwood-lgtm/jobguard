@@ -120,6 +120,9 @@ test("a V2 migration must be wholly gated: gate text in a comment or SQL outside
   assert.equal(isWhollyGatedV2(gate().replace("'jobguard_v2_local' THEN", "'jobguard_v2_local' OR to_regclass('app.x') IS NULL AND false THEN")), true, "OR binds loosest, so the gate still returns");
   assert.equal(isWhollyGatedV2(`BEGIN;\nDO $v2$\nDECLARE n int;\nBEGIN\n  CREATE TABLE app.x(id int);\n  BEGIN\n    IF current_database() <> 'jobguard_v2_local' THEN RETURN; END IF;\n  END;\nEND $v2$;\nCOMMIT;\n`), false, "DDL before a nested gated block");
   assert.equal(isWhollyGatedV2(declared("n int := app.do_something();")), false, "an initializer that calls a function runs before the gate");
+  for (const call of ["n int := app.do_something(1);", "n int := app.f(1, 2);", "n int DEFAULT app.f(3);", "n int = app.f(4);", "n numeric(10,2) := app.f(5);"]) {
+    assert.equal(isWhollyGatedV2(declared(call)), false, `a call with numeric arguments is not a type modifier: ${call}`);
+  }
   assert.equal(isWhollyGatedV2(declared("n int := (SELECT count(*) FROM app.job);")), false, "a sub-select initializer");
   assert.equal(isWhollyGatedV2(declared("n text := E'it\\'s (' || app.f() || ')';")), false, "an escaped quote can't hide a call");
   assert.equal(isWhollyGatedV2(declared("n text := $q$'$q$; m int := app.f(); o text := 'x';")), false, "a quote inside a dollar string can't hide a call");
