@@ -14097,19 +14097,10 @@ test("Q74 done when: V2 builds, locks and requests Final Check through main's ow
     assert.deepEqual(await numbers(), before, "the refused issue wrote no invoice and used no number");
     // The explicit request takes the same cycle lock, so it queues behind the holder; once it waits, release the hold.
     // Waiters are granted in order, so the request is admitted before the worker can take the lock: still "requested".
-    const requested = app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
-    requested.catch(() => {}); // awaited below; this only keeps an early refusal from going unhandled while polling
-    for (let tries = 0; ; tries += 1) {
-      const { rows: [waiting] } = await holder.query(`SELECT count(*)::int AS n FROM pg_locks l, (SELECT hashtextextended(
-        'final-check-cycle:' || $1::text || ':' || $2::text, 1430) AS k) key WHERE l.locktype = 'advisory' AND NOT l.granted
-        AND l.classid::bigint = (key.k >> 32) & 4294967295 AND l.objid::bigint = key.k & 4294967295`, [q74Tenant, draftJob]);
-      if (waiting.n > 0) break;
-      assert.ok(tries < 200, "the explicit request waits for the cycle lock");
-      await new Promise(resolve => setTimeout(resolve, 50));
-    }
+    const requested = await q74RequestBehind(app, holder, q74Tenant, draftJob);
     await holder.query("COMMIT");
     holding = false;
-    const run = await requested;
+    const run = await requested.run;
     assert.equal(run.state, "requested");
     assert.equal(run.lockId, locked.id);
   } finally {
@@ -14239,17 +14230,57 @@ test("Q74 firm B gets 404 on the close-out route and nothing is written; a custo
 
 // Q74 V2-G6A B2 (2229): main's Final Check worker reads a V2 job and its completion photo under its observation scope,
 // so the check completes and the final invoice is issued through main's own code, penny-exact.
+// Locking queues this lock's Final Check (final_check_request_after_lock), and the scheduled worker may freeze and
+// finish it before the test's own request, which then fails FINAL_CHECK_SOURCE_CHANGED or records no request
+// (#1366, #1436, #1446 and v2/main CI). Every worker path (discovery, claim, finish) needs the job's final-check-cycle
+// advisory lock (1430) and the lock command doesn't. So the job's cycle lock is held across the lock, the explicit
+// request is started and seen waiting on it, and only then released: waiters are granted in order, so the request is
+// admitted first, by state rather than timing. The pool has one admin connection, so reads during the hold go through
+// the holder.
+const Q74_CYCLE_KEY = "hashtextextended('final-check-cycle:' || $1::text || ':' || $2::text, 1430)";
+// Starts the explicit request and returns once it is seen waiting on the held cycle lock; the caller then releases the
+// hold and awaits `run`.
+async function q74RequestBehind(app, holder, tenant, draftJob) {
+  const run = app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  run.catch(() => {}); // awaited by the caller; this only keeps an early refusal from going unhandled while polling
+  for (let tries = 0; ; tries += 1) {
+    const { rows: [found] } = await holder.query(`SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid,
+      (SELECT ${Q74_CYCLE_KEY} AS k) key WHERE l.locktype = 'advisory' AND NOT l.granted
+      AND a.query LIKE '%request_final_check_run%' AND l.classid::bigint = (key.k >> 32) & 4294967295
+      AND l.objid::bigint = key.k & 4294967295`, [tenant, draftJob]);
+    if (found.n > 0) return { run };
+    assert.ok(tries < 200, "the explicit request waits for the cycle lock");
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}
+async function q74LockThenRequest(app, draftJob, lock) {
+  const { rows: [{ tenant_id: tenant }] } = await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [draftJob]);
+  const holder = await admin.connect();
+  let holding = false;
+  try {
+    await holder.query("BEGIN");
+    await holder.query(`SELECT pg_advisory_xact_lock(${Q74_CYCLE_KEY})`, [tenant, draftJob]);
+    holding = true;
+    const locked = await app.closeOut.command(draftJob, lock);
+    const requested = await q74RequestBehind(app, holder, tenant, draftJob);
+    await holder.query("COMMIT");
+    holding = false;
+    const run = await requested.run;
+    assert.equal(run.lockId, locked.id, "the request is this lock's");
+    return { locked, run };
+  } finally {
+    if (holding) await holder.query("ROLLBACK").catch(() => {});
+    holder.release();
+  }
+}
+
 async function q74bChecked() {
   const ready = await q74ReadyToLock();
   const { app, draftJob, account } = ready;
-  const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
-  // Once on CI (#1366 at d3fc117f) a request made the instant after the lock was refused FINAL_CHECK_SOURCE_CHANGED.
-  // Locking already queues this lock's Final Check (final_check_request_after_lock), and the scheduled worker may
-  // freeze and finish it at any moment, so the explicit request may find it running (FINAL_CHECK_PENDING) or done
-  // (FINAL_CHECK_SOURCE_CHANGED: nothing to re-run). Both mean this lock's check is under way, as DEMO-J3 handles it;
-  // anything else still fails. The check is then waited for against this lock's id, never just any status.
-  try { await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" }); }
-  catch (error) { if (!["FINAL_CHECK_PENDING", "FINAL_CHECK_SOURCE_CHANGED"].includes(error?.code)) throw error; }
+  // The explicit request always runs before the worker's, so it is the person's request that admits this lock's check
+  // (and writes the final_check_requested record the Q74-D tests count). The check is then waited for against this
+  // lock's id, never just any status.
+  const { locked } = await q74LockThenRequest(app, draftJob, q74LockCommand(account));
   let view;
   for (let tries = 0; tries < 90; tries += 1) {
     view = await app.closeOut.read(draftJob);
@@ -14269,8 +14300,7 @@ test("H1 PR-03: Final Check completes on a V2 job whose electrical proof is the 
       AND evidence_type = 'electrical_certificate') AS certificates,
     (SELECT count(*)::int FROM app.stage_completion WHERE job_id = $1) AS stages`, [draftJob])).rows[0];
   assert.ok(counts.certificates >= 1 && counts.stages >= 1, `the electrical stage was completed with the certificate: ${JSON.stringify(counts)}`);
-  await app.closeOut.command(draftJob, q74LockCommand(account));
-  await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  await q74LockThenRequest(app, draftJob, q74LockCommand(account));
   let view;
   for (let tries = 0; tries < 90; tries += 1) {
     view = await app.closeOut.read(draftJob);
@@ -14572,9 +14602,8 @@ test("Q74-D: each V2 lock, Final Check request, final invoice and receipt record
   const real = `membership:${held.member}`;
   assert.notEqual(held.member, "d1500000-0000-4000-8000-000000000003", "the real person is not the shared practice member");
   const lock = q74LockCommand(account);
+  await q74LockThenRequest(app, draftJob, lock);
   await app.closeOut.command(draftJob, lock);
-  await app.closeOut.command(draftJob, lock);
-  await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
   for (let tries = 0; tries < 90 && (await app.closeOut.read(draftJob)).checkStatus !== "completed"; tries += 1) await new Promise(r => setTimeout(r, 2000));
   const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
     expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) };
