@@ -214,7 +214,7 @@ test("H3-12.2 C4 sign-in pages: the phone code page and the owner's operatives p
   await page.getByLabel("Your sign-in code").fill("ABCD-EFGH-JKMN-PQRS-TVWX");
   await keyboard(page, "c4-phone-code-start");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.locator("#operative-code-error")).toBeVisible();
   await audit(page, "c4-phone-code-refused");
   await keyboard(page, "c4-phone-code-refused");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
