@@ -6,6 +6,7 @@ import { fieldPriceRecap, fieldRecapHolds, isHeldFieldPrice } from "./field-pric
 import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
 import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
 import { applyOptionPriceHolds, optionPriceHolds } from "./option-price-holds.js";
+import { isHeldAmount, withoutHeldTotals, withPlacedAmounts, type HeldAmount } from "./held-prices.js";
 import { applyMinimumChargeHolds, isMinimumChargeHeld, minimumChargeHolds, readingPlaced } from "./minimum-charge-holds.js";
 import { applyAsidePriceHolds, asidePriceHolds, isAsidePriceHeld } from "./aside-price-holds.js";
 import { namedPriceRecap } from "./named-price-recap.js";
@@ -111,6 +112,11 @@ function sameValue(a: unknown, b: unknown): boolean {
   const other = Object.keys(b).filter(key => (b as Record<string, unknown>)[key] !== undefined);
   return keys.length === other.length && keys.every(key => Object.hasOwn(b, key) && sameValue((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
 }
+/** The rate, supplier and option holds over the text, reading the room totals placed so far as amounts too. */
+const heldAmountsIn = (text: string, placed: readonly { pence: number; provenance: Parameters<typeof isHeldAmount>[2] }[]): HeldAmount[] => {
+  const read = withPlacedAmounts(amounts, placed.map(price => ({ value: price.pence, provenance: price.provenance })));
+  return [...rateBasisHolds(text, read), ...supplierPriceHolds(text, read), ...optionPriceHolds(text, read)];
+};
 /** Reader B (SQ-G) passes its output through the same check. */
 export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: string) => {
   // Only an exact re-parse of the entire structured result can bypass the speech checker.
@@ -150,21 +156,24 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
         output.wholeJobPrice = null;
       output.questions.push(...fieldHolds.map(item => ({ text: item.question })));
     }
-    // XM-1: the same unsettled-basis holds as the capture reader.
-    const rateHeld = applyRateBasisHolds(rateBasisHolds(sourceText, amounts), output.lines, line => ({ ...line, priceBasis: "none" as const,
-      unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note: "The price basis was not settled; confirm the price" } } }));
-    output.lines = rateHeld.lines;
-    output.questions.push(...rateHeld.questions.map(text => ({ text })));
-    // XM-6: the same supplier-price holds as the capture reader.
-    const supplierHeld = applySupplierPriceHolds(supplierPriceHolds(sourceText, amounts), output.lines, line => ({ ...line, priceBasis: "none" as const,
-      unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note: "A supplier's price or uncharged material; confirm the price" } } }));
-    output.lines = supplierHeld.lines;
-    output.questions.push(...supplierHeld.questions.map(text => ({ text })));
-    // XM-4: the same unchosen-option holds as the capture reader.
-    const optionHeld = applyOptionPriceHolds(optionPriceHolds(sourceText, amounts), output.lines, line => ({ ...line, priceBasis: "none" as const,
-      unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note: "One of several options not yet chosen; confirm the price" } } }));
-    output.lines = optionHeld.lines;
-    output.questions.push(...optionHeld.questions.map(text => ({ text })));
+    // XM-1 rate basis, XM-6 supplier and XM-4 option holds, the same as the capture reader's. A held amount is never kept as
+    // a line, room or whole-job price; each hold's question is asked once. #1398 desktop review P2-6: the amounts read
+    // include this reader's own placed figures.
+    const placedSpans = () => [...output.lines.map(line => line.unitPricePence),
+      ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
+      ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];
+    type Line = (typeof output.lines)[number];
+    const hold = <H extends HeldAmount>(holds: H[], apply: (holds: H[], lines: Line[], open: (line: Line) => Line) => { lines: Line[]; questions: string[] }, note: string) => {
+      const held = apply(holds, output.lines, line => ({ ...line, priceBasis: "none" as const,
+        unitPricePence: { value: null, provenance: { kind: "defaulted" as const, note } } }));
+      output.lines = held.lines;
+      output.questions.push(...[...held.questions, ...withoutHeldTotals(output, holds).filter(text => !held.questions.includes(text))].map(text => ({ text })));
+    };
+    hold(rateBasisHolds(sourceText, withPlacedAmounts(amounts, placedSpans())), applyRateBasisHolds, "The price basis was not settled; confirm the price");
+    hold(supplierPriceHolds(sourceText, withPlacedAmounts(amounts, placedSpans())), applySupplierPriceHolds, "A supplier's price or uncharged material; confirm the price");
+    // #1398 desktop round 2 P1-3: the option holds read only the amounts said with money words; an unrelated bare figure
+    // ("fit the hood for 95") never changes which prices are options.
+    hold(optionPriceHolds(sourceText, amounts), applyOptionPriceHolds, "One of several options not yet chosen; confirm the price");
     // XM-5: the same minimum-charge, excess and deposit holds as the capture reader.
     const minimumHolds = minimumChargeHolds(sourceText, readingPlaced(amounts, [...output.lines.map(line => line.unitPricePence),
       ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
@@ -186,11 +195,11 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
     // XM-9: the same aside holds as the capture reader.
     // Desktop review P2-6: this reader also places bare figures ("Fit a door for 300, free of charge") that the amount
     // reader leaves out, so its own extracted prices are read as amounts too.
-    const placedSpans = [...output.lines.map(line => line.unitPricePence), ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
+    const asideSpans = [...output.lines.map(line => line.unitPricePence), ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
       ...(output.wholeJobPrice ? [{ value: output.wholeJobPrice.pence, provenance: output.wholeJobPrice.provenance }] : [])];
     const asideHolds = asidePriceHolds(sourceText, value => {
       const read = amounts(value);
-      const extra = placedSpans.flatMap(price => {
+      const extra = asideSpans.flatMap(price => {
         if (price.value === null || price.provenance.kind !== "extracted") return [];
         const { start, end } = price.provenance.span;
         return read.some(amount => amount.index < end && amount.index + amount.text.length > start) ? []
@@ -919,6 +928,7 @@ function readSpokenNote(sourceId: string, text: string): JobUnderstanding & { ti
     areaPrices.splice(0, areaPrices.length, ...areaPrices.filter(price => !held.includes(price)));
   }
   let heldHere: ReturnType<typeof minimumChargeHolds> | undefined;
+  let heldOther: HeldAmount[] | undefined;
   // Two different totals for one room ("Bathroom all in 500 pounds. Bathroom all in 600 pounds."): neither is offered.
   // The same figure said twice is kept once.
   for (const key of new Set(areaPrices.map(price => price.areaKey))) {
@@ -930,7 +940,10 @@ function readSpokenNote(sourceId: string, text: string): JobUnderstanding & { ti
     const held = said.filter(price => isMinimumChargeHeld(heldHere!, price.pence, price.provenance));
     const own = said.filter(price => !held.includes(price));
     if (own.length < 2) continue;
-    const keep = new Set(own.map(price => price.pence)).size === 1 ? [own[0]!] : [];
+    // #1398 desktop review P2-7: the builder's own saying is kept, not a supplier's (or other held) figure said first.
+    heldOther ??= heldAmountsIn(text, areaPrices);
+    const first = own.find(price => !isHeldAmount(heldOther!, price.pence, price.provenance)) ?? own[0]!;
+    const keep = new Set(own.map(price => price.pence)).size === 1 ? [first] : [];
     if (!keep.length) questions.push({ text: `You said more than one price for ${areas.find(area => area.key === key)?.name.value ?? key}. Check which applies.`.slice(0, 500), areaKey: key });
     areaPrices.splice(0, areaPrices.length, ...areaPrices.filter(price => price.areaKey !== key || keep.includes(price) || held.includes(price)));
   }

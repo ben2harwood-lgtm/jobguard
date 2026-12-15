@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "merge-speed-migration-ids": {
+      "branches": [
+        "claude/project-thread-h9rz7l-migration-ids"
+      ],
+      "note": "Tooling only, no SQL. Merge-speed fix 1 (Ben 13 Dec 2026): a V2 migration keeps its register number when other PRs land; the bootstrap's explicit list is closed at 2303 and later V2 migrations run after it in number order, with -- v2-after headers and a same-object check so the order stays explicit.",
+      "test": "tools/v2-migration-order.test.mjs",
+      "allow": [
+        "tools/agent-lane-boundary-lint.mjs",
+        "tools/migration-renumber.mjs",
+        "tools/v2-migration-order.test.mjs",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/migration-order.mjs",
+        "tools/v2/README.md"
+      ]
+    }
+  }
+}

@@ -195,7 +195,7 @@ for (const width of [360, 1280]) {
       const draft = schedule.getByTestId("stage-draft");
       await expect(draft).toBeVisible(slow);
       assert.deepEqual((await draft.locator("p").allInnerTexts()).slice(0, 3),
-        ["Draft · not an invoice · not sent", "Deposit · draft 1", `£${pounds(deposit)} net`]);
+        ["Draft · this is not a VAT invoice · not sent", "Deposit · draft 1", `£${pounds(deposit)} net`]);
       const invoicesAfterDraft = await page.evaluate(async path => (await fetch(path, { cache: "no-store" })).json(), `/api/jobs/${jobId}/customer-invoices`);
       assert.deepEqual(invoicesAfterDraft.invoices, [], "a deposit draft issues no invoice");
       await shot(page, `q104b-deposit-draft-${width}.png`);

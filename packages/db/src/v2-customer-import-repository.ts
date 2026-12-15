@@ -67,16 +67,15 @@ export class CustomerImportRepository {
       for (const row of fresh) {
         const id = (kind: string) => derivedId("v2-customer-import", kind, firm, row.rowKey);
         const customerId = id("customer"), siteId = row.site ? id("site") : null;
-        await client.query("INSERT INTO app.customer (tenant_id, id) VALUES ($1, $2)", [context.tenantId, customerId]);
+        // H1 IP-01 (2321): the definer creates the customer and site identities and records the firm's ownership in one
+        // call, so the import can only own a party it made (an existing id fails on the primary key).
+        await client.query("SELECT app.v2_record_imported_party($1, $2, $3, $4, $5)", [row.rowKey, customerId, siteId, importId, actor]);
         await client.query("INSERT INTO app.customer_revision (tenant_id, id, customer_id, revision, payload) VALUES ($1, $2, $3, 1, $4)",
           [context.tenantId, id("customer_revision"), customerId, JSON.stringify(row.customer)]);
         if (row.site && siteId) {
-          await client.query("INSERT INTO app.site (tenant_id, id) VALUES ($1, $2)", [context.tenantId, siteId]);
           await client.query("INSERT INTO app.site_revision (tenant_id, id, site_id, revision, payload, match_key) VALUES ($1, $2, $3, 1, $4, $5)",
             [context.tenantId, id("site_revision"), siteId, JSON.stringify(row.site), siteMatchKey(row.site)]);
         }
-        await client.query(`INSERT INTO app.v2_imported_party (tenant_id, firm_key, row_key, customer_id, site_id, import_id, actor_membership_id)
-          VALUES ($1, app.current_firm_profile_key(), $2, $3, $4, $5, $6)`, [context.tenantId, row.rowKey, customerId, siteId, importId, actor]);
         added.push({ customerId, siteId });
       }
       if (added.length) {

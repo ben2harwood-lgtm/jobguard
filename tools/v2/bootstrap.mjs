@@ -5,6 +5,7 @@ import { provisionSyntheticSchema } from "../../packages/db/dist/demo-bootstrap.
 import { database, migrationUrl, validateSettings } from "./settings.mjs";
 import { authSecret, checkLocalTargets, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { printSeedLinks, seedV2 } from "./seed.mjs";
+import { lateV2Migrations } from "./migration-order.mjs";
 
 const { NODE_OPTIONS, ...env } = process.env;
 const { settings } = validateSettings(env);
@@ -178,6 +179,16 @@ try {
   await client.query(readFileSync(new URL("../../packages/db/migrations/2307_v2_vat_gate.sql", import.meta.url), "utf8"));
   // Q150 per-firm invoice number run (2308), after 2222's V2 final invoice routine, which it switches to the firm's run.
   await client.query(readFileSync(new URL("../../packages/db/migrations/2308_v2_invoice_number_run.sql", import.meta.url), "utf8"));
+  // H1 AU-01 (2314): the audit firm resolver reads its own firm's tenant's crew, rate and inbound rows, after K6A (2184).
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2314_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
+  // H1 FI-01 (2320): runtime can't ask the job rule about any id; the receipt check reads the receipt itself.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2320_v2_job_existence_oracle.sql", import.meta.url), "utf8"));
+  // H1 IP-01 (2321), after 2303: import ownership only through a definer that refuses a party another firm reaches.
+  await client.query(readFileSync(new URL("../../packages/db/migrations/2321_v2_imported_party_record.sql", import.meta.url), "utf8"));
+  // THE LIST ABOVE IS CLOSED (merge-speed fix 1, 13 Dec 2026). Do not add a line for a new V2 migration: every V2
+  // migration not listed above runs here, after the list, in number order (tools/v2/migration-order.mjs). A migration
+  // that must follow another new one says so in a header line "-- v2-after: <stem>" and carries the higher number.
+  for (const migration of lateV2Migrations()) await client.query(migration.sql);
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.
