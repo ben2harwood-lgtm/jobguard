@@ -10,6 +10,50 @@ const line = (changes: Partial<PriceableLine> = {}): PriceableLine => ({
   description: "Fit six double sockets", unit: "socket", trade: "Electrics", unitPricePence: null, ...changes,
 });
 
+describe("PB-07 price book matching", () => {
+  it("never uses a fitted socket rate for removal", () => {
+    const removal = line({ description: "Remove double sockets", quantity: "2" });
+    const fitted = rate(), remove = rate({ name: "Remove double socket" });
+    expect(priceFromBook([removal], [fitted])).toEqual([{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);
+    expect(priceFromBook([removal], [fitted, remove])[0]).toMatchObject({ source: "price_book", rate: { rateId: remove.rateId } });
+  });
+
+  it("leaves fencing with materials open even when the only rate is labour", () => {
+    const labour = rate({ kind: "labour", name: "Fencing day", trade: "Groundworks", unit: "day" });
+    const fencing = line({ description: "Fencing with materials", trade: "Groundworks", unit: "days", quantity: "2" });
+    for (const description of ["Fencing with materials", "Fencing including materials", "Fencing includes materials"]) {
+      expect(priceFromBook([{ ...fencing, description }], [labour])).toEqual([{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);
+    }
+    const fitted = rate({ name: "Fencing with materials", trade: "Groundworks", unit: "day" });
+    expect(priceFromBook([fencing], [labour, fitted])[0]).toMatchObject({ source: "price_book", rate: { rateId: fitted.rateId } });
+  });
+
+  it("only reads 3 as a count of panel doors when the quantity confirms it", () => {
+    const door = rate({ name: "Panel door", trade: "Carpentry" });
+    const doors = line({ description: "Fit 3 panel doors", trade: "Carpentry", unit: "doors", quantity: "1" });
+    expect(priceFromBook([doors, { ...doors, quantity: "3" }], [door])).toMatchObject([
+      { source: "needs_price", unitPricePence: null }, { source: "price_book", rate: { rateId: door.rateId } },
+    ]);
+  });
+
+  it("keeps the 5 in a 5 lever lock as part of its name", () => {
+    const lock = rate({ name: "Lever lock", trade: "Carpentry" });
+    const fiveLever = rate({ name: "5 lever lock", trade: "Carpentry" });
+    const one = line({ description: "5 lever lock", trade: "Carpentry", unit: "each", quantity: "1" });
+    expect(priceFromBook([one], [lock])[0]).toMatchObject({ source: "needs_price", unitPricePence: null });
+    expect(priceFromBook([one], [lock, fiveLever])[0]).toMatchObject({ source: "price_book", rate: { rateId: fiveLever.rateId } });
+  });
+
+  it("only a unit-compatible closer name can block a labour match", () => {
+    const day = rate({ kind: "labour", name: "Plastering day", trade: "Plastering", unit: "day" });
+    const ceiling = rate({ name: "Plastering ceiling", trade: "Plastering", unit: "m²" });
+    const work = line({ description: "Plastering the ceiling", trade: "Plastering", unit: "days", quantity: "2" });
+    expect(priceFromBook([work], [day, { ...ceiling, unit: "day" }])[0]).toMatchObject({ source: "needs_price", reason: "no_rate" });
+    expect(priceFromBook([work], [day, { ...ceiling, name: "Plastering", unit: "day" }])[0]).toMatchObject({ source: "needs_price", reason: "no_rate" });
+    expect(priceFromBook([work], [day, ceiling])[0]).toMatchObject({ source: "price_book", rate: { rateId: day.rateId } });
+  });
+});
+
 describe("V2-Q92 price book", () => {
   it("a price the builder said always wins over the book", () => {
     expect(priceFromBook([line({ unitPricePence: 7_000 })], [rate()])).toEqual([{ source: "said", unitPricePence: 7_000 }]);
