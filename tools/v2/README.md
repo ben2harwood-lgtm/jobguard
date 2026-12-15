@@ -89,3 +89,21 @@ enables the existing practice and quote commands on the dedicated database
 name and adds a firm-scoped RLS check to the job and its quoting records. To
 back out a V2-only schema change, keep the old volume or directory for
 reference and provision fresh rehearsal state with the intended branch.
+
+## Adding a V2 migration (merge-speed fix 1, 13 Dec 2026)
+
+Take the next free 2xxx number from the migration register and keep it. Put the V2 gate
+(`current_database() <> 'jobguard_v2_local'`) at the top, as every V2 migration does, and
+do **not** add a line to `bootstrap.mjs`: its explicit list is closed at 2321. Every V2
+migration not on that list runs after it, in number order (`migration-order.mjs`).
+
+Another PR landing first never makes you renumber. You only take a new number if the
+base already uses yours. If your migration must run after another new one, give it the
+higher number and add a header line `-- v2-after: <that file's stem>`. If two new
+migrations replace the same function, view, trigger or policy, the later one must carry
+both changes and name the other in `-- v2-after:`; otherwise CI refuses the pair.
+
+A V2 file in `packages/db/migrations` also runs in the shared runner, which the bootstrap
+calls first, so on an existing V2 database it runs before any new `tools/v2/migrations`
+file. It may depend only on listed migrations or lower-numbered `packages` files. If it
+needs a new `tools/v2/migrations` file, put it in `tools/v2/migrations` too.
