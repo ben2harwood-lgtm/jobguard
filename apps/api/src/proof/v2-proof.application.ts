@@ -46,7 +46,8 @@ const originalType = (sha256: string) => GENERATED.get(sha256.trim()) ?? "comple
  *   it, in the transaction that reads the earlier receipt, before that receipt is returned.
  * - Each write appends a `v2.proof.*` audit event naming that real membership. Main's proof services
  *   still require the practice tenant's own member, so they are given the shared practice membership,
- *   as everywhere else on the practice stack.
+ *   as everywhere else on the practice stack. Main's canonical proof.completed event names the real
+ *   membership too (H1 PR-01).
  * - "No electrical work" can't be answered here: main's statement writer runs only on the demo
  *   database, so V2 refuses it and asks for an electrical certificate photo.
  */
@@ -262,7 +263,7 @@ export class V2ProofApplication {
       await this.commands.complete(practice.context, { version: "proof.complete.v1", commandId: command.commandId,
         actorMembershipId: DEMO_MEMBERSHIP_ID, jobId, scopeItemId: command.scopeItemId, stage: current.stage ?? "electrical-stage",
         evidenceId: command.evidenceId, requiredEvidenceType: current.requiredEvidenceType ?? "electrical_certificate",
-        decisionId: null, deriveDecision: true }, completing);
+        decisionId: null, deriveDecision: true }, completing, editor);
     } catch (error) {
       if (error instanceof ProofApplicationError) throw error;
       if (error instanceof ProofCommandError) {
