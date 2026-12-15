@@ -14060,6 +14060,7 @@ const Q133_VAT = "GB123456789";
 const q133Yes = (changes = {}) => ({ version: "v2-vat-checklist.v1", vatNumberShown: "GB 123 4567 89", customer: "private",
   property: "existing_home", energySavingInstall: false, retentionHeld: false, ...changes });
 // Q150 (2308): every V2 invoice takes its number from the firm's own run, so a firm issuing an invoice needs one.
+const q150PrefixSql = readFileSync(new URL("../../packages/db/migrations/2327_v2_invoice_prefix_answer.sql", import.meta.url), "utf8");
 const q150Prefix = () => `F${randomUUID().replace(/-/gu, "").slice(0, 7).toUpperCase()}`;
 const q150Set = (prefix, nextNumber, expectedRevision = 0) => ({ version: "v2-invoice-number-run.v1", commandId: randomUUID(),
   expectedRevision, prefix, nextNumber });
@@ -14167,6 +14168,8 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   // Q150's 2308 changes 2222's final invoice routine (its number run), so a rerun of 2222 alone takes that back out;
   // rerun 2308 after it, as the bootstrap does, and nothing has changed.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2308_v2_invoice_number_run.sql", import.meta.url), "utf8"));
+  // H1 IV-01a: 2327 replaces 2308's run setter; the bootstrap runs it after 2308 every time.
+  await admin.query(q150PrefixSql);
   assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
   const probe = `jobguard_q74_outside_${randomUUID().slice(0, 8)}`;
   await admin.query(`CREATE DATABASE ${probe}`);
@@ -14971,7 +14974,7 @@ test("Q150: only the owner sets the run, forward only and version-checked; the p
   const other = await signIn("second-builder");
   const otherRun = (await json(await get(other))).run;
   const taken = await set(other, q150Set(run.prefix, 500, otherRun?.revision ?? 0));
-  assert.deepEqual([taken.status, (await taken.json()).code], [409, "PREFIX_TAKEN"]);
+  assert.deepEqual([taken.status, (await taken.json()).code], [409, "PREFIX_UNAVAILABLE"]);
   const otherPrefix = q150Prefix();
   const theirs = (await json(await set(other, q150Set(otherPrefix, Math.max(500, otherRun?.nextNumber ?? 0), otherRun?.revision ?? 0)))).run;
   assert.equal(theirs.prefix, otherPrefix);
@@ -15184,11 +15187,61 @@ test("Q150 review: a prefix another firm has issued numbers under stays theirs a
   const other = await signIn("second-builder");
   const otherRun = (await json(await get(other))).run;
   const taken = await set(other, q150Set(run.prefix, otherRun?.nextNumber ?? 1, otherRun?.revision ?? 0));
-  assert.deepEqual([taken.status, (await taken.json()).code], [409, "PREFIX_TAKEN"]);
+  assert.deepEqual([taken.status, (await taken.json()).code], [409, "PREFIX_UNAVAILABLE"]);
   assert.deepEqual((await json(await get(other))).run, otherRun, "firm B's run is unchanged");
   // Firm A can go back to its own prefix, forward only as always.
   const back = (await json(await set(owner, q150Set(run.prefix, moved.nextNumber, moved.revision)))).run;
   assert.equal(back.prefix, run.prefix);
+});
+
+// H1 IV-01a (2327): a prefix another practice firm holds and a reserved prefix get the same answer at the same point
+// (also behind a stale revision), so a refusal never shows that another firm runs a prefix. Upgrade: 2308's own body
+// answered another firm's prefix with its own code; 2327 over it gives the bootstrap's setter.
+test("H1 IV-01a: another firm's prefix and a reserved prefix are refused alike, and 2327 installs over 2308", async () => {
+  const owner = await signIn("builder");
+  const get = async session => request(q150Path, { cookies: session.cookies });
+  const set = (session, body) => request(q150Path, { cookies: session.cookies, csrf: session.csrfToken, body });
+  let ownRun = (await json(await get(owner))).run;
+  if (!ownRun) ownRun = (await json(await set(owner, q150Set(q150Prefix(), 1, 0)))).run;
+  const other = await signIn("second-builder");
+  let otherRun = (await json(await get(other))).run;
+  if (!otherRun) otherRun = (await json(await set(other, q150Set(q150Prefix(), 1, 0)))).run;
+  const answer = async (prefix, revision = otherRun.revision) => {
+    const response = await set(other, q150Set(prefix, otherRun.nextNumber, revision));
+    return [response.status, await response.json()];
+  };
+  const taken = await answer(ownRun.prefix);
+  assert.deepEqual(taken, [409, { code: "PREFIX_UNAVAILABLE" }]);
+  for (const reserved of ["TEST", "DEMO", "CREDIT", "VOID"]) assert.deepEqual(await answer(reserved), taken, reserved);
+  // Behind a stale revision both are the same version conflict: the prefix is never checked first.
+  assert.deepEqual(await answer(ownRun.prefix, otherRun.revision + 5), await answer("TEST", otherRun.revision + 5));
+  assert.deepEqual((await json(await get(other))).run, otherRun, "nothing was saved");
+  // A firm that already runs a reserved prefix keeps it (test administrator fixture), and still moves it forward.
+  await admin.query("UPDATE app.v2_invoice_number_run SET prefix = 'SAMPLE' WHERE firm_key = (SELECT firm_key FROM app.v2_invoice_number_run WHERE prefix = $1)", [otherRun.prefix]);
+  try {
+    const kept = (await json(await set(other, q150Set("SAMPLE", otherRun.nextNumber + 1, otherRun.revision)))).run;
+    assert.deepEqual([kept.prefix, kept.nextNumber], ["SAMPLE", otherRun.nextNumber + 1]);
+    otherRun = (await json(await set(other, q150Set(otherRun.prefix, kept.nextNumber, kept.revision)))).run;
+  } finally {
+    await admin.query("UPDATE app.v2_invoice_number_run SET prefix = $1 WHERE prefix = 'SAMPLE'", [otherRun.prefix]);
+  }
+  const setter = async () => (await admin.query(`SELECT prosrc, proowner::regrole::text AS owner, proacl::text AS acl FROM pg_proc
+    WHERE oid = 'app.v2_set_invoice_number_run(text,text,bigint,integer)'::regprocedure`)).rows;
+  const installed = await setter();
+  try {
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2308_v2_invoice_number_run.sql", import.meta.url), "utf8"));
+    // 2308 alone raises its own PREFIX_TAKEN for the other firm's prefix and lets a reserved one through: not the same.
+    const old = await answer(ownRun.prefix);
+    assert.notDeepEqual(old, taken, "2308 alone answers another firm's prefix differently");
+    assert.deepEqual((await json(await get(other))).run, otherRun, "nothing was saved");
+  } finally {
+    await admin.query(q150PrefixSql);
+  }
+  for (let i = 0; i < 3; i++) {
+    if (i) await admin.query(q150PrefixSql);
+    assert.deepEqual(await setter(), installed);
+    assert.deepEqual(await answer(ownRun.prefix), taken);
+  }
 });
 
 test("Q150: 2308 is safe to run twice, does nothing outside the V2 database, and the runtime only reads the run", async () => {
@@ -15198,8 +15251,11 @@ test("Q150: 2308 is safe to run twice, does nothing outside the V2 database, and
     WHERE p.proname IN ('issue_lock_bound_customer_invoice', 'v2_allocate_invoice_number', 'v2_set_invoice_number_run',
       'v2_vat_gate_hold') ORDER BY p.proname`)).rows;
   const before = await catalog();
+  // 2327 (H1 IV-01a) replaces 2308's run setter and runs after it, as the bootstrap does.
   await admin.query(sql);
+  await admin.query(q150PrefixSql);
   await admin.query(sql);
+  await admin.query(q150PrefixSql);
   assert.deepEqual(await catalog(), before);
   assert.deepEqual(before.map(row => [row.proname, row.owner, row.runtime]), [
     ["issue_lock_bound_customer_invoice", "jobguard_migration", true],
@@ -15220,6 +15276,7 @@ test("Q150: 2308 is safe to run twice, does nothing outside the V2 database, and
     try {
       await outside.query("CREATE SCHEMA app; CREATE TABLE app.job (id uuid)");
       await outside.query(sql);
+      await outside.query(q150PrefixSql);
       assert.equal((await outside.query("SELECT count(*)::int AS n FROM pg_class WHERE relname LIKE 'v2_invoice_number%'")).rows[0].n, 0);
     } finally { await outside.end(); }
   } finally { await admin.query(`DROP DATABASE ${probe}`); }

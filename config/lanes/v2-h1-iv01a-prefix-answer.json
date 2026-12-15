@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-iv01a-prefix-answer": {
+      "branches": [
+        "claude/h1-iv01a-prefix-answer-1797340000"
+      ],
+      "note": "H1 pre-pilot IV-01a (RED firm, migration 2327): the invoice prefix refusal is PREFIX_UNAVAILABLE for another firm's prefix and for a reserved prefix alike, so it never shows another practice firm's prefix.",
+      "allow": [
+        "packages/db/migrations/2327_v2_invoice_prefix_answer.sql",
+        "packages/db/migration-notes/2327_v2_invoice_prefix_answer.md",
+        "packages/db/test/migration-proofs/2327_v2_invoice_prefix_answer.proof.json",
+        "packages/db/src/v2-invoice-number-repository.ts",
+        "apps/web/app/api/v2-backend/firm/invoice-number-run/route.ts",
+        "apps/web/app/ui/v2-invoice-issue.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
