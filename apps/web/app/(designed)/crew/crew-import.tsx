@@ -28,6 +28,8 @@ export const importRefusals: Record<string, string> = {
   CREW_IMPORT_INVALID: "The list couldn't be read. Nothing was added.",
   CREW_IMPORT_COMMAND_CONFLICT: "Your crew changed in another window. Check the list again. Nothing was added.",
   IDEMPOTENCY_CONFLICT: "This list differs from the one you already submitted. Check the list again. Nothing was added.",
+  CREW_IMPORT_SESSION_CHANGED: "You signed in as someone else in another tab. Nothing was added. Reload this page to add crew to the "
+    + "account you are signed in as now, and paste the list again.",
   FORBIDDEN: "Only the signed-in builder can add crew. Reload the page and check you are signed in. Nothing was added.",
   UNAUTHENTICATED: "You are signed out. Sign in again to add crew. Nothing was added.",
 };
@@ -46,11 +48,14 @@ export function fileImport(value: string): { text: string; problem: string } {
   return value.length > IMPORT_MAX_CHARS ? { text: "", problem: tooLongMessage(value.length) } : { text: value, problem: "" };
 }
 
-/** Checks the text (writes nothing), or adds its readable rows under one commandId, so a retry replays. */
-export async function sendImport(text: string, commandId?: string): Promise<ImportResult> {
+/**
+ * Checks the text (writes nothing), or adds its readable rows under one commandId, so a retry replays. Both send the
+ * session the page was loaded under, so a sign-in as another firm in a second tab is refused, never added to it.
+ */
+export async function sendImport(text: string, pageSession: string, commandId?: string): Promise<ImportResult> {
   const body = commandId ? { version: "crew-import.v1", commandId, text } : { version: "crew-import-preview.v1", text };
-  const response = await fetch(IMPORT_PATH, { method: "POST", cache: "no-store", headers: { "content-type": "application/json" },
-    body: JSON.stringify(body) });
+  const response = await fetch(IMPORT_PATH, { method: "POST", cache: "no-store",
+    headers: { "content-type": "application/json", "x-jobguard-page-session": pageSession }, body: JSON.stringify(body) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data?.version !== "crew-import-result.v1") throw new ImportError(data?.code);
   return data as ImportResult;
@@ -73,28 +78,33 @@ export function ImportRows({ result }: { result: ImportResult }) {
   </div>;
 }
 
-export function CrewImport() {
+export function CrewImport({ pageSession }: { pageSession: string | undefined }) {
   const [text, setText] = useState("");
   const [result, setResult] = useState<ImportResult | null>(null);
   const [checked, setChecked] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  // After a sign-in as someone else in another tab, this page belongs to an account that is no longer signed in.
+  const [ended, setEnded] = useState(false);
   const pending = useRef<{ text: string; commandId: string } | null>(null);
   const { reload } = useCrewContacts();
   const tooLong = text.length > IMPORT_MAX_CHARS;
-  const ready = result && !result.confirmed && checked === text && !tooLong ? result.rows.filter(row => row.status === "ready").length : 0;
+  const ready = result && !result.confirmed && checked === text && !tooLong && !ended && pageSession ? result.rows.filter(row => row.status === "ready").length : 0;
 
   async function run(confirm: boolean) {
+    if (!pageSession) return;
     setBusy(true);
     setProblem("");
     try {
       if (confirm && pending.current?.text !== text) pending.current = { text, commandId: crypto.randomUUID() };
-      const next = await sendImport(text, confirm ? pending.current!.commandId : undefined);
+      const next = await sendImport(text, pageSession, confirm ? pending.current!.commandId : undefined);
       setResult(next);
       setChecked(text);
       if (confirm) { pending.current = null; reload(); }
     } catch (error) {
-      setProblem(refusal(error instanceof ImportError ? error.message : undefined));
+      const code = error instanceof ImportError ? error.message : undefined;
+      if (code === "CREW_IMPORT_SESSION_CHANGED") { setEnded(true); setResult(null); pending.current = null; }
+      setProblem(refusal(code));
     } finally {
       setBusy(false);
     }
@@ -113,7 +123,7 @@ export function CrewImport() {
     {problem && <div role="alert"><Note tone="warning">{problem}</Note></div>}
     {result && <ImportRows result={result}/>}
     <div className="form-actions">
-      <button type="button" className="btn" disabled={busy || !text.trim() || tooLong} onClick={() => void run(false)}>
+      <button type="button" className="btn" disabled={busy || !text.trim() || tooLong || ended || !pageSession} onClick={() => void run(false)}>
         {busy && !ready ? "Checking…" : "Check the list"}</button>
       <button type="button" className="btn primary" disabled={busy || !ready} onClick={() => void run(true)}>
         {busy && ready ? "Adding…" : `Add ${ready || ""} to crew`.replace("  ", " ")}</button>

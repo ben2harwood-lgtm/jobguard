@@ -2,7 +2,7 @@ import React from "react";
 
 // V2-K5B-1: a draft of a deposit or stage invoice. Text only; never an invoice, never numbered or sent.
 export type StageDraftView = { draftNo: number; amount: string; extras: string[]; madeAt: string; withdrawnAt: string | null };
-export const STAGE_DRAFT_LABEL = "Draft · not an invoice · not sent";
+export const STAGE_DRAFT_LABEL = "Draft · this is not a VAT invoice · not sent";
 export const STAGE_DRAFT_VAT_NOTE = "VAT and the invoice number are added when it is issued. Issuing comes next.";
 
 export function stageDraftLines(stageLabel: string, draft: StageDraftView) {

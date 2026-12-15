@@ -5,17 +5,20 @@ const { cookie, session, pair, workspace, recordAvailability, previewImport, con
   cookie: vi.fn(), session: vi.fn(), pair: vi.fn(), workspace: vi.fn(), recordAvailability: vi.fn(),
   previewImport: vi.fn(), confirmImport: vi.fn(),
 }));
+vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: cookie }) }));
 vi.mock("../../../../lib/synthetic-server", () => ({ hasSyntheticSession: session, syntheticPool: () => ({}),
   practiceFailure: () => null }));
 vi.mock("../../../../lib/linked-practice-entry", () => ({ enforcePracticePair: pair }));
 vi.mock("../../../../lib/workspace-server", () => ({ workspaceApplication: workspace }));
 import { POST as importCrew } from "./route";
+import { pageSessionBinding } from "../../../../lib/page-session";
 import { POST as setAvailability } from "../availability/route";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const allowed = "https://v2.jobguard.invalid";
-const post = (body: unknown, headers: Record<string, string> = { origin: allowed }) =>
+const bound = { origin: allowed, "x-jobguard-page-session": pageSessionBinding(id) };
+const post = (body: unknown, headers: Record<string, string> = bound) =>
   new Request("http://127.0.0.1:3400/api/v2-backend/crew/import",
     { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) });
 const preview = { version: "crew-import-preview.v1", text: "Sam,Tiler,07700900123" };
@@ -61,6 +64,24 @@ describe("V2-DF-3 crew import and availability routes", () => {
     expect(confirmImport).not.toHaveBeenCalled();
     expect((await importCrew(post(confirm))).status).toBe(201);
     expect(confirmImport).toHaveBeenCalledWith(confirm);
+  });
+
+  it("H1 CX-2: refuses a check or an add from a page another session loaded, before the workspace", async () => {
+    const otherTab = pageSessionBinding("33333333-3333-4333-8333-333333333333");
+    for (const body of [preview, confirm]) {
+      for (const headers of [{ origin: allowed }, { origin: allowed, "x-jobguard-page-session": otherTab },
+        { origin: allowed, "x-jobguard-page-session": "" }]) {
+        const response = await importCrew(post(body, headers));
+        expect(response.status).toBe(409);
+        expect(await response.json()).toEqual({ code: "CREW_IMPORT_SESSION_CHANGED" });
+      }
+    }
+    // Firm A's page checked the list, then firm B signed in another tab: the add sends A's binding with B's cookie.
+    cookie.mockReturnValue({ value: "33333333-3333-4333-8333-333333333333" });
+    expect((await importCrew(post(confirm))).status).toBe(409);
+    expect(workspace).not.toHaveBeenCalled();
+    expect(previewImport).not.toHaveBeenCalled();
+    expect(confirmImport).not.toHaveBeenCalled();
   });
 
   it("records availability unchanged and keeps its codes", async () => {

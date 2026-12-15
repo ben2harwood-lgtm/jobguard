@@ -57,7 +57,7 @@ it("keeps identity, business and membership ids inside one closed details elemen
 
 it("uses builder wording while preserving the practice notice, purpose values and order, and code output", () => {
   const html = render(null, "12345678");
-  expect(html).toContain("<h1>Sign in to JobGuard</h1>");
+  expect(html).toContain("<h1>Sign in to Complete Works</h1>");
   expect(html).toContain("Use the supplied fictional address. Do not enter real names or email addresses.");
   expect(html).toContain('<label for="identity-purpose">What do you want to do?</label>');
   expect(html).toMatch(/<select id="identity-purpose"[^>]*><option value="signup"[^>]*>Start a new business<\/option><option value="signin">Sign in to my business<\/option><option value="invitation">I&#x27;ve been invited<\/option><\/select>/);
@@ -143,7 +143,7 @@ async function submitForm(index: number) {
 const outage = "Identity storage is unavailable. Your sign-in has not completed.";
 const refusals = [
   ["INVALID_AUTH_INPUT", "Check the email address and invitation reference, then submit again."],
-  ["ORIGIN_FORBIDDEN", "Your sign-in has not completed. Reload this page or close it and open JobGuard again."],
+  ["ORIGIN_FORBIDDEN", "Your sign-in has not completed. Reload this page or close it and open Complete Works again."],
   ["INVALID_CODE", "That code is invalid or expired. Request another code."],
   ["RATE_LIMITED", "Please wait before requesting another code."],
   ["IDENTITY_ROUTE_BLOCKED", "Use a supplied fictional .invalid address. Real identity email is blocked pending D04."],

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { answerLabels, catchCommand, dispositionCommand, dispositionLabels, finalCheckReadV1, referenceChoices, revealStatus, type FinalCheckRead, type RevealAnswer, type RevealItem, FINAL_CHECK_CHANGED_EVENT } from "./final-check-reveal-view";
 import { pounds } from "../lib/pounds";
 import styles from "./practice-receipts.module.css";
+import { closeOutCommandPath, useV2CloseOut, v2CloseOutMessage } from "./close-out-route";
 
 const when = (value: string) => new Date(value).toLocaleString("en-GB", { timeZone: "Europe/London", dateStyle: "medium", timeStyle: "short" });
 const answers = Object.keys(answerLabels) as RevealAnswer[];
@@ -13,6 +14,7 @@ const pendingReadNotice = "The saved final check is temporarily unavailable. Weâ
 /** Reveal and non-confirming answers after the lock. "Yes, extra work" waits on SV-5 Q2. */
 export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; designed?: boolean }) {
  const [savedRead, setRead] = useState<FinalCheckRead | null>(null), [disputes, setDisputes] = useState(0), [busy, setBusy] = useState(true), [error, setError] = useState(""), [requested, setRequested] = useState(false);
+ const v2 = useV2CloseOut();
  const savedJob = useRef(jobId);
  const read = savedJob.current === jobId ? savedRead : null;
  const lifetime = useRef(0);
@@ -105,13 +107,13 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
   writing.current = true; uncertain.current = true; setBusy(true); setError("");
   let refusal = "";
   try {
-   const response = await fetch(`/api/jobs/${jobId}/final-check/runs`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: "final-check-run.request.v1" }) });
+   const response = await fetch(closeOutCommandPath(jobId, v2, "final-check/runs"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: "final-check-run.request.v1" }) });
    if (currentJob.current !== jobId || lifetime.current !== generation) return;
    if (response.ok) setRequested(true);
    else {
     if (response.status >= 500) throw new Error("UNKNOWN_REQUEST_OUTCOME");
     const body = await response.json();
-    if (body.code !== "FINAL_CHECK_PENDING") refusal = "The server refused this restart. Some older checks cannot be restarted here. The saved bill is unchanged.";
+    if (body.code !== "FINAL_CHECK_PENDING") refusal = (v2 && v2CloseOutMessage(String(body.code))) || "The server refused this restart. Some older checks cannot be restarted here. The saved bill is unchanged.";
    }
   } catch { refusal = "The request result is unknown. Check the saved final check before trying again."; }
   finally {
@@ -135,7 +137,7 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
   }
  };
  return <section id="final-check" tabIndex={designed ? -1 : undefined} className={designed ? "card card-body designed-check-reveal" : styles.panel} aria-labelledby="final-check-title" aria-busy={busy} data-testid="final-check-reveal">
-  <h2 id="final-check-title">JobGuard's final check</h2>
+  <h2 id="final-check-title">Complete Works' final check</h2>
   {error && <p role={error === pendingReadNotice ? "status" : "alert"}>{error}</p>}
   {read && <>
    <p role="status" data-testid="final-check-status">{revealStatus(read)}</p>
@@ -148,7 +150,7 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
    {read.state === "completed" && read.items.map(revealed => <Item key={revealed.signalId} revealed={revealed} read={read} busy={busy} onAnswer={answer} designed={designed}/>)}
    {(read.postLockItems ?? []).length > 0 && <>
     <h3>Found after the lock</h3>
-    <p>Evidence that arrived after you completed the final account. You can use it, but it never earns JobGuard a fee.</p>
+    <p>Evidence that arrived after you completed the final account. You can use it, but it never earns Complete Works a fee.</p>
     {read.postLockItems!.map(found => <article key={found.signalId} className={designed ? "check-evidence" : styles.movement} data-testid="final-check-post-lock" data-signal-id={found.signalId}><strong>{found.description}</strong>
      <ul>{(found.evidence ?? []).map(e => <li key={e.id}>{e.source ?? "Evidence"} received {when(e.receivedAt)}</li>)}</ul></article>)}
    </>}
@@ -207,20 +209,20 @@ function HistoricalEvidence({jobId,onSaved,designed=false}:{jobId:string;onSaved
     version:"late-source-import.v1",commandId:pending.current.commandId,fictionalCustomer:{kind:"named_fictional_customer",name},text,statedSentAt})});
    if(!response.ok){setMessage("Import refused. Use an old message dated before the final-account lock.");return;}
    lateSourceReceiptV1.parse(await response.json());
-   setMessage("Evidence saved. The practice worker will examine it; load the saved final check in about a minute. It can never earn JobGuard a fee.");
+   setMessage("Evidence saved. The practice worker will examine it; load the saved final check in about a minute. It can never earn Complete Works a fee.");
    setText("");pending.current=null;await loadHistory();await onSaved();
   } catch {setMessage("The result is unknown. Retry the same import to check its saved receipt.");}
   finally {setBusy(false);}
  };
  return <fieldset disabled={busy} data-testid="historical-evidence-import"><legend>Import old evidence (practice)</legend>
-  <p>File an old fictional message as evidence only. Its stated date cannot change when JobGuard received it.</p>
+  <p>File an old fictional message as evidence only. Its stated date cannot change when Complete Works received it.</p>
   <label>Fictional sender<input value={name} maxLength={160} onChange={e=>setName(e.target.value)}/></label>
   <label>Stated message date<input type="datetime-local" value={date} onChange={e=>setDate(e.target.value)}/></label>
   <label>Old fictional message<textarea value={text} maxLength={8000} onChange={e=>setText(e.target.value)}/></label>
   <button className={designed ? "btn" : undefined} type="button" disabled={busy||!name.trim()||!text.trim()||!date} onClick={()=>void save()}>Import as evidence only</button>
   {message&&<p role="status">{message}</p>}
   {saved.map(source=><details key={source.record.id} data-testid="imported-historical-message"><summary>Old message from {source.record.fictionalCustomer.name}</summary>
-   <p>{source.record.text}</p><p>Stated message date: {when(source.statedSentAt)}. Received by JobGuard: {when(source.record.evidence.serverReceivedAt)}.</p>
+   <p>{source.record.text}</p><p>Stated message date: {when(source.statedSentAt)}. Received by Complete Works: {when(source.record.evidence.serverReceivedAt)}.</p>
   </details>)}
  </fieldset>;
 }
