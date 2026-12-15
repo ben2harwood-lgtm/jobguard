@@ -1,6 +1,5 @@
 // V2-G3 (Q57): release a saved handover version to the customer by link, and "Acknowledge receipt".
-// Release needs ordinary site completion (the 2058 guard) and never reads the financial lock. The link
-// side reads and writes only through the owner functions in 2058, copied from E2's reply link.
+// Customer access goes through the scoped link functions in 2296 (pack and receipt) and 2335 (photos).
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool, PoolClient } from "pg";
@@ -8,12 +7,17 @@ import { z } from "zod";
 import type { HandoverContent } from "@jobguard/core";
 import { appendAuditBatch } from "./audit.js";
 import { readFirmProfile } from "./firm-profile-repository.js";
+import { practiceSnagPhotoStorage } from "./snag-repository.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { assertV2Recipient, captureV2Delivery } from "./v2-local-catcher.js";
 
 export const handoverReleaseCommandV1 = z.strictObject({ version: z.literal("v2-handover-release-command.v1"), commandId: z.guid(),
   handoverVersion: z.number().int().min(1).max(100000), expiresInDays: z.number().int().min(1).max(90).default(30) });
 export const handoverAcknowledgeV1 = z.strictObject({ version: z.literal("v2-handover-acknowledge.v1"), token: z.string().min(1).max(200) });
+const handoverPhotoV1 = z.strictObject({
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/u),
+  position: z.string().regex(/^[1-9][0-9]{0,2}$/u).transform(Number).pipe(z.number().max(200)),
+});
 export type HandoverReleaseCommand = z.input<typeof handoverReleaseCommandV1>;
 
 export class HandoverReleaseError extends Error {
@@ -29,6 +33,20 @@ export type HandoverLinkView = { status: "open"; version: number; firmName: stri
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 /** Only the hash is stored; the token travels once to the builder's screen and the catcher. */
 export const handoverLinkTokenHash = (token: string) => sha256(token);
+
+// The fictional drainage PNG has an internal estimate in its text chunk. Keep the image
+// chunks intact and omit annotations from the customer copy, after checking the original.
+function customerPng(bytes: Buffer) {
+  const parts = [bytes.subarray(0, 8)];
+  for (let offset = 8; offset + 12 <= bytes.length;) {
+    const end = offset + 12 + bytes.readUInt32BE(offset);
+    const kind = bytes.toString("ascii", offset + 4, offset + 8);
+    if (["IHDR", "PLTE", "tRNS", "IDAT", "IEND"].includes(kind)) parts.push(bytes.subarray(offset, end));
+    if (kind === "IEND") return Buffer.concat(parts);
+    offset = end;
+  }
+  throw new HandoverReleaseError("HANDOVER_LINK_REFUSED");
+}
 
 export class HandoverReleaseRepository {
   constructor(private readonly pool: Pool, private readonly clock: () => number = Date.now) {}
@@ -141,6 +159,27 @@ export class HandoverReleaseRepository {
       await client.query("ROLLBACK").catch(() => undefined);
       throw error;
     } finally { client.release(); }
+  }
+
+  /** Read one original by its position in the released pack, never by a caller-supplied evidence id. */
+  async photo(params: unknown) {
+    const parsed = handoverPhotoV1.safeParse(params);
+    if (!parsed.success) throw new HandoverReleaseError("HANDOVER_LINK_REFUSED");
+    const { token, position } = parsed.data;
+    const { rows: [photo] } = await this.pool.query<{ content_type: string; bytes: Buffer | null;
+      digest: string; size_bytes: number; snag_version: string | null; snag_key: string | null }>(
+      "SELECT * FROM app.v2_handover_link_photo($1, $2)", [handoverLinkTokenHash(token), position]);
+    if (!photo) throw new HandoverReleaseError("HANDOVER_LINK_REFUSED");
+    let bytes = photo.bytes;
+    // Snags use the versioned practice generator instead of a synthetic_evidence_original row.
+    if (photo.snag_version && photo.snag_key) {
+      const original = await practiceSnagPhotoStorage().readExactVersion(photo.snag_key, photo.snag_version).catch(() => null);
+      if (!original || original.byteLength !== photo.size_bytes || createHash("sha256").update(original.bytes).digest("hex") !== photo.digest)
+        throw new HandoverReleaseError("HANDOVER_LINK_REFUSED");
+      bytes = Buffer.from(original.bytes);
+    }
+    if (!bytes) throw new HandoverReleaseError("HANDOVER_LINK_REFUSED");
+    return { contentType: photo.content_type, bytes: photo.content_type === "image/png" ? customerPng(bytes) : bytes };
   }
 
   /** Customer press: receipt only. A repeat returns the stored time; a superseded link is refused. */

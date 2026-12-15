@@ -30,11 +30,11 @@ export function releaseProblemText(code: string | undefined) {
 export const acknowledgedLine = (iso: string) => `Receipt acknowledged ${when(iso)}.`;
 
 /** M3's CustomerPack: the released version exactly as saved, the newer-version note and the receipt-only text. */
-export function CustomerPack({ firmName, version, content, newer }: { firmName: string; version: number; content: HandoverContent; newer: boolean }) {
+export function CustomerPack({ firmName, version, content, newer, token = "" }: { token?: string; firmName: string; version: number; content: HandoverContent; newer: boolean }) {
   return <div className="form">
     {newer && <div role="status" className="note warning"><strong>{newerAvailable}</strong></div>}
     <p>From {firmName} · version {version}</p>
-    <HandoverPack content={content}/>
+    <HandoverPack content={content} token={token}/>
     <p>{receiptOnly}</p>
   </div>;
 }
