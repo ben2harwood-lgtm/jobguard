@@ -1410,7 +1410,7 @@
      "rate_pence": 1250
     }
    ],
-   "status": "open-finding",
+   "status": "pass",
    "why": "The tradesperson said the bath seal would be done for nothing, yet the app saved £35 as a charged line. The other two rows were left open, which is safe."
   },
   {

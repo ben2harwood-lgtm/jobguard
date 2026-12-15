@@ -45,7 +45,15 @@ const doneItemFirst = /(?:^|[,;:])\s*(?:(?:i['’]?ve|we['’]?ve|they['’]?ve|
 const onlyThatWas = /^\s*(?:that['’]?s|that\s+(?:was|were|came\s+to)|it\s+was|which\s+(?:was|cost))?\s*$/iu;
 // "ten pounds, on the house", "£20 free of charge", "£15, no charge".
 // Codex round 3 P1-4: with "that's" or "it's" between ("£12.50, that's free of charge").
-const freeAfter = /^\s*(?:pounds?|quid)?\s*,?\s*(?:(?:that['’]?s|that\s+is|it['’]?s|it\s+is|which\s+is)\s+)?(?:on\s+the\s+house|free\s+of\s+charge|for\s+free|no\s+charge)\b/iu;
+const freeAfter = /^(?:(?:that['’]?s|that\s+is|it['’]?s|it\s+is|which\s+is|they['’]?re|they\s+are)\s+)?(?:on\s+the\s+house|free\s+of\s+charge|for\s+free|no\s+charge)\b/iu;
+// "Throw in the seat, £30" points forward. Only a reference back ("£30, I'll throw that in")
+// waives the preceding price, not "fit the tap for £60, I'll throw in the seat".
+const freeBefore = /\b(?:free\s+of\s+charge|on\s+the\s+house|throw\s+(?:(?:that|it|those|them)\s+in|in\b[^,;]{0,60}))(?:\s+at)?\s*,?\s*$/iu;
+const thrownInAfter = /^(?:(?:i|we)(?:['’]?ll|\s+will)\s+)?throw\s+(?:that|it|those|them)\s+in\b/iu;
+const waivedAfter = (rest: string) => {
+  const words = rest.replace(/^\s*(?:pounds?|quid)?\s*,?\s*(?:(?:but|and)\s+)?/iu, "");
+  return freeAfter.test(words) || thrownInAfter.test(words);
+};
 // "double the weekday, which is £90", "twice the normal rate of £45", "time and a half the usual, £60".
 const baseBefore = /\b(?:double|twice|triple|time\s+and\s+a\s+half)\s+(?:of\s+)?(?:the|my|our)\s+(?:weekday|normal|usual|standard|day)(?:\s+(?:rate|price|charge|call[\s-]?out))?\s*,?\s*(?:which\s+is|that['’]?s|of|at|being)?\s*$/iu;
 // Only a number broken by the gap: "three hundred and [inaudible] five pounds", not "consumer unit [inaudible] £850".
@@ -59,7 +67,7 @@ const includedAfter = /^[^.!?]{0,40}\b(?:but|and|as)\s+(?:the|that|this|it)(?:['
 const supersededAfter = /^[^.!?]{0,80}\b(?:early[\s-]?bird|goes\s+up\s+to|going\s+up\s+to|rises\s+to)\b/iu;
 // Codex round 3 P1-2: the offer's own price ("If they want a second lock, fit both for £190") is held too.
 const offerOwn = /\b(?:both|the\s+two|the\s+pair|all\s+(?:three|four|of\s+them))\s+for\s*$/iu;
-const cues = /\bjust\s+(?:done|did|fitted|fixed|finished|sorted|replaced|painted|put)\b|\bif\s+(?:they|you|she|he|we)\b|\bthat\s+(?:was|were|came)\b|\bdone\b|\bearlier\b|\balready\b|\byesterday\b|\blast\s+week\b|\bon\s+the\s+house\b|\bfree\b|\bno\s+charge\b|\bdouble\b|\btwice\b|\btriple\b|\bhalf\b|\[|\bincluded\b|\bearly[\s-]?bird\b|\bup\s+to\b|\brises\b/iu;
+const cues = /\bthrow\b|\bjust\s+(?:done|did|fitted|fixed|finished|sorted|replaced|painted|put)\b|\bif\s+(?:they|you|she|he|we)\b|\bthat\s+(?:was|were|came)\b|\bdone\b|\bearlier\b|\balready\b|\byesterday\b|\blast\s+week\b|\bon\s+the\s+house\b|\bfree\b|\bno\s+charge\b|\bdouble\b|\btwice\b|\btriple\b|\bhalf\b|\[|\bincluded\b|\bearly[\s-]?bird\b|\bup\s+to\b|\brises\b/iu;
 
 // A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
 const fitQuestion = (said: string, rest: string) => {
@@ -91,7 +99,8 @@ export function asidePriceHolds(text: string, readAmounts: (value: string) => Am
     // Desktop review P1-2: the whole bounded lead-in, never a fixed slice ("two thousand [inaudible] fifty pounds").
     if (cutBefore.test(before)) kind = "cut";
     else if (amount.pence === null) continue;
-    else if (freeAfter.test(sameSentenceAfter)) kind = "free";
+    else if (waivedAfter(sameSentenceAfter)
+      || freeBefore.test(text.slice(Math.max(sentenceStart, previousEnd), amount.index))) kind = "free";
     else if (doneBefore.test(clause) || (clause.trim() === "" && doneBefore.test(priorClause))
       || (onlyThatWas.test(clause) && (doneAhead.test(before.slice(0, before.length - clause.length))
         || doneItemFirst.test(before.slice(0, before.length - clause.length))))) kind = "done";
