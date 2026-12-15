@@ -174,3 +174,44 @@ it("tells the builder the said words are kept only when the extra is added",asyn
  (dictation(tree).props.onUse as (t:string,r:string)=>void)("Fit a rail","Fit a rail");tree=render();
  expect(JSON.stringify(tree)).toContain("kept with this extra when you press Add proposed variation");
 });
+
+// H1 VR-02 (#1375 desktop Codex P2 7637775191): a lost answer after a committed propose must not let a resubmit add a
+// second extra. The same extra keeps its proposal and scope ids until its outcome is known, so the server replays it.
+function respond(outcomes:("lost"|"ok"|"refused"|"server")[]){
+ const posts:Record<string,unknown>[]=[];
+ vi.stubGlobal("fetch",vi.fn().mockImplementation(async(url:string,init?:{method?:string;body?:string})=>{
+  if(init?.method==="POST"){posts.push(JSON.parse(init.body!));const outcome=outcomes.shift()??"ok";
+   if(outcome==="lost")throw new TypeError("network");
+   if(outcome==="refused")return{ok:false,status:409,json:async()=>({code:"VARIATION_COMMAND_CONFLICT"})};
+   if(outcome==="server")return{ok:false,status:503,json:async()=>({})};}
+  return{ok:true,json:async()=>url.endsWith("/final-check")?{state:"completed",items:[]}:workspace()};
+ }));
+ return posts;
+}
+async function typeAndAdd(text:string){
+ let tree=render();(descriptionInput(tree).props.onChange as (e:unknown)=>void)({target:{value:text}});
+ tree=render();(button(tree,"Add proposed variation").props.onClick as ()=>void)();await tick();await tick();return render();
+}
+const ids=(post:Record<string,unknown>|undefined)=>[post?.proposalId,post?.scopeItemId];
+it("VR-02: after a lost answer, pressing Add again for the same extra sends the same ids, so it is never added twice",async()=>{
+ const posts=respond(["lost","ok"]);render();await tick();render();
+ await typeAndAdd("Fit a rail");
+ await typeAndAdd("Fit a rail");
+ expect(posts.filter(p=>p.action==="propose")).toHaveLength(2);
+ expect(ids(posts[1])).toEqual(ids(posts[0]));
+});
+it("VR-02: a server error keeps the ids too; a saved extra or a named refusal lets the next one start fresh",async()=>{
+ const posts=respond(["server","ok","ok","refused","ok"]);render();await tick();render();
+ await typeAndAdd("Fit a rail");await typeAndAdd("Fit a rail");
+ expect(ids(posts[1])).toEqual(ids(posts[0]));
+ await typeAndAdd("Fit a rail");
+ expect(posts[2]!.proposalId).not.toBe(posts[1]!.proposalId);
+ await typeAndAdd("Paint the door");await typeAndAdd("Paint the door");
+ expect(posts[4]!.proposalId).not.toBe(posts[3]!.proposalId);
+});
+it("VR-02: changing the extra after a lost answer makes it a different extra with new ids",async()=>{
+ const posts=respond(["lost","ok"]);render();await tick();render();
+ await typeAndAdd("Fit a rail");
+ await typeAndAdd("Fit two rails");
+ expect(posts[1]!.proposalId).not.toBe(posts[0]!.proposalId);
+});
