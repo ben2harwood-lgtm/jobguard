@@ -25,7 +25,7 @@ export function DesignedJobs() {
 
 export function JobsList({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
-  const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
+  const { jobs, failed, changed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
   const attention = useAttention(workspace, jobs, facts);
   const [filter, setFilter] = useState("");
@@ -36,7 +36,7 @@ export function JobsList({ workspace }: { workspace: Workspace }) {
     <Card title="Jobs" action={<button type="button" className="btn primary small" onClick={() => router.push("/jobs/new")}>New job +</button>}>
       <div className="toolbar"><label className="search"><Icon name="search"/><input ref={searchRef} type="search" aria-label="Search jobs" value={filter} onChange={event => setFilter(event.target.value)} placeholder="Search jobs, sites or customers…"/></label><Tag>{visible.length} {visible.length === 1 ? "job" : "jobs"}</Tag></div>
       <div data-testid="designed-jobs-list">
-        {failed ? <Empty title="Your jobs did not load" text="Nothing changed. Refresh the page to try again."/>
+        {failed ? <Empty title={changed ? "Your practice session changed" : "Your jobs did not load"} text={changed ? "Another tab signed in to a different practice session. Nothing was saved here. Reload to continue in that session." : "Nothing changed. Refresh the page to try again."}>{changed && <button type="button" className="btn primary" onClick={() => window.location.reload()}>Reload</button>}</Empty>
           : jobs === null ? <Empty title="Loading your jobs…" text="This takes a moment."/>
           : visible.length === 0 ? <Empty title={jobs.length ? "No matching jobs" : "No jobs yet"} text={jobs.length ? "Try a shorter search or clear the search box." : "Start a new job to see it here."}>{!jobs.length && <button type="button" className="btn primary" onClick={() => router.push("/jobs/new")}>Start a new job</button>}</Empty>
           : visible.map(job => <article className="job-row" key={job.id}>
@@ -67,7 +67,7 @@ type Detail = { job: JobWorkspaceResponse["job"]; summary: JobSummary | null; va
 export type JobTab = "overview" | "work" | "money" | "records";
 
 export function useJobDetail(jobId: string, tenantId: string, pageSession?: string) {
-  const [detail, setDetail] = useState<Detail | null>(null), [failed, setFailed] = useState<"forbidden" | "unavailable" | null>(null);
+  const [detail, setDetail] = useState<Detail | null>(null), [failed, setFailed] = useState<"forbidden" | "changed" | "unavailable" | null>(null);
   const [refresh, setRefresh] = useState(0);
   // The detail this hook last showed. An outage while refreshing the same job keeps it, so Work stays mounted
   // and a task being typed survives; a refusal (401/403/404) or another job still clears it.
@@ -80,13 +80,13 @@ export function useJobDetail(jobId: string, tenantId: string, pageSession?: stri
     // resets the proof, final-account and invoice panels between command steps.
     // The returned identity guard still hides a different job or tenant immediately.
     setFailed(null);
-    const fail = (reason: "forbidden" | "unavailable") => { if (current) { shown.current = null; setDetail(null); setFailed(reason); } };
+    const fail = (reason: "forbidden" | "changed" | "unavailable") => { if (current) { shown.current = null; setDetail(null); setFailed(reason); } };
     const sameJob = shown.current?.job.id === jobId && shown.current.job.tenantId === tenantId;
     const outage = () => { if (!sameJob) fail("unavailable"); };
     const id = encodeURIComponent(jobId);
     (async () => {
       const response = await fetch(`/api/jobs/${id}`, { cache: "no-store", signal: controller.signal });
-      if (!response.ok) { if ([401, 403, 404].includes(response.status)) fail("forbidden"); else outage(); return; }
+      if (!response.ok) { if ([401, 403, 404].includes(response.status)) fail("forbidden"); else if (response.status === 409) fail("changed"); else outage(); return; }
       const { job } = jobWorkspaceResponseV1.parse(await response.json());
       if (job.id !== jobId || job.tenantId !== tenantId) throw new Error("WRONG_JOB_RESPONSE");
       const list = await readJson(`/api/jobs?tenantId=${encodeURIComponent(tenantId)}`, controller.signal, pageSession).then(raw => { const list = jobsResponseV1.parse(raw); if (list.tenantId !== tenantId || list.jobs.some(item => item.tenantId !== tenantId)) throw new Error("WRONG_WORKSPACE_RESPONSE"); return list.jobs; });
@@ -94,7 +94,8 @@ export function useJobDetail(jobId: string, tenantId: string, pageSession?: stri
     })().catch(error => {
       const message = error instanceof Error ? error.message : "";
       if (message === "UNAUTHENTICATED" || message === "FORBIDDEN") fail("forbidden");
-      else if (message.startsWith("WRONG_") || message === "SESSION_CHANGED") fail("unavailable");
+      else if (message === "SESSION_CHANGED") fail("changed");
+      else if (message.startsWith("WRONG_")) fail("unavailable");
       else outage();
     });
     return () => { current = false; controller.abort(); };
@@ -114,7 +115,7 @@ function JobFrame({ workspace, jobId, tab, plan, children }: { workspace: Worksp
   const attention = useAttention(workspace, loadedDetail?.summary ? [loadedDetail.summary] : null, facts);
   const detail = loadedDetail ? { ...loadedDetail, value: facts?.[jobId]?.value ?? null, facts: facts?.[jobId], checks: attention.items[0]?.reasons.length ?? (attention.complete ? 0 : null), attentionReasons: attention.items[0]?.reasons ?? [], attentionComplete: attention.complete, attentionFailed: attention.failed, attentionLinks: attention.items[0]?.links ?? [] } : null;
   if (failed || !detail) return <Shell workspace={workspace} title="Your job" subtitle="Overview, work, money and records — together." active="jobs">
-    {failed ? <Card title={failed === "forbidden" ? "You cannot open this job" : "Your job could not load"}><div className="card-body"><p role="alert">{failed === "forbidden" ? "Use a job available to this practice session." : "Nothing changed. Refresh the page to try again."}</p><div style={{ marginTop: 18 }}><button type="button" className="btn primary" onClick={() => router.push("/jobs")}>Back to jobs</button></div></div></Card>
+    {failed ? <Card title={failed === "forbidden" ? "You cannot open this job" : failed === "changed" ? "Your practice session changed" : "Your job could not load"}><div className="card-body"><p role="alert">{failed === "forbidden" ? "Use a job available to this practice session." : failed === "changed" ? "Another tab signed in to a different practice session. Nothing was saved here. Reload to continue in that session." : "Nothing changed. Refresh the page to try again."}</p><div style={{ marginTop: 18 }}>{failed === "changed" ? <button type="button" className="btn primary" onClick={() => window.location.reload()}>Reload</button> : <button type="button" className="btn primary" onClick={() => router.push("/jobs")}>Back to jobs</button>}</div></div></Card>
       : <Card title="Loading your job…"><div className="card-body"><p aria-live="polite">This takes a moment.</p></div></Card>}
   </Shell>;
   const { job, summary } = detail;

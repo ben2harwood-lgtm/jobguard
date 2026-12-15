@@ -10,6 +10,7 @@ import { Card, onJobRefresh, readJson } from "./designed-ui";
 import { closeOutReadPath, finalAccountFromCloseOut, useV2CloseOut } from "../ui/close-out-route";
 
 type SavedAccount = {
+  jobId: string;
   account: FinalAccountResponse["account"];
   lock: ReturnType<typeof finalAccountLockViewV1.parse> | null;
 };
@@ -34,11 +35,15 @@ export function JobInvoices({ jobId }: { jobId: string }) {
       const lock = final.account ? finalAccountLockViewV1.parse(closeOut ?? await readJson(`${path}/lock`, signal)) : null;
       if (lock && lock.jobId !== jobId) throw new Error("WRONG_JOB_RESPONSE");
       if (!signal.aborted) {
-        setSaved({ account: final.account, lock });
+        setSaved({ jobId, account: final.account, lock });
         setError(false);
       }
-    } catch {
-      if (!signal.aborted) setError(true);
+    } catch (failure) {
+      if (!signal.aborted) {
+        const code = failure instanceof Error ? failure.message : "";
+        if (code === "UNAUTHENTICATED" || code === "FORBIDDEN" || code === "SESSION_CHANGED" || code === "WRONG_JOB_RESPONSE") setSaved(null);
+        setError(true);
+      }
     }
   }, [jobId, v2]);
   useEffect(() => {
@@ -57,7 +62,8 @@ export function JobInvoices({ jobId }: { jobId: string }) {
   }, [jobId, load]);
   // The final check finishes in the background, and this tab does not mount the reveal that announces it.
   // While the saved guard says the check is still running, read again every 5 s, for up to 3 minutes.
-  const pending = saved?.lock?.invoiceGuard === "FINAL_CHECK_NOT_COMPLETE";
+  const current = saved?.jobId === jobId ? saved : null;
+  const pending = current?.lock?.invoiceGuard === "FINAL_CHECK_NOT_COMPLETE";
   useEffect(() => {
     if (!pending) return;
     let reads = 0;
@@ -93,13 +99,13 @@ export function JobInvoices({ jobId }: { jobId: string }) {
       window.removeEventListener("hashchange", onHash);
     };
   }, []);
-  const account = saved?.account;
+  const account = current?.account;
   return <Card title="Invoices and payments" id="customer-invoices" className="designed-money-card">
     <div className="card-body" ref={panel}>
-      {error ? <><p role="alert">The final account could not load. Check the saved account before issuing an invoice.</p><button className="btn" onClick={() => void load()}>Try final account again</button></>
-        : !saved ? <p role="status">Loading the saved final account…</p>
-        : !account || !saved.lock ? <p><a href={`/jobs/${jobId}/work#final-account-title`}>Build the final account in Work</a> to prepare an invoice.</p>
-        : <InvoiceActions jobId={jobId} account={account} lock={saved.lock} v2={v2}/>}
+      {error && <><p role="alert">The final account could not load. Check the saved account before issuing an invoice.</p><button className="btn" onClick={() => void load()}>Try final account again</button></>}
+      {!current ? (!error && <p role="status">Loading the saved final account…</p>)
+        : !account || !current.lock ? <p><a href={`/jobs/${jobId}/work#final-account-title`}>Build the final account in Work</a> to prepare an invoice.</p>
+        : <InvoiceActions jobId={jobId} account={account} lock={current.lock} v2={v2}/>}
     </div>
   </Card>;
 }
