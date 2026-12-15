@@ -4346,23 +4346,27 @@ test("C6 the second firm gets 404 and sees none of the added rows; off local V2 
 // Q89 V2-FL-JOB (migration 2106): an imported job is the importing firm's own on app.job and on every table
 // locked through a visible job. Firm A's draft becomes an imported copy of another of A's jobs (main's import
 // shape: provenance 'imported', no session digest, a job_import_v3 row naming the source), written as admin
-// because main's import definer refuses on the V2 database. A second copy has no import row and no owner.
-async function flJobFixture() {
+// because main's import definer refuses on the V2 database. The second copy is ownerless unless it imports the first.
+async function flJobFixture({ reimport = false } = {}) {
   const { draftJob: sourceJob, sessionId } = await draftForPlan();
   const { draftJob: importedJob } = await draftForPlan();
-  const { draftJob: orphanJob } = await draftForPlan();
+  const { draftJob: secondJob } = await draftForPlan();
+  const links = [[importedJob, sourceJob]];
+  if (reimport) links.push([secondJob, importedJob]);
   const { rows: [{ digest }] } = await admin.query("SELECT practice_session_digest AS digest FROM app.job WHERE id = $1", [sourceJob]);
   const client = await admin.connect();
   try {
     await client.query("BEGIN");
     await client.query("SET LOCAL session_replication_role = replica");
     await client.query(`UPDATE app.job SET provenance = 'imported', practice_session_digest = NULL, practice_scenario = NULL
-      WHERE id = ANY($1::uuid[])`, [[importedJob, orphanJob]]);
-    await client.query(`INSERT INTO app.job_import_v3 (tenant_id, id, job_id, source_job_id, session_digest, command_id,
-      public_request_hash, fixture_id, snapshot, result, meter_exclusion_id, meter_reason, adopted_at)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, 'fictional-extension-v3', '{"lifecyclePoint":"live"}', $8, $9, 'ordinary_start_rule', now())`,
-    [DEMO_TENANT_ID, randomUUID(), importedJob, sourceJob, digest, randomUUID(), "a".repeat(64),
-      { jobId: importedJob, sourceJobId: sourceJob }, randomUUID()]);
+      WHERE id = ANY($1::uuid[])`, [[importedJob, secondJob]]);
+    for (const [jobId, sourceJobId] of links) {
+      await client.query(`INSERT INTO app.job_import_v3 (tenant_id, id, job_id, source_job_id, session_digest, command_id,
+        public_request_hash, fixture_id, snapshot, result, meter_exclusion_id, meter_reason, adopted_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, 'fictional-extension-v3', '{"lifecyclePoint":"live"}', $8, $9, 'ordinary_start_rule', now())`,
+      [DEMO_TENANT_ID, randomUUID(), jobId, sourceJobId, digest, randomUUID(), "a".repeat(64),
+        { jobId, sourceJobId }, randomUUID()]);
+    }
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK");
@@ -4370,8 +4374,25 @@ async function flJobFixture() {
   } finally {
     client.release();
   }
-  return { sourceJob, importedJob, orphanJob, sessionId };
+  return { sourceJob, importedJob, secondJob, sessionId };
 }
+
+test("2135: ownership follows two import links to the source firm's session", async () => {
+  const { sourceJob, importedJob, secondJob, sessionId } = await flJobFixture({ reimport: true });
+  const { context: owner } = await authenticatePracticeSession(runtime, sessionId);
+  const { context: other } = await authenticatePracticeSession(runtime, (await signIn("second-builder")).sessionId);
+  assert.equal(other.tenantId, owner.tenantId);
+  const jobs = [sourceJob, importedJob, secondJob];
+  const links = await admin.query(`SELECT i.source_job_id FROM app.job j
+    JOIN app.job_import_v3 i ON i.tenant_id = j.tenant_id AND i.job_id = j.id
+    WHERE j.id = ANY($1::uuid[]) AND j.provenance = 'imported' AND j.practice_session_digest IS NULL
+    ORDER BY array_position($1::uuid[], j.id)`, [[importedJob, secondJob]]);
+  assert.deepEqual(links.rows.map(row => row.source_job_id), [sourceJob, importedJob], "two links with no session on either import");
+  const visible = async scope => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT id FROM app.job WHERE id = ANY($1::uuid[]) ORDER BY array_position($1::uuid[], id)", [jobs]))).rows.map(row => row.id);
+  assert.deepEqual(await visible(owner), jobs, "the owner sees the source and both generations of imports");
+  assert.deepEqual(await visible(other), [], "the second firm sees none of the chain");
+});
 
 test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other firm, on app.job and every job-locked table", async () => {
   const catalog = (await firmLockCatalog(admin)).filter(row => row.firm_policy && row.runtime_access);
@@ -4383,7 +4404,7 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
     [table, (await withTenant(runtime, scope, db => db.$client.query(`SELECT count(*)::int AS n FROM ${table}`))).rows[0].n])));
   const otherBefore = await wholeCounts(other);
 
-  const { sourceJob, importedJob, orphanJob, sessionId } = await flJobFixture();
+  const { sourceJob, importedJob, secondJob: orphanJob, sessionId } = await flJobFixture();
   const { context: owner } = await authenticatePracticeSession(runtime, sessionId);
   assert.equal(other.tenantId, owner.tenantId, "both firms' practice sessions share one backing tenant");
   const rowsOf = async (scope, table, job) => (await withTenant(runtime, scope, db =>
@@ -4846,9 +4867,8 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
 });
 
 // Desktop Codex P1 at 25f7a553: the firm key also checks the bound session is still in date, so it must be checked per
-// row. A read that starts before the session expires returns nothing more once it has. (Expiry, not revocation: the
-// binding holds the session row FOR SHARE, so a revocation waits for the read's transaction to end.)
-test("2135 review: a firm's job read that outlives its session's expiry returns no more rows", async () => {
+// row. Only rows still to be checked by the scan are covered. The binding holds the session row FOR SHARE.
+test("2135 review: a plain job scan checks the session again after expiry", async () => {
   await draftForPlan(); await draftForPlan(); await draftForPlan();
   const { sessionId } = await signIn("builder");
   const { context } = await authenticatePracticeSession(runtime, sessionId);
@@ -4859,15 +4879,20 @@ test("2135 review: a firm's job read that outlives its session's expiry returns 
   assert.ok(visible >= 2, "the control: the builder's firm reads at least two of its jobs");
   // Test administrator fixture: the session expires three seconds from now, while the read below is open.
   const { rows: [{ expires }] } = await admin.query("SELECT expires_at AS expires FROM control_plane.practice_session WHERE token_digest = $1", [digest]);
+  const active = async () => (await admin.query(
+    "SELECT clock_timestamp() < expires_at AS active FROM control_plane.practice_session WHERE token_digest = $1", [digest])).rows[0].active;
   await admin.query("UPDATE control_plane.practice_session SET expires_at = clock_timestamp() + interval '3 seconds' WHERE token_digest = $1", [digest]);
   try {
     const rest = await withTenant(runtime, context, async db => {
       await db.$client.query(`DECLARE v2_expiry_read NO SCROLL CURSOR FOR ${jobs}`);
       assert.equal((await db.$client.query("FETCH 1 FROM v2_expiry_read")).rowCount, 1, "the read starts while the session is in date");
-      await new Promise(resolve => setTimeout(resolve, 4000));
+      assert.equal(await active(), true, "the first fetch finished before expiry");
+      await admin.query("SELECT pg_sleep_until(expires_at) FROM control_plane.practice_session WHERE token_digest = $1", [digest]);
+      assert.equal(await active(), false, "the next fetch starts after expiry");
+      // Only a denial from this fetch counts. A failed binding, DECLARE or first fetch must fail the test.
       return db.$client.query("FETCH ALL FROM v2_expiry_read").then(result => result.rowCount,
         error => { if (error.code === "42501") return 0; throw error; });
-    }).catch(error => { if (error.code === "42501" || error.code === "FORBIDDEN") return 0; throw error; });
+    });
     assert.equal(rest, 0, "no job row is read after the session expires");
   } finally {
     await admin.query("UPDATE control_plane.practice_session SET expires_at = $2 WHERE token_digest = $1", [digest, expires]);
@@ -4881,6 +4906,12 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   const before = await policy();
   assert.equal(before.length, 1);
   assert.match(before[0].q, /v2_firm_owns_imported_job/u);
+  const importWalk = async () => (await admin.query(
+    "SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_firm_owns_imported_job(uuid, uuid)'::regprocedure")).rows[0].prosrc;
+  const forward = v2Definition("app.v2_firm_owns_imported_job", "2106_v2_job_firm_owned_import.sql").body;
+  const backward = v2Definition("app.v2_firm_owns_imported_job", "2135_v2_firm_policy_speed.sql").body;
+  assert.notEqual(forward, backward, "the two migrations must install distinct walks");
+  assert.equal(await importWalk(), backward, "bootstrap installed 2135's backward walk");
   const firmResolver = async () => (await admin.query(
     "SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_audit_event_firm(uuid, text, text)'::regprocedure")).rows[0].prosrc;
   const resolver = await firmResolver();
@@ -4899,7 +4930,9 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   assert.match(closed.receipt, /v2_receipt_row_hidden\(tenant_id, command_id\)/u);
   // The stack runs 2135 straight after 2106, so a rerun of both leaves the policy as it was.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
+  assert.equal(await importWalk(), forward, "2106 alone reinstalls the forward walk");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
+  assert.equal(await importWalk(), backward, "2135 restores the backward walk");
   // B2's 2229 widens the practice arm of USING for main's observation scope; the bootstrap runs it after 2135, so a
   // rerun of 2106 and 2135 takes the arm back out until 2229 runs again, as it does here.
   await admin.query(q74bSql);
@@ -4925,6 +4958,7 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
   await admin.query(q74bSql);
   assert.deepEqual(await policy(), before, "2135 then 2229 rerun without change");
+  assert.equal(await importWalk(), backward, "the second rerun keeps 2135's backward walk");
   // Q144's 2247 redefines 2106's capture-source claim checks and policy; rerun it as the bootstrap would.
   await admin.query(q144Sql);
   assert.deepEqual(await q144Shape(), spokenExtras, "2247 after 2106 restores the spoken-extra claim rules");

@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-ss-01": {
+      "branches": ["codex/sandbox/cdx-ss-01"],
+      "note": "RED firm isolation tests for migration 2135 (formerly 2118). No web workflow changes.",
+      "allow": [
+        "packages/db/migration-notes/2135_v2_firm_policy_speed.md",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

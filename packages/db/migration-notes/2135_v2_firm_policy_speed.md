@@ -12,10 +12,9 @@ It changes no table, grant, row or answer. It redefines two things 2106 made:
   job that names a practice session, and `j` is the firm's when that session is the firm's. Each imported job has
   one source, so the walk is a short chain rather than the firm's whole job list.
 - `app.job`'s `v2_practice_firm` policy is recreated to call the new walk. Its firm key stays a live
-  `app.current_firm_profile_key()` call per row, exactly as in 2106: that function also checks that the bound session
-  is still valid, so a read that outlives a revoked or expired session returns no more rows. (An earlier draft read the
-  key once per statement; desktop review found that let a held cursor keep reading after the session ended, so it was
-  dropped, with a PostgreSQL regression.)
+  `app.current_firm_profile_key()` call per row, as in 2106. The PostgreSQL regression fetches one row from a plain
+  scan before expiry. Rows the policy checks after expiry are denied. A sort can check and buffer rows before
+  expiry for later delivery. Revocation waits for the transaction's shared lock on the session row.
 
 Why: a profiled seed run on v2/main (bfa5c2eb) spent about 220 s in the forward walk (130k calls) and about 194 s in
 the firm key (595k calls), mostly through app.job's policies inside other policy helpers. The K4 chasing rehearsal
