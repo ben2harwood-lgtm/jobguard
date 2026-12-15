@@ -20,7 +20,7 @@ describe("V2-G3 handover release wording", () => {
       .toBe("Version 1 released to customer@jobguard-v2.invalid · 2 Dec, 18:10 · acknowledged 3 Dec, 09:05 · a newer version was released");
     expect(acknowledgedLine("2026-12-03T09:05:00Z")).toBe("Receipt acknowledged 3 Dec, 09:05.");
     expect(releaseProblemText("HANDOVER_SITE_NOT_COMPLETE")).toBe("Not released: press “Finished on site” on the job first.");
-    expect(releaseProblemText("HANDOVER_RELEASE_STALE")).toBe("Not released: a newer version has already been released. Reload to see it.");
+    expect(releaseProblemText("HANDOVER_RELEASE_STALE")).toBe("Not released: a newer version has been saved. Reload to see it.");
     expect(releaseProblemText(undefined)).toBe("Not released. Try again.");
   });
 });
