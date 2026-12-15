@@ -223,3 +223,16 @@ export const customerImportCommandV1 = z.strictObject({
   rows: z.array(z.strictObject({ customer: customerV1, site: siteV1.nullable(), newCustomer: z.boolean() })).min(1).max(CUSTOMER_IMPORT_MAX_ROWS),
 });
 export type CustomerImportCommand = z.input<typeof customerImportCommandV1>;
+
+// Q-06. No job exists yet. The saved customer's revision is the concurrency token.
+export type UnusedImport = ImportedCustomer & { customerId: string; revision: number; expiresOn: string; siteInUse: boolean };
+const change = {
+  version: z.literal("unused-import.v1"), commandId: uuid.toLowerCase(), customerId: uuid.toLowerCase(),
+  expectedRevision: z.number().int().positive(),
+};
+export const unusedImportV1 = z.discriminatedUnion("action", [
+  z.strictObject({ ...change, action: z.literal("remove") }),
+  z.strictObject({ ...change, action: z.literal("edit"), customer: customerV1.strict().refine(
+    c => !c.email || c.email.toLowerCase().endsWith(".invalid")), site: siteV1.strict().nullable() }),
+]);
+export type UnusedImportCommand = z.input<typeof unusedImportV1>;

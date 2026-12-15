@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { csvCell } from "./csv-cell.js";
-import { customerImportCommandV1, customerImportRowKey, normaliseImportEmail, previewCustomerList } from "./customer-import.js";
+import { unusedImportV1, customerImportCommandV1, customerImportRowKey, normaliseImportEmail, previewCustomerList } from "./customer-import.js";
 import { sameCustomerProposals } from "./job-parties.js";
 
 const person = { type: "person" as const };
@@ -245,5 +245,18 @@ describe("Q151 customer list import", () => {
     expect(customerImportCommandV1.safeParse({ version: "customer-import.v1", importId: "7d0f8b8e-1c1a-4c3b-9a55-1b2c3d4e5f60", rows: [row] }).success).toBe(true);
     expect(customerImportCommandV1.safeParse({ version: "customer-import.v1", importId: "7d0f8b8e-1c1a-4c3b-9a55-1b2c3d4e5f60", rows: [] }).success).toBe(false);
     expect(customerImportCommandV1.safeParse({ version: "customer-import.v1", importId: "x", rows: [row], extra: 1 }).success).toBe(false);
+  });
+});
+
+describe("Q-06 unused imports", () => {
+  it("requires the saved revision and practice contacts, and refuses caller-supplied ownership or expiry", () => {
+    const base = { version: "unused-import.v1", commandId: crypto.randomUUID(), customerId: crypto.randomUUID(), expectedRevision: 1 };
+    const edit = { ...base, action: "edit", customer: { version: "customer.v1", name: "Test", type: "person" }, site: null };
+    expect(unusedImportV1.safeParse(edit).success).toBe(true);
+    expect(unusedImportV1.safeParse({ ...base, action: "remove" }).success).toBe(true);
+    for (const extra of [{ expectedRevision: 0 }, { expectedRevision: undefined }, { firm: "other" }, { action: "expire" },
+      { customer: { ...edit.customer, email: "test@example.com" } }, { site: {} }, { action: "remove" }]) {
+      expect(unusedImportV1.safeParse({ ...edit, ...extra }).success).toBe(false);
+    }
   });
 });
