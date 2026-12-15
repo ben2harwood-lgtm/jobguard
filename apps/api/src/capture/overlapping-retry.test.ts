@@ -22,7 +22,8 @@ describe("RT-FIX-19 round 5 overlapping retry", () => {
     const input = body();
     input.source.text = "Fit the door " + amount;
     await expect(capture.capture(input)).rejects.toMatchObject({ code: "INVALID_CAPTURE" });
-    expect(findExactRetry).toHaveBeenCalledTimes(1);
+    // v2/main SQ-AIREAD P2-5: the replay lookup checks the rules-reader record, then the AI-reading record, before refusing.
+    expect(findExactRetry).toHaveBeenCalledTimes(2);
     findExactRetry.mockReset().mockResolvedValueOnce({ job_id: "job-committed" });
     await expect(capture.capture(input)).resolves.toEqual({ jobId: "job-committed" });
   });
