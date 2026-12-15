@@ -6,19 +6,25 @@ export const PAGE_REFRESH_MS = 5000;
 
 /** Refreshes every 5 s while the page is visible, one read at a time, and at once after this job's saves or on focus.
  * Returns the stop function for the effect's cleanup. */
-export function startPageRefresh(jobId: string, refresh: () => unknown, intervalMs = PAGE_REFRESH_MS) {
-  let inFlight = false, stopped = false;
+export function startPageRefresh(jobId: string, refresh: () => unknown, { immediate = false } = {}) {
+  let inFlight = false, queued = false, stopped = false;
   const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
   const tick = () => {
-    if (stopped || inFlight || hidden()) return;
+    if (stopped || hidden()) return;
+    if (inFlight) { queued = true; return; }
     inFlight = true;
-    Promise.resolve().then(refresh).catch(() => undefined).finally(() => { inFlight = false; });
+    queued = false;
+    Promise.resolve().then(() => stopped ? undefined : refresh()).catch(() => undefined).finally(() => {
+      inFlight = false;
+      if (queued) tick();
+    });
   };
   const saved = (event: Event) => { if ((event as CustomEvent<{ jobId?: string }>).detail?.jobId === jobId) tick(); };
-  const timer = setInterval(tick, intervalMs);
+  const timer = setInterval(tick, PAGE_REFRESH_MS);
   window.addEventListener(JOB_SAVED_EVENT, saved);
   window.addEventListener("focus", tick);
   document.addEventListener("visibilitychange", tick);
+  if (immediate) tick();
   return () => {
     stopped = true; clearInterval(timer);
     window.removeEventListener(JOB_SAVED_EVENT, saved);
