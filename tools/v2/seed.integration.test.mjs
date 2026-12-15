@@ -8102,6 +8102,68 @@ test("AUTH-1 2137: another firm can't read or write this job's proof command ide
   assert.deepEqual(await policies(), before);
 });
 
+test("H1 PR-08: 2328 refuses a store row under another practice firm's watchdog command id, and installs over 0096's trigger", async () => {
+  // 0096's claim check is a SECURITY INVOKER trigger, and 2137 hides another firm's claim from runtime, so before 2328 a
+  // firm could store a row under a command id another firm had already claimed (a second effect of one command id).
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
+  await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  const { rows: [claim] } = await admin.query(`SELECT tenant_id, command_id FROM app.watchdog_command_identity
+    WHERE job_id = $1 AND command_type = 'proof.complete' ORDER BY created_at DESC LIMIT 1`, [jobId]);
+  assert.ok(claim, "firm A's proof completion claimed its command id");
+  const { context: own } = await authenticatePracticeSession(runtime, builder.sessionId);
+  const { context: other } = await authenticatePracticeSession(runtime, (await signIn("second-builder")).sessionId);
+  const otherJobId = randomUUID(); // the probe store has no job key: any job other than firm A's
+  // A probe store with 0096's trigger and no rules of its own, so only the claim check decides.
+  await admin.query(`CREATE TABLE app.h1_pr08_probe (tenant_id uuid NOT NULL, job_id uuid NOT NULL, command_id uuid NOT NULL);
+    ALTER TABLE app.h1_pr08_probe OWNER TO jobguard_migration;
+    GRANT SELECT, INSERT ON app.h1_pr08_probe TO jobguard_runtime;
+    CREATE TRIGGER b_watchdog_command_id_before_insert BEFORE INSERT ON app.h1_pr08_probe
+      FOR EACH ROW EXECUTE FUNCTION app.reserve_watchdog_command_id('proof.complete','command_id')`);
+  const migration = readFileSync(new URL("../../packages/db/migrations/2328_v2_watchdog_command_claim.sql", import.meta.url), "utf8");
+  const original = readFileSync(new URL("../../packages/db/migrations/0096_watchdog_live.sql", import.meta.url), "utf8")
+    .match(/CREATE FUNCTION app\.reserve_watchdog_command_id\(\)[\s\S]*?END \$\$;/u)[0].replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION");
+  const store = (context, job, commandId = claim.command_id) => withTenant(runtime, context, db =>
+    db.$client.query("INSERT INTO app.h1_pr08_probe (tenant_id, job_id, command_id) VALUES ($1, $2, $3)", [context.tenantId, job, commandId]));
+  const stored = async () => (await admin.query("SELECT count(*)::int AS n FROM app.h1_pr08_probe")).rows[0].n;
+  const conflict = { code: "23505", message: "IDEMPOTENCY_CONFLICT" };
+  const routine = async () => (await admin.query(`SELECT p.proname, p.prosrc, p.prosecdef, pg_get_userbyid(p.proowner) AS owner, p.proacl::text AS acl
+    FROM pg_proc p WHERE p.oid IN ('app.reserve_watchdog_command_id()'::regprocedure, 'app.v2_watchdog_command_claim(uuid,uuid,text[],uuid)'::regprocedure)
+    ORDER BY 1`)).rows;
+  try {
+    assert.equal(other.tenantId, own.tenantId, "both firms share the practice tenant");
+    const installed = await routine();
+    assert.deepEqual(installed.map(row => [row.proname, row.prosecdef, row.owner]),
+      [["reserve_watchdog_command_id", false, "jobguard_migration"], ["v2_watchdog_command_claim", true, "jobguard_migration"]]);
+    assert.ok(installed[1].acl.includes("jobguard_runtime=X/") && !/(^|[{,])=X\//u.test(installed[1].acl), "runtime may execute the helper; PUBLIC may not");
+    // The other firm can't see the claim, yet its row under that id is refused, on its own job or on firm A's.
+    assert.equal((await withTenant(runtime, other, db => db.$client.query(
+      "SELECT count(*)::int AS n FROM app.watchdog_command_identity WHERE command_id = $1", [claim.command_id]))).rows[0].n, 0);
+    await assert.rejects(store(other, otherJobId), conflict);
+    await assert.rejects(store(other, jobId), conflict);
+    // Firm A's own later row under its completed command is still a second effect, and a fresh id is still free.
+    await assert.rejects(store(own, jobId), conflict);
+    await store(other, otherJobId, randomUUID());
+    assert.equal(await stored(), 1);
+    // The helper answers a verdict only, never another firm's job or command type.
+    assert.equal((await withTenant(runtime, other, db => db.$client.query(
+      "SELECT app.v2_watchdog_command_claim($1, $2, ARRAY['proof.complete'], $3) AS v", [other.tenantId, claim.command_id, otherJobId]))).rows[0].v, "conflict");
+    // Upgrade: over 0096's invoker trigger the other firm's row went in; 2328 refuses it again, and reruns change nothing.
+    await admin.query(original);
+    await store(other, otherJobId);
+    assert.equal(await stored(), 2, "0096's trigger alone can't see another firm's claim");
+    await admin.query(migration);
+    await assert.rejects(store(other, otherJobId), conflict);
+    await admin.query(migration);
+    assert.deepEqual(await routine(), installed);
+  } finally {
+    await admin.query(migration);
+    await admin.query("DROP TABLE app.h1_pr08_probe");
+  }
+});
+
 test("H1 AU-01: 2314 gives the audit firm resolver read-only policies, bound to the tenant (and firm, except command ids), and is safe to run twice", async () => {
   const policies = async () => (await admin.query(`SELECT polrelid::regclass::text AS relation, polcmd::text AS command,
       polroles::regrole[]::text AS roles, pg_get_expr(polqual, polrelid) AS qual, polwithcheck IS NULL AS no_check
