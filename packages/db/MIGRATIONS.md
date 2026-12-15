@@ -1568,7 +1568,8 @@ pinned the old behaviour change on purpose: `lp-10-worker-login`, `scim-deactiva
 `jobguard_migration`, EXECUTE for `jobguard_runtime` only; command type `MarkDuplicate`, body `mark-duplicate.v2` with `groupId` and
 `fingerprint`). It is `app.xa_mark_duplicate` (latest body 0749) plus one check: under the job's command lock a candidate group with that id
 and that fingerprint (`app.final_lock_hash` of its snapshot, the fingerprint a "not duplicates" disposition is bound to since 0623) must still
-exist and hold both extras, otherwise `STALE_REVISION`. Since 0790 a correction or revision gives an extra a new price binding, which changes the
+exist unresolved (not marked "not duplicates" since, `app.extra_duplicate_unresolved`) and hold both extras, otherwise
+`STALE_REVISION`. Since 0790 a correction or revision gives an extra a new price binding, which changes the
 fingerprint, so a tab still showing the old group cannot dismiss a replacement request its user never saw (#1186 round-6 P2-3). The group is
 checked before the states. No table, policy or table grant changes; `app.lp5b_contractor_result` already completes `MarkDuplicate` on its link
 row. `app.xa_mark_duplicate` is unchanged for running instances; the practice screen moves to v2. Forward fix only: a corrective migration can

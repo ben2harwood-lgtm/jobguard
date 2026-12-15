@@ -88,7 +88,7 @@
         "runtimeExecute": true,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "8dbdf92e591c8562cd9db837a3a8a001fb03e4af4a2d6fb9ffcd0f96c559a957",
+        "definitionSha256": "18aa678281372f9efde2ec94ca8012e6980d030cafb89e37f21b42c283977c0d",
         "staticWrites": [
           "app.extra_approval_outcome",
           "app.extra_duplicate_link"
@@ -96,7 +96,7 @@
         "staticCalls": [
           "app.current_actor",
           "app.current_tenant",
-          "app.extra_duplicate_groups",
+          "app.extra_duplicate_unresolved",
           "app.final_lock_hash",
           "app.lp5_bind_effect",
           "app.xa_begin",

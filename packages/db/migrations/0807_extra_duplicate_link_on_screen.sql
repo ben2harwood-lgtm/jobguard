@@ -5,7 +5,8 @@
 --   * The one new writer, app.xa_mark_duplicate_group (command type MarkDuplicate, body mark-duplicate.v2 with groupId and fingerprint), is
 --     app.xa_mark_duplicate (latest body 0749) plus one check: after app.xa_begin has taken the job's command locks, a candidate group with that id and
 --     that fingerprint (app.final_lock_hash of its snapshot: each member's variation, rate-code and price-binding revisions, the same fingerprint a
---     "not duplicates" disposition is bound to since 0623) must still exist and hold both extras, or it is STALE_REVISION.
+--     "not duplicates" disposition is bound to since 0623) must still be unresolved (app.extra_duplicate_unresolved: not marked "not duplicates"
+--     since) and hold both extras, or it is STALE_REVISION.
 --   * The group is checked before the extras' states, so a group that changed and was then decided is STALE_REVISION, not INVALID_TRANSITION.
 --   * app.xa_mark_duplicate is unchanged, so running app instances keep working during rollout; the practice screen moves to the new writer.
 -- No new table, policy or grant on a table. app.lp5b_contractor_result already completes MarkDuplicate on its link row (0796 body), unchanged.
@@ -29,7 +30,7 @@ BEGIN
   OR NOT EXISTS(SELECT 1 FROM app.extra_origin x WHERE(x.tenant_id,x.job_id,x.variation_id)=(v_tenant,p_job,p_canonical) AND x.job_track='contractor') THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE='P0002'; END IF;
  -- The group the person saw must still exist unchanged and hold both extras, checked under the job's command lock and before the states: a correction,
  -- revision or new price on any member since then is STALE_REVISION.
- IF p_group IS NULL OR coalesce(p_fingerprint,'') !~ '^[a-f0-9]{64}$' OR NOT EXISTS(SELECT 1 FROM app.extra_duplicate_groups(v_tenant,p_job) g
+ IF p_group IS NULL OR coalesce(p_fingerprint,'') !~ '^[a-f0-9]{64}$' OR NOT EXISTS(SELECT 1 FROM app.extra_duplicate_unresolved(v_tenant,p_job) g
   WHERE g.group_id=p_group AND app.final_lock_hash(g.snapshot)=p_fingerprint
    AND g.snapshot @> jsonb_build_array(jsonb_build_object('extraId',p_duplicate)) AND g.snapshot @> jsonb_build_array(jsonb_build_object('extraId',p_canonical))) THEN
   RAISE EXCEPTION 'STALE_REVISION' USING ERRCODE='40001'; END IF;

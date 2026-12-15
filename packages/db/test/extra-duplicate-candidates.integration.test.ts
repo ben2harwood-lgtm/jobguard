@@ -541,3 +541,15 @@ it("0807 a link made against a stale duplicate group is STALE_REVISION and leave
  expect(await outcomes()).toEqual([{ kind: "duplicate" }]);
  expect((await read(w)).activeLinks.map(l => [l.duplicateId, l.canonicalId])).toEqual([[a, b]]);
 }, 120000);
+
+// 0807 pre-review: a group another tab marked "not duplicates" is no longer on anyone's screen, so a link naming it (same id, same fingerprint) is stale too.
+it("0807 a link naming a group since marked not duplicates is STALE_REVISION and writes nothing", async () => {
+ const w = await world(c), [a, b] = await pair(w), approvals = new ExtraApprovalRepository(c.runtime), supervisor = w.w.members.supervisor.member;
+ const shown = (await read(w)).groups.find(g => g.extras.some(x => x.extraId === a))!, session = await sessionFor(w);
+ await resolveExtraDuplicateCandidates(c.runtime, await ctxOf(session), session, w.s.jobId, disposition(shown));
+ expect((await read(w)).groups).toEqual([]);
+ const stale = { version: "mark-duplicate.v2", commandId: randomUUID(), jobId: w.s.jobId, duplicateId: a, canonicalId: b, groupId: shown.id, fingerprint: shown.fingerprint };
+ expect(await code(approvals.markDuplicate(await testActorContext(c.admin, w.ctx, supervisor), supervisor, stale))).toBe("STALE_REVISION");
+ expect((await c.admin.query("SELECT count(*)::int n FROM app.extra_duplicate_link WHERE job_id=$1", [w.s.jobId])).rows[0]!.n).toBe(0);
+ expect((await c.admin.query("SELECT count(*)::int n FROM app.command_receipt WHERE command_id=$1", [stale.commandId])).rows[0]!.n).toBe(0);
+}, 120000);
