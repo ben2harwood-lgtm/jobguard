@@ -55,8 +55,15 @@ async function sendPracticeQuote(page: Page, firm: "own" | "shared example" = "o
 test("a practice quote send shows in Sent and opens the exact document", async ({ page, browser }, info) => {
   test.setTimeout(240_000);
   const { jobId, preview } = await sendPracticeQuote(page);
-  await page.getByRole("link", { name: "See it in Sent", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "Your messages" });
+  // Delay the real session read. The deep link must leave the loading screen visible until it can bind Sent.
+  const sessionReady = Promise.withResolvers<void>();
+  await page.route("**/api/session", async route => { await sessionReady.promise; await route.continue(); });
+  try {
+    await page.getByRole("link", { name: "See it in Sent", exact: true }).click();
+    await expect(page.getByRole("main").getByText("Loading…", { exact: true })).toBeVisible();
+    await expect(panel).toHaveCount(0);
+  } finally { sessionReady.resolve(); }
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("tab", { name: "Sent" })).toHaveAttribute("aria-selected", "true");
   const row = panel.locator(`[data-sent-document="${preview.view.documentId}"]`);
@@ -69,12 +76,27 @@ test("a practice quote send shows in Sent and opens the exact document", async (
   await expect(row.getByRole("link", { name: "Fictional Sent list job" })).toHaveAttribute("href", `/jobs/${jobId}/overview`);
   const open = row.getByRole("link", { name: "Open the exact quote" });
   await expect(open).toHaveAttribute("data-content-hash", preview.view.contentHash);
-  const document = await page.request.get((await open.getAttribute("href"))!);
-  expect(document.ok()).toBe(true);
-  expect(createHash("sha256").update(await document.body()).digest("hex")).toBe(preview.view.contentHash);
+  const artifact = await page.request.get((await open.getAttribute("href"))!);
+  expect(artifact.ok()).toBe(true);
+  expect(createHash("sha256").update(await artifact.body()).digest("hex")).toBe(preview.view.contentHash);
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath(`sent-${info.project.name}.png`) });
   await info.attach(`sent-${info.project.name}`, { path: info.outputPath(`sent-${info.project.name}.png`), contentType: "image/png" });
+
+  // Headless tabs can stay visible in the background. Drive the visibility event and keep both real reads.
+  const rowsOnHide = await panel.evaluate(dialog => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    return dialog.querySelectorAll("[data-sent-document]").length;
+  });
+  expect(rowsOnHide).toBe(0);
+  const refreshed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/practice-sent");
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, "visibilityState");
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect((await refreshed).ok()).toBe(true);
+  await expect(row).toHaveAttribute("data-focused", "true");
 
   // Rule 29: a second firm sees none of the first firm's rows, over HTTP and on screen.
   const separate = await browser.newContext({ baseURL: new URL(page.url()).origin, viewport: page.viewportSize()! });

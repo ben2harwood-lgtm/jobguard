@@ -6,6 +6,9 @@ export function practiceFirmName(raw: unknown): string {
   return `${name.success ? name.data : "Builder"}'s practice firm`;
 }
 
+/** The header a designed page sends to say which session it was loaded under. */
+export const PAGE_SESSION_HEADER = "x-jobguard-page-session";
+
 export const tenantIdV1 = z.guid({ error: "Invalid uuid" });
 export const jobStatusV1 = z.enum(["draft", "quoting", "accepted", "live", "invoiced", "paid", "lost"]);
 export const deliveryStateV1 = z.enum(["not_sent", "queued", "outcome_unknown", "delivered", "unknown"]);

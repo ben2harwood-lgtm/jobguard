@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-se-01": {
+      "branches": ["codex/sandbox/cdx-se-01"],
+      "note": "CX-5 SE-01 (T1) Sent panel refresh, deep link and shared header name.",
+      "allow": [
+        "apps/web/app/(designed)/designed-ui.tsx",
+        "apps/web/app/(designed)/jobs-page-session.test.ts",
+        "apps/web/app/(designed)/sent-page-session.test.ts",
+        "apps/web/app/lib/contracts.ts",
+        "apps/web/app/lib/page-session.ts",
+        "apps/web/e2e/V2-SQ-A-practice-sent.spec.ts"
+      ]
+    }
+  }
+}

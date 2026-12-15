@@ -45,7 +45,7 @@ vi.mock("../lib/workspace-server", () => ({ workspaceApplication: async () => ({
 import { GET as session } from "../api/session/route";
 import { GET as jobs } from "../api/jobs/route";
 import { GET as decisions, POST as dismissDecision } from "../api/decisions/route";
-import { MessagesEntry, Panel, SearchEntry, readJson, useAttention, useJobs, useWorkspace, type Workspace } from "./designed-ui";
+import { MessagesEntry, Panel, SearchEntry, Shell, readJson, useAttention, useJobs, useWorkspace, type Workspace } from "./designed-ui";
 import { DecisionInbox } from "../ui/decision-inbox";
 import * as React from "react";
 import type { ReactElement, ReactNode } from "react";
@@ -164,6 +164,58 @@ it("Messages on a screen with no verified workspace (session changed, signed out
   expect(fetches).not.toHaveBeenCalled();
   const workspace = { tenantId: SHARED_TENANT, pending: 0, decisions: null, session: { version: 1, principal: { displayName: "A" }, tenants: [], pageSession: "p" } } as Workspace;
   expect((MessagesEntry({ workspace, focus: null, close: () => undefined }).type as { name: string }).name).toBe("MessagesPanel");
+});
+
+it("a Sent deep link waits for the workspace before opening Messages on the requested document", async () => {
+  const pageSession = await loadPage(SESSION_A);
+  const workspace: Workspace = { tenantId: SHARED_TENANT, pending: 0, decisions: null, session: { version: 1, principal: { displayName: "A" }, tenants: [], pageSession: pageSession! } };
+  vi.stubGlobal("window", { ...windowStub, location: { search: "?panel=sent&document=doc" } });
+  const render = (current: Workspace | null) => {
+    hooks.render();
+    const tree = Shell({ workspace: current, title: "Today", subtitle: "", active: "today", children: null });
+    hooks.flush();
+    return find(tree, element => element.type === MessagesEntry);
+  };
+  render(null);
+  expect(render(null)).toBeUndefined();
+  expect(fetches).not.toHaveBeenCalled();
+  render(workspace);
+  expect(render(workspace)?.props.focus).toBe("doc");
+});
+
+it("Sent clears on hide, ignores a late reply and waits for a fresh bound read on return", async () => {
+  const pageSession = await loadPage(SESSION_A);
+  const workspace: Workspace = { tenantId: SHARED_TENANT, pending: 0, decisions: null, session: { version: 1, principal: { displayName: "A" }, tenants: [], pageSession: pageSession! } };
+  const panel = MessagesEntry({ workspace, focus: null, close: () => undefined });
+  const render = () => {
+    hooks.render();
+    const tree = panel.type(panel.props);
+    hooks.flush();
+    return collect(tree);
+  };
+  const response = () => Response.json({ tenantId: SHARED_TENANT, items: [{ kind: "quote", sendId: "old-send", jobId: "job", jobTitle: "Old job", documentId: "doc",
+    reference: "Q1", documentVersion: 1, contentHash: "a".repeat(64), recipients: [], sentAt: "2026-12-04T10:00:00Z", status: "simulated_delivery", practice: true }] });
+  const late = Promise.withResolvers<Response>();
+  const read = vi.fn().mockResolvedValueOnce(response()).mockReturnValueOnce(late.promise).mockResolvedValueOnce(new Response(null, { status: 409 }));
+  vi.stubGlobal("fetch", read);
+  const visibility = (state: string) => { documentStub.visibilityState = state; visibleAgain(); };
+  try {
+    render(); await settle();
+    expect(render()).toContain("key:old-send");
+    visibility("hidden");
+    expect(render()).not.toContain("key:old-send");
+    expect(read).toHaveBeenCalledTimes(1);
+    visibility("visible");
+    expect(render()).toContain("Loading…");
+    visibility("hidden");
+    late.resolve(response()); await settle();
+    expect(render()).not.toContain("key:old-send");
+    visibility("visible");
+    expect(render()).toContain("Loading…");
+    await settle();
+    expect(render()).toContain("Your practice session changed. Reload this page to see Sent.");
+    expect(read).toHaveBeenCalledTimes(3);
+  } finally { documentStub.visibilityState = "visible"; }
 });
 
 it("the mounted Check inbox hides its decisions while revalidating on tab return, and keeps them hidden after a sign-out", async () => {
