@@ -31,7 +31,7 @@ export type AfternoonCheckInput = Readonly<{
   today: string; evaluatedAt: string; planVersion: number;
   calendar: AfternoonCheckCalendar;
   tasks: readonly AfternoonCheckTask[];
-  /** Completion per task id (scopeItemId/taskKey). Absent means unknown: v2 has no done record yet. */
+  /** Latest progress per task id (scopeItemId/taskKey): true = Done, false = Blocked, absent = unknown or Changed. */
   completed: Readonly<Record<string, Truth>>;
   materials: readonly AfternoonCheckMaterial[];
   facts: readonly AfternoonCheckFact[];
@@ -60,6 +60,8 @@ type Assessment = { blocked: string[]; waiting: string[]; plan: ResequencePlan; 
 function assess(input: AfternoonCheckInput, task: AfternoonCheckTask, workday: string): Assessment {
   const byId = new Map(input.tasks.map(item => [idOf(item.scopeItemId, item.taskKey), item]));
   const blocked: string[] = [], waiting: string[] = [];
+  // H1 TP-04: the task's own latest progress. Blocked on site blocks it (and so it is never a swap partner).
+  if (input.completed[idOf(task.scopeItemId, task.taskKey)] === false) blocked.push("Recorded as blocked on site");
   // Predecessors: a recorded "no", or one planned for the workday or later (or not planned), cannot be done
   // in time, so it blocks. One planned earlier with no done record is an open question.
   const predecessors = task.dependsOn.map(dep => {
@@ -163,7 +165,9 @@ export function afternoonCheck(input: AfternoonCheckInput): AfternoonCheck {
       // An undated dependent is not planned yet, so nothing is put before it.
       const dependents = dependentsOf(input.tasks, task);
       // Same job, same crew record, scheduled later, and ready on its own terms (assessed against the workday).
+      // A task already recorded Done is finished: there is nothing to bring forward.
       const others = input.tasks.filter(other => other !== task && other.crewRef === task.crewRef
+        && input.completed[idOf(other.scopeItemId, other.taskKey)] !== true
         && other.scheduledDate !== null && other.scheduledDate > day
         && dependents.every(after => after !== other && (after.scheduledDate === null || after.scheduledDate > other.scheduledDate!)))
         .map(other => {

@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-tp04-progress-own-task": {
+      "branches": [
+        "claude/h1-tp04-progress-own-task-1797400500"
+      ],
+      "note": "H1 pre-pilot TP-04 (no migration): the afternoon check counts a task's own progress, not only its predecessors'. A task whose latest record is Blocked reads blocked, and a task recorded Done or Blocked is never offered as a swap partner.",
+      "allow": [
+        "packages/core/src/afternoon-check.ts",
+        "packages/core/src/afternoon-check.test.ts"
+      ]
+    }
+  }
+}

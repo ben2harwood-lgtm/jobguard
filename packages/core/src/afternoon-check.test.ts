@@ -118,6 +118,11 @@ describe("V2-E4 afternoon check", () => {
       expect(only(view).swap).toBeUndefined();
     }
   });
+  // H1 TP-04 (#1286 desktop Codex P2): progress on the task itself counts, not only on its predecessors.
+  it("blocks a task whose own latest progress is Blocked, even with every other input fine", () => {
+    const view = afternoonCheck(input({ completed: { [`${A}/tile`]: false } }));
+    expect(only(view)).toMatchObject({ state: "blocked", reasons: ["Recorded as blocked on site"] });
+  });
   it("skips the weekend and bank holidays to find the next workday", () => {
     expect(afternoonCheck(input({ today: "2026-12-11" })).workday).toBe("2026-12-14");
     expect(afternoonCheck(input({ today: "2026-12-24" })).workday).toBe("2026-12-29");
@@ -164,6 +169,16 @@ describe("V2-E4 afternoon check", () => {
           task(C, "after", date, { dependsOn: [{ scopeItemId: A, taskKey: "tile" }], crewRef: other })] }));
         expect(only(view).swap).toMatchObject({ withTaskKey: "paint", fromDate: "2026-12-14", toDate: "2026-12-11" });
       }
+    });
+    it("never proposes a partner already recorded Done, or recorded Blocked", () => {
+      for (const recorded of [true, false]) {
+        const view = afternoonCheck(input({ materials: shortfall, completed: { [`${C}/skirting`]: recorded },
+          tasks: [blocked, task(C, "skirting", "2026-12-14")] }));
+        expect(only(view).swap).toBeUndefined();
+      }
+      // A Changed record leaves no entry for the task, so it can still be offered.
+      const view = afternoonCheck(input({ materials: shortfall, tasks: [blocked, task(C, "skirting", "2026-12-14")] }));
+      expect(only(view).swap).toMatchObject({ withTaskKey: "skirting" });
     });
     it("proposes nothing when the blocked task's crew is unknown or free text", () => {
       for (const changes of [{ crewRef: null }, { crewRef: null, crewNamed: true }]) {
