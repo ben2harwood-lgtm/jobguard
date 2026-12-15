@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { BACKUP_KEEP_DAYS, DATA_KEEPING_SCHEDULE, SUB_PROCESSORS, keepPeriodOver, keepUntil, type ContractForm } from "@jobguard/core";
+import { exportText, withoutSecrets } from "./v2-export-values.js";
 import { appendAuditBatch } from "./audit.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 
@@ -20,7 +21,7 @@ export type DataKeepingCommand = z.input<typeof dataKeepingCommandV1>;
 
 export type DataKeepingErrorCode = "KEEPING_INVALID_COMMAND" | "KEEPING_EDITOR_REQUIRED" | "KEEPING_COMMAND_CONFLICT" |
   "KEEPING_JOB_NOT_ENDED" | "KEEPING_PERIOD_NOT_OVER" | "KEEPING_NOTHING_TO_ERASE" | "KEEPING_SOURCE_SHARED" |
-  "KEEPING_DEED_LOCKED";
+  "KEEPING_DEED_LOCKED" | "KEEPING_EXPORT_TOO_LARGE";
 
 /** A job's saved-words sources, for the query's $1 tenant and $2 job: its quote proposals' sources and (Q144, 2247) the
  * words said for its extras. source_version is null for an extra's source, which has only one version. */
@@ -62,13 +63,12 @@ export type JobDataExport = {
   records: Record<string, unknown[]>;
   // Tables the export could not read, so a reader knows the export is not complete for them.
   notIncluded: string[];
-  // Tables with more rows than one export holds.
+  // Retained for v1 readers. Oversized downloads now fail as a whole.
   truncated: string[];
 };
 
 const ROWS_PER_TABLE = 5000;
-// Column names never exported: sign-in material and link tokens, even hashed.
-const SECRET_KEY = /token|secret|credential|session|password|cookie/iu;
+const MAX_EXPORT_BYTES = 10 * 1024 * 1024;
 const lockKey = (tenantId: string, jobId: string) => `${tenantId}:keeping:${jobId}`;
 
 function canonical(value: unknown): unknown {
@@ -78,9 +78,6 @@ function canonical(value: unknown): unknown {
   }
   return value;
 }
-
-const withoutSecrets = (row: Record<string, unknown>) =>
-  Object.fromEntries(Object.entries(row).filter(([key]) => !SECRET_KEY.test(key)));
 
 // A database refusal raised by 2238's check, as a typed error; anything else is rethrown as it is.
 function keepingFailure(error: unknown): never {
@@ -158,15 +155,29 @@ export class DataKeepingRepository {
       const { $client } = database;
       const actor = await this.editor($client, sessionId);
       const keeping = await this.statusIn($client, context.tenantId, jobId);
-      const { rows: words } = await $client.query<JobDataExport["savedWords"][number]>(`
-        SELECT DISTINCT ON (s.id) s.id AS "sourceId", s.kind, s.created_at AS "createdAt", s.sha256,
-          CASE WHEN e.source_id IS NULL THEN s.content_text END AS text, e.erased_at AS "erasedAt"
+      // Bound the data crossing from Postgres as well as the final UTF-8 download. An oversized
+      // table must fail the export, never fall through the unreadable-table savepoint.
+      let remaining = MAX_EXPORT_BYTES;
+      async function readRows<T>(sql: string): Promise<T[]> {
+        const { rows } = await $client.query<{ item: T | null }>(`
+          SELECT CASE WHEN sum(octet_length(to_jsonb(x)::text)) OVER () <= $3 THEN to_jsonb(x) END AS item
+          FROM (${sql} LIMIT ${ROWS_PER_TABLE + 1}) x`, [context.tenantId, jobId, remaining]);
+        if (rows.length > ROWS_PER_TABLE || rows[0]?.item === null) throw new DataKeepingError("KEEPING_EXPORT_TOO_LARGE");
+        const items = rows.map(row => row.item!);
+        remaining -= Buffer.byteLength(JSON.stringify(items));
+        return items;
+      }
+      const words = await readRows<JobDataExport["savedWords"][number]>(`
+        SELECT DISTINCT ON (s.id) s.id AS "sourceId",
+          CASE WHEN s.kind='audio' AND s.acquisition_metadata->>'contractVersion'='hosted_transcript_v1'
+            THEN 'hosted_transcript' ELSE s.kind END AS kind, s.created_at AS "createdAt", s.sha256,
+          CASE WHEN e.source_id IS NULL AND s.kind <> 'deepgram_transcript' THEN s.content_text END AS text, e.erased_at AS "erasedAt"
         FROM (${JOB_SOURCES}) p
         JOIN app.capture_source s ON (s.tenant_id, s.id) = (p.tenant_id, p.source_id)
           AND (p.source_version IS NULL OR s.source_version = p.source_version)
         LEFT JOIN app.v2_saved_words_erasure e ON (e.tenant_id, e.source_id) = (s.tenant_id, s.id)
         ORDER BY s.id
-      `, [context.tenantId, jobId]);
+      `);
       // Every table with a tenant and a job column that runtime may read, so a table added later is exported too.
       const { rows: tables } = await $client.query<{ name: string }>(`
         SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -176,33 +187,33 @@ export class DataKeepingRepository {
           AND has_table_privilege(current_user, c.oid, 'SELECT')
         ORDER BY c.relname
       `);
-      const records: JobDataExport["records"] = {}, notIncluded: string[] = [], truncated: string[] = [];
-      const { rows: [job] } = await $client.query<{ row: Record<string, unknown> }>(
-        "SELECT to_jsonb(j) AS row FROM app.job j WHERE (j.tenant_id, j.id) = ($1, $2)", [context.tenantId, jobId]);
-      records.job = job ? [withoutSecrets(job.row)] : [];
+      const records: JobDataExport["records"] = {}, notIncluded: string[] = [];
+      records.job = (await readRows("SELECT * FROM app.job WHERE (tenant_id, id) = ($1, $2)")).map(withoutSecrets);
       for (const { name } of tables) {
         await $client.query("SAVEPOINT v2_job_export");
+        let rows: unknown[];
         try {
-          const { rows } = await $client.query<{ row: Record<string, unknown> }>(
-            `SELECT to_jsonb(x) AS row FROM app.${quoteIdent(name)} x WHERE x.tenant_id = $1 AND x.job_id = $2 LIMIT ${ROWS_PER_TABLE + 1}`,
-            [context.tenantId, jobId]);
-          await $client.query("RELEASE SAVEPOINT v2_job_export");
-          if (rows.length > ROWS_PER_TABLE) truncated.push(name);
-          if (rows.length) records[name] = rows.slice(0, ROWS_PER_TABLE).map(row => withoutSecrets(row.row));
-        } catch {
+          rows = await readRows(`SELECT * FROM app.${quoteIdent(name)} WHERE tenant_id = $1 AND job_id = $2`);
+        } catch (error) {
+          if (error instanceof DataKeepingError) throw error;
           await $client.query("ROLLBACK TO SAVEPOINT v2_job_export");
           notIncluded.push(name);
+          rows = [];
         }
+        await $client.query("RELEASE SAVEPOINT v2_job_export");
+        if (rows.length) records[name] = rows.map(withoutSecrets);
       }
       const exportedAt = new Date().toISOString();
+      const data: JobDataExport = { version: "v2-job-data-export.v1", jobId, exportedAt, keeping,
+        savedWords: words.map(word => ({ ...word, text: word.text === null ? null : exportText(word.text),
+          createdAt: new Date(word.createdAt).toISOString(), erasedAt: word.erasedAt ? new Date(word.erasedAt).toISOString() : null })),
+        records, notIncluded, truncated: [] };
+      if (Buffer.byteLength(JSON.stringify(data)) > MAX_EXPORT_BYTES) throw new DataKeepingError("KEEPING_EXPORT_TOO_LARGE");
       const rowCount = Object.values(records).reduce((sum, rows) => sum + rows.length, 0);
       await this.audit(database, jobId, actor, "v2_job_data.export", createHash("sha256").update(`${jobId}:${exportedAt}`).digest("hex"),
         { tables: String(Object.keys(records).length), rows: String(rowCount), savedWords: String(words.length),
           notIncluded: String(notIncluded.length) });
-      return { version: "v2-job-data-export.v1", jobId, exportedAt, keeping,
-        savedWords: words.map(word => ({ ...word, createdAt: new Date(word.createdAt).toISOString(),
-          erasedAt: word.erasedAt ? new Date(word.erasedAt).toISOString() : null })),
-        records, notIncluded, truncated };
+      return data;
     });
   }
 

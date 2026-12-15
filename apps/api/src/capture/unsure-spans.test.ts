@@ -32,6 +32,12 @@ describe("Q134 unsure figure spans reach the capture reader", () => {
     expect(row.unitPricePence.value).toBeNull();
     expect(unsure.questions.map(question => question.question.value).join(" ")).toMatch(/fifty/u);
   });
+  it("keeps hosted provenance without accepting an unsure price", async () => {
+    const unsureSpans = [{ start: 4, end: 9 }];
+    const result = await saved({ kind: "hosted_transcript", text, unsureSpans });
+    expect(result).toMatchObject({ sourceKind: "hosted_transcript", unsureSpans, acquisition: null });
+    expect(result.proposal.lines.find(line => /sockets/u.test(line.description.value))!.unitPricePence.value).toBeNull();
+  });
   it("bad spans refuse the request before anything is read or saved", async () => {
     const repository = { findExactRetry: vi.fn(), persist: vi.fn() };
     await expect(new CaptureService(repository as unknown as CaptureRepository).capture(context, request({ kind: "text", text, unsureSpans: [{ start: 40, end: 99 }] }))).rejects.toThrow();

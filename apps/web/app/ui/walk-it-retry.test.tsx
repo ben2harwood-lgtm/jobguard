@@ -543,11 +543,11 @@ it("cancelling while the on-device model loads settles the install so it can be 
   } finally { vi.unstubAllGlobals(); }
 });
 
-it("words from the hosted speech service are sent as checked text, never recorded as on-device dictation", async () => {
+it("words from the hosted speech service are labelled as hosted transcripts, never recorded as on-device dictation", async () => {
   const server = captureServer(), p = panel();
   all(p.render(), node => node.type === LocalDictation)[0]!.props.onUse(firstSource, "Hosted words", "hosted");
   await p.submit();
-  expect(server.requests[0]!.source).toEqual({ kind: "text", text: firstSource });
+  expect(server.requests[0]!.source).toEqual({ kind: "hosted_transcript", text: firstSource });
   expect(JSON.stringify(server.requests)).not.toContain("processLocally");
   all(p.render(), node => node.type === LocalDictation)[0]!.props.onUse(editedSource, editedSource, "local");
   await p.submit();
@@ -560,10 +560,10 @@ it("Q134: unsure figure spans from hosted words are sent with exactly those word
   const use = (...args: unknown[]) => (all(p.render(), node => node.type === LocalDictation)[0]!.props.onUse as (...a: unknown[]) => void)(...args);
   use(words, words, "hosted", spans);
   await p.submit();
-  expect(server.requests.at(-1)!.source).toEqual({ kind: "text", text: words, unsureSpans: spans });
+  expect(server.requests.at(-1)!.source).toEqual({ kind: "hosted_transcript", text: words, unsureSpans: spans });
   p.edit("Fit fifteen sockets at £40 each.");
   await p.submit();
-  expect(server.requests.at(-1)!.source).toEqual({ kind: "text", text: "Fit fifteen sockets at £40 each." });
+  expect(server.requests.at(-1)!.source).toEqual({ kind: "hosted_transcript", text: "Fit fifteen sockets at £40 each." });
   use(words, words, "hosted");
   await p.submit();
   expect(server.requests.at(-1)!.source).not.toHaveProperty("unsureSpans");

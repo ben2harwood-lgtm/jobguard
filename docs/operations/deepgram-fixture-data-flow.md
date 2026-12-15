@@ -12,11 +12,11 @@ D04 data/security owner. No D04/D12 approval or provider capability verification
 | Origin / processing / storage / logs / backups | Local process and existing tenant-scoped PostgreSQL/private versioned test storage. No external processing. Hosted destinations/log/backup regions require approval before real data |
 | Endpoint / deployment | Explicit `https://deepgram-fixture.invalid/v1/listen` configuration, deployment `deepgram-fixture.invalid`. Inert identifier only: never fetched. Every other configuration, endpoint, credential or live mode is rejected |
 | Data direction | Server reads verified exact-version fixture evidence, validates tenant/job/evidence identity and bytes/hash, then executes the in-memory fake |
-| Persistence / provenance | Separate `deepgram_transcript` capture source; transcript UTF-8 hash differs from retained audio hash. Metadata binds fixture/model/version, audio evidence/version/hash/length, original typed input and raw transcript |
+| Persistence / provenance | Separate `deepgram_transcript` capture source; transcript UTF-8 hash differs from retained audio hash. Metadata binds fixture/model/version, audio evidence/version/hash/length and hashes of the typed input and raw transcript. New rows store no text or text bytes. Earlier immutable rows are unchanged |
 | Retention / training / deletion | No provider retention or training. Fixture originals and source records follow existing immutable storage rules; no new deletion/WORM behavior. Real-data policies remain unapproved |
 | Subprocessors / encryption / credentials | None added; no API key, provider transport or vendor account. Existing storage/database security is unchanged and does not constitute real-route approval |
 | Failure / fallback | Typed recoverable errors preserve original text; missing upload, outage and timeout never create source rows. Partial transcript and original text are returned separately for review and never saved automatically. No provider/global fallback |
-| Kill switch | Structural: only a fixed generated audio hash/length and fixture configuration are accepted. New capture service has no controller/module/HTTP registration. Public capture request still accepts text/local dictation only |
+| Kill switch | Structural: only a fixed generated audio hash/length and fixture configuration are accepted. New capture service has no controller/module/HTTP registration. Public capture accepts typed, local and hosted words and rejects this fixture kind |
 | Verification | Local deterministic tests, typechecks and build commands recorded in commit message. PostgreSQL upgrade/fresh, RLS and browser suites require CI; not represented by fake tests |
 
 The dark entry point is `DeepgramFixtureCaptureService`. It consumes **already

@@ -421,9 +421,9 @@ async function draftForPlan(categories = ["Tiling", "Decorating", "Joinery", "Me
     contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
     fixtureId: "v2-c2-draft-editing",
     // V2-DF-12: spoken, the same words arrive as an on-device transcript.
-    source: { kind: spoken ? "browser_local_transcript" : "text", text: ["JOB: Plan a fictional renovation",
+    source: { kind: spoken === "hosted" ? "hosted_transcript" : spoken ? "browser_local_transcript" : "text", text: ["JOB: Plan a fictional renovation",
       ...descriptions.map(description => `ITEM: ${description} | QTY: 1 | UNIT: item | RATE: £95.00`)].join("\n"),
-      ...(spoken ? { acquisition: { contractVersion: "browser_local_dictation_v1", language: "en-GB", processLocally: true,
+      ...(spoken === true ? { acquisition: { contractVersion: "browser_local_dictation_v1", language: "en-GB", processLocally: true,
         audioUploaded: false, audioStored: false, humanEdited: false } } : {}) },
   });
   const draftJob = saved.jobId;
@@ -7333,6 +7333,78 @@ test("V2-DF-12: a quote made from spoken notes says the recording isn't kept; a 
   const plain = await df12Preview(typed.draftJob, typed.sessionId);
   assert.equal(plain.spokenNotes, undefined);
   assert.ok(!quotePdfText(plain).includes(SPOKEN_NOTES_LINE));
+});
+
+test("DK-02: hosted words reopen as spoken and print the recording notice", async () => {
+  const { draftJob, sessionId } = await draftForPlan(undefined, undefined, "builder", "hosted");
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const { source } = await app.capture.get(draftJob);
+  assert.equal(source.kind, "hosted_transcript");
+  assert.equal(source.audioByteLength, 0);
+  assert.equal(source.acquisition.audioStored, false);
+  assert.ok(!("processLocally" in source.acquisition));
+  assert.ok(quotePdfText(await df12Preview(draftJob, sessionId)).includes(SPOKEN_NOTES_LINE));
+  const exported = await app.dataKeeping.exportJob(draftJob);
+  assert.equal(exported.savedWords[0].kind, "hosted_transcript");
+  assert.equal(exported.savedWords[0].text, source.text);
+});
+
+test("DK-02: hosted capture audits once, rolls back on failure and refuses changed provenance", async () => {
+  const { sessionId } = await signIn("builder");
+  const captureId = randomUUID();
+  const input = { contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId,
+    fixtureId: "deterministic-local-v1", source: { kind: "hosted_transcript", text: "Fit fifty sockets at £40 each." } };
+  const counts = async () => (await admin.query(`SELECT
+    (SELECT count(*)::int FROM app.capture_source WHERE id=$1::uuid) AS sources,
+    (SELECT count(*)::int FROM app.job_record_proposal WHERE capture_id=$1::uuid) AS proposals,
+    (SELECT count(*)::int FROM app.audit_event WHERE event_type='v2_capture.created'
+      AND payload->'references'->>'captureId'=$1::text) AS events`, [captureId])).rows[0];
+  const broken = createWorkspaceApplication({ pool: { ...failingPool(auditFails), query: runtime.query.bind(runtime) }, sessionId });
+  await assert.rejects(broken.capture.create(input), { code: "FORCED" });
+  assert.deepEqual(await counts(), { sources: 0, proposals: 0, events: 0 });
+  const { capture } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const saved = await capture.create(input);
+  assert.equal((await capture.create(input)).jobId, saved.jobId);
+  for (const change of [{ kind: "text" }, { unsureSpans: [{ start: 4, end: 9 }] }, { text: "Fit one socket." }]) {
+    await assert.rejects(capture.create({ ...input, source: { ...input.source, ...change } }), { code: "CAPTURE_ID_REUSED" });
+  }
+  assert.deepEqual(await counts(), { sources: 1, proposals: 1, events: 1 });
+  assert.doesNotMatch(JSON.stringify(await df12Events(saved.jobId, "v2_capture.created")), /sockets|fifty/u);
+  await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+test("DK-02: export filters credentials by value, refuses oversized UTF-8 data and hides both from firm B", async () => {
+  const owner = await signIn("builder"), other = await signIn("second-builder");
+  const { capture } = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId });
+  const token = "z".repeat(43);
+  const saved = await capture.create({ contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID,
+    captureId: randomUUID(), fixtureId: "deterministic-local-v1",
+    source: { kind: "text", text: `Fit a shelf. See https://example.invalid/reply/${token}` } });
+  const read = user => request(`/api/jobs/${saved.jobId}/data-export`, { cookies: user.cookies });
+  assert.equal((await read(other)).status, 404);
+  const data = await json(await read(owner));
+  assert.equal(data.savedWords[0].text, "[redacted]");
+  assert.ok(!JSON.stringify(data).includes(token));
+  // Inflate a single synthetic proposal past 10 MiB without adding thousands of rows.
+  async function padding(add) {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query(`UPDATE app.job_record_proposal SET proposal = CASE WHEN $2::boolean
+        THEN proposal || jsonb_build_object('testPadding', repeat('£', 5300000)) ELSE proposal - 'testPadding' END
+        WHERE job_id = $1`, [saved.jobId, add]);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  }
+  await padding(true);
+  try {
+    const large = await read(owner);
+    assert.equal(large.status, 413);
+    assert.equal(large.headers.get("content-disposition"), null);
+    assert.match(await large.text(), /too many records for one download/u);
+    assert.equal((await read(other)).status, 404);
+    assert.equal((await df12Events(saved.jobId, "v2_job_data.export")).length, 1);
+  } finally { await padding(false); }
 });
 
 test("V2-DF-12: the deed answer sets the keep period, and saved words are erased only once it is over", async () => {
