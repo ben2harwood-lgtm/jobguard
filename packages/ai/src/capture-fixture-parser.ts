@@ -1732,6 +1732,16 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
   const title = first && titleValue && !leadingOfferApproval.test(first.value) ? { value: titleValue, start: first.start + first.value.indexOf(titleValue) } : null;
   const work = chunks.filter((chunk, index) => {
     if (chunk.openPrice && leadingOfferApproval.test(chunk.value)) return true;
+    // SQ-25: revisedPriceLines reads the original note, including the room headings.
+    // A standalone "Knock the kitchen door down to £90" isn't another piece of work.
+    const change = /^knock\s+(?:the\s+)?([\p{L}-]+)\s+[\p{L}-]+\s+down\s+to\s+/iu.exec(chunk.value);
+    if (change && roomOnly.test(change[1]!) && index > 0 && !roomOnly.test(chunks[index - 1]!.value)) {
+      const rest = chunk.value.slice(change[0].length);
+      if (amounts(rest)[0]?.text === rest) {
+        hasClarifiedContext = true;
+        return false;
+      }
+    }
     // An isolated alphanumeric code has no action or unit. Keep its exact words for review.
     // A code attached to a work instruction (e.g. “fit unit 3B2”) stays in its description.
     if (chunks.length > 1 && !chunk.correction && /^\d+[a-z]\d+$/iu.test(chunk.value)) {
