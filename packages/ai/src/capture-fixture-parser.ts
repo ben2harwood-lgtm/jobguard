@@ -1749,13 +1749,20 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     if (!chunk.correction && amounts(chunk.value).length && !isWork(chunk.value) && !captureWorkClause(chunk.value)
       && (paymentWords.test(chunk.value) || saidTotal.test(visibleWorkText(chunk.value))
         || saidTotalLead.test(visibleWorkText(chunk.value)) && amounts(chunk.value).length === 1 && saidTotalOnly(visibleWorkText(chunk.value)))) {
-      // Removing a standalone payment leaves independently priced work eligible for normal reading,
-      // just as removing a detached comparison does. The payment itself remains an open question.
-      if (paymentWords.test(chunk.value)) hasClarifiedContext = true;
-      notes.push(paymentWords.test(chunk.value)
+      const payment = paymentWords.test(chunk.value);
+      notes.push(payment
         ? `You said “${chunk.value.slice(0, 400)}”. Is this money already paid, a deposit or up-front? It is not counted as a work price; confirm before quoting.`
         : `You said “${chunk.value.slice(0, 400)}”. That is a total, so it is not added as a line; check it against the rows.`);
-      return false;
+      // SQ-31: like a separate payment, a clear total leaves a single work row eligible for normal reading.
+      const clearTotal = !payment && amounts(chunk.value).length === 1 && saidTotalOnly(visibleWorkText(chunk.value));
+      if (payment || clearTotal) hasClarifiedContext = true;
+      if (!clearTotal) return false;
+      // Keep just the cited room heading for Reader A when the total names a single room.
+      const [room, other] = chunk.value.matchAll(new RegExp(`\\b${roomPart}\\b`, "giu"));
+      if (!room || other) return false;
+      chunk.start += room.index;
+      chunk.value = room[0];
+      return true;
     }
     // #1309 pre-review P1-1: it opens like a total but also names work ("Total rewire £4,500", "Kitchen is £4,000 for
     // the units"): kept as a row with its price open and asked, never dropped and never kept as a figure.
