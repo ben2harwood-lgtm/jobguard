@@ -201,9 +201,13 @@ describe("V2-SQ-C Reader A", () => {
   });
 
   it("plan-check money rules: a count with a line price is one priced item, and an alternative rate stays open", () => {
+    // SQ-ST-09 (coordinator ruling, 7 Dec): with no each, per or lot word the count's price is asked, never kept.
     const doors = readSpokenJob("s", "In the landing fit three doors for 600.");
-    expect(doors.lines[0]).toMatchObject({ unitPricePence: { value: 60000 }, priceBasis: "line" });
-    expect(toJobRecordProposal(doors).lines[0]).toMatchObject({ quantity: { value: "1" }, unitPricePence: { value: 60000 } });
+    expect(doors.lines[0]!.unitPricePence.value).toBeNull();
+    expect(JSON.stringify(doors.questions)).toMatch(/each or for all/u);
+    const lot = readSpokenJob("s", "In the landing fit two doors for the pair, 600.");
+    expect(lot.lines[0]).toMatchObject({ unitPricePence: { value: 60000 }, priceBasis: "line" });
+    expect(toJobRecordProposal(lot).lines[0]).toMatchObject({ quantity: { value: "1" }, unitPricePence: { value: 60000 } });
     const coats = readSpokenJob("s", "Paint the hallway and landing, two coats, 650.");
     expect(coats.lines[0]).toMatchObject({ unitPricePence: { value: 65000 }, priceBasis: "line" });
     const each = readSpokenJob("s", "In the landing hang two doors at 90 each.");
