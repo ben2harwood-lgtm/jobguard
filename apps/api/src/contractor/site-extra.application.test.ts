@@ -231,4 +231,29 @@ describe("E-a resolve by command", () => {
   await expect(new SiteExtraController(pool).resolve(crypto.randomUUID(), crypto.randomUUID(), `jg_session=${crypto.randomUUID()}`)).rejects.toMatchObject({ status: 503, response: { code: "SITE_EXTRA_UNAVAILABLE" } });
   await pool.end();
  });
+ it("[A17] resolveByCommand: only the persisted member reaches the real bridge and its stamped context reaches the repository (#1284 LATER)", async () => {
+  vi.stubEnv("JOBGUARD_ENV", "synthetic_demo"); const pool = new Pool(), m = member(), sessionId = crypto.randomUUID(), jobId = crypto.randomUUID(), commandId = crypto.randomUUID();
+  const lookup = vi.spyOn(ContractorRepository.prototype, "resolveSession").mockImplementation(async value => {
+   if (value !== sessionId) throw Object.assign(new Error("unknown session"), { code: "UNAUTHENTICATED" });
+   return m;
+  });
+  const real = bridge.contractorSessionContext, observe = vi.spyOn(bridge, "contractorSessionContext").mockImplementation(real);
+  const marker = new Error("connection attempted after stamp verification"); const connect = vi.spyOn(pool, "connect").mockRejectedValue(marker);
+  const found = { extraId: crypto.randomUUID(), scopeItemId: crypto.randomUUID() };
+  const repo = vi.spyOn(SiteExtraRepository.prototype, "resolveByCommand").mockImplementation(async (context, actor) => {
+   expect(actor).toBe(m); expect(context.tenantId).toBe(m.tenantId); expect(Object.isFrozen(context)).toBe(true);
+   await expect(withTenant(pool, context, async () => undefined)).rejects.toBe(marker);
+   return found;
+  });
+  await expect(new SiteExtraApplication(pool).resolveByCommand({ version: "contractor-principal.v1", sessionId }, jobId, commandId)).resolves.toMatchObject({ jobId, commandId, ...found });
+  expect(observe).toHaveBeenCalledExactlyOnceWith(pool, sessionId);
+  expect(lookup.mock.calls).toEqual([[sessionId], [sessionId]]);
+  expect(repo.mock.calls[0]![0]).toBe(await observe.mock.results[0]!.value);
+  expect(connect).toHaveBeenCalledOnce();
+  // An unknown session never reaches the repository.
+  repo.mockClear();
+  await expect(new SiteExtraApplication(pool).resolveByCommand({ version: "contractor-principal.v1", sessionId: crypto.randomUUID() }, jobId, commandId)).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
+  expect(repo).not.toHaveBeenCalled();
+  await pool.end();
+ });
 });
