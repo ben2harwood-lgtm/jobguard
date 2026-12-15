@@ -7879,6 +7879,15 @@ test("H1 proof: an expired upload is replaceable and a new image completes the s
   // Nothing left counts as an upload in progress for the final-account lock (0735's own test).
   assert.equal((await admin.query(`SELECT count(*)::int AS n FROM app.evidence_upload u WHERE u.job_id = $1
     AND (u.state = 'quarantined' OR (u.state = 'pending' AND u.expires_at > clock_timestamp()))`, [jobId])).rows[0].n, 0);
+  // #1383 desktop Codex P2 (7707691418): a stale tab still showing the expired upload presses Attach again. The checked
+  // certificate refuses it, so no new pending upload hides it or blocks the final-account lock.
+  const uploads = (await admin.query("SELECT count(*)::int AS n FROM app.evidence_upload WHERE job_id = $1", [jobId])).rows[0].n;
+  const staleTab = await auth1Post(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  assert.equal(staleTab.status, 409);
+  assert.equal((await staleTab.json()).code, "V2_PROOF_ALREADY_CHECKED");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.evidence_upload WHERE job_id = $1", [jobId])).rows[0].n, uploads);
+  const after = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([after.upload.id, after.upload.state, Boolean(after.completion)], [second.upload.id, "verified", true]);
 });
 
 // #1383 desktop Codex P3: a refused upload is replaceable too, through the database.
