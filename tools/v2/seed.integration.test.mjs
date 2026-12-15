@@ -10772,6 +10772,16 @@ test("Q99: a V2 practice job issues a customer link; the customer signs in, read
   assert.equal(grant.quote_document_id, w.documentId);
   assert.equal(grant.quote_document_hash, w.contentHash);
   assert.equal(grant.token_digest, identity.provider.digest(`customer-link:${k.token}`));
+  // CL-06: a repeated request inside the minute leaves the original grant and its single audit event intact.
+  const linkHistory = async () => (await admin.query(`SELECT g.id, g.revoked_at, e.event_type, e.sequence
+    FROM app.customer_portal_grant g LEFT JOIN app.audit_event e
+      ON e.tenant_id = g.tenant_id AND e.subject_type = 'customer_portal' AND e.subject_ref = g.id::text
+    WHERE g.tenant_id = $1 AND g.job_id = $2`, [w.tenantId, w.job])).rows;
+  const history = await linkHistory();
+  assert.equal(history.length, 1);
+  assert.deepEqual([history[0].id, history[0].revoked_at, history[0].event_type], [grant.id, null, "customer_portal.issued"]);
+  assert.deepEqual(await json(await q99Issue(w), 409), { code: "CUSTOMER_LINK_RATE_LIMITED" });
+  assert.deepEqual(await linkHistory(), history);
   // Round 1: the grant names the shared practice membership, and 2103 records the builder who actually issued it.
   assert.equal(await q99Issuer(grant.id), (await signIn(w.localPart)).membershipId);
   // Nothing is sent: the fake email row keeps only a reference (never the link) and the V2 worker has no fake_email adapter.

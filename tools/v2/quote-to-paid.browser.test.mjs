@@ -143,6 +143,14 @@ for (const width of [360, 1280]) {
       const issued = await (await linked).json();
       assert.deepEqual([issued.delivery, issued.realExternalActions], ["simulated_delivery", 0]);
       const link = await page.getByLabel("Practice customer link — nothing emailed or texted").inputValue();
+      // CL-06: the one-minute limit must leave the same link usable in the customer browser below.
+      const repeated = page.waitForResponse(response => response.url().endsWith(`/api/jobs/${jobId}/shadow-demo/customer-link`), slow);
+      await click("Get practice customer link");
+      assert.equal((await repeated).status(), 409);
+      const main = page.getByRole("main");
+      await expect(main.getByText(/A practice link was issued less than a minute ago/u)).toBeVisible(slow);
+      assert.ok(await main.getByLabel("Practice customer link — nothing emailed or texted").inputValue() === link);
+      await expect(main.getByTestId("quote-delivery")).toHaveText("Simulated delivery — nothing sent");
       const visitor = await browser.newContext({ viewport: { width, height: 900 }, ignoreHTTPSErrors: true });
       try {
         const customer = await visitor.newPage();

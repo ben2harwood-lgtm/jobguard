@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-ag-4": {
+      "branches": ["codex/sandbox/cdx-ag-4"],
+      "note": "CX-5 T1 CL-06: keep the shown practice customer link and delivery state on a rate-limited repeat press.",
+      "allow": [
+        "apps/web/app/ui/quote-editor.tsx",
+        "apps/web/app/ui/quote-editor-reference.test.tsx",
+        "tools/v2/quote-to-paid.browser.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ],
+      "test": "tools/v2/quote-to-paid.browser.test.mjs"
+    }
+  }
+}

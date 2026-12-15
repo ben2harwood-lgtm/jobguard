@@ -278,3 +278,40 @@ it("disables the practice link and explains what to add when the saved email is 
  expect(button(tree, "Get practice customer link").props.disabled).toBe(true);
  expect(text(tree)).toContain("Add a fictional customer email in Customer and site to get a practice link.");
 });
+
+it("CL-06 keeps the shown link and confirmed delivery only on a rate-limited second press", async () => {
+ const origin = "https://practice.invalid";
+ Object.assign(window, { location: { origin } });
+ const party = { current: { customer: { email: "customer@example.invalid" } }, currentIds: { bindingId: null, customerId: jobId } };
+ const path = "/customer/sign-in#fixture";
+ const original = vi.mocked(fetch).getMockImplementation()!;
+ const issue = vi.fn()
+  .mockResolvedValueOnce(response({ version: "shadow-guide-customer-link-issued.v1", delivery: "simulated_delivery", realExternalActions: 0, path }))
+  .mockResolvedValueOnce(Response.json({ code: "CUSTOMER_LINK_RATE_LIMITED" }, { status: 409 }))
+  .mockResolvedValueOnce(Response.json({ code: "CUSTOMER_REFUSED" }, { status: 409 }));
+ vi.mocked(fetch).mockImplementation(async (url, init) => {
+  if (String(url).endsWith("/parties")) return response(party) as Response;
+  if (String(url).endsWith("/customer-link")) return issue();
+  return original(url, init);
+ });
+ delivery.contentHash = "hash";
+ render(); await settle();
+ await button(render(), "Preview this quote").props.onClick();
+ const press = async () => {
+  const getLink = button(render(), "Get practice customer link");
+  expect(getLink.props.disabled).toBe(false);
+  getLink.props.onClick();
+  await settle();
+  return render();
+ };
+ const shown = (tree: React.ReactNode) => all(tree, n => n.type === "input" && n.props.value === origin + path);
+ expect(shown(await press())).toHaveLength(1);
+ const limited = await press();
+ expect.soft(shown(limited)).toHaveLength(1);
+ expect.soft(text(limited)).toContain("Outbox state: simulated_delivery");
+ expect(text(limited)).not.toContain("outcome_unknown");
+ expect(vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).endsWith("/delivery") && init?.method === "POST")).toHaveLength(1);
+ const refused = await press();
+ expect(shown(refused)).toHaveLength(0);
+ expect(text(refused)).toContain("The practice link could not be confirmed");
+});
