@@ -20,6 +20,8 @@ import { AccountsExportRepository } from "../../packages/db/dist/index.js";
 import { SiteAttendanceRepository } from "../../packages/db/dist/index.js";
 // V2-SQ-E
 import { FirmProfileRepository, QuoteDeliveryRepository, QuoteDocumentRepository } from "../../packages/db/dist/index.js";
+// DK-01
+import { registerDataKeepingSweep } from "../../apps/api/dist/v2-data-keeping-task.js";
 // V2-DF-12
 import { SPOKEN_NOTES_LINE, quotePdfText } from "../../packages/core/dist/index.js";
 // V2-E7 reminders.
@@ -7466,6 +7468,11 @@ test("V2-DF-12: the deed answer sets the keep period, and saved words are erased
   const later = await json(await request(`/api/jobs/${job}/data-export`, { cookies: owner.cookies }));
   assert.equal(later.savedWords[0].text, null);
   assert.ok(later.savedWords[0].erasedAt);
+  // DK-01: the checked manual path removes the readings too, inside the same replay-safe command.
+  assert.deepEqual(later.records.job_record_proposal.map(p => p.proposal), [{}]);
+  assert.ok(later.records.proposal_line.length > 0);
+  assert.ok(later.records.proposal_line.every(line => line.proposed_data === null && line.source_reference === ""));
+  assert.equal((await request(`/api/jobs/${job}/proposal`, { cookies: owner.cookies })).status, 404);
 
   // The Work-tab route reads for the builder; the second firm can't read, change or export the job.
   const read = await json(await request(`/api/jobs/${job}/data-keeping`, { cookies: owner.cookies }));
@@ -16246,6 +16253,132 @@ test("Q144 with DF-12: an extra's said words count as the job's saved words, are
     actor_membership_id, job_ended_at, contract_form, keep_until)
     SELECT tenant_id, id, $2, $3, repeat('a', 64), $3, 'epoch', 'simple', 'epoch' FROM app.job WHERE id = $1`,
     [x.jobId, otherLink.source_id, randomUUID()]), /KEEPING_SOURCE_NOT_ON_JOB/u);
+});
+
+// DK-01: use the same isolated login, discovery and per-job transaction as the daily worker.
+test("DK-01: stale discovery, deed and reopened jobs cannot be swept, even by the worker", async t => {
+  const worker = new Pool({ connectionString: settings.WORKER_DATABASE_URL, max: 1 });
+  t.after(() => worker.end());
+  const { draftJob: job, sessionId } = await draftForPlan();
+  const { dataKeeping } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const candidate = async () => (await worker.query("SELECT * FROM app.v2_expired_jobs()")).rows.find(row => row.job_id === job);
+  const sweep = async row => (await worker.query("SELECT app.v2_sweep_job($1,$2,$3,$4) AS erased",
+    [row.tenant_id, job, row.last_event, row.contract_form])).rows[0].erased;
+  assert.equal(await candidate(), undefined);
+  await plantWorkEvent(job, "finished_on_site");
+  assert.equal(await candidate(), undefined);
+  await df12Backdate(job, "6 years 2 days");
+  const simple = await candidate();
+  assert.equal(simple.contract_form, "simple");
+  await dataKeeping.command(job, df12Command("set_contract_form", { contractForm: "deed" }));
+  assert.equal(await sweep(simple), false);
+  assert.equal(await candidate(), undefined);
+  await df12Backdate(job, "6 years 2 days");
+  const deed = await candidate();
+  assert.equal(deed.contract_form, "deed");
+  assert.equal(await sweep({ ...deed, last_event: randomUUID() }), false);
+  assert.equal(await sweep({ ...deed, tenant_id: randomUUID() }), false);
+  await plantWorkEvent(job, "resumed");
+  assert.equal(await sweep(deed), false);
+  assert.equal(await candidate(), undefined);
+  assert.equal((await dataKeeping.status(job)).savedWords.erased, 0);
+  assert.equal((await df12Events(job, "v2_job_data.erase")).length, 0);
+  assert.ok((await dataKeeping.exportJob(job)).records.job_record_proposal[0].proposal.lines.length > 0);
+});
+
+test("DK-01: scheduled erasure is atomic, replay-safe and limited to expired proposal data", async t => {
+  const worker = new Pool({ connectionString: settings.WORKER_DATABASE_URL, max: 2 });
+  t.after(() => worker.end());
+  const tasks = {};
+  assert.ok(registerDataKeepingSweep(tasks, worker, "synthetic_demo", true));
+  const run = () => tasks.v2_data_keeping_sweep({});
+  const { draftJob: job, sessionId } = await draftForPlan();
+  const { draftJob: other } = await draftForPlan(undefined, undefined, "second-builder");
+  const { dataKeeping } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const read = async jobId => (await admin.query(`SELECT p.id, p.proposal, p.source_sha256, s.content_text,
+      l.id AS line, l.proposed_data, l.source_reference FROM app.job_record_proposal p
+      JOIN app.capture_source s ON (s.tenant_id,s.id) = (p.tenant_id,p.source_id)
+      JOIN app.proposal_line l ON (l.tenant_id,l.job_id,l.proposal_id) = (p.tenant_id,p.job_id,p.id)
+      WHERE p.job_id = $1 ORDER BY l.ordinal`, [jobId])).rows;
+  const before = await read(job), untouched = await read(other);
+  assert.ok(before.length && untouched.length && before.every(row => row.proposal.title && row.proposed_data));
+  await plantWorkEvent(job, "finished_on_site");
+  await df12Backdate(job, "6 years 2 days");
+  const [row] = (await worker.query("SELECT * FROM app.v2_expired_jobs() WHERE job_id = $1", [job])).rows;
+  const outsider = await signIn("second-builder");
+  const { context } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const asOther = (sql, args) => withTenant(runtime, context, db => db.$client.query(sql, args));
+  await assert.rejects(asOther("SELECT * FROM app.v2_expired_jobs()"), { code: "42501" });
+  await assert.rejects(asOther("SELECT app.v2_sweep_job($1,$2,$3,$4)", [row.tenant_id, job, row.last_event, row.contract_form]),
+    { code: "42501" });
+  await assert.rejects(worker.query("SELECT * FROM app.job_record_proposal"), { code: "42501" });
+  await assert.rejects(admin.query("UPDATE app.job_record_proposal SET proposal = '{}' WHERE job_id = $1", [job]), /immutable/u);
+
+  // Reject the actual chain insert for this synthetic job, after the receipt and row changes.
+  assert.match(job, /^[0-9a-f-]{36}$/u);
+  await admin.query(`CREATE TRIGGER dk01_fail_audit BEFORE INSERT ON app.audit_event
+    FOR EACH ROW WHEN (NEW.subject_ref = '${job}' AND NEW.event_type = 'v2_job_data.erase')
+    EXECUTE FUNCTION app.reject_audit_mutation()`);
+  try {
+    await assert.rejects(run(), /audit records are immutable/u);
+  } finally { await admin.query("DROP TRIGGER dk01_fail_audit ON app.audit_event"); }
+  assert.deepEqual(await read(job), before);
+  assert.equal((await dataKeeping.status(job)).savedWords.erased, 0);
+  assert.deepEqual(await df12Events(job, "v2_job_data.erase"), []);
+
+  await Promise.all([run(), run()]);
+  await run();
+  assert.deepEqual(await read(job), before.map(line => ({ ...line, proposal: {}, content_text: "", proposed_data: null,
+    source_reference: "" })));
+  assert.deepEqual(await read(other), untouched);
+  const events = await df12Events(job, "v2_job_data.erase");
+  assert.equal(events.length, 1);
+  assert.equal(events[0].payload.references.auditActorKind, "system");
+  assert.equal(events[0].payload.references.workEvent, row.last_event);
+  assert.ok(!JSON.stringify(events).includes("Tile the kitchen"));
+  const exported = await dataKeeping.exportJob(job);
+  assert.equal(exported.savedWords[0].text, null);
+  assert.deepEqual(exported.records.job_record_proposal[0].proposal, {});
+  assert.equal(exported.records.v2_saved_words_erasure[0].command_id, events[0].payload.references.commandId);
+  assert.equal(exported.records.v2_saved_words_erasure[0].actor_membership_id, null);
+  assert.equal((await asOther("SELECT FROM app.v2_saved_words_erasure WHERE job_id = $1", [job])).rowCount, 0);
+  for (const operation of ["SELECT * FROM", "DELETE FROM", "UPDATE"]) {
+    const tail = operation === "UPDATE" ? " SET source_id = source_id" : "";
+    await assert.rejects(asOther(`${operation} control_plane.v2_keeping_scope${tail}`), { code: "42501" });
+  }
+  await assert.rejects(asOther("INSERT INTO control_plane.v2_keeping_scope DEFAULT VALUES"), { code: "42501" });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM control_plane.v2_keeping_scope")).rows[0].n, 0);
+});
+
+test("DK-01: an existing saved-words receipt is preserved and the leftover readings expire once", async t => {
+  const worker = new Pool({ connectionString: settings.WORKER_DATABASE_URL, max: 1 });
+  t.after(() => worker.end());
+  const { draftJob: job, sessionId } = await draftForPlan();
+  const { dataKeeping } = createWorkspaceApplication({ pool: runtime, sessionId });
+  await plantWorkEvent(job, "finished_on_site");
+  await df12Backdate(job, "6 years 2 days");
+  // Rehearse the old 2313 state, with all the original keep and source checks in place.
+  const sql = readFileSync(new URL("../../packages/db/migrations/2331_v2_proposal_expiry.sql", import.meta.url), "utf8");
+  const erase = df12Command("erase_saved_words");
+  await admin.query("DROP TRIGGER v2_expire_proposal ON app.v2_saved_words_erasure");
+  try {
+    await dataKeeping.command(job, erase);
+  } finally { await admin.query(sql); }
+  await admin.query(sql);
+  const prior = await dataKeeping.exportJob(job);
+  assert.equal(prior.savedWords[0].text, null);
+  assert.ok(prior.records.job_record_proposal[0].proposal.lines.length > 0);
+  assert.ok(prior.records.proposal_line[0].proposed_data);
+  const tasks = {};
+  registerDataKeepingSweep(tasks, worker, "synthetic_demo", true);
+  await tasks.v2_data_keeping_sweep({});
+  await tasks.v2_data_keeping_sweep({});
+  const after = await dataKeeping.exportJob(job);
+  assert.deepEqual(after.records.job_record_proposal[0].proposal, {});
+  assert.ok(after.records.proposal_line.every(line => line.proposed_data === null));
+  assert.deepEqual(after.records.v2_saved_words_erasure, prior.records.v2_saved_words_erasure);
+  assert.equal((await df12Events(job, "v2_saved_words.erase")).length, 1);
+  assert.equal((await df12Events(job, "v2_job_data.erase")).length, 1);
 });
 
 // The FL slices run after Q98's end-of-run practice catalog (and before the SX signout, which stays last): their

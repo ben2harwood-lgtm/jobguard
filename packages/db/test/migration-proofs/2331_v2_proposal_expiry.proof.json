@@ -1,0 +1,6 @@
+{
+  "migration": "2331_v2_proposal_expiry.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
