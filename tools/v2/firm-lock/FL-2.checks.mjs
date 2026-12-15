@@ -731,7 +731,8 @@ export function register(helpers) {
     const m2189 = readFileSync(new URL("../migrations/2189_v2_firm_lock_money.sql", import.meta.url), "utf8");
     // H1 FL-01: 2325 replaces 2189's invoice helper, and the bootstrap runs it after 2189 every time.
     const m2325 = readFileSync(new URL("../migrations/2325_v2_billing_invoice_job_rule.sql", import.meta.url), "utf8");
-    const migration = `${m2189}\n${m2325}`;
+    // Two statements, as the bootstrap runs them: 2189 ends in SET LOCAL ROLE, which would last into 2325 in one string.
+    const install = async () => { await admin.query(m2189); await admin.query(m2325); };
     const installed = await catalog(), stored = await rows();
     assert.equal(installed.policies.filter(row => row.polname === "v2_practice_firm").length, 34);
     assert.equal(installed.policies.filter(row => row.polname === "v2_practice_firm_invoice").length, 5);
@@ -763,14 +764,14 @@ export function register(helpers) {
       const open = (await firmBReads()).filter(([, n]) => n === 0).map(([table]) => table);
       assert.deepEqual(open, [], "without 2189, firm B reads firm A's rows on every populated table");
     } finally {
-      await admin.query(migration);
+      await install();
     }
     assert.deepEqual(await rows(), stored, "the first install changes no stored row");
     assert.deepEqual(await catalog(), installed, "the first install over data gives the bootstrap's exact catalog");
     const closed = (await firmBReads()).filter(([, n]) => n > 0).map(([table]) => table);
     assert.deepEqual(closed, [], "after 2189, firm B reads none of firm A's rows");
     for (let i = 0; i < 2; i++) {
-      await admin.query(migration);
+      await install();
       assert.deepEqual(await catalog(), installed);
       assert.deepEqual(await rows(), stored);
     }
