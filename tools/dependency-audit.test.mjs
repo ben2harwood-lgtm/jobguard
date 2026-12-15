@@ -88,11 +88,6 @@ test("allowlist contains exactly the approved, dated exceptions", () => {
     advisory: "GHSA-fc5q-39xc-vjpf", module: "picomatch", severity: "high", patched: "<0.0.0", pathPrefix: undefined,
     reason: "no patched release; dev/build tooling only; Ben 17 Nov 2026", expires: "2026-12-17",
   }, {
-    advisory: "GHSA-w3gc-668g-rf8f", module: "cross-spawn", severity: "high", patched: ">=7.1.1",
-    pathPrefix: "apps__mobile>expo>",
-    reason: "fix 7.1.1 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 13 Dec 2026; Ben full-autonomy 30 Nov 2026",
-    expires: "2026-12-14",
-  }, {
     advisory: "GHSA-3924-r96c-gp9w", module: "minimatch", severity: "low", patched: ">=11.0.10",
     pathPrefix: "apps__api>@nestjs/cli>",
     reason: "fix 11.0.10 is inside the 14-day release-age rule until 14 Dec; build/dev tooling only: the audit reports the apps/api @nestjs/cli path, and the same minimatch 11.0.9 copy is also reached through glob under react-native and OpenNext, which are dev/build tooling too and never shipped at runtime; any other path reported fails the scan; bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
@@ -218,19 +213,18 @@ test("removed cross-spawn advisories fail even before their former expiry", () =
     assert.equal(assessFindings([crossSpawn(), entry], crossSpawnDate()).code, 1);
   }
 });
-test("cross-spawn exception applies on its own and names itself plainly", () => {
+test("removed cross-spawn exception fails even before its former expiry", () => {
   const result = assessFindings([crossSpawn()], crossSpawnDate());
-  assert.equal(result.code, 0);
-  assert.match(result.message, /one named exception applied: GHSA-w3gc-668g-rf8f \(cross-spawn, high\)/u);
-  assert.match(result.message, /expires 2026-12-14/u);
+  assert.equal(result.code, 1);
+  assert.match(result.message, /No exceptions were applied/u);
 });
-test("both exceptions together are named and counted per severity", () => {
+test("an allowed picomatch finding never hides a removed cross-spawn advisory", () => {
   const result = assessFindings([picomatch(), crossSpawn()], crossSpawnDate());
-  assert.equal(result.code, 0);
-  assert.match(result.message, /2 named exceptions applied/u);
+  assert.equal(result.code, 1);
+  assert.match(result.message, /No exceptions were applied/u);
 });
-test("cross-spawn exception expires, is limited to the Expo mobile paths and never hides other findings", () => {
-  assert.equal(assessFindings([crossSpawn()], new Date("2026-12-14T23:59:59Z")).code, 0);
+test("cross-spawn findings fail on every path and across the former expiry", () => {
+  assert.equal(assessFindings([crossSpawn()], new Date("2026-12-14T23:59:59Z")).code, 1);
   assert.equal(assessFindings([crossSpawn()], new Date("2026-12-15T00:00:00Z")).code, 1);
   assert.equal(assessFindings([picomatch(), crossSpawn()], new Date("2026-12-15T00:00:00Z")).code, 1);
   const elsewhere = crossSpawn(); elsewhere.findings[0].paths.push("apps__api>something>cross-spawn");
@@ -245,7 +239,7 @@ const tar = () => ({
   findings: [{ version: "7.5.22", paths: ["apps__mobile>expo>@expo/cli>tar"] }],
 });
 test("tar exception applies with the others, stays on Expo paths, expires and never hides other findings", () => {
-  const result = assessFindings([crossSpawn(), tar()], crossSpawnDate());
+  const result = assessFindings([picomatch(), tar()], crossSpawnDate());
   assert.equal(result.code, 0);
   assert.match(result.message, /2 named exceptions applied/u);
   assert.match(result.message, /GHSA-25mm-r35j-6hgm \(tar, high\)/u);
@@ -274,10 +268,10 @@ test("a second minimatch path, or a tar path outside @expo/cli, is not waived", 
 test("all twenty-three tar advisories apply together with the others, and an unlisted tar advisory still fails", () => {
   const minimatch = { github_advisory_id: "GHSA-3924-r96c-gp9w", module_name: "minimatch", severity: "low", patched_versions: ">=11.0.10",
     findings: [{ version: "11.0.9", paths: ["apps__api>@nestjs/cli>glob>minimatch"] }] };
-  const all = [crossSpawn(), minimatch, ...tarAll()];
+  const all = [minimatch, ...tarAll()];
   const result = assessFindings(all, crossSpawnDate());
   assert.equal(result.code, 0);
-  assert.match(result.message, /25 named exceptions applied/u);
+  assert.match(result.message, /24 named exceptions applied/u);
   const extra = { ...tarAll()[0], github_advisory_id: "GHSA-new-new-new1" };
   assert.equal(assessFindings([...all, extra], crossSpawnDate()).code, 1);
   assert.equal(assessFindings(all, new Date("2026-12-15T00:00:00Z")).code, 1);

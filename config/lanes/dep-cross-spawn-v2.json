@@ -3,9 +3,10 @@
   "lanes": {
     "dep-cross-spawn-v2": {
       "branches": [
-        "codex/sandbox/cdx-c14a-v2"
+        "codex/sandbox/cdx-c14a-v2",
+        "codex/sandbox/cdx-c14b-v2"
       ],
-      "note": "C14 Part A on V2: pin cross-spawn 7.1.0 (now past the 14-day release-age rule) and remove the GHSA-ghv9 and GHSA-m6qr audit exceptions it fixes; GHSA-w3gc (fixed in 7.1.1) stays until its own bump.",
+      "note": "C14 Part A on V2: pin cross-spawn 7.1.0 (now past the 14-day release-age rule) and remove the GHSA-ghv9 and GHSA-m6qr audit exceptions it fixes; GHSA-w3gc (fixed in 7.1.1) stays until its own bump. Part B (13 Dec): raise to 7.1.2 and remove the GHSA-w3gc exception.",
       "test": "node --test tools/dependency-audit.test.mjs",
       "allow": [
         "package.json",
