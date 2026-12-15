@@ -13,7 +13,15 @@ export const PINNED_CAPTURE_MODEL = "fixture-capture-v1" as const;
 /** Zero-spend structured fixture route. Labels/evaluation expectations are never
  * passed to the parser or provider. This is not a live-model evaluation. */
 export async function extractCaptureFixture(sourceId: string, text: string, fixtureId: string, options?: { unsure?: readonly UnsureSpan[] }): Promise<JobRecordProposal> {
-  const proposal = withRelativePriceRows(text, withoutUncitedRows(text, parseCaptureFixture(sourceId, text, options)));
+  const initial = parseCaptureFixture(sourceId, text, options);
+  const proposal = withRelativePriceRows(text, withoutUncitedRows(text, initial));
+  // Rows can move when uncited work is removed or a relative price is inserted. These passes retain
+  // each original description object, including when they clear its price.
+  if (proposal.lines !== initial.lines) {
+    const positions = new Map(proposal.lines.map((line, i) => [line.description, i]));
+    proposal.questions = proposal.questions.map(q => q.lineIndex === undefined ? q :
+      { ...q, lineIndex: positions.get(initial.lines[q.lineIndex]!.description) });
+  }
   const gateway = new AiGateway(new FixtureAiProvider({ [fixtureId]: { output: proposal, citations: collectSpans(proposal) } }), () => ({ tenantId: "tenant-a" }));
   return (await gateway.generate({ contractVersion: "ai_gateway_request_v1", fixtureId, operation: "capture_job_record_proposal", promptVersion: CAPTURE_PROMPT_VERSION, schemaVersion: CAPTURE_SCHEMA_VERSION, sources: [{ tenantId: "tenant-a", visibility: "public", id: sourceId, content: text, sha256: createHash("sha256").update(text).digest("hex") }], timeoutMs: 1_000, maxOutputTokens: 4_096 }, jobRecordProposalV1)).output;
 }

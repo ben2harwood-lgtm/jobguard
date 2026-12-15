@@ -51,3 +51,18 @@ describe("SQ-29 server confirm keeps the bare-amount block", () => {
     expect(dispatch).toHaveBeenCalledTimes(1);
   });
 });
+
+it("SQ-33 server refuses the typed button label, then accepts just the corrected duplicate", async () => {
+  const saved = review("Yes, £600 is right");
+  saved.questions[0] = Object.assign(saved.questions[0]!, { id: id(201), scopeItemId: id(201), bareAmountConfirmed: false });
+  saved.lines.push({ ...saved.lines[0]!, id: id(102), scopeItemId: id(202), room: "Ensuite" });
+  const { capture, dispatch } = app(saved);
+  Object.assign(capture, { captureRepo: { readByJob: async () => ({
+    lines: [captured.lines[0], { ...captured.lines[0], scope_item_id: id(202) }],
+  }) } });
+  await expect(capture.confirm(id(3), command())).rejects.toMatchObject({ code: "REVIEW_INCOMPLETE" });
+  expect(dispatch).not.toHaveBeenCalled();
+  saved.lines[0]!.unitPricePence = 45000;
+  await expect(capture.confirm(id(3), command())).resolves.toMatchObject({ status: "quoting" });
+  expect(dispatch).toHaveBeenCalledTimes(1);
+});

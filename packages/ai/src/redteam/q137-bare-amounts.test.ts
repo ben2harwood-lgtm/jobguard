@@ -160,3 +160,12 @@ describe("SQ-29 review round 2 P1-3: a quoted product name", () => {
     }
   });
 });
+
+it("SQ-33 attaches the question to the bare row even when the explicitly priced row comes first", async () => {
+  const proposal = await extractCaptureFixture(sourceId,
+    "In the kitchen fit the shelf, £600. In the bathroom fit the shelf, six hundred.", "sq33");
+  expect(proposal.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual([
+    ["fit the shelf", 60000], ["fit the shelf", 60000],
+  ]);
+  expect(proposal.questions.filter(q => q.question.value.includes("with no pounds")).map(q => q.lineIndex)).toEqual([1]);
+});

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProposalReview } from "@jobguard/core";
 import { CaptureApplication } from "../../../apps/api/src/capture/capture.application.js";
 import { PracticeAccess } from "../../../apps/api/src/practice-access.js";
-import { ConfirmProposalReview, ProposalReviewRepository, reviewContentHash } from "../src/review-repository.js";
+import { ConfirmProposalReview, ProposalReviewRepository, confirmedReviewContent, reviewAnswer, reviewContentHash } from "../src/review-repository.js";
 import type { ConsequentialCommand } from "../src/commands.js";
 import type { TenantTransaction } from "../src/tenant-context.js";
 import { testTenantContext } from "./tenant-context-test-utils.js";
@@ -172,4 +172,20 @@ describe("night audit capture regressions (scripted SQL)", () => {
     expect(db.completions).toBe(1); // complete_command owns the command audit now.
     expect(db.inserts("scope_revision")).toHaveLength(1);
   });
+});
+
+it("SQ-33 binds the button action into confirmed content without treating pasted text as that action", () => {
+  const review = reviewFixture();
+  const id = review.lines[0]!.scopeItemId;
+  const q: ProposalReview["questions"][number] = { id, scopeItemId: id, blocking: true, disposition: "answered",
+    question: "You said “six hundred” with no pounds. Is that £600 for “Fictional work”?", answer: "Yes, £600 is right" };
+  review.questions = [q];
+  const typed = reviewContentHash(review);
+  q.bareAmountConfirmed = true;
+  expect(reviewContentHash(review)).not.toBe(typed);
+  const stored = JSON.parse(confirmedReviewContent(review)).questions[0];
+  expect(reviewAnswer(stored)).toBe(q.answer);
+  expect(stored.answer).not.toBe(q.answer);
+  review.questions = [{ ...q, bareAmountConfirmed: false, answer: stored.answer }];
+  expect(() => confirmedReviewContent(review)).toThrow("Reserved confirmation value");
 });

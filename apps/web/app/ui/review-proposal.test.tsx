@@ -729,14 +729,35 @@ it("V2-SQ-D: renaming a one-price room keeps its undo, which restores the rows u
 it("SQ-29 narrowed: a bare-amount question has a confirm button, and only its answer confirms the £", async () => {
   const result = validFixture();
   const question = "You said “six hundred” with no pounds. Is that £600 for “Fit the vanity unit”?";
-  result.review!.questions = [{ id: crypto.randomUUID(), question, blocking: true, disposition: "unresolved", answer: null }];
+  const row = result.review!.lines[0]!;
+  row.description = "Fit the vanity unit";
+  row.unitPricePence = 60000;
+  result.proposal.lines[0]!.description.value = row.description;
+  result.proposal.lines[0]!.unitPricePence.value = 60000;
+  result.proposal.questions = [{ question: { value: question }, scopeItemId: row.scopeItemId }, { question: { value: "Who removes waste?" } }];
+  result.review!.questions = [{ id: row.scopeItemId, scopeItemId: row.scopeItemId, question, blocking: true, disposition: "unresolved", answer: null }];
   result.review!.questions.push({ id: crypto.randomUUID(), question: "Who removes waste?", blocking: true, disposition: "unresolved", answer: null });
   const fetch = server(result); vi.stubGlobal("fetch", fetch);
   const p = panel(result);
   // Only the bare-amount question gets the button.
   expect(all(p.render(), n => n.type === "button" && text(n.props.children) === "Yes, £600 is right")).toHaveLength(1);
+  const type = (value: string) => all(p.render(), n => n.props["aria-label"] === `Answer ${question}`)[0]!.props.onChange({ target: { value } });
+  all(p.render(), n => n.props["aria-label"] === "Answer Who removes waste?")[0]!.props.onChange({ target: { value: "Builder" } });
+  type("Yes, £600 is right");
+  expect(p.button(p.render(), "Yes, £600 is right").props["aria-pressed"]).toBe(false);
+  p.button(p.render(), "Confirm scope").props.onClick(); await settle();
+  expect(text(p.render())).toContain("the £ figure was not confirmed");
+  expect(fetch.mock.calls.map(call => call[0])).toEqual([`/api/jobs/${result.jobId}/review`]);
   p.button(p.render(), "Yes, £600 is right").props.onClick();
   const answer = all(p.render(), n => n.props["aria-label"] === `Answer ${question}`)[0]!;
   expect(answer.props.value).toBe("Yes, £600 is right");
   expect(p.button(p.render(), "Yes, £600 is right").props["aria-pressed"]).toBe(true);
+  p.button(p.render(), "Save review").props.onClick(); await settle();
+  const saved = JSON.parse(fetch.mock.calls.at(-1)![1].body as string).review;
+  expect(saved.questions[0]).toMatchObject({ scopeItemId: row.scopeItemId, bareAmountConfirmed: true });
+  hooks.reset();
+  const reopened = panel(captureWorkspaceResponseV1.parse({ ...result, review: saved }));
+  expect(reopened.button(reopened.render(), "Yes, £600 is right").props["aria-pressed"]).toBe(true);
+  all(reopened.render(), n => n.props["aria-label"] === `Answer ${question}`)[0]!.props.onChange({ target: { value: "No" } });
+  expect(reopened.button(reopened.render(), "Yes, £600 is right").props["aria-pressed"]).toBe(false);
 });
