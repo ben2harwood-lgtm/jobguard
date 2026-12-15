@@ -12,7 +12,8 @@ import { HireApplication } from "./hire.application.js";
 import { CommercialIntegrityV3Application } from "../commercial-integrity-v3.application.js";
 import { PaymentFeeApplication } from "../payment-fee.application.js";
 import { OidcApplication } from "../auth/sso/oidc.application.js";
-import { OidcRepository } from "@jobguard/db";
+import { OidcRepository, v2CloseOutPool } from "@jobguard/db";
+import { createHash } from "node:crypto";
 import { BusinessValueApplication } from "../value/value-business.application.js";
 import { ValueV3Application } from "../value/value-v3.application.js";
 import { ValueV3Reader } from "@jobguard/db";
@@ -51,10 +52,13 @@ import { MaterialsApplication } from "./materials.application.js";
 import { WalkApplication } from "./walk.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
 import { CrewCostRateApplication } from "./crew-cost-rate.application.js";
+import { VatRegistrationApplication } from "./vat-registration.application.js";
+import { InvoiceNumberRunApplication } from "./invoice-number-run.application.js";
 import { AccountsExportApplication } from "./accounts-export.application.js";
 import { CrewBriefApplication } from "./crew-brief.application.js";
 import { CrewDayListApplication } from "./crew-day-list.application.js";
 import { PriceBookApplication } from "./price-book.application.js";
+import { CustomerImportApplication } from "./customer-import.application.js";
 import { SiteAttendanceApplication } from "./site-attendance.application.js";
 // V2-C6
 import { QuoteAddLineApplication } from "./quote-add-line.application.js";
@@ -62,6 +66,8 @@ import { QuoteAddLineApplication } from "./quote-add-line.application.js";
 import { PlanClashApplication } from "./plan-clashes.application.js";
 import { OpenFactApplication } from "./open-fact.application.js";
 import { DataKeepingApplication } from "./data-keeping.application.js";
+// V2-F1: builder-recorded trade progress.
+import { TaskProgressApplication } from "./task-progress.application.js";
 import { FactReplyApplication } from "./fact-reply.application.js";
 import { SwapTellApplication } from "./swap-tell.application.js";
 import { VariationApplication } from "../variation/variation.application.js";
@@ -113,7 +119,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   const v2Proof = new V2ProofApplication(dependencies.pool, dependencies.sessionId);
   const fees = new FeeIllustrationApplication(dependencies.pool, dependencies.sessionId);
   const finalAccount = new FinalAccountApplication(dependencies.pool, dependencies.sessionId);
-  const customerInvoice = new CustomerInvoiceApplication(dependencies.pool, dependencies.sessionId);
+  // Q74-D: receipts carry the person's own linked credential, so on jobguard_v2_local the V2 record names them (empty elsewhere).
+  const customerInvoice = new CustomerInvoiceApplication(dependencies.sessionId ? v2CloseOutPool(dependencies.pool, createHash("sha256").update(dependencies.sessionId).digest("hex")) : dependencies.pool, dependencies.sessionId);
   const materials = new MaterialApplication(dependencies.pool, dependencies.sessionId);
   const businessValue = new BusinessValueApplication(dependencies.pool, dependencies.sessionId);
   const valueV3 = new ValueV3Application(dependencies.pool, dependencies.sessionId, new ValueV3Reader(dependencies.pool, dependencies.sessionId));
@@ -174,9 +181,13 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     openFacts: new OpenFactApplication(dependencies.pool, dependencies.sessionId),
     // V2-DF-12: how long the job is kept, its export, and erasing saved words once that time is over.
     dataKeeping: new DataKeepingApplication(dependencies.pool, dependencies.sessionId),
+    taskProgress: new TaskProgressApplication(dependencies.pool, dependencies.sessionId),
     // V2-E2 replies by link.
     factReplies: new FactReplyApplication(dependencies.pool, dependencies.sessionId),
-    workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, crewCostRates: new CrewCostRateApplication(dependencies.pool, dependencies.sessionId), priceBook, siteAttendance, quoteLines,
+    workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, crewCostRates: new CrewCostRateApplication(dependencies.pool, dependencies.sessionId), priceBook, vatRegistration: new VatRegistrationApplication(dependencies.pool, dependencies.sessionId),
+    invoiceNumberRun: new InvoiceNumberRunApplication(dependencies.pool, dependencies.sessionId), siteAttendance, quoteLines,
+    // Q151 V2-DF-6a: bring your customers in from a pasted list.
+    customerImport: new CustomerImportApplication(dependencies.pool, dependencies.sessionId),
     materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId),
     // V2-B1A walk session record.
     walk: new WalkApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({

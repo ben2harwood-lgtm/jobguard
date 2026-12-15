@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
-import { PracticeAccessError, v2CloseOutPool, withTenant } from "@jobguard/db";
+import { PracticeAccessError, VatGateRepository, v2CloseOutPool, withTenant } from "@jobguard/db";
+import { V2_VAT_REFUSALS, v2VatChecklistV1 } from "@jobguard/core";
+import { z } from "zod";
 import { FinalAccountApplication } from "../final-account.application.js";
 import { FinalAccountLockApplication } from "../final-account-lock.application.js";
+import { lockBoundInvoiceCommandV1 } from "../final-account-lock.contracts.js";
 import { FinalCheckApplication } from "../final-check.application.js";
 import { PracticeAccess } from "../practice-access.js";
 import { ProofApplication } from "../proof/proof.application.js";
@@ -10,7 +13,9 @@ import { ProofApplication } from "../proof/proof.application.js";
 const localV2 = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo";
 
 export class V2CloseOutError extends Error {
-  constructor(readonly code: "WORK_PLAN_EDITOR_REQUIRED" | "CLOSE_OUT_COMMAND_INVALID" | "V2_INVOICE_NUMBERING_PENDING") { super(code); }
+  constructor(readonly code: "WORK_PLAN_EDITOR_REQUIRED" | "CLOSE_OUT_COMMAND_INVALID" | "VAT_CHECKLIST_REQUIRED" |
+    "INVOICE_NUMBER_RUN_REQUIRED" | "VAT_REGISTRATION_CHANGED" | "VAT_BUSINESS_CUSTOMER" | "INVOICE_NUMBER_RUN_EXHAUSTED" |
+    "SUPPLEMENTARY_INVOICE_NOT_SUPPORTED", readonly reason?: string) { super(code); }
 }
 
 /**
@@ -36,7 +41,8 @@ function v2CloseOutAccess(v2Pool: Pool, v2SessionId?: string): PracticeAccess {
 
 /**
  * V2 close-out: build the final account, answer the proof statement, accept the Final Check terms, record scope
- * dispositions, lock, request Final Check and issue the lock-bound final invoice. Each command is main's own
+ * dispositions, add a forgotten line at final review, lock, request Final Check, answer its revealed items and issue the lock-bound
+ * final invoice. Each command is main's own
  * application method, called with V2's access; main's computation, replay and conflict rules apply unchanged.
  */
 export class V2CloseOutApplication {
@@ -44,9 +50,13 @@ export class V2CloseOutApplication {
   private readonly lock: FinalAccountLockApplication;
   private readonly check: FinalCheckApplication;
   private readonly proof: ProofApplication;
+  private readonly access: PracticeAccess;
+  private readonly vat: VatGateRepository;
 
-  constructor(basePool: Pool, sessionId?: string) {
+  constructor(basePool: Pool, private readonly sessionId?: string) {
     const access = v2CloseOutAccess(basePool, sessionId);
+    this.access = access;
+    this.vat = new VatGateRepository(basePool);
     // Main's applications run on a pool whose transactions also carry this person's own linked credential, which
     // 2222's V2 bodies require on the V2 database. Without a session there is no credential and access refuses.
     const pool = sessionId ? v2CloseOutPool(basePool, createHash("sha256").update(sessionId).digest("hex")) : basePool;
@@ -65,12 +75,17 @@ export class V2CloseOutApplication {
       case "final-account.assemble.v1": return this.account.build(jobId, raw);
       case "final-check-terms.accept.v1": return this.lock.acceptTerms(jobId, raw);
       case "final-account.disposition.v1": return this.lock.disposition(jobId, raw);
+      // A forgotten line found at final review, after site work closed and before the lock (2116 allows its origin).
+      case "final-review-extra.v1": return this.lock.reviewExtra(jobId, raw);
       case "final-account.lock.v1": return this.lock.lock(jobId, raw);
       case "final-check-run.request.v1": return this.check.requestRun(jobId, raw);
-      // Held until Q150: main's lock-bound issue numbers final and supplementary invoices from one run per tenant,
-      // and every V2 firm shares the practice tenant, so a number would show other firms' volume and break each
-      // firm's own run (8 Dec decision). Q150's per-firm run lifts this refusal. Nothing is read or written first.
-      case "lock-bound-invoice.issue.v1": throw new V2CloseOutError("V2_INVOICE_NUMBERING_PENDING");
+      // Q154: answering a revealed Final Check item ("not done", "already included" and so on) or confirming it as
+      // extra work. Main's own disposition and catch, behind V2's owner and firm check like the rest of close-out.
+      case "final-check.disposition.v1": return this.check.disposition(jobId, raw);
+      case "final-check.catch.v1": return this.check.confirmCatch(jobId, raw);
+      // Q133: on V2 an invoice is issued only through the VAT gate, never main's bare issue command.
+      case "lock-bound-invoice.issue.v1": throw new V2CloseOutError("VAT_CHECKLIST_REQUIRED");
+      case "v2-final-invoice.issue.v1": return this.issueWithVatGate(jobId, raw);
       case "practice-proof-command.v1":
         // Only the "no electrical work" statement: main's generated-proof fixtures stay demo-only.
         if ((raw as { action?: unknown }).action !== "answer_statement") throw new V2CloseOutError("CLOSE_OUT_COMMAND_INVALID");
@@ -78,4 +93,44 @@ export class V2CloseOutApplication {
       default: throw new V2CloseOutError("CLOSE_OUT_COMMAND_INVALID");
     }
   }
+
+  /**
+   * Q133: the builder's standard-rated checklist, then main's own lock-bound invoice issue, unchanged. A refused
+   * checklist writes nothing and leaves the draft and the locked account as they are.
+   */
+  private async issueWithVatGate(jobId: string, raw: unknown) {
+    const parsed = v2InvoiceIssueV1.safeParse(raw);
+    if (!parsed.success) throw new V2CloseOutError("CLOSE_OUT_COMMAND_INVALID");
+    const { checklist } = parsed.data;
+    // Codex round 3: the whole issue command is checked before anything is written, so a bad recipient or date never
+    // leaves a committed checklist behind.
+    const strict = lockBoundInvoiceCommandV1.safeParse(parsed.data.issue);
+    if (!strict.success) throw new V2CloseOutError("CLOSE_OUT_COMMAND_INVALID");
+    const issue = strict.data;
+    // The run numbers every V2 invoice as a final one (2308); a supplementary invoice waits until it has its own kind.
+    if (issue.invoiceKind !== "final") throw new V2CloseOutError("SUPPLEMENTARY_INVOICE_NOT_SUPPORTED",
+      "Complete Works can't issue a supplementary invoice through the VAT check yet. Your draft is kept.");
+    const { context } = await this.access.job(jobId);
+    await this.vat.check(context, this.sessionId!, jobId, issue.commandId, issue.finalAccountRevisionId, checklist, issue);
+    // Q150: the number comes from the firm's own run (2308); with no run set, the builder is asked to set one first.
+    return this.lock.issueInvoice(jobId, parsed.data.issue).catch((error: { message?: string }) => {
+      if (error?.message === "INVOICE_NUMBER_RUN_REQUIRED") throw new V2CloseOutError("INVOICE_NUMBER_RUN_REQUIRED");
+      if (error?.message === "INVOICE_NUMBER_RUN_EXHAUSTED") throw new V2CloseOutError("INVOICE_NUMBER_RUN_EXHAUSTED",
+        "Your invoice numbers have reached 999999999, the last one Complete Works can issue. Nothing was issued.");
+      // 2308's hold: the job's customer or paying party is no longer a person, so nothing was issued.
+      if (error?.message === "VAT_BUSINESS_CUSTOMER") throw new V2CloseOutError("VAT_BUSINESS_CUSTOMER", V2_VAT_REFUSALS.VAT_BUSINESS_CUSTOMER);
+      // 2308's hold: the VAT registration changed between the checklist and the issue, so nothing was issued.
+      if (error?.message === "VAT_REGISTRATION_CHANGED") throw new V2CloseOutError("VAT_REGISTRATION_CHANGED",
+        "Your VAT registration changed while this invoice was being issued. Nothing was issued. Check the details and try again.");
+      throw error;
+    });
+  }
 }
+
+/** Q133: main's lock-bound issue command, with the builder's VAT checklist beside it. */
+export const v2InvoiceIssueV1 = z.strictObject({
+  version: z.literal("v2-final-invoice.issue.v1"),
+  issue: z.looseObject({ version: z.literal("lock-bound-invoice.issue.v1"), commandId: z.uuid(), finalAccountRevisionId: z.uuid() }),
+  checklist: v2VatChecklistV1,
+});
+

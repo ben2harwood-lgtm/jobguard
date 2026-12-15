@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-seed-timeout": {
+      "branches": [
+        "claude/v2-seed-timeout-17971286434452"
+      ],
+      "note": "CI-only: v2-seed job timeout 120 -> 180 min; the ~464-test seed was cut off at 309/464 with 0 failures on busy hosted runners (#1362, 13 Dec 2026). No test or assertion changes. Planner thread, Ben full autonomy.",
+      "allow": [
+        ".github/workflows/ci.yml",
+        "tools/ci-workflow.test.mjs"
+      ]
+    }
+  }
+}
