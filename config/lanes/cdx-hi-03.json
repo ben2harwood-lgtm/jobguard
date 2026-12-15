@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-hi-03": {
+      "branches": ["codex/sandbox/cdx-hi-03"],
+      "note": "RED HI-03 inclusive hire estimate and chosen off-hire date",
+      "allow": [
+        "apps/web/app/ui/v2-hire-items.tsx",
+        "packages/db/src/v2-hire.ts",
+        "packages/db/src/v2-hire-repository.ts",
+        "packages/db/test/v2-hire.test.ts",
+        "tools/v2/hire.browser.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ],
+      "test": "tools/v2/hire.browser.test.mjs"
+    }
+  }
+}
