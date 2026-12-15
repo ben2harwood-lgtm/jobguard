@@ -70,8 +70,10 @@ export function JobVariations({jobId,legacyPricing=true,designed=false,hidden=fa
   try{
    const response=await fetch(`/api/jobs/${jobId}/variations`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
    if(currentJob.current!==jobId||epoch.current!==request)return false;
-   // H1 VR-02: a named refusal is a known outcome; a server error is not (the command may have committed).
-   if(!response.ok){if(response.status<500)settled?.();setNotice("This variation could not be changed. Reload and review the current revision.");return false;}
+   // H1 VR-02 (#1454 Codex P1): no failed answer proves nothing was saved. The route answers 400 when the read after a
+   // committed save fails, so the ids are kept on every failure and cleared only after a confirmed save. Reusing ids
+   // that never committed is harmless: the same extra is simply sent again.
+   if(!response.ok){setNotice("This variation could not be changed. Reload and review the current revision.");return false;}
    const saved=variationWorkspaceResponseV1.parse(await response.json());
    if(currentJob.current!==jobId||epoch.current!==request)return false;
    if(saved.jobId!==jobId)throw new Error("WRONG_JOB_RESPONSE");

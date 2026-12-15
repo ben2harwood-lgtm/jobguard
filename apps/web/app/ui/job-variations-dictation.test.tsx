@@ -177,13 +177,15 @@ it("tells the builder the said words are kept only when the extra is added",asyn
 
 // H1 VR-02 (#1375 desktop Codex P2 7637775191): a lost answer after a committed propose must not let a resubmit add a
 // second extra. The same extra keeps its proposal and scope ids until its outcome is known, so the server replays it.
-function respond(outcomes:("lost"|"ok"|"refused"|"server")[]){
+function respond(outcomes:("lost"|"ok"|"refused"|"server"|"readFailed")[]){
  const posts:Record<string,unknown>[]=[];
  vi.stubGlobal("fetch",vi.fn().mockImplementation(async(url:string,init?:{method?:string;body?:string})=>{
   if(init?.method==="POST"){posts.push(JSON.parse(init.body!));const outcome=outcomes.shift()??"ok";
    if(outcome==="lost")throw new TypeError("network");
    if(outcome==="refused")return{ok:false,status:409,json:async()=>({code:"VARIATION_COMMAND_CONFLICT"})};
-   if(outcome==="server")return{ok:false,status:503,json:async()=>({})};}
+   if(outcome==="server")return{ok:false,status:503,json:async()=>({})};
+   // #1454 Codex P1: the extra was saved, then the route's read of the workspace failed and it answered 400.
+   if(outcome==="readFailed")return{ok:false,status:400,json:async()=>({code:"DATABASE_UNAVAILABLE"})};}
   return{ok:true,json:async()=>url.endsWith("/final-check")?{state:"completed",items:[]}:workspace()};
  }));
  return posts;
@@ -200,14 +202,21 @@ it("VR-02: after a lost answer, pressing Add again for the same extra sends the 
  expect(posts.filter(p=>p.action==="propose")).toHaveLength(2);
  expect(ids(posts[1])).toEqual(ids(posts[0]));
 });
-it("VR-02: a server error keeps the ids too; a saved extra or a named refusal lets the next one start fresh",async()=>{
+it("VR-02: a server error or a refusal keeps the ids too; only a saved extra lets the next one start fresh",async()=>{
  const posts=respond(["server","ok","ok","refused","ok"]);render();await tick();render();
  await typeAndAdd("Fit a rail");await typeAndAdd("Fit a rail");
  expect(ids(posts[1])).toEqual(ids(posts[0]));
  await typeAndAdd("Fit a rail");
  expect(posts[2]!.proposalId).not.toBe(posts[1]!.proposalId);
  await typeAndAdd("Paint the door");await typeAndAdd("Paint the door");
- expect(posts[4]!.proposalId).not.toBe(posts[3]!.proposalId);
+ expect(ids(posts[4])).toEqual(ids(posts[3]));
+});
+it("VR-02 (#1454 Codex P1): a 400 after a committed save keeps the ids, so pressing Add again replays the same extra",async()=>{
+ const posts=respond(["readFailed","ok"]);render();await tick();render();
+ await typeAndAdd("Fit a rail");
+ await typeAndAdd("Fit a rail");
+ expect(posts.filter(p=>p.action==="propose")).toHaveLength(2);
+ expect(ids(posts[1])).toEqual(ids(posts[0]));
 });
 it("VR-02: changing the extra after a lost answer makes it a different extra with new ids",async()=>{
  const posts=respond(["lost","ok"]);render();await tick();render();
