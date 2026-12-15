@@ -132,7 +132,8 @@ for (const width of [360, 1280]) {
       const tiler = section.getByRole("article", { name: "tiler brief", exact: true });
       const access = tiler.getByLabel("Access window");
       await expect(access).toBeVisible();
-      const versionText = await tiler.locator(".tag").innerText();
+      const versionTag = tiler.locator(".card-head .tag");
+      const versionText = await versionTag.innerText();
       const initialVersion = versionText === "No brief yet" ? 0 : Number(versionText.replace("Version ", ""));
       const initialButton = initialVersion ? "Make a new version" : "Make brief";
       // D4 (#1139) takes the access window only as days and times, so each run varies the start time to make a new version.
@@ -143,20 +144,20 @@ for (const width of [360, 1280]) {
       await tiler.getByRole("button", { name: initialButton, exact: true }).click();
       await expect(tiler.getByRole("alert")).toContainText("Could not confirm the save");
       await tiler.getByRole("button", { name: initialButton, exact: true }).click();
-      await expect(tiler.locator(".tag")).toHaveText(`Version ${initialVersion + 1}`);
+      await expect(versionTag).toHaveText(`Version ${initialVersion + 1}`);
       assert.equal(attempts.length, 2);
       assert.deepEqual(attempts[1], attempts[0]);
       await page.unroute(`**${path}`);
       await page.reload();
-      await expect(tiler.locator(".tag")).toHaveText(`Version ${initialVersion + 1}`);
+      await expect(versionTag).toHaveText(`Version ${initialVersion + 1}`);
       await expect(access).toHaveValue(window);
       await expect(tiler).toContainText("Proof needed");
       const revisedWindow = `${window}; Saturdays 09:00 to 12:00`;
       await access.fill(revisedWindow);
       await tiler.getByRole("button", { name: "Make a new version", exact: true }).click();
-      await expect(tiler.locator(".tag")).toHaveText(`Version ${initialVersion + 2}`);
+      await expect(versionTag).toHaveText(`Version ${initialVersion + 2}`);
       await page.reload();
-      await expect(tiler.locator(".tag")).toHaveText(`Version ${initialVersion + 2}`);
+      await expect(versionTag).toHaveText(`Version ${initialVersion + 2}`);
       await expect(access).toHaveValue(revisedWindow);
       const [download] = await Promise.all([
         page.waitForEvent("download"), tiler.getByRole("button", { name: "Internal copy", exact: true }).click(),
@@ -177,6 +178,13 @@ for (const width of [360, 1280]) {
       assert.equal(copy.brief.trade, "tiler");
       assert.equal(copy.brief.accessWindow, revisedWindow);
       assert.ok(copy.brief.tasks.length > 0);
+      const rows = tiler.getByRole("listitem");
+      await expect(rows).toHaveCount(copy.brief.tasks.length);
+      for (const [index, task] of copy.brief.tasks.entries()) {
+        const review = rows.nth(index).getByText("Review previous edits", { exact: true });
+        if (task.needsReview) await expect(review).toBeVisible();
+        else await expect(review).toHaveCount(0);
+      }
       assert.doesNotMatch(await section.innerText(), /£|hidden financial|success fee/iu);
       for (const src of await section.locator("img").evaluateAll(images => images.map(image => image.src))) {
         assert.equal(new URL(src).origin, origin);
