@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isProgressView, latestByTask } from "./task-progress";
+import { isProgressView, latestByTask, progressCommand, reconcile } from "./task-progress";
 
 const jobId = "00000000-0000-4000-8000-000000000001";
 const scopeItemId = "00000000-0000-4000-8000-000000000010";
@@ -21,5 +21,27 @@ describe("V2-F1 Progress on site card", () => {
     expect(latest.get(`${scopeItemId}/tile`)).toMatchObject({ version: 2, kind: "blocked" });
     expect(latest.get(`${scopeItemId}/grout`)).toMatchObject({ version: 1, kind: "changed" });
     expect(latest.size).toBe(2);
+  });
+
+  // H1 TP-03 (#1286 desktop Codex P2): a lost Blocked/Changed reply, then a retry, must not record twice.
+  const base = { quoteRevisionId: "rev-1", expectedVersion: 2 };
+  const intent = { scopeItemId, taskKey: "tile", kind: "blocked" as const, note: "No grout on site" };
+  it("a retry of the same press resends the first command, though the list has been read again since", () => {
+    const first = progressCommand(null, base, intent);
+    expect(first).toMatchObject({ version: "v2-task-progress-command.v1", quoteRevisionId: "rev-1", expectedVersion: 2,
+      scopeItemId, taskKey: "tile", kind: "blocked", note: "No grout on site" });
+    // The reply was lost; the refresh shows the row it saved, so the list now expects version 3 and a newer revision.
+    const retry = progressCommand(first, { quoteRevisionId: "rev-2", expectedVersion: 3 }, { ...intent, note: " No grout on site " });
+    expect(retry).toEqual(first);
+    // A different press is a new command.
+    const other = progressCommand(first, { quoteRevisionId: "rev-2", expectedVersion: 3 }, { ...intent, kind: "changed" });
+    expect(other.commandId).not.toBe(first.commandId);
+    expect(other).toMatchObject({ quoteRevisionId: "rev-2", expectedVersion: 3, kind: "changed" });
+  });
+  it("keeps the pending command until a read shows it saved, or the server refuses it", () => {
+    const first = progressCommand(null, base, intent);
+    expect(reconcile(first, [row(1, "done"), row(2, "blocked")] as never)).toBe(first);
+    expect(reconcile(first, [row(1, "done"), { ...row(3, "blocked"), commandId: first.commandId }] as never)).toBeNull();
+    expect(reconcile(null, [] as never)).toBeNull();
   });
 });

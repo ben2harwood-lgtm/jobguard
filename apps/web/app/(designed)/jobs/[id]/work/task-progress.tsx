@@ -38,6 +38,27 @@ export function latestByTask(progress: readonly Progress[]) {
   return latest;
 }
 
+type Base = { quoteRevisionId: string; expectedVersion: number };
+type Intent = { scopeItemId: string; taskKey: string; kind: Kind; note: string };
+export type ProgressCommand = Base & Intent & { version: "v2-task-progress-command.v1"; commandId: string };
+
+/**
+ * H1 TP-03: the command for a press. A retry of the same press (same task, kind and note) resends the pending command
+ * unchanged, with its command id, revision and expected version, so a lost reply replays instead of recording twice,
+ * even though the list has been read again since.
+ */
+export function progressCommand(pending: ProgressCommand | null, base: Base, intent: Intent): ProgressCommand {
+  const wanted = { ...intent, note: intent.note.trim() };
+  if (pending && pending.scopeItemId === wanted.scopeItemId && pending.taskKey === wanted.taskKey
+    && pending.kind === wanted.kind && pending.note === wanted.note) return pending;
+  return { version: "v2-task-progress-command.v1", commandId: crypto.randomUUID(), ...base, ...wanted };
+}
+
+/** A pending command stays until a read shows the row it saved. */
+export function reconcile(pending: ProgressCommand | null, progress: readonly Progress[]) {
+  return pending && progress.some(row => row.commandId === pending.commandId) ? null : pending;
+}
+
 const BADGE: Record<Kind, readonly [string, string]> = { done: ["green", "Done"], blocked: ["amber", "Blocked"], changed: ["blue", "Changed"] };
 const MESSAGES: Record<string, string> = {
   TASK_PROGRESS_VERSION_CONFLICT: "Someone recorded progress on this task since you opened it. Nothing was saved; the list has been read again.",
@@ -52,11 +73,12 @@ export function TaskProgress({ jobId }: { jobId: string }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [progress, setProgress] = useState<Progress[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
-  const [open, setOpen] = useState<{ id: string; kind: Kind } | null>(null);
+  // The form keeps the revision and version it was opened on: a refresh while it is open never changes what it sends.
+  const [open, setOpen] = useState<{ id: string; kind: Kind } & Base | null>(null);
   const [busy, setBusy] = useState(false);
   const reads = useRef(0);
-  // A retried save reuses its command id, so a lost reply can't record twice.
-  const pending = useRef<{ payload: string; commandId: string } | null>(null);
+  // A retried save resends its command, so a lost reply can't record twice.
+  const pending = useRef<ProgressCommand | null>(null);
 
   const refresh = useCallback(() => {
     const read = ++reads.current;
@@ -68,6 +90,12 @@ export function TaskProgress({ jobId }: { jobId: string }) {
         if (!isProgressView(progressBody, jobId)) { setProblem("Progress could not open. Nothing was changed."); return; }
         setPlan(isPlan(planBody) ? planBody : null);
         setProgress(progressBody.progress);
+        // A save whose reply was lost shows up here: it landed, so the next press is a new command.
+        if (pending.current && !reconcile(pending.current, progressBody.progress)) {
+          pending.current = null;
+          setOpen(null);
+          setProblem(null);
+        }
       }).catch(() => { if (read === reads.current) setProblem("Progress could not open. Nothing was changed."); });
   }, [jobId, jobPath]);
 
@@ -83,16 +111,14 @@ export function TaskProgress({ jobId }: { jobId: string }) {
     return () => names.forEach(name => window.removeEventListener(name, changed));
   }, [jobId, refresh]);
 
-  async function record(task: PlanTask, kind: Kind, note: string, expectedVersion: number) {
+  async function record(task: PlanTask, kind: Kind, note: string, base: Base) {
     if (!plan || busy) return;
     setBusy(true);
-    const command = { version: "v2-task-progress-command.v1", quoteRevisionId: plan.quoteRevisionId, scopeItemId: task.scopeItemId,
-      taskKey: task.key, expectedVersion, kind, note: note.trim() };
-    const payload = JSON.stringify(command);
-    if (pending.current?.payload !== payload) pending.current = { payload, commandId: crypto.randomUUID() };
+    const command = progressCommand(pending.current, base, { scopeItemId: task.scopeItemId, taskKey: task.key, kind, note });
+    pending.current = command;
     try {
       const response = await fetch(`${jobPath}/task-progress`, { method: "POST", cache: "no-store",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...command, commandId: pending.current.commandId }) });
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) });
       const body = await response.json().catch(() => null) as { code?: string } | null;
       if (response.ok) {
         pending.current = null;
@@ -101,7 +127,8 @@ export function TaskProgress({ jobId }: { jobId: string }) {
         // Tomorrow's check reads progress: tell it, and the rest of the page, that the job changed.
         window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT, { detail: { jobId } }));
       } else {
-        if (response.status === 409) pending.current = null;
+        // Refused: nothing was saved. The form closes, so the next press opens on the list as read again.
+        if (response.status === 409) { pending.current = null; setOpen(null); }
         setProblem(MESSAGES[body?.code ?? ""] ?? "Progress could not be saved. Nothing was recorded.");
       }
     } catch {
@@ -127,7 +154,7 @@ export function TaskProgress({ jobId }: { jobId: string }) {
             <div><strong>{task.title}</strong> {row && <span data-testid="task-progress-status"><Tag tone={BADGE[row.kind][0]}>{BADGE[row.kind][1]}</Tag></span>}</div>
             {row?.note && <p>{row.note}</p>}
             {open?.id === id
-              ? <form onSubmit={event => { event.preventDefault(); void record(task, open.kind, String(new FormData(event.currentTarget).get("note") ?? ""), next); }}>
+              ? <form onSubmit={event => { event.preventDefault(); void record(task, open.kind, String(new FormData(event.currentTarget).get("note") ?? ""), open); }}>
                 <label>{open.kind === "blocked" ? "What is blocking it?" : "What changed?"}
                   <textarea name="note" required maxLength={2000} rows={2}/></label>
                 <div className="form-actions">
@@ -136,11 +163,11 @@ export function TaskProgress({ jobId }: { jobId: string }) {
                 </div>
               </form>
               : <div className="form-actions">
-                <button type="button" className="btn small" disabled={busy} onClick={() => void record(task, "done", "", next)}
+                <button type="button" className="btn small" disabled={busy} onClick={() => void record(task, "done", "", { quoteRevisionId: plan.quoteRevisionId, expectedVersion: next })}
                   aria-label={`Mark ${task.title} done`}>Done</button>
-                <button type="button" className="btn small" disabled={busy} onClick={() => setOpen({ id, kind: "blocked" })}
+                <button type="button" className="btn small" disabled={busy} onClick={() => setOpen({ id, kind: "blocked", quoteRevisionId: plan.quoteRevisionId, expectedVersion: next })}
                   aria-label={`Mark ${task.title} blocked`}>Blocked</button>
-                <button type="button" className="btn small" disabled={busy} onClick={() => setOpen({ id, kind: "changed" })}
+                <button type="button" className="btn small" disabled={busy} onClick={() => setOpen({ id, kind: "changed", quoteRevisionId: plan.quoteRevisionId, expectedVersion: next })}
                   aria-label={`Mark ${task.title} changed`}>Changed</button>
               </div>}
           </li>;
