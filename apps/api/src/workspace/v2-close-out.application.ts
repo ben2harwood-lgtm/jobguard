@@ -41,7 +41,8 @@ function v2CloseOutAccess(v2Pool: Pool, v2SessionId?: string): PracticeAccess {
 
 /**
  * V2 close-out: build the final account, answer the proof statement, accept the Final Check terms, record scope
- * dispositions, lock, request Final Check, answer its revealed items and issue the lock-bound final invoice. Each command is main's own
+ * dispositions, add a forgotten line at final review, lock, request Final Check, answer its revealed items and issue the lock-bound
+ * final invoice. Each command is main's own
  * application method, called with V2's access; main's computation, replay and conflict rules apply unchanged.
  */
 export class V2CloseOutApplication {
@@ -74,6 +75,8 @@ export class V2CloseOutApplication {
       case "final-account.assemble.v1": return this.account.build(jobId, raw);
       case "final-check-terms.accept.v1": return this.lock.acceptTerms(jobId, raw);
       case "final-account.disposition.v1": return this.lock.disposition(jobId, raw);
+      // A forgotten line found at final review, after site work closed and before the lock (2116 allows its origin).
+      case "final-review-extra.v1": return this.lock.reviewExtra(jobId, raw);
       case "final-account.lock.v1": return this.lock.lock(jobId, raw);
       case "final-check-run.request.v1": return this.check.requestRun(jobId, raw);
       // Q154: answering a revealed Final Check item ("not done", "already included" and so on) or confirming it as
@@ -106,14 +109,14 @@ export class V2CloseOutApplication {
     const issue = strict.data;
     // The run numbers every V2 invoice as a final one (2308); a supplementary invoice waits until it has its own kind.
     if (issue.invoiceKind !== "final") throw new V2CloseOutError("SUPPLEMENTARY_INVOICE_NOT_SUPPORTED",
-      "JobGuard can't issue a supplementary invoice through the VAT check yet. Your draft is kept.");
+      "Complete Works can't issue a supplementary invoice through the VAT check yet. Your draft is kept.");
     const { context } = await this.access.job(jobId);
     await this.vat.check(context, this.sessionId!, jobId, issue.commandId, issue.finalAccountRevisionId, checklist, issue);
     // Q150: the number comes from the firm's own run (2308); with no run set, the builder is asked to set one first.
     return this.lock.issueInvoice(jobId, parsed.data.issue).catch((error: { message?: string }) => {
       if (error?.message === "INVOICE_NUMBER_RUN_REQUIRED") throw new V2CloseOutError("INVOICE_NUMBER_RUN_REQUIRED");
       if (error?.message === "INVOICE_NUMBER_RUN_EXHAUSTED") throw new V2CloseOutError("INVOICE_NUMBER_RUN_EXHAUSTED",
-        "Your invoice numbers have reached 999999999, the last one JobGuard can issue. Nothing was issued.");
+        "Your invoice numbers have reached 999999999, the last one Complete Works can issue. Nothing was issued.");
       // 2308's hold: the job's customer or paying party is no longer a person, so nothing was issued.
       if (error?.message === "VAT_BUSINESS_CUSTOMER") throw new V2CloseOutError("VAT_BUSINESS_CUSTOMER", V2_VAT_REFUSALS.VAT_BUSINESS_CUSTOMER);
       // 2308's hold: the VAT registration changed between the checklist and the issue, so nothing was issued.

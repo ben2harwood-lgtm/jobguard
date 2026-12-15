@@ -109,7 +109,7 @@ it("names Log extra in the dictation notice and submits only the checked descrip
   const actual = await vi.importActual<typeof import("../../ui/local-dictation")>("../../ui/local-dictation");
   hooks.reset();
   const notice = renderToStaticMarkup(actual.LocalDictation(dictation.props as React.ComponentProps<typeof LocalDictation>));
-  expect(notice).toContain("Your voice is turned into words on this device and no audio leaves it. The words you check are sent to JobGuard when you press Log extra.");
+  expect(notice).toContain("Your voice is turned into words on this device and no audio leaves it. The words you check are sent to Complete Works when you press Log extra.");
   expect(notice).not.toContain("Make my draft");
 });
 

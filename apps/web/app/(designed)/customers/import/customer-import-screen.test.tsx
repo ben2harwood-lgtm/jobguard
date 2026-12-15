@@ -40,7 +40,7 @@ describe("Q151 customer import screen", () => {
     expect(refusalCode(500, { code: 7 })).toBeUndefined();
     expect(endsPage("UNAUTHENTICATED")).toBe(true);
     expect(addProblemText("UNAUTHENTICATED")).toContain("signed out, so nothing was added");
-    expect(addProblemText("CUSTOMER_IMPORT_SAME_CUSTOMER")).toContain("Press Show what JobGuard reads again");
+    expect(addProblemText("CUSTOMER_IMPORT_SAME_CUSTOMER")).toContain("Press Show what Complete Works reads again");
     expect(addProblemText("CUSTOMER_IMPORT_SAME_CUSTOMER")).not.toContain("has been read again");
   });
 

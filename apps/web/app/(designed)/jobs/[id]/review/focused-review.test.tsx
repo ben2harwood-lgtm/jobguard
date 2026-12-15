@@ -509,7 +509,7 @@ describe("V2-SQ-N focused review screen", () => {
         expect(event.stopPropagation).toHaveBeenCalled();
         expect(event.preventDefault).toHaveBeenCalled();
       }
-      expect(alert()).toBe("A price above is not a number JobGuard can read. Fix it, or clear it to leave that row without a price, then save.");
+      expect(alert()).toBe("A price above is not a number Complete Works can read. Fix it, or clear it to leave that row without a price, then save.");
       expect(editor.hasAttribute("inert")).toBe(false);
     });
 
