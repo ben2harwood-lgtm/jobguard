@@ -45,7 +45,7 @@ function rethrowVariationLock(error: unknown): never {
  // V2 (2116): an extra a customer choice withdrew can't be re-priced, and a job Close or final-account lock in flight is a retryable conflict.
  if(error instanceof Error && error.message === "VARIATION_WITHDRAWN_BY_CHOICE")
   throw new VariationRevisionConflict("VARIATION_WITHDRAWN_BY_CHOICE");
- if(error instanceof Error && error.message === "VARIATION_JOB_BUSY")throw new VariationRevisionConflict();
+ if(error instanceof Error && (error.message === "VARIATION_JOB_BUSY" || error.message === "VARIATION_WITHDRAWN"))throw new VariationRevisionConflict();
  throw error;
 }
 /** Pricing a variation appends exactly one audit event in the same transaction; an exact replay appends none.

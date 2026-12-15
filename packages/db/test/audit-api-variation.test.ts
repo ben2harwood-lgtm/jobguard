@@ -89,7 +89,7 @@ function fixture(items: VariationWorkspaceRow[]) {
         unitRatePence, confirmedByMembershipId: DEMO_MEMBERSHIP_ID, rateProvenance: { kind: "human_entered",
           sourceRef: "synthetic://builder-entered", sourceHash: "8".repeat(64), rateVersion: "builder-price-v1" } } }));
   }
-  return { app, db, calls, rejections, origins, revise, approve, reject, initial };
+  return { app, db, query, calls, rejections, origins, revise, approve, reject, initial };
 }
 
 it("reject cannot cancel an approved revision", async () => {
@@ -153,4 +153,22 @@ it("Nest exposes the typed revision conflict as HTTP 409", async () => {
   vi.spyOn(VariationApplication.prototype, "command").mockRejectedValue(new VariationRevisionConflict());
   await expect(new VariationController({} as Pool).post(jobId, {}, "jg_session=fixture"))
     .rejects.toMatchObject({ status: 409, response: { code: "VARIATION_REVISION_CONFLICT" } });
+});
+
+it.each(["revise", "approve"])("VR-01 maps a withdrawal during %s to a retry-safe commercial conflict", async action => {
+  const v = item(), f = fixture([v]);
+  const first = await f.initial(v);
+  const query = f.query;
+  const run = query.getMockImplementation()!;
+  query.mockImplementation((...args) => {
+    if (String(args[0]).includes(action === "revise" ? "INSERT INTO app.variation_revision" : "INSERT INTO app.variation_approval")) {
+      throw Object.assign(new Error("VARIATION_WITHDRAWN"), { code: "42501" });
+    }
+    return run(...args);
+  });
+  await expect(action === "revise" ? f.revise(v, first.id) : f.approve(v))
+    .rejects.toMatchObject({ code: "VARIATION_REVISION_CONFLICT" });
+  expect(v.currentRevisionId).toBe(first.id);
+  expect(v.revisions).toHaveLength(1);
+  expect(v.revisions[0]!.approved).toBe(false);
 });
