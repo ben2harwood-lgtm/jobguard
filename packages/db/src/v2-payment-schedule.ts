@@ -135,6 +135,7 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
   const amounts = initialStageAmounts(total, stages);
   const agreed = [...amounts];
   const due = stages.map(() => false);
+  const allocations = stages.map(() => new Map<string, number>());
   const variations = new Map<string, number>();
   const priorVariations = new Map<string, number>();
   let extras = 0;
@@ -191,17 +192,28 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
     const delta = money(fact.pence).pence - (variations.get(fact.variationId) ?? 0);
     variations.set(fact.variationId, fact.pence);
     extras = money(extras + delta).pence;
+    // Counted approvals order the replay. Only the pennies actually shared into this stage
+    // belong on its draft, net of any revisions to the same extra.
+    const previous = [...amounts];
     share(delta);
+    if (delta === 0) continue; // Re-rounding the remaining stages isn't a share of a free change.
+    amounts.forEach((amount, index) => {
+      if (amount === previous[index]) return;
+      const stage = allocations[index]!;
+      const net = (stage.get(fact.variationId) ?? 0) + (amount - previous[index]!);
+      if (net === 0) stage.delete(fact.variationId);
+      else stage.set(fact.variationId, net);
+    });
   }
   const before = [...priorVariations.values()].reduce((sum, pence) => money(sum + pence).pence, 0);
-  return { amounts, due, extrasBeforeSchedule: before, extrasSinceSchedule: extras, unscheduledExtras: unallocated };
+  return { amounts, due, allocations, extrasBeforeSchedule: before, extrasSinceSchedule: extras, unscheduledExtras: unallocated };
 }
 
 export function projectPaymentSchedule(total: number, stages: PaymentStage[], facts: ScheduleFact[], now: string,
   frozen: FrozenStage[] = []) {
   const result = replayPaymentSchedule(total, stages, facts, now, frozen);
   const frozenIndexes = new Set(frozen.map(row => row.index));
-  return { stages: stages.map((stage, index) => ({ ...stage, amount: pounds(result.amounts[index]!),
+  return { allocations: result.allocations, stages: stages.map((stage, index) => ({ ...stage, amount: pounds(result.amounts[index]!),
     status: result.due[index] ? "due" as const : "planned" as const, frozen: frozenIndexes.has(index) })),
   extrasBeforeSchedule: pounds(result.extrasBeforeSchedule),
   extrasSinceSchedule: pounds(result.extrasSinceSchedule), unscheduledExtras: pounds(result.unscheduledExtras) };
