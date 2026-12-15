@@ -8,7 +8,7 @@ import { handoverLinkMode, linkHandover } from "../../lib/v2-handover-link-serve
 import { CustomerPackView } from "./view";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Your handover pack · JobGuard practice", referrer: "no-referrer",
+export const metadata: Metadata = { title: { absolute: "Your handover pack · Complete Works practice" }, referrer: "no-referrer",
   robots: { index: false, follow: false } };
 
 // V2-G3, no sign-in. The token opens one released handover version and nothing else.

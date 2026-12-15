@@ -8,7 +8,7 @@ import {
   JobWorkStateError, FinalAccountLockError, type FinalAccountLockErrorCode, type FinalAccountLockHashes,
 } from "@jobguard/core";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
-import { assertV2CloseOutOnV2Database } from "./v2-close-out-authority.js";
+import { assertV2CloseOutOnV2Database, recordV2CloseOutActor } from "./v2-close-out-authority.js";
 
 export const FINAL_LOCK_UPLOAD_WAIT_MS = 5000;
 const uuid = z.guid({ error: "Invalid uuid" });
@@ -80,6 +80,8 @@ export class FinalAccountLockRepository {
    const row = (await db.$client.query<any>(`SELECT l.*,r.source_hash locked_source_hash,to_char(l.locked_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') locked_at_text FROM app.lock_final_account($1,$2,$3,$4,$5,$6,$7) l JOIN app.final_account_revision r ON(r.tenant_id,r.job_id,r.id)=(l.tenant_id,l.job_id,l.final_account_revision_id)`, [context.tenantId, input.jobId, input.actorMembershipId, input.commandId, input.finalAccountRevisionId, input.expectedRevision, input.declarationVersion])).rows[0]!;
    const snapshot = createFinalAccountLockSnapshot(row.snapshot);
    if (snapshot.digest !== row.snapshot_digest.trim() || snapshot.captureRegisterHash !== row.capture_register_hash.trim() || snapshot.lineSetHash !== row.line_set_hash.trim() || snapshot.scopeDispositionHash !== row.scope_disposition_hash.trim()) throw new FinalAccountLockError("FINAL_ACCOUNT_SOURCE_CHANGED");
+   // Q74-D (jobguard_v2_local only): the V2 record of who locked, in this transaction.
+   await recordV2CloseOutActor(db, { event: "lock", tenantId: context.tenantId, jobId: input.jobId, rowId: String(row.id), commandId: input.commandId });
    return lockProjection(row);
   }); } catch (error) {
    if ((error as { code?: string }).code === "55P03") {
@@ -128,6 +130,8 @@ export class FinalAccountLockRepository {
    const matches = (split: ReadonlyMap<string, { readonly pence: number }>) => lines.every(l=>split.get(l.final_account_line_id)?.pence===Number(l.tax_pence));
    const historicalReplay = priorInvoice===result.invoiceId && !matches(allocation) && matches(allocateGroupTax(tax,lines.map(l=>({id:l.final_account_line_id,net:money(Number(l.net_pence))}))));
    if (net.pence!==result.netPence || tax.pence!==result.taxPence || addMoney(net,tax).pence!==result.totalPence || (!matches(allocation) && !historicalReplay) || lines.some(l=>addMoney(money(Number(l.net_pence)),money(Number(l.tax_pence))).pence!==Number(l.gross_pence))) throw new Error("INVOICE_AMOUNT_INVALID");
+   // Q74-D (jobguard_v2_local only): the V2 record of who issued, in this transaction.
+   await recordV2CloseOutActor(db, { event: "invoice", tenantId: context.tenantId, jobId: c.jobId, rowId: result.invoiceId, commandId: c.commandId });
    return result;
   }); } catch (error) {
    // Classify only the new revoked-member replay refusal, after SQL's original

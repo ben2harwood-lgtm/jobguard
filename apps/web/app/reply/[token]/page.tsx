@@ -8,7 +8,7 @@ import { factReplyMode, linkFactReplies } from "../../lib/v2-fact-reply-server";
 import { ReplyView } from "./view";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "One question · JobGuard practice", referrer: "no-referrer",
+export const metadata: Metadata = { title: { absolute: "One question · Complete Works practice" }, referrer: "no-referrer",
   robots: { index: false, follow: false } };
 
 // V2 only, no sign-in. The token reaches one question and nothing else.

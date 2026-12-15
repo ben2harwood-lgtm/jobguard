@@ -16,7 +16,7 @@ import { V2FactReplies } from "../../../../ui/v2-fact-replies";
 import { V2SpokenQuestions } from "../../../../ui/v2-spoken-questions";
 import { V2DataKeeping } from "../../../../ui/v2-data-keeping";
 
-export const metadata = { title: "JobGuard · Job work" };
+export const metadata = { title: "Job work" };
 // The existing job workspace (quote, proof, extras, materials, final bill), hosted in the design.
 export default async function JobWorkPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
