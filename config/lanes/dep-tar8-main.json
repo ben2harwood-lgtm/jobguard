@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "dep-tar8-main": {
+      "branches": [
+        "claude/project-thread-trp08u-tar8-main"
+      ],
+      "note": "Dependency audit: the tar and cross-spawn audit exceptions expired on 14 Dec, so dependency-review failed on every PR (25 findings). cross-spawn 7.1.0 -> 7.1.1 and minimatch 11.0.9 -> 11.0.10 (fixes now past the 14-day release-age rule); tar resolves to 7.5.24 (fixes GHSA-ph3c). tar 8, the only fix for the other 22 tar advisories, breaks Expo CLI 54's prebuild (extract needs input or file), so their exception on the one @expo/cli copy (mobile dev tooling) is renewed to 31 Dec. No app code change.",
+      "allow": [
+        "package.json",
+        "pnpm-lock.yaml",
+        "tools/dependency-audit.mjs",
+        "tools/dependency-audit.test.mjs"
+      ],
+      "test": "tools/dependency-audit.test.mjs"
+    }
+  }
+}

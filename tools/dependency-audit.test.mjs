@@ -99,8 +99,8 @@ test("allowlist contains exactly the approved, dated exceptions", () => {
     expires: "2026-12-16",
   }, ...TAR_IDS.map(([advisory, severity, patched]) => ({
     advisory, module: "tar", severity, patched, pathPrefix: "apps__mobile>expo>@expo/cli>",
-    reason: "fix is inside the 14-day release-age rule until 14 Dec; Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli); bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
-    expires: "2026-12-14",
+    reason: "the only fix, tar 8, breaks Expo CLI 54 prebuild (tar 8 extract needs input or file; mobile build failed on #1447, 15 Dec); Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli); re-check when Expo ships a CLI on tar 8; Ben full-autonomy 30 Nov 2026",
+    expires: "2026-12-31",
   }))]);
   assert.ok(Object.isFrozen(AUDIT_EXCEPTIONS) && AUDIT_EXCEPTIONS.every((e) => Object.isFrozen(e)));
 });
@@ -249,8 +249,8 @@ test("tar exception applies with the others, stays on Expo paths, expires and ne
   assert.equal(result.code, 0);
   assert.match(result.message, /2 named exceptions applied/u);
   assert.match(result.message, /GHSA-25mm-r35j-6hgm \(tar, high\)/u);
-  assert.equal(assessFindings([tar()], new Date("2026-12-14T23:59:59Z")).code, 0);
-  assert.equal(assessFindings([tar()], new Date("2026-12-15T00:00:00Z")).code, 1);
+  assert.equal(assessFindings([tar()], new Date("2026-12-31T23:59:59Z")).code, 0);
+  assert.equal(assessFindings([tar()], new Date("2027-01-01T00:00:00Z")).code, 1);
   const elsewhere = tar(); elsewhere.findings[0].paths.push("apps__api>something>tar");
   assert.equal(assessFindings([elsewhere], crossSpawnDate()).code, 1);
   assert.equal(assessFindings([{ ...tar(), patched_versions: ">=7.5.24" }], crossSpawnDate()).code, 1);
