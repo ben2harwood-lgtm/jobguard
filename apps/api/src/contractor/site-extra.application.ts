@@ -117,7 +117,8 @@ export class SiteExtraApplication {
   } catch (error) {
    if (error instanceof SiteExtraError || error instanceof WatchdogError) throw error;
    if ((error as { code?: string } | null)?.code === "UNAUTHENTICATED") throw new SiteExtraError("UNAUTHENTICATED");
-   if (error instanceof SitePracticePhotoError) throw new SiteExtraError("NOT_FOUND");
+   // #1303 LATER: the hourly practice-photo cap is a refused photo (422), not a missing job.
+   if (error instanceof SitePracticePhotoError) throw new SiteExtraError(error.code === "PHOTO_LIMIT" ? "PHOTO_NOT_ACCEPTED" : "NOT_FOUND");
    throw new SiteExtraError("SITE_EXTRA_UNAVAILABLE");
   }
  }
