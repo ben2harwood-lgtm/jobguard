@@ -18,11 +18,11 @@ function requests(refusal = refused, calls = []) {
 }
 const check = request => assertBuilderRouteRefuses({ request, signIn: sessions(), route });
 
-test("SX fixed list binds all eighteen GETs, retaining direct API transport", () => {
+test("SX fixed list binds all nineteen GETs, retaining direct API transport", () => {
   const routes = bindBuilderRoutes({ jobId: "saved-id", tenantId: "practice-id" });
-  assert.equal(builderGetRoutes.length, 18);
+  assert.equal(builderGetRoutes.length, 19);
   assert.ok(routes.every(route => !route.path.includes("{")));
-  assert.deepEqual(routes.map(route => route.transport), [...Array(8).fill(undefined), "api", "api", ...Array(8).fill(undefined)]);
+  assert.deepEqual(routes.map(route => route.transport), [...Array(8).fill(undefined), "api", "api", ...Array(9).fill(undefined)]);
   assert.equal(routes[0].path, "/api/jobs?tenantId=practice-id");
   assert.equal(routes[9].optional, true);
   for (const route of [...routes.slice(0, 9), ...routes.slice(10)]) assert.equal(route.optional, undefined);
@@ -42,6 +42,34 @@ test("SX fixed list binds all eighteen GETs, retaining direct API transport", ()
   assert.equal(routes[16].path, "/api/jobs/saved-id/spoken-questions");
   // V2-DF-12 appended how long the job is kept.
   assert.equal(routes[17].path, "/api/jobs/saved-id/data-keeping");
+  assert.equal(routes[18].path, "/api/v2-backend/price-book");
+});
+const priceBook = builderGetRoutes.find(route => route.path === "/api/v2-backend/price-book");
+const book = { rates: [{ pencePerUnit: 6500 }], session: "a".repeat(43), canEdit: true };
+test("PB-05: only the second firm's paired session can read its own empty price book", async () => {
+  const run = other => assertBuilderRouteRefuses({ route: priceBook, signIn: sessions(), request: async (_path, { cookies }) => {
+    if (cookies === builder.cookies) return Response.json(book);
+    return cookies === second.cookies ? Response.json(other) : refused();
+  } });
+  const empty = { ...book, session: "b".repeat(43), rates: [] };
+  const observed = await run(empty);
+  assert.deepEqual(observed.map(row => row.status), [401, 401, 401, 401, 200]);
+  await assert.rejects(run(book), /d-practice/u);
+  await assert.rejects(run({ ...empty, price: 6500 }), /d-practice/u);
+});
+test("PB-05: replay the original price-book cookies after signout and require a bare 401 UNAUTHENTICATED", async () => {
+  const run = replay => {
+    let ended = false;
+    return assertSignedOutBuilderRefuses({ routes: [priceBook], signIn: sessions(), request: async (path, options) => {
+      assert.equal(options.cookies, builder.cookies);
+      if (path === "/api/auth/signout") { ended = true; return Response.json({}); }
+      assert.equal(path, "/api/v2-backend/price-book");
+      return ended ? replay() : Response.json(book);
+    } });
+  };
+  await run(refused);
+  await assert.rejects(run(() => Response.json({ ...book, rates: [] })), /expected typed refusal/u);
+  await assert.rejects(run(() => Response.json({ code: "UNAUTHENTICATED", rates: [] }, { status: 401 })), /price-book/u);
 });
 test("SX runs positive first, then missing, two invalid values and both second-firm contexts", async () => {
   const calls = [];
