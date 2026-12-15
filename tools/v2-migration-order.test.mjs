@@ -111,6 +111,20 @@ test("a V2 migration must be wholly gated: gate text in a comment or SQL outside
   assert.equal(isWhollyGatedV2(`BEGIN;\nCREATE TABLE app.x(id int);\n${block()}COMMIT;\n`), false, "SQL before the block");
   assert.equal(isWhollyGatedV2(`BEGIN;\n${block()}${block("", "CREATE TABLE app.y(id int);")}COMMIT;\n`), false, "a second block without the gate");
   assert.equal(isWhollyGatedV2(`BEGIN;\n${block("", "CREATE TABLE app.x(id int); IF current_database() <> 'jobguard_v2_local' THEN RETURN; END IF;")}COMMIT;\n`), false, "gate not first");
+  // Codex P2s on #1448: a gate that can be weakened, a DECLARE that runs code first, and nested comments.
+  const declared = (decl, gateLine = "IF current_database() <> 'jobguard_v2_local' THEN RETURN; END IF;") =>
+    `BEGIN;\nDO $v2$\nDECLARE ${decl}\nBEGIN\n  ${gateLine}\n  CREATE TABLE app.x(id int);\nEND $v2$;\nCOMMIT;\n`;
+  for (const weak of ["AND false", "|| 'x'", "IS NOT TRUE", "AND to_regclass('app.x') IS NULL"]) {
+    assert.equal(isWhollyGatedV2(gate().replace("'jobguard_v2_local' THEN", `'jobguard_v2_local' ${weak} THEN`)), false, `gate weakened by ${weak}`);
+  }
+  assert.equal(isWhollyGatedV2(gate().replace("'jobguard_v2_local' THEN", "'jobguard_v2_local' OR to_regclass('app.x') IS NULL AND false THEN")), true, "OR binds loosest, so the gate still returns");
+  assert.equal(isWhollyGatedV2(`BEGIN;\nDO $v2$\nDECLARE n int;\nBEGIN\n  CREATE TABLE app.x(id int);\n  BEGIN\n    IF current_database() <> 'jobguard_v2_local' THEN RETURN; END IF;\n  END;\nEND $v2$;\nCOMMIT;\n`), false, "DDL before a nested gated block");
+  assert.equal(isWhollyGatedV2(declared("n int := app.do_something();")), false, "an initializer that calls a function runs before the gate");
+  assert.equal(isWhollyGatedV2(declared("n int := (SELECT count(*) FROM app.job);")), false, "a sub-select initializer");
+  assert.equal(isWhollyGatedV2(declared("n text := E'it\\'s (' || app.f() || ')';")), false, "an escaped quote can't hide a call");
+  assert.equal(isWhollyGatedV2(declared("n text := $q$'$q$; m int := app.f(); o text := 'x';")), false, "a quote inside a dollar string can't hide a call");
+  assert.equal(isWhollyGatedV2(declared("n numeric(10,2) := 0; done boolean := false; label constant text := 'BEGIN (x)';")), true, "plain declarations and literals are fine");
+  assert.equal(isWhollyGatedV2(`/* outer /* inner */ BEGIN;\nDO $v2$\nBEGIN\n  IF current_database() <> 'jobguard_v2_local' THEN RETURN; END IF;\nEND $v2$;\n*/\nBEGIN;\nCREATE TABLE app.x(id int);\nCOMMIT;\n`), false, "a gate inside a nested comment doesn't count");
   // The lint: a wholly gated file is V2; a file that only mentions the V2 database is refused, not treated as main.
   const file = "packages/db/migrations/2391_v2_x.sql";
   assert.equal(isV2MigrationText(file, gate()), true);
