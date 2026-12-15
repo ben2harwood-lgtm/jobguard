@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-imported-party-definer": {
+      "branches": [
+        "claude/h1-imported-party-definer-1797410000"
+      ],
+      "note": "H1 IP-01 (desktop Codex 7671317926 on #1362, RED firm, migration 2321): import ownership rows are written only through app.v2_record_imported_party, a definer that refuses a customer or site any job binding, job.parties event or earlier import already reaches; runtime loses INSERT on app.v2_imported_party. No money change.",
+      "allow": [
+        "packages/db/migrations/2321_v2_imported_party_record.sql",
+        "packages/db/migration-notes/2321_v2_imported_party_record.md",
+        "packages/db/test/migration-proofs/2321_v2_imported_party_record.proof.json",
+        "packages/db/src/v2-customer-import-repository.ts",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

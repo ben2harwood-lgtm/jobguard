@@ -13,6 +13,7 @@ const reader = (text: string) => {
   return { prices: job.lines.map(line => line.unitPricePence.value), questions: job.questions.map(question => question.text) };
 };
 const optionAsk = /one of the options/u;
+const countOpened = new Set<string>(["a fractional size said with for", "a quantity said with for"]);
 
 describe("XM-4 follow-up: unchosen options", () => {
   it.each([
@@ -80,7 +81,10 @@ describe("XM-4 follow-up: unchosen options", () => {
   ] as const)("%s", (_name, text, expected) => {
     for (const read of [capture(text), reader(text)]) expect(read.prices).toEqual(expected);
     // Reader A leaves bare-digit prices open on v2/main with its own "Confirm price" question; Reader B asks the option one.
-    expect([capture(text), reader(text)].some(read => read.questions.some(question => optionAsk.test(question)))).toBe(true);
+    // After SQ-ST-09 (#1311) landed, its count questions open "£30 for sixteen rings" first in both readers; the row stays
+    // open and its amount is still asked about below, so these two cases need no option question.
+    if (!countOpened.has(_name))
+      expect([capture(text), reader(text)].some(read => read.questions.some(question => optionAsk.test(question)))).toBe(true);
     // Round 2 P3-8: every held amount is asked about in each reader, on its own (the option question, or where that reader
     // already opens the row on v2/main, its own question quoting the amount).
     const held = [...text.matchAll(/£\d+|(?<=for )\d+(?=\.)|twelve pounds/gu)].map(match => match[0])

@@ -44,7 +44,7 @@ describe("V2-Q127 price list import: reading the list", () => {
     expect(ready(rows)).toEqual([{ kind: "item", name: "Double socket", trade: "Electrics", unit: "each", pencePerUnit: 6500, markupBasisPoints: 0 }]);
     expect(open(rows)).toEqual([
       { line: 3, reasons: ["“service” is not labour, a fitted item or a material."] },
-      { line: 4, reasons: ["“Heating” is not one of JobGuard's trades."] },
+      { line: 4, reasons: ["“Heating” is not one of Complete Works' trades."] },
     ]);
   });
 

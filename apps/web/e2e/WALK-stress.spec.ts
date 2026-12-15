@@ -139,7 +139,7 @@ test("steps 1–9: double-click every save/send without duplicate commercial rec
   await expect.poll(async () => {
     await button(page, "Load the saved final check").click();
     return page.getByTestId("final-check-status").textContent();
-  }, { timeout: 300_000, intervals: [3000] }).toContain("JobGuard's final check found 1 thing");
+  }, { timeout: 300_000, intervals: [3000] }).toContain("Complete Works' final check found 1 thing");
   await expect(tour(page)).toContainText("Step 8 of 9");
   await tour(page).getByRole("button", { name: "I'll do it", exact: true }).click();
   await double(page, "Yes — this was extra work");
