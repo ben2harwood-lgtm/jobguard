@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-qd05-review-split-lineage": {
+      "branches": [
+        "claude/project-thread-dhtmmg-qd05"
+      ],
+      "note": "QD-05 (pre-pilot LATER, #1132 review items 7-10). Items 7 (moved one-price row keeps old room prefix), 8-merge (Merge drops measures) and 9 (Preview disabled on reopen) were already fixed on v2/main (withRoom, absorbedText in merge, flatKept). Left: splitting one measured unit (1 day) prefilled 1 day on both parts, quoting two days; it is now shared out like any measured quantity. And confirmation wrote lineage only for accepted rows, so a combined row that was then split lost its links to the originals; every accepted, split or merged row's edges are now written. No table, migration or price figure change.",
+      "allow": [
+        "apps/web/app/ui/review-pricing.ts",
+        "apps/web/app/ui/review-pricing.test.ts",
+        "apps/web/app/ui/review-proposal.tsx",
+        "packages/db/src/review-repository.ts",
+        "packages/db/test/review.integration.test.ts"
+      ]
+    }
+  }
+}
