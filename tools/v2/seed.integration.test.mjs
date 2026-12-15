@@ -51,10 +51,10 @@ const admin = new Pool({ connectionString: migrationUrl, max: 1 });
 const runtime = new Pool({ connectionString: settings.DATABASE_URL, max: 3 });
 const identity = createIdentityApplication({ ...settings, AUTH_CODE_SECRET: authSecret });
 
-async function request(path, { body, cookies, csrf } = {}) {
+async function request(path, { body, cookies, csrf, pageSession } = {}) {
   return fetch(origin + path, {
     headers: { origin, "content-type": "application/json", ...(cookies && { cookie: cookies }),
-      ...(csrf && { "x-csrf-token": csrf }) },
+      ...(csrf && { "x-csrf-token": csrf }), ...(pageSession && { "x-jobguard-page-session": pageSession }) },
     ...(body && { method: "POST", body: JSON.stringify(body) }),
   });
 }
@@ -4888,6 +4888,15 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
     "SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_audit_event_hidden(uuid, text, text, jsonb, uuid)'::regprocedure")).rows[0].prosrc;
   const hidden = await hiddenRule();
   const spokenExtras = await q144Shape();
+  // H1 FI-01's 2320 takes runtime's EXECUTE off 2106's job and audit rules and moves the receipt policy to the receipt's key.
+  const exposure = async () => (await admin.query(`SELECT
+    (SELECT array_agg(has_function_privilege('jobguard_runtime', f::regprocedure, 'EXECUTE') ORDER BY f) FROM unnest(array[
+      'app.v2_job_hidden(uuid, text)', 'app.v2_audit_hidden(uuid, text, jsonb)', 'app.v2_receipt_hidden(uuid, text, jsonb)']) f) AS runtime,
+    (SELECT pg_get_expr(polqual, polrelid) FROM pg_policy WHERE polrelid = 'app.command_receipt'::regclass
+      AND polname = 'v2_practice_job_receipt') AS receipt`)).rows[0];
+  const closed = await exposure();
+  assert.deepEqual(closed.runtime, [false, false, false]);
+  assert.match(closed.receipt, /v2_receipt_row_hidden\(tenant_id, command_id\)/u);
   // The stack runs 2135 straight after 2106, so a rerun of both leaves the policy as it was.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
@@ -4900,11 +4909,18 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   await admin.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
   // Q151's 2303 adds imported_party to the same resolver and an import arm to 2106's party rule, after 2184.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8"));
+  // H1 IP-01's 2321 takes back the runtime INSERT that 2303 grants, so it runs after 2303 here too.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2321_v2_imported_party_record.sql", import.meta.url), "utf8"));
   assert.equal(await firmResolver(), resolver);
   // Q74 B1's 2223 adds the terms-acceptance arm to 2106's v2_audit_event_hidden, so a rerun of 2106 alone takes it
   // back out (every firm then loses its own Final Check terms events); rerun it as the bootstrap would.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2223_v2_terms_event_firm.sql", import.meta.url), "utf8"));
   assert.equal(await hiddenRule(), hidden);
+  // A rerun of 2106 alone gives runtime the job rule again; the bootstrap runs 2320 after it, so rerun that too (twice).
+  for (let run = 0; run < 2; run += 1) {
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2320_v2_job_existence_oracle.sql", import.meta.url), "utf8"));
+    assert.deepEqual(await exposure(), closed);
+  }
   assert.doesNotMatch(before[0].q, /SELECT app\.current_firm_profile_key\(\)/u, "2135 review: the firm key is a live call per row, not cached");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
   await admin.query(q74bSql);
@@ -7463,6 +7479,141 @@ test("V2-DF-12: the deed answer sets the keep period, and saved words are erased
   assert.equal((await request(`/api/jobs/${job}/data-export`, { cookies: outsider.cookies })).status, 404);
 });
 
+// Every user table in every schema whose row text holds the text. Rows are read as the superuser, past row security.
+async function df12bHolders(text) {
+  const { rows: tables } = await admin.query(`SELECT format('%I.%I', n.nspname, c.relname) AS name FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p')
+      AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') ORDER BY 1`);
+  const found = [];
+  for (const { name } of tables) {
+    if ((await admin.query(`SELECT 1 FROM ${name} t WHERE strpos(t::text, $1) > 0 LIMIT 1`, [text])).rowCount) found.push(name);
+  }
+  return found;
+}
+
+// A job whose spoken-quote note carries a line no other job has, taken through main's real Final Check worker. The
+// search is for that one whole line ("ITEM: ... | QTY: 1 | UNIT: item | RATE: £95.00"), which has no quote, backslash or
+// line break for row text to escape. The job's own records (its title, the proposal's reading of the lines) hold the
+// builder's confirmed wording, which carries the marker too, so the needle is the raw note line, not the marker alone.
+async function df12bChecked() {
+  const marker = `DF12B ${randomUUID().slice(0, 8)}`;
+  const ready = await q74bChecked([undefined, [`Tile the kitchen ${marker}`, "Decorate the hall", "Fit a shelf", "Repair a rail"]]);
+  assert.equal(ready.view.checkStatus, "completed", "main's Final Check worker completed the check");
+  const said = (await admin.query(`SELECT s.id, s.tenant_id, s.content_text, s.sha256 FROM app.job_record_proposal p
+    JOIN app.capture_source s ON (s.tenant_id, s.id) = (p.tenant_id, p.source_id) WHERE p.job_id = $1`, [ready.draftJob])).rows[0];
+  const needle = said.content_text.split("\n").find(line => line.startsWith("ITEM:"));
+  assert.equal(needle, `ITEM: Tile the kitchen ${marker} | QTY: 1 | UNIT: item | RATE: £95.00`);
+  const frozen = async () => (await admin.query(`SELECT id, frozen_input FROM app.final_check_processing_source
+    WHERE job_id = $1 AND source_kind = 'builder_capture_not_scanned' AND source_ref = $2 ORDER BY id`, [ready.draftJob, said.id])).rows;
+  const excerpts = async () => (await admin.query(`SELECT count(*)::int AS n FROM app.proposal_review_line l JOIN app.proposal_review r
+    ON (r.tenant_id, r.id) = (l.tenant_id, l.review_id) WHERE r.job_id = $1 AND l.source_excerpt IS NOT NULL`, [ready.draftJob])).rows[0].n;
+  const before = await frozen();
+  assert.ok(before.length >= 1, "Final Check froze a copy of the capture");
+  assert.ok(before.every(row => row.frozen_input.content_text === said.content_text), "the copy holds the words before the erase");
+  assert.ok(await excerpts() > 0, "the review quoted the words before the erase");
+  const holders = await df12bHolders(needle);
+  assert.ok(holders.includes("app.capture_source") && holders.includes("app.final_check_processing_source"), holders.join());
+  // The job ended (the lock journey records no finish, so one is planted) more than 6 years ago.
+  await plantWorkEvent(ready.draftJob, "finished_on_site");
+  await df12Backdate(ready.draftJob, "6 years 2 days");
+  const owner = await signIn("builder");
+  const { dataKeeping } = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId });
+  assert.equal((await dataKeeping.status(ready.draftJob)).periodOver, true);
+  return { ...ready, said, needle, before, frozen, excerpts, owner, dataKeeping };
+}
+
+// After an erase: the words are in no table and no export, each frozen copy (same rows, by id) is the erased row, and
+// the review's excerpts are cleared.
+async function df12bGone(f) {
+  assert.deepEqual(await df12bHolders(f.needle), [], "the words are in no table");
+  const { rows: [erasedRow] } = await admin.query("SELECT to_jsonb(c) AS row FROM app.capture_source c WHERE id = $1", [f.said.id]);
+  assert.equal(erasedRow.row.sha256, f.said.sha256, "the hash still shows which words were saved");
+  assert.deepEqual(await f.frozen(), f.before.map(row => ({ id: row.id, frozen_input: erasedRow.row })), "each frozen copy is now the erased row");
+  assert.equal(await f.excerpts(), 0);
+  const response = await request(`/api/jobs/${f.draftJob}/data-export`, { cookies: f.owner.cookies });
+  assert.equal(response.status, 200);
+  const exported = await response.text();
+  assert.ok(exported.length > 0 && !exported.includes(f.needle), "the export holds no copy of the words");
+}
+
+// DF-12B (migration 2313, desktop Codex P1 on #1353): erasing the saved words also erases Final Check's frozen copy
+// of them and the quote review's quoted excerpts, so after the erase the words are found nowhere: not in any table,
+// not in the export. Another job's note with the same ordinary lines is left alone.
+test("DF-12B: after Final Check, erasing the saved words leaves them nowhere in the database or the export", async () => {
+  const other = await draftForPlan();
+  const { rows: [otherBefore] } = await admin.query(`SELECT s.id, s.content_text FROM app.job_record_proposal p
+    JOIN app.capture_source s ON (s.tenant_id, s.id) = (p.tenant_id, p.source_id) WHERE p.job_id = $1`, [other.draftJob]);
+  assert.match(otherBefore.content_text, /ITEM: Tile the kitchen \| QTY: 1/u);
+  const f = await df12bChecked();
+  assert.equal((await f.dataKeeping.command(f.draftJob, df12Command("erase_saved_words"))).erased, 1);
+  await df12bGone(f);
+  assert.equal((await admin.query("SELECT content_text FROM app.capture_source WHERE id = $1", [otherBefore.id])).rows[0].content_text,
+    otherBefore.content_text, "another job's note is untouched");
+
+  // Only the erase routine may change a frozen copy, and only to the erased row: a direct update, or one under the
+  // erase setting by another role, is refused, and the rows can't be deleted.
+  await assert.rejects(admin.query(`UPDATE app.final_check_processing_source SET frozen_input = '{}'::jsonb
+    WHERE job_id = $1 AND source_ref = $2`, [f.draftJob, f.said.id]), /immutable/u);
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SELECT set_config('app.v2_erasing_source', $1, true)", [`${f.said.tenant_id}:${f.said.id}`]);
+    await assert.rejects(admin.query(`UPDATE app.final_check_processing_source SET frozen_input = frozen_input
+      WHERE job_id = $1 AND source_ref = $2`, [f.draftJob, f.said.id]), /immutable/u);
+  } finally { await admin.query("ROLLBACK"); }
+  // The backfill's setting admits only the erased row too.
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SELECT set_config('app.v2_erasing_source', $1, true), set_config('app.v2_erase_backfill', '2313', true)",
+      [`${f.said.tenant_id}:${f.said.id}`]);
+    await assert.rejects(admin.query(`UPDATE app.final_check_processing_source SET frozen_input = '{}'::jsonb
+      WHERE job_id = $1 AND source_ref = $2`, [f.draftJob, f.said.id]), /immutable/u);
+  } finally { await admin.query("ROLLBACK"); }
+  await assert.rejects(admin.query("DELETE FROM app.final_check_processing_source WHERE job_id = $1", [f.draftJob]), /immutable/u);
+});
+
+// Upgrade (desktop Codex P2 on #1400): words erased under 2238's routine, before 2313, kept their copies. Running 2313
+// erases those copies too, and running it again changes nothing.
+test("DF-12B: 2313 erases the copies of words that were erased before it ran", async () => {
+  const migration = name => readFileSync(new URL(`../../packages/db/migrations/${name}.sql`, import.meta.url), "utf8");
+  const f = await df12bChecked();
+  await admin.query(migration("2238_v2_data_keeping"));
+  try {
+    assert.doesNotMatch((await admin.query("SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_saved_words_erase'::regproc")).rows[0].prosrc,
+      /final_check_processing_source/u, "2238's routine is back");
+    assert.equal((await f.dataKeeping.command(f.draftJob, df12Command("erase_saved_words"))).erased, 1);
+    const left = await df12bHolders(f.needle);
+    assert.ok(left.includes("app.final_check_processing_source") && !left.includes("app.capture_source"), `2238 left the frozen copy: ${left}`);
+  } finally {
+    // As the bootstrap runs them: 2247 redefines two of 2238's erase checks, then 2313.
+    await admin.query(migration("2247_v2_variation_spoken_capture"));
+    await admin.query(migration("2313_v2_erase_saved_word_copies"));
+  }
+  await df12bGone(f);
+  await admin.query(migration("2313_v2_erase_saved_word_copies"));
+  await df12bGone(f);
+});
+
+test("DF-12B: 2313 keeps the erase routine's owner and grants, and is safe to run twice", async () => {
+  const routine = async name => (await admin.query(`SELECT p.prosrc, pg_get_userbyid(p.proowner) AS owner, p.prosecdef, p.proacl::text AS acl
+    FROM pg_proc p WHERE p.oid = $1::regproc`, [name])).rows[0];
+  const triggers = async () => (await admin.query(`SELECT tgname, tgtype, tgfoid::regproc::text AS fn FROM pg_trigger
+    WHERE tgrelid = 'app.final_check_processing_source'::regclass AND NOT tgisinternal ORDER BY tgname`)).rows;
+  const erase = await routine("app.v2_saved_words_erase");
+  assert.deepEqual([erase.owner, erase.prosecdef], ["jobguard_migration", true]);
+  assert.doesNotMatch(erase.acl ?? "", /(^|[{,])=X\//u, "no PUBLIC execute");
+  assert.match(erase.prosrc, /final_check_processing_source/u);
+  const guard = await routine("app.v2_final_check_source_erase_guard");
+  assert.deepEqual([guard.owner, guard.prosecdef], ["jobguard_migration", false]);
+  const before = { erase, guard, triggers: await triggers() };
+  assert.deepEqual(before.triggers.map(row => [row.tgname, row.fn]), [["final_check_no_mutation", "app.reject_immutable_commercial_mutation"],
+    ["final_check_source_identity", "app.final_check_guard_fact"], ["v2_final_check_source_erase_guard", "app.v2_final_check_source_erase_guard"]]);
+  const sql = readFileSync(new URL("../../packages/db/migrations/2313_v2_erase_saved_word_copies.sql", import.meta.url), "utf8");
+  await admin.query(sql);
+  await admin.query(sql);
+  assert.deepEqual({ erase: await routine("app.v2_saved_words_erase"), guard: await routine("app.v2_final_check_source_erase_guard"),
+    triggers: await triggers() }, before);
+});
+
 // V2-FL (Q35 to Q39): the firm-lock guard, then every slice's firm A/B checks in name order.
 
 test("FL guard: every job-bound table runtime can touch is firm-locked or named in a pending slice", async () => {
@@ -7614,7 +7765,7 @@ test("AUTH-1 parity: the V2 read gives main's requirement in every state, and ma
     states.push([name, v2.requiredEvidenceType, v2.canChange, v2.statement?.includesElectricalWork ?? null]);
   };
   await check("no statement");
-  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
   await check("upload");
   const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
   await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
@@ -7652,7 +7803,7 @@ test("AUTH-1 the linked builder adds a progress photo and completes the stage; r
   assert.equal(read.scopeItemId, scopeItemId);
   assert.deepEqual([read.upload, read.completion, read.requiredEvidenceType, read.canChange], [null, null, "electrical_certificate", true]);
 
-  const select = auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" });
+  const select = auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" });
   const started = await auth1Proof(jobId, builder, select);
   assert.equal(started.upload.state, "pending");
   assert.deepEqual(await auth1Proof(jobId, builder, select), started, "a replay returns the recorded answer");
@@ -7686,6 +7837,122 @@ test("AUTH-1 the linked builder adds a progress photo and completes the stage; r
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.job_proof_statement WHERE job_id = $1", [jobId])).rows[0].n, 0);
 });
 
+// H1 PR-04/BL-05: an upload that ran out of time, or was refused, never strands the builder: a new image can be attached
+// and that one completes the stage. An interrupted check (left quarantined, still in time) can be run again.
+test("H1 proof: an expired upload is replaceable and a new image completes the stage; an interrupted check runs again", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const first = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  assert.equal(first.upload.replaceable, false);
+  // #1383 desktop Codex P2: a second attach while the first is still live (a lost answer retried under a new command id)
+  // is refused, so the first is never hidden.
+  const twice = await auth1Post(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  assert.equal(twice.status, 409);
+  assert.equal((await twice.json()).code, "V2_PROOF_UPLOAD_IN_PROGRESS");
+  // The upload's hour passes while its check was interrupted after quarantine (test administrator fixture): the case
+  // that used to block the final-account lock for good (0735 refuses every quarantined upload).
+  await auth1Fixture(`UPDATE app.evidence_upload SET state = 'quarantined', object_version_id = $2,
+    expires_at = clock_timestamp() - interval '1 minute' WHERE id = $1`, [first.upload.id, first.upload.objectVersionId]);
+  const stale = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([stale.upload.id, stale.upload.state, stale.upload.replaceable], [first.upload.id, "quarantined", true]);
+  const late = await auth1Post(jobId, builder, auth1Command("finalize", { uploadId: first.upload.id, objectVersionId: first.upload.objectVersionId }));
+  assert.equal(late.status, 422, "the expired upload still can't be checked");
+  assert.equal((await late.json()).code, "PROOF_INVALID");
+  // A new image replaces it, and is the one the panel shows. The expired one is retired as refused, with an audit event.
+  const second = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  assert.notEqual(second.upload.id, first.upload.id);
+  assert.deepEqual([second.upload.state, second.upload.replaceable], ["pending", false]);
+  assert.deepEqual((await admin.query("SELECT state, rejection_code FROM app.evidence_upload WHERE id = $1", [first.upload.id])).rows[0],
+    { state: "rejected", rejection_code: "expired_replaced" });
+  const retired = (await admin.query(`SELECT payload FROM app.audit_event WHERE event_type = 'v2.proof.upload_retired' AND subject_ref = $1`, [jobId])).rows;
+  assert.deepEqual(retired.map(row => [row.payload.references.uploadId, row.payload.references.replacedBy]), [[first.upload.id, second.upload.id]]);
+  // Its check is interrupted after the upload was quarantined: it stays checkable and a second check verifies it.
+  await auth1Fixture("UPDATE app.evidence_upload SET state = 'quarantined', object_version_id = $2 WHERE id = $1",
+    [second.upload.id, second.upload.objectVersionId]);
+  const interrupted = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([interrupted.upload.state, interrupted.upload.replaceable], ["quarantined", false]);
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: second.upload.id, objectVersionId: second.upload.objectVersionId }));
+  assert.equal(verified.upload.state, "verified");
+  const done = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  assert.equal(Boolean(done.completion), true);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.stage_completion WHERE job_id = $1", [jobId])).rows[0].n, 1);
+  // Nothing left counts as an upload in progress for the final-account lock (0735's own test).
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM app.evidence_upload u WHERE u.job_id = $1
+    AND (u.state = 'quarantined' OR (u.state = 'pending' AND u.expires_at > clock_timestamp()))`, [jobId])).rows[0].n, 0);
+});
+
+// #1383 desktop Codex P3: a refused upload is replaceable too, through the database.
+test("H1 proof: a refused upload is replaceable and the new image is the one shown", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const first = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  await auth1Fixture("UPDATE app.evidence_upload SET state = 'rejected', rejection_code = 'object_invalid' WHERE id = $1", [first.upload.id]);
+  const refused = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([refused.upload.state, refused.upload.replaceable], ["rejected", true]);
+  const second = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  assert.deepEqual([second.upload.id !== first.upload.id, second.upload.state, second.upload.replaceable], [true, "pending", false]);
+  assert.equal((await admin.query("SELECT rejection_code FROM app.evidence_upload WHERE id = $1", [first.upload.id])).rows[0].rejection_code, "object_invalid");
+});
+
+// #1383 catch-up after #1386: a live upload of the wrong kind of file doesn't count as in progress, so the right one can be
+// attached; the wrong one stays recorded as it is (not retired).
+test("H1 proof: a live upload of the wrong file never blocks attaching the right one", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const photo = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  assert.equal(photo.upload.state, "pending");
+  const cert = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  assert.notEqual(cert.upload.id, photo.upload.id);
+  assert.equal(cert.upload.matchesRequirement, true);
+  assert.equal((await admin.query("SELECT state FROM app.evidence_upload WHERE id = $1", [photo.upload.id])).rows[0].state, "pending");
+  // The certificate, still live, refuses a second certificate.
+  const twice = await auth1Post(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  assert.equal(twice.status, 409);
+});
+
+test("H1 proof gate: a completion photo is filed as a photo and can't complete the electrical stage; the certificate can", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const read = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.equal(read.requiredEvidenceType, "electrical_certificate");
+  assert.equal(read.generatedFixture, "electrical-certificate", "the screen is told to attach the certificate");
+  const photo = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const checked = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: photo.upload.id, objectVersionId: photo.upload.objectVersionId }));
+  const { rows: [filed] } = await admin.query("SELECT evidence_type FROM app.evidence_object WHERE id=$1", [checked.upload.evidenceId]);
+  assert.equal(filed.evidence_type, "completion_photo", "the photo keeps its own type, not the stage's");
+  const refused = await auth1Post(jobId, builder, auth1Command("complete", { evidenceId: checked.upload.evidenceId, scopeItemId }));
+  assert.equal(refused.status, 422, "the electrical gate refuses a completion photo");
+  const { rows: [none] } = await admin.query("SELECT count(*)::int n FROM app.stage_completion WHERE job_id=$1", [jobId]);
+  assert.equal(none.n, 0, "no stage completion is written");
+  // #1386 review P2: the same job recovers. The screen is told the photo isn't what the stage needs, the builder attaches
+  // the certificate, and it completes the stage; the photo stays recorded.
+  const wrong = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.equal(wrong.upload.matchesRequirement, false, "the screen can offer a replacement");
+  const cert = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: cert.upload.id, objectVersionId: cert.upload.objectVersionId }));
+  assert.equal(verified.upload.matchesRequirement, true);
+  const { rows: [certificate] } = await admin.query("SELECT evidence_type FROM app.evidence_object WHERE id=$1", [verified.upload.evidenceId]);
+  assert.equal(certificate.evidence_type, "electrical_certificate");
+  const done = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  assert.ok(done.completion, "the certificate completes the stage");
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.evidence_object WHERE id=$1", [checked.upload.evidenceId])).rows[0].n, 1,
+    "the photo stays recorded");
+});
+
+// #1386 review P2: a photo verified before PR-03 kept the stage's type (electrical_certificate). A fresh completion
+// checks the original's own digest, so it can't complete the electrical stage.
+test("H1 proof gate: a photo filed under the certificate's type before the upgrade can't complete the electrical stage", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const photo = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const checked = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: photo.upload.id, objectVersionId: photo.upload.objectVersionId }));
+  // Test administrator fixture: the label main's finalize gave it before PR-03.
+  await auth1Fixture("UPDATE app.evidence_object SET evidence_type='electrical_certificate' WHERE id=$1", [checked.upload.evidenceId]);
+  const refused = await auth1Post(jobId, builder, auth1Command("complete", { evidenceId: checked.upload.evidenceId, scopeItemId }));
+  assert.equal(refused.status, 422, "the original is a photo, whatever its stored type");
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.stage_completion WHERE job_id=$1", [jobId])).rows[0].n, 0);
+});
+
 // Revocation and expiry are separate cases: linked_practice_authority checks both on the credential.
 for (const [name, column, broken, restored] of [
   ["revoked", "revoked_at", () => new Date(), () => null],
@@ -7693,7 +7960,7 @@ for (const [name, column, broken, restored] of [
 ]) test(`AUTH-1 a linked session that is ${name} is refused on read, write and replay, and nothing is written`, async () => {
   const { jobId, scopeItemId } = await pxLiveJob();
   const builder = await signIn("builder");
-  const select = auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" });
+  const select = auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" });
   await auth1Proof(jobId, builder, select);
   const v2Proof = createWorkspaceApplication({ pool: runtime, sessionId: builder.sessionId }).v2Proof;
   const counts = async () => (await admin.query(`SELECT
@@ -7726,7 +7993,7 @@ for (const [name, after, objectVersion, left] of [
 ]) test(`AUTH-1 review: a linked session revoked ${name}`, async () => {
   const { jobId, scopeItemId } = await pxLiveJob();
   const builder = await signIn("builder");
-  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
   const digest = auth1Digest(builder.sessionId);
   const events = async () => (await admin.query(`SELECT count(*)::int AS n FROM app.audit_event
     WHERE subject_ref = $1::text AND event_type LIKE 'v2.proof.%'`, [jobId])).rows[0].n;
@@ -7764,12 +8031,12 @@ for (const [name, after, objectVersion, left] of [
 test("AUTH-1 the other firm gets 404 on read and write, and the runtime can't reach the read or the completion rows directly", async () => {
   const { jobId, scopeItemId } = await pxLiveJob();
   const builder = await signIn("builder");
-  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
   const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
   await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
   const outsider = await signIn("second-builder");
   assert.equal((await request(`/api/jobs/${jobId}/proof`, { cookies: outsider.cookies })).status, 404);
-  assert.equal((await auth1Post(jobId, outsider, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }))).status, 404);
+  assert.equal((await auth1Post(jobId, outsider, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }))).status, 404);
   await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).v2Proof.get(jobId), { code: "NOT_FOUND" });
 
   const { context: own } = await authenticatePracticeSession(runtime, builder.sessionId);
@@ -7802,7 +8069,7 @@ test("AUTH-1 2137: another firm can't read or write this job's proof command ide
   // Desktop Codex review at e5ba6047: these 0096 tables had tenant-only policies, and the practice tenant holds several firms.
   const { jobId, scopeItemId } = await pxLiveJob();
   const builder = await signIn("builder");
-  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
   const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
   await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
   const outsider = await signIn("second-builder");
@@ -10110,7 +10377,8 @@ test("Q151: only the firm's builder imports; signed-out callers, another firm's 
     has_table_privilege('jobguard_runtime',oid,'SELECT') AS can_read, has_table_privilege('jobguard_runtime',oid,'INSERT') AS can_insert,
     has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate
     FROM pg_class WHERE oid='app.v2_imported_party'::regclass`);
-  assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false });
+  assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: false, can_mutate: false },
+    "H1 IP-01 (2321): runtime records ownership only through app.v2_record_imported_party");
 });
 
 // #1374 desktop Codex at aa3234aa (7638456956), through real job reuse.
@@ -10197,6 +10465,66 @@ test("audit-chain: packages/db/src/v2-customer-import-repository.ts#CustomerImpo
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
+// H1 IP-01 (migration 2321, desktop Codex 7671317926): an import row can no longer name a customer or site another
+// firm reaches. Runtime has no INSERT on app.v2_imported_party; the definer refuses a party a job binding, a
+// job.parties event or an earlier import already reaches, so firm B never sees firm A's customer's revisions.
+test("IP-01: another firm's customer or site can't be claimed through an import row, and runtime can't insert one", async () => {
+  const owner = await signIn("builder"), outsider = await signIn("second-builder");
+  const word = runWord();
+  // Firm A: a customer and place saved on its job (a binding and job.parties events), and one it imported.
+  const { draftJob } = await draftForPlan();
+  const parties = partiesFor(owner.sessionId);
+  await saveParties(parties, draftJob, { customer: { version: "customer.v1", type: "person", name: `Fictional ${word} Bound` },
+    site: { version: "site.v1", addressLines: ["4 Pretend Close"], town: "Sampleford", postcode: "ZY3 0QE" } });
+  const { customerId: boundCustomer, siteId: boundSite } = (await parties.view(draftJob)).currentIds;
+  const mine = customerImportApp(owner.sessionId);
+  const [imported] = (await mine.confirm(confirmRows(await previewFor(mine,
+    `Name,Phone,Address,Town,Postcode\nFictional ${word} Imported,07700 900444,5 Pretend Close,Sampleford,ZY3 0QF`)))).added;
+  // Fresh ids for firm B's own customer and place: the definer makes the identities itself, so only a new id is owned.
+  const [freshCustomer, freshSite] = [randomUUID(), randomUUID()];
+  const { context: firmB } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const imports = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_imported_party")).rows[0].n;
+  const partyCount = async () => (await admin.query("SELECT (SELECT count(*) FROM app.customer)::int AS c, (SELECT count(*) FROM app.site)::int AS s")).rows[0];
+  const [before, partiesBefore] = [await imports(), await partyCount()];
+  const claim = (customer, site) => withTenant(runtime, firmB, db => db.$client.query(
+    "SELECT app.v2_record_imported_party($1, $2, $3, $4, $5)", ["c".repeat(64), customer, site, randomUUID(), randomUUID()]));
+  for (const [customer, site] of [[boundCustomer, null], [freshCustomer, boundSite], [imported.customerId, null],
+    [freshCustomer, imported.siteId]]) {
+    await assert.rejects(claim(customer, site), { code: "23505" }, "an existing id is never taken");
+  }
+  // Desktop Codex 7672073363: firm A makes a customer (its job.parties save) in a transaction that is still open while
+  // firm B names that id. B waits on the key, then fails when A commits: there is no window between a check and a write.
+  const racing = randomUUID();
+  const holder = await admin.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query("INSERT INTO app.customer (tenant_id, id) VALUES ($1, $2)", [DEMO_TENANT_ID, racing]);
+    const raced = claim(racing, null).then(() => "claimed", error => error.code);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await holder.query("COMMIT");
+    assert.equal(await raced, "23505", "the claim waits for firm A's commit, then fails");
+  } finally {
+    holder.release();
+  }
+  assert.deepEqual(await partyCount(), { c: partiesBefore.c + 1, s: partiesBefore.s }, "only firm A's own customer was made");
+  // The direct write 2303 allowed is gone.
+  await assert.rejects(withTenant(runtime, firmB, db => db.$client.query(`INSERT INTO app.v2_imported_party
+      (tenant_id, firm_key, row_key, customer_id, site_id, import_id, actor_membership_id)
+    VALUES ($1, app.current_firm_profile_key(), $2, $3, NULL, $4, $4)`, [DEMO_TENANT_ID, "d".repeat(64), boundCustomer, randomUUID()])),
+  { code: "42501" });
+  assert.equal(await imports(), before, "nothing was recorded");
+  const seen = await withTenant(runtime, firmB, db => db.$client.query(`SELECT
+    (SELECT count(*)::int FROM app.customer_revision WHERE customer_id = ANY($1::uuid[])) AS customers,
+    (SELECT count(*)::int FROM app.site_revision WHERE site_id = ANY($2::uuid[])) AS sites`,
+  [[boundCustomer, imported.customerId], [boundSite, imported.siteId]]));
+  assert.deepEqual(seen.rows[0], { customers: 0, sites: 0 }, "firm B never sees firm A's customers or places");
+  // Firm B's own fresh pair is still claimed, for firm B alone.
+  await claim(freshCustomer, freshSite);
+  const firmKey = (await withTenant(runtime, firmB, db => db.$client.query("SELECT app.current_firm_profile_key() AS k"))).rows[0].k;
+  assert.deepEqual((await admin.query("SELECT firm_key FROM app.v2_imported_party WHERE customer_id = $1", [freshCustomer])).rows,
+    [{ firm_key: firmKey }]);
+});
+
 test("Q151: migration 2303 is safe to run twice", async () => {
   const shape = async () => (await admin.query(`SELECT
     (SELECT array_agg(conname::text ORDER BY conname) FROM pg_constraint WHERE conrelid = 'app.v2_imported_party'::regclass) AS constraints,
@@ -10208,7 +10536,12 @@ test("Q151: migration 2303 is safe to run twice", async () => {
   assert.match(before.party, /v2_imported_party/u);
   assert.match(before.firm, /'inbound_mail'/u, "2184's arm is kept");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8"));
+  // H1 IP-01: re-running 2303 grants runtime INSERT again, so 2321 runs after it (as the bootstrap does), and is safe twice too.
+  for (let run = 0; run < 2; run += 1) {
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2321_v2_imported_party_record.sql", import.meta.url), "utf8"));
+  }
   assert.deepEqual(await shape(), before);
+  assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', 'app.v2_imported_party', 'INSERT') AS can")).rows[0].can, false);
 });
 
 // Upgrade proof for 2303 over a database that already has 2106 and 2184: the two functions it replaces keep every
@@ -10886,8 +11219,8 @@ test("D4: a crew brief's audit event is read by its own firm and by no other", a
 
 // K5 blocks sit after K4: job-heavy tests placed earlier slow every later job read and push K4 past its limit.
 // V2-K5A: payment schedules only. Reuse suite sessions and existing quote helpers.
-async function k5AcceptedJob() {
-  const fixture = await draftForPlan();
+async function k5AcceptedJob(plan = []) {
+  const fixture = await draftForPlan(...plan);
   const { cookies, csrfToken } = await signIn("builder");
   const app = createWorkspaceApplication({ pool: runtime, sessionId: fixture.sessionId });
   const partyView = await app.parties.view({ sessionId: fixture.sessionId }, fixture.draftJob);
@@ -11708,8 +12041,8 @@ const k5bMoney = async jobId => (await admin.query(`SELECT
   (SELECT count(*)::int FROM app.final_account_lock WHERE job_id=$1) AS locks,
   (SELECT count(*)::int FROM app.journal) AS journals, (SELECT count(*)::int FROM app.journal_line) AS journal_lines,
   (SELECT count(*)::int FROM app.audit_event WHERE subject_ref=$1::text AND event_type LIKE '%invoice%') AS invoice_events`, [jobId])).rows[0];
-async function k5bSchedule(triggers) {
-  const fixture = await k5AcceptedJob();
+async function k5bSchedule(triggers, plan = []) {
+  const fixture = await k5AcceptedJob(plan);
   await fixture.app.quote.activate(fixture.draftJob, switchLive());
   const view = await fixture.app.paymentSchedule.read(fixture.draftJob);
   await fixture.app.paymentSchedule.set(fixture.draftJob, k5Command(view, triggers));
@@ -12731,7 +13064,9 @@ test("K3 all three commands roll back their row when audit append fails after in
   } };
   let snapshot = null;
   for (const action of ["prepare", "edit", "send"]) {
-    const command = fridayCommand(action, snapshot?.sequence ?? 0, { week: "2026-12-14",
+    // A fixed past week no other test writes: DV1 prepares the real current week on the same job, so a week that is
+    // (or becomes) the current one makes this test's first prepare stale (it failed on 14 Dec 2026 for that reason).
+    const command = fridayCommand(action, snapshot?.sequence ?? 0, { week: "2026-11-16",
       ...(action === "edit" ? { content: { ...snapshot.content, thisWeek: ["Reviewed customer wording"] } } : {}),
       ...(action === "send" ? { contentHash: snapshot.contentHash } : {}) });
     await assert.rejects(new FridayUpdateRepository(failing).command(context, jobId, sessionId, command), { code: "FORCED" });
@@ -13770,8 +14105,8 @@ const q74LockCommand = account => ({ version: "final-account.lock.v1", commandId
 
 // Accepted 4 x £95 quote, one extra approved for £240, the deposit's stage draft drafted then withdrawn, and the
 // account built through V2's close-out with the proof statement and the completion photo in place.
-async function q74ReadyToLock() {
-  const fixture = await k5bSchedule(q74Triggers);
+async function q74ReadyToLock({ electrical = false, plan = [] } = {}) {
+  const fixture = await k5bSchedule(q74Triggers, plan);
   const { app, draftJob, cookies } = fixture;
   const proposalId = randomUUID();
   const proposed = await app.variation.command(draftJob, { version: "variation-command.v1", action: "propose", proposalId,
@@ -13784,12 +14119,13 @@ async function q74ReadyToLock() {
   await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1));
   let account = await q74Account(app, draftJob, 0);
   await app.closeOut.command(draftJob, { version: "practice-proof-command.v1", action: "answer_statement", commandId: randomUUID(),
-    includesElectricalWork: false });
+    includesElectricalWork: electrical });
   account = await q74Account(app, draftJob, account.revision);
   for (const finding of account.findings.filter(item => item.code === "mandatory_proof_missing")) {
     const [scopeItemId, kind] = finding.subjectRef.split(":");
-    assert.equal(kind, "completion_photo");
-    const started = await auth1Proof(draftJob, { cookies }, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+    assert.equal(kind, electrical ? "electrical_certificate" : "completion_photo");
+    const fixture = electrical ? "electrical-certificate" : "completion-photo";
+    const started = await auth1Proof(draftJob, { cookies }, auth1Command("select_generated", { scopeItemId, fixture }));
     const verified = await auth1Proof(draftJob, { cookies }, auth1Command("finalize", { uploadId: started.upload.id,
       objectVersionId: started.upload.objectVersionId }));
     await auth1Proof(draftJob, { cookies }, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
@@ -13880,6 +14216,30 @@ test("Q74 done when: V2 builds, locks and requests Final Check through main's ow
   await assert.rejects(app.closeOut.command(draftJob, bare), { code: "VAT_CHECKLIST_REQUIRED" });
   await assert.rejects(q133Issue(app, draftJob, bare), { code: "FINAL_CHECK_NOT_COMPLETE" });
   assert.equal((await k5bMoney(draftJob)).invoices, 0);
+});
+
+// #1382 desktop Codex P1: after site work closes, ordinary extras refuse (JOB_WORK_CLOSED) but a forgotten line can still
+// be added at final review, before the lock. On V2 that command goes through the close-out route like the rest.
+test("Q153 a forgotten line added at final review after site work closes goes through V2 close-out, replays, and is billed once approved", async () => {
+  const { app, draftJob, cookies, csrfToken, account } = await q74ReadyToLock();
+  const state = await app.workState.get(draftJob);
+  const closed = await app.workState.command(draftJob, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "close", reason: "cancelled_by_customer",
+    note: "Fictional customer cancelled the rest of the work" });
+  assert.equal(closed.events.at(-1).kind, "closed");
+  const commandId = randomUUID();
+  const extra = { version: "final-review-extra.v1", commandId, scopeItemId: randomUUID(), description: "Fictional forgotten skirting",
+    captureText: "Found in final review", price: { quantity: "1", unit: "item", unitRatePence: 3000, direction: "addition" } };
+  await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken, body: extra }));
+  await app.closeOut.command(draftJob, extra); // a replay adds nothing
+  const forgotten = (await app.variation.get(draftJob)).variations.filter(item => item.id === commandId);
+  assert.equal(forgotten.length, 1);
+  assert.equal(forgotten[0].state, "priced");
+  await app.variation.command(draftJob, { version: "variation-command.v1", action: "approve", variationId: commandId,
+    revisionId: forgotten[0].currentRevisionId, approvalId: randomUUID(), attestation: egAttestation });
+  const rebuilt = await q74Account(app, draftJob, account.revision);
+  assert.equal(rebuilt.totals.net.pence, account.totals.net.pence + 3000, "the forgotten £30 is on the bill, once");
+  assert.equal(rebuilt.lines.filter(line => line.kind === "variation").reduce((sum, line) => sum + line.netPence, 0), 27000);
 });
 
 test("Q74 replay and conflict: building, the statement, terms and dispositions replay and refuse a changed body", async () => {
@@ -13978,8 +14338,8 @@ test("Q74 firm B gets 404 on the close-out route and nothing is written; a custo
 
 // Q74 V2-G6A B2 (2229): main's Final Check worker reads a V2 job and its completion photo under its observation scope,
 // so the check completes and the final invoice is issued through main's own code, penny-exact.
-async function q74bChecked() {
-  const ready = await q74ReadyToLock();
+async function q74bChecked(plan = []) {
+  const ready = await q74ReadyToLock({ plan });
   const { app, draftJob, account } = ready;
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
   // Once on CI (#1366 at d3fc117f) a request made the instant after the lock was refused FINAL_CHECK_SOURCE_CHANGED.
@@ -13998,6 +14358,26 @@ async function q74bChecked() {
   }
   return { ...ready, locked, view };
 }
+
+// #1386 review P1: the electrical journey. The builder says the job has electrical work, attaches the generated
+// certificate, locks, and main's Final Check worker examines the certificate and completes.
+test("H1 PR-03: Final Check completes on a V2 job whose electrical proof is the generated certificate", async () => {
+  const { app, draftJob, account } = await q74ReadyToLock({ electrical: true });
+  assert.ok(account.findings.every(item => item.code !== "mandatory_proof_missing"), JSON.stringify(account.findings));
+  const counts = (await admin.query(`SELECT (SELECT count(*)::int FROM app.evidence_object WHERE job_id = $1
+      AND evidence_type = 'electrical_certificate') AS certificates,
+    (SELECT count(*)::int FROM app.stage_completion WHERE job_id = $1) AS stages`, [draftJob])).rows[0];
+  assert.ok(counts.certificates >= 1 && counts.stages >= 1, `the electrical stage was completed with the certificate: ${JSON.stringify(counts)}`);
+  await app.closeOut.command(draftJob, q74LockCommand(account));
+  await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  let view;
+  for (let tries = 0; tries < 90; tries += 1) {
+    view = await app.closeOut.read(draftJob);
+    if (view.checkStatus === "completed" || view.checkStatus === "failed") break;
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  assert.equal(view.checkStatus, "completed");
+});
 
 // Runs before any V2 invoice is issued in this file, while the builder's firm has no number run yet.
 test("Q150: with no invoice number run the final invoice is refused, writes nothing, and issues once the owner sets one", async () => {
@@ -15534,6 +15914,9 @@ test("DF-3: a crew list is checked without saving, then added once; unreadable r
   const owner = await signIn("builder");
   const outsider = await signIn("second-builder");
   const path = "/api/v2-backend/crew/import";
+  // H1 CX-2: the check and the add send the binding of the session the page was loaded under.
+  const binding = async who => (await json(await request("/api/session", { cookies: who.cookies }))).pageSession;
+  const [ownerPage, outsiderPage] = [await binding(owner), await binding(outsider)];
   // Phones unique to this run, so earlier tests' crew never match.
   const suffix = () => String(100 + Math.floor(Math.random() * 900));
   // Three different numbers: a repeat between them would turn a ready row into repeated_phone.
@@ -15546,18 +15929,25 @@ test("DF-3: a crew list is checked without saving, then added once; unreadable r
     `Eve Fictional,Tiler,${p1},,`, `Fay Fictional,Sparky,${already.phone},,`].join("\n");
   const before = await admin.query(`SELECT (SELECT count(*)::int FROM ${crewTable}) AS crew, (SELECT count(*)::int FROM ${daysTable}) AS days,
     (SELECT count(*)::int FROM app.audit_event) AS events`);
-  const preview = await json(await request(path, { cookies: owner.cookies, body: { version: "crew-import-preview.v1", text } }));
+  const preview = await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage, body: { version: "crew-import-preview.v1", text } }));
   assert.deepEqual(preview.rows.map(row => [row.line, row.status, row.reason ?? row.displayName]), [[2, "ready", "Ida Fictional"],
     [3, "ready", "Ben Fictional"], [4, "open", "phone"], [5, "open", "working_days"], [6, "open", "repeated_phone"],
     [7, "open", "already_on_crew"]]);
   assert.deepEqual((await admin.query(`SELECT (SELECT count(*)::int FROM ${crewTable}) AS crew, (SELECT count(*)::int FROM ${daysTable}) AS days,
     (SELECT count(*)::int FROM app.audit_event) AS events`)).rows, before.rows, "checking writes nothing");
   // The other firm doesn't see this firm's crew: the same row is ready to add for them.
-  const theirs = await json(await request(path, { cookies: outsider.cookies, body: { version: "crew-import-preview.v1", text } }));
+  const theirs = await json(await request(path, { cookies: outsider.cookies, pageSession: outsiderPage, body: { version: "crew-import-preview.v1", text } }));
   assert.equal(theirs.rows.find(row => row.line === 7).status, "ready");
 
   const command = { version: "crew-import.v1", commandId: randomUUID(), text };
-  const added = await json(await request(path, { cookies: owner.cookies, body: command }), 201);
+  // H1 CX-2: the owner's page checked the list, then the other firm signed in in another tab. The add (the owner's page
+  // binding with the other firm's cookie) is refused and writes nothing, and so is a request that sends no binding.
+  for (const [cookies, pageSession] of [[outsider.cookies, ownerPage], [owner.cookies, undefined]]) {
+    assert.equal((await json(await request(path, { cookies, pageSession, body: command }), 409)).code, "CREW_IMPORT_SESSION_CHANGED");
+  }
+  assert.deepEqual((await admin.query(`SELECT (SELECT count(*)::int FROM ${crewTable}) AS crew, (SELECT count(*)::int FROM ${daysTable}) AS days,
+    (SELECT count(*)::int FROM app.audit_event) AS events`)).rows, before.rows, "a switched session adds nothing");
+  const added = await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage, body: command }), 201);
   assert.deepEqual(added.rows.map(row => [row.line, row.status]), [[2, "imported"], [3, "imported"], [4, "open"], [5, "open"],
     [6, "open"], [7, "open"]]);
   const [ida, ben] = added.rows;
@@ -15571,21 +15961,21 @@ test("DF-3: a crew list is checked without saving, then added once; unreadable r
   assert.equal((await daysEvents(ida.crewId)).length, 1);
 
   // A retry replays: the same records, no new rows or events, and the imported rows are not "already on your crew".
-  assert.deepEqual(await json(await request(path, { cookies: owner.cookies, body: command }), 201), added);
+  assert.deepEqual(await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage, body: command }), 201), added);
   assert.equal((await contactEvents(ida.crewId)).length, 1);
   assert.equal((await daysEvents(ida.crewId)).length, 1);
   assert.equal((await admin.query(`SELECT count(*)::int AS n FROM ${crewTable} WHERE phone = $1`, [p1.replace(/\s/gu, "")])).rows[0].n, 1);
   // The same id with a changed row is a different import.
-  assert.equal((await json(await request(path, { cookies: owner.cookies,
+  assert.equal((await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage,
     body: { ...command, text: text.replace("Ida Fictional,Tiler", "Ida Fictional,Roofer") } }), 409)).code, "CREW_IMPORT_COMMAND_CONFLICT");
   // A new import of the same list now leaves the added people for the builder to check.
-  const again = await json(await request(path, { cookies: owner.cookies, body: { version: "crew-import-preview.v1", text } }));
+  const again = await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage, body: { version: "crew-import-preview.v1", text } }));
   assert.deepEqual(again.rows.slice(0, 2).map(row => row.reason), ["already_on_crew", "already_on_crew"]);
   // The other firm can add the same people to its own crew without touching or seeing this firm's records.
-  const outsiderAdded = await json(await request(path, { cookies: outsider.cookies, body: { ...command, commandId: randomUUID() } }), 201);
+  const outsiderAdded = await json(await request(path, { cookies: outsider.cookies, pageSession: outsiderPage, body: { ...command, commandId: randomUUID() } }), 201);
   assert.equal(outsiderAdded.rows.filter(row => row.status === "imported").length, 3);
   assert.ok(!(await crewApp(outsider.sessionId).list({ version: "crew-contact-query.v1" })).some(row => row.crewId === ida.crewId));
-  assert.equal((await json(await request(path, { cookies: owner.cookies,
+  assert.equal((await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage,
     body: { version: "crew-import-preview.v1", text: Array.from({ length: 202 }, () => "a,b,07700900123").join("\n") } }), 400)).code,
   "CREW_IMPORT_TOO_MANY_ROWS");
   assert.equal((await json(await request(path, { body: command }), 401)).code, "UNAUTHENTICATED");
@@ -15864,6 +16254,71 @@ test("Q144 with DF-12: an extra's said words count as the job's saved words, are
 for (const file of readdirSync(new URL("./firm-lock/", import.meta.url)).filter(name => /^FL-.*\.checks\.mjs$/u.test(name)).sort()) {
   (await import(`./firm-lock/${file}`)).register(firmLockHelpers);
 }
+
+// H1 FI-01 (#1110 desktop Codex P2, 7311764452; migration 2320): practice firms share one backing tenant, so a firm
+// holding another firm's job id must not be able to tell it from an id that names nothing. Runtime can no longer run
+// the job rule (app.v2_job_hidden) or the audit rule behind it; the receipt policy reads the receipt itself, so its
+// check answers "hidden" alike for another firm's job and for nothing. Every other runtime helper that takes a job id
+// already answers alike.
+test("H1 FI-01: another firm can't tell a firm's job from a missing one through the job helpers", async () => {
+  const { draftJob, sessionId } = await draftForPlan();
+  const outsider = await signIn("second-builder");
+  const missing = randomUUID();
+  const { context: shared } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const ask = (sql, params) => withTenant(runtime, shared, db => db.$client.query(sql, params));
+  assert.equal((await ask("SELECT count(*)::int AS n FROM app.job WHERE id = $1", [draftJob])).rows[0].n, 0, "firm B can't see firm A's job");
+  for (const sql of ["SELECT app.v2_job_hidden($1, $2::text)", "SELECT app.v2_audit_hidden($1, 'job', jsonb_build_object('jobId', $2::text))",
+    "SELECT app.v2_receipt_hidden($1, 'import:' || $2::text, jsonb_build_object('jobId', $2::text))"]) {
+    for (const id of [draftJob, missing]) await assert.rejects(ask(sql, [DEMO_TENANT_ID, id]), { code: "42501" }, sql);
+  }
+  const probes = [
+    ["SELECT app.v2_decision_subject_hidden($1, 'job', $2::text, $3::uuid) AS v", id => [DEMO_TENANT_ID, id, randomUUID()]],
+    ["SELECT app.v2_decision_subject_hidden($1, 'other', 'job:' || $2::text, $3::uuid) AS v", id => [DEMO_TENANT_ID, id, randomUUID()]],
+    ["SELECT app.v2_audit_event_hidden($1, 'job', $2::text, jsonb_build_object('references', jsonb_build_object('jobId', $2::text)), $3::uuid) AS v",
+      id => [DEMO_TENANT_ID, id, randomUUID()]],
+    ["SELECT app.v2_firm_owns_imported_job($1, $2::uuid) AS v", id => [DEMO_TENANT_ID, id]],
+  ];
+  for (const [sql, args] of probes) {
+    const [job, none] = [(await ask(sql, args(draftJob))).rows[0].v, (await ask(sql, args(missing))).rows[0].v];
+    assert.equal(job, none, `${sql}: another firm's job answers like a missing one`);
+  }
+  // The receipt row check runtime can call itself: firm B gets the same answer for firm A's receipt as for a command
+  // id that names nothing, and firm A still sees its own receipt.
+  const { rows: [receipt] } = await admin.query(`SELECT command_id FROM app.command_receipt WHERE tenant_id = $1
+    AND (result::text LIKE '%' || $2 || '%' OR semantic_key LIKE '%' || $2 || '%') LIMIT 1`, [DEMO_TENANT_ID, draftJob]);
+  assert.ok(receipt, "the job has a receipt to probe");
+  const rowHidden = (scope, commandId) => withTenant(runtime, scope, db => db.$client.query(
+    "SELECT app.v2_receipt_row_hidden($1, $2::uuid) AS v", [DEMO_TENANT_ID, commandId])).then(r => r.rows[0].v);
+  assert.equal(await rowHidden(shared, receipt.command_id), true, "firm A's receipt is hidden from firm B");
+  assert.equal(await rowHidden(shared, randomUUID()), true, "a receipt that doesn't exist answers the same");
+  // The receipt check still answers for real receipts: the owner reads its own job's receipts and the other firm none.
+  const receipts = async (scope, job) => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT count(*)::int AS n FROM app.command_receipt WHERE result::text LIKE '%' || $1 || '%' OR semantic_key LIKE '%' || $1 || '%'", [job]))).rows[0].n;
+  const { context: owner } = await authenticatePracticeSession(runtime, sessionId);
+  assert.equal(await rowHidden(owner, receipt.command_id), false, "firm A sees its own receipt");
+  const all = (await admin.query("SELECT count(*)::int AS n FROM app.command_receipt WHERE result::text LIKE '%' || $1 || '%' OR semantic_key LIKE '%' || $1 || '%'", [draftJob])).rows[0].n;
+  assert.ok(all > 0, "the job has receipts to prove");
+  assert.equal(await receipts(owner, draftJob), all);
+  assert.equal(await receipts(shared, draftJob), 0);
+});
+
+// H1 FI-01: app.v2_audit_event_firm reads a crew or rate id's firm as min(firm_key) over its revisions. That can't be
+// steered: revision 1 is unique per id, and each later revision's foreign key names the previous revision with the
+// same firm, so every revision of an id has the first one's firm. Another firm can't add a revision to this firm's id.
+test("H1 FI-01: another firm can't add a revision to a firm's crew contact or price book rate", async () => {
+  const owner = await signIn("builder"), outsider = await signIn("second-builder");
+  const rate = await bookApp(owner.sessionId).record(rateCommand({ name: "FI-01 rate", trade: "Tiling", unit: "each", pencePerUnit: 1000 }));
+  const { context: theirs } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const as = sql => withTenant(runtime, theirs, db => db.$client.query(sql, [DEMO_TENANT_ID, rate.rateId]));
+  const columns = `${rateInsert} SELECT $1, app.current_firm_profile_key(), $2`;
+  const values = `gen_random_uuid(), 'item', 'FI-01 rate', 'Tiling', 'each', 1, 0, false, gen_random_uuid()`;
+  await assert.rejects(as(`${columns}, 1, NULL, ${values}`), { code: "23505" });
+  await assert.rejects(as(`${columns}, 2, 1, ${values}`), { code: "23503" });
+  const firms = async (table, id) => (await admin.query(`SELECT count(DISTINCT firm_key)::int AS n FROM app.${table} GROUP BY tenant_id, ${id}
+    ORDER BY n DESC LIMIT 1`)).rows[0]?.n ?? 1;
+  assert.equal(await firms("v2_price_book_rate", "rate_id"), 1, "every rate id has one firm");
+  assert.equal(await firms("v2_crew_contact", "crew_id"), 1, "every crew id has one firm");
+});
 
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.

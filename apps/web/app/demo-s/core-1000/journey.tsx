@@ -25,7 +25,7 @@ export function Core1000Guide({ chooserHref = "/demo-s" }: { chooserHref?: strin
       <li>Review the extras you logged and mark each of the five original work items Done. Accept the Final Check terms if this business has not already accepted them, then complete the final account to save the bill for checking. Click Run the final check (practice). When the check finishes, load its saved result. Wait for Final Check to finish before issuing the invoice.</li>
       <li>Issue the £1,320 invoice and try the practice send. Record payments of £500, then £820: the amount still due should be £820, then £0. Undo the second payment and give a reason: £820 becomes due again.</li>
       <li>Preview a credit note reducing the bill by £100 before VAT, then approve that correction. The reduction should be £120 including VAT, leaving £700 due. The original £1,320 invoice and payment history stay saved.</li>
-      <li>Open job value and follow the links to see where the figures came from. Payments you enter in this practice have not been confirmed by a bank and cannot earn JobGuard a recovery fee.</li>
+      <li>Open job value and follow the links to see where the figures came from. Payments you enter in this practice have not been confirmed by a bank and cannot earn Complete Works a recovery fee.</li>
     </InstructionTour>
     <p>Here, you record acceptance yourself for practice. To try a customer approving work through their secure link, choose the £30,000 Final Check exercise from the practice chooser.</p>
   </section>;
