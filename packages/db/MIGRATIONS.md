@@ -1562,6 +1562,18 @@ check. A `retryable` client-approval send noticed lost authority only after its 
 pinned the old behaviour change on purpose: `lp-10-worker-login`, `scim-deactivation-access` G5/G7, and
 `extra-approval-chain` LATER-SAFETY-36. Contract: `docs/contracts/access-removal-v1.md`. Forward fix only.
 
+### 0807 — duplicate link bound to the group on screen (Enterprise R1 F, RED approval authority)
+
+`0807_extra_duplicate_link_on_screen.sql` adds the writer `app.xa_mark_duplicate_group` (SECURITY DEFINER, LP-6d prefix, owned by
+`jobguard_migration`, EXECUTE for `jobguard_runtime` only; command type `MarkDuplicate`, body `mark-duplicate.v2` with `groupId` and
+`fingerprint`). It is `app.xa_mark_duplicate` (latest body 0749) plus one check: under the job's command lock a candidate group with that id
+and that fingerprint (`app.final_lock_hash` of its snapshot, the fingerprint a "not duplicates" disposition is bound to since 0623) must still
+exist and hold both extras, otherwise `STALE_REVISION`. Since 0790 a correction or revision gives an extra a new price binding, which changes the
+fingerprint, so a tab still showing the old group cannot dismiss a replacement request its user never saw (#1186 round-6 P2-3). The group is
+checked before the states. No table, policy or table grant changes; `app.lp5b_contractor_result` already completes `MarkDuplicate` on its link
+row. `app.xa_mark_duplicate` is unchanged for running instances; the practice screen moves to v2. Forward fix only: a corrective migration can
+revoke the writer's grant.
+
 ### 0806 — C4b lock order: sign-out-everywhere cannot deadlock a practice revoke (Enterprise R1 C, RED identity)
 
 `0806_operative_site_lock_order.sql` replaces `identity.operative_revoke_access` and `identity.operative_codes_on_sso`

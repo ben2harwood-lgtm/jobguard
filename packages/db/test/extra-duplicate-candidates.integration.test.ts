@@ -516,3 +516,28 @@ it("replays pre-lifecycle receipts with their historical digest and refuses chan
  expect(await facts(w)).toEqual(before);
  expect((await c.admin.query("SELECT count(*)::integer n FROM app.command_lifecycle_claim WHERE tenant_id=$1 AND command_id=$2", [w.w.p.tenantId, input.commandId])).rows[0]).toEqual({ n: 0 });
 }, 120000);
+
+// 0807 (#1186 round-6 P2-3): a link names the candidate group on screen. A tab still showing the group before another surveyor revised one member
+// cannot dismiss that member's new, unseen request; once the screen is refreshed the same link goes through.
+it("0807 a link made against a stale duplicate group is STALE_REVISION and leaves the new request pending; the fresh group links", async () => {
+ const w = await world(c), [a, b] = await pair(w), approvals = new ExtraApprovalRepository(c.runtime), supervisor = w.w.members.supervisor.member;
+ const shown = (await read(w)).groups.find(g => g.extras.some(x => x.extraId === a))!;
+ expect(shown.extras.map(x => x.extraId).sort()).toEqual([a, b].sort());
+ const revised = await fixtureRevise(c, approvals, await testActorContext(c.admin, w.ctx, w.w.members.surveyor.member), w.w.members.surveyor.member, { commandId: randomUUID(), jobId: w.s.jobId, extraId: a, netPence: 339 });
+ const outcomes = async () => (await c.admin.query("SELECT kind FROM app.extra_approval_outcome WHERE request_id=$1", [String(revised.requestId)])).rows;
+ const bound = (group: { id: string; fingerprint: string }, canonicalId = b) => ({ version: "mark-duplicate.v2", commandId: randomUUID(), jobId: w.s.jobId, duplicateId: a, canonicalId, groupId: group.id, fingerprint: group.fingerprint });
+ const stale = bound(shown);
+ expect(await code(approvals.markDuplicate(await testActorContext(c.admin, w.ctx, supervisor), supervisor, stale))).toBe("STALE_REVISION");
+ expect(await outcomes()).toEqual([]);
+ expect((await c.admin.query("SELECT count(*)::int n FROM app.extra_duplicate_link WHERE job_id=$1", [w.s.jobId])).rows[0]!.n).toBe(0);
+ expect((await c.admin.query("SELECT count(*)::int n FROM app.command_receipt WHERE command_id=$1", [stale.commandId])).rows[0]!.n).toBe(0);
+ const fresh = (await read(w)).groups.find(g => g.extras.some(x => x.extraId === a))!;
+ expect(fresh.fingerprint).not.toBe(shown.fingerprint);
+ // The group must hold both extras: a real extra on the job outside the group is refused the same way, and a malformed group is refused before the writer.
+ expect(await code(approvals.markDuplicate(await testActorContext(c.admin, w.ctx, supervisor), supervisor, bound(fresh, w.s.extraId)))).toBe("STALE_REVISION");
+ expect(await code(approvals.markDuplicate(await testActorContext(c.admin, w.ctx, supervisor), supervisor, { ...bound(fresh), fingerprint: "nope" }))).toBe("INVALID_COMMAND");
+ const mark = bound(fresh), linked = await approvals.markDuplicate(await testActorContext(c.admin, w.ctx, supervisor), supervisor, mark);
+ expect(await approvals.markDuplicate(await testActorContext(c.admin, w.ctx, supervisor), supervisor, mark)).toEqual(linked);
+ expect(await outcomes()).toEqual([{ kind: "duplicate" }]);
+ expect((await read(w)).activeLinks.map(l => [l.duplicateId, l.canonicalId])).toEqual([[a, b]]);
+}, 120000);

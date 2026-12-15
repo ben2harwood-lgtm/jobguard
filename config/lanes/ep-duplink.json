@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-duplink": {
+      "branches": [
+        "claude/ep-duplink-ywaace"
+      ],
+      "note": "Enterprise R1 F (RED approval authority), #1186 round-6 P2-3 / H3-4.2: mark-duplicate.v2 names the candidate group on screen (id and fingerprint); app.xa_mark_duplicate_group refuses a group changed since as STALE_REVISION. Migration 0807. Made-up data only; Gate G1 closed.",
+      "allow": [
+        "apps/web/app/api/contractor/jobs/[id]/duplicate-candidates/route.test.ts",
+        "apps/web/app/api/contractor/jobs/[id]/duplicate-candidates/route.ts",
+        "apps/web/app/approvals/extras/duplicate-candidates.tsx",
+        "config/lanes/ep-duplink.json",
+        "packages/db/MIGRATIONS.md",
+        "packages/db/migrations/0807_extra_duplicate_link_on_screen.sql",
+        "packages/db/src/extra-approval-chain-repository.ts",
+        "packages/db/test/extra-duplicate-candidates.integration.test.ts",
+        "packages/db/test/migration-proofs/0807_extra_duplicate_link_on_screen.proof.json",
+        "tools/commercial-integrity-boundary.unresolved.json",
+        "tools/commercial-integrity-current-source-guard.unresolved.json"
+      ]
+    }
+  }
+}

@@ -1,0 +1,129 @@
+{
+  "migration": "0807_extra_duplicate_link_on_screen.sql",
+  "lp0": [
+    {
+      "section": "authorityPaths",
+      "before": null,
+      "after": {
+        "id": "ap-extra-duplicate-link-on-screen",
+        "title": "Duplicate link bound to the group on screen",
+        "description": "#1186 round-6 P2-3: app.xa_mark_duplicate_group, a SECURITY DEFINER routine with the LP-6d prefix (receipt as MarkDuplicate, job command lock, MON-8 feature, replay/conflict), links a contractor extra as a duplicate only when the candidate group named (id and app.final_lock_hash fingerprint of its snapshot) still exists unchanged and holds both extras, otherwise STALE_REVISION, so a tab showing a group since revised or re-priced cannot dismiss a request its user never saw. It is app.xa_mark_duplicate (0749 body, unchanged) plus that one check; it writes only the duplicate link and outcome. A forward migration can drop the routine.",
+        "cards": [
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-11": "Keep the duplicate-link writer bound to the job's tenant, bound actor and the candidate group on screen.",
+          "LP-12": "Keep duplicate linking a single checked routine: the named group must still be current under the job's command lock."
+        },
+        "sources": [
+          "packages/db/migrations/0807_extra_duplicate_link_on_screen.sql",
+          "packages/db/src/extra-approval-chain-repository.ts"
+        ],
+        "tests": [
+          "packages/db/test/extra-duplicate-candidates.integration.test.ts"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "section": "groups",
+      "before": null,
+      "after": {
+        "id": "a-extra-duplicate-link-on-screen",
+        "title": "Duplicate link bound to the group on screen",
+        "kind": "evidence",
+        "status": "approved_current",
+        "target": {
+          "state": "review_at_card",
+          "note": "Keep duplicate linking inside the checked routine that names the group on screen."
+        },
+        "cards": [
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-11": "Keep the duplicate-link writer bound to the job's tenant, bound actor and the candidate group on screen.",
+          "LP-12": "Keep duplicate linking a single checked routine: the named group must still be current under the job's command lock."
+        },
+        "downstream": "#1186 round-6 P2-3: app.xa_mark_duplicate_group, a SECURITY DEFINER routine with the LP-6d prefix (receipt as MarkDuplicate, job command lock, MON-8 feature, replay/conflict), links a contractor extra as a duplicate only when the candidate group named (id and app.final_lock_hash fingerprint of its snapshot) still exists unchanged and holds both extras, otherwise STALE_REVISION, so a tab showing a group since revised or re-priced cannot dismiss a request its user never saw. It is app.xa_mark_duplicate (0749 body, unchanged) plus that one check; it writes only the duplicate link and outcome. A forward migration can drop the routine.",
+        "path": "ap-extra-duplicate-link-on-screen",
+        "sources": [
+          "packages/db/migrations/0807_extra_duplicate_link_on_screen.sql",
+          "packages/db/src/extra-approval-chain-repository.ts"
+        ],
+        "tests": [
+          "packages/db/test/extra-duplicate-candidates.integration.test.ts"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|routine|function:app.xa_mark_duplicate_group(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text)|jobguard_runtime|EXECUTE|-",
+        "group": "a-extra-duplicate-link-on-screen"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|routine|function:app.xa_mark_duplicate_group(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text)|jobguard_migration",
+        "group": "a-extra-duplicate-link-on-screen"
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.xa_mark_duplicate_group(uuid,uuid,uuid,uuid,uuid,uuid,uuid,text)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "8dbdf92e591c8562cd9db837a3a8a001fb03e4af4a2d6fb9ffcd0f96c559a957",
+        "staticWrites": [
+          "app.extra_approval_outcome",
+          "app.extra_duplicate_link"
+        ],
+        "staticCalls": [
+          "app.current_actor",
+          "app.current_tenant",
+          "app.extra_duplicate_groups",
+          "app.final_lock_hash",
+          "app.lp5_bind_effect",
+          "app.xa_begin",
+          "app.xa_covers",
+          "app.xa_event",
+          "app.xa_latest_kind",
+          "app.xa_resolve_decision"
+        ]
+      }
+    }
+  ],
+  "upgrade": [
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "xa_mark_duplicate_group",
+        "args": "p_job uuid, p_duplicate uuid, p_canonical uuid, p_command uuid, p_actor uuid, p_link uuid, p_group uuid, p_fingerprint text",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}",
+        "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    }
+  ],
+  "tenancy": []
+}
