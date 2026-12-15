@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Note } from "../designed-ui";
+import { PAGE_SESSION_HEADER } from "../../lib/page-session-header";
 import { useCrewContacts } from "./crew-contacts";
 
 // V2-DF-3: paste rows from a spreadsheet, or choose a CSV file, check what would be added, then add them.
@@ -54,7 +55,7 @@ export function fileImport(value: string): { text: string; problem: string } {
 export async function sendImport(text: string, pageSession: string, commandId?: string): Promise<ImportResult> {
   const body = commandId ? { version: "crew-import.v1", commandId, text } : { version: "crew-import-preview.v1", text };
   const response = await fetch(IMPORT_PATH, { method: "POST", cache: "no-store",
-    headers: { "content-type": "application/json", "x-jobguard-page-session": pageSession }, body: JSON.stringify(body) });
+    headers: { "content-type": "application/json", [PAGE_SESSION_HEADER]: pageSession }, body: JSON.stringify(body) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data?.version !== "crew-import-result.v1") throw new ImportError(data?.code);
   return data as ImportResult;
