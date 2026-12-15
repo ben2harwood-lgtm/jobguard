@@ -4,6 +4,10 @@ const reviewedText = (maximum: number) => z.string().min(1).max(maximum).refine(
 /** Job identity comes from the route; authority comes only from the persisted session and database. */
 export const logSiteExtraV1 = z.object({ version: z.literal("log-site-extra.v1"), commandId: uuid, note: reviewedText(5000), description: reviewedText(500) }).strict();
 export const siteExtraLoggedV1 = z.object({ version: z.literal("site-extra-logged.v1"), environment: z.literal("synthetic_demo"), realExternalActions: z.literal(0), jobId: uuid, extraId: uuid, state: z.literal("logged") }).strict();
+/** E-a (E1–E3 plan G2): the phone resolves its own logged note to the extra and its scope item, so evidence uploads bind to
+ * the scope item the server created. Only the raising member's own command resolves; anything else is NOT_FOUND. */
+export const siteExtraResolvedV1 = z.object({ version: z.literal("site-extra-resolved.v1"), environment: z.literal("synthetic_demo"), realExternalActions: z.literal(0),
+  jobId: uuid, commandId: uuid, extraId: uuid, scopeItemId: uuid }).strict();
 export const siteExtraErrorCodes = ["UNAUTHENTICATED", "MODE_FORBIDDEN", "ORIGIN_FORBIDDEN", "TRACK_FORBIDDEN", "EXTRA_FORBIDDEN", "INVALID_COMMAND", "NOT_FOUND", "COMMAND_CONFLICT", "STALE_REVISION", "SITE_EXTRA_UNAVAILABLE", "PHOTO_NOT_ACCEPTED", "CONFIRMATION_MISMATCH"] as const;
 export type SiteExtraErrorCode = typeof siteExtraErrorCodes[number];
 export const siteExtraFailureV1 = z.object({ version: z.literal("site-extra-error.v1"), code: z.enum(siteExtraErrorCodes) }).strict();

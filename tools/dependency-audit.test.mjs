@@ -79,36 +79,19 @@ const TAR_IDS = [
   ["GHSA-ph3c-p786-j4rp", "high", ">=7.5.24"],
   ["GHSA-xm6h-2993-3ch9", "high", ">=8.0.0"],
   ["GHSA-9hmx-4f52-v64x", "high", ">=8.0.0"],
-  ["GHSA-9239-v992-p74f", "high", ">=8.0.0"]
+  ["GHSA-9239-v992-p74f", "high", ">=8.0.0"],
+  ["GHSA-5qxq-cgm8-6j7r", "high", ">=8.0.0"],
+  ["GHSA-343g-5v7x-x325", "high", ">=8.0.0"]
 ];
 test("allowlist contains exactly the approved, dated exceptions", () => {
   assert.deepEqual(AUDIT_EXCEPTIONS, [{
     advisory: "GHSA-fc5q-39xc-vjpf", module: "picomatch", severity: "high", patched: "<0.0.0", pathPrefix: undefined,
     reason: "no patched release; dev/build tooling only; Ben 17 Nov 2026", expires: "2026-12-17",
   }, {
-    advisory: "GHSA-ghv9-86vm-4v8m", module: "cross-spawn", severity: "critical", patched: ">=7.1.0",
-    pathPrefix: "apps__mobile>expo>",
-    reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
-    expires: "2026-12-12",
-  }, {
-    advisory: "GHSA-m6qr-m48x-3xhh", module: "cross-spawn", severity: "high", patched: ">=7.1.0",
-    pathPrefix: "apps__mobile>expo>",
-    reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
-    expires: "2026-12-12",
-  }, {
     advisory: "GHSA-w3gc-668g-rf8f", module: "cross-spawn", severity: "high", patched: ">=7.1.1",
     pathPrefix: "apps__mobile>expo>",
     reason: "fix 7.1.1 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 13 Dec 2026; Ben full-autonomy 30 Nov 2026",
     expires: "2026-12-14",
-  }, {
-    advisory: "GHSA-6jpm-p5cq-9q44", module: "terser", severity: "moderate", patched: ">=5.51.3", pathPrefix: undefined,
-    reason: "fix 5.51.3 is inside the 14-day release-age rule until 4 Dec; build tooling only (sourcemap leak); bump due 4 Dec 2026; Ben full-autonomy 30 Nov 2026",
-    expires: "2026-12-06",
-  }, {
-    advisory: "GHSA-w73w-hhm4-q25p", module: "node-forge", severity: "low", patched: ">=1.4.4",
-    pathPrefix: "apps__mobile>expo>",
-    reason: "fix 1.4.4 is inside the 14-day release-age rule until 7 Dec; Expo mobile dev tooling only; bump due 7 Dec 2026; Ben full-autonomy 30 Nov 2026",
-    expires: "2026-12-10",
   }, {
     advisory: "GHSA-3924-r96c-gp9w", module: "minimatch", severity: "low", patched: ">=11.0.10",
     pathPrefix: "apps__api>@nestjs/cli>",
@@ -116,8 +99,8 @@ test("allowlist contains exactly the approved, dated exceptions", () => {
     expires: "2026-12-16",
   }, ...TAR_IDS.map(([advisory, severity, patched]) => ({
     advisory, module: "tar", severity, patched, pathPrefix: "apps__mobile>expo>@expo/cli>",
-    reason: "fix is inside the 14-day release-age rule until 14 Dec; Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli); bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
-    expires: "2026-12-14",
+    reason: "the only fix, tar 8, breaks Expo CLI 54 prebuild (tar 8 extract needs input or file; mobile build failed on #1447, 15 Dec); Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli); re-check when Expo ships a CLI on tar 8; Ben full-autonomy 30 Nov 2026",
+    expires: "2026-12-31",
   }))]);
   assert.ok(Object.isFrozen(AUDIT_EXCEPTIONS) && AUDIT_EXCEPTIONS.every((e) => Object.isFrozen(e)));
 });
@@ -217,8 +200,8 @@ test("CLI success and step summary both disclose the exception", () => {
 });
 
 const crossSpawn = () => ({
-  github_advisory_id: "GHSA-ghv9-86vm-4v8m", module_name: "cross-spawn", severity: "critical", patched_versions: ">=7.1.0",
-  findings: [{ version: "7.0.6", paths: [
+  github_advisory_id: "GHSA-w3gc-668g-rf8f", module_name: "cross-spawn", severity: "high", patched_versions: ">=7.1.1",
+  findings: [{ version: "7.1.0", paths: [
     "apps__mobile>expo>@expo/cli>@expo/spawn-async>cross-spawn",
     "apps__mobile>expo>@expo/fingerprint>@expo/spawn-async>cross-spawn",
     "apps__mobile>expo>expo-modules-autolinking>@expo/spawn-async>cross-spawn",
@@ -228,8 +211,18 @@ const crossSpawnDate = () => new Date("2026-12-01T07:00:00Z");
 test("cross-spawn exception applies on its own and names itself plainly", () => {
   const result = assessFindings([crossSpawn()], crossSpawnDate());
   assert.equal(result.code, 0);
-  assert.match(result.message, /one named exception applied: GHSA-ghv9-86vm-4v8m \(cross-spawn, critical\)/u);
-  assert.match(result.message, /expires 2026-12-12/u);
+  assert.match(result.message, /one named exception applied: GHSA-w3gc-668g-rf8f \(cross-spawn, high\)/u);
+  assert.match(result.message, /expires 2026-12-14/u);
+});
+test("cross-spawn advisories fixed in 7.1.0 are never waived, even before their former expiry", () => {
+  for (const [github_advisory_id, severity] of [["GHSA-ghv9-86vm-4v8m", "critical"], ["GHSA-m6qr-m48x-3xhh", "high"]]) {
+    const entry = { ...crossSpawn(), github_advisory_id, severity, patched_versions: ">=7.1.0" };
+    entry.findings[0].version = "7.0.6";
+    for (const now of [crossSpawnDate(), new Date("2026-12-12T23:59:59Z")]) {
+      assert.equal(assessFindings([entry], now).code, 1);
+      assert.equal(assessFindings([picomatch(), crossSpawn(), entry], now).code, 1);
+    }
+  }
 });
 test("both exceptions together are named and counted per severity", () => {
   const result = assessFindings([picomatch(), crossSpawn()], crossSpawnDate());
@@ -237,43 +230,14 @@ test("both exceptions together are named and counted per severity", () => {
   assert.match(result.message, /2 named exceptions applied/u);
 });
 test("cross-spawn exception expires, is limited to the Expo mobile paths and never hides other findings", () => {
-  assert.equal(assessFindings([crossSpawn()], new Date("2026-12-12T23:59:59Z")).code, 0);
-  assert.equal(assessFindings([crossSpawn()], new Date("2026-12-13T00:00:00Z")).code, 1);
-  assert.equal(assessFindings([picomatch(), crossSpawn()], new Date("2026-12-13T00:00:00Z")).code, 1);
+  assert.equal(assessFindings([crossSpawn()], new Date("2026-12-14T23:59:59Z")).code, 0);
+  assert.equal(assessFindings([crossSpawn()], new Date("2026-12-15T00:00:00Z")).code, 1);
+  assert.equal(assessFindings([picomatch(), crossSpawn()], new Date("2026-12-15T00:00:00Z")).code, 1);
   const elsewhere = crossSpawn(); elsewhere.findings[0].paths.push("apps__api>something>cross-spawn");
   assert.equal(assessFindings([elsewhere], crossSpawnDate()).code, 1);
   assert.equal(assessFindings([{ ...crossSpawn(), patched_versions: "<0.0.0" }], crossSpawnDate()).code, 1);
-  assert.equal(assessFindings([{ ...crossSpawn(), severity: "high" }], crossSpawnDate()).code, 1);
+  assert.equal(assessFindings([{ ...crossSpawn(), severity: "critical" }], crossSpawnDate()).code, 1);
   assert.equal(assessFindings([crossSpawn(), { ...crossSpawn(), github_advisory_id: "GHSA-other-advisory" }], crossSpawnDate()).code, 1);
-});
-
-const terser = () => ({
-  github_advisory_id: "GHSA-6jpm-p5cq-9q44", module_name: "terser", severity: "moderate", patched_versions: ">=5.51.3",
-  findings: [{ version: "5.46.0", paths: [
-    "apps__api>@nestjs/cli>webpack>terser-webpack-plugin>terser",
-    "apps__web>@opennextjs/cloudflare>@opennextjs/aws>@node-minify/terser>terser",
-  ] }],
-});
-const nodeForge = () => ({
-  github_advisory_id: "GHSA-w73w-hhm4-q25p", module_name: "node-forge", severity: "low", patched_versions: ">=1.4.4",
-  findings: [{ version: "1.4.3", paths: ["apps__mobile>expo>@expo/cli>node-forge"] }],
-});
-test("terser and node-forge exceptions apply together with cross-spawn, count per severity and name themselves", () => {
-  const result = assessFindings([crossSpawn(), terser(), nodeForge()], crossSpawnDate());
-  assert.equal(result.code, 0);
-  assert.match(result.message, /3 named exceptions applied/u);
-  assert.match(result.message, /GHSA-6jpm-p5cq-9q44 \(terser, moderate\)/u);
-  assert.match(result.message, /GHSA-w73w-hhm4-q25p \(node-forge, low\)/u);
-});
-test("terser and node-forge exceptions expire, stay on their paths and never hide other findings", () => {
-  assert.equal(assessFindings([terser()], new Date("2026-12-06T23:59:59Z")).code, 0);
-  assert.equal(assessFindings([terser()], new Date("2026-12-07T00:00:00Z")).code, 1);
-  assert.equal(assessFindings([nodeForge()], new Date("2026-12-10T23:59:59Z")).code, 0);
-  assert.equal(assessFindings([nodeForge()], new Date("2026-12-11T00:00:00Z")).code, 1);
-  const elsewhere = nodeForge(); elsewhere.findings[0].paths.push("apps__api>something>node-forge");
-  assert.equal(assessFindings([elsewhere], crossSpawnDate()).code, 1);
-  assert.equal(assessFindings([{ ...terser(), severity: "high" }], crossSpawnDate()).code, 1);
-  assert.equal(assessFindings([terser(), { ...terser(), github_advisory_id: "GHSA-other-advisory" }], crossSpawnDate()).code, 1);
 });
 
 const tar = () => ({
@@ -281,12 +245,12 @@ const tar = () => ({
   findings: [{ version: "7.5.22", paths: ["apps__mobile>expo>@expo/cli>tar"] }],
 });
 test("tar exception applies with the others, stays on Expo paths, expires and never hides other findings", () => {
-  const result = assessFindings([crossSpawn(), terser(), nodeForge(), tar()], crossSpawnDate());
+  const result = assessFindings([crossSpawn(), tar()], crossSpawnDate());
   assert.equal(result.code, 0);
-  assert.match(result.message, /4 named exceptions applied/u);
+  assert.match(result.message, /2 named exceptions applied/u);
   assert.match(result.message, /GHSA-25mm-r35j-6hgm \(tar, high\)/u);
-  assert.equal(assessFindings([tar()], new Date("2026-12-14T23:59:59Z")).code, 0);
-  assert.equal(assessFindings([tar()], new Date("2026-12-15T00:00:00Z")).code, 1);
+  assert.equal(assessFindings([tar()], new Date("2026-12-31T23:59:59Z")).code, 0);
+  assert.equal(assessFindings([tar()], new Date("2027-01-01T00:00:00Z")).code, 1);
   const elsewhere = tar(); elsewhere.findings[0].paths.push("apps__api>something>tar");
   assert.equal(assessFindings([elsewhere], crossSpawnDate()).code, 1);
   assert.equal(assessFindings([{ ...tar(), patched_versions: ">=7.5.24" }], crossSpawnDate()).code, 1);
@@ -307,15 +271,13 @@ test("a second minimatch path, or a tar path outside @expo/cli, is not waived", 
   const elsewhere = { ...tarAll()[0], findings: [{ version: "7.5.22", paths: ["apps__mobile>expo>other-expo-package>tar"] }] };
   assert.equal(assessFindings([elsewhere], crossSpawnDate()).code, 1);
 });
-test("all twenty-one tar advisories apply together with the others, and an unlisted tar advisory still fails", () => {
-  const crossSpawn2 = { ...crossSpawn(), github_advisory_id: "GHSA-m6qr-m48x-3xhh", severity: "high" };
-  const crossSpawn3 = { ...crossSpawn(), github_advisory_id: "GHSA-w3gc-668g-rf8f", severity: "high", patched_versions: ">=7.1.1" };
+test("all twenty-three tar advisories apply together with the others, and an unlisted tar advisory still fails", () => {
   const minimatch = { github_advisory_id: "GHSA-3924-r96c-gp9w", module_name: "minimatch", severity: "low", patched_versions: ">=11.0.10",
     findings: [{ version: "11.0.9", paths: ["apps__api>@nestjs/cli>glob>minimatch"] }] };
-  const all = [crossSpawn(), crossSpawn2, crossSpawn3, terser(), nodeForge(), minimatch, ...tarAll()];
+  const all = [crossSpawn(), minimatch, ...tarAll()];
   const result = assessFindings(all, crossSpawnDate());
   assert.equal(result.code, 0);
-  assert.match(result.message, /27 named exceptions applied/u);
+  assert.match(result.message, /25 named exceptions applied/u);
   const extra = { ...tarAll()[0], github_advisory_id: "GHSA-new-new-new1" };
   assert.equal(assessFindings([...all, extra], crossSpawnDate()).code, 1);
   assert.equal(assessFindings(all, new Date("2026-12-15T00:00:00Z")).code, 1);

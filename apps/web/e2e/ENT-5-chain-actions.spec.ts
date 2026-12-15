@@ -87,7 +87,7 @@ test("ENT-5 reject, revise, stale on screen, withdraw, replays and route race", 
   const conflict = await post(page, old, "reject", { ...rejectedBody, reasonCode: "other_reason" }); expect((await conflict.json()).code).toBe("COMMAND_CONFLICT");
   expect((await post(page, old, "approve", bound(old))).ok()).toBe(false);
   await switchTo(page, "surveyor"); await page.goto("/approvals/extras");
-  expect((await post(page, old, "withdraw", { reasonCode: "not_done" })).ok()).toBe(false); // rejected is already final, even for a covered surveyor
+  expect((await post(page, old, "withdraw", { reasonCode: "not_done", requestId: old.requestId })).ok()).toBe(false); // rejected is already final, even for a covered surveyor
   await expect(page.getByLabel("Revised quantity measured")).toBeVisible({ timeout: 60_000 });
   await page.getByLabel("Revised quantity measured").fill("2"); await controls(page);
   const revisedRequest = page.waitForRequest(r => r.url().endsWith("/revise") && r.method() === "POST");
@@ -116,7 +116,7 @@ test("ENT-5 reject, revise, stale on screen, withdraw, replays and route race", 
   revised = (await extras())[0]!;
   await switchTo(page, "supervisor"); // same person may fill the same slot across request revisions
   // Both commands use the real action route. The small price has one company step and no client step.
-  let withdrawalBody = { commandId: command(), reasonCode: "not_done" };
+  let withdrawalBody = { commandId: command(), reasonCode: "not_done", requestId: revised.requestId };
   const racing = await Promise.all([post(page, revised, "approve", bound(revised)), post(page, revised, "withdraw", withdrawalBody)]);
   expect(racing.filter(r => r.ok())).toHaveLength(1);
   const final = (await extras())[0]!; expect(["approved", "withdrawn"]).toContain(final.state);
@@ -155,14 +155,14 @@ test("ENT-5 reject, revise, stale on screen, withdraw, replays and route race", 
     const theirs = await (await otherPage.request.get("/api/contractor")).json();
     expect(theirs.tenantId).not.toBe(mine.tenantId);
     for (const action of ["reject", "withdraw", "revise"]) {
-      const body = action === "reject" ? { ...bound(old), reasonCode: "not_agreed" } : action === "withdraw" ? { reasonCode: "not_done" } : { sorCode: "CLEAR-VOID", quantity: 2, requestId: old.requestId };
+      const body = action === "reject" ? { ...bound(old), reasonCode: "not_agreed" } : action === "withdraw" ? { reasonCode: "not_done", requestId: old.requestId } : { sorCode: "CLEAR-VOID", quantity: 2, requestId: old.requestId };
       expect((await post(otherPage, old, action, body)).ok()).toBe(false);
     }
     expect((await (await otherPage.request.get("/api/northside/extras")).json()).extras).toEqual([]);
   } finally { await otherContext.close(); }
   // Unknown job/extra identities cannot reach another tenant or an uncovered job.
-  expect((await post(page, { ...old, jobId: command() }, "withdraw", { reasonCode: "not_done" })).ok()).toBe(false);
-  expect((await post(page, { ...old, extraId: command() }, "withdraw", { reasonCode: "not_done" })).ok()).toBe(false);
+  expect((await post(page, { ...old, jobId: command() }, "withdraw", { reasonCode: "not_done", requestId: old.requestId })).ok()).toBe(false);
+  expect((await post(page, { ...old, extraId: command() }, "withdraw", { reasonCode: "not_done", requestId: old.requestId })).ok()).toBe(false);
   // Revoking the member refuses a terminal receipt replay through the real route.
   const actorCookies = (await page.context().cookies()).filter(cookie => cookie.name === "jg_session");
   const ownerDb = new Pool({ host: "127.0.0.1", port: 55432, user: "postgres", password: "sbox-e2e-owner", database: "jobguard_synthetic_demo", max: 1 });
@@ -193,7 +193,8 @@ test("withdrawal requires a reason and displays the server refusal and outcome",
   await page.route("**/api/northside/extras", route => route.fulfill({ json: { role: "supervisor", extras: [{ ...extra, state: withdrawn ? "withdrawn" : "logged" }], rates: {}, queue: [] } }));
   await page.route(`**/api/northside/extras/${extra.extraId}/withdraw`, route => {
     const body = route.request().postDataJSON();
-    expect(Object.keys(body).sort()).toEqual(["commandId", "jobId", "reasonCode", "version"]);
+    expect(Object.keys(body).sort()).toEqual(["commandId", "jobId", "reasonCode", "requestId", "version"]);
+    expect(body.requestId).toBeNull(); // a logged extra names no request (0791)
     expect(body.reasonCode).toBe("raised_in_error");
     if (refuse) return route.fulfill({ status: 403, json: { code: "PERMISSION_DENIED" } });
     withdrawn = true; return route.fulfill({ json: { result: { state: "withdrawn" } } });

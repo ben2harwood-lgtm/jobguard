@@ -5,12 +5,11 @@
       "branches": [
         "claude/ep-canon-s2upkz"
       ],
-      "note": "CC-X1 LATER (#1223): move the claim export digest form (claimExportCanonicalJson) from @jobguard/db into @jobguard/core, so a reader outside the service can recompute the digest with the contract's own helper. Same function, same output; unit tests move to core.",
+      "note": "#1227 Neon LATER: claimExportCanonicalJson refuses values JSON cannot hold exactly (undefined in arrays or at top level, non-finite numbers, bigint, functions, symbols, Dates and other non-plain objects) with a TypeError instead of digesting a stand-in.",
       "allow": [
         "packages/core/src/extra-commercial-reads.ts",
         "packages/core/src/extra-commercial-reads.test.ts",
-        "packages/db/src/extra-commercial-reads-repository.ts",
-        "packages/db/test/extra-commercial-reads.integration.test.ts"
+        "docs/contracts/extra-claim-export-v1.md"
       ]
     }
   }

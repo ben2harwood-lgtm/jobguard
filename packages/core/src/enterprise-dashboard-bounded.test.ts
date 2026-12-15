@@ -25,7 +25,7 @@ it("refuses a short page that is not the last page, and drill-down replies that 
   expect(() => assembleEnterpriseDashboardReport(aggregate(5, 4), query)).toThrow("DASHBOARD_INVALID");
   expect(() => assembleEnterpriseDashboardReport(aggregate(5, 5, 4), query)).toThrow("DASHBOARD_INVALID");
   expect(() => assembleEnterpriseDashboardReport(aggregate(3, 3), { ...query, drilldown: { stage: "captured", offset: 0, limit: 10 } })).toThrow("DASHBOARD_INVALID");
-  const drilled = assembleEnterpriseDashboardReport({ ...aggregate(3, 3), drilldown: { total: 3, contributions: [row(11)] } },
+  const drilled = assembleEnterpriseDashboardReport({ ...aggregate(3, 3), drilldown: { total: 3, digest: "e".repeat(64), contributions: [row(11)] } },
     { ...query, drilldown: { stage: "captured", group: null, offset: 1, limit: 1 } });
   expect(drilled.drilldown).toMatchObject({ stage: "captured", group: null, offset: 1, limit: 1, total: 3, complete: false });
 });

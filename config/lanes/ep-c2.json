@@ -1,0 +1,27 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c2": {
+      "branches": [
+        "claude/ep-c2-v2-41auxy"
+      ],
+      "note": "EP-C2: access removal with sessions and queued work open (plan #1224 rev 4). Migration 0805 replaces app.claim_worker_action so queued work that can never run is cancelled at the next claim; contract doc; access-removal tests; three tests that pinned the old pending behaviour change on purpose.",
+      "allow": [
+        "packages/db/migrations/0805_access_removal_claim.sql",
+        "packages/db/MIGRATIONS.md",
+        "packages/db/test/migration-proofs/0805_access_removal_claim.proof.json",
+        "packages/db/test/enterprise-identity.integration.test.ts",
+        "packages/db/test/lp7-member-administration.integration.test.ts",
+        "packages/db/test/serious-b10-outbox-revocation.integration.test.ts",
+        "packages/db/test/real-journey-practice-send.integration.test.ts",
+        "packages/db/test/access-removal.integration.test.ts",
+        "packages/db/test/lp-10-worker-login.integration.test.ts",
+        "packages/db/test/scim-deactivation-access.integration.test.ts",
+        "packages/db/test/extra-approval-chain.integration.test.ts",
+        "packages/db/test/migfix-7-upgrade.integration.test.ts",
+        "docs/contracts/access-removal-v1.md",
+        "docs/contracts/scim-deactivation-v1.md"
+      ]
+    }
+  }
+}

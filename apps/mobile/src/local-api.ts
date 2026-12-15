@@ -2,6 +2,7 @@ import { z } from "zod";
 import { logSiteExtraV1, offlineUploadResultV1, offlineUploadV1, siteExtraLoggedV1 } from "@jobguard/core";
 import type { SyncTransport } from "./sync";
 import type { NativeQueueTransport } from "./durable-queue";
+import type { NativeCaptureTransport, SiteExtraLookup } from "./capture-upload";
 export type LocalRequest = (url: string, init?: RequestInit) => Promise<Pick<Response, "ok" | "status" | "json">>;
 const noteUpload = z.object({ version: z.literal("offline-upload.v1"), commandId: z.guid(), jobId: z.guid(),
  payloadHash: z.string().regex(/^[a-f0-9]{64}$/u), expectedRevision: z.null(), body: logSiteExtraV1 }).strict();
@@ -63,5 +64,53 @@ export function localSmallBuilderQueue(base: string, request: LocalRequest): Nat
   const parsed = offlineUploadResultV1.safeParse(reply);
   const expectedState = ({ 200: "acknowledged", 409: "conflict", 503: "retryable" } as Record<number, string>)[response.status];
   return parsed.success && parsed.data.state === expectedState ? parsed.data : null;
+ } };
+}
+
+const canonicalBase64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u;
+const base64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/** Canonical base64 of a chunk, as POST /native/captures expects in `bytesBase64` (EP-E1-E3 plan G1). */
+export function encodeChunkBase64(bytes: Uint8Array) {
+ let out = "";
+ for (let i = 0; i < bytes.length; i += 3) {
+  const a = bytes[i]!, b = bytes[i + 1], c = bytes[i + 2];
+  out += base64Alphabet[a >> 2]! + base64Alphabet[((a & 3) << 4) | ((b ?? 0) >> 4)]!
+   + (b === undefined ? "=" : base64Alphabet[((b & 15) << 2) | ((c ?? 0) >> 6)]!)
+   + (c === undefined ? "=" : base64Alphabet[c & 63]!);
+ }
+ if (!canonicalBase64.test(out)) throw new Error("CHUNK_ENCODING_INVALID");
+ return out;
+}
+
+/**
+ * EP-E-a: the native evidence transport (POST /native/captures). Only a 200 answer is returned to the upload
+ * driver; any other status throws, which the driver treats as an unknown outcome and keeps the same intent.
+ * A refused or revoked session therefore leaves the capture queued and unsent, never rejected.
+ */
+export function localNativeCaptures(base: string, request: LocalRequest): NativeCaptureTransport {
+ const url = localOrigin(base);
+ return { transfer: async raw => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("CAPTURE_REQUEST_INVALID");
+  const { bytes, ...rest } = raw as { bytes?: unknown };
+  if (bytes !== undefined && !(bytes instanceof Uint8Array)) throw new Error("CAPTURE_REQUEST_INVALID");
+  const body = bytes === undefined ? rest : { ...rest, bytesBase64: encodeChunkBase64(bytes) };
+  const response = await request(new URL("native/captures", url).href, {
+   method: "POST", redirect: "error", cache: "no-store",
+   headers: { "Content-Type": "application/json", Origin: "http://localhost:3000" }, body: JSON.stringify(body),
+  });
+  if (response.status !== 200) throw new Error("CAPTURE_STEP_UNANSWERED");
+  return response.json();
+ } };
+}
+
+/** EP-E-a: GET the extra a logged site note created. Anything but 200 throws, so the capture stays unbound. */
+export function localSiteExtraLookup(base: string, request: LocalRequest): SiteExtraLookup {
+ const url = localOrigin(base);
+ return { resolve: async (rawJobId, rawCommandId) => {
+  const jobId = z.guid().parse(rawJobId), commandId = z.guid().parse(rawCommandId);
+  const response = await request(new URL(`contractor/jobs/${jobId}/site-extras/by-command/${commandId}`, url).href,
+   { cache: "no-store", redirect: "error" });
+  if (response.status !== 200) throw new Error("AUTHORIZED_READ_REFUSED");
+  return response.json();
  } };
 }

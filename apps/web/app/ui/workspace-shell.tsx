@@ -114,7 +114,7 @@ export function WorkspaceShell({jobId,initialPricing=false}:{jobId:string;initia
    <section id="scope" tabIndex={-1}><div id="quote" tabIndex={-1}><ReviewProposal key={jobId} result={capture} initialPricing={pricing} sectionNavigationKey={fragment} sectionView={fragment==="#scope"?"scope":pricing?"pricing":undefined} proofStage={hasStartedWork(capture.status)?undefined:null} beforeProof={<><JobWorkState jobId={jobId}/><JobDiary key={`diary:${jobId}`} jobId={jobId} extrasHref="#variations-title"/><CustomerMessages key={`messages:${jobId}`} jobId={jobId}/></>} beforeInvoices={<FinalCheckReveal jobId={jobId}/>} practiceTools={null} onSnapshot={acceptSnapshot} onScope={snapshot=>{if(snapshot.jobId!==currentJobId.current)return;acceptSnapshot(snapshot);setFragment("#scope");history.replaceState(null,"",`${location.pathname}${location.search}#scope`);}} back={()=>location.assign("/classic")}/></div></section>
    <hr/>
    <h2 id="practice-tools">Practice tools — demo only, not part of your job</h2>
-   <p>These tools use fictional examples to explore JobGuard; they are separate from your job’s next steps.</p>
+   <p>These tools use fictional examples to explore Complete Works; they are separate from your job’s next steps.</p>
    <Materials jobId={jobId} scopeItemId={capture.proposal.lines[0]?.scopeItemId??""}/>
    <WatchdogPanel><PurchaseOrder jobId={jobId}/></WatchdogPanel>
    <WatchdogPanel><SupplierDocuments jobId={jobId}/></WatchdogPanel>

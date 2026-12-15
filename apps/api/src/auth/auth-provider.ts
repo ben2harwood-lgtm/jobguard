@@ -32,7 +32,8 @@ export interface ActiveMembership {
   readonly identityUserId: string;
   readonly tenantId: string;
   readonly role: Role;
-  readonly email: string;
+  /** Null only for a C4 code-only operative; never an authority input. */
+  readonly email: string | null;
   readonly revokedAt?: number;
 }
 

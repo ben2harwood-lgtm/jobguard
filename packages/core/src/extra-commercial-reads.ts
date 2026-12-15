@@ -64,12 +64,17 @@ export const extraWorkActionsV1 = ["add_evidence", "price", "decide_entitlement"
   "correct_price"] as const;
 export type ExtraWorkAction = typeof extraWorkActionsV1[number];
 
+// Freezes the owner table, each entry and each role list, so no caller can widen an action's roles at run time.
+function freezeWriters<T extends Record<string, { roles: readonly string[] }>>(table: T): Readonly<T> {
+  for (const entry of Object.values(table)) { Object.freeze(entry.roles); Object.freeze(entry); }
+  return Object.freeze(table);
+}
 /** F4 owner table (ENTERPRISE-R1-F section 4.4): for each work-list action, the database writer that performs it and the check that writer
  * makes. `xa_covers` = app.xa_covers(actor, roles, job, permission) with these literal roles; `step_roles` = xa_covers with the approval
  * step's own roles (xa_reject_v2 calls xa_approve); `role_grant` = the writer reads the role and its grant directly (finance through
  * app.cb_authority, the client approver in app.xa_client_decide, which xa_client_decide_v2 calls); `application` = checked in the repository, not one SQL call.
  * The core F4 test proves each action's owner roles hold `permission`; the db catalogue test proves the live writers make these checks. */
-export const extraWorkActionWritersV1: Readonly<Record<ExtraWorkAction, Readonly<{ writer: string; check: "xa_covers" | "step_roles" | "role_grant" | "application"; roles: readonly ContractorRole[]; permission: ContractorPermission }>>> = Object.freeze({
+export const extraWorkActionWritersV1: Readonly<Record<ExtraWorkAction, Readonly<{ writer: string; check: "xa_covers" | "step_roles" | "role_grant" | "application"; roles: readonly ContractorRole[]; permission: ContractorPermission }>>> = freezeWriters({
   // The database feed sends no evidence rules (evidence is null), so add_evidence is offered only by the pure rules: the extra's loggers.
   add_evidence: { writer: "ExtraRepository.raiseExtra", check: "application", roles: ["operative", "supervisor"], permission: "extra.log" },
   price: { writer: "app.xa_price_v2", check: "xa_covers", roles: ["surveyor"], permission: "extra.price" },
@@ -95,9 +100,20 @@ export const entitlementOutcomesV1 = ["additional", "included_in_order", "includ
 export const entitlementReasonsV1 = ["not_on_order", "quantity_exceeds_order", "different_location", "separate_visit", "ancillary_to_ordered_item", "same_as_ordered_item", "needs_client_instruction"] as const;
 /** EP-CC-S2b: the seven rejection reasons of reject-extra.v2, decide-client-approval.v2 and the customer session (docs/contracts/extra-entitlement-v1.md). */
 export const rejectionReasonsV1 = ["not_agreed", "price_too_high", "quantity_disputed", "included_in_rate", "already_on_order", "insufficient_evidence", "not_authorised_work"] as const;
-/** The same rule as app.xa_rejection_note_valid (0788): 1..500 characters, not only whitespace, no control characters other than tab and line breaks, no bidi marks. */
-export const rejectionNoteV1 = z.string().min(1).max(500)
-  .refine(s => !/^[ \t\n\r\f\v]*$/u.test(s) && !/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u200E\u200F\u202A-\u202E\u2066-\u2069]/u.test(s));
+/** The rule app.xa_rejection_note_valid enforces since 0804: 1..500 characters counted in code points (as PostgreSQL char_length counts them), not only
+ * whitespace, no control characters other than tab and line breaks, no bidi marks. Stricter than the first SQL check of 0788 (#1161 LATER 7): a note made only of
+ * whitespace and zero-width characters (U+200B-U+200D, U+2060, U+FEFF) is refused, since it reads blank, and U+061C (Arabic letter mark,
+ * a bidi mark) is refused too. Every writer parses notes with this schema; the SQL check (0804, same rule) stays the floor. */
+export const rejectionNoteV1 = z.string().refine(validRejectionNote);
+/** One check, cheapest first: a note over 1,000 UTF-16 units cannot be 500 code points, so it is refused before any per-character work
+ * (the customer route parses the body before its session check). Blank means only Unicode whitespace (\s: also NBSP, U+2000-U+200A,
+ * U+202F, U+3000, U+FEFF) and zero-width characters. A lone surrogate is refused: PostgreSQL cannot store it. */
+function validRejectionNote(s: string) {
+  if (s.length < 1 || s.length > 1000) return false;
+  let points = 0;
+  for (const _ of s) if (++points > 500) return false;
+  return !/^[\s\u200B-\u200D\u2060]*$/u.test(s) && !/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\p{Cs}]/u.test(s);
+}
 const lifecycle = z.enum(["logged", "awaiting_approval", "approved", "rejected", "withdrawn", "duplicate", "exported"]);
 const role = z.string().regex(/^[a-z][a-z_]{0,39}$/u);
 
@@ -247,6 +263,37 @@ export const extraWorkListV1 = z.object({ version: z.literal("extra-work-list.v1
   items: z.array(extraWorkListItemV1) }).strict();
 
 // ---------------------------------------------------------------------------------------------------------------
+// Claim search (F5 "searchable"): every extra on the caller's covered jobs, open or closed, so a disputed or paid extra can be
+// found and its claim record opened. Same callers and scope as the claim record; the same filters as the work list, plus status.
+
+export const extraClaimSearchStatusesV1 = ["open", "closed", "all"] as const;
+export const extraClaimSearchQueryV1 = z.object({
+  version: z.literal("extra-claim-search-query.v1"),
+  /** Default "all". */
+  status: z.enum(extraClaimSearchStatusesV1).optional(),
+  orderReference: z.string().trim().min(1).max(100).optional(),
+  rateCode: z.string().trim().min(1).max(80).optional(),
+  clientContractId: uuid.optional(),
+  teamId: uuid.optional(),
+  /** Inclusive bounds on when the extra was raised (server time). */
+  raisedFrom: instant.optional(),
+  raisedTo: instant.optional(),
+  /** Newest first; at most this many items (default 50). `truncated` says when more matched. */
+  limit: z.number().int().min(1).max(200).optional(),
+}).strict().refine(q => !q.raisedFrom || !q.raisedTo || Date.parse(q.raisedFrom) <= Date.parse(q.raisedTo), "raisedFrom after raisedTo");
+export type ExtraClaimSearchQuery = z.infer<typeof extraClaimSearchQueryV1>;
+const claimSearchBase = {
+  jobId: uuid, extraId: uuid, description: z.string().max(500), orderReference: z.string(), rateCode: z.string().nullable(),
+  clientContractId: uuid, teamId: uuid.nullable(), raisedAt: instant,
+};
+export const extraClaimSearchItemV1 = z.discriminatedUnion("open", [
+  z.object({ ...claimSearchBase, open: z.literal(true), state: z.enum(extraWorkStatesV1), nextAction: z.enum(extraWorkActionsV1) }).strict(),
+  z.object({ ...claimSearchBase, open: z.literal(false), closedReason: z.enum(extraClosedReasonsV1) }).strict(),
+]);
+export const extraClaimSearchV1 = z.object({ version: z.literal("extra-claim-search.v1"), environment: z.literal("synthetic_demo"), generatedAt: instant,
+  truncated: z.boolean(), items: z.array(extraClaimSearchItemV1) }).strict();
+
+// ---------------------------------------------------------------------------------------------------------------
 // Asked against approved (F2).
 
 export const askedRequestInputV1 = z.object({
@@ -327,7 +374,9 @@ const entitlementStateV1 = z.object({
 export const requestEvidenceListV1 = z.discriminatedUnion("status", [
   z.object({ status: z.literal("recorded"), requestId: uuid, requestRevision: z.number().int().positive(),
     items: z.array(z.object({ ordinal: z.number().int().min(1).max(3), role: z.enum(["origin_photo", "resident_confirmation", "basis_evidence"]), evidenceId: uuid,
-      sha256: z.string().regex(/^[0-9a-f]{64}$/u) }).strict()).max(3) }).strict(),
+      sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+      /** Set when the evidence object was invalidated after the request recorded it (an invalidated object is never recorded). */
+      invalidated: z.object({ reasonCode: z.enum(["object_revoked", "verification_invalid", "wrong_subject"]), invalidatedAt: z.iso.datetime() }).strict().nullable() }).strict()).max(3) }).strict(),
   z.object({ status: z.literal("not_recorded"), requestId: uuid, requestRevision: z.number().int().positive() }).strict(),
 ]);
 
@@ -385,11 +434,33 @@ export const extraClaimExportV1 = z.object({
 export type ExtraClaimExportV1 = z.infer<typeof extraClaimExportV1>;
 
 /** CC-X1 digest form (docs/contracts/extra-claim-export-v1.md section 2.1): JSON with no whitespace, object keys sorted by UTF-16 code unit
- * (plain `<`, never locale order), undefined members dropped, arrays in order. Anyone can recompute it from the exported `record`. */
-export const claimExportCanonicalJson = (value: unknown): string => value === null || typeof value !== "object" ? JSON.stringify(value)
-  : Array.isArray(value) ? `[${value.map(claimExportCanonicalJson).join(",")}]`
-  : `{${Object.entries(value as Record<string, unknown>).filter(([, child]) => child !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([key, child]) => `${JSON.stringify(key)}:${claimExportCanonicalJson(child)}`).join(",")}}`;
+ * (plain `<`, never locale order), undefined members dropped, arrays in order. Anyone can recompute it from the exported `record`.
+ * Only JSON values are accepted: a value JSON cannot hold exactly (undefined outside an object member, a non-finite number, a bigint,
+ * a function or symbol, an empty array slot, a cycle, or an object that is not a plain object or plain array, such as a Date, Map or
+ * array subclass) throws a TypeError instead of producing a digest of something else. */
+export const claimExportCanonicalJson = (value: unknown): string => canonical(value, new Set());
+function canonical(value: unknown, open: Set<object>): string {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new TypeError("claimExportCanonicalJson: non-finite number");
+    return JSON.stringify(value);
+  }
+  if (typeof value === "object" && value !== null) {
+    const prototype = Object.getPrototypeOf(value);
+    const array = prototype === Array.prototype && Array.isArray(value);
+    if (array || prototype === Object.prototype || prototype === null) {
+      if (open.has(value)) throw new TypeError("claimExportCanonicalJson: cyclic value");
+      open.add(value);
+      try {
+        // Every index is visited, so an empty slot reaches the undefined refusal instead of being skipped by map.
+        return array ? `[${Array.from(value as unknown[], item => canonical(item, open)).join(",")}]`
+          : `{${Object.entries(value as Record<string, unknown>).filter(([, child]) => child !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+            .map(([key, child]) => `${JSON.stringify(key)}:${canonical(child, open)}`).join(",")}}`;
+      } finally { open.delete(value); }
+    }
+  }
+  throw new TypeError(`claimExportCanonicalJson: not a JSON value (${value === undefined ? "undefined" : typeof value === "object" ? "non-plain object" : typeof value})`);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // The client's narrow projection (through the existing customer-portal extra route only).

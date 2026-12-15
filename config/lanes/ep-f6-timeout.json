@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-f6-timeout": {
+      "branches": [
+        "claude/ep-f6-timeout-41auxy"
+      ],
+      "note": "EP-F6 CI timing: the 160-invoice bounded billing test hit the dashboard authority fixture's 15 s pool statement_timeout on a slow GitHub runner (about 0.5 s locally). Its bounded reads now use a 120 s pool, as its reference statement already does. Test only.",
+      "allow": [
+        "packages/db/test/enterprise-dashboard-bounded-billing.integration.test.ts",
+        "packages/db/test/enterprise-dashboard.authority-fixtures.ts"
+      ]
+    }
+  }
+}

@@ -14,7 +14,7 @@ type Query = z.infer<typeof dashboardQueryV1>;
 const pounds = (pence: number) => exactPounds({ numerator: String(pence), denominator: "1" });
 const fraction = (v: { numerator: string; denominator: string } | null) => v ? `${v.numerator}/${v.denominator}` : "Not computable";
 const stageLabels: Record<string, string> = { captured: "Captured", approved: "Approved", backlog: "Pending approval steps", overdue: "Overdue steps", onTime: "Approvals on time", late: "Late approvals", closeoutYes: "Yes close-outs", closeoutNo: "No close-outs", closeoutMissing: "Missing close-out answers" };
-const signalLabels = { billed_variation_without_extra: "Possible billed variation without a JobGuard extra", order_matches_unlinked_extra: "Order line matches an unlinked extra",
+const signalLabels = { billed_variation_without_extra: "Possible billed variation without a Complete Works extra", order_matches_unlinked_extra: "Order line matches an unlinked extra",
   withdrawn_then_quantity_increased: "Already-on-order withdrawal followed by a quantity increase", no_closeout_observation: '“No” close-out outlier' };
 function download(content: string, filename: string) {
   const url = URL.createObjectURL(new Blob([content], { type: filename.endsWith("csv") ? "text/csv" : "application/json" }));
@@ -28,11 +28,12 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 }
 /** One figure's drill-down: a total (no group) or one group's figure. */
 type Figure = { resource: "activity" | "billing"; stage: string; group?: string | null };
-type Drill = { key: string; offset: number; total: number; rows: unknown[] };
+type Drill = { key: string; offset: number; total: number; digest: string; rows: unknown[] };
 const drillPage = 200;
 /** The two requests one page click sends: both resources are read again, and only the paged one carries the drill-down. */
 export function figurePageRequests(lastQuery: Query, figure: Figure, offset: number) {
-  const drilled = { ...lastQuery, drilldown: { stage: figure.stage, ...(figure.group === undefined ? {} : { group: figure.group }), offset, limit: drillPage } } as Query;
+  // Offset 0 is the figure's first page as the report shows it (20 rows for a group), so Next, Previous, Next retraces the same pages.
+  const drilled = offset === 0 ? lastQuery : { ...lastQuery, drilldown: { stage: figure.stage, ...(figure.group === undefined ? {} : { group: figure.group }), offset, limit: drillPage } } as Query;
   return (["activity", "billing"] as const).map(resource => ({ version: "enterprise-dashboard-request.v1", resource, query: resource === figure.resource ? drilled : lastQuery }));
 }
 /** What the reviewer sees of one figure: its total and its first page of sources. */
@@ -47,12 +48,15 @@ export function figureDigest(activity: Activity, billing: Billing, figure: Figur
 /**
  * A page replaces BOTH displayed reports with the fresh, re-authorised reads, so revoked or changed figures never stay on screen or in the export.
  * If the figure changed since the page on screen (for example a payment was reversed), a later offset could skip a source, so the list restarts
- * at the first source and says so.
+ * at the first source and says so. Two checks: the figure's total and first page (`shown`), and, between two drill pages, the server digest of
+ * the figure's whole ordered source list (`shownDigest`), which also catches a change that keeps the total and the first page the same.
  */
-export function figurePageState(activity: Activity, billing: Billing, figure: Figure, offset: number, shown?: string) {
-  const changed = offset > 0 && shown !== undefined && figureDigest(activity, billing, figure) !== shown;
+export function figurePageState(activity: Activity, billing: Billing, figure: Figure, offset: number, shown?: string, shownDigest?: string) {
   const page = figure.resource === "activity" ? activity.report.drilldown : billing.drilldown;
-  return { activity, billing, changed, drill: page && !changed ? { key: figureKey(figure), offset, total: page.total, rows: page.contributions } as Drill : null };
+  const changed = offset > 0 && ((shown !== undefined && figureDigest(activity, billing, figure) !== shown)
+    || (shownDigest !== undefined && page?.digest !== shownDigest));
+  return { activity, billing, changed,
+    drill: page && !changed && offset > 0 ? { key: figureKey(figure), offset, total: page.total, digest: page.digest, rows: page.contributions } as Drill : null };
 }
 const figureKey = (f: Figure) => `${f.resource}|${f.stage}|${f.group === undefined ? "*" : f.group ?? "~"}`;
 /** A figure's sources: its first page from the report, or the page last requested for it, with its own page controls. */
@@ -159,9 +163,10 @@ export function EnterpriseDashboard() {
     const mine = ++requestSeq.current;
     setBusy(true); setMessage("");
     const [a, b] = figurePageRequests(lastQuery, figure, offset), shown = activity && billing ? figureDigest(activity, billing, figure) : undefined;
+    const shownDigest = drill?.key === figureKey(figure) ? drill.digest : undefined;
     void Promise.all([post<Activity>("dashboard", a), post<Billing>("dashboard", b)]).then(([activityResult, billingResult]) => {
       if (mine !== requestSeq.current) return; // a newer load or page owns the screen
-      const next = figurePageState(activityResult, billingResult, figure, offset, shown);
+      const next = figurePageState(activityResult, billingResult, figure, offset, shown, shownDigest);
       setActivity(next.activity); setBilling(next.billing); setDrill(next.drill);
       if (next.changed) setMessage("These sources changed since the page you were reading, so the list restarted at the first source. Page through again.");
     }).catch((e: unknown) => {

@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { z } from "zod";
 import { sha256, type PrivateVersionedStorage } from "@jobguard/storage";
-import { EvidenceError, EvidenceService, syntheticMediaUploadSchema } from "./evidence.js";
+import { EvidenceError, EvidenceService, StorageAccessRefusedError, syntheticMediaUploadSchema } from "./evidence.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { mapRequestBindingRefusal } from "./request-binding-error.js";
 import { requireLiveJob } from "./watchdog.js";
@@ -43,13 +43,16 @@ export class ResumableEvidenceService {
     return parsed.data;
   }
 
+  /** Every action (begin, status, append, finalize) re-checks, in its own transaction: the membership, and for a contractor job the
+   * caller's current cover to log extras on it (E-b, plan #1271 G3), so a grant revoked mid-upload stops the next step. */
   private async authorize(db: TenantTransaction, context: VerifiedTenantContext, actor: Actor, input: Access) {
     if (actor.membershipId !== input.actorMembershipId)
       throw new ResumableEvidenceError("NOT_FOUND");
     const allowed = await db.$client.query(`SELECT 1 FROM app.job_commercial_track t
       JOIN app.membership m ON m.tenant_id=t.tenant_id
       WHERE t.tenant_id=$1 AND t.job_id=$2 AND t.environment='synthetic_demo'
-      AND m.id=$3 AND m.identity_user_id=$4 AND m.revoked_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp())`,
+      AND m.id=$3 AND m.identity_user_id=$4 AND m.revoked_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp())
+      AND (t.job_track='small_builder' OR app.contractor_job_allowed(m.id,'extra.log',t.job_id))`,
     [context.tenantId, input.jobId, actor.membershipId, actor.identityUserId]);
     if (!allowed.rows[0]) throw new ResumableEvidenceError("NOT_FOUND");
     await requireLiveJob(db, input.jobId);
@@ -139,9 +142,11 @@ export class ResumableEvidenceService {
     }), bindingNotFound);
     // No client-supplied object version or digest becomes authoritative. The finaliser
     // verifies the server-read bytes against the labelled client expectation as usual.
-    return mapRequestBindingRefusal(new EvidenceService(this.pool, this.storage(context, actor, input), true).finalize(context, {
+    return mapRequestBindingRefusal(new EvidenceService(this.pool, this.storage(context, actor, input, true), true).finalize(context, {
       commandId: input.commandId, uploadId: input.uploadId, objectVersionId: object.versionId, evidenceType: input.evidenceType,
-    }, db => this.authorize(db, context, actor, input)), bindingNotFound);
+    }, db => this.authorize(db, context, actor, input)).catch(error => {
+      throw error instanceof StorageAccessRefusedError ? new ResumableEvidenceError("NOT_FOUND") : error;
+    }), bindingNotFound);
   }
 
   /** Use with the existing ProofCommandService so stage completion re-reads these exact bytes. */
@@ -150,13 +155,16 @@ export class ResumableEvidenceService {
     return this.storage(context, this.actor(rawActor), access.parse(raw));
   }
 
-  private storage(context: VerifiedTenantContext, actor: Actor, input: Access): PrivateVersionedStorage {
+  private storage(context: VerifiedTenantContext, actor: Actor, input: Access, finalizing = false): PrivateVersionedStorage {
     return {
       createUploadUrl: async () => "synthetic-resumable.invalid",
       createDownloadUrl: async () => { throw new ResumableEvidenceError("DISABLED"); },
       deleteExactVersion: async () => { throw new ResumableEvidenceError("DISABLED"); },
       readExactVersion: async (key, versionId) => mapRequestBindingRefusal(withTenant(this.pool, context, async db => {
-        const upload = await this.readUpload(db, context, actor, input);
+        // Lost authority is not a missing object: never let the finaliser reject the upload for it.
+        const upload = await this.readUpload(db, context, actor, input).catch(error => {
+          throw finalizing && error instanceof ResumableEvidenceError && error.code === "NOT_FOUND" ? new StorageAccessRefusedError() : error;
+        });
         const parts = await this.parts(db, context, input.uploadId);
         const bytes = Buffer.concat(parts.map(part => part.bytes));
         if (key !== upload.object_key || versionId !== `synthetic-${sha256(bytes)}`) throw new EvidenceError("OBJECT_INVALID");

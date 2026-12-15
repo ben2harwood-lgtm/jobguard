@@ -1,6 +1,7 @@
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExtraApprovals } from "./extra-approvals";
+import { RequestEvidence } from "./request-evidence";
 
 // Persistent hook slots exercise the rendered controls and handlers, as in customer/extra-approvals.
 const hooks = vi.hoisted(() => ({
@@ -22,6 +23,7 @@ vi.mock("react", async original => ({ ...await original<typeof React>(), ...hook
 // These panels own separate fetching and do not participate in pricing.
 vi.mock("./must-decide", () => ({ MustDecide: () => null }));
 vi.mock("./duplicate-candidates", () => ({ DuplicateCandidates: () => null }));
+vi.mock("./request-evidence", () => ({ RequestEvidence: () => null }));
 vi.mock("../../northside/northside-practice", () => ({ NorthsidePractice: () => null }));
 beforeEach(() => {
   hooks.cursor = 0; hooks.cells = []; hooks.effects = [];
@@ -107,6 +109,12 @@ it.each([["logged", "1"], ["logged", "1000"], ["approved", "1"], ["rejected", "1
   form.button().props.onClick!(); await settle();
   expect(form.posts[0]).toMatchObject({ url: `/api/northside/extras/fictional-extra/${state === "logged" ? "price" : "revise"}`, body: { sorCode: "FICTIONAL-B", quantity: Number(quantity) } });
 });
+// #1289 LATER: the evidence read needs job cover (xa_covers surveyor/supervisor/commercial_manager); every other role is refused, so it gets no evidence button.
+it.each([["surveyor", true], ["supervisor", true], ["commercial_manager", true], ["finance", false], ["owner", false], ["admin", false], ["operative", false], ["client_approver", false], ["read_only", false]])("offers the request evidence panel to %s: %s", async (role, shown) => {
+  await mount("approved", role as string);
+  expect(nodes(render()).some(n => n.type === RequestEvidence)).toBe(shown);
+});
+
 it("keeps a revision refusal visible without reporting success", async () => {
   const form = await mount("approved", "surveyor", rates, "INVALID_TRANSITION");
   form.change("qty", "2"); form.button().props.onClick!(); await settle();
@@ -442,6 +450,55 @@ describe("correcting a held price", () => {
     // Round 5 P2: the advice still points to correction, with a refresh, never to withdrawal.
     expect(text(nodes(render()).find(n => n.props["data-testid"] === "correct-rates-missing"))).toContain("has not loaded yet");
     expect(text(nodes(render()).find(n => n.props["data-testid"] === "entitlement-order-revised") ?? { props: {} } as never)).not.toContain("withdraw it");
+  });
+  it("withdraw names the request on screen; a newer one since (STALE_REVISION) withdraws nothing and reloads to show it (#1186 round 6 P1, 0791)", async () => {
+    let replaced = false;
+    const f = await open(() => replaced ? held(null, { requestId: "extra-a-request-2", needsReprice: false }) : held(null), "surveyor", [{ ok: false, status: 409, code: "STALE_REVISION" }]);
+    nodes(render()).find(n => n.props.id === "withdraw-extra-a")!.props.onChange!({ target: { value: "not_done" } });
+    replaced = true;
+    nodes(render()).find(n => n.type === "button" && text(n) === "Withdraw this extra")!.props.onClick!(); await settle();
+    expect(f.posts).toEqual([{ url: "/api/northside/extras/extra-a/withdraw", body: expect.objectContaining({ reasonCode: "not_done", requestId: "extra-a-request" }) }]);
+    expect(text(render())).toContain("Nothing was withdrawn: this extra has a newer approval request");
+    expect(f.button()).toBeUndefined();
+  });
+  it("a withdrawal reason chosen for one request is not sent for its replacement after a refresh (#1190 desktop round 2 P1)", async () => {
+    let replaced = false;
+    const f = await open(() => replaced ? held(null, { requestId: "extra-a-request-2", needsReprice: false }) : held(null));
+    const withdrawButton = () => nodes(render()).find(n => n.type === "button" && text(n) === "Withdraw this extra")!;
+    nodes(render()).find(n => n.props.id === "withdraw-extra-a")!.props.onChange!({ target: { value: "not_done" } });
+    expect(withdrawButton().props.disabled).toBe(false);
+    // Another action refreshes the list, which now shows the replacement request (same amount, same steps).
+    f.change("correct-qty", "2"); f.change("correct-reason", "quantity_corrected");
+    replaced = true;
+    f.button()!.props.onClick!(); await settle();
+    expect(withdrawButton().props.disabled).toBe(true);
+    expect(nodes(render()).find(n => n.props.id === "withdraw-extra-a")!.props).toMatchObject({ value: "" });
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "withdraw-request-changed"))).toContain("choose the reason again");
+    nodes(render()).find(n => n.props.id === "withdraw-extra-a")!.props.onChange!({ target: { value: "raised_in_error" } });
+    withdrawButton().props.onClick!(); await settle();
+    expect(f.posts.at(-1)).toEqual({ url: "/api/northside/extras/extra-a/withdraw", body: expect.objectContaining({ reasonCode: "raised_in_error", requestId: "extra-a-request-2" }) });
+  });
+  it("a reason chosen for a logged extra (no request yet) is not sent once a refresh shows its first request (#1264 Neon LATER)", async () => {
+    let priced = false;
+    const quiet = { needsReprice: false, orderChangedSincePrice: false };
+    const logged = held(null, { ...quiet, state: "logged", requestId: null, nextStepIndex: null, nextStepRole: null });
+    const f = await open(() => priced ? held(null, quiet) : logged, "surveyor", [{ ok: false, status: 409, code: "STALE_REVISION" }]);
+    const withdrawButton = () => nodes(render()).find(n => n.type === "button" && text(n) === "Withdraw this extra")!;
+    nodes(render()).find(n => n.props.id === "withdraw-extra-a")!.props.onChange!({ target: { value: "not_done" } });
+    expect(withdrawButton().props.disabled).toBe(false);
+    // The extra was priced meanwhile: the withdraw names no request, is refused as stale, and the reload shows the first request.
+    priced = true;
+    withdrawButton().props.onClick!(); await settle();
+    expect(f.posts).toEqual([{ url: "/api/northside/extras/extra-a/withdraw", body: expect.objectContaining({ reasonCode: "not_done", requestId: null }) }]);
+    expect(withdrawButton().props.disabled).toBe(true);
+    expect(nodes(render()).find(n => n.props.id === "withdraw-extra-a")!.props).toMatchObject({ value: "" });
+    expect(text(nodes(render()).find(n => n.props["data-testid"] === "withdraw-request-changed"))).toContain("choose the reason again");
+    // A direct press on the unbound button sends nothing.
+    withdrawButton().props.onClick!(); await settle();
+    expect(f.posts).toHaveLength(1);
+    nodes(render()).find(n => n.props.id === "withdraw-extra-a")!.props.onChange!({ target: { value: "raised_in_error" } });
+    withdrawButton().props.onClick!(); await settle();
+    expect(f.posts.at(-1)).toEqual({ url: "/api/northside/extras/extra-a/withdraw", body: expect.objectContaining({ reasonCode: "raised_in_error", requestId: "extra-a-request" }) });
   });
   it("a cleared hold (INVALID_TRANSITION) reloads, and the obsolete control goes away (desktop review P2-4)", async () => {
     let needs = true;

@@ -5,8 +5,9 @@ import { fileURLToPath } from "node:url";
 
 export const AUDIT_ARGS = Object.freeze(["audit", "--json", "--audit-level=low", "--ignore-registry-errors=false", "--ignore-unfixable=false"]);
 const severities = ["info", "low", "moderate", "high", "critical"];
-// Every tar advisory below is fixed only by tar 8 (or 7.5.24 / 8.0.2), all published 26-30 Nov 2026 and so still inside the
-// 14-day minimumReleaseAge. They all come from the one tar copy under Expo's @expo/cli (mobile dev tooling).
+// Every tar advisory below is fixed only by tar 8 (or 7.5.24 / 8.0.2). tar 8 is now past the 14-day minimumReleaseAge, but it
+// breaks Expo CLI 54's prebuild (its extract needs input or file), so the one tar copy under Expo's @expo/cli (mobile dev
+// tooling) stays on 7.5.22 under a renewed, time-boxed exception.
 const TAR_ADVISORIES = [
   ["GHSA-25mm-r35j-6hgm", "high", ">=8.0.0"],
   ["GHSA-mhqm-9wj8-w7r4", "high", ">=8.0.0"],
@@ -28,7 +29,9 @@ const TAR_ADVISORIES = [
   ["GHSA-ph3c-p786-j4rp", "high", ">=7.5.24"],
   ["GHSA-xm6h-2993-3ch9", "high", ">=8.0.0"],
   ["GHSA-9hmx-4f52-v64x", "high", ">=8.0.0"],
-  ["GHSA-9239-v992-p74f", "high", ">=8.0.0"]
+  ["GHSA-9239-v992-p74f", "high", ">=8.0.0"],
+  ["GHSA-5qxq-cgm8-6j7r", "high", ">=8.0.0"],
+  ["GHSA-343g-5v7x-x325", "high", ">=8.0.0"]
 ];
 const tarException = ([advisory, severity, patched]) => Object.freeze({
   advisory,
@@ -36,8 +39,8 @@ const tarException = ([advisory, severity, patched]) => Object.freeze({
   severity,
   patched,
   pathPrefix: "apps__mobile>expo>@expo/cli>",
-  reason: "fix is inside the 14-day release-age rule until 14 Dec; Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli); bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
-  expires: "2026-12-14",
+  reason: "the only fix, tar 8, breaks Expo CLI 54 prebuild (tar 8 extract needs input or file; mobile build failed on #1447, 15 Dec); Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli); re-check when Expo ships a CLI on tar 8; Ben full-autonomy 30 Nov 2026",
+  expires: "2026-12-31",
 });
 
 export const AUDIT_EXCEPTIONS = Object.freeze([Object.freeze({
@@ -50,23 +53,6 @@ export const AUDIT_EXCEPTIONS = Object.freeze([Object.freeze({
   reason: "no patched release; dev/build tooling only; Ben 17 Nov 2026",
   expires: "2026-12-17",
 }), Object.freeze({
-  advisory: "GHSA-ghv9-86vm-4v8m",
-  module: "cross-spawn",
-  severity: "critical",
-  // The fix (7.1.0, published 28 Nov 2026) is still inside the 14-day minimumReleaseAge, so it cannot be installed yet.
-  patched: ">=7.1.0",
-  pathPrefix: "apps__mobile>expo>",
-  reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
-  expires: "2026-12-12",
-}), Object.freeze({
-  advisory: "GHSA-m6qr-m48x-3xhh",
-  module: "cross-spawn",
-  severity: "high",
-  patched: ">=7.1.0",
-  pathPrefix: "apps__mobile>expo>",
-  reason: "fix 7.1.0 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 12 Dec 2026; Ben full-autonomy 30 Nov 2026",
-  expires: "2026-12-12",
-}), Object.freeze({
   advisory: "GHSA-w3gc-668g-rf8f",
   module: "cross-spawn",
   severity: "high",
@@ -75,24 +61,6 @@ export const AUDIT_EXCEPTIONS = Object.freeze([Object.freeze({
   pathPrefix: "apps__mobile>expo>",
   reason: "fix 7.1.1 is inside the 14-day release-age rule until 12 Dec; Expo mobile dev tooling only (every expo path); bump due 13 Dec 2026; Ben full-autonomy 30 Nov 2026",
   expires: "2026-12-14",
-}), Object.freeze({
-  advisory: "GHSA-6jpm-p5cq-9q44",
-  module: "terser",
-  severity: "moderate",
-  // The fix (5.51.3, published 20 Nov 2026) is still inside the 14-day minimumReleaseAge until 4 Dec.
-  patched: ">=5.51.3",
-  pathPrefix: undefined,
-  reason: "fix 5.51.3 is inside the 14-day release-age rule until 4 Dec; build tooling only (sourcemap leak); bump due 4 Dec 2026; Ben full-autonomy 30 Nov 2026",
-  expires: "2026-12-06",
-}), Object.freeze({
-  advisory: "GHSA-w73w-hhm4-q25p",
-  module: "node-forge",
-  severity: "low",
-  // The fix (1.4.4, published 23 Nov 2026) is still inside the 14-day minimumReleaseAge until 7 Dec.
-  patched: ">=1.4.4",
-  pathPrefix: "apps__mobile>expo>",
-  reason: "fix 1.4.4 is inside the 14-day release-age rule until 7 Dec; Expo mobile dev tooling only; bump due 7 Dec 2026; Ben full-autonomy 30 Nov 2026",
-  expires: "2026-12-10",
 }), Object.freeze({
   advisory: "GHSA-3924-r96c-gp9w",
   module: "minimatch",

@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c4b-lock": {
+      "branches": [
+        "claude/ep-c4b-lock-41auxy"
+      ],
+      "note": "Enterprise R1 C4b follow-up (desktop Codex P2 on #1291): identity.operative_revoke_access locks linked practice sessions before revoking identity sessions, so sign-out-everywhere never locks a practice row after the audit head. Migration 0806. Identity, RED.",
+      "allow": [
+        "packages/db/migrations/0806_operative_site_lock_order.sql",
+        "packages/db/MIGRATIONS.md",
+        "packages/db/test/c4-operative-access.integration.test.ts",
+        "packages/db/test/migration-proofs/0806_operative_site_lock_order.proof.json",
+        "packages/db/test/purchase-order-audit.integration.test.ts",
+        "packages/db/test/migfix-7-upgrade.integration.test.ts"
+      ]
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "dep-tar2-main": {
+      "branches": [
+        "claude/dep-tar2-main"
+      ],
+      "note": "Dependency audit: two newly published tar advisories (GHSA-5qxq-cgm8-6j7r, GHSA-343g-5v7x-x325) on the one reviewed tar 7.5.22 copy under Expo's @expo/cli. Same time-boxed exception as the other 21 tar advisories (fix tar 8 is inside the 14-day release-age rule until 14 Dec; expires 14 Dec 2026). Dev tooling only.",
+      "allow": [
+        "tools/dependency-audit.mjs",
+        "tools/dependency-audit.test.mjs"
+      ]
+    }
+  }
+}

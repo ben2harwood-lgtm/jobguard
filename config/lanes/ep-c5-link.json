@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c5-link": {
+      "branches": [
+        "claude/ep-c5-link-41auxy"
+      ],
+      "note": "EP-C5 last gap: customer-link wrong-company and wrong-scope proof (contractor-parties C5 test) and the registry entry. Tests only.",
+      "allow": [
+        "packages/db/test/contractor-parties.integration.test.ts",
+        "apps/api/src/contractor/separation-registry.test.ts"
+      ]
+    }
+  }
+}

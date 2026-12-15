@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c5-fees": {
+      "branches": [
+        "claude/ep-c5-fees-41auxy"
+      ],
+      "note": "EP-C5 gap 'company of POST statements/[action]' (#1196 desktop round 2 P1-4, P2-6): another company's finance session drives derive, derive-northside, prepare, approve, dispute, post and simulate-invoice against this company's agreement, statement and authorisation; each gets FEE_NOT_FOUND, the same code as an absent id, every fee/receipt/audit/authorisation row is unchanged, and each action has a success control. Test only; no behaviour change, no migration.",
+      "allow": [
+        "packages/db/test/enterprise-fee-statement-separation.integration.test.ts",
+        "packages/db/test/northside-hosted-agreement.integration.test.ts"
+      ]
+    }
+  }
+}

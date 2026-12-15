@@ -4,7 +4,7 @@ import { DesignedJob } from "../../../jobs-screens";
 import { ValuePage } from "../../../../ui/job-value";
 import { JobMappedValue } from "../../../../ui/mapped-value-receipt";
 
-export const metadata = { title: "JobGuard · Job money" };
+export const metadata = { title: "Job money" };
 // Same content rule as /jobs/[id]/value: a company-session owner without a practice session sees the mapped value only.
 export default async function JobMoneyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

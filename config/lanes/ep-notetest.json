@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-notetest": {
+      "branches": [
+        "claude/ep-notetest-s2upkz"
+      ],
+      "note": "#1274 Neon r2 LATER: time only the check in the 5M-character note test; add the 499 emoji + 2 letters case (1,000 UTF-16 units, 501 code points). Test only.",
+      "allow": [
+        "packages/core/src/extra-commercial-reads.test.ts"
+      ]
+    }
+  }
+}

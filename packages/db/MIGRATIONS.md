@@ -1442,6 +1442,31 @@ row; every price before 0790 has none and reads as before. `app.xa_price_v2` is 
 `docs/contracts/extra-entitlement-v1.md` section 10. Forward fix only: a corrective migration can revoke
 the writer's grant while keeping the rows.
 
+### 0803 — client entitlement projection follows the request's price (Enterprise R1 F, RED client-facing read)
+
+`0803_extra_client_rate_basis.sql` replaces `identity.extra_customer_entitlement` (latest body 0787) with the same
+signature, owner, search path and ACL (EXECUTE for `jobguard_identity` only). One change: when the request's binding has
+a v2 rate-code basis (`app.extra_pricing_basis`, `extra-pricing-basis.v2`, `server_sor`), `claimed` and `rateItem` are
+read from it (code, unit, quantities, stored rate) instead of reading `not_recorded`; otherwise as before. This is a
+free-text extra priced with `price-extra.v2` against a selected code, a v2 revision or a held-price correction. Same refusals,
+locks and authority checks; the client still never sees the net. `app.extra_pricing_basis` already has the 0787
+`lp11_extra_customer_read` policy, so no grant or policy changes. Contract: `docs/contracts/extra-commercial-reads-v1.md`.
+Forward fix only: a corrective migration can restore the 0787 body.
+
+### 0796 — #1186 round 6: withdraw the request on screen (Enterprise R1 F, RED approval authority)
+
+`0796_extra_withdraw_request.sql` adds the writer `app.xa_withdraw_request` (SECURITY DEFINER, LP-6d prefix,
+owned by `jobguard_migration`, EXECUTE for `jobguard_runtime` only; command type `WithdrawExtra`, body
+`withdraw-extra.v1` with `requestId`). It is `app.xa_withdraw` (latest body 0787) plus one check: the request
+named, or none for a logged extra, must still be the extra's latest under the job's command lock, otherwise
+`STALE_REVISION`. Since 0790 a correction replaces a pending request, so a tab still showing the old one could
+otherwise withdraw a replacement its user never saw. The request is checked before the state, so a request since replaced
+and decided is also `STALE_REVISION`. `app.lp5b_contractor_result` gains one condition: withdrawing a logged extra (no request),
+which writes only its withdrawn event, completes on that event (this command, job, actor, extra and reason, written in this
+transaction); before, such a withdrawal was rolled back. For that check `jobguard_command_writer` gains SELECT on `app.extra_event`
+under one LP-11 bound policy (`lp5b_command_read`, the 0787 pattern). `app.xa_withdraw` is unchanged for running instances.
+Forward fix only: a corrective migration can revoke the writer's grant.
+
 ### 0793 — EP-D6 connector exceptions screen (Enterprise R1 D, RED firm isolation)
 
 `0793_connector_exceptions.sql` adds two SECURITY DEFINER routines (owned by `jobguard_migration`, EXECUTE
@@ -1461,3 +1486,89 @@ audit event through `app.lp4_seal_audit`. `app.connector_exception_ack` (forced 
 Two private helpers (`app.connector_exception_actor`, `app.connector_exception_grant`) are owner-only.
 Contract: `docs/contracts/connector-exceptions-v1.md`. Forward fix only: a corrective migration can revoke
 the two grants while keeping the rows.
+
+### 0795 — EP-D6b refused intake log and rejected inbound delivery reports (Enterprise R1 D, RED firm isolation)
+
+`0795_connector_refusal_log.sql` adds `connector.intake_refusal` (one row per refused attempt, at most 200 per
+binding per UTC day) and `connector.intake_refusal_overflow` (exact counts above the cap, per binding, day and
+reason). Rows hold a closed reason and, only after the signature was verified, the event id and the body's SHA-256
+and length: never body bytes or free text. Two SECURITY DEFINER writers re-check the server's own token against the
+binding's stored hash and silently record nothing otherwise: `connector.note_refusal` (EXECUTE for
+`jobguard_connector`, push bindings only) and `connector.machine_note_refusal` (EXECUTE for `jobguard_machine`,
+machine connections only; unlike `connector.machine_authority` it accepts revoked, disconnected and expired
+connections). An inactive binding or connection with a matching token is recorded as `CONNECTION_INACTIVE`. Both
+share the owner-only `connector.record_refusal` (record validation per transport, per-binding advisory lock, cap).
+The log has its own LP-11 scope (`control_plane.lp11_connector_refusal_scope`, UNLOGGED, keyed by transaction id and
+binding; `connector.lp11_refusal_tenant`), so no policy on `connector.input_event` or `connector.binding` changes and
+an expired binding is logged without widening the input write policy. Both tables are under forced RLS with no
+runtime table privilege; refusal rows are immutable and overflow counts can only grow.
+
+`app.connector_exceptions` is replaced in place and returns `connector-exceptions.v2` (`refusedIntake` for owner or
+tenant-wide admin, last 7 days; `inboundRejected` for finance). `app.connector_exception_ack` gains
+`input_namespace`/`input_event_id` (kind `inbound_rejection`, replaced CHECKs, unique pair, tenant FK to
+`connector.input_event`), written only by the new `app.connector_exception_ack_inbound` (EXECUTE for
+`jobguard_runtime`), which follows the 0793 order of checks and seals the same audit event with the reason as a hash.
+Contract: `docs/contracts/connector-exceptions-v1.md`. Forward fix only: a corrective migration can revoke the
+grants while keeping the rows.
+
+### 0804 — rejection note rule matches the core rule (Enterprise R1 F, RED approval input check)
+
+`0804_extra_rejection_note_floor.sql` replaces `app.xa_rejection_note_valid` (0788) with the same signature, owner, search path,
+volatility and ACL (owner only). The database now refuses what `rejectionNoteV1` in `@jobguard/core` refuses (#1274): a note that is
+only Unicode whitespace (JavaScript's `\s` set, including U+00A0, U+2000-U+200A, U+202F, U+3000, U+FEFF) and zero-width characters
+(U+200B-U+200D, U+2060), and any note carrying U+061C, besides the 0788 controls and bidirectional marks. Still 1..500 code points.
+Existing notes are immutable and not rechecked. Forward fix only: a corrective migration can restore the 0788 body.
+
+### 0798 — C4b operative site session (Enterprise R1 C, RED identity)
+
+`0798_operative_site_session.sql` lets a phone that redeemed an operative access code (0792) use the contractor
+site screens. `identity.operative_site_session(p_identity_session, p_practice)` is a SECURITY DEFINER owned by
+`jobguard_migration` with EXECUTE for `jobguard_identity` only. On a synthetic database, for a live operative
+session made in the same transaction (the redeem), it inserts one `control_plane.contractor_practice_session`
+for the operative's membership, expiring with the identity session, and records the one-to-one link in
+`identity.operative_site_session` (RLS on, no grants, unique per identity session and per practice digest).
+A `DEFERRABLE INITIALLY DEFERRED` constraint trigger on `identity.session` (`identity.operative_site_session_end`,
+revoked_at set) revokes the linked practice session at COMMIT, after every domain lock the transaction took, so the
+audit head is locked last (AGENTS.md 5.4). It seals the required `contractor.practice_session.revoked` event through
+0765's practice-revocation scope (`control_plane.lp11_practice_revoke_audit`, keyed by transaction and practice
+session, so a multi-row sign-out works; the deferred practice-session audit check deletes each row at commit) and
+one added audit-head policy, `lp11_operative_site_head` (`app.lp11_operative_site_head`, EXECUTE for
+`jobguard_audit_writer`, true only for a tenant with a pending revocation in this transaction). So phone sign-out, sign-out-everywhere, member removal and
+invalidate-all all end site access too. Forward fix only: a corrective migration can drop the trigger and revoke
+the grant while keeping the links.
+
+### 0802 — C4 hardening: reissue entitlement, redeem limit, cheap end trigger (Enterprise R1 C, RED identity)
+
+`0802_operative_access_hardening.sql` replaces three routines with the same signatures, owners and ACLs.
+`identity.operative_issue_code` now checks `app.mon8_require_feature(owner,'operative_roles')`, as `operative_add` does,
+so no code is reissued after the company's operative entitlement ends. `identity.operative_redeem_begin` refuses a NULL
+`p_ip_limit` (NULL `NOT BETWEEN` is NULL, which skipped the per-address limit for a direct SQL caller; the app always
+sends 1..1000). `identity.operative_site_session_end` (0798's deferred trigger) returns at once when the revoked identity
+session has no linked practice session, before taking any lock. Forward fix only: a corrective migration can restore the
+0797/0798 bodies.
+
+### 0805 — EP-C2 access removal: queued work that can never run is cancelled (Enterprise R1 C, RED)
+
+`0805_access_removal_claim.sql` replaces `app.claim_worker_action` only, with the same signature, owner,
+ACL and config. Right after the status step, and before the backoff and the author lookup:
+- a client-approval send first runs `app.xc_cancel_authority_loss`, unchanged in effect;
+- any action whose authorization is revoked or expired is cancelled with `AUTHORIZATION_REVOKED` and the
+  existing `outbox.authorization_revoked` worker audit;
+- so is any action, other than a client-approval send, whose authorizing membership is revoked, expired or
+  contractor-revoked.
+
+Before 0805, such work stayed `pending` for ever, because the author lookup returned before the expiry
+check. A `retryable` client-approval send noticed lost authority only after its backoff. Three tests that
+pinned the old behaviour change on purpose: `lp-10-worker-login`, `scim-deactivation-access` G5/G7, and
+`extra-approval-chain` LATER-SAFETY-36. Contract: `docs/contracts/access-removal-v1.md`. Forward fix only.
+
+### 0806 — C4b lock order: sign-out-everywhere cannot deadlock a practice revoke (Enterprise R1 C, RED identity)
+
+`0806_operative_site_lock_order.sql` replaces `identity.operative_revoke_access` and `identity.operative_codes_on_sso`
+(same signatures, owners and ACLs). Before either revokes operative identity sessions, it locks every live
+contractor practice session linked to them (0798), in `session_id` order. `identity.operative_sign_out_everywhere` seals its own audit after
+that call, and 0798's deferred trigger revokes the practice sessions only at COMMIT, so before 0806 the audit head
+was locked before the practice rows. A concurrent contractor practice revoke locks the practice row first and
+then the audit head, so the two could deadlock and roll one back. Member removal, contractor revocation and SCIM
+deactivation reach the first routine; the SSO-required, SSO emergency and SCIM enable commands (which also seal an
+audit before COMMIT) reach the second. Forward fix only: a corrective migration can restore the 0797 bodies.

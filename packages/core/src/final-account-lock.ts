@@ -8,7 +8,7 @@ export const FINAL_ACCOUNT_DECLARATION_VERSION = "final_account_declaration.v1" 
 export const FINAL_CHECK_TERMS_VERSION = "synthetic_final_check_terms.v1" as const;
 export const FINAL_ACCOUNT_DECLARATION = "I've reviewed the work and extras on this job and this is my complete final account." as const;
 export const FINAL_ACCOUNT_REVIEW_PROMPT = "Anything else to add before you finish this job?" as const;
-export const FINAL_CHECK_RUNNING_TEXT = "Running JobGuard's final check" as const;
+export const FINAL_CHECK_RUNNING_TEXT = "Running Complete Works' final check" as const;
 /** BUILD_PLAN §10.2.10: closed synthetic wording, pending D12/D13 approval. */
 export const FINAL_CHECK_TERMS_STATEMENTS = Object.freeze([
     "Practice wording only — this records this practice firm's choice to try Final Check with made-up job records. It is not legal terms, authorisation to charge, or permission to use real customer data.",

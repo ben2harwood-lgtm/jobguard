@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-usec": {
+      "branches": [
+        "claude/ep-usec-s2upkz"
+      ],
+      "note": "#1150 desktop LATER P2: the commercial reads compare billing times at the database's microsecond precision (to_char keys) instead of millisecond JavaScript Dates: the derivation invoice (earliest valid observation) and whether an allocation run could have accepted a payment observation. Reader-side only, no migration. One regression test.",
+      "allow": [
+        "packages/db/src/extra-commercial-reads-repository.ts",
+        "packages/db/test/extra-commercial-reads.integration.test.ts"
+      ]
+    }
+  }
+}

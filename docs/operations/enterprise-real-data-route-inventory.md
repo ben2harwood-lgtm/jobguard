@@ -68,7 +68,7 @@ For the database, a script also read every migration in filename order, kept the
 | `apps/web/app/ui/enterprise-dashboard.tsx:8,132` | Imports fixture `contractor-full-demo-package.v1.json`. | Real baseline source. | Incidental |
 | `apps/web/app/ui/enterprise-dashboard.tsx:68,75,134` | `practiceTeamsV1` needs `seeded: z.literal(true)`; binds `fictional-pilot` / `fictional-rest` teams. | Real team bindings. | Incidental |
 | `apps/web/app/ui/enterprise-statement.tsx:60` | Fixed "Fictional practice only ... No real money is collected" statement text. | Real statement wording. | Incidental |
-| `apps/web/app/api/contractor/extra-work-list/transport.ts:12` | Mode check *(new since 28 Nov)*. | Extra work list, asked-against-approved, entitlement context and claim record reads (MODE_FORBIDDEN). | Gate |
+| `apps/web/app/api/contractor/extra-work-list/transport.ts:12` | Mode check *(new since 28 Nov)*. | Extra work list, claim search, asked-against-approved, entitlement context and claim record reads (MODE_FORBIDDEN). | Gate |
 | `apps/web/app/api/northside/extras/[extraId]/[action]/route.ts:65,75,80,86,107,118,120,139,168` | Every action reply stamps `environment:"synthetic_demo"`, `realExternalActions:0`: revise, correct and entitlement *(new since 28 Nov)*, and withdraw, reject, price, submit, approve and send. | Correct labelling of a real reply. | Incidental |
 
 ## 4. API: contractor services

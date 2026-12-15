@@ -84,7 +84,7 @@ async function failed(page: Page) {
 }
 
 async function ready(page: Page, snapshot: JobValueResponse) {
-  await expect(page.getByRole("heading", { name: "How JobGuard helps protect your money", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "How Complete Works helps protect your money", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "← Back to job", exact: true })).toHaveAttribute("href", `/jobs/${snapshot.jobId}`);
   await expect(page.getByTestId("value-approved-extras")).toHaveText(snapshot.approvedExtras.pence === null ? "No recorded outcome yet" : "£125.00");
   for (const source of snapshot.approvedExtras.sources) {

@@ -1,0 +1,91 @@
+{
+  "migration": "0806_operative_site_lock_order.sql",
+  "lp0": [
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:identity.operative_revoke_access(uuid,uuid,text,boolean)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": null,
+        "staticWrites": [
+          "identity.operative_access_code",
+          "identity.security_event",
+          "identity.session"
+        ],
+        "staticCalls": []
+      },
+      "after": {
+        "identity": "function:identity.operative_revoke_access(uuid,uuid,text,boolean)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": null,
+        "staticWrites": [
+          "identity.operative_access_code",
+          "identity.security_event",
+          "identity.session"
+        ],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:identity.operative_codes_on_sso()",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": true,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": null,
+        "staticWrites": [
+          "identity.operative_code_block",
+          "identity.session"
+        ],
+        "staticCalls": [
+          "identity.operative_revoke_access"
+        ]
+      },
+      "after": {
+        "identity": "function:identity.operative_codes_on_sso()",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": true,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": null,
+        "staticWrites": [
+          "identity.operative_code_block",
+          "identity.session"
+        ],
+        "staticCalls": [
+          "identity.operative_revoke_access"
+        ]
+      }
+    }
+  ],
+  "upgrade": [],
+  "tenancy": []
+}

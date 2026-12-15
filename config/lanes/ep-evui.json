@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-evui": {
+      "branches": [
+        "claude/ep-evui-s2upkz"
+      ],
+      "note": "#1161 LATER 6: the approvals screen shows the displayed request's evidence list (as stored when it opened) and earlier rejections' reason and note, read from the existing contractor evidence route. Read-only UI, no API or database change.",
+      "allow": [
+        "apps/web/app/approvals/extras/request-evidence.tsx",
+        "apps/web/app/approvals/extras/request-evidence.test.tsx",
+        "apps/web/app/approvals/extras/extra-approvals.tsx",
+        "apps/web/app/approvals/extras/extra-approvals.test.tsx"
+      ]
+    }
+  }
+}

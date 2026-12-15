@@ -143,7 +143,7 @@ export const dashboardAggregateV1 = z.object({ version: z.literal("enterprise-da
   sourceHash: z.string().regex(/^[a-f0-9]{64}$/u), totals: stageTotalsV1, groupCount: z.number().int().nonnegative(),
   groups: z.array(z.object({ id: z.string().max(200).nullable(), totals: stageTotalsV1,
     contributions: z.array(contributionV1).max(activityStages.length * dashboardPageLimits.groupContributions) }).strict()).max(200),
-  contributions: pageRows, drilldown: z.object({ total: z.number().int().nonnegative(), contributions: z.array(contributionV1).max(200) }).strict().nullable(),
+  contributions: pageRows, drilldown: z.object({ total: z.number().int().nonnegative(), digest: z.string().regex(/^[a-f0-9]{64}$/u), contributions: z.array(contributionV1).max(200) }).strict().nullable(),
 }).strict();
 type AggregateTotals = z.infer<typeof stageTotalsV1>;
 const aggregateTotals = (t: AggregateTotals) => Object.fromEntries(stages.map(stage => [stage, { count: t[stage]?.count ?? 0,
@@ -177,7 +177,7 @@ export function assembleEnterpriseDashboardReport(raw: unknown, rawQuery: unknow
     groups: agg.groups.map(g => ({ id: g.id, totals: aggregateTotals(g.totals), closeoutRate: aggregateRate(g.totals), contributions: sorted(g.contributions),
       contributionPage: pageState(g.contributions, g.totals, dashboardPageLimits.groupContributions) })),
     groupCount: agg.groupCount, billing: { status: "held", prerequisite: "ENT-6B" } as const, closeoutRate: aggregateRate(agg.totals),
-    drilldown: d && agg.drilldown ? { stage: d.stage, ...(d.group === undefined ? {} : { group: d.group }), offset: d.offset, limit: d.limit, total: agg.drilldown.total,
+    drilldown: d && agg.drilldown ? { stage: d.stage, ...(d.group === undefined ? {} : { group: d.group }), offset: d.offset, limit: d.limit, total: agg.drilldown.total, digest: agg.drilldown.digest,
       complete: d.offset + agg.drilldown.contributions.length >= agg.drilldown.total, contributions: sorted(agg.drilldown.contributions) } : null };
   return dashboardFreeze({ ...result, outputHash: sha256(dashboardCanonical(result)) });
 }

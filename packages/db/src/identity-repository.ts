@@ -5,7 +5,7 @@ export interface IdentityChallenge {
   digest: string; expires_at: Date; requested_at: Date; attempts: number; consumed_at: Date | null;
 }
 export interface IdentityMembership {
-  id: string; identity_user_id: string; tenant_id: string; role: string; email: string; name: string;
+  id: string; identity_user_id: string; tenant_id: string; role: string; email: string | null; name: string;
 }
 /** Separate identity credentials only. No business runtime or worker credential is accepted by composition. */
 export class IdentityRepository {

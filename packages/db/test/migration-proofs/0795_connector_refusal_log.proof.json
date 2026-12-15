@@ -1,0 +1,412 @@
+{
+  "migration": "0795_connector_refusal_log.sql",
+  "lp0": [
+    {
+      "section": "authorityPaths",
+      "before": null,
+      "after": {
+        "id": "ap-connector-refusal-log",
+        "title": "Connector refused intake log",
+        "description": "EP-D6b refused intake log and rejected inbound delivery reports. connector.note_refusal (jobguard_connector, push bindings) and connector.machine_note_refusal (jobguard_machine, machine connections) record one refused attempt after the transport's credential read: each re-checks the server's own token against the binding's stored hash and records nothing otherwise; a revoked, disconnected or expired binding with a matching token is recorded as CONNECTION_INACTIVE. Rows hold a closed reason and, only after signature verification, the event id and the body's SHA-256 and length; no body or free text. At most 200 rows per binding per UTC day, then exact overflow counts. Both tables are under forced RLS bound to the policy tenant or the log's own LP-11 scope (control_plane.lp11_connector_refusal_scope + connector.lp11_refusal_tenant), with no runtime table privilege; refusal rows are immutable. app.connector_exceptions is replaced in place and returns connector-exceptions.v2 (refusedIntake for owner or tenant-wide admin; inboundRejected for finance). app.connector_exception_ack_inbound lets a tenant-wide finance grant acknowledge one rejected inbound export_delivery by (namespace, event_id): authority first, replay and COMMAND_CONFLICT by command id, target must be a rejected report in the caller's tenant, ALREADY_CLEARED; reason stored and audited as a hash only. Synthetic only.",
+        "cards": [
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-11": "Keep both refusal writers binding the tenant from the server-side binding through the log's own scope, never widening connector.input_event's policy; keep the reads and the inbound ack filtered by the verified session's tenant.",
+          "LP-12": "Keep refusal rows and acknowledgements immutable and written only by their checked definers; never store bodies or reason text."
+        },
+        "sources": [
+          "packages/db/migrations/0795_connector_refusal_log.sql",
+          "apps/api/src/connectors/inbound.ts",
+          "apps/api/src/connectors/machine.ts",
+          "packages/db/src/connector-exceptions-repository.ts"
+        ],
+        "tests": [
+          "packages/db/test/connector-refusal-log.integration.test.ts",
+          "packages/db/test/connector-exceptions.integration.test.ts",
+          "apps/api/src/connectors/refusal-log.test.ts"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "section": "groups",
+      "before": null,
+      "after": {
+        "id": "a-connector-refusal-log",
+        "title": "Connector refused intake log",
+        "kind": "evidence",
+        "status": "approved_current",
+        "target": {
+          "state": "review_at_card",
+          "note": "Keep the log writers and the inbound ack inside their checked definers; no runtime table privilege."
+        },
+        "cards": [
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-11": "Keep both refusal writers binding the tenant from the server-side binding through the log's own scope, never widening connector.input_event's policy; keep the reads and the inbound ack filtered by the verified session's tenant.",
+          "LP-12": "Keep refusal rows and acknowledgements immutable and written only by their checked definers; never store bodies or reason text."
+        },
+        "downstream": "EP-D6b refused intake log and rejected inbound delivery reports. connector.note_refusal (jobguard_connector, push bindings) and connector.machine_note_refusal (jobguard_machine, machine connections) record one refused attempt after the transport's credential read: each re-checks the server's own token against the binding's stored hash and records nothing otherwise; a revoked, disconnected or expired binding with a matching token is recorded as CONNECTION_INACTIVE. Rows hold a closed reason and, only after signature verification, the event id and the body's SHA-256 and length; no body or free text. At most 200 rows per binding per UTC day, then exact overflow counts. Both tables are under forced RLS bound to the policy tenant or the log's own LP-11 scope (control_plane.lp11_connector_refusal_scope + connector.lp11_refusal_tenant), with no runtime table privilege; refusal rows are immutable. app.connector_exceptions is replaced in place and returns connector-exceptions.v2 (refusedIntake for owner or tenant-wide admin; inboundRejected for finance). app.connector_exception_ack_inbound lets a tenant-wide finance grant acknowledge one rejected inbound export_delivery by (namespace, event_id): authority first, replay and COMMAND_CONFLICT by command id, target must be a rejected report in the caller's tenant, ALREADY_CLEARED; reason stored and audited as a hash only. Synthetic only.",
+        "path": "ap-connector-refusal-log",
+        "sources": [
+          "packages/db/migrations/0795_connector_refusal_log.sql",
+          "apps/api/src/connectors/inbound.ts",
+          "apps/api/src/connectors/machine.ts",
+          "packages/db/src/connector-exceptions-repository.ts"
+        ],
+        "tests": [
+          "packages/db/test/connector-refusal-log.integration.test.ts",
+          "packages/db/test/connector-exceptions.integration.test.ts",
+          "apps/api/src/connectors/refusal-log.test.ts"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|routine|function:app.connector_exception_ack_inbound(uuid,uuid,text,text,text)|jobguard_runtime|EXECUTE|-",
+        "group": "a-connector-refusal-log"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|routine|function:app.connector_exception_ack_inbound(uuid,uuid,text,text,text)|jobguard_migration",
+        "group": "a-connector-refusal-log"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|routine|function:connector.machine_note_refusal(uuid,text,jsonb)|jobguard_machine|EXECUTE|-",
+        "group": "a-connector-refusal-log"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|routine|function:connector.machine_note_refusal(uuid,text,jsonb)|jobguard_migration",
+        "group": "a-connector-refusal-log"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|routine|function:connector.note_refusal(uuid,text,jsonb)|jobguard_connector|EXECUTE|-",
+        "group": "a-connector-refusal-log"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|routine|function:connector.note_refusal(uuid,text,jsonb)|jobguard_migration",
+        "group": "a-connector-refusal-log"
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.connector_exception_ack_inbound(uuid,uuid,text,text,text)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "9afc6bfceafa84568047e71c9ce0d18aeba2de71f26628b7e7f68272139758ea",
+        "staticWrites": [
+          "app.connector_exception_ack"
+        ],
+        "staticCalls": [
+          "app.connector_exception_ack",
+          "app.connector_exception_actor",
+          "app.connector_exception_grant",
+          "app.lp4_seal_audit"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:connector.lp11_refusal_tenant(uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "ade9fa5d00d93a1cade89669ef476f3a2745d7cd15afe609cb4faf11be27b5da",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.lp11_policy_tenant"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:connector.machine_note_refusal(uuid,text,jsonb)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_machine"
+        ],
+        "definitionSha256": "89f483678464e752144daa1843b5d4279ec63c1501cd007836b250b868f84efd",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.lp11_policy_tenant",
+          "connector.record_refusal"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:connector.note_refusal(uuid,text,jsonb)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_connector"
+        ],
+        "definitionSha256": "02a9f879303acf074d128fec18dc4445c27ad10a1bb76f60f11367b0a2a81473",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.lp11_policy_tenant",
+          "connector.record_refusal"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:connector.record_refusal(connector.binding,boolean,jsonb,boolean)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "b42a8d7712334cd142e10666bd8960121c52c5aae8bbadcfe541a836ae9d4ab5",
+        "staticWrites": [
+          "connector.intake_refusal",
+          "connector.intake_refusal_overflow",
+          "control_plane.lp11_connector_refusal_scope"
+        ],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.connector_exceptions(uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "6845f61f039615922c757494ecb560cf35b56c31bd3cf4422b4b021284d0e5b3",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.connector_exception_actor",
+          "app.connector_exception_grant"
+        ]
+      },
+      "after": {
+        "identity": "function:app.connector_exceptions(uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "e11dff3c78f045316f8bf4487e0fb28ceed5e4c4ca1d8e96c1b2755175d85144",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.connector_exception_actor",
+          "app.connector_exception_grant"
+        ]
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "connector.intake_refusal|tenant_refusal|PERMISSIVE|ALL|jobguard_migration|db173692425abca1"
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "connector.intake_refusal_overflow|tenant_refusal|PERMISSIVE|ALL|jobguard_migration|db173692425abca1"
+    },
+    {
+      "section": "triggers",
+      "before": null,
+      "after": "connector.intake_refusal|intake_refusal_immutable|app.reject_immutable_commercial_mutation|BEFORE DELETE/UPDATE|O"
+    },
+    {
+      "section": "triggers",
+      "before": null,
+      "after": "connector.intake_refusal|intake_refusal_no_truncate|app.reject_immutable_commercial_mutation|BEFORE TRUNCATE|O"
+    },
+    {
+      "section": "triggers",
+      "before": null,
+      "after": "connector.intake_refusal_overflow|intake_refusal_overflow_no_delete|app.reject_immutable_commercial_mutation|BEFORE DELETE|O"
+    },
+    {
+      "section": "triggers",
+      "before": null,
+      "after": "connector.intake_refusal_overflow|intake_refusal_overflow_no_truncate|app.reject_immutable_commercial_mutation|BEFORE TRUNCATE|O"
+    }
+  ],
+  "upgrade": [
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "relname": "connector_exception_ack_inbound_key",
+        "relowner": "jobguard_migration",
+        "relacl": null,
+        "relrowsecurity": false,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "control_plane",
+        "relname": "lp11_connector_refusal_scope",
+        "relowner": "jobguard_migration",
+        "relacl": "{jobguard_migration=arwdDxt/jobguard_migration}",
+        "relrowsecurity": false,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "relations",
+      "before": null,
+      "after": {
+        "nspname": "control_plane",
+        "relname": "lp11_connector_refusal_scope_pkey",
+        "relowner": "jobguard_migration",
+        "relacl": null,
+        "relrowsecurity": false,
+        "relforcerowsecurity": false
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "connector_exception_ack_inbound",
+        "args": "p_session uuid, p_command uuid, p_namespace text, p_event_id text, p_reason text",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}",
+        "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "connector",
+        "tablename": "intake_refusal",
+        "policyname": "tenant_refusal",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_migration}",
+        "cmd": "ALL",
+        "qual": "(tenant_id = COALESCE(app.lp11_policy_tenant(), connector.lp11_refusal_tenant(binding_id)))",
+        "with_check": "(tenant_id = COALESCE(app.lp11_policy_tenant(), connector.lp11_refusal_tenant(binding_id)))"
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "connector",
+        "tablename": "intake_refusal_overflow",
+        "policyname": "tenant_refusal",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_migration}",
+        "cmd": "ALL",
+        "qual": "(tenant_id = COALESCE(app.lp11_policy_tenant(), connector.lp11_refusal_tenant(binding_id)))",
+        "with_check": "(tenant_id = COALESCE(app.lp11_policy_tenant(), connector.lp11_refusal_tenant(binding_id)))"
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "nspname": "app",
+        "proname": "connector_exceptions",
+        "args": "p_session uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}",
+        "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      },
+      "after": {
+        "nspname": "app",
+        "proname": "connector_exceptions",
+        "args": "p_session uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}",
+        "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    }
+  ],
+  "tenancy": []
+}

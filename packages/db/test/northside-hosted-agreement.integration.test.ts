@@ -83,6 +83,30 @@ it("selects only this run's stored agreement under finance/session checks and pr
   await expect(repo.deriveNorthside(context, f.session, input)).rejects.toThrow();
 });
 
+it("C5: another company's finance session cannot derive against this run's Northside agreement, and nothing changes", async () => {
+  const f = await fresh(), foreign = await fresh(), repo = new EnterpriseFeeRepository(c.runtime), contractors = new ContractorRepository(c.runtime);
+  const financeContext = async (x: typeof f) => {
+    await registerNorthsideRun(c.runtime, x.p, x.context);
+    const finance = await contractors.command(x.p, await currentCommand(c, x, { kind: "member.invite", role: "finance", email: "finance@northside-fictional.invalid", scope: { kind: "tenant", id: x.p.tenantId }, clientId: null, contractId: null }));
+    await contractors.command(x.p, await currentCommand(c, x, { kind: "grant.create", membershipId: finance.id, role: "read_only", scope: { kind: "tenant", id: x.p.tenantId }, contractId: null }));
+    await new PracticeWorkerSwitchRepository(c.runtime).switchOn(x.context, x.p, x.session, { version: "practice-worker-switch-on.v1", commandId: randomUUID(), workerId: finance.id });
+    return contractorSessionContext(c.runtime, x.session);
+  };
+  const mine = await financeContext(f), theirs = await financeContext(foreign);
+  const input = () => ({ version: "northside-fee-derive.v1", commandId: randomUUID(), period: "2026-11" });
+  const book = ["app.enterprise_fee_derivation", "app.enterprise_fee_contribution", "app.command_receipt", "app.audit_event"];
+  const before = await counts(c.admin, book);
+  const code = (p: Promise<unknown>) => p.then(() => "ok", (e: { code?: string }) => e.code);
+  // Their finance context with this run's session token, and this run's context with their token: both refused.
+  expect([await code(repo.deriveNorthside(theirs, f.session, input())), await code(repo.deriveNorthside(mine, foreign.session, input()))])
+    .toEqual(["EXTRA_FORBIDDEN", "EXTRA_FORBIDDEN"]);
+  expect(await counts(c.admin, book)).toEqual(before);
+  // Success controls: each derives against its own run's agreement only.
+  const a = await repo.deriveNorthside(mine, f.session, input()), b = await repo.deriveNorthside(theirs, foreign.session, input());
+  expect((await repo.read(mine, f.session, a.derivationId)).agreementVersionId).toBe((await facts(f.p.tenantId))[0].agreement_id);
+  expect((await repo.read(theirs, foreign.session, b.derivationId)).agreementVersionId).toBe((await facts(foreign.p.tenantId))[0].agreement_id);
+});
+
 it("reapplying the forward migration does not provision, edit or remove existing facts", async () => {
   const f = await fresh(); await registerNorthsideRun(c.runtime, f.p, f.context);
   const before = await counts(c.admin, tables), stored = await facts(f.p.tenantId);

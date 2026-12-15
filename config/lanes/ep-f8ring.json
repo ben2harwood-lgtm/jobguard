@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-f8ring": {
+      "branches": [
+        "claude/ep-f8ring-s2upkz"
+      ],
+      "note": "#1226 pre-review P3: the F8 focus-ring check compares the focused outline/box-shadow with the control's resting style, so an always-on outline does not count as a focus ring. Test only.",
+      "allow": [
+        "apps/web/e2e/ENT-F8-accessibility.spec.ts"
+      ]
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-arm2": {
+      "branches": [
+        "claude/ep-arm2-s2upkz"
+      ],
+      "note": "#1249 Neon LATER: pin the whole CASE p_type body of app.lp5b_contractor_permission (direct arms back to back, client arm and ELSE exact, allowed counted case-insensitively). Test only.",
+      "allow": [
+        "packages/db/test/extra-work-writers.integration.test.ts"
+      ]
+    }
+  }
+}

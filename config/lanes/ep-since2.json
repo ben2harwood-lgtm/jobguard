@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-since2": {
+      "branches": [
+        "claude/ep-since2-s2upkz"
+      ],
+      "note": "#1273 Neon LATER: the work list's stateSince also counts the extra's own duplicate link/unlink and its client link's issue/closure; same-second ages tie-break on stateSince before id; the decision-order test asserts a strict age gap. Reader-side only, no migration.",
+      "allow": [
+        "packages/db/src/extra-commercial-reads-repository.ts",
+        "packages/db/test/extra-commercial-reads.integration.test.ts",
+        "packages/db/test/extra-commercial-reads-entitlement.integration.test.ts"
+      ]
+    }
+  }
+}

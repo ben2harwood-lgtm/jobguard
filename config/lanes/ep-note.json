@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-note": {
+      "branches": [
+        "claude/ep-note-s2upkz"
+      ],
+      "note": "#1161 LATER 7 and 8: the shared rejection note schema (rejectionNoteV1) counts length in code points like PostgreSQL char_length, and refuses notes made only of whitespace and zero-width characters and notes carrying U+061C. Core only; the 0788 SQL check stays the floor.",
+      "allow": [
+        "packages/core/src/extra-commercial-reads.test.ts",
+        "packages/core/src/extra-commercial-reads.ts"
+      ]
+    }
+  }
+}

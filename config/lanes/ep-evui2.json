@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-evui2": {
+      "branches": [
+        "claude/ep-evui2-s2upkz"
+      ],
+      "note": "#1289 LATER: no evidence button for finance (the read needs job cover); invalidation reason codes in plain words; real reason code in the test fixture. Web only.",
+      "allow": [
+        "apps/web/app/approvals/extras/extra-approvals.test.tsx",
+        "apps/web/app/approvals/extras/extra-approvals.tsx",
+        "apps/web/app/approvals/extras/request-evidence.test.tsx",
+        "apps/web/app/approvals/extras/request-evidence.tsx"
+      ]
+    }
+  }
+}

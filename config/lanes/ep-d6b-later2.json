@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-d6b-later2": {
+      "branches": [
+        "claude/ep-d6b-later2-41auxy"
+      ],
+      "note": "EP-D6b LATER (#1252 pre-review, #1255 Neon): one shared waiting-capacity guard for both refusal logs (push log gains it before it is wired to a live pool), a rejected-query slot test, and acknowledged rejected export reports name their connection as well as the report id.",
+      "allow": [
+        "apps/api/src/connectors/inbound.ts",
+        "apps/api/src/connectors/machine.ts",
+        "apps/api/src/connectors/refusal-log.test.ts",
+        "apps/web/app/contractor/connector-exceptions/page.tsx",
+        "apps/web/e2e/ENT-D6-connector-exceptions.spec.ts"
+      ]
+    }
+  }
+}

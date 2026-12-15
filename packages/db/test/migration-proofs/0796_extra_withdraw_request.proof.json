@@ -1,0 +1,205 @@
+{
+  "migration": "0796_extra_withdraw_request.sql",
+  "lp0": [
+    {
+      "section": "authorityPaths",
+      "before": null,
+      "after": {
+        "id": "ap-extra-withdraw-request",
+        "title": "Extra withdrawal bound to the request on screen",
+        "description": "#1186 round-6 P1: app.xa_withdraw_request, a SECURITY DEFINER routine with the LP-6d prefix (receipt as WithdrawExtra, job command lock, MON-8 feature, replay/conflict), withdraws a contractor extra only when the request named (none for a logged extra) is still its latest, otherwise STALE_REVISION, so a tab showing a superseded request cannot withdraw a replacement its user never saw. It is app.xa_withdraw (0787 body, unchanged) plus that one check; it writes only the withdrawal outcome. A forward migration can drop the routine. jobguard_command_writer reads app.extra_event under one LP-11 bound SELECT policy so app.lp5b_contractor_result can accept a logged extra's withdrawal on the withdrawn event this transaction wrote.",
+        "cards": [
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-11": "Keep the withdrawal writer bound to the request's tenant, bound actor and the request on screen.",
+          "LP-12": "Keep withdrawal a single checked routine: the named request must still be the latest under the job's command lock."
+        },
+        "sources": [
+          "packages/db/migrations/0796_extra_withdraw_request.sql",
+          "packages/db/src/extra-approval-chain-repository.ts"
+        ],
+        "tests": [
+          "packages/db/test/extra-held-price-correction.integration.test.ts"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "section": "groups",
+      "before": null,
+      "after": {
+        "id": "a-extra-withdraw-request",
+        "title": "Extra withdrawal bound to the request on screen",
+        "kind": "evidence",
+        "status": "approved_current",
+        "target": {
+          "state": "review_at_card",
+          "note": "Keep withdrawal inside the checked routine that names the request on screen."
+        },
+        "cards": [
+          "LP-11",
+          "LP-12"
+        ],
+        "responsibilities": {
+          "LP-11": "Keep the withdrawal writer bound to the request's tenant, bound actor and the request on screen.",
+          "LP-12": "Keep withdrawal a single checked routine: the named request must still be the latest under the job's command lock."
+        },
+        "downstream": "#1186 round-6 P1: app.xa_withdraw_request, a SECURITY DEFINER routine with the LP-6d prefix (receipt as WithdrawExtra, job command lock, MON-8 feature, replay/conflict), withdraws a contractor extra only when the request named (none for a logged extra) is still its latest, otherwise STALE_REVISION, so a tab showing a superseded request cannot withdraw a replacement its user never saw. It is app.xa_withdraw (0787 body, unchanged) plus that one check; it writes only the withdrawal outcome. A forward migration can drop the routine. jobguard_command_writer reads app.extra_event under one LP-11 bound SELECT policy so app.lp5b_contractor_result can accept a logged extra's withdrawal on the withdrawn event this transaction wrote.",
+        "path": "ap-extra-withdraw-request",
+        "sources": [
+          "packages/db/migrations/0796_extra_withdraw_request.sql",
+          "packages/db/src/extra-approval-chain-repository.ts"
+        ],
+        "tests": [
+          "packages/db/test/extra-held-price-correction.integration.test.ts"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|routine|function:app.xa_withdraw_request(uuid,uuid,uuid,uuid,text,uuid)|jobguard_runtime|EXECUTE|-",
+        "group": "a-extra-withdraw-request"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "owner|routine|function:app.xa_withdraw_request(uuid,uuid,uuid,uuid,text,uuid)|jobguard_migration",
+        "group": "a-extra-withdraw-request"
+      }
+    },
+    {
+      "section": "entries",
+      "before": null,
+      "after": {
+        "key": "acl|rel|table|app.extra_event|jobguard_command_writer|SELECT|-",
+        "group": "a-extra-withdraw-request"
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "identity": "function:app.xa_withdraw_request(uuid,uuid,uuid,uuid,text,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "b73e2be8eb5306360030d799817005e0e6a1b89193aeeb00933078d79a38dca8",
+        "staticWrites": [
+          "app.extra_approval_outcome"
+        ],
+        "staticCalls": [
+          "app.current_actor",
+          "app.current_tenant",
+          "app.lp5_bind_effect",
+          "app.xa_begin",
+          "app.xa_covers",
+          "app.xa_event",
+          "app.xa_latest_kind",
+          "app.xa_resolve_decision"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.lp5b_contractor_result(uuid,jsonb)",
+        "owner": "jobguard_command_writer",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "0122e18a55fd65e5c4be557af03fdd982ec0d9e7721f5e51b1d29636af0782cd",
+        "staticWrites": [],
+        "staticCalls": []
+      },
+      "after": {
+        "identity": "function:app.lp5b_contractor_result(uuid,jsonb)",
+        "owner": "jobguard_command_writer",
+        "securityDefiner": false,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "10dbe0156d7e84505b59e50194aa53b4598d1aa15c562d64d4f20974e15edc02",
+        "staticWrites": [],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.extra_event|lp5b_command_read|PERMISSIVE|SELECT|jobguard_command_writer|25351d0e8f52fb57"
+    }
+  ],
+  "upgrade": [
+    {
+      "section": "relations",
+      "before": {
+        "nspname": "app",
+        "relname": "extra_event",
+        "relowner": "jobguard_migration",
+        "relacl": "{jobguard_migration=arwdDxt/jobguard_migration,jobguard_runtime=ar/jobguard_migration}",
+        "relrowsecurity": true,
+        "relforcerowsecurity": true
+      },
+      "after": {
+        "nspname": "app",
+        "relname": "extra_event",
+        "relowner": "jobguard_migration",
+        "relacl": "{jobguard_migration=arwdDxt/jobguard_migration,jobguard_runtime=ar/jobguard_migration,jobguard_command_writer=r/jobguard_migration}",
+        "relrowsecurity": true,
+        "relforcerowsecurity": true
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "extra_event",
+        "policyname": "lp5b_command_read",
+        "permissive": "PERMISSIVE",
+        "roles": "{jobguard_command_writer}",
+        "cmd": "SELECT",
+        "qual": "(tenant_id = (NULLIF((( SELECT app.lp11_policy_tenant() AS lp11_policy_tenant))::text, ''::text))::uuid)",
+        "with_check": null
+      }
+    },
+    {
+      "section": "routines",
+      "before": null,
+      "after": {
+        "nspname": "app",
+        "proname": "xa_withdraw_request",
+        "args": "p_job uuid, p_variation uuid, p_command uuid, p_actor uuid, p_reason text, p_request uuid",
+        "proowner": "jobguard_migration",
+        "proacl": "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}",
+        "prosecdef": true,
+        "proconfig": [
+          "search_path=pg_catalog"
+        ]
+      }
+    }
+  ],
+  "tenancy": []
+}

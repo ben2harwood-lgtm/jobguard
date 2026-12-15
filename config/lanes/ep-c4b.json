@@ -1,0 +1,32 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c4b": {
+      "branches": [
+        "claude/ep-c4-ui-41auxy",
+        "claude/ep-c4b-41auxy"
+      ],
+      "note": "Enterprise R1 C4b (plan #1238): owner operatives page, phone code sign-in page, and a redeemed operative gets a linked contractor practice session ending with its identity session. Migration 0798. Identity and RLS, RED.",
+      "allow": [
+        "apps/web/app/admin/contractor/operatives/page.tsx",
+        "apps/web/app/sign-in/operative/page.tsx",
+        "apps/web/e2e/ENT-C4-operative-codes.spec.ts",
+        "apps/web/app/api/auth/operative-redeem/route.ts",
+        "apps/web/app/api/auth/operatives.test.ts",
+        "apps/api/src/auth/operative-access.ts",
+        "apps/api/src/auth/operative-access.test.ts",
+        "packages/db/migrations/0798_operative_site_session.sql",
+        "packages/db/MIGRATIONS.md",
+        "packages/db/test/c4-operative-access.integration.test.ts",
+        "packages/db/test/migration-proofs/0798_operative_site_session.proof.json",
+        "packages/db/test/later-empty-tables.ts",
+        "packages/db/test/purchase-order-audit.integration.test.ts",
+        "packages/db/test/job-work-state-upgrade.integration.test.ts",
+        "packages/db/test/migfix-7-upgrade.integration.test.ts",
+        "docs/planning/enterprise-r1-c4b-operative-site-plan.md",
+        "apps/web/app/api/auth/verify/route.ts",
+        "apps/web/app/api/auth/verify/route.test.ts"
+      ]
+    }
+  }
+}

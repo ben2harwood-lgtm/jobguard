@@ -131,6 +131,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   // contractor work-order jobs have no pre-live phase (they become live in the same transaction as the import), and the route carries its own live-job guard
   "/api/contractor/jobs/[id]/site-extras/sor": "pre_live_allowed",
   "nest:/contractor/jobs/:id/site-extras/sor": "pre_live_allowed",
+  // C4c: the generated practice photo attached before a site-extra log (synthetic only); the evidence service holds its own live-job check and the route its extra.log job gate.
+  "/api/contractor/jobs/[id]/site-photo": "pre_live_allowed",
   "/api/contractor/jobs/[id]/supervisor-queries": "pre_live_allowed",
   "nest:/contractor/jobs/:id/supervisor-queries": "pre_live_allowed",
   "/api/contractor/jobs/[id]/site-visits/start": "pre_live_allowed",

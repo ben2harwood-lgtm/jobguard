@@ -1,4 +1,4 @@
-// EP-D6 (migration 0793, docs/contracts/connector-exceptions-v1.md): the connector exceptions read and the finance-only
+// EP-D6 (migration 0793, docs/contracts/connector-exceptions-v1.md; v2 read from 0795): the connector exceptions read and the finance-only
 // acknowledgement, on real PostgreSQL. Made-up data only.
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -66,7 +66,7 @@ describe("EP-D6 connector exceptions read", () => {
     expect([asFinance.sync, asFinance.staged]).toEqual([null, null]);
     expect(asFinance.billingHeld!.rows.map(r => [r.eventId, r.status, r.hold])).toEqual([["fixture:d6_a_billing", "paid", "BILLING_COMPOSITION_REQUIRED"]]);
     expect(asFinance.quarantine!.rows.map(r => [r.quarantineId, r.reason])).toEqual([[qa!.id, "INVOICE_REQUIRED"]]);
-    expect(asFinance.refusedIntake).toBe("not_recorded");
+    expect([asFinance.refusedIntake, asFinance.inboundRejected!.count, asOwner.refusedIntake!.count, asOwner.inboundRejected]).toEqual([null, 0, 0, null]);
     expect(JSON.stringify(asFinance)).not.toContain(b.w.p.tenantId);
     expect(JSON.stringify(asOwner)).not.toContain(bb.namespace);
 

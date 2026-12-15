@@ -1,0 +1,860 @@
+{
+ "version": "phone-command-freeze.v1",
+ "schemas": {
+  "offlineClientMetadataV1": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "type": "object",
+   "properties": {
+    "capturedAt": {
+     "type": "string",
+     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?Z$"
+    },
+    "hlc": {
+     "type": "object",
+     "properties": {
+      "wallTimeMs": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 9007199254740991
+      },
+      "logical": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 9007199254740991
+      },
+      "nodeId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 100
+      }
+     },
+     "required": [
+      "wallTimeMs",
+      "logical",
+      "nodeId"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "required": [
+    "capturedAt",
+    "hlc"
+   ],
+   "additionalProperties": false
+  },
+  "offlineIntentV1": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "type": "object",
+   "properties": {
+    "version": {
+     "type": "string",
+     "const": "offline-intent.v1"
+    },
+    "jobId": {
+     "type": "string",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+    },
+    "clientMetadata": {
+     "type": "object",
+     "properties": {
+      "capturedAt": {
+       "type": "string",
+       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?Z$"
+      },
+      "hlc": {
+       "type": "object",
+       "properties": {
+        "wallTimeMs": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 9007199254740991
+        },
+        "logical": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 9007199254740991
+        },
+        "nodeId": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 100
+        }
+       },
+       "required": [
+        "wallTimeMs",
+        "logical",
+        "nodeId"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "required": [
+      "capturedAt",
+      "hlc"
+     ],
+     "additionalProperties": false
+    },
+    "body": {
+     "type": "object",
+     "properties": {
+      "version": {
+       "type": "string",
+       "const": "log-site-extra.v1"
+      },
+      "commandId": {
+       "type": "string",
+       "allOf": [
+        {
+         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+        },
+        {
+         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+       ]
+      },
+      "note": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 5000
+      },
+      "description": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 500
+      }
+     },
+     "required": [
+      "version",
+      "commandId",
+      "note",
+      "description"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "required": [
+    "version",
+    "jobId",
+    "clientMetadata",
+    "body"
+   ],
+   "additionalProperties": false
+  },
+  "offlineUploadV1": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "type": "object",
+   "properties": {
+    "version": {
+     "type": "string",
+     "const": "offline-upload.v1"
+    },
+    "commandId": {
+     "type": "string",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+    },
+    "jobId": {
+     "type": "string",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+    },
+    "payloadHash": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$"
+    },
+    "expectedRevision": {
+     "anyOf": [
+      {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 9007199254740991
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "body": {
+     "anyOf": [
+      {
+       "type": "object",
+       "properties": {
+        "version": {
+         "type": "string",
+         "const": "log-site-extra.v1"
+        },
+        "commandId": {
+         "type": "string",
+         "format": "uuid",
+         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+        },
+        "note": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 5000
+        },
+        "description": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 500
+        }
+       },
+       "required": [
+        "version",
+        "commandId",
+        "note",
+        "description"
+       ],
+       "additionalProperties": false
+      },
+      {
+       "oneOf": [
+        {
+         "type": "object",
+         "properties": {
+          "version": {
+           "type": "string",
+           "const": "job-work-state-command.v1"
+          },
+          "commandId": {
+           "type": "string",
+           "format": "uuid",
+           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+          },
+          "expectedRevision": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9007199254740991
+          },
+          "action": {
+           "type": "string",
+           "const": "finish"
+          }
+         },
+         "required": [
+          "version",
+          "commandId",
+          "expectedRevision",
+          "action"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "version": {
+           "type": "string",
+           "const": "job-work-state-command.v1"
+          },
+          "commandId": {
+           "type": "string",
+           "format": "uuid",
+           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+          },
+          "expectedRevision": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9007199254740991
+          },
+          "action": {
+           "type": "string",
+           "const": "cancel_finish"
+          },
+          "markerId": {
+           "type": "string",
+           "format": "uuid",
+           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+          }
+         },
+         "required": [
+          "version",
+          "commandId",
+          "expectedRevision",
+          "action",
+          "markerId"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "version": {
+           "type": "string",
+           "const": "job-work-state-command.v1"
+          },
+          "commandId": {
+           "type": "string",
+           "format": "uuid",
+           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+          },
+          "expectedRevision": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9007199254740991
+          },
+          "action": {
+           "type": "string",
+           "const": "close"
+          },
+          "reason": {
+           "type": "string",
+           "enum": [
+            "cancelled_by_customer",
+            "abandoned",
+            "completed_outside_jobguard",
+            "other"
+           ]
+          },
+          "note": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 2000
+          }
+         },
+         "required": [
+          "version",
+          "commandId",
+          "expectedRevision",
+          "action",
+          "reason",
+          "note"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "version": {
+           "type": "string",
+           "const": "job-work-state-command.v1"
+          },
+          "commandId": {
+           "type": "string",
+           "format": "uuid",
+           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+          },
+          "expectedRevision": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9007199254740991
+          },
+          "action": {
+           "type": "string",
+           "const": "reopen"
+          },
+          "closeEventId": {
+           "type": "string",
+           "format": "uuid",
+           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+          }
+         },
+         "required": [
+          "version",
+          "commandId",
+          "expectedRevision",
+          "action",
+          "closeEventId"
+         ],
+         "additionalProperties": false
+        },
+        {
+         "type": "object",
+         "properties": {
+          "version": {
+           "type": "string",
+           "const": "job-work-state-command.v1"
+          },
+          "commandId": {
+           "type": "string",
+           "format": "uuid",
+           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+          },
+          "expectedRevision": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9007199254740991
+          },
+          "action": {
+           "type": "string",
+           "const": "resume"
+          }
+         },
+         "required": [
+          "version",
+          "commandId",
+          "expectedRevision",
+          "action"
+         ],
+         "additionalProperties": false
+        }
+       ]
+      },
+      {
+       "type": "object",
+       "properties": {
+        "version": {
+         "type": "string",
+         "const": "offline-commercial-intent.v1"
+        },
+        "commandId": {
+         "type": "string",
+         "format": "uuid",
+         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+        },
+        "expectedRevision": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 9007199254740991
+        },
+        "acceptedQuoteVersionId": {
+         "anyOf": [
+          {
+           "type": "string",
+           "format": "uuid",
+           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "authorizationId": {
+         "type": "string",
+         "format": "uuid",
+         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+        },
+        "actionType": {
+         "type": "string",
+         "enum": [
+          "send_quote",
+          "issue_invoice",
+          "place_order"
+         ]
+        },
+        "recipient": {
+         "type": "string",
+         "format": "email",
+         "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+        },
+        "contentHash": {
+         "type": "string",
+         "pattern": "^[a-f0-9]{64}$"
+        },
+        "amountPence": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 9007199254740991
+        },
+        "currency": {
+         "type": "string",
+         "const": "GBP"
+        },
+        "policyVersion": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 80
+        }
+       },
+       "required": [
+        "version",
+        "commandId",
+        "expectedRevision",
+        "acceptedQuoteVersionId",
+        "authorizationId",
+        "actionType",
+        "recipient",
+        "contentHash",
+        "amountPence",
+        "currency",
+        "policyVersion"
+       ],
+       "additionalProperties": false
+      }
+     ]
+    }
+   },
+   "required": [
+    "version",
+    "commandId",
+    "jobId",
+    "payloadHash",
+    "expectedRevision",
+    "body"
+   ],
+   "additionalProperties": false
+  },
+  "offlineUploadResultV1": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "type": "object",
+   "properties": {
+    "version": {
+     "type": "string",
+     "const": "offline-upload-result.v1"
+    },
+    "commandId": {
+     "type": "string",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "acknowledged",
+      "rejected",
+      "conflict",
+      "retryable"
+     ]
+    },
+    "code": {
+     "type": "string",
+     "enum": [
+      "RECORDED",
+      "INVALID_INTENT",
+      "PAYLOAD_HASH_MISMATCH",
+      "IDEMPOTENCY_CONFLICT",
+      "PERMISSION_REVOKED",
+      "STALE_REVISION",
+      "STALE_PRICE",
+      "ACCEPTED_VERSION_CHANGED",
+      "APPROVAL_EXPIRED",
+      "AUTHORITY_CHANGED",
+      "COMPLETION_CONFLICT",
+      "LOCKED_BILL",
+      "ONLINE_REVIEW_REQUIRED",
+      "UNAVAILABLE"
+     ]
+    },
+    "realExternalActions": {
+     "type": "number",
+     "const": 0
+    }
+   },
+   "required": [
+    "version",
+    "commandId",
+    "state",
+    "code",
+    "realExternalActions"
+   ],
+   "additionalProperties": false
+  },
+  "logSiteExtraV1": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "type": "object",
+   "properties": {
+    "version": {
+     "type": "string",
+     "const": "log-site-extra.v1"
+    },
+    "commandId": {
+     "type": "string",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+    },
+    "note": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 5000
+    },
+    "description": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 500
+    }
+   },
+   "required": [
+    "version",
+    "commandId",
+    "note",
+    "description"
+   ],
+   "additionalProperties": false
+  },
+  "logSiteExtraV2": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "type": "object",
+   "properties": {
+    "version": {
+     "type": "string",
+     "const": "log-site-extra.v2"
+    },
+    "commandId": {
+     "type": "string",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+    },
+    "note": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 5000
+    },
+    "description": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 500
+    },
+    "siteVisitId": {
+     "type": "string",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+    }
+   },
+   "required": [
+    "version",
+    "commandId",
+    "note",
+    "description",
+    "siteVisitId"
+   ],
+   "additionalProperties": false
+  },
+  "siteExtraLoggedV1": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "type": "object",
+   "properties": {
+    "version": {
+     "type": "string",
+     "const": "site-extra-logged.v1"
+    },
+    "environment": {
+     "type": "string",
+     "const": "synthetic_demo"
+    },
+    "realExternalActions": {
+     "type": "number",
+     "const": 0
+    },
+    "jobId": {
+     "type": "string",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+    },
+    "extraId": {
+     "type": "string",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+    },
+    "state": {
+     "type": "string",
+     "const": "logged"
+    }
+   },
+   "required": [
+    "version",
+    "environment",
+    "realExternalActions",
+    "jobId",
+    "extraId",
+    "state"
+   ],
+   "additionalProperties": false
+  },
+  "siteExtraFailureV1": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "type": "object",
+   "properties": {
+    "version": {
+     "type": "string",
+     "const": "site-extra-error.v1"
+    },
+    "code": {
+     "type": "string",
+     "enum": [
+      "UNAUTHENTICATED",
+      "MODE_FORBIDDEN",
+      "ORIGIN_FORBIDDEN",
+      "TRACK_FORBIDDEN",
+      "EXTRA_FORBIDDEN",
+      "INVALID_COMMAND",
+      "NOT_FOUND",
+      "COMMAND_CONFLICT",
+      "STALE_REVISION",
+      "SITE_EXTRA_UNAVAILABLE",
+      "PHOTO_NOT_ACCEPTED",
+      "CONFIRMATION_MISMATCH"
+     ]
+    }
+   },
+   "required": [
+    "version",
+    "code"
+   ],
+   "additionalProperties": false
+  },
+  "offlineCaptureItemV1": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "type": "object",
+   "properties": {
+    "version": {
+     "type": "string",
+     "const": "offline-capture-item.v1"
+    },
+    "environment": {
+     "type": "string",
+     "const": "synthetic_demo"
+    },
+    "uploadId": {
+     "type": "string",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+    },
+    "jobId": {
+     "type": "string",
+     "format": "uuid",
+     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+    },
+    "scopeItemId": {
+     "anyOf": [
+      {
+       "type": "string",
+       "format": "uuid",
+       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "kind": {
+     "type": "string",
+     "enum": [
+      "text",
+      "voice",
+      "photo"
+     ]
+    },
+    "clientSha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "clientMetadata": {
+     "type": "object",
+     "properties": {
+      "deviceCapturedAtMs": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 9007199254740991
+      }
+     },
+     "required": [
+      "deviceCapturedAtMs"
+     ],
+     "additionalProperties": false
+    },
+    "contentType": {
+     "type": "string",
+     "enum": [
+      "text/plain",
+      "audio/wav",
+      "image/jpeg",
+      "image/png",
+      "image/webp"
+     ]
+    },
+    "byteLength": {
+     "type": "integer",
+     "exclusiveMinimum": 0,
+     "maximum": 25000000
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "local_only",
+      "uploading",
+      "verified",
+      "rejected",
+      "conflict"
+     ]
+    },
+    "serverVerification": {
+     "anyOf": [
+      {
+       "type": "object",
+       "properties": {
+        "evidenceId": {
+         "type": "string",
+         "format": "uuid",
+         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+        },
+        "objectVersionId": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 1024
+        },
+        "sha256": {
+         "type": "string",
+         "pattern": "^[0-9a-f]{64}$"
+        },
+        "byteLength": {
+         "type": "integer",
+         "exclusiveMinimum": 0,
+         "maximum": 25000000
+        }
+       },
+       "required": [
+        "evidenceId",
+        "objectVersionId",
+        "sha256",
+        "byteLength"
+       ],
+       "additionalProperties": false
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "version",
+    "environment",
+    "uploadId",
+    "jobId",
+    "scopeItemId",
+    "kind",
+    "clientSha256",
+    "clientMetadata",
+    "contentType",
+    "byteLength",
+    "status",
+    "serverVerification"
+   ],
+   "additionalProperties": false
+  },
+  "offlineCaptureStatusV1": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "type": "string",
+   "enum": [
+    "local_only",
+    "uploading",
+    "verified",
+    "rejected",
+    "conflict"
+   ]
+  }
+ },
+ "offlinePolicy": {
+  "classes": [
+   "allowlisted_non_commercial_field_merge",
+   "append_only_facts",
+   "validated_state_financial_commands"
+  ],
+  "fieldMergeAllowlist": [],
+  "operations": [
+   {
+    "version": "log-site-extra.v1",
+    "class": "append_only_facts"
+   }
+  ],
+  "validatedCommandsRequire": [
+   "current_server_authority",
+   "applicable_revision_state_and_exact_approval"
+  ],
+  "resultVersions": [
+   "site-extra-logged.v1",
+   "site-assigned-jobs.v1",
+   "audit.v1"
+  ]
+ }
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  askedAgainstApprovedSummary, classifyExtraWork, extraCommercialReadAllowed, extraCommercialReadsV1, extraWorkListQueryV1, extraWorkStatesV1,
+  askedAgainstApprovedSummary, classifyExtraWork, extraCommercialReadAllowed, extraCommercialReadsV1, extraWorkListQueryV1, extraWorkStatesV1, extraClaimSearchQueryV1, extraClaimSearchItemV1, rejectionNoteV1,
   ExtraCommercialReadError, claimExportCanonicalJson, extraWorkActionWritersV1, clientEntitlementInputV1, extraWorkActionsV1, type ExtraWorkAction, type ExtraWorkInput,
 } from "./extra-commercial-reads.js";
 import { contractorPermissionMatrix, type ContractorRole } from "./contractor.js";
@@ -54,6 +54,11 @@ describe("work list: one state per open extra", () => {
   // F4 release test (ENTERPRISE-R1-F section 4.4): every action offered is one its owner role can already perform, by the writer
   // checks in extraWorkActionWritersV1 (pinned against the live SQL by packages/db/test/extra-work-writers.integration.test.ts).
   const writers = extraWorkActionWritersV1;
+  it("F4 owner table is frozen all the way down: the table, each entry and each role list", () => {
+    expect(Object.isFrozen(writers)).toBe(true);
+    for (const [action, w] of Object.entries(writers)) expect([action, Object.isFrozen(w), Object.isFrozen(w.roles)]).toEqual([action, true, true]);
+    expect(() => { (writers.export.roles as string[]).push("owner"); }).toThrow(TypeError);
+  });
   it("F4 release: every open extra has an owner and a next action that each owner role can already perform", () => {
   const correct = base({ entitlement: { flags: ["order_revised"], validDecision: null, needsReprice: true } });
     const offered = [...cases.map(c => c[1]), correct, base({ lifecycle: "rejected", entitlement: { flags: ["order_revised"], validDecision: null, needsReprice: true } })];
@@ -288,6 +293,50 @@ describe("read roles and queries", () => {
     for (const extra of [{ tenantId: member }, { residentEmail: "x@y.invalid" }, { membershipId: member }, { states: ["paid"] }, { raisedFrom: "2026-12-01T00:00:00Z", raisedTo: "2026-11-01T00:00:00Z" }])
       expect(extraWorkListQueryV1.safeParse({ version: "extra-work-list-query.v1", ...extra }).success, JSON.stringify(extra)).toBe(false);
   });
+  it("a rejection note counts code points like PostgreSQL and refuses notes that read blank or carry bidi marks (#1161 LATER 7 and 8)", () => {
+    const ok = (note: string) => rejectionNoteV1.safeParse(note).success;
+    expect(ok("Need a photo of the finished work.")).toBe(true);
+    expect(ok("Line one\n\tline two")).toBe(true);
+    expect(ok("x".repeat(500))).toBe(true);
+    expect(ok("x".repeat(501))).toBe(false);
+    // 300 emoji are 300 characters to char_length but 600 UTF-16 units: accepted, as the database would.
+    expect(ok("\u{1F600}".repeat(300))).toBe(true);
+    expect(ok("\u{1F600}".repeat(500))).toBe(true);
+    expect(ok("\u{1F600}".repeat(501))).toBe(false);
+    expect(ok("")).toBe(false);
+    for (const blank of [" \t\n", "\u200B", "\u200C\u200D", " \u2060 ", "\uFEFF\n"]) expect(ok(blank), JSON.stringify(blank)).toBe(false);
+    // A visible character with a zero-width joiner inside is a real note.
+    expect(ok("a\u200Db")).toBe(true);
+    for (const mark of ["\u061C", "\u200E", "\u202E", "\u2066", "\u0007", "\u007F"]) expect(ok(`note ${mark} here`), JSON.stringify(mark)).toBe(false);
+    // Unicode whitespace alone reads blank too (NBSP, em space, narrow NBSP, ideographic space).
+    for (const blank of ["\u00A0", "\u2003 ", "\u202F\u3000"]) expect(ok(blank), JSON.stringify(blank)).toBe(false);
+    expect(ok("a\u00A0b")).toBe(true);
+    // A lone surrogate cannot be stored by PostgreSQL.
+    for (const lone of ["note \uD800", "\uDC00 note"]) expect(ok(lone), JSON.stringify(lone)).toBe(false);
+    // An oversized note is refused by its UTF-16 length before any per-character work, quickly.
+    // Build the note first so only the check is timed.
+    const huge = "x".repeat(5_000_000), started = performance.now();
+    expect(ok(huge)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(200);
+    // 499 emoji and two letters are exactly 1,000 UTF-16 units but 501 code points: the length bound passes and the code-point count refuses it.
+    const boundary = "\u{1F600}".repeat(499) + "xx";
+    expect(boundary.length).toBe(1000);
+    expect(ok(boundary)).toBe(false);
+    expect(ok("\u{1F600}".repeat(499) + "x")).toBe(true);
+  });
+  it("claim search accepts only the stated filters and a bounded limit, and an item is open with a state or closed with a reason", () => {
+    expect(extraClaimSearchQueryV1.safeParse({ version: "extra-claim-search-query.v1", status: "closed", orderReference: "WO-1", rateCode: "R1", clientContractId: member,
+      teamId: pricer, raisedFrom: "2026-11-01T00:00:00Z", raisedTo: "2026-11-30T00:00:00Z", limit: 200 }).success).toBe(true);
+    for (const extra of [{ tenantId: member }, { residentEmail: "x@y.invalid" }, { states: ["rejected"] }, { status: "everything" }, { limit: 0 }, { limit: 201 }, { limit: 1.5 },
+      { limit: "10" }, { raisedFrom: "2026-12-01T00:00:00Z", raisedTo: "2026-11-01T00:00:00Z" }])
+      expect(extraClaimSearchQueryV1.safeParse({ version: "extra-claim-search-query.v1", ...extra }).success, JSON.stringify(extra)).toBe(false);
+    const base = { jobId: member, extraId: pricer, description: "Fictional", orderReference: "WO-1", rateCode: null, clientContractId: member, teamId: null, raisedAt: "2026-11-01T00:00:00.000Z" };
+    expect(extraClaimSearchItemV1.safeParse({ ...base, open: true, state: "rejected", nextAction: "revise" }).success).toBe(true);
+    expect(extraClaimSearchItemV1.safeParse({ ...base, open: false, closedReason: "paid" }).success).toBe(true);
+    expect(extraClaimSearchItemV1.safeParse({ ...base, open: false, state: "rejected", nextAction: "revise" }).success).toBe(false);
+    expect(extraClaimSearchItemV1.safeParse({ ...base, open: true, closedReason: "paid" }).success).toBe(false);
+    expect(extraClaimSearchItemV1.safeParse({ ...base, open: false, closedReason: "paid", netPence: 100 }).success).toBe(false);
+  });
   it("the client projection input carries no amount, actor or tenant", () => {
     const ok = { version: "extra-customer.v1", action: "entitlement", jobId: member, requestId: pricer };
     expect(clientEntitlementInputV1.safeParse(ok).success).toBe(true);
@@ -307,5 +356,22 @@ describe("CC-X1 claim export digest form (extra-claim-export-v1 section 2.1)", (
     const a = { record: { extraId: "x", events: [{ at: "2026-12-05", kind: "logged" }] }, version: 1 };
     const b = { version: 1, record: { events: [{ kind: "logged", at: "2026-12-05" }], extraId: "x" } };
     expect(claimExportCanonicalJson(a)).toBe(claimExportCanonicalJson(b));
+  });
+  it("refuses values JSON cannot hold exactly, instead of digesting something else (#1227 Neon note)", () => {
+    // Each of these used to give non-JSON text, a non-string, or a silent stand-in ("{}" for a Date, "null" for NaN).
+    for (const bad of [undefined, [undefined], [1, undefined], Number.NaN, Number.POSITIVE_INFINITY, { n: -Infinity }, 1n, () => 1, Symbol("s"),
+      new Date(0), { at: new Date(0) }, new Map([["a", 1]]), new (class Point { x = 1; })(),
+      // Sparse arrays: map would skip the hole and give "[1,,3]" or "[]".
+      // eslint-disable-next-line no-sparse-arrays
+      [1, , 3], new Array(1), new (class Items extends Array<number> {})()]) {
+      expect(() => claimExportCanonicalJson(bad), String(typeof bad)).toThrow(TypeError);
+    }
+    const cyclic: Record<string, unknown> = { a: 1 }; cyclic.self = cyclic;
+    expect(() => claimExportCanonicalJson(cyclic)).toThrow(TypeError);
+    // A shared (not cyclic) child is fine.
+    const shared = { x: 1 };
+    expect(claimExportCanonicalJson({ a: shared, b: [shared] })).toBe('{"a":{"x":1},"b":[{"x":1}]}');
+    // Plain objects with no prototype are still plain JSON objects.
+    expect(claimExportCanonicalJson(Object.assign(Object.create(null) as object, { b: 1, a: [0, -0.5] }))).toBe('{"a":[0,-0.5],"b":1}');
   });
 });

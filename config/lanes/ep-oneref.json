@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-oneref": {
+      "branches": [
+        "claude/ep-oneref-s2upkz"
+      ],
+      "note": "Enterprise R1 commercial controls (C5 follow-up, authority): approve, reject, entitlement decision and held-price correction check the caller's job.read cover before any job, extra or request lookup, so a same-company caller outside the job gets one PERMISSION_DENIED whether the ids exist or not. No migration. Made-up data only.",
+      "allow": [
+        "packages/db/src/extra-approval-chain-repository.ts",
+        "packages/db/test/extra-held-price-correction.integration.test.ts",
+        "tools/commercial-integrity-boundary.unresolved.json",
+        "tools/commercial-integrity-current-source-guard.unresolved.json"
+      ]
+    }
+  }
+}
