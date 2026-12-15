@@ -13,6 +13,7 @@ import { jobValueResponseV1, catchAttentionV1 } from "@jobguard/api/value-contra
 import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contracts";
 import { deriveJobPaymentState, type JobPaymentState } from "../lib/invoice-payment-state";
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
+import { PAGE_SESSION_CHANGED, sessionChanged } from "../lib/page-session-client";
 import { useV2CloseOut } from "../ui/close-out-route";
 
 const RAIL_ICONS: Record<string, string> = {
@@ -105,7 +106,7 @@ export const siteOrTitle = (job: JobSummary) => known(job.siteLabel) || job.titl
 export async function readJson(url: string, signal?: AbortSignal, pageSession?: string) {
   const response = await fetch(url, { cache: "no-store", ...(signal ? { signal } : {}), ...(pageSession ? { headers: { "x-jobguard-page-session": pageSession } } : {}) });
   if (response.status === 401) throw new Error("UNAUTHENTICATED");
-  if (response.status === 409) throw new Error("SESSION_CHANGED");
+  if (response.status === 409 && await sessionChanged(response, pageSession)) throw new Error("SESSION_CHANGED");
   if (response.status === 403 || response.status === 404) throw new Error("FORBIDDEN");
   if (!response.ok) throw new Error("UNAVAILABLE");
   return response.json() as Promise<unknown>;
@@ -140,6 +141,15 @@ function chosenTenant(session: SessionView) {
 export function useWorkspace(): [Load, () => void] {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const changed = (event: Event) => {
+      const binding = (event as CustomEvent<string>).detail;
+      setLoad(current => current.state === "ready" && current.workspace.session.pageSession === binding
+        ? { state: "changed" } : current);
+    };
+    window.addEventListener(PAGE_SESSION_CHANGED, changed);
+    return () => window.removeEventListener(PAGE_SESSION_CHANGED, changed);
+  }, []);
   useEffect(() => {
     let current = true;
     (async () => {
@@ -350,7 +360,7 @@ export function useAttention(workspace: Workspace, jobs: JobSummary[] | null, fa
 
 const ROUTES: Record<string, string> = { today: "/today", jobs: "/jobs", check: "/check", money: "/money", more: "/more" };
 
-export function Shell({ workspace, title, subtitle, active, onSearch, today = false, staticChrome = false, children }: { workspace: Workspace | null; title: string; subtitle: string; active: string; onSearch?: () => void; today?: boolean; staticChrome?: boolean; children: ReactNode }) {
+export function Shell({ workspace, title, subtitle, active, onSearch, today = false, staticChrome = false, refreshing = false, children }: { workspace: Workspace | null; title: string; subtitle: string; active: string; onSearch?: () => void; today?: boolean; staticChrome?: boolean; refreshing?: boolean; children: ReactNode }) {
   const router = useRouter();
   const [panel, setPanel] = useState<"messages" | "settings" | "search" | null>(null);
   // V2-SQ-A: "See it in Sent" links here with ?panel=sent&document=<id>, which opens Messages on that row.
@@ -375,11 +385,11 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
       <div className="rr-rail-foot"><div className="rr-rail-photo"></div><p>BUILT<br/>FOR BUILDERS.<br/>BACKED BY<br/>EVIDENCE.</p></div>
     </aside>
     <main className="rr-main" id="main">
-      <header className="rr-header"><div className="rr-company">{company.toUpperCase()}</div><h1>{title}</h1><p className="rr-subtitle">{subtitle}</p>
+      <header className="rr-header"><div className="rr-company">{company.toUpperCase()}</div><h1>{refreshing ? "Loading your job…" : title}</h1><p className="rr-subtitle">{refreshing ? "" : subtitle}</p>
         <div className="rr-header-tools" inert={staticChrome}><button type="button" className="rr-search" onClick={search}><RailIcon name="search"/><span>Search jobs, suppliers, invoices...</span></button><button className="rr-round rr-notify" type="button" aria-label="Things needing attention" onClick={() => go("check")}><RailIcon name="bell"/>{(workspace?.pending ?? 0) > 0 && <i></i>}</button><button className="rr-round" type="button" aria-label={`${firstName || "Your"} profile`} onClick={() => setPanel("settings")}>{initials(name)}</button></div>
         <div className="rr-date"><span>{date}</span><span>{greeting}</span></div>
       </header>
-      <div id="reference-content" className={today ? "" : "rr-inner-content"}>{children}</div>
+      <div id="reference-content" hidden={refreshing} className={today ? "" : "rr-inner-content"}>{children}</div>
       <footer className="rr-footer"><span>Practice workspace · fictional records · no real messages, invoices or payments sent</span></footer>
     </main>
     <nav className="rr-mobile-nav" inert={staticChrome} aria-label="Mobile navigation">{TABS.map(([id, label, icon]) => <button key={id} type="button" className={active === id ? "active" : ""} aria-current={active === id ? "page" : undefined} onClick={() => go(id)}><RailIcon name={icon}/><span>{label}</span></button>)}</nav>
@@ -412,7 +422,7 @@ export async function readPracticeSent(pageSession: string | undefined, tenantId
   if (!pageSession || !tenantId) return "signed-out";
   try {
     const response = await fetch(`/api/practice-sent?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", headers: { "x-jobguard-page-session": pageSession }, ...(signal ? { signal } : {}) });
-    if (response.status === 409) return "changed";
+    if (response.status === 409 && await sessionChanged(response, pageSession)) return "changed";
     if (response.status === 401) return "signed-out";
     if (!response.ok) return "failed";
     const data = practiceSentV1.parse(await response.json());

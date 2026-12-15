@@ -69,6 +69,8 @@ export type JobTab = "overview" | "work" | "money" | "records";
 export function useJobDetail(jobId: string, tenantId: string, pageSession?: string) {
   const [detail, setDetail] = useState<Detail | null>(null), [failed, setFailed] = useState<"forbidden" | "unavailable" | null>(null);
   const [refresh, setRefresh] = useState(0);
+  // Hide the header and body immediately, without remounting Work or losing a draft.
+  const [settled, setSettled] = useState(0);
   // The detail this hook last showed. An outage while refreshing the same job keeps it, so Work stays mounted
   // and a task being typed survives; a refusal (401/403/404) or another job still clears it.
   const shown = useRef<Detail | null>(null);
@@ -96,10 +98,10 @@ export function useJobDetail(jobId: string, tenantId: string, pageSession?: stri
       if (message === "UNAUTHENTICATED" || message === "FORBIDDEN") fail("forbidden");
       else if (message.startsWith("WRONG_") || message === "SESSION_CHANGED") fail("unavailable");
       else outage();
-    });
+    }).finally(() => { if (current) setSettled(refresh); });
     return () => { current = false; controller.abort(); };
   }, [tenantId, jobId, refresh, pageSession]);
-  return { detail: detail?.job.id === jobId && detail.job.tenantId === tenantId ? detail : null, failed };
+  return { detail: detail?.job.id === jobId && detail.job.tenantId === tenantId ? detail : null, failed, refreshing: refresh !== settled };
 }
 
 /** One job, any tab: the design's job header and tabs, with the tab's content below. */
@@ -109,7 +111,7 @@ export function DesignedJob({ jobId, tab, plan, children }: { jobId: string; tab
 
 function JobFrame({ workspace, jobId, tab, plan, children }: { workspace: Workspace; jobId: string; tab: JobTab; plan?: ReactNode; children?: ReactNode }) {
   const router = useRouter();
-  const { detail: loadedDetail, failed } = useJobDetail(jobId, workspace.tenantId, workspace.session.pageSession);
+  const { detail: loadedDetail, failed, refreshing } = useJobDetail(jobId, workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, [jobId]);
   const attention = useAttention(workspace, loadedDetail?.summary ? [loadedDetail.summary] : null, facts);
   const detail = loadedDetail ? { ...loadedDetail, value: facts?.[jobId]?.value ?? null, facts: facts?.[jobId], checks: attention.items[0]?.reasons.length ?? (attention.complete ? 0 : null), attentionReasons: attention.items[0]?.reasons ?? [], attentionComplete: attention.complete, attentionFailed: attention.failed, attentionLinks: attention.items[0]?.links ?? [] } : null;
@@ -120,7 +122,7 @@ function JobFrame({ workspace, jobId, tab, plan, children }: { workspace: Worksp
   const { job, summary } = detail;
   const site = summary ? known(summary.siteLabel) : "", customer = summary ? known(summary.customerLabel) : "";
   const tabs: [JobTab, string][] = [["overview", "Overview"], ["work", "Work"], ["money", "Money"], ["records", "Records"]];
-  return <Shell workspace={workspace} title={job.title} subtitle={[site, customer].filter(Boolean).join(" · ") || "Site and customer details still needed"} active="jobs">
+  return <Shell workspace={workspace} refreshing={refreshing} title={job.title} subtitle={[site, customer].filter(Boolean).join(" · ") || "Site and customer details still needed"} active="jobs">
     <div className="job-header"><Head kicker={`JOB ${job.id.slice(0, 8).toUpperCase()}`} title={job.title} text={[site || "Site details needed", customer || "Customer details needed"].join(" · ")}/></div>
     <div className="job-caption" style={{ margin: "-12px 0 19px" }} data-testid={`designed-job-${tab}`} data-job-id={job.id}>{statusTag(job.status)} {detail.attentionReasons.length ? <Tag tone="amber">Needs attention</Tag> : detail.attentionComplete ? <Tag tone="green">No current alerts</Tag> : <Tag>{detail.attentionFailed ? "Some job checks could not be loaded" : "Loading job checks…"}</Tag>} <span>Updated {shortDate(job.updatedAt)}</span></div>
     <nav className="job-tabs" aria-label="Job sections">{tabs.map(([id, label]) => <button key={id} type="button" className={id === tab ? "active" : ""} aria-current={id === tab ? "page" : undefined} onClick={() => router.push(`/jobs/${job.id}/${id}`)}>{label}</button>)}</nav>

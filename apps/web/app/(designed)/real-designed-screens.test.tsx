@@ -49,7 +49,7 @@ vi.mock("./designed-ui", async original => {
     useJobs: () => ({ jobs: state.jobs, failed: false }), useJobFacts: () => state.facts,
     useAttention: () => ({ items: actual.attentionJobs(state.jobs, state.decisions, state.facts), complete: state.decisions !== null && state.facts !== null && state.jobs.every(job => state.facts?.[job.id]?.checksAvailable), loading: state.facts === null && state.decisions === null, failed: state.facts !== null && (state.decisions === null || state.jobs.some(job => !state.facts?.[job.id]?.checksAvailable)) }) };
 });
-import { StateScreen, shortDate, quoteLine, agreedLine, attentionJobs, projectBillCheck, readJobFacts, unavailableFacts, jobValueV1, catchLabel, type JobFacts, type Decisions, type Workspace } from "./designed-ui";
+import { Shell, StateScreen, shortDate, quoteLine, agreedLine, attentionJobs, projectBillCheck, readJobFacts, unavailableFacts, jobValueV1, catchLabel, type JobFacts, type Decisions, type Workspace } from "./designed-ui";
 import { DesignedNewJob, DesignedJob, JobsList, Overview, MoneyTab, useJobDetail } from "./jobs-screens";
 import { Today } from "./home-screens";
 vi.stubGlobal("React", React);
@@ -530,4 +530,44 @@ it.each(["draft", "quoting", "accepted", "live", "invoiced", "paid", "lost"] as 
   const html = renderToStaticMarkup(<Overview site="Site" detail={{ job: { ...detailJob, status }, summary: job, value: null, checks: 0, photo: "" }}/>);
   expect(html.includes("Discard this draft")).toBe(status === "draft");
   expect(html).not.toContain("Yes, discard it");
+});
+
+it("conceals job detail on tab return until the bound list finishes, keeping Work mounted", async () => {
+  const events = new EventTarget();
+  vi.stubGlobal("window", events);
+  const list = () => response({ version: 1, tenantId: job.tenantId, jobs: [job] });
+  const fetch = vi.fn(async (url: string) => url.includes("?tenantId=") ? list()
+    : response({ version: 1, environment: "synthetic_demo", job: detailJob }));
+  vi.stubGlobal("fetch", fetch); hooks.active = true;
+  const render = () => { hooks.render(); const result = useJobDetail(job.id, job.tenantId, "page-a"); hooks.flush(); return result; };
+  render(); await vi.waitFor(() => expect(render().detail?.job.id).toBe(job.id));
+  let release!: (value: Response) => void;
+  const held = new Promise<Response>(resolve => { release = resolve; });
+  fetch.mockImplementation(async url => url.includes("?tenantId=") ? held
+    : response({ version: 1, environment: "synthetic_demo", job: detailJob }));
+  events.dispatchEvent(new Event("focus"));
+  expect(render()).toMatchObject({ refreshing: true });
+  await vi.waitFor(() => expect(fetch.mock.calls.filter(([url]) => url.includes("?tenantId="))).toHaveLength(2));
+  expect(render()).toMatchObject({ refreshing: true });
+  release(list());
+  await vi.waitFor(() => expect(render()).toMatchObject({ refreshing: false, detail: { job: { id: job.id } } }));
+});
+
+it("renders a neutral rail and account after a session change", () => {
+  const before = renderToStaticMarkup(<Shell workspace={{ ...workspace, pending: 7 }} title="Jobs" subtitle="" active="jobs">{null}</Shell>);
+  expect(before).toContain("<b>7</b>");
+  expect(before).toContain("Builder profile");
+  const changed = renderToStaticMarkup(<StateScreen load={{ state: "changed" }} retry={vi.fn()} title="Jobs"/>);
+  expect(changed).toContain("<b>0</b>");
+  expect(changed).not.toContain("Builder profile");
+  expect(changed).not.toContain("FIRM A");
+  expect(changed).toContain("Your practice session changed");
+});
+
+it("renders the job body hidden and replaces the title and site while refreshing", () => {
+  const html = renderToStaticMarkup(<Shell workspace={workspace} title="Private job" subtitle="Private site" active="jobs" refreshing>
+    <div>Mounted Work</div>
+  </Shell>);
+  expect(html).not.toMatch(/Private job|Private site/u);
+  expect(html).toMatch(/id="reference-content"[^>]* hidden=""[^>]*><div>Mounted Work/u);
 });
