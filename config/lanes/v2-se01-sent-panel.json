@@ -14,7 +14,8 @@
         "apps/web/app/ui/decision-inbox.tsx",
         "apps/web/app/(designed)/customers/import/customer-import-screen.tsx",
         "apps/web/app/(designed)/start/start-screen.tsx",
-        "apps/web/app/(designed)/crew/crew-import.tsx"
+        "apps/web/app/(designed)/crew/crew-import.tsx",
+        "apps/api/src/auth/identity.test.ts"
       ]
     }
   }
