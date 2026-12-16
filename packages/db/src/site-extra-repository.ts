@@ -6,7 +6,7 @@ import { ExtraRepository, type ExtraTransactionSeam, type RaisedExtra } from "./
 import { appendAuditBatch } from "./audit.js";
 import { assertContractorGate, derivedUuid } from "./work-order-repository.js";
 import { withTenant, InvalidTenantContextError, type VerifiedTenantContext, type AuthenticatedMembership, type TenantTransaction } from "./tenant-context.js";
-import { RequestBindingRefusedError } from "./request-binding-error.js";
+import { RequestBindingRefusedError, isRequestBindingRefusal } from "./request-binding-error.js";
 import { requireLiveJob, WatchdogError } from "./watchdog.js";
 import { SorSiteExtraError, canonicalSorQuantity, orderCheckV1, parseOrderCheckQuery, parseSorItemsQuery, parseSorSiteExtraInput, type SiteOrderCheck, type SorSiteExtraErrorCode } from "@jobguard/core";
 import { canonicalJson, sha256Hex } from "./work-order-repository.js";
@@ -50,7 +50,11 @@ const RESOLVE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 export class SiteExtraRepository {
  constructor(private readonly pool: Pool) {}
  private async precheck(context: VerifiedTenantContext, actor: AuthenticatedMembership, jobId: string, siteVisitId?: string, retained = false, replayCommandId?: string): Promise<Authority> {
-  return withTenant(this.pool, context, async db => {
+  return withTenant(this.pool, context, db => this.authorityIn(db, context, actor, jobId, { siteVisitId, retained, replayCommandId, requireLive: true }));
+ }
+ /** The pre-check's body, inside the caller's transaction. With requireLive false a job no longer live still answers its grant (E-a resolve). */
+ private async authorityIn(db: TenantTransaction, context: VerifiedTenantContext, actor: AuthenticatedMembership, jobId: string, options: { siteVisitId?: string | undefined; retained: boolean; replayCommandId?: string | undefined; requireLive: boolean }): Promise<Authority> {
+   const { siteVisitId, retained, replayCommandId } = options;
    try { await assertContractorGate(db, actor, retained ? "retained_member" : "member", "site_origin_capture"); } catch (error) {
     if (error instanceof WorkOrderError && error.code === "TRACK_FORBIDDEN") return { code: "TRACK_FORBIDDEN", reason: "track_not_contractor" };
     if (error instanceof WorkOrderError && error.code === "NOT_FOUND") return { code: "EXTRA_FORBIDDEN", reason: "member_inactive" };
@@ -62,14 +66,13 @@ export class SiteExtraRepository {
    if (answer.data.decision === "allowed") {
     // Let the owning command verify the request hash and return its stored success, even after invoicing.
     const replay = replayCommandId && (await db.$client.query("SELECT 1 FROM app.command_receipt WHERE tenant_id=$1 AND command_id=$2 AND command_type=$3 AND actor_membership_id=$4 AND status='succeeded'", [context.tenantId, replayCommandId, commandType, actor.membershipId])).rowCount;
-    if (!replay) await requireLiveJob(db, jobId);
+    if (!replay && options.requireLive) await requireLiveJob(db, jobId);
     // A visit reference is checked only after the caller is known to be allowed: it must be the caller's own open visit on this job.
     if (siteVisitId && !(await db.$client.query("SELECT 1 FROM app.site_visit WHERE tenant_id=$1 AND id=$2 AND job_id=$3 AND membership_id=$4 AND completed_at IS NULL", [actor.tenantId, siteVisitId, jobId, actor.membershipId])).rowCount) return { code: "NOT_FOUND", reason: "visit_out_of_scope" };
     return { grant: answer.data.raising_grant };
    }
    if (answer.data.decision === "not_found") return { code: "NOT_FOUND", reason: "job_out_of_scope" };
    return { code: "EXTRA_FORBIDDEN", reason: answer.data.reason_code === "role_not_permitted" ? "role_not_permitted" : "member_inactive" };
-  });
  }
  private async recordRefusal(context: VerifiedTenantContext, actor: AuthenticatedMembership, input: Input, reason: SiteExtraRefusal["reason"]): Promise<void> {
   try { await withTenant(this.pool, context, async db => {
@@ -226,19 +229,25 @@ export class SiteExtraRepository {
   try {
    return await this.resolveOwnCommand(context, actor, jobId, commandId);
   } catch (error) {
-   // A removed or expired member whose session is still live is refused by the request binding: the same NOT_FOUND, not a retryable 503.
-   if (error instanceof RequestBindingRefusedError || error instanceof InvalidTenantContextError) throw new SiteExtraError("NOT_FOUND");
+   // A removed or expired member whose session is still live is refused by the request binding (the typed error, or a
+   // guarded routine's raw 42501 REQUEST_BINDING_REFUSED): the same NOT_FOUND, not a retryable 503.
+   if (isRequestBindingRefusal(error) || error instanceof InvalidTenantContextError) throw new SiteExtraError("NOT_FOUND");
    throw error;
   }
  }
+ /** #1284 LATER: the authority answer and the origin read share one transaction, so a cover change cannot land between them, on one checkout. */
  private async resolveOwnCommand(context: VerifiedTenantContext, actor: AuthenticatedMembership, jobId: string, commandId: string): Promise<{ extraId: string; scopeItemId: string }> {
-  const authority = await this.sorAuthority(context, actor, jobId);
-  if ("code" in authority) throw new SiteExtraError("NOT_FOUND");
-  const row = await withTenant(this.pool, context, async db => (await db.$client.query<{ extra_id: string; scope_item_id: string }>(
+  if (!context || typeof context.tenantId !== "string") throw new InvalidTenantContextError();
+  if (actor.tenantId.toLowerCase() !== context.tenantId.toLowerCase()) throw new SiteExtraError("NOT_FOUND");
+  const row = await withTenant(this.pool, context, async db => {
+   const authority = await this.authorityIn(db, context, actor, jobId, { retained: false, requireLive: false });
+   if ("code" in authority) return [];
+   return (await db.$client.query<{ extra_id: string; scope_item_id: string }>(
    `SELECT v.id extra_id, v.scope_item_id FROM app.extra_origin o
      JOIN app.variation v ON (v.tenant_id,v.job_id,v.id)=(o.tenant_id,o.job_id,o.variation_id)
      WHERE o.tenant_id=$1 AND o.job_id=$2 AND o.command_id=$3 AND o.raising_membership_id=$4`,
-   [context.tenantId.toLowerCase(), jobId, commandId, actor.membershipId])).rows);
+   [context.tenantId.toLowerCase(), jobId, commandId, actor.membershipId])).rows;
+  });
   if (row.length !== 1) throw new SiteExtraError("NOT_FOUND");
   return { extraId: row[0]!.extra_id, scopeItemId: row[0]!.scope_item_id };
  }
