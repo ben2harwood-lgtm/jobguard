@@ -7915,6 +7915,10 @@ test("AUTH-1 the linked builder adds a progress photo and completes the stage; r
   assert.deepEqual(events, ["v2.proof.upload_started", "v2.proof.upload_finalized", "v2.proof.stage_recorded"]
     .map(event_type => ({ event_type, actor_ref: `membership:${credential.membership_id}` })));
   assert.notEqual(credential.membership_id, "d1500000-0000-4000-8000-000000000003");
+  // H1 PR-01: main's canonical proof.completed event names the builder too, once, and a replay adds none.
+  const { rows: completed } = await admin.query(`SELECT actor_ref FROM app.audit_event
+    WHERE event_type = 'proof.completed' AND subject_type = 'scope_item' AND subject_ref = $1`, [scopeItemId]);
+  assert.deepEqual(completed, [{ actor_ref: `membership:${credential.membership_id}` }]);
 
   // "No electrical work" stays refused on V2, with the message the builder sees.
   const refused = await auth1Post(jobId, builder, auth1Command("answer_statement", { includesElectricalWork: false }));
