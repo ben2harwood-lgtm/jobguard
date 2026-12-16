@@ -1562,6 +1562,18 @@ check. A `retryable` client-approval send noticed lost authority only after its 
 pinned the old behaviour change on purpose: `lp-10-worker-login`, `scim-deactivation-access` G5/G7, and
 `extra-approval-chain` LATER-SAFETY-36. Contract: `docs/contracts/access-removal-v1.md`. Forward fix only.
 
+### 0810 — C4 credential tables read only inside the sign-in scope (Enterprise R1 C, RED identity)
+
+`0810_operative_credential_lookup_rls.sql` turns row security ON (not FORCE) for `identity.code_only_user` and
+`identity.operative_session`, with one `lp11_credential_lookup` SELECT policy each for `jobguard_session_lookup`. Before 0810 that
+role held SELECT on both tables with row security off, so it could read every company's code-only operatives and every operative
+session. Its only readers are its own definers, and both already set the 0765 identity scope before they read:
+`identity.current_memberships` reads `code_only_user` for the tenant it has just scoped, and `identity.lp11_sso_session_memberships`
+reads `operative_session` for the session it has just scoped. The policies follow 0765's credential tables (tenant from the identity
+scope or the LP-11 policy tenant; session from the identity scope). The owner `jobguard_migration` and its definers are unaffected.
+No routine, grant or owner changes (#1204 pre-review P2-2, defence in depth). Forward fix only: a corrective migration can drop the
+two policies and turn row security off.
+
 ### 0807 — duplicate link bound to the group on screen (Enterprise R1 F, RED approval authority)
 
 `0807_extra_duplicate_link_on_screen.sql` adds the writer `app.xa_mark_duplicate_group` (SECURITY DEFINER, LP-6d prefix, owned by
