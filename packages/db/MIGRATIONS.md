@@ -1586,6 +1586,15 @@ then the audit head, so the two could deadlock and roll one back. Member removal
 deactivation reach the first routine; the SSO-required, SSO emergency and SCIM enable commands (which also seal an
 audit before COMMIT) reach the second. Forward fix only: a corrective migration can restore the 0797 bodies.
 
+### 0808 — D6b per-reason caps on the refused intake log (Enterprise R1 D)
+
+`0808_connector_refusal_reason_cap.sql` replaces `connector.record_refusal` (same signature, owner and ACL). The
+refused intake log now keeps at most 30 rows per reason per binding per UTC day, instead of 200 rows per binding per
+day for all reasons together, so a flood of one reason (for example bad signatures) can no longer fill the day and
+leave only overflow counts for every later reason. Attempts above a reason's cap are still counted exactly in
+`connector.intake_refusal_overflow`. The writers, the read and the tables are unchanged. Forward fix only: a
+corrective migration can restore the 0795 body.
+
 ### 0809 — D6/D6b connector exceptions: a malformed tenant setting is NOT_FOUND (Enterprise R1 D)
 
 `0809_connector_exception_tenant_guard.sql` adds the owner-only `app.connector_exception_tenant()`, which returns

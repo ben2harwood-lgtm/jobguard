@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-h3dup": {
+      "branches": [
+        "claude/ep-h3dup-ywaace"
+      ],
+      "note": "Enterprise R1 H3: H3-4.2 covered by #1478 (0807 duplicate link bound to the group on screen), its expectation reworded to the group binding, and the core guard test checks the doc's summary counts against the fixture (#1528 LATER). Fixture, doc and core test only.",
+      "allow": [
+        "docs/planning/enterprise-r1-h3-acceptance-v1.md",
+        "docs/fixtures/enterprise-r1-acceptance-v1.json",
+        "packages/core/src/enterprise-r1-acceptance.test.ts"
+      ]
+    }
+  }
+}

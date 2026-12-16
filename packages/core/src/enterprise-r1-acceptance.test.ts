@@ -85,6 +85,9 @@ describe("H3 acceptance fixtures v1", () => {
 
   it("the H3 document lists every case id with its status", () => {
     const doc = readFileSync(new URL("docs/planning/enterprise-r1-h3-acceptance-v1.md", root), "utf8");
+    // #1528 LATER: the summary line counts the fixture's statuses, so it cannot drift.
+    const count = (status: string) => fixture.families.flatMap(f => f.cases).filter(c => c.status === status).length;
+    expect(doc).toContain(`Today: ${count("covered")} covered, ${count("partial")} partial, ${count("pending")} pending.`);
     for (const c of fixture.families.flatMap(f => f.cases)) expect(doc, c.id).toMatch(new RegExp(`\\| ${c.id.replace(".", "\\.")} \\|[^\\n]*\\| ${c.status} \\|`, "u"));
   });
 });
