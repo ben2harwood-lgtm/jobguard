@@ -88,7 +88,7 @@ function Prices({ start, failing }: { start: readonly Rate[]; failing: boolean }
       <label>Search your prices<input type="search" style={tap} value={search} placeholder="socket, tiling, day" onChange={e => setSearch(e.target.value)}/></label>
       <Action primary onClick={() => { setDone(""); setDraft({ ...blank }); }}>Add a price</Action>
     </div>
-    {live.length === 0 && <Card title="No prices yet"><div className="card-body form"><p>Add the prices you charge, such as an electrician’s day rate or a fitted socket. JobGuard then fills them into quote lines you did not price aloud.</p><p>Until then, every unpriced line stays “needs a price”. Nothing is guessed.</p></div></Card>}
+    {live.length === 0 && <Card title="No prices yet"><div className="card-body form"><p>Add the prices you charge, such as an electrician’s day rate or a fitted socket. Complete Works then fills them into quote lines you did not price aloud.</p><p>Until then, every unpriced line stays “needs a price”. Nothing is guessed.</p></div></Card>}
     {live.length > 0 && groups.length === 0 && <Card title={`Nothing matches “${search.trim()}”`}><p className="card-body">Try another word, or clear the search.</p></Card>}
     {groups.map(([trade, list]) => <Card key={trade} title={trade} sub={`${list.length} ${list.length === 1 ? "price" : "prices"}`}>
       {list.map(rate => <article className="card-body" data-testid="rate-row" key={rate.id} style={{ borderTop: "1px solid var(--line)" }}>
@@ -120,7 +120,7 @@ function Prices({ start, failing }: { start: readonly Rate[]; failing: boolean }
 function HowItWorks() {
   return <Card title="How your prices fill in a quote" sub="Fixed examples · the rule, not a live check">
     <div className="card-body form">
-      <ol><li>A price you said aloud or typed always wins.</li><li>Otherwise, a line gets one of your prices only when exactly one fits: same trade, every word of its name in the line, and the same unit.</li><li>No fit, or two that fit, and the line stays “needs a price” for you to fill in. JobGuard never guesses.</li></ol>
+      <ol><li>A price you said aloud or typed always wins.</li><li>Otherwise, a line gets one of your prices only when exactly one fits: same trade, every word of its name in the line, and the same unit.</li><li>No fit, or two that fit, and the line stays “needs a price” for you to fill in. Complete Works never guesses.</li></ol>
       {examples.map(example => <article key={example.line} data-testid="price-example" className="card-body" style={{ borderTop: "1px solid var(--line)" }}>
         <p><strong>“{example.line}”</strong> · {example.trade} · {example.unit}</p><Tag tone={example.tone}>{example.tone === "amber" ? "Needs a price" : example.tone === "blue" ? "From your prices" : "Your price"}</Tag><p>{example.result}</p>
       </article>)}
@@ -133,7 +133,7 @@ export function PricesMock() {
   const content = <div className="form" style={{ overflowWrap: "anywhere" }}>
     <div className="form"><label>Preview state<select value={view} style={tap} onChange={e => setView(e.target.value as State)}>{states.map(s => <option key={s}>{s}</option>)}</select></label></div>
     <Note><strong>{practice}</strong><p>Clickable mock-up · fictional prices only. Changes stay in this preview and reset on reload.</p></Note>
-    <Head kicker="More › Your prices" title="Your prices" text={`${firm} · the rates JobGuard uses to fill in quote lines`}/>
+    <Head kicker="More › Your prices" title="Your prices" text={`${firm} · the rates Complete Works uses to fill in quote lines`}/>
     <div key={view} className="form" data-testid="screen-content">
       {view === "Problem"
         ? <div role="alert"><Note tone="warning">Your prices could not load. Nothing was changed. Try again in a moment.</Note><Action onClick={() => setView("Example")}>Try again</Action></div>

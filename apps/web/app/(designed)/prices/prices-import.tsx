@@ -11,11 +11,11 @@ const listProblems: Record<PriceListProblem, string> = {
   empty: "Paste your price list first, with its headings on the first line.",
   too_long: "That list is too long to read in one go. Paste up to 500 rows at a time.",
   too_many_rows: "That list has more than 500 rows. Paste up to 500 rows at a time.",
-  no_name_column: "JobGuard could not find a name column. Give the first line headings, such as Name, Unit, Price.",
-  no_price_column: "JobGuard could not find a price column. Give the first line headings, such as Name, Unit, Price.",
+  no_name_column: "Complete Works could not find a name column. Give the first line headings, such as Name, Unit, Price.",
+  no_price_column: "Complete Works could not find a price column. Give the first line headings, such as Name, Unit, Price.",
   two_columns_for_one_field: "Two columns look like the same thing (such as Price and Cost). Keep one, so nothing is guessed.",
   price_includes_vat: "Your prices include VAT. Your prices here are before VAT, so paste a list without VAT.",
-  vat_column: "Your list has a VAT column, so JobGuard cannot tell if the prices include VAT. Paste prices before VAT, without the VAT column.",
+  vat_column: "Your list has a VAT column, so Complete Works cannot tell if the prices include VAT. Paste prices before VAT, without the VAT column.",
   unclosed_quote: "A quote mark (\") is never closed, so the list could not be read safely. Check the list and paste it again.",
   heading_note: "A price or markup heading has a note that changes what the numbers mean, such as (p), (per 100), (EUR) or Markup (£). Give prices in pounds per unit and markup in %, then paste again.",
 };
@@ -39,13 +39,13 @@ const readyRates = (preview: PriceListPreview | null) =>
 const importCodes: Record<string, string> = {
   PRICE_BOOK_IMPORT_DUPLICATE: "Some of these prices are already in your prices now. Your list has been checked again: look at the rows below.",
   PRICE_BOOK_COMMAND_CONFLICT: "This list was already added in a different form. Your prices have been reloaded: check them before adding again.",
-  PRICE_BOOK_INVALID: "JobGuard could not accept these prices. Nothing was added. Check the list and try again.",
+  PRICE_BOOK_INVALID: "Complete Works could not accept these prices. Nothing was added. Check the list and try again.",
   FORBIDDEN: "Only someone who can edit this firm’s quotes can add prices.",
-  ORIGIN_FORBIDDEN: "Open JobGuard from its own address to add prices.",
+  ORIGIN_FORBIDDEN: "Open Complete Works from its own address to add prices.",
 };
 /** A failed import: a named refusal added nothing; any other answer may have been kept, so it never says so. */
 export function importProblemText(code: string | undefined): string {
-  return importCodes[code ?? ""] ?? "JobGuard could not confirm the import. Your prices have been reloaded: check the list. Adding the same rows again will not add them twice.";
+  return importCodes[code ?? ""] ?? "Complete Works could not confirm the import. Your prices have been reloaded: check the list. Adding the same rows again will not add them twice.";
 }
 
 /**
@@ -66,7 +66,7 @@ export function ImportPrices({ rates, busy, failed, onAdd, onCancel }: {
   const edit = <T,>(set: (value: T) => void) => (value: T) => { set(value); setShown(false); };
   return <Card title="Add prices from a list" sub="Paste from a spreadsheet or a CSV file. Nothing is saved until you press Add.">
     <div className="card-body form" data-testid="price-import">
-      <p className="helper">Put headings on the first line, such as <strong>Name, Kind, Trade, Unit, Price, Markup</strong>. Name and Price are needed. Prices are for one unit, before VAT. A row JobGuard cannot read plainly is left for you to add by hand: nothing is guessed.</p>
+      <p className="helper">Put headings on the first line, such as <strong>Name, Kind, Trade, Unit, Price, Markup</strong>. Name and Price are needed. Prices are for one unit, before VAT. A row Complete Works cannot read plainly is left for you to add by hand: nothing is guessed.</p>
       <label>Your price list<textarea style={{ minHeight: 160 }} value={text} disabled={busy} onChange={e => edit(setText)(e.target.value)}
         placeholder={"Name,Kind,Trade,Unit,Price\nDouble socket,item,Electrics,each,65"}/></label>
       <label>Kind, for rows that don’t say<select style={tap} value={kind} disabled={busy} onChange={e => edit(setKind)(e.target.value as PriceBookKind | "")}>
@@ -74,7 +74,7 @@ export function ImportPrices({ rates, busy, failed, onAdd, onCancel }: {
       <label>Trade, for rows that don’t say<select style={tap} value={trade} disabled={busy} onChange={e => edit(setTrade)(e.target.value as PriceBookTrade | "")}>
         <option value="">Don’t choose: leave those rows for me</option>{trades.map(t => <option key={t}>{t}</option>)}</select></label>
       <div className="form-actions" style={{ flexWrap: "wrap" }}>
-        <button type="button" className="btn" style={tap} disabled={busy} onClick={() => setShown(true)}>Show what JobGuard reads</button>
+        <button type="button" className="btn" style={tap} disabled={busy} onClick={() => setShown(true)}>Show what Complete Works reads</button>
         <button type="button" className="btn" style={tap} onClick={onCancel}>Cancel</button>
       </div>
       {preview && !preview.ok && <div role="alert"><Note tone="warning">{listProblemText(preview.problem)}</Note></div>}

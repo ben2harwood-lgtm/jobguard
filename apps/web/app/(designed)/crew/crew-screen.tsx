@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Card, Empty, Note, Screen, Shell } from "../designed-ui";
 import { AvailabilityEditor, availabilitySummary } from "./crew-availability";
 import { CrewAddForm, CrewProvider, useCrewContacts } from "./crew-contacts";
+import { CrewCostRates } from "./crew-cost-rates";
 import { CrewImport } from "./crew-import";
 
 // The calendar date in London, as the plan's days are.
@@ -11,7 +12,7 @@ const londonToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/L
 
 // V2-C3C-UI: "Your crew". The people who fix, check and do the work, so the work plan and snags can name them.
 // DF-3: each person's working days and days off, and adding the crew from a pasted or CSV list.
-export function CrewList() {
+export function CrewList({ pageSession }: { pageSession?: string | undefined } = {}) {
   const { crew, availability, failed, complete, reload } = useCrewContacts();
   const [editing, setEditing] = useState<string | null>(null);
   const today = londonToday();
@@ -34,11 +35,12 @@ export function CrewList() {
         </li>;
       })}
     </ul></div>}
+    <CrewCostRates/>
     <div className="card-body">
       <h3>Add someone</h3>
       <CrewAddForm/>
       <h3>Add your crew from a list</h3>
-      <CrewImport/>
+      <CrewImport pageSession={pageSession}/>
       <Note>Practice only. Use made-up details: nothing is sent to these numbers or addresses.</Note>
     </div>
   </Card>;
@@ -47,7 +49,7 @@ export function CrewList() {
 export function CrewScreen() {
   return <Screen title="Your crew." active="more">{workspace =>
     <Shell workspace={workspace} title="Your crew." subtitle="Add the people who work with you, then give them tasks on a job's plan." active="more">
-      <CrewProvider><CrewList/></CrewProvider>
+      <CrewProvider><CrewList pageSession={workspace.session.pageSession}/></CrewProvider>
     </Shell>}
   </Screen>;
 }

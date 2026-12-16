@@ -55,11 +55,13 @@ export class CrewDayListApplication {
       this.lists.sent(context, jobId, workday),
       new WorkPlanRepository(this.pool).readCurrent(context, jobId),
     ]);
-    // Who the plan says works tomorrow: a crew whose briefs miss one of those tasks is held, not silently skipped.
-    const plannedCrew = (plan?.tasks ?? []).flatMap(task => task.scheduledDate === workday && task.assigneeRef ? [task.assigneeRef] : []);
+    // What the plan gives each crew tomorrow: a crew whose current briefs miss one of those tasks is held, not
+    // silently skipped, and a brief task the plan no longer gives that crew that day doesn't count.
+    const plannedTasks = (plan?.tasks ?? []).flatMap(task => task.scheduledDate === workday && task.assigneeRef
+      ? [{ scopeItemId: task.scopeItemId, taskKey: task.key, trade: task.trade, crewId: task.assigneeRef }] : []);
     const byId = new Map(crew.map(member => [member.crewId, member]));
     const ready: { crewId: string; recipient: string; message: string }[] = [];
-    const crews = planCrewDayLists(briefs, crew, workday, plannedCrew).map(list => {
+    const crews = planCrewDayLists(briefs, crew, workday, plannedTasks).map(list => {
       const member = byId.get(list.crewId)!;
       const recipient = v2CatcherAddress(member.email, member.phone);
       const sentAt = sent.get(list.crewId) ?? null;
