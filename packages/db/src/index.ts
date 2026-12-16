@@ -279,6 +279,7 @@ export * from "./v2-price-book-repository.js";
 export * from "./v2-customer-import-repository.js";
 // V2-K10: read-only builder budget.
 export { V2JobProfitRepository } from "./v2-job-profit-repository.js";
+export { readJobChanges } from "./v2-job-changes-repository.js";
 export * from "./v2-work-plan-templates.js";
 // V2-G2 handover pack versions and V2-G3 release.
 export * from "./v2-handover-repository.js";
