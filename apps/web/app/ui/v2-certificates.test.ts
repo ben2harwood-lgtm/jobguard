@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import JobRecordsPage from "../(designed)/jobs/[id]/records/page";
 import { V2CertificatesPanel } from "./v2-certificates-panel";
-import { certificateStorageKey, isCertificateTickValid, parseCertificateTicks, serialiseCertificateTicks,
-  v2Certificates, V2_CERTIFICATES_TEMPLATE_KEY } from "./v2-certificates";
+import { certificatesForPlan, certificateStorageKey, isCertificateTickValid, parseCertificateTicks,
+  serialiseCertificateTicks, templateCertificates, v2Certificates, V2_CERTIFICATES_TEMPLATE_KEY } from "./v2-certificates";
+
+const KEY = V2_CERTIFICATES_TEMPLATE_KEY;
 
 vi.mock("../(designed)/jobs-screens", () => ({ DesignedJob: () => null }));
 vi.mock("./job-sources", () => ({ JobDiary: () => null, CustomerMessages: () => null }));
@@ -47,13 +49,13 @@ describe("Q30 V2-G0 certificate drafts", () => {
       "tile-data": { status: "got_it", reason: "" },
       "paint-data": { status: "still_needed", reason: "" },
       unknown: { status: "got_it", reason: "" },
-    });
-    expect(parseCertificateTicks(saved)).toEqual({
+    }, KEY);
+    expect(parseCertificateTicks(saved, KEY)).toEqual({
       electrical: { status: "not_needed", reason: "No sockets moved." },
       "tile-data": { status: "got_it", reason: "" },
       "paint-data": { status: "still_needed", reason: "" },
     });
-    expect(parseCertificateTicks(null)).toEqual({});
+    expect(parseCertificateTicks(null, KEY)).toEqual({});
     expect(parseCertificateTicks(saved, "unknown-template")).toEqual({});
   });
 
@@ -62,14 +64,36 @@ describe("Q30 V2-G0 certificate drafts", () => {
       ...["", "x".repeat(201)].map(reason => JSON.stringify({ version: "v2-certificates.v1",
         ticks: { gas: { status: "not_needed", reason } } })),
       '{"version":"v2-certificates.v1","ticks":{"gas":{"status":"issued","reason":""}}}',
-    ]) expect(() => parseCertificateTicks(raw)).toThrow();
+    ]) expect(() => parseCertificateTicks(raw, KEY)).toThrow();
   });
 
   it("separates storage by job and template without delimiter collisions", () => {
-    expect(certificateStorageKey("job-a")).toContain("job-a");
-    expect(certificateStorageKey("job-a")).not.toBe(certificateStorageKey("job-b"));
-    expect(certificateStorageKey("job-a", "other")).not.toBe(certificateStorageKey("job-a"));
+    expect(certificateStorageKey("job-a", KEY)).toContain("job-a");
+    expect(certificateStorageKey("job-a", KEY)).not.toBe(certificateStorageKey("job-b", KEY));
+    expect(certificateStorageKey("job-a", "other")).not.toBe(certificateStorageKey("job-a", KEY));
     expect(certificateStorageKey("a:b", "c")).not.toBe(certificateStorageKey("a", "b:c"));
+  });
+
+  it("Q119 binds the checklist to the plan's template and never guesses one", () => {
+    expect(certificatesForPlan({ planMade: false })).toEqual({ kind: "no_plan" });
+    expect(certificatesForPlan({ planMade: true, templateKey: KEY, tasks: [] }))
+      .toEqual({ kind: "list", templateKey: KEY, certificates: v2Certificates[KEY] });
+    // trades.v1 (the non-splashback template) and anything unknown get no checklist, not the splashback one.
+    for (const templateKey of ["trades.v1", "kitchen-fit.v9", "toString", "__proto__"]) {
+      expect(certificatesForPlan({ planMade: true, templateKey })).toEqual({ kind: "no_list", templateKey });
+      expect(templateCertificates(templateKey)).toEqual([]);
+    }
+    for (const view of [null, {}, { planMade: true }, { planMade: true, templateKey: "" }, { planMade: "yes" }]) {
+      expect(() => certificatesForPlan(view)).toThrow();
+    }
+  });
+
+  it("Q119 keeps a non-splashback job's saved drafts empty and apart from the splashback list", () => {
+    const saved = serialiseCertificateTicks({ electrical: { status: "got_it", reason: "" } }, "trades.v1");
+    expect(JSON.parse(saved)).toEqual({ version: "v2-certificates.v1", ticks: {} });
+    const splashback = serialiseCertificateTicks({ electrical: { status: "got_it", reason: "" } }, KEY);
+    expect(parseCertificateTicks(splashback, "trades.v1")).toEqual({});
+    expect(certificateStorageKey("job-a", "trades.v1")).not.toBe(certificateStorageKey("job-a", KEY));
   });
 
   it("mounts the checklist exactly once only in V2 and keeps the job binding", async () => {

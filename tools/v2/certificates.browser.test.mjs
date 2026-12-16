@@ -42,6 +42,13 @@ before(async () => {
     const { jobs } = await response.json();
     jobId = jobs.find(job => job.title.includes("Occupied-home kitchen splashback and hall decorating"))?.id;
     assert.ok(jobId, "The seeded job must appear in Jobs");
+    // Q119: the checklist follows the plan's template, and the seed makes no plan. Making is idempotent.
+    await page.goto(`${origin}/jobs/${jobId}/work`);
+    const made = await page.evaluate(async path => (await fetch(path, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ version: "work-plan-make-command.v1" }),
+    })).status, `/api/v2-backend/jobs/${jobId}/work-plan/make`);
+    assert.equal(made, 200, "Make the plan must succeed before the checklist can show");
     storageState = await context.storageState();
     if (process.env.V2_TEST_SCREENSHOTS) await mkdir(process.env.V2_TEST_SCREENSHOTS, { recursive: true });
   } finally { await context.close(); }

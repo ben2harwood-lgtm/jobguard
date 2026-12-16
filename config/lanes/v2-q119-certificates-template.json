@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q119-certificates-template": {
+      "branches": [
+        "claude/project-thread-trp08u-q119"
+      ],
+      "note": "Q119 (G0 #1272 review P2-1): the certificates checklist follows the job's work-plan templateKey, read from GET /api/v2-backend/jobs/[id]/work-plan. No plan shows a link to make one; trades.v1 and unknown templates show no checklist rather than the splashback one. Routine: no money, firm or migration code. The browser test makes the plan first because the seed makes none.",
+      "test": "apps/web/app/ui/v2-certificates.test.ts",
+      "allow": [
+        "apps/web/app/ui/v2-certificates.ts",
+        "apps/web/app/ui/v2-certificates-panel.tsx",
+        "apps/web/app/ui/v2-certificates.test.ts",
+        "tools/v2/certificates.browser.test.mjs"
+      ]
+    }
+  }
+}
