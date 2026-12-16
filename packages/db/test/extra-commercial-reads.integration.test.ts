@@ -221,6 +221,29 @@ describe("claim search (F5): every extra, open or closed, newest first", () => {
     // Finance reads claim records, so it can search them too; the result is the same scope.
     expect((await all(fin, "", "").search()).items.map(i => i.extraId)).toEqual(found.items.map(i => i.extraId));
   });
+
+  it("row 30: one extra with an impossible snapshot is named as unreadable; every other extra still lists and searches", async () => {
+    const w = await chainWorld(c), sur = await session(w.members.surveyor.member);
+    const good = await submitted(c, w, 40000), bad = await submitted(c, w, 41000);
+    // Test-only corruption, triggers off in one admin transaction: the bad extra loses its events, so no lifecycle can be derived.
+    const admin = await c.admin.connect();
+    try {
+      await admin.query("BEGIN");
+      await admin.query("SET LOCAL session_replication_role=replica");
+      expect((await admin.query("DELETE FROM app.extra_event WHERE variation_id=$1", [bad.extraId])).rowCount).toBeGreaterThan(0);
+      await admin.query("COMMIT");
+    } finally { admin.release(); }
+    const r = all(sur, "", "");
+    const list = await r.list();
+    expect(list.items.some(i => i.extraId === good.extraId)).toBe(true);
+    expect(list.items.some(i => i.extraId === bad.extraId)).toBe(false);
+    expect(list.unreadable).toEqual([{ jobId: bad.jobId, extraId: bad.extraId, error: "INCONSISTENT_WORK_INPUT" }]);
+    const found = await r.search();
+    expect(found.items.some(i => i.extraId === good.extraId)).toBe(true);
+    expect(found.unreadable).toEqual([{ jobId: bad.jobId, extraId: bad.extraId, error: "INCONSISTENT_WORK_INPUT" }]);
+    // A filter that leaves the bad extra out leaves it out of unreadable too.
+    expect((await r.search({ orderReference: (found.items.find(i => i.extraId === good.extraId)!).orderReference })).unreadable).toEqual([]);
+  });
 });
 
 describe("credits, reversals and part payments", () => {
