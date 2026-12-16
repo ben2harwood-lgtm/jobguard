@@ -3,7 +3,7 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { ConnectorRefusalRecordV1 } from "@jobguard/core";
-import { PostgresConnectorRefusalLog, REFUSAL_NOTE_BUDGET_MS, SyntheticConnectorInbound, type ConnectorInput, type ConnectorRefusalLog, type ConnectorSecretStore } from "./inbound.js";
+import { PostgresConnectorRefusalLog, REFUSAL_NOTE_BUDGET_MS, RefusalNoteCapacity, SyntheticConnectorInbound, type ConnectorInput, type ConnectorRefusalLog, type ConnectorSecretStore } from "./inbound.js";
 import { FictionalMachineConnection, MACHINE_PATH, PostgresMachineRefusalLog, machineSigningBytes, type MachineAuthority, type MachineRefusalLog, type MachineRequest } from "./machine.js";
 
 const config = { CONNECTOR_CONFIG_VERSION: "connector-environment.v1", JOBGUARD_ENV: "synthetic_demo",
@@ -114,6 +114,13 @@ describe("EP-D6b refusal notes are bounded (#1252 Codex P2)", () => {
   };
   const record: ConnectorRefusalRecordV1 = { transport: "machine", reason: "SIGNATURE_INVALID", event_id: null, body_sha256: null, body_bytes: null };
   const pushRecord: ConnectorRefusalRecordV1 = { ...record, transport: "push_webhook" };
+  it("a refusal-note capacity that is not a positive whole number fails closed at construction (#1269 LATER)", () => {
+    for (const bad of [Number.NaN, 0, -1, 1.5, Number.POSITIVE_INFINITY]) {
+      expect(() => new RefusalNoteCapacity(bad)).toThrow("REFUSAL_NOTE_CAPACITY_INVALID");
+      for (const make of Object.values(logs)) expect(() => make(vi.fn(), bad)).toThrow("REFUSAL_NOTE_CAPACITY_INVALID");
+    }
+    expect(new RefusalNoteCapacity(1).capacity).toBe(1);
+  });
   for (const [name, make] of Object.entries(logs)) {
     const rec = name === "push" ? pushRecord : record;
     it(`the Postgres ${name} log drops notes past its waiting capacity instead of queueing them`, async () => {
