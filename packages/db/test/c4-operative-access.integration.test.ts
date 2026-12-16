@@ -576,3 +576,34 @@ it("C4b lock order (0806): turning on SSO-required holds the linked practice ses
   }, db.owner);
   expect(await sitePractice(r.site!)).toEqual([]);
 });
+
+// 0810 (C4 P2-2, defence in depth): jobguard_session_lookup reads code_only_user and operative_session only inside the
+// LP-11 identity scope its own definers set: a company's operatives in that company's scope, one session in that session's
+// scope, nothing without a scope. The definer paths (redeem, then the session's memberships) still work.
+it("0810: the session-lookup role sees code-only operatives and operative sessions only in the identity scope", async () => {
+  const a = await member(), b = await member();
+  const ka = await add(a, "Kofi"), kb = await add(b, "Bea");
+  const ra = await redeem(ka.code.selector, ka.code.secret), rb = await redeem(kb.code.selector, kb.code.secret);
+  expect((await memberships(ra.token!)).map(m => m.id)).toEqual([ka.result.membershipId]);
+  expect((await memberships(rb.token!)).map(m => m.id)).toEqual([kb.result.membershipId]);
+  const sessionOf = async (token: string) => (await db.owner.query("SELECT id FROM identity.session WHERE token_digest=$1", [token])).rows[0].id as string;
+  const [sa, sb] = [await sessionOf(ra.token!), await sessionOf(rb.token!)];
+  const asLookup = async (tenant: string | null, session: string | null) => {
+    const c = await db.owner.connect();
+    try {
+      await c.query("BEGIN");
+      if (tenant || session) await c.query("SELECT app.lp11_set_identity_scope($1,$2)", [tenant, session]);
+      await c.query("SET LOCAL ROLE jobguard_session_lookup");
+      const users = (await c.query("SELECT membership_id FROM identity.code_only_user WHERE membership_id=ANY($1::uuid[]) ORDER BY 1", [[ka.result.membershipId, kb.result.membershipId]])).rows.map(r => r.membership_id);
+      const sessions = (await c.query("SELECT session_id FROM identity.operative_session WHERE session_id=ANY($1::uuid[]) ORDER BY 1", [[sa, sb]])).rows.map(r => r.session_id);
+      return { users, sessions };
+    } finally { await c.query("ROLLBACK"); c.release(); }
+  };
+  expect(await asLookup(null, null)).toEqual({ users: [], sessions: [] });
+  expect(await asLookup(a.tenant, null)).toEqual({ users: [ka.result.membershipId], sessions: [] });
+  expect(await asLookup(b.tenant, null)).toEqual({ users: [kb.result.membershipId], sessions: [] });
+  expect(await asLookup(null, sa)).toEqual({ users: [], sessions: [sa] });
+  expect(await asLookup(b.tenant, sb)).toEqual({ users: [kb.result.membershipId], sessions: [sb] });
+  const rls = (await db.owner.query("SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid IN ('identity.code_only_user'::regclass,'identity.operative_session'::regclass) ORDER BY 1")).rows;
+  expect(rls).toEqual([{ relname: "code_only_user", relrowsecurity: true, relforcerowsecurity: false }, { relname: "operative_session", relrowsecurity: true, relforcerowsecurity: false }]);
+});
