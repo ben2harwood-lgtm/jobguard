@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "dep-semver-main": {
+      "branches": [
+        "claude/dep-semver-main"
+      ],
+      "note": "Dependency audit: node-semver ReDoS GHSA-rfgr-cjwv-66j6 (only path next>sharp>semver, a runtime web dependency) fails dependency-review on every PR. Override semver to 7.8.6 (published 2 Nov, past the 14-day release-age rule); lockfile moves 7.8.5 to 7.8.6 only. No app code change.",
+      "allow": [
+        "package.json",
+        "pnpm-lock.yaml"
+      ],
+      "test": "tools/dependency-audit.test.mjs"
+    }
+  }
+}
