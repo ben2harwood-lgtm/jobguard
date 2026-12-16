@@ -8,7 +8,7 @@ import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
 import { SwapTellApplication, createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, sameCustomerProposals, statesPrice } from "../../packages/core/dist/index.js";
-import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
+import { CrewBriefRepository, VariationRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
 // V2-G3
 import { HandoverReleaseRepository, authorizePracticeJob } from "../../packages/db/dist/index.js";
@@ -12563,11 +12563,11 @@ async function egExtras() {
   const price = pence => ({ quantity: "1", unit: "item", unitRatePence: pence, direction: "addition" });
   const current = async extra => (await variation.get(jobId)).variations.find(item => item.id === extra.id);
   return {
-    jobId, workState, finalAccountLock, current,
+    jobId, sessionId, variation, workState, finalAccountLock, current,
     propose: async (description, pence) => {
       const id = randomUUID();
       const view = await vary("propose", { proposalId: id, scopeItemId: randomUUID(), existingScopeItemId: null,
-        lineageParentScopeItemId: null, description, captureText: `Fictional customer asks for ${description}`, price: price(pence) });
+        lineageParentScopeItemId: null, description, captureText: `Fictional customer asks for ${description}`, price: pence === null ? null : price(pence) });
       return { id, revisionId: view.variations.find(item => item.id === id).currentRevisionId };
     },
     approve: extra => vary("approve", { variationId: extra.id, revisionId: extra.revisionId, approvalId: randomUUID(), attestation: egAttestation }),
@@ -12579,13 +12579,82 @@ async function egExtras() {
     },
     charges: async () => (await admin.query(`SELECT count(*)::int AS n, coalesce(sum(signed_delta_pence), 0)::int AS pence
       FROM app.variation_approval WHERE job_id = $1`, [jobId])).rows[0],
-    rows: async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.variation_revision WHERE job_id = $1) AS revisions,
+    rows: async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.variation WHERE job_id = $1) AS extras,
+      (SELECT count(*)::int FROM app.variation_revision WHERE job_id = $1) AS revisions,
       (SELECT count(*)::int FROM app.variation_approval WHERE job_id = $1) AS approvals,
       (SELECT count(*)::int FROM app.variation_rejection WHERE job_id = $1) AS rejections,
       (SELECT count(*)::int FROM app.audit_event WHERE subject_type = 'variation' AND subject_ref IN
         (SELECT id::text FROM app.variation WHERE job_id = $1)) AS events`, [jobId])).rows[0],
   };
 }
+
+test("VR-01: a recorded withdrawal prevents Change price and approval even without a choice table", async () => {
+  const x = await egExtras();
+  const { context, membershipId } = await authenticatePracticeSession(runtime, x.sessionId);
+  const withdrawn = await x.propose("fictional shelf", 2100);
+  const declined = await x.propose("fictional door", 3300);
+  await x.reject(declined);
+  for (const extra of [withdrawn, declined]) {
+    await new VariationRepository(runtime).recordWithdrawal(context, { version: "variation-withdrawal.v1",
+      id: randomUUID(), jobId: x.jobId, variationId: extra.id, actorMembershipId: membershipId, reasonCode: "builder_withdrawn" });
+  }
+  // 0662 also permits draft -> rejected with no priced revision or customer decline.
+  const draft = await x.propose("fictional cancelled trim", null);
+  await admin.query("UPDATE app.variation SET state = 'rejected' WHERE job_id = $1 AND id = $2", [x.jobId, draft.id]);
+  const before = await x.rows();
+  await assert.rejects(x.revise(draft, 1800), { code: "VARIATION_REVISION_CONFLICT" });
+  await assert.rejects(x.revise(declined, 1800), { code: "VARIATION_REVISION_CONFLICT" });
+  await assert.rejects(x.revise(withdrawn, 1800), { code: "VARIATION_REVISION_CONFLICT" });
+  await assert.rejects(x.approve(withdrawn), { code: "VARIATION_REVISION_CONFLICT" });
+  const other = await signIn("second-builder");
+  const outsider = createWorkspaceApplication({ pool: runtime, sessionId: other.sessionId }).variation;
+  await assert.rejects(outsider.command(x.jobId, { version: "variation-command.v1", action: "approve",
+    variationId: withdrawn.id, revisionId: withdrawn.revisionId, approvalId: randomUUID(), attestation: egAttestation }),
+  { code: "NOT_FOUND" });
+  assert.deepEqual(await x.rows(), before);
+  assert.equal((await x.current(declined)).state, "rejected");
+  assert.deepEqual(await x.charges(), { n: 0, pence: 0 });
+});
+
+test("VR-01: Extras commands append once, roll back with audit, and replay without reopening a rejection", async () => {
+  const x = await egExtras(), id = randomUUID();
+  const failing = createWorkspaceApplication({ pool: b1bRollbackPool(runtime), sessionId: x.sessionId }).variation;
+  const events = async () => (await admin.query(`SELECT event_type FROM app.audit_event
+    WHERE tenant_id = $1 AND subject_type = 'variation' AND subject_ref = $2 ORDER BY sequence`,
+  [DEMO_TENANT_ID, id])).rows.map(row => row.event_type);
+  const once = async (fields, type) => {
+    const command = { version: "variation-command.v1", ...fields };
+    const before = await x.rows(), prior = await events();
+    await assert.rejects(failing.command(x.jobId, command), { code: "B1B_FORCED" });
+    assert.deepEqual(await x.rows(), before);
+    assert.deepEqual(await events(), prior);
+    await x.variation.command(x.jobId, command);
+    assert.deepEqual(await events(), [...prior, type]);
+    const saved = await x.rows();
+    await x.variation.command(x.jobId, command);
+    assert.deepEqual(await x.rows(), saved);
+    return command;
+  };
+  const description = "Fictional shelf", price = { quantity: "1", unit: "item", unitRatePence: 3100, direction: "addition" };
+  const propose = await once({ action: "propose", proposalId: id, scopeItemId: randomUUID(), existingScopeItemId: null,
+    lineageParentScopeItemId: null, description, captureText: description, price: null }, "variation.builder_logged");
+  const revisionId = randomUUID();
+  const revise = await once({ action: "revise", variationId: id, revisionId, expectedRevisionId: null,
+    description, price }, "variation.priced");
+  await once({ action: "reject", variationId: id, revisionId, rejectionId: randomUUID() }, "variation.rejected");
+  const rejected = await x.rows();
+  await x.variation.command(x.jobId, propose);
+  await x.variation.command(x.jobId, revise);
+  await assert.rejects(x.variation.command(x.jobId, { ...revise, price: { ...price, unitRatePence: 3200 } }),
+    { code: "VARIATION_COMMAND_CONFLICT" });
+  assert.equal((await x.current({ id })).state, "rejected");
+  assert.deepEqual(await x.rows(), rejected);
+  const next = await x.revise({ id, revisionId }, 2800);
+  await assert.rejects(x.reject({ id, revisionId }), { code: "VARIATION_REVISION_CONFLICT" });
+  await once({ action: "approve", variationId: id, revisionId: next.revisionId, approvalId: randomUUID(),
+    attestation: egAttestation }, "variation.approved");
+  assert.deepEqual(await x.charges(), { n: 1, pence: 2800 });
+});
 
 test("EXTRAS-GUARD: once site work is closed, Extras can't price, approve or withdraw, though the job is still live; final review still can", async () => {
   const x = await egExtras();
@@ -12598,6 +12667,8 @@ test("EXTRAS-GUARD: once site work is closed, Extras can't price, approve or wit
   assert.equal(closed.events.at(-1).kind, "closed");
   assert.equal((await admin.query("SELECT status FROM app.job WHERE id = $1", [x.jobId])).rows[0].status, "live");
   const before = await x.rows();
+  await assert.rejects(x.propose("fictional unpriced trim", null), { code: "JOB_WORK_CLOSED" });
+  await assert.rejects(x.propose("fictional priced trim", 1600), { code: "JOB_WORK_CLOSED" });
   await assert.rejects(x.revise(repriced, 15000), { code: "JOB_WORK_CLOSED" });
   await assert.rejects(x.approve(approved), { code: "JOB_WORK_CLOSED" });
   await assert.rejects(x.reject(withdrawn), { code: "JOB_WORK_CLOSED" });
@@ -12617,8 +12688,7 @@ test("EXTRAS-GUARD: once site work is closed, Extras can't price, approve or wit
 
 test("EXTRAS-GUARD: a re-price can't revive an extra a customer choice withdrew, so it is never charged beside its replacement", async t => {
   if ((await admin.query("SELECT to_regclass('app.v2_choice_allowance') IS NOT NULL AS present")).rows[0].present) {
-    t.skip("E9's own seed tests prove this through real choices once app.v2_choice_allowance exists");
-    return;
+    assert.fail("Run the VR-01 ordering proofs through real E9 choices when installing app.v2_choice_allowance");
   }
   const x = await egExtras();
   const old = await x.propose("fictional metro tile upgrade", 3600);
@@ -12626,7 +12696,8 @@ test("EXTRAS-GUARD: a re-price can't revive an extra a customer choice withdrew,
   // Stand-in for E9's row: the £36 extra was withdrawn by a customer choice that drafted a £20 replacement.
   const { rows: [job] } = await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [x.jobId]);
   // It mirrors E9's 2092: owned by jobguard_migration, FORCE row security, a policy for runtime only.
-  await admin.query(`CREATE TABLE app.v2_choice_allowance (tenant_id uuid NOT NULL, job_id uuid NOT NULL, withdraw_variation_id uuid)`);
+  await admin.query(`CREATE TABLE app.v2_choice_allowance (tenant_id uuid NOT NULL, job_id uuid NOT NULL,
+    withdraw_variation_id uuid, fact_id uuid NOT NULL, proposal_id uuid)`);
   try {
     await admin.query(`ALTER TABLE app.v2_choice_allowance OWNER TO jobguard_migration;
       ALTER TABLE app.v2_choice_allowance ENABLE ROW LEVEL SECURITY; ALTER TABLE app.v2_choice_allowance FORCE ROW LEVEL SECURITY;
@@ -12639,7 +12710,8 @@ test("EXTRAS-GUARD: a re-price can't revive an extra a customer choice withdrew,
       WHERE polrelid = 'app.v2_choice_allowance'::regclass ORDER BY polname`)).rows, [
       { polname: "v2_choice_allowance_runtime", polcmd: "*", roles: "{jobguard_runtime}" },
       { polname: "v2_extras_guard_read", polcmd: "r", roles: "{jobguard_migration}" }]);
-    await admin.query("INSERT INTO app.v2_choice_allowance VALUES ($1, $2, $3)", [job.tenant_id, x.jobId, old.id]);
+    const factId = randomUUID();
+    await admin.query("INSERT INTO app.v2_choice_allowance VALUES ($1, $2, $3, $4, NULL)", [job.tenant_id, x.jobId, old.id, factId]);
     const replacement = await x.propose("fictional plain tile upgrade", 2000);
     const before = await x.rows();
     // Main's "Change price" then approve on the withdrawn extra was the double charge: both are refused.
@@ -12656,6 +12728,54 @@ test("EXTRAS-GUARD: a re-price can't revive an extra a customer choice withdrew,
     assert.equal((await x.current(declined)).state, "priced");
     await x.approve(revived);
     assert.deepEqual(await x.charges(), { n: 2, pence: 6500 });
+
+    await t.test("VR-01: E9 holds the choice lock, then commits withdrawal intent before rejection", async () => {
+      const draft = await x.propose("fictional oak trim", 2100);
+      const choice = randomUUID();
+      await admin.query("INSERT INTO app.v2_choice_allowance VALUES ($1, $2, NULL, $3, $4)",
+        [job.tenant_id, x.jobId, choice, draft.id]);
+      const saved = await x.rows();
+      await admin.query("BEGIN");
+      try {
+        await admin.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+          [`v2-choice-allowance:${job.tenant_id}:${x.jobId}:${choice}`]);
+        await assert.rejects(x.approve(draft), { code: "VARIATION_REVISION_CONFLICT" });
+        await assert.rejects(x.revise(draft, 1000), { code: "VARIATION_REVISION_CONFLICT" });
+        await admin.query("INSERT INTO app.v2_choice_allowance VALUES ($1, $2, $3, $4, NULL)",
+          [job.tenant_id, x.jobId, draft.id, choice]);
+        await admin.query("COMMIT");
+      } catch (error) {
+        await admin.query("ROLLBACK");
+        throw error;
+      }
+      await assert.rejects(x.approve(draft), { code: "VARIATION_WITHDRAWN_BY_CHOICE" });
+      await assert.rejects(x.revise(draft, 1000), { code: "VARIATION_WITHDRAWN_BY_CHOICE" });
+      assert.deepEqual(await x.rows(), saved);
+      await x.reject(draft);
+      await assert.rejects(x.revise(draft, 1000), { code: "VARIATION_WITHDRAWN_BY_CHOICE" });
+      assert.equal((await x.current(draft)).state, "rejected");
+    });
+
+    await t.test("VR-01: approval holds E9's lock through commit and stale rejection cannot undo it", async () => {
+      const draft = await x.propose("fictional brass trim", 1800);
+      await admin.query("INSERT INTO app.v2_choice_allowance VALUES ($1, $2, NULL, $3, $4)",
+        [job.tenant_id, x.jobId, factId, draft.id]);
+      const held = heldCommitPool(), gate = held.hold();
+      const slow = createWorkspaceApplication({ pool: held.pool, sessionId: x.sessionId });
+      const approval = slow.variation.command(x.jobId, { version: "variation-command.v1", action: "approve",
+        variationId: draft.id, revisionId: draft.revisionId, approvalId: randomUUID(), attestation: egAttestation });
+      try {
+        await Promise.race([gate.atCommit, approval]);
+        const result = await admin.query("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS acquired",
+          [`v2-choice-allowance:${job.tenant_id}:${x.jobId}:${factId}`]);
+        assert.equal(result.rows[0].acquired, false);
+      } finally {
+        gate.release();
+        await approval;
+      }
+      await assert.rejects(x.reject(draft), { code: "VARIATION_REVISION_CONFLICT" });
+      assert.equal((await x.current(draft)).state, "approved");
+    });
   } finally {
     await admin.query("DROP TABLE app.v2_choice_allowance");
   }
@@ -12689,6 +12809,9 @@ test("EXTRAS-GUARD: a withdrawal is refused after the final-account lock, and a 
   try {
     const before = await x.rows();
     await assert.rejects(x.reject(extra), { code: "VARIATION_LOCKED_BY_FINAL_ACCOUNT" });
+    await assert.rejects(x.revise(extra, 1600), { code: "VARIATION_LOCKED_BY_FINAL_ACCOUNT" });
+    await assert.rejects(x.approve(extra), { code: "VARIATION_LOCKED_BY_FINAL_ACCOUNT" });
+    await assert.rejects(x.propose("fictional late trim", null), { code: "POST_LOCK_WORK_REQUIRES_LINKED_JOB" });
     assert.deepEqual(await x.rows(), before);
   } finally {
     await replica(() => admin.query("DELETE FROM app.final_account_lock WHERE id = $1", [lockId]));
@@ -12699,12 +12822,22 @@ test("EXTRAS-GUARD: a withdrawal is refused after the final-account lock, and a 
     await admin.query("SELECT 1 FROM app.job WHERE id = $1 FOR UPDATE", [x.jobId]);
     await assert.rejects(x.approve(extra), { code: "VARIATION_REVISION_CONFLICT" });
     await assert.rejects(x.reject(extra), { code: "VARIATION_REVISION_CONFLICT" });
+    await assert.rejects(x.revise(extra, 1700), { code: "VARIATION_REVISION_CONFLICT" });
   } finally {
     await admin.query("ROLLBACK");
   }
   assert.deepEqual(await x.charges(), { n: 0, pence: 0 });
   await x.approve(extra);
   assert.deepEqual(await x.charges(), { n: 1, pence: 1500 });
+});
+
+test("VR-01: 2329 re-applies without duplicating the two withdrawal guards", async () => {
+  const guards = async () => (await admin.query(`SELECT tgrelid::regclass::text AS relation FROM pg_trigger
+    WHERE tgfoid = 'app.v2_guard_extra_withdrawal()'::regprocedure AND tgenabled = 'O' ORDER BY 1`)).rows;
+  const first = await guards();
+  assert.deepEqual(first.map(row => row.relation), ["app.variation_approval", "app.variation_revision"]);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2329_v2_extra_withdrawal.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await guards(), first);
 });
 
 test("EXTRAS-GUARD: 2116 runs twice and changes nothing the second time", async () => {

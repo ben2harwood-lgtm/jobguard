@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-vr-01": {
+      "branches": ["codex/sandbox/cdx-vr-01"],
+      "note": "RED money. VR-01 guards Extras pricing and approval against withdrawal. No UI change. V2 seed covers the command path.",
+      "allow": [
+        "packages/db/migration-notes/2329_v2_extra_withdrawal.md",
+        "packages/db/migrations/2329_v2_extra_withdrawal.sql",
+        "packages/db/src/variation-repository.ts",
+        "packages/db/test/audit-api-variation.test.ts",
+        "packages/db/test/migration-proofs/2329_v2_extra_withdrawal.proof.json",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
