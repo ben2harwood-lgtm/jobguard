@@ -21,6 +21,8 @@ export type StartedVisit = { visitId: string; startedAt: string };
 export type CompletedVisit = { visitId: string; completedAt: string; closeoutAnswer: CloseoutAnswer };
 export type AssignedJob = { jobId: string; workOrderId: string; reference: string; priority: "routine" | "urgent" | "emergency"; issuedOn: string; dueOn: string | null; openVisitId: string | null; lastCompletedVisit?: Pick<CompletedVisit, "visitId" | "closeoutAnswer"> | null };
 export type AssignedJobs = { jobs: AssignedJob[]; truncated: boolean };
+const outcomes = ["approved", "rejected", "withdrawn", "duplicate"] as const;
+export type MyExtra = { extraId: string; jobId: string; orderReference: string; description: string; state: string; hasPhoto: boolean; residentConfirmed: boolean; quotedPence: number | null; outcome: typeof outcomes[number] | null };
 export type OrderLines = { jobId: string; workOrderId: string; revision: number; lines: Array<{ position: number; scopeItemId: string; clientLineReference: string | null; sorCode: string; description: string; unit: string; quantity: string }> };
 const answerV1 = z.object({ decision: z.enum(["allowed", "forbidden", "not_found"]), reason_code: z.enum(["allowed", "member_inactive", "role_not_permitted", "job_out_of_scope"]) }).strict();
 const storedStart = z.object({ visitId: uuid, startedAt: z.string().min(1) }).strict();
@@ -234,6 +236,32 @@ export class SiteVisitRepository {
    const rows = (await db.$client.query<{ job_id: string; work_order_id: string; reference: string; priority: AssignedJob["priority"]; issued_on: string; due_on: string | null; open_visit: string | null; last_completed_visit: AssignedJob["lastCompletedVisit"] }>(
     assignedJobsByScopeQuery, [actor.tenantId, actor.membershipId])).rows;
    return { jobs: rows.slice(0, 200).map(row => ({ jobId: row.job_id, workOrderId: row.work_order_id, reference: row.reference, priority: row.priority, issuedOn: row.issued_on, dueOn: row.due_on, openVisitId: row.open_visit, ...(options.includeLastCompletedVisit ? { lastCompletedVisit: row.last_completed_visit ?? null } : {}) })), truncated: rows.length > 200 };
+  });
+ }
+ /** C4d: the extras this member raised on site, newest first, on jobs they may still log extras on (the C4c photo gate:
+  * contractor_job_allowed(member,'extra.log',job)). Same gate as the other site reads; never another member's extra. */
+ async myExtras(context: VerifiedTenantContext, actor: AuthenticatedMembership): Promise<{ extras: MyExtra[]; truncated: boolean }> {
+  return this.read(context, actor, null, async db => {
+   const rows = (await db.$client.query<{ variation_id: string; job_id: string; reference: string; description: string; has_photo: boolean; confirmed: boolean; state: string | null; quoted: string | null; outcome: string | null }>(
+    `SELECT o.variation_id,o.job_id,w.reference,v.description,o.evidence_id IS NOT NULL has_photo,o.resident_confirmation_evidence_id IS NOT NULL confirmed,
+      (SELECT e.kind FROM app.extra_event e WHERE(e.tenant_id,e.job_id,e.variation_id)=(o.tenant_id,o.job_id,o.variation_id)
+        AND (e.kind<>'duplicate' OR NOT EXISTS(SELECT 1 FROM app.extra_duplicate_link l
+         JOIN app.extra_duplicate_link u ON(u.tenant_id,u.job_id,u.reverses_link_id)=(l.tenant_id,l.job_id,l.id) AND u.kind='unlink'
+         WHERE(l.tenant_id,l.job_id,l.duplicate_id,l.command_id)=(e.tenant_id,e.job_id,e.variation_id,e.command_id) AND l.kind='link'))
+        ORDER BY e.sequence DESC LIMIT 1) state,
+      (SELECT CASE b.source_kind WHEN 'server_sor' THEN s.net_pence::text ELSE r.signed_delta_pence::text END FROM app.extra_approval_revision_binding b
+        LEFT JOIN app.extra_sor_revision s ON(s.tenant_id,s.job_id,s.variation_id,s.id)=(b.tenant_id,b.job_id,b.variation_id,b.sor_revision_id)
+        LEFT JOIN app.variation_revision r ON(r.tenant_id,r.job_id,r.variation_id,r.id)=(b.tenant_id,b.job_id,b.variation_id,b.variation_revision_id)
+        WHERE b.tenant_id=o.tenant_id AND b.job_id=o.job_id AND b.variation_id=o.variation_id ORDER BY b.logical_revision DESC LIMIT 1) quoted,
+      (SELECT out.kind FROM (SELECT r.tenant_id,r.id FROM app.extra_approval_request r WHERE r.tenant_id=o.tenant_id AND r.variation_id=o.variation_id ORDER BY r.request_revision DESC LIMIT 1) q
+        JOIN app.extra_approval_outcome out ON out.tenant_id=q.tenant_id AND out.request_id=q.id) outcome
+     FROM app.extra_origin o JOIN app.variation v ON(v.tenant_id,v.job_id,v.id)=(o.tenant_id,o.job_id,o.variation_id)
+     JOIN app.work_order w ON(w.tenant_id,w.job_id)=(o.tenant_id,o.job_id)
+     WHERE o.tenant_id=$1 AND o.raising_membership_id=$2 AND o.job_track='contractor' AND o.provenance='command'
+      AND coalesce(app.contractor_job_allowed($2,'extra.log',o.job_id),false)
+     ORDER BY o.server_recorded_at DESC, o.variation_id LIMIT 101`, [actor.tenantId, actor.membershipId])).rows;
+   return { extras: rows.slice(0, 100).map(row => ({ extraId: row.variation_id, jobId: row.job_id, orderReference: row.reference, description: row.description.slice(0, 500), state: row.state ?? "logged",
+    hasPhoto: row.has_photo, residentConfirmed: row.confirmed, quotedPence: row.quoted === null ? null : Number(row.quoted), outcome: outcomes.find(kind => kind === row.outcome) ?? null })), truncated: rows.length > 100 };
   });
  }
  /** The lines of the order's CURRENT revision, by position, with the schedule-of-rates description. */

@@ -25,12 +25,14 @@ export function connectorExceptionFailure(error: unknown): ConnectorExceptionErr
 /** EP-D6/D6b. Human contractor session only; every list and both acks are authorised again in SQL (0793, 0795). */
 export class ConnectorExceptionsRepository {
   constructor(private readonly pool: Pool) {}
+  /** #1252 SIMPLICITY: one session resolution and one tenant-bound call for the list and both acks. */
+  private async call(sessionId: string, sql: string, values: unknown[]): Promise<unknown> {
+    const context = await contractorSessionContext(this.pool, sessionId);
+    return withTenant(this.pool, context, async db => (await db.$client.query<{ value: unknown }>(sql, values)).rows[0]!.value);
+  }
   async list(sessionId: string) {
     try {
-      const context = await contractorSessionContext(this.pool, sessionId);
-      const value = await withTenant(this.pool, context, async db =>
-        (await db.$client.query<{ value: unknown }>("SELECT app.connector_exceptions($1) value", [sessionId])).rows[0]!.value);
-      return connectorExceptionsV2.parse(value);
+      return connectorExceptionsV2.parse(await this.call(sessionId, "SELECT app.connector_exceptions($1) value", [sessionId]));
     } catch (error) { throw connectorExceptionFailure(error); }
   }
   async acknowledge(sessionId: string, raw: unknown) {
@@ -38,10 +40,7 @@ export class ConnectorExceptionsRepository {
     if (!parsed.success) throw new ConnectorExceptionError("INVALID_COMMAND");
     const i = parsed.data;
     try {
-      const context = await contractorSessionContext(this.pool, sessionId);
-      const value = await withTenant(this.pool, context, async db =>
-        (await db.$client.query<{ value: unknown }>("SELECT app.connector_exception_ack($1,$2,$3,$4,$5) value", [sessionId, i.commandId, i.kind, i.target, i.reason])).rows[0]!.value);
-      return connectorExceptionAckResultV1.parse(value);
+      return connectorExceptionAckResultV1.parse(await this.call(sessionId, "SELECT app.connector_exception_ack($1,$2,$3,$4,$5) value", [sessionId, i.commandId, i.kind, i.target, i.reason]));
     } catch (error) { throw connectorExceptionFailure(error); }
   }
   async acknowledgeInbound(sessionId: string, raw: unknown) {
@@ -49,10 +48,7 @@ export class ConnectorExceptionsRepository {
     if (!parsed.success) throw new ConnectorExceptionError("INVALID_COMMAND");
     const i = parsed.data;
     try {
-      const context = await contractorSessionContext(this.pool, sessionId);
-      const value = await withTenant(this.pool, context, async db =>
-        (await db.$client.query<{ value: unknown }>("SELECT app.connector_exception_ack_inbound($1,$2,$3,$4,$5) value", [sessionId, i.commandId, i.namespace, i.eventId, i.reason])).rows[0]!.value);
-      return connectorExceptionInboundAckResultV1.parse(value);
+      return connectorExceptionInboundAckResultV1.parse(await this.call(sessionId, "SELECT app.connector_exception_ack_inbound($1,$2,$3,$4,$5) value", [sessionId, i.commandId, i.namespace, i.eventId, i.reason]));
     } catch (error) { throw connectorExceptionFailure(error); }
   }
 }

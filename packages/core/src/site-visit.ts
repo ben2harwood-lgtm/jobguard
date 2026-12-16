@@ -26,6 +26,13 @@ export const siteAssignedJobsV1 = z.object({
  jobs: z.array(z.object({ jobId: uuid, workOrderId: uuid, reference: z.string().min(1).max(100), priority: z.enum(["routine", "urgent", "emergency"]), issuedOn: day, dueOn: day.nullable(), openVisitId: uuid.nullable(), lastCompletedVisit: z.object({ visitId: uuid, closeoutAnswer: z.enum(closeoutAnswers) }).strict().nullable().optional() }).strict()).max(200),
  truncated: z.boolean(),
 }).strict();
+/** C4d: the signed-in member's own logged site extras, for any synthetic company (the Northside list stays for Northside). */
+export const siteMyExtrasV1 = z.object({
+ version: z.literal("site-my-extras.v1"), ...head,
+ extras: z.array(z.object({ extraId: uuid, jobId: uuid, orderReference: z.string().min(1).max(100), description: z.string().max(500), state: z.string().min(1).max(40),
+  hasPhoto: z.boolean(), residentConfirmed: z.boolean(), quotedPence: z.number().int().nullable(), outcome: z.enum(["approved", "rejected", "withdrawn", "duplicate"]).nullable() }).strict()).max(100),
+ truncated: z.boolean(),
+}).strict();
 export const siteOrderLinesV1 = z.object({
  version: z.literal("site-order-lines.v1"), ...head, jobId: uuid, workOrderId: uuid, revision: z.number().int().positive(),
  lines: z.array(z.object({ position: z.number().int().nonnegative(), scopeItemId: uuid, clientLineReference: z.string().nullable(), sorCode: z.string().min(1), description: z.string(), unit: z.string().min(1), quantity: z.string().regex(/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,6})?$/u) }).strict()).max(1000),

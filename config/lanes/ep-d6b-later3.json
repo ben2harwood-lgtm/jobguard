@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-d6b-later3": {
+      "branches": [
+        "claude/ep-d6b-later3-4lzypu"
+      ],
+      "note": "D6b LATER (third round, #1252/#1269 lists): RefusalNoteCapacity refuses a capacity that is not a positive whole number; ConnectorExceptionsRepository shares one session-resolution and tenant-bound call for the list and both acks.",
+      "allow": [
+        "apps/api/src/connectors/inbound.ts",
+        "apps/api/src/connectors/refusal-log.test.ts",
+        "packages/db/src/connector-exceptions-repository.ts"
+      ]
+    }
+  }
+}
