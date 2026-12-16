@@ -378,6 +378,34 @@ describe("credits, reversals and part payments", () => {
     expect((await all(fin, jobId, owner).claim()).billing.invoiceLines, "the earlier observation's extra keeps the amounts").toHaveLength(1);
     expect((await all(fin, jobId, other).claim()).billing.invoiceLines, "the later observation's extra has none").toEqual([]);
   }, 240_000);
+
+  it("row 29: a held reversal reusing a payment's observation id as its reconciliation id hides no payment, and a held credit is not shown as applied", async () => {
+    const b = await billingWorld(c, 24000), fin = { id: b.session, ctx: b.ctx }, jobId = b.s.jobId;
+    const invoice = { ...await b.invoice(), sourceEventId: "invoice" };
+    const payment = b.event("paid", { sourceEventId: "payment", effectiveAt: "2026-10-03T12:00:00Z", reconciliationId: "receipt", amount: { netPence: 41667, vatPence: 8333, grossPence: 50000 } });
+    // A reversal of an unknown payment is held (ORIGINAL_MOVEMENT_REQUIRED); the deriver names it by its reconciliation id, here
+    // equal to the accepted payment's observation id. Both arrive in one import, so one run accepts the payment and holds the reversal.
+    const orphan = b.event("payment_reversed", { sourceEventId: "orphan-reversal", originalEventId: "no-such-payment", reconciliationId: "payment",
+      effectiveAt: "2026-10-04T12:00:00Z", amount: { netPence: 1000, vatPence: 200, grossPence: 1200 } });
+    await b.repo.import(b.ctx, b.session, jobId, b.importInput([invoice, payment, orphan]));
+    const held = (await b.repo.read(b.ctx, b.session, jobId)).invoices[0]!.projection.held;
+    expect(held).toEqual([{ sourceEventId: "payment", reason: "ORIGINAL_MOVEMENT_REQUIRED" }]);
+    const ids = async () => Object.fromEntries((await c.admin.query<{ id: string; source_event_id: string }>(`SELECT id,source_event_id FROM app.billing_fact WHERE job_id=$1`, [jobId])).rows.map(r => [r.source_event_id, r.id]));
+    const refs = async () => (await all(fin, jobId, b.s.extraId).claim()).history.filter(h => h.kind === "billing_fact").map(h => h.ref);
+    let id = await ids();
+    expect(await refs()).toContain(id["payment"]);
+    expect(await refs()).not.toContain(id["orphan-reversal"]);
+    // A credit at the same instant as the payment is a policy hold: the run holds every observation and carries the amounts forward.
+    const credit = b.event("credited", { sourceEventId: "same-instant-credit", originalEventId: "invoice", effectiveAt: "2026-10-03T12:00:00Z",
+      amount: { netPence: 4000, vatPence: 800, grossPence: 4800 }, lineAdjustments: [{ externalInvoiceLineId: "extra", netPence: 4000, vatPence: 800, grossPence: 4800 }] });
+    await b.repo.import(b.ctx, b.session, jobId, b.importInput([invoice, payment, orphan, credit]));
+    id = await ids();
+    expect((await b.repo.read(b.ctx, b.session, jobId)).invoices[0]!.projection.held).toContainEqual({ sourceEventId: "same-instant-credit", reason: "COMPOSITION_REQUIRED" });
+    const claim = await all(fin, jobId, b.s.extraId).claim();
+    expect(claim.billing.invoiceLines[0]).toMatchObject({ creditedNet: { numerator: "0", denominator: "1" } });
+    expect(claim.history.map(h => h.ref)).not.toContain(id["same-instant-credit"]);
+    expect(claim.history.map(h => h.ref)).toContain(id["payment"]);
+  }, 240_000);
 });
 
 describe("wrong company, contract or team is refused on every read", () => {

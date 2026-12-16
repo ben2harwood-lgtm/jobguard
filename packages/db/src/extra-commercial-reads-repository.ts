@@ -130,6 +130,9 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
   ["runs", `SELECT r.id,r.job_id,r.source,r.invoice_number,r.projection,r.server_recorded_at FROM app.billing_allocation_run r
     WHERE r.tenant_id=$1 AND r.job_id IN(SELECT job_id FROM matches)
     AND NOT EXISTS(SELECT 1 FROM app.billing_allocation_run n WHERE n.tenant_id=r.tenant_id AND n.predecessor_id=r.id)`, "t.id"],
+  // Every run of each matched invoice, with what it held: a credit or rejection leaves no allocation, so its acceptance is read here.
+  ["invoice_runs", `SELECT r.id,r.job_id,r.source,r.invoice_number,to_char(r.server_recorded_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS') run_us,coalesce(r.projection->'held','[]'::jsonb) held
+    FROM app.billing_allocation_run r WHERE r.tenant_id=$1 AND (r.job_id,r.source,r.invoice_number) IN(SELECT job_id,source,invoice_number FROM matches)`, "t.id"],
   ["allocations", `SELECT a.id,a.run_id,a.export_line_id,a.source_ref,a.rule,a.matched_extra_numerator::text n,a.matched_extra_denominator::text d,
      NOT EXISTS(SELECT 1 FROM app.billing_allocation_run x WHERE x.tenant_id=a.tenant_id AND x.predecessor_id=a.run_id) current,
      r.server_recorded_at run_at,to_char(r.server_recorded_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS') run_us,coalesce(r.projection->'held','[]'::jsonb) run_held,r.job_id run_job_id,r.source run_source,r.invoice_number run_invoice_number,a.external_invoice_line_id
@@ -147,22 +150,37 @@ SELECT jsonb_build_object(${FACT_SETS.map(([name, , order]) => `'${name}',(SELEC
 /** Top-level timestamp columns (every `*_at`, and the order revision's `created_at`) come back as Date, as node-postgres returns them. */
 const revive = (rows: Row[]): Row[] => rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, k.endsWith("_at") && typeof v === "string" ? new Date(v) : v])));
 
+type Hold = { sourceEventId: string; reason: string };
+/**
+ * Whether a run held this observation. A held entry names the observation's source event id, except a reversal held for want of its
+ * original payment: the deriver names that movement by its reconciliation id. Matching every entry on the source event id alone let a
+ * held reversal whose reconciliation id equals an accepted payment's observation id hide that payment.
+ */
+function heldBy(held: Hold[], f: Row) {
+  return held.some(h => h.reason === "ORIGINAL_MOVEMENT_REQUIRED"
+    ? f.fact_type === "payment_reversed" && h.sourceEventId === f.reconciliation_id
+    : h.sourceEventId === f.source_event_id);
+}
+
 /**
  * One invoice can carry lines from several jobs (and the original order), and an import can hold competing observations of one
  * invoice. Only facts about this extra's own matched line belong in its history: the exact invoice fact the line was matched on,
- * a credit or rejection of that invoice fact that adjusts that line, and a payment or reversal allocated to that line.
+ * a credit or rejection of that invoice fact that adjusts that line and that a run accepted, and a payment or reversal allocated to
+ * that line. Times compare at the database's microsecond precision (recorded_us, run_us): a JavaScript Date keeps only milliseconds.
  */
-function concernsLine(f: Row, lineMatches: Row[], lineAllocations: Row[]) {
+function concernsLine(f: Row, lineMatches: Row[], lineAllocations: Row[], invoiceRuns: Row[]) {
   if (f.fact_type === "invoiced") return lineMatches.some(m => m.fact_id === f.id);
+  // A credit or rejection is applied only once a run of its invoice, recorded after it, did not hold it (a policy hold, for example
+  // one at the same instant as a payment, leaves it out of every amount).
   if (f.fact_type === "credited" || f.fact_type === "rejected")
-    return lineMatches.some(m => m.source_event_id === f.original_event_id && (f.adjusted_lines as string[]).includes(m.external_invoice_line_id as string));
+    return lineMatches.some(m => m.source_event_id === f.original_event_id && (f.adjusted_lines as string[]).includes(m.external_invoice_line_id as string))
+      && invoiceRuns.some(r => r.job_id === f.job_id && r.source === f.source && r.invoice_number === f.invoice_number
+        && (f.recorded_us as string) <= (r.run_us as string) && !heldBy(r.held as Hold[], f));
   // The allocator records a movement under its reconciliation id (a movement without one is held and never allocated). The
   // observation must also have been accepted by that allocation run: recorded before it and not among the facts it held (a
-  // later observation reusing the id with different money is a conflict the importer holds). Times compare at the database's microsecond
-  // precision (recorded_us, run_us): a JavaScript Date keeps only milliseconds.
+  // later observation reusing the id with different money is a conflict the importer holds).
   return f.reconciliation_id !== null && lineAllocations.some(a => a.source_ref === f.reconciliation_id
-    && (f.recorded_us as string) <= (a.run_us as string)
-    && !(a.run_held as { sourceEventId: string }[]).some(h => h.sourceEventId === f.source_event_id));
+    && (f.recorded_us as string) <= (a.run_us as string) && !heldBy(a.run_held as Hold[], f));
 }
 
 /**
@@ -199,7 +217,7 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
   const extras = set("extras"), events = set("events"), sor = set("sor"), bindings = set("bindings"), requests = set("requests"), steps = set("steps"),
     escalations = set("escalations"), links = set("links"), duplicateLinks = set("duplicate_links"), orderRevisions = set("order_revisions"), orderLines = set("order_lines"),
     contractVersions = set("contract_versions"), rateItems = set("rate_items"), rateIncludes = set("rate_includes"), exportLines = set("export_lines"), matches = set("matches"), runs = set("runs"),
-    allocations = set("allocations"), billingFacts = set("billing_facts"), entitlement = set("entitlement"), decisions = set("decisions"), requestEvidence = set("request_evidence");
+    allocations = set("allocations"), invoiceRuns = set("invoice_runs"), billingFacts = set("billing_facts"), entitlement = set("entitlement"), decisions = set("decisions"), requestEvidence = set("request_evidence");
   const by = <T extends Row>(rows: T[], key: string) => { const m = new Map<string, T[]>(); for (const r of rows) { const k = r[key] as string; const bucket = m.get(k); if (bucket) bucket.push(r); else m.set(k, [r]); } return m; };
   const ev = by(events, "variation_id"), bi = by(bindings, "variation_id"), rq = by(requests, "variation_id"), st = by(steps, "request_id"), es = by(escalations, "request_id"),
     lk = by(links, "variation_id"), ex = by(exportLines, "extra_id"), sr = by(sor, "variation_id"), en = by(entitlement, "variation_id"), de = by(decisions, "variation_id"),
@@ -231,7 +249,7 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
         exportLine, invoiceLines: lineMatches.map(m => ({ match: m, run: derivationInvoice(billingFacts, m) !== m.fact_id ? null
           : runs.find(r => r.source === m.source && r.invoice_number === m.invoice_number && r.job_id === m.job_id) ?? null })),
         allocations: lineAllocations, billingFacts: billingFacts.filter(f => lineMatches.some(m => m.job_id === f.job_id && m.source === f.source && m.invoice_number === f.invoice_number)
-          && concernsLine(f, lineMatches, lineAllocations)) };
+          && concernsLine(f, lineMatches, lineAllocations, invoiceRuns)) };
     }),
   };
 }
