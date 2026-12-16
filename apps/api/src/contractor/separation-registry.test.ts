@@ -3,6 +3,7 @@
 // The registry only points at proofs; the proofs themselves run in packages/db (pnpm test:db).
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 type Proof = { file: string; test: string };
@@ -240,7 +241,45 @@ export async function contractorRouteKeys(): Promise<string[]> {
 }
 const isProof = (scope: Scope | Gap): scope is Proof => "file" in scope;
 const isGap = (scope: Scope | Gap): scope is Gap => "gap" in scope;
-const titled = (text: string, test: string) => new RegExp(`\\bit(?:\\.each\\([\\s\\S]*?\\))?\\(\\s*["'\`]${test.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}`, "u").test(text);
+/** Titles of the tests that would run: it/test calls (and their .each/.only/.concurrent forms) parsed with the
+ * TypeScript parser, so a commented-out test, an it.skip/it.todo, or anything inside describe.skip/todo never counts
+ * as a proof (#1196 Codex P2-7). A template title counts as written, `${...}` included. */
+// skipIf/runIf decide at run time, so a test behind either never counts as proof (#1527 Codex P2).
+const SKIPPED = new Set(["skip", "todo", "fails", "skipIf", "runIf"]);
+const chain = (node: ts.Expression): string[] => {
+  if (ts.isIdentifier(node)) return [node.text];
+  if (ts.isPropertyAccessExpression(node)) return [...chain(node.expression), node.name.text];
+  if (ts.isCallExpression(node)) return chain(node.expression); // it.each([...])("title", ...)
+  return [];
+};
+const titleOf = (node: ts.Expression | undefined, source: ts.SourceFile) =>
+  node === undefined ? undefined : ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node.text
+    : ts.isTemplateExpression(node) ? source.text.slice(node.getStart(source) + 1, node.end - 1) : undefined;
+const activeTitles = (text: string): string[] => {
+  const titles: string[] = [];
+  const visit = (node: ts.Node, skipped: boolean): void => {
+    let inner = skipped;
+    if (ts.isCallExpression(node)) {
+      const names = chain(node.expression);
+      const skip = skipped || names.some(name => SKIPPED.has(name));
+      if (names[0] === "describe") inner = skip;
+      if ((names[0] === "it" || names[0] === "test") && !skip) {
+        const title = titleOf(node.arguments[0], source);
+        if (title !== undefined) titles.push(title);
+      }
+    }
+    ts.forEachChild(node, child => visit(child, inner));
+  };
+  const source = ts.createSourceFile("proof.ts", text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+  visit(source, false);
+  return titles;
+};
+const parsed = new Map<string, string[]>();
+const titled = (text: string, test: string) => {
+  let titles = parsed.get(text);
+  if (titles === undefined) { titles = activeTitles(text); parsed.set(text, titles); }
+  return titles.some(title => title.startsWith(test));
+};
 
 describe("EP-C5 contractor route separation registry", () => {
   it("names a wrong-company and a wrong-scope proof for every Next.js contractor route, and nothing else", async () => {
@@ -300,5 +339,21 @@ describe("EP-C5 contractor route separation registry", () => {
     expect(titledTrue).toBe(true);
     expect(titled('// "C5-G2 rate codes" in a comment', "C5-G2 rate codes")).toBe(false);
     expect(titled('it.each([1, 2])("[PW6] foreign target %s", () => {})', "[PW6] foreign target")).toBe(true);
+    // Only tests that would run count (#1196 Codex P2-7).
+    expect(titled('// it("C5-G2 rate codes refuse", async () => {})', "C5-G2 rate codes")).toBe(false);
+    expect(titled('/* it("C5-G2 rate codes refuse", () => {}) */', "C5-G2 rate codes")).toBe(false);
+    expect(titled('it.skip("C5-G2 rate codes refuse", () => {})', "C5-G2 rate codes")).toBe(false);
+    expect(titled('it.todo("C5-G2 rate codes refuse")', "C5-G2 rate codes")).toBe(false);
+    expect(titled('describe.skip("g", () => { it("C5-G2 rate codes refuse", () => {}); })', "C5-G2 rate codes")).toBe(false);
+    expect(titled('describe("g", () => { describe.todo("h", () => { it("C5-G2 rate codes refuse", () => {}); }); })', "C5-G2 rate codes")).toBe(false);
+    expect(titled('const s = "it(\'C5-G2 rate codes refuse\', () => {})";', "C5-G2 rate codes")).toBe(false);
+    expect(titled('describe("g", () => { it(`C5-G2 rate codes ${x}`, () => {}); })', "C5-G2 rate codes")).toBe(true);
+    expect(titled('it(`[C10] ${name}: one NOT_FOUND`, () => {})', "[C10] ${name}: one")).toBe(true);
+    expect(titled('describe.each([1])("g %s", () => { it.concurrent("C5-G2 rate codes refuse", () => {}); })', "C5-G2 rate codes")).toBe(true);
+    expect(titled('it("other", () => {}); // it("C5-G2 rate codes refuse")', "C5-G2 rate codes")).toBe(false);
+    expect(titled('it.skipIf(true)("C5-G2 rate codes refuse", () => {})', "C5-G2 rate codes")).toBe(false);
+    expect(titled('it.runIf(false)("C5-G2 rate codes refuse", () => {})', "C5-G2 rate codes")).toBe(false);
+    expect(titled('describe.skipIf(true)("g", () => { it("C5-G2 rate codes refuse", () => {}); })', "C5-G2 rate codes")).toBe(false);
+    expect(titled('describe.runIf(false)("g", () => { it("C5-G2 rate codes refuse", () => {}); })', "C5-G2 rate codes")).toBe(false);
   });
 });

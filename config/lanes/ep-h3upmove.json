@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-h3upmove": {
+      "branches": [
+        "claude/ep-h3upmove-4lzypu"
+      ],
+      "note": "Enterprise R1 H3-7.3: a team-scoped supervisor's branch move (grant.revoke + grant.create on the other branch's team) stops her in-flight resumable phone upload; status, append and finalize answer NOT_FOUND and nothing is stored. Test only.",
+      "allow": [
+        "packages/db/test/h3-branch-move-upload.integration.test.ts"
+      ]
+    }
+  }
+}
