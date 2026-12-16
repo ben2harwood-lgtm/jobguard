@@ -14316,7 +14316,12 @@ test("Q74 done when: V2 builds, locks and requests Final Check through main's ow
     recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) };
   // Q133: V2 never takes main's bare issue command; through the VAT gate it still stops at Final Check.
   await assert.rejects(app.closeOut.command(draftJob, bare), { code: "VAT_CHECKLIST_REQUIRED" });
-  await assert.rejects(q133Issue(app, draftJob, bare), { code: "FINAL_CHECK_NOT_COMPLETE" });
+  // Locking already queued this lock's check, and the scheduled worker can finish it within these few calls (CI, 14 and
+  // 16 Dec). Issuing then succeeds and spends firm A's first invoice number, which Q150 needs unspent. So the refusal is
+  // asserted while the check is still open; a check that already finished is this lock's own completed check instead.
+  const before = await app.closeOut.read(draftJob);
+  if (before.checkStatus === "completed") assert.equal(before.lock.id, locked.id, "the finished check is this lock's");
+  else await assert.rejects(q133Issue(app, draftJob, bare), { code: "FINAL_CHECK_NOT_COMPLETE" });
   assert.equal((await k5bMoney(draftJob)).invoices, 0);
 });
 

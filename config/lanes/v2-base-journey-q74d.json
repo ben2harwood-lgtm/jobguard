@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-dhtmmg-basefix"
       ],
-      "note": "Test/CI-only fix for two v2/main failures (push run 49807806338): the Q104B journey's first (360 px) run met next dev's cold compile past page.goto's 30 s, so CI now opens every page the journey visits once before it starts; and Q74-D's explicit Final Check request can race the check that locking already queued (FINAL_CHECK_PENDING / FINAL_CHECK_SOURCE_CHANGED), so it is tolerated as q74bChecked does, and the request event is then asserted absent instead of present. No app code, timeout or other assertion changes.",
+      "note": "Test/CI-only fix for two v2/main failures (push run 49807806338): the Q104B journey's first (360 px) run met next dev's cold compile past page.goto's 30 s, so CI now opens every page the journey visits once before it starts; and Q74-D's explicit Final Check request can race the check that locking already queued (FINAL_CHECK_PENDING / FINAL_CHECK_SOURCE_CHANGED), so it is tolerated as q74bChecked does, and the request event is then asserted absent instead of present. No app code, timeout or other assertion changes. Also Q74 done-when: its FINAL_CHECK_NOT_COMPLETE refusal is asserted only while the lock-queued check is still open, because a check the worker already finished let the issue succeed and spend firm A's first invoice number, which then failed Q150.",
       "allow": [
         ".github/workflows/ci.yml",
         "tools/v2/seed.integration.test.mjs"
