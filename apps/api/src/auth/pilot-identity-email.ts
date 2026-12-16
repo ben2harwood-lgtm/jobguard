@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { proposedDecisionRecords, type DecisionRecord } from "@jobguard/config";
+import type { DecisionRecord } from "@jobguard/config";
+import { pilotIdentityEmailDecision } from "./pilot-email-decision.js";
 import { FixtureIdentityEmail, IdentityRouteBlocked } from "./identity-email.js";
 
 /** What PersistedAuthProvider needs from any identity email route. */
@@ -75,12 +76,12 @@ export class BrevoPilotIdentityEmail implements IdentityEmailSender {
   }
 }
 
-/** The exact D04 policy version a Brevo route must be approved under. */
-export const pilotEmailD04PolicyVersion = "provider_residency_policy_v1";
+/** The exact (narrow) D04 policy version the Brevo route must be approved under. */
+export const pilotEmailD04PolicyVersion = pilotIdentityEmailDecision.policyVersion;
 
 /**
- * D04 gate: the Brevo route exists only when the repository's D04 record is approved for the exact
- * policy version. Today it is `proposed`, so pilot refuses before any transport (or network) exists.
+ * D04 gate: the Brevo route exists only when its narrow D04 entry (pilot-email-decision.ts) is approved
+ * for that exact policy version. Today it is `proposed`, so pilot refuses before any transport (or network) exists.
  * Request flags, env values or caller-supplied claims cannot approve it; only a reviewed change to
  * the decision record (founder-reserved, with dated evidence) can.
  */
@@ -95,7 +96,7 @@ export function requirePilotEmailApproval(decision: DecisionRecord): void {
  * Sign-in to real pilot addresses also needs P1b's 2274 (0111 still limits challenges to `.invalid`).
  */
 export function identityEmailFor(environment: string, raw: Record<string, string | undefined>, fetchImpl?: Fetch,
-  decision: DecisionRecord = proposedDecisionRecords.D04): IdentityEmailSender {
+  decision: DecisionRecord = pilotIdentityEmailDecision): IdentityEmailSender {
   if (environment === "synthetic_demo") return new FixtureIdentityEmail();
   if (environment === "pilot_no_charge") { requirePilotEmailApproval(decision); return new BrevoPilotIdentityEmail(raw, fetchImpl); }
   throw new PilotEmailUnavailable("No identity email route is approved for this environment");

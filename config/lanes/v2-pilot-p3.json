@@ -12,7 +12,8 @@
         "apps/api/src/auth/identity.application.ts",
         "apps/api/src/auth/persisted-auth-provider.ts",
         "docs/operations/identity-email-data-flow.md",
-        "docs/decisions/d04-providers-residency.md"
+        "docs/decisions/d04-providers-residency.md",
+        "apps/api/src/auth/pilot-email-decision.ts"
       ]
     }
   }

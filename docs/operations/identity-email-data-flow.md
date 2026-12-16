@@ -29,8 +29,8 @@ Owner: data/security owner must assign the operator before a pilot. Review date:
 (EU provider, HTTPS `api.brevo.com/v3/smtp/email`) behind an `IdentityEmailSender` interface.
 It is **not a live route**:
 
-- `identityEmailFor()` builds it only for `JOBGUARD_ENV=pilot_no_charge` AND an approved D04
-  record for `provider_residency_policy_v1`. The repository record is `proposed`, so pilot refuses
+- `identityEmailFor()` builds it only for `JOBGUARD_ENV=pilot_no_charge` AND its narrow D04 entry
+  (`d04_pilot_identity_email_brevo_v1`, `apps/api/src/auth/pilot-email-decision.ts`) is approved. It is `proposed`, so pilot refuses
   before any transport exists (zero network calls, tested). Env values or request flags cannot approve it.
 - `synthetic_demo` keeps the fixture catcher above, unchanged; production has no route.
 - Even when approved, it may send only `identity_challenge` (eight-digit code) and

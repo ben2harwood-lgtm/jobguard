@@ -35,7 +35,8 @@ inspection and release evidence before it can be registered. This entry grants n
 
 A Brevo (EU) transport for pilot sign-in codes and owner invites exists in
 `apps/api/src/auth/pilot-identity-email.ts`, but is unconstructable while this record is
-`proposed`: `requirePilotEmailApproval` refuses unless D04 is `approved` for
-`provider_residency_policy_v1`. Approval would need to enumerate Brevo's EU processing,
+`proposed`: `requirePilotEmailApproval` refuses unless its narrow entry
+`d04_pilot_identity_email_brevo_v1` (`apps/api/src/auth/pilot-email-decision.ts`) is `approved`;
+approving it approves nothing else under D04. Approval would need to enumerate Brevo's EU processing,
 storage, logging, subprocessors, retention and DPA. Data flow:
 `docs/operations/identity-email-data-flow.md` (P3 section). No send has happened.

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { FixtureIdentityEmail } from "./identity-email.js";
 import { BrevoPilotIdentityEmail, PilotEmailUnavailable, identityEmailFor, pilotMessageText } from "./pilot-identity-email.js";
 
-const approvedD04 = Object.freeze({ id: "D04", policyVersion: "provider_residency_policy_v1", status: "approved" } as const);
+const approvedD04 = Object.freeze({ id: "D04", policyVersion: "d04_pilot_identity_email_brevo_v1", status: "approved" } as const);
 
 const key = "xkeysib-test-only-not-a-real-key-000000";
 const settings = { JOBGUARD_PILOT_BREVO_KEY: key, JOBGUARD_PILOT_SENDER: "no-reply@example.co.uk" };
@@ -21,6 +21,8 @@ describe("P3 identity email routes", () => {
     for (const decision of [{ ...approvedD04, status: "proposed" }, { ...approvedD04, id: "D01" }, { ...approvedD04, policyVersion: "other_v2" }] as const) {
       expect(() => identityEmailFor("pilot_no_charge", settings, fetch, decision)).toThrow(PilotEmailUnavailable);
     }
+    // The broad D04 policy version does not approve this route either.
+    expect(() => identityEmailFor("pilot_no_charge", settings, fetch, { ...approvedD04, policyVersion: "provider_residency_policy_v1" })).toThrow(PilotEmailUnavailable);
     expect(fetch).not.toHaveBeenCalled();
   });
 
