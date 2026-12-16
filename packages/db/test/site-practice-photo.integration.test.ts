@@ -2,7 +2,7 @@ import { testActorContext } from "./tenant-context-test-utils.js";
 // C4c (plan #1290): the generated practice photo for any synthetic company, gated by contractor_job_allowed(member,'extra.log',job).
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { EvidenceService, SiteExtraRepository, SitePracticePhotoError, attachSitePracticePhoto, type AuthenticatedMembership } from "../src/index.js";
+import { EvidenceService, SiteExtraRepository, SitePracticePhotoError, SITE_PRACTICE_PHOTO_HOURLY_LIMIT, attachSitePracticePhoto, type AuthenticatedMembership } from "../src/index.js";
 import { cluster, siteFixture, command, cancel, v3, shownFor, evidenceCounts, type Cluster, type SiteFixture } from "./site-extra-evidence-fixtures.js";
 let c: Cluster, repo: SiteExtraRepository;
 beforeAll(async () => { c = await cluster(); repo = new SiteExtraRepository(c.runtime); }, 90_000);
@@ -67,8 +67,10 @@ describe("C4c site practice photo", () => {
   });
   const before = await evidenceCounts(c, f), error = await errorOf(attach(f, member, f.jobId));
   expect(error).toBeInstanceOf(SitePracticePhotoError);
-  // The begun upload stays (unusable: no evidence object, so no log can cite it); see the PR body.
   expect((await evidenceCounts(c, f)).evidence_object).toBe(before.evidence_object);
+  // #1303 LATER: the begun upload is rejected, never left quarantined.
+  const left = (await c.admin.query("SELECT state,rejection_code FROM app.evidence_upload WHERE tenant_id=$1 AND job_id=$2 ORDER BY created_at DESC LIMIT 1", [f.p.tenantId, f.jobId])).rows[0];
+  expect(left).toEqual({ state: "rejected", rejection_code: "cover_lost" });
  }, 120_000);
  it("[C4c-6] a cancelled work order refuses the photo like logging does, even for a covering supervisor (#1303 Neon LATER)", async () => {
   const f = await siteFixture(c), supervisor = f.members.supervisor.member;
@@ -77,4 +79,24 @@ describe("C4c site practice photo", () => {
   await refusedWithoutWrites(f, supervisor, f.jobId);
   await refusedWithoutWrites(f, f.members.operative.member, f.jobId);
  }, 120_000);
+ it("[C4c-7] the hourly cap refuses one photo past the limit with PHOTO_LIMIT and writes nothing (#1303 LATER)", async () => {
+  const f = await siteFixture(c), member = f.members.operative.member;
+  await attach(f, member, f.jobId);
+  // Age nothing: fill the window to the cap with the first upload's row as the template (made-up rows, admin connection).
+  const first = (await c.admin.query("SELECT u.* FROM app.evidence_upload u WHERE u.tenant_id=$1 AND u.job_id=$2 LIMIT 1", [f.p.tenantId, f.jobId])).rows[0];
+  for (let n = 1; n < SITE_PRACTICE_PHOTO_HOURLY_LIMIT; n++) {
+   const id = randomUUID(), key = `${first.object_key}-cap-${n}`;
+   await c.admin.query(`INSERT INTO app.evidence_upload(id,tenant_id,job_id,scope_item_id,object_key,expected_sha256,expected_content_type,maximum_bytes,retention_class,state,expires_at)
+     VALUES($1,$2,$3,NULL,$4,$5,'image/png',10000,'standard_evidence','pending',clock_timestamp()+interval '1 hour')`, [id, f.p.tenantId, f.jobId, key, first.expected_sha256]);
+   await c.admin.query(`INSERT INTO app.synthetic_evidence_original(tenant_id,job_id,upload_id,scope_item_id,object_key,object_version_id,environment,content_type,bytes)
+     VALUES($1,$2,$3,NULL,$4,'v1','synthetic_demo','image/png','\\x00'::bytea)`, [f.p.tenantId, f.jobId, id, key]);
+  }
+  const before = await evidenceCounts(c, f), error = await errorOf(attach(f, member, f.jobId));
+  expect(error).toBeInstanceOf(SitePracticePhotoError);
+  expect((error as SitePracticePhotoError).code).toBe("PHOTO_LIMIT");
+  expect(await evidenceCounts(c, f)).toEqual(before);
+  // Once those uploads are older than an hour the window is free again.
+  await c.admin.query("UPDATE app.evidence_upload SET created_at=created_at-interval '2 hours' WHERE tenant_id=$1 AND job_id=$2", [f.p.tenantId, f.jobId]);
+  await expect(attach(f, member, f.jobId)).resolves.toMatchObject({ photoEvidenceId: expect.any(String) });
+ }, 180_000);
 });

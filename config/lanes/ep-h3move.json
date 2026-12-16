@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-h3move": {
+      "branches": [
+        "claude/ep-h3move-ywaace"
+      ],
+      "note": "Enterprise R1 H3-7.2 (test only): a team-scoped supervisor's branch move (grant.revoke + grant.create) takes effect on her open browser session's next read, with the absent-job answer for the old branch's job.",
+      "allow": [
+        "packages/db/test/access-removal.integration.test.ts"
+      ]
+    }
+  }
+}

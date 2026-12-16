@@ -160,3 +160,70 @@ test("F8 client approval page meets WCAG 2.2 AA through view, refusal and decisi
   await expect(page.getByTestId("client-decided")).toBeVisible();
   await audit(page, "client-decided");
 });
+
+// H3-12.2 (Enterprise R1 acceptance, family 12): Sam's phone screens and the C4 sign-in pages under the same F8 rules
+// as the office screens (WCAG 2.2 AA axe rules, Tab reach, a focus ring that differs from the resting style), at 360 and
+// 1280 wide. Browser transport fixture only, as above. D6 keeps its own journey (#1235); the human evaluation is separate.
+const sam = "01960000-0000-7000-8000-00000000f8a1", order = "01960000-0000-7000-8000-00000000f8a2", sor = "01960000-0000-7000-8000-00000000f8a3";
+const samExtra = "01960000-0000-7000-8000-00000000f8a4", samRequest = "01960000-0000-7000-8000-00000000f8a5", scope = "01960000-0000-7000-8000-00000000f8a6";
+const head = { environment: "synthetic_demo", realExternalActions: 0 };
+async function phone(page: Page) {
+  await page.route("**/api/northside", route => route.fulfill({ json: {} }));
+  await page.route("**/api/contractor/practice/acting-as", route => route.fulfill({ json: { state: "operative" } }));
+  await page.route("**/api/contractor/site/jobs", route => route.fulfill({ json: { version: "site-assigned-jobs.v1", ...head, truncated: false,
+    jobs: [{ jobId: job, workOrderId: order, reference: "FICTIONAL-F8", priority: "routine", issuedOn: "2026-12-01", dueOn: null, openVisitId: null, lastCompletedVisit: null }] } }));
+  await page.route("**/api/northside/extras", route => route.fulfill({ json: { role: "operative", settings: { fictional: true }, rates: {}, localLinks: [], queue: [],
+    extras: [{ ...base, extraId: samExtra, description: "Extra panel", state: "awaiting_approval", quotedPence: 1234, netPence: 1234, requestId: samRequest }] } }));
+  await page.route(`**/api/contractor/jobs/${job}/order-lines`, route => route.fulfill({ json: { version: "site-order-lines.v1", ...head, jobId: job, workOrderId: order, revision: 1,
+    lines: [{ position: 0, scopeItemId: scope, clientLineReference: null, sorCode: "FICTIONAL-A", description: "Fictional panel", unit: "panel", quantity: "1" }] } }));
+  await page.route(`**/api/contractor/jobs/${job}/sor-items/recent`, route => route.fulfill({ json: { version: "site-sor-recent-items.v1", ...head, jobId: job, sorVersionId: sor,
+    items: [{ code: "FICTIONAL-B", description: "Fictional fitting", unit: "fitting" }] } }));
+  await page.route(`**/api/contractor/jobs/${job}/site-extras/${samExtra}/proceed`, route => route.fulfill({ json: { version: "extra-proceed-view.v1", jobId: job, extraId: samExtra, requestId: samRequest, history: [] } }));
+}
+
+test("H3-12.2 Sam's phone: the log-an-extra screen meets WCAG 2.2 AA, with keyboard reach and visible focus", async ({ page }) => {
+  await phone(page);
+  await page.goto("/site/extra");
+  await expect(page.locator("[data-site-extra-state='ready']")).toBeVisible();
+  await expect(page.getByTestId("my-extra")).toHaveCount(1);
+  await audit(page, "phone-log-extra");
+  await keyboard(page, "phone-log-extra");
+  // Filled in, ready to attach the practice photo: the enabled form is checked too.
+  await page.getByRole("button", { name: "Under way", exact: true }).click();
+  await page.getByLabel("What is the extra work?").fill("Fictional extra panel");
+  await page.getByLabel("Note for the office").fill("Fictional note");
+  await expect(page.getByRole("button", { name: "Attach practice photo", exact: true })).toBeEnabled();
+  await audit(page, "phone-log-extra-filled");
+  await keyboard(page, "phone-log-extra-filled");
+});
+
+test("H3-12.2 C4 sign-in pages: the phone code page and the owner's operatives page meet WCAG 2.2 AA, with keyboard reach and visible focus", async ({ page }) => {
+  const tenant = "01960000-0000-4000-8000-0000000f8c40", owner = "01960000-0000-4000-8000-0000000f8c41", csrf = "fictional-csrf-token-f8c4-0000000";
+  let refuse = true;
+  await page.route("**/api/auth/session", route => route.fulfill({ json: { version: "identity-session.v1", environment: "synthetic_demo",
+    principal: { id: owner, sessionId: "01960000-0000-4000-8000-0000000f8c42" }, csrfToken: csrf, memberships: [{ id: owner, tenantId: tenant, role: "owner", name: "Fictional contractor" }] } }));
+  await page.route("**/api/auth/operative-redeem", route => {
+    if (refuse) { refuse = false; return route.fulfill({ status: 400, json: { code: "INVALID_CODE" } }); }
+    return route.fulfill({ json: { version: "operative-redeemed.v1" } });
+  });
+  await page.route("**/api/auth/operatives", route => route.fulfill({ json: { version: "operative-roster.v1", codesBlocked: false,
+    operatives: [{ membershipId: "01960000-0000-4000-8000-0000000f8c43", displayName: "Sam (fictional)", addedAt: "2026-12-06T09:00:00.000Z", openCodeExpiresAt: null, lastSignInAt: "2026-12-06T09:00:00.000Z" }] } }));
+
+  await page.goto("/sign-in/operative");
+  await audit(page, "c4-phone-code-start");
+  await page.getByLabel("Your sign-in code").fill("ABCD-EFGH-JKMN-PQRS-TVWX");
+  await keyboard(page, "c4-phone-code-start");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.locator("#operative-code-error")).toBeVisible();
+  await audit(page, "c4-phone-code-refused");
+  await keyboard(page, "c4-phone-code-refused");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("You're signed in on this phone.");
+  await audit(page, "c4-phone-code-signed-in");
+  await keyboard(page, "c4-phone-code-signed-in");
+
+  await page.goto("/admin/contractor/operatives");
+  await expect(page.getByRole("status").first()).toHaveText("Operatives loaded");
+  await audit(page, "c4-owner-operatives");
+  await keyboard(page, "c4-owner-operatives");
+});
