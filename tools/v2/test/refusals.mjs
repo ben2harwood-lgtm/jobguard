@@ -60,6 +60,10 @@ export const builderGetRoutes = [
   { path: "/api/jobs/{jobId}/spoken-questions", expect: body => { assert.equal(body.version, "v2-spoken-questions.v1"); assert.ok(Array.isArray(body.offers)); } },
   // V2-DF-12: how long the job is kept.
   { path: "/api/jobs/{jobId}/data-keeping", expect: (body, { jobId }) => { assert.equal(body.version, "v2-data-keeping.v1"); assert.equal(body.jobId, jobId); } },
+  { path: "/api/v2-backend/jobs/{jobId}/changes", expect: (body, { jobId }) => {
+    assert.equal(body.version, "job-changes.v1"); assert.equal(body.jobId, jobId);
+    assert.ok(["ready", "awaiting_bill"].includes(body.state)); assert.ok(body.acceptedQuote.lines.length);
+  } },
 ];
 
 export function bindBuilderRoutes({ jobId, tenantId }) {

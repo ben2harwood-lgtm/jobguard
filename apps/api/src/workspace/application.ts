@@ -1,6 +1,7 @@
 // V2-K5A: builder-only working payment schedule.
 import { PaymentScheduleApplication } from "./payment-schedule.application.js";
 import { V2CloseOutApplication } from "./v2-close-out.application.js";
+import { V2JobChangesApplication } from "./v2-job-changes.application.js";
 export type { PaymentScheduleView } from "@jobguard/db";
 // V2-K2A
 import { CalendarFeedApplication } from "./calendar-feed.application.js";
@@ -158,6 +159,7 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   const quoteLines = new QuoteAddLineApplication(dependencies.pool, dependencies.sessionId);
   const afternoonCheck = new AfternoonCheckApplication(dependencies.pool, dependencies.sessionId);
   return Object.freeze({ crewBriefs: new CrewBriefApplication(dependencies.pool, dependencies.sessionId), planClashes,
+    jobChanges: new V2JobChangesApplication(dependencies.pool, dependencies.sessionId),
     // V2-DF-11: read-only accounts CSV export.
     accountsExport: new AccountsExportApplication(dependencies.pool, dependencies.sessionId),
     // V2-K5A
