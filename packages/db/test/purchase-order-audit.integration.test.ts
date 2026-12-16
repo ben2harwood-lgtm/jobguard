@@ -82,6 +82,8 @@ beforeAll(async () => {
         "_operative_site_lock_order.sql",
         // 0808 (D6b per-reason caps) replaces a 0795 routine, so it is deferred with 0795.
         "_connector_refusal_reason_cap.sql",
+        // 0810 (C4 P2-2) adds LP-11 credential-lookup policies on two 0797 tables, so it is deferred with 0797.
+        "_operative_credential_lookup_rls.sql",
         // 0809 (D6/D6b tenant setting guard) replaces 0793/0795 routines, so it is deferred with them.
         "_connector_exception_tenant_guard.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);
