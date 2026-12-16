@@ -42,3 +42,22 @@ it("keeps typed access refusals and hides unexpected database details", async ()
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual({ code: "JOB_CHANGES_UNAVAILABLE" });
 });
+
+it("only sends summary fields on the opted-in read and keeps the same session gate", async () => {
+  const summary = () => GET(new Request(`https://fictional.invalid/api/v2-backend/jobs/${id}/changes`, {
+    headers: { "X-Job-Changes-View": "summary" },
+  }), { params: Promise.resolve({ id }) });
+  const net = { currency: "GBP", pence: 38000 };
+  const view = { version: "job-changes.v1", jobId: id, state: "awaiting_bill",
+    acceptedQuote: { net, lines: [{ description: "Private line" }] }, latestBill: null, netChange: null,
+    differences: [], payments: [], credits: [], stages: [] };
+  read.mockResolvedValue(view);
+  const response = await summary();
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  expect(await response.json()).toEqual({ version: "job-changes-summary.v1", jobId: id, state: "awaiting_bill",
+    acceptedQuote: { net }, latestBill: null, netChange: null, differences: [] });
+  expect(await (await get()).json()).toEqual(view);
+  session.mockReturnValue(false);
+  expect((await summary()).status).toBe(401);
+  expect(read).toHaveBeenCalledTimes(2);
+});
