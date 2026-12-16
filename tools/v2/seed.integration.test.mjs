@@ -14775,7 +14775,12 @@ test("Q74-D: each V2 lock, Final Check request, final invoice and receipt record
   const lock = q74LockCommand(account);
   await app.closeOut.command(draftJob, lock);
   await app.closeOut.command(draftJob, lock);
-  await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  // Locking already queues this lock's Final Check, and the scheduled worker may freeze or finish it before the explicit
+  // request (as in q74bChecked): then the request is refused FINAL_CHECK_PENDING or FINAL_CHECK_SOURCE_CHANGED, and a
+  // refused command records nothing. Anything else still fails. When it was accepted, it records exactly one event.
+  let requested = true;
+  try { await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" }); }
+  catch (error) { if (!["FINAL_CHECK_PENDING", "FINAL_CHECK_SOURCE_CHANGED"].includes(error?.code)) throw error; requested = false; }
   for (let tries = 0; tries < 90 && (await app.closeOut.read(draftJob)).checkStatus !== "completed"; tries += 1) await new Promise(r => setTimeout(r, 2000));
   const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
     expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) };
@@ -14794,7 +14799,8 @@ test("Q74-D: each V2 lock, Final Check request, final invoice and receipt record
   const { rows: payments } = await admin.query("SELECT id FROM app.customer_payment WHERE job_id = $1", [draftJob]);
   assert.equal(payments.length, 1);
   const events = await q74dEvents(draftJob);
-  assert.deepEqual(events.map(event => event.type), Q74D_EVENTS, "one event per money row, none for replays or refusals");
+  assert.deepEqual(events.map(event => event.type), Q74D_EVENTS.filter(type => requested || type !== "v2.close_out.final_check_requested"),
+    "one event per money row, none for replays or refusals");
   for (const event of events) {
     assert.equal(event.actor, real, event.type);
     assert.deepEqual([event.refs.membershipId, event.refs.jobId], [held.member, draftJob], event.type);
@@ -14803,7 +14809,7 @@ test("Q74-D: each V2 lock, Final Check request, final invoice and receipt record
   assert.deepEqual([byType["v2.close_out.lock_recorded"].rowId, byType["v2.close_out.lock_recorded"].commandId], [locked.id, lock.commandId]);
   assert.deepEqual([byType["v2.close_out.invoice_recorded"].rowId, byType["v2.close_out.invoice_recorded"].commandId], [invoice.id, issue.commandId]);
   assert.deepEqual([byType["v2.close_out.receipt_recorded"].rowId, byType["v2.close_out.receipt_recorded"].commandId], [payments[0].id, pay.commandId]);
-  assert.ok(byType["v2.close_out.final_check_requested"].rowId, "the run's manifest");
+  if (requested) assert.ok(byType["v2.close_out.final_check_requested"].rowId, "the run's manifest");
   // Main's rows still show the shared practice member: the V2 event is the record of who acted.
   assert.equal(locked.actor, "d1500000-0000-4000-8000-000000000003");
 });
