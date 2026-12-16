@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// V2 currently uses this one work-plan template. No dependency on unmerged C5.
+// Default legacy template key kept for callers that omit templateKey; the panel reads the job's own plan template.
 export const V2_CERTIFICATES_TEMPLATE_KEY = "splashback-decorating.v1";
 export interface Certificate {
   key: string;
@@ -28,7 +28,28 @@ export const v2Certificates: Readonly<Record<string, readonly Certificate[]>> = 
       when: "If a skip or waste carrier is used.",
       whoIssues: "Provided by the skip company or waste carrier.", needed: "if" },
   ],
+  "trades.v1": [
+    { key: "electrical", label: "Electrical Installation Certificate or Minor Works Certificate (BS 7671)",
+      when: "If electrical work is carried out.",
+      whoIssues: "Issued by a registered electrician.", needed: "if" },
+    { key: "gas", label: "Gas Safe check",
+      when: "If a gas appliance or pipe is fitted, disconnected or moved.",
+      whoIssues: "Carried out by a Gas Safe engineer.", needed: "if" },
+    { key: "building-control", label: "Building control completion certificate",
+      when: "If the work is notifiable or inspected by building control.",
+      whoIssues: "Issued by the local authority or registered building control approver.", needed: "if" },
+    { key: "product-data", label: "Manufacturer's product data sheets and warranties",
+      when: "Always keep product data, care instructions and warranties for the handover pack.",
+      whoIssues: "Supplied by the product manufacturers.", needed: "always" },
+    { key: "waste", label: "Waste transfer note",
+      when: "If a skip or waste carrier is used.",
+      whoIssues: "Provided by the skip company or waste carrier.", needed: "if" },
+  ],
 };
+
+export function certificatesForTemplate(templateKey: string): readonly Certificate[] {
+  return Object.hasOwn(v2Certificates, templateKey) ? v2Certificates[templateKey]! : [];
+}
 
 export type CertificateStatus = "got_it" | "not_needed" | "still_needed";
 export interface CertificateTick { status: CertificateStatus; reason: string }
@@ -48,7 +69,7 @@ export const isCertificateTickValid = (tick: CertificateTick) => tickV1.safePars
 /** Keep only this template's valid drafts; an unexplained exemption is never saved. */
 export function serialiseCertificateTicks(ticks: CertificateTicks, templateKey = V2_CERTIFICATES_TEMPLATE_KEY) {
   const valid: CertificateTicks = {};
-  for (const certificate of v2Certificates[templateKey] ?? []) {
+  for (const certificate of certificatesForTemplate(templateKey)) {
     const parsed = tickV1.safeParse(ticks[certificate.key]);
     if (parsed.success) valid[certificate.key] = parsed.data;
   }
@@ -58,7 +79,7 @@ export function serialiseCertificateTicks(ticks: CertificateTicks, templateKey =
 export function parseCertificateTicks(raw: string | null, templateKey = V2_CERTIFICATES_TEMPLATE_KEY): CertificateTicks {
   if (raw === null) return {};
   const saved = savedV1.parse(JSON.parse(raw));
-  return Object.fromEntries((v2Certificates[templateKey] ?? [])
+  return Object.fromEntries(certificatesForTemplate(templateKey)
     .filter(certificate => Object.hasOwn(saved.ticks, certificate.key))
     .map(certificate => [certificate.key, saved.ticks[certificate.key]!]));
 }
