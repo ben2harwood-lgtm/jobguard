@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-h3flip": {
+      "branches": [
+        "claude/ep-h3flip-ywaace"
+      ],
+      "note": "Enterprise R1 H3: flip H3-7.2 (#1481) and H3-7.4 (#1484) to covered now their tests are on main. Fixture and doc only.",
+      "allow": [
+        "docs/planning/enterprise-r1-h3-acceptance-v1.md",
+        "docs/fixtures/enterprise-r1-acceptance-v1.json"
+      ]
+    }
+  }
+}

@@ -290,9 +290,9 @@
             12
           ],
           "expect": "Priya's browser session reads the job before her branch move and is refused after it, at the defined enforcement point.",
-          "status": "pending",
-          "dependsOn": [
-            "a browser-session branch-move test on C2 (C2 merged as #1295, 0805; test not written yet)"
+          "status": "covered",
+          "evidence": [
+            "packages/db/test/access-removal.integration.test.ts"
           ]
         },
         {
@@ -312,9 +312,9 @@
             12
           ],
           "expect": "Alex (other branch) and Southbank get the same answer for Harbour's job as for a job that does not exist.",
-          "status": "pending",
-          "dependsOn": [
-            "a same-answer test for other-branch and other-company reads (#1196 and #1214 merged; test not written yet)"
+          "status": "covered",
+          "evidence": [
+            "packages/db/test/enterprise-separation.integration.test.ts"
           ]
         }
       ]

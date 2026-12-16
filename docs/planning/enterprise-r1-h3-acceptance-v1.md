@@ -21,7 +21,7 @@ Built on the H1 shared scenario, `docs/planning/enterprise-r1-shared-scenario-v1
 - **partial**: tests prove part of it, and the named dependency is needed for the rest.
 - **pending**: not yet testable. The dependency is named, and nothing is claimed as passed.
 
-Today: 14 covered, 2 partial, 5 pending.
+Today: 16 covered, 2 partial, 3 pending.
 
 ## Cases
 
@@ -38,9 +38,9 @@ Today: 14 covered, 2 partial, 5 pending.
 | H3-5.2 | 5. Mixed invoices, part payments, credits and reversals | 10 | Leah's dashboard shows captured £300, approved £300, billed £250, paid £200 with drill-downs; Femi gets NOT_FOUND from the dashboard and follows the extra in the claim record; held allocation runs are flagged, not guessed. | covered | `packages/db/test/enterprise-dashboard-stored.integration.test.ts`<br>`packages/db/test/extra-commercial-reads.integration.test.ts` | - |
 | H3-6.1 | 6. Imported work re-entered on a phone to manufacture fee eligibility | 7 | An imported item re-entered on a phone is refused as fee-eligible; its origin stays imported. | covered | `packages/db/test/extra-origin.integration.test.ts`<br>`packages/core/src/extra-origin.test.ts`<br>`packages/core/src/enterprise-domain/origin.test.ts` | - |
 | H3-7.1 | 7. Access changing while sessions, queues and exports exist | 12 | Femi's export authority is revoked and her pending export is refused; Sam's queued upload stays valid. | covered | `packages/db/test/contractor-billing-delivery.integration.test.ts`, `packages/db/test/scim-deactivation-access.integration.test.ts`, `packages/db/test/native-capture-cover.integration.test.ts` | - |
-| H3-7.2 | 7. Access changing while sessions, queues and exports exist | 12 | Priya's browser session reads the job before her branch move and is refused after it, at the defined enforcement point. | pending | - | a browser-session branch-move test on C2 (C2 merged as #1295, 0805; test not written yet) |
+| H3-7.2 | 7. Access changing while sessions, queues and exports exist | 12 | Priya's browser session reads the job before her branch move and is refused after it, at the defined enforcement point. | covered | `packages/db/test/access-removal.integration.test.ts` | - |
 | H3-7.3 | 7. Access changing while sessions, queues and exports exist | 12 | Priya's phone upload begins before the move and cannot finalize after it. | pending | - | supervisor support in the native upload path |
-| H3-7.4 | 7. Access changing while sessions, queues and exports exist | 12 | Alex (other branch) and Southbank get the same answer for Harbour's job as for a job that does not exist. | pending | - | a same-answer test for other-branch and other-company reads (#1196 and #1214 merged; test not written yet) |
+| H3-7.4 | 7. Access changing while sessions, queues and exports exist | 12 | Alex (other branch) and Southbank get the same answer for Harbour's job as for a job that does not exist. | covered | `packages/db/test/enterprise-separation.integration.test.ts` | - |
 | H3-8.1 | 8. Interrupted offline capture and uploads | 2 | The note and three uploads queue offline and resume after a dropped connection; each verified upload is bound to the extra's scope item. | partial | `packages/core/src/offline-client-queue.test.ts`<br>`packages/core/src/offline-reconciliation.test.ts` | an end-to-end scope-item binding test on the merged E-a/E-b/E-c phone path (#1347, #1285, #1357) |
 | H3-9.1 | 9. Uncertain connector delivery | 1 | A repeat delivery of WO-1001 gives the same staged receipt; after promotion there is one job and one unchanged order revision. | covered | `packages/db/test/connector-expected-outcomes.integration.test.ts`<br>`packages/db/test/connector-intake-freeze.integration.test.ts` | - |
 | H3-9.2 | 9. Uncertain connector delivery | 8 | An unknown export delivery is reconciled, not resent; a confirmed one is kept; a retry happens only after definitive non-acceptance and a fresh authority check; a staged acknowledgement alone never settles delivery. | covered | `packages/db/test/contractor-billing-delivery.integration.test.ts`<br>`packages/db/test/connector-export-delivery-staging.integration.test.ts` | - |
