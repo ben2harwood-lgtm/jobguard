@@ -8010,6 +8010,61 @@ test("H1 proof: a live upload of the wrong file never blocks attaching the right
   assert.equal(twice.status, 409);
 });
 
+// H1 PR-05 (AUTH-1 desktop Codex P2): two presses of one Attach that overlap (a lost answer retried while the first is
+// still running) record one upload_started event and give the same answer. The test holds the job's proof lock so both
+// requests are waiting inside beginUpload at once, then lets them through.
+test("H1 PR-05: two overlapping presses of one Attach record one upload_started event and the same answer", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const { rows: [{ tenant_id: tenantId }] } = await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [jobId]);
+  const select = auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" });
+  // A connection of its own: the admin pool has one connection, which the wait check below needs.
+  const holderPool = new Pool({ connectionString: migrationUrl, max: 1 });
+  const holder = await holderPool.connect();
+  let presses;
+  try {
+    await holder.query("SELECT pg_advisory_lock(hashtextextended('job-proof:'||$1::uuid::text||':'||$2::uuid::text,0))", [tenantId, jobId]);
+    presses = [auth1Post(jobId, builder, select), auth1Post(jobId, builder, select)];
+    const deadline = Date.now() + 60_000;
+    for (;;) {
+      const { rows: [waiting] } = await admin.query(`SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND $1 = ANY(pg_blocking_pids(pid))`, [holder.processID]);
+      if (waiting.n === 2) break;
+      assert.ok(Date.now() < deadline, "both presses reach the proof lock together");
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  } finally {
+    await holder.query("SELECT pg_advisory_unlock_all()");
+    holder.release();
+    await holderPool.end();
+  }
+  const answers = await Promise.all(presses.map(async press => { const response = await press; assert.equal(response.status, 200); return response.json(); }));
+  assert.deepEqual(answers[1], answers[0], "both presses get the first answer");
+  const { rows: events } = await admin.query(`SELECT event_type FROM app.audit_event
+    WHERE subject_type = 'job' AND subject_ref = $1 AND event_type LIKE 'v2.proof.%'`, [jobId]);
+  assert.deepEqual(events.map(row => row.event_type), ["v2.proof.upload_started"], "one upload_started, not two");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.evidence_upload WHERE job_id = $1", [jobId])).rows[0].n, 1);
+});
+
+// H1 PR-05 (AUTH-1 desktop Codex LATER; #1461 Codex P2 on older data): the panel shows the newest file of the kind the
+// stage needs. A newer file of the wrong kind (attached before #1461 refused attaching over a checked certificate) no
+// longer hides the checked certificate, so the builder can still complete the stage.
+test("H1 PR-05: the panel shows the newest file of the kind the stage needs, so a newer wrong file never hides a checked certificate", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const photo = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const cert = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: cert.upload.id, objectVersionId: cert.upload.objectVersionId }));
+  assert.equal(verified.upload.state, "verified");
+  // Test administrator fixture: older data, where the photo was attached after the certificate was checked.
+  await auth1Fixture("UPDATE app.evidence_upload SET created_at = clock_timestamp() + interval '1 minute' WHERE id = $1", [photo.upload.id]);
+  const read = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([read.upload.id, read.upload.state, read.upload.matchesRequirement], [cert.upload.id, "verified", true]);
+  const done = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: read.upload.evidenceId, scopeItemId }));
+  assert.ok(done.completion, "the checked certificate completes the stage");
+  assert.equal(done.upload.id, cert.upload.id);
+});
+
 test("H1 proof gate: a completion photo is filed as a photo and can't complete the electrical stage; the certificate can", async () => {
   const { jobId, scopeItemId } = await pxLiveJob();
   const builder = await signIn("builder");
