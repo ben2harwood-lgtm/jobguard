@@ -12799,7 +12799,9 @@ test("EXTRAS-GUARD: a re-price can't revive an extra a customer choice withdrew,
         USING (tenant_id = (SELECT app.lp11_policy_tenant()));
       GRANT SELECT, INSERT ON app.v2_choice_allowance TO jobguard_runtime`);
     // Re-running 2116 now that the table exists adds its read policy; without it the guard, as owner, would read no rows.
+    // 2339 then puts back the guard's short wait (H1 EX-03), as a real upgrade would run it after 2116.
     await admin.query(readFileSync(new URL("../../packages/db/migrations/2116_v2_extras_guard.sql", import.meta.url), "utf8"));
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2339_v2_extras_guard_wait.sql", import.meta.url), "utf8"));
     assert.deepEqual((await admin.query(`SELECT polname, polcmd, polroles::regrole[]::text AS roles FROM pg_policy
       WHERE polrelid = 'app.v2_choice_allowance'::regclass ORDER BY polname`)).rows, [
       { polname: "v2_choice_allowance_runtime", polcmd: "*", roles: "{jobguard_runtime}" },
@@ -12872,6 +12874,29 @@ test("EXTRAS-GUARD: a withdrawal is refused after the final-account lock, and a 
   assert.deepEqual(await x.charges(), { n: 1, pence: 1500 });
 });
 
+test("H1 EX-03: a short hold on the job by another command is waited out, not reported busy; the portal's codes are the guard's", async () => {
+  const x = await egExtras();
+  const extra = await x.propose("fictional door stop", 900);
+  // Another command holds the job FOR UPDATE for a moment (300 ms), then lets go.
+  await admin.query("BEGIN");
+  let released = false;
+  try {
+    await admin.query("SELECT 1 FROM app.job WHERE id = $1 FOR UPDATE", [x.jobId]);
+    const letGo = new Promise(resolve => setTimeout(() => { released = true; resolve(admin.query("ROLLBACK")); }, 300));
+    await x.approve(extra);
+    assert.equal(released, true, "the approval waited for the hold to end");
+    await letGo;
+  } catch (error) {
+    if (!released) await admin.query("ROLLBACK");
+    throw error;
+  }
+  assert.deepEqual(await x.charges(), { n: 1, pence: 900 });
+  // apps/api's customer-variation.ts names these two refusals by SQLSTATE and message; they must stay the guard's own.
+  const { rows: [{ prosrc }] } = await admin.query("SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_guard_extras()'::regprocedure");
+  assert.match(prosrc, /RAISE EXCEPTION 'VARIATION_JOB_BUSY' USING ERRCODE = '40001';/u);
+  assert.match(prosrc, /RAISE EXCEPTION 'JOB_WORK_CLOSED';/u, "no ERRCODE, so P0001");
+});
+
 test("EXTRAS-GUARD: 2116 runs twice and changes nothing the second time", async () => {
   const triggers = async () => (await admin.query(`SELECT tgrelid::regclass::text AS relation, tgname FROM pg_trigger
     WHERE tgname = 'v2_extras_guard' ORDER BY 1`)).rows;
@@ -12879,6 +12904,14 @@ test("EXTRAS-GUARD: 2116 runs twice and changes nothing the second time", async 
   assert.deepEqual(first.map(row => row.relation), ["app.variation_approval", "app.variation_rejection", "app.variation_revision"]);
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2116_v2_extras_guard.sql", import.meta.url), "utf8"));
   assert.deepEqual(await triggers(), first);
+  // H1 EX-03: 2116 put back its NOWAIT-once guard; 2339 re-installs the short wait over it, as an upgrade does.
+  const guardSource = async () => (await admin.query("SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_guard_extras()'::regprocedure")).rows[0].prosrc;
+  assert.doesNotMatch(await guardSource(), /attempts >= 20/u);
+  for (let run = 0; run < 2; run++) {
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2339_v2_extras_guard_wait.sql", import.meta.url), "utf8"));
+    assert.match(await guardSource(), /attempts >= 20/u);
+    assert.deepEqual(await triggers(), first);
+  }
   const { rows: [fn] } = await admin.query(`SELECT prosecdef, proconfig, has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime
     FROM pg_proc p WHERE p.oid = 'app.v2_guard_extras()'::regprocedure`);
   assert.deepEqual(fn, { prosecdef: true, proconfig: ["search_path=pg_catalog, pg_temp"], runtime: false });
