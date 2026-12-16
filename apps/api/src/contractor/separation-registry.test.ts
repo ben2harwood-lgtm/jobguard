@@ -181,7 +181,8 @@ const isGap = (scope: Scope | Gap): scope is Gap => "gap" in scope;
 /** Titles of the tests that would run: it/test calls (and their .each/.only/.concurrent forms) parsed with the
  * TypeScript parser, so a commented-out test, an it.skip/it.todo, or anything inside describe.skip/todo never counts
  * as a proof (#1196 Codex P2-7). A template title counts as written, `${...}` included. */
-const SKIPPED = new Set(["skip", "todo", "fails"]);
+// skipIf/runIf decide at run time, so a test behind either never counts as proof (#1527 Codex P2).
+const SKIPPED = new Set(["skip", "todo", "fails", "skipIf", "runIf"]);
 const chain = (node: ts.Expression): string[] => {
   if (ts.isIdentifier(node)) return [node.text];
   if (ts.isPropertyAccessExpression(node)) return [...chain(node.expression), node.name.text];
@@ -210,7 +211,12 @@ const activeTitles = (text: string): string[] => {
   visit(source, false);
   return titles;
 };
-const titled = (text: string, test: string) => activeTitles(text).some(title => title.startsWith(test));
+const parsed = new Map<string, string[]>();
+const titled = (text: string, test: string) => {
+  let titles = parsed.get(text);
+  if (titles === undefined) { titles = activeTitles(text); parsed.set(text, titles); }
+  return titles.some(title => title.startsWith(test));
+};
 
 describe("EP-C5 contractor route separation registry", () => {
   it("names a wrong-company and a wrong-scope proof for every Next.js contractor route, and nothing else", async () => {
@@ -263,5 +269,9 @@ describe("EP-C5 contractor route separation registry", () => {
     expect(titled('it(`[C10] ${name}: one NOT_FOUND`, () => {})', "[C10] ${name}: one")).toBe(true);
     expect(titled('describe.each([1])("g %s", () => { it.concurrent("C5-G2 rate codes refuse", () => {}); })', "C5-G2 rate codes")).toBe(true);
     expect(titled('it("other", () => {}); // it("C5-G2 rate codes refuse")', "C5-G2 rate codes")).toBe(false);
+    expect(titled('it.skipIf(true)("C5-G2 rate codes refuse", () => {})', "C5-G2 rate codes")).toBe(false);
+    expect(titled('it.runIf(false)("C5-G2 rate codes refuse", () => {})', "C5-G2 rate codes")).toBe(false);
+    expect(titled('describe.skipIf(true)("g", () => { it("C5-G2 rate codes refuse", () => {}); })', "C5-G2 rate codes")).toBe(false);
+    expect(titled('describe.runIf(false)("g", () => { it("C5-G2 rate codes refuse", () => {}); })', "C5-G2 rate codes")).toBe(false);
   });
 });
