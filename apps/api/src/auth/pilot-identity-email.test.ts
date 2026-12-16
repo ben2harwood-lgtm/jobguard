@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { FixtureIdentityEmail } from "./identity-email.js";
+import { pilotIdentityEmailDecision } from "./pilot-email-decision.js";
 import { BrevoPilotIdentityEmail, PilotEmailUnavailable, identityEmailFor, pilotMessageText } from "./pilot-identity-email.js";
 
 const approvedD04 = Object.freeze({ id: "D04", policyVersion: "d04_pilot_identity_email_brevo_v1", status: "approved" } as const);
@@ -15,9 +16,13 @@ describe("P3 identity email routes", () => {
     expect(identityEmailFor("synthetic_demo", settings)).toBeInstanceOf(FixtureIdentityEmail);
   });
 
-  it("refuses pilot while D04 is proposed: no transport and zero network calls", () => {
+  it("ships the narrow D04 entry approved for this one policy version only", () => {
+    expect(pilotIdentityEmailDecision).toEqual(approvedD04);
+    expect(Object.isFrozen(pilotIdentityEmailDecision)).toBe(true);
+  });
+
+  it("refuses pilot under any decision other than the approved narrow entry: no transport and zero network calls", () => {
     const fetch = okFetch();
-    expect(() => identityEmailFor("pilot_no_charge", settings, fetch)).toThrow(/D04 has not approved/u);
     for (const decision of [{ ...approvedD04, status: "proposed" }, { ...approvedD04, id: "D01" }, { ...approvedD04, policyVersion: "other_v2" }] as const) {
       expect(() => identityEmailFor("pilot_no_charge", settings, fetch, decision)).toThrow(PilotEmailUnavailable);
     }
@@ -53,7 +58,6 @@ describe("P3 identity email routes", () => {
 
   it("direct transport construction cannot bypass D04, and makes zero network calls", async () => {
     const fetch = okFetch();
-    expect(() => new BrevoPilotIdentityEmail(settings, fetch)).toThrow(/D04 has not approved/u);
     for (const decision of [{ ...approvedD04, status: "proposed" }, { ...approvedD04, id: "D01" }, { ...approvedD04, policyVersion: "other_v2" }] as const) {
       expect(() => new BrevoPilotIdentityEmail(settings, fetch, decision)).toThrow(PilotEmailUnavailable);
     }

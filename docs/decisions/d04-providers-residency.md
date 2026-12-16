@@ -40,3 +40,14 @@ A Brevo (EU) transport for pilot sign-in codes and owner invites exists in
 approving it approves nothing else under D04. Approval would need to enumerate Brevo's EU processing,
 storage, logging, subprocessors, retention and DPA. Data flow:
 `docs/operations/identity-email-data-flow.md` (P3 section). No send has happened.
+
+## Pilot identity email: Brevo (approved entry `d04_pilot_identity_email_brevo_v1`)
+
+- **Status:** `approved` for this single route only. The broad `provider_residency_policy_v1` stays `proposed`.
+- **Approver / evidence:** Ben Harwood (founder), FRM SYSTEMS LTD. Intent was given on 12 Dec 2026 (project message cmsg_017sAKPbdvcrmzH55hP5zkSL4yCDHqk19QwsQUXwCkDCYJ). Confirmation in his own words: 16 Dec 2026 22:17 UTC, project message cmsg_017sAKPbdvcrmzH55hP5zkSL81J4LrG4rA3M9oZDXp9MGH ("I approve Brevo for pilot sign-in and invite emails only").
+- **Route:** Brevo (Sendinblue SAS, France) transactional API `https://api.brevo.com/v3/smtp/email`, free tier, called by the JobGuard API on the OVH UK pilot server.
+- **Data sent:** recipient email address, an eight-digit sign-in code, or a single-use https invite link. Nothing else: no names, firm data, ids, digests or customer content. Only `identity_challenge` and `pilot_owner_invite` are accepted; every other kind is refused before the network.
+- **Residency (Brevo's statement, checked 16 Dec 2026):** stored in the EU. Primary hosting is OVH (France, Germany) with Google Cloud (Belgium) copies; backups are encrypted. Brevo's DPA and subprocessor list must be accepted and saved at sign-up, and re-checked before production.
+- **Retention:** Brevo's transactional logs follow its default retention. JobGuard keeps only the keyed digest of the code (0111) and no message copy.
+- **Kill switch:** remove `JOBGUARD_PILOT_BREVO_KEY` or revert this entry to `proposed`. Sign-in then fails closed, with no fallback.
+- **Scope limits:** pilot (`pilot_no_charge`) only. No customer, crew, marketing or payment email. Production needs a new entry.
