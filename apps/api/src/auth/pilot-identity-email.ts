@@ -47,10 +47,16 @@ export function pilotMessageText(message: PilotIdentityEmail): { subject: string
     text: `You've been invited to set up your business on JobGuard.\n\nOpen this link to start: ${message.link}\n\nIt works once and expires in 72 hours.` };
 }
 
-/** Brevo transactional API (EU). HTTPS only; CI never calls it (tests inject fetch). */
+/**
+ * Brevo transactional API (EU). HTTPS only; CI never calls it (tests inject fetch).
+ * The transport enforces D04 itself (at construction and again before every send), so a direct
+ * construction cannot bypass the factory's gate.
+ */
 export class BrevoPilotIdentityEmail implements IdentityEmailSender {
   private readonly settings: z.infer<typeof pilotSettingsV1>;
-  constructor(raw: Record<string, string | undefined>, private readonly fetchImpl: Fetch = fetch as unknown as Fetch) {
+  constructor(raw: Record<string, string | undefined>, private readonly fetchImpl: Fetch = fetch as unknown as Fetch,
+    private readonly decision: DecisionRecord = pilotIdentityEmailDecision) {
+    requirePilotEmailApproval(decision);
     const parsed = pilotSettingsV1.safeParse(raw);
     // A missing or bad key means no route at all; never a fallback to the catcher.
     if (!parsed.success) throw new PilotEmailUnavailable("Pilot email is not configured");
@@ -61,6 +67,7 @@ export class BrevoPilotIdentityEmail implements IdentityEmailSender {
     if (!z.email().safeParse(email).success || email.toLowerCase().endsWith(".invalid")) throw new IdentityRouteBlocked("Recipient is not a real address");
   }
   async deliver(raw: unknown): Promise<{ environment: "pilot_no_charge"; externalActions: 1 }> {
+    requirePilotEmailApproval(this.decision);
     const message = pilotIdentityEmailV1.parse(raw);
     this.assertRecipient(message.email, message.environment);
     const { subject, text } = pilotMessageText(message);
@@ -98,6 +105,6 @@ export function requirePilotEmailApproval(decision: DecisionRecord): void {
 export function identityEmailFor(environment: string, raw: Record<string, string | undefined>, fetchImpl?: Fetch,
   decision: DecisionRecord = pilotIdentityEmailDecision): IdentityEmailSender {
   if (environment === "synthetic_demo") return new FixtureIdentityEmail();
-  if (environment === "pilot_no_charge") { requirePilotEmailApproval(decision); return new BrevoPilotIdentityEmail(raw, fetchImpl); }
+  if (environment === "pilot_no_charge") { requirePilotEmailApproval(decision); return new BrevoPilotIdentityEmail(raw, fetchImpl, decision); }
   throw new PilotEmailUnavailable("No identity email route is approved for this environment");
 }

@@ -51,9 +51,23 @@ describe("P3 identity email routes", () => {
     for (const secret of [challenge.challengeId, key]) expect(sent).not.toContain(secret);
   });
 
+  it("direct transport construction cannot bypass D04, and makes zero network calls", async () => {
+    const fetch = okFetch();
+    expect(() => new BrevoPilotIdentityEmail(settings, fetch)).toThrow(/D04 has not approved/u);
+    for (const decision of [{ ...approvedD04, status: "proposed" }, { ...approvedD04, id: "D01" }, { ...approvedD04, policyVersion: "other_v2" }] as const) {
+      expect(() => new BrevoPilotIdentityEmail(settings, fetch, decision)).toThrow(PilotEmailUnavailable);
+    }
+    // A decision that is unapproved after construction is re-checked before every send.
+    const mutable: { id: string; policyVersion: string; status: string } = { ...approvedD04 };
+    const route = new BrevoPilotIdentityEmail(settings, fetch, mutable as typeof approvedD04);
+    mutable.status = "proposed";
+    await expect(route.deliver(challenge)).rejects.toThrow(PilotEmailUnavailable);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("refuses any other message kind before the network call", async () => {
     const fetch = okFetch();
-    const route = new BrevoPilotIdentityEmail(settings, fetch);
+    const route = new BrevoPilotIdentityEmail(settings, fetch, approvedD04);
     for (const category of ["customer_quote", "customer_message", "payment_request", "crew_text"]) {
       await expect(route.deliver({ ...challenge, category })).rejects.toThrow();
     }
@@ -63,14 +77,14 @@ describe("P3 identity email routes", () => {
   });
 
   it("refuses fictional .invalid recipients and non-pilot environments", () => {
-    const route = new BrevoPilotIdentityEmail(settings, okFetch());
+    const route = new BrevoPilotIdentityEmail(settings, okFetch(), approvedD04);
     expect(() => route.assertRecipient("builder@jobguard-v2.invalid", "pilot_no_charge")).toThrow();
     expect(() => route.assertRecipient("builder@example.co.uk", "synthetic_demo")).toThrow();
     expect(() => route.assertRecipient("builder@example.co.uk", "pilot_no_charge")).not.toThrow();
   });
 
   it("reports a provider refusal as a failed delivery", async () => {
-    const route = new BrevoPilotIdentityEmail(settings, vi.fn(async () => ({ ok: false, status: 401 })));
+    const route = new BrevoPilotIdentityEmail(settings, vi.fn(async () => ({ ok: false, status: 401 })), approvedD04);
     await expect(route.deliver(challenge)).rejects.toThrow(PilotEmailUnavailable);
   });
 
