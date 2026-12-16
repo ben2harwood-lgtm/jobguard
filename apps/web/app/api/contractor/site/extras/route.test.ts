@@ -4,7 +4,7 @@ const { myExtras, workspace } = vi.hoisted(() => { const myExtras = vi.fn(); ret
 vi.mock("server-only", () => ({}));
 vi.mock("../../../../lib/workspace-server", () => ({ workspaceApplication: workspace }));
 import { GET } from "./route";
-const result = () => ({ version: "site-my-extras.v1", environment: "synthetic_demo", realExternalActions: 0, extras: [], truncated: false });
+const result = () => ({ version: "site-my-extras.v1", environment: "synthetic_demo", realExternalActions: 0, canRecordProceed: false, extras: [], truncated: false });
 beforeEach(() => { vi.stubEnv("JOBGUARD_ENV", "synthetic_demo"); myExtras.mockReset(); workspace.mockClear(); myExtras.mockResolvedValue(result()); });
 afterEach(() => vi.unstubAllEnvs());
 describe("C4d thin Next adapter: my extras", () => {

@@ -266,7 +266,7 @@ export class SiteExtraApplication {
   return this.visitRequest(principal, async (sessionId, member) => {
    const context = await this.resolveContext(sessionId, member);
    const result = await this.visits.myExtras(context, member);
-   return siteMyExtrasV1.parse({ version: "site-my-extras.v1", environment: "synthetic_demo", realExternalActions: 0, extras: result.extras, truncated: result.truncated });
+   return siteMyExtrasV1.parse({ version: "site-my-extras.v1", environment: "synthetic_demo", realExternalActions: 0, canRecordProceed: result.canRecordProceed, extras: result.extras, truncated: result.truncated });
   });
  }
  async orderLines(principal: unknown, jobId: string) {

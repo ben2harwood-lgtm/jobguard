@@ -240,7 +240,7 @@ export class SiteVisitRepository {
  }
  /** C4d: the extras this member raised on site, newest first, on jobs they may still log extras on (the C4c photo gate:
   * contractor_job_allowed(member,'extra.log',job)). Same gate as the other site reads; never another member's extra. */
- async myExtras(context: VerifiedTenantContext, actor: AuthenticatedMembership): Promise<{ extras: MyExtra[]; truncated: boolean }> {
+ async myExtras(context: VerifiedTenantContext, actor: AuthenticatedMembership): Promise<{ extras: MyExtra[]; truncated: boolean; canRecordProceed: boolean }> {
   return this.read(context, actor, null, async db => {
    const rows = (await db.$client.query<{ variation_id: string; job_id: string; reference: string; description: string; has_photo: boolean; confirmed: boolean; state: string | null; quoted: string | null; outcome: string | null }>(
     `SELECT o.variation_id,o.job_id,w.reference,v.description,o.evidence_id IS NOT NULL has_photo,o.resident_confirmation_evidence_id IS NOT NULL confirmed,
@@ -260,8 +260,10 @@ export class SiteVisitRepository {
      WHERE o.tenant_id=$1 AND o.raising_membership_id=$2 AND o.job_track='contractor' AND o.provenance='command'
       AND coalesce(app.contractor_job_allowed($2,'extra.log',o.job_id),false)
      ORDER BY o.server_recorded_at DESC, o.variation_id LIMIT 101`, [actor.tenantId, actor.membershipId])).rows;
+   // The same role rule app.xa_proceed uses for a new proceed statement (#1501 Codex P2).
+   const operative = (await db.$client.query("SELECT 1 FROM app.membership WHERE tenant_id=$1 AND id=$2 AND role='operative'", [actor.tenantId, actor.membershipId])).rowCount === 1;
    return { extras: rows.slice(0, 100).map(row => ({ extraId: row.variation_id, jobId: row.job_id, orderReference: row.reference, description: row.description.slice(0, 500), state: row.state ?? "logged",
-    hasPhoto: row.has_photo, residentConfirmed: row.confirmed, quotedPence: row.quoted === null ? null : Number(row.quoted), outcome: outcomes.find(kind => kind === row.outcome) ?? null })), truncated: rows.length > 100 };
+    hasPhoto: row.has_photo, residentConfirmed: row.confirmed, quotedPence: row.quoted === null ? null : Number(row.quoted), outcome: outcomes.find(kind => kind === row.outcome) ?? null })), truncated: rows.length > 100, canRecordProceed: operative };
   });
  }
  /** The lines of the order's CURRENT revision, by position, with the schedule-of-rates description. */
