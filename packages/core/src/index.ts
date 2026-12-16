@@ -206,6 +206,7 @@ export * from "./snag.js";
 
 // V2-K10: builder-only recorded job profit.
 export * from "./v2-job-profit.js";
+export * from "./v2-job-changes.js";
 // V2-DF-11: the formula-safe CSV cell (main's billing rule, space-aware), for the accounts export.
 export { csvCell } from "./csv-cell.js";
 // V2-G2: the handover pack contents and versions.
