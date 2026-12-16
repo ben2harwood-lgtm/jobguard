@@ -1585,3 +1585,13 @@ was locked before the practice rows. A concurrent contractor practice revoke loc
 then the audit head, so the two could deadlock and roll one back. Member removal, contractor revocation and SCIM
 deactivation reach the first routine; the SSO-required, SSO emergency and SCIM enable commands (which also seal an
 audit before COMMIT) reach the second. Forward fix only: a corrective migration can restore the 0797 bodies.
+
+### 0809 — D6/D6b connector exceptions: a malformed tenant setting is NOT_FOUND (Enterprise R1 D)
+
+`0809_connector_exception_tenant_guard.sql` adds the owner-only `app.connector_exception_tenant()`, which returns
+`app.tenant_id` as a uuid only when `pg_input_is_valid` says it is one (as 0786 does), and NULL otherwise. It
+replaces `app.connector_exception_actor`, `app.connector_exception_grant`, `app.connector_exceptions`,
+`app.connector_exception_ack` and `app.connector_exception_ack_inbound` (same signatures, owners and ACLs) so they read
+the tenant through it. Before 0809, a malformed setting raised 22P02 from the cast. Now it gets each routine's own
+answer for no tenant: NOT_FOUND from the read and both acks, and no rows from the actor and grant helpers. Nothing else
+in the bodies changes. Forward fix only.

@@ -180,3 +180,23 @@ describe("EP-D6 acknowledge with a reason", () => {
     expect((await repo.list(w.session)).deliveries!.rows.map(r => r.deliveryId)).toEqual([d.id]);
   });
 });
+
+describe("D6/D6b tenant setting guard (0809)", () => {
+  it("a malformed app.tenant_id is the routines' own NOT_FOUND, never a 22P02 cast error", async () => {
+    const w = await world(c), owner = await sessionFor(w, w.w.members.owner.member);
+    const calls: [string, unknown[]][] = [
+      ["SELECT app.connector_exceptions($1)", [owner]],
+      ["SELECT app.connector_exception_ack($1,$2,'quarantine',$3,'Fictional reason')", [w.session, randomUUID(), randomUUID()]],
+      ["SELECT app.connector_exception_ack_inbound($1,$2,'fixture:ns','fixture:e','Fictional reason')", [w.session, randomUUID()]],
+    ];
+    for (const setting of ["not-a-uuid", "00000000-0000-0000-0000-00000000000g", " "]) for (const [sql, values] of calls) {
+      const client = await c.runtime.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SELECT set_config('app.tenant_id',$1,true)", [setting]);
+        const code = await client.query(sql, values).then(() => "ok", (e: { code?: string }) => e.code);
+        expect(code, `${setting}: ${sql}`).toBe("P0002");
+      } finally { await client.query("ROLLBACK").catch(() => undefined); client.release(); }
+    }
+  });
+});
