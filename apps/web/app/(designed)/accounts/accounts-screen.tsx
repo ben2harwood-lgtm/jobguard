@@ -19,6 +19,7 @@ const formats: [ExportFormat, string][] = [["xero", "Xero"], ["quickbooks", "Qui
 export const exportRefusals: Record<string, string> = {
   ACCOUNTS_EXPORT_INVALID: "Check the dates. The end must be on or after the start, and within a year of it.",
   ACCOUNTS_EXPORT_TOO_MANY_ROWS: "That's more than one file can hold for that tool (Xero takes 500, QuickBooks 100). Choose a shorter date range, such as one month, and download it in parts.",
+  ACCOUNTS_EXPORT_TOO_MANY_CREDITS: "QuickBooks can't import credits from a file, and those dates hold more than 20 to enter by hand. Choose a shorter date range, or download the file for Xero, which takes credits.",
   ACCOUNTS_EXPORT_CREDIT_NOT_SPLIT: "A credit note in those dates has no VAT split recorded, so it can't be exported safely. Choose dates without it, and enter it by hand.",
   FORBIDDEN: "Only the signed-in builder can download the accounts. Reload the page and check you are signed in.",
   UNAUTHENTICATED: "You are signed out. Sign in again to download your accounts.",
@@ -37,11 +38,13 @@ export function thisMonth(now = new Date()) {
 }
 
 export class ExportError extends Error {}
-export type LeftOut = { kind: "credit_note" | "supplier_credit"; number: string | null; date: string; netPence: string };
+export type LeftOut = { kind: "credit_note" | "supplier_credit"; number: string | null; date: string; netPence: string;
+  taxPence?: string | null; totalPence?: string | null };
 
-/** The credits the file couldn't carry, read from the response. An unreadable list is shown as unknown, never as none. */
+/** The credits the file couldn't carry, read from the response. An unreadable or missing list is shown as unknown, never
+ * as none: the server always sends it, so a missing one was lost on the way (H1 EX-01). */
 export function leftOutOf(header: string | null): LeftOut[] | null {
-  if (header === null) return [];
+  if (header === null) return null;
   try {
     const list: unknown = JSON.parse(decodeURIComponent(header));
     return Array.isArray(list) ? list as LeftOut[] : null;
@@ -50,7 +53,9 @@ export function leftOutOf(header: string | null): LeftOut[] | null {
 const poundsText = (pence: string) => { const value = BigInt(pence); const abs = value < 0n ? -value : value;
   return `${value < 0n ? "-" : ""}£${abs / 100n}.${String(abs % 100n).padStart(2, "0")}`; };
 export const leftOutLine = (row: LeftOut) =>
-  `${row.kind === "credit_note" ? "Credit note" : "Supplier credit"} ${row.number ?? "(no number)"}, ${row.date}, ${poundsText(row.netPence)} net`;
+  `${row.kind === "credit_note" ? "Credit note" : "Supplier credit"} ${row.number ?? "(no number)"}, ${row.date}, ${poundsText(row.netPence)} net`
+  // H1 EX-01: a credit note's own VAT and total, as stored, so it can be typed in whole. A supplier credit is net only.
+  + (row.taxPence != null && row.totalPence != null ? `, ${poundsText(row.taxPence)} VAT, ${poundsText(row.totalPence)} total` : "");
 
 /** Fetches the file. A refusal comes back as JSON with a code, and never as a file. */
 export async function fetchExport(choice: ExportChoice) {
