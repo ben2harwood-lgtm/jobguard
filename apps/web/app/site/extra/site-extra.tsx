@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { siteOrderCheckV1, siteSupervisorQueryV1, siteSupervisorQueriesV1, sorSiteExtraSubmittedV2, siteExtraLoggedV4, siteExtraContentSha256V1, type CloseoutAnswer, type SiteOrderCheck } from "@jobguard/core";
+import { siteMyExtrasV1, siteOrderCheckV1, siteSupervisorQueryV1, siteSupervisorQueriesV1, sorSiteExtraSubmittedV2, siteExtraLoggedV4, siteExtraContentSha256V1, type CloseoutAnswer, type SiteOrderCheck } from "@jobguard/core";
 import { LocalDictation } from "../../ui/local-dictation";
 import { ExtraProceed } from "./extra-proceed";
 import { SiteVisit } from "./site-visit";
@@ -23,6 +23,12 @@ export function sitePhotoUsesNorthside(extras: { settings?: unknown }): boolean 
 export function sitePhotoRequest(northside: boolean, words: { jobId: string; description: string; note: string }): { url: string; body: string } {
   return northside ? { url: "/api/northside/photo", body: JSON.stringify({ version: "northside-command.v1", ...words }) }
     : { url: `/api/contractor/jobs/${encodeURIComponent(words.jobId)}/site-photo`, body: JSON.stringify({ version: "site-photo-request.v1", ...words }) };
+}
+/** C4d: the signed-in member's own extras from `/api/contractor/site/extras`; unlisted (not an error) when that read is refused. */
+export async function myExtras(): Promise<{ listed: boolean; extras: Extra[] }> {
+  const response = await fetch("/api/contractor/site/extras", { cache: "no-store" });
+  if (!response.ok) return { listed: false, extras: [] };
+  return { listed: true, extras: siteMyExtrasV1.parse(await response.json()).extras };
 }
 /** The operative's extra form: description, practice photo, the resident's confirmation, then log. Mobile first, plain, labelled. */
 export function SiteExtra() {
@@ -59,8 +65,12 @@ export function SiteExtra() {
       const listed = e.status !== 401;
       if (!j.ok || (listed && !e.ok)) throw new Error(`Jobs and extras could not load (jobs: ${j.status}; extras: ${e.status}).`);
       const jobsBody = await j.json(), extrasBody = listed ? await e.json() : { role: null, extras: [], settings: null };
-      setListed(listed); setNorthside(sitePhotoUsesNorthside(extrasBody));
+      setNorthside(sitePhotoUsesNorthside(extrasBody));
       if (!Array.isArray(jobsBody.jobs) || !Array.isArray(extrasBody.extras)) throw new Error("Jobs and extras returned an unreadable response.");
+      // C4d: a member the Northside extras read does not know (401: a company with real sign-in, a code-signed operative)
+      // gets their own extras from the contractor site list instead of "not listed here yet".
+      const mine = listed ? { listed, extras: extrasBody.extras as Extra[] } : await myExtras();
+      setListed(mine.listed); extrasBody.extras = mine.extras;
       setSupervisor(extrasBody.role === "supervisor"); setOperative(extrasBody.role === "operative");
       setJobs(jobsBody.jobs.map((x: Job) => ({ jobId: x.jobId, reference: x.reference, openVisitId: x.openVisitId, lastCompletedVisit: x.lastCompletedVisit ?? null }))); setExtras(extrasBody.extras); setLoadState("ready");
     } catch (cause) {

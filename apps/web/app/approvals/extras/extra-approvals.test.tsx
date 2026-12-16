@@ -438,6 +438,42 @@ describe("correcting a held price", () => {
     expect(text(render())).toContain("Rates could not be loaded for FICTIONAL-b (NETWORK)");
     expect(nodes(render()).filter(n => n.props["data-testid"] === "correct-rates-missing")).toHaveLength(1);
   });
+  it("two held extras on one job: the first lookup fails, the second loads the job's rates, so no warning (#1186 round 6 P3-6)", async () => {
+    const two = ["a", "b"].map(k => held("rejected", { extraId: `extra-${k}`, jobId: "job-one", orderReference: `FICTIONAL-${k}` }));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("extra-a/revise")) return { ok: false, status: 503, json: async () => ({ code: "DATABASE_UNAVAILABLE" }) };
+      if (url.endsWith("/revise")) return { ok: true, json: async () => ({ rates }) };
+      return { ok: true, json: async () => ({ role: "surveyor", extras: two, rates: {} }) };
+    }));
+    render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+    expect(text(render())).not.toContain("Rates could not be loaded");
+    expect(nodes(render()).filter(n => n.type === "button" && text(n) === "Correct the price")).toHaveLength(2);
+  });
+  it("an older load that fails after a newer one started shows no stale error (#1186 round 6 P3-7)", async () => {
+    const gates: Array<() => void> = [];
+    let lists = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/revise")) return { ok: true, json: async () => ({ rates }) };
+      const n = ++lists;
+      if (n === 2) { await new Promise<void>(resolve => gates.push(resolve)); throw new TypeError("Failed to fetch"); }
+      return { ok: true, json: async () => ({ role: "surveyor", extras: [held("rejected")], rates: {} }) };
+    }));
+    render(); const effects = hooks.effects.splice(0); effects.forEach(effect => effect()); await settle();
+    // Re-run the mount effect: the same load().catch(setError) path the Refresh button uses.
+    const refresh = () => effects.forEach(effect => effect());
+    refresh(); await settle(); // load 2 waits at the gate
+    refresh(); await settle(); // load 3 finishes
+    gates.splice(0).forEach(open => open()); await settle(); // load 2 now fails, but it is no longer the newest
+    expect(text(render())).not.toContain("Failed to fetch");
+    expect(nodes(render()).filter(n => n.type === "button" && text(n) === "Correct the price")).toHaveLength(1);
+  });
+  it("a job whose logged-extra rate card the server could not load is named; the list still shows (#1186 round 6 P2-5)", async () => {
+    const logged = { ...held(null), state: "logged", outcome: null, quotedPence: null, needsReprice: false, jobId: "job-z", orderReference: "FICTIONAL-z" };
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ role: "surveyor", extras: [logged], rates: {}, rateErrors: ["job-z"] }) })));
+    render(); hooks.effects.splice(0).forEach(effect => effect()); await settle();
+    expect(nodes(render()).filter(n => n.props["data-testid"] === "extra-card")).toHaveLength(1);
+    expect(text(render())).toContain("Rates could not be loaded for FICTIONAL-z (UNAVAILABLE)");
+  });
   it("a failed rate lookup still shows the list and says which extra's rates are missing (desktop review round 4 P2)", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url.endsWith("/revise")) return { ok: false, status: 503, json: async () => ({ code: "DATABASE_UNAVAILABLE" }) };
