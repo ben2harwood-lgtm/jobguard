@@ -280,7 +280,8 @@
           "status": "covered",
           "evidence": [
             "packages/db/test/contractor-billing-delivery.integration.test.ts",
-            "packages/db/test/scim-deactivation-access.integration.test.ts"
+            "packages/db/test/scim-deactivation-access.integration.test.ts",
+            "packages/db/test/native-capture-cover.integration.test.ts"
           ]
         },
         {
