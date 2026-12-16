@@ -298,6 +298,7 @@ export { V2ChaseError, requireV2Chasing } from "./v2-chase-policy.js";
 
 // V2-E5A same-firm double-booking check (read-only).
 export * from "./v2-plan-clashes.js";
+export * from "./v2-quote-rooms.js";
 // V2-K2A: builder-only calendar link.
 export * from "./v2-calendar-feed.js";
 export * from "./v2-calendar-feed-repository.js";

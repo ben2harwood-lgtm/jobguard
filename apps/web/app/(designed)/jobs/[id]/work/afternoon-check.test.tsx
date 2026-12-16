@@ -20,6 +20,8 @@ describe("V2-E4 Tomorrow card", () => {
     expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], crewClash: "clash" }] }, jobId)).toBe(true);
     expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], crewClash: "Other job" }] }, jobId)).toBe(false);
     expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], crewClash: undefined }] }, jobId)).toBe(false);
+    expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], state: "done", room: "Kitchen" }] }, jobId)).toBe(true);
+    expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], room: 7 }] }, jobId)).toBe(false);
   });
 });
 
