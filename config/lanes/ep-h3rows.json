@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-h3rows": {
+      "branches": [
+        "claude/ep-h3rows-4lzypu"
+      ],
+      "note": "Enterprise R1 H3: H3-8.1 covered by #1506 (offline capture binding test) plus the E-c phone restart test; H3-12.2 partial now that #1503 put Sam's phone page and the C4 sign-in pages in the F8 axe spec. Fixture and doc only.",
+      "allow": [
+        "docs/planning/enterprise-r1-h3-acceptance-v1.md",
+        "docs/fixtures/enterprise-r1-acceptance-v1.json"
+      ]
+    }
+  }
+}

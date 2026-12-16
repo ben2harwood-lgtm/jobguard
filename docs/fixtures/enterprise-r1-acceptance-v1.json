@@ -329,13 +329,12 @@
             2
           ],
           "expect": "The note and three uploads queue offline and resume after a dropped connection; each verified upload is bound to the extra's scope item.",
-          "status": "partial",
+          "status": "covered",
           "evidence": [
             "packages/core/src/offline-client-queue.test.ts",
-            "packages/core/src/offline-reconciliation.test.ts"
-          ],
-          "dependsOn": [
-            "an end-to-end scope-item binding test on the merged E-a/E-b/E-c phone path (#1347, #1285, #1357)"
+            "packages/core/src/offline-reconciliation.test.ts",
+            "apps/mobile/src/composition-restart.test.ts",
+            "packages/db/test/h3-offline-capture-binding.integration.test.ts"
           ]
         }
       ]
@@ -431,10 +430,13 @@
             14
           ],
           "expect": "Sam's phone screens, the D6 exceptions screen and the C4 sign-in pages pass the same checks; a human evaluation records the result.",
-          "status": "pending",
+          "status": "partial",
+          "evidence": [
+            "apps/web/e2e/ENT-F8-accessibility.spec.ts",
+            "apps/web/e2e/ENT-D6-connector-exceptions.spec.ts"
+          ],
           "dependsOn": [
-            "E-series native checks",
-            "C4 sign-in pages in the F8 axe spec (D6 has its own axe journey from #1235)",
+            "E-series native checks on the phone app",
             "F8 human evaluation"
           ]
         }
