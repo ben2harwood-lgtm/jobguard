@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -9928,6 +9928,22 @@ const rateCommand = (changes = {}) => ({ version: "price-book-rate.v1", commandI
 const bookApp = sessionId => createWorkspaceApplication({ pool: runtime, sessionId }).priceBook;
 const rateEvents = async rateId => (await admin.query(`SELECT tenant_id, actor_ref, event_type, payload FROM app.audit_event
   WHERE subject_type = 'price_book_rate' AND subject_ref = $1 ORDER BY sequence`, [rateId])).rows;
+// H1 PB-06 (2326): a rate event's digest is HMAC-SHA256 keyed by the row's own audit_salt; neither the salt nor the
+// unsalted digest of the same content appears in the payload.
+const assertKeyedRateDigest = async (event, rate) => {
+  const { rows: [stored] } = await admin.query(`SELECT audit_salt FROM ${rateTable} WHERE rate_id = $1 AND revision = $2`,
+    [rate.rateId, rate.revision]);
+  assert.match(stored.audit_salt, /^[a-f0-9]{64}$/u);
+  assert.equal("auditSalt" in rate, false, "the salt never leaves the repository");
+  const content = JSON.stringify({ kind: rate.kind, name: rate.name, trade: rate.trade, unit: rate.unit, pencePerUnit: rate.pencePerUnit,
+    markupBasisPoints: rate.markupBasisPoints, retired: rate.retired });
+  assert.deepEqual(Object.keys(event.payload.hashes), ["rateKeyed"]);
+  assert.equal(event.payload.hashes.rateKeyed, createHmac("sha256", stored.audit_salt).update(content).digest("hex"));
+  const plain = createHash("sha256").update(content).digest("hex");
+  assert.ok(!JSON.stringify(event.payload).includes(plain), "no unsalted digest a guessed price could be checked against");
+  assert.ok(!JSON.stringify(event.payload).includes(stored.audit_salt), "the salt stays out of the audit payload");
+  return stored.audit_salt;
+};
 const rateInsert = `INSERT INTO ${rateTable} (tenant_id, firm_key, rate_id, revision, previous_revision, command_id, kind, name,
   trade, unit, pence_per_unit, markup_basis_points, retired, actor_membership_id)`;
 
@@ -10056,7 +10072,7 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
   assert.equal(event.actor_ref, `membership:${rate.actorMembershipId}`);
   assert.deepEqual(event.payload.references, { ...event.payload.references, commandId: command.commandId, rateId: command.rateId,
     expectedRevision: "0", revision: "1" });
-  assert.match(event.payload.hashes.rate, /^[a-f0-9]{64}$/u);
+  const firstSalt = await assertKeyedRateDigest(event, rate);
   assert.doesNotMatch(JSON.stringify(event.payload), /Fused|spur|6500|Electrics/u, "no prices or names in the payload");
 
   assert.deepEqual(await book.record(command), rate);
@@ -10070,8 +10086,11 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
     [next.commandId]);
   assert.equal(count, 0, "audit-chain: rollback");
   assert.equal((await rateEvents(command.rateId)).length, 1, "audit-chain: rollback");
-  assert.equal((await book.record(next)).revision, 2);
-  assert.equal((await rateEvents(command.rateId)).length, 2);
+  const second = await book.record(next);
+  assert.equal(second.revision, 2);
+  const events = await rateEvents(command.rateId);
+  assert.equal(events.length, 2);
+  assert.notEqual(await assertKeyedRateDigest(events[1], second), firstSalt, "each revision has its own salt");
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
@@ -10237,6 +10256,7 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
     assert.deepEqual(event.payload.references, { ...event.payload.references, rateId: rate.rateId, expectedRevision: "0", revision: "1",
       importId: command.importId });
     assert.doesNotMatch(JSON.stringify(event.payload), new RegExp(`${word}|6500|Electrics`, "u"), "no prices or names in the payload");
+    await assertKeyedRateDigest(event, rate);
   }
   await book.importRates(command);
   for (const rate of added) assert.equal((await rateEvents(rate.rateId)).length, 1, "audit-chain: replay");
@@ -10248,6 +10268,39 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
   assert.equal((await rateEvents(after[0].rateId)).length, 1);
   await verifyTenantChain(DEMO_TENANT_ID);
   await retireAll(book, [...added, ...after]);
+});
+
+// H1 PB-06 upgrade: 2326 over a populated price book (the column taken off again) gives every existing row its own
+// salt, changes nothing else, and two more runs change no salt. Fresh installs are every other test in this file.
+test("H1 PB-06: migration 2326 salts every existing rate row once and reapplies without change", async () => {
+  const migration = readFileSync(new URL("../../packages/db/migrations/2326_v2_price_book_audit_salt.sql", import.meta.url), "utf8");
+  const rows = async () => (await admin.query(`SELECT (to_jsonb(r) - 'audit_salt')::text AS row, r.audit_salt
+    FROM ${rateTable} r ORDER BY tenant_id, rate_id, revision`)).rows;
+  const column = async () => (await admin.query(`SELECT a.attnotnull, pg_get_expr(d.adbin, d.adrelid) AS default_value,
+      (SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c WHERE c.conrelid = a.attrelid
+        AND c.conname = 'v2_price_book_rate_audit_salt_hex') AS check_constraint,
+      has_column_privilege('jobguard_runtime', a.attrelid, 'audit_salt', 'UPDATE') AS runtime_update
+    FROM pg_attribute a LEFT JOIN pg_attrdef d ON (d.adrelid, d.adnum) = (a.attrelid, a.attnum)
+    WHERE a.attrelid = $1::regclass AND a.attname = 'audit_salt' AND NOT a.attisdropped`, [rateTable])).rows;
+  const installed = await column(), before = await rows();
+  assert.equal(installed.length, 1);
+  assert.equal(installed[0].attnotnull, true);
+  assert.equal(installed[0].runtime_update, false, "runtime can't change a stored salt");
+  assert.ok(before.length >= 2, "positive control: earlier tests left rate rows");
+  try {
+    await admin.query(`ALTER TABLE ${rateTable} DROP COLUMN audit_salt`);
+  } finally {
+    await admin.query(migration);
+  }
+  const salted = await rows();
+  assert.deepEqual(salted.map(r => r.row), before.map(r => r.row), "the install changes no stored rate");
+  assert.ok(salted.every(r => /^[a-f0-9]{64}$/u.test(r.audit_salt)));
+  assert.equal(new Set(salted.map(r => r.audit_salt)).size, salted.length, "every existing row gets its own salt");
+  assert.deepEqual(await column(), installed, "the install over data gives the bootstrap's column");
+  for (let i = 0; i < 2; i++) {
+    await admin.query(migration);
+    assert.deepEqual(await rows(), salted, "a rerun changes no salt");
+  }
 });
 
 // Q151 V2-DF-6a (migration 2303): a builder's customer list, pasted or from a CSV file, is read first, then the rows
