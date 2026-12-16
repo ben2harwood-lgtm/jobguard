@@ -78,7 +78,10 @@ test("P1a real PostgreSQL: empty pilot, immutable marker, upgrade and rehearsal 
             "UPDATE app.v2_deployment SET mode='rehearsal'", "DELETE FROM app.v2_deployment", "TRUNCATE app.v2_deployment"]) {
             await assert.rejects(client.query(sql), /permission denied/u);
           }
-          if (role !== "jobguard_worker") assert.equal((await client.query("SELECT app.v2_is_pilot() AS pilot")).rows[0].pilot, true);
+          // Runtime calls the boolean directly. Identity holds no USAGE on schema app (0000 grants it to
+          // runtime only), so it reaches the marker only through definer routines such as lp6_session_authority.
+          if (role === "jobguard_runtime") assert.equal((await client.query("SELECT app.v2_is_pilot() AS pilot")).rows[0].pilot, true);
+          else await assert.rejects(client.query("SELECT app.v2_is_pilot() AS pilot"), /permission denied/u);
         } finally { await client.query("RESET ROLE"); }
       }
     });
