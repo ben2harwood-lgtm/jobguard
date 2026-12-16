@@ -40,13 +40,15 @@ vi.mock("../../ui/local-dictation", () => ({ LocalDictation: () => null }));
 afterEach(() => { hooks.reset(); vi.unstubAllGlobals(); });
 
 const jobId = "11111111-1111-4111-8111-111111111111", extraId = "22222222-2222-4222-8222-222222222222";
-async function screen(role: string, historyAvailable = true, northside: boolean | "no-run" = true) {
+async function screen(role: string, historyAvailable = true, northside: boolean | "no-run" = true, mine: "list" | "refused" = "refused") {
   vi.stubGlobal("React", React);
   const fetcher = vi.fn(async (url: string) => {
     let body: unknown;
     if (url === "/api/contractor/site/jobs") body = { jobs: [{ jobId, reference: "Fictional order", openVisitId: null }] };
     else if (url === "/api/northside/extras" && northside === false) return { ok: false, status: 401, json: async () => ({ code: "UNAUTHENTICATED" }) };
     else if (url === "/api/northside/extras") body = { role, settings: northside === true ? { fictional: true } : null, extras: [{ jobId, extraId, orderReference: "Fictional order", description: "Fictional extra", state: "awaiting_approval", quotedPence: null, outcome: null, hasPhoto: false, residentConfirmed: false }] };
+    else if (url === "/api/contractor/site/extras" && mine === "refused") return { ok: false, status: 403, json: async () => ({ version: "site-visit-error.v1", code: "VISIT_FORBIDDEN" }) };
+    else if (url === "/api/contractor/site/extras") body = { version: "site-my-extras.v1", environment: "synthetic_demo", realExternalActions: 0, truncated: false, extras: [{ jobId, extraId, orderReference: "Fictional order", description: "My fictional extra", state: "logged", quotedPence: 12345, outcome: null, hasPhoto: true, residentConfirmed: true }] };
     else if (url.endsWith("/supervisor-queries")) body = { version: "site-supervisor-queries.v1", jobId, queries: [] };
     else if (url.endsWith("/proceed")) {
       if (role === "surveyor" || !historyAvailable) return { ok: false, status: 404, json: async () => ({ code: "NOT_FOUND" }) };
@@ -60,7 +62,7 @@ async function screen(role: string, historyAvailable = true, northside: boolean 
     hooks.render(); html = renderToStaticMarkup(SiteExtra()); hooks.effects();
     await new Promise<void>(resolve => setImmediate(resolve));
   }
-  return { html, proceedCalls: fetcher.mock.calls.filter(([url]) => url.endsWith("/proceed")) };
+  return { html, proceedCalls: fetcher.mock.calls.filter(([url]) => url.endsWith("/proceed")), urls: fetcher.mock.calls.map(([url]) => url) };
 }
 
 it("a surveyor's My extras list never requests or alerts about forbidden proceed history", async () => {
@@ -110,4 +112,16 @@ it("C4c: the Northside demo (run settings present) keeps the Northside photo rou
   hooks.reset();
   expect((await screen("operative", true, false)).html).toContain('data-photo-route="contractor"');
   expect([sitePhotoUsesNorthside({ settings: null }), sitePhotoUsesNorthside({}), sitePhotoUsesNorthside({ settings: { fictional: true } })]).toEqual([false, false, true]);
+});
+it("C4d: a member the Northside read refuses sees their own extras from the contractor site list", async () => {
+  const { html } = await screen("operative", true, false, "list");
+  expect(html).not.toContain('data-testid="my-extras-elsewhere"');
+  expect(html).not.toContain('role="alert"');
+  expect(html).toContain("My fictional extra");
+  expect(html).toContain("Logged - waiting for a price and approval");
+  expect(html).toContain("£123.45");
+  expect(html).toContain('data-photo-route="contractor"');
+});
+it("C4d: a Northside member never asks the contractor list", async () => {
+  expect((await screen("operative")).urls).not.toContain("/api/contractor/site/extras");
 });

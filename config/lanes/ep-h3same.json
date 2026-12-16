@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-h3same": {
+      "branches": [
+        "claude/ep-h3same-ywaace"
+      ],
+      "note": "Enterprise R1 H3-7.4 (test only): a read-only member of another branch and another company's reader get the absent-job answer on the job reads a read-only member has; the job's own branch reads it.",
+      "allow": [
+        "packages/db/test/enterprise-separation.integration.test.ts"
+      ]
+    }
+  }
+}
