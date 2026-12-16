@@ -29,7 +29,10 @@ describe("C4d my extras on the contractor site list", () => {
     const reference = (await c.admin.query("SELECT reference FROM app.work_order WHERE tenant_id=$1 AND job_id=$2", [f.p.tenantId, f.jobId])).rows[0]!.reference;
     expect(list.extras[0]).toEqual({ extraId: second.variationId, jobId: f.jobId, orderReference: reference, description, state: "logged", hasPhoto: false, residentConfirmed: false, quotedPence: null, outcome: null });
     // The supervisor's own list holds only the supervisor's extra.
-    expect((await mine(f, supervisor)).extras.map(x => x.extraId)).toEqual([theirs.variationId]);
+    const theirList = await mine(f, supervisor);
+    expect(theirList.extras.map(x => x.extraId)).toEqual([theirs.variationId]);
+    // Only an operative may record "proceeding before approval" (app.xa_proceed's role rule; #1501 Codex P2).
+    expect([list.canRecordProceed, theirList.canRecordProceed]).toEqual([true, false]);
   });
 
   it("another company's member and a member with no extras see nothing of this company", async () => {
