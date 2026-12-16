@@ -165,7 +165,7 @@ The state machine is `classifyExtraWork(extra-work-input.v1)`. It is a pure func
 
 **Impossible snapshots** are refused with `INCONSISTENT_WORK_INPUT`. Examples: a logged extra that has a request; billing without an export; a valid `additional` decision while a rule step is still held.
 
-**One bad extra never fails the list.** In the work list and the claim search, an extra whose own facts form an impossible snapshot is left out of `items` and named in `unreadable` (`jobId`, `extraId`, `error: "INCONSISTENT_WORK_INPUT"`), after the same filters as `items`; every other extra still reads. That extra's own reads (entitlement context, asked against approved, claim record, export) still refuse with `INCONSISTENT_WORK_INPUT`.
+**One bad extra never fails the list.** In the work list and the claim search, an extra whose own facts form an impossible snapshot is left out of `items` and named in `unreadable` (`jobId`, `extraId`, `error: "INCONSISTENT_WORK_INPUT"`), after the same filters as `items`; every other extra still reads. In the claim search, `limit` bounds `unreadable` as well as `items`, and `truncated` is true when either was cut. That extra's own reads (entitlement context, asked against approved, claim record, export) still refuse with `INCONSISTENT_WORK_INPUT`.
 
 **Unpriced under a contract rule.** A band with `steps: []` gives a `contract_rule` step that is completed only once the extra is priced. An unpriced submission therefore waits on that step, and reads as `waiting_for_pricing`.
 

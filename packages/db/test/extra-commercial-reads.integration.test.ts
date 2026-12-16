@@ -241,6 +241,20 @@ describe("claim search (F5): every extra, open or closed, newest first", () => {
     const found = await r.search();
     expect(found.items.some(i => i.extraId === good.extraId)).toBe(true);
     expect(found.unreadable).toEqual([{ jobId: bad.jobId, extraId: bad.extraId, error: "INCONSISTENT_WORK_INPUT" }]);
+    // The search limit bounds unreadable too, and an overflowing unreadable list reports truncated.
+    const bad2 = await submitted(c, w, 42000);
+    const admin2 = await c.admin.connect();
+    try {
+      await admin2.query("BEGIN");
+      await admin2.query("SET LOCAL session_replication_role=replica");
+      await admin2.query("DELETE FROM app.extra_event WHERE variation_id=$1", [bad2.extraId]);
+      await admin2.query("COMMIT");
+    } finally { admin2.release(); }
+    const one = await r.search({ limit: 1 });
+    expect(one.items).toHaveLength(1);
+    expect(one.unreadable).toHaveLength(1);
+    expect(one.truncated).toBe(true);
+    expect((await r.search()).unreadable.map(u => u.extraId).sort()).toEqual([bad.extraId, bad2.extraId].sort());
     // A filter that leaves the bad extra out leaves it out of unreadable too.
     expect((await r.search({ orderReference: (found.items.find(i => i.extraId === good.extraId)!).orderReference })).unreadable).toEqual([]);
   });

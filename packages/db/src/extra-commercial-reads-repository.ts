@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import {
-  ExtraCommercialReadError, askedAgainstApprovedSummary, claimExportCanonicalJson, extraClaimExportV1, askedAgainstApprovedV1, classifyExtraWork, extraClaimRecordV1, extraCommercialReadAllowed,
+  ExtraCommercialReadError, extraUnreadableItemV1, askedAgainstApprovedSummary, claimExportCanonicalJson, extraClaimExportV1, askedAgainstApprovedV1, classifyExtraWork, extraClaimRecordV1, extraCommercialReadAllowed,
   extraEntitlementContextV1, extraWorkListQueryV1, extraWorkListV1, extraClaimSearchQueryV1, extraClaimSearchV1, notDisclosed, notRecorded, addExactPence, compareExactPence, exactPence, parseExactPence,
   serializeExactPence, type ExactPence, type ExtraCommercialRead, type ExtraWorkInput,
 } from "@jobguard/core";
@@ -458,7 +458,7 @@ export class ExtraCommercialReadRepository {
     const f = parsed.data;
     return this.read(context, session, "work_list", null, null, async (db, scope, facts) => {
       const now = (await db.$client.query<{ now: Date }>("SELECT clock_timestamp() now")).rows[0]!.now;
-      const items = [], unreadable: { jobId: string; extraId: string; error: "INCONSISTENT_WORK_INPUT" }[] = [];
+      const items = [], unreadable: z.infer<typeof extraUnreadableItemV1>[] = [];
       for (const e of facts.extras) {
         const team = scope.jobs.find(j => j.jobId === e.jobId)?.teamId ?? null;
         const raised = e.row.raised_at as Date;
@@ -488,7 +488,7 @@ export class ExtraCommercialReadRepository {
     const f = parsed.data, status = f.status ?? "all", limit = f.limit ?? 50;
     return this.read(context, session, "claim_record", null, null, async (db, scope, facts) => {
       const now = (await db.$client.query<{ now: Date }>("SELECT clock_timestamp() now")).rows[0]!.now;
-      const items = [], unreadable: { jobId: string; extraId: string; error: "INCONSISTENT_WORK_INPUT" }[] = [];
+      const items = [], unreadable: z.infer<typeof extraUnreadableItemV1>[] = [];
       for (const e of facts.extras) {
         const team = scope.jobs.find(j => j.jobId === e.jobId)?.teamId ?? null;
         if (!listFilterMatches(f, e, team)) continue;
@@ -500,7 +500,8 @@ export class ExtraCommercialReadRepository {
       }
       items.sort((x, y) => (x.raisedAt < y.raisedAt ? 1 : x.raisedAt > y.raisedAt ? -1 : x.extraId < y.extraId ? -1 : 1));
       return extraClaimSearchV1.parse({ version: "extra-claim-search.v1", environment: "synthetic_demo", generatedAt: now.toISOString(),
-        truncated: items.length > limit, items: items.slice(0, limit), unreadable });
+        // The limit bounds each array, so a mass of unreadable extras can't make an unbounded response; either overflowing truncates.
+        truncated: items.length > limit || unreadable.length > limit, items: items.slice(0, limit), unreadable: unreadable.slice(0, limit) });
     });
   }
 
