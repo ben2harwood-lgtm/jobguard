@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c4d": {
+      "branches": [
+        "claude/ep-c4d-4lzypu"
+      ],
+      "note": "C4d (#1204 LATER list): the site member's own logged extras from a contractor-session read (GET /api/contractor/site/extras, site-my-extras.v1) for any synthetic company; /site/extra uses it when the Northside extras read refuses the member.",
+      "allow": [
+        "packages/core/src/site-visit.ts",
+        "packages/db/src/site-visit-repository.ts",
+        "packages/db/test/site-my-extras.integration.test.ts",
+        "apps/api/src/contractor/site-extra.application.ts",
+        "apps/api/src/workspace/application.ts",
+        "apps/api/src/contractor/site-visit.application.test.ts",
+        "apps/api/src/contractor/separation-registry.test.ts",
+        "apps/web/app/api/contractor/site/extras/route.ts",
+        "apps/web/app/api/contractor/site/extras/route.test.ts",
+        "apps/web/app/site/extra/site-extra.tsx",
+        "apps/web/app/site/extra/site-extra.test.tsx",
+        "docs/contracts/site-visit-v1.md"
+      ]
+    }
+  }
+}

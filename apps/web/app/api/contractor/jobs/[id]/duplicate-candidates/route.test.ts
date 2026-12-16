@@ -5,7 +5,7 @@ vi.mock("@jobguard/db", async () => {
  const { z } = await import("zod");
  class ExtraApprovalError extends Error { constructor(readonly code: string) { super(code); } }
  return { ExtraApprovalError, DuplicateDispositionError: ExtraApprovalError, resolveExtraDuplicateCandidates: mocks.resolve,
-  duplicateDispositionV1: z.object({ version: z.literal("duplicate-disposition.v1"), commandId: z.guid(), groupId: z.guid(), fingerprint: z.string().regex(/^[a-f0-9]{64}$/u), disposition: z.enum(["not_duplicates", "reopen"]), reasonCode: z.enum(["different_work", "different_location", "review_changed"]) }).strict(), markDuplicateV1: z.object({ version: z.literal("mark-duplicate.v1"), commandId: z.guid(), jobId: z.guid(), duplicateId: z.guid(), canonicalId: z.guid() }).strict(),
+  duplicateDispositionV1: z.object({ version: z.literal("duplicate-disposition.v1"), commandId: z.guid(), groupId: z.guid(), fingerprint: z.string().regex(/^[a-f0-9]{64}$/u), disposition: z.enum(["not_duplicates", "reopen"]), reasonCode: z.enum(["different_work", "different_location", "review_changed"]) }).strict(), markDuplicateV2: z.object({ version: z.literal("mark-duplicate.v2"), commandId: z.guid(), jobId: z.guid(), duplicateId: z.guid(), canonicalId: z.guid(), groupId: z.guid(), fingerprint: z.string().regex(/^[a-f0-9]{64}$/u) }).strict(),
   ExtraApprovalRepository: class { markDuplicate = mocks.mark; }, ExtraRepository: class { unlinkDuplicate = mocks.unlink; }, readExtraDuplicateCandidates: mocks.read };
 });
 vi.mock("./transport", async () => {
@@ -19,7 +19,7 @@ import { POST as UNLINK } from "../duplicate-unlinks/route";
 const id = (n: number) => `40000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const route = { params: Promise.resolve({ id: id(1) }) };
 const request = (body: unknown, origin = "http://localhost:3000") => new Request("http://localhost:3000/api/contractor", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body) });
-const mark = { version: "mark-duplicate.v1", commandId: id(2), duplicateId: id(3), canonicalId: id(4) };
+const mark = { version: "mark-duplicate.v2", commandId: id(2), duplicateId: id(3), canonicalId: id(4), groupId: id(10), fingerprint: "b".repeat(64) };
 const unlink = { version: "extra-duplicate-unlink.v1", commandId: id(2), linkId: id(5), expectedRevision: 1, reasonCode: "linked_in_error" };
 beforeEach(() => { vi.clearAllMocks(); mocks.actor.mockResolvedValue({ pool: "pool", context: "context", sessionId: id(9), actor: { membershipId: id(6) } }); mocks.mark.mockResolvedValue({ linkId: id(5) }); mocks.unlink.mockResolvedValue({ unlinkId: id(7) }); });
 it("binds authority to the session and job to the path; no-store on both reads and writes", async () => {
@@ -36,6 +36,9 @@ it("refuses authority fields, job selectors, malformed JSON and untrusted origin
   expect((await handler(new Request("http://localhost:3000/api/contractor", { method: "POST", headers: { origin: "http://localhost:3000" }, body: "{" }), route)).status).toBe(400);
   expect((await handler(request(body, "https://evil.invalid"), route)).status).toBe(403);
  }
+ // 0807: the link names the group on screen; the unbound v1 body and a body missing the group are refused before mutation.
+ const { groupId: _g, fingerprint: _f, ...unbound } = mark;
+ for (const body of [{ ...unbound, version: "mark-duplicate.v1" }, unbound, { ...mark, fingerprint: "short" }]) expect((await POST(request(body), route)).status).toBe(400);
  expect(mocks.mark).not.toHaveBeenCalled(); expect(mocks.unlink).not.toHaveBeenCalled();
 });
 it("preserves replay bodies and displays repository conflicts and stale/export refusals", async () => {

@@ -7,7 +7,7 @@ import { derivedUuid, attachSitePracticePhoto, SitePracticePhotoError, ExtraAppr
 import { workOrderPrincipalV1 } from "./work-order.contracts.js";
 import { recordSiteSupervisorQueryV1, siteSupervisorQueryV1, siteSupervisorQueriesV1, sorSiteExtraSubmittedV2, SorSiteExtraError, parseLogSorSiteExtra, parseOrderCheckQuery, parseSorItemsQuery, siteOrderCheckV1, siteSorItemsV1, siteSorRecentItemsV1, sorSiteExtraFailureV1, sorSiteExtraHttpStatus, sorSiteExtraLoggedV1 } from "@jobguard/core";
 import { SiteVisitRepository } from "@jobguard/db";
-import { SiteVisitError, logSiteExtraV2, startSiteVisitV1, parseCompleteSiteVisit, siteVisitStartedV1, siteVisitCompletedV1, siteAssignedJobsV1, siteOrderLinesV1, siteVisitFailureV1, siteVisitHttpStatus, type SiteVisitErrorCode } from "@jobguard/core";
+import { SiteVisitError, logSiteExtraV2, startSiteVisitV1, parseCompleteSiteVisit, siteVisitStartedV1, siteVisitCompletedV1, siteAssignedJobsV1, siteMyExtrasV1, siteOrderLinesV1, siteVisitFailureV1, siteVisitHttpStatus, type SiteVisitErrorCode } from "@jobguard/core";
 export function assertSiteExtraMode(): void {
  if (process.env.JOBGUARD_ENV !== "synthetic_demo") throw new SiteExtraError("MODE_FORBIDDEN");
 }
@@ -260,6 +260,14 @@ export class SiteExtraApplication {
    const context = await this.resolveContext(sessionId, member);
    const result = await this.visits.assignedJobs(context, member, { includeLastCompletedVisit: true });
    return siteAssignedJobsV1.parse({ version: "site-assigned-jobs.v1", environment: "synthetic_demo", realExternalActions: 0, jobs: result.jobs, truncated: result.truncated });
+  });
+ }
+ /** C4d: the caller's own logged extras, for `/site/extra` in any synthetic company. */
+ async myExtras(principal: unknown) {
+  return this.visitRequest(principal, async (sessionId, member) => {
+   const context = await this.resolveContext(sessionId, member);
+   const result = await this.visits.myExtras(context, member);
+   return siteMyExtrasV1.parse({ version: "site-my-extras.v1", environment: "synthetic_demo", realExternalActions: 0, extras: result.extras, truncated: result.truncated });
   });
  }
  async orderLines(principal: unknown, jobId: string) {
