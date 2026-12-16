@@ -15550,7 +15550,7 @@ test("Q154B CLOSED-JOB-ANSWER parity: both live routines are their earlier bodie
   await check();
 });
 
-test("Q154B a closed job takes no new Final Check answer or catch on the close-out route, a true replay still returns its saved result, and nothing is written", async () => {
+test("Q154B a closed job takes no new Final Check answer or catch on the close-out route, a true replay still returns its saved result, and nothing is written", async t => {
   const { app, draftJob, cookies, csrfToken, proofs, answer, extra, answers } = await q154Revealed(3);
   const path = `/api/jobs/${draftJob}/close-out/account`;
   const post = body => request(path, { cookies, csrf: csrfToken, body });
@@ -15561,8 +15561,24 @@ test("Q154B a closed job takes no new Final Check answer or catch on the close-o
   const savedAnswer = await json(await post(answered)), savedCatch = await json(await post(caught));
   assert.deepEqual([savedAnswer.signalId, savedAnswer.disposition], [proofs[0].signal_id, "not_completed"]);
   assert.deepEqual([savedCatch.signalId, savedCatch.disposition, savedCatch.variationId], [proofs[2].signal_id, "confirmed_extra", caught.commandId]);
-  assert.deepEqual(await json(await post(answered)), savedAnswer, "the answer replays over the route");
-  assert.deepEqual(await json(await post(caught)), savedCatch, "the catch replays over the route");
+  for (const [body, saved, proof, eventType, extraRefs] of [
+    [answered, savedAnswer, proofs[0], "final_check.disposition_recorded", {}],
+    [caught, savedCatch, proofs[2], "final_check.catch_confirmed", { variationId: caught.commandId }],
+  ]) {
+    await t.test(`C9 Q154 ${body.version} POST returns the saved receipt and replays without another audit event`, async () => {
+      const { rows } = await admin.query(`SELECT result FROM app.command_receipt
+        WHERE tenant_id = $1 AND command_id = $2 AND status = 'succeeded'`, [DEMO_TENANT_ID, body.commandId]);
+      assert.deepEqual(rows, [{ result: saved }], "the complete HTTP response matches the committed result");
+      const recorded = await answers(proof);
+      assert.deepEqual(recorded.map(row => row.disposition), [saved.disposition]);
+      const events = await df7Events(draftJob, eventType);
+      assert.deepEqual(events.map(ownReferences), [{ commandId: body.commandId, dispositionId: saved.dispositionId,
+        signalId: body.signalId, runId: body.runId, ...extraRefs }]);
+      assert.deepEqual(await json(await post(body)), saved, "the same POST replays its saved result");
+      assert.deepEqual(await answers(proof), recorded, "the replay left the disposition and revision unchanged");
+      assert.deepEqual(await df7Events(draftJob, eventType), events, "the replay appended nothing");
+    });
+  }
   // The owner closes the job.
   const state = await app.workState.get(draftJob);
   const closed = await app.workState.command(draftJob, { version: "job-work-state-command.v1", commandId: randomUUID(),
