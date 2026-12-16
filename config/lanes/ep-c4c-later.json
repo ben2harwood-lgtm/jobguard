@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c4c-later": {
+      "branches": [
+        "claude/ep-c4c-later-4lzypu"
+      ],
+      "note": "C4c LATER (#1303 pre-review P2-2/P2-3 and Neon list): a site practice photo whose cover is lost between begin and finalize rejects its quarantined upload (cover_lost); an hourly per-job cap on generated practice photos answers PHOTO_NOT_ACCEPTED.",
+      "allow": [
+        "packages/db/src/site-practice-photo.ts",
+        "packages/db/test/site-practice-photo.integration.test.ts",
+        "apps/api/src/contractor/site-extra.application.ts",
+        "apps/api/src/contractor/site-extra.application.test.ts"
+      ]
+    }
+  }
+}

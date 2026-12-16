@@ -192,6 +192,15 @@ describe("C4c practice photo boundary", () => {
   await expect(new SiteExtraApplication(pool).attachPracticePhoto(principal(), jobId, make(jobId))).rejects.toMatchObject({ code });
   expect(connect).not.toHaveBeenCalled(); await pool.end();
  });
+ it.each([["NOT_FOUND", "NOT_FOUND"], ["PHOTO_LIMIT", "PHOTO_NOT_ACCEPTED"]] as const)("[C4c-A4] a %s photo refusal answers %s (#1303 LATER)", async (refusal, code) => {
+  vi.stubEnv("JOBGUARD_ENV", "synthetic_demo"); const pool = new Pool(), jobId = crypto.randomUUID(), m = member();
+  vi.spyOn(ContractorRepository.prototype, "resolveSession").mockResolvedValue(m);
+  vi.spyOn(SiteExtraApplication.prototype as unknown as { resolveContext: () => Promise<unknown> }, "resolveContext").mockResolvedValue({ tenantId: m.tenantId } as never);
+  vi.spyOn(bridge, "attachSitePracticePhoto").mockRejectedValue(new bridge.SitePracticePhotoError(refusal));
+  await expect(new SiteExtraApplication(pool).attachPracticePhoto(principal(), jobId, photoBody(jobId))).rejects.toMatchObject({ code });
+  expect(siteExtraHttpFailure(new SiteExtraError(code)).status).toBe(code === "NOT_FOUND" ? 404 : 422);
+  await pool.end();
+ });
  it("[C4c-A3] a path that is not a job id answers NOT_FOUND before any database work", async () => {
   vi.stubEnv("JOBGUARD_ENV", "synthetic_demo"); const pool = new Pool();
   vi.spyOn(ContractorRepository.prototype, "resolveSession").mockResolvedValue(member()); const connect = vi.spyOn(pool, "connect");
