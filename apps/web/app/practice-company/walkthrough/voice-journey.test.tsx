@@ -146,8 +146,8 @@ describe("step 5 saved evidence", () => {
     expect(visibleTarget(step.target)).toBe(proof);
     expect(step.isDone()).toBe(false); // Target readiness cannot establish saved completion.
   });
-  function proofScreen(initial: number, words = ["Not attached", "Uploading", "File integrity checked · synthetic example", "File integrity checked · synthetic example"], delayAttach = false) {
-    let state = initial;
+  function proofScreen(initial: number, words = ["Not attached", "Uploading", "File integrity checked · synthetic example", "File integrity checked · synthetic example"], delayAttach = false, expireOnCheck = 0) {
+    let state = initial, expiries = expireOnCheck;
     const names = ["Attach generated practice image", "Check file integrity", "Complete this stage"];
     const clicks: string[] = [];
     const buttons = names.map((textContent, index) => ({
@@ -155,7 +155,11 @@ describe("step 5 saved evidence", () => {
       getClientRects: () => [{}], setAttribute: vi.fn(), scrollIntoView: vi.fn(),
       click: () => { clicks.push(textContent);
         // #1383 round 2: a slow Attach disables every control (busy) before the upload shows.
-        if (delayAttach && index === 0) { state = -2; setTimeout(() => { state = 1; }, 60); } else state = index + 1; },
+        if (delayAttach && index === 0) { state = -2; setTimeout(() => { state = 1; }, 60); }
+        // #1383 desktop Codex P2: the upload ran out of time while the page stayed open; Check is refused and the
+        // refreshed panel offers Attach again.
+        else if (index === 1 && expiries > 0) { expiries--; state = -2; setTimeout(() => { state = 0; }, 30); }
+        else state = index + 1; },
     }));
     const root = {
       querySelectorAll: () => buttons,
@@ -192,6 +196,29 @@ describe("step 5 saved evidence", () => {
     await addOnSiteEvidence({} as HTMLElement, new AbortController().signal);
     expect(proof.clicks).toEqual(["Attach generated practice image", "Check file integrity", "Complete this stage"]);
     expect(evidenceDone()).toBe(true);
+  });
+  // #1383 desktop Codex P2 (7707691418): the upload expired while the page stayed open, so Check is refused and Attach is
+  // offered again. Show me attaches one new image and checks it, then completes.
+  it("replaces an upload that ran out of time during Check once, then checks and completes", async () => {
+    const proof = proofScreen(1, ["This upload ran out of time. Attach a new image.", "Uploading",
+      "File integrity checked · synthetic example", "File integrity checked · synthetic example"], false, 1);
+    await addOnSiteEvidence({} as HTMLElement, new AbortController().signal);
+    expect(proof.clicks).toEqual(["Check file integrity", "Attach generated practice image", "Check file integrity", "Complete this stage"]);
+    expect(evidenceDone()).toBe(true);
+  });
+  it("makes only one replacement attempt when the new upload also runs out of time", async () => {
+    vi.useFakeTimers();
+    try {
+      const proof = proofScreen(1, ["This upload ran out of time. Attach a new image.", "Uploading",
+        "File integrity checked · synthetic example", "File integrity checked · synthetic example"], false, 2);
+      const controller = new AbortController();
+      const action = addOnSiteEvidence({} as HTMLElement, controller.signal).catch(error => error);
+      await vi.advanceTimersByTimeAsync(5000);
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(1000);
+      await action;
+      expect(proof.clicks).toEqual(["Check file integrity", "Attach generated practice image", "Check file integrity"]);
+    } finally { vi.useRealTimers(); }
   });
   it.each([1, 2, 3])("observes saved state %s arriving after Show me starts", async state => {
     const proof = proofScreen(-1);

@@ -14,9 +14,11 @@ import { DatabaseSyntheticStorage, finalizeFailure, generatePracticePng, ProofAp
 export const V2_PROOF_STATEMENT_REFUSED = "On the practice V2 stack, record an electrical certificate photo instead.";
 
 export class V2ProofError extends Error {
-  constructor(readonly code: "V2_PROOF_STATEMENT_UNAVAILABLE" | "V2_PROOF_ACTION_UNAVAILABLE" | "V2_PROOF_UPLOAD_IN_PROGRESS") {
+  constructor(readonly code: "V2_PROOF_STATEMENT_UNAVAILABLE" | "V2_PROOF_ACTION_UNAVAILABLE" | "V2_PROOF_UPLOAD_IN_PROGRESS"
+    | "V2_PROOF_ALREADY_CHECKED") {
     super(code === "V2_PROOF_STATEMENT_UNAVAILABLE" ? V2_PROOF_STATEMENT_REFUSED
       : code === "V2_PROOF_UPLOAD_IN_PROGRESS" ? "An image is already being attached here. Check it, or wait until it runs out of time."
+      : code === "V2_PROOF_ALREADY_CHECKED" ? "This stage already has a checked file of the kind it needs, so nothing new was attached. The latest state is shown."
         : "Not on the practice V2 stack yet.");
   }
 }
@@ -160,6 +162,16 @@ export class V2ProofApplication {
        AND id<>$4 AND state IN ('pending','quarantined') ORDER BY id FOR UPDATE`, [DEMO_TENANT_ID, jobId, scopeItemId, newUploadId])).rows;
     // #1386: a live upload of the wrong kind of file never blocks attaching the right one (it stays recorded as it is).
     if (open.some(row => !row.expired && originalType(row.expected_sha256) === requiredType)) throw new V2ProofError("V2_PROOF_UPLOAD_IN_PROGRESS");
+    // #1383 desktop Codex P2 (7707691418): a stale tab that still offers Attach after another tab replaced, checked and
+    // completed the stage must not hide that checked proof behind a new pending upload (which would also block the
+    // final-account lock). A checked, still-valid file of the required kind refuses a new attach, re-read here in the
+    // upload's own transaction; a checked file of the wrong kind still doesn't (#1386).
+    const checked = (await db.$client.query<{ expected_sha256: string }>(
+      `SELECT u.expected_sha256 FROM app.evidence_upload u JOIN app.evidence_object e ON (e.tenant_id,e.upload_id)=(u.tenant_id,u.id)
+       WHERE u.tenant_id=$1 AND u.job_id=$2 AND u.scope_item_id=$3 AND u.id<>$4 AND u.state='verified' AND e.kind='original'
+       AND NOT EXISTS (SELECT 1 FROM app.evidence_invalidation i WHERE (i.tenant_id,i.evidence_id)=(e.tenant_id,e.id))`,
+      [DEMO_TENANT_ID, jobId, scopeItemId, newUploadId])).rows;
+    if (checked.some(row => originalType(row.expected_sha256) === requiredType)) throw new V2ProofError("V2_PROOF_ALREADY_CHECKED");
     const expired = open.filter(row => row.expired);
     if (!expired.length) return [];
     await db.$client.query(`UPDATE app.evidence_upload SET state='rejected',rejection_code='expired_replaced'
