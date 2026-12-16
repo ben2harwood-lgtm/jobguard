@@ -83,7 +83,9 @@ beforeAll(async () => {
         // 0808 (D6b per-reason caps) replaces a 0795 routine, so it is deferred with 0795.
         "_connector_refusal_reason_cap.sql",
         // 0810 (C4 P2-2) adds LP-11 credential-lookup policies on two 0797 tables, so it is deferred with 0797.
-        "_operative_credential_lookup_rls.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_operative_credential_lookup_rls.sql",
+        // 0814 (C4 phone sign-out lock order) reads the 0798 link table, so it is deferred with 0798.
+        "_operative_phone_signout_lock_order.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);
   } } as Pick<Pool, "query">);
   await admin.query("INSERT INTO control_plane.tenant(id) VALUES($1)", [DEMO_TENANT_ID]);

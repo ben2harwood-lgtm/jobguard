@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c4signout": {
+      "branches": [
+        "claude/ep-c4signout-ywaace"
+      ],
+      "note": "Enterprise R1 C4b follow-up (#1302 desktop P2): phone sign-out locks the linked practice session before the identity session row (definer identity.operative_lock_linked_practice, called by PersistedAuthProvider), same order as 0806. RED identity, one migration, its proof, a C4 test, the API call site and the purchase-order-audit deferred stem.",
+      "allow": [
+        "packages/db/migrations/0814_operative_phone_signout_lock_order.sql",
+        "packages/db/test/migration-proofs/0814_operative_phone_signout_lock_order.proof.json",
+        "packages/db/MIGRATIONS.md",
+        "packages/db/test/c4-operative-access.integration.test.ts",
+        "packages/db/test/purchase-order-audit.integration.test.ts",
+        "apps/api/src/auth/persisted-auth-provider.ts"
+      ]
+    }
+  }
+}

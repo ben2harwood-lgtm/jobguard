@@ -1562,6 +1562,16 @@ check. A `retryable` client-approval send noticed lost authority only after its 
 pinned the old behaviour change on purpose: `lp-10-worker-login`, `scim-deactivation-access` G5/G7, and
 `extra-approval-chain` LATER-SAFETY-36. Contract: `docs/contracts/access-removal-v1.md`. Forward fix only.
 
+### 0814 — C4b phone sign-out takes the practice lock first (Enterprise R1 C, RED identity)
+
+`0814_operative_phone_signout_lock_order.sql` (#1302 desktop Codex P2). A phone sign-out
+(`PersistedAuthProvider.revokeSession`) updated its `identity.session` row first, and 0798's deferred trigger locked
+the linked contractor practice session only at COMMIT. `identity.operative_revoke_access` (0806) takes the practice
+row first and then the session rows, so a phone sign-out racing a sign-out-everywhere for the same operative could
+deadlock. The new definer `identity.operative_lock_linked_practice(token digest)` locks every live practice session
+linked to that live identity session in `session_id` order (the 0806 query). It is EXECUTE for `jobguard_identity`
+only, and the identity service calls it before every session revocation. It changes no rows. Forward fix only.
+
 ### 0810 — C4 credential tables read only inside the sign-in scope (Enterprise R1 C, RED identity)
 
 `0810_operative_credential_lookup_rls.sql` turns row security ON (not FORCE) for `identity.code_only_user` and

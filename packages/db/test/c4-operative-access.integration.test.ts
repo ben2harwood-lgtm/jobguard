@@ -8,6 +8,8 @@ import { closeTestPools } from "./pool-test-utils.js";
 import { closeWorkerFixtureCluster } from "./worker-login-fixture.js";
 import { appendAuditBatch } from "../src/audit.js";
 import { verifiedTenantContextFromMembership, withTenant, type AuthenticatedMembership } from "../src/tenant-context.js";
+import { IdentityRepository } from "../src/index.js";
+import { PersistedAuthProvider } from "../../../apps/api/src/auth/persisted-auth-provider.js";
 
 // C4 (Enterprise R1): operatives without company email sign in with an owner-issued one-time code.
 let fixture: Awaited<ReturnType<typeof startLp0Database>>;
@@ -606,4 +608,66 @@ it("0810: the session-lookup role sees code-only operatives and operative sessio
   expect(await asLookup(b.tenant, sb)).toEqual({ users: [kb.result.membershipId], sessions: [sb] });
   const rls = (await db.owner.query("SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid IN ('identity.code_only_user'::regclass,'identity.operative_session'::regclass) ORDER BY 1")).rows;
   expect(rls).toEqual([{ relname: "code_only_user", relrowsecurity: true, relforcerowsecurity: false }, { relname: "operative_session", relrowsecurity: true, relforcerowsecurity: false }]);
+});
+
+// 0814 (#1302 P2): a phone sign-out locks its linked practice session before the identity session row, the same
+// order as sign-out-everywhere (0806), so the two cannot deadlock.
+it("0814: the phone sign-out lock takes the linked practice session first, and only the identity service may call it", async () => {
+  const o = await member(), a = await add(o, "A"), r = await redeemLinked(a.code.selector, a.code.secret);
+  const practice = (await db.owner.query("SELECT p.session_id FROM identity.operative_site_session l JOIN control_plane.contractor_practice_session p ON p.session_digest=l.practice_session_digest WHERE l.identity_session_id=$1", [r.session])).rows[0].session_id as string;
+  // Another transaction holds the phone's identity session row (as sign-out-everywhere does after its practice lock).
+  const holder = await db.owner.connect(), c1 = await db.identity.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query("SELECT 1 FROM identity.session WHERE id=$1 FOR UPDATE", [r.session]);
+    await c1.query("BEGIN");
+    await c1.query("SET LOCAL lock_timeout='3s'");
+    // The lock never touches the identity session row, so it does not wait for the holder.
+    await c1.query("SELECT identity.operative_lock_linked_practice($1)", [r.token]);
+    const probe = await db.owner.connect();
+    try {
+      await probe.query("BEGIN");
+      await expect(probe.query("SELECT 1 FROM control_plane.contractor_practice_session WHERE session_id=$1 FOR UPDATE NOWAIT", [practice])).rejects.toMatchObject({ code: "55P03" });
+    } finally { await probe.query("ROLLBACK").catch(() => undefined); probe.release(); }
+    await holder.query("ROLLBACK");
+    await c1.query("UPDATE identity.session SET revoked_at=clock_timestamp() WHERE token_digest=$1 AND revoked_at IS NULL", [r.token]);
+    await c1.query("COMMIT");
+  } catch (e) { await c1.query("ROLLBACK").catch(() => undefined); await holder.query("ROLLBACK").catch(() => undefined); throw e; }
+  finally { c1.release(); holder.release(); }
+  expect(await sitePractice(r.site!)).toEqual([]);
+  // A session with no linked practice session locks nothing and succeeds; the runtime role cannot call it.
+  await tx(c => c.query("SELECT identity.operative_lock_linked_practice($1)", [o.digest]));
+  await expect(db.runtime.query("SELECT identity.operative_lock_linked_practice($1)", [o.digest])).rejects.toMatchObject({ code: "42501" });
+});
+
+it("0814: the identity service's phone sign-out takes the practice lock before it waits on the session row", async () => {
+  const o = await member(), a = await add(o, "A"), provider = new PersistedAuthProvider(new IdentityRepository(db.identity), "s".repeat(40));
+  // Redeem with the session digest the identity service computes, so its own sign-out finds this session.
+  const token = randomBytes(32).toString("base64url"), session = randomUUID(), site = randomUUID();
+  await tx(async c => {
+    const begin = (await c.query("SELECT * FROM identity.operative_redeem_begin($1,$2,10)", [a.code.selector, ip()])).rows[0];
+    const finish = (await c.query("SELECT * FROM identity.operative_redeem_finish($1,$2,$3,$4,$5,$6,NULL)", [begin.code_id, a.code.selector, digestOf(a.code.selector, a.code.secret), session, provider.digest(`session:${token}`), "csrf-fictional-token-0000"])).rows[0];
+    expect(finish.outcome).toBe("session");
+    await c.query("SELECT identity.operative_site_session($1,$2)", [session, site]);
+  });
+  const practice = (await db.owner.query("SELECT p.session_id FROM identity.operative_site_session l JOIN control_plane.contractor_practice_session p ON p.session_digest=l.practice_session_digest WHERE l.identity_session_id=$1", [session])).rows[0].session_id as string;
+  const holder = await db.owner.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query("SELECT 1 FROM identity.session WHERE id=$1 FOR UPDATE", [session]);
+    const signOut = provider.revokeSession(token);
+    // While the sign-out waits on the held session row it already holds the practice row (0814's order).
+    const probe = await db.owner.connect();
+    try {
+      await expect.poll(async () => {
+        await probe.query("BEGIN");
+        try { await probe.query("SELECT 1 FROM control_plane.contractor_practice_session WHERE session_id=$1 FOR UPDATE NOWAIT", [practice]); return "free"; }
+        catch (e) { return (e as { code?: string }).code; } finally { await probe.query("ROLLBACK"); }
+      }, { timeout: 5000, interval: 100 }).toBe("55P03");
+    } finally { probe.release(); }
+    await holder.query("ROLLBACK");
+    await signOut;
+  } finally { await holder.query("ROLLBACK").catch(() => undefined); holder.release(); }
+  expect((await db.owner.query("SELECT revoked_at IS NOT NULL r FROM identity.session WHERE id=$1", [session])).rows[0].r).toBe(true);
+  expect(await sitePractice(site)).toEqual([]);
 });
