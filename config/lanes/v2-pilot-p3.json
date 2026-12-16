@@ -10,7 +10,9 @@
         "apps/api/src/auth/pilot-identity-email.ts",
         "apps/api/src/auth/pilot-identity-email.test.ts",
         "apps/api/src/auth/identity.application.ts",
-        "apps/api/src/auth/persisted-auth-provider.ts"
+        "apps/api/src/auth/persisted-auth-provider.ts",
+        "docs/operations/identity-email-data-flow.md",
+        "docs/decisions/d04-providers-residency.md"
       ]
     }
   }

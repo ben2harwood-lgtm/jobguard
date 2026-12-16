@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { FixtureIdentityEmail } from "./identity-email.js";
 import { BrevoPilotIdentityEmail, PilotEmailUnavailable, identityEmailFor, pilotMessageText } from "./pilot-identity-email.js";
 
+const approvedD04 = Object.freeze({ id: "D04", policyVersion: "provider_residency_policy_v1", status: "approved" } as const);
+
 const key = "xkeysib-test-only-not-a-real-key-000000";
 const settings = { JOBGUARD_PILOT_BREVO_KEY: key, JOBGUARD_PILOT_SENDER: "no-reply@example.co.uk" };
 const challenge = { version: "identity-email.v1", category: "identity_challenge", challengeId: "6f1c2b0e-3f7a-4d7e-9a51-2a6c0a4b9e11",
@@ -13,18 +15,27 @@ describe("P3 identity email routes", () => {
     expect(identityEmailFor("synthetic_demo", settings)).toBeInstanceOf(FixtureIdentityEmail);
   });
 
-  it("refuses pilot without a key and never falls back to the catcher", () => {
-    expect(() => identityEmailFor("pilot_no_charge", {})).toThrow(PilotEmailUnavailable);
-    expect(() => identityEmailFor("pilot_no_charge", { JOBGUARD_PILOT_SENDER: "no-reply@example.co.uk" })).toThrow(PilotEmailUnavailable);
+  it("refuses pilot while D04 is proposed: no transport and zero network calls", () => {
+    const fetch = okFetch();
+    expect(() => identityEmailFor("pilot_no_charge", settings, fetch)).toThrow(/D04 has not approved/u);
+    for (const decision of [{ ...approvedD04, status: "proposed" }, { ...approvedD04, id: "D01" }, { ...approvedD04, policyVersion: "other_v2" }] as const) {
+      expect(() => identityEmailFor("pilot_no_charge", settings, fetch, decision)).toThrow(PilotEmailUnavailable);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses pilot without a key even when approved, and never falls back to the catcher", () => {
+    expect(() => identityEmailFor("pilot_no_charge", {}, okFetch(), approvedD04)).toThrow(PilotEmailUnavailable);
+    expect(() => identityEmailFor("pilot_no_charge", { JOBGUARD_PILOT_SENDER: "no-reply@example.co.uk" }, okFetch(), approvedD04)).toThrow(PilotEmailUnavailable);
   });
 
   it("has no approved route for production", () => {
-    expect(() => identityEmailFor("production", settings)).toThrow(PilotEmailUnavailable);
+    expect(() => identityEmailFor("production", settings, okFetch(), approvedD04)).toThrow(PilotEmailUnavailable);
   });
 
   it("sends a sign-in code to Brevo with only the code in the message", async () => {
     const fetch = okFetch();
-    const route = identityEmailFor("pilot_no_charge", settings, fetch);
+    const route = identityEmailFor("pilot_no_charge", settings, fetch, approvedD04);
     await expect(route.deliver(challenge)).resolves.toEqual({ environment: "pilot_no_charge", externalActions: 1 });
     expect(fetch).toHaveBeenCalledTimes(1);
     const [url, init] = fetch.mock.calls[0] as unknown as [string, { headers: Record<string, string>; body: string }];

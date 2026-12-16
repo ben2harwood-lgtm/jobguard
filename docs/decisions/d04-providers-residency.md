@@ -30,3 +30,12 @@ Synthetic version IDs prove this adapter contract, not S3 verification or durabl
 No new dependency or migration is required. Live intake remains behind D04 and G2 and needs
 an approved provider/data-flow entry, durable storage and command processing, real attachment
 inspection and release evidence before it can be registered. This entry grants no approval.
+
+## P3 pilot identity email seam (16 December 2026)
+
+A Brevo (EU) transport for pilot sign-in codes and owner invites exists in
+`apps/api/src/auth/pilot-identity-email.ts`, but is unconstructable while this record is
+`proposed`: `requirePilotEmailApproval` refuses unless D04 is `approved` for
+`provider_residency_policy_v1`. Approval would need to enumerate Brevo's EU processing,
+storage, logging, subprocessors, retention and DPA. Data flow:
+`docs/operations/identity-email-data-flow.md` (P3 section). No send has happened.
