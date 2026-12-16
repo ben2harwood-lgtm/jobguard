@@ -209,10 +209,10 @@
           "steps": [
             6
           ],
-          "expect": "A duplicate link made against a stale request id is refused.",
-          "status": "pending",
-          "dependsOn": [
-            "mark-duplicate.v1 binding to the displayed request id (not built; the withdraw binding landed alone as 0796)"
+          "expect": "A duplicate link made against a stale candidate group (changed or resolved since it was shown) is refused and writes nothing.",
+          "status": "covered",
+          "evidence": [
+            "packages/db/test/extra-duplicate-candidates.integration.test.ts"
           ]
         }
       ]
