@@ -271,6 +271,7 @@ export * from "./v2-crew-contact-repository.js";
 // QW-4 snag list and the V2-G1 snag register.
 export * from "./snag-repository.js";
 export * from "./v2-snag-register-repository.js";
+export * from "./v2-crew-cost-rate-repository.js";
 // V2-DF-3: crew working days, days off and the crew import.
 export * from "./v2-crew-availability-repository.js";
 export * from "./v2-crew-import.js";
