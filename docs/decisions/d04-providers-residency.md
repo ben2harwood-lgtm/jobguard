@@ -43,7 +43,7 @@ storage, logging, subprocessors, retention and DPA. Data flow:
 
 ## Pilot identity email: Brevo (approved entry `d04_pilot_identity_email_brevo_v1`)
 
-- **Status:** `approved` for this single route only. The broad `provider_residency_policy_v1` stays `proposed`.
+- **Route entry status:** `approved` for this single route only. The record's own Status and the broad `provider_residency_policy_v1` stay `proposed`.
 - **Approver / evidence:** Ben Harwood (founder), FRM SYSTEMS LTD. Intent was given on 12 Dec 2026 (project message cmsg_017sAKPbdvcrmzH55hP5zkSL4yCDHqk19QwsQUXwCkDCYJ). Confirmation in his own words: 16 Dec 2026 22:17 UTC, project message cmsg_017sAKPbdvcrmzH55hP5zkSL81J4LrG4rA3M9oZDXp9MGH ("I approve Brevo for pilot sign-in and invite emails only").
 - **Route:** Brevo (Sendinblue SAS, France) transactional API `https://api.brevo.com/v3/smtp/email`, free tier, called by the JobGuard API on the OVH UK pilot server.
 - **Data sent:** recipient email address, an eight-digit sign-in code, or a single-use https invite link. Nothing else: no names, firm data, ids, digests or customer content. Only `identity_challenge` and `pilot_owner_invite` are accepted; every other kind is refused before the network.
