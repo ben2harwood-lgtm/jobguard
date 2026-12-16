@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c5-nest": {
+      "branches": [
+        "claude/ep-c5-nest-4lzypu"
+      ],
+      "note": "C5 LATER (#1196 Codex P2-6/P1-3): the separation registry also covers every Nest contractor operation in apps/api/openapi.json, each naming the web route that shares its application method or its own PostgreSQL proofs.",
+      "allow": [
+        "apps/api/src/contractor/separation-registry.test.ts"
+      ]
+    }
+  }
+}
