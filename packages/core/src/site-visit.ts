@@ -26,9 +26,11 @@ export const siteAssignedJobsV1 = z.object({
  jobs: z.array(z.object({ jobId: uuid, workOrderId: uuid, reference: z.string().min(1).max(100), priority: z.enum(["routine", "urgent", "emergency"]), issuedOn: day, dueOn: day.nullable(), openVisitId: uuid.nullable(), lastCompletedVisit: z.object({ visitId: uuid, closeoutAnswer: z.enum(closeoutAnswers) }).strict().nullable().optional() }).strict()).max(200),
  truncated: z.boolean(),
 }).strict();
-/** C4d: the signed-in member's own logged site extras, for any synthetic company (the Northside list stays for Northside). */
+/** C4d: the signed-in member's own logged site extras, for any synthetic company (the Northside list stays for Northside).
+ * `canRecordProceed` says whether the member's role may record "proceeding before approval" on their own extras
+ * (an operative, as app.xa_proceed decides); the server still checks every record. */
 export const siteMyExtrasV1 = z.object({
- version: z.literal("site-my-extras.v1"), ...head,
+ version: z.literal("site-my-extras.v1"), ...head, canRecordProceed: z.boolean(),
  extras: z.array(z.object({ extraId: uuid, jobId: uuid, orderReference: z.string().min(1).max(100), description: z.string().max(500), state: z.string().min(1).max(40),
   hasPhoto: z.boolean(), residentConfirmed: z.boolean(), quotedPence: z.number().int().nullable(), outcome: z.enum(["approved", "rejected", "withdrawn", "duplicate"]).nullable() }).strict()).max(100),
  truncated: z.boolean(),

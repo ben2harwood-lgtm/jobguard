@@ -1,0 +1,48 @@
+{
+  "migration": "0808_connector_refusal_reason_cap.sql",
+  "lp0": [
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:connector.record_refusal(connector.binding,boolean,jsonb,boolean)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "b42a8d7712334cd142e10666bd8960121c52c5aae8bbadcfe541a836ae9d4ab5",
+        "staticWrites": [
+          "connector.intake_refusal",
+          "connector.intake_refusal_overflow",
+          "control_plane.lp11_connector_refusal_scope"
+        ],
+        "staticCalls": []
+      },
+      "after": {
+        "identity": "function:connector.record_refusal(connector.binding,boolean,jsonb,boolean)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "d6bc990c37215b0acb18f5d929fdc880a10ca950e8de1abb27e812fb5cabd6a3",
+        "staticWrites": [
+          "connector.intake_refusal",
+          "connector.intake_refusal_overflow",
+          "control_plane.lp11_connector_refusal_scope"
+        ],
+        "staticCalls": []
+      }
+    }
+  ],
+  "upgrade": [],
+  "tenancy": []
+}

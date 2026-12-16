@@ -187,11 +187,11 @@ describe("ENT-3b transport", () => {
   synthetic(); const pool = new Pool(), m = member(); vi.spyOn(ContractorRepository.prototype, "resolveSession").mockResolvedValue(m);
   vi.spyOn(SiteExtraApplication.prototype as unknown as { resolveContext: () => Promise<unknown> }, "resolveContext").mockResolvedValue({ tenantId: m.tenantId } as never);
   const extra = { extraId: id(), jobId: id(), orderReference: "WO", description: "Fictional extra", state: "logged", hasPhoto: true, residentConfirmed: true, quotedPence: null, outcome: null };
-  const repo = vi.spyOn(SiteVisitRepository.prototype, "myExtras").mockResolvedValue({ extras: [extra], truncated: false });
+  const repo = vi.spyOn(SiteVisitRepository.prototype, "myExtras").mockResolvedValue({ extras: [extra], truncated: false, canRecordProceed: true });
   const app = new SiteExtraApplication(pool);
-  await expect(app.myExtras(principalOf())).resolves.toEqual({ version: "site-my-extras.v1", environment: "synthetic_demo", realExternalActions: 0, extras: [extra], truncated: false });
+  await expect(app.myExtras(principalOf())).resolves.toEqual({ version: "site-my-extras.v1", environment: "synthetic_demo", realExternalActions: 0, canRecordProceed: true, extras: [extra], truncated: false });
   expect(repo.mock.calls[0]![1]).toBe(m);
-  repo.mockResolvedValue({ extras: [{ ...extra, residentName: "Fictional resident" } as never], truncated: false });
+  repo.mockResolvedValue({ extras: [{ ...extra, residentName: "Fictional resident" } as never], truncated: false, canRecordProceed: true });
   await expect(app.myExtras(principalOf())).rejects.toMatchObject({ code: "SITE_VISIT_UNAVAILABLE" });
   await expect(app.myExtras(undefined)).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
   vi.stubEnv("JOBGUARD_ENV", "production_billing"); await expect(app.myExtras(principalOf())).rejects.toMatchObject({ code: "MODE_FORBIDDEN" });
