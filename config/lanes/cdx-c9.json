@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-c9": {
+      "branches": ["codex/sandbox/cdx-c9"],
+      "note": "C9 tests Q154 Final Check answers, catches and replays through the existing authenticated close-out POST.",
+      "allow": ["tools/v2/seed.integration.test.mjs"]
+    }
+  }
+}
