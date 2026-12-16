@@ -52,7 +52,9 @@ describe("atomic party form validation", () => {
 });
 
 describe("DF-9 same customer proposals", () => {
-  const c = (id: string, name: string) => ({ id, revisionId: id.replace(/^./u, "f"), revision: 1, customer: { version: "customer.v1" as const, name, type: "person" as const } });
+  const c = (id: string, name: string, contact: { email?: string; phone?: string } = {}) => ({
+    id, revisionId: id.replace(/^./u, "f"), revision: 1, customer: { version: "customer.v1" as const, name, type: "person" as const, ...contact },
+  });
   const s = (id: string, postcode: string, line = "14 Fictional Street", unit?: string) => ({ id, revisionId: id.replace(/^./u, "e"), matchKey: "[]",
     site: { version: "site.v1" as const, addressLines: [line], town: "Sampleford", postcode, ...(unit ? { unit } : {}) } });
   const A = "a0000000-0000-4000-8000-000000000001", B = "b0000000-0000-4000-8000-000000000002", S = "c0000000-0000-4000-8000-000000000003", T = "d0000000-0000-4000-8000-000000000004";
@@ -61,7 +63,7 @@ describe("DF-9 same customer proposals", () => {
   const draft = { name: "jane obrien", postcode: "zy10aa", addressLine: "14 Fictional Street", town: "Sampleford", unit: "" };
   it("matches the same name and postcode, ignoring title, case, spacing and apostrophes", () => {
     expect(partyMatchName("Mrs. Jane O'Brien")).toBe("jane obrien");
-    expect(sameCustomerProposals(view, draft).map(m => [m.customer.id, m.site.id, m.sameUnit])).toEqual([[A, S, true]]);
+    expect(sameCustomerProposals(view, draft).map(m => [m.customer.id, m.site?.id ?? null, m.sameUnit])).toEqual([[A, S, true]]);
   });
   it("needs both: a different postcode or a different name proposes nothing", () => {
     expect(sameCustomerProposals(view, { ...draft, postcode: "ZY9 9ZZ" })).toEqual([]);
@@ -88,6 +90,33 @@ describe("DF-9 same customer proposals", () => {
     expect(offer({ town: "" })).toBe(false);
     expect(offer({ uprn: "100023336957" })).toBe(false);
     expect(offer({ addressLine: "12 Fictional Street" })).toBe(false);
+  });
+  it("matches on phone or email even without a saved site or at a different postcode, and ignores formatting", () => {
+    const withContact = {
+      customers: [c(A, "Mrs. Jane O'Brien", { email: "jane@example.invalid", phone: "07700 900111" }), c(B, "No Site Customer", { phone: "(01632) 960-111", email: "nosite@example.invalid" })],
+      sites: [s(S, "ZY1 0AA")],
+      pairs: [{ customerId: A, siteId: S }],
+      currentIds: null,
+    };
+    // Customer with no saved site matches on phone or email, never on name alone.
+    expect(sameCustomerProposals(withContact, { name: "No Site Customer", postcode: "M1 1AE", addressLine: "9 New Road", town: "Manchester", unit: "" })).toEqual([]);
+    expect(sameCustomerProposals(withContact, { name: "Different Name", postcode: "M1 1AE", addressLine: "9 New Road", town: "Manchester", unit: "", phone: "+44 (0) 1632 960 111" })
+      .map(m => [m.customer.id, m.site?.id ?? null, m.sameUnit])).toEqual([[B, null, false]]);
+    expect(sameCustomerProposals(withContact, { name: "", postcode: "", addressLine: "", unit: "", email: "  NOSITE@example.invalid " })
+      .map(m => [m.customer.id, m.site?.id ?? null, m.sameUnit])).toEqual([[B, null, false]]);
+    // Customer with a saved site at another postcode matches once without offering that old site.
+    expect(sameCustomerProposals(withContact, { name: "J O'Brien", postcode: "M1 1AE", addressLine: "9 New Road", town: "Manchester", unit: "", phone: "+44 7700 900111" })
+      .map(m => [m.customer.id, m.site?.id ?? null, m.sameUnit])).toEqual([[A, null, false]]);
+    expect(sameCustomerProposals(withContact, { name: "J O'Brien", postcode: "M1 1AE", addressLine: "9 New Road", town: "Manchester", unit: "", phone: "0044 7700 900111" })
+      .map(m => [m.customer.id, m.site?.id ?? null, m.sameUnit])).toEqual([[A, null, false]]);
+    // Matching phone/email at the exact saved place proposes the customer and place once (no duplicate site-less entry).
+    expect(sameCustomerProposals(withContact, { name: "J O'Brien", postcode: "ZY1 0AA", addressLine: "14 Fictional Street", town: "Sampleford", unit: "", email: "JANE@example.invalid" })
+      .map(m => [m.customer.id, m.site?.id ?? null, m.sameUnit])).toEqual([[A, S, true]]);
+    // Blank or punctuation-only phone/email does not match.
+    expect(sameCustomerProposals(withContact, { name: "Other", postcode: "M1 1AE", addressLine: "9 New Road", unit: "", phone: "--", email: "   " })).toEqual([]);
+    // Job's own current customer is never proposed even on phone/email match.
+    expect(sameCustomerProposals({ ...withContact, currentIds: { bindingId: T, customerId: B, payingPartyId: B, siteId: S } },
+      { name: "No Site Customer", postcode: "M1 1AE", addressLine: "9 New Road", unit: "", phone: "01632960111", email: "nosite@example.invalid" })).toEqual([]);
   });
   it("never proposes ids that aren't listed, nor the job's own customer", () => {
     expect(sameCustomerProposals({ ...view, pairs: [{ customerId: A, siteId: "e0000000-0000-4000-8000-000000000009" }] }, draft)).toEqual([]);
