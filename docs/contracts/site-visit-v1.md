@@ -27,3 +27,7 @@ Each command is one tenant transaction: shared tenant-authority lock first, curr
 6. Replay and the live guard: these routes are `pre_live_allowed` (coordinator ruling B-prime) and prove the replay properties in their own suite. FIX-LATER: extend the shared replay harness to contractor-track jobs and move these routes onto it.
 
 HELD: all screens and browser journeys (ENT-3e); acting as a made-up site worker (F2); surveyor visits; order check, prices (ENT-3c); photo and resident confirmation (ENT-3d); the "yes with no extra" prompt (ENT-8a); close-out rates (ENT-9); offline capture; closing stale open visits; state rules (ENT-5); fees (ENT-7).
+
+## C4d: my extras (`site-my-extras.v1`)
+
+`GET /api/contractor/site/extras` (web, synthetic_demo only) returns the signed-in member's own logged site extras, newest first, at most 100 (`truncated` says if there were more). It covers jobs the member may still log extras on (`contractor_job_allowed(member,'extra.log',job)`, the C4c photo gate) and uses the same gate and refusals as the other site reads. Each row has the extra id, job id, order reference, description, latest state, photo and resident-confirmation flags, the latest quoted pence (or null), and the latest request's outcome (or null). `/site/extra` uses it when the Northside extras read refuses the member (a company with real sign-in, or a code-signed operative). The Northside list stays for the Northside demo.

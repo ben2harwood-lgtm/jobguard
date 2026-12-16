@@ -142,6 +142,7 @@ export const separationRegistry: Readonly<Record<string, Entry>> = {
   "POST /api/contractor/practice/workers/[workerId]/acting-as": { company: actingAs, scope: actingAsTarget },
   "POST /api/contractor/practice/session/revoke": { company: practiceRevoke, scope: wide("a practice session is one company's own sign-in; no narrower scope") },
   "GET /api/contractor/site/jobs": { company: visitCompany, scope: visitScope },
+  "GET /api/contractor/site/extras": { company: p("site-my-extras.integration", "another company's member and a member with no extras see nothing of this company"), scope: p("site-my-extras.integration", "an operative moved off the job's team no longer lists its extras") },
   "GET /api/contractor/sor-versions": { company: sep("C5-G2 rate-list versions"), scope: wide(rateSchedules) },
   "POST /api/contractor/sor-versions": { company: sep("C5-G2 rate-list versions"), scope: wide(rateSchedules) },
   "GET /api/contractor/connector-exceptions": { company: connectorLists, scope: wide("owner/admin see connections, staged and refused attempts; finance sees billing, quarantine, deliveries and rejected reports: all tenant-wide roles") },

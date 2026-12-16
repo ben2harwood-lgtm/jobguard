@@ -4,11 +4,12 @@
 // id gets, and that nothing is written in either company.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { ContractorBillingDelivery, ContractorPartyRepository, ExtraApprovalRepository, SiteExtraRepository, SorIncludesRepository, SorRepository, WorkOrderRepository, demoFile, demoRow, type AuthenticatedMembership } from "../src/index.js";
+import { ContractorBillingDelivery, ContractorPartyRepository, ExtraApprovalRepository, JobSchedulingRepository, SiteExtraRepository, SorIncludesRepository, SorRepository, WorkOrderRepository, demoFile, demoRow, type AuthenticatedMembership } from "../src/index.js";
 import { world as billingWorld } from "./contractor-billing-fixtures.js";
 import { approveInput, chainWorld, cluster, submitted, type ChainWorld, type Cluster } from "./extra-approval-chain-fixtures.js";
 import { decideV1, latestDecisionOf, orderRevisionOf, priceV2 } from "./extra-price-v2-fixtures.js";
 import { raiseOn } from "./extra-approval-chain-fixtures.js";
+import { invite } from "./site-extra-fixtures.js";
 import { testActorContext } from "./tenant-context-test-utils.js";
 import { memberSessionPrincipal } from "./contractor-practice-session-fixtures.js";
 
@@ -223,4 +224,27 @@ describe("EP-C5 separation gaps", () => {
       });
     }
   }, 120_000);
+});
+
+// H3-7.4 (docs/planning/enterprise-r1-h3-acceptance-v1.md): Alex, a read-only member of Northgate's OTHER branch, and Southbank (another company)
+// read Harbour's job through the job reads a read-only member has (assignments and site visits, job.read). Each gets exactly the answer a job
+// that does not exist gets; a read-only member of the job's own branch reads it (the control). Reads only, so nothing is written either side.
+describe("H3-7.4 other branch and other company get the absent-job answer on job reads", () => {
+  it("Alex (read-only, other branch) and Southbank's reader answer Harbour's job like an unknown job; the job's own branch reads it", async () => {
+    const scheduling = new JobSchedulingRepository(c.runtime), jobId = a.jobId, absent = randomUUID();
+    const own = await invite(c, a, "read_only", { kind: "branch", id: a.demo.branchId });
+    const alex = await invite(c, a, "read_only", { kind: "branch", id: a.otherDemo.branchId });
+    const ownReader = await session(a, own.member);
+    expect((await scheduling.assignments(ownReader, jobId)).team).toMatchObject({ id: a.demo.teamId });
+    expect(await code(scheduling.siteVisits(ownReader, jobId))).toBe("ok");
+    await untouched(async () => {
+      for (const [label, reader] of [["Alex, other branch", await session(a, alex.member)], ["Southbank, other company", await session(b, b.members.read_only.member)]] as const) {
+        await sameAsUnknown(`${label}: assignments`, "NOT_FOUND", () => scheduling.assignments(reader, jobId), () => scheduling.assignments(reader, absent));
+        await sameAsUnknown(`${label}: site visits`, "NOT_FOUND", () => scheduling.siteVisits(reader, jobId), () => scheduling.siteVisits(reader, absent));
+      }
+    });
+    // Alex still reads the job of the branch Alex belongs to, so the refusal above is scope, not a broken reader.
+    const alexJob = (await c.admin.query("SELECT job_id FROM app.work_order WHERE tenant_id=$1 AND client_id=$2", [a.p.tenantId, a.otherDemo.clientId])).rows[0]!.job_id as string;
+    expect(await code(scheduling.assignments(await session(a, alex.member), alexJob))).toBe("ok");
+  });
 });
