@@ -173,6 +173,19 @@ describe("rejection reasons and notes", () => {
     expect((await evidence(u)).requests[0]!.rejection).toEqual({ reasonCode: "price_not_agreed", note: null });
   });
 
+  it("0804 parity sweep: for every BMP character the database note rule and rejectionNoteV1 agree, alone and inside a note (#1305 LATER)", async () => {
+    // U+0000 cannot be stored in text and lone surrogates are not valid UTF-8, so both are left out.
+    const chars: string[] = [];
+    for (let cp = 1; cp <= 0xffff; cp++) if (cp < 0xd800 || cp > 0xdfff) chars.push(String.fromCharCode(cp));
+    for (const cp of [0x1f600, 0xe0001, 0xe0020, 0x1d173, 0x10ffff]) chars.push(String.fromCodePoint(cp));
+    const notes = chars.flatMap(ch => [ch, `a${ch}b`, `${ch}${ch}`]);
+    const rows = await q("SELECT ord::int i, app.xa_rejection_note_valid(n) v FROM unnest($1::text[]) WITH ORDINALITY u(n, ord) ORDER BY ord", [notes]);
+    expect(rows).toHaveLength(notes.length);
+    const mismatches = rows.filter(r => r.v !== rejectionNoteV1.safeParse(notes[r.i - 1]).success)
+      .map(r => notes[r.i - 1]!).slice(0, 10).map(n => [...n].map(ch => ch.codePointAt(0)!.toString(16)).join(" "));
+    expect(mismatches).toEqual([]);
+  });
+
   it("the client link takes a reason and note on rejection, never on approval, and never an amount", async () => {
     const s = await ready(150000);
     await repo.approveExtraStep(await as(sup()), sup(), approveInput(s, 0)); await repo.approveExtraStep(await as(sup2()), sup2(), approveInput(s, 1));

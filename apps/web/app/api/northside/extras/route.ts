@@ -9,9 +9,14 @@ export async function GET() {
     const { pool, member, role, sessionId } = await demoActor();
     const context: VerifiedTenantContext = await demoContext(pool, sessionId);
     const extras = await northsideExtras(pool, member, role, context);
-    const rates: Record<string, NorthsideRate[]> = {};
-    if (role === "surveyor") for (const extra of extras) if (extra.state === "logged" && !rates[extra.jobId]) rates[extra.jobId] = await northsideRateCard(pool, member, extra.jobId, context);
+    // #1186 round 6 P2-5: each job's rate card loads on its own. One job's failed lookup is named in rateErrors and holds back only that job's
+    // pricing controls; the list, the queue and every other job's rates still load (before, one failure made the whole list a 503).
+    const rates: Record<string, NorthsideRate[]> = {}, rateErrors: string[] = [];
+    if (role === "surveyor") for (const extra of extras) {
+      if (extra.state !== "logged" || rates[extra.jobId] || rateErrors.includes(extra.jobId)) continue;
+      try { rates[extra.jobId] = await northsideRateCard(pool, member, extra.jobId, context); } catch { rateErrors.push(extra.jobId); }
+    }
     const queue = await new ExtraApprovalRepository(pool).queue(context, member.membershipId);
-    return json({ settings: await northsideRun(pool, member, context), queue, localLinks: (role === "surveyor" || role === "commercial_manager") ? await northsideLocalLinks(pool, member, context) : [], version: "northside-extras.v1", environment: "synthetic_demo", realExternalActions: 0, role, extras, rates });
+    return json({ settings: await northsideRun(pool, member, context), queue, localLinks: (role === "surveyor" || role === "commercial_manager") ? await northsideLocalLinks(pool, member, context) : [], version: "northside-extras.v1", environment: "synthetic_demo", realExternalActions: 0, role, extras, rates, rateErrors });
   } catch (error) { return failure(error); }
 }

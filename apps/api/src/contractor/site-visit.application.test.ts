@@ -181,7 +181,21 @@ describe("ENT-3b transport", () => {
   expect(Reflect.getMetadata("__httpCode__", SiteVisitController.prototype.start)).toBe(201); expect(Reflect.getMetadata("__httpCode__", SiteVisitController.prototype.complete)).toBe(201);
   const workspace = await import("../workspace/index.js"); expect(workspace.siteVisitHttpFailure).toBe(siteVisitHttpFailure);
   const app = createWorkspaceApplication({ pool: new Pool(), sessionId: id() });
-  expect(Object.keys(app.siteExtras).sort()).toEqual(["assignedJobs", "attachPracticePhoto", "completeVisit", "log", "logSor", "orderCheck", "orderLines", "sorItems", "sorRecentItems", "startVisit"]);
+  expect(Object.keys(app.siteExtras).sort()).toEqual(["assignedJobs", "attachPracticePhoto", "completeVisit", "log", "logSor", "myExtras", "orderCheck", "orderLines", "sorItems", "sorRecentItems", "startVisit"]);
+ });
+ it("[C4d] my extras: the persisted member's own list is returned; an extra field or an unknown session fails closed", async () => {
+  synthetic(); const pool = new Pool(), m = member(); vi.spyOn(ContractorRepository.prototype, "resolveSession").mockResolvedValue(m);
+  vi.spyOn(SiteExtraApplication.prototype as unknown as { resolveContext: () => Promise<unknown> }, "resolveContext").mockResolvedValue({ tenantId: m.tenantId } as never);
+  const extra = { extraId: id(), jobId: id(), orderReference: "WO", description: "Fictional extra", state: "logged", hasPhoto: true, residentConfirmed: true, quotedPence: null, outcome: null };
+  const repo = vi.spyOn(SiteVisitRepository.prototype, "myExtras").mockResolvedValue({ extras: [extra], truncated: false });
+  const app = new SiteExtraApplication(pool);
+  await expect(app.myExtras(principalOf())).resolves.toEqual({ version: "site-my-extras.v1", environment: "synthetic_demo", realExternalActions: 0, extras: [extra], truncated: false });
+  expect(repo.mock.calls[0]![1]).toBe(m);
+  repo.mockResolvedValue({ extras: [{ ...extra, residentName: "Fictional resident" } as never], truncated: false });
+  await expect(app.myExtras(principalOf())).rejects.toMatchObject({ code: "SITE_VISIT_UNAVAILABLE" });
+  await expect(app.myExtras(undefined)).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
+  vi.stubEnv("JOBGUARD_ENV", "production_billing"); await expect(app.myExtras(principalOf())).rejects.toMatchObject({ code: "MODE_FORBIDDEN" });
+  await pool.end();
  });
  it("[B15] a read result that carries a price or a resident key fails closed and nothing of it is returned", async () => {
   synthetic(); const pool = new Pool(); vi.spyOn(ContractorRepository.prototype, "resolveSession").mockResolvedValue(member());
