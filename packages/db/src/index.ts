@@ -317,3 +317,5 @@ export * from "./v2-accounts-export.js";
 export { AiSpendLedger } from "./ai-spend-repository.js";
 // V2-F1: builder-recorded trade progress (observations only).
 export * from "./v2-task-progress-repository.js";
+// P4: one V2 feature gate (rehearsal + pilot marker).
+export * from "./v2-feature-gate.js";
