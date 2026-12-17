@@ -51,7 +51,9 @@ export function progressCommand(pending: ProgressCommand | null, base: Base, int
   const wanted = { ...intent, note: intent.note.trim() };
   if (pending && pending.scopeItemId === wanted.scopeItemId && pending.taskKey === wanted.taskKey
     && pending.kind === wanted.kind && pending.note === wanted.note) return pending;
-  return { version: "v2-task-progress-command.v1", commandId: crypto.randomUUID(), ...base, ...wanted };
+  // Only the server's fields: the form's open state, passed as the base, also carries UI fields, and the schema is strict.
+  return { version: "v2-task-progress-command.v1", commandId: crypto.randomUUID(), quoteRevisionId: base.quoteRevisionId,
+    expectedVersion: base.expectedVersion, scopeItemId: wanted.scopeItemId, taskKey: wanted.taskKey, kind: wanted.kind, note: wanted.note };
 }
 
 /** A pending command stays until a read shows the row it saved. */

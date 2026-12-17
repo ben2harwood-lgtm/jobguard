@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { taskProgressCommandV1 } from "@jobguard/db";
 import { isProgressView, latestByTask, progressCommand, reconcile } from "./task-progress";
 
 const jobId = "00000000-0000-4000-8000-000000000001";
@@ -37,6 +38,14 @@ describe("V2-F1 Progress on site card", () => {
     const other = progressCommand(first, { quoteRevisionId: "rev-2", expectedVersion: 3 }, { ...intent, kind: "changed" });
     expect(other.commandId).not.toBe(first.commandId);
     expect(other).toMatchObject({ quoteRevisionId: "rev-2", expectedVersion: 3, kind: "changed" });
+  });
+  // #1554 desktop Codex P1: the form passes its whole open state (with its UI-only id) as the base. The command must carry
+  // only the server's fields, or the strict schema refuses it with a 400 and nothing is recorded.
+  it("builds a command from the form's open state that the server's strict schema accepts", () => {
+    const open = { id: `${scopeItemId}/tile`, kind: "blocked" as const, quoteRevisionId: "5b3c2f10-6d4e-4a8b-9c1d-2e3f4a5b6c7d", expectedVersion: 2 };
+    const command = progressCommand(null, open, intent);
+    expect(Object.keys(command).sort()).toEqual(["commandId", "expectedVersion", "kind", "note", "quoteRevisionId", "scopeItemId", "taskKey", "version"]);
+    expect(taskProgressCommandV1.safeParse(JSON.parse(JSON.stringify(command))).success).toBe(true);
   });
   it("keeps the pending command until a read shows it saved, or the server refuses it", () => {
     const first = progressCommand(null, base, intent);
