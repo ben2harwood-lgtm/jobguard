@@ -1627,3 +1627,11 @@ day for all reasons together, so a flood of one reason (for example bad signatur
 leave only overflow counts for every later reason. Attempts above a reason's cap are still counted exactly in
 `connector.intake_refusal_overflow`. The writers, the read and the tables are unchanged. Forward fix only: a
 corrective migration can restore the 0795 body.
+
+`0815_billing_allocation_export_line_identity.sql` replaces `app.cb_derive` (0748 body) so each receipt line allocation keeps the
+export line it was first allocated to. Before 0815 the allocation's export line came from an unordered `LIMIT 1` over every
+valid invoiced observation of that invoice number and line id. When a second observation of the same invoice line was matched to
+another extra's export line, a later run (for example one written by a payment reversal) could carry the paid amount forward on
+the other extra. Now a carried-forward allocation reuses the export line its predecessor run recorded for the same movement and
+line, and a new allocation takes the earliest non-held matching observation (by server time, then id). Forward fix only: a
+corrective migration can restore the 0748 body; allocations already written by earlier runs are not rewritten.
