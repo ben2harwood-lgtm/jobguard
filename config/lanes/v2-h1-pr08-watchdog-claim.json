@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-pr08-watchdog-claim": {
+      "branches": [
+        "claude/h1-pr08-watchdog-claim-1797350000"
+      ],
+      "note": "H1 pre-pilot PR-08 (RED firm, migration 2328): the watchdog command-id trigger reads the claim through a definer helper, so another practice firm's claim refuses a row under the same id.",
+      "allow": [
+        "packages/db/migrations/2328_v2_watchdog_command_claim.sql",
+        "packages/db/migration-notes/2328_v2_watchdog_command_claim.md",
+        "packages/db/test/migration-proofs/2328_v2_watchdog_command_claim.proof.json",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
