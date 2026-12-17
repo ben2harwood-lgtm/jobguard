@@ -486,7 +486,11 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const operativeLockSql = await readFile(new URL("../migrations/0806_operative_site_lock_order.sql", import.meta.url), "utf8");
   for (const match of operativeLockSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
-  // 0811 succeeds the D6/D6b connector exception definers (the tenant setting read through app.connector_exception_tenant()); catalogue metadata is in the 0811 proof.
+  // C4 tenant keys (0811) succeeds operative_revoke_access, operative_issue_code and operative_roster (tenant_id on every access-code lookup); catalogue metadata is checked above.
+  const operativeTenantKeysSql = await readFile(new URL("../migrations/0811_operative_access_tenant_keys.sql", import.meta.url), "utf8");
+  for (const match of operativeTenantKeysSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
+  // 0812 succeeds the D6/D6b connector exception definers (the tenant setting read through app.connector_exception_tenant()); catalogue metadata is in the 0812 proof.
   const exceptionTenantSql = await readFile(new URL("../migrations/0811_connector_exception_tenant_guard.sql", import.meta.url), "utf8");
   for (const match of exceptionTenantSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);

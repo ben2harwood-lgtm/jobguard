@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c4p3": {
+      "branches": [
+        "claude/ep-c4p3-ywaace"
+      ],
+      "note": "Enterprise R1 C4 P3 hygiene (#1204 desktop review LATER): tenant_id on the one-open-code unique index, the revoke UPDATE, the reissue count and the roster subqueries. RED identity, one migration, its proof, a C4 test, migfix-7 body registration and the purchase-order-audit deferred stem.",
+      "allow": [
+        "packages/db/migrations/0811_operative_access_tenant_keys.sql",
+        "packages/db/test/migration-proofs/0811_operative_access_tenant_keys.proof.json",
+        "packages/db/MIGRATIONS.md",
+        "packages/db/test/c4-operative-access.integration.test.ts",
+        "packages/db/test/purchase-order-audit.integration.test.ts",
+        "packages/db/test/migfix-7-upgrade.integration.test.ts"
+      ]
+    }
+  }
+}
