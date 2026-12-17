@@ -1575,7 +1575,7 @@ Forward fix only: a corrective migration can restore the earlier bodies.
 
 ### 0814 — C4b phone sign-out takes the practice lock first (Enterprise R1 C, RED identity)
 
-`0814_operative_phone_signout_lock_order.sql` (#1302 desktop Codex P2). A phone sign-out
+`0816_operative_phone_signout_lock_order.sql` (#1302 desktop Codex P2). A phone sign-out
 (`PersistedAuthProvider.revokeSession`) updated its `identity.session` row first, and 0798's deferred trigger locked
 the linked contractor practice session only at COMMIT. `identity.operative_revoke_access` (0806) takes the practice
 row first and then the session rows, so a phone sign-out racing a sign-out-everywhere for the same operative could
