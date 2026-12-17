@@ -21,7 +21,7 @@ Built on the H1 shared scenario, `docs/planning/enterprise-r1-shared-scenario-v1
 - **partial**: tests prove part of it, and the named dependency is needed for the rest.
 - **pending**: not yet testable. The dependency is named, and nothing is claimed as passed.
 
-Today: 18 covered, 2 partial, 1 pending.
+Today: 19 covered, 2 partial, 0 pending.
 
 ## Cases
 
@@ -39,7 +39,7 @@ Today: 18 covered, 2 partial, 1 pending.
 | H3-6.1 | 6. Imported work re-entered on a phone to manufacture fee eligibility | 7 | An imported item re-entered on a phone is refused as fee-eligible; its origin stays imported. | covered | `packages/db/test/extra-origin.integration.test.ts`<br>`packages/core/src/extra-origin.test.ts`<br>`packages/core/src/enterprise-domain/origin.test.ts` | - |
 | H3-7.1 | 7. Access changing while sessions, queues and exports exist | 12 | Femi's export authority is revoked and her pending export is refused; Sam's queued upload stays valid. | covered | `packages/db/test/contractor-billing-delivery.integration.test.ts`, `packages/db/test/scim-deactivation-access.integration.test.ts`, `packages/db/test/native-capture-cover.integration.test.ts` | - |
 | H3-7.2 | 7. Access changing while sessions, queues and exports exist | 12 | Priya's browser session reads the job before her branch move and is refused after it, at the defined enforcement point. | covered | `packages/db/test/access-removal.integration.test.ts` | - |
-| H3-7.3 | 7. Access changing while sessions, queues and exports exist | 12 | Priya's phone upload begins before the move and cannot finalize after it. | pending | - | supervisor support in the native upload path |
+| H3-7.3 | 7. Access changing while sessions, queues and exports exist | 12 | Priya's phone upload begins before the move and cannot finalize after it. | covered | `packages/db/test/h3-branch-move-upload.integration.test.ts` | - |
 | H3-7.4 | 7. Access changing while sessions, queues and exports exist | 12 | Alex (other branch) and Southbank get the same answer for Harbour's job as for a job that does not exist. | covered | `packages/db/test/enterprise-separation.integration.test.ts` | - |
 | H3-8.1 | 8. Interrupted offline capture and uploads | 2 | The note and three uploads queue offline and resume after a dropped connection; each verified upload is bound to the extra's scope item. | covered | `packages/core/src/offline-client-queue.test.ts`<br>`packages/core/src/offline-reconciliation.test.ts`<br>`apps/mobile/src/composition-restart.test.ts`<br>`packages/db/test/h3-offline-capture-binding.integration.test.ts` | - |
 | H3-9.1 | 9. Uncertain connector delivery | 1 | A repeat delivery of WO-1001 gives the same staged receipt; after promotion there is one job and one unchanged order revision. | covered | `packages/db/test/connector-expected-outcomes.integration.test.ts`<br>`packages/db/test/connector-intake-freeze.integration.test.ts` | - |
