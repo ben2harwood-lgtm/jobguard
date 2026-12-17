@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import EmbeddedPostgres from "../../packages/db/node_modules/embedded-postgres/dist/index.js";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
-import { freePort } from "../../packages/db/test/pool-test-utils.ts";
+import { closeTestPools, freePort } from "../../packages/db/test/pool-test-utils.ts";
 import { lateV2Migrations } from "./migration-order.mjs";
 import { deploymentMode, practiceShell, provisionPilot, refusePilotSeed } from "./pilot-bootstrap.mjs";
 import { rehearsalLogins } from "./schema.mjs";
@@ -34,7 +34,19 @@ test("P1a/P1c real PostgreSQL: complete empty pilot schema, immutable marker, up
   await mkdir(join(root, ".jobguard", "v2"), { recursive: true });
   for (const path of [root, join(root, ".jobguard"), join(root, ".jobguard", "v2")]) await chmod(path, 0o755);
   const port = v2Port;
-  if (await freePort(port, 1).catch(() => null) !== port) { t.skip("port 56432 is in use (a V2 launcher is running)"); return; }
+  // Inside the seed suite the launcher holds 56432, so this skips there; CI runs it again after stopping the launcher,
+  // with V2_PILOT_ISOLATED=1, where a busy port (after up to 60 s for the launcher's cluster to exit) is a failure.
+  const strict = process.env.V2_PILOT_ISOLATED === "1";
+  let free = false;
+  for (let waited = 0; !free; waited += 2) {
+    free = await freePort(port, 1).catch(() => null) === port;
+    if (free || !strict || waited >= 60) break;
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  if (!free) {
+    if (strict) throw new Error("port 56432 is still in use; the isolated pilot test cannot run");
+    t.skip("port 56432 is in use (a V2 launcher is running)"); return;
+  }
   const password = "p1a-isolated-test-only";
   const targets = pilotTargets();
   const postgres = new EmbeddedPostgres({ databaseDir: directory, port, user: "postgres", password,
@@ -173,7 +185,8 @@ test("P1a/P1c real PostgreSQL: complete empty pilot schema, immutable marker, up
   } finally {
     if (savedMode === undefined) delete process.env.JOBGUARD_ENV; else process.env.JOBGUARD_ENV = savedMode;
     if (client) { await client.query("ROLLBACK"); client.release(); }
-    await Promise.all([admin?.end(), control?.end()]);
+    // closeTestPools lets the closing sockets drain first, or stopping the cluster can throw 57P01 outside the test.
+    await closeTestPools(admin, control);
     await postgres.stop();
     await rm(root, { recursive: true, force: true });
   }
