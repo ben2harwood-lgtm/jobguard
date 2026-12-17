@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c4-plan": {
+      "branches": [
+        "claude/ep-c4-plan-41auxy"
+      ],
+      "note": "Enterprise R1 C4 plan (docs only) for the desktop Codex plan check before the RED identity build.",
+      "allow": [
+        "docs/planning/enterprise-r1-c4-operative-signin-plan.md"
+      ]
+    }
+  }
+}
