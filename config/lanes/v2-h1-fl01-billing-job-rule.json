@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-fl01-billing-job-rule": {
+      "branches": [
+        "claude/h1-fl01-billing-job-rule-1797310000"
+      ],
+      "note": "H1 pre-pilot FL-01 (RED firm, migration 2325): app.v2_billing_invoice_visible asks app.job's own rule, app.v2_job_hidden, instead of a copy of its ownership CASE (#1308 desktop Codex LATER).",
+      "allow": [
+        "tools/v2/migrations/2325_v2_billing_invoice_job_rule.sql",
+        "tools/v2/migrations/2325_v2_billing_invoice_job_rule.proof.json",
+        "packages/db/migration-notes/2325_v2_billing_invoice_job_rule.md",
+        "tools/v2/firm-lock/FL-2.checks.mjs"
+      ]
+    }
+  }
+}
