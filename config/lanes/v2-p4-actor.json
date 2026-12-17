@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-p4-actor": {
+      "branches": [
+        "claude/project-thread-dhtmmg-p4actor"
+      ],
+      "note": "P4 pilot feature mode, PR 3: migration 2343 lets the V2 actor routines name the member of a real identity-session binding in pilot only; its notes, proof and isolated-cluster test.",
+      "allow": [
+        "packages/db/migrations/2343_v2_pilot_real_session_actor.sql",
+        "packages/db/migration-notes/2343_v2_pilot_real_session_actor.md",
+        "packages/db/test/migration-proofs/2343_v2_pilot_real_session_actor.proof.json",
+        "tools/v2/p4-pilot-actor.integration.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
