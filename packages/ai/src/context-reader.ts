@@ -184,9 +184,21 @@ export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: 
     };
     hold(rateBasisHolds(sourceText, withPlacedAmounts(amounts, placedSpans())), applyRateBasisHolds, "The price basis was not settled; confirm the price");
     hold(supplierPriceHolds(sourceText, withPlacedAmounts(amounts, placedSpans())), applySupplierPriceHolds, "A supplier's price or uncharged material; confirm the price");
-    // #1398 desktop round 2 P1-3: the option holds read only the amounts said with money words; an unrelated bare figure
-    // ("fit the hood for 95") never changes which prices are options.
-    hold(optionPriceHolds(sourceText, amounts), applyOptionPriceHolds, "One of several options not yet chosen; confirm the price");
+    // #1398 desktop round 2 P1-3: the option holds read the amounts said with money words, not every placed room or
+    // whole-job figure.
+    // #1399 desktop round 2 P2-7: this reader also places bare figures ("Fit the oak door for 110") that the amount reader
+    // leaves out, so its own extracted line prices are read as amounts too.
+    const optionAmounts = (value: string) => {
+      const read = amounts(value);
+      const extra = output.lines.flatMap(({ unitPricePence: price }) => {
+        if (price.value === null || price.provenance.kind !== "extracted") return [];
+        const { start, end } = price.provenance.span;
+        return end > value.length || read.some(amount => amount.index < end && amount.index + amount.text.length > start) ? []
+          : [{ text: value.slice(start, end), index: start, pence: price.value as number | null }];
+      });
+      return extra.length ? [...read, ...extra].sort((a, b) => a.index - b.index) : read;
+    };
+    hold(optionPriceHolds(sourceText, optionAmounts), applyOptionPriceHolds, "One of several options not yet chosen; confirm the price");
     // XM-5: the same minimum-charge, excess and deposit holds as the capture reader.
     const minimumHolds = minimumChargeHolds(sourceText, readingPlaced(amounts, [...output.lines.map(line => line.unitPricePence),
       ...output.areaPrices.map(price => ({ value: price.pence, provenance: price.provenance })),
