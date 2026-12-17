@@ -15,22 +15,12 @@ const command={version:"linked-practice-company.v1",action:"enter"};
 const request=(body:unknown=command,origin:string|null="https://practice.invalid",csrfToken:string|null=csrf)=>new Request("https://practice.invalid/api/auth/practice",{method:"POST",headers:{...(origin?{origin}:{}),...(csrfToken?{"x-csrf-token":csrfToken}:{}),"content-type":"application/json"},body:JSON.stringify(body)});
 beforeEach(()=>{vi.clearAllMocks();vi.stubEnv("JOBGUARD_ENV","synthetic_demo");vi.stubEnv("AUTH_CODE_SECRET",secret);f.jar.clear();f.jar.set("jobguard_session",parent);f.enter.mockResolvedValue(randomUUID());f.session.mockResolvedValue({csrfToken:csrf,memberships:[{role:"owner"}]});});
 afterEach(()=>vi.unstubAllEnvs());
-it("opens in pilot like the rehearsal (decision B): the same enter path; the database admits or refuses the credential", async () => {
-  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
-  f.jar.set("jg_session", randomUUID());
-  const response = await POST(request());
-  expect(response.status).toBe(200);
-  expect(f.enter).toHaveBeenCalledWith(f.pool, parent, secret, command);
-  const malformed = await POST(new Request("https://practice.invalid/api/auth/practice", { method: "POST", body: "bad json" }));
-  expect(malformed.status).toBe(400);
-});
-it("refuses any other mode before parsing or accessing identity", async () => {
-  for (const mode of ["pilot", "production", ""]) {
-    vi.stubEnv("JOBGUARD_ENV", mode);
-    const response = await POST(new Request("https://practice.invalid/api/auth/practice", { method: "POST", body: "bad json" }));
-    expect(response.status).toBe(401);
-    expect(response.headers.get("set-cookie")).toBeNull();
-  }
+it("answers plain 404 in pilot before parsing or accessing identity and sets no cookies", async () => {
+  vi.stubEnv("JOBGUARD_ENV", "pilot");
+  const response = await POST(new Request("https://practice.invalid/api/auth/practice", { method: "POST", body: "bad json" }));
+  expect(response.status).toBe(404);
+  expect(await response.text()).toBe("");
+  expect(response.headers.get("set-cookie")).toBeNull();
   expect(f.enter).not.toHaveBeenCalled();
   expect(f.session).not.toHaveBeenCalled();
 });

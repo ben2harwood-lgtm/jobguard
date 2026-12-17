@@ -1,6 +1,4 @@
 import { readFileSync } from "node:fs";
-import { runMigrations } from "../../apps/api/node_modules/graphile-worker/dist/index.js";
-import { provisionSyntheticSchema } from "../../packages/db/dist/demo-bootstrap.js";
 import { lateV2Migrations } from "./migration-order.mjs";
 import { database } from "./settings.mjs";
 
@@ -23,6 +21,9 @@ const literal = value => `'${String(value).replaceAll("'", "''")}'`;
  * @returns {Promise<number>} the common schema's migration count
  */
 export async function provisionV2Schema(client, { runtimePassword, logins, graphileUrl }) {
+  // Loaded here, not at module load: settings-only callers (tools tests in core-checks) run without built packages.
+  const { runMigrations } = await import("../../apps/api/node_modules/graphile-worker/dist/index.js");
+  const { provisionSyntheticSchema } = await import("../../packages/db/dist/demo-bootstrap.js");
   // The common schema bootstrap requires the shadow group to have no ordinary
   // holder during setup. Only the V2-created login is detached on restart.
   await client.query(`DO $$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname='jobguard_v2_shadow') THEN
