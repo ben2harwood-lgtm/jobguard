@@ -9735,6 +9735,8 @@ test("B1B start and record append once, exact replays append nothing, and rows a
 
 // P1a uses its own empty PostgreSQL cluster; the rehearsal guard probe rolls back.
 const { checkRehearsalGuard } = await import("./pilot.integration.test.mjs");
+// P4 2343 uses its own empty PostgreSQL cluster too.
+await import("./p4-pilot-linked-practice.integration.test.mjs");
 test("P1a rehearsal keeps linked practice; pilot returns no linked authority", async () => {
   const { sessionId } = await signIn("builder");
   await checkRehearsalGuard(admin, createHash("sha256").update(sessionId).digest("hex"), DEMO_TENANT_ID);
