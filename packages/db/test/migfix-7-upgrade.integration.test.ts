@@ -486,6 +486,10 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const operativeLockSql = await readFile(new URL("../migrations/0806_operative_site_lock_order.sql", import.meta.url), "utf8");
   for (const match of operativeLockSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
+  // C4 tenant keys (0811) succeeds operative_revoke_access, operative_issue_code and operative_roster (tenant_id on every access-code lookup); catalogue metadata is checked above.
+  const operativeTenantKeysSql = await readFile(new URL("../migrations/0811_operative_access_tenant_keys.sql", import.meta.url), "utf8");
+  for (const match of operativeTenantKeysSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
   // 0813 succeeds the LP-6d sso_required_command body and the 0143 SSO-required view/detail (code-only operatives are outside the unlinked population); catalogue metadata is checked above.
   const ssoOperativesSql = await readFile(new URL("../migrations/0813_sso_required_code_only_operatives.sql", import.meta.url), "utf8");
   for (const match of ssoOperativesSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))

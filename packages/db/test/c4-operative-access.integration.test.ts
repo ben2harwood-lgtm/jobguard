@@ -607,3 +607,26 @@ it("0810: the session-lookup role sees code-only operatives and operative sessio
   const rls = (await db.owner.query("SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid IN ('identity.code_only_user'::regclass,'identity.operative_session'::regclass) ORDER BY 1")).rows;
   expect(rls).toEqual([{ relname: "code_only_user", relrowsecurity: true, relforcerowsecurity: false }, { relname: "operative_session", relrowsecurity: true, relforcerowsecurity: false }]);
 });
+
+it("0811: every access-code lookup carries the tenant key, and roster, reissue limit and revoke still work", async () => {
+  const index = (await db.owner.query("SELECT indexdef FROM pg_indexes WHERE schemaname='identity' AND indexname='operative_access_code_one_open'")).rows[0].indexdef as string;
+  expect(index).toContain("(tenant_id, membership_id)");
+  const body = async (sig: string) => (await db.owner.query("SELECT pg_get_functiondef($1::regprocedure) d", [sig])).rows[0].d as string;
+  expect(await body("identity.operative_revoke_access(uuid,uuid,text,boolean)")).toContain("WHERE tenant_id=p_tenant AND membership_id=p_membership AND consumed_at IS NULL");
+  expect(await body("identity.operative_issue_code(char,uuid,uuid,uuid,text,text,integer)")).toContain("WHERE c.tenant_id=p_tenant AND c.membership_id=p_membership");
+  expect((await body("identity.operative_roster(char,uuid)")).split("(a.tenant_id,a.membership_id)=(c.tenant_id,c.membership_id)").length).toBe(3);
+
+  const o = await member(), k = await add(o, "Kofi"), m = k.result.membershipId as string;
+  const roster = async () => (await tx(async c => (await c.query("SELECT identity.operative_roster($1,$2) r", [o.digest,o.tenant])).rows[0].r)).operatives[0];
+  expect((await roster()).openCodeExpiresAt).not.toBeNull();
+  expect((await roster()).lastSignInAt).toBeNull();
+  expect((await redeem(k.code.selector, k.code.secret)).outcome).toBe("session");
+  expect((await roster()).lastSignInAt).not.toBeNull();
+  // add issued one code this hour; four reissues reach the limit of five, the sixth is refused.
+  for (let n = 0; n < 4; n++) await issue(o, m);
+  await expect(issue(o, m)).rejects.toMatchObject({ message: expect.stringContaining("OPERATIVE_REISSUE_LIMIT") });
+  expect((await roster()).openCodeExpiresAt).not.toBeNull();
+  await ownerCall("operative_sign_out_everywhere", o, m);
+  expect((await db.owner.query("SELECT count(*)::int n FROM identity.operative_access_code WHERE tenant_id=$1 AND membership_id=$2 AND consumed_at IS NULL AND revoked_at IS NULL", [o.tenant,m])).rows[0].n).toBe(0);
+  expect((await roster()).openCodeExpiresAt).toBeNull();
+});

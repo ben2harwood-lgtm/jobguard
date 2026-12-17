@@ -1598,6 +1598,16 @@ checked before the states. No table, policy or table grant changes; `app.lp5b_co
 row. `app.xa_mark_duplicate` is unchanged for running instances; the practice screen moves to v2. Forward fix only: a corrective migration can
 revoke the writer's grant.
 
+### 0811 — C4 tenant keys on every operative access-code lookup (Enterprise R1 C, RED identity)
+
+`0811_operative_access_tenant_keys.sql` is hygiene from the #1204 desktop review (P3). Membership ids are
+globally unique, so no lookup could reach another company; every access-code lookup now carries the tenant key
+too. The one-open-code unique index becomes `(tenant_id, membership_id)`. `identity.operative_revoke_access`
+(0806 body), `identity.operative_issue_code` (0802 body, reissue count) and `identity.operative_roster` (0797
+body, open-code and last-sign-in subqueries) filter `identity.operative_access_code` by `tenant_id` as well as
+`membership_id`. Same signatures, owners and ACLs. Forward fix only: a corrective migration can restore the
+earlier bodies and index.
+
 ### 0806 — C4b lock order: sign-out-everywhere cannot deadlock a practice revoke (Enterprise R1 C, RED identity)
 
 `0806_operative_site_lock_order.sql` replaces `identity.operative_revoke_access` and `identity.operative_codes_on_sso`
