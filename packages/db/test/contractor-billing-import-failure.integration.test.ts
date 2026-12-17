@@ -6,7 +6,10 @@ import { canonicalJson } from "../src/work-order-repository.js";
 import { cluster, code, world, type World } from "./contractor-billing-fixtures.js";
 import { reference } from "./enterprise-fee-reference-fixtures.js";
 import { digestOf } from "./contractor-practice-session-fixtures.js";
-import { newJob } from "./extra-approval-chain-fixtures.js";
+import { newJob, raiseOn, approveInput } from "./extra-approval-chain-fixtures.js";
+import { fixturePrice } from "./extra-price-v2-fixtures.js";
+import { testActorContext } from "./tenant-context-test-utils.js";
+import { ExtraApprovalRepository } from "../src/index.js";
 
 function inconsistentPayment(invoice: BillingStatus): BillingStatus {
   // Schema-valid, fully matched payment exceeds the invoice's outstanding
@@ -186,6 +189,43 @@ describe("LATER-SAFETY-152 real PostgreSQL atomic import failure", () => {
     expect(view.invoices.find(i => i.invoiceNumber === invoice.invoiceNumber)!.projection.held).toHaveLength(2);
     await importEvents(w, [{ ...invoice, sourceEventId: randomUUID(), invoiceNumber: "QUARANTINED" }]);
     expect((await w.repo.read(w.ctx, w.session, w.s.jobId)).quarantine).toContainEqual(expect.objectContaining({ reason: "EXPORT_LINE_ALREADY_MATCHED" }));
+  });
+
+  it("0815: a competing invoice observation never moves a paid allocation to another extra's export line", async () => {
+    const w = await world(c), first = await w.invoice();
+    const payment = w.event("paid", { effectiveAt: "2026-10-03T12:00:00Z", reconciliationId: randomUUID(), amount: { netPence: 41667, vatPence: 8333, grossPence: 50000 } });
+    await importEvents(w, [first, payment]);
+    // A second approved, exported extra on the same job, so a second export line exists.
+    const approvals = new ExtraApprovalRepository(c.runtime), owner = await w.w.ctx, surveyor = w.w.members.surveyor.member, supervisor = w.w.members.supervisor.member;
+    const other = await raiseOn(c, w.w, w.s.jobId);
+    await fixturePrice(c, approvals, await testActorContext(c.admin, owner, surveyor), surveyor, { commandId: randomUUID(), jobId: w.s.jobId, extraId: other, netPence: 24000 });
+    const r = await approvals.submitExtra(await testActorContext(c.admin, owner, supervisor), supervisor, { version: "submit-extra.v1", commandId: randomUUID(), jobId: w.s.jobId, extraId: other });
+    await approvals.approveExtraStep(await testActorContext(c.admin, owner, supervisor), supervisor,
+      approveInput({ jobId: w.s.jobId, requestId: r.requestId as string, hash: r.revisionHash as string, net: 24000 }, 0));
+    const batch = await w.exported();
+    const line = (await w.repo.read(w.ctx, w.session, w.s.jobId)).exports.find(e => e.id === batch.batchId)!.artifact.lines[0]!;
+    const original = first.composition!.lines.find(l => l.externalInvoiceLineId === "extra")!.match!.exportLineId;
+    expect(line.exportLineId).not.toBe(original);
+    // The same invoice number and line id observed again, matched to the other extra's line: valid, but the group is now ambiguous.
+    const composition = structuredClone(first.composition)!;
+    composition.lines.find(l => l.externalInvoiceLineId === "extra")!.match = { exportLineId: line.exportLineId, jobId: line.jobId, extraId: line.extraId,
+      scopeItemId: line.scopeItemId, revisionId: line.revisionId, revisionHash: line.revisionHash };
+    await importEvents(w, [billingStatusV1.parse({ ...first, sourceEventId: randomUUID(), effectiveAt: "2026-10-02T13:00:00Z", composition })]);
+    // Heap order is not a contract: move the original match row behind the competing one, so an unordered LIMIT 1 meets the wrong line first.
+    // A same-value rewrite changes no data, so the immutability trigger is bypassed for this one statement only.
+    const reorder = await c.admin.connect();
+    try {
+      await reorder.query("BEGIN; SET LOCAL session_replication_role=replica");
+      await reorder.query("UPDATE app.billing_line_match SET export_line_id=export_line_id WHERE tenant_id=$1 AND export_line_id=$2", [w.w.p.tenantId, original]);
+      await reorder.query("COMMIT");
+    } finally { reorder.release(); }
+    // A later movement makes another run, which carries the projection forward.
+    await importEvents(w, [w.event("payment_reversed", { effectiveAt: "2026-10-04T12:00:00Z", originalEventId: payment.sourceEventId, reconciliationId: randomUUID(), amount: payment.amount })]);
+    const runs = (await c.admin.query(`SELECT r.id, array_agg(DISTINCT a.export_line_id::text) FILTER (WHERE a.external_invoice_line_id='extra') lines
+      FROM app.billing_allocation_run r JOIN app.contractor_receipt_line_allocation a ON (a.tenant_id,a.run_id)=(r.tenant_id,r.id)
+      WHERE r.tenant_id=$1 AND r.job_id=$2 GROUP BY r.id, r.server_recorded_at ORDER BY r.server_recorded_at`, [w.w.p.tenantId, w.s.jobId])).rows;
+    expect(runs.length).toBeGreaterThanOrEqual(2);
+    for (const run of runs) expect(run.lines).toEqual([original]);
   });
 
   for (const kind of ["credited", "rejected", "payment_reversed"] as const) it(`preserves legitimate ${kind} movement behavior`, async () => {
