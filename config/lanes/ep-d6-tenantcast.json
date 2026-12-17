@@ -5,12 +5,12 @@
       "branches": [
         "claude/ep-d6-tenantcast-4lzypu"
       ],
-      "note": "D6/D6b LATER (Neon r5 on #1215): migration 0816 reads app.tenant_id through app.connector_exception_tenant() (pg_input_is_valid), so a malformed setting is NOT_FOUND, not a 22P02 cast error, in the five connector exception definers.",
+      "note": "D6/D6b LATER (Neon r5 on #1215): migration 0817 reads app.tenant_id through app.connector_exception_tenant() (pg_input_is_valid), so a malformed setting is NOT_FOUND, not a 22P02 cast error, in the five connector exception definers.",
       "allow": [
         "packages/db/MIGRATIONS.md",
-        "packages/db/migrations/0816_connector_exception_tenant_guard.sql",
+        "packages/db/migrations/0817_connector_exception_tenant_guard.sql",
         "packages/db/test/connector-exceptions.integration.test.ts",
-        "packages/db/test/migration-proofs/0816_connector_exception_tenant_guard.proof.json",
+        "packages/db/test/migration-proofs/0817_connector_exception_tenant_guard.proof.json",
         "packages/db/test/purchase-order-audit.integration.test.ts",
         "packages/db/test/migfix-7-upgrade.integration.test.ts"
       ]

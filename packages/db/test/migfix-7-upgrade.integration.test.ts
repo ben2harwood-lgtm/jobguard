@@ -494,8 +494,8 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const ssoOperativesSql = await readFile(new URL("../migrations/0813_sso_required_code_only_operatives.sql", import.meta.url), "utf8");
   for (const match of ssoOperativesSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
-  // 0816 succeeds the D6/D6b connector exception definers (the tenant setting read through app.connector_exception_tenant()); catalogue metadata is in the 0816 proof.
-  const exceptionTenantSql = await readFile(new URL("../migrations/0816_connector_exception_tenant_guard.sql", import.meta.url), "utf8");
+  // 0817 succeeds the D6/D6b connector exception definers (the tenant setting read through app.connector_exception_tenant()); catalogue metadata is in the 0817 proof.
+  const exceptionTenantSql = await readFile(new URL("../migrations/0817_connector_exception_tenant_guard.sql", import.meta.url), "utf8");
   for (const match of exceptionTenantSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
   // QW-1 (0781) supersedes the LP-11 customer_variation body; catalogue metadata is still checked above.
