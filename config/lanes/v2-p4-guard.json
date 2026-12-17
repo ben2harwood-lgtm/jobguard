@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-p4-guard": {
+      "branches": [
+        "claude/project-thread-dhtmmg-p4guard"
+      ],
+      "note": "P4 pilot feature mode, PR 2: the API guard admits a verified real identity session on the no-charge pilot server only for listed V2 routes (list starts empty); no controllers, no migrations.",
+      "allow": [
+        "apps/api/src/auth/application-auth.guard.ts",
+        "apps/api/src/auth/v2-pilot-routes.ts",
+        "apps/api/src/auth/v2-pilot-routes.test.ts"
+      ]
+    }
+  }
+}

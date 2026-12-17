@@ -6,6 +6,7 @@ import { IDENTITY_APPLICATION, cookieToken, identityStatus, type IdentityHttpReq
 import type { IdentityApplication } from "./identity.application.js";
 import { syntheticSessionAllowed } from "./synthetic-session.js";
 import { LINKED_PRACTICE_PAIR, type LinkedPracticePairCheck } from "./linked-practice-pair.js";
+import { v2PilotMode, v2PilotRouteAllowed } from "./v2-pilot-routes.js";
 const COMPANY_PATHS=new Set(["GET /subscriptions/current","POST /subscriptions/commands","POST /privacy-rehearsal/commands","POST /privacy-rehearsal/read","POST /small-builder-demo/trial"]);
 /** Fail closed before any Nest controller, including when Next is bypassed. */
 @Injectable()
@@ -46,6 +47,8 @@ export class ApplicationAuthGuard implements CanActivate {
     }catch(error){const {code}=identityStatus(error);if(code==="TENANT_FORBIDDEN"||code==="ORIGIN_FORBIDDEN")throw new ForbiddenException({code});throw new UnauthorizedException({code:"UNAUTHENTICATED"});}
     // MON-3 independently rechecks the current synthetic company owner/session in SQL.
     if(/^\/jobs\/[^/]+\/(?:trial|quotes\/activation)$/u.test(request.path)&&process.env.JOBGUARD_ENV==="synthetic_demo")return true;
+    // P4: on the no-charge pilot server a verified real session reaches only the listed V2 routes.
+    if(v2PilotMode(process.env)&&v2PilotRouteAllowed(request.method,request.path))return true;
     // Existing commercial modules are synthetic projections: never run them as a real principal.
     throw new ForbiddenException({code:"SYNTHETIC_WORKFLOW_ONLY"});
   }
