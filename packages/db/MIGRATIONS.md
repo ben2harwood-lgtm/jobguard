@@ -1636,12 +1636,12 @@ the other extra. Now a carried-forward allocation reuses the export line its pre
 line, and a new allocation takes the earliest non-held matching observation (by server time, then id). Forward fix only: a
 corrective migration can restore the 0748 body; allocations already written by earlier runs are not rewritten.
 
-### 0814 — D6/D6b connector exceptions: a malformed tenant setting is NOT_FOUND (Enterprise R1 D)
+### 0816 — D6/D6b connector exceptions: a malformed tenant setting is NOT_FOUND (Enterprise R1 D)
 
-`0814_connector_exception_tenant_guard.sql` adds the owner-only `app.connector_exception_tenant()`, which returns
+`0816_connector_exception_tenant_guard.sql` adds the owner-only `app.connector_exception_tenant()`, which returns
 `app.tenant_id` as a uuid only when `pg_input_is_valid` says it is one (as 0786 does), and NULL otherwise. It
 replaces `app.connector_exception_actor`, `app.connector_exception_grant`, `app.connector_exceptions`,
 `app.connector_exception_ack` and `app.connector_exception_ack_inbound` (same signatures, owners and ACLs) so they read
-the tenant through it. Before 0814, a malformed setting raised 22P02 from the cast. Now it gets each routine's own
+the tenant through it. Before 0816, a malformed setting raised 22P02 from the cast. Now it gets each routine's own
 answer for no tenant: NOT_FOUND from the read and both acks, and no rows from the actor and grant helpers. Nothing else
 in the bodies changes. Forward fix only.

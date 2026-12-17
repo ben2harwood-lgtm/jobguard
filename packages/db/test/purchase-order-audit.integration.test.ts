@@ -88,7 +88,7 @@ beforeAll(async () => {
         "_operative_access_tenant_keys.sql",
         // 0813 (SSO-required leaves out code-only operatives) reads the 0797 marker table, so it is deferred with 0797.
         "_sso_required_code_only_operatives.sql",
-        // 0814 (D6/D6b tenant setting guard) replaces 0793/0795 routines, so it is deferred with them.
+        // 0816 (D6/D6b tenant setting guard) replaces 0793/0795 routines, so it is deferred with them.
         "_connector_exception_tenant_guard.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);
   } } as Pick<Pool, "query">);

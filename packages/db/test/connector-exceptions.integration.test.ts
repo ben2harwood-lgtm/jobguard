@@ -181,7 +181,7 @@ describe("EP-D6 acknowledge with a reason", () => {
   });
 });
 
-describe("D6/D6b tenant setting guard (0814)", () => {
+describe("D6/D6b tenant setting guard (0816)", () => {
   it("a malformed app.tenant_id is the routines' own NOT_FOUND, never a 22P02 cast error", async () => {
     const w = await world(c), owner = await sessionFor(w, w.w.members.owner.member);
     const calls: [string, unknown[]][] = [
