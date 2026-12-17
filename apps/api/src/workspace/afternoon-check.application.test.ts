@@ -1,4 +1,4 @@
-import { CrewContactRepository, OpenFactRepository, PlanClashRepository, StockRepository, TaskProgressRepository, WorkPlanError, WorkPlanRepository, type OpenFact } from "@jobguard/db";
+import { CrewContactRepository, OpenFactRepository, PlanClashRepository, QuoteRoomRepository, StockRepository, TaskProgressRepository, WorkPlanError, WorkPlanRepository, type OpenFact } from "@jobguard/db";
 import type { Pool } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PracticeAccess } from "../practice-access.js";
@@ -35,6 +35,7 @@ describe("V2-E4 afternoon check application (fake repositories)", () => {
         availablePacks: "4", requiredPacks: "6", shortPacks: "2" },
     ] } as never);
     vi.spyOn(PlanClashRepository.prototype, "bookedElsewhere").mockResolvedValue([]);
+    vi.spyOn(QuoteRoomRepository.prototype, "roomsOf").mockResolvedValue(new Map());
     edits = vi.spyOn(WorkPlanRepository.prototype, "editTogether").mockResolvedValue([] as never);
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
@@ -76,6 +77,22 @@ describe("V2-E4 afternoon check application (fake repositories)", () => {
     expect((await paint()).state).toBe("ready");
     completion.mockResolvedValue({ [`${tiling}/tile`]: false });
     expect(await paint()).toMatchObject({ state: "blocked", reasons: ["tile title is not done"] });
+  });
+  it("labels each row with its quote room, read for the plan's own quote revision", async () => {
+    const rooms = vi.mocked(QuoteRoomRepository.prototype.roomsOf).mockResolvedValue(new Map([[tiling, "Kitchen"]]));
+    const view = await app().read(job, now);
+    expect(rooms).toHaveBeenCalledWith(context, quoteRevisionId);
+    expect(view.tasks.map(row => [row.taskKey, row.room])).toEqual([["tile", "Kitchen"], ["paint", undefined]]);
+  });
+  it("reads each task's own Done or Blocked: Done is done with no swap, Blocked blocks", async () => {
+    const progressApp = (record: Record<string, boolean>) => new AfternoonCheckApplication({} as Pool, "session",
+      new FixtureReadinessAdapters({ weather: [], holidays: [englandAndWalesBankHolidays] }), async () => record);
+    const done = await progressApp({ [`${tiling}/tile`]: true }).read(job, now);
+    expect(done.tasks[0]).toMatchObject({ taskKey: "tile", state: "done", reasons: ["Already recorded as done"] });
+    expect(done.tasks[0]!.swap).toBeUndefined();
+    const blocked = await progressApp({ [`${painting}/paint`]: false }).read(job, now);
+    expect(blocked.tasks[1]).toMatchObject({ taskKey: "paint", state: "blocked" });
+    expect(blocked.tasks[1]!.reasons[0]).toBe("Recorded as blocked on site");
   });
   it("treats a crew ref that is not one of the firm's crew records as no crew", async () => {
     vi.mocked(CrewContactRepository.prototype.list).mockResolvedValue([]);

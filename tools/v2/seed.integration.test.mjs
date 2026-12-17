@@ -5697,6 +5697,27 @@ test("F1: Done, Blocked and Changed on a predecessor drive tomorrow's check; eac
   assert.ok(!(await paintRow()).reasons.some(reason => reason.includes(decorate.title)));
 });
 
+// F1 follow-up: tomorrow's check reads each task's own record too, not only its predecessors'.
+test("F1: tomorrow shows a task recorded Blocked as blocked and one recorded Done as done, and Changed judges it afresh", async () => {
+  const { apps, draftJob, decorate, paint, progress, paintRow } = await f1Fixture();
+  await apps.taskProgress.record(draftJob, await progress(decorate, "done"));
+  const fresh = await paintRow();
+  assert.ok(!fresh.reasons.includes("Recorded as blocked on site"));
+  assert.notEqual(fresh.state, "done");
+  const before = await f1Writes();
+  await apps.taskProgress.record(draftJob, await progress(paint, "blocked", "Ceiling still wet"));
+  const blocked = await paintRow();
+  assert.equal(blocked.state, "blocked");
+  assert.equal(blocked.reasons[0], "Recorded as blocked on site");
+  assert.doesNotMatch(JSON.stringify(blocked), /Ceiling still wet/u, "the builder's note stays on the progress record");
+  await apps.taskProgress.record(draftJob, await progress(paint, "done"));
+  const { swap: _unused, ...unswapped } = fresh;
+  assert.deepEqual(await paintRow(), { ...unswapped, state: "done", reasons: ["Already recorded as done"] }, "done is never swapped");
+  await apps.taskProgress.record(draftJob, await progress(paint, "changed", "Second coat added"));
+  assert.deepEqual(await paintRow(), fresh, "Changed leaves the task to be judged on its inputs again");
+  assert.deepEqual(await f1Writes(), { events: before.events + 3, progress: before.progress + 3 }, "reading the check writes nothing");
+});
+
 test("F1: a job that isn't live takes no progress, through the service, over HTTP or by a direct insert", async () => {
   const { apps, draftJob, decorate, progress, sessionId, cookies, csrfToken } = await f1Fixture("builder", false);
   const writes = await f1Writes();
