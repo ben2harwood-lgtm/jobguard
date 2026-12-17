@@ -86,6 +86,8 @@ beforeAll(async () => {
         "_operative_credential_lookup_rls.sql",
         // 0811 (C4 tenant keys) replaces 0797/0802/0806 operative routines, so it is deferred with them.
         "_operative_access_tenant_keys.sql",
+        // 0813 (SSO-required leaves out code-only operatives) reads the 0797 marker table, so it is deferred with 0797.
+        "_sso_required_code_only_operatives.sql",
         // 0814 (C4 phone sign-out lock order) reads the 0798 link table, so it is deferred with 0798.
         "_operative_phone_signout_lock_order.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);

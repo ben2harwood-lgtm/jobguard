@@ -1562,6 +1562,17 @@ check. A `retryable` client-approval send noticed lost authority only after its 
 pinned the old behaviour change on purpose: `lp-10-worker-login`, `scim-deactivation-access` G5/G7, and
 `extra-approval-chain` LATER-SAFETY-36. Contract: `docs/contracts/access-removal-v1.md`. Forward fix only.
 
+### 0813 — SSO-required leaves out code-only operatives (Enterprise R1 C, RED identity)
+
+`0813_sso_required_code_only_operatives.sql` (#1204 desktop round 1 LATER P2). A code-only operative (0797) has a
+membership and a locator but no email, so it can never sign in through SSO and link a subject. Before 0813 the
+SSO-required switch refused `SSO_REQUIRED_UNLINKED_MEMBERS` for as long as any operative existed, and the
+remediation list (which joins on email) omitted them, so its total and its list disagreed. Turning SSO-required on
+already revokes every open operative code and code session and blocks new ones (`identity.operative_codes_on_sso`),
+so `identity.sso_required_command` (0749 body), `identity.sso_required_view` and `identity.sso_required_detail`
+(0143 bodies) now leave code-only operatives out of the unlinked population. Same signatures, owners and ACLs.
+Forward fix only: a corrective migration can restore the earlier bodies.
+
 ### 0814 — C4b phone sign-out takes the practice lock first (Enterprise R1 C, RED identity)
 
 `0814_operative_phone_signout_lock_order.sql` (#1302 desktop Codex P2). A phone sign-out
