@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "review-md-pre-review": {
+      "branches": [
+        "claude/project-thread-x2hg3n"
+      ],
+      "note": "Doc only (Ben, 30 Nov: second-opinion Claude review before Codex on RED and hard PRs). Adds REVIEW.md, the pre-review rule and the recurring-P1 checklist that /code-review reads. No code, test or CI change. Own lane file is implicitly permitted.",
+      "allow": [
+        "REVIEW.md"
+      ]
+    }
+  }
+}
