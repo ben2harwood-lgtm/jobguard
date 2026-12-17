@@ -301,9 +301,9 @@
             12
           ],
           "expect": "Priya's phone upload begins before the move and cannot finalize after it.",
-          "status": "pending",
-          "dependsOn": [
-            "supervisor support in the native upload path"
+          "status": "covered",
+          "evidence": [
+            "packages/db/test/h3-branch-move-upload.integration.test.ts"
           ]
         },
         {
