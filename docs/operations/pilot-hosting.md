@@ -60,7 +60,7 @@ Updates: `git pull` at the next release tag, `deploy/pilot/next-api-routes.sh`, 
 `tools/v2/pilot-bootstrap.mjs` builds the pilot database once:
 
 - It runs the same schema step as the rehearsal (`tools/v2/schema.mjs`): roles, every V2 migration (the closed list and the late list, firm locks included) and graphile's tables.
-- 2001 runs without its fixed linked-practice principal.
+- 2001 runs whole, including its linked-practice shell (the practice tenant, runtime user, account and owner membership). Under decision B, pilot firms are linked practice firms; the database admits a credential only through `app.v2_pilot_linked_practice_allowed` (P4 #1559, filled by P1b).
 - It writes the immutable `pilot` marker (2273). It never seeds a firm, user, job or money.
 
 It refuses:
@@ -68,7 +68,7 @@ It refuses:
 - unless `JOBGUARD_ENV=pilot_no_charge`;
 - unless every database URL is its exact login on `postgres:5432/jobguard_v2_local`, with its own password of 24+ characters, no rehearsal default, and no two passwords the same;
 - unless the server is the compose `postgres` (port 5432, `pgdata-v2`, the identifier you pass);
-- a database that already has a marker or any tenant, identity or practice row. That makes it once-only.
+- a database that already has a marker, or any tenant, identity, membership, firm, job or practice row other than that shell. That makes it once-only.
 
 Each app login's password is set from `.env`. To rotate a password, use `ALTER ROLE` as `jobguard_v2_admin` and change `.env` to match.
 

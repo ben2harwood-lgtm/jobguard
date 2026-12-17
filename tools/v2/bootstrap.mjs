@@ -34,7 +34,7 @@ try {
   // P1c: the schema step (roles, logins, graphile, every V2 migration) is shared with the pilot bootstrap.
   const migrations = await provisionV2Schema(client, {
     runtimePassword: new URL(settings.DATABASE_URL).password, logins: rehearsalLogins,
-    graphileUrl: settings.GRAPHILE_DATABASE_URL, practicePrincipal: true,
+    graphileUrl: settings.GRAPHILE_DATABASE_URL,
   });
   // P1a: 2273 (v2_deployment) runs in the schema step's late list; the rehearsal stack marks itself after it.
   await client.query("INSERT INTO app.v2_deployment(mode) VALUES ('rehearsal') ON CONFLICT DO NOTHING");

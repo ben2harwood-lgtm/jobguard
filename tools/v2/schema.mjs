@@ -14,42 +14,15 @@ export const rehearsalLogins = Object.freeze({
   queue: "v2-local-queue-only", shadow: "v2-local-shadow-only",
 });
 
-const PRINCIPAL_START = "  -- Existing linked practice commands require their fixed internal principal.\n";
-const PRINCIPAL_END = "END\n$v2$;";
-const PRINCIPAL_ROWS = [
-  "INSERT INTO control_plane.tenant(id) VALUES ('11111111-1111-4111-8111-111111111111') ON CONFLICT DO NOTHING;",
-  "INSERT INTO identity.identity_user(id) VALUES ('d1500000-0000-4000-8000-000000000001') ON CONFLICT DO NOTHING;",
-  "INSERT INTO app.account(id, tenant_id, name)",
-  "INSERT INTO app.membership(id, tenant_id, account_id, identity_user_id, role)",
-];
-
-/**
- * 2001 is schema (routine fences retargeted to the V2 database, practice-firm policies) plus, at its end, the
- * rehearsal's fixed linked-practice principal (a tenant, user, account and owner membership). Pilot keeps the schema
- * and drops exactly that principal block: pilot has no linked practice (2276), and its database must start empty.
- * Refuses unless the block is the one reviewed here, so an edited 2001 can't slip other statements through.
- */
-export function withoutPracticePrincipal(sql) {
-  const start = sql.indexOf(PRINCIPAL_START);
-  const end = sql.lastIndexOf(PRINCIPAL_END);
-  if (start < 0 || end < start || sql.indexOf(PRINCIPAL_START, start + 1) >= 0) throw new Error("2001's practice principal block has changed; pilot refused");
-  const block = sql.slice(start, end);
-  const statements = block.split("\n").filter(line => /^\s*INSERT\b/u.test(line)).map(line => line.trim());
-  if (JSON.stringify(statements) !== JSON.stringify(PRINCIPAL_ROWS) || (block.match(/;/gu) ?? []).length !== PRINCIPAL_ROWS.length) {
-    throw new Error("2001's practice principal block has changed; pilot refused");
-  }
-  return sql.slice(0, start) + sql.slice(end);
-}
-
 const literal = value => `'${String(value).replaceAll("'", "''")}'`;
 
 /**
  * @param {import("pg").PoolClient} client  the migration owner's connection
  * @param {{ runtimePassword: string, logins: { identity: string, actions: string, queue: string, shadow: string },
- *   graphileUrl: string, practicePrincipal: boolean }} options
+ *   graphileUrl: string }} options
  * @returns {Promise<number>} the common schema's migration count
  */
-export async function provisionV2Schema(client, { runtimePassword, logins, graphileUrl, practicePrincipal }) {
+export async function provisionV2Schema(client, { runtimePassword, logins, graphileUrl }) {
   // The common schema bootstrap requires the shadow group to have no ordinary
   // holder during setup. Only the V2-created login is detached on restart.
   await client.query(`DO $$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname='jobguard_v2_shadow') THEN
@@ -78,8 +51,9 @@ export async function provisionV2Schema(client, { runtimePassword, logins, graph
   } finally {
     await client.query(`REVOKE CREATE ON DATABASE "${database}" FROM jobguard_v2_queue`);
   }
-  const practiceQuote = readFileSync(new URL("./migrations/2001_practice_quote.sql", import.meta.url), "utf8");
-  await client.query(practicePrincipal ? practiceQuote : withoutPracticePrincipal(practiceQuote));
+  // 2001 also inserts the linked-practice principal (the practice tenant, its runtime user, account and owner membership):
+  // the empty shell every linked practice firm lives in, in rehearsal and in pilot (decision B). No firm or job.
+  await client.query(readFileSync(new URL("./migrations/2001_practice_quote.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2002_v2_work_plan.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2003_v2_work_plan_edits.sql", import.meta.url), "utf8"));
   await client.query(readFileSync(new URL("../../packages/db/migrations/2004_v2_plan_disposition.sql", import.meta.url), "utf8"));

@@ -9,7 +9,7 @@ import EmbeddedPostgres from "../../packages/db/node_modules/embedded-postgres/d
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { freePort } from "../../packages/db/test/pool-test-utils.ts";
 import { lateV2Migrations } from "./migration-order.mjs";
-import { deploymentMode, provisionPilot, refusePilotSeed } from "./pilot-bootstrap.mjs";
+import { deploymentMode, practiceShell, provisionPilot, refusePilotSeed } from "./pilot-bootstrap.mjs";
 import { rehearsalLogins } from "./schema.mjs";
 import { seedV2 } from "./seed.mjs";
 import { mainDefinition } from "./test/main-routines.mjs";
@@ -52,11 +52,15 @@ test("P1a/P1c real PostgreSQL: complete empty pilot schema, immutable marker, up
     client = await admin.connect();
     process.env.JOBGUARD_ENV = "pilot_no_charge";
 
-    await t.test("fresh pilot bootstrap leaves no firms, users, jobs or money and refuses replay", async () => {
+    await t.test("fresh pilot bootstrap leaves only the empty practice shell: no firms, jobs or money, and refuses replay", async () => {
       await provisionPilot(client, targets);
       assert.equal(await deploymentMode(client), "pilot");
-      for (const relation of ["control_plane.tenant", "identity.identity_user", "app.account", "app.membership",
-        "app.job", "app.firm_profile", "control_plane.identity_practice_company", "app.journal", "app.audit_event"]) {
+      // Decision B: the linked-practice shell (2001's practice tenant, runtime user, account and owner membership) only.
+      for (const [relation, id] of Object.entries(practiceShell)) {
+        assert.deepEqual((await client.query(`SELECT id::text FROM ${relation}`)).rows, [{ id }], relation);
+      }
+      for (const relation of ["app.job", "app.firm_profile", "control_plane.identity_practice_company",
+        "control_plane.identity_practice_credential", "control_plane.practice_session", "app.journal", "app.audit_event"]) {
         assert.equal((await client.query(`SELECT count(*)::int AS n FROM ${relation}`)).rows[0].n, 0, relation);
       }
       await assert.rejects(provisionPilot(client, targets), /already marked/u);
@@ -66,7 +70,7 @@ test("P1a/P1c real PostgreSQL: complete empty pilot schema, immutable marker, up
     });
 
     await t.test("P1c: the pilot schema is the whole V2 schema, with the deployment's own logins", async () => {
-      // 2001 (routine fences retargeted, minus its principal), the closed list's firm locks and the late list all ran.
+      // 2001 (routine fences retargeted, with its empty practice shell), the closed list's firm locks and the late list all ran.
       const fence = (await client.query("SELECT pg_get_functiondef('app.current_firm_profile_key()'::regprocedure) AS d")).rows[0].d;
       assert.match(fence, /'jobguard_v2_local'/u);
       assert.doesNotMatch(fence, /'jobguard_synthetic_demo'/u);
@@ -158,7 +162,7 @@ test("P1a/P1c real PostgreSQL: complete empty pilot schema, immutable marker, up
 
     await t.test("seeded upgrade and a rehearsal marker both refuse pilot initialization", async () => {
       await client.query("BEGIN");
-      await client.query("INSERT INTO control_plane.tenant(id) VALUES ('11111111-1111-4111-8111-111111111111')");
+      await client.query("INSERT INTO control_plane.tenant(id) VALUES ('22222222-2222-4222-8222-222222222222')");
       await assert.rejects(provisionPilot(client, targets), /existing seed or identity data/u);
       await client.query("ROLLBACK");
       await client.query("INSERT INTO app.v2_deployment(mode) VALUES ('rehearsal')");

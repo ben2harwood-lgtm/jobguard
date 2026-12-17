@@ -21,24 +21,36 @@ export async function refusePilotSeed(client, env = process.env) {
   }
 }
 
+// 2001's linked-practice principal: the empty shell linked practice firms live in (decision B). Nothing else may exist.
+export const practiceShell = Object.freeze({
+  "control_plane.tenant": "11111111-1111-4111-8111-111111111111",
+  "identity.identity_user": "d1500000-0000-4000-8000-000000000001",
+  "app.account": "d1500000-0000-4000-8000-000000000002",
+  "app.membership": "d1500000-0000-4000-8000-000000000003",
+});
+
 async function requireEmptyDeployment(client) {
   const { rows: [target] } = await client.query("SELECT current_database() AS name");
   if (target.name !== database) throw new Error("Pilot bootstrap requires jobguard_v2_local");
   if (await deploymentMode(client)) throw new Error("V2 deployment is already marked; bootstrap refused");
-  // Cover both the ordinary identity path and the shared practice tenant. Any
-  // existing firm/user/job is refused, rather than guessing whether it is real.
-  for (const relation of ["control_plane.tenant", "identity.identity_user", "app.account", "app.job",
-    "control_plane.identity_practice_company", "control_plane.practice_session"]) {
+  // Cover both the ordinary identity path and the shared practice tenant. Any existing firm/user/job other than
+  // the practice shell itself is refused, rather than guessing whether it is real.
+  for (const relation of ["control_plane.tenant", "identity.identity_user", "app.account", "app.membership", "app.job",
+    "app.firm_profile", "control_plane.identity_practice_company", "control_plane.identity_practice_credential",
+    "control_plane.practice_session"]) {
     const { rows: [present] } = await client.query("SELECT to_regclass($1) IS NOT NULL AS present", [relation]);
-    if (present.present && (await client.query(`SELECT 1 FROM ${relation} LIMIT 1`)).rowCount) {
-      throw new Error(`Pilot bootstrap refuses existing seed or identity data in ${relation}`);
-    }
+    if (!present.present) continue;
+    const shell = practiceShell[relation];
+    const other = shell
+      ? await client.query(`SELECT 1 FROM ${relation} WHERE id <> $1 LIMIT 1`, [shell])
+      : await client.query(`SELECT 1 FROM ${relation} LIMIT 1`);
+    if (other.rowCount) throw new Error(`Pilot bootstrap refuses existing seed or identity data in ${relation}`);
   }
 }
 
 /**
- * P1c: the whole V2 schema (the same shared step the rehearsal runs: roles, every V2 migration, graphile), with the
- * deployment's own login passwords, minus 2001's fixed linked-practice principal, then the pilot marker. Never seeds.
+ * P1c: the whole V2 schema (the same shared step the rehearsal runs: roles, every V2 migration, graphile, and 2001's
+ * empty linked-practice shell), with the deployment's own login passwords, then the pilot marker. Never seeds.
  * Caller verifies the physical server before reaching this step. Exported so the same implementation is exercised
  * against isolated PostgreSQL.
  * @param {{ runtimePassword: string, logins: { identity: string, actions: string, queue: string, shadow: string }, graphileUrl: string }} targets
@@ -48,7 +60,7 @@ export async function provisionPilot(client, targets, env = process.env) {
   await client.query("SELECT pg_advisory_lock(hashtext('jobguard_v2_local_bootstrap'))");
   try {
     await requireEmptyDeployment(client);
-    const migrations = await provisionV2Schema(client, { ...targets, practicePrincipal: false });
+    const migrations = await provisionV2Schema(client, targets);
     await requireEmptyDeployment(client);
     await client.query("INSERT INTO app.v2_deployment(mode) VALUES ('pilot')");
     return migrations;

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { PILOT_ENV, pilotSettings, provisionPilot, refusePilotSeed } from "./v2/pilot-bootstrap.mjs";
-import { withoutPracticePrincipal } from "./v2/schema.mjs";
 import { database } from "./v2/settings.mjs";
 import { mainDefinition } from "./v2/test/main-routines.mjs";
 
@@ -63,26 +62,11 @@ test("P1a refuses bootstrap without pilot before taking a database lock", async 
   }
 });
 
-test("P1c pilot drops exactly 2001's fixed practice principal and keeps its schema", () => {
-  const sql = readFileSync(new URL("./v2/migrations/2001_practice_quote.sql", import.meta.url), "utf8");
-  const pilot = withoutPracticePrincipal(sql);
-  assert.doesNotMatch(pilot, /INSERT INTO/u);
-  assert.match(pilot, /CREATE POLICY v2_practice_firm ON app\.job/u);
-  assert.match(pilot, /pg_get_functiondef\(routine\)/u);
-  assert.ok(pilot.trimEnd().endsWith("END\n$v2$;"));
-  assert.equal(sql.length - pilot.length, sql.slice(sql.indexOf("  -- Existing linked practice"), sql.lastIndexOf("END\n$v2$;")).length);
-  // Anything else in that block, or a second block, refuses pilot instead of running unreviewed SQL.
-  assert.throws(() => withoutPracticePrincipal(sql.replace("ON CONFLICT DO NOTHING;\n  INSERT INTO identity", "ON CONFLICT DO NOTHING;\n  DELETE FROM app.job;\n  INSERT INTO identity")), /has changed/u);
-  assert.throws(() => withoutPracticePrincipal(sql.replace("  -- Existing linked", "  -- Existing linked")
-    .replace("END\n$v2$;", "  -- Existing linked practice commands require their fixed internal principal.\nEND\n$v2$;")), /has changed/u);
-  assert.throws(() => withoutPracticePrincipal("SELECT 1;"), /has changed/u);
-});
-
-test("P1c rehearsal and pilot share one schema step; only the rehearsal keeps the principal and seeds", () => {
+test("P1c rehearsal and pilot share one schema step; only the rehearsal seeds", () => {
   const rehearsal = readFileSync(new URL("./v2/bootstrap.mjs", import.meta.url), "utf8");
   const pilot = readFileSync(new URL("./v2/pilot-bootstrap.mjs", import.meta.url), "utf8");
-  assert.match(rehearsal, /provisionV2Schema\(client, \{[^}]*logins: rehearsalLogins,[^}]*practicePrincipal: true,/su);
-  assert.match(pilot, /provisionV2Schema\(client, \{ \.\.\.targets, practicePrincipal: false \}\)/u);
+  assert.match(rehearsal, /provisionV2Schema\(client, \{[^}]*logins: rehearsalLogins,/su);
+  assert.match(pilot, /provisionV2Schema\(client, targets\)/u);
   assert.doesNotMatch(pilot, /seedV2|logins: rehearsalLogins/u);
 });
 
