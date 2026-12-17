@@ -1617,12 +1617,12 @@ leave only overflow counts for every later reason. Attempts above a reason's cap
 `connector.intake_refusal_overflow`. The writers, the read and the tables are unchanged. Forward fix only: a
 corrective migration can restore the 0795 body.
 
-### 0811 — D6/D6b connector exceptions: a malformed tenant setting is NOT_FOUND (Enterprise R1 D)
+### 0812 — D6/D6b connector exceptions: a malformed tenant setting is NOT_FOUND (Enterprise R1 D)
 
-`0811_connector_exception_tenant_guard.sql` adds the owner-only `app.connector_exception_tenant()`, which returns
+`0812_connector_exception_tenant_guard.sql` adds the owner-only `app.connector_exception_tenant()`, which returns
 `app.tenant_id` as a uuid only when `pg_input_is_valid` says it is one (as 0786 does), and NULL otherwise. It
 replaces `app.connector_exception_actor`, `app.connector_exception_grant`, `app.connector_exceptions`,
 `app.connector_exception_ack` and `app.connector_exception_ack_inbound` (same signatures, owners and ACLs) so they read
-the tenant through it. Before 0811, a malformed setting raised 22P02 from the cast. Now it gets each routine's own
+the tenant through it. Before 0812, a malformed setting raised 22P02 from the cast. Now it gets each routine's own
 answer for no tenant: NOT_FOUND from the read and both acks, and no rows from the actor and grant helpers. Nothing else
 in the bodies changes. Forward fix only.
