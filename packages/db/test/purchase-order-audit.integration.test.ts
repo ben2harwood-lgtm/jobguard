@@ -85,7 +85,9 @@ beforeAll(async () => {
         // 0810 (C4 P2-2) adds LP-11 credential-lookup policies on two 0797 tables, so it is deferred with 0797.
         "_operative_credential_lookup_rls.sql",
         // 0811 (C4 tenant keys) replaces 0797/0802/0806 operative routines, so it is deferred with them.
-        "_operative_access_tenant_keys.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_operative_access_tenant_keys.sql",
+        // 0813 (SSO-required leaves out code-only operatives) reads the 0797 marker table, so it is deferred with 0797.
+        "_sso_required_code_only_operatives.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);
   } } as Pick<Pool, "query">);
   await admin.query("INSERT INTO control_plane.tenant(id) VALUES($1)", [DEMO_TENANT_ID]);
