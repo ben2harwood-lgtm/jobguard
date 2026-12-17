@@ -110,7 +110,7 @@ test("only superseded PR runs cancel; main never cancels in progress", () => {
 });
 
 test("DB and browser matrices cover every shard without fail-fast or test selection", () => {
-  for (const [name, count] of [["core-db", 4], ["web-shards", 6]]) {
+  for (const [name, count] of [["core-db", 8], ["web-shards", 6]]) {
     assert.match(jobs[name], /^      fail-fast: false$/m);
     const shards = jobs[name].match(/^        shard: \[([^\]]+)\]$/m)?.[1].split(",").map(Number);
     assert.deepEqual(shards, Array.from({ length: count }, (_, i) => i + 1));
@@ -124,7 +124,7 @@ test("DB and browser matrices cover every shard without fail-fast or test select
   assert.ok(jobs["core-checks"].includes("run: node --test tools/*.test.mjs\n"));
   assert.ok(jobs["core-checks"].includes("run: pnpm exec turbo run test --filter='!@jobguard/db'\n"));
   assert.ok(jobs["core-db"].includes("run: pnpm exec turbo run build --filter=@jobguard/api...\n"));
-  assert.ok(jobs["core-db"].includes("run: pnpm --filter @jobguard/db test --shard=${{ matrix.shard }}/4\n"));
+  assert.ok(jobs["core-db"].includes("run: pnpm --filter @jobguard/db test --shard=${{ matrix.shard }}/8\n"));
   const db = JSON.parse(readFileSync(new URL("../packages/db/package.json", import.meta.url)));
   assert.equal(db.scripts.test, "vitest run --passWithNoTests --maxWorkers=1");
   const playwright = readFileSync(new URL("../apps/web/playwright.config.ts", import.meta.url), "utf8");
@@ -137,7 +137,7 @@ test("DB and browser matrices cover every shard without fail-fast or test select
 
 test("each DB and browser shard builds its workspace prerequisites before testing", () => {
   const commands = {
-    "core-db": ["pnpm exec turbo run build --filter=@jobguard/api...", "pnpm --filter @jobguard/db test --shard=${{ matrix.shard }}/4"],
+    "core-db": ["pnpm exec turbo run build --filter=@jobguard/api...", "pnpm --filter @jobguard/db test --shard=${{ matrix.shard }}/8"],
     "web-shards": ["pnpm build", "pnpm test:e2e --shard=${{ matrix.shard }}/6"],
   };
   for (const [job, [build, runTests]] of Object.entries(commands)) {

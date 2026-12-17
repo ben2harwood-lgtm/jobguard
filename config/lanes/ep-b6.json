@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-b6": {
+      "branches": [
+        "claude/ep-b6-41auxy"
+      ],
+      "note": "Enterprise R1 B6: measured CI queue (under 1 min) vs DB shard test time (32-45 min, one worker per runner); raise core-db to eight shards. Workflow change, RED.",
+      "allow": [
+        ".github/workflows/ci.yml",
+        "tools/ci-workflow.test.mjs",
+        "docs/operations/ci-checks.md"
+      ]
+    }
+  }
+}
