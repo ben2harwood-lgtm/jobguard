@@ -16,7 +16,7 @@ const request=(body:unknown=command,origin:string|null="https://practice.invalid
 beforeEach(()=>{vi.clearAllMocks();vi.stubEnv("JOBGUARD_ENV","synthetic_demo");vi.stubEnv("AUTH_CODE_SECRET",secret);f.jar.clear();f.jar.set("jobguard_session",parent);f.enter.mockResolvedValue(randomUUID());f.session.mockResolvedValue({csrfToken:csrf,memberships:[{role:"owner"}]});});
 afterEach(()=>vi.unstubAllEnvs());
 it("answers plain 404 in pilot before parsing or accessing identity and sets no cookies", async () => {
-  vi.stubEnv("JOBGUARD_ENV", "pilot");
+  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
   const response = await POST(new Request("https://practice.invalid/api/auth/practice", { method: "POST", body: "bad json" }));
   expect(response.status).toBe(404);
   expect(await response.text()).toBe("");

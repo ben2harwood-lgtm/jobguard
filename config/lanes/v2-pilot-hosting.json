@@ -5,10 +5,22 @@
       "branches": [
         "claude/project-thread-u395xb"
       ],
-      "note": "V2 pilot hosting: deploy config and runbook only for the 3 Jan 2027 pilot server; no app code, no migrations.",
+      "note": "RED P1c (after #1411 deploy config): one V2 schema step shared by the rehearsal and pilot bootstraps; the pilot bootstrap builds the whole V2 schema with the deployment's own login passwords on the compose postgres, minus 2001's fixed practice principal, and never seeds. Pilot mode value is pilot_no_charge. No new migration.",
+      "test": "tools/v2-pilot.test.mjs; tools/v2/pilot.integration.test.mjs (real PostgreSQL, needs port 56432 free); tools/v2-migration-order.test.mjs",
       "allow": [
         "deploy/pilot/**",
-        "docs/operations/pilot-hosting.md"
+        "docs/operations/pilot-hosting.md",
+        "tools/v2/schema.mjs",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/pilot-bootstrap.mjs",
+        "tools/v2/seed.mjs",
+        "tools/v2/migration-order.mjs",
+        "tools/v2/pilot.integration.test.mjs",
+        "tools/v2-pilot.test.mjs",
+        "tools/v2-migration-order.test.mjs",
+        "tools/v2-customer-link.test.mjs",
+        "apps/web/app/api/auth/practice/route.ts",
+        "apps/web/app/api/auth/practice/route.test.ts"
       ]
     }
   }

@@ -48,18 +48,33 @@ The `age` private key is made once, stored only in Ben's password manager, and n
 
 1. `apt install docker.io docker-compose-v2 age rclone ufw`; `ufw default deny incoming; ufw allow OpenSSH; ufw enable`; SSH keys only.
 2. `git clone` jobguard at the release tag, `cp deploy/pilot/env.example deploy/pilot/.env`, fill it (`chmod 600`).
-3. `deploy/pilot/next-api-routes.sh`, then `docker compose -f deploy/pilot/compose.yml --env-file deploy/pilot/.env build`, then `... run --rm bootstrap` (pilot-mode bootstrap, section 6), then `... up -d`.
+3. `deploy/pilot/next-api-routes.sh`, then `docker compose -f deploy/pilot/compose.yml --env-file deploy/pilot/.env build`, then `... up -d postgres` and read the server identity: `... exec -T postgres psql -U jobguard_v2_admin -d jobguard_v2_local -tAc "SELECT system_identifier FROM pg_control_system()"`. Then, once per server, `... run --rm bootstrap node tools/v2/pilot-bootstrap.mjs <that identifier>` (section 6), then `... up -d`.
 4. Check `https://pilot.<domain>/sign-in` loads and a request under `/api/v2-backend/` reaches the API.
 5. Cron: `30 2 * * * /srv/jobguard/deploy/pilot/backup.sh >> /var/log/jobguard-backup.log 2>&1`.
 6. Restore drill (section 7), then the H3 quote-to-payment rehearsal against `https://pilot.<domain>`.
 
 Updates: `git pull` at the next release tag, `deploy/pilot/next-api-routes.sh`, then `up -d --build`; migrations run by the bootstrap before the new web/api start.
 
-## 6. Open gap: pilot mode (build work, not hosting)
+## 6. Pilot bootstrap (P1c) and what is still open
 
-V2 today only runs in practice mode: `tools/v2/bootstrap.mjs` refuses anything but the local rehearsal stack, seeds fictional firms, and the worker's Final Check refuses `JOBGUARD_ENV` other than `synthetic_demo` (`apps/api/src/worker.ts`). Email, text and payment adapters only capture locally. Before real builders use the server, a **pilot-mode packet** must add: a bootstrap that creates roles and runs migrations on `jobguard_pilot` without seeding, a real sign-in email sender, and the pilot `JOBGUARD_ENV` value. The compose file and backups do not depend on how that packet is built.
+`tools/v2/pilot-bootstrap.mjs` builds the pilot database once:
 
-The packet must also confirm the settings each process parses at start-up (today: API/web need `IDENTITY_DATABASE_URL` as `jobguard_identity`, `AUTH_CODE_SECRET` of 32+ characters and `AUTH_ALLOWED_ORIGIN` per `packages/config/src/identity-environment.ts`; the worker needs `WORKER_`, `GRAPHILE_`, `RUNTIME_` and `SHADOW_DATABASE_URL` per `apps/api/src/worker.ts`) and fail fast if any is missing.
+- It runs the same schema step as the rehearsal (`tools/v2/schema.mjs`): roles, every V2 migration (the closed list and the late list, firm locks included) and graphile's tables.
+- 2001 runs without its fixed linked-practice principal.
+- It writes the immutable `pilot` marker (2273). It never seeds a firm, user, job or money.
+
+It refuses:
+
+- unless `JOBGUARD_ENV=pilot_no_charge`;
+- unless every database URL is its exact login on `postgres:5432/jobguard_v2_local`, with its own password of 24+ characters, no rehearsal default, and no two passwords the same;
+- unless the server is the compose `postgres` (port 5432, `pgdata-v2`, the identifier you pass);
+- a database that already has a marker or any tenant, identity or practice row. That makes it once-only.
+
+Each app login's password is set from `.env`. To rotate a password, use `ALTER ROLE` as `jobguard_v2_admin` and change `.env` to match.
+
+Still open before real builders (each its own packet): P1b creates the first firm and owner invitation, with real sign-in after migration 2274. P4 (pilot feature mode) adds the `pilot_no_charge` gate on the V2 screens, which today need `JOBGUARD_LOCAL_V2=1` and `synthetic_demo`. Until P4 lands, the server can only run the rehearsal demo. P3 (#1550) sends sign-in and invite emails through Brevo, D04-approved, with `JOBGUARD_PILOT_BREVO_KEY` and `JOBGUARD_PILOT_SENDER` added to the api and web environment when it lands.
+
+The settings each process parses at start-up: API and web need `IDENTITY_DATABASE_URL` as `jobguard_identity`, an `AUTH_CODE_SECRET` of 32+ characters, and `AUTH_ALLOWED_ORIGIN` (`packages/config/src/identity-environment.ts`). The worker needs `WORKER_`, `GRAPHILE_`, `RUNTIME_` and `SHADOW_DATABASE_URL` (`apps/api/src/worker.ts`).
 
 ## 7. Restore (drill before go-live, then monthly)
 
@@ -67,7 +82,7 @@ Run on the server against a scratch copy, never over the live volumes, with outb
 
 1. Fetch the pair: `rclone copy r2:jobguard-pilot-backups/nightly/ /root/restore/ --include "*-<stamp>.*"` (same `RCLONE_CONFIG_R2_*` settings as `backup.sh`).
 2. Decrypt with the age key from Ben's password manager, typed into the terminal only: `age -d -i - db-<stamp>.dump.age > db.dump`, same for `objects-<stamp>.tar.age > objects.tar`. Delete the key from the shell history afterwards.
-3. Start a scratch project: `docker compose -p jobguard-restore -f deploy/pilot/compose.yml --env-file deploy/pilot/.env up -d postgres`. Run the pilot-mode bootstrap's role step only (roles are cluster-wide and not in the dump). Then, inside that container, drop the empty database the image created and restore with `--create`, which also brings back the database-level grants: `dropdb -U "$PG_ADMIN_USER" jobguard_pilot && pg_restore --create --exit-on-error -U "$PG_ADMIN_USER" -d postgres db.dump`.
+3. Start a scratch project: `docker compose -p jobguard-restore -f deploy/pilot/compose.yml --env-file deploy/pilot/.env up -d postgres`. Run the pilot bootstrap on it (section 5 step 3, with the scratch server's identifier). Roles are cluster-wide and not in the dump, and the bootstrap creates them with the same passwords. Then, inside that container, drop the database and restore with `--create`, which also brings back the database-level grants: `dropdb -U jobguard_v2_admin jobguard_v2_local && pg_restore --create --exit-on-error -U jobguard_v2_admin -d postgres db.dump`.
 4. Objects: `docker compose -p jobguard-restore ... run --rm --no-deps -T --entrypoint tar objects -C /bitnami/minio/data -xf - < objects.tar`, then start `objects` and check with `mc ls --versions` that object versions match the source.
 5. Check: every foreign key is VALID (`SELECT conname FROM pg_constraint WHERE NOT convalidated` returns nothing), row counts for jobs, quotes and invoices match the live database at the backup time, and a sample of photo/proof hashes match their database records.
 6. `docker compose -p jobguard-restore ... down -v`, delete `/root/restore`, and note the date and result in this file's history.
