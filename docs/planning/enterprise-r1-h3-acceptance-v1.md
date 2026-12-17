@@ -21,7 +21,7 @@ Built on the H1 shared scenario, `docs/planning/enterprise-r1-shared-scenario-v1
 - **partial**: tests prove part of it, and the named dependency is needed for the rest.
 - **pending**: not yet testable. The dependency is named, and nothing is claimed as passed.
 
-Today: 17 covered, 2 partial, 2 pending.
+Today: 18 covered, 2 partial, 1 pending.
 
 ## Cases
 
@@ -41,13 +41,13 @@ Today: 17 covered, 2 partial, 2 pending.
 | H3-7.2 | 7. Access changing while sessions, queues and exports exist | 12 | Priya's browser session reads the job before her branch move and is refused after it, at the defined enforcement point. | covered | `packages/db/test/access-removal.integration.test.ts` | - |
 | H3-7.3 | 7. Access changing while sessions, queues and exports exist | 12 | Priya's phone upload begins before the move and cannot finalize after it. | pending | - | supervisor support in the native upload path |
 | H3-7.4 | 7. Access changing while sessions, queues and exports exist | 12 | Alex (other branch) and Southbank get the same answer for Harbour's job as for a job that does not exist. | covered | `packages/db/test/enterprise-separation.integration.test.ts` | - |
-| H3-8.1 | 8. Interrupted offline capture and uploads | 2 | The note and three uploads queue offline and resume after a dropped connection; each verified upload is bound to the extra's scope item. | partial | `packages/core/src/offline-client-queue.test.ts`<br>`packages/core/src/offline-reconciliation.test.ts` | an end-to-end scope-item binding test on the merged E-a/E-b/E-c phone path (#1347, #1285, #1357) |
+| H3-8.1 | 8. Interrupted offline capture and uploads | 2 | The note and three uploads queue offline and resume after a dropped connection; each verified upload is bound to the extra's scope item. | covered | `packages/core/src/offline-client-queue.test.ts`<br>`packages/core/src/offline-reconciliation.test.ts`<br>`apps/mobile/src/composition-restart.test.ts`<br>`packages/db/test/h3-offline-capture-binding.integration.test.ts` | - |
 | H3-9.1 | 9. Uncertain connector delivery | 1 | A repeat delivery of WO-1001 gives the same staged receipt; after promotion there is one job and one unchanged order revision. | covered | `packages/db/test/connector-expected-outcomes.integration.test.ts`<br>`packages/db/test/connector-intake-freeze.integration.test.ts` | - |
 | H3-9.2 | 9. Uncertain connector delivery | 8 | An unknown export delivery is reconciled, not resent; a confirmed one is kept; a retry happens only after definitive non-acceptance and a fresh authority check; a staged acknowledgement alone never settles delivery. | covered | `packages/db/test/contractor-billing-delivery.integration.test.ts`<br>`packages/db/test/connector-export-delivery-staging.integration.test.ts` | - |
 | H3-10.1 | 10. Free-pilot protection | 11 | Outside the synthetic practice database every fee derive, accrue and post refuses with FEE_GATE_CLOSED before reading tenant data, so a pilot posts no accrual, top-up, platform invoice or collection, even after retries; the illustrative statement only shows figures. (Practice posting exists inside jobguard_synthetic_demo only.) | covered | `packages/db/test/enterprise-fee-production.integration.test.ts`<br>`packages/core/src/enterprise-fee-statement.test.ts` | - |
 | H3-11.1 | 11. Restore and safe resumption | 13 | After a restore mid-flow only queued work whose owner is still authorised resumes, after reconciliation, and nothing is delivered twice. | partial | `packages/db/test/commercial-outbound-pause-upgrade.integration.test.ts`<br>`packages/db/test/contractor-billing-delivery.integration.test.ts`<br>`packages/db/test/restore-rehearsal.integration.test.ts` | B1 environment and B3 restore exercise on it |
 | H3-12.1 | 12. Accessibility and onboarding | 14 | The office approvals screen and the client approval page meet the WCAG 2.2 AA rules axe can test, with keyboard reach and visible focus, at 360 and 1280 wide. | covered | `apps/web/e2e/ENT-F8-accessibility.spec.ts` | - |
-| H3-12.2 | 12. Accessibility and onboarding | 14 | Sam's phone screens, the D6 exceptions screen and the C4 sign-in pages pass the same checks; a human evaluation records the result. | pending | - | E-series native checks; C4 sign-in pages in the F8 axe spec (D6 has its own axe journey from #1235); F8 human evaluation |
+| H3-12.2 | 12. Accessibility and onboarding | 14 | Sam's phone screens, the D6 exceptions screen and the C4 sign-in pages pass the same checks; a human evaluation records the result. | partial | `apps/web/e2e/ENT-F8-accessibility.spec.ts`<br>`apps/web/e2e/ENT-D6-connector-exceptions.spec.ts` | E-series native checks on the phone app; F8 human evaluation |
 
 ## Next
 
