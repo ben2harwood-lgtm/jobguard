@@ -259,8 +259,13 @@ export const extraWorkListItemV1 = z.object({
   /** Latest stored fact on the extra's chain; age is server now minus this. */
   stateSince: instant, ageSeconds: z.number().int().min(0),
 }).strict();
+/**
+ * An extra whose stored facts form an impossible snapshot (INCONSISTENT_WORK_INPUT). It is named here instead of failing the whole
+ * list, so one bad extra never hides every other extra's work; its own reads still refuse.
+ */
+export const extraUnreadableItemV1 = z.object({ jobId: uuid, extraId: uuid, error: z.literal("INCONSISTENT_WORK_INPUT") }).strict();
 export const extraWorkListV1 = z.object({ version: z.literal("extra-work-list.v1"), environment: z.literal("synthetic_demo"), generatedAt: instant,
-  items: z.array(extraWorkListItemV1) }).strict();
+  items: z.array(extraWorkListItemV1), unreadable: z.array(extraUnreadableItemV1) }).strict();
 
 // ---------------------------------------------------------------------------------------------------------------
 // Claim search (F5 "searchable"): every extra on the caller's covered jobs, open or closed, so a disputed or paid extra can be
@@ -291,7 +296,7 @@ export const extraClaimSearchItemV1 = z.discriminatedUnion("open", [
   z.object({ ...claimSearchBase, open: z.literal(false), closedReason: z.enum(extraClosedReasonsV1) }).strict(),
 ]);
 export const extraClaimSearchV1 = z.object({ version: z.literal("extra-claim-search.v1"), environment: z.literal("synthetic_demo"), generatedAt: instant,
-  truncated: z.boolean(), items: z.array(extraClaimSearchItemV1) }).strict();
+  truncated: z.boolean(), items: z.array(extraClaimSearchItemV1), unreadable: z.array(extraUnreadableItemV1) }).strict();
 
 // ---------------------------------------------------------------------------------------------------------------
 // Asked against approved (F2).

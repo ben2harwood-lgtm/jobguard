@@ -381,6 +381,10 @@ it("0556 preserves all populated tables and routine ACLs, installs only the adap
   for (const match of (await readFile(new URL("../migrations/0797_operative_access_codes.sql", import.meta.url), "utf8"))
     .matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(match[1]!, [match[3]!]);
+  // 0813 succeeds the LP-6d sso_required_command body (code-only operatives are outside the unlinked population).
+  for (const match of (await readFile(new URL("../migrations/0813_sso_required_code_only_operatives.sql", import.meta.url), "utf8"))
+    .matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
+    lp6dBodies.set(match[1]!, [match[3]!]);
   const pilotInvitationsSql = await readFile(new URL("../migrations/0772_pilot_identity_invitations.sql", import.meta.url), "utf8");
   const pilotInviteBody = pilotInvitationsSql.split("CREATE OR REPLACE FUNCTION identity.invite_member(")[1]!.split("AS $$")[1]!.split("$$;")[0]!;
   const pilotPortalSql = await readFile(new URL("../migrations/0775_pilot_customer_portal.sql", import.meta.url), "utf8");

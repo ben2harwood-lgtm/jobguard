@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c4sso": {
+      "branches": [
+        "claude/ep-c4sso-ywaace"
+      ],
+      "note": "Enterprise R1 C4 follow-up (#1204 desktop round 1 LATER P2): SSO-required command, view and detail leave code-only operatives (no email, can never link) out of the unlinked population; turning SSO on already revokes their codes. RED identity, one migration, its proof, an SSO-required test, migfix-7 body registration and the purchase-order-audit deferred stem.",
+      "allow": [
+        "packages/db/migrations/0813_sso_required_code_only_operatives.sql",
+        "packages/db/test/migration-proofs/0813_sso_required_code_only_operatives.proof.json",
+        "packages/db/MIGRATIONS.md",
+        "packages/db/test/sso-required-unlinked.integration.test.ts",
+        "packages/db/test/purchase-order-audit.integration.test.ts",
+        "packages/db/test/migfix-7-upgrade.integration.test.ts",
+        "packages/db/test/plan-entitlement-lifecycle-upgrade.integration.test.ts"
+      ]
+    }
+  }
+}

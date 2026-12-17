@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import {
-  ExtraCommercialReadError, askedAgainstApprovedSummary, claimExportCanonicalJson, extraClaimExportV1, askedAgainstApprovedV1, classifyExtraWork, extraClaimRecordV1, extraCommercialReadAllowed,
+  ExtraCommercialReadError, extraUnreadableItemV1, askedAgainstApprovedSummary, claimExportCanonicalJson, extraClaimExportV1, askedAgainstApprovedV1, classifyExtraWork, extraClaimRecordV1, extraCommercialReadAllowed,
   extraEntitlementContextV1, extraWorkListQueryV1, extraWorkListV1, extraClaimSearchQueryV1, extraClaimSearchV1, notDisclosed, notRecorded, addExactPence, compareExactPence, exactPence, parseExactPence,
   serializeExactPence, type ExactPence, type ExtraCommercialRead, type ExtraWorkInput,
 } from "@jobguard/core";
@@ -358,6 +358,17 @@ function duplicateExcluded(facts: Facts, scope: Scope, e: Extra): string[] {
   const members = facts.extras.filter(x => group.extras.some(g => g.extraId === x.id));
   return [...new Set(members.flatMap(x => [x.row.raising_membership_id as string | null, ...x.bindings.map(b => b.actor_membership_id as string)]).filter((m): m is string => !!m))].sort();
 }
+/** The list classification of one extra, or null when its stored facts form an impossible snapshot. Only that refusal is isolated. */
+function classifyOrNull(facts: Facts, scope: Scope, e: Extra) {
+  try {
+    const input = workInput(e, scope);
+    input.duplicate.excludedMembershipIds = duplicateExcluded(facts, scope, e);
+    return classifyExtraWork(input);
+  } catch (error) {
+    if (error instanceof ExtraCommercialReadError && error.code === "INCONSISTENT_WORK_INPUT") return null;
+    throw error;
+  }
+}
 function revisionsOf(e: Extra) {
   const latest = e.requests.at(-1)?.id;
   return e.requests.map(r => ({
@@ -447,14 +458,13 @@ export class ExtraCommercialReadRepository {
     const f = parsed.data;
     return this.read(context, session, "work_list", null, null, async (db, scope, facts) => {
       const now = (await db.$client.query<{ now: Date }>("SELECT clock_timestamp() now")).rows[0]!.now;
-      const items = [];
+      const items = [], unreadable: z.infer<typeof extraUnreadableItemV1>[] = [];
       for (const e of facts.extras) {
         const team = scope.jobs.find(j => j.jobId === e.jobId)?.teamId ?? null;
         const raised = e.row.raised_at as Date;
         if (!listFilterMatches(f, e, team)) continue;
-        const input = workInput(e, scope);
-        input.duplicate.excludedMembershipIds = duplicateExcluded(facts, scope, e);
-        const c = classifyExtraWork(input);
+        const c = classifyOrNull(facts, scope, e);
+        if (c === null) { unreadable.push({ jobId: e.jobId, extraId: e.id, error: "INCONSISTENT_WORK_INPUT" as const }); continue; }
         if (!c.open || (f.states !== undefined && !f.states.includes(c.state))) continue;
         const since = maxDate([raised, ...e.events.map(x => x.server_recorded_at as Date), ...e.bindings.map(b => b.server_recorded_at as Date),
           ...e.requests.flatMap(r => [r.server_recorded_at as Date, r.outcome_at as Date | null, ...r.steps.map(s => s.server_recorded_at as Date), ...r.escalations.map(x => x.fired_at as Date)]),
@@ -466,7 +476,7 @@ export class ExtraCommercialReadRepository {
       }
       // Same whole-second age: the earlier stateSince (millisecond ISO, so string order is time order) lists first; id only on an exact tie.
       items.sort((x, y) => x.precedence - y.precedence || y.ageSeconds - x.ageSeconds || (x.stateSince < y.stateSince ? -1 : x.stateSince > y.stateSince ? 1 : 0) || (x.extraId < y.extraId ? -1 : 1));
-      return extraWorkListV1.parse({ version: "extra-work-list.v1", environment: "synthetic_demo", generatedAt: now.toISOString(), items });
+      return extraWorkListV1.parse({ version: "extra-work-list.v1", environment: "synthetic_demo", generatedAt: now.toISOString(), items, unreadable });
     });
   }
 
@@ -478,20 +488,20 @@ export class ExtraCommercialReadRepository {
     const f = parsed.data, status = f.status ?? "all", limit = f.limit ?? 50;
     return this.read(context, session, "claim_record", null, null, async (db, scope, facts) => {
       const now = (await db.$client.query<{ now: Date }>("SELECT clock_timestamp() now")).rows[0]!.now;
-      const items = [];
+      const items = [], unreadable: z.infer<typeof extraUnreadableItemV1>[] = [];
       for (const e of facts.extras) {
         const team = scope.jobs.find(j => j.jobId === e.jobId)?.teamId ?? null;
         if (!listFilterMatches(f, e, team)) continue;
-        const input = workInput(e, scope);
-        input.duplicate.excludedMembershipIds = duplicateExcluded(facts, scope, e);
-        const c = classifyExtraWork(input);
+        const c = classifyOrNull(facts, scope, e);
+        if (c === null) { unreadable.push({ jobId: e.jobId, extraId: e.id, error: "INCONSISTENT_WORK_INPUT" as const }); continue; }
         if ((status === "open" && !c.open) || (status === "closed" && c.open)) continue;
         const base = listItemBase(e, team);
         items.push(c.open ? { ...base, open: true as const, state: c.state, nextAction: c.nextAction } : { ...base, open: false as const, closedReason: c.closedReason });
       }
       items.sort((x, y) => (x.raisedAt < y.raisedAt ? 1 : x.raisedAt > y.raisedAt ? -1 : x.extraId < y.extraId ? -1 : 1));
       return extraClaimSearchV1.parse({ version: "extra-claim-search.v1", environment: "synthetic_demo", generatedAt: now.toISOString(),
-        truncated: items.length > limit, items: items.slice(0, limit) });
+        // The limit bounds each array, so a mass of unreadable extras can't make an unbounded response; either overflowing truncates.
+        truncated: items.length > limit || unreadable.length > limit, items: items.slice(0, limit), unreadable: unreadable.slice(0, limit) });
     });
   }
 
