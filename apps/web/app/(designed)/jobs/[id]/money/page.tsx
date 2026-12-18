@@ -5,6 +5,7 @@ import { JobInvoices } from "../../../job-invoices";
 import { Legacy } from "../../../designed-ui";
 import { ValuePage } from "../../../../ui/job-value";
 import { JobMappedValue } from "../../../../ui/mapped-value-receipt";
+import { v2FeatureMode } from "@jobguard/core";
 
 export const metadata = { title: "Job money" };
 // Same content rule as /jobs/[id]/value: a company-session owner without a practice session sees the mapped value only.
@@ -15,7 +16,7 @@ export default async function JobMoneyPage({ params }: { params: Promise<{ id: s
   const jar = await cookies();
   const companyOnly = Boolean(jar.get("jobguard_session") && !jar.get("jg_session"));
   return <DesignedJob jobId={id} tab="money">
-    {process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo" && !companyOnly && <V2PaymentSchedule jobId={id}/>}
+    {v2FeatureMode(process.env) !== null && !companyOnly && <V2PaymentSchedule jobId={id}/>}
     {!companyOnly && <><JobInvoices jobId={id}/><ValuePage jobId={id} designed/></>}
     <Legacy label="Value receipt" cards><JobMappedValue jobId={id}/></Legacy>
   </DesignedJob>;

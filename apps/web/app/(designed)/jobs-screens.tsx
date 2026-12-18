@@ -49,13 +49,13 @@ export function JobsList({ workspace }: { workspace: Workspace }) {
   </Shell>;
 }
 
-export function DesignedNewJob({ hostedSpeech = false }: { hostedSpeech?: boolean } = {}) {
-  return <Screen title="Start a new job." active="jobs">{workspace => <NewJob workspace={workspace} hostedSpeech={hostedSpeech}/>}</Screen>;
+export function DesignedNewJob({ hostedSpeech = false, pilot = false }: { hostedSpeech?: boolean; pilot?: boolean } = {}) {
+  return <Screen title="Start a new job." active="jobs">{workspace => <NewJob workspace={workspace} hostedSpeech={hostedSpeech} pilot={pilot}/>}</Screen>;
 }
-function NewJob({ workspace, hostedSpeech }: { workspace: Workspace; hostedSpeech: boolean }) {
+function NewJob({ workspace, hostedSpeech, pilot }: { workspace: Workspace; hostedSpeech: boolean; pilot: boolean }) {
   const router = useRouter();
   return <Shell workspace={workspace} title="Start a new job." subtitle="Describe the work in your own words. Complete Works makes a draft for you to check — nothing is sent yet." active="jobs">
-    <WalkIt designed mode="own" hostedSpeech={hostedSpeech} tenantId={workspace.tenantId} close={() => router.push("/jobs")} reviewHref={id => `/jobs/${id}/review`}/>
+    <WalkIt designed mode="own" hostedSpeech={hostedSpeech} pilot={pilot} tenantId={workspace.tenantId} close={() => router.push("/jobs")} reviewHref={id => `/jobs/${id}/review`}/>
   </Shell>;
 }
 
