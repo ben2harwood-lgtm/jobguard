@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-k4-timeout-flake": {
+      "branches": [
+        "claude/project-thread-trp08u-k4timeout"
+      ],
+      "note": "Test-only. The V2-K4 real PostgreSQL rehearsal suite in the seed had a 480 s timeout; on slow shared runners its 13 subtests take ~456 s or more, so it timed out with every assertion passing (#1436 at 31b3935f5 and 25fe1429f) and its last subtests were cancelled. Raised to 900 s, as the seed job timeout was raised before. No assertion or product code changes.",
+      "allow": [
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

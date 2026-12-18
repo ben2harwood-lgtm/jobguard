@@ -29,6 +29,7 @@ export * from "./v2-crew-day-list-repository.js";
 export * from "./v2-materials-enquiry-repository.js";
 export * from "./v2-vat-gate-repository.js";
 export * from "./v2-invoice-number-repository.js";
+export * from "./v2-stage-invoice-repository.js";
 export * from "./v2-open-fact-repository.js";
 export * from "./v2-fact-reply-repository.js";
 // V2-E7 reminders.
@@ -271,6 +272,7 @@ export * from "./v2-crew-contact-repository.js";
 // QW-4 snag list and the V2-G1 snag register.
 export * from "./snag-repository.js";
 export * from "./v2-snag-register-repository.js";
+export * from "./v2-crew-cost-rate-repository.js";
 // V2-DF-3: crew working days, days off and the crew import.
 export * from "./v2-crew-availability-repository.js";
 export * from "./v2-crew-import.js";
@@ -298,6 +300,7 @@ export { V2ChaseError, requireV2Chasing } from "./v2-chase-policy.js";
 
 // V2-E5A same-firm double-booking check (read-only).
 export * from "./v2-plan-clashes.js";
+export * from "./v2-quote-rooms.js";
 // V2-K2A: builder-only calendar link.
 export * from "./v2-calendar-feed.js";
 export * from "./v2-calendar-feed-repository.js";
@@ -316,3 +319,5 @@ export * from "./v2-accounts-export.js";
 export { AiSpendLedger } from "./ai-spend-repository.js";
 // V2-F1: builder-recorded trade progress (observations only).
 export * from "./v2-task-progress-repository.js";
+// P4: one V2 feature gate (rehearsal + pilot marker).
+export * from "./v2-feature-gate.js";
