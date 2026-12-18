@@ -13,6 +13,11 @@ const principalV1 = z.object({tenant_id:z.string().uuid(),membership_id:z.string
 const digestToken = (token: string) => createHash("sha256").update(token).digest("hex");
 function syntheticOnly() { if(process.env.JOBGUARD_ENV!=="synthetic_demo")throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED"); }
 /**
+ * CW-46: for helpers that run only after authenticatePracticeSession admitted the session (which checks the pilot
+ * database marker and the linked session). Rehearsal, or the V2 pilot.
+ */
+function practiceEnvOnly() { if(process.env.JOBGUARD_ENV!=="synthetic_demo"&&v2FeatureMode(process.env)!=="pilot")throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED"); }
+/**
  * CW-46: a practice session is read in rehearsal (synthetic_demo), and in the V2 pilot only on a pilot-marked database
  * (requireV2Features) and only for a linked session, the one a real pilot identity enters through linked practice.
  * Anonymous practice sessions are never issued in pilot (issuePracticeSession stays synthetic only).
@@ -97,7 +102,7 @@ export async function authorizePracticeJob(pool: Pool, token: string | undefined
  * This is an application trust boundary, not protection from stolen DB credentials.
  */
 export function practiceMaterialPool(pool: Pool, digest: string): Pool {
- syntheticOnly();
+ practiceEnvOnly();
  if(!/^[0-9a-f]{64}$/u.test(digest))throw new PracticeAccessError("UNAUTHENTICATED");
  return new Proxy(pool, {
   get(target,key) {

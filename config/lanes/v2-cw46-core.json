@@ -9,6 +9,8 @@
         "apps/web/app/(designed)/start/page.tsx",
         "apps/web/app/api/session/route.ts",
         "apps/web/app/api/value/route.ts",
+        "apps/web/app/layout.test.tsx",
+        "apps/web/app/layout.tsx",
         "apps/web/app/lib/practice-mode.test.ts",
         "apps/web/app/lib/practice-mode.ts",
         "apps/web/app/lib/synthetic-server.ts",

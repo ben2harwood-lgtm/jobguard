@@ -63,3 +63,14 @@ it("leaves rehearsal unchanged: no linked-session check", async () => {
   await authenticatePracticeSession(pool, randomUUID());
   expect(query.mock.calls.some(([sql]) => String(sql).includes("is_linked_practice_session"))).toBe(false);
 });
+
+it("lets an admitted pilot session use the material-scoped pool, never production", async () => {
+  const { practiceMaterialPool } = await import("./practice-session.js");
+  const { pool } = database();
+  pilotEnv();
+  expect(practiceMaterialPool(pool, "a".repeat(64))).toBeTruthy();
+  vi.stubEnv("JOBGUARD_LOCAL_V2", "");
+  expect(() => practiceMaterialPool(pool, "a".repeat(64))).toThrow("SYNTHETIC_MODE_REQUIRED");
+  vi.stubEnv("JOBGUARD_ENV", "production");
+  expect(() => practiceMaterialPool(pool, "a".repeat(64))).toThrow("SYNTHETIC_MODE_REQUIRED");
+});
