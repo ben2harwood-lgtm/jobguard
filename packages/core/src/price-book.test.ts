@@ -21,7 +21,8 @@ describe("PB-07 price book matching", () => {
   it("leaves fencing with materials open even when the only rate is labour", () => {
     const labour = rate({ kind: "labour", name: "Fencing day", trade: "Groundworks", unit: "day" });
     const fencing = line({ description: "Fencing with materials", trade: "Groundworks", unit: "days", quantity: "2" });
-    for (const description of ["Fencing with materials", "Fencing including materials", "Fencing includes materials"]) {
+    for (const description of ["Fencing with materials", "Fencing including materials", "Fencing includes materials",
+      "Fencing inc. materials", "Fencing incl materials", "Fencing with all materials", "Fencing (materials included)"]) {
       expect(priceFromBook([{ ...fencing, description }], [labour])).toEqual([{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);
     }
     const fitted = rate({ name: "Fencing with materials", trade: "Groundworks", unit: "day" });

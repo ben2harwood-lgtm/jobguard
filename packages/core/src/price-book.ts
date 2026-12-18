@@ -173,7 +173,7 @@ function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, l
     const text = plain(line.description);
     // A decimal or fraction ("1.1 days", "1/2 day") splits into numbers that can each equal the quantity, so it is never checked token by token.
     const amountUnclear = line.quantity !== undefined && /\p{N}\s*[.,/]\s*\p{N}/u.test(text);
-    const includesSupply = /\b(?:suppl(?:y|ied|ying|ies)|(?:with|including|includes) materials?)\b/u.test(text);
+    const includesSupply = /\b(?:suppl(?:y|ied|ying|ies)|(?:with(?: all)?|including|includes|incl?\.?|inclusive of) (?:all )?materials?|materials? (?:included|inclusive|inc|incl))\b/u.test(text);
     return lineUnit === rateUnit && !includesSupply && !amountUnclear && numbersAreQuantity(lineTokens, line.quantity)
       ? named.length : null;
   }
