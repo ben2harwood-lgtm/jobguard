@@ -345,7 +345,7 @@ test("P1b real PostgreSQL: pilot first-owner invitation, redemption and linked p
       await assert.rejects(client.query("DELETE FROM control_plane.v2_pilot_invite_revocation"), /V2_PILOT_RECORD_IMMUTABLE/u);
     });
 
-    await t.test("2274 and 2275 are safe to run again and change nothing", async () => {
+    await t.test("2274, 2275 and 2346 are safe to run again and change nothing", async () => {
       const catalog = async () => (await client.query(`SELECT p.oid::regprocedure::text AS fn, md5(p.prosrc) AS body, p.proacl::text AS acl, pg_get_userbyid(p.proowner) AS owner
         FROM pg_proc p WHERE p.oid IN ('identity.provision_verified_challenge(uuid)'::regprocedure, 'app.linked_practice_parent(text)'::regprocedure,
           'app.v2_pilot_invite_first_owner(text,text)'::regprocedure, 'app.v2_pilot_linked_practice_allowed(uuid,uuid)'::regprocedure,
@@ -356,6 +356,7 @@ test("P1b real PostgreSQL: pilot first-owner invitation, redemption and linked p
       const before = [await catalog(), await constraints()];
       await client.query(await migration("2274_v2_pilot_identity"));
       await client.query(await migration("2275_v2_pilot_first_owner"));
+      await client.query(await migration("2346_v2_pilot_linked_practice_contract"));
       assert.deepEqual([await catalog(), await constraints()], before);
       const body = (await client.query("SELECT prosrc FROM pg_proc WHERE oid='identity.provision_verified_challenge(uuid)'::regprocedure")).rows[0].prosrc;
       assert.equal(body.split("identity.v2_pilot_redeem_first_owner(c,i,u)").length, 2);

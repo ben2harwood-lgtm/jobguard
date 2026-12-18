@@ -17,8 +17,8 @@
 -- 5. In pilot, a code is stored and sent only for a known user's sign-in or an open invitation's own address
 --    (identity.v2_pilot_code_allowed, checked by the API before anything is stored or sent, and by a trigger on
 --    identity.challenge). No code email ever goes to an address nobody invited.
--- 4. app.v2_pilot_linked_practice_allowed (P4's contract, 2343): true for a membership a redeemed operator invitation
---    made, while the firm's locator still points at it. linked_practice_parent accepts a pilot session in pilot.
+-- 4. P4's contract body, app.v2_pilot_linked_practice_allowed, lives in 2346 (it must run after 2343, which creates
+--    it closed). linked_practice_parent accepts a pilot session in pilot.
 BEGIN;
 
 DO $v2$
@@ -353,21 +353,6 @@ BEGIN
   END $fn$;
   ALTER FUNCTION identity.v2_pilot_redeem_first_owner(identity.challenge, identity.invitation, uuid) OWNER TO jobguard_migration;
   REVOKE ALL ON FUNCTION identity.v2_pilot_redeem_first_owner(identity.challenge, identity.invitation, uuid) FROM PUBLIC;
-
-  -- P4's contract (2343 creates it closed if absent). Activeness is re-checked by linked_practice_authority,
-  -- which runs right after this guard and refuses a revoked or expired owner membership.
-  CREATE OR REPLACE FUNCTION app.v2_pilot_linked_practice_allowed(identity_tenant uuid, membership uuid)
-    RETURNS boolean
-    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
-    AS $fn$
-      SELECT app.v2_is_pilot() AND EXISTS (
-        SELECT FROM control_plane.v2_pilot_first_owner o
-          JOIN identity.membership_locator l
-            ON (l.user_id, l.tenant_id, l.membership_id) = (o.identity_user_id, o.tenant_id, o.membership_id)
-         WHERE (o.tenant_id, o.membership_id) = (identity_tenant, membership))
-    $fn$;
-  ALTER FUNCTION app.v2_pilot_linked_practice_allowed(uuid, uuid) OWNER TO jobguard_migration;
-  REVOKE ALL ON FUNCTION app.v2_pilot_linked_practice_allowed(uuid, uuid) FROM PUBLIC;
 
   -- provision_verified_challenge: keep 0765's body, owner and grants; add the two pilot lines.
   definition := pg_get_functiondef('identity.provision_verified_challenge(uuid)'::regprocedure);

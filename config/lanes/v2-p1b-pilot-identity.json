@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-trp08u-p1b"
       ],
-      "note": "P1b pilot identity and first-owner redemption: migrations 2274 and 2275 (V2 and pilot gated), operator tool, API address normalisation and provider_accepted state, isolated-cluster test.",
+      "note": "P1b pilot identity and first-owner redemption: migrations 2274, 2275 and 2346 (V2 and pilot gated), operator tool, API address normalisation and provider_accepted state, isolated-cluster test.",
       "allow": [
         "apps/api/src/auth/persisted-auth-provider.ts",
         "packages/db/migrations/2274_v2_pilot_identity.sql",
@@ -16,7 +16,10 @@
         "packages/db/test/migration-proofs/2275_v2_pilot_first_owner.proof.json",
         "tools/v2/pilot-operator.mjs",
         "tools/v2/p1b-pilot-first-owner.integration.test.mjs",
-        "tools/v2/seed.integration.test.mjs"
+        "tools/v2/seed.integration.test.mjs",
+        "packages/db/migrations/2346_v2_pilot_linked_practice_contract.sql",
+        "packages/db/migration-notes/2346_v2_pilot_linked_practice_contract.md",
+        "packages/db/test/migration-proofs/2346_v2_pilot_linked_practice_contract.proof.json"
       ]
     }
   }
