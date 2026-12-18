@@ -14381,6 +14381,8 @@ const Q133_VAT = "GB123456789";
 const q133Yes = (changes = {}) => ({ version: "v2-vat-checklist.v1", vatNumberShown: "GB 123 4567 89", customer: "private",
   property: "existing_home", energySavingInstall: false, retentionHeld: false, ...changes });
 // Q150 (2308): every V2 invoice takes its number from the firm's own run, so a firm issuing an invoice needs one.
+// H1 IV-01b (2344): numbers are per firm; it replaces 2308's run setter and loosens its uniqueness, after 2308 every time.
+const iv01bSql = readFileSync(new URL("../../packages/db/migrations/2344_v2_invoice_number_firm_namespace.sql", import.meta.url), "utf8");
 const q150Prefix = () => `F${randomUUID().replace(/-/gu, "").slice(0, 7).toUpperCase()}`;
 const q150Set = (prefix, nextNumber, expectedRevision = 0) => ({ version: "v2-invoice-number-run.v1", commandId: randomUUID(),
   expectedRevision, prefix, nextNumber });
@@ -14488,6 +14490,8 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   // Q150's 2308 changes 2222's final invoice routine (its number run), so a rerun of 2222 alone takes that back out;
   // rerun 2308 after it, as the bootstrap does, and nothing has changed.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2308_v2_invoice_number_run.sql", import.meta.url), "utf8"));
+  // H1 IV-01b: 2344 replaces 2308's run setter; it runs after 2308 every time.
+  await admin.query(iv01bSql);
   assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
   const probe = `jobguard_q74_outside_${randomUUID().slice(0, 8)}`;
   await admin.query(`CREATE DATABASE ${probe}`);
@@ -15288,13 +15292,14 @@ test("Q150: only the owner sets the run, forward only and version-checked; the p
   assert.deepEqual((await json(await set(owner, forward))).run, moved, "the same command replays");
   const reused = await set(owner, { ...forward, nextNumber: run.nextNumber + 11 });
   assert.equal(reused.status, 409, "the same command with another body conflicts");
-  // Firm B: its own run, its own start; it can't take firm A's prefix or see firm A's numbers.
+  // Firm B: its own run, its own start; it can't see firm A's numbers. H1 IV-01b (2344): numbers are per firm, so
+  // firm B may use the same prefix as firm A (nothing tells it whether another firm does).
   const other = await signIn("second-builder");
   const otherRun = (await json(await get(other))).run;
-  const taken = await set(other, q150Set(run.prefix, 500, otherRun?.revision ?? 0));
-  assert.deepEqual([taken.status, (await taken.json()).code], [409, "PREFIX_TAKEN"]);
+  const same = (await json(await set(other, q150Set(run.prefix, Math.max(500, otherRun?.nextNumber ?? 0), otherRun?.revision ?? 0)))).run;
+  assert.equal(same.prefix, run.prefix, "firm B may use firm A's prefix");
   const otherPrefix = q150Prefix();
-  const theirs = (await json(await set(other, q150Set(otherPrefix, Math.max(500, otherRun?.nextNumber ?? 0), otherRun?.revision ?? 0)))).run;
+  const theirs = (await json(await set(other, q150Set(otherPrefix, same.nextNumber, same.revision)))).run;
   assert.equal(theirs.prefix, otherPrefix);
   assert.ok(theirs.nextNumber >= 500);
   assert.deepEqual((await json(await get(owner))).run, moved, "firm A's run is unchanged");
@@ -15490,7 +15495,9 @@ test("Q150 round 3: the last number, 999999999, is issued; after it the run is u
   }
 });
 
-test("Q150 review: a prefix another firm has issued numbers under stays theirs after they change it", async () => {
+// H1 IV-01b (2344): this was "stays theirs" (PREFIX_TAKEN). Numbers are per firm now, so firm B may use the prefix
+// firm A has issued under; firm A's numbers are unchanged and firm A can still go back to it.
+test("Q150 review + IV-01b: a prefix another firm has issued numbers under can be used by firm B; numbers stay per firm", async () => {
   const { app, draftJob, account } = await q74bChecked();
   await q133Issue(app, draftJob, q133Bare(account));
   const [{ number }] = await q150Invoice(draftJob);
@@ -15499,14 +15506,18 @@ test("Q150 review: a prefix another firm has issued numbers under stays theirs a
   const set = (session, body) => request(q150Path, { cookies: session.cookies, csrf: session.csrfToken, body });
   const run = (await json(await get(owner))).run;
   assert.ok(number.startsWith(`${run.prefix}-`));
-  // Firm A moves to a new prefix; firm B still can't take the old one, because A has issued numbers under it.
+  // Firm A moves to a new prefix; firm B may take the old one (its numbers are its own).
   const moved = (await json(await set(owner, q150Set(q150Prefix(), run.nextNumber, run.revision)))).run;
   assert.notEqual(moved.prefix, run.prefix);
   const other = await signIn("second-builder");
   const otherRun = (await json(await get(other))).run;
-  const taken = await set(other, q150Set(run.prefix, otherRun?.nextNumber ?? 1, otherRun?.revision ?? 0));
-  assert.deepEqual([taken.status, (await taken.json()).code], [409, "PREFIX_TAKEN"]);
-  assert.deepEqual((await json(await get(other))).run, otherRun, "firm B's run is unchanged");
+  const shared = await set(other, q150Set(run.prefix, otherRun?.nextNumber ?? 1, otherRun?.revision ?? 0));
+  assert.equal(shared.status, 200);
+  const sharedRun = (await shared.json()).run;
+  assert.equal(sharedRun.prefix, run.prefix);
+  assert.equal((await q150Invoice(draftJob))[0].number, number, "firm A's invoice keeps its number");
+  // Firm B moves on again, so later tests see firm B on a prefix of its own.
+  await set(other, q150Set(q150Prefix(), sharedRun.nextNumber, sharedRun.revision));
   // Firm A can go back to its own prefix, forward only as always.
   const back = (await json(await set(owner, q150Set(run.prefix, moved.nextNumber, moved.revision)))).run;
   assert.equal(back.prefix, run.prefix);
@@ -15519,8 +15530,11 @@ test("Q150: 2308 is safe to run twice, does nothing outside the V2 database, and
     WHERE p.proname IN ('issue_lock_bound_customer_invoice', 'v2_allocate_invoice_number', 'v2_set_invoice_number_run',
       'v2_vat_gate_hold') ORDER BY p.proname`)).rows;
   const before = await catalog();
+  // 2344 (H1 IV-01b) replaces 2308's run setter and runs after it, as the bootstrap does.
   await admin.query(sql);
+  await admin.query(iv01bSql);
   await admin.query(sql);
+  await admin.query(iv01bSql);
   assert.deepEqual(await catalog(), before);
   assert.deepEqual(before.map(row => [row.proname, row.owner, row.runtime]), [
     ["issue_lock_bound_customer_invoice", "jobguard_migration", true],
@@ -15541,9 +15555,83 @@ test("Q150: 2308 is safe to run twice, does nothing outside the V2 database, and
     try {
       await outside.query("CREATE SCHEMA app; CREATE TABLE app.job (id uuid)");
       await outside.query(sql);
+      await outside.query(iv01bSql);
       assert.equal((await outside.query("SELECT count(*)::int AS n FROM pg_class WHERE relname LIKE 'v2_invoice_number%'")).rows[0].n, 0);
     } finally { await outside.end(); }
   } finally { await admin.query(`DROP DATABASE ${probe}`); }
+});
+
+// H1 IV-01b (2344): every practice firm shares one backing tenant, and each numbers its invoices in its own namespace.
+// Two firms may hold the same invoice number; one firm can't hold a number twice; a practice-tenant customer invoice
+// must carry the number its own firm allocated to it; no tenant-wide number or prefix key is left; reserved prefixes
+// are refused alike; and firm B may use firm A's prefix, so a refusal never shows another firm's prefix.
+test("H1 IV-01b: invoice numbers are per firm in the shared practice tenant; reserved prefixes are refused alike", async () => {
+  const { app, draftJob, account } = await q74bChecked();
+  await q133Issue(app, draftJob, q133Bare(account));
+  const { rows: [issued] } = await admin.query("SELECT id, tenant_id AS tenant, invoice_number AS number FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  const { rows: [mine] } = await admin.query("SELECT firm_key AS firm, number::int AS number FROM app.v2_invoice_number WHERE document_id = $1", [issued.id]);
+  assert.equal(issued.number, `${issued.number.split("-")[0]}-${mine.number}`);
+  // A second firm (the administrator stands in for its issue) holds the very same invoice number.
+  const otherFirm = `practice:${createHash("sha256").update(randomUUID()).digest("hex")}`;
+  const allocate = (number, invoiceNumber) => admin.query(`INSERT INTO app.v2_invoice_number (tenant_id, firm_key, number,
+    invoice_number, document_kind, document_id) VALUES ($1, $2, $3, $4, 'final', $5)`, [issued.tenant, otherFirm, number, invoiceNumber, randomUUID()]);
+  try {
+    await admin.query(`INSERT INTO app.v2_invoice_number_run (tenant_id, firm_key, prefix, next_number, highest_issued, revision, updated_by)
+      VALUES ($1, $2, $3, $4, $5, 1, $6)`, [issued.tenant, otherFirm, issued.number.split("-")[0], mine.number + 2, mine.number + 1, randomUUID()]);
+    await allocate(mine.number, issued.number);
+    await assert.rejects(allocate(mine.number + 1, issued.number), { code: "23505" }, "one firm can't hold one invoice number twice");
+  } finally {
+    await admin.query("DELETE FROM app.v2_invoice_number WHERE firm_key = $1", [otherFirm]);
+    await admin.query("DELETE FROM app.v2_invoice_number_run WHERE firm_key = $1", [otherFirm]);
+  }
+  // A customer invoice whose number wasn't allocated to it by its own firm is refused before anything is written.
+  await assert.rejects(admin.query(`INSERT INTO app.customer_invoice (id, tenant_id, job_id, final_account_revision_id, authorization_id,
+      invoice_number, issued_on, issuer_details, tax_policy_version, currency, net_pence, tax_pence, total_pence, source_hash, pdf_sha256,
+      pdf_bytes, synthetic, watermark)
+    SELECT gen_random_uuid(), tenant_id, job_id, final_account_revision_id, authorization_id, invoice_number, issued_on, issuer_details,
+      tax_policy_version, currency, net_pence, tax_pence, total_pence, source_hash, pdf_sha256, pdf_bytes, synthetic, watermark
+    FROM app.customer_invoice WHERE id = $1`, [issued.id]), { code: "23514", message: "V2_INVOICE_NUMBER_UNBOUND" });
+  assert.equal((await q150Invoice(draftJob)).length, 1);
+  // No tenant-wide number or prefix key is left; every other tenant keeps a unique customer invoice number.
+  const keys = (await admin.query(`SELECT conrelid::regclass::text || ' ' || pg_get_constraintdef(oid) AS key FROM pg_constraint
+    WHERE conrelid IN ('app.customer_invoice'::regclass, 'app.v2_invoice_number'::regclass, 'app.v2_invoice_number_run'::regclass)
+      AND contype IN ('u', 'p') ORDER BY 1`)).rows.map(row => row.key);
+  for (const gone of ["app.customer_invoice UNIQUE (tenant_id, invoice_number)", "app.v2_invoice_number UNIQUE (tenant_id, invoice_number)",
+    "app.v2_invoice_number_run UNIQUE (tenant_id, prefix)"]) assert.ok(!keys.includes(gone), gone);
+  for (const kept of ["app.v2_invoice_number UNIQUE (tenant_id, firm_key, invoice_number)", "app.v2_invoice_number UNIQUE (tenant_id, document_id)",
+    "app.v2_invoice_number_run PRIMARY KEY (tenant_id, firm_key)"]) assert.ok(keys.includes(kept), kept);
+  const { rows: [outside] } = await admin.query("SELECT indexdef FROM pg_indexes WHERE schemaname = 'app' AND indexname = 'customer_invoice_number_outside_practice'");
+  assert.match(outside.indexdef, /UNIQUE INDEX .*\(tenant_id, invoice_number\) WHERE \(tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid\)/u);
+  // Firm B: firm A's prefix is accepted; reserved prefixes are refused alike, also behind a stale revision.
+  const owner = await signIn("builder");
+  const other = await signIn("second-builder");
+  const get = async session => request(q150Path, { cookies: session.cookies });
+  const set = (session, body) => request(q150Path, { cookies: session.cookies, csrf: session.csrfToken, body });
+  const ownRun = (await json(await get(owner))).run;
+  let otherRun = (await json(await get(other))).run;
+  if (!otherRun) otherRun = (await json(await set(other, q150Set(q150Prefix(), 1, 0)))).run;
+  const answer = async (prefix, revision = otherRun.revision) => {
+    const response = await set(other, q150Set(prefix, otherRun.nextNumber, revision));
+    return [response.status, await response.json()];
+  };
+  const refused = [409, { code: "PREFIX_UNAVAILABLE" }];
+  for (const reserved of ["TEST", "DEMO", "CREDIT", "VOID"]) assert.deepEqual(await answer(reserved), refused, reserved);
+  assert.deepEqual(await answer(ownRun.prefix, otherRun.revision + 5), await answer("TEST", otherRun.revision + 5));
+  assert.deepEqual((await json(await get(other))).run, otherRun, "nothing was saved");
+  const [status, body] = await answer(ownRun.prefix);
+  assert.equal(status, 200, "firm B may use firm A's prefix");
+  assert.equal(body.run.prefix, ownRun.prefix);
+  otherRun = (await json(await set(other, q150Set(q150Prefix(), body.run.nextNumber, body.run.revision)))).run;
+  // A firm that already runs a reserved prefix keeps it (test administrator fixture), and still moves it forward.
+  await admin.query("UPDATE app.v2_invoice_number_run SET prefix = 'SAMPLE' WHERE prefix = $1", [otherRun.prefix]);
+  try {
+    const kept = (await json(await set(other, q150Set("SAMPLE", otherRun.nextNumber + 1, otherRun.revision)))).run;
+    assert.deepEqual([kept.prefix, kept.nextNumber], ["SAMPLE", otherRun.nextNumber + 1]);
+    otherRun = (await json(await set(other, q150Set(otherRun.prefix, kept.nextNumber, kept.revision)))).run;
+  } finally {
+    await admin.query("UPDATE app.v2_invoice_number_run SET prefix = $1 WHERE prefix = 'SAMPLE'", [otherRun.prefix]);
+  }
+  assert.deepEqual((await json(await get(owner))).run, ownRun, "firm A's run is unchanged");
 });
 
 // Ported from #1111 (AUTH-2): a revoked or expired builder link refuses close-out on read, route and command, and
