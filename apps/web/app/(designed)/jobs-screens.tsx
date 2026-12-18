@@ -9,6 +9,7 @@ import { jobsResponseV1, type JobSummary } from "../lib/contracts";
 import { jobWorkspaceResponseV1, type JobWorkspaceResponse } from "@jobguard/api/workspace-contracts";
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { WalkIt } from "../ui/jobguard-app";
+import { FridayUpdateLink } from "./jobs/[id]/friday-update/link";
 import { Card, Empty, Head, Icon, Legacy, Note, PHOTOS, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, onJobRefresh, type AttentionLink, catchLabel, type JobFacts, quoteLine, documentLine, known, money, readJson, shortDate, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
 const LIST_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
@@ -103,11 +104,11 @@ export function useJobDetail(jobId: string, tenantId: string, pageSession?: stri
 }
 
 /** One job, any tab: the design's job header and tabs, with the tab's content below. */
-export function DesignedJob({ jobId, tab, plan, children }: { jobId: string; tab: JobTab; plan?: ReactNode; children?: ReactNode }) {
-  return <Screen title="Your job" active="jobs">{workspace => <JobFrame key={`${workspace.tenantId}:${jobId}`} workspace={workspace} jobId={jobId} tab={tab} plan={plan}>{children}</JobFrame>}</Screen>;
+export function DesignedJob({ jobId, tab, plan, fridayUpdate = false, children }: { jobId: string; tab: JobTab; plan?: ReactNode; fridayUpdate?: boolean; children?: ReactNode }) {
+  return <Screen title="Your job" active="jobs">{workspace => <JobFrame key={`${workspace.tenantId}:${jobId}`} workspace={workspace} jobId={jobId} tab={tab} plan={plan} fridayUpdate={fridayUpdate}>{children}</JobFrame>}</Screen>;
 }
 
-function JobFrame({ workspace, jobId, tab, plan, children }: { workspace: Workspace; jobId: string; tab: JobTab; plan?: ReactNode; children?: ReactNode }) {
+function JobFrame({ workspace, jobId, tab, plan, fridayUpdate, children }: { workspace: Workspace; jobId: string; tab: JobTab; plan?: ReactNode; fridayUpdate: boolean; children?: ReactNode }) {
   const router = useRouter();
   const { detail: loadedDetail, failed } = useJobDetail(jobId, workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, [jobId]);
@@ -124,6 +125,8 @@ function JobFrame({ workspace, jobId, tab, plan, children }: { workspace: Worksp
     <div className="job-header"><Head kicker={`JOB ${job.id.slice(0, 8).toUpperCase()}`} title={job.title} text={[site || "Site details needed", customer || "Customer details needed"].join(" · ")}/></div>
     <div className="job-caption" style={{ margin: "-12px 0 19px" }} data-testid={`designed-job-${tab}`} data-job-id={job.id}>{statusTag(job.status)} {detail.attentionReasons.length ? <Tag tone="amber">Needs attention</Tag> : detail.attentionComplete ? <Tag tone="green">No current alerts</Tag> : <Tag>{detail.attentionFailed ? "Some job checks could not be loaded" : "Loading job checks…"}</Tag>} <span>Updated {shortDate(job.updatedAt)}</span></div>
     <nav className="job-tabs" aria-label="Job sections">{tabs.map(([id, label]) => <button key={id} type="button" className={id === tab ? "active" : ""} aria-current={id === tab ? "page" : undefined} onClick={() => router.push(`/jobs/${job.id}/${id}`)}>{label}</button>)}</nav>
+    {/* CW-05: the Friday update, for an agreed job or one under way, where its page is open. */}
+    {fridayUpdate && (tab === "overview" || tab === "records") && (job.status === "accepted" || job.status === "live") && <FridayUpdateLink jobId={job.id}/>}
     {tab === "overview" ? <Overview detail={detail} site={site}/> : tab === "work" ? <WorkTab plan={plan}>{children}</WorkTab> : tab === "money" ? <MoneyTab value={detail.value} status={job.status} facts={detail.facts}>{children}</MoneyTab> : <RecordsTab jobId={job.id}>{children}</RecordsTab>}
   </Shell>;
 }

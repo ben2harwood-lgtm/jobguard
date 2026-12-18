@@ -13374,6 +13374,28 @@ test("K3 prepares from scheduled plan work, edits persisted text and sends one e
   await verifyTenantChain(context.tenantId);
 });
 
+test("CW-05: this week's prepared update lists site work recorded this week, not only scheduled tasks", async () => {
+  const { londonDay } = await import("../../packages/db/dist/index.js");
+  const { draftJob } = await k10PricedJob();
+  const { cookies, csrfToken } = await signIn("builder");
+  // This week's Monday, London time, as the Friday update counts weeks.
+  const today = londonDay(new Date().toISOString());
+  const day = new Date(`${today}T00:00:00Z`);
+  const week = new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10);
+  const prepare = async expectedVersion => (await json(await request(`/api/jobs/${draftJob}/friday-update`, { cookies, csrf: csrfToken,
+    body: { ...fridayCommand("prepare", expectedVersion), week } }))).snapshot;
+  const before = await prepare(0);
+  assert.equal(before.content.thisWeek.includes("Finished on site"), false);
+  // The job's work-state events are read as recorded (first site evidence comes only from real site sources, so it
+  // is covered by the unit tests); a finish on site this week is listed.
+  await plantWorkEvent(draftJob, "finished_on_site");
+  const after = await prepare(before.sequence);
+  assert.ok(after.content.thisWeek.includes("Finished on site"));
+  const preview = await json(await request(`/api/jobs/${draftJob}/friday-update?week=${week}`, { cookies }));
+  assert.doesNotMatch(preview.message, /No work scheduled this week\./u);
+  assert.match(preview.message, /Finished on site/u);
+});
+
 test("K3 all three commands roll back their row when audit append fails after insertion", async () => {
   const { FridayUpdateRepository } = await import("../../packages/db/dist/index.js");
   const { sessionId } = await signIn("builder");
