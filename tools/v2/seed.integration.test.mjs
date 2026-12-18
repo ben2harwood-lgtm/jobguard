@@ -8925,8 +8925,10 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
     let result = await insert(row);
     // A content digest (sha256) is never renamed: checks tie it to the row's bytes (job_source_original), and a child
     // that follows the parent's rename would then fail them. The keys holding it also hold a mapped id.
+    // IV-01b: nor is an invoice's firm (v2_firm_key, keyed by the per-firm number index): its check takes only a
+    // practice firm key, and suffixing the invoice number alone already makes the copy unique.
     const text = columns.filter(c => c.keyed && (c.type === "text" || c.type.startsWith("character")) && row[c.name] != null
-      && c.name !== "sha256");
+      && c.name !== "sha256" && c.name !== "v2_firm_key");
     // On a collision, keyed text is suffixed and a keyed uuid kept for a table outside the job (an authorization)
     // is given a fresh value too; that reference isn't job-bound, so no lock depends on it.
     const outsideKeyed = columns.filter(c => c.keyed && c.type === "uuid" && !mapped.has(c.name)
@@ -14534,9 +14536,16 @@ test("Q74 done when: V2 builds, locks and requests Final Check through main's ow
   await assert.rejects(app.closeOut.command(draftJob, { ...lock, expectedRevision: account.revision + 1 }), error => /IDEMPOTENCY|CONFLICT/u.test(error.code ?? error.message));
   assert.equal((await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken,
     body: q74LockCommand(account) }), 409)).code, "FINAL_ACCOUNT_ALREADY_LOCKED");
-  const run = await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
-  assert.equal(run.state, "requested");
-  assert.equal(run.lockId, locked.id);
+  // Locking already queues this lock's Final Check, and the scheduled worker may freeze or finish it before this explicit
+  // request (the race #1540 handled in Q74-D): then the request is refused FINAL_CHECK_PENDING or FINAL_CHECK_SOURCE_CHANGED.
+  // Anything else still fails; an accepted request is this lock's.
+  let run = null;
+  try { run = await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" }); }
+  catch (error) { if (!["FINAL_CHECK_PENDING", "FINAL_CHECK_SOURCE_CHANGED"].includes(error?.code)) throw error; }
+  if (run) {
+    assert.equal(run.state, "requested");
+    assert.equal(run.lockId, locked.id);
+  }
   const after = await app.closeOut.read(draftJob);
   assert.equal(after.lock.id, locked.id);
   // B1 stops here: Final Check has not completed, so the final invoice is refused, not issued.
