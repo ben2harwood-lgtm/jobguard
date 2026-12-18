@@ -1,0 +1,39 @@
+{
+  "Today": {
+    "color-contrast": 2,
+    "label-content-name-mismatch": 1
+  },
+  "New quote": {
+    "color-contrast": 2,
+    "label-content-name-mismatch": 1
+  },
+  "Check my draft": {
+    "label-content-name-mismatch": 1
+  },
+  "Quote": {
+    "color-contrast": 1
+  },
+  "Job overview": {
+    "label-content-name-mismatch": 1
+  },
+  "Work": {
+    "color-contrast": 4,
+    "label-content-name-mismatch": 1
+  },
+  "Money": {
+    "color-contrast": 9,
+    "label-content-name-mismatch": 1
+  },
+  "Friday update": {
+    "color-contrast": 1,
+    "label-content-name-mismatch": 1
+  },
+  "Records": {
+    "color-contrast": 7,
+    "label-content-name-mismatch": 1
+  },
+  "More": {
+    "color-contrast": 15,
+    "label-content-name-mismatch": 1
+  }
+}
