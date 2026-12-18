@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw10-job-progress": {
+      "branches": [
+        "claude/cw10-job-progress-4lzypu"
+      ],
+      "note": "CW-10 (plan to 10, Ben approved 18 Dec): the job's progress (Quote, Agreed, Work, Final account, Paid) on every job screen, part-filled, naming the next step. Display only, from the status and quote delivery the job header already reads; no API or data change.",
+      "allow": [
+        "apps/web/app/(designed)/job-progress.tsx",
+        "apps/web/app/(designed)/job-progress.test.tsx",
+        "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/design-fit.css",
+        "apps/web/e2e/CW-10-job-progress.spec.ts"
+      ]
+    }
+  }
+}
