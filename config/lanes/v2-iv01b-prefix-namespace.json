@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-iv01b-prefix-namespace": {
+      "branches": [
+        "claude/project-thread-trp08u-iv01b"
+      ],
+      "note": "H1 IV-01b: invoice numbers and prefixes unique per firm in the shared practice tenant (migration 2344), reserved prefixes refused with PREFIX_UNAVAILABLE.",
+      "allow": [
+        "packages/db/migrations/2344_v2_invoice_number_per_firm.sql",
+        "packages/db/migration-notes/2344_v2_invoice_number_per_firm.md",
+        "packages/db/test/migration-proofs/2344_v2_invoice_number_per_firm.proof.json",
+        "packages/db/src/v2-invoice-number-repository.ts",
+        "apps/web/app/api/v2-backend/firm/invoice-number-run/route.ts",
+        "apps/web/app/ui/v2-invoice-issue.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
