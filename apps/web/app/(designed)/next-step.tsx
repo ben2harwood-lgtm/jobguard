@@ -1,0 +1,135 @@
+"use client";
+
+// CW-04: one "Next step" button on a job's Work and Money tabs, chosen from the job state the Overview's
+// "Next action" card already reads, plus the saved site-work state on a live job. It only links or scrolls:
+// it never performs the step itself.
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { jobWorkStateReadV1 } from "@jobguard/core";
+import type { JobSummary } from "../lib/contracts";
+import { workStateView } from "../ui/job-work-state-view";
+import { known, onJobRefresh, type JobFacts } from "./designed-ui";
+
+export type NextStepInput = {
+  jobId: string;
+  status: JobSummary["status"];
+  summary: JobSummary | null;
+  facts?: JobFacts | undefined;
+  /** The saved site-work state of a live job; null while it loads or if it can't be read. */
+  work: { finished: boolean; locked: boolean; closed: boolean } | null;
+};
+export type NextStep = { label: string; tab: "work" | "money"; anchor: string };
+
+/** The one next step for a job, or null when there is nothing to send the builder to. */
+export function nextStep({ jobId, status, summary, facts, work }: NextStepInput): NextStep | null {
+  const catchAction = facts?.value?.catchAttention[0];
+  if (catchAction) return { label: "Review the saved extra", tab: "work", anchor: `#variation-${catchAction.id}` };
+  switch (status) {
+    case "draft":
+    case "quoting": {
+      if (summary && (!known(summary.customerLabel) || !known(summary.siteLabel))) return { label: "Add customer and site", tab: "work", anchor: `#parties-${jobId}` };
+      const delivery = summary?.document.delivery;
+      if (delivery === "queued" || delivery === "outcome_unknown") return { label: "Check the quote was sent", tab: "work", anchor: "#quote" };
+      if (status === "quoting" && delivery === "delivered") return { label: "See the sent quote", tab: "work", anchor: "#quote" };
+      return { label: "Price and send the quote", tab: "work", anchor: "#quote" };
+    }
+    case "accepted": return { label: "Plan the work", tab: "work", anchor: "#work-plan" };
+    case "live": {
+      if (work?.closed) return null;
+      if (work?.locked) return facts?.blocker ? { label: "Open the Final Check", tab: "work", anchor: "#final-account-title" }
+        : { label: "Issue the invoice", tab: "money", anchor: "#customer-invoices" };
+      if (work?.finished) return { label: "Build the final account", tab: "work", anchor: "#final-account-title" };
+      return { label: "Log an extra", tab: "work", anchor: "#variations-title" };
+    }
+    case "invoiced": return { label: "Record a payment", tab: "money", anchor: "#customer-invoices" };
+    case "paid": return { label: "See the money trail", tab: "money", anchor: "#customer-invoices" };
+    case "lost": return null;
+  }
+}
+
+// Anchors the Work page's own workspace scrolls to when the hash changes; anything else is scrolled here.
+const WORKSPACE_ANCHORS = new Set(["#quote", "#variations-title", "#final-account-title"]);
+const isWorkspaceAnchor = (anchor: string) => WORKSPACE_ANCHORS.has(anchor) || anchor.startsWith("#variation-");
+
+/** Scroll to an element that may only appear once its panel has loaded (up to 10 seconds). */
+function scrollWhenReady(anchor: string) {
+  const id = anchor.slice(1);
+  const reveal = () => {
+    const target = document.getElementById(id);
+    if (!target) return false;
+    target.scrollIntoView({ block: "start" });
+    return true;
+  };
+  if (reveal()) return () => {};
+  const observer = new MutationObserver(() => { if (reveal()) observer.disconnect(); });
+  observer.observe(document.body, { childList: true, subtree: true });
+  const timeout = window.setTimeout(() => observer.disconnect(), 10_000);
+  return () => { observer.disconnect(); window.clearTimeout(timeout); };
+}
+
+const isTyping = (element: Element | null) => element instanceof HTMLElement
+  && (element.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(element.tagName));
+
+function useLiveWork(jobId: string, live: boolean) {
+  const [work, setWork] = useState<NextStepInput["work"]>(null);
+  const read = useCallback(async (signal: AbortSignal) => {
+    try {
+      const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/work-state`, { cache: "no-store", signal });
+      if (!response.ok) throw new Error("WORK_STATE_UNAVAILABLE");
+      const saved = jobWorkStateReadV1.parse(await response.json());
+      if (saved.jobId !== jobId) throw new Error("WRONG_JOB_RESPONSE");
+      const view = workStateView(saved);
+      if (!signal.aborted) setWork({ finished: view.finishedMarkerId !== null, locked: view.locked, closed: view.closedEventId !== null });
+    } catch { if (!signal.aborted) setWork(null); }
+  }, [jobId]);
+  useEffect(() => {
+    if (!live) { setWork(null); return; }
+    let controller = new AbortController();
+    const refresh = () => { controller.abort(); controller = new AbortController(); void read(controller.signal); };
+    refresh();
+    // Saving on the job (finishing on site, locking the final account) or coming back to the tab reads it again.
+    const stop = onJobRefresh([jobId], refresh);
+    return () => { controller.abort(); stop(); };
+  }, [jobId, live, read]);
+  return work;
+}
+
+/** The sticky bar: above the phone's bottom tabs, hidden while the builder is typing. */
+export function NextStepBar({ jobId, tab, status, summary, facts }: Omit<NextStepInput, "work"> & { tab: string }) {
+  const router = useRouter();
+  const work = useLiveWork(jobId, status === "live");
+  const [typing, setTyping] = useState(false);
+  const step = nextStep({ jobId, status, summary, facts, work });
+  useEffect(() => {
+    let pending = 0;
+    const changed = () => setTyping(isTyping(document.activeElement));
+    // On focusout the next element isn't active yet; check once focus has settled.
+    const left = () => { window.clearTimeout(pending); pending = window.setTimeout(changed, 0); };
+    document.addEventListener("focusin", changed);
+    document.addEventListener("focusout", left);
+    return () => { window.clearTimeout(pending); document.removeEventListener("focusin", changed); document.removeEventListener("focusout", left); };
+  }, []);
+  // Arriving from the other tab: scroll to a section the workspace doesn't handle itself, once it has loaded.
+  useEffect(() => {
+    const anchor = window.location.hash;
+    if (anchor.length > 1 && !isWorkspaceAnchor(anchor)) return scrollWhenReady(anchor);
+  }, []);
+  if (!step) return null;
+  const href = `/jobs/${jobId}/${step.tab}${step.anchor}`;
+  const go = () => {
+    if (step.tab !== tab) { router.push(href); return; }
+    if (window.location.hash === step.anchor || !isWorkspaceAnchor(step.anchor)) {
+      history.replaceState(null, "", href);
+      scrollWhenReady(step.anchor);
+      return;
+    }
+    // The workspace listens for the hash and opens and scrolls to its own section.
+    window.location.hash = step.anchor;
+  };
+  return <>
+    <div className="next-step-spacer" aria-hidden="true"/>
+    <nav className="next-step-bar" aria-label="Next step" hidden={typing} data-testid="next-step-bar">
+      <a className="btn primary" href={href} onClick={event => { event.preventDefault(); go(); }}>{step.label} →</a>
+    </nav>
+  </>;
+}
