@@ -21,7 +21,10 @@
         "tools/v2-customer-link.test.mjs",
         "apps/web/app/api/auth/practice/route.ts",
         "apps/web/app/api/auth/practice/route.test.ts",
-        ".github/workflows/ci.yml"
+        ".github/workflows/ci.yml",
+        "tools/v2/p4-pilot-linked-practice.integration.test.mjs",
+        "packages/db/migrations/2343_v2_pilot_linked_practice_redeemed.sql",
+        "packages/db/migration-notes/2343_v2_pilot_linked_practice_redeemed.md"
       ]
     }
   }
