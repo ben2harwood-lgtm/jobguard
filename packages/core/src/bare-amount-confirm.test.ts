@@ -191,12 +191,35 @@ describe("CW-02 bareAmountBatch", () => {
   it("a typed reply is never a yes, and an already confirmed row is not listed again", () => {
     const typed = { ...bare(0), answer: "yes", disposition: "answered" };
     const done = { ...bare(1), answer: bareAmountConfirmation(prices[1]!), disposition: "answered" };
-    expect(bareAmountBatch(lines(), [typed, done, bare(2)], proposedRows).map(item => item.questionId)).toEqual(["q0", "q2"]);
+    // A typed "yes" is not a yes: it stays unconfirmed for the server, and the one button leaves the builder's words alone.
+    expect(bareAmountBatch(lines(), [typed, done, bare(2)], proposedRows).map(item => item.questionId)).toEqual(["q2"]);
+  });
+  it("pre-review P2: a typed reply is the builder's own and is never overwritten by the one yes", () => {
+    const typedNo = { ...bare(0), answer: "no, it's £60", disposition: "answered" };
+    expect(bareAmountBatch(lines(), [typedNo, bare(1), bare(2)], proposedRows).map(item => item.questionId)).toEqual(["q1", "q2"]);
+  });
+  it("pre-review P2: a question carried to the quote that names the row keeps it out", () => {
+    const carried = { id: "q-carried", question: `Who supplies the paint for “${names[1]}”?`, answer: null as string | null, disposition: "carry_to_quote" };
+    expect(bareAmountBatch(lines(), [bare(0), bare(1), bare(2), carried], proposedRows).map(item => item.questionId)).toEqual(["q0", "q2"]);
+  });
+  it("second pre-review P2: a bare-amount question carried to the quote is the builder's choice and is not listed", () => {
+    const carried = { ...bare(0), disposition: "carry_to_quote" };
+    expect(bareAmountBatch(lines(), [carried, bare(1), bare(2)], proposedRows).map(item => item.questionId)).toEqual(["q1", "q2"]);
+  });
+  it("second pre-review P2: an answered allowance question still keeps its row out, also past 160 characters", () => {
+    const long = `${"Replace the rotten joists under the kitchen floor and make good the boards ".repeat(3)}`.trim();
+    const rows = lines().map((line, i) => i === 3 ? { ...line, description: long } : line);
+    const proposedLong = proposedRows.map((row, i) => i === 3 ? { ...row, description: long } : row);
+    const longBare = { ...bare(3), question: `You said “five hundred” with no pounds. Is that £500 for “${long}”?` };
+    const allowanceAnswered = { id: "q-allowance", question: `You said “about five hundred”. That is an allowance, estimate or range, not a fixed price. Confirm the price for “${long.slice(0, 160)}”, or keep it as a provisional sum.`, answer: "keep it", disposition: "answered" };
+    expect(bareAmountBatch(rows, [bare(0), bare(1), longBare, allowanceAnswered], proposedLong).map(item => item.questionId)).toEqual(["q0", "q1"]);
   });
   it("dismissed, split-away and combined rows are not listed", () => {
     const changed = lines().map((line, i) => i === 0 ? { ...line, disposition: "dismissed" } : line)
       .concat(row("00000399-0000-4000-8000-000000000000", "Paint and gloss", 45000, { parentScopeItemIds: [ids[1]!, ids[2]!] }));
     const batch = bareAmountBatch(changed, [bare(0), bare(1), bare(2)], proposedRows);
-    expect(batch.map(item => item.line.description)).toEqual([names[1], names[2]]);
+    // The combined row carries both figures, so each question ties to two rows and stays with its own confirm.
+    expect(batch.map(item => item.line.description)).toEqual([]);
+    expect(bareAmountBatch(changed.slice(0, 4), [bare(0), bare(1), bare(2)], proposedRows).map(item => item.line.description)).toEqual([names[1], names[2]]);
   });
 });
