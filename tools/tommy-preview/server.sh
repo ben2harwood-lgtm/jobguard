@@ -15,7 +15,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=$PWD
 STATE=$ROOT/.jobguard/tommy
-mkdir -p "$STATE"
+mkdir -p "$STATE"; chmod 700 "$ROOT/.jobguard"  # tommy-start (checkDirectory) needs it private
 set -a; . /srv/jobguard/demo.env; set +a
 for name in CLOUDFLARE_TUNNEL_TOKEN TOMMY_RELAY_KEY TOMMY_FRONT TOMMY_PUBLIC; do
   [[ -n "${!name:-}" ]] || { echo "demo.env is missing $name"; exit 1; }

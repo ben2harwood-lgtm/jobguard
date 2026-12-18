@@ -10,7 +10,7 @@ cd "$(dirname "$0")/../.."
 ROOT=$PWD
 STATE=$ROOT/.jobguard/tommy
 FRONT_NAME=jobguard-v2-preview
-mkdir -p "$STATE"
+mkdir -p "$STATE"; chmod 700 "$ROOT/.jobguard"  # tommy-start (checkDirectory) needs it private
 
 if [[ "${1:-}" == build ]]; then
   corepack pnpm install --frozen-lockfile
