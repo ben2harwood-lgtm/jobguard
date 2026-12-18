@@ -11,9 +11,15 @@ import { VariationFlow } from "../ui/variation-flow";
 import { ProofCapture } from "../ui/proof-capture";
 import { FinalAccount } from "../ui/final-account";
 import { FeeStatement } from "../ui/fee-statement";
+import { PracticeOffer } from "./practice-job-screens";
 import { Card, Empty, Head, Legacy, Note, PHOTOS, RailIcon, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, quoteLine, documentLine, known, money, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
 const INNER_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
+
+/** CW-22: the firm's jobs without its practice job, which is never counted in the firm's figures. */
+export function withoutPractice(jobs: JobSummary[] | null): JobSummary[] | null {
+  return jobs ? jobs.filter(job => !job.practice) : null;
+}
 
 function total(values: Record<string, JobValue | null> | null, pick: (value: JobValue) => number | null) {
   if (!values) return undefined;
@@ -23,16 +29,18 @@ function total(values: Record<string, JobValue | null> | null, pick: (value: Job
 }
 
 // ---------- Today ----------
-export function DesignedToday() {
-  return <Screen title="Your jobs, under control." active="today">{workspace => <Today workspace={workspace}/>}</Screen>;
+export function DesignedToday({ practice = false }: { practice?: boolean } = {}) {
+  return <Screen title="Your jobs, under control." active="today">{workspace => <Today workspace={workspace} practice={practice}/>}</Screen>;
 }
 
 const STAGES: [string, JobSummary["status"][]][] = [["Draft", ["draft"]], ["Quote", ["quoting"]], ["Accepted", ["accepted"]], ["Work", ["live"]], ["Invoiced", ["invoiced"]], ["Paid", ["paid"]]];
 const ATTENTION_PHOTOS = ["crew", "boards", "invoice"];
 
-export function Today({ workspace }: { workspace: Workspace }) {
+export function Today({ workspace, practice = false }: { workspace: Workspace; practice?: boolean }) {
   const router = useRouter();
-  const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
+  const { jobs: listed, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
+  // CW-22: the practice job is never counted in the firm's figures.
+  const jobs = withoutPractice(listed);
   const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
   const attention = useAttention(workspace, jobs, facts, 0, failed);
   const shown = attention.items;
@@ -42,6 +50,7 @@ export function Today({ workspace }: { workspace: Workspace }) {
   const stage = featured ? STAGES.findIndex(([, statuses]) => statuses.includes(featured.status)) : -1;
   return <Shell workspace={{ ...workspace, pending: attention.items.length }} today title="Your jobs, under control." subtitle="Complete Works watches your jobs, flags problems early and helps you get paid for everything you’re entitled to." active="today">
     <section className="rr-dashboard" aria-label="Today dashboard" data-testid="designed-today">
+      {practice && jobs && !jobs.length && <PracticeOffer tenantId={workspace.tenantId}/>}
       <div className="rr-metrics">
         <button type="button" className="rr-metric rr-glass" onClick={() => router.push("/jobs")}><span className="rr-medallion mint"><RailIcon name="helmet"/></span><span><strong>{jobs ? active.length : "…"}</strong><small>jobs in progress</small></span><RailIcon name="chevron"/></button>
         <button type="button" className="rr-metric rr-glass" onClick={() => router.push("/check")}><span className="rr-medallion orange"><RailIcon name="alert"/></span><span><strong>{attention.complete || attention.items.length ? attention.items.length : "…"}</strong><small style={{ whiteSpace: "normal" }}>jobs need attention</small></span><RailIcon name="chevron"/></button>
@@ -99,7 +108,9 @@ export function DesignedMoney() {
 }
 function MoneyHome({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
-  const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
+  const { jobs: listed, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
+  // CW-22: the practice job is never counted in the firm's figures.
+  const jobs = withoutPractice(listed);
   const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
   const values = facts ? Object.fromEntries(Object.entries(facts).map(([id, fact]) => [id, fact.value])) : null;
   const outstanding = total(values, value => value.outstandingGross.pence), invoiced = total(values, value => value.invoicedGross.pence);
@@ -152,6 +163,8 @@ const LINKS: [string, string][] = [["/demo-s", "Small-builder practice chooser"]
 
 // V2-C3C-UI: "Your crew" is listed only on the practice V2 stack, where its route exists.
 const CREW_LINK: [string, string] = ["/crew", "Your crew"];
+// CW-22: reopen the guided practice job, V2 only.
+const PRACTICE_LINK: [string, string] = ["/practice-job", "Try it with a practice job (2 minutes)"];
 // V2-Q92-UI: "Your prices" likewise, only where V2's price book exists.
 const PRICES_LINK: [string, string] = ["/prices", "Your prices"];
 // V2-DF-17: the setup checklist sits with the V2 setup screens it links to.
@@ -174,7 +187,7 @@ function More({ workspace, prices, crew, accounts, customers }: { workspace: Wor
       {tool === "fee" && <div className="card-body" style={{ paddingTop: 0 }}><Note>The fee example needs a job whose quote has been accepted and started. If nothing appears below, no practice job has reached that step yet.</Note></div>}
     </Card></div>
     {tool && <div style={{ marginTop: 18 }}><Legacy label={TOOLS[tool]} cards>{tool === "proof" ? <ProofCapture close={close}/> : tool === "extra" ? <VariationFlow close={close}/> : tool === "final" ? <FinalAccount close={close}/> : <FeeStatement jobId={jobs?.[0]?.id ?? ""}/>}</Legacy></div>}
-    <div style={{ marginTop: 20 }}><Card title="Other practice views"><div className="work-list">{[...(prices ? [START_LINK, PRICES_LINK] : []), ...(crew ? [CREW_LINK] : []), ...(accounts ? [ACCOUNTS_LINK] : []), ...(customers ? [CUSTOMERS_LINK] : []), ...LINKS].map(([href, label]) => <div className="work-item" key={href}><div className="work-text"><strong>{label}</strong></div><a className="btn small" href={href}>Open →</a></div>)}</div>
+    <div style={{ marginTop: 20 }}><Card title="Other practice views"><div className="work-list">{[...(prices ? [PRACTICE_LINK, START_LINK, PRICES_LINK] : []), ...(crew ? [CREW_LINK] : []), ...(accounts ? [ACCOUNTS_LINK] : []), ...(customers ? [CUSTOMERS_LINK] : []), ...LINKS].map(([href, label]) => <div className="work-item" key={href}><div className="work-text"><strong>{label}</strong></div><a className="btn small" href={href}>Open →</a></div>)}</div>
       <div className="card-body"><Note>This is a practice workspace with made-up records. Nothing here sends a real message, takes a payment or creates a Complete Works fee.</Note></div>
     </Card></div>
   </Shell>;
