@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-xm-02": {
+      "branches": ["codex/sandbox/cdx-xm-02"],
+      "note": "CX-2 XM-02 spoken quote probes and classifier holds for waived work, customer supplies and builder costs.",
+      "allow": [
+        "packages/ai/src/aside-price-holds.ts",
+        "packages/ai/src/supplier-price-holds.ts",
+        "packages/ai/src/redteam/cdx-xm-02.test.ts",
+        "packages/ai/src/redteam/sq-st/SQ-ST-02-cancelled-work.v1.json",
+        "docs/fixtures/ai/golden-run.v1.json"
+      ]
+    }
+  }
+}

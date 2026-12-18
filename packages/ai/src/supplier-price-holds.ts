@@ -64,6 +64,22 @@ const itemCost = /\bcost(?:s|ing)?\b|\bpa(?:y|id)\b|\btrade\b|\bto\s+(?:me|us)\b
 const restPlain = /^\s*(?:pounds?|quid)?(?:[\s,]*(?:labour|fitted|to\s+fit|for\s+fitting|fitting|only|all\s+in|inc(?:l|luding)?\.?\s+vat|plus\s+vat|\+\s*vat|(?:the\s+)?lot))*\s*(?:$|[.!?\n]|[,;]\s*(?:(?:and|then|also)\s+)?(?:fit|fitting|lay|hang|install|paint|supply|tile|plaster|fix|replace|put|build|strip|remove)\s+(?:the|a|an|some|new|two|three|four|five|it|them|up|in|out|\d)\b|\s+and\s+(?:fit|lay|hang|install|paint|supply|tile|plaster|fix|replace|put|build|strip|remove)\s+(?:the|a|an|some|new|two|three|four|five|it|them|up|in|out|\d)\b)/iu;
 const fittingLead = /\b(?:fit|fitting|install|installing|plumb(?:ing)?\s+in|hang|hanging|lay|laying|labour\s+(?:for|on))\s+(?:the\s+|a\s+|an\s+|your\s+|their\s+|her\s+|his\s+)?$/iu;
 
+// The builder's cost needs no named supplier. Keep the following fitting price separate.
+const costBefore = /\bcost(?:s|ing)?\s+(?:me|us)\s*,?\s*$/iu;
+const costAfter = /^\s*(?:pounds?|quid)?\s*,?\s*(?:(?:(?:that['’]?s|that\s+is|which\s+is)\s+)?what\s+(?:it|they)\s+costs?\s+(?:me|us)|(?:(?:it|they)\s+)?costs?\s+(?:me|us)\s+that)\b/iu;
+// In run-on speech "those" can close the previous waiver before an explicit new fitting price.
+const nextFitting = /^\s*(?:pounds?|quid)?\s*(?:not\s+charging\s+(?:you\s+)?for|customer(?:['’]?s|\s+is)\s+supplying)\s+(?:it|that|those|them)\s+(?:and\s+)?(?:fit|install)\s+(?:the|a|an)\s+[\p{L}-]+\s+for\s*$/iu;
+const customerSupplies = /\bcustomer(?:['’]?s|\s+is)\s+supplying\b/iu;
+const unchargedMaterial = (lead: string, rest: string) => {
+  // Look across the comma only when it leads straight into the amount, not a new job.
+  const item = lead.replace(/,\s*$/u, "").split(/[,;]/u).at(-1)!;
+  if (customerSupplies.test(item) || /\bnot\s+charging\b/iu.test(item)) return true;
+  // "Taps £50, customer's supplying them" describes the material, unlike "Fit the taps for £60".
+  const after = rest.replace(/^\s*(?:pounds?|quid)?\s*,?\s*(?:(?:but|and)\s+)?(?:the\s+)?/iu, "");
+  const fittingPrice = /\b(?:fit|fitting|install|installing|labour)\b[^,;]{0,60}\b(?:for|at)\s*$/iu.test(item);
+  return customerSupplies.exec(after)?.index === 0 && !fittingPrice;
+};
+
 // A question never passes the 500-character cap; the quoted words are trimmed to fit (never on half a surrogate pair).
 const fitQuestion = (said: string, rest: string) => {
   const excerpt = said.slice(0, Math.max(0, 500 - "You said “".length - rest.length));
@@ -73,7 +89,7 @@ const fitQuestion = (said: string, rest: string) => {
 /** Supplier prices and uncharged material said beside the builder's own price. */
 export function supplierPriceHolds(text: string, readAmounts: (value: string) => Amount[]): SupplierPriceHold[] {
   // #1354 desktop review P1: "that's their price not mine" with no supplier named is a cue too.
-  if (text.length > 50_000 || !new RegExp(`\\b${supplier}\\b|\\bcharg|\\bbuying\\b|\\bsupplying\\b|\\bgetting\\b|\\btheir\\s+price\\b`, "iu").test(text)) return [];
+  if (text.length > 50_000 || !new RegExp(`\\b${supplier}\\b|\\bcharg|\\bcost|\\bbuying\\b|\\bsupplying\\b|\\bgetting\\b|\\btheir\\s+price\\b`, "iu").test(text)) return [];
   const found = readAmounts(text).filter((amount): amount is Amount & { pence: number } => amount.pence !== null);
   // #1354 desktop review P2: a new line ends the clause too, so a supplier said on one line never reaches the next.
   // #1398 desktop review P1-2: a decimal point is not a stop ("Caulk is £8.50, I won't charge for it").
@@ -109,10 +125,16 @@ export function supplierPriceHolds(text: string, readAmounts: (value: string) =>
     const fitting = supplierAt >= 0 && fittingLead.test(clause.slice(0, supplierAt)) && !itemCosted && restPlain.test(restSentence)
       && !/\b(?:their|supplier['’]?s?|not\s+mine|cost|costs|paid|pay|trade)\b/iu.test(nextSentence.split(/£|\d/u)[0]!);
     // #1398 desktop review P2-3: the words after the amount end at the sentence (or line) and the next amount.
-    if (!fitting && (supplierPrice.test(clause) || itemCosted) || supplierAfter.test(rest.slice(0, 80))) {
+    const previous = found[index - 1];
+    const previousEnd = previous ? previous.index + previous.text.length : 0;
+    const lead = text.slice(Math.max(sentenceStart, previousEnd), amount.index);
+    const startsNewWork = previousEnd > sentenceStart && nextFitting.test(lead);
+    if (!fitting && (supplierPrice.test(clause) || itemCosted) || supplierAfter.test(rest.slice(0, 80))
+      || costBefore.test(lead) || costAfter.test(rest)) {
       holds.push({ priceStart: amount.index, priceEnd: end, pence: amount.pence,
         question: fitQuestion(said, `”. ${money} sounds like a supplier's price, not your price for the work. Confirm the price before quoting.`) });
-    } else if (notCharged.test(clause.slice(-60)) || notChargedNext(rest.split(/[,;]/u)[0]!.slice(0, 80), before) || notChargedAfterComma(rest, before)
+    } else if (!startsNewWork && (unchargedMaterial(lead, rest) || notCharged.test(clause.slice(-60)))
+      || notChargedNext(rest.split(/[,;]/u)[0]!.slice(0, 80), before) || notChargedAfterComma(rest, before)
       // #1398 desktop round 6 P1-3: a line that is only the waiver ("Caulk is £8\nI won't charge for it") refers back to the
       // amount that ends the line before.
       || text[sentenceEnd] === "\n" && !rest.trim() && notChargedAfterComma(text.slice(sentenceEnd + 1, stops[stop + 1] ?? text.length), before)) {
