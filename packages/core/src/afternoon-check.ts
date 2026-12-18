@@ -35,12 +35,19 @@ export type AfternoonCheckInput = Readonly<{
   completed: Readonly<Record<string, Truth>>;
   materials: readonly AfternoonCheckMaterial[];
   facts: readonly AfternoonCheckFact[];
+  /**
+   * V2-E5 (Q106): "crewRef/date" slots in which this job's crew records are booked on the firm's other jobs.
+   * Slots only: the check never learns which job, so it can only say clash or no clash.
+   */
+  bookedElsewhere: readonly string[];
 }>;
 export type AfternoonCheckSwap = Readonly<{ withScopeItemId: string; withTaskKey: string; withTitle: string; fromDate: string;
   toDate: string; planVersion: number }>;
 export type AfternoonCheckState = "ready" | "blocked" | "waiting";
 export type AfternoonCheckRow = Readonly<{ scopeItemId: string; taskKey: string; title: string;
-  state: AfternoonCheckState; reasons: readonly string[]; swap?: AfternoonCheckSwap }>;
+  state: AfternoonCheckState; reasons: readonly string[]; swap?: AfternoonCheckSwap;
+  /** Whether the task's crew record is booked on another of the firm's jobs that day. Free-text crew never clashes. */
+  crewClash: "clash" | "no clash" }>;
 export type AfternoonCheck = Readonly<{ version: "v2-afternoon-check.v1"; jobId: string; planVersion: number;
   workday: string; calendar: "known" | "unknown"; calendarName: string | null; tasks: readonly AfternoonCheckRow[] }>;
 
@@ -53,6 +60,9 @@ const FACT_WORDS: Record<AfternoonCheckFactKind, string> = {
   access: "Waiting to confirm access", customer_choice: "Waiting for a customer choice",
 };
 const idOf = (scopeItemId: string, taskKey: string) => `${scopeItemId}/${taskKey}`;
+const bookedOn = (input: AfternoonCheckInput, crewRef: string | null, date: string) =>
+  crewRef !== null && input.bookedElsewhere.includes(`${crewRef}/${date}`);
+export const CREW_CLASH_REASON = "Crew booked on another job that day";
 const packs = (value: string) => Number(BigInt(value));
 
 type Assessment = { blocked: string[]; waiting: string[]; plan: ResequencePlan; ready: boolean };
@@ -88,6 +98,8 @@ function assess(input: AfternoonCheckInput, task: AfternoonCheckTask, workday: s
   }
   const crew: Truth = task.crewRef || task.crewNamed ? true : false;
   if (crew === false) blocked.push("No crew assigned");
+  // The crew can't be on two jobs at once: a clash on the workday blocks, whichever job it is.
+  if (bookedOn(input, task.crewRef, workday)) blocked.push(CREW_CLASH_REASON);
   // Facts tied to this task, its scope item, or the whole job (no scope item, such as who lets the crew in).
   // Answered facts are known: only an answered "no" blocks. A fact marked out of date can still be answered, so it is
   // unresolved and holds the task like an open one.
@@ -165,6 +177,8 @@ export function afternoonCheck(input: AfternoonCheckInput): AfternoonCheck {
       // Same job, same crew record, scheduled later, and ready on its own terms (assessed against the workday).
       const others = input.tasks.filter(other => other !== task && other.crewRef === task.crewRef
         && other.scheduledDate !== null && other.scheduledDate > day
+        // The task moves to the partner's date: its crew must not be booked elsewhere then.
+        && !bookedOn(input, task.crewRef, other.scheduledDate)
         && dependents.every(after => after !== other && (after.scheduledDate === null || after.scheduledDate > other.scheduledDate!)))
         .map(other => {
           const candidate = assessed.get(idOf(other.scopeItemId, other.taskKey))!;
@@ -182,7 +196,8 @@ export function afternoonCheck(input: AfternoonCheckInput): AfternoonCheck {
       }
     }
     return { scopeItemId: task.scopeItemId, taskKey: task.taskKey, title: task.title, state,
-      reasons: [...known ? [] : ["Workday calendar unknown"], ...result.blocked, ...result.waiting], ...(swap && { swap }) };
+      reasons: [...known ? [] : ["Workday calendar unknown"], ...result.blocked, ...result.waiting], ...(swap && { swap }),
+      crewClash: bookedOn(input, task.crewRef, day) ? "clash" as const : "no clash" as const };
   });
   return { ...base, workday: day, calendar: known ? "known" : "unknown",
     calendarName: known && calendar.state === "known" ? CALENDAR_NAMES[calendar.jurisdiction] : null, tasks: rows };

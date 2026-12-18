@@ -1,12 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 const refused = (code: string, status: number) => NextResponse.json({ code }, { status, headers: { "Cache-Control": "no-store" } });
-/** Customer cookies never authorize any builder API, even alongside a legacy practice cookie. */
+/** Customer cookies never authorize any builder API, even alongside a legacy practice cookie.
+ * V2-G3: the handover receipt is authorized by its link token in the body, not by any cookie,
+ * so a recipient who also holds a portal cookie can still acknowledge it. Exact path only. */
 export function proxy(request: NextRequest) {
   // V2-E2: the no-sign-in reply link's one write is authorized by its token alone and reads no cookie, so a
   // customer or builder cookie left in the browser must not block it. Its route still checks the exact configured
   // origin and the token.
   if (request.method === "POST" && request.nextUrl.pathname === "/api/v2/replies") return NextResponse.next();
-  if (request.cookies.has("jobguard_customer") && !/^\/api\/customer-portal\/(?:issue|revoke|signin|signout|read|messages|quote|quote-accept|stages|stage-acknowledge|variations\/read|variation-approvals|extra-approvals|practice-pay-now)$/u.test(request.nextUrl.pathname)) {
+  if (request.cookies.has("jobguard_customer") && request.nextUrl.pathname !== "/api/v2/handover" && !/^\/api\/customer-portal\/(?:issue|revoke|signin|signout|read|messages|quote|quote-accept|stages|stage-acknowledge|variations\/read|variation-approvals|extra-approvals|practice-pay-now)$/u.test(request.nextUrl.pathname)) {
     return NextResponse.json({ code: "UNAUTHENTICATED" }, { status: 401, headers: { "Cache-Control": "no-store" } });
   }
   if (process.env.JOBGUARD_LOCAL_V2 === "1") return localV2PracticeGate(request).then(denied => denied ?? NextResponse.next());

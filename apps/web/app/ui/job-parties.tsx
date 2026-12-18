@@ -101,7 +101,7 @@ export function JobParties({ jobId, designed = false }: { jobId: string; designe
   const suggestions = view?.sites.filter(s => (key!==null&&JSON.stringify(JSON.parse(s.matchKey))===key)||s.site.postcode.replace(/\s/gu, "") === postcode.toUpperCase().replace(/\s/gu, "")) ?? [];
   // Asked only while the job has no saved customer and none is chosen; a "no" is remembered for that customer and place.
   const sameCustomer = view && !view.current && !customerId
-    ? sameCustomerProposals(view, { name, postcode, addressLine: address, unit }).filter(m => !declined.includes(`${m.customer.id}|${m.site.id}`)) : [];
+    ? sameCustomerProposals(view, { name, postcode, addressLine: address, unit, moreLines: site.addressLines.slice(1), town, uprn }).filter(m => !declined.includes(`${m.customer.id}|${m.site.id}`)) : [];
   async function command(input: JobPartiesCommandV1) {
     const response = await fetch(`/api/jobs/${jobId}/parties`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
     const result = await response.json();
@@ -140,7 +140,9 @@ export function JobParties({ jobId, designed = false }: { jobId: string; designe
   /** DF-9: the builder said yes, this is the customer (and, for the same flat or unit, the place) saved on another job. */
   function acceptSameCustomer(match: ReturnType<typeof sameCustomerProposals>[number]) {
     touched.current = true; chooseCustomer(match.customer);
-    if (!match.sameUnit) return;
+    // A customer-only yes also drops any saved place the builder picked earlier, so the typed place is saved as a new
+    // one, as the prompt says (Q151 follow-up P2-2).
+    if (!match.sameUnit) { setReuse(""); setConfirm(false); return; }
     const x = match.site; rebase(b => ({ ...b, sites: [...b.sites.filter(y => y.id !== x.id), x] }));
     setAddress(x.site.addressLines[0] ?? ""); setMore(moreAddressLines(x.site.addressLines)); setTown(x.site.town); setPostcode(x.site.postcode);
     setUnit(x.site.unit ?? ""); setUprn(x.site.uprn ?? ""); setReuse(x.id); setConfirm(true);
@@ -203,7 +205,7 @@ export function JobParties({ jobId, designed = false }: { jobId: string; designe
     {error && <p ref={errorRef} tabIndex={-1} role="alert">{error}</p>}
     {!view ? <button className={buttonClass} onClick={() => void load().catch(e => setError(e.message))}>Try loading details again</button> : <form ref={formRef} className={designed ? "form" : undefined} noValidate onChange={() => { touched.current = true; }} onSubmit={e => { e.preventDefault(); void save(); }} aria-label="Customer and site details">
       {sameCustomer.map(m => <div key={`${m.customer.id}|${m.site.id}`} role="group" aria-label="Same customer?" className={designed ? "note" : undefined}>
-        <p><strong>Same customer?</strong> {m.customer.customer.name} at {[m.site.site.unit, ...m.site.site.addressLines, m.site.site.town, m.site.site.postcode].filter(Boolean).join(", ")} is already saved from another job.{m.sameUnit ? "" : " The flat or unit is different, so the place stays separate."}</p>
+        <p><strong>Same customer?</strong> {m.customer.customer.name} at {[m.site.site.unit, ...m.site.site.addressLines, m.site.site.town, m.site.site.postcode].filter(Boolean).join(", ")} is already saved.{m.sameUnit ? "" : " The address you typed is not exactly the saved one, so a yes reuses the customer only and your address is saved as a new place."}</p>
         <button type="button" className={buttonClass} aria-label="Yes, same customer" onClick={() => acceptSameCustomer(m)}>Yes, same customer</button>{" "}
         <button type="button" className={buttonClass} aria-label="No, a different customer" onClick={() => setDeclined([...declined, `${m.customer.id}|${m.site.id}`])}>No, a different customer</button>
       </div>)}

@@ -101,7 +101,7 @@ it("names the capture submit button in its dictation privacy notice", () => {
   const node = all(p.render(), element => element.type === LocalDictation)[0]!;
   expect(node.props.submitLabel).toBe(text(p.button(p.render()).props.children));
   hooks.render("dictation");
-  expect(text(LocalDictation(node.props as React.ComponentProps<typeof LocalDictation>))).toContain("Your voice is turned into words on this device and no audio leaves it. The words you check are sent to JobGuard when you press Make my draft.");
+  expect(text(LocalDictation(node.props as React.ComponentProps<typeof LocalDictation>))).toContain("Your voice is turned into words on this device and no audio leaves it. The words you check are sent to Complete Works when you press Make my draft.");
 });
 
 it("makes a new draft for edited source and reuses each saved draft when returning to its exact source", async () => {
@@ -471,7 +471,7 @@ it.each(["interim", "final"] as const)("RV4-04: cancelling a second dictation wi
 });
 
 it("gives each microphone failure its own message, and says how to allow a refused one", () => {
-  expect(dictationMessage("denied")).toBe("JobGuard can't use your microphone. To allow it, open this site's settings from the address bar, allow Microphone, then press Talk through a quote again. You can type the job below instead.");
+  expect(dictationMessage("denied")).toBe("Complete Works can't use your microphone. To allow it, open this site's settings from the address bar, allow Microphone, then press Talk through a quote again. You can type the job below instead.");
   expect(dictationMessage("no_microphone")).toBe("No microphone found. You can type the job below instead.");
   expect(dictationMessage("no_speech")).toBe("We didn't hear anything. Press Talk through a quote to try again, or type below.");
   expect(dictationMessage("unsupported")).toBe("Voice doesn't work in this browser. Type the job below. It works the same way.");
@@ -484,7 +484,7 @@ it("gives each microphone failure its own message, and says how to allow a refus
 it.each(["downloadable", "installed"] as const)("one press starts listening when the voice model is %s", async availability => {
   const adapter = fakeAdapter(availability), solo = soloDictation(adapter);
   solo.render(); await flush();
-  expect(text(solo.render())).toContain("Your voice is turned into words on this device and no audio leaves it. The words you check are sent to JobGuard when you press Make my draft.");
+  expect(text(solo.render())).toContain("Your voice is turned into words on this device and no audio leaves it. The words you check are sent to Complete Works when you press Make my draft.");
   expect(solo.button()!.props.disabled).toBe(false);
   solo.button()!.props.onClick(); await flush();
   expect(adapter.install).toHaveBeenCalledTimes(availability === "downloadable" ? 1 : 0);

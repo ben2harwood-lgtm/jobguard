@@ -44,7 +44,7 @@ export const questions: Record<"customer" | "merchant", Question> = {
     options: ["Yes, by Mon 30 Nov", "Not by then", "Out of stock"] },
 };
 
-export const ramsWording = "Prepared by JobGuard from your plan. You must check and complete it. It is not a certificate.";
+export const ramsWording = "Prepared by Complete Works from your plan. You must check and complete it. It is not a certificate.";
 
 export type RamsSection = { key: string; title: string; lines: string[]; toComplete?: string[] };
 
