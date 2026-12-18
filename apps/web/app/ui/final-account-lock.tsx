@@ -126,10 +126,10 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
         <p>{FINAL_ACCOUNT_REVIEW_PROMPT}</p>
         <section aria-label="Captured variations">{view.captures.map(capture => <p key={capture.id}>{capture.description} · {capture.state} · {capture.netPence === null ? "Unpriced" : `£${(capture.netPence / 100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`}</p>)}</section>
         <fieldset disabled={busy} style={{ minWidth: 0, margin: 0, padding: 0, border: 0 }}>
-          {baseline.map(line => <label key={line.scopeItemId} style={designed ? undefined : { display: "block" }}>Disposition {line.description}
-            <select style={targetSize} aria-label={`Disposition ${line.description}`} value={view.dispositions.find(item => item.scopeItemId === line.scopeItemId)?.disposition ?? ""}
+          {baseline.map(line => <label key={line.scopeItemId} style={designed ? undefined : { display: "block" }}>Status {line.description}
+            <select style={targetSize} aria-label={`Status ${line.description}`} value={view.dispositions.find(item => item.scopeItemId === line.scopeItemId)?.disposition ?? ""}
               onChange={event => { if (event.target.value) void command("dispositions", { version: "final-account.disposition.v1", commandId: crypto.randomUUID(), scopeItemId: line.scopeItemId, disposition: event.target.value }); }}>
-              <option value="">Choose disposition</option><option value="done">Done</option><option value="removed">Removed</option><option value="deferred">Deferred</option>
+              <option value="">Choose</option><option value="done">Done</option><option value="removed">Removed</option><option value="deferred">Deferred</option>
             </select>
           </label>)}
           {/* On V2 this posts through the close-out route too, so a forgotten line can still be added after site work closes. */}
@@ -143,7 +143,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
           <p>{FINAL_ACCOUNT_DECLARATION}</p>
           {!allDisposed && <p>Choose Done, Removed or Deferred for every accepted line before completing the final account.</p>}
           {!view.termsAccepted && <p>Press “Accept final check terms” before completing the final account.</p>}
-          {account.issueBlocked && <p>Complete the required proof, then press “Rebuild from approved sources” to include the saved proof in this bill. You can then complete the final account.</p>}
+          {account.issueBlocked && <p>Complete the required proof, then press “Update with approved extras” to include the saved proof in this bill. You can then complete the final account.</p>}
           {waiting.length > 0 && <section aria-label="Extras not on this bill yet">
             <h3>Extras not on this bill yet</h3>
             <ul>

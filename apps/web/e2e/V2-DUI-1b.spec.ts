@@ -11,9 +11,9 @@ const capture = ["JOB: Practice decorating", ...Object.entries(prices).map(([ite
 
 async function expectTotals(editor: Locator, revision: string) {
   await expect(editor.getByTestId("quote-revision")).toHaveText(revision);
-  await expect(editor.getByTestId("quote-net")).toHaveText("GBP 900.00");
-  await expect(editor.getByTestId("quote-vat")).toHaveText("GBP 180.00");
-  await expect(editor.getByTestId("quote-gross")).toHaveText("GBP 1,080.00");
+  await expect(editor.getByTestId("quote-net")).toHaveText("£900.00");
+  await expect(editor.getByTestId("quote-vat")).toHaveText("£180.00");
+  await expect(editor.getByTestId("quote-gross")).toHaveText("£1,080.00");
 }
 
 test("V2-DUI-1b: a typed job is priced, previewed and sent through the designed quote editor", async ({ page }) => {
@@ -46,7 +46,7 @@ test("V2-DUI-1b: a typed job is priced, previewed and sent through the designed 
   await expect(editor).toHaveAttribute("data-job-id", jobId);
   await expect(editor.getByRole("heading", { name: "Price the work", exact: true })).toBeVisible();
   await expect(editor.getByLabel("Tax policy", { exact: true })).toBeDisabled();
-  await expect(editor.getByLabel("Coverage diff")).toContainText("Blocking questions: 0");
+  await expect(editor.getByLabel("What’s priced")).toContainText("Blocking questions: 0");
   await expectResponsiveGrid(page, editor.locator(".quote-layout"));
 
   const save = editor.getByRole("button", { name: "Save draft revision", exact: true });

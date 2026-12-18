@@ -113,8 +113,8 @@ test("steps 1–9: double-click every save/send without duplicate commercial rec
   await tour(page).getByRole("button", { name: "I'll do it", exact: true }).click();
   await page.locator(".variation-entry").getByLabel("Description", { exact: true }).fill("Extra preparation");
   await page.getByLabel("Variation price (£, optional)").fill("125.00");
-  await double(page, "Add proposed variation");
-  await double(page, "Approve exact revision");
+  await double(page, "Add extra");
+  await double(page, "Approve this price");
   await expect(tour(page)).toContainText("Step 7 of 9");
   await tour(page).getByRole("button", { name: "I'll do it", exact: true }).click();
   await double(page, "Finished on site");
@@ -131,7 +131,7 @@ test("steps 1–9: double-click every save/send without duplicate commercial rec
   if (await button(page, "Accept final check terms").isEnabled()) {
     await double(page, "Accept final check terms");
   }
-  await double(page, "Rebuild from approved sources");
+  await double(page, "Update with approved extras");
   await double(page, "Complete final account");
   await expect(page.getByTestId("lock-state")).toHaveText("Final account completed");
   await button(page, "Load the saved final check").click();
@@ -233,24 +233,24 @@ test("step 6: invalid extra prices and overlong text leave saved work intact", a
   const proposalBefore = await read(page, `/api/jobs/${jobId}/proposal`);
   const entry = page.locator(".variation-entry");
   await expect(entry).toBeVisible();
-  await expect(button(page, "Add proposed variation")).toBeDisabled();
+  await expect(button(page, "Add extra")).toBeDisabled();
   await entry.getByLabel("Description", { exact: true }).fill("Fictional invalid extra");
   for (const value of ["-1", "999999999999999", "bananas"]) {
     await page.getByLabel("Variation price (£, optional)").fill(value);
-    await button(page, "Add proposed variation").click();
+    await button(page, "Add extra").click();
     await expect(page.locator(".variation-workspace .quote-notice")).toHaveText("Enter pounds and pence, for example 125.00");
     await expect(page.locator(".variation-list article")).toHaveCount(0);
     await expect(tour(page)).toContainText("Step 6 of 9");
   }
   // Empty price is deliberately allowed as an unpriced proposal, never billable.
   await page.getByLabel("Variation price (£, optional)").fill("");
-  await button(page, "Add proposed variation").click();
+  await button(page, "Add extra").click();
   await expect(page.locator(".variation-list article")).toHaveCount(1);
-  await expect(button(page, "Approve exact revision")).toHaveCount(0);
+  await expect(button(page, "Approve this price")).toHaveCount(0);
   await expect(page.getByTestId("approved-additions")).toHaveText("£0.00");
   await entry.getByLabel("Description", { exact: true }).fill("Fictional extra ".repeat(500));
   await page.getByLabel("Variation price (£, optional)").fill("125.00");
-  await button(page, "Add proposed variation").click();
+  await button(page, "Add extra").click();
   await expect(page.locator(".variation-workspace .quote-notice")).toContainText("This variation could not be changed");
   await expect(page.locator(".variation-list article")).toHaveCount(1);
   expect(await read(page, `/api/jobs/${jobId}/proposal`)).toEqual(proposalBefore);

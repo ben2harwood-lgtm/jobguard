@@ -78,7 +78,7 @@ test("ordinary typed job retains its bill through bounded worker recovery", asyn
     if (await terms.isEnabled()) await terms.click();
     await expect(panel).toHaveAttribute("aria-busy", "false");
     const complete = panel.getByRole("button", { name: "Complete final account", exact: true });
-    if (!(await complete.isEnabled())) await click("Rebuild from approved sources");
+    if (!(await complete.isEnabled())) await click("Update with approved extras");
     // Isolated DB-only transient fault. It affects this job's processing writes;
     // originals, detections and completion facts are neither changed nor seeded.
     await admin.query(`CREATE FUNCTION public."${fault}"() RETURNS trigger LANGUAGE plpgsql AS $body$
