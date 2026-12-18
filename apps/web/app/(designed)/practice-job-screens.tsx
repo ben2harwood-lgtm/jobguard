@@ -83,7 +83,7 @@ export function practicePence(typed: string): number | null {
   return pence > 0 ? pence : null;
 }
 
-const PRACTICE_EXTRA_NOTE = "Practice job: this extra is only kept on this phone. On a real job you add extras on the job's Work page once it has started, and your customer approves each one by link.";
+const PRACTICE_EXTRA_NOTE = "This extra is only kept on this phone. On a real job you add extras on the job's Work page once it has started, and your customer approves each one by link.";
 
 export function DesignedPracticeExtra() {
   return <Screen title="Add an extra." active="more">{workspace => <PracticeExtra workspace={workspace}/>}</Screen>;

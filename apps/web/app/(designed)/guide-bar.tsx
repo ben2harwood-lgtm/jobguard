@@ -57,18 +57,21 @@ export function GuideBar({ tenantId }: { tenantId: string }) {
   const play = () => {
     try { window.speechSynthesis?.cancel(); window.speechSynthesis?.speak(new SpeechSynthesisUtterance(SAMPLE_NOTE)); } catch { /* No speech here: the note is on screen. */ }
   };
-  // Step 1's button plays the sample until the draft is made; every later button moves on.
+  // Step 1's button plays the sample until the draft is made. Steps 2 to 4 move on once their work is saved, so the
+  // next step's screen always has what it needs; Skip is there for leaving early. The last step's button finishes.
   const button = guide.step === 1 && !done
     ? { label: "Play the sample note", act: play }
     : { label: last ? "Finish" : `Next: ${GUIDE_STEPS[guide.step]!.title.toLowerCase()}`, act: next };
   return <>
     <div aria-hidden="true" style={{ height: 190 }}/>
+    {/* On a phone the app's bottom bar is fixed at the foot of the screen (design.css, 760px), so the guide sits above it. */}
+    <style>{"@media(max-width:760px){[data-testid=guide-bar]{bottom:calc(76px + env(safe-area-inset-bottom))!important}}"}</style>
     <aside className="card card-body" data-testid="guide-bar" aria-label="Practice job guide"
       style={{ position: "fixed", left: 8, right: 8, bottom: 8, zIndex: 40, maxWidth: 640, margin: "0 auto", boxShadow: "0 8px 30px rgba(0,0,0,0.18)" }}>
       <p className="kicker" style={{ margin: 0 }}>Practice job · {step.title}</p>
       <p style={{ margin: "6px 0 10px", fontSize: 16 }} data-testid="guide-help">{step.help}</p>
       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-        <button type="button" className="btn primary" style={{ ...tap, flex: 1 }} data-testid="guide-next" onClick={button.act}>{button.label}</button>
+        <button type="button" className="btn primary" style={{ ...tap, flex: 1 }} data-testid="guide-next" disabled={guide.step > 1 && !last && !done} onClick={button.act}>{button.label}</button>
         <button type="button" className="btn ghost" style={tap} data-testid="guide-skip" onClick={skip}>Skip</button>
       </div>
       {done && <p className="helper" style={{ margin: "6px 0 0" }} data-testid="guide-progress">Step {guide.step} of {GUIDE_STEP_COUNT}</p>}
