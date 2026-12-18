@@ -4,11 +4,12 @@ import { workspaceApplication } from "../../lib/workspace-server";
 
 import { ValueBusinessReader } from "@jobguard/db";
 import { identityApplication, identityCredentials } from "../../lib/identity-server";
+import { practiceModeOpen } from "../../lib/practice-mode";
 import { syntheticPool } from "../../lib/synthetic-server";
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store", Vary: "Cookie" };
 export async function GET(request: Request) {
- if (process.env.JOBGUARD_ENV !== "synthetic_demo") {
+ if (!practiceModeOpen()) {
   const result = businessValueFailure(Object.assign(new Error(), { code: "SYNTHETIC_MODE_REQUIRED" }));
   return NextResponse.json(result, { status: businessValueStatus(result), headers });
  }

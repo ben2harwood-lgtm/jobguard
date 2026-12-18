@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
+import { v2FeatureMode } from "@jobguard/core";
 import { verifiedTenantContextFromMembership, withTenant, type AuthenticatedMembership } from "./tenant-context.js";
+import { requireV2Features } from "./v2-feature-gate.js";
 
 export class PracticeAccessError extends Error {
  constructor(readonly code: "UNAUTHENTICATED" | "NOT_FOUND" | "SYNTHETIC_MODE_REQUIRED") { super(code); }
@@ -10,14 +12,28 @@ export const practiceSessionV1 = z.string().uuid();
 const principalV1 = z.object({tenant_id:z.string().uuid(),membership_id:z.string().uuid(),identity_user_id:z.string().uuid(),owner_digest:z.string().regex(/^[0-9a-f]{64}$/u).optional()}).strict();
 const digestToken = (token: string) => createHash("sha256").update(token).digest("hex");
 function syntheticOnly() { if(process.env.JOBGUARD_ENV!=="synthetic_demo")throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED"); }
+/**
+ * CW-46: a practice session is read in rehearsal (synthetic_demo), and in the V2 pilot only on a pilot-marked database
+ * (requireV2Features) and only for a linked session, the one a real pilot identity enters through linked practice.
+ * Anonymous practice sessions are never issued in pilot (issuePracticeSession stays synthetic only).
+ */
+async function practiceMode(pool: Pool): Promise<"rehearsal" | "pilot"> {
+ if(process.env.JOBGUARD_ENV==="synthetic_demo")return "rehearsal";
+ if(v2FeatureMode(process.env)==="pilot")return requireV2Features(pool,"open");
+ throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
+}
 export async function issuePracticeSession(pool: Pool): Promise<string> {
  syntheticOnly(); const token=randomUUID();
  await pool.query("SELECT app.issue_practice_session($1)",[digestToken(token)]); return token;
 }
 export async function authenticatePracticeSession(pool: Pool, token: string | undefined, requestedTenantId?: string) {
- syntheticOnly(); const parsed=practiceSessionV1.safeParse(token);
+ const mode=await practiceMode(pool); const parsed=practiceSessionV1.safeParse(token);
  if(!parsed.success)throw new PracticeAccessError("UNAUTHENTICATED");
  const presented=digestToken(parsed.data);
+ if(mode==="pilot"){
+  const {rows:[linked]}=await pool.query<{linked:unknown}>("SELECT app.is_linked_practice_session($1) AS linked",[presented]);
+  if(linked?.linked!==true)throw new PracticeAccessError("UNAUTHENTICATED");
+ }
  let result;
  try { result=await pool.query(requestedTenantId?"SELECT p.*, app.practice_owner_digest($1,$2) owner_digest FROM app.authenticate_practice_session($1,$2) p":"SELECT p.*, app.practice_owner_digest($1) owner_digest FROM app.authenticate_practice_session($1) p",requestedTenantId?[presented,requestedTenantId]:[presented]); } catch (error) {
   if ((error as {code?:string}).code==="28000")throw new PracticeAccessError("UNAUTHENTICATED");
