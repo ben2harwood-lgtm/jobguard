@@ -44,13 +44,21 @@ describe("PB-07 price book matching", () => {
     expect(priceFromBook([one], [lock, fiveLever])[0]).toMatchObject({ source: "price_book", rate: { rateId: fiveLever.rateId } });
   });
 
-  it("only a unit-compatible closer name can block a labour match", () => {
+  it("a closer name blocks a labour match in any unit; an equally close one only in the same unit", () => {
     const day = rate({ kind: "labour", name: "Plastering day", trade: "Plastering", unit: "day" });
     const ceiling = rate({ name: "Plastering ceiling", trade: "Plastering", unit: "m²" });
     const work = line({ description: "Plastering the ceiling", trade: "Plastering", unit: "days", quantity: "2" });
     expect(priceFromBook([work], [day, { ...ceiling, unit: "day" }])[0]).toMatchObject({ source: "needs_price", reason: "no_rate" });
+    expect(priceFromBook([work], [day, ceiling])[0]).toMatchObject({ source: "needs_price", reason: "no_rate" });
     expect(priceFromBook([work], [day, { ...ceiling, name: "Plastering", unit: "day" }])[0]).toMatchObject({ source: "needs_price", reason: "no_rate" });
-    expect(priceFromBook([work], [day, ceiling])[0]).toMatchObject({ source: "price_book", rate: { rateId: day.rateId } });
+    expect(priceFromBook([work], [day, { ...ceiling, name: "Plastering", unit: "m²" }])[0]).toMatchObject({ source: "price_book", rate: { rateId: day.rateId } });
+  });
+
+  it("fencing including panels in days never takes the labour day rate when a per-metre panels rate names it more closely", () => {
+    const labour = rate({ kind: "labour", name: "Fencing day", trade: "Groundworks", unit: "day", pencePerUnit: 20_000 });
+    const panels = rate({ name: "Fencing including panels", trade: "Groundworks", unit: "m" });
+    const work = line({ description: "Fencing including panels", trade: "Groundworks", unit: "days", quantity: "2" });
+    expect(priceFromBook([work], [labour, panels])).toEqual([{ source: "needs_price", unitPricePence: null, reason: "no_rate" }]);
   });
 });
 

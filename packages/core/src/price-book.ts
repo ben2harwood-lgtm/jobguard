@@ -228,14 +228,19 @@ export function priceFromBook(lines: readonly PriceableLine[], rates: readonly P
     });
     if (scored.length === 0) return { source: "needs_price", unitPricePence: null, reason: "no_rate" };
     const best = Math.max(...scored.map(item => item.score));
-    // Only compatible units compete. A closer name that fails the exact match blocks a looser rate.
-    // For labour, even an equally close item or material may cover work the labour rate excludes.
+    // A closer rate that names more of the line but does not fit it exactly means the line is not what the looser rate
+    // covers ("Fencing including panels in the garden" against a "Fencing including panels" rate and a "Fencing day"
+    // rate): it needs a price, never the looser rate, whatever the closer rate's unit (PB-07 review: "Fencing including
+    // panels" in days must not take the "Fencing day" labour rate because the panels rate is per metre).
+    // Equally, a labour rate never takes a line that an item or material rate in the same unit names just as closely
+    // but does not fit ("Fencing with materials" in days, against a fitted "Fencing" day rate and a "Fencing day" rate):
+    // the line may include materials the labour rate does not cover.
     const top = scored.filter(item => item.score === best);
     const labourTop = top.every(item => item.rate.kind === "labour");
     const closer = book.some(rate => rate.trade === line.trade && !scored.some(item => item.rate === rate) && (() => {
       const named = [...words(plain(rate.name))].filter(word => rate.kind !== "labour" || !LABOUR_UNIT_WORDS.has(word));
       if (named.length === 0 || !named.every(word => lineWords.has(word))) return false;
-      return unitsAgree(rate, line, named) && (named.length > best || (named.length === best && labourTop && rate.kind !== "labour"));
+      return named.length > best || (named.length === best && labourTop && rate.kind !== "labour" && unitsAgree(rate, line, named));
     })());
     if (closer) return { source: "needs_price", unitPricePence: null, reason: "no_rate" };
     if (top.length > 1) return { source: "needs_price", unitPricePence: null, reason: "two_rates_fit" };
