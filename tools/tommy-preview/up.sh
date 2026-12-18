@@ -15,7 +15,7 @@ mkdir -p "$STATE"
 if [[ "${1:-}" == build ]]; then
   corepack pnpm install --frozen-lockfile
   corepack pnpm --recursive --workspace-concurrency=2 --filter "@jobguard/web^..." --filter "!@jobguard/mobile" run build
-  (cd apps/web && NODE_OPTIONS=--max-old-space-size=6144 NEXT_TELEMETRY_DISABLED=1 JOBGUARD_ENV=synthetic_demo \
+  (cd apps/web && NODE_OPTIONS=--max-old-space-size=6144 NEXT_TELEMETRY_DISABLED=1 JOBGUARD_ENV=synthetic_demo NEXT_PUBLIC_DEMO_HIDE_PRACTICE_TOOLS=1 \
      NEXT_PUBLIC_API_URL=/api/v2-backend node node_modules/next/dist/bin/next build)
   git rev-parse HEAD > "$STATE/built-head"
   echo "built $(cat "$STATE/built-head")"; exit 0
