@@ -39,6 +39,8 @@
         "packages/db/src/v2-local-catcher.ts",
         "packages/db/src/v2-pilot-quote-send-repository.ts",
         "packages/db/src/worker-action-executor.ts",
+        "tools/commercial-integrity-boundary.unresolved.json",
+        "tools/commercial-integrity-current-source-guard.unresolved.json",
         "tools/v2/cw47-pilot-quote-link.integration.test.mjs",
         "tools/v2/seed.integration.test.mjs"
       ],
