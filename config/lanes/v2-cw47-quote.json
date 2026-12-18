@@ -1,0 +1,48 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw47-quote": {
+      "branches": [
+        "claude/project-thread-dhtmmg-cw47-quote"
+      ],
+      "allow": [
+        "apps/api/src/auth/customer-signin.test.ts",
+        "apps/api/src/auth/customer-signin.ts",
+        "apps/api/src/auth/pilot-customer-email-decision.ts",
+        "apps/api/src/job-parties.application.ts",
+        "apps/api/src/pilot-customer-email.test.ts",
+        "apps/api/src/pilot-customer-email.ts",
+        "apps/api/src/quote/pilot-quote-send.application.test.ts",
+        "apps/api/src/quote/pilot-quote-send.application.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/web/app/(designed)/customers/import/customer-import-screen.tsx",
+        "apps/web/app/api/firm-profile/route.ts",
+        "apps/web/app/api/jobs/[id]/quotes/pilot-send/route.test.ts",
+        "apps/web/app/api/jobs/[id]/quotes/pilot-send/route.ts",
+        "apps/web/app/customer/quote/page.tsx",
+        "apps/web/app/customer/quote/quote.tsx",
+        "apps/web/app/customer/sign-in/page.tsx",
+        "apps/web/app/customer/sign-in/signin.tsx",
+        "apps/web/app/layout.tsx",
+        "apps/web/app/ui/job-parties.tsx",
+        "apps/web/app/ui/pilot-mode.test.tsx",
+        "apps/web/app/ui/pilot-mode.tsx",
+        "apps/web/app/ui/pilot-quote-send.tsx",
+        "apps/web/app/ui/quote-editor.tsx",
+        "docs/decisions/d04-providers-residency.md",
+        "packages/db/migrations/2348_v2_pilot_customer_quote_link.sql",
+        "packages/db/src/index.ts",
+        "packages/db/src/outbox.ts",
+        "packages/db/src/quote-delivery-repository.ts",
+        "packages/db/src/v2-customer-import-repository.ts",
+        "packages/db/src/v2-local-catcher.test.ts",
+        "packages/db/src/v2-local-catcher.ts",
+        "packages/db/src/v2-pilot-quote-send-repository.ts",
+        "packages/db/src/worker-action-executor.ts",
+        "tools/v2/cw47-pilot-quote-link.integration.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ],
+      "note": "CW-47 quote send (RED: a real customer email). V2 pilot only: the builder's own tap sends the job's saved customer one Brevo email with a link to that exact quote (migration 2348: own issuer, outbox guard, 30-day reopenable link, D04 entry d04_pilot_customer_email_brevo_v1). Rehearsal and practice sends stay fake and caught locally. Opens after the CW-46 quote area lands."
+    }
+  }
+}

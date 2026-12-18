@@ -1,4 +1,4 @@
-import { assertV2Recipient } from "./v2-local-catcher.js";
+import { assertV2Recipient, v2PilotCustomerAction } from "./v2-local-catcher.js";
 import { WorkerActionExecutor, reconcileWorkerAction } from "./worker-action-executor.js";
 import { outboundWorkerPool } from "./worker-pool.js";
 import { appendAuditBatch } from "./audit.js";
@@ -7,11 +7,11 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { isRequestTransaction, withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 
-export const outboundActionV1Schema=z.object({version:z.literal("outbound-action.v1"),id:z.guid({ error: "Invalid uuid" }),authorizationId:z.guid({ error: "Invalid uuid" }),adapter:z.string().regex(/^fake_/u),providerEffectKey:z.string().min(1).max(300),actionType:z.string().min(1).max(100),recipient:z.string().max(320).nullable(),contentHash:z.string().regex(/^[a-f0-9]{64}$/u),immutableContent:z.string().max(1_000_000),aggregateRevision:z.number().int().nonnegative(),amountPence:z.number().int().nonnegative().nullable(),currency:z.literal("GBP").nullable(),policyVersion:z.string().min(1).max(80),authorizationExpiresAt:z.coerce.date()}).strict();
+export const outboundActionV1Schema=z.object({version:z.literal("outbound-action.v1"),id:z.guid({ error: "Invalid uuid" }),authorizationId:z.guid({ error: "Invalid uuid" }),adapter:z.string().regex(/^(?:fake_|brevo_customer_link$)/u),providerEffectKey:z.string().min(1).max(300),actionType:z.string().min(1).max(100),recipient:z.string().max(320).nullable(),contentHash:z.string().regex(/^[a-f0-9]{64}$/u),immutableContent:z.string().max(1_000_000),aggregateRevision:z.number().int().nonnegative(),amountPence:z.number().int().nonnegative().nullable(),currency:z.literal("GBP").nullable(),policyVersion:z.string().min(1).max(80),authorizationExpiresAt:z.coerce.date()}).strict();
 export type OutboundAction=z.infer<typeof outboundActionV1Schema>;
 export async function appendOutboundAction(db: TenantTransaction, tenantId: string, raw: unknown) {
   const action = outboundActionV1Schema.parse(raw);
-  assertV2Recipient(action.recipient);
+  if (!v2PilotCustomerAction(action)) assertV2Recipient(action.recipient);
   if (createHash("sha256").update(action.immutableContent).digest("hex") !== action.contentHash) {
     throw new Error("CONTENT_HASH_MISMATCH");
   }
@@ -24,7 +24,8 @@ export async function appendOutboundAction(db: TenantTransaction, tenantId: stri
 }
 export type FakeDeliveryResult={kind:"succeeded";providerReference:string}|{kind:"retryable";code:string}|{kind:"outcome_unknown";code:string};
 /** signinLink is transient delivery input; adapters must never persist it in outbox, audit or telemetry. */
-export interface OutboundAdapter {readonly name:`fake_${string}`;readonly supportsProviderDeduplication:boolean;deliver(action:Readonly<OutboundAction>, signinLink?:string):Promise<FakeDeliveryResult>;reconcile(providerEffectKey:string):Promise<"succeeded"|"not_found"|"unknown">;}
+/** CW-47: brevo_customer_link is the one real adapter; migration 2348 lets the outbox hold it only on the pilot database. */
+export interface OutboundAdapter {readonly name:`fake_${string}`|"brevo_customer_link";readonly supportsProviderDeduplication:boolean;deliver(action:Readonly<OutboundAction>, signinLink?:string):Promise<FakeDeliveryResult>;reconcile(providerEffectKey:string):Promise<"succeeded"|"not_found"|"unknown">;}
 /** The stored nonce is not a credential. Only the identity HMAC key can materialize it. */
 export function customerSigninLink(reference: string, digest: (value: string) => string): string {
   const match = /^customer-signin-reference\.v1:([a-f0-9-]{36}\/[a-f0-9-]{36}\/[a-f0-9-]{36})\/([A-Za-z0-9_-]{43})$/u.exec(reference);

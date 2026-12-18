@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { customerTypes, type CustomerListPreview, type CustomerListProblem, type CustomerType } from "@jobguard/core";
 import { Card, Note, Screen, Shell } from "../../designed-ui";
+import { usePilotMode } from "../../../ui/pilot-mode";
 
 const tap = { minWidth: 44, minHeight: 44 } as const;
 const typeLabel: Record<CustomerType, string> = {
@@ -75,6 +76,7 @@ export function afterAdd(preview: ReadList, added: ReadonlySet<number>): ReadLis
  * firm in a second tab, before or after the read, is refused instead of adding this list to that firm.
  */
 export function CustomerImport({ pageSession }: { pageSession: string | undefined }) {
+  const pilot = usePilotMode();
   const [text, setText] = useState(""), [type, setType] = useState<CustomerType | "">("");
   const [read, setRead] = useState<{ preview: CustomerListPreview } | null>(null);
   const [fresh, setFresh] = useState<Set<number>>(new Set()), [busy, setBusy] = useState(false);
@@ -142,7 +144,7 @@ export function CustomerImport({ pageSession }: { pageSession: string | undefine
         {message && <div className="form-actions"><button type="button" className="btn" style={tap} disabled={busy}
           onClick={() => { setRead(null); setText(""); setMessage(""); }}>Clear the rest</button></div>}
       </div>}
-      <Note>Practice only. Use made-up details: email addresses must end in .invalid. Your list itself is not kept.</Note>
+      <Note>{pilot ? "Your customers are added to your firm only. Your list itself is not kept." : "Practice only. Use made-up details: email addresses must end in .invalid. Your list itself is not kept."}</Note>
     </div>
   </Card>;
 }

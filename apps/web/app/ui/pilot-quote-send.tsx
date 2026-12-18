@@ -1,0 +1,98 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { usePilotMode } from "./pilot-mode";
+
+// CW-47, V2 pilot only: the builder's Send screen. It shows who the quote goes to (the job's saved customer) and the
+// exact email they will get, and sends only on the builder's own "Send now" tap. One tap, one email: a repeat tap,
+// retry or refresh finds the live link and sends nothing. No reminders, no automatic or bulk sends.
+type LastLink = { reference: string; documentVersion: number; sentAt: string; expiresAt: string; withdrawn: boolean;
+  delivery: "sending" | "sent" | "not_confirmed" | "cancelled" };
+type View = { available: boolean; blocked: "CUSTOMER_EMAIL_REQUIRED" | "FIRM_DETAILS_REQUIRED" | null;
+  customer: { name: string; email: string | null } | null; firm: { name: string; replyTo: string | null };
+  message: { senderName: string; subject: string; text: string } | null; lastLink: LastLink | null };
+
+const LINK_PLACEHOLDER = "https://link-made-when-you-tap-send";
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const failures: Record<string, string> = {
+  CUSTOMER_EMAIL_REQUIRED: "Add your customer's email first.",
+  FIRM_DETAILS_REQUIRED: "Add your firm's email first, so your customer can reply to you.",
+  CUSTOMER_LINK_RATE_LIMITED: "You sent a link a moment ago. Wait a minute, then try again.",
+  QUOTE_CHANGED: "The quote or customer changed. Check it, then send again.",
+  QUOTE_NOT_ISSUABLE: "This quote isn't ready to send yet. Check every line has a price.",
+  JOB_PARTIES_REQUIRED: "Add the customer and site first.",
+  PILOT_SEND_UNAVAILABLE: "Sending is switched off in the pilot for now.",
+};
+
+/** Renders nothing outside the V2 pilot (no request is made there). */
+export function PilotQuoteSend(props: { jobId: string; disabled?: boolean }) {
+  return usePilotMode() ? <PilotQuoteSendPanel {...props} /> : null;
+}
+
+export function PilotQuoteSendPanel({ jobId, disabled = false }: { jobId: string; disabled?: boolean }) {
+  const [view, setView] = useState<View | null>(null), [open, setOpen] = useState(false), [working, setWorking] = useState<"send" | "withdraw" | null>(null);
+  const busy = working !== null;
+  const [status, setStatus] = useState(""), commandId = useRef<string | null>(null);
+  const load = useCallback(async () => {
+    const response = await fetch(`/api/jobs/${jobId}/quotes/pilot-send`, { cache: "no-store" });
+    setView(response.ok ? await response.json() as View : null);
+  }, [jobId]);
+  useEffect(() => { void load().catch(() => setView(null)); }, [load]);
+  if (!view) return null;
+
+  async function send() {
+    if (busy || disabled) return;
+    setWorking("send"); setStatus("Sending…");
+    try {
+      // The server sends the last SAVED version of the quote; read its revision now so a stale tab can't send an older one.
+      const quote = await fetch(`/api/jobs/${jobId}/quotes`, { cache: "no-store" }).then(r => r.ok ? r.json() : null) as { draft?: { revision: number } | null } | null;
+      if (!quote?.draft) { setStatus("Save the quote first."); return; }
+      commandId.current ??= crypto.randomUUID();
+      const response = await fetch(`/api/jobs/${jobId}/quotes/pilot-send`, { method: "POST", cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version: "pilot-quote-send.v1", commandId: commandId.current, expectedRevision: quote.draft.revision }) });
+      const body = await response.json().catch(() => ({})) as { outcome?: string; to?: string; code?: string };
+      if (response.ok) {
+        commandId.current = null; setOpen(false);
+        setStatus(body.outcome === "already_sent" ? `Already sent to ${body.to}. Nothing was sent again.`
+          : body.outcome === "sent" ? `Sent to ${body.to}.` : `We couldn't confirm the email to ${body.to} left. It won't be sent again by itself.`);
+      } else setStatus(failures[body.code ?? ""] ?? "The send couldn't be confirmed. Check below before trying again.");
+      await load();
+    } catch { setStatus("The send couldn't be confirmed. Check below before trying again."); await load().catch(() => undefined); }
+    finally { setWorking(null); }
+  }
+  async function withdraw() {
+    if (busy) return;
+    setWorking("withdraw"); setStatus("Withdrawing the link…");
+    try {
+      const response = await fetch(`/api/jobs/${jobId}/quotes/pilot-send`, { method: "DELETE", cache: "no-store" });
+      setStatus(response.ok ? "Link withdrawn. Your customer now sees \"ask your builder for a new link\"." : "The link couldn't be withdrawn. Try again.");
+      await load();
+    } catch { setStatus("The link couldn't be withdrawn. Try again."); }
+    finally { setWorking(null); }
+  }
+
+  const last = view.lastLink, live = last && !last.withdrawn && last.delivery !== "cancelled" && Date.parse(last.expiresAt) > Date.now();
+  const change = <a href="#job-party-details">Change</a>;
+  return <section aria-labelledby="pilot-send-title" className="pilot-quote-send">
+    <h2 id="pilot-send-title">Send to your customer</h2>
+    {view.blocked === "CUSTOMER_EMAIL_REQUIRED" && <p>Add your customer's email in Customer and site to send this quote. {change}</p>}
+    {view.blocked === "FIRM_DETAILS_REQUIRED" && <p>Add your firm's email in <a href="/firm-details">Your firm's details</a>, so your customer can reply to you.</p>}
+    {last && <p role="note">{last.withdrawn || last.delivery === "cancelled" ? `Link for ${last.reference} withdrawn.`
+      : last.delivery === "not_confirmed" ? `We couldn't confirm the email for ${last.reference} left. If your customer didn't get it, withdraw the link and send again.`
+      : Date.parse(last.expiresAt) <= Date.now() ? `The link for ${last.reference} has ended.`
+      : `${last.reference} sent ${day(last.sentAt)}. The link works until ${day(last.expiresAt)}.`}</p>}
+    {view.available && view.customer && view.message && !open &&
+      <button type="button" disabled={disabled || busy} onClick={() => setOpen(true)}>Send quote to {view.customer.name || view.customer.email}</button>}
+    {view.available && view.customer && view.message && open && <div aria-label="What your customer gets">
+      <p>To: <strong>{view.customer.name}</strong> · {view.customer.email} {change}</p>
+      <p>From: {view.message.senderName} · replies go to {view.firm.replyTo}</p>
+      <p>Subject: {view.message.subject}</p>
+      <pre style={{ whiteSpace: "pre-wrap", font: "inherit" }}>{view.message.text.replace(LINK_PLACEHOLDER, "[link to your quote]")}</pre>
+      <p>It sends your last saved version. Your customer can read and accept it. There is no payment on it.</p>
+      <button type="button" disabled={disabled || busy} onClick={() => void send()}>{working === "send" ? "Sending…" : "Send now"}</button>
+      <button type="button" disabled={busy} onClick={() => setOpen(false)}>Not yet</button>
+    </div>}
+    {live && <button type="button" disabled={busy} onClick={() => void withdraw()}>Withdraw link</button>}
+    <p role="status">{status}</p>
+  </section>;
+}

@@ -6,6 +6,7 @@ import { captureWorkspaceResponseV1 } from "@jobguard/api/capture-contracts";
 import type { z } from "zod";
 import { MAX_ADDRESS_LINES, addressLinesFromDraft, moreAddressLines, sameSite } from "./job-parties-draft";
 import styles from "./job-parties.module.css";
+import { pilotModeNow } from "./pilot-mode";
 const labels = ["A person (homeowner)", "A business", "Landlord or letting agent", "Insurer", "Main contractor", "Housing association", "Council"];
 type View = z.infer<typeof jobPartiesWorkspaceV1>;
 const CHANGED_MESSAGE = "This job changed. Reload the details before saving again. The latest saved details are now shown. If a shared customer or payer changed in the registry, its latest registry details are shown in the draft; saving again uses that revision. Check them before saving again.";
@@ -33,7 +34,9 @@ export function JobParties({ jobId, designed = false }: { jobId: string; designe
   const [view, setView] = useState<View | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [customerRevisionId, setCustomerRevisionId] = useState("");
   const [customerId, setCustomerId] = useState(""), [name, setName] = useState("Practice Customer"), [type, setType] = useState<(typeof customerTypes)[number]>("person");
-  const [email, setEmail] = useState("practice-customer@example.invalid"), [payer, setPayer] = useState("");
+  // CW-47: pilot builders keep their real customer's details; everywhere else stays made-up (.invalid) addresses.
+  const pilot = pilotModeNow();
+  const [email, setEmail] = useState(pilot ? "" : "practice-customer@example.invalid"), [payer, setPayer] = useState("");
   const [phone,setPhone]=useState(""),[companyNumber,setCompanyNumber]=useState("");
   const [address, setAddress] = useState("14 Fictional Street"), [more, setMore] = useState(""), [town, setTown] = useState("London"), [postcode, setPostcode] = useState("SW1A 1AA");
   const [unit, setUnit] = useState(""), [uprn, setUprn] = useState(""), [reuse, setReuse] = useState(""), [confirm, setConfirm] = useState(false), [reason, setReason] = useState("");
@@ -68,7 +71,7 @@ export function JobParties({ jobId, designed = false }: { jobId: string; designe
   useEffect(() => {
     if (!error) return;
     const field = invalidField.current;
-    const label: Record<string,string> = { name: "Customer name", type: "Customer type", email: "Customer email (fictional, optional)", phone: "Customer phone (fictional, optional)", companyNumber: "Company number (optional)", addressLines: "Premises address", town: "Town", postcode: "UK postcode", unit: "Flat or unit (optional)", uprn: "UPRN (optional)", reason: "Reason for correction" };
+    const label: Record<string,string> = { name: "Customer name", type: "Customer type", email: pilot ? "Customer email (optional)" : "Customer email (fictional, optional)", phone: pilot ? "Customer phone (optional)" : "Customer phone (fictional, optional)", companyNumber: "Company number (optional)", addressLines: "Premises address", town: "Town", postcode: "UK postcode", unit: "Flat or unit (optional)", uprn: "UPRN (optional)", reason: "Reason for correction" };
     const control = field && formRef.current?.querySelector<HTMLElement>(`[aria-label="${label[field] ?? ""}"]`);
     if (control) control.focus(); else errorRef.current?.focus();
   }, [error]);
@@ -176,7 +179,7 @@ export function JobParties({ jobId, designed = false }: { jobId: string; designe
         reuseSiteId: reuse || null, expectedReuseRevisionId: latest.sites.find(s => s.id === reuse)?.revisionId ?? null,
         confirmSamePlace: confirm, payingPartyRevisionId: payer || null, expectedPayerRevisionId: latest.customers.find(c => c.id === payerId)?.revisionId ?? null, correct: isLive(latest.status), ...(reason ? { reason } : {}) };
       const parsed = jobPartiesFormV1.safeParse(draft);
-      const fields = !parsed.success ? partiesFieldErrors(parsed.error.issues) : parsed.data.customer.email && !parsed.data.customer.email.endsWith(".invalid") ? partiesFieldErrors([{ path: ["email"] }]) : [];
+      const fields = !parsed.success ? partiesFieldErrors(parsed.error.issues) : parsed.data.customer.email && !pilot && !parsed.data.customer.email.endsWith(".invalid") ? partiesFieldErrors([{ path: ["email"] }]) : [];
       if (fields.length) { invalidField.current = fields[0]!.field; setError(`${fields.map(field => field.message).join(" ")} INVALID_PARTIES`); return; }
       const payload = JSON.stringify({ ...draft, commandId: null });
       if (pending.current?.payload !== payload) pending.current = { payload, commandId: draft.commandId };
@@ -216,8 +219,8 @@ export function JobParties({ jobId, designed = false }: { jobId: string; designe
         <label>Choose a customer<select aria-label="Choose a customer" value={customerId} onChange={e => { setCustomerId(e.target.value); setCustomerRevisionId(""); const c = view.customers.find(x => x.id === e.target.value); if (c) chooseCustomer(c); }}><option value="">Create a customer</option>{view.customers.map(c => <option key={c.id} value={c.id}>{c.customer.name}</option>)}</select></label>
         <label>Customer name<input aria-label="Customer name" value={name} onChange={e => setName(e.target.value)} required maxLength={160}/></label>
         <label>Customer type<select aria-label="Customer type" value={type} onChange={e => setType(e.target.value as typeof type)}>{customerTypes.map((t, i) => <option key={t} value={t}>{labels[i]}</option>)}</select></label>
-        <label>Customer email (fictional, optional)<input aria-label="Customer email (fictional, optional)" value={email} onChange={e => setEmail(e.target.value)} type="email"/></label>
-        <label>Customer phone (fictional, optional)<input aria-label="Customer phone (fictional, optional)" value={phone} onChange={e=>setPhone(e.target.value)} maxLength={40}/></label>
+        <label>{pilot ? "Customer email (optional)" : "Customer email (fictional, optional)"}<input aria-label={pilot ? "Customer email (optional)" : "Customer email (fictional, optional)"} value={email} onChange={e => setEmail(e.target.value)} type="email"/></label>
+        <label>{pilot ? "Customer phone (optional)" : "Customer phone (fictional, optional)"}<input aria-label={pilot ? "Customer phone (optional)" : "Customer phone (fictional, optional)"} value={phone} onChange={e=>setPhone(e.target.value)} maxLength={40}/></label>
         <label>Company number (optional)<input aria-label="Company number (optional)" value={companyNumber} onChange={e=>setCompanyNumber(e.target.value.toUpperCase())} maxLength={8}/></label>
         <label>Who pays?<select aria-label="Who pays?" value={payer} onChange={e => { const c = view.customers.find(x => x.revisionId === e.target.value); if (c) rebase(b => ({ ...b, customers: [...b.customers.filter(x => x.id !== c.id), c] })); setPayer(e.target.value); }}><option value="">Same as customer</option>{view.current && view.current.payingPartyRevisionId !== view.current.customerRevisionId && !view.customers.some(c => c.revisionId === view.current!.payingPartyRevisionId) && <option value={view.current.payingPartyRevisionId}>{view.current.payingParty.name} (saved revision)</option>}{view.customers.map(c => <option key={c.id} value={c.revisionId}>{c.customer.name}</option>)}</select></label>
         <label>Premises address<input aria-label="Premises address" value={address} onChange={e => { setAddress(e.target.value); setReuse(""); setConfirm(false); }} required/></label>

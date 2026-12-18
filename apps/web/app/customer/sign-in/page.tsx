@@ -1,4 +1,6 @@
 export const dynamic = "force-dynamic";
 export const metadata = { referrer: "no-referrer", robots: { index: false, follow: false } } as const;
+import { v2FeatureMode } from "@jobguard/core";
 import CustomerSignin from "./signin";
-export default function Page() { return <CustomerSignin />; }
+// CW-47: in the V2 pilot a real customer arrives from their builder's email, for the quote only.
+export default function Page() { return <CustomerSignin pilot={v2FeatureMode(process.env) === "pilot"} />; }

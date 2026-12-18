@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import type { VerifiedTenantContext } from "@jobguard/db";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { v2FeatureMode } from "@jobguard/core";
 import { authenticatePracticeSession, contractorSessionContext, RequestBindingRefusedError } from "@jobguard/db";
 import { FirmProfileError, FirmProfileRepository } from "@jobguard/db";
 import { AuthError, identityStatus } from "@jobguard/api/identity";
@@ -13,6 +14,10 @@ import { pageSessionRefusal } from "../../lib/page-session";
 const headers = { "Cache-Control": "no-store" };
 async function profileContext(pool: Pool): Promise<VerifiedTenantContext> {
  const jar = await cookies();
+ // CW-47: in the V2 pilot the builder's firm is their linked practice firm (its jobs and quotes are issued from there),
+ // so its details are read and saved there, the same firm a pilot quote names and the customer replies to.
+ const linked = jar.get("jg_session")?.value;
+ if (linked && v2FeatureMode(process.env) === "pilot") return (await authenticatePracticeSession(pool, linked)).context;
  const identityToken = jar.get("jobguard_session")?.value;
  if (identityToken) {
   const identity = identityApplication(), signedIn = await identity.session(identityToken);
