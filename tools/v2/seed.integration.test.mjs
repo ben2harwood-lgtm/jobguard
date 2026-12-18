@@ -17133,6 +17133,108 @@ test("FM-W1: £380 plus one approved cupboard, pending and declined outside, inv
     { version: "job-changes.v1", jobId: other.jobId, state: "held" });
 });
 
+// CW-22 guided first job (2345): the firm marks the job its practice walk made. The mark is firm-locked and
+// insert-only, and the database refuses anything that would send, link, accept or start the job, or approve an extra.
+const cw22Sql = readFileSync(new URL("../../packages/db/migrations/2345_v2_practice_job.sql", import.meta.url), "utf8");
+const CW22_GUARDED = ["acceptance_event", "customer_portal_grant", "job_activation", "quote_acceptance", "quote_send", "variation_approval"];
+async function cw22Mark(cookies, jobId, pageSession) {
+  return request(`/api/v2-backend/jobs/${jobId}/practice`, { cookies, pageSession, body: {} });
+}
+
+test("CW-22 a firm marks its own draft as its practice job; it is listed as practice, and marking again changes nothing", async () => {
+  const { draftJob } = await draftForPlan(["Tiling", "Decorating"], ["Tile the practice wall", "Paint the practice ceiling"]);
+  const owner = await signIn("builder");
+  const page = (await json(await request("/api/session", { cookies: owner.cookies }))).pageSession;
+  // Signed out, without the page's session, or from another site: refused, and nothing is marked.
+  assert.equal((await cw22Mark(undefined, draftJob, page)).status, 401);
+  assert.equal((await json(await cw22Mark(owner.cookies, draftJob, undefined), 409)).code, "PRACTICE_JOB_SESSION_CHANGED");
+  assert.equal((await fetch(`${origin}/api/v2-backend/jobs/${draftJob}/practice`, { method: "POST", body: "{}",
+    headers: { origin: "https://elsewhere.invalid", "content-type": "application/json", cookie: owner.cookies, "x-jobguard-page-session": page } })).status, 403);
+  assert.equal((await json(await cw22Mark(owner.cookies, "not-a-job", page), 404)).code, "NOT_FOUND");
+  assert.equal((await admin.query("SELECT 1 FROM app.v2_practice_job WHERE job_id = $1", [draftJob])).rowCount, 0);
+  // The owner marks it; a second press is the same answer and no second row.
+  assert.deepEqual(await json(await cw22Mark(owner.cookies, draftJob, page)), { jobId: draftJob });
+  assert.deepEqual(await json(await cw22Mark(owner.cookies, draftJob, page)), { jobId: draftJob });
+  const { rows } = await admin.query("SELECT firm_key FROM app.v2_practice_job WHERE job_id = $1", [draftJob]);
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].firm_key, /^practice:[a-f0-9]{64}$/u);
+  // The jobs list carries the mark, so Today and Money can leave the job out; other jobs are not marked.
+  const listed = (await json(await request(jobsPath, { cookies: owner.cookies }))).jobs;
+  assert.equal(listed.find(job => job.id === draftJob)?.practice, true);
+  assert.ok(listed.some(job => job.id !== draftJob && job.practice === false));
+  // The second firm can neither mark nor see the first firm's job.
+  const second = await signIn("second-builder");
+  const secondPage = (await json(await request("/api/session", { cookies: second.cookies }))).pageSession;
+  assert.equal((await json(await cw22Mark(second.cookies, draftJob, secondPage), 404)).code, "NOT_FOUND");
+  assert.equal((await json(await request(jobsPath, { cookies: second.cookies }))).jobs.some(job => job.id === draftJob), false);
+});
+
+test("CW-22 a practice job is never sent, linked, accepted, started or given an approved extra; a used job can't be marked", async () => {
+  const { draftJob, lines, save } = await draftForPlan(["Tiling", "Decorating"], ["Tile the practice hall", "Paint the practice door"]);
+  const owner = await signIn("builder");
+  const page = (await json(await request("/api/session", { cookies: owner.cookies }))).pageSession;
+  const app = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId });
+  await json(await cw22Mark(owner.cookies, draftJob, page));
+  // The practice walk's own steps still work: a saved revision, a made-up customer and site, and a preview.
+  await save(1, lines);
+  const party = await app.parties.view({ sessionId: owner.sessionId }, draftJob);
+  await app.parties.command({ sessionId: owner.sessionId }, draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: party.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Sample customer", email: "sample.customer@practice.invalid" }, customerRef: null,
+    site: { version: "site.v1", addressLines: ["12 Elm Road"], town: "Sampletown", postcode: "AB1 2DE" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { view: { documentId, documentVersion, contentHash } } = await app.quote.preview(draftJob, {
+    version: "quote-preview-command.v1", recipient: "sample.customer@practice.invalid",
+  });
+  assert.equal((await app.quote.deliveryView(draftJob)).status, "previewed");
+  // Sending and recording an acceptance are refused by the database, whichever route asks.
+  await assert.rejects(app.quote.issue(draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
+    documentId, contentHash, recipient: "sample.customer@practice.invalid" }));
+  await assert.rejects(app.quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
+    documentId, documentVersion, documentHash: contentHash, statedCustomerName: "Sample customer", statedMethod: "verbal",
+    acceptedAt: new Date().toISOString() }));
+  for (const table of CW22_GUARDED)
+    assert.equal((await admin.query(`SELECT 1 FROM app.${table} WHERE job_id = $1`, [draftJob])).rowCount, 0, table);
+  assert.equal((await admin.query("SELECT status FROM app.job WHERE id = $1", [draftJob])).rows[0].status, "quoting");
+  // The guard is on every table a send, link, acceptance, start or extra approval writes, before the row lands.
+  const { rows: triggers } = await admin.query(`SELECT c.relname, t.tgenabled FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+    WHERE t.tgname = 'v2_practice_job_guard' AND NOT t.tgisinternal ORDER BY c.relname`);
+  assert.deepEqual(triggers, CW22_GUARDED.map(relname => ({ relname, tgenabled: "O" })));
+  const { rows: [definer] } = await admin.query(`SELECT p.prosecdef, pg_get_userbyid(p.proowner) AS owner FROM pg_proc p
+    WHERE p.oid = 'app.v2_practice_job_guard()'::regprocedure`);
+  assert.deepEqual(definer, { prosecdef: true, owner: "jobguard_migration" });
+  // A job that has already been sent can never become a practice job.
+  const used = await pxAcceptedJob();
+  assert.equal((await json(await cw22Mark(owner.cookies, used.draftJob, page), 409)).code, "PRACTICE_JOB_ALREADY_USED");
+  assert.equal((await admin.query("SELECT 1 FROM app.v2_practice_job WHERE job_id = $1", [used.draftJob])).rowCount, 0);
+});
+
+test("CW-22 the mark is firm-locked and insert-only, runtime can't write it directly, and 2345 is safe to run twice", async () => {
+  const { draftJob } = await draftForPlan(["Tiling"], ["Tile the practice porch"]);
+  const owner = await signIn("builder");
+  const page = (await json(await request("/api/session", { cookies: owner.cookies }))).pageSession;
+  await json(await cw22Mark(owner.cookies, draftJob, page));
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  await withTenant(runtime, context, async db =>
+    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_practice_job WHERE job_id = $1", [draftJob])).rowCount, 1));
+  const second = await signIn("second-builder");
+  const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const scope of [second.realContext, secondContext]) await withTenant(runtime, scope, async db =>
+    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_practice_job WHERE job_id = $1", [draftJob])).rowCount, 0));
+  for (const sql of ["UPDATE app.v2_practice_job SET marked_at = marked_at WHERE job_id = $1", "DELETE FROM app.v2_practice_job WHERE job_id = $1",
+    "INSERT INTO app.v2_practice_job(tenant_id, job_id, firm_key, actor_membership_id) SELECT tenant_id, id, 'practice:' || repeat('a', 64), gen_random_uuid() FROM app.job WHERE id = $1"])
+    await assert.rejects(withTenant(runtime, context, db => db.$client.query(sql, [draftJob])), { code: "42501" });
+  const { rows: [catalog] } = await admin.query(`SELECT c.relrowsecurity, c.relforcerowsecurity FROM pg_class c WHERE c.oid = 'app.v2_practice_job'::regclass`);
+  assert.deepEqual(catalog, { relrowsecurity: true, relforcerowsecurity: true });
+  const before = (await admin.query("SELECT count(*)::int AS n FROM app.v2_practice_job")).rows[0].n;
+  await admin.query(cw22Sql);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_practice_job")).rows[0].n, before);
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'v2_practice_job_guard' AND NOT tgisinternal`)).rows[0].n, CW22_GUARDED.length);
+});
+
 // The FL slices run after Q98's end-of-run practice catalog (and before the SX signout, which stays last): their
 // fixtures write contractor rows (clients, contracts, org units) into the shared practice tenant that no product flow
 // writes, and Q96 copies every table.

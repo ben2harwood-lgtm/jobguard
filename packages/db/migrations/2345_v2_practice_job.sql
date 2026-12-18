@@ -1,13 +1,14 @@
 -- CW-22 guided first job. A firm's practice job lives in the firm's own records, so it is marked here, and the mark
 -- keeps it from ever reaching anyone or anything that counts: it is never sent, never given a customer link, never
--- accepted, never started, and its extras are never approved. Its quote, extra and final account stay drafts the
--- builder can look at. The screens leave the job out of the firm's figures by this mark.
+-- accepted, never started, and no extra on it is ever approved. Its quote stays a draft the builder can preview. The
+-- screens leave the job out of the firm's figures by this mark.
 --
--- app.v2_practice_job: one row per marked job, firm-keyed like 2303. Rows are added only by app.v2_mark_practice_job,
+-- app.v2_practice_job: one row per marked job, firm-keyed like 2303 and firm-locked (v2_practice_firm through app.job).
+-- Runtime reads its own firm's rows only and writes none. Rows are added only by app.v2_mark_practice_job,
 -- for a job the current firm owns that has not been sent, accepted or started. A mark is never taken off.
 -- app.v2_practice_job_guard: BEFORE INSERT on the six tables a send, link, acceptance, start or extra approval writes,
 -- refusing PRACTICE_JOB_NOT_SENT for a marked job, whichever route or worker writes the row.
--- Main: no-op. Tests: tools/v2/cw22-practice-job.integration.test.mjs and FL-CW22.
+-- Main: no-op. Tests: the "CW-22" tests in tools/v2/seed.integration.test.mjs and FL-CW22.
 BEGIN;
 DO $v2$
 BEGIN
