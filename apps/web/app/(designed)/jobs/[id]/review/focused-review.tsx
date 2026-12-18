@@ -10,7 +10,7 @@ import { Card, Empty, Screen, Shell, type Workspace } from "../../../designed-ui
 import { ReviewProposal } from "../../../../ui/review-proposal";
 import { draftTotal, reviewRows } from "../../../../ui/draft-rooms";
 import { pounds, priceFromText } from "../../../../ui/review-pricing";
-import { assertReviewConfirmable, proposalReviewV1 } from "@jobguard/core";
+import { assertReviewConfirmable, proposalReviewV1, unconfirmedBareRows } from "@jobguard/core";
 import { z } from "zod";
 
 /** The part of the job read this screen needs: whose job it is. */
@@ -52,6 +52,9 @@ export function savedConfirmable(capture: CaptureWorkspaceResponse) {
     if ((q.blocking && q.disposition !== "answered") || (!q.blocking && q.disposition === "unresolved") ||
       (q.disposition === "answered" && blank(q.answer))) return false;
   }
+  // SQ-29 review round 2 P2-5: a saved review with an unconfirmed bare amount is not complete, as Confirm scope says.
+  if (unconfirmedBareRows(capture.review.lines, capture.review.questions, capture.proposal.lines.map(line => ({ scopeItemId: line.scopeItemId,
+    description: line.description.value, unitPricePence: line.unitPricePence.value }))).length) return false;
   try { assertReviewConfirmable(proposalReviewV1.parse(capture.review)); return true; } catch { return false; }
 }
 
@@ -324,7 +327,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       if (label !== "Save review" && label !== "Confirm scope") return;
       if ([...root.querySelectorAll('[role="alert"]')].some(node => node.textContent?.startsWith("Check the price for"))) {
         event.preventDefault(); event.stopPropagation();
-        stay("A price above is not a number JobGuard can read. Fix it, or clear it to leave that row without a price, then save.");
+        stay("A price above is not a number Complete Works can read. Fix it, or clear it to leave that row without a price, then save.");
         return;
       }
       const room = pendingRoomChange(root, nav.applied);
