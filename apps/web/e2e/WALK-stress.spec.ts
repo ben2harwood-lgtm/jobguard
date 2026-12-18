@@ -120,7 +120,7 @@ test("steps 1–9: double-click every save/send without duplicate commercial rec
   await double(page, "Finished on site");
   await expect(page.getByTestId("work-state")).toHaveText("Finished on site");
   await double(page, "Build final account");
-  const dispositions = page.locator('select[aria-label^="Disposition "]');
+  const dispositions = page.locator('select[aria-label^="Status "]');
   await expect(dispositions.first()).toBeVisible();
   for (const select of await dispositions.all()) {
     await select.selectOption("done");

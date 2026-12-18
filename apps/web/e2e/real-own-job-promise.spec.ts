@@ -32,7 +32,7 @@ test("own blank-firm job finds omitted hallway work and confirms only a draft ex
   await expect(page.getByLabel("Unit Paint walls", { exact: true })).toHaveValue("item");
   await expect(page.getByLabel("Unit rate Paint walls", { exact: true })).toHaveValue("200.00");
   await expect(page.getByTestId("quote-net")).toHaveText("£200.00");
-  const coverage = page.getByRole("region", { name: "Coverage diff" });
+  const coverage = page.getByRole("region", { name: "What’s priced" });
   await expect(coverage).toContainText("Unpriced captured scope: 0");
   await expect(coverage).toContainText("Blocking questions: 0");
   await expect(page.getByRole("button", { name: "Preview this quote", exact: true })).toBeEnabled();
