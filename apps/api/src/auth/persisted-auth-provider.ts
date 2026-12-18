@@ -4,6 +4,7 @@ import { EnterpriseIdentityRepository, IdentityRepository } from "@jobguard/db";
 import { AuthError, roles, type ActiveMembership, type AuthPrincipal, type AuthProvider, type ChallengeRequest, type Role, type VerificationResult } from "./auth-provider.js";
 import { challengeRequestV1, verifyCodeV1 } from "./auth-schemas.js";
 import { FixtureIdentityEmail } from "./identity-email.js";
+import type { IdentityEmailSender } from "./pilot-identity-email.js";
 
 export class PersistedAuthProvider implements AuthProvider {
   // Nest and Next both compose this provider. Binding belongs here so every consumer,
@@ -12,7 +13,7 @@ export class PersistedAuthProvider implements AuthProvider {
   constructor(
     readonly repository: IdentityRepository,
     private readonly secret: string,
-    private readonly emailAdapter = new FixtureIdentityEmail(),
+    private readonly emailAdapter: IdentityEmailSender = new FixtureIdentityEmail(),
     private readonly environment = "synthetic_demo",
     private readonly now: () => number = Date.now,
     private readonly makeCode: () => string = () => randomInt(100_000_000).toString().padStart(8, "0"),
@@ -45,7 +46,8 @@ export class PersistedAuthProvider implements AuthProvider {
     // Delivery happens only after commit; pending/unknown never implies successful delivery.
     try {
       await this.emailAdapter.deliver({version:"identity-email.v1",category:"identity_challenge",challengeId:id,email,code,environment:this.environment});
-      await this.repository.pool.query("UPDATE identity.challenge SET delivery_state='fixture_delivered' WHERE id=$1", [id]);
+      // 0111's CHECK has no provider state yet; a pilot send stays 'pending' (handed to the provider) until 2274 adds one.
+      if (this.environment === "synthetic_demo") await this.repository.pool.query("UPDATE identity.challenge SET delivery_state='fixture_delivered' WHERE id=$1", [id]);
     } catch {
       await this.repository.pool.query("UPDATE identity.challenge SET delivery_state='outcome_unknown' WHERE id=$1", [id]);
       throw new AuthError("DELIVERY_UNAVAILABLE");

@@ -290,8 +290,13 @@ jobs:
           if [ "$SEED_PART" = "journey" ]; then
             # Q104B: the quote-to-paid journey through the screens, at 360 and 1280 px (about 10 minutes per width),
             # on a fresh stack of its own (12 Dec: after the seed suite's long run, next dev stalled on the job page).
-            # next dev compiles the sign-in page on first use; open it once so the journey's sign-in meets a built page.
-            curl -s -o /dev/null --max-time 600 http://127.0.0.1:3400/sign-in || true
+            # next dev compiles each page on first use, and the 360 px run (first) met that cold compile past page.goto's
+            # 30 s (16 Dec: /jobs/:id/money on PRs, /customer/sign-in on v2/main). Open every page the journey goes to once
+            # first (any job id compiles the route; no page here is behind the /api proxy), so it meets built pages.
+            for path in /sign-in /jobs/new /jobs/00000000-0000-4000-8000-000000000000/work \
+              /jobs/00000000-0000-4000-8000-000000000000/money /customer/sign-in /customer/quote /customer/jobs/00000000-0000-4000-8000-000000000000; do
+              curl -s -o /dev/null --max-time 600 "http://127.0.0.1:3400$path" || true
+            done
             "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/quote-to-paid.browser.test.mjs || status=$?
           else
             "${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs || status=$?
