@@ -8,6 +8,7 @@ import { readFileSync, readdirSync, mkdtempSync, mkdirSync, rmSync } from "node:
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isWhollyGatedV2, mentionsV2Database } from "./v2/migration-gate.mjs";
 
 const SHA = /^[0-9a-f]{40}$/u;
 const ZERO_SHA = "0".repeat(40);
@@ -84,19 +85,37 @@ export function loadLanePolicy(cwd) {
 // MERGE-CHURN-1: a migration added by a change must be numbered above every migration already on its base, with no
 // two added migrations sharing a number. This keeps the run order identical on fresh and upgraded databases.
 export const MIGRATION_PATH = /^packages\/db\/migrations\/(\d{4})_[^/]+\.sql$/u;
-export function migrationOrderViolations(baseFiles, addedFiles) {
+// Merge-speed fix 1 (13 Dec 2026): a V2 migration (2xxx carrying the V2 gate, see tools/v2/migration-order.mjs) runs
+// in the bootstrap's order and is a no-op in the shared runner, so it needs only a number no other migration has.
+// isV2Late(file) says whether an added file is one; it never needs to be above the base's highest.
+// Only a file that is WHOLLY gated counts (tools/v2/migration-gate.mjs): gate text in a comment, or SQL outside the
+// gated block, would do real work in the shared runner out of number order. A 2xxx file that names the V2 database
+// but isn't wholly gated is refused outright ("malformed"), so a mistyped gate is loud instead of silently skipped.
+export const isV2MigrationText = (file, text) => {
+  if (!/^packages\/db\/migrations\/2\d{3}_[^/]+\.sql$/u.test(file) || typeof text !== "string") return false;
+  if (isWhollyGatedV2(text)) return true;
+  return mentionsV2Database(text) ? "malformed" : false;
+};
+export function migrationOrderViolations(baseFiles, addedFiles, isV2Late = () => false) {
   const number = (file) => Number(MIGRATION_PATH.exec(file)[1]);
   const base = baseFiles.filter((file) => MIGRATION_PATH.test(file));
   const highest = base.length ? Math.max(...base.map(number)) : -1;
+  const baseNumbers = new Map(base.map((file) => [number(file), file]));
   const seen = new Map(), violations = [];
   for (const file of addedFiles.filter((path) => MIGRATION_PATH.test(path)).sort()) {
     const n = number(file);
-    if (n <= highest) violations.push(`${JSON.stringify(file)} must be numbered above ${String(highest).padStart(4, "0")}, the highest migration already on the base`);
+    const v2 = isV2Late(file);
+    if (v2 === "malformed") {
+      violations.push(`${JSON.stringify(file)} names the V2 database but is not wholly gated: a V2 migration must be only DO blocks that each start with IF current_database() <> 'jobguard_v2_local' ... THEN RETURN; (see tools/v2/migration-gate.mjs)`);
+    } else if (v2) {
+      if (baseNumbers.has(n)) violations.push(`${JSON.stringify(file)} shares number ${String(n).padStart(4, "0")} with ${JSON.stringify(baseNumbers.get(n))} on the base; take the next free number from the register`);
+    } else if (n <= highest) violations.push(`${JSON.stringify(file)} must be numbered above ${String(highest).padStart(4, "0")}, the highest migration already on the base`);
     if (seen.has(n)) violations.push(`${JSON.stringify(file)} shares number ${String(n).padStart(4, "0")} with ${JSON.stringify(seen.get(n))}`);
     seen.set(n, file);
   }
   return violations;
 }
+const readFileSafe = (cwd, file) => { try { return readFileSync(resolve(cwd, file), "utf8"); } catch { return undefined; } };
 const migrationFailure = (violations) => new Error(`Migration order FAILED:\n${violations.join("\n")}\nRun node tools/migration-renumber.mjs --write after catching up with main (SQL bytes stay unchanged).`);
 
 const matchingLanes = (config, branch) => Object.entries(config.lanes).filter(([, lane]) =>
@@ -238,7 +257,8 @@ function inspectTrain({ cwd, event, branch, base, target, comparison, eventName,
     const violations = trainPathViolations(files, entries.map((entry) => entry.lane), entries.map((entry) => entry.name));
     if (violations.length) throw new Error(`paths outside every piece lane: ${violations.map((file) => JSON.stringify(file)).join(", ")}`);
     const order = migrationOrderViolations(splitPaths(git(["ls-tree", "-r", "--name-only", "-z", "--end-of-options", base, "--", "packages/db/migrations/"])),
-      splitPaths(git(["diff", "--no-renames", "--diff-filter=A", "--name-only", "-z", "--end-of-options", `${base}...${target}`, "--", "packages/db/migrations/"])));
+      splitPaths(git(["diff", "--no-renames", "--diff-filter=A", "--name-only", "-z", "--end-of-options", `${base}...${target}`, "--", "packages/db/migrations/"])),
+      (file) => isV2MigrationText(file, git(["show", `${target}:${file}`])));
     if (order.length) throw migrationFailure(order);
     return { lane: null, branch, event: eventName, base, head: target, comparison, files,
       train: { pieces: entries.reverse().map((entry) => entry.piece), commits } };
@@ -381,7 +401,11 @@ export function inspectLane({ cwd = process.cwd(), env = process.env, argv = [],
     // and none of them may share a number with an imported main migration.
     const imported = [...added].filter((file) => fromMain(file)), own = [...added].filter((file) => !fromMain(file));
     const baseMigrations = splitPaths(git(["ls-tree", "-r", "--name-only", "-z", base, ...scope])).filter((file) => MIGRATION_PATH.test(file));
-    const order = migrationOrderViolations(baseMigrations, own);
+    const textAt = (file) => {
+      try { return git(["show", `${target}:${file}`]); }
+      catch { try { return readFileSync(resolve(cwd, file), "utf8"); } catch { return undefined; } }
+    };
+    const order = migrationOrderViolations(baseMigrations, own, (file) => isV2MigrationText(file, eventName === "local" ? (readFileSafe(cwd, file) ?? textAt(file)) : textAt(file)));
     // Imported numbers must also be unique against the base's and the lane's own (the runner refuses repeats).
     const claimed = new Map([...baseMigrations, ...own].filter((file) => MIGRATION_PATH.test(file)).map((file) => [MIGRATION_PATH.exec(file)[1], file]));
     const seenImported = new Map();

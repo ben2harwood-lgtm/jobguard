@@ -220,7 +220,7 @@ function RamsDraft({ rams, setRams }: { rams: Rams; setRams: (rams: Rams) => voi
     <Card title="Risk assessment, method statement and construction phase plan" sub={`${job.title} · ${job.site}`}
       action={signed ? <Tag tone="green">Signed · version {rams.version}</Tag> : <Tag tone="amber">Draft · version {rams.version}</Tag>}>
       <div className="card-body form">
-        <p>Filled from the job’s scope, its template and the plan. No prices. JobGuard does not check or certify it: you do.</p>
+        <p>Filled from the job’s scope, its template and the plan. No prices. Complete Works does not check or certify it: you do.</p>
         <div className="form-actions"><button type="button" className="btn" onClick={() => window.print()}>Print</button>
           {signed && <button type="button" className="btn" onClick={planChange}>Preview a plan change</button>}</div>
         {signed && <div role="status"><Note><strong>Signed by {rams.signedBy} in this preview.</strong> This version is read-only. A change makes a new draft version.</Note></div>}

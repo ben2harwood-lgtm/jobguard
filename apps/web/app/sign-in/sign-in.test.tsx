@@ -57,7 +57,7 @@ it("keeps identity, business and membership ids inside one closed details elemen
 
 it("uses builder wording while preserving the practice notice, purpose values and order, and code output", () => {
   const html = render(null, "12345678");
-  expect(html).toContain("<h1>Sign in to JobGuard</h1>");
+  expect(html).toContain("<h1>Sign in to Complete Works</h1>");
   expect(html).toContain("Use the supplied fictional address. Do not enter real names or email addresses.");
   expect(html).toContain('<label for="identity-purpose">What do you want to do?</label>');
   expect(html).toMatch(/<select id="identity-purpose"[^>]*><option value="signup"[^>]*>Start a new business<\/option><option value="signin">Sign in to my business<\/option><option value="invitation">I&#x27;ve been invited<\/option><\/select>/);
@@ -143,7 +143,7 @@ async function submitForm(index: number) {
 const outage = "Identity storage is unavailable. Your sign-in has not completed.";
 const refusals = [
   ["INVALID_AUTH_INPUT", "Check the email address and invitation reference, then submit again."],
-  ["ORIGIN_FORBIDDEN", "Your sign-in has not completed. Reload this page or close it and open JobGuard again."],
+  ["ORIGIN_FORBIDDEN", "Your sign-in has not completed. Reload this page or close it and open Complete Works again."],
   ["INVALID_CODE", "That code is invalid or expired. Request another code."],
   ["RATE_LIMITED", "Please wait before requesting another code."],
   ["IDENTITY_ROUTE_BLOCKED", "Use a supplied fictional .invalid address. Real identity email is blocked pending D04."],
@@ -234,4 +234,28 @@ it.each([false,true])("ordinary verification automatically enters only an eligib
   await new Promise(resolve=>setTimeout(resolve,0));
   if(ambiguous){expect(fetcher).toHaveBeenCalledTimes(2);expect(assign).not.toHaveBeenCalled();expect(state.writes).toContain("Your practice firm needs exactly one current owner membership. No business has been selected.");}
   else{expect(fetcher).toHaveBeenNthCalledWith(3,"/api/auth/practice",{method:"POST",headers:{"content-type":"application/json","x-csrf-token":"fictional-csrf"},body:JSON.stringify({version:"linked-practice-company.v1",action:"enter"})});expect(assign).toHaveBeenCalledWith("/practice-company");}
+});
+
+function fakeStorage(entries: Record<string, string>) {
+  const map = new Map(Object.entries(entries));
+  return { map, storage: { get length() { return map.size; }, key: (index: number) => [...map.keys()][index] ?? null,
+    getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => void map.set(key, value),
+    removeItem: (key: string) => void map.delete(key), clear: () => map.clear() } };
+}
+it.each([true, false])("H1 CE-02: signing out clears this device's certificate drafts, reasons included (sign-out ok=%s)", async ok => {
+  const { map, storage } = fakeStorage({
+    "jobguard:v2-certificates:job-a:splashback-decorating.v1": JSON.stringify({ version: "v2-certificates.v1", ticks: { gas: { status: "not_needed", reason: "No gas in this flat" } } }),
+    "jobguard:v2-certificates:job-b:splashback-decorating.v1": "{}",
+    "jobguard:quote-draft": "kept",
+  });
+  vi.stubGlobal("localStorage", storage);
+  const fetch = vi.fn().mockResolvedValue({ ok });
+  vi.stubGlobal("fetch", fetch);
+  state.live = true;
+  state.values = ["builder@practice.invalid", "signin", "", "", "", false, false, "", { ...owner, csrfToken: "fictional-csrf" }, false, false, null];
+  const signout = elements(interactionTree(), "button").find(button => button.props.children === "Sign out")!;
+  (signout.props.onClick as () => void)();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(fetch).toHaveBeenCalledWith("/api/auth/signout", { method: "POST", headers: { "x-csrf-token": "fictional-csrf" } });
+  expect([...map.keys()]).toEqual(["jobguard:quote-draft"]);
 });

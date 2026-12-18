@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-vr02-extra-ids": {
+      "branches": [
+        "claude/h1-vr02-extra-command-ids-1797300000"
+      ],
+      "note": "H1 pre-pilot VR-02 (#1375 desktop Codex P2 7637775191): the extras form keeps an extra's proposal and scope ids until its outcome is known, so pressing Add again after a lost answer replays the same extra (LogBuilderExtra's receipt) instead of adding a second one. Screen only; no table, migration, route or server change.",
+      "allow": [
+        "apps/web/app/ui/job-variations.tsx",
+        "apps/web/app/ui/job-variations-dictation.test.tsx"
+      ]
+    }
+  }
+}

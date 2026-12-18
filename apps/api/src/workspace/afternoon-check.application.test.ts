@@ -1,4 +1,4 @@
-import { CrewContactRepository, OpenFactRepository, StockRepository, WorkPlanError, WorkPlanRepository, type OpenFact } from "@jobguard/db";
+import { CrewContactRepository, OpenFactRepository, PlanClashRepository, QuoteRoomRepository, StockRepository, TaskProgressRepository, WorkPlanError, WorkPlanRepository, type OpenFact } from "@jobguard/db";
 import type { Pool } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PracticeAccess } from "../practice-access.js";
@@ -34,6 +34,8 @@ describe("V2-E4 afternoon check application (fake repositories)", () => {
       { scopeItemId: tiling, lineKey: "t", product: "Fictional tile", setAsidePacks: "0", receivedPacks: "4",
         availablePacks: "4", requiredPacks: "6", shortPacks: "2" },
     ] } as never);
+    vi.spyOn(PlanClashRepository.prototype, "bookedElsewhere").mockResolvedValue([]);
+    vi.spyOn(QuoteRoomRepository.prototype, "roomsOf").mockResolvedValue(new Map());
     edits = vi.spyOn(WorkPlanRepository.prototype, "editTogether").mockResolvedValue([] as never);
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
@@ -45,10 +47,52 @@ describe("V2-E4 afternoon check application (fake repositories)", () => {
     expect(view).toMatchObject({ planMade: true, quoteRevisionId, workday: "2026-12-11", calendar: "known", calendarName: "England and Wales calendar" });
     expect(view.tasks).toEqual([
       { scopeItemId: tiling, taskKey: "tile", title: "tile title", state: "blocked", reasons: ["2 packs of Fictional tile still needed"],
-        swap: { withScopeItemId: painting, withTaskKey: "skirting", withTitle: "skirting title", fromDate: "2026-12-15", toDate: "2026-12-11", planVersion: 3 } },
+        swap: { withScopeItemId: painting, withTaskKey: "skirting", withTitle: "skirting title", fromDate: "2026-12-15", toDate: "2026-12-11", planVersion: 3 }, crewClash: "no clash" },
       { scopeItemId: painting, taskKey: "paint", title: "paint title", state: "waiting", reasons: ["Waiting for a delivery date: Fictional paint"],
-        swap: { withScopeItemId: painting, withTaskKey: "skirting", withTitle: "skirting title", fromDate: "2026-12-15", toDate: "2026-12-11", planVersion: 3 } },
+        swap: { withScopeItemId: painting, withTaskKey: "skirting", withTitle: "skirting title", fromDate: "2026-12-15", toDate: "2026-12-11", planVersion: 3 }, crewClash: "no clash" },
     ]);
+  });
+  it("says clash for a task whose crew record is booked on another of the firm's jobs that day, and never which job", async () => {
+    const booked = vi.mocked(PlanClashRepository.prototype.bookedElsewhere).mockResolvedValue([`${crew}/2026-12-11`]);
+    const view = await app().read(job, now);
+    // The lookup is given the same plan revision the check assesses, so the two can't disagree.
+    const plan = await vi.mocked(WorkPlanRepository.prototype.readCurrent).mock.results[0]!.value as { tasks: unknown[] };
+    expect(booked).toHaveBeenCalledWith(context, job, plan.tasks);
+    expect(view.tasks.map(row => [row.taskKey, row.state, row.crewClash, row.reasons.includes("Crew booked on another job that day")]))
+      .toEqual([["tile", "blocked", "clash", true], ["paint", "blocked", "clash", true]]);
+    expect(view.tasks.every(row => row.swap === undefined)).toBe(true);
+  });
+  it("reads builder-recorded progress by default: a predecessor recorded Done is complete, Blocked is not done", async () => {
+    vi.mocked(WorkPlanRepository.prototype.readCurrent).mockResolvedValue(plan([task(tiling, "tile", "2026-12-10"),
+      task(painting, "paint", "2026-12-11", { dependsOn: [{ scopeItemId: tiling, templateTaskKey: "tile" }] })]) as never);
+    vi.mocked(OpenFactRepository.prototype.read).mockResolvedValue([]);
+    const completion = vi.spyOn(TaskProgressRepository.prototype, "completion").mockResolvedValue({});
+    const progressApp = new AfternoonCheckApplication({} as Pool, "session",
+      new FixtureReadinessAdapters({ weather: [], holidays: [englandAndWalesBankHolidays] }));
+    const paint = async () => (await progressApp.read(job, now)).tasks.find(row => row.taskKey === "paint")!;
+    expect((await paint()).reasons).toContain("Not recorded as done yet: tile title");
+    expect(completion).toHaveBeenCalledWith(context, job);
+    completion.mockResolvedValue({ [`${tiling}/tile`]: true });
+    expect((await paint()).reasons).not.toContain("Not recorded as done yet: tile title");
+    expect((await paint()).state).toBe("ready");
+    completion.mockResolvedValue({ [`${tiling}/tile`]: false });
+    expect(await paint()).toMatchObject({ state: "blocked", reasons: ["tile title is not done"] });
+  });
+  it("labels each row with its quote room, read for the plan's own quote revision", async () => {
+    const rooms = vi.mocked(QuoteRoomRepository.prototype.roomsOf).mockResolvedValue(new Map([[tiling, "Kitchen"]]));
+    const view = await app().read(job, now);
+    expect(rooms).toHaveBeenCalledWith(context, quoteRevisionId);
+    expect(view.tasks.map(row => [row.taskKey, row.room])).toEqual([["tile", "Kitchen"], ["paint", undefined]]);
+  });
+  it("reads each task's own Done or Blocked: Done is done with no swap, Blocked blocks", async () => {
+    const progressApp = (record: Record<string, boolean>) => new AfternoonCheckApplication({} as Pool, "session",
+      new FixtureReadinessAdapters({ weather: [], holidays: [englandAndWalesBankHolidays] }), async () => record);
+    const done = await progressApp({ [`${tiling}/tile`]: true }).read(job, now);
+    expect(done.tasks[0]).toMatchObject({ taskKey: "tile", state: "done", reasons: ["Already recorded as done"] });
+    expect(done.tasks[0]!.swap).toBeUndefined();
+    const blocked = await progressApp({ [`${painting}/paint`]: false }).read(job, now);
+    expect(blocked.tasks[1]).toMatchObject({ taskKey: "paint", state: "blocked" });
+    expect(blocked.tasks[1]!.reasons[0]).toBe("Recorded as blocked on site");
   });
   it("treats a crew ref that is not one of the firm's crew records as no crew", async () => {
     vi.mocked(CrewContactRepository.prototype.list).mockResolvedValue([]);

@@ -150,7 +150,9 @@ describe("SQ-ST-07 follow-up: parts never saved as the whole line", () => {
   });
   it("fitting 3 other doors is not the tiles' other half", async () => {
     const got = await read("Supply the tiles for £300 and fit those 3 doors for £200.");
-    expect(got.rows.map(([, total]) => total)).toEqual([30000, 20000]);
+    // After SQ-ST-09 (#1311) landed, "3 doors for £200" asks each-or-all and stays open; it is still never the tiles' part.
+    expect(got.rows.map(([, total]) => total)).toEqual([30000, null]);
+    expect(got.questions).toMatch(/£200 each or for all/u);
   });
   it("a duration after for is not a second price", async () => {
     const got = await read("Fit the extractor fan, £60 labour for two hours.");
