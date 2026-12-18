@@ -24,7 +24,7 @@ export class PersistedAuthProvider implements AuthProvider {
   assertRecipient(email:string):void { this.emailAdapter.assertRecipient(email,this.environment); }
   digest(value: string): string { return createHmac("sha256", this.secret).update(value).digest("hex"); }
   async requestCode(raw: ChallengeRequest): Promise<{ accepted: true; fixtureCode?: string }> {
-    const input = challengeRequestV1.parse(raw), email = input.email.trim().toLowerCase();
+    const input = challengeRequestV1.parse(raw), email = input.email.trim().toLowerCase().normalize("NFC");
     this.assertRecipient(email);
     const id = randomUUID(), code = this.makeCode();
     await this.repository.transaction(async client => {
@@ -46,8 +46,8 @@ export class PersistedAuthProvider implements AuthProvider {
     // Delivery happens only after commit; pending/unknown never implies successful delivery.
     try {
       await this.emailAdapter.deliver({version:"identity-email.v1",category:"identity_challenge",challengeId:id,email,code,environment:this.environment});
-      // 0111's CHECK has no provider state yet; a pilot send stays 'pending' (handed to the provider) until 2274 adds one.
-      if (this.environment === "synthetic_demo") await this.repository.pool.query("UPDATE identity.challenge SET delivery_state='fixture_delivered' WHERE id=$1", [id]);
+      // The catcher delivered it (demo), or the provider accepted it (pilot; 2274 adds that state, pilot only).
+      await this.repository.pool.query("UPDATE identity.challenge SET delivery_state=$2 WHERE id=$1", [id, this.environment === "synthetic_demo" ? "fixture_delivered" : "provider_accepted"]);
     } catch {
       await this.repository.pool.query("UPDATE identity.challenge SET delivery_state='outcome_unknown' WHERE id=$1", [id]);
       throw new AuthError("DELIVERY_UNAVAILABLE");
@@ -56,7 +56,7 @@ export class PersistedAuthProvider implements AuthProvider {
   }
   async verifyCode(emailInput: string, purpose: ChallengeRequest["purpose"], code: string, invitationId?: string, previousSessionToken?: string): Promise<VerificationResult> {
     const input = verifyCodeV1.parse({ email: emailInput, purpose, code, ...(invitationId ? { invitationId } : {}) });
-    const email = input.email.trim().toLowerCase();
+    const email = input.email.trim().toLowerCase().normalize("NFC");
     this.assertRecipient(email);
     // Failure counters must commit: return a typed failure from the transaction, throw afterwards.
     const refusals: { connectionId: string; code: string }[] = [];
@@ -145,7 +145,7 @@ export class PersistedAuthProvider implements AuthProvider {
   }
   /** Mailbox proof only: the latest signin challenge is consumed; no verified latch, provisioning or session. */
   async proveEmergencyMailbox(emailInput:string,code:string):Promise<string|undefined> {
-    const input=verifyCodeV1.parse({email:emailInput,purpose:"signin",code}),email=input.email.trim().toLowerCase();
+    const input=verifyCodeV1.parse({email:emailInput,purpose:"signin",code}),email=input.email.trim().toLowerCase().normalize("NFC");
     this.assertRecipient(email);
     return this.repository.transaction(async client=>{
       await this.repository.lock(client,email);
