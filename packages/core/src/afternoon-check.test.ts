@@ -13,14 +13,14 @@ const input = (changes: Partial<AfternoonCheckInput> = {}): AfternoonCheckInput 
   version: "afternoon-check-input.v1", tenantId: "t", jobId: "j", today: "2026-12-10", evaluatedAt: "2026-12-10T15:00:00Z",
   planVersion: 4, calendar: { state: "known", jurisdiction: "england-and-wales", holidays: ["2026-12-25", "2026-12-28"],
     from: "2026-01-01", through: "2027-12-31" },
-  tasks: [task(A, "tile", "2026-12-11")], completed: {}, materials: [], facts: [], ...changes });
+  tasks: [task(A, "tile", "2026-12-11")], completed: {}, materials: [], facts: [], bookedElsewhere: [], ...changes });
 const only = (value: ReturnType<typeof afternoonCheck>) => value.tasks[0]!;
 
 describe("V2-E4 afternoon check", () => {
   it("calls a task with every input known and fine ready, and names the calendar", () => {
     const view = afternoonCheck(input({ materials: [{ scopeItemId: A, product: "Fictional tile", requiredPacks: "6", availablePacks: "6" }] }));
     expect(view).toMatchObject({ workday: "2026-12-11", calendar: "known", calendarName: "England and Wales calendar", planVersion: 4 });
-    expect(only(view)).toEqual({ scopeItemId: A, taskKey: "tile", title: "tile title", state: "ready", reasons: [] });
+    expect(only(view)).toEqual({ scopeItemId: A, taskKey: "tile", title: "tile title", state: "ready", reasons: [], crewClash: "no clash" });
   });
   it("only checks tasks planned for the next workday", () => {
     const view = afternoonCheck(input({ tasks: [task(A, "tile", "2026-12-11"), task(B, "paint", "2026-12-14"), task(C, "x", null)] }));
@@ -122,6 +122,28 @@ describe("V2-E4 afternoon check", () => {
     expect(afternoonCheck(input({ today: "2026-12-11" })).workday).toBe("2026-12-14");
     expect(afternoonCheck(input({ today: "2026-12-24" })).workday).toBe("2026-12-29");
   });
+  describe("crew booked on another job (V2-E5)", () => {
+    it("says clash and blocks when the task's crew record is booked elsewhere on the workday, and nothing else", () => {
+      const row = only(afternoonCheck(input({ bookedElsewhere: [`${crew}/2026-12-11`] })));
+      expect(row).toEqual({ scopeItemId: A, taskKey: "tile", title: "tile title", state: "blocked",
+        reasons: ["Crew booked on another job that day"], crewClash: "clash" });
+      expect(JSON.stringify(row)).not.toMatch(/job_|jobId/u);
+    });
+    it("says no clash for another day, another crew record, or free-text crew", () => {
+      expect(only(afternoonCheck(input({ bookedElsewhere: [`${crew}/2026-12-14`, `${other}/2026-12-11`] }))))
+        .toMatchObject({ state: "ready", crewClash: "no clash" });
+      expect(only(afternoonCheck(input({ tasks: [task(A, "tile", "2026-12-11", { crewRef: null, crewNamed: true })],
+        bookedElsewhere: [`${crew}/2026-12-11`] })))).toMatchObject({ state: "ready", crewClash: "no clash" });
+    });
+    it("offers no swap that would move the task onto a day its crew is booked elsewhere", () => {
+      const shortfall = [{ scopeItemId: A, product: "Fictional tile", requiredPacks: "6", availablePacks: "0" }];
+      const tasks = [task(A, "tile", "2026-12-11"), task(C, "skirting", "2026-12-14")];
+      expect(only(afternoonCheck(input({ materials: shortfall, tasks }))).swap).toMatchObject({ withTaskKey: "skirting" });
+      expect(only(afternoonCheck(input({ materials: shortfall, tasks, bookedElsewhere: [`${crew}/2026-12-14`] }))).swap).toBeUndefined();
+      // A clash on the workday itself can't be fixed by bringing the same crew's other task forward.
+      expect(only(afternoonCheck(input({ tasks, bookedElsewhere: [`${crew}/2026-12-11`] }))).swap).toBeUndefined();
+    });
+  });
   describe("proposed swap", () => {
     const blocked = task(A, "tile", "2026-12-11");
     const shortfall = [{ scopeItemId: A, product: "Fictional tile", requiredPacks: "6", availablePacks: "0" }];
@@ -174,3 +196,36 @@ describe("V2-E4 afternoon check", () => {
     });
   });
 });
+
+describe("V2-F1 follow-up: each task's own progress, and its room", () => {
+  const shortfall = [{ scopeItemId: A, product: "Fictional tile", requiredPacks: "6", availablePacks: "0" }];
+  const tasks = [task(A, "tile", "2026-12-11"), task(C, "skirting", "2026-12-14")];
+  it("shows a task already recorded Done as done, with nothing to fix and no swap", () => {
+    const row = only(afternoonCheck(input({ materials: shortfall, tasks, completed: { [`${A}/tile`]: true } })));
+    expect(row).toEqual({ scopeItemId: A, taskKey: "tile", title: "tile title", state: "done", reasons: ["Already recorded as done"],
+      crewClash: "no clash" });
+  });
+  it("blocks a task recorded Blocked on site, even when everything else is fine, until it is recorded Done", () => {
+    expect(only(afternoonCheck(input({ completed: { [`${A}/tile`]: false } }))))
+      .toMatchObject({ state: "blocked", reasons: ["Recorded as blocked on site"] });
+    expect(only(afternoonCheck(input({ completed: { [`${A}/tile`]: true } }))).state).toBe("done");
+    // No record, or a later Changed (which leaves the task out of the record), is judged on its inputs again.
+    expect(only(afternoonCheck(input({ completed: {} }))).state).toBe("ready");
+  });
+  it("never offers a partner already recorded Done, nor one recorded Blocked", () => {
+    expect(only(afternoonCheck(input({ materials: shortfall, tasks }))).swap).toMatchObject({ withTaskKey: "skirting" });
+    expect(only(afternoonCheck(input({ materials: shortfall, tasks, completed: { [`${C}/skirting`]: true } }))).swap).toBeUndefined();
+    expect(only(afternoonCheck(input({ materials: shortfall, tasks, completed: { [`${C}/skirting`]: false } }))).swap).toBeUndefined();
+  });
+  it("still offers a swap for a task blocked only by its own Blocked record", () => {
+    const row = only(afternoonCheck(input({ tasks, completed: { [`${A}/tile`]: false } })));
+    expect(row).toMatchObject({ state: "blocked", swap: { withTaskKey: "skirting", fromDate: "2026-12-14", toDate: "2026-12-11" } });
+  });
+  it("labels a row with its quote room when there is one, and changes nothing else", () => {
+    const plain = only(afternoonCheck(input()));
+    const roomed = only(afternoonCheck(input({ tasks: [task(A, "tile", "2026-12-11", { room: "Kitchen" })] })));
+    expect(roomed).toEqual({ ...plain, room: "Kitchen" });
+    expect(only(afternoonCheck(input({ tasks: [task(A, "tile", "2026-12-11", { room: null })] })))).toEqual(plain);
+  });
+});
+

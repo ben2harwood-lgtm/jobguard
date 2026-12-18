@@ -17,9 +17,16 @@ describe("V2-DF-11 accounts export screen", () => {
   it("reads the credits left out of a QuickBooks file, and treats an unreadable list as unknown, never as none", () => {
     const list = [{ kind: "credit_note", number: "CN-2", date: "2026-11-20", netPence: "-25005" }];
     expect(leftOutOf(encodeURIComponent(JSON.stringify(list)))).toEqual(list);
-    expect(leftOutOf(null)).toEqual([]);
+    expect(leftOutOf(null)).toBeNull();
     expect(leftOutOf("%E0%A4%A")).toBeNull();
     expect(leftOutOf(encodeURIComponent("{}"))).toBeNull();
     expect(leftOutLine(list[0] as never)).toBe("Credit note CN-2, 2026-11-20, -£250.05 net");
+  });
+  it("H1 EX-01: shows a credit note's VAT and total, a supplier credit net only, and explains too many credits", () => {
+    expect(leftOutLine({ kind: "credit_note", number: "CN-3", date: "2026-11-21", netPence: "-25000", taxPence: "-5000", totalPence: "-30000" }))
+      .toBe("Credit note CN-3, 2026-11-21, -£250.00 net, -£50.00 VAT, -£300.00 total");
+    expect(leftOutLine({ kind: "supplier_credit", number: null, date: "2026-11-22", netPence: "-500", taxPence: null, totalPence: null }))
+      .toBe("Supplier credit (no number), 2026-11-22, -£5.00 net");
+    expect(exportRefusal("ACCOUNTS_EXPORT_TOO_MANY_CREDITS")).toMatch(/more than 20 .*Xero/u);
   });
 });
