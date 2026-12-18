@@ -317,6 +317,25 @@ describe("DF-9 same customer? on a job with no saved customer", () => {
     expect(p.sent[0]).toMatchObject({ customerRef: { id: id(3) }, reuseSiteId: null, confirmSamePlace: false,
       site: { addressLines: ["14 Fictional Street", "Second Court"] } });
   });
+  it("follow-up P2-2: a customer-only yes drops a saved place the builder had picked and confirmed", async () => {
+    const p = await open(fresh());
+    p.change("More address lines (optional, one per line)", "Second Court");
+    p.change("Possible existing places", id(5));
+    (find(p.tree(), "I confirm this is the same place")!.props.onChange as (e: unknown) => void)({ target: { checked: true } });
+    p.change("Customer name", "Fictional customer");
+    expect(find(p.tree(), "I confirm this is the same place")!.props.checked).toBe(true);
+    expect(text(p.render())).toContain("a yes reuses the customer only and your address is saved as a new place");
+    expect(text(p.render())).not.toContain("from another job");
+    p.press("Yes, same customer");
+    expect(find(p.tree(), "Choose a customer")!.props.value).toBe(id(3));
+    expect(find(p.tree(), "Possible existing places")?.props.value ?? "").toBe("");
+    expect(find(p.tree(), "I confirm this is the same place")?.props.checked ?? false).toBe(false);
+    await (find(p.tree(), "Customer and site details")!.props.onSubmit as (e: unknown) => void)({ preventDefault() {} });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(p.sent).toHaveLength(1);
+    expect(p.sent[0]).toMatchObject({ customerRef: { id: id(3) }, reuseSiteId: null, confirmSamePlace: false,
+      site: { addressLines: ["14 Fictional Street", "Second Court"] } });
+  });
   it("a no is kept: the builder saves a new customer and nothing is reused", async () => {
     const p = await open(fresh());
     p.change("Customer name", "Fictional customer");
