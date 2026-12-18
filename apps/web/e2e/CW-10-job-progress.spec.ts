@@ -42,6 +42,10 @@ test("CW-10 a new job shows its progress on every job screen, part-filled, with 
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
     }
   }
-  if (info.project.name === "mobile-360") await page.goto(`/jobs/${jobId}/overview`).then(() => page.screenshot({ path: info.outputPath("cw10-overview-360.png") }));
+  if (info.project.name === "mobile-360") {
+    await page.goto(`/jobs/${jobId}/overview`);
+    await page.getByRole("region", { name: "Job progress" }).scrollIntoViewIfNeeded({ timeout: 30_000 });
+    await page.screenshot({ path: info.outputPath("cw10-overview-360.png") });
+  }
   expect(errors).toEqual([]);
 });
