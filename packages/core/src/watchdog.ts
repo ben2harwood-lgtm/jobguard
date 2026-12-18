@@ -336,6 +336,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/final-account/lock": "post_live_billing",
   // Q74 V2-G6A: V2's close-out reaches main's same final-account, lock, Final Check and invoice methods.
   "/api/jobs/[id]/close-out/account": "post_live_billing",
+  // Q149 V2-K5B-2: a stage or deposit VAT invoice, its receipts and reversals: billing, never a watchdog input.
+  "/api/jobs/[id]/stage-invoices": "post_live_billing",
   "nest:/jobs/:id/final-account/lock": "post_live_billing",
   "/api/jobs/[id]/final-account/dispositions": "post_live_billing",
   "nest:/jobs/:id/final-account/dispositions": "post_live_billing",
