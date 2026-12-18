@@ -54,3 +54,28 @@ it("preserves practice access refusals ahead of generic error handling", async (
   stub.denied = new Response(JSON.stringify({ code: "SESSION_EXPIRED" }), { status: 401 });
   expect(await POST(request())).toBe(stub.denied);
 });
+// H1 PL-03: the session is checked before the body is read, and a body past 1 MiB is refused without calling capture.
+it("refuses a body past 1 MiB, declared or streamed, and never calls capture", async () => {
+  const huge = JSON.stringify({ ...body, source: { kind: "text", text: "x".repeat(1_048_577) } });
+  const declared = new Request("http://capture.test/api/jobs/capture", { method: "POST", headers: { "content-type": "application/json", "content-length": String(huge.length) }, body: huge });
+  const streamed = new Request("http://capture.test/api/jobs/capture", { method: "POST", headers: { "content-type": "application/json" }, body: new ReadableStream({ start(controller) { for (let i = 0; i < 20; i++) controller.enqueue(new TextEncoder().encode("x".repeat(60_000))); controller.close(); } }), duplex: "half" } as RequestInit);
+  for (const sent of [declared, streamed]) {
+    const response = await POST(sent);
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({ code: "INVALID_CAPTURE", originalInputRetained: true });
+  }
+  expect(stub.create).not.toHaveBeenCalled();
+});
+it("reads a capture at the 50,000-character cap and passes it on unchanged", async () => {
+  stub.create.mockResolvedValueOnce({ jobId: "job" });
+  const words = { ...body, source: { kind: "text", text: "é\"".repeat(25_000) } };
+  const response = await POST(new Request("http://capture.test/api/jobs/capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(words) }));
+  expect(response.status).toBe(201);
+  expect(stub.create).toHaveBeenCalledWith(words);
+});
+it("does not read the body of a request without a session", async () => {
+  stub.authenticated = false;
+  const sent = request();
+  expect((await POST(sent)).status).toBe(401);
+  expect(sent.bodyUsed).toBe(false);
+});

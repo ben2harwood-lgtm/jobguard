@@ -4,6 +4,7 @@ import { PriceBookError } from "@jobguard/db";
 const { cookie, session, workspace, list, record, price, failure, pair } = vi.hoisted(() => ({
   cookie: vi.fn(), session: vi.fn(), workspace: vi.fn(), list: vi.fn(), record: vi.fn(), price: vi.fn(), failure: vi.fn(), pair: vi.fn(),
 }));
+vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: cookie }) }));
 vi.mock("../../../lib/synthetic-server", () => ({ hasSyntheticSession: session, practiceFailure: failure, syntheticPool: () => "pool" }));
 vi.mock("../../../lib/linked-practice-entry", () => ({ enforcePracticePair: pair }));
@@ -43,7 +44,7 @@ describe("V2-Q92-UI price book routes", () => {
   it("are not found outside V2, and build no workspace", async () => {
     for (const value of ["", "0", "true", " 1"]) {
       vi.stubEnv("JOBGUARD_LOCAL_V2", value);
-      expect((await GET()).status).toBe(404);
+      expect((await GET(new Request("http://localhost/"))).status).toBe(404);
       expect((await POST(post("", command))).status).toBe(404);
       expect((await PRICE(post("/price", { version: "price-book-check.v1", lines: [line] }))).status).toBe(404);
     }
@@ -52,7 +53,7 @@ describe("V2-Q92-UI price book routes", () => {
 
   it("refuse a signed-out caller before the workspace is built (SX)", async () => {
     session.mockReturnValue(false);
-    for (const response of [await GET(), await POST(post("", command)), await PRICE(post("/price", { version: "price-book-check.v1", lines: [line] }))]) {
+    for (const response of [await GET(new Request("http://localhost/")), await POST(post("", command)), await PRICE(post("/price", { version: "price-book-check.v1", lines: [line] }))]) {
       expect(response.status).toBe(401);
       expect(await response.json()).toEqual({ code: "UNAUTHENTICATED" });
     }
@@ -60,7 +61,7 @@ describe("V2-Q92-UI price book routes", () => {
   });
 
   it("lists the firm's current prices with the V2 query and never returns who recorded them", async () => {
-    const response = await GET();
+    const response = await GET(new Request("http://localhost/"));
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(list).toHaveBeenCalledWith({ version: "price-book-query.v1" });
@@ -72,7 +73,7 @@ describe("V2-Q92-UI price book routes", () => {
     expect(canEdit).toBe(true);
     expect(pair).toHaveBeenCalledWith("pool", id);
     pair.mockResolvedValueOnce(false);
-    expect((await (await GET()).json()).canEdit).toBe(false);
+    expect((await (await GET(new Request("http://localhost/"))).json()).canEdit).toBe(false);
   });
 
   it("refuses a save from a form another session loaded, so a two-tab account switch never writes into the other firm", async () => {

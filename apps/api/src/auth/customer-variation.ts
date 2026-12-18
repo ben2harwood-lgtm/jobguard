@@ -3,10 +3,23 @@ import { z } from "zod";
 import type { IdentityApplication } from "./identity.application.js";
 import type { IdentityHttpRequest } from "./identity-http.js";
 import { CustomerSigninApplication, CustomerRefused, customerRefusal, customerToken } from "./customer-signin.js";
-class CustomerVariationLocked extends Error {}
+// Refusals the customer can act on: each is a plain 409 with wording, never the generic 503 (H1 EX-03). Only the
+// database's own SQLSTATE and message pick one, so nothing else can borrow the wording.
+const customerVariationRefusals = {
+  VARIATION_LOCKED_BY_FINAL_ACCOUNT: { sqlState: "42501", message: "This extra cannot be approved because the final account is complete." },
+  JOB_WORK_CLOSED: { sqlState: "P0001", message: "This extra can't be approved because the work on this job has been closed. Please contact your builder." },
+  VARIATION_JOB_BUSY: { sqlState: "40001", message: "Your builder is updating this job right now. Please try again in a minute." },
+} as const;
+type CustomerVariationRefusal = keyof typeof customerVariationRefusals;
+class CustomerVariationRefused extends Error { constructor(readonly code: CustomerVariationRefusal) { super(code); } }
+function namedRefusal(error: unknown): CustomerVariationRefusal | null {
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+  const name = Object.keys(customerVariationRefusals).find(key => key === message) as CustomerVariationRefusal | undefined;
+  return name && customerVariationRefusals[name].sqlState === code ? name : null;
+}
 export function customerVariationFailure(error: unknown) {
-  if (error instanceof CustomerVariationLocked) return { status: 409, body: {
-    code: "VARIATION_LOCKED_BY_FINAL_ACCOUNT", message: "This extra cannot be approved because the final account is complete.",
+  if (error instanceof CustomerVariationRefused) return { status: 409, body: {
+    code: error.code, message: customerVariationRefusals[error.code].message,
   } };
   return customerRefusal(error);
 }
@@ -28,8 +41,8 @@ export class CustomerVariationApplication {
         [tenantId, jobId, customerId, this.identity.provider.digest(`customer-session:${token}`), action === "variations/read" ? null : JSON.stringify(input)],
       )).rows[0]!.result;
     } catch (error) {
-      const databaseError = error as { code?: string; message?: string };
-      if (databaseError?.code === "42501" && databaseError.message === "VARIATION_LOCKED_BY_FINAL_ACCOUNT") throw new CustomerVariationLocked();
+      const refusal = namedRefusal(error);
+      if (refusal) throw new CustomerVariationRefused(refusal);
       if (error instanceof z.ZodError || (error as { code?: string })?.code === "42501") throw new CustomerRefused();
       throw error;
     }

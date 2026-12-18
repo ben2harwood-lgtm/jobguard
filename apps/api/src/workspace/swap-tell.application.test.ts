@@ -1,4 +1,4 @@
-import { CrewContactRepository, OpenFactRepository, StockRepository, SwapTellRepository, WorkPlanError, WorkPlanRepository } from "@jobguard/db";
+import { CrewContactRepository, OpenFactRepository, PlanClashRepository, StockRepository, SwapTellRepository, WorkPlanError, WorkPlanRepository } from "@jobguard/db";
 import type { Pool } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PracticeAccess } from "../practice-access.js";
@@ -29,6 +29,8 @@ describe("V2-E6 apply and tell application (fake repositories)", () => {
     vi.spyOn(WorkPlanRepository.prototype, "readCurrent").mockResolvedValue({ jobId: job, quoteRevisionId, version: 3, scopeItems: [],
       unplanned: [], tasks: [task(tiling, "tile", "tiling", "2026-12-11"), task(painting, "skirting", "decorating", "2026-12-15")] } as never);
     vi.spyOn(OpenFactRepository.prototype, "read").mockResolvedValue([]);
+    // V2-E5: no other job books this crew unless a test says so.
+    vi.spyOn(PlanClashRepository.prototype, "bookedElsewhere").mockResolvedValue([]);
     vi.spyOn(StockRepository.prototype, "read").mockResolvedValue({ jobId: job, deliveries: [], lines: [
       { scopeItemId: tiling, lineKey: "t", product: "Fictional tile", setAsidePacks: "0", receivedPacks: "4",
         availablePacks: "4", requiredPacks: "6", shortPacks: "2" } ] } as never);
@@ -83,6 +85,16 @@ describe("V2-E6 apply and tell application (fake repositories)", () => {
     // With no record behind it, the refusal stands.
     replay.mockResolvedValue(null);
     await expect(app().apply(job, command, now)).rejects.toMatchObject({ code: "WORK_PLAN_VERSION_CONFLICT" });
+  });
+
+  it("refuses a swap the check proposed before the crew was booked elsewhere on the new day", async () => {
+    await app().apply(job, command, now);
+    expect(apply).toHaveBeenCalledTimes(1);
+    // Another job now books this crew on the 15th, the day the tiling would move to.
+    vi.mocked(PlanClashRepository.prototype.bookedElsewhere).mockResolvedValue([`${crew}/2026-12-15`]);
+    await expect(app().apply(job, { ...command, commandId: "00000000-0000-4000-8000-0000000000d2" }, now))
+      .rejects.toMatchObject({ code: "WORK_PLAN_VERSION_CONFLICT" });
+    expect(apply).toHaveBeenCalledTimes(1);
   });
 
   it("is local V2 practice only", async () => {
