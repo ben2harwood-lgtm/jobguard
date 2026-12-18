@@ -1,6 +1,6 @@
 import { afternoonCheck, type AfternoonCheck, type AfternoonCheckCalendar, type AfternoonCheckFact, type Truth } from "@jobguard/core";
 import { CrewContactRepository, OpenFactRepository, PlanClashRepository, PracticeAccessError, StockRepository, TaskProgressRepository, WorkPlanError, WorkPlanRepository,
-  type OpenFact, type VerifiedTenantContext, type WorkPlan, type WorkPlanEdit } from "@jobguard/db";
+  QuoteRoomRepository, type OpenFact, type VerifiedTenantContext, type WorkPlan, type WorkPlanEdit } from "@jobguard/db";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -102,7 +102,7 @@ export class AfternoonCheckApplication {
 
   private async compute(context: VerifiedTenantContext, jobId: string, now: Date): Promise<{ view: AfternoonCheckView; plan: WorkPlan | null }> {
     const plan = await this.plans.readCurrent(context, jobId);
-    const [crew, facts, stock, completed, holidays, bookedElsewhere] = await Promise.all([
+    const [crew, facts, stock, completed, holidays, bookedElsewhere, rooms] = await Promise.all([
       new CrewContactRepository(this.pool).list(context),
       new OpenFactRepository(this.pool).read(context, jobId, { version: "v2-open-fact-query.v1" }),
       plan ? new StockRepository(this.pool).read(context, jobId) : null,
@@ -110,6 +110,8 @@ export class AfternoonCheckApplication {
       readHolidays(this.adapters, "england-and-wales", now.toISOString()),
       // V2-E5: the crew's slots on the firm's other jobs, as "crewRef/date" only.
       plan ? new PlanClashRepository(this.pool).bookedElsewhere(context, jobId, plan.tasks) : [],
+      // The quote's rooms for the plan's own revision, as labels only. An approved extra is in no room.
+      plan ? new QuoteRoomRepository(this.pool).roomsOf(context, plan.quoteRevisionId) : new Map<string, string>(),
     ]);
     const calendar: AfternoonCheckCalendar = holidays.state === "known" ? { state: "known",
       jurisdiction: holidays.value.jurisdiction, holidays: holidays.value.holidays, from: holidays.value.from,
@@ -122,7 +124,8 @@ export class AfternoonCheckApplication {
         scheduledDate: task.scheduledDate ?? null,
         dependsOn: task.dependsOn.map(dep => ({ scopeItemId: dep.scopeItemId, taskKey: dep.templateTaskKey })),
         crewRef: task.assigneeRef && firmCrew.has(task.assigneeRef) ? task.assigneeRef : null,
-        crewNamed: !task.assigneeRef && Boolean(task.assignee?.trim()), materialNeeds: task.materialNeeds })),
+        crewNamed: !task.assigneeRef && Boolean(task.assignee?.trim()), materialNeeds: task.materialNeeds,
+        room: rooms.get(task.scopeItemId.toLowerCase()) ?? null })),
       completed, facts: facts.map(factOf), bookedElsewhere,
       materials: (stock?.lines ?? []).map(line => ({ scopeItemId: line.scopeItemId, product: line.product ?? null,
         requiredPacks: line.requiredPacks, availablePacks: line.availablePacks })) });
