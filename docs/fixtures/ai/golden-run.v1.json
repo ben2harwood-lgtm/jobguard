@@ -16,7 +16,7 @@
     "packages/ai/src/rate-basis-holds.ts": "9b75a01f5ef14a5a44bdcddf5045060e2518104eaef9609b48fa94eb922bad90",
     "packages/ai/src/supplier-price-holds.ts": "bb66d390b0f54b53b4525c6f9355b4ea1984303f5c2b22b759d2be941059a8b2",
     "packages/ai/src/relative-price-rows.ts": "a7d26a8eb153410a4706d2f65e848f937fb32fe450406cf39fb8dbefc5be437e",
-    "packages/ai/src/option-price-holds.ts": "6550daae522789feb499a7f5aeafcf2e64a53733f1836165922c2c3712531e69",
+    "packages/ai/src/option-price-holds.ts": "595a0d8a67b44cc7f8f09d78717a9144f05c19913c4f32275842b61f6b9d7251",
     "packages/ai/src/minimum-charge-holds.ts": "a7d71e3e320ccd384536122b7b26c62cc711eae7c9a90ab60e4955921b263a72",
     "packages/ai/src/aside-price-holds.ts": "b747801f6e6597f8eddb95deaae8391abf7b2b0cd7fb3052b667d0eecc9a1106",
     "packages/ai/src/fixture-provider.ts": "c4b11ef40797f2dfd3ced96cad708e1f450e42e055f3af1d7a1fcb5565573d1d",

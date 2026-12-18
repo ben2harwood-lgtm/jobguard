@@ -7,20 +7,23 @@ import { PLAN_SAVED_EVENT } from "./work-plan";
 
 // V2-E4: the afternoon-check route's JSON, as this card reads it. Client code keeps server packages out.
 type Swap = { withScopeItemId: string; withTaskKey: string; withTitle: string; fromDate: string; toDate: string; planVersion: number };
-type Row = { scopeItemId: string; taskKey: string; title: string; state: "ready" | "blocked" | "waiting"; reasons: string[]; swap?: Swap;
+type Row = { scopeItemId: string; taskKey: string; title: string; state: "ready" | "blocked" | "waiting" | "done"; reasons: string[]; swap?: Swap;
+  /** The quote's room for this task, when the quote is laid out in rooms. */
+  room?: string;
   /** V2-E5: whether this task's crew is booked on another of the firm's jobs that day. Never which job. */
   crewClash: "clash" | "no clash" };
 export type CheckView = { version: "v2-afternoon-check.v1"; jobId: string; planVersion: number; planMade: boolean; quoteRevisionId: string | null;
   workday: string; calendar: "known" | "unknown"; calendarName: string | null; tasks: Row[] };
 
 const text = (value: unknown) => typeof value === "string";
-const states = new Set(["ready", "blocked", "waiting"]);
+const states = new Set(["ready", "blocked", "waiting", "done"]);
 /** Only a reply of the versioned shape, for the job asked about, is shown. */
 export function isCheckView(value: unknown, jobId: string): value is CheckView {
   const view = value as CheckView | null;
   return view?.version === "v2-afternoon-check.v1" && view.jobId === jobId && typeof view.planVersion === "number"
     && (view.quoteRevisionId === null || text(view.quoteRevisionId)) && text(view.workday) && (view.calendar === "known" || view.calendar === "unknown") && Array.isArray(view.tasks)
     && view.tasks.every(row => row && text(row.scopeItemId) && text(row.taskKey) && text(row.title) && states.has(row.state)
+      && (row.room === undefined || text(row.room))
       && Array.isArray(row.reasons) && row.reasons.every(text) && (row.crewClash === "clash" || row.crewClash === "no clash")
       && (row.swap === undefined || (text(row.swap.withScopeItemId) && text(row.swap.withTaskKey) && text(row.swap.withTitle) && text(row.swap.fromDate) && text(row.swap.toDate))));
 }
@@ -48,7 +51,7 @@ export function toldText({ workday, outcome }: Told) {
   ].filter(Boolean).join(" ");
 }
 
-const BADGE = { ready: ["green", "Ready"], blocked: ["amber", "Blocked"], waiting: ["blue", "Waiting"] } as const;
+const BADGE = { ready: ["green", "Ready"], blocked: ["amber", "Blocked"], waiting: ["blue", "Waiting"], done: ["", "Done"] } as const;
 const day = (value: string) => shortDate(value) || value;
 
 /** The check never changes the plan by itself: only a tap on Swap does, through the plan's own edit. */
@@ -136,7 +139,8 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
         {view.tasks.map(row => {
           const [tone, label] = BADGE[row.state];
           return <li key={`${row.scopeItemId}/${row.taskKey}`} data-testid="afternoon-check-task">
-            <div><strong>{row.title}</strong> <Tag tone={tone}>{label}</Tag>{" "}
+            <div>{row.room && <span data-testid="afternoon-check-room">{row.room}: </span>}<strong>{row.title}</strong>{" "}
+              <Tag tone={tone}>{label}</Tag>{" "}
               <Tag tone={row.crewClash === "clash" ? "red" : ""}>{row.crewClash === "clash" ? "Crew clash" : "No crew clash"}</Tag></div>
             {row.reasons.length > 0 && <ul>{row.reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}
             {row.swap && <div className="form-actions">

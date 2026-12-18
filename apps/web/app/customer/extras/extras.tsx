@@ -13,6 +13,15 @@ export function extraPriceWords(pence: number, revision: number) {
   };
 }
 
+// H1 EX-03: refusals the customer can act on carry plain words from the server (a 409); anything else stays generic.
+const namedRefusals = new Set(["JOB_WORK_CLOSED", "VARIATION_JOB_BUSY", "VARIATION_LOCKED_BY_FINAL_ACCOUNT"]);
+export function approvalNotice(ok: boolean, status: number, body: unknown) {
+  if (ok) return "Your approval has been recorded for that exact revision.";
+  const { code, message } = (body ?? {}) as { code?: unknown; message?: unknown };
+  if (status === 409 && typeof code === "string" && namedRefusals.has(code) && typeof message === "string") return message;
+  return "Approval was not confirmed. Review the current revision before trying again.";
+}
+
 export default function CustomerExtras() {
   const [view, setView] = useState<CustomerVariationView>(), [notice, setNotice] = useState("Loading extras…"), [busy, setBusy] = useState(false);
   async function load() {
@@ -32,8 +41,9 @@ export default function CustomerExtras() {
       const response = await fetch("/api/customer-portal/variation-approvals", { method:"POST", headers:{"Content-Type":"application/json"}, cache:"no-store",
         body:JSON.stringify({version:"customer-portal-approval.v1",commandId:crypto.randomUUID(),jobId:view.jobId,expectedJobRevision:view.jobRevision,
           target:{kind:"variation",id:item.id,revision:item.revision,hash:item.hash,amount:item.amount}}) });
+      const notice = approvalNotice(response.ok, response.status, response.ok ? null : await response.json().catch(() => null));
       await load();
-      setNotice(response.ok ? "Your approval has been recorded for that exact revision." : "Approval was not confirmed. Review the current revision before trying again.");
+      setNotice(notice);
     } catch { setView(undefined); setNotice("Approval could not be confirmed. Reload extras to check before trying again."); }
     finally { setBusy(false); }
   }

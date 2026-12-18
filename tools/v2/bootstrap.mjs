@@ -5,6 +5,7 @@ import { provisionSyntheticSchema } from "../../packages/db/dist/demo-bootstrap.
 import { database, migrationUrl, validateSettings } from "./settings.mjs";
 import { authSecret, checkLocalTargets, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { printSeedLinks, seedV2 } from "./seed.mjs";
+import { refusePilotSeed } from "./pilot-bootstrap.mjs";
 import { lateV2Migrations } from "./migration-order.mjs";
 
 const { NODE_OPTIONS, ...env } = process.env;
@@ -31,6 +32,7 @@ try {
   await verifyDatabaseTarget(client, expectedSystemId, embedded);
 
   await client.query("SELECT pg_advisory_lock(hashtext('jobguard_v2_local_bootstrap'))");
+  await refusePilotSeed(client);
   // The common schema bootstrap requires the shadow group to have no ordinary
   // holder during setup. Only the V2-created login is detached on restart.
   await client.query(`DO $$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname='jobguard_v2_shadow') THEN
@@ -189,6 +191,8 @@ try {
   // migration not listed above runs here, after the list, in number order (tools/v2/migration-order.mjs). A migration
   // that must follow another new one says so in a header line "-- v2-after: <stem>" and carries the higher number.
   for (const migration of lateV2Migrations()) await client.query(migration.sql);
+  // P1a: 2273 (v2_deployment) runs in the late list above; the rehearsal stack marks itself after it.
+  await client.query("INSERT INTO app.v2_deployment(mode) VALUES ('rehearsal') ON CONFLICT DO NOTHING");
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

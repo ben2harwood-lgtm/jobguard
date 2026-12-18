@@ -1,4 +1,4 @@
-import { CrewContactRepository, OpenFactRepository, PlanClashRepository, StockRepository, SwapTellRepository, WorkPlanError, WorkPlanRepository } from "@jobguard/db";
+import { CrewContactRepository, OpenFactRepository, PlanClashRepository, QuoteRoomRepository, StockRepository, SwapTellRepository, WorkPlanError, WorkPlanRepository } from "@jobguard/db";
 import type { Pool } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PracticeAccess } from "../practice-access.js";
@@ -31,6 +31,7 @@ describe("V2-E6 apply and tell application (fake repositories)", () => {
     vi.spyOn(OpenFactRepository.prototype, "read").mockResolvedValue([]);
     // V2-E5: no other job books this crew unless a test says so.
     vi.spyOn(PlanClashRepository.prototype, "bookedElsewhere").mockResolvedValue([]);
+    vi.spyOn(QuoteRoomRepository.prototype, "roomsOf").mockResolvedValue(new Map());
     vi.spyOn(StockRepository.prototype, "read").mockResolvedValue({ jobId: job, deliveries: [], lines: [
       { scopeItemId: tiling, lineKey: "t", product: "Fictional tile", setAsidePacks: "0", receivedPacks: "4",
         availablePacks: "4", requiredPacks: "6", shortPacks: "2" } ] } as never);
