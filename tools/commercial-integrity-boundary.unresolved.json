@@ -25,14 +25,14 @@
     "file": "packages/db/src/practice-session.ts",
     "line": 94,
     "fingerprint": "e5f7355048d3a140b13889d95c3b32b9ef3a31f641502f686eef3bc0a50d8492",
-    "reason": "v1 adoption receipt read inside the recursive ownership CTE; non-advisory, definer-written command receipt required by the ACCEPT-V1-RECEIPT ruling; Ben approved 7 Nov (re-pointed 15 Nov 2026 with Ben's yes: line reshaped, no behaviour change)"
+    "reason": "v1 adoption receipt read inside the recursive ownership CTE; non-advisory, definer-written command receipt required by the ACCEPT-V1-RECEIPT ruling; Ben approved 7 Nov (re-pointed 15 Nov 2026 with Ben's yes: line reshaped, no behaviour change) (re-keyed 18 Dec, line move only)"
   },
   {
     "code": "UNRESOLVED_COVERED_EDGE",
     "file": "packages/db/src/practice-session.ts",
     "line": 117,
     "fingerprint": "7c3e716a875119fa35112a3c7e2f261439850783b41ec1eae99f784379a2b41c",
-    "reason": "Generic local query helper receives runtime sql/values parameters; callers are not specialized by runtime data flow."
+    "reason": "Generic local query helper receives runtime sql/values parameters; callers are not specialized by runtime data flow. (re-keyed 18 Dec, line move only)"
   },
   {
     "code": "UNRESOLVED_COVERED_EDGE",
