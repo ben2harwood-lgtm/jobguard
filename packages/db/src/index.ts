@@ -29,6 +29,7 @@ export * from "./v2-crew-day-list-repository.js";
 export * from "./v2-materials-enquiry-repository.js";
 export * from "./v2-vat-gate-repository.js";
 export * from "./v2-invoice-number-repository.js";
+export * from "./v2-stage-invoice-repository.js";
 export * from "./v2-open-fact-repository.js";
 export * from "./v2-fact-reply-repository.js";
 // V2-E7 reminders.
@@ -318,3 +319,5 @@ export * from "./v2-accounts-export.js";
 export { AiSpendLedger } from "./ai-spend-repository.js";
 // V2-F1: builder-recorded trade progress (observations only).
 export * from "./v2-task-progress-repository.js";
+// P4: one V2 feature gate (rehearsal + pilot marker).
+export * from "./v2-feature-gate.js";
