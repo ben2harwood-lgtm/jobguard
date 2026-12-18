@@ -8992,7 +8992,9 @@ async function orphanKeys(client, table, foreignKeys, jobBound, jobId) {
 
 // Run last: these synthetic cases add jobs after the seed's exact-count and
 // isolation assertions. They use the two sessions already exercised over HTTP.
-test("V2-K4 real PostgreSQL rehearsal", { timeout: 480_000 }, async t => {
+// 900 s: its 13 subtests took ~456 s on slow shared runners and hit the old 480 s cap
+// (#1436 at 31b3935f5 and 25fe1429f), cancelling the rest with every assertion passing.
+test("V2-K4 real PostgreSQL rehearsal", { timeout: 900_000 }, async t => {
   Object.assign(process.env, settings, { JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "synthetic_demo", AUTH_CODE_SECRET: authSecret });
   if (embedded) process.env.JOBGUARD_V2_STORAGE_DIR = storageData;
   const { runChasingProof } = await import("./chasing.integration.test.mjs");
