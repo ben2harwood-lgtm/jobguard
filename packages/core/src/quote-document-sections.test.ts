@@ -165,3 +165,26 @@ describe("third desktop review: older snapshots render as approved, and a unit c
   expect(() => assertNoRoomTotalPriceWording({ ...doc, sections: [{ name: "Bathroom", mode: "itemised", scopeItemIds: [id(10), id(11)] }] })).not.toThrow();
  });
 });
+
+describe("H1 QE-02: a word longer than the page wraps in a new quote PDF", () => {
+ const long = `Supply${"x".repeat(294)}`;
+ it("breaks an unbroken 300-character description, room name and exclusion into rows that fit the page", () => {
+  const lines = base(2).lines.map((line, i) => i ? line : { ...line, description: long });
+  const plain = quotePdfText(quoteDocumentV1.parse({ ...base(2), pdfLayout: QUOTE_PDF_LAYOUT, lines, exclusions: [long] }));
+  expect(QUOTE_PDF_LAYOUT).toBe(3);
+  expect(plain.every(row => row.length <= 84)).toBe(true);
+  expect(plain.join("")).toContain(long);
+  const rooms = quotePdfText(quoteDocumentV1.parse({ ...base(2), pdfLayout: QUOTE_PDF_LAYOUT, lines, sections: [{ name: `Kitchen${"k".repeat(93)}`, mode: "itemised", scopeItemIds: [id(10), id(11)] }] }));
+  expect(rooms.every(row => row.length <= 84)).toBe(true);
+  expect(rooms.join("")).toContain(`ROOM:Kitchen${"k".repeat(93)}`);
+  expect(renderQuotePdf(quoteDocumentV1.parse({ ...base(2), pdfLayout: QUOTE_PDF_LAYOUT, lines })).byteLength).toBeGreaterThan(0);
+ });
+ it("prints an older snapshot (layout 2 or unmarked) exactly as before", () => {
+  const lines = base(2).lines.map((line, i) => i ? line : { ...line, description: long });
+  for (const mark of [{ pdfLayout: 2 as const }, {}]) {
+   const rows = quotePdfText(quoteDocumentV1.parse({ ...base(2), ...mark, lines, exclusions: [long] }));
+   expect(rows.slice(rows.indexOf("EXCLUSIONS") + 1, rows.indexOf("QUALIFICATIONS"))).toEqual([long]);
+   expect(rows.some(row => row.includes(long))).toBe(true);
+  }
+ });
+});
