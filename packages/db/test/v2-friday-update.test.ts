@@ -86,4 +86,22 @@ describe("CW-05 this week includes what happened on site", () => {
     const content = fridayContentFromPlan(week, [], [], site([{ kind: "finished_on_site", factAt: "2026-11-29T23:30:00Z" }]));
     expect(content.thisWeek).toEqual(["Finished on site"]);
   });
+  it("a done task with a 400-character title is shortened so its done line still fits, scheduled or not", () => {
+    const long = (word: string) => `${word} ${"x".repeat(399 - word.length)}`;
+    expect(long("Tile")).toHaveLength(400);
+    const content = fridayContentFromPlan(week, [
+      { title: long("Tile"), scheduledDate: week, key: "tile", scopeItemId: scope },
+      { title: long("Finish"), key: "finish", scopeItemId: scope },
+    ], [], site([], [
+      { taskKey: "tile", kind: "done", recordedAt: "2026-11-25T10:00:00Z" },
+      { taskKey: "finish", kind: "done", recordedAt: "2026-11-26T10:00:00Z" },
+    ]));
+    expect(content.thisWeek).toHaveLength(2);
+    for (const [i, word] of ["Tile", "Finish"].entries()) {
+      expect(content.thisWeek[i]!.length).toBeLessThanOrEqual(400);
+      expect(content.thisWeek[i]).toMatch(new RegExp(`^${word} x+… \\(done\\)$`));
+    }
+    expect(fridayContentFromPlan(week, [{ title: "a".repeat(393), key: "tile", scopeItemId: scope }], [],
+      site([], [{ taskKey: "tile", kind: "done", recordedAt: "2026-11-25T10:00:00Z" }])).thisWeek[0]).toHaveLength(400);
+  });
 });

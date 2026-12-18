@@ -37,7 +37,11 @@ export type FridaySiteWork = {
   events: readonly { kind: string; factAt: string }[];
   progress: readonly { scopeItemId: string; taskKey: string; kind: string; recordedAt: string }[];
 };
-export const fridaySiteLines = { started: "Work started on site", finished: "Finished on site", done: (title: string) => `${title} (done)` };
+export const fridaySiteLines = { started: "Work started on site", finished: "Finished on site", done: (title: string) => {
+  // The emitted line carries the 400-character cap, so a long title is shortened to leave room for " (done)".
+  const text = title.trim();
+  return text.length > 393 ? `${text.slice(0, 392).trimEnd()}… (done)` : `${text} (done)`;
+} };
 export function fridayContentFromPlan(week: string, tasks: readonly { title: string; scheduledDate?: string | null; key?: string; scopeItemId?: string }[],
   diaryLines: readonly string[] = [], site?: FridaySiteWork): FridayContent {
   const [start, next, end] = fridayWeekDates(week) as [string, string, string];
@@ -57,8 +61,9 @@ export function fridayContentFromPlan(week: string, tasks: readonly { title: str
   const finish = events.filter(event => event.kind === "finished_on_site" || event.kind === "finished_cancelled").at(-1);
   const siteLines = [
     ...events.some(event => event.kind === "first_site_evidence" && inWeek(event.factAt)) ? [fridaySiteLines.started] : [],
-    ...thisWeekPlan.map(task => isDone(task) ? fridaySiteLines.done(task.title) : task.title),
-    ...doneElsewhere.map(task => fridaySiteLines.done(task.title)),
+    // Every emitted line is checked again, so the shortened done line can never fail the content check.
+    ...thisWeekPlan.map(task => isDone(task) && safe(fridaySiteLines.done(task.title)) ? fridaySiteLines.done(task.title) : task.title),
+    ...doneElsewhere.flatMap(task => safe(fridaySiteLines.done(task.title)) ? [fridaySiteLines.done(task.title)] : []),
     ...finish?.kind === "finished_on_site" && inWeek(finish.factAt) ? [fridaySiteLines.finished] : [],
   ];
   // Plan and site lines first; marked diary lines fill what is left of the 30-line cap.
