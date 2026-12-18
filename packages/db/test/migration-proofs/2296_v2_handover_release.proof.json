@@ -1,0 +1,6 @@
+{
+  "migration": "2296_v2_handover_release.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

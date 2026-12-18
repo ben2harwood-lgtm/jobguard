@@ -5,8 +5,10 @@ import { Note, shortDate } from "../../../designed-ui";
 
 // V2-E5A: the plan-clashes route's JSON, as this warning reads it. Client code keeps server packages out.
 type Clash = { jobTitle: string; scheduledDate: string };
+// DF-3: away says the task's crew member is off that day. An older reply without it shows no away warning.
+type Away = "day_off" | "not_working_day";
 type ClashView = { version: "v2-plan-clashes.v1"; jobId: string;
-  tasks: { scopeItemId: string; taskKey: string; scheduledDate: string; clashes: Clash[] }[] };
+  tasks: { scopeItemId: string; taskKey: string; scheduledDate: string; clashes: Clash[]; away?: Away }[] };
 type TaskRef = { scopeItemId: string; key: string; scheduledDate?: string | null | undefined };
 
 const text = (value: unknown) => typeof value === "string";
@@ -15,7 +17,8 @@ export function isClashView(value: unknown, jobId: string): value is ClashView {
   const view = value as ClashView | null;
   return view?.version === "v2-plan-clashes.v1" && view.jobId === jobId && Array.isArray(view.tasks)
     && view.tasks.every(row => row && text(row.scopeItemId) && text(row.taskKey) && text(row.scheduledDate)
-      && Array.isArray(row.clashes) && row.clashes.every(clash => clash && text(clash.jobTitle) && text(clash.scheduledDate)));
+      && Array.isArray(row.clashes) && row.clashes.every(clash => clash && text(clash.jobTitle) && text(clash.scheduledDate))
+      && (row.away === undefined || row.away === "day_off" || row.away === "not_working_day"));
 }
 
 /** One read of the check. Anything but an OK reply of the right shape, for this job, gives null. */
@@ -32,10 +35,19 @@ export async function readClashes(jobId: string): Promise<ClashView | null> {
 
 // A clash is shown only beside the day it is for. If this card still shows an older day than the
 // check read (the plan was edited elsewhere), it shows nothing rather than a warning for another day.
+const rowFor = (view: ClashView | null, task: TaskRef) => view?.tasks.find(row => row.scopeItemId === task.scopeItemId
+  && row.taskKey === task.key && row.scheduledDate === task.scheduledDate);
 export function clashesFor(view: ClashView | null, task: TaskRef): Clash[] {
-  return view?.tasks.find(row => row.scopeItemId === task.scopeItemId && row.taskKey === task.key
-    && row.scheduledDate === task.scheduledDate)?.clashes ?? [];
+  return rowFor(view, task)?.clashes ?? [];
 }
+/** DF-3: the same rule for the away warning: only beside the day the check read. */
+export function awayFor(view: ClashView | null, task: TaskRef): Away | null {
+  return rowFor(view, task)?.away ?? null;
+}
+
+export const awayText = (away: Away) => away === "day_off"
+  ? "This crew member has that day off. Check before you confirm the day; you can still save this plan."
+  : "That isn't one of this crew member's working days. Check before you confirm the day; you can still save this plan.";
 
 export function clashText(clashes: readonly Clash[]) {
   const jobs = clashes.map(clash => `${clash.jobTitle} (${shortDate(clash.scheduledDate) || clash.scheduledDate})`);
@@ -82,7 +94,9 @@ export function usePlanClashes(jobId: string, plan: object | null | undefined, r
 }
 
 /** A warning only. It never blocks an edit. The card picks each task's clashes at render time, for the day it shows. */
-export function PlanClashWarning({ clashes }: { clashes: readonly Clash[] }) {
-  if (!clashes.length) return null;
-  return <div role="note" data-testid="plan-clash-warning"><Note tone="warning">{clashText(clashes)}</Note></div>;
+export function PlanClashWarning({ clashes, away = null }: { clashes: readonly Clash[]; away?: Away | null }) {
+  return <>
+    {!!clashes.length && <div role="note" data-testid="plan-clash-warning"><Note tone="warning">{clashText(clashes)}</Note></div>}
+    {away && <div role="note" data-testid="plan-away-warning"><Note tone="warning">{awayText(away)}</Note></div>}
+  </>;
 }

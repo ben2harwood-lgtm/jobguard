@@ -7,8 +7,8 @@ import { jsonResult } from "./helpers/customer-invoice-journey";
 import { finishDispositionsAndTerms, seedManySignals } from "./helpers/final-account-lock-journey";
 import { openDesignedTab, prepareLockJobV2 as prepareLockJobDesigned } from "./helpers/designed-v2-money";
 
-const unlocked = "JobGuard's final check runs after you complete the final account.";
-const running = "Running JobGuard's final check";
+const unlocked = "Complete Works' final check runs after you complete the final account.";
+const running = "Running Complete Works' final check";
 const lockPanel = (page: Page) => page.getByTestId("final-account-lock");
 const reveal = (page: Page) => page.getByTestId("final-check-reveal");
 const complete = (page: Page) => lockPanel(page).getByRole("button", { name: "Complete final account", exact: true });

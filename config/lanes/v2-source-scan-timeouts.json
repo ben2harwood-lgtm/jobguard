@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-source-scan-timeouts": {
+      "branches": [
+        "claude/v2-source-scan-timeouts-1797120000"
+      ],
+      "note": "Test-only: apps/api gets a suite-wide 60 s test timeout (packages/db already has 120 s) because whole-source scan tests outran Vitest's 5 s default on loaded CI runners (auth.test.ts:199, watchdog-registry CH-2). No test file changes, so pinned scanner hashes (extra-origin S9) hold. Takes over draft #1296.",
+      "allow": [
+        "apps/api/vitest.config.ts"
+      ]
+    }
+  }
+}

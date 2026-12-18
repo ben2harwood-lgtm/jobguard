@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-ex03-portal-refusals": {
+      "branches": [
+        "claude/h1-ex03-portal-refusals-1797390000"
+      ],
+      "note": "H1 pre-pilot EX-03 (migration 2339): the customer portal answers a closed-job or busy extras refusal with a plain 409, not a 503, and the Extras guard waits out a short hold on the job before reporting busy.",
+      "allow": [
+        "packages/db/migrations/2339_v2_extras_guard_wait.sql",
+        "packages/db/migration-notes/2339_v2_extras_guard_wait.md",
+        "packages/db/test/migration-proofs/2339_v2_extras_guard_wait.proof.json",
+        "apps/api/src/auth/customer-variation.ts",
+        "apps/api/src/auth/customer-variation.test.ts",
+        "apps/web/app/customer/extras/extras.tsx",
+        "apps/web/app/customer/extras/extras.test.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

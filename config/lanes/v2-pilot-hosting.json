@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pilot-hosting": {
+      "branches": [
+        "claude/project-thread-u395xb"
+      ],
+      "note": "V2 pilot hosting: deploy config and runbook only for the 3 Jan 2027 pilot server; no app code, no migrations.",
+      "allow": [
+        "deploy/pilot/**",
+        "docs/operations/pilot-hosting.md"
+      ]
+    }
+  }
+}
