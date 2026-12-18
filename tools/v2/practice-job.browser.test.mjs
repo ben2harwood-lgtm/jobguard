@@ -32,7 +32,9 @@ test("CW-22: the practice job walks five steps at 360px, sends nothing and stays
     const figures = async () => {
       await page.goto(`${v2Origin()}/today`);
       await expect(page.getByTestId("designed-today")).toBeVisible(WAIT);
-      return page.locator(".rr-metric strong").first().innerText();
+      const figure = page.locator(".rr-metric strong").first();
+      await expect(figure).not.toHaveText("…", WAIT);
+      return figure.innerText();
     };
     const before = await figures();
 
@@ -57,7 +59,9 @@ test("CW-22: the practice job walks five steps at 360px, sends nothing and stays
     await page.waitForURL(url => url.pathname.endsWith("/work"), WAIT);
     await expect(page.getByTestId("guide-bar")).toContainText("See the quote", WAIT);
     await expect(page.getByLabel("Confirmed recipient")).toHaveValue("sample.customer@practice.invalid", WAIT);
-    await tap(page.getByRole("button", { name: "Save draft revision" }), "Save draft revision");
+    const save = page.getByRole("button", { name: "Save draft revision" });
+    await expect(save).toBeEnabled(WAIT);
+    await tap(save, "Save draft revision");
     const preview = page.getByRole("button", { name: "Preview this quote" });
     await expect(preview).toBeEnabled(WAIT);
     await tap(preview, "Preview this quote");
