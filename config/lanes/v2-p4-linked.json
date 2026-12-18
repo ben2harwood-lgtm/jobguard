@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-p4-linked": {
+      "branches": [
+        "claude/project-thread-dhtmmg-p4linked"
+      ],
+      "note": "P4 pilot feature mode, decision B: migration 2343 narrows 2276 so linked practice opens in pilot only for a membership the P1b contract admits (created closed); notes, proof, isolated-cluster test.",
+      "allow": [
+        "packages/db/migrations/2343_v2_pilot_linked_practice_redeemed.sql",
+        "packages/db/migration-notes/2343_v2_pilot_linked_practice_redeemed.md",
+        "packages/db/test/migration-proofs/2343_v2_pilot_linked_practice_redeemed.proof.json",
+        "tools/v2/p4-pilot-linked-practice.integration.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

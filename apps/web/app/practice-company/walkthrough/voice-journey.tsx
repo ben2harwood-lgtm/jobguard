@@ -141,15 +141,25 @@ export async function addOnSiteEvidence(_: HTMLElement, signal: AbortSignal) {
   // H1 PR-04 (#1383 desktop Codex P2): follow the first enabled proof control, not the state words, so a refused or
   // timed-out upload (Attach again) and an interrupted check (Check again) resume too.
   const next = () => screen()?.querySelector('.proof-actions button:not(:disabled)')?.textContent ?? "";
-  if (next() === "Attach generated practice image") {
+  const checked = () => text("proof-state") === "File integrity checked · synthetic example";
+  const attach = async () => {
     await click("Attach generated practice image", signal);
     // #1383 round 2: while Attach saves every control is disabled, so wait for the control that follows it (or the
     // check already done), never for "nothing enabled".
-    await until(() => evidenceDone() || text("proof-state") === "File integrity checked · synthetic example"
-      || ["Check file integrity", "Complete this stage"].includes(next()), signal);
+    await until(() => evidenceDone() || checked() || ["Check file integrity", "Complete this stage"].includes(next()), signal);
+  };
+  if (next() === "Attach generated practice image") await attach();
+  if (next() === "Check file integrity") {
+    await click("Check file integrity", signal);
+    // #1383 desktop Codex P2 (7707691418): an upload that ran out of time while the page stayed open is refused by Check,
+    // and the refreshed panel offers Attach again. Make one new attempt (attach, then check), never a loop.
+    await until(() => checked() || next() === "Attach generated practice image", signal);
+    if (!checked() && next() === "Attach generated practice image") {
+      await attach();
+      if (next() === "Check file integrity") await click("Check file integrity", signal);
+    }
   }
-  if (next() === "Check file integrity") await click("Check file integrity", signal);
-  await until(() => text("proof-state") === "File integrity checked · synthetic example", signal);
+  await until(checked, signal);
   if (!evidenceDone()) await click("Complete this stage", signal);
 }
 
