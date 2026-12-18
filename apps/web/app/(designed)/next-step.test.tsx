@@ -53,6 +53,9 @@ it("a locked final account waiting on its Final Check opens it; a clear one goes
   expect(step({ status: "live", work: locked, facts: facts({ blocker: "Waiting for the Final Check — this bill stays locked." }) }))
     .toEqual({ label: "Open the Final Check", tab: "work", anchor: "#final-account-title" });
   expect(step({ status: "live", work: locked })).toEqual({ label: "Issue the invoice", tab: "money", anchor: "#customer-invoices" });
+  // Checks that couldn't be read are not a clear Final Check.
+  expect(step({ status: "live", work: locked, facts: facts({ checksAvailable: false }) })?.label).toBe("Open the Final Check");
+  expect(step({ status: "live", work: locked, facts: undefined })?.label).toBe("Open the Final Check");
 });
 
 it("an invoiced job goes to recording a payment, a paid one to its money trail", () => {

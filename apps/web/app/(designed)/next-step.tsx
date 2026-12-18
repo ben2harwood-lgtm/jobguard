@@ -36,7 +36,8 @@ export function nextStep({ jobId, status, summary, facts, work }: NextStepInput)
     case "accepted": return { label: "Plan the work", tab: "work", anchor: "#work-plan" };
     case "live": {
       if (work?.closed) return null;
-      if (work?.locked) return facts?.blocker ? { label: "Open the Final Check", tab: "work", anchor: "#final-account-title" }
+      // Only a Final Check known to be clear sends the builder to the invoice; unknown checks open the Final Check.
+      if (work?.locked) return facts?.blocker || !facts?.checksAvailable ? { label: "Open the Final Check", tab: "work", anchor: "#final-account-title" }
         : { label: "Issue the invoice", tab: "money", anchor: "#customer-invoices" };
       if (work?.finished) return { label: "Build the final account", tab: "work", anchor: "#final-account-title" };
       return { label: "Log an extra", tab: "work", anchor: "#variations-title" };
