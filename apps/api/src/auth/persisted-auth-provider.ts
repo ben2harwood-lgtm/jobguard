@@ -27,7 +27,7 @@ export class PersistedAuthProvider implements AuthProvider {
     const input = challengeRequestV1.parse(raw), email = input.email.trim().toLowerCase().normalize("NFC");
     this.assertRecipient(email);
     const id = randomUUID(), code = this.makeCode();
-    await this.repository.transaction(async client => {
+    const stored = await this.repository.transaction(async client => {
       // Serialize the backstop across processes before the existing IP/email locks.
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["identity-request-global"]);
       const ipDigest = this.digest(`ip:${input.ip}`);
@@ -39,10 +39,16 @@ export class PersistedAuthProvider implements AuthProvider {
       const globalCount = (await client.query<{ count: number }>("SELECT count(*)::int count FROM identity.request_window WHERE requested_at>$1", [since])).rows[0]!.count;
       if ((latest && time - latest.requested_at.getTime() < 60_000) || count >= 10 || emailCount >= 10 || globalCount >= 100) throw new AuthError("RATE_LIMITED");
       await client.query("INSERT INTO identity.request_window VALUES($1,$2)", [ipDigest, new Date(time)]);
+      // Pilot (2275): a code goes only to a known user signing in or an open invitation's own address. Anything else
+      // is answered exactly like a sent code, but nothing is stored or sent, so no one can make JobGuard email a stranger.
+      if (this.environment === "pilot_no_charge" && !(await client.query<{ ok: boolean }>("SELECT identity.v2_pilot_code_allowed($1,$2,$3) AS ok",
+        [email, input.purpose, input.invitationId ?? null])).rows[0]!.ok) return false;
       await client.query(`INSERT INTO identity.challenge(id,email,purpose,invitation_id,digest,requested_at,expires_at)
         VALUES($1,$2,$3,$4,$5,$6,$7)`, [id,email,input.purpose,input.invitationId ?? null,this.digest(`${id}:${code}`),new Date(time),new Date(time+600_000)]);
       await client.query("INSERT INTO identity.security_event(id,event_type,subject_id) VALUES($1,'challenge.requested',$2)", [randomUUID(), id]);
+      return true;
     });
+    if (!stored) return { accepted: true };
     // Delivery happens only after commit; pending/unknown never implies successful delivery.
     try {
       await this.emailAdapter.deliver({version:"identity-email.v1",category:"identity_challenge",challengeId:id,email,code,environment:this.environment});

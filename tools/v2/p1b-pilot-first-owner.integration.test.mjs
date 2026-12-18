@@ -2,7 +2,7 @@
 // cluster. It never touches the launcher's rehearsal database. Sign-in runs through the API's own
 // PersistedAuthProvider as the identity login, with a capturing email sender instead of the provider.
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +12,7 @@ import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { freePort } from "../../packages/db/test/pool-test-utils.ts";
 import { IdentityRepository } from "../../packages/db/dist/index.js";
 import { PersistedAuthProvider } from "../../apps/api/dist/auth/index.js";
-import { inviteFirstOwner, invitationLink } from "./pilot-operator.mjs";
+import { inviteFirstOwner, invitationLink, reinviteFirstOwner, revokeFirstOwnerInvite } from "./pilot-operator.mjs";
 
 const PRACTICE_TENANT = "11111111-1111-4111-8111-111111111111";
 const migration = name => readFile(new URL(`../../packages/db/migrations/${name}.sql`, import.meta.url), "utf8");
@@ -29,13 +29,20 @@ function pilotProvider(identityPool) {
   // Each request moves the provider's clock past the 60-second resend window.
   const provider = new PersistedAuthProvider(new IdentityRepository(identityPool), "p1b-isolated-code-key-0123456789abcdef",
     email, "pilot_no_charge", () => clock);
+  let requests = 0;
+  // The code sent for this request, or undefined when nothing was sent (the answer is { accepted: true } either way).
   const request = async (address, purpose, invitationId) => {
     clock += 61_000;
-    await provider.requestCode({ email: address, purpose, ...(invitationId ? { invitationId } : {}), ip: `198.51.100.${codes.size % 200}` });
-    return codes.get(address.trim().toLowerCase().normalize("NFC"));
+    requests += 1;
+    const key = address.trim().toLowerCase().normalize("NFC");
+    codes.delete(key);
+    const answer = await provider.requestCode({ email: address, purpose, ...(invitationId ? { invitationId } : {}), ip: `198.51.100.${requests % 200}` });
+    assert.deepEqual(answer, { accepted: true });
+    return codes.get(key);
   };
   const signIn = async (address, purpose, invitationId) => {
-    const code = await request(address, purpose, invitationId);
+    // Nothing sent: a guessed code, which must be refused.
+    const code = await request(address, purpose, invitationId) ?? "00000000";
     return provider.verifyCode(address, purpose, code, invitationId);
   };
   return { provider, request, signIn };
@@ -97,8 +104,17 @@ test("P1b real PostgreSQL: pilot first-owner invitation, redemption and linked p
           has_function_privilege('jobguard_migration', f, 'EXECUTE') AS migration, pg_get_userbyid(p.proowner) AS owner, p.prosecdef
         FROM (SELECT 'app.v2_pilot_invite_first_owner(text,text)'::regprocedure AS f) x JOIN pg_proc p ON p.oid=x.f`)).rows[0];
       assert.deepEqual(grants, { runtime: false, identity: false, migration: true, owner: "jobguard_migration", prosecdef: true });
+      for (const fn of ["app.v2_pilot_reinvite_first_owner(uuid,text)", "app.v2_pilot_revoke_first_owner_invite(uuid)"]) {
+        const row = (await client.query(`SELECT has_function_privilege('jobguard_runtime', $1::regprocedure, 'EXECUTE') AS runtime,
+          has_function_privilege('jobguard_identity', $1::regprocedure, 'EXECUTE') AS identity,
+          has_function_privilege('jobguard_migration', $1::regprocedure, 'EXECUTE') AS migration`, [fn])).rows[0];
+        assert.deepEqual(row, { runtime: false, identity: false, migration: true }, fn);
+      }
+      // The code scope is the identity login's question; nobody else needs it.
+      assert.equal((await client.query("SELECT has_function_privilege('jobguard_identity','identity.v2_pilot_code_allowed(text,text,uuid)','EXECUTE') AS ok")).rows[0].ok, true);
+      assert.equal((await client.query("SELECT has_function_privilege('jobguard_runtime','identity.v2_pilot_code_allowed(text,text,uuid)','EXECUTE') AS ok")).rows[0].ok, false);
       for (const fn of ["identity.v2_pilot_redeem_first_owner(identity.challenge,identity.invitation,uuid)",
-        "app.v2_pilot_linked_practice_allowed(uuid,uuid)"]) {
+        "app.v2_pilot_linked_practice_allowed(uuid,uuid)", "control_plane.v2_pilot_write_owner_invite(uuid,uuid,text)"]) {
         for (const role of ["jobguard_runtime", "jobguard_identity", "jobguard_session_lookup"]) {
           assert.equal((await client.query("SELECT has_function_privilege($1,$2::regprocedure,'EXECUTE') AS ok", [role, fn])).rows[0].ok, false, `${role} ${fn}`);
         }
@@ -179,18 +195,51 @@ test("P1b real PostgreSQL: pilot first-owner invitation, redemption and linked p
       // Second redemption of the same invitation: refused, nothing added.
       await assert.rejects(pilot.signIn("owner@smith.example", "invitation", invitationId), { code: "INVALID_CODE" });
       assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.membership WHERE tenant_id=$1", [firmKey])).rows[0].n, 1);
-      // Now the firm has an owner: the operator refuses another invitation for it.
-      await assert.rejects(inviteFirstOwner(operator, "smith builders", "other@smith.example"), /V2_PILOT_FIRM_HAS_MEMBERS/u);
+      // Now the firm has an owner: the operator refuses another invitation for it, by name or by key.
+      await assert.rejects(inviteFirstOwner(operator, "smith builders", "other@smith.example"), /V2_PILOT_FIRM_NAME_TAKEN/u);
+      await assert.rejects(reinviteFirstOwner(operator, firmKey, "other@smith.example"), /V2_PILOT_FIRM_HAS_MEMBERS/u);
+      await assert.rejects(revokeFirstOwnerInvite(operator, invitationId), /V2_PILOT_INVITE_NOT_OPEN/u);
+      // The owner is a known user now, so a sign-in code is sent to them.
+      assert.match(await pilot.request("owner@smith.example", "signin") ?? "", /^\d{8}$/u);
     });
 
-    await t.test("two operator invitations for one firm: only the first redeemed wins", async () => {
+    await t.test("a firm name is used once; a re-invite by key voids the earlier invitation, and only the latest redeems", async () => {
       const first = await inviteFirstOwner(operator, "Jones Roofing", "first@jones.example");
-      const second = await inviteFirstOwner(operator, "JONES ROOFING", "second@jones.example");
-      assert.equal(second.firmKey, first.firmKey, "the second invitation reuses the memberless firm");
-      await pilot.signIn("first@jones.example", "invitation", first.invitationId);
-      await assert.rejects(pilot.signIn("second@jones.example", "invitation", second.invitationId), { code: "INVALID_CODE" });
+      // Two businesses with the same name never share a firm: the second is refused, not merged.
+      await assert.rejects(inviteFirstOwner(operator, "JONES ROOFING", "other@jones-two.example"), /V2_PILOT_FIRM_NAME_TAKEN/u);
+      const second = await reinviteFirstOwner(operator, first.firmKey, "second@jones.example");
+      assert.equal(second.firmKey, first.firmKey);
+      assert.deepEqual((await admin.query("SELECT reason FROM control_plane.v2_pilot_invite_revocation WHERE invitation_id=$1", [first.invitationId])).rows,
+        [{ reason: "reinvited" }]);
+      // The voided invitation gets no code, and a verified challenge for it is not redeemed.
+      assert.equal(await pilot.request("first@jones.example", "invitation", first.invitationId), undefined);
+      await assert.rejects(pilot.signIn("first@jones.example", "invitation", first.invitationId), { code: "INVALID_CODE" });
+      await client.query("BEGIN");
+      try {
+        await client.query("ALTER TABLE identity.challenge DISABLE TRIGGER v2_pilot_challenge_scope");
+        const challenge = (await client.query(`INSERT INTO identity.challenge(id,email,purpose,invitation_id,digest,requested_at,expires_at,consumed_at,verified)
+          VALUES (gen_random_uuid(),'first@jones.example','invitation',$1,repeat('e',64),now(),now()+interval '10 minutes',now(),true) RETURNING id`, [first.invitationId])).rows[0].id;
+        await client.query("SET LOCAL ROLE jobguard_identity");
+        assert.equal((await client.query("SELECT identity.provision_verified_challenge($1) AS u", [challenge])).rows[0].u, null);
+      } finally { await client.query("ROLLBACK"); }
+      await pilot.signIn("second@jones.example", "invitation", second.invitationId);
       assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.membership WHERE tenant_id=$1", [first.firmKey])).rows[0].n, 1);
-      assert.equal((await admin.query("SELECT accepted_at FROM identity.invitation WHERE id=$1", [second.invitationId])).rows[0].accepted_at, null);
+      assert.equal((await admin.query("SELECT accepted_at FROM identity.invitation WHERE id=$1", [first.invitationId])).rows[0].accepted_at, null);
+    });
+
+    await t.test("the operator revokes a mis-addressed invitation; it can't be redeemed, and the firm can be re-invited", async () => {
+      const { firmKey, invitationId } = await inviteFirstOwner(operator, "Typo Builders", "wrong@typo.example");
+      await revokeFirstOwnerInvite(operator, invitationId);
+      await assert.rejects(revokeFirstOwnerInvite(operator, invitationId), /V2_PILOT_INVITE_NOT_OPEN/u);
+      await assert.rejects(revokeFirstOwnerInvite(operator, randomUUID()), /V2_PILOT_INVITE_NOT_OPEN/u);
+      assert.equal(await pilot.request("wrong@typo.example", "invitation", invitationId), undefined);
+      await assert.rejects(pilot.signIn("wrong@typo.example", "invitation", invitationId), { code: "INVALID_CODE" });
+      assert.deepEqual((await admin.query(`SELECT event_type FROM control_plane.v2_pilot_audit WHERE invitation_id=$1 ORDER BY recorded_at`, [invitationId])).rows
+        .map(row => row.event_type), ["v2.pilot.first_owner_invited", "v2.pilot.first_owner_invite_revoked"]);
+      const again = await reinviteFirstOwner(operator, firmKey, "right@typo.example");
+      await pilot.signIn("right@typo.example", "invitation", again.invitationId);
+      assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.membership WHERE tenant_id=$1", [firmKey])).rows[0].n, 1);
+      await assert.rejects(reinviteFirstOwner(operator, randomUUID(), "right@typo.example"), /V2_PILOT_FIRM_UNKNOWN/u);
     });
 
     await t.test("two concurrent redemptions: exactly one wins", async () => {
@@ -221,9 +270,11 @@ test("P1b real PostgreSQL: pilot first-owner invitation, redemption and linked p
         // Refused either by the API's address check (a trailing dot) or by the exact match (INVALID_CODE).
         await assert.rejects(pilot.signIn(other, "invitation", invitationId), error => error.code === "INVALID_CODE" || error.name === "ZodError", other);
       }
-      // A decomposed form never reaches the table: the shape check requires NFC.
+      // A decomposed form never reaches the table: the shape check requires NFC (and, in pilot, no user has that
+      // address, so the code scope refuses it first).
       await assert.rejects(admin.query(`INSERT INTO identity.challenge(id,email,purpose,digest,requested_at,expires_at)
-        VALUES (gen_random_uuid(),$1,'signin',repeat('a',64),now(),now()+interval '1 minute')`, ["jose\u0301@lookalike.example"]), error => error.code === "23514");
+        VALUES (gen_random_uuid(),$1,'signin',repeat('a',64),now(),now()+interval '1 minute')`, ["jose\u0301@lookalike.example"]),
+        error => ["23514", "42501"].includes(error.code));
       assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.membership WHERE tenant_id=$1", [firmKey])).rows[0].n, 0);
       // Expired: the same invitation, its expiry moved into the past by the test administrator in a rolled-back transaction.
       const challenge = (await admin.query(`INSERT INTO identity.challenge(id,email,purpose,invitation_id,digest,requested_at,expires_at,consumed_at,verified)
@@ -241,8 +292,19 @@ test("P1b real PostgreSQL: pilot first-owner invitation, redemption and linked p
       assert.deepEqual((await identityMemberships(userId)).map(m => m.tenant_id), [firmKey]);
     });
 
-    await t.test("no invitation, no session: pilot has no general signup", async () => {
+    await t.test("no invitation, no code and no session: pilot has no general signup and never emails a stranger", async () => {
       const tenants = (await admin.query("SELECT count(*)::int AS n FROM control_plane.tenant")).rows[0].n;
+      const challenges = async () => (await admin.query("SELECT count(*)::int AS n FROM identity.challenge WHERE email='stranger@example.com'")).rows[0].n;
+      // Signup, an unknown sign-in, and an invitation request for someone else's (or no) invitation: answered the same
+      // as a sent code, but nothing is stored or sent.
+      const open = await inviteFirstOwner(operator, "Stranger Check Ltd", "owner@stranger-check.example");
+      for (const [purpose, invitationId] of [["signup"], ["signin"], ["invitation", open.invitationId], ["invitation", randomUUID()]]) {
+        assert.equal(await pilot.request("stranger@example.com", purpose, invitationId), undefined, purpose);
+      }
+      assert.equal(await challenges(), 0);
+      // The backstop: the identity login can't store one directly either.
+      await assert.rejects(identityPool.query(`INSERT INTO identity.challenge(id,email,purpose,digest,requested_at,expires_at)
+        VALUES (gen_random_uuid(),'stranger@example.com','signup',repeat('a',64),now(),now()+interval '1 minute')`), /V2_PILOT_CODE_NOT_ALLOWED/u);
       await assert.rejects(pilot.signIn("stranger@example.com", "signup"), { code: "INVALID_CODE" });
       await assert.rejects(pilot.signIn("stranger@example.com", "signin"), { code: "INVALID_CODE" });
       assert.equal((await admin.query("SELECT count(*)::int AS n FROM control_plane.tenant")).rows[0].n, tenants);
@@ -270,7 +332,7 @@ test("P1b real PostgreSQL: pilot first-owner invitation, redemption and linked p
         await client.query("INSERT INTO control_plane.tenant(id) VALUES ($1) ON CONFLICT DO NOTHING", [PRACTICE_TENANT]);
         await client.query("INSERT INTO control_plane.v2_pilot_firm(tenant_id,account_id,name_key) VALUES ($1,gen_random_uuid(),'v2 practice runtime')", [PRACTICE_TENANT]);
         await client.query("SET LOCAL ROLE jobguard_migration");
-        await assert.rejects(client.query("SELECT * FROM app.v2_pilot_invite_first_owner('V2 practice runtime','owner@fiction.example')"), /V2_PILOT_FICTIONAL_FIRM/u);
+        await assert.rejects(client.query("SELECT * FROM app.v2_pilot_reinvite_first_owner($1,'owner@fiction.example')", [PRACTICE_TENANT]), /V2_PILOT_FICTIONAL_FIRM/u);
       } finally { await client.query("ROLLBACK"); }
     });
 
@@ -280,12 +342,15 @@ test("P1b real PostgreSQL: pilot first-owner invitation, redemption and linked p
         error => error.code === "23514");
       await assert.rejects(client.query("DELETE FROM control_plane.v2_pilot_audit"), /V2_PILOT_RECORD_IMMUTABLE/u);
       await assert.rejects(client.query("DELETE FROM control_plane.v2_pilot_first_owner"), /V2_PILOT_RECORD_IMMUTABLE/u);
+      await assert.rejects(client.query("DELETE FROM control_plane.v2_pilot_invite_revocation"), /V2_PILOT_RECORD_IMMUTABLE/u);
     });
 
     await t.test("2274 and 2275 are safe to run again and change nothing", async () => {
       const catalog = async () => (await client.query(`SELECT p.oid::regprocedure::text AS fn, md5(p.prosrc) AS body, p.proacl::text AS acl, pg_get_userbyid(p.proowner) AS owner
         FROM pg_proc p WHERE p.oid IN ('identity.provision_verified_challenge(uuid)'::regprocedure, 'app.linked_practice_parent(text)'::regprocedure,
-          'app.v2_pilot_invite_first_owner(text,text)'::regprocedure, 'app.v2_pilot_linked_practice_allowed(uuid,uuid)'::regprocedure) ORDER BY 1`)).rows;
+          'app.v2_pilot_invite_first_owner(text,text)'::regprocedure, 'app.v2_pilot_linked_practice_allowed(uuid,uuid)'::regprocedure,
+          'app.v2_pilot_reinvite_first_owner(uuid,text)'::regprocedure, 'app.v2_pilot_revoke_first_owner_invite(uuid)'::regprocedure,
+          'identity.v2_pilot_code_allowed(text,text,uuid)'::regprocedure) ORDER BY 1`)).rows;
       const constraints = async () => (await client.query(`SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
         WHERE connamespace='identity'::regnamespace ORDER BY 1,2`)).rows;
       const before = [await catalog(), await constraints()];
