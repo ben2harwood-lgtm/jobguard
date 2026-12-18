@@ -1,0 +1,20 @@
+/* CW-14 type and surface floor (plan to 10). Loaded last in the designed builder app.
+   - Titles never break mid-word: a heading wraps between words, and only an unbreakable over-long word may split.
+   - Text never sits on the photo or a blur: the page background is a plain colour behind every screen's text, and
+     cards, glass panels, header buttons and the bottom nav are solid. (!important: the design sheets set these surfaces
+     with higher-specificity and theme rules; this floor must win over all of them.) */
+.jgd :is(h1,h2,h3,h4):not(.jgd-legacy *),
+.jgd .rr-is-inner .rr-header h1:not(.jgd-legacy *){overflow-wrap:break-word;word-break:normal;hyphens:manual}
+.jgd::before,.jgd:before{background-image:none!important;background-color:#f3efe6!important;opacity:1!important}
+.jgd::after,.jgd:after{background-image:none!important}
+.jgd :is(.card,.metric,.rr-glass,.rr-mini-job,.detail-block,.topbar,.breadcrumbs,.mobile-nav,.rr-mobile-nav,.rr-search,.rr-round,.rr-location,.rr-feature-bottom,.rr-paper-menu,.rr-mini-menu):not(.jgd-legacy *){background-color:#fffdf8!important}
+/* No text over a blur: no backdrop blur anywhere in the designed app (old screens included). */
+.jgd,.jgd *{backdrop-filter:none!important}
+.jgd :is(.card,.rr-glass,.rr-mini-job,.rr-round,.rr-search):not(.jgd-legacy *){background-image:none!important}
+.jgd .rr-rail-photo:not(.jgd-legacy *){display:none!important}
+.jgd .rr-status:not(.jgd-legacy *){background-image:none!important}
+.jgd .rr-status.green:not(.jgd-legacy *){background-color:#e5f7f1!important}
+.jgd .rr-status.grey:not(.jgd-legacy *){background-color:#e3e9ef!important}
+/* No text under 14px. */
+body:has(.jgd) .sandbox-banner{font-size:14px}
+.jgd small,.jgd label>span{font-size:14px}

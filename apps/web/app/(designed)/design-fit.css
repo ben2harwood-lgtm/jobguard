@@ -30,8 +30,8 @@ body:has(.jgd) .sandbox-banner{position:sticky;top:0}
 .jgd .rr-sent-list.rr-sent-list li{display:flex;flex-direction:column;gap:4px;padding:13px 4px;border-bottom:1px solid #dce6e9;color:#0d2a3a;overflow-wrap:anywhere}
 .jgd .rr-sent-list.rr-sent-list li[data-focused="true"]{background:#eef8f6;border-radius:10px;padding:13px 10px}
 .jgd .rr-sent-list.rr-sent-list strong{font-size:15px}
-.jgd .rr-sent-list.rr-sent-list small{font-size:12px;color:#436775}
-.jgd .rr-sent-list .rr-sent-practice.rr-sent-practice{align-self:flex-start;font-size:12px;font-weight:600;color:#7a4b00;background:#fff3d6;border-radius:6px;padding:2px 8px}
+.jgd .rr-sent-list.rr-sent-list small{font-size:14px;color:#436775}
+.jgd .rr-sent-list .rr-sent-practice.rr-sent-practice{align-self:flex-start;font-size:14px;font-weight:600;color:#7a4b00;background:#fff3d6;border-radius:6px;padding:2px 8px}
 .jgd .rr-sent-list .rr-sent-open.rr-sent-open{display:inline-flex;align-items:center;min-height:44px;font-size:14px;color:#064454;text-decoration:underline}
 /* V2-SQ1 (from DUI-1a #890): the New job walk uses the reference form and card classes. */
 .jgd .designed-capture{max-width:none;min-width:0;overflow-wrap:anywhere}
@@ -73,7 +73,7 @@ body:has(.jgd) .sandbox-banner{position:sticky;top:0}
 .jgd .designed-parties dd{margin:0;font-weight:650}
 .jgd .designed-review .review-layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(245px,1fr);gap:16px;margin-top:16px}
 .jgd .designed-review .review-line-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.jgd .designed-review .review-line-head strong{font-size:12px}
+.jgd .designed-review .review-line-head strong{font-size:14px}
 .jgd .designed-review .review-line{gap:8px}
 .jgd .designed-review .review-line label{margin:0}
 .jgd .designed-review .review-line blockquote{margin:0;padding:8px 12px;border-color:#bfd5de;background:#f0f8fa}
@@ -109,7 +109,7 @@ body:has(.jgd) .sandbox-banner{position:sticky;top:0}
 .jgd .designed-quote .coverage .btn{width:auto;max-width:100%;white-space:normal}
 .jgd .designed-quote .quote-blockers.note{display:block}
 .jgd .designed-quote .quote-actions.form{gap:10px}
-.jgd .designed-quote .quote-recipient{display:flex;flex-direction:column;gap:5px;color:#33566d;font-size:12px;font-weight:650}
+.jgd .designed-quote .quote-recipient{display:flex;flex-direction:column;gap:5px;color:#33566d;font-size:14px;font-weight:650}
 .jgd .designed-quote .document-preview.form{gap:8px}
 .jgd .designed-quote .document-preview .btn{margin:0}
 .jgd .designed-quote [aria-label="Delivery facts"]{display:grid;gap:6px}

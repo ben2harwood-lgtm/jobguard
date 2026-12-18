@@ -1,6 +1,7 @@
 import "./design.css";
 import "./design-fit.css";
 import "./design-tools.css";
+import "./design-floor.css";
 import { V2CloseOutRoute } from "../ui/close-out-route";
 
 // Screens rebuilt from the approved clickable design. The stylesheet is scoped under

@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "cw-14-type-surface-floor": {
+      "branches": [
+        "claude/project-thread-trp08u-cw14"
+      ],
+      "note": "CW-14 (plan to 10): no text under 14px in the designed builder app, text contrast 4.5:1 or more, no text over a photo or blur (solid page and card surfaces), headings never break mid-word, one header with the firm's initials on every screen including Friday update. Proof: tools/v2/type-floor.browser.test.mjs at 360px.",
+      "allow": [
+        "apps/web/app/(designed)/design-fit.css",
+        "apps/web/app/(designed)/design-floor.css",
+        "apps/web/app/(designed)/design-tools.css",
+        "apps/web/app/(designed)/design.css",
+        "apps/web/app/(designed)/designed-ui.tsx",
+        "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/jobs/[id]/friday-update/screen.tsx",
+        "apps/web/app/(designed)/layout.tsx",
+        "tools/v2/type-floor.browser.test.mjs"
+      ]
+    }
+  }
+}
