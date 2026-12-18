@@ -5697,6 +5697,27 @@ test("F1: Done, Blocked and Changed on a predecessor drive tomorrow's check; eac
   assert.ok(!(await paintRow()).reasons.some(reason => reason.includes(decorate.title)));
 });
 
+// F1 follow-up: tomorrow's check reads each task's own record too, not only its predecessors'.
+test("F1: tomorrow shows a task recorded Blocked as blocked and one recorded Done as done, and Changed judges it afresh", async () => {
+  const { apps, draftJob, decorate, paint, progress, paintRow } = await f1Fixture();
+  await apps.taskProgress.record(draftJob, await progress(decorate, "done"));
+  const fresh = await paintRow();
+  assert.ok(!fresh.reasons.includes("Recorded as blocked on site"));
+  assert.notEqual(fresh.state, "done");
+  const before = await f1Writes();
+  await apps.taskProgress.record(draftJob, await progress(paint, "blocked", "Ceiling still wet"));
+  const blocked = await paintRow();
+  assert.equal(blocked.state, "blocked");
+  assert.equal(blocked.reasons[0], "Recorded as blocked on site");
+  assert.doesNotMatch(JSON.stringify(blocked), /Ceiling still wet/u, "the builder's note stays on the progress record");
+  await apps.taskProgress.record(draftJob, await progress(paint, "done"));
+  const { swap: _unused, ...unswapped } = fresh;
+  assert.deepEqual(await paintRow(), { ...unswapped, state: "done", reasons: ["Already recorded as done"] }, "done is never swapped");
+  await apps.taskProgress.record(draftJob, await progress(paint, "changed", "Second coat added"));
+  assert.deepEqual(await paintRow(), fresh, "Changed leaves the task to be judged on its inputs again");
+  assert.deepEqual(await f1Writes(), { events: before.events + 3, progress: before.progress + 3 }, "reading the check writes nothing");
+});
+
 test("F1: a job that isn't live takes no progress, through the service, over HTTP or by a direct insert", async () => {
   const { apps, draftJob, decorate, progress, sessionId, cookies, csrfToken } = await f1Fixture("builder", false);
   const writes = await f1Writes();
@@ -8202,6 +8223,68 @@ test("AUTH-1 2137: another firm can't read or write this job's proof command ide
   assert.deepEqual(await policies(), before);
 });
 
+test("H1 PR-08: 2328 refuses a store row under another practice firm's watchdog command id, and installs over 0096's trigger", async () => {
+  // 0096's claim check is a SECURITY INVOKER trigger, and 2137 hides another firm's claim from runtime, so before 2328 a
+  // firm could store a row under a command id another firm had already claimed (a second effect of one command id).
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
+  await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  const { rows: [claim] } = await admin.query(`SELECT tenant_id, command_id FROM app.watchdog_command_identity
+    WHERE job_id = $1 AND command_type = 'proof.complete' ORDER BY created_at DESC LIMIT 1`, [jobId]);
+  assert.ok(claim, "firm A's proof completion claimed its command id");
+  const { context: own } = await authenticatePracticeSession(runtime, builder.sessionId);
+  const { context: other } = await authenticatePracticeSession(runtime, (await signIn("second-builder")).sessionId);
+  const otherJobId = randomUUID(); // the probe store has no job key: any job other than firm A's
+  // A probe store with 0096's trigger and no rules of its own, so only the claim check decides.
+  await admin.query(`CREATE TABLE app.h1_pr08_probe (tenant_id uuid NOT NULL, job_id uuid NOT NULL, command_id uuid NOT NULL);
+    ALTER TABLE app.h1_pr08_probe OWNER TO jobguard_migration;
+    GRANT SELECT, INSERT ON app.h1_pr08_probe TO jobguard_runtime;
+    CREATE TRIGGER b_watchdog_command_id_before_insert BEFORE INSERT ON app.h1_pr08_probe
+      FOR EACH ROW EXECUTE FUNCTION app.reserve_watchdog_command_id('proof.complete','command_id')`);
+  const migration = readFileSync(new URL("../../packages/db/migrations/2328_v2_watchdog_command_claim.sql", import.meta.url), "utf8");
+  const original = readFileSync(new URL("../../packages/db/migrations/0096_watchdog_live.sql", import.meta.url), "utf8")
+    .match(/CREATE FUNCTION app\.reserve_watchdog_command_id\(\)[\s\S]*?END \$\$;/u)[0].replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION");
+  const store = (context, job, commandId = claim.command_id) => withTenant(runtime, context, db =>
+    db.$client.query("INSERT INTO app.h1_pr08_probe (tenant_id, job_id, command_id) VALUES ($1, $2, $3)", [context.tenantId, job, commandId]));
+  const stored = async () => (await admin.query("SELECT count(*)::int AS n FROM app.h1_pr08_probe")).rows[0].n;
+  const conflict = { code: "23505", message: "IDEMPOTENCY_CONFLICT" };
+  const routine = async () => (await admin.query(`SELECT p.proname, p.prosrc, p.prosecdef, pg_get_userbyid(p.proowner) AS owner, p.proacl::text AS acl
+    FROM pg_proc p WHERE p.oid IN ('app.reserve_watchdog_command_id()'::regprocedure, 'app.v2_watchdog_command_claim(uuid,uuid,text[],uuid)'::regprocedure)
+    ORDER BY 1`)).rows;
+  try {
+    assert.equal(other.tenantId, own.tenantId, "both firms share the practice tenant");
+    const installed = await routine();
+    assert.deepEqual(installed.map(row => [row.proname, row.prosecdef, row.owner]),
+      [["reserve_watchdog_command_id", false, "jobguard_migration"], ["v2_watchdog_command_claim", true, "jobguard_migration"]]);
+    assert.ok(installed[1].acl.includes("jobguard_runtime=X/") && !/(^|[{,])=X\//u.test(installed[1].acl), "runtime may execute the helper; PUBLIC may not");
+    // The other firm can't see the claim, yet its row under that id is refused, on its own job or on firm A's.
+    assert.equal((await withTenant(runtime, other, db => db.$client.query(
+      "SELECT count(*)::int AS n FROM app.watchdog_command_identity WHERE command_id = $1", [claim.command_id]))).rows[0].n, 0);
+    await assert.rejects(store(other, otherJobId), conflict);
+    await assert.rejects(store(other, jobId), conflict);
+    // Firm A's own later row under its completed command is still a second effect, and a fresh id is still free.
+    await assert.rejects(store(own, jobId), conflict);
+    await store(other, otherJobId, randomUUID());
+    assert.equal(await stored(), 1);
+    // The helper answers a verdict only, never another firm's job or command type.
+    assert.equal((await withTenant(runtime, other, db => db.$client.query(
+      "SELECT app.v2_watchdog_command_claim($1, $2, ARRAY['proof.complete'], $3) AS v", [other.tenantId, claim.command_id, otherJobId]))).rows[0].v, "conflict");
+    // Upgrade: over 0096's invoker trigger the other firm's row went in; 2328 refuses it again, and reruns change nothing.
+    await admin.query(original);
+    await store(other, otherJobId);
+    assert.equal(await stored(), 2, "0096's trigger alone can't see another firm's claim");
+    await admin.query(migration);
+    await assert.rejects(store(other, otherJobId), conflict);
+    await admin.query(migration);
+    assert.deepEqual(await routine(), installed);
+  } finally {
+    await admin.query(migration);
+    await admin.query("DROP TABLE app.h1_pr08_probe");
+  }
+});
+
 test("H1 AU-01: 2314 gives the audit firm resolver read-only policies, bound to the tenant (and firm, except command ids), and is safe to run twice", async () => {
   const policies = async () => (await admin.query(`SELECT polrelid::regclass::text AS relation, polcmd::text AS command,
       polroles::regrole[]::text AS roles, pg_get_expr(polqual, polrelid) AS qual, polwithcheck IS NULL AS no_check
@@ -9669,6 +9752,13 @@ test("B1B start and record append once, exact replays append nothing, and rows a
   assert.equal(events[0].actorRef, `membership:${owner.membershipId}`);
   assert.ok(!JSON.stringify(events).includes(note.entry.text));
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_walk_entry WHERE session_id = $1", [sessionId])).rows[0].n, 1);
+});
+
+// P1a uses its own empty PostgreSQL cluster; the rehearsal guard probe rolls back.
+const { checkRehearsalGuard } = await import("./pilot.integration.test.mjs");
+test("P1a rehearsal keeps linked practice; pilot returns no linked authority", async () => {
+  const { sessionId } = await signIn("builder");
+  await checkRehearsalGuard(admin, createHash("sha256").update(sessionId).digest("hex"), DEMO_TENANT_ID);
 });
 
 // must stay the last test: it signs the cached builder out
@@ -12730,7 +12820,9 @@ test("EXTRAS-GUARD: a re-price can't revive an extra a customer choice withdrew,
         USING (tenant_id = (SELECT app.lp11_policy_tenant()));
       GRANT SELECT, INSERT ON app.v2_choice_allowance TO jobguard_runtime`);
     // Re-running 2116 now that the table exists adds its read policy; without it the guard, as owner, would read no rows.
+    // 2339 then puts back the guard's short wait (H1 EX-03), as a real upgrade would run it after 2116.
     await admin.query(readFileSync(new URL("../../packages/db/migrations/2116_v2_extras_guard.sql", import.meta.url), "utf8"));
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2339_v2_extras_guard_wait.sql", import.meta.url), "utf8"));
     assert.deepEqual((await admin.query(`SELECT polname, polcmd, polroles::regrole[]::text AS roles FROM pg_policy
       WHERE polrelid = 'app.v2_choice_allowance'::regclass ORDER BY polname`)).rows, [
       { polname: "v2_choice_allowance_runtime", polcmd: "*", roles: "{jobguard_runtime}" },
@@ -12803,6 +12895,29 @@ test("EXTRAS-GUARD: a withdrawal is refused after the final-account lock, and a 
   assert.deepEqual(await x.charges(), { n: 1, pence: 1500 });
 });
 
+test("H1 EX-03: a short hold on the job by another command is waited out, not reported busy; the portal's codes are the guard's", async () => {
+  const x = await egExtras();
+  const extra = await x.propose("fictional door stop", 900);
+  // Another command holds the job FOR UPDATE for a moment (300 ms), then lets go.
+  await admin.query("BEGIN");
+  let released = false;
+  try {
+    await admin.query("SELECT 1 FROM app.job WHERE id = $1 FOR UPDATE", [x.jobId]);
+    const letGo = new Promise(resolve => setTimeout(() => { released = true; resolve(admin.query("ROLLBACK")); }, 300));
+    await x.approve(extra);
+    assert.equal(released, true, "the approval waited for the hold to end");
+    await letGo;
+  } catch (error) {
+    if (!released) await admin.query("ROLLBACK");
+    throw error;
+  }
+  assert.deepEqual(await x.charges(), { n: 1, pence: 900 });
+  // apps/api's customer-variation.ts names these two refusals by SQLSTATE and message; they must stay the guard's own.
+  const { rows: [{ prosrc }] } = await admin.query("SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_guard_extras()'::regprocedure");
+  assert.match(prosrc, /RAISE EXCEPTION 'VARIATION_JOB_BUSY' USING ERRCODE = '40001';/u);
+  assert.match(prosrc, /RAISE EXCEPTION 'JOB_WORK_CLOSED';/u, "no ERRCODE, so P0001");
+});
+
 test("EXTRAS-GUARD: 2116 runs twice and changes nothing the second time", async () => {
   const triggers = async () => (await admin.query(`SELECT tgrelid::regclass::text AS relation, tgname FROM pg_trigger
     WHERE tgname = 'v2_extras_guard' ORDER BY 1`)).rows;
@@ -12810,6 +12925,14 @@ test("EXTRAS-GUARD: 2116 runs twice and changes nothing the second time", async 
   assert.deepEqual(first.map(row => row.relation), ["app.variation_approval", "app.variation_rejection", "app.variation_revision"]);
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2116_v2_extras_guard.sql", import.meta.url), "utf8"));
   assert.deepEqual(await triggers(), first);
+  // H1 EX-03: 2116 put back its NOWAIT-once guard; 2339 re-installs the short wait over it, as an upgrade does.
+  const guardSource = async () => (await admin.query("SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_guard_extras()'::regprocedure")).rows[0].prosrc;
+  assert.doesNotMatch(await guardSource(), /attempts >= 20/u);
+  for (let run = 0; run < 2; run++) {
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2339_v2_extras_guard_wait.sql", import.meta.url), "utf8"));
+    assert.match(await guardSource(), /attempts >= 20/u);
+    assert.deepEqual(await triggers(), first);
+  }
   const { rows: [fn] } = await admin.query(`SELECT prosecdef, proconfig, has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime
     FROM pg_proc p WHERE p.oid = 'app.v2_guard_extras()'::regprocedure`);
   assert.deepEqual(fn, { prosecdef: true, proconfig: ["search_path=pg_catalog, pg_temp"], runtime: false });
