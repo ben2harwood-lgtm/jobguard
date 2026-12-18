@@ -187,6 +187,26 @@ describe("dark resumable transfer orchestration (SQL isolation is tested in CI)"
     expect(f.query.mock.calls.filter(([sql])=>sql.startsWith("INSERT INTO app.evidence_object"))).toHaveLength(1);
     await expect(f.service.finalize(context, actor, {...command,evidenceType:"other"})).rejects.toMatchObject({code:"COMMAND_CONFLICT"});
   });
+  it("H1 OC-01: a fresh finalization appends one evidence.finalized audit event in its transaction; a replay appends none", async () => {
+    const f=fixture(), bytes=new Uint8Array([255,216,1,2,255,217]);
+    f.row.maximum_bytes=String(bytes.length); f.row.expected_content_type="image/jpeg";
+    f.row.expected_sha256=createHash("sha256").update(bytes).digest("hex");
+    await f.service.append(context, actor, {...input,offset:0,bytes});
+    const command={...input,commandId:randomUUID(),evidenceType:"site_photo"};
+    const audits=()=>f.query.mock.calls.filter(([sql])=>sql.includes("app.append_audit(")).map(([,values])=>JSON.parse(String((values as unknown[])[0])));
+    await f.service.finalize(context, actor, command);
+    const [batch]=audits();
+    expect(audits()).toHaveLength(1);
+    expect(batch).toEqual([expect.objectContaining({ version:"audit.v1", actorRef:`membership:${member}`, eventType:"evidence.finalized",
+      subjectType:"job", subjectRef:input.jobId, payload:expect.objectContaining({
+        references:{ commandId:command.commandId, uploadId:input.uploadId, evidenceType:"site_photo" },
+        hashes:{ sha256:f.row.expected_sha256 }, classifications:{ action:"operational" } }) })]);
+    const insert=f.query.mock.calls.findIndex(([sql])=>sql.startsWith("INSERT INTO app.evidence_object"));
+    const audit=f.query.mock.calls.findIndex(([sql])=>sql.includes("app.append_audit("));
+    expect(audit).toBeGreaterThan(insert);
+    await f.service.finalize(context, actor, command);
+    expect(audits()).toHaveLength(1);
+  });
   it("rejects bytes that disagree with the client hash and cannot resurrect the upload", async () => {
     const f=fixture();
     await f.service.append(context, actor, {...input,offset:0,bytes:new Uint8Array([1,2,3,4])});
