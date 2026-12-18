@@ -14,15 +14,17 @@ namespace, so two firms may both issue `INV-1`:
   `UNIQUE(tenant_id, document_id, invoice_number)`. The per-firm number and
   per-document keys stay.
 - `app.customer_invoice`, on the V2 database only:
-  - Main's tenant-wide `UNIQUE(tenant_id, invoice_number)` is replaced by a partial
-    unique index for every tenant except the practice tenant.
-  - In the practice tenant, a BEFORE INSERT/UPDATE trigger
-    (`app.v2_customer_invoice_number_bound`, a definer owned by jobguard_migration)
-    refuses an invoice unless its own firm allocated that number to that invoice id
-    (`V2_INVOICE_NUMBER_UNBOUND`, 23514).
-  - V2's only issue path (`app.issue_lock_bound_customer_invoice`, 2222 + 2308)
-    allocates before it inserts. Main's older practice issue already refuses on V2
-    (2308).
+  - A new column `v2_firm_key` holds the firm of the invoice's own job. A BEFORE INSERT trigger
+    (`app.v2_customer_invoice_firm`, a definer owned by jobguard_migration) sets it, ignoring any value
+    the writer sends. For a practice job it is `practice:` plus the job's namespace digest. For an
+    imported practice job with no digest, it is the bound firm, but only when that firm owns the job
+    (2106's rule). It never comes from the session alone. A CHECK keeps it NULL outside the practice tenant.
+  - Main's tenant-wide `UNIQUE(tenant_id, invoice_number)` is replaced by two partial unique indexes:
+    `(tenant_id, v2_firm_key, invoice_number)` where a firm is set, and `(tenant_id, invoice_number)`
+    where none is set (every other tenant, practice fixtures whose job isn't visible, and invoices
+    issued before 2344).
+  - Existing invoices are not backfilled, because main's immutability trigger forbids updates. The
+    pilot database starts empty.
 - `app.v2_set_invoice_number_run`:
   - 2308's body without the cross-firm prefix checks. The run only moves forward,
     so going back to an old prefix of the firm's own can't repeat one of its numbers.

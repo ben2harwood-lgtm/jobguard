@@ -15562,8 +15562,8 @@ test("Q150: 2308 is safe to run twice, does nothing outside the V2 database, and
 });
 
 // H1 IV-01b (2344): every practice firm shares one backing tenant, and each numbers its invoices in its own namespace.
-// Two firms may hold the same invoice number; one firm can't hold a number twice; a practice-tenant customer invoice
-// must carry the number its own firm allocated to it; no tenant-wide number or prefix key is left; reserved prefixes
+// Two firms may hold the same invoice number; one firm can't hold a number twice; a customer invoice carries its job's
+// firm and its number is unique per firm; no tenant-wide number or prefix key is left; reserved prefixes
 // are refused alike; and firm B may use firm A's prefix, so a refusal never shows another firm's prefix.
 test("H1 IV-01b: invoice numbers are per firm in the shared practice tenant; reserved prefixes are refused alike", async () => {
   const { app, draftJob, account } = await q74bChecked();
@@ -15584,13 +15584,31 @@ test("H1 IV-01b: invoice numbers are per firm in the shared practice tenant; res
     await admin.query("DELETE FROM app.v2_invoice_number WHERE firm_key = $1", [otherFirm]);
     await admin.query("DELETE FROM app.v2_invoice_number_run WHERE firm_key = $1", [otherFirm]);
   }
-  // A customer invoice whose number wasn't allocated to it by its own firm is refused before anything is written.
-  await assert.rejects(admin.query(`INSERT INTO app.customer_invoice (id, tenant_id, job_id, final_account_revision_id, authorization_id,
-      invoice_number, issued_on, issuer_details, tax_policy_version, currency, net_pence, tax_pence, total_pence, source_hash, pdf_sha256,
-      pdf_bytes, synthetic, watermark)
-    SELECT gen_random_uuid(), tenant_id, job_id, final_account_revision_id, authorization_id, invoice_number, issued_on, issuer_details,
-      tax_policy_version, currency, net_pence, tax_pence, total_pence, source_hash, pdf_sha256, pdf_bytes, synthetic, watermark
-    FROM app.customer_invoice WHERE id = $1`, [issued.id]), { code: "23514", message: "V2_INVOICE_NUMBER_UNBOUND" });
+  // The issued invoice carries its job's firm (from the job, not the session), the firm that numbered it. Invoices
+  // can't be updated (main's immutability trigger), so with triggers off, in one rolled-back transaction, the
+  // administrator stands in for another invoice: under firm A's key the same number is refused; under another firm's
+  // key the very same number is allowed.
+  const { rows: [keyed] } = await admin.query(`SELECT i.v2_firm_key AS firm, 'practice:' || j.practice_session_digest AS own
+    FROM app.customer_invoice i JOIN app.job j ON (j.tenant_id, j.id) = (i.tenant_id, i.job_id) WHERE i.id = $1`, [issued.id]);
+  assert.deepEqual([keyed.firm, keyed.firm], [keyed.own, mine.firm], "the invoice's firm is its job's firm, which numbered it");
+  const { rows: [sibling] } = await admin.query("SELECT id FROM app.customer_invoice WHERE v2_firm_key = $1 AND id <> $2 LIMIT 1",
+    [keyed.firm, issued.id]);
+  assert.ok(sibling, "firm A has another issued invoice (Q150 done when)");
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("SAVEPOINT same_firm");
+    await assert.rejects(client.query("UPDATE app.customer_invoice SET invoice_number = $2 WHERE id = $1", [sibling.id, issued.number]),
+      { code: "23505", constraint: "customer_invoice_number_per_firm" });
+    await client.query("ROLLBACK TO SAVEPOINT same_firm");
+    const moved = await client.query("UPDATE app.customer_invoice SET v2_firm_key = $2, invoice_number = $3 WHERE id = $1",
+      [sibling.id, otherFirm, issued.number]);
+    assert.equal(moved.rowCount, 1, "another firm may hold the same number");
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
   assert.equal((await q150Invoice(draftJob)).length, 1);
   // No tenant-wide number or prefix key is left; every other tenant keeps a unique customer invoice number.
   const keys = (await admin.query(`SELECT conrelid::regclass::text || ' ' || pg_get_constraintdef(oid) AS key FROM pg_constraint
@@ -15600,8 +15618,13 @@ test("H1 IV-01b: invoice numbers are per firm in the shared practice tenant; res
     "app.v2_invoice_number_run UNIQUE (tenant_id, prefix)"]) assert.ok(!keys.includes(gone), gone);
   for (const kept of ["app.v2_invoice_number UNIQUE (tenant_id, firm_key, invoice_number)", "app.v2_invoice_number UNIQUE (tenant_id, document_id)",
     "app.v2_invoice_number_run PRIMARY KEY (tenant_id, firm_key)"]) assert.ok(keys.includes(kept), kept);
-  const { rows: [outside] } = await admin.query("SELECT indexdef FROM pg_indexes WHERE schemaname = 'app' AND indexname = 'customer_invoice_number_outside_practice'");
-  assert.match(outside.indexdef, /UNIQUE INDEX .*\(tenant_id, invoice_number\) WHERE \(tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid\)/u);
+  const indexes = Object.fromEntries((await admin.query(`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'app'
+    AND indexname IN ('customer_invoice_number_per_firm', 'customer_invoice_number_no_firm')`)).rows.map(row => [row.indexname, row.indexdef]));
+  assert.match(indexes.customer_invoice_number_per_firm, /UNIQUE INDEX .*\(tenant_id, v2_firm_key, invoice_number\) WHERE \(v2_firm_key IS NOT NULL\)/u);
+  assert.match(indexes.customer_invoice_number_no_firm, /UNIQUE INDEX .*\(tenant_id, invoice_number\) WHERE \(v2_firm_key IS NULL\)/u);
+  // Outside the practice tenant an invoice can never carry a firm.
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer_invoice WHERE v2_firm_key IS NOT NULL AND tenant_id <> $1",
+    [issued.tenant])).rows[0].n, 0);
   // Firm B: firm A's prefix is accepted; reserved prefixes are refused alike, also behind a stale revision.
   const owner = await signIn("builder");
   const other = await signIn("second-builder");

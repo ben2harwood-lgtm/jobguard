@@ -6,10 +6,10 @@
 --   - app.v2_invoice_number_run: the tenant-wide UNIQUE(tenant_id, prefix) goes; one run per firm stays (its key).
 --   - app.v2_invoice_number: UNIQUE(tenant_id, invoice_number) becomes UNIQUE(tenant_id, firm_key, invoice_number),
 --     plus UNIQUE(tenant_id, document_id, invoice_number) (a document's own number).
---   - app.customer_invoice: in the practice tenant a new or changed invoice must carry the number its own firm
---     allocated to that invoice id (trigger app.v2_customer_invoice_number_bound, V2_INVOICE_NUMBER_UNBOUND), so a
---     number is unique per firm there; every other tenant keeps a unique number (partial unique index). Main's
---     tenant-wide constraint goes on the V2 database only.
+--   - app.customer_invoice: a new column v2_firm_key, set only by a trigger from the invoice's own job (a practice
+--     job's namespace digest, or the firm that owns an imported practice job), never from the session or the writer.
+--     The number is unique per firm (partial unique index); an invoice with no firm (every other tenant) keeps a
+--     tenant-wide unique number (partial unique index). Main's tenant-wide constraint goes on the V2 database only.
 --   - app.v2_set_invoice_number_run: the cross-firm prefix checks go. A reserved prefix (CN, COPY, CREDIT, DEMO,
 --     DRAFT, PROFORMA, SAMPLE, TEST, VOID: numbers that read as a credit, test or void document) is refused with
 --     PREFIX_UNAVAILABLE unless the firm already runs it (#1464's rule, which this replaces). Everything else is 2308's.
@@ -18,6 +18,8 @@
 BEGIN;
 
 DO $v2$
+DECLARE
+  stage_key text;
 BEGIN
   IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
     SELECT FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'
@@ -45,12 +47,18 @@ BEGIN
   ALTER TABLE app.v2_invoice_number_run DROP CONSTRAINT IF EXISTS v2_invoice_number_run_tenant_id_prefix_key;
   -- Q149's stage invoices (2322, when present: late migrations all run again on every bootstrap start, so an upgraded
   -- database gets this once 2322 lands) take their numbers from the same run: the same per-firm key.
-  IF to_regclass('app.v2_stage_invoice') IS NOT NULL THEN
+  IF to_regclass('app.v2_stage_invoice') IS NOT NULL AND EXISTS (SELECT FROM pg_attribute
+      WHERE attrelid = to_regclass('app.v2_stage_invoice') AND attname = 'firm_key' AND NOT attisdropped) THEN
     IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'app.v2_stage_invoice'::regclass
         AND conname = 'v2_stage_invoice_firm_number_key') THEN
       ALTER TABLE app.v2_stage_invoice ADD CONSTRAINT v2_stage_invoice_firm_number_key UNIQUE (tenant_id, firm_key, invoice_number);
     END IF;
-    ALTER TABLE app.v2_stage_invoice DROP CONSTRAINT IF EXISTS v2_stage_invoice_tenant_id_invoice_number_key;
+    -- Its tenant-wide number key, found by its columns (whatever 2322 named it).
+    FOR stage_key IN SELECT c.conname FROM pg_constraint c WHERE c.conrelid = 'app.v2_stage_invoice'::regclass AND c.contype = 'u'
+        AND (SELECT array_agg(a.attname::text ORDER BY a.attname) FROM unnest(c.conkey) k(n)
+          JOIN pg_attribute a ON (a.attrelid, a.attnum) = (c.conrelid, k.n)) = ARRAY['invoice_number', 'tenant_id'] LOOP
+      EXECUTE format('ALTER TABLE app.v2_stage_invoice DROP CONSTRAINT %I', stage_key);
+    END LOOP;
   END IF;
 
   -- The definers see only the bound firm's rows (2308 let them read every firm's, for the cross-firm prefix check).
@@ -63,28 +71,45 @@ BEGIN
     USING (tenant_id = '11111111-1111-4111-8111-111111111111'::uuid AND firm_key = app.current_firm_profile_key())
     WITH CHECK (tenant_id = '11111111-1111-4111-8111-111111111111'::uuid AND firm_key = app.current_firm_profile_key());
 
-  -- Customer invoices: every tenant but the practice tenant keeps a unique number; in the practice tenant the number
-  -- must be the one the invoice's own firm allocated to it.
-  CREATE UNIQUE INDEX IF NOT EXISTS customer_invoice_number_outside_practice ON app.customer_invoice (tenant_id, invoice_number)
-    WHERE tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid;
-  CREATE OR REPLACE FUNCTION app.v2_customer_invoice_number_bound() RETURNS trigger
+  -- Customer invoices: each one carries the firm of its own job (v2_firm_key, set only by the trigger below from the
+  -- job, never from the session or the writer). A number is unique per firm; an invoice with no firm (every tenant
+  -- but the practice tenant, or a practice job no firm owns) keeps the tenant-wide unique number it had.
+  ALTER TABLE app.customer_invoice ADD COLUMN IF NOT EXISTS v2_firm_key text;
+  IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'app.customer_invoice'::regclass
+      AND conname = 'customer_invoice_v2_firm_key_practice') THEN
+    ALTER TABLE app.customer_invoice ADD CONSTRAINT customer_invoice_v2_firm_key_practice CHECK (v2_firm_key IS NULL
+      OR (tenant_id = '11111111-1111-4111-8111-111111111111'::uuid AND v2_firm_key ~ '^practice:[a-f0-9]{64}$'));
+  END IF;
+  CREATE UNIQUE INDEX IF NOT EXISTS customer_invoice_number_per_firm ON app.customer_invoice (tenant_id, v2_firm_key, invoice_number)
+    WHERE v2_firm_key IS NOT NULL;
+  CREATE UNIQUE INDEX IF NOT EXISTS customer_invoice_number_no_firm ON app.customer_invoice (tenant_id, invoice_number)
+    WHERE v2_firm_key IS NULL;
+  -- The firm of the invoice's job: a practice job's own namespace digest, or for an imported practice job (no digest)
+  -- the bound firm only when that firm owns the job (2106's rule). Anything else has no firm.
+  CREATE OR REPLACE FUNCTION app.v2_customer_invoice_firm() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
+  DECLARE
+    digest text;
+    provenance text;
   BEGIN
-    IF NOT EXISTS (SELECT FROM app.v2_invoice_number n
-        WHERE (n.tenant_id, n.document_id, n.invoice_number) = (NEW.tenant_id, NEW.id, NEW.invoice_number::text)
-          AND n.firm_key = app.current_firm_profile_key()) THEN
-      RAISE EXCEPTION 'V2_INVOICE_NUMBER_UNBOUND' USING ERRCODE = '23514';
+    NEW.v2_firm_key := NULL;
+    IF NEW.tenant_id = '11111111-1111-4111-8111-111111111111'::uuid THEN
+      SELECT j.practice_session_digest, j.provenance INTO digest, provenance FROM app.job j
+      WHERE (j.tenant_id, j.id) = (NEW.tenant_id, NEW.job_id);
+      IF digest IS NOT NULL THEN
+        NEW.v2_firm_key := 'practice:' || digest;
+      ELSIF provenance = 'imported' AND app.v2_firm_owns_imported_job(NEW.tenant_id, NEW.job_id) THEN
+        NEW.v2_firm_key := app.current_firm_profile_key();
+      END IF;
     END IF;
     RETURN NEW;
   END
   $fn$;
-  ALTER FUNCTION app.v2_customer_invoice_number_bound() OWNER TO jobguard_migration;
-  REVOKE ALL ON FUNCTION app.v2_customer_invoice_number_bound() FROM PUBLIC;
-  DROP TRIGGER IF EXISTS v2_customer_invoice_number_bound ON app.customer_invoice;
-  CREATE TRIGGER v2_customer_invoice_number_bound BEFORE INSERT OR UPDATE OF tenant_id, id, invoice_number
-    ON app.customer_invoice FOR EACH ROW
-    WHEN (NEW.tenant_id = '11111111-1111-4111-8111-111111111111'::uuid)
-    EXECUTE FUNCTION app.v2_customer_invoice_number_bound();
+  ALTER FUNCTION app.v2_customer_invoice_firm() OWNER TO jobguard_migration;
+  REVOKE ALL ON FUNCTION app.v2_customer_invoice_firm() FROM PUBLIC;
+  DROP TRIGGER IF EXISTS v2_customer_invoice_firm ON app.customer_invoice;
+  CREATE TRIGGER v2_customer_invoice_firm BEFORE INSERT OR UPDATE OF tenant_id, job_id, v2_firm_key, invoice_number
+    ON app.customer_invoice FOR EACH ROW EXECUTE FUNCTION app.v2_customer_invoice_firm();
   ALTER TABLE app.customer_invoice DROP CONSTRAINT IF EXISTS customer_invoice_tenant_id_invoice_number_key;
 
   -- The owner's setting: 2308's body without the cross-firm prefix checks, plus the reserved prefixes.
