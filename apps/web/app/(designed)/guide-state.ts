@@ -6,24 +6,34 @@ import { z } from "zod";
 
 export const GUIDE_STEPS = [
   { title: "Hear a job note", help: "This is a sample job note. Play it, or type or say your own job, then tap Make my draft." },
-  { title: "Check the prices", help: "Check each line and its price. Change anything that's wrong, then save and confirm the list." },
-  { title: "See the quote", help: "This is the quote your customer would get. Tap Preview this quote to see it. A practice job is never sent." },
-  { title: "Add an extra", help: "Something extra came up on site? Add it with its price. On a real job the customer approves it by link." },
+  { title: "Check the prices", help: "Check each line and its price, and answer the question. Change anything that's wrong, then confirm the list." },
+  { title: "See the quote", help: "This is the quote your customer would get. Save it, then tap Preview this quote to see it. A practice job is never sent." },
+  { title: "Add an extra", help: "Something extra came up on site? Say what it is and its price. On a real job you add extras on the job's Work page once it has started." },
   { title: "See the final account", help: "Your quote plus the extra make the final account. On a real job the customer approves extras by link, then you send the final bill." },
 ] as const;
 export const GUIDE_STEP_COUNT = GUIDE_STEPS.length;
 
-/** The sample note the first step offers. Made-up names and prices only. */
-export const SAMPLE_NOTE = "Bathroom refit for Mrs Patel at 12 Elm Road. Strip out the old suite, £400. Fit new toilet and basin, £650. Tile the shower wall, £480. Decorate the bathroom, £300.";
+/** The sample note the first step offers. Made-up place and prices only, and no person's name. Each sentence after the
+ * first is one priced line, so the draft reads four lines with their prices (checked in guide-state.test.ts). */
+export const SAMPLE_NOTE = "Bathroom refit at 12 Elm Road. Fit a new toilet and basin, £650. Tile the shower wall, £480. Fit a heated towel rail, £180. Paint the walls and ceiling, £300.";
+
+/** The made-up customer and site the practice job's quote is addressed to, so step 3 needs no typing. The email ends
+ * in .invalid, as every practice email must, so nothing could ever reach a real inbox. */
+export const SAMPLE_CUSTOMER = { version: "customer.v1", name: "Sample customer", type: "person", email: "sample.customer@practice.invalid" } as const;
+export const SAMPLE_SITE = { version: "site.v1", addressLines: ["12 Elm Road"], town: "Sampletown", postcode: "AB1 2DE" } as const;
 
 const guideV1 = z.object({
   active: z.boolean(),
   step: z.number().int().min(1).max(GUIDE_STEP_COUNT),
   jobId: z.uuid().nullable(),
   offered: z.boolean(),
+  /** Step 4's sample extra. Kept in this browser only: a practice job never starts, so it holds no real extras. */
+  extra: z.object({ description: z.string().min(1).max(200), pence: z.number().int().min(1).max(10_000_000) }).nullable().default(null),
 });
 export type Guide = z.infer<typeof guideV1>;
-export const NO_GUIDE: Guide = { active: false, step: 1, jobId: null, offered: false };
+export const NO_GUIDE: Guide = { active: false, step: 1, jobId: null, offered: false, extra: null };
+/** Step 4's pre-filled sample extra. */
+export const SAMPLE_EXTRA = { description: "Replace a rotten floorboard", pence: 9_500 } as const;
 export const GUIDE_EVENT = "cw22-guide-changed";
 
 const key = (tenantId: string) => `cw22.guide.v1:${tenantId}`;
@@ -40,18 +50,62 @@ export function writeGuide(tenantId: string, guide: Guide) {
   window.dispatchEvent(new Event(GUIDE_EVENT));
 }
 
-/** The screen each step happens on. Steps 3 and 4 share the job's Work page. */
+/** The screen each step happens on. Steps 1 to 3 are the real screens; 4 and 5 are practice screens, because extras
+ * belong to a started job and a practice job is never started. */
 export function stepPath(step: number, jobId: string | null): string {
   if (step === 1 || !jobId) return "/jobs/new?practice=1";
   if (step === 2) return `/jobs/${jobId}/review`;
   if (step === 3) return `/jobs/${jobId}/work`;
-  if (step === 4) return `/jobs/${jobId}/work#variations-title`;
+  if (step === 4) return "/practice-job/extra";
   return "/practice-job/final-account";
 }
 
 /** Whether this page is the step's page (path only). */
 export function onStepPage(step: number, jobId: string | null, pathname: string): boolean {
   return stepPath(step, jobId).split(/[?#]/u)[0] === pathname;
+}
+
+/** The step to move on to when the builder has reached the next step's page by the screen's own button (the draft's
+ * "Check and edit my draft", or Confirm, which opens the job's Work page), or null to stay. Steps 3 and 4 share a page,
+ * so only an explicit Next moves between them. */
+export function followedStep(guide: Guide, pathname: string): number | null {
+  if (!guide.active || !guide.jobId || guide.step >= GUIDE_STEP_COUNT) return null;
+  const next = guide.step + 1;
+  return onStepPage(next, guide.jobId, pathname) && !onStepPage(guide.step, guide.jobId, pathname) ? next : null;
+}
+
+/** Whether the step's own work is saved. Steps 2 and 3 are read from the server: the list is confirmed (the job is no
+ * longer a draft), and the quote has been previewed. Step 1 is done once its job is marked, and step 4 once the
+ * sample extra is added. */
+export async function stepDone(guide: Guide, signal?: AbortSignal): Promise<boolean> {
+  const { step, jobId } = guide;
+  if (!jobId) return false;
+  if (step === 1 || step === GUIDE_STEP_COUNT) return true;
+  if (step === 4) return guide.extra !== null;
+  try {
+    const response = await fetch(step === 2 ? `/api/jobs/${jobId}/proposal` : `/api/jobs/${jobId}/quotes/delivery`, { cache: "no-store", signal: signal ?? null });
+    if (!response.ok) return false;
+    const body = await response.json() as { status?: unknown } | null;
+    return step === 2 ? typeof body?.status === "string" && body.status !== "draft" : body?.status === "previewed";
+  } catch { return false; }
+}
+
+/** Addresses the practice job's quote to the sample customer and site, once, through the job's own parties route.
+ * A job that already has a customer is left as it is. */
+export async function addSampleParties(jobId: string): Promise<boolean> {
+  try {
+    const read = await fetch(`/api/jobs/${jobId}/parties`, { cache: "no-store" });
+    if (!read.ok) return false;
+    const view = await read.json() as { jobRevision?: unknown; current?: unknown };
+    if (view.current) return true;
+    if (typeof view.jobRevision !== "number") return false;
+    const saved = await fetch(`/api/jobs/${jobId}/parties`, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ version: "job-parties-command.v1", commandId: crypto.randomUUID(), action: "save_form",
+        expectedJobRevision: view.jobRevision, expectedBindingId: null, customer: SAMPLE_CUSTOMER, customerRef: null,
+        site: SAMPLE_SITE, savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+        payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false }) });
+    return saved.ok;
+  } catch { return false; }
 }
 
 /** Marks the job the first step just made as the firm's practice job. */

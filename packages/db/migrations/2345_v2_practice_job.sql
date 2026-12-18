@@ -32,6 +32,10 @@ BEGIN
   DROP POLICY IF EXISTS v2_practice_job_runtime ON app.v2_practice_job;
   CREATE POLICY v2_practice_job_runtime ON app.v2_practice_job FOR SELECT TO jobguard_runtime
     USING (tenant_id = (SELECT app.lp11_policy_tenant()) AND firm_key = (SELECT app.current_firm_profile_key()));
+  -- Every Ultimate table carries the firm lock: the mark is read only through the firm's own job.
+  DROP POLICY IF EXISTS v2_practice_firm ON app.v2_practice_job;
+  CREATE POLICY v2_practice_firm ON app.v2_practice_job AS RESTRICTIVE FOR ALL TO jobguard_runtime
+    USING (EXISTS (SELECT FROM app.job j WHERE (j.tenant_id, j.id) = (v2_practice_job.tenant_id, v2_practice_job.job_id)));
   -- The definers below are owned by jobguard_migration, and FORCE RLS applies to the owner. The mark adds only the
   -- bound firm's row. The guard runs inside whatever writes a send or acceptance, a worker included, so it reads the
   -- row's own tenant and job: it learns only whether that one job is marked.

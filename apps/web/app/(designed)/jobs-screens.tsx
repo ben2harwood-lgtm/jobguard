@@ -10,7 +10,7 @@ import { jobWorkspaceResponseV1, type JobWorkspaceResponse } from "@jobguard/api
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { WalkIt } from "../ui/jobguard-app";
 import { PracticeJobContext } from "../ui/practice-job-context";
-import { SAMPLE_NOTE, markPracticeJob, readGuide, writeGuide } from "./guide-state";
+import { SAMPLE_NOTE, addSampleParties, markPracticeJob, readGuide, writeGuide } from "./guide-state";
 import { Card, Empty, Head, Icon, Legacy, Note, PHOTOS, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, onJobRefresh, type AttentionLink, catchLabel, type JobFacts, quoteLine, documentLine, known, money, readJson, shortDate, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
 const LIST_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
@@ -63,9 +63,13 @@ function NewJob({ workspace, hostedSpeech }: { workspace: Workspace; hostedSpeec
   useEffect(() => setPractice(new URLSearchParams(window.location.search).get("practice") === "1"), []);
   const captured = (result: { jobId: string }) => {
     if (!practice) return;
-    void markPracticeJob(result.jobId, workspace.session.pageSession).then(marked => {
+    void markPracticeJob(result.jobId, workspace.session.pageSession).then(async marked => {
       setMarkFailed(!marked);
-      if (marked) writeGuide(workspace.tenantId, { ...readGuide(workspace.tenantId), active: true, step: 1, jobId: result.jobId, offered: true });
+      if (!marked) return;
+      writeGuide(workspace.tenantId, { ...readGuide(workspace.tenantId), active: true, step: 1, jobId: result.jobId, offered: true });
+      // Made-up customer and site, so the practice quote can be previewed without typing. If this fails, the Work
+      // page asks for them as on any job.
+      await addSampleParties(result.jobId);
     });
   };
   return <Shell workspace={workspace} title="Start a new job." subtitle="Describe the work in your own words. Complete Works makes a draft for you to check — nothing is sent yet." active="jobs">
