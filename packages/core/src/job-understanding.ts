@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { fixedLinesMatchTotal, provenanceV1, type JobRecordProposal } from "./capture.js";
+import { fixedLinesMatchTotal, provenanceV1, sourceSpanV1, type JobRecordProposal } from "./capture.js";
 
 /**
  * V2-SQ-C: what a spoken job description means, split into areas (rooms) and trade lines.
@@ -31,6 +31,11 @@ export const jobUnderstandingV1 = z.strictObject({
     areaKey,
     trade: field(z.enum(JOB_TRADES)),
     priceBasis: z.enum(["line", "each", "per_unit", "none"]),
+    // FM-V1 / FV-01b: a line Reader A corrected from a later spoken correction carries the review flag and both
+    // passages (the original work, then the correction). The flag is never authority: the reader's own check re-reads
+    // the source before it keeps the corrected numbers.
+    correctedByVoice: z.literal(true).optional(),
+    correctionSpans: z.tuple([sourceSpanV1, sourceSpanV1]).optional(),
   })).min(1).max(100),
   areaPrices: z.array(z.strictObject({ areaKey, pence: z.number().int().nonnegative(), provenance: extractedOnly })).max(60),
   wholeJobPrice: z.strictObject({ pence: z.number().int().nonnegative(), provenance: extractedOnly }).nullable(),

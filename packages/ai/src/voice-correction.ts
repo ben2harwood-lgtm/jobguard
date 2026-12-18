@@ -3,7 +3,8 @@ import { numberWords, spokenCorrection, unpunctuatedSpeech, workClause, type Cel
 import { markRoomMoves, misheardHalls, roomOnly } from "./room-words.js";
 
 type Span = Extract<UnderstoodLine["description"]["provenance"], { kind: "extracted" }>["span"];
-export type VoiceLine = UnderstoodLine & { correctedByVoice?: true; correctionSpans?: [Span, Span] };
+// FV-01b: the review flag and both passages are part of the line contract itself (job-understanding.v1).
+export type VoiceLine = UnderstoodLine;
 type Reading = JobUnderstanding & { timeline: { start: number; name: string }[] };
 export type VoiceReading = Omit<Reading, "lines"> & { lines: VoiceLine[] };
 
@@ -26,16 +27,35 @@ const mentions = (line: UnderstoodLine, noun: string) =>
 // The draft grammar normally treats "change the ..." as a new job. A numeric revision that
 // couldn't be resolved must enter the existing correction hold, never become another charge.
 const changeFigure = new RegExp(`\\bchange (?:the )?${item} to (?=£|\\d|${word}\\b)`, "giu");
+// FV-01b (#1435 review 2, finding 5): only a bare figure is a revision ("to 4", "to £300 including VAT", "to £30 per
+// metre", "to 4 at £30"). "Change the locks to 5 lever ones for £120" is new work and holds nothing.
+const bareFigure = new RegExp(`^(?:£\\s?)?(?:\\d[\\d,]*(?:\\.\\d{1,2})?|${word}(?:[ -]${word})*)(?: pounds?| quid)?`
+  + `(?: each| apiece| per [a-z]+(?: metre)?| a (?:square )?metre)?\\s*(?:$|[.;!?,\\n]|(?:including|inc|plus|\\+|ex|excluding)\\b|(?:at|for) (?:£|\\d|${word}\\b))`, "iu");
+/** The room the words at this offset were read into: the line that holds them, else the last line before them. */
+const roomAt = (lines: UnderstoodLine[], at: number) => {
+  let room: string | undefined;
+  for (const line of lines) {
+    const source = line.description.provenance;
+    if (source.kind !== "extracted" || source.span.start > at) continue;
+    if (source.span.end >= at) return line.areaKey;
+    room = line.areaKey;
+  }
+  return room;
+};
 export function unresolvedChanges(text: string, lines: UnderstoodLine[]): Cell[] {
   const holds: Cell[] = [];
   const held = new Set<number>();
   for (const match of text.matchAll(changeFigure)) {
+    if (!bareFigure.test(text.slice(match.index + match[0].length, match.index + match[0].length + 160))) continue;
     const noun = singular(match.groups!.item!.toLowerCase().split(" ").at(-1)!);
     const correction = text.slice(match.index, match.index + 380).split(/[;!?\n]|\.(?!\d)/u, 1)[0]!;
     holds.push({ value: correction, start: match.index, correction });
+    // Earlier lines are held only in the room the change was said in.
+    const room = roomAt(lines, match.index);
     for (const line of lines) {
       const source = line.description.provenance;
-      if (source.kind === "extracted" && source.span.start < match.index && !held.has(source.span.start) && mentions(line, noun)) {
+      if (source.kind === "extracted" && source.span.start < match.index && !held.has(source.span.start) && mentions(line, noun)
+        && (room === undefined || line.areaKey === room)) {
         holds.push({ value: line.description.value, start: source.span.start, correction });
         held.add(source.span.start);
       }

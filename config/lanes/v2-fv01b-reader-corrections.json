@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-fv01b-reader-corrections": {
+      "branches": [
+        "claude/fv01b-reader-corrections-4lzypu"
+      ],
+      "note": "FV-01b (#1435 review 2 findings 4 and 5, after FV-01 #1564): the job-understanding.v1 line schema takes Reader A's optional review flag and correction passages; an unresolved 'change the X to N' holds only a bare figure and only earlier lines in its own room. No API calls.",
+      "allow": [
+        "packages/core/src/job-understanding.ts",
+        "packages/ai/src/voice-correction.ts",
+        "packages/ai/src/redteam/full-marks-v1.test.ts"
+      ]
+    }
+  }
+}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkSpokenNumbers, readSpokenJob, understoodLabels } from "../context-reader.js";
+import { jobUnderstandingV1 } from "@jobguard/core";
 import { fullMarksCases } from "./full-marks-cases.js";
 
 const { A, B, C, D } = fullMarksCases;
@@ -200,5 +201,27 @@ describe("FV-01 Reader A corrected lines", () => {
       expect(once.lines[0]).toMatchObject({ quantity: { value: "4" }, unitPricePence: { value: 3000 }, correctedByVoice: true });
       expect(once.questions).toEqual(given.questions);
     }
+  });
+});
+
+describe("FV-01b Reader A corrected lines, review 2 findings 4 and 5", () => {
+  it("a corrected reading is a valid job understanding (the strict lines schema takes the review flag and passages)", () => {
+    const { timeline: _, ...saved } = read(D.text);
+    expect(() => jobUnderstandingV1.parse(saved)).not.toThrow();
+    expect(jobUnderstandingV1.parse(saved).lines[0]).toMatchObject({ correctedByVoice: true, correctionSpans: [{}, {}] });
+  });
+
+  it("change to a described thing is new work, not a held revision", () => {
+    const job = read("Hall. Change the locks to 5 lever ones for £120.");
+    expect(job.lines.map(line => line.description.value)).toEqual(["Change the locks to 5 lever ones"]);
+    expect(job.questions.some(q => q.text.startsWith("A spoken correction was made"))).toBe(false);
+  });
+
+  it("a bare revision holds earlier lines only in the room it was said in", () => {
+    const job = read("Kitchen. Fit new locks for £80. Hall. Fit new locks for £90. Change the locks to £100 including VAT.");
+    const kitchen = job.lines.filter(line => line.areaKey === "kitchen");
+    expect(kitchen.map(line => line.unitPricePence.value)).toEqual([8000]);
+    expect(job.lines.filter(line => line.areaKey === "hall").every(line => line.unitPricePence.value === null)).toBe(true);
+    expect(job.questions.some(q => q.text.startsWith("A spoken correction was made"))).toBe(true);
   });
 });
