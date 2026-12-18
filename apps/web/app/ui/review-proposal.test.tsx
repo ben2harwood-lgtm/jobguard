@@ -1,6 +1,6 @@
 import { proposalReviewV1 } from "@jobguard/core";
 import * as React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureWorkspaceResponseV1 } from "@jobguard/api/capture-contracts";
 import { ReviewProposal, type ReviewCaptureResult } from "./review-proposal";
 
@@ -739,4 +739,41 @@ it("SQ-29 narrowed: a bare-amount question has a confirm button, and only its an
   const answer = all(p.render(), n => n.props["aria-label"] === `Answer ${question}`)[0]!;
   expect(answer.props.value).toBe("Yes, £600 is right");
   expect(p.button(p.render(), "Yes, £600 is right").props["aria-pressed"]).toBe(true);
+});
+describe("CW-02 confirm all the prices I said", () => {
+  const said = [["Strip the wallpaper", 30000, "three hundred"], ["Paint the walls", 45000, "four hundred and fifty"], ["Gloss the skirting", 12000, "one hundred and twenty"], ["Replace the rotten joists", 50000, "five hundred"]] as const;
+  function quote() {
+    const result = validFixture();
+    const rows = said.map(([description, pence]) => ({ ...result.review!.lines[0]!, id: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), description, unitPricePence: pence }));
+    result.review!.lines = rows;
+    result.proposal.lines = rows.map(row => ({ ...result.proposal.lines[0]!, id: row.id, scopeItemId: row.scopeItemId, description: { value: row.description }, unitPricePence: { value: row.unitPricePence } })) as typeof result.proposal.lines;
+    result.review!.questions = said.map(([description, pence, words]) => ({ id: crypto.randomUUID(), question: `You said “${words}” with no pounds. Is that £${pence / 100} for “${description}”?`, blocking: true, disposition: "unresolved" as const, answer: null }));
+    // The joists are a provisional sum: the allowance question keeps them out of the one yes.
+    result.review!.questions.push({ id: crypto.randomUUID(), question: "You said “five hundred”. That is an allowance, estimate or range, not a fixed price. Confirm the price for “Replace the rotten joists”, or keep it as a provisional sum.", blocking: true, disposition: "unresolved", answer: null });
+    return result;
+  }
+  const answers = (p: ReturnType<typeof panel>, result: ReviewCaptureResult) => result.review!.questions.map(q => all(p.render(), n => n.props["aria-label"] === `Answer ${q.question}`)[0]!.props.value);
+  it("lists the three said prices with their total; one tap writes each row's own yes and leaves the provisional sum open", () => {
+    const result = quote(), p = panel(result);
+    const block = all(p.render(), n => n.props["data-testid"] === "confirm-all-prices")[0]!;
+    expect(all(block, n => n.type === "li").map(n => text(n.props.children))).toEqual(["Strip the wallpaper, £300.00", "Paint the walls, £450.00", "Gloss the skirting, £120.00"]);
+    expect(text(all(block, n => n.props["data-testid"] === "confirm-all-total")[0]!.props.children)).toBe("Total £870.00");
+    p.button(p.render(), "Yes, all these prices are right").props.onClick();
+    expect(answers(p, result)).toEqual(["Yes, £300 is right", "Yes, £450 is right", "Yes, £120 is right", "", ""]);
+    // Each row's own button shows it as pressed: the same answer, one per row.
+    for (const yes of ["Yes, £300 is right", "Yes, £450 is right", "Yes, £120 is right"]) expect(p.button(p.render(), yes).props["aria-pressed"]).toBe(true);
+    expect(all(p.render(), n => n.props["data-testid"] === "confirm-all-prices")).toHaveLength(0);
+  });
+  it("a price edited after the list is drawn is not confirmed at the old price", () => {
+    const result = quote(), p = panel(result);
+    const press = p.button(p.render(), "Yes, all these prices are right").props.onClick;
+    all(p.render(), n => n.type === "input" && n.props["aria-label"] === "Price Paint the walls")[0]!.props.onChange({ target: { value: "475" } });
+    press();
+    expect(answers(p, result)).toEqual(["Yes, £300 is right", "", "Yes, £120 is right", "", ""]);
+  });
+  it("is not shown for a single said price", () => {
+    const result = quote();
+    result.review!.questions = [result.review!.questions[0]!];
+    expect(all(panel(result).render(), n => n.props["data-testid"] === "confirm-all-prices")).toHaveLength(0);
+  });
 });

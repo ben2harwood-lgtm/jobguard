@@ -81,3 +81,28 @@ export function unconfirmedBareRows<T extends Row>(lines: readonly T[], question
 export const bareAmountRefusal = (line: { description: string; parentScopeItemIds?: readonly string[] }) => (line.parentScopeItemIds?.length ?? 0) > 1
   ? `Dismiss ‘${line.description.trim() || "Untitled line"}’, accept the rows inside it again and price them: a £ figure in it was not confirmed`
   : `Enter the price for ‘${line.description.trim() || "Untitled line"}’: the £ figure was not confirmed`;
+
+export type BareAmountBatchItem<T> = { questionId: string; pence: number; line: T };
+/**
+ * CW-02 (Ben 18 Dec): the rows one "Yes, all these prices are right" may confirm. Each is a live row still at the
+ * £ figure the reader pre-filled from the builder's own words, tied to exactly one unconfirmed bare-amount question,
+ * with no other open question naming it (an allowance, provisional sum or any other ask keeps it out). The button
+ * writes the same answer as each row's own confirm, so the server checks every row exactly as before.
+ */
+export function bareAmountBatch<T extends Row, Q extends Question & { id: string }>(lines: readonly T[], questions: readonly Q[], proposed?: readonly ProposedRow[]): BareAmountBatchItem<T>[] {
+  const items: BareAmountBatchItem<T>[] = [];
+  for (const question of questions) {
+    const asked = bareAmountAsk(question.question);
+    if (!asked || confirmsBareAmount(question.answer, asked.pence)) continue;
+    // The row this question is tied to, as the block itself finds it; a combined or repriced row never qualifies.
+    const tied = unconfirmedBareRows(lines, [{ question: question.question, answer: null, disposition: "answered" }], proposed)
+      .filter(line => line.unitPricePence === asked.pence && (line.parentScopeItemIds?.length ?? 0) <= 1);
+    if (tied.length !== 1) continue;
+    const line = tied[0]!;
+    const names = [line.description.trim(), asked.description.trim()].filter(Boolean).map(name => `“${name}”`);
+    const otherOpen = questions.some(other => other !== question && other.disposition === "unresolved" && names.some(name => other.question.includes(name)));
+    if (otherOpen || items.some(item => item.line === line)) continue;
+    items.push({ questionId: question.id, pence: asked.pence, line });
+  }
+  return items;
+}

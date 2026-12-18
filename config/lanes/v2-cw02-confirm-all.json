@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw02-confirm-all": {
+      "branches": [
+        "claude/project-thread-dhtmmg-cw02"
+      ],
+      "note": "CW-02 (plan to 10, Ben yes 18 Dec 18:53): on the review screen, when two or more rows wait only on the existing bare-amount confirm, one 'Yes, all these prices are right' writes each listed row's own 'Yes, £N is right' answer. core bareAmountBatch picks the rows (tied to one unconfirmed bare-amount question, still at the pre-filled £, no other open question naming it). The server confirm is unchanged and checks each answer as before. No reader change.",
+      "allow": [
+        "packages/core/src/bare-amount-answer.ts",
+        "packages/core/src/bare-amount-confirm.test.ts",
+        "apps/web/app/ui/bare-amount-answer.ts",
+        "apps/web/app/ui/review-proposal.tsx",
+        "apps/web/app/ui/review-proposal.test.tsx"
+      ]
+    }
+  }
+}
