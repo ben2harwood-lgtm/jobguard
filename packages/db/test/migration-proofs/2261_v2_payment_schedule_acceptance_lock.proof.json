@@ -1,0 +1,6 @@
+{
+  "migration": "2261_v2_payment_schedule_acceptance_lock.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
