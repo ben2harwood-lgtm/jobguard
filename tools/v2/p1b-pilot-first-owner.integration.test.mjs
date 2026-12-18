@@ -293,11 +293,11 @@ test("P1b real PostgreSQL: pilot first-owner invitation, redemption and linked p
     });
 
     await t.test("no invitation, no code and no session: pilot has no general signup and never emails a stranger", async () => {
+      const open = await inviteFirstOwner(operator, "Stranger Check Ltd", "owner@stranger-check.example");
       const tenants = (await admin.query("SELECT count(*)::int AS n FROM control_plane.tenant")).rows[0].n;
       const challenges = async () => (await admin.query("SELECT count(*)::int AS n FROM identity.challenge WHERE email='stranger@example.com'")).rows[0].n;
       // Signup, an unknown sign-in, and an invitation request for someone else's (or no) invitation: answered the same
       // as a sent code, but nothing is stored or sent.
-      const open = await inviteFirstOwner(operator, "Stranger Check Ltd", "owner@stranger-check.example");
       for (const [purpose, invitationId] of [["signup"], ["signin"], ["invitation", open.invitationId], ["invitation", randomUUID()]]) {
         assert.equal(await pilot.request("stranger@example.com", purpose, invitationId), undefined, purpose);
       }
@@ -364,6 +364,9 @@ test("P1b real PostgreSQL: pilot first-owner invitation, redemption and linked p
   } finally {
     operator?.release();
     if (client) { await client.query("ROLLBACK").catch(() => undefined); client.release(); }
+    // pg-pool's end() resolves once its clients are removed, before their sockets have closed; the server stop that
+    // follows can then terminate one ("administrator command"). That is teardown, not a test result.
+    for (const pool of [identityPool, admin, control]) pool?.on("error", () => undefined);
     await Promise.all([identityPool?.end(), admin?.end(), control?.end()]);
     await postgres.stop();
     await rm(directory, { recursive: true, force: true });
