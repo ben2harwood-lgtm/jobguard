@@ -146,13 +146,15 @@ it("uses the shell navigation callback while retaining exact Continue focus", ()
  expect(dom.action.focus).toHaveBeenCalledWith({preventScroll:true});
 });
 
-it("Q153: on a V2 job page a completed Final Check with no invoice names the numbering hold, not an invoice button", () => {
+it("Q153: on a V2 job page a completed Final Check with no invoice links to Money's invoice panel, not main's invoice button", () => {
  const saved = { invoices: { jobId, invoices: [] } };
  expect(card("live", saved)).toContain("Issue the customer invoice");
  hooks.context = true; // the V2 close-out route
  const html = card("live", saved);
- expect(html).toContain('data-testid="journey-invoice-held"');
- expect(html).toContain("Issuing the final invoice on this job comes next");
+ expect(html).toContain('data-testid="journey-issue-invoice"');
+ expect(html).toContain(`href="/jobs/${encodeURIComponent(jobId)}/money#customer-invoices"`);
+ expect(html).toContain("Issue the final invoice in Money");
+ expect(html).not.toContain("journey-invoice-held");
  expect(html).not.toContain("Issue the customer invoice");
  expect(html).not.toContain("uiwire15-continue");
 });

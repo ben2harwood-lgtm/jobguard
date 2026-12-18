@@ -37,7 +37,7 @@ export const accountsExportLimit = (kind: AccountsExportKind, format: AccountsEx
 
 export class AccountsExportError extends Error {
   constructor(readonly code: "ACCOUNTS_EXPORT_INVALID" | "ACCOUNTS_EXPORT_TOO_MANY_ROWS" | "ACCOUNTS_EXPORT_BUILDER_REQUIRED" |
-    "ACCOUNTS_EXPORT_CREDIT_NOT_SPLIT", readonly limit?: number) {
+    "ACCOUNTS_EXPORT_CREDIT_NOT_SPLIT" | "ACCOUNTS_EXPORT_TOO_MANY_CREDITS", readonly limit?: number) {
     super(code);
   }
 }
@@ -50,8 +50,13 @@ export type PaymentRow = { kind: "payment" | "payment_reversal"; date: string; a
 export type BillRow = { kind: "bill" | "supplier_credit"; date: string; supplier: string; number: string | null; job: string;
   netPence: string };
 export type AccountsRow = InvoiceRow | PaymentRow | BillRow;
-/** A record the file can't carry, named on the screen so it is entered by hand rather than lost. */
-export type LeftOut = { kind: "credit_note" | "supplier_credit"; number: string | null; date: string; netPence: string };
+/** A record the file can't carry, named on the screen so it is entered by hand rather than lost. A credit note carries its
+ * stored VAT and total (H1 EX-01); a supplier credit is net only, as every supplier bill in these files is. */
+export type LeftOut = { kind: "credit_note" | "supplier_credit"; number: string | null; date: string; netPence: string;
+  taxPence: string | null; totalPence: string | null };
+/** H1 EX-01: the most credits a QuickBooks file may leave out. The list travels in one response header, and a builder types
+ * each one by hand, so more is refused (choose a shorter range, or Xero), never cut short. */
+export const ACCOUNTS_EXPORT_LEFT_OUT_LIMIT = 20;
 
 /** Pence as pounds with two places, from the stored whole number. Never text a person typed, so never a formula. */
 function pounds(pence: string | bigint, negate = false) {
@@ -135,8 +140,10 @@ export function splitForFormat(format: AccountsExportFormat, rows: readonly Acco
   if (format === "xero") return { rows: [...rows], leftOut: [] as LeftOut[] };
   const kept: AccountsRow[] = [], leftOut: LeftOut[] = [];
   for (const row of rows) {
-    if (row.kind === "credit_note") leftOut.push({ kind: row.kind, number: row.number, date: row.date, netPence: row.netPence });
-    else if (row.kind === "supplier_credit") leftOut.push({ kind: row.kind, number: row.number, date: row.date, netPence: `-${row.netPence}` });
+    if (row.kind === "credit_note") leftOut.push({ kind: row.kind, number: row.number, date: row.date, netPence: row.netPence,
+      taxPence: row.taxPence, totalPence: String(BigInt(row.netPence) + BigInt(row.taxPence)) });
+    else if (row.kind === "supplier_credit") leftOut.push({ kind: row.kind, number: row.number, date: row.date, netPence: `-${row.netPence}`,
+      taxPence: null, totalPence: null });
     else kept.push(row);
   }
   return { rows: kept, leftOut };
@@ -153,10 +160,20 @@ const reads: Record<AccountsExportKind, string> = {
   invoices: `
     SELECT * FROM (
       SELECT 'invoice' AS kind, i.invoice_number AS number, to_char(i.issued_on, 'YYYY-MM-DD') AS date, i.issued_on AS sort_day,
-        ${payer("i")} AS contact, j.title AS job, i.net_pence::text AS "netPence", i.tax_pence::text AS "taxPence",
+        ${payer("i")} AS contact, j.title AS job,
+        -- Q149: a final invoice charges its full value less the stage invoices already issued, so its net and VAT
+        -- here are what is due on it; each stage invoice is its own row below. No VAT is counted twice.
+        (i.net_pence - coalesce(d.net, 0))::text AS "netPence", (i.tax_pence - coalesce(d.tax, 0))::text AS "taxPence",
         i.invoice_number AS "invoiceNumber"
       FROM app.customer_invoice i JOIN app.job j ON (j.tenant_id, j.id) = (i.tenant_id, i.job_id)
+      LEFT JOIN LATERAL (SELECT sum(x.net_pence) AS net, sum(x.tax_pence) AS tax FROM app.v2_final_invoice_deduction x
+        WHERE (x.tenant_id, x.final_invoice_id) = (i.tenant_id, i.id)) d ON true
       WHERE i.issued_on BETWEEN $1::date AND $2::date
+      UNION ALL
+      SELECT 'invoice', s.invoice_number, to_char(s.issued_on, 'YYYY-MM-DD'), s.issued_on, NULL, j.title,
+        s.net_pence::text, s.tax_pence::text, s.invoice_number
+      FROM app.v2_stage_invoice s JOIN app.job j ON (j.tenant_id, j.id) = (s.tenant_id, s.job_id)
+      WHERE s.issued_on BETWEEN $1::date AND $2::date
       UNION ALL
       SELECT 'credit_note', c.credit_number, to_char((c.created_at AT TIME ZONE 'Europe/London')::date, 'YYYY-MM-DD'),
         (c.created_at AT TIME ZONE 'Europe/London')::date, ${payer("i")}, j.title, c.net_pence::text, c.tax_pence::text,
@@ -182,6 +199,23 @@ const reads: Record<AccountsExportKind, string> = {
       JOIN app.customer_payment p ON (p.tenant_id, p.job_id, p.id) = (r.tenant_id, r.job_id, r.payment_id)
       JOIN app.customer_invoice i ON (i.tenant_id, i.job_id, i.id) = (p.tenant_id, p.job_id, p.invoice_id)
       JOIN app.job j ON (j.tenant_id, j.id) = (r.tenant_id, r.job_id)
+      WHERE (r.created_at AT TIME ZONE 'Europe/London')::date BETWEEN $1::date AND $2::date
+      UNION ALL
+      -- Q149: receipts and reversals against stage and deposit invoices.
+      SELECT 'payment', to_char(p.paid_on, 'YYYY-MM-DD'), p.paid_on, p.created_at, p.id, p.amount_pence::text, p.method,
+        p.reference, s.invoice_number, NULL
+      FROM app.v2_stage_invoice_payment p
+      JOIN app.v2_stage_invoice s ON (s.tenant_id, s.job_id, s.id) = (p.tenant_id, p.job_id, p.stage_invoice_id)
+      JOIN app.job j ON (j.tenant_id, j.id) = (p.tenant_id, p.job_id)
+      WHERE p.paid_on BETWEEN $1::date AND $2::date
+      UNION ALL
+      SELECT 'payment_reversal', to_char((r.created_at AT TIME ZONE 'Europe/London')::date, 'YYYY-MM-DD'),
+        (r.created_at AT TIME ZONE 'Europe/London')::date, r.created_at, r.payment_id, p.amount_pence::text, p.method,
+        p.reference, s.invoice_number, NULL
+      FROM app.v2_stage_invoice_payment_reversal r
+      JOIN app.v2_stage_invoice_payment p ON (p.tenant_id, p.id) = (r.tenant_id, r.payment_id)
+      JOIN app.v2_stage_invoice s ON (s.tenant_id, s.job_id, s.id) = (p.tenant_id, p.job_id, p.stage_invoice_id)
+      JOIN app.job j ON (j.tenant_id, j.id) = (p.tenant_id, p.job_id)
       WHERE (r.created_at AT TIME ZONE 'Europe/London')::date BETWEEN $1::date AND $2::date
     ) money ORDER BY sort_day, sort_at, id LIMIT $3`,
   // A bill counts once its figures are confirmed, at its latest revision, whose confirmed type says bill or credit. An
@@ -234,10 +268,16 @@ export class AccountsExportRepository {
   async export(context: VerifiedTenantContext, sessionId: string, input: unknown) {
     const all = await this.rows(context, sessionId, input);
     const query = accountsExportQueryV1.parse(input);
-    const { rows, leftOut } = splitForFormat(query.format, all);
     // A file cut short would read as the whole period in the accounts, so too many rows is refused, never trimmed.
     const limit = accountsExportLimit(query.kind, query.format);
+    // H1 EX-01: the read stops one past the largest limit, so check that before QuickBooks' credits are taken out;
+    // otherwise a period full of credits could hide the invoices or bills after the read stopped.
+    if (all.length > accountsExportLimit("payments", "xero")) throw new AccountsExportError("ACCOUNTS_EXPORT_TOO_MANY_ROWS", limit);
+    const { rows, leftOut } = splitForFormat(query.format, all);
     if (rows.length > limit) throw new AccountsExportError("ACCOUNTS_EXPORT_TOO_MANY_ROWS", limit);
+    if (leftOut.length > ACCOUNTS_EXPORT_LEFT_OUT_LIMIT) {
+      throw new AccountsExportError("ACCOUNTS_EXPORT_TOO_MANY_CREDITS", ACCOUNTS_EXPORT_LEFT_OUT_LIMIT);
+    }
     return { fileName: accountsFileName(query), csv: accountsCsv(query.kind, query.format, rows), rowCount: rows.length, leftOut };
   }
 }
