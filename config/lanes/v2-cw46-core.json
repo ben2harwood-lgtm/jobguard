@@ -15,10 +15,12 @@
         "apps/web/app/lib/practice-mode.ts",
         "apps/web/app/lib/synthetic-server.ts",
         "apps/web/app/lib/workspace-server.ts",
+        "packages/db/migrations/2347_v2_pilot_practice_admission_read.sql",
         "packages/db/src/practice-session-pilot.test.ts",
-        "packages/db/src/practice-session.ts"
+        "packages/db/src/practice-session.ts",
+        "tools/v2/p4-pilot-linked-practice.integration.test.mjs"
       ],
-      "note": "CW-46 core (RED identity): shared practice gates open in the V2 pilot (LOCAL_V2=1 + pilot_no_charge + DB marker) for linked practice sessions only; anonymous practice sessions stay rehearsal only. No migrations. Needs #1571 (practice entry) on v2/main first."
+      "note": "CW-46 core (RED identity): shared practice gates open in the V2 pilot (LOCAL_V2=1 + pilot_no_charge + DB marker) for linked practice sessions only; anonymous practice sessions stay rehearsal only. Migration 2347 (V2-gated grant: runtime may read 2343's app.v2_pilot_linked_credential_allowed). Needs #1571 (practice entry) on v2/main first."
     }
   }
 }

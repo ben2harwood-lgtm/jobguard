@@ -36,7 +36,8 @@ export async function authenticatePracticeSession(pool: Pool, token: string | un
  if(!parsed.success)throw new PracticeAccessError("UNAUTHENTICATED");
  const presented=digestToken(parsed.data);
  if(mode==="pilot"){
-  const {rows:[linked]}=await pool.query<{linked:unknown}>("SELECT app.is_linked_practice_session($1) AS linked",[presented]);
+  // A linked session whose real membership may use the pilot (2343's own answer, readable since 2347).
+  const {rows:[linked]}=await pool.query<{linked:unknown}>("SELECT app.is_linked_practice_session($1) AND app.v2_pilot_linked_credential_allowed($1) AS linked",[presented]);
   if(linked?.linked!==true)throw new PracticeAccessError("UNAUTHENTICATED");
  }
  let result;

@@ -26,11 +26,11 @@ it("admits a linked practice session in the pilot on a pilot-marked database", a
   const { pool, query } = database();
   const auth = await authenticatePracticeSession(pool, token);
   expect(auth.membershipId).toBe(principal.membership_id);
-  expect(query).toHaveBeenCalledWith("SELECT app.is_linked_practice_session($1) AS linked", [digest(token)]);
+  expect(query).toHaveBeenCalledWith("SELECT app.is_linked_practice_session($1) AND app.v2_pilot_linked_credential_allowed($1) AS linked", [digest(token)]);
   expect(authenticated(query)).toBe(true);
 });
 
-it("refuses a bare practice cookie in the pilot before any session is read", async () => {
+it("refuses a bare practice cookie, or a linked one whose membership may not use the pilot, before any session is read", async () => {
   pilotEnv();
   const { pool, query } = database({ linked: false });
   await expect(authenticatePracticeSession(pool, randomUUID())).rejects.toThrow("UNAUTHENTICATED");
