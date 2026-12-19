@@ -11,6 +11,7 @@ import { freePort } from "../../packages/db/test/pool-test-utils.ts";
 import { deploymentMode, provisionPilot, refusePilotSeed } from "./pilot-bootstrap.mjs";
 import { seedV2 } from "./seed.mjs";
 import { mainDefinition } from "./test/main-routines.mjs";
+import { endPools } from "./test/end-pools.mjs";
 
 const migration = name => readFile(new URL(`../../packages/db/migrations/${name}.sql`, import.meta.url), "utf8");
 const guard = "\n  IF app.v2_is_pilot() THEN RETURN; END IF;";
@@ -122,7 +123,8 @@ test("P1a real PostgreSQL: empty pilot, immutable marker, upgrade and rehearsal 
   } finally {
     if (savedMode === undefined) delete process.env.JOBGUARD_ENV; else process.env.JOBGUARD_ENV = savedMode;
     if (client) { await client.query("ROLLBACK"); client.release(); }
-    await Promise.all([admin?.end(), control?.end()]);
+    // Every connection has closed before the server stops (see endPools).
+    await endPools(admin, control);
     await postgres.stop();
     await rm(directory, { recursive: true, force: true });
   }
