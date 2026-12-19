@@ -73,25 +73,27 @@ const baseline = writeBaseline ? {} : JSON.parse(await readFile(baselineFile, "u
  * moves on to the quote on Work), no "Loading…"/"This takes a moment." placeholder or busy region is showing, and both
  * have held for two seconds. A fixed wait scanned whichever of the two states a slow runner happened to be in.
  */
-export async function settle(page, { timeout = 60_000, quiet = 2_000, every = 250 } = {}) {
+export async function settle(page, { timeout = 180_000, quiet = 2_000, every = 250 } = {}) {
   const deadline = Date.now() + timeout;
   let last = "", since = Date.now();
   while (Date.now() < deadline) {
     const state = await page.evaluate(() => {
       const main = document.querySelector("main");
       const text = main?.innerText ?? "";
-      const loading = /This takes a moment\.|\bLoading\b/u.test(text) || !!document.querySelector("[aria-busy=true]");
-      return `${location.pathname}${location.hash}|${loading}`;
-    }).catch(() => "navigating|true");
+      // Placeholders end in "…" ("Loading job checks…"), so ordinary words like "loading bay" don't count.
+      const placeholder = text.match(/This takes a moment\.|\bLoading\b[^\n]{0,60}…/u)?.[0] ?? (document.querySelector("[aria-busy=true]") ? "aria-busy" : "");
+      return `${location.pathname}${location.hash}|${placeholder}`;
+    }).catch(() => "navigating|navigating");
     if (state !== last) { last = state; since = Date.now(); }
-    else if (!state.endsWith("|true") && Date.now() - since >= quiet) return;
+    else if (state.endsWith("|") && Date.now() - since >= quiet) return;
     await page.waitForTimeout(every);
   }
   throw new Error(`The screen did not settle within ${timeout / 1000} s (last state ${last})`);
 }
 
 for (const screen of SCREENS) {
-  test(`CW-18a ${screen.name} at 360 px has no serious or critical issue beyond the baseline`, { timeout: 120_000 }, async () => {
+  // Up to 3 minutes to settle: on a busy hosted runner the Work page's sections took 50 to 60+ s to load (19 Dec).
+  test(`CW-18a ${screen.name} at 360 px has no serious or critical issue beyond the baseline`, { timeout: 300_000 }, async () => {
     const page = await context.newPage();
     try {
       await page.goto(`${session.origin}${screen.path(session.jobId)}`, { timeout: 90_000 });
