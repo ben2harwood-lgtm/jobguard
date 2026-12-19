@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-bl-04": {
+      "branches": ["codex/sandbox/cdx-bl-04"],
+      "note": "RED (money) BL-04. Only list extras allocated to the draft's stage.",
+      "allow": [
+        "packages/db/src/v2-payment-schedule.ts",
+        "packages/db/src/v2-payment-schedule.test.ts",
+        "packages/db/src/v2-payment-schedule-repository.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
