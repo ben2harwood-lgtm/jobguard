@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { MaterialLineCommand, MaterialsView } from "@jobguard/api/workspace";
 import { Card, Empty, Note, Tag } from "../../../designed-ui";
+import { readSequence } from "./briefs";
+import { MEASUREMENT_SAVED, isMeasurementSavedFor } from "./work-events";
 
 type Stock = { scopeItemId: string; lineKey: string; setAsidePacks: string; receivedPacks: string;
   availablePacks: string; requiredPacks: string | null; shortPacks: string | null };
@@ -116,13 +118,30 @@ export function Materials({ jobId }: { jobId: string }) {
   const inFlight = useRef(false);
   const replay = useRef<{ payload: string; commandId: string } | null>(null);
   const [opened, setOpened] = useState(false);
+  // Reads can overlap (opening, a measurement refresh, a save's refresh); only the newest may land.
+  const reads = useRef(readSequence()).current;
   useEffect(() => {
     let current = true;
-    request<View>(path).then(data => { if (current) setView(data); }).catch(() => {
+    const fresh = reads();
+    request<View>(path).then(data => { if (current && fresh()) setView(data); }).catch(() => {
       if (current) setProblem({ message: "Materials could not open. Your job is unchanged.", reload: true });
     });
     return () => { current = false; };
-  }, [path]);
+  }, [path, reads]);
+  // A measurement confirmed on this page changes the quantities and can put a saved enquiry out of date.
+  // A measurement leaves line versions alone, so an open edit form keeps its expected version.
+  useEffect(() => {
+    let current = true;
+    const refresh = (event: Event) => {
+      if (!isMeasurementSavedFor(event, jobId) || !current) return;
+      const fresh = reads();
+      request<View>(path).then(data => { if (current && fresh()) setView(data); }).catch(() => {
+        if (current && fresh()) setProblem({ message: "A measurement changed, but materials could not refresh.", reload: true });
+      });
+    };
+    window.addEventListener(MEASUREMENT_SAVED, refresh);
+    return () => { current = false; window.removeEventListener(MEASUREMENT_SAVED, refresh); };
+  }, [jobId, path, reads]);
 
   async function command(input: object, generated = false) {
     if (inFlight.current) return;
@@ -133,11 +152,13 @@ export function Materials({ jobId }: { jobId: string }) {
       await request(path, { ...input, commandId: replay.current.commandId });
       replay.current = null;
       setEditing(null); setNotice(generated ? "Enquiry saved. Nothing was sent." : "Material saved.");
-      try { setView(await request<View>(path)); setOpened(generated); }
+      try { const fresh = reads(); const data = await request<View>(path); if (fresh()) setView(data); setOpened(generated); }
       catch { setProblem({ message: "Saved, but the materials list could not refresh.", reload: true }); }
     } catch (error) {
       const stale = error instanceof Error && /MATERIALS_(VERSION|COMMAND)_CONFLICT/u.test(error.message);
+      const editor = error instanceof Error && error.message === "MATERIALS_EDITOR_REQUIRED";
       setProblem(stale ? { message: "Materials changed since you opened them. Your change was not saved. Reload before editing again.", reload: true }
+        : editor ? { message: "Your role can't change materials on this job. Nothing was saved." }
         : { message: "Could not confirm the save. Try the same action again." });
     } finally { inFlight.current = false; setBusy(false); }
   }
