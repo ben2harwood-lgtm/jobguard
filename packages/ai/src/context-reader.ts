@@ -479,7 +479,11 @@ function readLine(sourceId: string, chunk: Cell, areaKey: string, room: string |
       const each = eachAfter.test(after) || !!per && !!counted && sameUnit(counted[1]!, per[1]!);
       const vat = vatOnly.test(after);
       if (after.trim() && chunk.pricedScopeStart === undefined && !each && !vat && !includedTail.test(after) && !plainCommaTail.test(tail)) questions.push(`Confirm price: ${value.slice(0, 450)}`);
-      else {
+      // SQ-26: the shared estimate check only sees amounts(), which omits bare digits.
+      else if (!said.length && /\bprovisional\b/iu.test(value)) {
+        descriptionEnd = found.at;
+        questions.push(estimatedPriceQuestion(value, label()));
+      } else {
         price = { value: found.pence!, provenance: cite(found.at, found.text.length) };
         priceBasis = each ? "each" : "line";
         descriptionEnd = chunk.pricedScopeEnd ?? found.at;
