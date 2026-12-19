@@ -16,7 +16,10 @@
         "apps/web/app/(designed)/prices/page.test.tsx",
         "apps/web/app/ui/v2-job-profit.tsx",
         "apps/web/app/ui/job-work-state.tsx",
-        "tools/v2/feature-menu.browser.test.mjs"
+        "tools/v2/feature-menu.browser.test.mjs",
+        "apps/web/app/ui/workspace-lifecycle.ts",
+        "apps/web/app/ui/workspace-lifecycle.test.ts",
+        "apps/web/app/ui/workspace-shell.tsx"
       ]
     }
   }

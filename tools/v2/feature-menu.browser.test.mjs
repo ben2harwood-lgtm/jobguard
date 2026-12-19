@@ -47,6 +47,14 @@ test("CW-27 More at 360px: the five stages on the first screen, every entry open
     await page.waitForURL(`${origin}/jobs/${jobId}/work#work-plan`);
     await expect(page.locator("#work-plan")).toBeAttached({ timeout: 60_000 });
     assert.ok(await page.locator("#main").evaluate(element => element.scrollWidth <= element.clientWidth));
+    // "Don't forget prompts" opens the job's quote editor (where the prompts live), not the confirmed-scope step.
+    await page.goto(`${origin}/more`);
+    await page.getByLabel("Job features open").selectOption(jobId);
+    await stages.getByRole("link", { name: "Quote" }).click();
+    await page.getByRole("link", { name: /Don't forget prompts/u }).click();
+    await page.waitForURL(`${origin}/jobs/${jobId}/work#quote-prompts-title`);
+    await expect(page.locator(".quote-editor")).toBeAttached({ timeout: 60_000 });
+    if (await page.locator("#quote-prompts-title").count()) await expect(page.locator("#quote-prompts-title")).toBeFocused({ timeout: 30_000 });
     assert.deepEqual(foreign, []);
   } finally { await context.close(); }
 });
