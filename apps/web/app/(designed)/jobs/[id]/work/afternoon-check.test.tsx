@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isCheckView, isTold, toldLink, toldText } from "./afternoon-check";
+import { crewClashTag, isCheckView, isTold, toldLink, toldText } from "./afternoon-check";
 
 const jobId = "00000000-0000-4000-8000-000000000001";
 const scopeItemId = "00000000-0000-4000-8000-000000000010";
@@ -19,6 +19,11 @@ describe("V2-E4 Tomorrow card", () => {
     expect(isCheckView(null, jobId)).toBe(false);
     expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], crewClash: "clash" }] }, jobId)).toBe(true);
     expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], crewClash: "Other job" }] }, jobId)).toBe(false);
+    // H1 CL-08: another job that books this crew couldn't be read.
+    expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], crewClash: "unknown" }] }, jobId)).toBe(true);
+    expect(crewClashTag("unknown")).toEqual(["amber", "Clash check unavailable"]);
+    expect(crewClashTag("clash")).toEqual(["red", "Crew clash"]);
+    expect(crewClashTag("no clash")).toEqual(["", "No crew clash"]);
     expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], crewClash: undefined }] }, jobId)).toBe(false);
     expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], state: "done", room: "Kitchen" }] }, jobId)).toBe(true);
     expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], room: 7 }] }, jobId)).toBe(false);

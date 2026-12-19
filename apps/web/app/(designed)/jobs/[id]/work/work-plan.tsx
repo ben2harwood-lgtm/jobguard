@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, Empty, Note, Tag, shortDate } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
 import { CrewAddForm, CrewProvider, awayOn, useCrewContacts } from "../../../crew/crew-contacts";
-import { PlanClashWarning, awayFor, clashesFor, usePlanClashes } from "./plan-clash-warning";
+import { PlanClashWarning, awayFor, clashesFor, uncheckedFor, usePlanClashes } from "./plan-clash-warning";
 
 // Sent after a task edit is saved, so other cards on the Work tab (the crew briefs) reread the plan.
 export const PLAN_SAVED_EVENT = "v2-plan-saved";
@@ -355,7 +355,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
           {changed && <Tag tone="amber">Changed since last quote revision</Tag>}
           {task.needsReview && <Tag tone="amber">Review previous edits</Tag>}
         </div>
-        <PlanClashWarning clashes={clashesFor(clashView, task)} away={awayFor(clashView, task)}/>{/* E5A mount: warning only; DF-3 adds away */}
+        <PlanClashWarning clashes={clashesFor(clashView, task)} away={awayFor(clashView, task)} unchecked={uncheckedFor(clashView, task)}/>{/* E5A mount: warning only; DF-3 adds away */}
         {taskEditor(task)}
       </article>;
     })}
