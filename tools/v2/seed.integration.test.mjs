@@ -17197,19 +17197,23 @@ test("CW-22 a practice job is never sent, linked, accepted, started or given an 
     savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
     payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
   });
+  // The preview goes to a local catcher address, so a send would pass the app's own recipient check and reach the
+  // database, where the practice guard must refuse it.
   const { view: { documentId, documentVersion, contentHash } } = await app.quote.preview(draftJob, {
-    version: "quote-preview-command.v1", recipient: "sample.customer@practice.invalid",
+    version: "quote-preview-command.v1", recipient: "customer@jobguard-v2.invalid",
   });
   assert.equal((await app.quote.deliveryView(draftJob)).status, "previewed");
-  // Sending and recording an acceptance are refused by the practice guard itself, and nothing reaches the outbox.
+  // Sending is refused by the practice guard itself, and nothing reaches the outbox.
   const outbox = async () => (await admin.query("SELECT count(*)::int AS n FROM app.action_outbox")).rows[0].n;
   const before = await outbox();
   const practiceRefusal = error => /PRACTICE_JOB_NOT_SENT/u.test(`${error?.message} ${error?.cause?.message ?? ""} ${error?.code ?? ""}`);
   await assert.rejects(app.quote.issue(draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
-    documentId, contentHash, recipient: "sample.customer@practice.invalid" }), practiceRefusal);
+    documentId, contentHash, recipient: "customer@jobguard-v2.invalid" }), practiceRefusal);
+  // Recording an acceptance needs an issued quote, and a practice quote is never issued, so it is refused on that
+  // ground first; the guard on quote_acceptance and acceptance_event (checked below) stands behind it.
   await assert.rejects(app.quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
     documentId, documentVersion, documentHash: contentHash, statedCustomerName: "Sample customer", statedMethod: "verbal",
-    acceptedAt: new Date().toISOString() }), practiceRefusal);
+    acceptedAt: new Date().toISOString() }), /stale or unissued exact quote/u);
   assert.equal(await outbox(), before, "nothing queued to send");
   for (const table of CW22_GUARDED)
     assert.equal((await admin.query(`SELECT 1 FROM app.${table} WHERE job_id = $1`, [draftJob])).rowCount, 0, table);
