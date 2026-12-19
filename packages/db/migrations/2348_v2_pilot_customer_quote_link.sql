@@ -304,6 +304,31 @@ END $scope$;
     CREATE TRIGGER v2_pilot_real_adapter_guard BEFORE INSERT OR UPDATE OF adapter, policy_version, recipient, action_type
       ON app.action_outbox FOR EACH ROW EXECUTE FUNCTION app.v2_pilot_real_adapter_guard();
   END IF;
+
+  -- 7. CW-31: what the customer's pilot quote page shows besides the quote: the job's title and when this customer
+  --    accepted. The same checks as identity.customer_portal_quote's read (live session for this job and customer,
+  --    through 2103's scope), pilot only, read only. Owner jobguard_migration and EXECUTE for jobguard_identity, as
+  --    customer_portal_quote.
+  CREATE OR REPLACE FUNCTION identity.v2_pilot_customer_quote_facts(t uuid,j uuid,c uuid,digest text) RETURNS jsonb
+   LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $facts$
+  DECLARE job app.job; accepted timestamptz;
+  BEGIN
+   IF current_database()<>'jobguard_v2_local' OR t IS DISTINCT FROM '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_is_pilot() THEN
+    RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501';
+   END IF;
+   PERFORM set_config('app.tenant_id',t::text,true);
+   PERFORM app.lp11_open_customer_scope(t,j,c,digest,'resolve');
+   PERFORM identity.customer_portal_use(t,j,c,digest,NULL,'resolve');
+   SELECT * INTO job FROM app.job WHERE tenant_id=t AND id=j;
+   IF job.accepted_quote_version_id IS NOT NULL THEN
+    SELECT max(e.occurred_at) INTO accepted FROM app.acceptance_event e
+     WHERE e.tenant_id=t AND e.job_id=j AND e.document_id=job.accepted_quote_version_id AND e.kind='accepted';
+   END IF;
+   PERFORM app.lp11_close_customer_scope();
+   RETURN jsonb_build_object('jobTitle',job.title,'acceptedAt',accepted);
+  END $facts$;
+  REVOKE ALL ON FUNCTION identity.v2_pilot_customer_quote_facts(uuid,uuid,uuid,text) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION identity.v2_pilot_customer_quote_facts(uuid,uuid,uuid,text) TO jobguard_identity;
   RESET ROLE;
 END $v2$;
 

@@ -33,8 +33,8 @@ const job = "5cc8d134-3b1f-41be-91f2-0f5b2a70cb6d";
 const command = { version: "pilot-quote-send.v1", commandId: "8f0b2a5c-1d3e-4f6a-9b7c-0d1e2f3a4b5c", expectedRevision: 1 };
 const saved = { customer: { customerId: "c1", name: "Sam Lee", email: "sam@example.com" }, firm: { name: "Lee & Sons", email: "office@lee.example.com" } };
 const email = () => ({ deliver: vi.fn(async () => ({ kind: "succeeded" as const, providerReference: "brevo:Q-0007" })) });
-const app = (mail = email(), origin = "https://pilot.completeworkshq.co.uk") =>
-  ({ mail, app: new PilotQuoteSendApplication({} as never, "session", { origin, digest: value => `digest:${value}`.padEnd(64, "0"), email: mail }) });
+const app = (mail: { deliver: ReturnType<typeof vi.fn> } = email(), origin = "https://pilot.completeworkshq.co.uk") =>
+  ({ mail, app: new PilotQuoteSendApplication({} as never, "session", { origin, digest: value => `digest:${value}`.padEnd(64, "0"), email: mail as never }) });
 
 beforeEach(() => { Object.assign(h, { mode: "pilot", details: saved, issueError: null, executed: [], calls: [], adapterResult: null }); });
 

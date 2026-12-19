@@ -8,7 +8,7 @@ vi.mock("@jobguard/api/workspace", () => ({
 vi.mock("../../../../../lib/identity-server", () => ({ identityApplication: () => ({ allowedOrigin: "https://pilot.example.test", provider: { digest: (v: string) => v } }) }));
 vi.mock("../../../../../lib/linked-practice-entry", () => ({ enforcePracticePair: async () => undefined }));
 vi.mock("../../../../../lib/synthetic-server", () => ({ syntheticPool: () => ({}) }));
-const { GET, POST, DELETE } = await import("./route");
+import { GET, POST, DELETE } from "./route";
 afterEach(() => { vi.unstubAllEnvs(); built.count = 0; });
 const params = { params: Promise.resolve({ id: "5cc8d134-3b1f-41be-91f2-0f5b2a70cb6d" }) };
 const request = (method: string) => new Request("https://pilot.example.test/api/jobs/x/quotes/pilot-send", { method, headers: { origin: "https://pilot.example.test", "content-type": "application/json" }, ...(method === "POST" ? { body: "{}" } : {}) });

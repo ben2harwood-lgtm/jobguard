@@ -1,0 +1,34 @@
+/* CW-31: the pilot customer's quote page, phone first (360px). Colours from the designed screens. */
+.page{min-height:100vh;margin:0;padding:16px 12px 32px;background:#f2f7fa;color:#123247;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-size:16px;line-height:1.5}
+.card{max-width:640px;margin:0 auto;background:#fff;border:1px solid #dce7ed;border-radius:14px;padding:20px 16px 24px;box-shadow:0 3px 18px rgba(12,44,66,.05);display:flex;flex-direction:column;gap:20px}
+.head{display:flex;flex-direction:column;gap:4px;border-bottom:1px solid #dce7ed;padding-bottom:16px}
+.firm{margin:0;font-size:20px;font-weight:800;letter-spacing:-.02em;color:#113b4b}
+.title{margin:6px 0 0;font-family:"Iowan Old Style",Georgia,serif;font-size:26px;line-height:1.2;letter-spacing:-.03em;color:#123247}
+.muted{margin:0;color:#5c758a;font-size:14px}
+.h2{margin:0 0 10px;font-size:18px;font-weight:750;color:#113b4b}
+.h3{margin:12px 0 6px;font-size:15px;font-weight:700;color:#123247}
+.room+.room{margin-top:8px}
+.lines{list-style:none;margin:0;padding:0}
+.line{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #eef3f6}
+.line b{display:block;font-weight:600}
+.line small{display:block;color:#5c758a;font-size:13px}
+.price{white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums}
+.roomTotal{display:flex;justify-content:space-between;margin:8px 0 0;font-weight:700}
+.totals{margin:16px 0 0;padding:0}
+.row,.grand{display:flex;justify-content:space-between;gap:12px;padding:6px 0}
+.row dt,.row dd,.grand dt,.grand dd{margin:0}
+.row dd,.grand dd{font-variant-numeric:tabular-nums}
+.grand{border-top:2px solid #113b4b;margin-top:6px;padding-top:12px;font-size:20px;font-weight:800}
+.list{margin:0;padding-left:20px}
+.list li{margin:4px 0}
+.legal{font-size:14px;color:#123247;background:#f8fbfc;border:1px solid #dce7ed;border-radius:10px;padding:12px}
+.legal p{margin:0 0 8px;white-space:pre-wrap}
+.notice{max-width:640px;margin:24px auto;padding:16px;background:#fff;border:1px solid #dce7ed;border-radius:12px}
+.problem{margin:0;padding:12px;border-radius:10px;background:#fbeeee;color:#a33f3b;font-weight:600}
+.accepted{padding:16px;border-radius:12px;background:#e8f5f1;color:#146d5b}
+.accepted strong{display:block;font-size:18px}
+.accepted p{margin:4px 0 0;color:#123247}
+.accept{display:block;width:100%;min-height:56px;border:0;border-radius:12px;background:#007e8b;color:#fff;font:inherit;font-size:18px;font-weight:750;cursor:pointer}
+.accept:focus-visible{outline:3px solid #1aafbf;outline-offset:2px}
+.accept:disabled{opacity:.6;cursor:default}
+.signin{display:flex;flex-direction:column;gap:16px;text-align:left}
