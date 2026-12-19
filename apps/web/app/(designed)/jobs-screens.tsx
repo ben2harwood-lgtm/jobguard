@@ -58,7 +58,8 @@ function NewJob({ workspace, hostedSpeech }: { workspace: Workspace; hostedSpeec
   const router = useRouter();
   // CW-22: /jobs/new?practice=1 is the guided first job's first step. It starts from the sample note, and the job it
   // makes is marked as the firm's practice job before the next step.
-  const [practice, setPractice] = useState<boolean | null>(null);
+  // Server markup is the ordinary new-job page; the practice start swaps in once the address has been read.
+  const [practice, setPractice] = useState(false);
   const [markFailed, setMarkFailed] = useState(false);
   useEffect(() => setPractice(new URLSearchParams(window.location.search).get("practice") === "1"), []);
   const captured = (result: { jobId: string }) => {
@@ -75,8 +76,8 @@ function NewJob({ workspace, hostedSpeech }: { workspace: Workspace; hostedSpeec
   return <Shell workspace={workspace} title="Start a new job." subtitle="Describe the work in your own words. Complete Works makes a draft for you to check — nothing is sent yet." active="jobs">
     {practice && <Note><strong>Practice job.</strong> Nothing on it is sent, and it isn't counted in your figures.</Note>}
     {markFailed && <p role="alert">This draft could not be made your practice job. Go back to Today and try again.</p>}
-    {practice !== null && <WalkIt key={practice ? "practice" : "own"} designed mode="own" hostedSpeech={hostedSpeech} tenantId={workspace.tenantId} close={() => router.push("/jobs")} reviewHref={id => `/jobs/${id}/review`}
-      {...(practice ? { initialText: SAMPLE_NOTE, onCaptured: captured } : {})}/>}
+    <WalkIt key={practice ? "practice" : "own"} designed mode="own" hostedSpeech={hostedSpeech} tenantId={workspace.tenantId} close={() => router.push("/jobs")} reviewHref={id => `/jobs/${id}/review`}
+      {...(practice ? { initialText: SAMPLE_NOTE, onCaptured: captured } : {})}/>
   </Shell>;
 }
 

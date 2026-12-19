@@ -16,6 +16,7 @@
         "apps/web/app/(designed)/guide-state.test.ts",
         "apps/web/app/(designed)/guide-state.ts",
         "apps/web/app/(designed)/home-screens.tsx",
+        "apps/web/app/(designed)/jobs-links.test.tsx",
         "apps/web/app/(designed)/jobs-screens.tsx",
         "apps/web/app/(designed)/practice-job-screens.tsx",
         "apps/web/app/(designed)/practice-job/extra/page.tsx",
@@ -27,6 +28,8 @@
         "apps/web/app/api/v2-backend/jobs/[id]/practice/route.ts",
         "apps/web/app/lib/synthetic-server.ts",
         "apps/web/app/ui/practice-job-context.ts",
+        "apps/web/app/ui/quote-editor-papercuts.test.tsx",
+        "apps/web/app/ui/quote-editor-slots.test.tsx",
         "apps/web/app/ui/quote-editor.tsx",
         "packages/core/src/core-loop-views.ts",
         "packages/db/migration-notes/2345_v2_practice_job.md",
@@ -35,8 +38,8 @@
         "packages/db/src/v2-practice-job-repository.ts",
         "packages/db/test/migration-proofs/2345_v2_practice_job.proof.json",
         "tools/v2/firm-lock/FL-CW22.checks.mjs",
-        "tools/v2/seed.integration.test.mjs",
-        "tools/v2/practice-job.browser.test.mjs"
+        "tools/v2/practice-job.browser.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
       ]
     }
   }
