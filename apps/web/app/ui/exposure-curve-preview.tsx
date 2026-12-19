@@ -35,7 +35,7 @@ export function ExposureCurvePreview({ schedule }: { schedule: ExposureScheduleV
           Observed: {point.source.observedAt ? <time dateTime={point.source.observedAt}>{point.source.observedAt}</time> : "unknown"}</> : "Source unknown"}</td>
       </tr>)}</tbody>
     </table></div>
-    <p>Advisory only. No fee, value-receipt amount or jobs-on-the-go change.</p>
+    <p>Advisory only. No fee or value-receipt amount.</p>
   </section>;
 }
 
