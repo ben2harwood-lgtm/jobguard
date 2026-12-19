@@ -15,6 +15,8 @@ vi.mock("../lib/synthetic-server", async original => ({ ...await original<typeof
 import { GET as session } from "../api/session/route";
 import { GET as practiceSent } from "../api/practice-sent/route";
 import { readPracticeSent } from "./designed-ui";
+import { PAGE_SESSION_HEADER } from "../lib/page-session";
+import { PAGE_SESSION_HEADER as CLIENT_HEADER } from "../lib/page-session-header";
 import { sessionResponseV1 } from "../lib/contracts";
 
 const FIRM_A = "00000000-0000-4000-8000-00000000000a", FIRM_B = "00000000-0000-4000-8000-00000000000b";
@@ -93,4 +95,9 @@ it("a page asking for a workspace its session does not hold gets no rows", async
   const pageA = await loadPage(FIRM_A);
   expect(await readPracticeSent(pageA, TENANT_B)).toBe("failed");
   expect(stub.list).not.toHaveBeenCalled();
+});
+
+it("SE-01: pages and routes share one page-session header name", () => {
+  expect(CLIENT_HEADER).toBe(PAGE_SESSION_HEADER);
+  expect(CLIENT_HEADER).toBe("x-jobguard-page-session");
 });

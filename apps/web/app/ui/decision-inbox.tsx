@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PAGE_SESSION_HEADER } from "../lib/page-session-header";
 export type DecisionView={id:string;findingId:string;fingerprint:string;jobId:string;jobLabel:string;title:string;detail:string;classification:"mandatory"|"advisory";resolution:"open"|"dismissed";source:{type:string;subjectRef:string;snapshotRevision:number};rule:{id:string;version:string};actionHref:string;authorizedAction:boolean};
 type Inbox={version:"decision-inbox.v1";decisions:DecisionView[];counts:{mandatory:number;advisory:number;pending:number}};
 // `pageSession` (designed Check page) binds every read and dismissal to the session the page was loaded under, so after
 // another tab signs in as someone else this inbox is refused instead of showing, or acting on, that session's decisions.
 export function DecisionInbox({close,tenantId,onCounts,pageSession}:{close:()=>void;tenantId:string;onCounts:(counts:Inbox["counts"])=>void;pageSession?:string|undefined}) {
- const bound:Record<string,string>=pageSession?{"x-jobguard-page-session":pageSession}:{};
+ const bound:Record<string,string>=pageSession?{[PAGE_SESSION_HEADER]:pageSession}:{};
  const generation=useRef(0);
  const [view,setView]=useState<Inbox|null>(null),[selected,setSelected]=useState<DecisionView|null>(null),[message,setMessage]=useState(""),[error,setError]=useState("");
  // Designed page: a revalidation (tab return) hides the list and selection until a bound read succeeds again, and any
