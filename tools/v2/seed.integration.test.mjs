@@ -10313,6 +10313,29 @@ test("E5A: a closed live job books no one on either card, and its plan is kept",
   assert.deepEqual([await titlesFor(own), await titlesFor(live)], [[], []]);
 });
 
+// H1 B-02: the briefs card reads whether D4 would brief this job, so a closed job or a cancelled acceptance offers no Make brief.
+test("H1 B-02: crew briefs know a job is closed or its acceptance is cancelled", async () => {
+  const { sessionId } = await signIn("builder");
+  const { workState, crewBriefs } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const tiler = await crewApp(sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const live = await bookedPlan(tiler.crewId, "2027-03-26"), cancelled = await bookedPlan(tiler.crewId, "2027-03-26");
+  assert.deepEqual(await crewBriefs.lifecycle(live.draftJob), { accepted: false, closed: false }, "a draft quote is not accepted");
+  const quote = await issuedBooking(live);
+  await quote.accept();
+  await quote.activate();
+  assert.deepEqual(await crewBriefs.lifecycle(live.draftJob), { accepted: true, closed: false });
+  const state = await workState.get(live.draftJob);
+  await workState.command(live.draftJob, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "close",
+    reason: "cancelled_by_customer", note: "Fictional customer cancelled the work" });
+  assert.deepEqual(await crewBriefs.lifecycle(live.draftJob), { accepted: true, closed: true }, "a closed job is closed");
+  const other = await issuedBooking(cancelled);
+  await other.accept();
+  assert.deepEqual(await crewBriefs.lifecycle(cancelled.draftJob), { accepted: true, closed: false });
+  await other.dispose("acceptance_cancelled");
+  assert.deepEqual(await crewBriefs.lifecycle(cancelled.draftJob), { accepted: false, closed: false }, "a cancelled acceptance");
+});
+
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 // V2-Q92 (migration 2095): the practice firm's own price book fills in quote prices the builder did not say.
 import { PriceBookRepository } from "../../packages/db/dist/index.js";
