@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-b-05": {
+      "branches": ["codex/sandbox/cdx-b-05"],
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/work/briefs.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/briefs.test.tsx",
+        "tools/v2/crew-briefs.browser.test.mjs"
+      ]
+    }
+  }
+}
