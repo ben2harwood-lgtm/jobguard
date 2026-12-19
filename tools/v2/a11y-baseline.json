@@ -8,16 +8,18 @@
     "label-content-name-mismatch": 1
   },
   "Check my draft": {
+    "color-contrast": 36,
     "label-content-name-mismatch": 1
   },
   "Quote": {
     "color-contrast": 1
   },
   "Job overview": {
+    "color-contrast": 17,
     "label-content-name-mismatch": 1
   },
   "Work": {
-    "color-contrast": 4,
+    "color-contrast": 31,
     "label-content-name-mismatch": 1
   },
   "Money": {
@@ -29,7 +31,7 @@
     "label-content-name-mismatch": 1
   },
   "Records": {
-    "color-contrast": 7,
+    "color-contrast": 10,
     "label-content-name-mismatch": 1
   },
   "More": {

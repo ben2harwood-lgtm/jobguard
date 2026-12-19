@@ -24,6 +24,7 @@ const writeBaseline = process.env.A11Y_WRITE_BASELINE === "1";
 export const SCREENS = [
   { name: "Today", path: () => "/today" },
   { name: "New quote", path: () => "/jobs/new" },
+  // On the seeded job (accepted), Check my draft moves on to the saved quote on Work; settle() waits for that.
   { name: "Check my draft", path: job => `/jobs/${job}/review` },
   { name: "Quote", path: job => `/jobs/${job}/work`, part: "#quote" },
   { name: "Job overview", path: job => `/jobs/${job}/overview` },
@@ -67,26 +68,51 @@ after(async () => {
 
 const baseline = writeBaseline ? {} : JSON.parse(await readFile(baselineFile, "utf8"));
 
+/**
+ * Waits until the screen has finished loading: the address has stopped changing (Check my draft on an accepted job
+ * moves on to the quote on Work), no "Loading…"/"This takes a moment." placeholder or busy region is showing, and both
+ * have held for two seconds. A fixed wait scanned whichever of the two states a slow runner happened to be in.
+ */
+export async function settle(page, { timeout = 60_000, quiet = 2_000, every = 250 } = {}) {
+  const deadline = Date.now() + timeout;
+  let last = "", since = Date.now();
+  while (Date.now() < deadline) {
+    const state = await page.evaluate(() => {
+      const main = document.querySelector("main");
+      const text = main?.innerText ?? "";
+      const loading = /This takes a moment\.|\bLoading\b/u.test(text) || !!document.querySelector("[aria-busy=true]");
+      return `${location.pathname}${location.hash}|${loading}`;
+    }).catch(() => "navigating|true");
+    if (state !== last) { last = state; since = Date.now(); }
+    else if (!state.endsWith("|true") && Date.now() - since >= quiet) return;
+    await page.waitForTimeout(every);
+  }
+  throw new Error(`The screen did not settle within ${timeout / 1000} s (last state ${last})`);
+}
+
 for (const screen of SCREENS) {
   test(`CW-18a ${screen.name} at 360 px has no serious or critical issue beyond the baseline`, { timeout: 120_000 }, async () => {
     const page = await context.newPage();
     try {
       await page.goto(`${session.origin}${screen.path(session.jobId)}`, { timeout: 90_000 });
-      // Screens keep polling, so the network never goes quiet: wait for the main landmark, then let reads settle.
+      // Screens keep polling, so the network never goes quiet: wait for the main landmark, then for the screen to settle.
       await page.getByRole("main").first().waitFor({ timeout: 60_000 });
-      await page.waitForTimeout(3_000);
+      await settle(page);
       let axe = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]);
       if (screen.part) {
         // The section must be on the page: a scan of nothing would pass for the wrong reason.
         await page.locator(screen.part).first().waitFor({ state: "attached", timeout: 30_000 });
         axe = axe.include(screen.part);
       }
-      const found = countIssues((await axe.analyze()).violations);
+      const { violations } = await axe.analyze();
+      const found = countIssues(violations);
       results[screen.name] = found;
       if (writeBaseline) return;
       assert.ok(Object.hasOwn(baseline, screen.name), `${screen.name} has no baseline entry; run with A11Y_WRITE_BASELINE=1`);
       const worse = regressions(found, baseline[screen.name]);
-      assert.deepEqual(worse, [], `${screen.name} has new accessibility issues:\n${worse.join("\n")}`);
+      const where = violations.filter(violation => worse.some(line => line.startsWith(`${violation.id}:`)))
+        .flatMap(violation => violation.nodes.map(node => `  ${violation.id} at ${node.target.join(" ")}: ${node.html.slice(0, 120)}`));
+      assert.deepEqual(worse, [], `${screen.name} (${new URL(page.url()).pathname}) has new accessibility issues:\n${worse.join("\n")}\n${where.join("\n")}`);
       const better = Object.entries(baseline[screen.name]).filter(([rule, count]) => (found[rule] ?? 0) < count);
       if (better.length) console.log(`${screen.name}: fewer issues than the baseline (${better.map(([rule]) => rule).join(", ")}); lower it.`);
     } finally {
