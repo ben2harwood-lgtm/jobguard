@@ -1,0 +1,114 @@
+:global(.jgd) main.priceBook:global(.content) {
+  max-width: 920px;
+  overflow-wrap: anywhere;
+}
+
+.header {
+  margin-bottom: 16px;
+}
+
+.header h1 {
+  font-size: clamp(36px, 6vw, 58px);
+  line-height: 1.05;
+  margin-bottom: 8px;
+}
+
+.header p {
+  color: var(--rr-muted);
+}
+
+:global(.jgd) .priceBook :is(:global(.btn), :global(.form) input, :global(.form) select) {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.priceBook .toolbar {
+  display: grid;
+  gap: 10px;
+}
+
+.rates {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.rates > li {
+  padding: 14px 16px;
+}
+
+.rates > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.row, .fields {
+  display: grid;
+  gap: 10px;
+}
+
+.row h3 {
+  font-size: 16px;
+}
+
+.price {
+  color: var(--rr-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.price strong {
+  color: var(--rr-ink);
+  font-size: 17px;
+}
+
+.retired {
+  background: #eff1f1;
+}
+
+:global(.jgd) .priceBook .retired :is(h3, .price, .price strong) {
+  color: #55636d;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rates .editor {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 14px;
+}
+
+.notice {
+  color: var(--rr-muted);
+  font-size: 13px;
+}
+
+.preview {
+  max-width: 220px;
+}
+
+@media (min-width: 700px) {
+  .priceBook .toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr) minmax(110px, auto) 148px;
+    align-items: center;
+  }
+
+  .row .actions {
+    justify-content: flex-end;
+  }
+
+  .fields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .description {
+    grid-column: 1 / -1;
+  }
+}

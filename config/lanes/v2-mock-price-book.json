@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-mock-price-book": {
+      "branches": ["codex/v2-price-book-mock"],
+      "note": "C11 Q92-UI, T1: fixture-only Your prices preview for planner review.",
+      "test": "apps/web/e2e/v2-mock-price-book.spec.ts",
+      "allow": [
+        "apps/web/app/(designed)/v2-mock-price-book/fixture.ts",
+        "apps/web/app/(designed)/v2-mock-price-book/page.test.tsx",
+        "apps/web/app/(designed)/v2-mock-price-book/page.tsx",
+        "apps/web/app/(designed)/v2-mock-price-book/price-book-mock.tsx",
+        "apps/web/app/(designed)/v2-mock-price-book/price-book.module.css",
+        "apps/web/e2e/v2-mock-price-book.spec.ts",
+        "apps/web/playwright.v2-mock-price-book.config.ts"
+      ]
+    }
+  }
+}
