@@ -41,8 +41,8 @@ function isWaiting(capture: LockView["captures"][number]) {
   return capture.state === "draft" || capture.state === "priced";
 }
 
-export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designed = false }: {
-  jobId: string; account: NonNullable<FinalAccountResponse["account"]>; onChanged: () => Promise<void>; onRebuild?: () => Promise<void>; designed?: boolean;
+export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designed = false, hideMoneyLink = false }: {
+  jobId: string; account: NonNullable<FinalAccountResponse["account"]>; onChanged: () => Promise<void>; onRebuild?: () => Promise<void>; designed?: boolean; hideMoneyLink?: boolean;
 }) {
   const [view, setView] = useState<LockView | null>(null), [error, setError] = useState("");
   const [busy, setBusy] = useState(false), [description, setDescription] = useState(""), [amount, setAmount] = useState("");
@@ -175,7 +175,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
         ? "You approved a change after this bill was built. Update the bill, check the new total, then press Complete final account again."
         : Object.hasOwn(invoiceGuardMessages, error) ? invoiceGuardMessages[error as keyof typeof invoiceGuardMessages] : (v2 && v2CloseOutMessage(error)) || error
     }</p>}
-    {v2 && error === "V2_STAGE_DRAFT_OPEN" && <p><a className={designed ? "btn" : undefined} href={`/jobs/${jobId}/money#payment-schedule-heading`}>Open the payment schedule</a></p>}
+    {v2 && !hideMoneyLink && error === "V2_STAGE_DRAFT_OPEN" && <p><a className={designed ? "btn" : undefined} href={`/jobs/${jobId}/money#payment-schedule-heading`}>Open the payment schedule</a></p>}
     {error === "STALE_REVISION" && onRebuild && <button className={designed ? "btn" : undefined} style={targetSize} disabled={busy} onClick={() => void rebuild()}>Update the bill with approved extras</button>}
   </section>;
 }
