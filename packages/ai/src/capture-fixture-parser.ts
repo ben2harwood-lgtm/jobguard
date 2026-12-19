@@ -8,6 +8,7 @@ import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-ho
 import { applyOptionPriceHolds, optionPriceHolds } from "./option-price-holds.js";
 import { applyMinimumChargeHolds, minimumChargeHolds, readingPlaced } from "./minimum-charge-holds.js";
 import { applyAsidePriceHolds, asidePriceHolds } from "./aside-price-holds.js";
+import { applyLeftoverPriceHolds, leftoverPriceHolds } from "./leftover-price-holds.js";
 import { conversationalOpenWork } from "./conversation-open-work.js";
 
 export const CAPTURE_FIXTURE_PARSER_VERSION = "structured-capture-fixture/3" as const;
@@ -2347,6 +2348,11 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("An amount said as an aside; confirm the price") } }));
   lines = asideHeld.lines;
   questions.push(...asideHeld.questions.map(value => question(value)));
+  // XM-10: a cancelled amount, money someone else pays, the price without the grant, or one replaced by a later joint price.
+  const leftoverHeld = applyLeftoverPriceHolds(leftoverPriceHolds(text, amounts), lines,
+    line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("Not this customer's price for the work; confirm the price") } }));
+  lines = leftoverHeld.lines;
+  questions.push(...leftoverHeld.questions.map(value => question(value)));
   for (const { index, said } of revisedPriceLines(text, lines.map(line => ({ description: line.description.value, pence: line.unitPricePence.value,
       count: Number(line.quantity?.value ?? 1) || 1, start: line.description.provenance.kind === "extracted" ? line.description.provenance.span.start : text.indexOf(line.description.value) })))) {
     const line = lines[index]!;
