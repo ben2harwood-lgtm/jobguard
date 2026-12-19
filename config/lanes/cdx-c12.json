@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-c12": {
+      "branches": ["codex/sandbox/cdx-c12"],
+      "note": "C12 (T2): require full-ci for heavy PR suites while retaining a failing merge gate for ready quick runs. No web workflow changes.",
+      "allow": [
+        ".github/workflows/ci.yml",
+        "tools/ci-plan.mjs",
+        "tools/ci-plan.test.mjs"
+      ]
+    }
+  }
+}
