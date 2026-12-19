@@ -17,6 +17,16 @@ function app(stored: { job_id: string } | null) {
 }
 const body = () => ({ contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(), source: { kind: "text", text: "Paint the porch £120." }, fixtureId: "rt-fix-19" });
 describe("RT-FIX-19 round 5 overlapping retry", () => {
+  it.each(["1,,2,,3 pounds", "£150..50"])("refuses a new capture with %s but still replays a previously saved one", async amount => {
+    const { capture, findExactRetry } = app(null);
+    const input = body();
+    input.source.text = "Fit the door " + amount;
+    await expect(capture.capture(input)).rejects.toMatchObject({ code: "INVALID_CAPTURE" });
+    // v2/main SQ-AIREAD P2-5: the replay lookup checks the rules-reader record, then the AI-reading record, before refusing.
+    expect(findExactRetry).toHaveBeenCalledTimes(2);
+    findExactRetry.mockReset().mockResolvedValueOnce({ job_id: "job-committed" });
+    await expect(capture.capture(input)).resolves.toEqual({ jobId: "job-committed" });
+  });
   it("replays the capture another retry committed between the lookup and the save", async () => {
     const { capture, view, findExactRetry } = app({ job_id: "job-committed" });
     await expect(capture.capture(body())).resolves.toEqual({ jobId: "job-committed" });
