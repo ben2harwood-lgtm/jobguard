@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-se-02": {
+      "branches": ["codex/sandbox/cdx-se-02"],
+      "note": "CX-1 SE-02 designed Jobs and Check display and response handling only.",
+      "allow": [
+        "apps/web/app/(designed)/designed-ui.tsx",
+        "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/jobs-page-session.test.ts",
+        "apps/web/app/(designed)/real-designed-screens.test.tsx",
+        "apps/web/app/lib/page-session-client.ts",
+        "apps/web/app/ui/decision-inbox.tsx",
+        "apps/web/e2e/CDX-SE-02.spec.ts"
+      ]
+    }
+  }
+}

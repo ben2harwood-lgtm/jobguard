@@ -45,7 +45,7 @@ vi.mock("../lib/workspace-server", () => ({ workspaceApplication: async () => ({
 import { GET as session } from "../api/session/route";
 import { GET as jobs } from "../api/jobs/route";
 import { GET as decisions, POST as dismissDecision } from "../api/decisions/route";
-import { MessagesEntry, Panel, SearchEntry, readJson, useAttention, useJobs, useWorkspace, type Workspace } from "./designed-ui";
+import { MessagesEntry, Panel, SearchEntry, readJson, readPracticeSent, useAttention, useJobs, useWorkspace, type Workspace } from "./designed-ui";
 import { DecisionInbox } from "../ui/decision-inbox";
 import * as React from "react";
 import type { ReactElement, ReactNode } from "react";
@@ -79,9 +79,19 @@ const collect = (node: ReactNode, out: string[] = []): string[] => {
   if (node && typeof node === "object" && "props" in node) { const element = node as ReactElement<{ children?: ReactNode }>; if (element.key) out.push(`key:${element.key}`); collect(element.props.children, out); }
   return out;
 };
-const windowStub = { addEventListener: (name: string, fn: () => void) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name)!.add(fn); },
+const windowStub = {
+  dispatchEvent(event: Event) { for (const fn of listeners.get(event.type) ?? []) (fn as (e: Event) => void)(event); },
+  addEventListener: (name: string, fn: () => void) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name)!.add(fn); },
   removeEventListener: (name: string, fn: () => void) => { listeners.get(name)?.delete(fn); } };
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+const advisory = {
+  id: "advisory-1", findingId: "finding-1", title: "Advisory one", detail: "Secret detail",
+  classification: "advisory", resolution: "open", source: { type: "t", subjectRef: "s", snapshotRevision: 1 },
+  rule: { id: "r", version: "v" }, actionHref: `/jobs/${job(SESSION_A).id}#materials-review`,
+  fingerprint: "f".repeat(64), jobId: job(SESSION_A).id, jobLabel: "J", authorizedAction: false,
+};
+const inbox = (row: unknown) => ({ version: "decision-inbox.v1", decisions: [row], counts: { mandatory: 0, advisory: 1, pending: 1 } });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -89,7 +99,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetches);
   vi.stubGlobal("window", windowStub); vi.stubGlobal("document", documentStub); vi.stubGlobal("React", React); listeners.clear(); hooks.reset(); hooksOn.beforeDecisions = undefined;
   stub.parties.mockImplementation(async ({ sessionId }: { sessionId: string }) => ({ jobs: [job(sessionId)] }));
-  stub.decisions.mockImplementation(async () => ({ version: "decision-inbox.v1", decisions: [{ id: `finding-of-${stub.cookie}` }], counts: { mandatory: 0, advisory: 0, pending: 1 } }));
+  stub.decisions.mockImplementation(async () => inbox({ ...advisory, id: `finding-of-${stub.cookie}` }));
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
@@ -204,7 +214,7 @@ it("Search on a screen with no verified workspace reads nothing", () => {
 
 it("a 401 on dismissing a selected decision hides the inbox and its selection", async () => {
   const pageA = await loadPage(SESSION_A);
-  stub.decisions.mockImplementation(async () => ({ version: "decision-inbox.v1", decisions: [{ id: "advisory-1", title: "Advisory one", detail: "Secret detail", classification: "advisory", resolution: "open", source: { type: "t", subjectRef: "s", snapshotRevision: 1 }, rule: { id: "r", version: "v" }, actionHref: "/x", fingerprint: "f", jobId: "j", jobLabel: "J" }], counts: { mandatory: 0, advisory: 1, pending: 1 } }));
+  stub.decisions.mockImplementation(async () => inbox(advisory));
   const props = { close: () => undefined, tenantId: SHARED_TENANT, onCounts: () => undefined, pageSession: pageA };
   const render = () => { hooks.render(); const tree = DecisionInbox(props); hooks.flush(); return tree; };
   render(); await settle();
@@ -233,4 +243,72 @@ it("a truncated inbox answer on tab return keeps the decisions hidden and says i
     expect(after).not.toContain(`key:finding-of-${SESSION_A}`);
     expect(after).toContain("Decisions could not load");
   } finally { delete routes2["/api/decisions"]; }
+});
+
+it.each(["jobs", "decisions"])("a bound %s refusal removes the workspace supplying the rail and Settings", async path => {
+  stub.cookie = SESSION_A;
+  const render = () => { hooks.render(); const [load] = useWorkspace(); hooks.flush(); return load; };
+  render(); await settle();
+  const before = render();
+  expect(before).toMatchObject({ state: "ready", workspace: { pending: 1, session: { tenants: [{ name: "Example firm" }] } } });
+  if (before.state !== "ready") throw new Error("Workspace did not load");
+  stub.cookie = SESSION_B;
+  await expect(readJson(`/api/${path}?tenantId=${SHARED_TENANT}`, undefined, before.workspace.session.pageSession)).rejects.toThrow("SESSION_CHANGED");
+  expect(render()).toEqual({ state: "changed" });
+});
+
+it.each(["CONFLICT", "not JSON", "null"])("a different 409 (%s) is a read failure, not an account switch", async body => {
+  const pageA = await loadPage(SESSION_A);
+  vi.stubGlobal("fetch", async () => new Response(body === "CONFLICT" ? JSON.stringify({ code: body }) : body, { status: 409 }));
+  await expect(listJobs(pageA)).rejects.toThrow("UNAVAILABLE");
+  expect(await readPracticeSent(pageA, SHARED_TENANT)).toBe("failed");
+  const props = { close: vi.fn(), tenantId: SHARED_TENANT, onCounts: vi.fn(), pageSession: pageA };
+  const render = () => { hooks.render(); const tree = DecisionInbox(props); hooks.flush(); return collect(tree); };
+  render(); await settle();
+  expect(render()).toContain("Decisions could not load");
+});
+
+it.each([null, { ...advisory, title: {} }, { ...advisory, source: null }, { ...advisory, rule: {} },
+  { ...advisory, actionHref: {} }])("rejects a malformed Check row before rendering or selecting it (%#)", async row => {
+  const props = { close: vi.fn(), tenantId: SHARED_TENANT, onCounts: vi.fn(), pageSession: await loadPage(SESSION_A) };
+  const render = () => { hooks.render(); const tree = DecisionInbox(props); hooks.flush(); return collect(tree); };
+  stub.decisions.mockResolvedValue(inbox(row));
+  render(); await settle();
+  expect(render()).toContain("Decisions could not load");
+  expect(props.onCounts).not.toHaveBeenCalled();
+});
+
+it.each(["read", "dismiss"])("a Check %s refused after a switch clears the selected row and the workspace", async action => {
+  const props = { close: vi.fn(), tenantId: SHARED_TENANT, onCounts: vi.fn(), pageSession: await loadPage(SESSION_A) };
+  const render = () => {
+    hooks.render();
+    const [load] = useWorkspace();
+    const tree = DecisionInbox(props);
+    hooks.flush();
+    return { load, tree };
+  };
+  render(); await settle();
+  (find(render().tree, element => element.key === `finding-of-${SESSION_A}`)!.props.onClick as () => void)();
+  const selected = render();
+  expect(selected.load.state).toBe("ready");
+  expect(collect(selected.tree)).toContain("Secret detail");
+  stub.cookie = SESSION_B;
+  if (action === "read") visibleAgain();
+  else (find(selected.tree, el => el.type === "button" && el.props.children === "Dismiss suggestion")!.props.onClick as () => void)();
+  await settle();
+  const after = render();
+  expect(after.load).toEqual({ state: "changed" });
+  expect(collect(after.tree)).not.toContain("Secret detail");
+  expect(stub.dismiss).not.toHaveBeenCalled();
+});
+
+it("a refusal for a previous page cannot clear a newer workspace", async () => {
+  const pageA = await loadPage(SESSION_A);
+  stub.cookie = SESSION_B;
+  const render = () => { hooks.render(); const [load] = useWorkspace(); hooks.flush(); return load; };
+  render(); await settle();
+  const current = render();
+  expect(current.state).toBe("ready");
+  await expect(listJobs(pageA)).rejects.toThrow("SESSION_CHANGED");
+  expect(render()).toBe(current);
 });
