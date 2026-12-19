@@ -72,7 +72,7 @@ function NewJob({ workspace, hostedSpeech }: { workspace: Workspace; hostedSpeec
   return <Shell workspace={workspace} title="Start a new job." subtitle="Describe the work in your own words. Complete Works makes a draft for you to check — nothing is sent yet." active="jobs">
     {practice && <Note><strong>Practice job.</strong> Nothing on it is sent, and it isn't counted in your figures.</Note>}
     <WalkIt key={practice ? "practice" : "own"} designed mode="own" hostedSpeech={hostedSpeech} tenantId={workspace.tenantId} close={() => router.push("/jobs")} reviewHref={id => `/jobs/${id}/review`}
-      {...(practice ? { initialText: SAMPLE_NOTE, onCaptured: captured, practiceJob: true } : {})}/>
+      {...(practice ? { initialText: SAMPLE_NOTE, onCaptured: captured, practiceJob: true, pageSession: workspace.session.pageSession } : {})}/>
   </Shell>;
 }
 

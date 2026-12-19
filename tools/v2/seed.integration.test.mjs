@@ -17405,7 +17405,16 @@ test("CW-22 the practice draft is made and marked in one step; a refused mark le
   const signedOut = randomUUID();
   assert.equal((await request("/api/jobs/capture", { body: cw22Capture(signedOut, text) })).status, 401);
   assert.deepEqual(await cw22Kept(signedOut), { sources: 0, proposals: 0 });
-  const made = await json(await request("/api/jobs/capture", { cookies: owner.cookies, body: cw22Capture(randomUUID(), text) }), 201);
+  // It must come from a page loaded under this same sign-in: none, or another sign-in's page (an older tab), is refused
+  // before anything is saved.
+  const page = async who => (await json(await request("/api/session", { cookies: who.cookies }))).pageSession;
+  const ownerPage = await page(owner), otherPage = await page(await signIn("second-builder"));
+  for (const pageSession of [undefined, otherPage]) {
+    const unbound = randomUUID();
+    assert.equal((await json(await request("/api/jobs/capture", { cookies: owner.cookies, pageSession, body: cw22Capture(unbound, text) }), 409)).code, "SESSION_CHANGED");
+    assert.deepEqual(await cw22Kept(unbound), { sources: 0, proposals: 0 });
+  }
+  const made = await json(await request("/api/jobs/capture", { cookies: owner.cookies, pageSession: ownerPage, body: cw22Capture(randomUUID(), text) }), 201);
   assert.equal((await cw22Marked(made.jobId)).length, 1);
   // A mark the database refuses rolls the whole draft back: no source, proposal or job is left as an ordinary draft.
   const { context, digest } = await authenticatePracticeSession(runtime, owner.sessionId);

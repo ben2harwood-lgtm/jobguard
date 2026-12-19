@@ -116,6 +116,7 @@ export function DesignedPracticeFinalAccount() {
 }
 
 type Account = { quoteLines: number; quoteNet: number };
+const ACCOUNT_TIMEOUT_MS = 10_000;
 
 /** Step 5: the final account as it would be built, read-only: the quote's saved lines. Step 4's sample extra shows as
  * waiting for approval and stays out of the total, as an unapproved extra does on a real job. */
@@ -123,24 +124,26 @@ function PracticeFinalAccount({ workspace }: { workspace: Workspace }) {
   const guide = useGuide(guideScope(workspace));
   const { jobs } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const jobId = guide.jobId ?? jobs?.filter(job => job.practice).at(-1)?.id ?? null;
-  const [account, setAccount] = useState<Account | null>(null), [failed, setFailed] = useState(false);
+  const [account, setAccount] = useState<Account | null>(null), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
+  // One read, with a time limit: a read that never answers shows the same Try again as one that fails.
   useEffect(() => {
     if (!jobId) return;
+    setFailed(false);
     const controller = new AbortController();
     void (async () => {
-      const response = await fetch(`/api/jobs/${jobId}/quotes`, { cache: "no-store", signal: controller.signal });
+      const response = await fetch(`/api/jobs/${jobId}/quotes`, { cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(ACCOUNT_TIMEOUT_MS)]) });
       if (!response.ok) throw new Error("unavailable");
       const latest = quoteWorkspaceResponseV1.parse(await response.json()).revisions.at(-1);
       setAccount({ quoteLines: (latest?.lines ?? []).filter(line => line.included).length, quoteNet: latest?.netPence ?? 0 });
     })().catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [jobId]);
+  }, [jobId, attempt]);
   const extra = guide.extra;
   return <Shell workspace={workspace} title="Your final account." subtitle={GUIDE_STEPS[4].help} active="more">
     <Card title="Final account"><div className="card-body" data-testid="practice-final-account">
       <Note><strong>Practice view.</strong> Nothing here is sent or counted. On a real job the customer approves each extra by link before it goes on the bill.</Note>
       {!jobId ? <Empty title="No practice job yet" text="Start the practice job from More."/>
-        : failed ? <p role="alert">The final account could not load. Refresh the page to try again.</p>
+        : failed ? <p role="alert" data-testid="practice-final-failed">The final account could not load. <button type="button" className="btn small" style={tap} data-testid="practice-final-retry" onClick={() => setAttempt(value => value + 1)}>Try again</button></p>
         : !account ? <p role="status">Loading…</p>
         : <dl>
           <div className="date-row"><dt><strong>Quote</strong> ({account.quoteLines} {account.quoteLines === 1 ? "line" : "lines"})</dt><dd data-testid="practice-final-quote">{money(account.quoteNet)}</dd></div>
