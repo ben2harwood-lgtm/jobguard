@@ -50,6 +50,28 @@ describe("V2-SQ-J typed text gets the same rooms as spoken text", () => {
   });
 });
 
+describe("SQ-31 spoken totals are checks, not work rows", () => {
+  it.each(["Kitchen total £100", "Total for the kitchen £100"])("keeps the room heading in ‘%s’ for the next work", heading => {
+    const { rows } = review(`Bathroom. Fit bath £200. ${heading}. Fit door £100.`);
+    expect(rows.map(row => [row.description, row.room])).toEqual([["Fit bath", "Bathroom"], ["Fit door", "Kitchen"]]);
+  });
+  it("keeps the single titled work row and cites its own price", () => {
+    const text = "Jones flat. Fit door £100. Total £100.";
+    const { rows, proposal } = review(text);
+    expect(rows).toMatchObject([{ description: "Fit door", pence: 10000 }]);
+    expect(proposal.title.value).toBe("Jones flat");
+    expect(proposal.lines[0]!.unitPricePence.provenance).toMatchObject({ kind: "extracted", span: { start: text.indexOf("£100") } });
+    expect(proposal.questions.some(q => q.question.value.includes("check it against the rows"))).toBe(true);
+  });
+  it("does not fill in a missing work price from the total", () => {
+    expect(review("Jones flat. Fit door. Total £100.").rows).toMatchObject([{ description: "Fit door", pence: null }]);
+  });
+  it("does not pick one room from a shared total", () => {
+    const { rows } = review("Hall. Fit door £100. Total for the kitchen and bathroom £300. Paint walls £80.");
+    expect(rows.map(row => row.room)).toEqual(["Hall", "Hall"]);
+  });
+});
+
 // V2-SQ-K (Q71): bathroom suite work is Plumbing, so the work plan sends it to the plumber. Labels only.
 describe("V2-SQ-K bathroom suite work gets the plumbing trade", () => {
   it.each(["new suite", "fit the bath", "a new basin", "shower tray", "toilet", "WC pan"])("%s is Plumbing", words => {

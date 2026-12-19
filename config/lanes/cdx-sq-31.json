@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-sq-31": {
+      "branches": ["codex/sandbox/cdx-sq-31"],
+      "note": "SQ-31 keeps room headings and individual work rows when reading a spoken total. Parser only, no web workflow change.",
+      "test": "pnpm --filter @jobguard/ai test src/capture-typed-rooms.test.ts src/redteam/sq-st-01.test.ts --maxWorkers=2",
+      "allow": [
+        "docs/fixtures/ai/golden-run.v1.json",
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/capture-typed-rooms.test.ts"
+      ]
+    }
+  }
+}
