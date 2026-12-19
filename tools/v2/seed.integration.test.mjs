@@ -36,7 +36,7 @@ import { joineryTemplate } from "./fixtures/joinery-template.mjs";
 import { uploadPracticePhoto } from "./test/practice-photo.mjs";
 // Q99 V2-CUST-LINK
 import { ShadowDemoGuideRepository } from "../../packages/db/dist/index.js";
-import { customerLinkRoutines, expectedIssuerBody, expectedV2Body, issuerRoutine, mainDefinition, v2Definition } from "./test/main-routines.mjs";
+import { customerLinkRoutines, expectedIssuerBody, expectedLiveBody, expectedV2Body, issuerRoutine, mainDefinition, v2Definition } from "./test/main-routines.mjs";
 // V2-FL
 import { readdirSync } from "node:fs";
 import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lockProblems, pendingTables, practiceCatalogClasses, practiceCatalogProblems, runtimeReadable, runtimeUnresolvedAuditEvents, unresolvedAuditEvents } from "./firm-lock/guard.mjs";
@@ -6533,22 +6533,47 @@ test("V2-E2: expired and cancelled links are refused plainly, and failed token a
   const view = await factReplies.read(jobId);
   assert.deepEqual([cancelled.id, expired.id].map(id => view.requests.find(entry => entry.id === id).status), ["cancelled", "expired"]);
 
-  // After 20 failed attempts in ten minutes, even a good token is refused until the window passes.
+  // OF-02 (2259): 20 failed attempts in ten minutes no longer lock out a live link. Only tokens that open nothing
+  // meet the count, and at the limit they add no more failure rows.
   const good = await request(factId);
   assert.equal((await factReplies.open(tokenOf(good))).status, "open");
-  const { rows: [{ failures }] } = await admin.query(`SELECT count(*)::int AS failures FROM control_plane.v2_fact_reply_failure
-    WHERE failed_at > clock_timestamp() - interval '10 minutes'`);
+  const recentFailures = async () => (await admin.query(`SELECT count(*)::int AS failures FROM control_plane.v2_fact_reply_failure
+    WHERE failed_at > clock_timestamp() - interval '10 minutes'`)).rows[0].failures;
+  const failures = await recentFailures();
   assert.ok(failures >= 4, String(failures));
+  // Under the limit, a made-up token still adds one failure.
+  await assert.rejects(factReplies.open("b".repeat(43)), { code: "REPLY_LINK_REFUSED" });
+  assert.equal(await recentFailures(), failures + 1);
   await admin.query(`INSERT INTO control_plane.v2_fact_reply_failure SELECT clock_timestamp() FROM generate_series(1, 20)`);
   try {
-    await assert.rejects(factReplies.open(tokenOf(good)), { code: "REPLY_LINK_REFUSED" });
-    await assert.rejects(factReplies.receive(tokenOf(good), linkAnswer({ arrangement: "Yes" })), { code: "REPLY_LINK_REFUSED" });
+    const atLimit = await recentFailures();
+    assert.equal((await factReplies.open(tokenOf(good))).status, "open", "a live link opens past the global count");
+    for (const token of ["c".repeat(43), tokenOf(cancelled), tokenOf(expired)]) {
+      await assert.rejects(factReplies.open(token), { code: "REPLY_LINK_REFUSED" });
+      await assert.rejects(factReplies.receive(token, linkAnswer({ arrangement: "Yes" })), { code: "REPLY_LINK_REFUSED" });
+    }
+    assert.equal(await recentFailures(), atLimit, "refusals at the limit add no failure rows");
+    const answered = await factReplies.receive(tokenOf(good), linkAnswer({ arrangement: "Side gate, code 1234" }));
+    assert.deepEqual([answered.action, answered.replayed], ["receive", false], "a live link takes its answer past the global count");
   } finally {
     await admin.query("DELETE FROM control_plane.v2_fact_reply_failure");
   }
-  assert.equal((await factReplies.open(tokenOf(good))).status, "open");
+  assert.equal((await factReplies.open(tokenOf(good))).status, "answered");
   // The scope table never keeps a row after a transaction.
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM control_plane.v2_fact_reply_scope")).rows[0].n, 0);
+});
+
+// OF-02 (migration 2259): 2158's scope open with the live-link lookup before the failed-token count.
+test("OF-02: the reply scope open keeps 2158's owner, security and grants, checks the link before the count, and 2259 is safe to run twice", async () => {
+  const routine = "app.v2_fact_reply_scope_open";
+  const before = await q99Catalog(routine);
+  assert.deepEqual([before.owner, before.prosecdef, before.proconfig], ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp"]]);
+  assert.ok(!/(^\{|,)=X\//.test(before.acl ?? ""), `no PUBLIC execute: ${before.acl}`);
+  const lookup = before.prosrc.indexOf("SELECT * INTO r FROM app.v2_fact_reply_request WHERE token_hash = h;");
+  const count = before.prosrc.indexOf("FROM control_plane.v2_fact_reply_failure WHERE failed_at > clock_timestamp() - interval '10 minutes'");
+  assert.ok(lookup > 0 && count > lookup, "the token is looked up before the failed-token count");
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2259_v2_fact_reply_link_limit.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await q99Catalog(routine), before);
 });
 
 test("V2-E2: forced reply policies hide every row from the second firm, and recorded rows are immutable", async () => {
@@ -8230,7 +8255,21 @@ test("AUTH-1 the other firm gets 404 on read and write, and the runtime can't re
   const { rows: [completion] } = await admin.query("SELECT * FROM app.stage_completion WHERE job_id = $1", [jobId]);
   const query = (sql, params) => withTenant(runtime, other, db => db.$client.query(sql, params));
   assert.equal((await query("SELECT 1 FROM app.stage_completion WHERE job_id = $1", [jobId])).rowCount, 0);
-  assert.equal((await query("SELECT 1 FROM app.stage_review_event WHERE stage_completion_id = $1", [completion.id])).rowCount, 0);
+  // H1 PR-07: a review event really exists for this completion (as main's invalidation writes it; V2 has no invalidate
+  // command yet, so it is set up here), so the cross-firm check below proves a hidden row, not an empty table.
+  const invalidationId = randomUUID();
+  await auth1Fixture(`INSERT INTO app.evidence_invalidation (id, tenant_id, evidence_id, actor_membership_id, reason_code)
+    VALUES ($1, $2, $3, $4, 'verification_invalid')`, [invalidationId, completion.tenant_id, verified.upload.evidenceId, "d1500000-0000-4000-8000-000000000003"]);
+  await auth1Fixture(`INSERT INTO app.stage_review_event (id, tenant_id, stage_completion_id, evidence_invalidation_id, event_type)
+    VALUES (gen_random_uuid(), $1, $2, $3, 'proof_rework_required')`, [completion.tenant_id, completion.id, invalidationId]);
+  const ownQuery = (sql, params) => withTenant(runtime, own, db => db.$client.query(sql, params));
+  assert.equal((await ownQuery("SELECT 1 FROM app.stage_review_event WHERE stage_completion_id = $1", [completion.id])).rowCount, 1,
+    "the builder's own firm sees its review event");
+  assert.equal((await query("SELECT 1 FROM app.stage_review_event WHERE stage_completion_id = $1", [completion.id])).rowCount, 0,
+    "the other firm does not");
+  await assert.rejects(query(`INSERT INTO app.stage_review_event (id, tenant_id, stage_completion_id, evidence_invalidation_id, event_type)
+    VALUES (gen_random_uuid(), $1, $2, $3, 'proof_rework_required')`, [completion.tenant_id, completion.id, invalidationId]), { code: "42501" },
+  "the other firm can't add a review event to this completion");
   await assert.rejects(query(`INSERT INTO app.stage_completion (id, tenant_id, job_id, scope_item_id, stage, evidence_link_id, command_id)
     VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, gen_random_uuid())`,
   [completion.tenant_id, jobId, completion.scope_item_id, completion.stage, completion.evidence_link_id]), { code: "42501" });
@@ -10977,6 +11016,7 @@ const q99Authority = {
     "{jobguard_session_lookup=X/jobguard_session_lookup,jobguard_migration=X/jobguard_session_lookup,jobguard_binding_owner=X/jobguard_session_lookup}"],
 };
 const q99Sql = readFileSync(new URL("../../packages/db/migrations/2103_v2_customer_link.sql", import.meta.url), "utf8");
+const cl04Sql = readFileSync(new URL("../../packages/db/migrations/2262_v2_customer_signout.sql", import.meta.url), "utf8");
 const q99Refused = { code: "42501" };
 const q99Hash = value => createHash("sha256").update(value).digest("hex");
 const q99Customer = { version: "customer.v1", type: "person", name: "Fictional Link Customer",
@@ -11072,7 +11112,8 @@ const q99Effects = async () => (await admin.query(`SELECT
 test("Q99 parity: the live V2 catalog holds main's six bodies with only the predicate changed, and main's owners and grants", async () => {
   for (const name of q99Routines) {
     const live = await q99Catalog(name);
-    assert.equal(live.prosrc, expectedV2Body(name), name);
+    // CL-04 (2262) adds one sign-out block to customer_portal_use; every other body is 2103's exactly.
+    assert.equal(live.prosrc, expectedLiveBody(name), name);
     assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], q99Authority[name], name);
   }
   // The practice link never calls the issuer, so 2103 leaves it as main has it.
@@ -11091,6 +11132,8 @@ test("Q99: 2103 does nothing outside the V2 database and is safe to run twice", 
   const before = await Promise.all(q99Routines.map(q99Catalog));
   await admin.query(q99Sql);
   await admin.query(q99Sql);
+  // Re-running 2103 puts back its own customer_portal_use; the bootstrap applies 2262 after it, so this does too.
+  await admin.query(cl04Sql);
   assert.deepEqual(await Promise.all(q99Routines.map(q99Catalog)), before);
   const probe = `jobguard_q99_outside_${randomUUID().slice(0, 8)}`;
   await admin.query(`CREATE DATABASE ${probe}`);
@@ -11345,6 +11388,45 @@ test("Q99: a link stops working when the builder who issued it leaves, before or
     // Control: with the builder back, the same customer session reads again.
     assert.equal((await q99Read(signedIn.cookie, signedIn.job)).status, 200, leave);
   }
+});
+
+test("CL-04: a customer signs out while the link's builder has left, and the kept cookie stays dead when the builder is back", async () => {
+  const localPart = "second-builder";
+  const signedIn = await q99Linked(localPart);
+  assert.equal((await q99Read(signedIn.cookie, signedIn.job)).status, 200);
+  const { membershipId } = await signIn(localPart);
+  const signedOut = async () => (await admin.query(`SELECT count(*)::int AS n FROM app.customer_portal_session
+    WHERE job_id = $1 AND revoked_at IS NOT NULL`, [signedIn.job])).rows[0].n;
+  await admin.query("UPDATE app.membership SET revoked_at = clock_timestamp() WHERE id = $1", [membershipId]);
+  try {
+    assert.equal((await q99Read(signedIn.cookie, signedIn.job)).status, 401, "the link isn't current while the builder is away");
+    const out = await request("/api/customer-portal/signout", { cookies: signedIn.cookie, body: { version: "customer-signout.v1" } });
+    assert.deepEqual([out.status, await out.json()], [200, { version: "customer-signed-out.v1" }], "sign-out still works");
+    assert.match(out.headers.get("set-cookie") ?? "", /Max-Age=0/u);
+    assert.equal(await signedOut(), 1, "the server revoked the session");
+  } finally {
+    await admin.query("UPDATE app.membership SET revoked_at = NULL WHERE id = $1", [membershipId]);
+  }
+  // The builder is back, so the link is current again, but the kept cookie's session was revoked.
+  assert.equal((await q99Read(signedIn.cookie, signedIn.job)).status, 401, "a kept cookie doesn't come back");
+  const again = await request("/api/customer-portal/signout", { cookies: signedIn.cookie, body: { version: "customer-signout.v1" } });
+  assert.equal(again.status, 401, "a second sign-out on a revoked session is refused, as before");
+  const { rows } = await admin.query(`SELECT count(*)::int AS n FROM app.audit_event
+    WHERE subject_ref = $1 AND event_type = 'customer_portal.signed_out'`, [(await admin.query(
+    "SELECT id::text FROM app.customer_portal_session WHERE job_id = $1", [signedIn.job])).rows[0].id]);
+  assert.equal(rows[0].n, 1, "one signed-out audit event");
+});
+
+test("CL-04: a sign-out on another job's or a made-up cookie is still refused and revokes nothing", async () => {
+  const one = await q99Linked();
+  const other = await q99Linked();
+  const forged = one.cookie.replace(/\.([A-Za-z0-9_-]+)$/u, ".AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+  assert.notEqual(forged, one.cookie);
+  assert.equal((await request("/api/customer-portal/signout", { cookies: forged, body: { version: "customer-signout.v1" } })).status, 401);
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM app.customer_portal_session WHERE job_id = ANY($1)
+    AND revoked_at IS NOT NULL`, [[one.job, other.job]])).rows[0].n, 0);
+  assert.equal((await q99Read(one.cookie, one.job)).status, 200);
+  assert.equal((await q99Read(other.cookie, other.job)).status, 200);
 });
 
 test("Q99 round 2: the shared migration runner's pass is a no-op, so an upgraded rehearsal gets the same owners", async () => {
