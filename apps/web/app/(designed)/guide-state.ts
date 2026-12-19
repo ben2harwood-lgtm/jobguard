@@ -89,6 +89,16 @@ export function followedStep(guide: Guide, pathname: string): number | null {
 /** Whether the step's own work is saved. Steps 2 and 3 are read from the server: the list is confirmed (the job is no
  * longer a draft), and the quote has been previewed. Step 1 is done once its job is marked, and step 4 once the
  * sample extra is added. */
+/** A signal that aborts when `parent` does or after `ms`, using only AbortController and a timer (AbortSignal.any and
+ * AbortSignal.timeout are missing before Safari 17.4). Call `clear` once the read has answered. */
+export function deadlineSignal(parent: AbortSignal, ms: number): { signal: AbortSignal; clear: () => void } {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (parent.aborted) abort(); else parent.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(abort, ms);
+  return { signal: controller.signal, clear: () => { clearTimeout(timer); parent.removeEventListener("abort", abort); } };
+}
+
 export type StepStatus = "done" | "waiting" | "failed";
 
 /** Like stepDone, but tells a failed or timed-out read ("failed") apart from work not yet saved ("waiting"). */

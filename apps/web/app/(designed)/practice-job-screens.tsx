@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { quoteWorkspaceResponseV1 } from "@jobguard/api/quote-contracts";
 import { Card, Empty, Note, Screen, Shell, money, useJobs, type Workspace } from "./designed-ui";
-import { GUIDE_EVENT, GUIDE_STEPS, NO_GUIDE, SAMPLE_EXTRA, guideScope, readGuide, stepPath, writeGuide, type Guide, type GuideScope } from "./guide-state";
+import { GUIDE_EVENT, GUIDE_STEPS, NO_GUIDE, SAMPLE_EXTRA, deadlineSignal, guideScope, readGuide, stepPath, writeGuide, type Guide, type GuideScope } from "./guide-state";
 
 const tap = { minHeight: 48 } as const;
 const OFFER_TEXT = "Five short steps on a sample job: hear a job note, check the prices, see the quote, add an extra and see the final account. A practice job is never sent and isn't counted in your figures.";
@@ -130,12 +130,13 @@ function PracticeFinalAccount({ workspace }: { workspace: Workspace }) {
     if (!jobId) return;
     setFailed(false);
     const controller = new AbortController();
+    const deadline = deadlineSignal(controller.signal, ACCOUNT_TIMEOUT_MS);
     void (async () => {
-      const response = await fetch(`/api/jobs/${jobId}/quotes`, { cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(ACCOUNT_TIMEOUT_MS)]) });
+      const response = await fetch(`/api/jobs/${jobId}/quotes`, { cache: "no-store", signal: deadline.signal });
       if (!response.ok) throw new Error("unavailable");
       const latest = quoteWorkspaceResponseV1.parse(await response.json()).revisions.at(-1);
       setAccount({ quoteLines: (latest?.lines ?? []).filter(line => line.included).length, quoteNet: latest?.netPence ?? 0 });
-    })().catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    })().catch(() => { if (!controller.signal.aborted) setFailed(true); }).finally(deadline.clear);
     return () => controller.abort();
   }, [jobId, attempt]);
   const extra = guide.extra;

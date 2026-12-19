@@ -4,7 +4,7 @@
 // "Step N of 5" appears under the step once it is done. No time total, no progress bar.
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { GUIDE_EVENT, GUIDE_STEPS, GUIDE_STEP_COUNT, NO_GUIDE, SAMPLE_NOTE, followedStep, onStepPage, readGuide, stepPath, stepStatus, writeGuide, type Guide, type GuideScope, type StepStatus } from "./guide-state";
+import { GUIDE_EVENT, GUIDE_STEPS, GUIDE_STEP_COUNT, NO_GUIDE, SAMPLE_NOTE, deadlineSignal, followedStep, onStepPage, readGuide, stepPath, stepStatus, writeGuide, type Guide, type GuideScope, type StepStatus } from "./guide-state";
 
 const tap = { minHeight: 48 } as const;
 /** How often the step's server read repeats while the step is open, and how long one read may take. */
@@ -37,7 +37,8 @@ export function GuideBar({ scope }: { scope: GuideScope | null }) {
     let live = true, timer: number | undefined;
     const controller = new AbortController();
     const run = async () => {
-      const status = await stepStatus(guide, AbortSignal.any([controller.signal, AbortSignal.timeout(CHECK_TIMEOUT_MS)]));
+      const deadline = deadlineSignal(controller.signal, CHECK_TIMEOUT_MS);
+      const status = await stepStatus(guide, deadline.signal).finally(deadline.clear);
       if (!live) return;
       if (status === "done" && following !== null) { writeGuide(scope, { ...guide, step: following }); return; }
       setCheck(status);

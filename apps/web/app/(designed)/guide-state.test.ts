@@ -2,7 +2,7 @@
 // and that the sample note reads as four priced lines with the reader as it is (the reader itself is not changed).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { extractCaptureFixture } from "@jobguard/ai";
-import { GUIDE_STEPS, NO_GUIDE, SAMPLE_CUSTOMER, SAMPLE_EXTRA, SAMPLE_NOTE, SAMPLE_SITE, addSampleParties, followedStep, guideScope, onStepPage, readGuide, stepDone, stepPath, writeGuide, type Guide } from "./guide-state";
+import { GUIDE_STEPS, NO_GUIDE, SAMPLE_CUSTOMER, SAMPLE_EXTRA, SAMPLE_NOTE, SAMPLE_SITE, addSampleParties, deadlineSignal, followedStep, guideScope, onStepPage, readGuide, stepDone, stepPath, writeGuide, type Guide } from "./guide-state";
 import { customerV1, siteV1 } from "@jobguard/core";
 import { practicePence } from "./practice-job-screens";
 import { withoutPractice } from "./home-screens";
@@ -140,5 +140,32 @@ describe("sample job", () => {
     const job = (id: string, practice: boolean) => ({ id, practice }) as Parameters<typeof withoutPractice>[0] extends (infer T)[] | null ? T : never;
     expect(withoutPractice([job("a", false), job("b", true)])?.map(value => value.id)).toEqual(["a"]);
     expect(withoutPractice(null)).toBeNull();
+  });
+});
+
+describe("read deadline", () => {
+  it("aborts after the time limit or with its parent, without AbortSignal.any or AbortSignal.timeout (Safari before 17.4)", () => {
+    vi.useFakeTimers();
+    const missing = () => { throw new TypeError("AbortSignal.any is not a function"); };
+    const any = vi.spyOn(AbortSignal, "any").mockImplementation(missing), timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(missing);
+    try {
+      const timed = deadlineSignal(new AbortController().signal, 10_000);
+      vi.advanceTimersByTime(9_999);
+      expect(timed.signal.aborted).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(timed.signal.aborted).toBe(true);
+      const parent = new AbortController(), child = deadlineSignal(parent.signal, 10_000);
+      parent.abort();
+      expect(child.signal.aborted).toBe(true);
+      const answered = deadlineSignal(new AbortController().signal, 10_000);
+      answered.clear();
+      vi.advanceTimersByTime(20_000);
+      expect(answered.signal.aborted).toBe(false);
+      const early = new AbortController();
+      early.abort();
+      expect(deadlineSignal(early.signal, 10_000).signal.aborted).toBe(true);
+      expect(any).not.toHaveBeenCalled();
+      expect(timeout).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); vi.restoreAllMocks(); }
   });
 });
