@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { QUOTE_EXCLUSION_MAX, QUOTE_PDF_LAYOUT, assertNoRoomTotalPriceWording, customerQuoteDocument, quoteDocumentV1, quotePdfText, renderQuotePdf, roomTotalPriceWording, roomTotals, statesPrice } from "./quote-document.js";
+import { QUOTE_EXCLUSION_MAX, QUOTE_PDF_LAYOUT, QUOTE_PDF_ROW_POINTS, quotePdfRowWidth, assertNoRoomTotalPriceWording, customerQuoteDocument, quoteDocumentV1, quotePdfText, renderQuotePdf, roomTotalPriceWording, roomTotals, statesPrice } from "./quote-document.js";
 import { sha256 } from "./evidence-pack.js";
 import { attachCancellationKit } from "./cancellation-kit.js";
 
@@ -178,6 +178,15 @@ describe("H1 QE-02: a word longer than the page wraps in a new quote PDF", () =>
   expect(rooms.every(row => row.length <= 84)).toBe(true);
   expect(rooms.join("")).toContain(`ROOM:Kitchen${"k".repeat(93)}`);
   expect(renderQuotePdf(quoteDocumentV1.parse({ ...base(2), pdfLayout: QUOTE_PDF_LAYOUT, lines })).byteLength).toBeGreaterThan(0);
+ });
+ it("desktop Codex P2: wraps by drawn width, so a run of wide letters still fits the page", () => {
+  const wide = "W".repeat(300), words = `Fit ${"WWWW MMMM ".repeat(20)}`.trim();
+  expect(quotePdfRowWidth("W".repeat(84))).toBeGreaterThan(QUOTE_PDF_ROW_POINTS);
+  const lines = base(2).lines.map((line, i) => ({ ...line, description: i ? words : wide }));
+  const rows = quotePdfText(quoteDocumentV1.parse({ ...base(2), pdfLayout: QUOTE_PDF_LAYOUT, lines, exclusions: [wide, words] }));
+  expect(rows.every(row => quotePdfRowWidth(row) <= QUOTE_PDF_ROW_POINTS && row.length <= 84)).toBe(true);
+  expect(rows.join("")).toContain(wide);
+  expect(rows.join(" ")).toContain(words);
  });
  it("prints an older snapshot (layout 2 or unmarked) exactly as before", () => {
   const lines = base(2).lines.map((line, i) => i ? line : { ...line, description: long });
