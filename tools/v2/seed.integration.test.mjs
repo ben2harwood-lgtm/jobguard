@@ -5773,6 +5773,61 @@ test("F1: the second firm can't read or record progress on the first firm's job,
   assert.ok((await theirs.paintRow()).reasons.includes(`Not recorded as done yet: ${theirs.decorate.title}`));
 });
 
+test("H1 TP-02: a close waits for a progress write already under way, and progress after the close is refused", async () => {
+  const { apps, draftJob, decorate, progress, sessionId } = await f1Fixture();
+  // Copy A holds the job's share lock, then pauses before its quote lock and insert.
+  let paused, resume, pid;
+  const reached = new Promise(resolve => { paused = resolve; });
+  const gate = new Promise(resolve => { resume = resolve; });
+  const pausing = {
+    async connect() {
+      const client = await runtime.connect();
+      const query = client.query.bind(client);
+      client.query = async (sql, ...rest) => {
+        if (typeof sql === "string" && sql.includes("FROM app.quote_draft WHERE (tenant_id, job_id)")) {
+          pid = client.processID; paused(); await gate;
+        }
+        return query(sql, ...rest);
+      };
+      const release = client.release.bind(client);
+      client.release = (...args) => { client.query = query; return release(...args); };
+      return client;
+    },
+    query: (...args) => runtime.query(...args),
+  };
+  const recording = createWorkspaceApplication({ pool: pausing, sessionId }).taskProgress
+    .record(draftJob, await progress(decorate, "done"));
+  await reached;
+
+  // The close is sent while the progress write is open. It must wait on that write's job lock, not slip past it.
+  const state = await apps.workState.get(draftJob);
+  let closedFirst = false;
+  const closing = apps.workState.command(draftJob, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "close",
+    reason: "cancelled_by_customer", note: "Fictional close during a progress write" }).then(result => { closedFirst = true; return result; });
+  try {
+    for (let waited = 0; ; waited += 25) {
+      const { rowCount } = await admin.query(`SELECT 1 FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND $1 = ANY(pg_blocking_pids(pid))`, [pid]);
+      if (rowCount) break;
+      assert.equal(closedFirst, false, "the close committed while a progress write held the job open");
+      assert.ok(waited < 10000, "the close waits on the progress write's job lock");
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  } finally {
+    resume();
+  }
+  const [saved, closed] = await Promise.all([recording, closing]);
+  assert.equal(saved.kind, "done");
+  assert.equal(closed.events.at(-1).kind, "closed");
+
+  // The write that started first landed; the next one sees the close.
+  const writes = await f1Writes();
+  await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "blocked", "After the close")),
+    { code: "TASK_PROGRESS_JOB_CLOSED" });
+  assert.deepEqual(await f1Writes(), writes, "nothing after the close was recorded");
+});
+
 // V2-K8: hire persistence, audit, replay, failure and firm boundary proofs.
 const hireCommand = (action, hireId, expectedVersion, extra = {}) => ({
   version: "hire-command.v1", commandId: randomUUID(), hireId, expectedVersion, action, ...extra,
