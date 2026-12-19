@@ -15,10 +15,11 @@ async function launchV2Browser() {
   return chromium.launch({ executablePath: process.env.V2_TEST_CHROMIUM });
 }
 
+const isoDaysAhead = days => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
 // K5A #929 at 7560b597: one page sign-in, then enter practice with its CSRF token.
 async function signInOnce(browser, { jobTitle = "Occupied-home kitchen splashback and hall decorating" } = {}) {
-  const isoDaysAhead = days => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
-const origin = v2Origin();
+  const origin = v2Origin();
   let context;
   let step = "create context";
   try {
