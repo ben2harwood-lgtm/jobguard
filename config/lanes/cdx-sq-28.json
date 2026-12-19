@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-sq-28": {
+      "branches": ["codex/sandbox/cdx-sq-28"],
+      "note": "SQ-28 spoken quote wording only. Both readers share the parser. No new web workflow.",
+      "test": "packages/ai/src/redteam/sq-28.test.ts",
+      "allow": [
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/redteam/sq-28.test.ts",
+        "docs/fixtures/ai/golden-run.v1.json"
+      ]
+    }
+  }
+}

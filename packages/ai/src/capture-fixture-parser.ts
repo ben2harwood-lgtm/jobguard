@@ -186,13 +186,14 @@ export const saidTotalOnly = (clause: string) => {
 export const saidTotal = new RegExp(String.raw`^(?:(?:so|and|right|ok(?:ay)?)\b[,\s]+)*(?:(?:the\s+)?\p{L}+\s+total\b(?!\s+(?:of|for)\b)|that['’]?s|that\s+is|it['’]?s|which\s+is|this\s+is|the\s+(?:whole\s+job|whole\s+thing|lot|job|total|[\p{L}]+\s+total)|(?:it|this|that|which|everything|altogether|in\s+total|(?:the\s+)?${roomPart})\b[^.!?;]{0,30}\b(?:comes?|come|adds?|add)\s+(?:to|up))\b`, "iu");
 const withdrawal = /\b(?:scratch|scrap|forget|cancel)\b|\bignore\s+(?:that|this|the\s+last(?:\s+one)?)\b|\bdisregard\s+(?:that|this)\b/iu;
 // An object followed by a work predicate is an instruction ("make that wall good").
+// Stop at the first predicate or another "make that" so repeated cues do not rescan the rest of a long note.
 // Articles still permit noun-led replacements ("make that a fire door £200");
 // all other correction filler keeps the existing unbounded amount-waiting grammar.
 // A price word as the object is always a correction subject ("make that price for the same work £200").
-const makeThatWork = `\\s+(?!(?:a|the|after|on|with|without|including|excluding|price|prices|figure|amount|cost|rate|total|charge|quote|sum|${numberWord})\\b)(?:(?!(?:and|then|next|also|pounds?|quid|hundred|thousand|price|prices|figure|amount|cost|costs|rate|total|charge|quote|quotes|sum|estimate|estimates|budget|budgets|valuation|bill|invoice|deposit|slightly|bit|little|tad|lot|much|way|even|far|more|less|somewhat|rather|quite|very|it|one)\\b)[\\p{L}’'-]+\\s+)+(?:good|secure|shut|safe|watertight|level|flush|wider|narrower|higher|lower|straight|square|plumb|sound|weatherproof|waterproof|airtight|tight|neat|tidy|clean|open|close|fit|work)\\b`;
+const makeThatWork = `\\s+(?!(?:a|the|after|on|with|without|including|excluding|price|prices|figure|amount|cost|rate|total|charge|quote|sum|${numberWord})\\b)(?:(?!(?:make\\s+that|and|then|next|also|pounds?|quid|hundred|thousand|price|prices|figure|amount|cost|costs|rate|total|charge|quote|quotes|sum|estimate|estimates|budget|budgets|valuation|bill|invoice|deposit|slightly|bit|little|tad|lot|much|way|even|far|more|less|somewhat|rather|quite|very|it|one)\\b)[\\p{L}’'-]+\\s+)+?(?:good|secure|shut|safe|watertight|level|flush|wider|narrower|higher|lower|straight|square|plumb|sound|weatherproof|waterproof|airtight|tight|neat|tidy|clean|open|close|fit|work)\\b`;
 // Coordinator ruling 1 Dec (rt-fix-17 merge): "make that" is always a correction cue; work said after it is kept as an
-// open line and asked about (correctionWorkClauses). The pattern below only shapes clause boundaries.
-const ordinaryMakeThat = new RegExp(`^make\\s+that(?=${makeThatWork})`, "iu");
+// open line and asked about (correctionWorkClauses). Match through the predicate to locate the end of that work.
+const ordinaryMakeThat = new RegExp(`^make\\s+that${makeThatWork}`, "iu");
 // One correction marker guard for splitting, price safety and the builder's question. Never choose between said values.
 /** RT-FIX-19 repair: work said as not being done, in a structured ITEM line. */
 const itemWithdrawn = /^(?:(?:we|they|i)(?:['’]re|['’]ll|['’]m)?\s+)?(?:(?:are|am|will)\s+)?(?:not|don['’]?t|do\s+not|won['’]?t|no\s+longer|never)\b|\b(?:not\s+doing|no\s+longer\s+doing|leave\s+(?:the|that|it|them)\s+out)\b|\b(?:customer|client|homeowner|owner)\b[^|]{0,80}\b(?:themselves|himself|herself)\b/iu;
@@ -248,7 +249,10 @@ export function correctionWorkClauses(text: string, corrections: readonly Cell[]
     // "make that fit a fire door" names the replacement work itself: the correction question already covers it.
     if (!found || at < 0 || seen.has(at + found.index) || spokenVerb.test(found[0].replace(/^make\s+that\s+/iu, ""))) return [];
     seen.add(at + found.index);
-    return [{ text: found[0], start: at + found.index }];
+    // The generic correction snippet can cut a long object short before its predicate.
+    const instruction = ordinaryMakeThat.exec(said.slice(found.index))?.[0];
+    if (instruction === chunk.value && at + found.index === chunk.start) return []; // already its own open row
+    return [{ text: instruction && instruction.length > found[0].length ? instruction : found[0], start: at + found.index }];
   }));
 }
 export const correctionWorkQuestion = (text: string) => `Check “${text.slice(0, 300)}”: is this more work or a correction? It is kept as an open line with no price; confirm before quoting.`;
@@ -1446,6 +1450,7 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
   const correctionEnds = new Map([...text.matchAll(new RegExp(spokenCorrection.source, "giu"))]
     .map(match => [match.index, match.index + match[0].length]));
   let start = 0, correctionInChunkEnd = -1, correctionNeedsAmount = false;
+  let makeWorkEnd = -1;
   for (let i = 0; i < text.length; i++) {
     const comparison = comparisons?.get(i);
     if (comparison) {
@@ -1461,6 +1466,8 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     if (correctionEnd !== undefined) {
       correctionInChunkEnd = correctionEnd;
       const marker = text.slice(i, correctionEnd);
+      const instruction = ordinaryMakeThat.exec(text.slice(i));
+      makeWorkEnd = instruction ? i + instruction[0].length : -1;
       // Spoken joins can resume work once the marker itself has supplied the
       // replacement. Punctuated clauses retain their existing pause grammar.
       correctionNeedsAmount = !(withdrawal.test(marker) && (!/^scratch$/iu.test(marker)
@@ -1500,7 +1507,8 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
     } else {
       // RT-FIX-21 repair 3 (SQK-01): the comma inside "£1,500 all in" belongs to the amount.
       const separator = points.has(i) || inAmount[i] || char === "," && /\d/u.test(text[i - 1] ?? "") && /^\d{3}(?!\d)/u.test(text.slice(i + 1, i + 5)) ? 0 : plainItemBoundary(text, i, start, isNext, recognition);
-      if (!awaitingCorrection && separator) {
+      // A clear join after "make that … good" starts new work. Unjoined speech still needs confirmation.
+      if (separator && (!awaitingCorrection || i === makeWorkEnd && text.slice(i, i + separator).trim())) {
         if (recognition.unpunctuated && /^\s+(?:and\s+then|then|next|also)\s+/iu.test(text.slice(i))) spokenJoins = true;
         add(start, i); start = i + separator; i = start - 1;
       }
@@ -2365,8 +2373,9 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     questions.push(question(excludedWorkQuestion(said, line.description.value)));
   }
   const wholeQuoteDiscounts: string[] = [];
-  for (const { index, said } of discountedLines(text, lines.map(line => line.unitPricePence.value === null ? null : { description: line.description.value, pence: line.unitPricePence.value,
-    start: line.description.provenance.kind === "extracted" ? line.description.provenance.span.start : -1 }), wholeQuoteDiscounts)) {
+  const discounted = discountedLines(text, lines.map(line => line.unitPricePence.value === null ? null : { description: line.description.value, pence: line.unitPricePence.value,
+    start: line.description.provenance.kind === "extracted" ? line.description.provenance.span.start : -1 }), wholeQuoteDiscounts);
+  for (const { index, said } of discounted) {
     const line = lines[index]!;
     lines[index] = { ...line, unitPricePence: { value: null, provenance: defaulted("A discount was said; confirm the price after it") } };
     questions.push(question(discountQuestion(said, line.description.value)));
@@ -2398,7 +2407,8 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
   // #1398 desktop review P2-5: a total left out that way is still asked about, never silently dropped.
   // Codex round 3 P2-8: a JOB total left out because a hold changed the lines is still asked about, never dropped silently.
   const keptWhole = wholeJobPrice && fixedLinesMatchTotal(lines, wholeJobPrice.pence) ? wholeJobPrice : undefined;
-  if (wholeJobPrice && !keptWhole) questions.push(...unplacedAmountQuestions(text, lines.map(line => line.unitPricePence),
+  // A discount can also leave the original price unaccounted for when it was in an earlier sentence.
+  if (discounted.length || wholeJobPrice && !keptWhole) questions.push(...unplacedAmountQuestions(text, lines.map(line => line.unitPricePence),
     questions.map(item => item.question.value)).map(question));
   return {
     title: titleValue && title
@@ -2622,7 +2632,7 @@ export const excludedWorkQuestion = (said: string, description: string) =>
 // "round the fitting down to £250 if you're paying cash", "or four fifty if it's cash", "knock ten percent off the lot".
 // A discount said for priced work means the saved price is not the final one: that row (or every row, for
 // "the lot") is left open and the builder is asked for the price after the discount. Never applied by guessing.
-const discountCue = /\b(?:knock(?:ing)?|tak(?:e|ing)|do(?:ing)?|give|giving|chop|shave)\s+(?:(?:it|them|you)\s+)?(?:£\s?\d[\d,.]*|\d[\d,.]*\s*(?:%|percent|per\s+cent|pounds?|quid)?|(?:a\s+(?:bit|few\s+quid|couple\s+of\s+quid|tenner|fiver|score)|some|ten|fifteen|twenty|twenty[\s-]five|thirty|forty|fifty|sixty|seventy|eighty|ninety|a\s+hundred|one\s+hundred|five|hundred)(?:\s+(?:percent|per\s+cent|%|pounds?|quid|odd))?)\s+off\b|\b\d+(?:\.\d+)?\s*(?:%|percent|per\s+cent)\s+off\b|\b(?:half\s+price|at\s+cost|discount(?:ed)?|round\s+(?:it|that|the\s+[\p{L}-]+(?:\s+[\p{L}-]+)?)\s+down)\b|\bor\s+(?:just\s+)?(?:£\s?)?[\p{L}\d.,-]+(?:\s+[\p{L}\d.,-]+){0,3}\s+if\s+(?:it['’]?s|he|she|they|you)(?:['’]re)?\s*(?:pays?|paying|is|are)?\s*(?:in\s+)?cash\b/giu;
+const discountCue = /\b(?:knock(?:ing)?|tak(?:e|ing)|do(?:ing)?|give|giving|chop|shave)\s+(?:(?:it|them|you)\s+)?(?:£\s?\d[\d,.]*|\d[\d,.]*\s*(?:%|percent|per\s+cent|pounds?|quid)?|(?:a\s+(?:bit|few\s+quid|couple\s+of\s+quid|tenner|fiver|score)|some|ten|fifteen|twenty|twenty[\s-]five|thirty|forty|fifty|sixty|seventy|eighty|ninety|(?:a|one|two|three|four|five|six|seven|eight|nine)\s+hundred|five|hundred)(?:\s+(?:percent|per\s+cent|%|pounds?|quid|odd))?)\s+off\b|\b\d+(?:\.\d+)?\s*(?:%|percent|per\s+cent)\s+off\b|\b(?:half\s+price|at\s+cost|discount(?:ed)?|round\s+(?:it|that|the\s+[\p{L}-]+(?:\s+[\p{L}-]+)?)\s+down)\b|\bor\s+(?:just\s+)?(?:£\s?)?[\p{L}\d.,-]+(?:\s+[\p{L}\d.,-]+){0,3}\s+if\s+(?:it['’]?s|he|she|they|you)(?:['’]re)?\s*(?:pays?|paying|is|are)?\s*(?:in\s+)?cash\b/giu;
 const wholeQuote = /^(?:the\s+)?(?:lot|whole\s+(?:lot|job|thing|bill|quote)|everything|total|bill|quote|job|all\s+of\s+it|overall)\b/iu;
 // The sentence around a position: its start and end, from the stop positions found once ("." "!" "?" ";" newline).
 export function sentenceBounds(text: string): (at: number) => { start: number; end: number } {
