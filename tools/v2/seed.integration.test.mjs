@@ -1248,7 +1248,7 @@ test("DV1 a marked diary note reaches the Friday draft; an amount is refused; an
       AND kind IN ('first_site_evidence', 'finished_on_site', 'finished_cancelled') ORDER BY sequence`, [jobId])).rows
       .map(row => ({ kind: row.kind, factAt: row.factAt.toISOString() })),
     progress: (await admin.query(`SELECT scope_item_id::text AS "scopeItemId", task_key AS "taskKey", kind, recorded_at AS "recordedAt"
-      FROM app.v2_task_progress WHERE job_id = $1`, [jobId])).rows.map(row => ({ ...row, recordedAt: row.recordedAt.toISOString() })),
+      FROM app.v2_task_progress WHERE job_id = $1 ORDER BY scope_item_id, task_key, expected_version`, [jobId])).rows.map(row => ({ ...row, recordedAt: row.recordedAt.toISOString() })),
   };
   const planLines = fridayContentFromPlan(week, planTasks, [], site).thisWeek;
   const prepare = async () => {
