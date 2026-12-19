@@ -5775,6 +5775,61 @@ test("F1: the second firm can't read or record progress on the first firm's job,
   assert.ok((await theirs.paintRow()).reasons.includes(`Not recorded as done yet: ${theirs.decorate.title}`));
 });
 
+test("H1 TP-02: a close waits for a progress write already under way, and progress after the close is refused", async () => {
+  const { apps, draftJob, decorate, progress, sessionId } = await f1Fixture();
+  // Copy A holds the job's share lock, then pauses before its quote lock and insert.
+  let paused, resume, pid;
+  const reached = new Promise(resolve => { paused = resolve; });
+  const gate = new Promise(resolve => { resume = resolve; });
+  const pausing = {
+    async connect() {
+      const client = await runtime.connect();
+      const query = client.query.bind(client);
+      client.query = async (sql, ...rest) => {
+        if (typeof sql === "string" && sql.includes("FROM app.quote_draft WHERE (tenant_id, job_id)")) {
+          pid = client.processID; paused(); await gate;
+        }
+        return query(sql, ...rest);
+      };
+      const release = client.release.bind(client);
+      client.release = (...args) => { client.query = query; return release(...args); };
+      return client;
+    },
+    query: (...args) => runtime.query(...args),
+  };
+  const recording = createWorkspaceApplication({ pool: pausing, sessionId }).taskProgress
+    .record(draftJob, await progress(decorate, "done"));
+  await reached;
+
+  // The close is sent while the progress write is open. It must wait on that write's job lock, not slip past it.
+  const state = await apps.workState.get(draftJob);
+  let closedFirst = false;
+  const closing = apps.workState.command(draftJob, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "close",
+    reason: "cancelled_by_customer", note: "Fictional close during a progress write" }).then(result => { closedFirst = true; return result; });
+  try {
+    for (let waited = 0; ; waited += 25) {
+      const { rowCount } = await admin.query(`SELECT 1 FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND $1 = ANY(pg_blocking_pids(pid))`, [pid]);
+      if (rowCount) break;
+      assert.equal(closedFirst, false, "the close committed while a progress write held the job open");
+      assert.ok(waited < 10000, "the close waits on the progress write's job lock");
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  } finally {
+    resume();
+  }
+  const [saved, closed] = await Promise.all([recording, closing]);
+  assert.equal(saved.kind, "done");
+  assert.equal(closed.events.at(-1).kind, "closed");
+
+  // The write that started first landed; the next one sees the close.
+  const writes = await f1Writes();
+  await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "blocked", "After the close")),
+    { code: "TASK_PROGRESS_JOB_CLOSED" });
+  assert.deepEqual(await f1Writes(), writes, "nothing after the close was recorded");
+});
+
 // V2-K8: hire persistence, audit, replay, failure and firm boundary proofs.
 const hireCommand = (action, hireId, expectedVersion, extra = {}) => ({
   version: "hire-command.v1", commandId: randomUUID(), hireId, expectedVersion, action, ...extra,
@@ -12335,6 +12390,92 @@ const k5bMoney = async jobId => (await admin.query(`SELECT
   (SELECT count(*)::int FROM app.final_account_lock WHERE job_id=$1) AS locks,
   (SELECT count(*)::int FROM app.journal) AS journals, (SELECT count(*)::int FROM app.journal_line) AS journal_lines,
   (SELECT count(*)::int FROM app.audit_event WHERE subject_ref=$1::text AND event_type LIKE '%invoice%') AS invoice_events`, [jobId])).rows[0];
+// BL-03 (2261): the schedule's insert share-locks the job row, the row an acceptance cancellation updates. The set
+// pauses just before its insert (it has already read the quote as accepted); the holder then makes exactly that
+// cancellation's app.job write (0723's record_quote_disposition) and keeps it open while the insert runs.
+async function bl03Race(outcome) {
+  const { app, draftJob, sessionId } = await k5AcceptedJob();
+  const view = await app.paymentSchedule.read(draftJob);
+  const command = k5Command(view, [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
+  let paused, resume;
+  const reachedInsert = new Promise(resolve => { paused = resolve; });
+  const gate = new Promise(resolve => { resume = resolve; });
+  let setterPid = null;
+  const pausing = { async connect() {
+    const client = await runtime.connect();
+    setterPid = client.processID;
+    const query = client.query.bind(client), release = client.release.bind(client);
+    client.query = async (sql, ...rest) => {
+      if (typeof sql === "string" && sql.includes("INSERT INTO app.v2_payment_schedule\n")) { paused(); await gate; }
+      return query(sql, ...rest);
+    };
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  } };
+  const { PaymentScheduleRepository } = await import("../../packages/db/dist/index.js");
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  let settled = false;
+  const setting = new PaymentScheduleRepository(pausing).set(context, draftJob, sessionId, command).finally(() => { settled = true; });
+  setting.catch(() => {});
+  // Codex: a setter that fails before its insert, or never reaches it, ends the test instead of hanging it.
+  let timer;
+  await Promise.race([reachedInsert, setting.then(() => { throw new Error("the set finished before its insert"); }),
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("the set never reached its insert")), 10000); })])
+    .finally(() => clearTimeout(timer));
+  const holder = await admin.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query(`UPDATE app.job SET status='quoting', revision=revision+1, accepted_quote_version_id=NULL,
+      updated_at=transaction_timestamp() WHERE id=$1`, [draftJob]);
+    resume();
+    // Codex: wait on the setter's own backend being blocked by this holder, not on a pg_stat_activity snapshot that
+    // can still show the setter's previous query.
+    for (let waited = 0; ; waited += 25) {
+      const { rows: [{ blocked }] } = await holder.query("SELECT pg_backend_pid() = ANY (pg_blocking_pids($1)) AS blocked", [setterPid]);
+      if (blocked) break;
+      assert.equal(settled, false, "the schedule can't finish while the cancellation holds the job row");
+      assert.ok(waited < 10000, "the schedule's insert waits on the job row");
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    await holder.query(outcome);
+  } catch (error) {
+    await holder.query("ROLLBACK").catch(() => {});
+    resume();
+    throw error;
+  } finally { holder.release(); }
+  const saved = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_payment_schedule WHERE job_id=$1", [draftJob])).rows[0].n;
+  return { setting, saved, command };
+}
+
+test("BL-03: a schedule set while an acceptance cancellation is committing waits, then is refused and writes nothing", async () => {
+  const { setting, saved, command } = await bl03Race("COMMIT");
+  await assert.rejects(setting, { code: "SCHEDULE_STALE" });
+  assert.equal(await saved(), 0, "no schedule on a quote that is no longer accepted");
+  assert.deepEqual(await k5Events(command.commandId), [], "and no audit event");
+});
+
+test("BL-03: a schedule that waited on the job row is set once the other write rolls back", async () => {
+  const { setting, saved } = await bl03Race("ROLLBACK");
+  assert.equal((await setting).version, 1);
+  assert.equal(await saved(), 1);
+});
+
+test("BL-03: 2261 is safe to run twice and leaves one insert trigger on the schedule", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2261_v2_payment_schedule_acceptance_lock.sql", import.meta.url), "utf8");
+  await admin.query(sql);
+  await admin.query(sql);
+  const { rows } = await admin.query(`SELECT tgname FROM pg_trigger WHERE tgrelid='app.v2_payment_schedule'::regclass
+    AND NOT tgisinternal AND tgname LIKE 'v2_payment_schedule_acceptance%'`);
+  assert.deepEqual(rows.map(row => row.tgname), ["v2_payment_schedule_acceptance_guard"]);
+  // AFTER INSERT, so the row's RLS check runs first: another tenant or firm gets 42501, not this guard's 40001 (K5A).
+  const { rows: [timing] } = await admin.query(`SELECT (tgtype & 2) = 0 AS after, (tgtype & 1) = 1 AS per_row FROM pg_trigger
+    WHERE tgrelid='app.v2_payment_schedule'::regclass AND tgname='v2_payment_schedule_acceptance_guard'`);
+  assert.deepEqual(timing, { after: true, per_row: true });
+  const { rows: [grants] } = await admin.query(`SELECT has_function_privilege('jobguard_runtime',
+    'app.v2_payment_schedule_acceptance_guard()', 'EXECUTE') AS runtime`);
+  assert.equal(grants.runtime, false, "trigger only, no direct call");
+});
+
 async function k5bSchedule(triggers, plan = []) {
   const fixture = await k5AcceptedJob(plan);
   await fixture.app.quote.activate(fixture.draftJob, switchLive());
@@ -13581,6 +13722,74 @@ test("G1 done when: crew owner and due date; fixed by Jordan; Jordan refused as 
   assert.deepEqual(events, ["v2.snag.owner_set", "v2.snag.event_person", "v2.snag.event_person"]);
 });
 
+// SN-01 (migration 2260): a builder row names no person, so the builder may check the builder's fix (a lone
+// builder with no crew can close snags), while a crew member still can't check their own fix; and the register
+// works on an imported job the firm owns, which 2194's digest-only firm check refused.
+test("SN-01: the builder checks the builder's own fix (so a lone builder can close snags), a crew member still can't, and an imported job the firm owns takes register writes", async () => {
+  // The builder (a lone builder has no one else) fixes and then checks the same snag.
+  const job = await g1Job(), owner = await signIn("builder");
+  const own = await g1.add(owner, job, "Fictional sticking bathroom door");
+  await g1.post(owner, job, g1.event(own, "mark_fixed", { kind: "builder" }));
+  const checked = g1.snag(await g1.post(owner, job, g1.event(own, "mark_checked", { kind: "builder" })), own);
+  assert.equal(checked.state, "checked");
+  assert.deepEqual(await g1.mainEvents(own), [{ sequence: 1, kind: "fixed" }, { sequence: 2, kind: "checked" }]);
+
+  // A crew member is still refused as the checker of their own fix, with nothing written.
+  const kim = await g1.crew(owner, "Kim Fictional", "plasterer");
+  const snagId = await g1.add(owner, job, "Fictional crack by the landing light");
+  await g1.post(owner, job, g1.event(snagId, "mark_fixed", { kind: "crew", crewId: kim.crewId }));
+  assert.equal((await g1.post(owner, job, g1.event(snagId, "mark_checked", { kind: "crew", crewId: kim.crewId }), 409)).code, "V2_SNAG_CHECKER_IS_FIXER");
+  assert.deepEqual(await g1.mainEvents(snagId), [{ sequence: 1, kind: "fixed" }]);
+  assert.equal(g1.snag(await g1.post(owner, job, g1.event(snagId, "mark_checked", { kind: "builder" })), snagId).state, "checked");
+
+  // An imported job the builder's firm owns (2106's shape: no digest, a job_import_v3 row naming the firm's own job).
+  const { jobId: importedJob } = await pxLiveJob();
+  const { rows: [{ digest }] } = await admin.query("SELECT practice_session_digest AS digest FROM app.job WHERE id = $1", [job]);
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    // An imported job carries no quote lineage (0020's imported_never_quote_lineage); it stays live.
+    await client.query(`UPDATE app.job SET provenance = 'imported', practice_session_digest = NULL, practice_scenario = NULL,
+      accepted_quote_version_id = NULL, baseline_quote_version_id = NULL WHERE id = $1`, [importedJob]);
+    await client.query(`INSERT INTO app.job_import_v3 (tenant_id, id, job_id, source_job_id, session_digest, command_id,
+      public_request_hash, fixture_id, snapshot, result, meter_exclusion_id, meter_reason, adopted_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, 'fictional-extension-v3', '{"lifecyclePoint":"live"}', $8, $9, 'ordinary_start_rule', now())`,
+    [DEMO_TENANT_ID, randomUUID(), importedJob, job, digest, randomUUID(), "a".repeat(64), { jobId: importedJob, sourceJobId: job }, randomUUID()]);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+  const imported = await g1.add(owner, importedJob, "Fictional gap under the imported job's back door");
+  await g1.post(owner, importedJob, { version: "v2-snag-owner-command.v1", commandId: randomUUID(), snagId: imported, crewId: kim.crewId });
+  await g1.post(owner, importedJob, g1.event(imported, "mark_fixed", { kind: "crew", crewId: kim.crewId }));
+  const register = await g1.post(owner, importedJob, g1.event(imported, "mark_checked", { kind: "builder" }));
+  assert.deepEqual([g1.snag(register, imported).owner.name, g1.snag(register, imported).state], ["Kim Fictional", "checked"]);
+  // The other firm still reads and writes none of it.
+  const second = await signIn("second-builder");
+  assert.equal((await request(g1.path(importedJob), { cookies: second.cookies })).ok, false);
+  const secondAuth = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const table of g1Tables) assert.equal(await g1Seen(secondAuth.context, table, importedJob), 0, `${table}: hidden from the second firm`);
+  for (const table of ["app.v2_snag_owner", "app.v2_snag_event_person"]) {
+    assert.ok((await admin.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob])).rows[0].n > 0, `${table}: the imported job has rows`);
+  }
+});
+
+test("SN-01: 2260 keeps 2194's owner, security and trigger, and is safe to run twice", async () => {
+  const routine = "app.v2_snag_register_guard";
+  const before = await q99Catalog(routine);
+  assert.deepEqual([before.owner, before.prosecdef, before.proconfig], ["jobguard_migration", false, ["search_path=pg_catalog, pg_temp"]]);
+  assert.match(before.prosrc, /NEW\.person_kind = 'crew'/u);
+  assert.match(before.prosrc, /app\.v2_firm_owns_imported_job\(NEW\.tenant_id, NEW\.job_id\)/u);
+  const triggers = (await admin.query(`SELECT tgrelid::regclass::text AS rel FROM pg_trigger WHERE tgfoid = $1::regproc ORDER BY 1`, [routine])).rows.map(row => row.rel);
+  assert.deepEqual(triggers, ["app.v2_snag_event_person", "app.v2_snag_owner"]);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2260_v2_snag_register_check.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await q99Catalog(routine), before);
+});
+
 test("G1 agreed outstanding reads back and clears; a checked snag cannot be agreed; owner refusals and fallback", async () => {
   const job = await g1Job(), owner = await signIn("builder"), second = await signIn("second-builder");
   const snagId = await g1.add(owner, job, "Touch up the hall skirting", { assigneeLabel: "Dave (sparky)" });
@@ -13600,7 +13809,6 @@ test("G1 agreed outstanding reads back and clears; a checked snag cannot be agre
   assert.deepEqual([g1.snag(register, snagId).owner, g1.snag(register, snagId).assigneeLabel], [null, "Dave (sparky)"]);
   // The builder fixes, a crew member checks: then nothing is outstanding.
   await g1.post(owner, job, g1.event(snagId, "mark_fixed", { kind: "builder" }));
-  assert.equal((await g1.post(owner, job, g1.event(snagId, "mark_checked", { kind: "builder" }), 409)).code, "V2_SNAG_CHECKER_IS_FIXER");
   await g1.post(owner, job, g1.event(snagId, "mark_checked", { kind: "crew", crewId: mine.crewId }));
   assert.equal((await g1.post(owner, job, { version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId, agreed: true, note: "late" }, 409)).code,
     "V2_SNAG_NOTHING_OUTSTANDING");
@@ -13697,7 +13905,8 @@ test("G1 tables are forced, append only, firm-locked; person rows bind their own
       WHERE NOT t.tgisinternal AND (t.tgname LIKE '%snag%')) triggers`)).rows[0];
   const before = await catalog();
   assert.ok(before.functions.length >= 10 && before.policies.length >= 18, JSON.stringify([before.functions.length, before.policies.length]));
-  for (const file of ["2193_v2_snag_list.sql", "2194_v2_snag_register.sql"]) {
+  // SN-01: 2260 redefines 2194's guard, so the rerun follows the bootstrap order (2193, 2194, then 2260).
+  for (const file of ["2193_v2_snag_list.sql", "2194_v2_snag_register.sql", "2260_v2_snag_register_check.sql"]) {
     await admin.query(readFileSync(new URL(`../../packages/db/migrations/${file}`, import.meta.url), "utf8"));
   }
   assert.deepEqual(await catalog(), before, "2193 and 2194 rerun without change");
@@ -14509,6 +14718,37 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   } finally { await admin.query(`DROP DATABASE ${probe}`); }
 });
 
+// Final Check race (#1381, #1392, #1384 on CI): locking queues this lock's check (final_check_request_after_lock), and
+// the scheduled worker may admit and finish it at any moment. The worker only proceeds when it can take the job's cycle
+// lock (final-check-cycle:<tenant>:<job>, key 1430) without waiting (discoverFinalCheckRequests), and the explicit
+// request takes the same lock and waits for it (request_final_check_run). A test that must see the check before it
+// completes holds that lock on its own session: request() lets the waiting explicit request have it and takes it
+// straight back (the unlock and the relock go in one round trip, and a waiter blocks the worker's try), so the worker
+// never admits or finishes the check until release().
+async function q74HoldFinalCheck(draftJob) {
+  const { rows: [{ tenant_id: tenant }] } = await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [draftJob]);
+  const key = `final-check-cycle:${tenant}:${draftJob}`;
+  assert.match(key, /^final-check-cycle:[0-9a-f-]{36}:[0-9a-f-]{36}$/u);
+  const holder = new Pool({ connectionString: migrationUrl, max: 1 });
+  const client = await holder.connect();
+  await client.query("SELECT pg_advisory_lock(hashtextextended($1, 1430))", [key]);
+  const waiting = async () => (await admin.query(`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory'
+    AND objsubid = 1 AND NOT granted AND ((classid::bigint << 32) | objid::bigint) = hashtextextended($1, 1430)`, [key])).rows[0].n > 0;
+  return {
+    async request(app) {
+      const settled = app.closeOut.command(draftJob, { version: "final-check-run.request.v1" }).then(value => ({ value }), error => ({ error }));
+      for (let tries = 0; tries < 400 && !(await waiting()); tries += 1) await new Promise(resolve => setTimeout(resolve, 25));
+      await client.query(`SELECT pg_advisory_unlock(hashtextextended('${key}', 1430)); SELECT pg_advisory_lock(hashtextextended('${key}', 1430))`);
+      const { value, error } = await settled;
+      if (error) throw error;
+      return value;
+    },
+    async release() {
+      try { await client.query("SELECT pg_advisory_unlock_all()"); } finally { client.release(); await holder.end(); }
+    },
+  };
+}
+
 test("Q74 done when: V2 builds, locks and requests Final Check through main's own code; quote + £240, penny-exact", async () => {
   const { app, draftJob, cookies, csrfToken } = await q74ReadyToLock();
   const view = await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies }));
@@ -14524,6 +14764,9 @@ test("Q74 done when: V2 builds, locks and requests Final Check through main's ow
   // Main's computation, not a copy: the revision the V2 route built is main's final_account_revision row.
   const { rows: [revision] } = await admin.query("SELECT source_hash FROM app.final_account_revision WHERE id = $1", [account.id]);
   assert.equal(revision.source_hash, account.sourceHash);
+  // The worker is held off this job's check until the refused issue below (see q74HoldFinalCheck).
+  const held = await q74HoldFinalCheck(draftJob);
+  try {
   const lock = q74LockCommand(account);
   const locked = await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken, body: lock }));
   assert.equal(locked.finalAccountRevisionId, account.id);
@@ -14532,7 +14775,7 @@ test("Q74 done when: V2 builds, locks and requests Final Check through main's ow
   await assert.rejects(app.closeOut.command(draftJob, { ...lock, expectedRevision: account.revision + 1 }), error => /IDEMPOTENCY|CONFLICT/u.test(error.code ?? error.message));
   assert.equal((await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken,
     body: q74LockCommand(account) }), 409)).code, "FINAL_ACCOUNT_ALREADY_LOCKED");
-  const run = await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  const run = await held.request(app);
   assert.equal(run.state, "requested");
   assert.equal(run.lockId, locked.id);
   const after = await app.closeOut.read(draftJob);
@@ -14550,6 +14793,7 @@ test("Q74 done when: V2 builds, locks and requests Final Check through main's ow
   if (before.checkStatus === "completed") assert.equal(before.lock.id, locked.id, "the finished check is this lock's");
   else await assert.rejects(q133Issue(app, draftJob, bare), { code: "FINAL_CHECK_NOT_COMPLETE" });
   assert.equal((await k5bMoney(draftJob)).invoices, 0);
+  } finally { await held.release(); }
 });
 
 // #1382 desktop Codex P1: after site work closes, ordinary extras refuse (JOB_WORK_CLOSED) but a forgotten line can still
