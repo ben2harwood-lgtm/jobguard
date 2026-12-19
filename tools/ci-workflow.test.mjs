@@ -126,7 +126,8 @@ test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push 
   assert.match(body, /^    timeout-minutes: 300$/m);
   // Merge-speed fix 2 (13 Dec 2026): the seed suite (one run) and the Q104B journey run side by side.
   assert.match(body, /^      fail-fast: false$/m);
-  assert.ok(body.includes('        part: ["seed", "journey"]\n'));
+  // CW-18a (18 Dec 2026): the accessibility check is a third part, on every V2 pull request.
+  assert.ok(body.includes('        part: ["seed", "journey", "a11y"]\n'));
   assert.ok(body.includes("      SEED_PART: ${{ matrix.part }}\n"));
   assert.ok(body.includes(`    if: \${{ needs.plan.outputs.run_seed == 'true' && (${v2Scope}) }}\n`));
   assert.ok(jobs.checks.includes(`          V2_SEED_REQUIRED: \${{ ${v2Scope} }}\n`));
@@ -146,6 +147,8 @@ test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push 
   // The journey part exits early unless it is a v2/main push or a full-ci PR; it never runs the seed suite.
   assert.ok(script.includes('if [ "$SEED_PART" = "journey" ] && [ "$RUN_JOURNEY" != "true" ]; then'));
   assert.ok(script.includes("node --test tools/v2/quote-to-paid.browser.test.mjs"));
+  assert.ok(script.includes('if [ "$SEED_PART" = "a11y" ]; then'));
+  assert.ok(script.includes('"${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/a11y.browser.test.mjs'));
   assert.ok(script.includes("clean=(env -i "));
   assert.ok(script.includes('"${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs'));
   assert.doesNotMatch(script, /\$\{\{|DATABASE_URL|JOBGUARD_V2_BACKEND=docker|continue-on-error/);
