@@ -14,6 +14,9 @@ const eachOrAll = /each or for (?:all|both)/u;
 
 describe("SQ-ST-09 Codex follow-up", () => {
   it.each([
+    ["SQ-20: a digit count before a shelf width", "Fit 3 600mm shelves for £120", [null]],
+    ["SQ-20: all-in-one describes the units", "three all-in-one units for £300", [null]],
+    ["SQ-20: all-in-one after a fitting verb", "Fit three all-in-one units for £300", [null]],
     ["P1-1: a count before a size in words", "Fit three two-gang sockets for £60", [null]],
     ["P1-2: 'all three' that counts something else", "Fit six sockets across all three bedrooms for £60", [null]],
     ["P1-3: a recapped price", "Put £112 on hanging two mirrors. The wall is solid.", [null]],
@@ -34,6 +37,8 @@ describe("SQ-ST-09 Codex follow-up", () => {
   });
 
   it.each([
+    ["SQ-20: a separate all-in price for the units", "Fit three all-in-one units, all-in £300.", 30000],
+    ["SQ-20: an explicit price per unit", "Fit three all-in-one units for £300 each.", 30000],
     ["'all three' for the counted work itself", "Fit all three doors, £300.", 30000],
     ["P2-5: 'all in' said after the price", "I can fit three blinds for £120 all in.", 12000],
     ["one item with a size in words", "Fit a two-gang socket for £60.", 6000],
