@@ -5,6 +5,7 @@ import { Card, Note, Tag, shortDate } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
 import { BRIEF_SAVED_EVENT } from "./briefs";
 import { PLAN_SAVED_EVENT } from "./work-plan";
+import { noQuoteToPlan } from "./afternoon-check";
 
 // V2-E8: the crew-lists route's JSON, as this card reads it. Client code keeps server packages out.
 type State = "sent" | "ready" | "brief_out_of_date" | "no_practice_address";
@@ -45,17 +46,20 @@ export function CrewLists({ jobId }: { jobId: string }) {
   const path = `/api/v2-backend/jobs/${encodeURIComponent(jobId)}/crew-lists`;
   const [view, setView] = useState<View | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [planFirst, setPlanFirst] = useState(false);
   const [busy, setBusy] = useState(false);
   const reads = useRef(0);
 
   const refresh = useCallback(() => {
     const read = ++reads.current;
     void fetch(path, { cache: "no-store" }).then(async response => {
-      const body: unknown = response.ok ? await response.json() : null;
+      const body: unknown = await response.json().catch(() => null);
       if (read !== reads.current) return;
-      if (isCrewListView(body, jobId)) { setView(body); setProblem(null); }
-      else setProblem("Crew lists could not open. Nothing was sent.");
-    }).catch(() => { if (read === reads.current) setProblem("Crew lists could not open. Nothing was sent."); });
+      if (response.ok && isCrewListView(body, jobId)) { setView(body); setProblem(null); setPlanFirst(false); }
+      // CW-06: no quote to plan from yet is an empty state, not a failure.
+      else if (noQuoteToPlan(response.status, body)) { setView(null); setProblem(null); setPlanFirst(true); }
+      else { setPlanFirst(false); setProblem("Crew lists could not open. Nothing was sent."); }
+    }).catch(() => { if (read === reads.current) { setPlanFirst(false); setProblem("Crew lists could not open. Nothing was sent."); } });
   }, [jobId, path]);
 
   useEffect(() => { refresh(); return () => { reads.current++; }; }, [refresh]);
@@ -104,12 +108,13 @@ export function CrewLists({ jobId }: { jobId: string }) {
     }
   }
 
-  if (!view && !problem) return null;
+  if (!view && !problem && !planFirst) return null;
   const waiting = view?.crews.some(crew => crew.state === "ready") ?? false;
   const sub = view ? `For ${shortDate(view.workday) || view.workday} · sent to the practice inbox only` : undefined;
   return <Card title="Crew lists" {...sub !== undefined && { sub }} id="crew-lists">
     <div className="card-body" data-testid="crew-lists">
       {problem && <div role="alert"><Note tone="warning">{problem}</Note></div>}
+      {planFirst && <p data-testid="crew-lists-plan-first">Plan the work first. Crew lists show here once the job has a plan.</p>}
       {view && view.crews.length === 0 && <p>No crew has a briefed task tomorrow. Assign crew and make their briefs first.</p>}
       {view && view.crews.length > 0 && <ul className="list">
         {view.crews.map(crew => <li key={crew.crewId} data-testid="crew-list-row">
