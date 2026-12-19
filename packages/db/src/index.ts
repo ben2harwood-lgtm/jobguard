@@ -279,6 +279,7 @@ export * from "./v2-crew-import.js";
 // V2-Q92 price book.
 export * from "./v2-price-book-repository.js";
 export * from "./v2-customer-import-repository.js";
+export * from "./v2-practice-job-repository.js";
 // V2-K10: read-only builder budget.
 export { V2JobProfitRepository } from "./v2-job-profit-repository.js";
 export { readJobChanges } from "./v2-job-changes-repository.js";

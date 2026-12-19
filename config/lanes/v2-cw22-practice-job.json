@@ -1,0 +1,51 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw22-practice-job": {
+      "branches": [
+        "claude/project-thread-qd5g8m"
+      ],
+      "note": "CW-22 guided first job (T2 screens; migration 2345 firm-locked practice mark). A new firm can walk five steps on a sample job: sample note to draft, real check screen, real quote preview with a made-up customer, then practice-only extra and final account screens kept in the browser (planner amendment 18 Dec). The mark keeps the job out of Today and Money, and the database refuses sending, customer links, acceptance, starting and extra approval for it.",
+      "test": "tools/v2/seed.integration.test.mjs",
+      "allow": [
+        "apps/api/src/capture/capture.application.ts",
+        "apps/api/src/workspace/application.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/api/src/workspace/practice-job.application.ts",
+        "apps/web/app/(designed)/designed-ui.tsx",
+        "apps/web/app/(designed)/guide-bar.tsx",
+        "apps/web/app/(designed)/guide-state.test.ts",
+        "apps/web/app/(designed)/guide-state.ts",
+        "apps/web/app/(designed)/home-screens.tsx",
+        "apps/web/app/(designed)/jobs-links.test.tsx",
+        "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/practice-job-screens.tsx",
+        "apps/web/app/(designed)/practice-job/extra/page.tsx",
+        "apps/web/app/(designed)/practice-job/final-account/page.tsx",
+        "apps/web/app/(designed)/practice-job/page.tsx",
+        "apps/web/app/(designed)/real-designed-screens.test.tsx",
+        "apps/web/app/(designed)/today/page.tsx",
+        "apps/web/app/api/jobs/capture/route.test.ts",
+        "apps/web/app/api/jobs/capture/route.ts",
+        "apps/web/app/api/jobs/route.ts",
+        "apps/web/app/lib/synthetic-server.ts",
+        "apps/web/app/ui/capture-error-message.ts",
+        "apps/web/app/ui/jobguard-app.tsx",
+        "apps/web/app/ui/practice-job-context.ts",
+        "apps/web/app/ui/quote-editor-papercuts.test.tsx",
+        "apps/web/app/ui/quote-editor-slots.test.tsx",
+        "apps/web/app/ui/quote-editor.tsx",
+        "packages/core/src/core-loop-views.ts",
+        "packages/db/migration-notes/2345_v2_practice_job.md",
+        "packages/db/migrations/2345_v2_practice_job.sql",
+        "packages/db/src/capture-repository.ts",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-practice-job-repository.ts",
+        "packages/db/test/migration-proofs/2345_v2_practice_job.proof.json",
+        "tools/v2/firm-lock/FL-CW22.checks.mjs",
+        "tools/v2/practice-job.browser.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
