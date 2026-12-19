@@ -21,7 +21,41 @@ export function formForRevision(shownRevision: string | null, loadedRevision: st
   const changed = shownRevision !== null && shownRevision !== loadedRevision;
   return { changed, stages: changed ? [blank(0), blank(1), blank(2)] : stages };
 }
+/** PS-05: a schedule an older draft left half-frozen can't freeze anything more; reloading won't change that. */
+export const RECONCILE_MESSAGE = "This payment schedule needs reconciling before any more stages can fall due. Reloading won't fix it: contact support.";
+const failure = (code: unknown, fallback: string) => code === "SCHEDULE_RECONCILE_CONFLICT" ? RECONCILE_MESSAGE : fallback;
 export const QUOTE_CHANGED_MESSAGE = "The accepted quote changed, so the form was cleared. Check the new total and enter the stages again.";
+
+type ShownTask = { scopeItemId: string; taskKey: string; variationRevisionId?: string;
+  extra?: { description: string; quantity: string; unit: string } | null };
+const taskId = (task: { scopeItemId: string; taskKey: string }) => `${task.scopeItemId}/${task.taskKey}`;
+/**
+ * PS-04 (desktop Codex P1 at 896b4799): the revision of an approved extra that a confirmation names is the one the
+ * builder was first shown, never one a background poll brought in. A poll that finds an extra approved again marks
+ * its task changed; the builder must look at the new work before the button confirms it.
+ */
+export function reconcileShownRevisions(seen: Readonly<Record<string, string>>, tasks: readonly ShownTask[]) {
+  const next = { ...seen };
+  const changed: string[] = [];
+  for (const task of tasks) {
+    if (!task.variationRevisionId) continue;
+    const key = taskId(task);
+    if (next[key] === undefined) next[key] = task.variationRevisionId;
+    else if (next[key] !== task.variationRevisionId) changed.push(key);
+  }
+  return { seen: next, changed };
+}
+/** The work a task confirmation is for, and the check the builder must make when the extra changed since. */
+export function TaskConfirmation({ task, changed, busy, onConfirm, onChecked }: { task: ShownTask | undefined;
+  changed: boolean; busy: boolean; onConfirm: () => void; onChecked: () => void }) {
+  const extra = task?.extra;
+  return <>
+    {extra && <p>Extra: {extra.description} · {extra.quantity} {extra.unit}</p>}
+    {changed && <p role="alert">This extra was approved again since you opened the schedule. Check the work above before confirming.</p>}
+    {changed && <button type="button" disabled={busy} onClick={onChecked}>I&apos;ve checked the new work</button>}
+    <button type="button" disabled={busy || changed} onClick={onConfirm}>Confirm task done for this schedule</button>
+  </>;
+}
 
 export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   const [view, setView] = useState<PaymentScheduleView | null>(null);
@@ -30,6 +64,13 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   const [busy, setBusy] = useState(false);
   const pending = useRef<{ fingerprint: string; commandId: string } | null>(null);
   const formRevision = useRef<string | null>(null);
+  const shownRevisions = useRef<Record<string, string>>({});
+  const [changedTasks, setChangedTasks] = useState<string[]>([]);
+  const showTasks = (data: PaymentScheduleView) => {
+    const shown = reconcileShownRevisions(shownRevisions.current, data.tasks);
+    shownRevisions.current = shown.seen;
+    setChangedTasks(shown.changed);
+  };
   const path = `/api/jobs/${jobId}/payment-schedule`;
   useEffect(() => {
     let active = true;
@@ -38,11 +79,12 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         const response = await fetch(path, { cache: "no-store" });
         const data = await response.json();
         if (!active) return;
-        if (!response.ok) { setError(data.code === "SCHEDULE_ACCEPTANCE_REQUIRED" ? "Accept the quote before setting a payment schedule." : "Payment schedule unavailable. Try again."); return; }
+        if (!response.ok) { setError(data.code === "SCHEDULE_ACCEPTANCE_REQUIRED" ? "Accept the quote before setting a payment schedule." : failure(data.code, "Payment schedule unavailable. Try again.")); return; }
         const form = formForRevision(formRevision.current, data.quoteRevisionId, []);
         formRevision.current = data.quoteRevisionId;
         if (form.changed) { setStages(form.stages); pending.current = null; }
-        setView(data); setError(form.changed ? QUOTE_CHANGED_MESSAGE : "");
+        if (form.changed) shownRevisions.current = {};
+        showTasks(data); setView(data); setError(form.changed ? QUOTE_CHANGED_MESSAGE : "");
       } catch { if (active) setError("Payment schedule unavailable. Try again."); }
     };
     void load();
@@ -67,24 +109,31 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
       if (!response.ok) { setError("Could not save. Check the split and triggers, then reload if another person saved it."); return; }
       const reload = await fetch(path, { cache: "no-store" });
       if (!reload.ok) throw new Error("reload");
-      setView(await reload.json());
+      const fresh = await reload.json();
+      showTasks(fresh); setView(fresh);
     } catch { setError("Could not load the saved schedule. Reload to check before trying again."); }
     finally { setBusy(false); }
   };
   const confirmTask = async (scopeItemId: string, taskKey: string) => {
     if (!view?.schedule) return;
-    const fingerprint = `${scopeItemId}/${taskKey}/${view.schedule.version}`;
+    // PS-04: an approved extra's task names the approved revision the builder was shown (and checked again after any
+    // change), so a later approval, even one a poll has already brought in, is refused.
+    const variationRevisionId = shownRevisions.current[`${scopeItemId}/${taskKey}`];
+    if (changedTasks.includes(`${scopeItemId}/${taskKey}`)) return;
+    const fingerprint = `${scopeItemId}/${taskKey}/${view.schedule.version}/${variationRevisionId ?? ""}`;
     if (pending.current?.fingerprint !== fingerprint) pending.current = { fingerprint, commandId: crypto.randomUUID() };
     setBusy(true); setError("");
     try {
       const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
         version: "payment-schedule-task-done.v1", commandId: pending.current.commandId, jobId,
         quoteRevisionId: view.quoteRevisionId, expectedVersion: view.schedule.version, scopeItemId, taskKey,
+        ...(variationRevisionId && { variationRevisionId }),
       }) });
-      if (!response.ok) { setError("Could not confirm the task. Reload the schedule and check its current state."); return; }
+      if (!response.ok) { setError(failure((await response.json().catch(() => ({}))).code, "Could not confirm the task. Reload the schedule and check its current state.")); return; }
       const reload = await fetch(path, { cache: "no-store" });
       if (!reload.ok) throw new Error("reload");
-      setView(await reload.json());
+      const fresh = await reload.json();
+      showTasks(fresh); setView(fresh);
     } catch { setError("Could not load the saved task confirmation. Reload to check before trying again."); }
     finally { setBusy(false); }
   };
@@ -95,10 +144,11 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
     try {
       const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ ...body, commandId: pending.current.commandId }) });
-      if (!response.ok) { setError("Could not save the draft. Reload the schedule and check the stage."); return; }
+      if (!response.ok) { setError(failure((await response.json().catch(() => ({}))).code, "Could not save the draft. Reload the schedule and check the stage.")); return; }
       const reload = await fetch(path, { cache: "no-store" });
       if (!reload.ok) throw new Error("reload");
-      setView(await reload.json());
+      const fresh = await reload.json();
+      showTasks(fresh); setView(fresh);
     } catch { setError("Could not load the saved draft. Reload to check before trying again."); }
     finally { setBusy(false); }
   };
@@ -117,10 +167,17 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         <p>{stage.frozen ? "Due now · amount fixed" : stage.status === "due" ? "Due now" : "Planned"} · {
           stage.trigger.kind === "acceptance" ? "On acceptance" : stage.trigger.kind === "date" ? stage.trigger.date : `On task done: ${stage.trigger.taskKey}`}</p>
         {stage.triggerRemoved && <p role="status">Trigger task removed from the plan. This stage stays in the total.</p>}
-        {stage.status === "planned" && stage.trigger.kind === "task" && !stage.triggerRemoved && <button type="button" disabled={busy}
-          onClick={() => { if (stage.trigger.kind === "task") void confirmTask(stage.trigger.scopeItemId, stage.trigger.taskKey); }}>
-          Confirm task done for this schedule
-        </button>}
+        {stage.status === "planned" && stage.trigger.kind === "task" && !stage.triggerRemoved && (() => {
+          const { scopeItemId, taskKey } = stage.trigger;
+          const key = `${scopeItemId}/${taskKey}`;
+          return <TaskConfirmation task={view.tasks.find(task => taskId(task) === key)} changed={changedTasks.includes(key)} busy={busy}
+            onConfirm={() => void confirmTask(scopeItemId, taskKey)}
+            onChecked={() => {
+              const current = view.tasks.find(task => taskId(task) === key)?.variationRevisionId;
+              if (current) shownRevisions.current = { ...shownRevisions.current, [key]: current };
+              setChangedTasks(list => list.filter(item => item !== key));
+            }}/>;
+        })()}
         {stage.drafts.map(draft => <StageDraftCard key={draft.draftNo} stageLabel={stage.label} draft={draft} busy={busy}
           onWithdraw={() => void draftCommand({ version: "v2-stage-draft-withdraw-command.v1", quoteRevisionId: view.quoteRevisionId, stageIndex: index, draftNo: draft.draftNo,
             reason: "Withdrawn by the builder" }, `withdraw/${view.quoteRevisionId}/${index}/${draft.draftNo}`)}/>)}
