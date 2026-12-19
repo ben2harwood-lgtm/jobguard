@@ -4,6 +4,7 @@ import { z } from "zod";
 import { appendAuditBatch } from "./audit.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { OpenFactError } from "./v2-open-fact-repository.js";
+import { reviewAnswer } from "./review-repository.js";
 import { reviewAnswers, spokenQuestionAt, spokenSpan, type spokenQuestionSourceV1, type SpokenSpan } from "./v2-spoken-question.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
@@ -102,18 +103,20 @@ export class SpokenQuestionRepository {
         SELECT proposal_id, question_index FROM app.v2_spoken_question_dismissal WHERE (tenant_id, job_id) = ($1, $2)
       `, [context.tenantId, jobId]);
       const closed = new Set(taken.map(row => `${row.proposalId}:${row.questionIndex}`));
-      const { rows: reviewed } = await $client.query<{ proposalId: string; question: string; answer: string | null }>(`
-        SELECT r.proposal_id AS "proposalId", q.question, q.answer
+      const { rows: reviewed } = await $client.query<{ id: string; proposalId: string; question: string; answer: string | null }>(`
+        SELECT q.id, r.proposal_id AS "proposalId", q.question, q.answer
         FROM app.proposal_review r
         JOIN app.proposal_review_question q ON (q.tenant_id, q.job_id, q.review_id) = (r.tenant_id, r.job_id, r.id)
+        LEFT JOIN app.proposal_line l ON (l.tenant_id,l.job_id,l.proposal_id,l.scope_item_id) = (r.tenant_id,r.job_id,r.proposal_id,q.id)
         WHERE (r.tenant_id, r.job_id) = ($1, $2) AND r.state = 'confirmed'
-        ORDER BY q.id
+        ORDER BY l.ordinal, q.id
       `, [context.tenantId, jobId]);
       const offers: SpokenQuestionOffer[] = [];
       for (const proposal of proposals) {
         const questions = Array.isArray(proposal.questions) ? proposal.questions : [];
         const texts = questions.map((_, index) => spokenQuestionAt(questions, index)?.question?.value as string | undefined ?? "");
-        const answers = reviewAnswers(texts, reviewed.filter(row => row.proposalId === proposal.proposalId));
+        const answers = reviewAnswers(texts, reviewed.filter(row => row.proposalId === proposal.proposalId)
+          .map(row => ({ question: row.question, answer: reviewAnswer(row) })));
         questions.forEach((_, index) => {
           const stored = spokenQuestionAt(questions, index);
           // A question past the 200 a command can name (pre-review P3) is never offered, so no row is stuck on screen.

@@ -158,3 +158,30 @@ describe("SQ-29 narrowed: only the confirm button's answer confirms", () => {
     expect(unconfirmedBareRows(lines, [{ question: ask, answer, disposition: "answered" }], proposed)).toEqual(lines);
   });
 });
+
+describe("SQ-33 row-specific bare questions", () => {
+  const duplicate = proposed.map(line => ({ ...line, description: "Fit the vanity unit" }));
+  const question = { ...answered("no")[0]!, scopeItemId: tap, bareAmountConfirmed: false };
+  const lines = duplicate.map(line => row(line.scopeItemId, line.description, 60000));
+
+  it("blocks only the asked duplicate, then clears after correcting just that row", () => {
+    expect(unconfirmedBareRows(lines, [question], duplicate)).toEqual([lines[1]]);
+    expect(unconfirmedBareRows([lines[0]!, { ...lines[1]!, unitPricePence: 45000 }], [question], duplicate)).toEqual([]);
+  });
+  it("keeps identical work in two rooms independent, even after a rename", () => {
+    const rooms = [{ ...lines[0]!, room: "Bathroom" }, { ...lines[1]!, room: "Ensuite", description: "Vanity" }];
+    expect(unconfirmedBareRows(rooms, [question], duplicate)).toEqual([rooms[1]]);
+  });
+  it("an explicitly set room total replaces the refused figure, unlike a merge", () => {
+    const parents = lines.map(line => ({ ...line, disposition: "merged" }));
+    const total = { ...row("room", "Room", 75000, { parentScopeItemIds: [vanity, tap] }), priceBasis: "room_total" };
+    expect(unconfirmedBareRows([...parents, total], [question], duplicate)).toEqual([]);
+    expect(unconfirmedBareRows([...parents, { ...total, priceBasis: null }], [question], duplicate)).toHaveLength(1);
+    expect(unconfirmedBareRows([{ ...lines[1]!, priceBasis: "room_total" }], [question], duplicate)).toEqual([]);
+  });
+  it("requires the button independently of its answer text", () => {
+    const typed = { ...question, answer: bareAmountConfirmation(60000) };
+    expect(unconfirmedBareRows(lines, [typed], duplicate)).toEqual([lines[1]]);
+    expect(unconfirmedBareRows(lines, [{ ...typed, bareAmountConfirmed: true }], duplicate)).toEqual([]);
+  });
+});

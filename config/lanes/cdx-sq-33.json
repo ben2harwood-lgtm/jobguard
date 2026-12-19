@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-sq-33": {
+      "branches": [
+        "codex/sandbox/cdx-sq-33"
+      ],
+      "note": "T2 SQ-33. Bind bare-amount questions to the captured row and keep the button decision separate from typed answers. No migration.",
+      "test": "apps/web/e2e/V2-SQ-N-focused-review.spec.ts",
+      "allow": [
+        "apps/api/src/capture/bare-amount-confirm.test.ts",
+        "apps/api/src/capture/capture.application.ts",
+        "apps/api/src/capture/contracts.ts",
+        "apps/web/app/(designed)/jobs/[id]/review/focused-review.tsx",
+        "apps/web/app/ui/review-proposal.test.tsx",
+        "apps/web/app/ui/review-proposal.tsx",
+        "apps/web/e2e/V2-SQ-N-focused-review.spec.ts",
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/capture.ts",
+        "packages/ai/src/redteam/q137-bare-amounts.test.ts",
+        "packages/ai/src/spoken-ai-read.test.ts",
+        "packages/ai/src/spoken-ai-read.ts",
+        "packages/core/src/bare-amount-answer.ts",
+        "packages/core/src/bare-amount-confirm.test.ts",
+        "packages/core/src/capture.ts",
+        "packages/core/src/review.ts",
+        "packages/db/src/capture-repository.ts",
+        "packages/db/src/review-repository.ts",
+        "packages/db/src/v2-spoken-question-repository.ts",
+        "packages/db/test/audit-api-capture.test.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

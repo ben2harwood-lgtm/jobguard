@@ -159,7 +159,9 @@ export function editorState(root: ParentNode) {
     .map(field => `${field.getAttribute("aria-label") ?? field.name}=${field.type === "checkbox" || field.type === "radio" ? String(field.checked) : field.value}`);
   const rows = [...editor.querySelectorAll(".review-line .review-line-head > strong")].map(node => node.textContent?.trim() ?? "");
   const rooms = [...editor.querySelectorAll(".room-head h2")].map(node => node.textContent?.trim() ?? "");
-  return JSON.stringify([fields, rows, rooms]);
+  // Pressing the button can leave the text exactly as typed while changing the builder's decision.
+  const confirmations = [...editor.querySelectorAll(".questions button[aria-pressed]")].map(button => button.getAttribute?.("aria-pressed"));
+  return JSON.stringify([fields, rows, rooms, confirmations]);
 }
 
 /** "complete" only when every row has a price, nothing is left to choose or answer, nothing is unsaved, and the saved
@@ -270,7 +272,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     };
     read();
     const watch = new MutationObserver(read);
-    watch.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["disabled"] });
+    watch.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["disabled", "aria-pressed"] });
     // State set inside a native listener renders before React's own onChange sees the same event, which resets a
     // controlled input to its old value. So these listeners render on the next task.
     const timers = new Set<ReturnType<typeof setTimeout>>();

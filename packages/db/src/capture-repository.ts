@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { browserLocalDictationAcquisitionV1, deepgramTranscriptSourceV1, jobRecordProposalV1, type JobRecordProposal } from "@jobguard/core";
+import { appendAuditBatch } from "./audit.js";
 import { SpeechAudioError } from "./speech-audio.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
@@ -80,6 +81,12 @@ export class CaptureRepository {
         const scopeId=randomUUID();
         await db.$client.query(`INSERT INTO app.scope_identity(id,tenant_id,job_id) VALUES($1,$2,$3)`,[scopeId,context.tenantId,jobId]);
         await db.$client.query(`INSERT INTO app.proposal_line(id,tenant_id,job_id,scope_item_id,source_hash,source_reference,proposal_id,ordinal,proposed_data) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[randomUUID(),context.tenantId,jobId,scopeId,hash,`${input.captureId}:v1`,proposalId,index+1,line]);
+      }
+      if (proposal.questions.some(q => q.lineIndex !== undefined)) {
+        const { actor } = (await db.$client.query("SELECT app.current_actor() actor")).rows[0]!;
+        await appendAuditBatch(db, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
+          eventType: "v2_capture.proposed", subjectType: "job", subjectRef: jobId,
+          payload: { references: { captureId: input.captureId, proposalId }, hashes: { source: hash } } }]);
       }
       return { id:proposalId, capture_id:input.captureId, job_id:jobId, source_id:input.captureId, source_version:1, source_sha256:hash, proposal, content_text:input.text };
     });

@@ -285,3 +285,12 @@ describe("SQ-AIREAD switch", () => {
     expect(JSON.parse(prompt.user)).toEqual({ note: n });
   });
 });
+
+it("SQ-33 keeps a separate question for each identical bare figure in two rooms", async () => {
+  const note = "In the kitchen fit the shelf, six hundred. In the bathroom fit the shelf, six hundred.";
+  const shelf = L({ work: "shelf", work_words: "fit the shelf", price_words: "six hundred", pence: 60000 });
+  const read = aiReadProposal(await fallback(note), ID, note, answer([shelf, shelf]));
+  expect(read.status).toBe("read");
+  expect(read.proposal.questions.map(q => q.lineIndex)).toEqual([0, 1]);
+  expect(read.proposal.questions[0]!.question.value).toBe(read.proposal.questions[1]!.question.value);
+});
