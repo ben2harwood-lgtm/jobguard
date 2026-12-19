@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { HandoverLinkView } from "@jobguard/api/workspace";
 import { handoverLinkMode, linkHandover } from "../../lib/v2-handover-link-server";
+import { CustomerPack } from "../../ui/v2-handover-release-label";
 import { CustomerPackView } from "./view";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,9 @@ export default async function HandoverLinkPage({ params }: { params: Promise<{ t
   let failure: "refused" | "problem" | null = null;
   try { view = await linkHandover().open(token); }
   catch (error) { failure = error instanceof Error && error.message === "HANDOVER_LINK_REFUSED" ? "refused" : "problem"; }
-  // A refused page carries no token.
-  return <CustomerPackView token={view ? token : ""} view={view} failure={failure}/>;
+  // Render the pack here so the client receipt form never receives evidence IDs or hashes.
+  const receipt = view && { acknowledgedAt: view.acknowledgedAt, newerAvailable: view.newerAvailable };
+  return <CustomerPackView token={view ? token : ""} view={receipt} failure={failure}>
+    {view && <CustomerPack token={token} firmName={view.firmName} version={view.version} content={view.content} newer={view.newerAvailable}/>}
+  </CustomerPackView>;
 }

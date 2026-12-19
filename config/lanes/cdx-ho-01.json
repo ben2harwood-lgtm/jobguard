@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-ho-01": {
+      "branches": ["codex/sandbox/cdx-ho-01"],
+      "note": "RED HO-01. Customer handover photos by release and position. Local V2 migration 2335. G3 browser journey and a separate seed case.",
+      "allow": [
+        "apps/api/src/workspace/handover-release.application.ts",
+        "apps/web/app/handover/[token]/photos/[position]/route.ts",
+        "apps/web/app/handover/[token]/photos/[position]/route.test.ts",
+        "apps/web/app/handover/[token]/page.tsx",
+        "apps/web/app/handover/[token]/view.tsx",
+        "apps/web/app/ui/v2-handover-label.tsx",
+        "apps/web/app/ui/v2-handover-release-label.tsx",
+        "apps/web/app/ui/v2-handover-release-label.test.tsx",
+        "packages/db/migrations/2335_v2_handover_photo.sql",
+        "packages/db/migration-notes/2335_v2_handover_photo.md",
+        "packages/db/test/migration-proofs/2335_v2_handover_photo.proof.json",
+        "packages/db/src/v2-handover-release-repository.ts",
+        "packages/db/src/v2-handover-release-repository.test.ts",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/handover-release.browser.test.mjs"
+      ]
+    }
+  }
+}
