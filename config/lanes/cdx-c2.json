@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-c2": {
+      "branches": ["codex/sandbox/cdx-c2"],
+      "allow": [
+        "apps/web/app/ui/customer-invoices.tsx",
+        "apps/web/app/ui/customer-invoices.test.tsx"
+      ]
+    }
+  }
+}

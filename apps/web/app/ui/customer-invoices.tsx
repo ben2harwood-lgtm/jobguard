@@ -114,6 +114,12 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{
  </section>;
 }
 
+function v2InvoiceHold(guard: LockInvoiceGuard) {
+ if (!guard.lockedRevision || guard.code === "FINAL_ACCOUNT_LOCK_REQUIRED") return "In Work, review the final account and select “Complete final account”.";
+ if (guard.code === "FINAL_CHECK_FAILED") return "The final account is locked. The Final Check failed. Open Work to try again.";
+ return "The final account is locked. The Final Check must finish before you can issue the invoice.";
+}
+
 /** Screen prerequisites only; the server retains ancestry, line-difference and approval authority. */
 function LockBoundCustomerInvoices({jobId,finalAccount,guard,designed,issueElsewhere}:{jobId:string;finalAccount:{id:string;sourceHash:string;issueBlocked:boolean};guard:LockInvoiceGuard;designed:boolean;issueElsewhere:boolean}) {
  const [busy,setBusy]=useState(false),[error,setError]=useState("");
@@ -178,7 +184,7 @@ function LockBoundCustomerInvoices({jobId,finalAccount,guard,designed,issueElsew
   {issued&&!hasFinal&&<p>Issue the final invoice before adding a supplementary invoice.</p>}
   {hasFinal&&finalAccount.id===guard.lockedRevision?.id&&<p>This is still the locked account. Approve the extra, then press “Rebuild from approved sources” to create a later account for its supplementary invoice.</p>}
   {hasFinal&&!unbilled&&finalAccount.id!==guard.lockedRevision?.id&&<p>This account has already been billed. There are no new unbilled sources in this revision.</p>}
-  {guard.code&&<p role="alert" data-error-code={guard.code}>{invoiceGuardMessages[guard.code]}</p>}
+  {guard.code&&<p role="alert" data-error-code={guard.code}>{issueElsewhere ? v2InvoiceHold(guard) : invoiceGuardMessages[guard.code]}</p>}
   {finalAccount.issueBlocked&&<p>Complete the required proof, then press “Rebuild from approved sources” before issuing this bill.</p>}
   {error&&<p role="alert" data-error-code={error}>{error==="INVOICE_OUTCOME_UNKNOWN"?"The invoice result is unknown. Repeated issue is blocked. Check the saved invoice history before continuing.":invoiceFailureMessage(error,hasFinal&&finalAccount.id===guard.lockedRevision?.id)}</p>}
   {error&&<button className={designed ? "btn" : undefined} type="button" disabled={busy} onClick={()=>void load()}>Refresh saved invoice history</button>}
