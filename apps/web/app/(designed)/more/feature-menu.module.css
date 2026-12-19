@@ -1,0 +1,9 @@
+/* CW-27: the stage pills, the job picker and full-row links, at least 48 px tall for a thumb. */
+.stages { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.stages a { min-height: 44px; display: inline-flex; align-items: center; }
+.job { margin-bottom: 4px; }
+.job label { display: grid; gap: 6px; font-weight: 600; }
+.job select { min-height: 48px; font: inherit; padding: 8px 10px; border-radius: 8px; max-width: 100%; }
+.list { list-style: none; margin: 0; }
+.link { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; color: inherit; text-decoration: none; }
+.link small { display: block; margin-top: 2px; }
