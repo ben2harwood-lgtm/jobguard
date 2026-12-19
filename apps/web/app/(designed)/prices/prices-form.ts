@@ -97,16 +97,82 @@ export function attemptFor(last: Attempt | null, draft: Draft, retired: boolean,
   return last?.key === key ? last : { key, ids: { commandId: newId(), rateId: newId() } };
 }
 
+/** True when the draft's rate fields match the stored rate, using the same exact parsing `commandFor` sends. */
+export function sameRateFields(draft: Draft, rate: Rate): boolean {
+  const pence = toPence(draft.price);
+  const markup = draft.kind === "material" ? toBasisPoints(draft.markup) : 0;
+  return draft.kind === rate.kind
+    && draft.trade === rate.trade
+    && draft.name.trim() === rate.name.trim()
+    && draft.unit.trim().toLowerCase() === rate.unit.trim().toLowerCase()
+    && pence !== null && pence === rate.pencePerUnit
+    && markup !== null && markup === rate.markupBasisPoints;
+}
+
 /**
- * After a save whose answer was lost, the reloaded book says whether the new rate was kept. If it was, the open form
- * becomes a change to that rate, so a correction updates it instead of adding a second rate beside it.
+ * After a save whose answer was lost, the reloaded book says whether the new rate was kept.
+ * - If it is still at revision 1 with the exact fields this form holds, keep the form at revision 0 so retrying
+ *   unchanged replays the original command id instead of writing a duplicate revision 2 and audit entry.
+ * - If the builder changed a field after the lost add, or someone else already moved it past revision 1, bind the
+ *   form to revision 1 so a correction updates revision 1 -> 2 and an advanced revision becomes a conflict.
  */
 export function reconcile(draft: Draft, rates: readonly Rate[]): Draft {
   if (draft.rateId || !draft.newRateId) return draft;
   const kept = rates.find(rate => rate.rateId === draft.newRateId);
+  if (!kept) return draft;
+  if (kept.revision === 1 && sameRateFields(draft, kept)) return draft;
   // Bound to revision 1, the one this add made, never to whatever the list now holds: if someone else has changed the
   // rate since, the next save is refused as a version conflict and the builder compares the two instead.
-  return kept ? { ...draft, rateId: kept.rateId, revision: 1 } : draft;
+  return { ...draft, rateId: kept.rateId, revision: 1 };
+}
+
+/**
+ * After a save whose answer was lost, checks whether the reloaded book already moved ahead of what this form sent
+ * (another editor saved a newer revision, saved different values, or stopped using the rate). Returns the conflict
+ * target to compare immediately, or null when a plain retry or local reconciliation still applies.
+ */
+export function unconfirmedConflict(sent: Draft, rates: readonly Rate[]): { latest: Rate | null } | null {
+  const id = sent.rateId ?? sent.newRateId;
+  if (!id) return null;
+  const kept = rates.find(rate => rate.rateId === id) ?? null;
+  if (!sent.rateId) {
+    if (!kept) return null;
+    if (kept.revision === 1 && sameRateFields(sent, kept)) return null;
+    return { latest: kept };
+  }
+  if (!kept) return { latest: null };
+  if (kept.revision === sent.revision) return null;
+  if (kept.revision === sent.revision + 1 && sameRateFields(sent, kept)) return null;
+  return { latest: kept };
+}
+
+export type ConflictField = { label: string; saved: string; yours: string };
+
+/** Every field where the builder's open form differs from the rate someone else saved, for side-by-side comparison. */
+export function conflictFields(draft: Draft, saved: Rate): ConflictField[] {
+  const fields: ConflictField[] = [];
+  if (draft.kind !== saved.kind) fields.push({ label: "Kind", saved: kindLabel[saved.kind], yours: kindLabel[draft.kind] });
+  if (draft.trade !== saved.trade) fields.push({ label: "Trade", saved: saved.trade, yours: draft.trade });
+  const name = draft.name.trim();
+  if (name !== saved.name.trim()) fields.push({ label: "Name", saved: saved.name, yours: name || "—" });
+  const unit = draft.unit.trim().toLowerCase();
+  if (unit !== saved.unit.trim().toLowerCase()) fields.push({ label: "Priced by", saved: saved.unit, yours: draft.unit.trim() || "—" });
+  const pence = toPence(draft.price);
+  if (pence === null || pence !== saved.pencePerUnit) {
+    const label = draft.kind === "material" && saved.kind === "material"
+      ? "Your cost"
+      : draft.kind === "material" || saved.kind === "material" ? "Price / cost" : "Price";
+    fields.push({ label, saved: pounds(saved.pencePerUnit), yours: pence !== null ? pounds(pence) : draft.price.trim() || "—" });
+  }
+  const markup = draft.kind === "material" ? toBasisPoints(draft.markup) : 0;
+  if ((draft.kind === "material" || saved.kind === "material") && (markup === null || markup !== saved.markupBasisPoints)) {
+    fields.push({
+      label: "Markup",
+      saved: saved.kind === "material" ? `${percentText(saved.markupBasisPoints)}%` : "None",
+      yours: draft.kind === "material" ? (markup !== null ? `${percentText(markup)}%` : draft.markup.trim() || "—") : "None",
+    });
+  }
+  return fields;
 }
 
 export function pounds(pence: number): string {

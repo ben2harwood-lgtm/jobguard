@@ -108,6 +108,7 @@ for (const width of [360, 1280]) {
       await editing.getByLabel("Price (£)", { exact: true }).fill("75");
       await editing.getByRole("button", { name: "Keep the change", exact: true }).click();
       await expect(content.getByTestId("rate-conflict")).toContainText("£72.00 each");
+      await expect(content.getByTestId("rate-conflict-fields")).toContainText("Price: saved £72.00; yours £75.00");
       await expect(editing.getByLabel("Price (£)", { exact: true })).toHaveValue("75");
       await content.getByTestId("rate-conflict").getByRole("button", { name: "Use the saved price", exact: true }).click();
       await expect(editing.getByLabel("Price (£)", { exact: true })).toHaveValue("72.00");
