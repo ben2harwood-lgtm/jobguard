@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bareAmountAsk, confirmsBareAmount } from "./bare-amount-answer.js";
 import { MAX_MONEY_PENCE, money } from "./money.js";
 import { calculateNetLine, parseQuantity } from "./quantity.js";
 
@@ -34,9 +35,14 @@ export const reviewLineV1 = z.object({
 });
 
 export const reviewQuestionV1 = z.object({
+  scopeItemId: uuid.optional(), bareAmountConfirmed: z.boolean().optional(),
   id: uuid, question: z.string().min(1).max(500), blocking: z.boolean(),
   disposition: z.enum(["unresolved", "answered", "carry_to_quote"]), answer: z.string().trim().min(1).max(500).nullable(),
 }).strict().superRefine((question, context) => {
+  if (question.bareAmountConfirmed) {
+    const ask = bareAmountAsk(question.question);
+    if (!ask || !confirmsBareAmount(question.answer, ask.pence)) context.addIssue({ code: "custom", message: "Confirm the exact amount asked" });
+  }
   if (question.disposition === "answered" && !question.answer) context.addIssue({ code: "custom", message: "Answered questions require an answer" });
   if (question.disposition !== "answered" && question.answer) context.addIssue({ code: "custom", message: "Only answered questions may contain an answer" });
 });

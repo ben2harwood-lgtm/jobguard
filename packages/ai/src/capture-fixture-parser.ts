@@ -2389,10 +2389,10 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     lines[index] = { ...line, unitPricePence: { value: null, provenance: defaulted("An allowance, estimate or range was said; confirm the price") } };
     questions.push(question(estimatedPriceQuestion(said, line.description.value)));
   }
-  for (const line of lines) {
+  for (const [lineIndex, line] of lines.entries()) {
     const price = line.unitPricePence, span = price.provenance.kind === "extracted" ? price.provenance.span : null;
     if (price.value !== null && span && bareAmountPrice(text.slice(span.start, span.end)))
-      questions.push(question(bareAmountQuestion(text.slice(span.start, span.end), price.value, line.description.value)));
+      questions.push({ ...question(bareAmountQuestion(text.slice(span.start, span.end), price.value, line.description.value)), lineIndex });
   }
   // #1354/#1355 desktop review P2: a total confirmed before a price was held must still match the lines left.
   // #1398 desktop review P2-5: a total left out that way is still asked about, never silently dropped.

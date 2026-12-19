@@ -26,7 +26,7 @@ export const jobRecordProposalV1 = z.object({
   wholeJobPrice: z.object({ pence: z.number().int().nonnegative(), provenance: provenanceV1.refine(p => p.kind === "extracted") }).optional(),
   lines: z.array(proposedScopeLineV1).min(1),
   materials: z.array(z.object({ description: field(z.string().min(1).max(300)) })),
-  questions: z.array(z.object({ question: field(z.string().min(1).max(500)) })),
+  questions: z.array(z.object({ lineIndex: z.number().int().nonnegative().optional(), question: field(z.string().min(1).max(500)) })),
 });
 // Strip unknown keys, including legacy raw transcripts, at both intake and persistence.
 export const browserLocalDictationAcquisitionV1 = z.object({

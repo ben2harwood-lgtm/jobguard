@@ -27,15 +27,15 @@ export function confirmsBareAmount(answer: string | null | undefined, asked: num
   return answer === bareAmountConfirmation(asked);
 }
 
-type Row = { scopeItemId?: string; description: string; unitPricePence: number | null; disposition: string; parentScopeItemIds?: readonly string[]; quantity?: string | null };
-type Question = { question: string; answer: string | null; disposition: string };
+type Row = { scopeItemId?: string; description: string; unitPricePence: number | null; disposition: string; parentScopeItemIds?: readonly string[]; quantity?: string | null; priceBasis?: string | null | undefined };
+type Question = { scopeItemId?: string | undefined; bareAmountConfirmed?: boolean | undefined; question: string; answer: string | null; disposition: string };
 /** The rows the readers first proposed, as captured: the server-held identity each question was asked about. */
 export type ProposedRow = { scopeItemId: string; description: string; unitPricePence: number | null };
 const live = (line: Row) => line.disposition !== "dismissed" && line.disposition !== "split" && line.disposition !== "merged";
 
 /**
  * The live rows still carrying a pre-filled bare amount the builder did not confirm. With the proposed rows, a
- * question is tied to the captured row it was asked about (by its first description and price), and the block
+ * question follows its captured scope identity (or the original name/price for older captures). The block
  * follows that row and any row split or merged from it while it keeps the same £ figure; a renamed row cannot
  * escape it and an unrelated row at the same price is not caught. Without them (an older caller), the row is found
  * by its description, or as the only row at that price.
@@ -46,18 +46,24 @@ export function unconfirmedBareRows<T extends Row>(lines: readonly T[], question
     const asked = bareAmountAsk(question.question);
     // An unanswered question already blocks the review; a confirmed one clears the row. A question carried to the
     // quote is not a yes, so the pre-filled £ stays blocked.
-    if (!asked || question.disposition === "unresolved" || (question.disposition === "answered" && confirmsBareAmount(question.answer, asked.pence))) continue;
+    if (!asked || question.disposition === "unresolved") continue;
+    // Older in-memory callers supplied just the button answer. Saved reviews always supply the explicit flag.
+    const confirmed = question.bareAmountConfirmed ?? !question.scopeItemId;
+    if (confirmed && question.disposition === "answered" && confirmsBareAmount(question.answer, asked.pence)) continue;
     let found: T[];
-    if (proposed) {
-      const atPrice = proposed.filter(row => row.unitPricePence === asked.pence);
-      // Review round 5 P1-2: the question quotes at most 300 characters of the description (capture-fixture-parser).
-      const same = (row: ProposedRow) => row.description.trim().slice(0, 300).trim() === asked.description.trim();
-      // Review round 4 P2-3: the question is tied to the captured row it names, at whatever price it was captured (an
-      // unsure figure is captured with none). Only when no captured row has that name is the one row at that price used.
-      const named = atPrice.filter(same), namedAny = proposed.filter(same);
-      const ids = new Set((named.length ? named : namedAny.length ? namedAny : atPrice.length === 1 ? atPrice : []).map(row => row.scopeItemId));
+    if (question.scopeItemId || proposed) {
+      const lineage = new Set<string>();
+      if (question.scopeItemId) lineage.add(question.scopeItemId);
+      else if (proposed) {
+        const atPrice = proposed.filter(row => row.unitPricePence === asked.pence);
+        // Review round 5 P1-2: the question quotes at most 300 characters of the description (capture-fixture-parser).
+        const same = (row: ProposedRow) => row.description.trim().slice(0, 300).trim() === asked.description.trim();
+        // Review round 4 P2-3: the question is tied to the captured row it names, at whatever price it was captured (an
+        // unsure figure is captured with none). Only when no captured row has that name is the one row at that price used.
+        const named = atPrice.filter(same), namedAny = proposed.filter(same);
+        for (const row of named.length ? named : namedAny.length ? namedAny : atPrice.length === 1 ? atPrice : []) lineage.add(row.scopeItemId);
+      }
       // Every row made from the asked row, whatever its price now: its splits, and anything combined from it.
-      const lineage = new Set(ids);
       for (let grew = true; grew;) {
         grew = false;
         for (const line of lines) if (line.scopeItemId && !lineage.has(line.scopeItemId) && (line.parentScopeItemIds ?? []).some(parent => lineage.has(parent))) { lineage.add(line.scopeItemId); grew = true; }
@@ -65,10 +71,11 @@ export function unconfirmedBareRows<T extends Row>(lines: readonly T[], question
       // A row of that lineage carries the refused figure while it keeps it. Review rounds 3 and 4 P1-1: a combined row
       // (two or more parents) made from it carries it whatever any price says now, since a replaced row can still be
       // re-accepted, repriced or re-measured after the combine; it is dismissed and its rows priced again instead.
-      found = lines.filter(line => live(line) && line.scopeItemId !== undefined && lineage.has(line.scopeItemId) && line.unitPricePence !== null
+      // Set one price explicitly replaces the itemised prices. An ordinary merge can still carry their sum.
+      found = lines.filter(line => live(line) && line.priceBasis !== "room_total" && line.scopeItemId !== undefined && lineage.has(line.scopeItemId) && line.unitPricePence !== null
         && (line.unitPricePence === asked.pence || (line.parentScopeItemIds?.length ?? 0) > 1));
     } else {
-      const priced = lines.filter(line => live(line) && line.unitPricePence === asked.pence);
+      const priced = lines.filter(line => live(line) && line.priceBasis !== "room_total" && line.unitPricePence === asked.pence);
       const named = priced.filter(line => line.description.trim() === asked.description.trim());
       found = named.length ? named : priced.length === 1 ? priced : [];
     }

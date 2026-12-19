@@ -17033,6 +17033,61 @@ test("DF-3: the plan's check says when the assigned crew member is off, and neve
   assert.equal(row.clashes.length, 1);
 });
 
+test("SQ-33: only the asked shelf needs a decision, with one audit append per change and none on retry", async () => {
+  const { sessionId } = await signIn("builder");
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const failing = createWorkspaceApplication({ pool: { ...failingPool(auditFails), query: runtime.query.bind(runtime) }, sessionId }).capture;
+  const request = { contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
+    fixtureId: "sq33", source: { kind: "text", text: "In the kitchen fit the shelf, £600. In the bathroom fit the shelf, six hundred." } };
+  await assert.rejects(failing.create(request), { code: "FORCED" });
+  assert.equal((await admin.query("SELECT 1 FROM app.job_record_proposal WHERE capture_id=$1", [request.captureId])).rowCount, 0);
+  const saved = await app.capture.create(request);
+  const job = saved.jobId;
+  const events = async type => (await admin.query(
+    "SELECT payload FROM app.audit_event WHERE subject_type='job' AND subject_ref=$1 AND event_type=$2", [job, type])).rows;
+  assert.equal((await app.capture.create(request)).jobId, job);
+  assert.equal((await events("v2_capture.proposed")).length, 1);
+  const outsider = await signIn("second-builder");
+  await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).capture.get(job), { code: "NOT_FOUND" });
+  const [first, second] = saved.proposal.lines;
+  const ask = saved.proposal.questions.find(q => q.question.value.includes("with no pounds"));
+  assert.equal(ask.scopeItemId, second.scopeItemId);
+  const yes = "Yes, £600 is right";
+  const review = { version: "proposal_review_v1", jobId: job, proposalId: saved.proposalId, reviewId: saved.reviewId, revision: 0,
+    questions: saved.proposal.questions.map(({ question, scopeItemId }) => ({ id: scopeItemId ?? randomUUID(), scopeItemId,
+      question: question.value, blocking: true, disposition: "answered", answer: scopeItemId ? yes : "Checked" })),
+    lines: saved.proposal.lines.map(line => ({ id: line.id, scopeItemId: line.scopeItemId, origin: "proposal",
+      description: line.description.value, room: line.room, category: line.category, quantity: "1", unit: "item",
+      unitPricePence: line.unitPricePence.value, disposition: "accepted", dismissalReason: null, parentScopeItemIds: [],
+      sourceExcerpt: line.sourceExcerpt })) };
+  const save = draft => ({ contractVersion: "proposal_review_command_v1", expectedRevision: draft.revision, review: draft });
+  const wrong = review.questions.map(q => q.scopeItemId ? { ...q, id: first.scopeItemId, scopeItemId: first.scopeItemId } : q);
+  await assert.rejects(app.capture.save(job, save({ ...review, questions: wrong })), { code: "REVIEW_REVISION_CONFLICT" });
+  await assert.rejects(failing.save(job, save(review)), { code: "FORCED" });
+  assert.equal((await app.capture.get(job)).review, null);
+  assert.equal((await events("v2_capture.review_saved")).length, 0);
+  await app.capture.save(job, save(review));
+  const again = await app.capture.save(job, save(review));
+  assert.equal(again.review.revision, 1);
+  assert.equal((await events("v2_capture.review_saved")).length, 1);
+  await assert.rejects(app.capture.save(job, save({ ...review, lines: [...review.lines].reverse() })), { code: "REVIEW_REVISION_CONFLICT" });
+  const confirm = { contractVersion: "proposal_review_confirm_v1", expectedRevision: 1, commandId: randomUUID() };
+  await assert.rejects(app.capture.confirm(job, confirm), { code: "REVIEW_INCOMPLETE" });
+  const loaded = (await app.capture.get(job)).review;
+  const question = loaded.questions.find(q => q.scopeItemId === second.scopeItemId);
+  assert.equal(question.bareAmountConfirmed, false);
+  question.bareAmountConfirmed = true;
+  await app.capture.save(job, save(loaded));
+  assert.equal((await app.capture.get(job)).review.questions.find(q => q.id === question.id).bareAmountConfirmed, true);
+  assert.equal((await events("v2_capture.review_saved")).length, 2);
+  confirm.expectedRevision = 2;
+  assert.equal((await app.capture.confirm(job, confirm)).status, "quoting");
+  assert.equal((await app.capture.confirm(job, confirm)).status, "quoting");
+  assert.equal((await events("command.succeeded")).length, 1);
+  assert.equal((await app.openFacts.spokenOffers(job)).find(offer => offer.question === question.question).reviewAnswer, yes);
+  await verifyTenantChain(DEMO_TENANT_ID);
+});
+
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
 test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-ruled, or holds no practice job data", async () => {
   const jobBound = new Set((await firmLockCatalog(admin)).map(row => row.relation));

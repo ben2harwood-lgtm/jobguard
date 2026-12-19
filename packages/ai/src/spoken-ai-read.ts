@@ -195,7 +195,13 @@ export function aiReadProposal(fallback: JobRecordProposal, sourceId: string, no
   const at = (span: Span) => ({ kind: "extracted" as const, span: { sourceId, sourceVersion: 1 as const, start: span.start, end: span.end } });
   const used: Span[] = [];
   const lines: JobRecordProposal["lines"] = [];
-  const questions: string[] = [];
+  const questions: JobRecordProposal["questions"] = [];
+  function ask(value: string, lineIndex?: number) {
+    // Only general questions can be de-duplicated by wording. Each bare row needs its own answer.
+    if (lineIndex === undefined && questions.some(q => q.question.value === value)) return;
+    questions.push({ question: { value, provenance: inferred("SQ-AIREAD question written by code.") },
+      ...(lineIndex === undefined ? {} : { lineIndex }) });
+  }
   let saved = 0, open = 0, savedTotal = 0, bareAsks = 0;
   const gross = allPricesGross.test(note);
   for (const entry of parsed.data.lines) {
@@ -205,7 +211,7 @@ export function aiReadProposal(fallback: JobRecordProposal, sourceId: string, no
       : { value: entry.work.slice(0, DESCRIPTION_LIMIT), provenance: inferred("SQ-AIREAD: work named by a model reading of the note.") };
     const openLine = (why: string, said: Span | null, question?: string) => {
       open++;
-      questions.push(question ?? aiReadQuestion(description.value, why, quote(note, said)));
+      ask(question ?? aiReadQuestion(description.value, why, quote(note, said)));
       lines.push({ description, quantity: { value: null, provenance: inferred("SQ-AIREAD: no checked quantity.") },
         unit: { value: null, provenance: inferred("SQ-AIREAD: no checked unit.") },
         unitPricePence: { value: null, provenance: inferred("SQ-AIREAD: price left for the builder.") } });
@@ -253,7 +259,7 @@ export function aiReadProposal(fallback: JobRecordProposal, sourceId: string, no
     used.push(...claimed);
     saved++; savedTotal += total;
     lines.push({ description, quantity, unit, unitPricePence: { value: entry.pence, provenance: at(priceSpan) } });
-    if (bare) { bareAsks++; questions.push(bareQuestion(note.slice(priceSpan.start, priceSpan.end), entry.pence, description.value)); }
+    if (bare) { bareAsks++; ask(bareQuestion(note.slice(priceSpan.start, priceSpan.end), entry.pence, description.value), lines.length - 1); }
   }
   let wholeJobPrice: JobRecordProposal["wholeJobPrice"];
   const whole = parsed.data.whole_job;
@@ -265,13 +271,13 @@ export function aiReadProposal(fallback: JobRecordProposal, sourceId: string, no
     }
   }
   // Materials said to be charged on top have no figure on any line: ask, as the rules reader does.
-  if (MATERIALS_EXTRA.test(note)) questions.push("Materials were said to be charged on top. What should the quote show for them?");
+  if (MATERIALS_EXTRA.test(note)) ask("Materials were said to be charged on top. What should the quote show for them?");
   const next: JobRecordProposal = {
     title: fallback.title,
     ...(wholeJobPrice ? { wholeJobPrice } : {}),
     lines,
     materials: fallback.materials,
-    questions: [...new Set(questions)].map(question => ({ question: { value: question, provenance: inferred("SQ-AIREAD question written by code.") } })),
+    questions,
   };
   const checked = jobRecordProposalV1.safeParse(next);
   if (!checked.success) return skip("result_shape");
