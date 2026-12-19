@@ -54,6 +54,28 @@ it("SQ-ST-05 a long correction sentence keeps the question within 500 characters
 // #1315 desktop round 1: a named change goes to the row it names in full; a remark that is not about money changes nothing.
 describe("SQ-ST-05 named targets and non-price remarks", () => {
   it.each([
+    ["kitchen", "Kitchen. Fit door £200.", 0, [null]],
+    ["kitchen", "Kitchen. Fit door £200. Lounge. Fit door £300.", 0, [null, 30000]],
+    ["lounge", "Kitchen. Fit door £200. Lounge. Fit door £300.", 1, [20000, null]],
+  ] as const)("SQ-25 asks about the %s door after %s", async (room, work, index, expected) => {
+    const correction = `Knock the ${room} door down to £90`;
+    const text = `${work} ${correction}.`;
+    const proposal = await extractCaptureFixture(sourceId, text, "sq-25");
+    const reader = readSpokenJob(sourceId, text);
+    for (const result of [proposal, reader]) {
+      expect(result.lines.map(line => line.unitPricePence.value)).toEqual(expected);
+    }
+    expect(reader.lines[index]?.areaKey).toBe(room);
+    expect(reader.questions).toContainEqual(expect.objectContaining({ lineIndex: index, text: expect.stringContaining(correction) }));
+    expect(proposal.questions.map(item => item.question.value)).toContainEqual(expect.stringContaining(correction));
+  });
+
+  it("SQ-25 keeps demolition work priced for £90", async () => {
+    const text = "Kitchen. Fit door £200. Lounge. Fit door £300. Knock the kitchen wall down for £90.";
+    for (const row of await prices(text)) expect(row).toEqual([20000, 30000, 9000]);
+  });
+
+  it.each([
     ["Fit kitchen door £100. Fit lounge door £200. Knock the kitchen door down to £90.", 10000, [20000]],
     // r2 P1-1: an unpriced nearest row does not hide the named one; r2 P1-2: a decimal price is one sentence.
     ["Fit kitchen door £100. Fit lounge door. Knock the kitchen door down to £90.", 10000, []],
