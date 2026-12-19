@@ -5,12 +5,11 @@
       "branches": [
         "claude/project-thread-trp08u-seedfix"
       ],
-      "note": "Two timing races in the V2 seed suite that turned v2/main red on slow runners: P1a/P4 stopped their own PostgreSQL before pool connections had closed (pg-pool end() resolves early), and Q74 raced the scheduled Final Check worker. Test-only; no product or migration change.",
+      "note": "P1a/P4 stopped their own PostgreSQL before pool connections had closed (pg-pool end() resolves early), so a 57P01 'terminating connection' failed P1a on slow runners after all its checks passed. Test-only. The Q74 Final Check race is #1569's.",
       "test": "node --test tools/v2/pilot.integration.test.mjs tools/v2/p4-pilot-linked-practice.integration.test.mjs",
       "allow": [
         "tools/v2/p4-pilot-linked-practice.integration.test.mjs",
         "tools/v2/pilot.integration.test.mjs",
-        "tools/v2/seed.integration.test.mjs",
         "tools/v2/test/end-pools.mjs"
       ]
     }
