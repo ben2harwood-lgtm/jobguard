@@ -390,7 +390,9 @@ it.each(["Stop listening", "Cancel dictation"])("keeps %s usable during a pendin
 });
 
 it("does not install a speech model while a capture is pending", async () => {
-  captureServer();
+  const server = captureServer();
+  const pending = Promise.withResolvers<Response>();
+  server.fetcher.mockReturnValueOnce(pending.promise);
   const install = vi.fn(async () => true);
   const adapter: LocalSpeechAdapter = {
     configuration: { language: "en-GB", processLocally: true, remoteFallback: false },
@@ -399,22 +401,23 @@ it("does not install a speech model while a capture is pending", async () => {
   };
   vi.stubGlobal("window", { __JOBGUARD_SPEECH_ADAPTER__: adapter });
   const p = panel();
-  let release!: (response: Response) => void;
-  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { release = resolve; })));
   const dictation = () => {
     const node = all(p.render(), element => element.type === LocalDictation)[0]!;
     hooks.render("dictation");
     return LocalDictation(node.props as React.ComponentProps<typeof LocalDictation>);
   };
+  const speechButton = () => all(dictation(), node => node.type === "button" && text(node.props.children) === "Talk through a quote")[0]!;
   dictation(); await flush();
   p.button(p.render()).props.onClick();
-  const button = all(dictation(), node => node.type === "button" && text(node.props.children) === "Talk through a quote")[0]!;
+  expect(speechButton().props.disabled).toBe(true);
+  // WalkIt hashes the draft asynchronously before starting the capture request.
+  await vi.waitFor(() => expect(server.fetcher).toHaveBeenCalledTimes(1));
+  const button = speechButton();
   expect(button.props.disabled).toBe(true);
   button.props.onClick(); await flush();
   expect(install).not.toHaveBeenCalled();
-  release(new Response(JSON.stringify({ code: "DATABASE_UNAVAILABLE" }), { status: 503 })); await flush();
-  const enabled = all(dictation(), node => node.type === "button" && text(node.props.children) === "Talk through a quote")[0]!;
-  expect(enabled.props.disabled).toBe(false);
+  pending.resolve(Response.json({ code: "DATABASE_UNAVAILABLE" }, { status: 503 }));
+  await vi.waitFor(() => expect(speechButton().props.disabled).toBe(false));
 });
 
 it("keeps source and gives a recovery step for a typed conflict instead of inviting the same conflicting retry", async () => {
