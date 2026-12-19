@@ -91,6 +91,29 @@ describe("V2-PAIR-1: the local V2 practice gate", () => {
   beforeEach(() => { (globalThis as Record<symbol, unknown>)[gateKey] = gate; });
   afterEach(() => { vi.unstubAllEnvs(); delete (globalThis as Record<symbol, unknown>)[gateKey]; });
 
+  it("HO-02: a stale practice cookie cannot block a token-only handover acknowledgement", async () => {
+    gate.mockResolvedValue("UNAUTHENTICATED");
+    for (const cookie of [practice, `jobguard_customer=fictional; ${practice}`]) {
+      const response = await proxy(at("/api/v2/handover", "POST", { cookie, origin: "https://v2.jobguard.invalid" }));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-middleware-next")).toBe("1");
+      expect(response.headers.has("set-cookie")).toBe(false);
+    }
+    expect(gate).not.toHaveBeenCalled();
+  });
+
+  it("HO-02: still checks practice cookies on other methods, near paths and builder releases", async () => {
+    gate.mockResolvedValue("UNAUTHENTICATED");
+    const headers = { cookie: practice, origin: "https://v2.jobguard.invalid" };
+    for (const method of ["GET", "PUT", "DELETE"]) {
+      expect((await proxy(at("/api/v2/handover", method, headers))).status).toBe(401);
+      expect((await proxy(request("/api/v2/handover", "jobguard_customer=fictional", method))).status).toBe(401);
+    }
+    for (const path of ["/api/v2/handover/", "/api/v2/handover/x", "/api/v2/HANDOVER", "/api/jobs/x/handover/releases"]) {
+      expect((await proxy(at(path, "POST", headers))).status).toBe(401);
+    }
+  });
+
   it("refuses every practice request when the launcher did not preload the gate", async () => {
     delete (globalThis as Record<symbol, unknown>)[gateKey];
     for (const request of [at("/api/jobs/x/supplier-lines", "GET", { cookie: practice }),
