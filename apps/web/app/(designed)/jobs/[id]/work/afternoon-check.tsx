@@ -11,12 +11,16 @@ type Row = { scopeItemId: string; taskKey: string; title: string; state: "ready"
   /** The quote's room for this task, when the quote is laid out in rooms. */
   room?: string;
   /** V2-E5: whether this task's crew is booked on another of the firm's jobs that day. Never which job. */
-  crewClash: "clash" | "no clash" };
+  crewClash: "clash" | "no clash" | "unknown" };
 export type CheckView = { version: "v2-afternoon-check.v1"; jobId: string; planVersion: number; planMade: boolean; quoteRevisionId: string | null;
   workday: string; calendar: "known" | "unknown"; calendarName: string | null; tasks: Row[] };
 
 const text = (value: unknown) => typeof value === "string";
 const states = new Set(["ready", "blocked", "waiting", "done"]);
+// H1 CL-08: "unknown" when another job that books this crew couldn't be read.
+const CREW_CLASH = new Set(["clash", "no clash", "unknown"]);
+export const crewClashTag = (clash: Row["crewClash"]): readonly [string, string] => clash === "clash" ? ["red", "Crew clash"]
+  : clash === "unknown" ? ["amber", "Clash check unavailable"] : ["", "No crew clash"];
 /** Only a reply of the versioned shape, for the job asked about, is shown. */
 export function isCheckView(value: unknown, jobId: string): value is CheckView {
   const view = value as CheckView | null;
@@ -24,7 +28,7 @@ export function isCheckView(value: unknown, jobId: string): value is CheckView {
     && (view.quoteRevisionId === null || text(view.quoteRevisionId)) && text(view.workday) && (view.calendar === "known" || view.calendar === "unknown") && Array.isArray(view.tasks)
     && view.tasks.every(row => row && text(row.scopeItemId) && text(row.taskKey) && text(row.title) && states.has(row.state)
       && (row.room === undefined || text(row.room))
-      && Array.isArray(row.reasons) && row.reasons.every(text) && (row.crewClash === "clash" || row.crewClash === "no clash")
+      && Array.isArray(row.reasons) && row.reasons.every(text) && CREW_CLASH.has(row.crewClash)
       && (row.swap === undefined || (text(row.swap.withScopeItemId) && text(row.swap.withTaskKey) && text(row.swap.withTitle) && text(row.swap.fromDate) && text(row.swap.toDate))));
 }
 
@@ -141,7 +145,7 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
           return <li key={`${row.scopeItemId}/${row.taskKey}`} data-testid="afternoon-check-task">
             <div>{row.room && <span data-testid="afternoon-check-room">{row.room}: </span>}<strong>{row.title}</strong>{" "}
               <Tag tone={tone}>{label}</Tag>{" "}
-              <Tag tone={row.crewClash === "clash" ? "red" : ""}>{row.crewClash === "clash" ? "Crew clash" : "No crew clash"}</Tag></div>
+              <Tag tone={crewClashTag(row.crewClash)[0]}>{crewClashTag(row.crewClash)[1]}</Tag></div>
             {row.reasons.length > 0 && <ul>{row.reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}
             {row.swap && <div className="form-actions">
               <p>Proposed: not changed until you tap Swap. Bring forward {row.swap.withTitle} from {day(row.swap.fromDate)},

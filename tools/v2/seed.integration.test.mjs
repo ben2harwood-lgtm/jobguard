@@ -10053,6 +10053,65 @@ test("E5: tomorrow says clash when the crew is booked on another of the firm's j
     [["no clash", true], ["no clash", true]]);
 });
 
+// H1 CL-08 (#1287 LATER): one other job whose plan can't be read must not break Tomorrow, the plan clash card or the
+// 6pm lists for a job that shares its crew. Only that job's crew is "clash check unavailable"; a readable job still clashes.
+// The failing read is a real statement error (division by zero), so it aborts the statement the way a broken row would.
+function failingPlanReadPool(pool, jobId) {
+  const wrap = client => new Proxy(client, { get(target, key) {
+    if (key !== "query") { const value = Reflect.get(target, key); return typeof value === "function" ? value.bind(target) : value; }
+    return (sql, params, ...rest) => typeof sql === "string" && sql.includes("WITH RECURSIVE history") && params?.[1] === jobId
+      ? target.query("SELECT 1/0", undefined) : target.query(sql, params, ...rest);
+  } });
+  return new Proxy(pool, { get(target, key) {
+    if (key === "connect") return async () => wrap(await target.connect());
+    const value = Reflect.get(target, key);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+}
+
+test("H1 CL-08: an unreadable plan on another job leaves only its own crew as clash check unavailable", async () => {
+  const fixture = await e4Fixture();
+  const { draftJob, sessionId } = fixture;
+  const readable = await bookedPlan(fixture.tiler.crewId, "2026-12-11");
+  const broken = await bookedPlan(fixture.tiler.crewId, "2026-12-14");
+  // A second crew record, booked only on this job, is not booked on the broken job.
+  const painter = await fixture.apps.crewContacts.record(crewCommand({ displayName: "Pat Fictional CL08" }));
+  const shelf = (await fixture.read()).tasks.find(task => task.scopeItemId === fixture.shelfTask.scopeItemId);
+  await fixture.edit(planEdit(await fixture.read(), shelf, { assigneeRef: painter.crewId }));
+  const apps = createWorkspaceApplication({ pool: failingPlanReadPool(runtime, broken.draftJob), sessionId });
+
+  const check = await apps.afternoonCheck.read(draftJob, e4Now);
+  // The readable job's clash is still found; the broken job only makes the tiler's rows unknown where they don't clash.
+  assert.deepEqual(check.tasks.map(row => [row.taskKey, row.crewClash]), [["tiling-prepare", "clash"], ["decorating-prepare", "clash"]]);
+  await readable.edit(planEdit(await readable.read(), readable.task, { scheduledDate: "2026-12-15" }));
+  const unknown = await apps.afternoonCheck.read(draftJob, e4Now);
+  assert.deepEqual(unknown.tasks.map(row => [row.taskKey, row.crewClash]), [["tiling-prepare", "unknown"], ["decorating-prepare", "unknown"]]);
+  assert.doesNotMatch(JSON.stringify(unknown), new RegExp(`${broken.draftJob}|${await jobTitle(broken.draftJob)}`, "u"), "never which job");
+  // The 6pm list reads the same check and still answers.
+  assert.equal((await apps.crewDayLists.read(draftJob, e8Evening)).workday, unknown.workday);
+
+  // The plan card's clash read names the job it couldn't check, for the tiler's tasks only, and keeps real clashes.
+  await readable.edit(planEdit(await readable.read(), readable.task, { scheduledDate: "2026-12-14" }));
+  const clashes = await apps.planClashes.read(draftJob);
+  const brokenTitle = await jobTitle(broken.draftJob), readableTitle = await jobTitle(readable.draftJob);
+  const shelfRow = clashes.tasks.find(row => row.scopeItemId === fixture.shelfTask.scopeItemId);
+  assert.equal(shelfRow, undefined, "the painter's task is untouched");
+  const tiler = clashes.tasks.filter(row => row.scopeItemId !== fixture.shelfTask.scopeItemId);
+  assert.ok(tiler.length > 0);
+  for (const row of tiler) assert.deepEqual(row.unchecked, [brokenTitle]);
+  assert.deepEqual(clashes.tasks.flatMap(row => row.clashes.map(clash => clash.jobTitle)), [],
+    "the readable job moved off this job's days");
+  // The readable job's own card sees this job's clash on 14 Dec as usual, and the broken one as unknown.
+  const theirs = await apps.planClashes.read(readable.draftJob);
+  assert.deepEqual(theirs.tasks.map(row => row.unchecked), [[brokenTitle]]);
+  assert.ok(readableTitle);
+
+  // With the plan readable again, it is an ordinary clash on the day it books.
+  const healthy = createWorkspaceApplication({ pool: runtime, sessionId });
+  assert.deepEqual((await healthy.afternoonCheck.read(draftJob, e4Now)).tasks.map(row => row.crewClash), ["no clash", "no clash"]);
+  assert.equal((await healthy.planClashes.read(draftJob)).tasks.some(row => row.unchecked), false);
+});
+
 test("E5: the second firm's bookings never make the first firm's crew clash, and it learns nothing of them", async () => {
   const ours = await e4Fixture();
   const theirs = await e4Fixture("second-builder");
