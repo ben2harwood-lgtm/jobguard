@@ -64,7 +64,13 @@ jobs:
       # The root test script's tools and every non-DB workspace test stay here.
       # The entire DB test command runs across core-db below, with its own prerequisites.
       - run: node --test tools/*.test.mjs
-      - run: pnpm exec turbo run test --filter='!@jobguard/db'
+      # The AI package's timed tests (packages/ai/speed-tests.json) are left out here and run next, alone and one file at a
+      # time, so the rest of the suite can't slow them past their limits on a busy runner.
+      - env: { JOBGUARD_AI_SPEED_TESTS: skip }
+        run: pnpm exec turbo run test --filter='!@jobguard/db'
+      - name: AI speed tests, alone
+        env: { JOBGUARD_AI_SPEED_TESTS: only }
+        run: pnpm --filter @jobguard/ai test
   core-db:
     needs: [plan]
     if: ${{ needs.plan.outputs.run_db == 'true' }}
