@@ -30,7 +30,7 @@ export type CrewImportResult = { version: "crew-import-result.v1"; confirmed: bo
 
 export class CrewImportError extends Error {
   constructor(readonly code: "CREW_IMPORT_INVALID" | "CREW_IMPORT_TOO_MANY_ROWS" | "CREW_IMPORT_COMMAND_CONFLICT" |
-    "CREW_IMPORT_EDITOR_REQUIRED") {
+    "CREW_IMPORT_EDITOR_REQUIRED" | "IDEMPOTENCY_CONFLICT") {
     super(code);
   }
 }
@@ -197,9 +197,17 @@ export function parseCrewImport(input: string): CrewImportRow[] {
 }
 
 /** A stable id for one row of one import, so a retry of the same import replays instead of duplicating. */
-export function importRowId(commandId: string, line: number, part: "crew" | "contact" | "availability") {
+export function importRowId(commandId: string, line: number, part: "crew" | "contact" | "availability" | "receipt") {
   const hex = createHash("sha256").update(`v2-crew-import:${commandId}:${line}:${part}`).digest("hex");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+// The audit event's unique id is also the import receipt key. Two practice firms can share a tenant.
+export function crewImportBinding(firm: string, { version, commandId, text }: z.infer<typeof crewImportV1>) {
+  return {
+    id: importRowId(`${firm}:${commandId}`, 0, "receipt"),
+    digest: createHash("sha256").update(JSON.stringify({ version, commandId, text })).digest("hex"),
+  };
 }
 
 export class CrewImportRepository {
@@ -217,8 +225,9 @@ export class CrewImportRepository {
     if (!parsed.success) throw new CrewImportError("CREW_IMPORT_INVALID");
     const rows = parseCrewImport(parsed.data.text);
     return withTenant(this.pool, context, async ({ $client }) => {
-      const existing = await this.crewPhones($client, new Set());
-      return { version: "crew-import-result.v1", confirmed: false, rows: rows.map(row => onCrew(row, existing)) };
+      const existing = await this.crewPhones($client);
+      return { version: "crew-import-result.v1", confirmed: false,
+        rows: rows.map(row => row.status === "ready" && existing.has(row.phone) ? alreadyOnCrew(row) : row) };
     });
   }
 
@@ -229,27 +238,49 @@ export class CrewImportRepository {
   async confirm(context: VerifiedTenantContext, sessionId: string, input: unknown): Promise<CrewImportResult> {
     const parsed = crewImportV1.safeParse(input);
     if (!parsed.success) throw new CrewImportError("CREW_IMPORT_INVALID");
-    const { commandId } = parsed.data;
-    const rows = parseCrewImport(parsed.data.text);
     return withTenant(this.pool, context, async database => {
       const { $client: client } = database;
       const editor = await crewEditor(client, sessionId).catch(() => {
         throw new CrewImportError("CREW_IMPORT_EDITOR_REQUIRED");
       });
       // One import at a time per firm, so two imports of the same person can't both add them.
-      await client.query("SELECT pg_advisory_xact_lock(hashtext('v2_crew_import:' || app.current_firm_profile_key()))");
-      // This import's own rows don't count as already on the crew, so a retry replays them.
-      const mine = new Set(rows.map(row => importRowId(commandId, row.line, "crew")));
-      const existing = await this.crewPhones(client, mine);
+      const { rows: [scope] } = await client.query<{ firm: string }>(`SELECT app.current_firm_profile_key() AS firm,
+        pg_advisory_xact_lock(hashtext('v2_crew_import:' || app.current_firm_profile_key()))`);
+      const { id, digest } = crewImportBinding(scope!.firm, parsed.data);
+      const { rows: [receipt] } = await client.query<{ actor: string; digest: string; imported: string }>(`
+        SELECT actor_ref AS actor, payload->'hashes'->>'request' AS digest, payload->'references'->>'imported' AS imported
+        FROM app.audit_event WHERE tenant_id = $1 AND id = $2 AND event_type = 'v2.crew_import.confirmed'`,
+      [context.tenantId, id]);
+      if (receipt && (receipt.digest !== digest || receipt.actor !== `membership:${editor}`)) {
+        throw new CrewImportError("IDEMPOTENCY_CONFLICT");
+      }
+      const rows = parseCrewImport(parsed.data.text);
+      if (receipt) {
+        // Only the already-on-crew decision depends on mutable data. Replay from the original row outcomes.
+        return { version: "crew-import-result.v1", confirmed: true, rows: rows.map((row, index): CrewImportRow => {
+          if (row.status !== "ready") return row;
+          return receipt.imported[index] === "1" ? { ...row, status: "imported", crewId: importRowId(id, row.line, "crew") }
+            : alreadyOnCrew(row);
+        }) };
+      }
+      const existing = await this.crewPhones(client);
       const out: CrewImportRow[] = [];
+      let subject: string | undefined;
       // AGENTS 5.4: every record is written first, then the audit events go in one batch, so the audit head is the
       // last lock this transaction takes.
       const events: AuditEventInput[] = [];
-      for (const row of rows.map(row => onCrew(row, existing))) {
+      for (const row of rows) {
         if (row.status !== "ready") { out.push(row); continue; }
-        const crewId = importRowId(commandId, row.line, "crew");
+        const duplicate = existing.get(row.phone);
+        if (duplicate) {
+          subject ??= duplicate;
+          out.push(alreadyOnCrew(row));
+          continue;
+        }
+        const crewId = importRowId(id, row.line, "crew");
+        subject ??= crewId;
         const contact = await this.contacts.recordIn(database, context.tenantId, editor, {
-          version: "crew-contact.v1", commandId: importRowId(commandId, row.line, "contact"), crewId, expectedRevision: 0,
+          version: "crew-contact.v1", commandId: importRowId(id, row.line, "contact"), crewId, expectedRevision: 0,
           displayName: row.displayName, trade: row.trade, phone: row.phone, email: row.email,
         }, events).catch((error: unknown) => {
           // The same import id with a different row in this place is a different import.
@@ -260,7 +291,7 @@ export class CrewImportRepository {
         });
         if (row.workingDays) {
           await this.availability.recordIn(database, context.tenantId, editor, {
-            version: "crew-availability.v1", commandId: importRowId(commandId, row.line, "availability"), crewId,
+            version: "crew-availability.v1", commandId: importRowId(id, row.line, "availability"), crewId,
             expectedRevision: 0, workingDays: row.workingDays, daysOff: [],
           }, events).catch((error: unknown) => {
             if (error instanceof CrewAvailabilityError && error.code !== "CREW_AVAILABILITY_INVALID") {
@@ -271,21 +302,27 @@ export class CrewImportRepository {
         }
         out.push({ ...row, status: "imported", crewId: contact.crewId });
       }
+      // An entirely unreadable list can be previewed but has no crew record to confirm. A contact subject
+      // keeps the receipt under the existing firm policy. One digit per row (max 200) keeps pasted text out.
+      if (!subject) throw new CrewImportError("CREW_IMPORT_INVALID");
+      events.push({ id, version: "audit.v1", actorRef: `membership:${editor}`, eventType: "v2.crew_import.confirmed",
+        subjectType: "crew_contact", subjectRef: subject, payload: { hashes: { request: digest },
+          references: { imported: out.map(row => row.status === "imported" ? "1" : "0").join("") },
+          classifications: { action: "operational" } } });
       await appendAuditBatch(database, events);
       return { version: "crew-import-result.v1", confirmed: true, rows: out };
     });
   }
 
-  /** The current phone of each of the bound firm's crew records (row security), leaving out the given crew ids. */
-  private async crewPhones(client: PoolClient, leaveOut: ReadonlySet<string>) {
+  /** The current phone of each of the bound firm's crew records (row security). */
+  private async crewPhones(client: PoolClient) {
     const { rows } = await client.query<Pick<CrewContact, "crewId" | "phone">>(`
       SELECT DISTINCT ON (crew_id) crew_id AS "crewId", phone FROM app.v2_crew_contact ORDER BY crew_id, revision DESC`);
-    return new Set(rows.filter(row => !leaveOut.has(row.crewId)).map(row => row.phone));
+    return new Map(rows.map(row => [row.phone, row.crewId]));
   }
 }
 
 // Someone with the same phone is already on the crew: left for the builder, never merged or overwritten.
-function onCrew(row: CrewImportRow, phones: ReadonlySet<string>): CrewImportRow {
-  if (row.status !== "ready" || !phones.has(row.phone)) return row;
+function alreadyOnCrew(row: CrewImportRow): CrewImportRow {
   return { line: row.line, status: "open", reason: "already_on_crew", text: row.text };
 }
