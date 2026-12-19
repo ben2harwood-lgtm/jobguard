@@ -1485,7 +1485,9 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       // Pauses inside a correction stay with it; following work or a room heading starts a new clause.
       const next = recognition.next(i + 1);
       // roomOnly is a whole-clause predicate: read through the actual next terminator.
-      if (correctionInChunkEnd >= start && !isWork(next, true) && !roomOnly.test(next.split(/[.!?;\r\n]/u, 1)[0]!)) {
+      // “Bleed the system” starts new work after a correction. “Bleed valve included” qualifies it.
+      if (correctionInChunkEnd >= start && !isWork(next, true) && !/^bleed\s+the\s+\p{L}/iu.test(next)
+        && !roomOnly.test(next.split(/[.!?;\r\n]/u, 1)[0]!)) {
         const lead = /^\s*(?:we|i)\s+can\s+(?:still\s+)?/iu.exec(text.slice(i + 1));
         if (!lead) continue;
         const verbAt = i + 1 + lead[0].length, work = recognition.next(verbAt);

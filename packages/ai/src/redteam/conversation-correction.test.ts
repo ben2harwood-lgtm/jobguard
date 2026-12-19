@@ -33,6 +33,23 @@ describe("conversation correction scope", () => {
     expect(checked.questions.some(question => /correction/iu.test(question.text))).toBe(true);
   });
   for (const [name, read] of Object.entries(readers)) {
+    it(`SQ-30 ${name} keeps the work after a mid-quote correction separate`, () => {
+      const output = read("Replace the radiator, £180. Sorry, make that £200. Bleed the system, sixty pounds.");
+      expect(output.lines).toHaveLength(2);
+      expect(output.lines[0]!.description.value).toContain("Replace the radiator");
+      expect(output.lines[0]!.unitPricePence.value).toBeNull();
+      expect(output.lines[1]!.description.value).toBe("Bleed the system");
+      expect(output.lines[1]!.unitPricePence.value).toBe(6000);
+      const correction = questionsOf(output).find(question => question.includes("Sorry, make that £200"));
+      expect(correction).toBeDefined();
+      expect(correction).not.toContain("Bleed");
+    });
+    it(`SQ-30 ${name} keeps a bleed valve qualifier with the correction`, () => {
+      const output = read("Replace the radiator, £180. Sorry, make that £200. Bleed valve included.");
+      expect(output.lines).toHaveLength(1);
+      expect(output.lines[0]!.unitPricePence.value).toBeNull();
+      expect(questionsOf(output).some(question => question.includes("£200. Bleed valve included"))).toBe(true);
+    });
     it.each(revisions)(`${name} keeps revised scope open with its correction question: %s`, text => {
       const output = read(text);
       expect(output.lines.length).toBeGreaterThan(0);

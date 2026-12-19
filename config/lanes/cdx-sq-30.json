@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-sq-30": {
+      "branches": ["codex/sandbox/cdx-sq-30"],
+      "test": "packages/ai/src/redteam/conversation-correction.test.ts",
+      "allow": [
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/redteam/conversation-correction.test.ts",
+        "docs/fixtures/ai/golden-run.v1.json"
+      ]
+    }
+  }
+}
