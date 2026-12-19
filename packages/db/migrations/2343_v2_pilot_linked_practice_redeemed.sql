@@ -14,6 +14,8 @@ DECLARE
   definition text;
   closed constant text := E'IF practice_kind=''credential'' THEN\n  IF app.v2_is_pilot() THEN RETURN; END IF;';
   narrowed constant text := E'IF practice_kind=''credential'' THEN\n  IF app.v2_is_pilot() AND NOT app.v2_pilot_linked_credential_allowed(p_credential) THEN RETURN; END IF;';
+  branch constant text := 'IF practice_kind=''credential'' THEN';
+  narrowed_line constant text := 'IF app.v2_is_pilot() AND NOT app.v2_pilot_linked_credential_allowed(p_credential) THEN RETURN; END IF;';
 BEGIN
   IF current_database() <> 'jobguard_v2_local' THEN RETURN; END IF;
   SET LOCAL ROLE jobguard_migration;
@@ -41,7 +43,13 @@ BEGIN
   RESET ROLE;
   -- Keep lp6_session_authority's current definition, owner and grants; swap only 2276's guard line.
   definition := pg_get_functiondef('app.lp6_session_authority(text,text,uuid)'::regprocedure);
-  IF strpos(definition, narrowed) > 0 THEN RETURN; END IF;
+  -- Already narrowed. Every V2 bootstrap pass re-runs 2276 then 2343 (P1c's schema step runs the late V2 migrations after
+  -- the package pass), and 2276 looks only for its own guard, so it puts the closed guard back above the narrowed one.
+  -- Take that re-added line out again, so the narrowed guard stays exactly once.
+  IF strpos(definition, narrowed_line) > 0 THEN
+    IF strpos(definition, closed) > 0 THEN EXECUTE replace(definition, closed, branch); END IF;
+    RETURN;
+  END IF;
   IF array_length(string_to_array(definition, closed), 1) <> 2 THEN
     RAISE EXCEPTION 'V2_LINKED_PRACTICE_GUARD_CHANGED';
   END IF;
