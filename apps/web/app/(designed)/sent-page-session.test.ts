@@ -15,7 +15,7 @@ vi.mock("../lib/synthetic-server", async original => ({ ...await original<typeof
 import { GET as session } from "../api/session/route";
 import { GET as practiceSent } from "../api/practice-sent/route";
 import { readPracticeSent } from "./designed-ui";
-import { sessionResponseV1 } from "../lib/contracts";
+import { PAGE_SESSION_HEADER, sessionResponseV1 } from "../lib/contracts";
 
 const FIRM_A = "00000000-0000-4000-8000-00000000000a", FIRM_B = "00000000-0000-4000-8000-00000000000b";
 const TENANT_A = "10000000-0000-4000-8000-00000000000a", TENANT_B = "10000000-0000-4000-8000-00000000000b";
@@ -51,6 +51,13 @@ const tenantOf = (cookie: string) => cookie === FIRM_A ? TENANT_A : TENANT_B;
 it("shows a page only its own firm's Sent rows", async () => {
   const pageA = await loadPage(FIRM_A);
   expect(await readPracticeSent(pageA, tenantOf(FIRM_A))).toEqual([row(FIRM_A)]);
+});
+
+it("sends the page binding under the shared header accepted by the Sent route", async () => {
+  const pageA = await loadPage(FIRM_A);
+  expect(PAGE_SESSION_HEADER).toBe("x-jobguard-page-session");
+  expect(await readPracticeSent(pageA, TENANT_A)).toEqual([row(FIRM_A)]);
+  expect(new Headers(fetches.mock.calls[0]?.[1]?.headers).get(PAGE_SESSION_HEADER)).toBe(pageA);
 });
 
 it("refuses firm A's open page once firm B signs in in another tab, before any Sent row is read", async () => {

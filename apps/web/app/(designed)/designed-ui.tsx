@@ -5,9 +5,10 @@
 // those routes return; anything else says it is not recorded yet. Existing working tools are
 // hosted inside <Legacy>, which keeps the app's own styles (see tools/scope-reference-css.mjs).
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
-import { jobsResponseV1, sessionResponseV1, type JobSummary, type SessionView } from "../lib/contracts";
+import { jobsResponseV1, PAGE_SESSION_HEADER, sessionResponseV1, type JobSummary, type SessionView } from "../lib/contracts";
 import { jobWorkspaceResponseV1 } from "@jobguard/api/workspace-contracts";
 import { jobValueResponseV1, catchAttentionV1 } from "@jobguard/api/value-contracts";
 import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contracts";
@@ -103,7 +104,7 @@ export const siteOrTitle = (job: JobSummary) => known(job.siteLabel) || job.titl
 
 /** `pageSession`, when given, binds the read to the session the page was loaded under (see /api/session). */
 export async function readJson(url: string, signal?: AbortSignal, pageSession?: string) {
-  const response = await fetch(url, { cache: "no-store", ...(signal ? { signal } : {}), ...(pageSession ? { headers: { "x-jobguard-page-session": pageSession } } : {}) });
+  const response = await fetch(url, { cache: "no-store", ...(signal ? { signal } : {}), ...(pageSession ? { headers: { [PAGE_SESSION_HEADER]: pageSession } } : {}) });
   if (response.status === 401) throw new Error("UNAUTHENTICATED");
   if (response.status === 409) throw new Error("SESSION_CHANGED");
   if (response.status === 403 || response.status === 404) throw new Error("FORBIDDEN");
@@ -355,7 +356,12 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
   const [panel, setPanel] = useState<"messages" | "settings" | "search" | null>(null);
   // V2-SQ-A: "See it in Sent" links here with ?panel=sent&document=<id>, which opens Messages on that row.
   const [sentFocus, setSentFocus] = useState<string | null>(null);
-  useEffect(() => { const query = new URLSearchParams(window.location?.search ?? ""); if (query.get("panel") === "sent") { setSentFocus(query.get("document")); setPanel("messages"); } }, []);
+  const sentReady = Boolean(workspace?.session.pageSession && workspace.tenantId);
+  useEffect(() => {
+    if (!sentReady) return;
+    const query = new URLSearchParams(window.location?.search ?? "");
+    if (query.get("panel") === "sent") { setSentFocus(query.get("document")); setPanel("messages"); }
+  }, [sentReady]);
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => setNow(new Date()), []);
   const name = workspace?.session.principal.displayName ?? "";
@@ -411,7 +417,7 @@ export type SentRead = PracticeSent[] | "failed" | "changed" | "signed-out";
 export async function readPracticeSent(pageSession: string | undefined, tenantId: string | undefined, signal?: AbortSignal): Promise<SentRead> {
   if (!pageSession || !tenantId) return "signed-out";
   try {
-    const response = await fetch(`/api/practice-sent?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", headers: { "x-jobguard-page-session": pageSession }, ...(signal ? { signal } : {}) });
+    const response = await fetch(`/api/practice-sent?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", headers: { [PAGE_SESSION_HEADER]: pageSession }, ...(signal ? { signal } : {}) });
     if (response.status === 409) return "changed";
     if (response.status === 401) return "signed-out";
     if (!response.ok) return "failed";
@@ -429,7 +435,7 @@ export async function readPracticeSent(pageSession: string | undefined, tenantId
  */
 export function MessagesEntry({ workspace, focus, close }: { workspace: Workspace | null; focus: string | null; close: () => void }) {
   if (!workspace) return <Panel title="Your messages" text="Open your practice workspace to see what you’ve sent. Nothing is read until it has loaded." close={close}/>;
-  return <MessagesPanel pageSession={workspace.session.pageSession} tenantId={workspace.tenantId} focus={focus} close={close}/>;
+  return <MessagesPanel key={`${workspace.tenantId}:${workspace.session.pageSession}`} pageSession={workspace.session.pageSession} tenantId={workspace.tenantId} focus={focus} close={close}/>;
 }
 
 /** Search only for a verified workspace: the no-workspace screens read nothing (no unbound, tenant-less jobs read). */
@@ -444,22 +450,32 @@ function MessagesPanel({ pageSession, tenantId, focus, close }: { pageSession: s
   const [items, setItems] = useState<SentRead | null>(null);
   // Choosing Sent again reads it again, so a page left open never keeps showing rows from before an account switch.
   const [reads, setReads] = useState(0);
-  // Coming back to this tab reads again (rows cleared first), so rows from before a switch elsewhere never linger.
+  // Clear on hide, before the browser can paint the old rows on return. Ignore even a reply already in flight.
   useEffect(() => {
-    const again = () => { if (document.visibilityState !== "hidden") setReads(n => n + 1); };
-    window.addEventListener("focus", again); document.addEventListener("visibilitychange", again);
-    return () => { window.removeEventListener("focus", again); document.removeEventListener("visibilitychange", again); };
-  }, []);
-  useEffect(() => {
-    let live = true;
-    const controller = new AbortController();
-    setItems(null);
-    void readPracticeSent(pageSession, tenantId, controller.signal).then(read => { if (live) setItems(read); });
-    return () => { live = false; controller.abort(); };
-  }, [pageSession, tenantId, reads]);
+    if (view !== "sent") return;
+    let controller: AbortController | undefined;
+    const refresh = () => {
+      controller?.abort();
+      setItems(null);
+      if (document.visibilityState === "hidden") return;
+      controller = new AbortController();
+      const { signal } = controller;
+      void readPracticeSent(pageSession, tenantId, signal).then(read => { if (!signal.aborted) setItems(read); });
+    };
+    // A hidden tab can be frozen before React's next scheduled render.
+    const visibilityChanged = () => document.visibilityState === "hidden" ? flushSync(refresh) : refresh();
+    refresh();
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", visibilityChanged);
+    return () => {
+      controller?.abort();
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", visibilityChanged);
+    };
+  }, [pageSession, tenantId, view, reads]);
   useEffect(() => { if (focus && Array.isArray(items)) document.querySelector(`[data-sent-document="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: "nearest" }); }, [focus, items]);
   return <Panel title="Your messages" text="No real customer or supplier messages are connected to this practice workspace. Practice sends are listed under Sent." close={close}>
-    <div className="rr-sent-tabs" role="tablist" aria-label="Messages views">{(["sent", "messages"] as const).map(id => <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => { if (id === "sent") setReads(n => n + 1); setView(id); }}>{id === "sent" ? "Sent" : "Messages"}</button>)}</div>
+    <div className="rr-sent-tabs" role="tablist" aria-label="Messages views">{(["sent", "messages"] as const).map(id => <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => { setItems(null); if (id === "sent") setReads(n => n + 1); setView(id); }}>{id === "sent" ? "Sent" : "Messages"}</button>)}</div>
     {view === "messages" ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>No messages connected.</h3><p>Each job’s customer messages and diary are in its Records tab.</p></div>
       : items === null ? <p role="status">Loading…</p>
       : items === "failed" ? <p role="alert">The Sent list could not be loaded. Nothing was changed.</p>
