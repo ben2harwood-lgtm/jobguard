@@ -214,6 +214,17 @@ describe("CW-02 bareAmountBatch", () => {
     const allowanceAnswered = { id: "q-allowance", question: `You said “about five hundred”. That is an allowance, estimate or range, not a fixed price. Confirm the price for “${long.slice(0, 160)}”, or keep it as a provisional sum.`, answer: "keep it", disposition: "answered" };
     expect(bareAmountBatch(rows, [bare(0), bare(1), longBare, allowanceAnswered], proposedLong).map(item => item.questionId)).toEqual(["q0", "q1"]);
   });
+  it("Ben's review P2: an open quantity question that quotes a long row name cut at 200 characters keeps it out", () => {
+    const long = `${"Fit new skirting boards along the hallway, landing and both bedrooms, with mitred corners ".repeat(3)}`.trim();
+    const rows = lines().map((line, i) => i === 2 ? { ...line, description: long } : line);
+    const proposedLong = proposedRows.map((row, i) => i === 2 ? { ...row, description: long } : row);
+    const longBare = { ...bare(2), question: `You said “one hundred and twenty” with no pounds. Is that £120 for “${long}”?` };
+    const quantity = { id: "q-quantity", question: `Confirm how many: “${long.slice(0, 200)}” is priced at £120 each.`, answer: null as string | null, disposition: "unresolved" };
+    expect(long.length).toBeGreaterThan(200);
+    expect(bareAmountBatch(rows, [bare(0), bare(1), longBare, quantity], proposedLong).map(item => item.questionId)).toEqual(["q0", "q1"]);
+    const eachOrAll = { ...quantity, question: `Check “${long.slice(0, 200)}”: is the price each or for all of them? Confirm before quoting.` };
+    expect(bareAmountBatch(rows, [bare(0), bare(1), longBare, eachOrAll], proposedLong).map(item => item.questionId)).toEqual(["q0", "q1"]);
+  });
   it("dismissed, split-away and combined rows are not listed", () => {
     const changed = lines().map((line, i) => i === 0 ? { ...line, disposition: "dismissed" } : line)
       .concat(row("00000399-0000-4000-8000-000000000000", "Paint and gloss", 45000, { parentScopeItemIds: [ids[1]!, ids[2]!] }));

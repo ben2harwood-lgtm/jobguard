@@ -753,11 +753,13 @@ describe("CW-02 confirm all the prices I said", () => {
     return result;
   }
   const answers = (p: ReturnType<typeof panel>, result: ReviewCaptureResult) => result.review!.questions.map(q => all(p.render(), n => n.props["aria-label"] === `Answer ${q.question}`)[0]!.props.value);
-  it("lists the three said prices with their total; one tap writes each row's own yes and leaves the provisional sum open", () => {
+  it("lists the three said prices; one tap writes each row's own yes and leaves the provisional sum open", () => {
     const result = quote(), p = panel(result);
     const block = all(p.render(), n => n.props["data-testid"] === "confirm-all-prices")[0]!;
     expect(all(block, n => n.type === "li").map(n => text(n.props.children))).toEqual(["Strip the wallpaper, £300.00", "Paint the walls, £450.00", "Gloss the skirting, £120.00"]);
-    expect(text(all(block, n => n.props["data-testid"] === "confirm-all-total")[0]!.props.children)).toBe("Total £870.00");
+    // Ben's review P1: no sum of unit rates is shown as a total.
+    expect(all(block, n => n.props["data-testid"] === "confirm-all-total")).toHaveLength(0);
+    expect(text(block.props.children)).not.toMatch(/Total/u);
     p.button(p.render(), "Yes, all these prices are right").props.onClick();
     expect(answers(p, result)).toEqual(["Yes, £300 is right", "Yes, £450 is right", "Yes, £120 is right", "", ""]);
     // Each row's own button shows it as pressed: the same answer, one per row.
@@ -769,6 +771,21 @@ describe("CW-02 confirm all the prices I said", () => {
     const press = p.button(p.render(), "Yes, all these prices are right").props.onClick;
     all(p.render(), n => n.type === "input" && n.props["aria-label"] === "Price Paint the walls")[0]!.props.onChange({ target: { value: "475" } });
     press();
+    expect(answers(p, result)).toEqual(["Yes, £300 is right", "", "Yes, £120 is right", "", ""]);
+  });
+  it("Ben's review P1: a rate on more than one of something says each, and no total adds the rates up", () => {
+    const result = quote();
+    result.review!.lines[0] = { ...result.review!.lines[0]!, quantity: "2", unit: "item" };
+    const block = all(panel(result).render(), n => n.props["data-testid"] === "confirm-all-prices")[0]!;
+    expect(all(block, n => n.type === "li").map(n => text(n.props.children))).toEqual(["Strip the wallpaper, £300.00 each, 2 item", "Paint the walls, £450.00", "Gloss the skirting, £120.00"]);
+    expect(text(block.props.children)).not.toMatch(/Total/u);
+  });
+  it("Ben's review P2: a row with an unreadable price edit is not listed and the one yes doesn't confirm it", () => {
+    const result = quote(), p = panel(result);
+    all(p.render(), n => n.type === "input" && n.props["aria-label"] === "Price Paint the walls")[0]!.props.onChange({ target: { value: "4,50" } });
+    const block = all(p.render(), n => n.props["data-testid"] === "confirm-all-prices")[0]!;
+    expect(all(block, n => n.type === "li").map(n => text(n.props.children))).toEqual(["Strip the wallpaper, £300.00", "Gloss the skirting, £120.00"]);
+    p.button(p.render(), "Yes, all these prices are right").props.onClick();
     expect(answers(p, result)).toEqual(["Yes, £300 is right", "", "Yes, £120 is right", "", ""]);
   });
   it("is not shown for a single said price", () => {

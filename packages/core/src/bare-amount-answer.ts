@@ -82,6 +82,8 @@ export const bareAmountRefusal = (line: { description: string; parentScopeItemId
   ? `Dismiss ‘${line.description.trim() || "Untitled line"}’, accept the rows inside it again and price them: a £ figure in it was not confirmed`
   : `Enter the price for ‘${line.description.trim() || "Untitled line"}’: the £ figure was not confirmed`;
 
+/** The lengths the readers cut a row's name to when they quote it in a question. */
+const QUESTION_NAME_CUTS = [160, 200] as const;
 export type BareAmountBatchItem<T> = { questionId: string; pence: number; line: T };
 /**
  * CW-02 (Ben 18 Dec): the rows one "Yes, all these prices are right" may confirm. Each is a live row still at the
@@ -103,8 +105,9 @@ export function bareAmountBatch<T extends Row, Q extends Question & { id: string
     if (tied.length !== 1) continue;
     const line = tied[0]!;
     if (line.unitPricePence !== asked.pence || (line.parentScopeItemIds?.length ?? 0) > 1) continue;
-    // The row's names as questions quote them, including the 160-character cut the allowance question uses.
-    const names = [...new Set([line.description.trim(), asked.description.trim()].filter(Boolean).flatMap(name => [name, name.slice(0, 160)]))].map(name => `“${name}”`);
+    // The row's names as questions quote them, including the cuts the readers use: 160 characters for the allowance
+    // question, 200 for the quantity and each-or-all questions (Ben's review 19 Dec).
+    const names = [...new Set([line.description.trim(), asked.description.trim()].filter(Boolean).flatMap(name => [name, ...QUESTION_NAME_CUTS.map(cut => name.slice(0, cut))]))].map(name => `“${name}”`);
     // Another question naming the row keeps it out while it is open or carried; an allowance, estimate or range
     // question keeps it out whatever its answer.
     const otherOpen = questions.some(other => other !== question && names.some(name => other.question.includes(name))
