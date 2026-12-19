@@ -184,6 +184,43 @@ export const saidTotalOnly = (clause: string) => {
   return !rest.replace(totalFiller, " ").replace(/[^\p{L}\d]+/gu, " ").trim();
 };
 export const saidTotal = new RegExp(String.raw`^(?:(?:so|and|right|ok(?:ay)?)\b[,\s]+)*(?:(?:the\s+)?\p{L}+\s+total\b(?!\s+(?:of|for)\b)|that['’]?s|that\s+is|it['’]?s|which\s+is|this\s+is|the\s+(?:whole\s+job|whole\s+thing|lot|job|total|[\p{L}]+\s+total)|(?:it|this|that|which|everything|altogether|in\s+total|(?:the\s+)?${roomPart})\b[^.!?;]{0,30}\b(?:comes?|come|adds?|add)\s+(?:to|up))\b`, "iu");
+
+// SQ-34: “Hall and stairs together £550” can name new work even when the figures
+// add up. Keep its words and ask. A sum alone never authorises removing a row.
+export function namedTotalQuestions(text: string, lines: JobRecordProposal["lines"]) {
+  if (lines.length < 3 || !/\btogether\b/iu.test(text)) return [];
+  // Reader A uses a line price even when no quantity was spoken. Treat it as
+  // one whole line for comparison only. Each and per-unit prices keep their count.
+  const priced = lines.map(line => "priceBasis" in line && line.priceBasis === "line"
+    ? { ...line, quantity: { ...line.quantity, value: "1" } } : line);
+  const opened = new Set<number>();
+  function matches(index: number, step: -1 | 1, pence: number) {
+    const neighbours: JobRecordProposal["lines"] = [];
+    for (let i = index + step; priced[i]; i += step) {
+      const row = priced[i]!;
+      if (row.unitPricePence.value === null || opened.has(i)) continue;
+      neighbours.push(row);
+      if (neighbours.length >= 2 && fixedLinesMatchTotal(neighbours, pence)) return true;
+    }
+    return false;
+  }
+  return priced.flatMap((line, index) => {
+    const name = line.description.value, price = line.unitPricePence;
+    if (!/\p{L}[\s,]+together(?:\s+(?:is|for))?$/iu.test(name) || captureWorkClause(name.replace(/^new\s+/iu, ""))
+      || price.value === null || price.provenance.kind !== "extracted" || line.quantity.value !== "1"
+      || !(matches(index, -1, price.value) || matches(index, 1, price.value))) return [];
+    opened.add(index);
+    const { start, end } = price.provenance.span;
+    const source = line.description.provenance;
+    const said = source.kind === "extracted" && source.span.end <= start && end - source.span.start <= 400
+      ? text.slice(source.span.start, end) : "";
+    // A repeated quote needs its own position for the amount-accounting check.
+    const quote = said && text.indexOf(said) === text.lastIndexOf(said)
+      ? `“${said}”` : `“${text.slice(start, end)}” (source characters ${start + 1}-${end}) for “${name.slice(0, 200)}”`;
+    return [{ index, question: capQuestion(`You said ${quote}. Is that a total, or the price for this work? Confirm before quoting.`) }];
+  });
+}
+
 const withdrawal = /\b(?:scratch|scrap|forget|cancel)\b|\bignore\s+(?:that|this|the\s+last(?:\s+one)?)\b|\bdisregard\s+(?:that|this)\b/iu;
 // An object followed by a work predicate is an instruction ("make that wall good").
 // Articles still permit noun-led replacements ("make that a fire door £200");
@@ -2355,6 +2392,10 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
   }
   // SQ-ST-07: a materials or labour half is never saved as the whole line.
   if (!items.length) lines = partPriced(text, lines, extracted, defaulted, value => questions.push(question(value)));
+  if (!items.length) for (const { index, question: ask } of namedTotalQuestions(text, lines)) {
+    lines[index] = { ...lines[index]!, unitPricePence: { value: null, provenance: defaulted("Confirm whether this is a total or separate work") } };
+    questions.push(question(ask));
+  }
   questions.push(...unplacedAmountQuestions(text, [...lines.map(line => line.unitPricePence),
     ...(wholeJobPrice ? [{ value: wholeJobPrice.pence, provenance: wholeJobPrice.provenance }] : [])],
     questions.map(item => item.question.value)).map(question));
