@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { resolveVerifiedTenantContext } from "@jobguard/api/identity";
 import { FridayUpdateApplication, diaryShareCommandV1, fridayCommandV1, fridayQueryV1 } from "@jobguard/api/workspace";
-import { DiaryShareError, fridayMessage, fridayWeekDates, fridayWeekLabel, FridayUpdateError } from "@jobguard/db";
+import { DiaryShareError, fridayMessage, fridayWeekDates, fridayWeekLabel, FridayUpdateError, WorkPlanError } from "@jobguard/db";
 import { identityApplication, identityCredentials } from "./identity-server";
 import { syntheticPool } from "./synthetic-server";
 const headers = { "Cache-Control": "no-store" };
@@ -47,6 +47,10 @@ export async function fridayUpdateRequest(request: Request, jobId: string, part:
     const snapshot = await application.command(jobId, command);
     return NextResponse.json({ snapshot, message: fridayMessage(snapshot), weekLabel: fridayWeekLabel(snapshot.week) }, { headers });
   } catch (error) {
+    if (part === "update" && (error instanceof WorkPlanError ||
+      (error instanceof FridayUpdateError && error.code === "FRIDAY_CONTACT_REQUIRED"))) {
+      return NextResponse.json({ code: "FRIDAY_CONTACT_REQUIRED" }, { status: 409, headers });
+    }
     const typed = error as { code?: string; name?: string; message?: string };
     const conflict = (error instanceof FridayUpdateError && ["FRIDAY_CONFLICT", "FRIDAY_STALE", "FRIDAY_MARKS_CHANGED", "FRIDAY_PREPARE_REQUIRED"].includes(error.code))
       || (error instanceof DiaryShareError && error.code === "DIARY_SHARE_COMMAND_CONFLICT");

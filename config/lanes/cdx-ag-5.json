@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-ag-5": {
+      "branches": ["codex/sandbox/cdx-ag-5"],
+      "note": "T1 FU-01. Friday update customer email guidance on load and submit.",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/friday-update/screen.tsx",
+        "apps/web/app/lib/v2-friday-update-server.ts",
+        "apps/web/app/lib/v2-friday-update-server.test.ts",
+        "apps/web/v2-browser/friday-update.browser.ts"
+      ]
+    }
+  }
+}
