@@ -1,3 +1,4 @@
+import { importBody } from "../body";
 import { NextResponse } from "next/server";
 import { isTrustedBrowserOrigin } from "../../../../contractor/origin";
 import { workspaceApplication } from "../../../../../lib/workspace-server";
@@ -13,8 +14,9 @@ export async function POST(request: Request) {
   if (!isTrustedBrowserOrigin(request)) return failure("ORIGIN_FORBIDDEN", 403);
   const switched = await sameSession(request);
   if (switched) return switched;
-  let body: unknown;
-  try { body = await request.json(); } catch { return failure("CUSTOMER_IMPORT_INVALID", 400); }
+  const parsed = await importBody(request);
+  if ("status" in parsed) return failure(parsed.status === 413 ? "CUSTOMER_IMPORT_TOO_LARGE" : "CUSTOMER_IMPORT_INVALID", parsed.status);
+  const body = parsed.value;
   try {
     const preview = await (await workspaceApplication()).customerImport.preview(body);
     return NextResponse.json({ preview }, { headers });

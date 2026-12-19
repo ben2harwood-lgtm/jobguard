@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { customerTypes, type CustomerListPreview, type CustomerListProblem, type CustomerType } from "@jobguard/core";
+import { useEffect, useState, type ReactNode } from "react";
+import { customerTypes, unusedImportV1, type UnusedImport, type UnusedImportCommand, type CustomerListPreview, type CustomerListProblem, type CustomerType } from "@jobguard/core";
 import { Card, Note, Screen, Shell } from "../../designed-ui";
 
 const tap = { minWidth: 44, minHeight: 44 } as const;
@@ -21,6 +21,7 @@ const refusals: Record<string, string> = {
   CUSTOMER_IMPORT_SAME_CUSTOMER: "One of these may be a customer you already have. Nothing was added. Press Show what Complete Works reads again, then say which are new customers.",
   UNAUTHENTICATED: "You are signed out, so nothing was added. Reload this page to sign in again, then paste the list again.",
   CUSTOMER_IMPORT_SESSION_CHANGED: "You signed in as someone else in another tab. Nothing was added. Reload this page to bring customers into the account you are signed in as now, and paste the list again.",
+  CUSTOMER_IMPORT_TOO_LARGE: "That list is too large. Split it into smaller lists and try again.",
   CUSTOMER_IMPORT_INVALID: "Complete Works could not accept these customers. Nothing was added. Check the list and try again.",
   FORBIDDEN: "Only the firm’s builder can bring customers in.",
   ORIGIN_FORBIDDEN: "Open Complete Works from its own address to add customers.",
@@ -75,6 +76,7 @@ export function afterAdd(preview: ReadList, added: ReadonlySet<number>): ReadLis
  * firm in a second tab, before or after the read, is refused instead of adding this list to that firm.
  */
 export function CustomerImport({ pageSession }: { pageSession: string | undefined }) {
+  const [refresh, setRefresh] = useState(0);
   const [text, setText] = useState(""), [type, setType] = useState<CustomerType | "">("");
   const [read, setRead] = useState<{ preview: CustomerListPreview } | null>(null);
   const [fresh, setFresh] = useState<Set<number>>(new Set()), [busy, setBusy] = useState(false);
@@ -110,6 +112,7 @@ export function CustomerImport({ pageSession }: { pageSession: string | undefine
       const body = await response.json().catch(() => ({}));
       if (!response.ok) { refused(refusalCode(response.status, body)); setRead(null); return; }
       if (!Array.isArray(body.added)) { setFailed(addProblemText(undefined)); setRead(null); return; }
+      setRefresh(n => n + 1);
       setMessage(`${body.added.length} ${body.added.length === 1 ? "customer" : "customers"} added.${body.alreadyImported ? ` ${body.alreadyImported} already in your customers.` : ""} They are ready to pick on any job.`);
       // Only what was added leaves the screen: rows still open, or not ticked, stay until the builder clears them.
       const rest = afterAdd(list, new Set(adding.map(row => row.line)));
@@ -117,7 +120,7 @@ export function CustomerImport({ pageSession }: { pageSession: string | undefine
       if (!rest) setText("");
     } catch { setFailed(addProblemText(undefined)); setRead(null); } finally { setBusy(false); }
   }
-  return <Card title="Bring your customers in" sub="Paste from a spreadsheet or a CSV file. Nothing is saved until you press Add.">
+  return <><Card title="Bring your customers in" sub="Paste from a spreadsheet or a CSV file. Nothing is saved until you press Add.">
     <div className="card-body form" data-testid="customer-import">
       <p className="helper">Put headings on the first line, such as <strong>Name, Phone, Email, Address, Town, Postcode</strong>. Only Name is needed. A row Complete Works cannot read plainly is left for you to add by hand: nothing is guessed.</p>
       <label>Your customer list<textarea style={{ minHeight: 160 }} value={text} disabled={busy || ended} onChange={e => edit(setText)(e.target.value)}
@@ -144,7 +147,9 @@ export function CustomerImport({ pageSession }: { pageSession: string | undefine
       </div>}
       <Note>Practice only. Use made-up details: email addresses must end in .invalid. Your list itself is not kept.</Note>
     </div>
-  </Card>;
+  </Card>
+    {!ended && pageSession && <UnusedCustomers key={pageSession + refresh} session={pageSession}/>}
+  </>;
 }
 
 export function CustomerImportScreen() {
@@ -153,4 +158,101 @@ export function CustomerImportScreen() {
       <CustomerImport pageSession={workspace.session.pageSession}/>
     </Shell>}
   </Screen>;
+}
+
+async function manage(session: string, command: UnusedImportCommand | { version: "unused-import.v1"; action: "list" }) {
+  const response = await fetch("/api/v2-backend/customers/import", {
+    method: "POST", cache: "no-store", body: JSON.stringify(command),
+    headers: { "content-type": "application/json", "x-jobguard-page-session": session },
+  });
+  const body = await response.json();
+  if (!response.ok) throw new Error(refusalCode(response.status, body));
+  return body;
+}
+
+function UnusedCustomers({ session }: { session: string }) {
+  const [rows, setRows] = useState<UnusedImport[]>([]), [reload, setReload] = useState(0);
+  const [problem, setProblem] = useState(""), [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(true);
+  useEffect(() => {
+    let current = true;
+    manage(session, { version: "unused-import.v1", action: "list" }).then(body => {
+      if (!Array.isArray(body.customers)) throw new Error();
+      if (current) setRows(body.customers);
+    }).catch(() => {
+      if (current) { setRows([]); setProblem("Could not read your saved customers. Reload the page to try again."); }
+    }).finally(() => { if (current) setBusy(false); });
+    return () => { current = false; };
+  }, [session, reload]);
+
+  async function change(command: UnusedImportCommand) {
+    setProblem(""); setMessage(""); setBusy(true);
+    try {
+      const saved = await manage(session, command);
+      if (saved.customerId !== command.customerId || saved.action !== command.action) throw new Error();
+      setMessage(command.action === "edit" ? "Changes saved." : "Customer removed.");
+      setRows([]); setReload(n => n + 1);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "";
+      if (endsPage(code)) setRows([]);
+      setProblem(code === "CUSTOMER_IMPORT_STALE" ? "This customer has changed or is now on a job. Reload before editing."
+        : code === "CUSTOMER_IMPORT_DUPLICATE" ? "You already imported a customer with those details."
+        : "Could not confirm the change. Reload the page to check your customers.");
+      setBusy(false);
+    }
+  }
+
+  return <Card title="Customers you haven’t used yet" sub="In practice, unused imports expire 30 days after you add them. Opening this list clears expired details.">
+    <div className="card-body form" data-testid="unused-customers" aria-busy={busy}>
+      {problem && <p role="alert">{problem}</p>}
+      {message && <p role="status">{message}</p>}
+      {!busy && !problem && !rows.length && <p>No unused customers.</p>}
+      {rows.map(row => <UnusedRow key={row.customerId} row={row} busy={busy} change={change}/>)}
+    </div>
+  </Card>;
+}
+
+function UnusedRow({ row, busy, change }: { row: UnusedImport; busy: boolean; change: (command: UnusedImportCommand) => void }) {
+  const [action, setAction] = useState<"edit" | "remove" | null>(null);
+  const [invalid, setInvalid] = useState(false);
+  const { customer, site } = row;
+  const base = () => ({ version: "unused-import.v1" as const, commandId: crypto.randomUUID(),
+    customerId: row.customerId, expectedRevision: row.revision });
+  function save(data: FormData) {
+    const field = (key: string) => String(data.get(key) ?? "").trim();
+    const address = field("address"), unit = field("unit"), town = field("town"), postcode = field("postcode");
+    const parsed = unusedImportV1.safeParse({ ...base(), action: "edit",
+      customer: { ...customer, name: field("name"), type: field("type"), email: field("email") || undefined, phone: field("phone") || undefined },
+      site: address || unit || town || postcode ? { ...site, version: "site.v1", unit: unit || undefined,
+        addressLines: address.split(/\r?\n/u), town, postcode } : null });
+    setInvalid(!parsed.success);
+    if (parsed.success) change(parsed.data);
+  }
+  return <div data-testid="unused-customer" style={{ overflowWrap: "anywhere" }}>
+    <strong>{customer.name}</strong> · expires {row.expiresOn}
+    <p className="helper">{[customer.phone, customer.email, site?.unit, ...(site?.addressLines ?? []), site?.town, site?.postcode].filter(Boolean).join(", ")}</p>
+    {!action && <div className="form-actions">
+      {row.siteInUse ? <p>The address is on a job. You can remove the customer and keep that address.</p>
+        : <button type="button" className="btn" style={tap} disabled={busy} onClick={() => setAction("edit")}>Edit</button>}
+      <button type="button" className="btn" style={tap} disabled={busy} onClick={() => setAction("remove")}>Remove</button>
+    </div>}
+    {action === "edit" && <form className="form" onSubmit={event => { event.preventDefault(); save(new FormData(event.currentTarget)); }}>
+      <label>Name<input name="name" style={tap} required defaultValue={customer.name}/></label>
+      <label>Kind of customer<select name="type" style={tap} defaultValue={customer.type}>
+        {customerTypes.map(t => <option key={t} value={t}>{typeLabel[t]}</option>)}</select></label>
+      <label>Practice email<input name="email" type="email" style={tap} defaultValue={customer.email}/></label>
+      <label>Phone<input name="phone" style={tap} defaultValue={customer.phone}/></label>
+      <label>Flat or unit<input name="unit" style={tap} defaultValue={site?.unit}/></label>
+      <label>Address<textarea name="address" style={tap} defaultValue={site?.addressLines.join("\n")}/></label>
+      <label>Town<input name="town" style={tap} defaultValue={site?.town}/></label>
+      <label>Postcode<input name="postcode" style={tap} defaultValue={site?.postcode}/></label>
+      {invalid && <p role="alert">Check the details. Use a .invalid email and give the full address, town and postcode or leave the place blank.</p>}
+      <button className="btn primary" style={tap} disabled={busy}>Save changes</button>
+    </form>}
+    {action === "remove" && <>
+      <p>Remove this customer{site && !row.siteInUse ? " and their unused address" : ""}? You can’t undo this.</p>
+      <button type="button" className="btn" style={tap} disabled={busy} onClick={() => change({ ...base(), action: "remove" })}>Confirm removal</button>
+    </>}
+    {action && <button type="button" className="btn" style={tap} disabled={busy} onClick={() => { setAction(null); setInvalid(false); }}>Cancel</button>}
+  </div>;
 }
