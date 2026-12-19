@@ -9,8 +9,7 @@
       "test": "apps/web/app/(designed)/layout.test.tsx",
       "allow": [
         "apps/web/app/(designed)/layout.test.tsx",
-        "apps/web/app/(designed)/layout.tsx",
-        "config/lanes/v2-cw40c-job-checks.json"
+        "apps/web/app/(designed)/layout.tsx"
       ]
     }
   }
