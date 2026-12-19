@@ -37,8 +37,16 @@ export class PersistedAuthProvider implements AuthProvider {
       const count = (await client.query<{ count: number }>("SELECT count(*)::int count FROM identity.request_window WHERE ip_digest=$1 AND requested_at>$2", [ipDigest, since])).rows[0]!.count;
       const emailCount = (await client.query<{ count: number }>("SELECT count(*)::int count FROM identity.challenge WHERE email=$1 AND requested_at>$2", [email, since])).rows[0]!.count;
       const globalCount = (await client.query<{ count: number }>("SELECT count(*)::int count FROM identity.request_window WHERE requested_at>$1", [since])).rows[0]!.count;
-      if ((latest && time - latest.requested_at.getTime() < 60_000) || count >= 10 || emailCount >= 10 || globalCount >= 100) throw new AuthError("RATE_LIMITED");
+      // Pilot (2275): the per-address limits also count requests that stored nothing, so a repeat request is limited
+      // the same way whether or not the address is known; the limit never says who has an account.
+      const pilot = this.environment === "pilot_no_charge", addressDigest = this.digest(`pilot-code-request:${email}`);
+      const quiet = pilot ? (await client.query<{ latest: Date | null; count: number }>(`SELECT max(requested_at) FILTER (WHERE purpose=$2) latest,
+        count(*) FILTER (WHERE requested_at>$3)::int count FROM identity.v2_pilot_code_request WHERE email_digest=$1`, [addressDigest, input.purpose, since])).rows[0]!
+        : { latest: null, count: 0 };
+      if ((latest && time - latest.requested_at.getTime() < 60_000) || (quiet.latest && time - quiet.latest.getTime() < 60_000)
+        || count >= 10 || emailCount >= 10 || quiet.count >= 10 || globalCount >= 100) throw new AuthError("RATE_LIMITED");
       await client.query("INSERT INTO identity.request_window VALUES($1,$2)", [ipDigest, new Date(time)]);
+      if (pilot) await client.query("INSERT INTO identity.v2_pilot_code_request VALUES($1,$2,$3)", [addressDigest, input.purpose, new Date(time)]);
       // Pilot (2275): a code goes only to a known user signing in or an open invitation's own address. Anything else
       // is answered exactly like a sent code, but nothing is stored or sent, so no one can make JobGuard email a stranger.
       if (this.environment === "pilot_no_charge" && !(await client.query<{ ok: boolean }>("SELECT identity.v2_pilot_code_allowed($1,$2,$3) AS ok",

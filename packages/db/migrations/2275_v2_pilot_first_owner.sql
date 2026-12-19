@@ -294,6 +294,18 @@ BEGIN
   REVOKE ALL ON FUNCTION identity.v2_pilot_code_allowed(text, text, uuid) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION identity.v2_pilot_code_allowed(text, text, uuid) TO jobguard_identity;
 
+  -- The resend limits per address (one request a minute per purpose, ten in ten minutes) must not depend on whether a
+  -- code was stored, or a repeat request would show which addresses have an account. The API records every pilot
+  -- request here, stored or not, by a keyed digest of the address (never the address itself).
+  CREATE TABLE IF NOT EXISTS identity.v2_pilot_code_request (
+    email_digest char(64) NOT NULL CHECK (email_digest ~ '^[0-9a-f]{64}$'),
+    purpose varchar(20) NOT NULL CHECK (purpose IN ('signup', 'signin', 'invitation')),
+    requested_at timestamptz NOT NULL);
+  CREATE INDEX IF NOT EXISTS v2_pilot_code_request_lookup ON identity.v2_pilot_code_request(email_digest, requested_at);
+  ALTER TABLE identity.v2_pilot_code_request OWNER TO jobguard_migration;
+  REVOKE ALL ON identity.v2_pilot_code_request FROM PUBLIC, jobguard_runtime, jobguard_infrastructure;
+  GRANT SELECT, INSERT ON identity.v2_pilot_code_request TO jobguard_identity;
+
   CREATE OR REPLACE FUNCTION identity.v2_pilot_challenge_scope() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
   BEGIN

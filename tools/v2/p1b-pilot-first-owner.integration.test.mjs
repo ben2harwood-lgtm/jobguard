@@ -45,7 +45,21 @@ function pilotProvider(identityPool) {
     const code = await request(address, purpose, invitationId) ?? "00000000";
     return provider.verifyCode(address, purpose, code, invitationId);
   };
-  return { provider, request, signIn };
+  // A request after `advance` ms: its answer (accepted or RATE_LIMITED) and whether a code was sent.
+  const timed = async (address, purpose, advance, invitationId) => {
+    clock += advance;
+    requests += 1;
+    const key = address.trim().toLowerCase().normalize("NFC");
+    codes.delete(key);
+    try {
+      await provider.requestCode({ email: address, purpose, ...(invitationId ? { invitationId } : {}), ip: `198.51.100.${requests % 200}` });
+      return codes.has(key) ? "sent" : "accepted, nothing sent";
+    } catch (error) {
+      if (error?.code !== "RATE_LIMITED") throw error;
+      return "RATE_LIMITED";
+    }
+  };
+  return { provider, request, signIn, timed };
 }
 
 test("P1b real PostgreSQL: pilot first-owner invitation, redemption and linked practice", { timeout: 300_000 }, async t => {
@@ -309,6 +323,26 @@ test("P1b real PostgreSQL: pilot first-owner invitation, redemption and linked p
       await assert.rejects(pilot.signIn("stranger@example.com", "signin"), { code: "INVALID_CODE" });
       assert.equal((await admin.query("SELECT count(*)::int AS n FROM control_plane.tenant")).rows[0].n, tenants);
       assert.equal((await admin.query("SELECT count(*)::int AS n FROM identity.user_email WHERE email='stranger@example.com'")).rows[0].n, 0);
+    });
+
+    await t.test("a repeat request is limited the same way for a known and an unknown address", async () => {
+      // owner@smith.example is a known user (redeemed above); nobody@unknown.example is not. Each sequence starts past
+      // every earlier window: a request, a repeat at once, nine more a minute apart (ten in all), then an eleventh
+      // inside the ten minutes for another purpose.
+      const sequence = async address => [
+        await pilot.timed(address, "signin", 900_000),
+        await pilot.timed(address, "signin", 0),
+        ...await Array.from({ length: 9 }).reduce(async (done, _, i) => [...await done, await pilot.timed(address, "signin", 61_000)], []),
+        await pilot.timed(address, "invitation", 50_000, randomUUID()),
+      ];
+      const known = await sequence("owner@smith.example"), unknown = await sequence("nobody@unknown.example");
+      assert.deepEqual(known, ["sent", "RATE_LIMITED", ...Array(9).fill("sent"), "RATE_LIMITED"]);
+      // The same answers; only the email itself differs (none is sent).
+      assert.deepEqual(unknown.map(answer => answer === "accepted, nothing sent" ? "sent" : answer), known);
+      assert.ok(unknown.every(answer => answer !== "sent"));
+      // Only a keyed digest of the address is kept, never the address.
+      assert.equal((await admin.query("SELECT count(*)::int AS n FROM identity.v2_pilot_code_request WHERE email_digest=$1",
+        [pilot.provider.digest("pilot-code-request:nobody@unknown.example")])).rows[0].n, 10);
     });
 
     await t.test("firm B's invitation never binds to firm A", async () => {

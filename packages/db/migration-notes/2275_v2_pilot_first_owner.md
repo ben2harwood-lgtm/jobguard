@@ -22,6 +22,10 @@ General signup stays closed in pilot. A firm's first owner arrives only through 
   answers `{ accepted: true }` either way, so nobody can make JobGuard email an address that wasn't invited, and the
   answer doesn't say whether an address is known. Trigger `v2_pilot_challenge_scope` on `identity.challenge` refuses
   anything else (`V2_PILOT_CODE_NOT_ALLOWED`) as a backstop. The request still counts towards the rate limits.
+- `identity.v2_pilot_code_request(email_digest, purpose, requested_at)` (SELECT, INSERT: `jobguard_identity`): every
+  pilot code request, stored or not, keyed by an HMAC digest of the address (never the address). The API's per-address
+  limits (one a minute per purpose, ten in ten minutes) read it, so a repeat request is limited the same way for a known
+  and an unknown address, and a 429 never shows that an address has an account.
 - Only the operator functions write `issuer_kind = 'pilot_operator'` (trigger `v2_pilot_invitation_issuer`, which
   needs the transaction-local scope row left by `control_plane.v2_pilot_write_owner_invite`, granted to nobody, else `V2_PILOT_OPERATOR_ONLY` 42501), and no UPDATE changes an
   invitation's issuer_kind (`V2_PILOT_ISSUER_IMMUTABLE`).
