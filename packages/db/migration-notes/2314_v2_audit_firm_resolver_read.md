@@ -1,4 +1,4 @@
-# 2314 · V2 audit firm resolver can read its own firm's firm-owned rows (RED: firm, H1 AU-01)
+# 2314 · V2 audit firm resolver read policies (RED: firm, H1 AU-01)
 
 V2 bootstrap applies this after DF-12 (2238). Like the other V2 migrations, it does nothing unless both the dedicated
 jobguard_v2_local database and the V2 firm policy exist. Ordinary databases gain no policy.
@@ -9,10 +9,16 @@ crew contact, a price book rate or an inbound mail item. It is a SECURITY DEFINE
 security, and their policies name only `jobguard_runtime`, so the definer read no row and found no firm. Every event
 on those subjects was hidden from its own firm as well as from others (fail closed; found by H1 MM-02).
 
-This adds one SELECT-only policy per table for `jobguard_migration`, bound to the request's own tenant AND firm
-(`app.lp11_policy_tenant()` and `app.current_firm_profile_key()`), the pattern 2258 uses for `app.v2_firm_default`.
-So a firm's event resolves to that firm for that firm only; another firm's row stays unreadable, resolves to nothing
-and stays hidden. The only definers owned by `jobguard_migration` that read these tables are the audit resolvers
+This adds one SELECT-only policy per table for `jobguard_migration`. Three policies, on `app.v2_crew_contact`,
+`app.v2_price_book_rate` and `app.v2_inbound_item`, require both the request's tenant and its firm
+(`app.lp11_policy_tenant()` and `app.current_firm_profile_key()`).
+
+The policy on `app.v2_inbound_command` is deliberately tenant-only. An `address_created` event identifies the
+command by an ID that is unique only within a firm. Filtering by firm would make a reused ID look unique.
+The resolver checks all firms in the tenant so that if two firms use the same ID, the event stays unresolved
+and neither firm can see it.
+
+The only definers owned by `jobguard_migration` that read these tables are the audit resolvers
 (`v2_audit_event_firm`, `v2_row_jobs`); both return a firm key or job ids for the visibility check, never rows. No
 write policy or grant is added, and runtime policies are unchanged. Each policy is dropped and created again, so a
 re-run leaves exactly one per table.
