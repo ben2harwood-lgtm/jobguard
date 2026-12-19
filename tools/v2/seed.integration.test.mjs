@@ -1241,7 +1241,16 @@ test("DV1 a marked diary note reaches the Friday draft; an amount is refused; an
     .some(entry => [tiles.id, socket.id, unmarked.id].includes(entry.id)), false, "the previous week offers none of these notes");
   const updates = new FridayUpdateRepository(runtime);
   const planTasks = (await createWorkspaceApplication({ pool: runtime, sessionId }).workPlan.read(jobId, planQuery)).tasks;
-  const planLines = fridayContentFromPlan(week, planTasks).thisWeek;
+  // CW-05: the draft also lists what happened on site this week (the shared job's earlier tests record site work), read
+  // the way the repository reads it, so the plan-and-site lines are exact and only the marked note differs.
+  const site = {
+    events: (await admin.query(`SELECT kind, fact_at AS "factAt" FROM app.job_work_state_event WHERE job_id = $1
+      AND kind IN ('first_site_evidence', 'finished_on_site', 'finished_cancelled') ORDER BY sequence`, [jobId])).rows
+      .map(row => ({ kind: row.kind, factAt: row.factAt.toISOString() })),
+    progress: (await admin.query(`SELECT scope_item_id::text AS "scopeItemId", task_key AS "taskKey", kind, recorded_at AS "recordedAt"
+      FROM app.v2_task_progress WHERE job_id = $1`, [jobId])).rows.map(row => ({ ...row, recordedAt: row.recordedAt.toISOString() })),
+  };
+  const planLines = fridayContentFromPlan(week, planTasks, [], site).thisWeek;
   const prepare = async () => {
     const prior = await updates.read(context, jobId, week);
     return (await json(await request(path, { cookies, csrf: csrfToken, body: fridayCommand("prepare", prior?.sequence ?? 0, { week }) }))).snapshot;
