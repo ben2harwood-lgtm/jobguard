@@ -10,8 +10,14 @@ export async function GET(_request: Request, { params }: RouteContext) {
   try {
     const jobId = (await params).id;
     const data = await (await builderDataKeeping()).exportJob(jobId);
-    return new NextResponse(JSON.stringify(data, null, 2), { headers: { ...keepingHeaders,
+    return new NextResponse(JSON.stringify(data), { headers: { ...keepingHeaders,
       "Content-Type": "application/json; charset=utf-8",
       "Content-Disposition": `attachment; filename="job-${data.jobId}-records.json"` } });
-  } catch (error) { return keepingFailure(error); }
+  } catch (error) {
+    if (error instanceof Error && error.message === "KEEPING_EXPORT_TOO_LARGE") {
+      return new NextResponse("This job has too many records for one download. Please contact support for a copy.", {
+        status: 413, headers: { ...keepingHeaders, "Content-Type": "text/plain; charset=utf-8" } });
+    }
+    return keepingFailure(error);
+  }
 }

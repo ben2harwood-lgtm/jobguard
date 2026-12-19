@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-k4": {
+      "branches": [
+        "codex/sandbox/cdx-k4"
+      ],
+      "note": "RED K4 DK-02. Speech fixture retention, hosted quote provenance, job export redaction and limits.",
+      "allow": [
+        "apps/api/src/capture/capture.application.ts",
+        "apps/api/src/capture/capture.service.ts",
+        "apps/api/src/capture/contracts.ts",
+        "apps/api/src/capture/unsure-spans.test.ts",
+        "apps/web/app/api/jobs/[id]/data-export/route.ts",
+        "apps/web/app/ui/jobguard-app.tsx",
+        "apps/web/app/ui/v2-data-keeping.tsx",
+        "apps/web/app/ui/walk-it-retry.test.tsx",
+        "docs/operations/deepgram-fixture-data-flow.md",
+        "docs/operations/v2-data-keeping.md",
+        "packages/core/src/capture.test.ts",
+        "packages/core/src/capture.ts",
+        "packages/db/src/capture-repository.ts",
+        "packages/db/src/v2-data-keeping-repository.ts",
+        "packages/db/src/v2-export-values.ts",
+        "packages/db/test/deepgram.integration.test.ts",
+        "packages/db/test/v2-export-values.test.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

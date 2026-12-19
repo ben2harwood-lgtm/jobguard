@@ -114,11 +114,11 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
     const input={
       contractVersion:"job_capture_v1",
       requested_tenant_id:tenantId,
-      // Words from the hosted speech service are sent as checked text: the on-device record (no audio uploaded) would be untrue.
+      // Hosted words stay spoken after edits, without claiming on-device processing.
       source:dictation&&dictation.method==="local"?{
         kind:"browser_local_transcript",text:textValue,
         acquisition:{contractVersion:"browser_local_dictation_v1",language:"en-GB",processLocally:true,audioUploaded:false,audioStored:false,humanEdited:textValue!==dictation.raw}
-      }:{kind:"text",text:textValue,
+      }:{kind:dictation?.method==="hosted"?"hosted_transcript":"text",text:textValue,
         // Q134: unsure figure spans index exactly the words "Use these words" gave; after any edit here they are not sent.
         ...(dictation&&dictation.method==="hosted"&&dictation.unsure.length&&textValue===dictation.text?{unsureSpans:dictation.unsure}:{})},
       fixtureId:"deterministic-local-v1"

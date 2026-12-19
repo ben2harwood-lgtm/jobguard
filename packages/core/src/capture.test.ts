@@ -46,6 +46,11 @@ describe("Q134 unsure figure spans on a checked-text capture", () => {
   const base = { contractVersion: "job_capture_v1", requested_tenant_id: "10000000-0000-4000-8000-000000000001",
     captureId: "20000000-0000-4000-8000-000000000001", fixtureId: "fixture" };
   const text = "Fit fifty sockets at forty pounds each";
+  it("accepts hosted words with validated spans, never on-device claims or audio", () => {
+    const source = { kind: "hosted_transcript", text, unsureSpans: [{ start: 0, end: 1 }] };
+    expect(captureRequestV1.parse({ ...base, source: { ...source, acquisition: { processLocally: true }, audio: "extra" } }).source).toEqual(source);
+    expect(captureRequestV1.safeParse({ ...base, source: { ...source, unsureSpans: [{ start: 0, end: text.length + 1 }] } }).success).toBe(false);
+  });
   const parse = (unsureSpans: unknown) => captureRequestV1.safeParse({ ...base, source: { kind: "text", text, unsureSpans } });
   it("takes ordered, non-overlapping spans inside the words, and leaves requests without them as they were", () => {
     expect(parse([{ start: 4, end: 9 }, { start: 21, end: 26 }]).success).toBe(true);
