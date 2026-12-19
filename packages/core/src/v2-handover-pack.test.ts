@@ -44,6 +44,12 @@ describe("V2-G2 handover pack composer", () => {
       { section: "certificates", line: "Spare tiles worth £40", reason: "amount" }]);
     expect(unknown).toEqual([id(77)]);
   });
+  it("refuses spoken amounts in grand but keeps descriptions", () => {
+    for (const text of ["two grand for the tiles", "Paid a grand", "FIVE GRAND", "one-and-a-half grand", "grand"])
+      expect(noAmounts(text), text).toBe(false);
+    expect(noAmounts("Grand oak staircase")).toBe(true);
+    expect(noAmounts("Grandfather clock")).toBe(true);
+  });
   it("copies K3's no-amounts cases", () => {
     for (const bad of ["£12", "$5", "€3", "12 GBP", "USD 4", "12.50", "12,50", "40 pence", "3 pounds", "1 pound",
       "40p each", "40 p", "GBP40", "gbp 40", "40GBP", "40usd", "EUR12", "forty pounds", "fifty quid", "twenty pence", "12.50p", "40pence", "40pounds", "80 cash", "80cash", "2 grand", "5quid", "Service paid 120", "Fit sockets at 60 each", "cash 80", "eighty in cash", "Paint at 12 a metre", "Boiler service for 90", "Boiler certificate at a cost of 120", "Warranty extension paid 2k", "about 1.5k all in", "Electrical inspection fee 120 plus VAT", "Inspection fee: 90", "Survey 120+VAT", "Test 90 inc VAT", "Electrical inspection fee of 120", "Certificate cost was 90", "The price is 45"]) expect(noAmounts(bad), bad).toBe(false);

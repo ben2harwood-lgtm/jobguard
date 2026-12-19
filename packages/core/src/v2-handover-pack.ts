@@ -27,8 +27,8 @@ const NUMBER = String.raw`(?:\d[\d,]*(?:\.\d+)?|zero|one|two|three|four|five|six
 const AFTER_PRICE_WORD = new RegExp(String.raw`(?:\b(?:for|at|costs?|costing|charged?|fees?|price[ds]?|pay|paid|budget|quoted?|totals?|totalling|plus)(?:\s*[:=\-–—]\s*|\s+)|@\s*)(?:(?:of|was|is|were|will\s+be)\s+|an?\s+(?:cost|price|charge|fee)\s+of\s+|about\s+|around\s+|roughly\s+|approx\.?\s+|just\s+|only\s+|another\s+|an?\s+extra\s+)?${NUMBER}(?:\s+${NUMBER})*(?=\s*$|\s*(?![:.]\d)[^\s\w²]|\s+(?:and|or|plus|then|but|so|the|a|an|per|each|every|apiece|all|in|inc|incl|including|ex|exc|excl|excluding|vat|total|labour|materials?|supply|supplied|fitted|cash|to|for|with|on)\b)`, "iu");
 const RATE_FIGURE = String.raw`(?:\d[\d,]*\d(?:\.\d+)?|\d\.\d+|[1-9]?0|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)`;
 const RATE = new RegExp(String.raw`(?<![\w.,])(?:${NUMBER}\s*\/\s*[a-z]|${RATE_FIGURE}\s*(?:each\b(?!\s+(?:side|end|way|room|wall|floor))|apiece\b|per\s+\w|an?\s+(?:metre|meter|m|m²|m2|square|sq|door|unit|item|hour|day|week|room|length|coat|socket|window|panel|tile|sheet|board|roll|job|visit)\b))`, "iu");
-// "2k", "1.5k": a figure in thousands (the quote's PRICE_WORDING rule).
-const THOUSANDS = /\d\s*k\b/iu;
+// "2k", "1.5k", "two grand" or "a grand". Keep descriptive uses such as "Grand oak staircase".
+const THOUSANDS = new RegExp(String.raw`\d\s*k\b|\b(?:${NUMBER}|a|half)[\s-]+grand\b|^\s*grand\s*$`, "iu");
 // "120 plus VAT", "120+VAT", "120 inc VAT": VAT is only ever added to a price (a VAT number has no figure before "VAT").
 const VAT = /\d\s*(?:\+|plus|inc\.?|incl\.?|including|ex\.?|exc\.?|excl\.?|excluding)?\s*vat\b/iu;
 const CASH = new RegExp(String.raw`(?<![\w.,])${NUMBER}\s+(?:in\s+)?cash\b|\bcash(?:\s*:\s*|\s+)(?:price\s+|only\s+)?(?:of\s+)?${NUMBER}(?!\w|[.,]\d)`, "iu");

@@ -10,8 +10,8 @@ import { SwapTellApplication, createWorkspaceApplication } from "../../apps/api/
 import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, sameCustomerProposals, statesPrice } from "../../packages/core/dist/index.js";
 import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
-// V2-G3
-import { HandoverReleaseRepository, authorizePracticeJob } from "../../packages/db/dist/index.js";
+// V2-G2/G3
+import { HandoverRepository, HandoverReleaseRepository, authorizePracticeJob } from "../../packages/db/dist/index.js";
 // V2-C3C
 import { CrewAvailabilityRepository, CrewContactRepository } from "../../packages/db/dist/index.js";
 // V2-DF-11
@@ -14133,10 +14133,10 @@ const g3 = {
   open: token => request(`/handover/${token}`),
   acknowledge: (token, status = 200, cookies) => request("/api/v2/handover", { cookies, body: { version: "v2-handover-acknowledge.v1", token } })
     .then(response => json(response, status)),
-  // In process, for the catcher count and a past clock. The catcher logs metadata only, under local V2.
-  async direct(f, body, clock) {
+  // In process, for the catcher count. The catcher logs metadata only, under local V2.
+  async direct(f, body) {
     const auth = await authorizePracticeJob(runtime, f.sessionId, f.job);
-    const repository = new HandoverReleaseRepository(practiceMaterialPool(runtime, auth.digest), clock);
+    const repository = new HandoverReleaseRepository(practiceMaterialPool(runtime, auth.digest));
     const captured = [], info = console.info, local = process.env.JOBGUARD_LOCAL_V2;
     console.info = line => captured.push(JSON.parse(line));
     process.env.JOBGUARD_LOCAL_V2 = "1";
@@ -14276,11 +14276,83 @@ test("G3 a finish cancelled after the final account was locked doesn't strand th
   assert.ok((await g3.post(f, g3.release(saved.version))).token);
 });
 
+test("HO-03: another firm reusing a save or release command gets only a conflict on its own job", async () => {
+  const a = await g3.ready(), release = g3.release(1);
+  await g3.post(a, release);
+  const owner = await signIn("second-builder");
+  const { jobId: job } = await pxLiveJob(undefined, undefined, "second-builder");
+  const b = { job, owner, path: `/api/jobs/${job}/handover` };
+  await g3.complete(b);
+  const save = g2.save({ sections: ["certificates"], certificates: [{ text: "Fitting guide", status: "included" }],
+    lineIds: [], variationIds: [], photoIds: [], snagIds: [] }, 0, a.v1.commandId);
+  const post = (body, status = 200) => request(b.path, { cookies: owner.cookies, csrf: owner.csrfToken, body }).then(r => json(r, status));
+  assert.deepEqual(await post(save, 409), { code: "HANDOVER_COMMAND_CONFLICT", environment: "synthetic_demo" });
+  assert.equal((await post({ ...save, commandId: randomUUID() })).saved.version, 1);
+  assert.deepEqual(await g3.post(b, release, 409), { code: "HANDOVER_RELEASE_COMMAND_CONFLICT", environment: "synthetic_demo" });
+  assert.deepEqual((await g3.releases(b)).releases, []);
+  assert.ok((await g3.post(b, g3.release(1))).token);
+  assert.deepEqual((await admin.query(`SELECT subject_ref FROM app.audit_event
+    WHERE event_type IN ('v2.handover.version_saved', 'v2.handover.released')
+      AND payload->'references'->>'commandId' IN ($1, $2) ORDER BY sequence`, [save.commandId, release.commandId])).rows,
+  [{ subject_ref: a.job }, { subject_ref: a.job }]);
+});
+
+test("HO-03: a failed audit append rolls back each handover write and a retry audits only once", async () => {
+  const f = await g2.job();
+  await g3.complete(f);
+  const auth = await authorizePracticeJob(runtime, f.sessionId, f.job);
+  const pool = practiceMaterialPool(failingPool(auditFails), auth.digest);
+  const save = g2.save({ sections: ["contacts"], lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: [] });
+  const release = g3.release(1);
+  const counts = async () => (await admin.query(`SELECT
+    (SELECT count(*)::int FROM app.v2_handover_version WHERE job_id=$1) AS versions,
+    (SELECT count(*)::int FROM app.v2_handover_release WHERE job_id=$1) AS releases,
+    (SELECT count(*)::int FROM app.audit_event WHERE subject_ref=$1::uuid::text AND event_type LIKE 'v2.handover.%') AS events`,
+  [f.job])).rows[0];
+  await assert.rejects(new HandoverRepository(pool).save(auth.context, f.job, f.sessionId, save), { code: "FORCED" });
+  assert.deepEqual(await counts(), { versions: 0, releases: 0, events: 0 });
+  assert.equal((await f.post(save)).saved.replayed, false);
+  assert.equal((await f.post(save)).saved.replayed, true);
+  await assert.rejects(new HandoverReleaseRepository(pool).release(auth.context, f.job, f.sessionId, release), { code: "FORCED" });
+  assert.deepEqual(await counts(), { versions: 1, releases: 0, events: 1 });
+  assert.equal((await g3.post(f, release)).replayed, false);
+  const replay = await g3.post(f, release);
+  assert.deepEqual([replay.replayed, replay.token], [true, null]);
+  assert.equal((await g3.post(f, { ...release, expiresInDays: 1 }, 409)).code, "HANDOVER_RELEASE_COMMAND_CONFLICT");
+  assert.deepEqual(await counts(), { versions: 1, releases: 1, events: 2 });
+  await verifyTenantChain(auth.context.tenantId);
+});
+
+test("HO-03: release and expiry use one database timestamp even when the app clock is wrong", async t => {
+  const f = await g3.ready();
+  const before = (await admin.query("SELECT clock_timestamp() AS stamp")).rows[0].stamp;
+  const skewed = t.mock.method(Date, "now", () => before.getTime() - 100 * 86_400_000);
+  const { result } = await g3.direct(f, { ...g3.release(1), expiresInDays: 90 });
+  skewed.mock.restore();
+  assert.equal(result.replayed, false);
+  const { rows: [stored] } = await admin.query(`SELECT released_at BETWEEN $1 AND clock_timestamp() AS current,
+    expires_at - released_at = interval '2160 hours' AS duration, expires_at,
+    e.payload->'references'->>'expiresAt' AS audited
+    FROM app.v2_handover_release r JOIN app.audit_event e ON e.tenant_id=r.tenant_id
+      AND e.event_type='v2.handover.released' AND e.payload->'references'->>'releaseId'=r.id::text
+    WHERE r.id=$2`, [before, result.release.releaseId]);
+  assert.equal(stored.current, true);
+  assert.equal(stored.duration, true);
+  assert.equal(stored.audited, stored.expires_at.toISOString());
+  assert.equal(Date.parse(result.release.expiresAt), stored.expires_at.getTime());
+});
+
 test("G3 a stale tab can't release v1 after v2 is released: the older version is refused, with no delivery and no row", async () => {
   const f = await g3.ready();
+  assert.ok((await g3.post(f, g3.release(f.v1.version))).token);
   const v2 = (await f.post(g2.save({ sections: ["done", "contacts"], lineIds: [f.line], variationIds: [], photoIds: [], snagIds: [],
     certificates: [] }, f.v1.version))).saved;
-  assert.ok((await g3.post(f, g3.release(f.v1.version))).token);
+  // Even before v2 is released, a new command for v1 is stale.
+  const older = await g3.direct(f, g3.release(f.v1.version));
+  assert.equal(older.result.code, "HANDOVER_RELEASE_STALE");
+  assert.deepEqual(older.captured, []);
+  assert.equal((await g3.post(f, g3.release(f.v1.version), 409)).code, "HANDOVER_RELEASE_STALE");
+  assert.equal((await g3.post(f, g3.release(v2.version + 1), 404)).code, "HANDOVER_RELEASE_NOT_FOUND");
   assert.ok((await g3.post(f, g3.release(v2.version))).token);
   const stale = await g3.direct(f, g3.release(f.v1.version));
   assert.equal(stale.result.code, "HANDOVER_RELEASE_STALE");
@@ -14297,7 +14369,10 @@ test("G3 a stale tab can't release v1 after v2 is released: the older version is
 
 test("G3 link refusals: a made-up token, an expired link and an altered link with the second firm signed in are one refusal", async () => {
   const f = await g3.ready();
-  const expired = await g3.direct(f, { ...g3.release(1), expiresInDays: 30 }, () => Date.now() - 31 * 86_400_000);
+  const expired = await g3.direct(f, { ...g3.release(1), expiresInDays: 30 });
+  // Backdate only this synthetic fixture, using the suite's test administrator. The release has no app clock override.
+  await auth1Fixture(`UPDATE app.v2_handover_release SET released_at=released_at-interval '31 days',
+    expires_at=expires_at-interval '31 days' WHERE id=$1`, [expired.result.release.releaseId]);
   const live = await g3.direct(f, g3.release(1));
   const second = await signIn("second-builder");
   const altered = live.result.token.slice(0, -1) + (live.result.token.endsWith("A") ? "B" : "A");
@@ -14364,16 +14439,26 @@ test("G3 a superseded link stays read-only: v1 released, v2 released, then v1 ca
   assert.equal((await g3.acknowledge(second.result.token)).replayed, false, "the newest link still records receipt");
 });
 
-test("G3 firm A/B read check, and migration 2296 reruns without changing policies, triggers or rows", async () => {
+test("G3 firm A/B read and write checks, and migration 2296 reruns without changing policies, triggers or rows", async () => {
   const f = await g3.ready();
   const { result } = await g3.direct(f, g3.release(1));
   await g3.acknowledge(result.token);
   const second = await signIn("second-builder");
   const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
-  for (const scope of [second.realContext, secondContext]) await withTenant(runtime, scope, async db => {
-    for (const table of ["app.v2_handover_release", "app.v2_handover_acknowledgement"])
-      assert.equal((await db.$client.query(`SELECT 1 FROM ${table} WHERE job_id=$1`, [f.job])).rowCount, 0, `${table} hidden`);
-  });
+  for (const table of ["app.v2_handover_version", "app.v2_handover_release", "app.v2_handover_acknowledgement"]) {
+    const query = (scope, sql, value) => withTenant(runtime, scope, db => db.$client.query(sql, [value]));
+    const read = `SELECT to_jsonb(t) AS row FROM ${table} t WHERE job_id=$1`;
+    const own = await query(f.context, read, f.job);
+    assert.equal(own.rowCount, 1, table);
+    for (const scope of [second.realContext, secondContext]) {
+      assert.equal((await query(scope, read, f.job)).rowCount, 0, `${table} hidden`);
+      // The firm check must refuse the row before any uniqueness check can reveal it.
+      await assert.rejects(query(scope, `INSERT INTO ${table} SELECT * FROM jsonb_populate_record(NULL::${table}, $1)`,
+        own.rows[0].row), { code: "42501" }, table);
+      await assert.rejects(query(scope, `UPDATE ${table} SET job_id=job_id WHERE job_id=$1`, f.job), { code: "42501" }, table);
+      await assert.rejects(query(scope, `DELETE FROM ${table} WHERE job_id=$1`, f.job), { code: "42501" }, table);
+    }
+  }
   const catalog = async () => (await admin.query(`SELECT
     (SELECT string_agg(polrelid::regclass::text || ':' || polname, ',' ORDER BY polrelid::regclass::text, polname) FROM pg_policy
       WHERE polname LIKE 'v2_handover_%') AS policies,
