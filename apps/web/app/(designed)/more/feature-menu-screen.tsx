@@ -30,7 +30,7 @@ export function FeatureMenu({ workspace }: { workspace: Workspace }) {
           {items.map(item => <li key={item.label} className="work-item">
             {item.href
               ? <a className={styles.link} href={item.href}><span className="work-text"><strong>{item.label}</strong><small>{item.help}</small></span><span aria-hidden="true">→</span></a>
-              : <span className={styles.link} aria-disabled="true"><span className="work-text"><strong>{item.label}</strong><small>{item.help} Open a job first.</small></span></span>}
+              : <span className={styles.link} aria-disabled="true"><span className="work-text"><strong>{item.label}</strong><small>{item.help}{jobs ? " Open a job first." : ""}</small></span></span>}
           </li>)}
         </ul>
       </Card>

@@ -27,14 +27,14 @@ test("CW-27 More at 360px: the five stages on the first screen, every entry open
       const box = await link.boundingBox();
       assert.ok(box.y + box.height <= 900, "every stage heading is on the first screen");
     }
-    if (process.env.V2_TEST_SCREENSHOTS) {
-      await mkdir(process.env.V2_TEST_SCREENSHOTS, { recursive: true });
-      await page.screenshot({ path: join(process.env.V2_TEST_SCREENSHOTS, "cw27-more-360.png") });
-    }
     for (const gone of ["Contractor dashboard", "Contractor work orders", "Plans", "Practice bank"])
       await expect(page.getByRole("link", { name: gone, exact: true })).toHaveCount(0);
     // Every entry's screen exists on this server (no 404), job entries on the signed-in builder's job.
     await page.getByLabel("Job features open").selectOption(jobId);
+    if (process.env.V2_TEST_SCREENSHOTS) {
+      await mkdir(process.env.V2_TEST_SCREENSHOTS, { recursive: true });
+      await page.screenshot({ path: join(process.env.V2_TEST_SCREENSHOTS, "cw27-more-360.png") });
+    }
     const hrefs = [...new Set(await page.locator("main ul a").evaluateAll(links => links.map(link => link.getAttribute("href"))))];
     assert.ok(hrefs.length >= 30, `${hrefs.length} entries`);
     for (const href of new Set(hrefs.map(href => href.split("#")[0]))) {
