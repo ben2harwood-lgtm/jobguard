@@ -47,9 +47,14 @@ test("CW-47 2348 real PostgreSQL: one real adapter, pilot only; emailed links la
     await provisionPilot(client, password);
 
     await t.test("catalog: runtime may call the issuer and the Send screen's read only; replaced routines keep their owners", async () => {
+      const owner0 = async fn => (await client.query("SELECT pg_get_userbyid(proowner) AS o FROM pg_proc WHERE oid=$1::regprocedure", [fn])).rows[0].o;
       const execute = async (fn, role) => (await client.query("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [role, fn])).rows[0].ok;
       assert.equal(await execute("app.v2_pilot_issue_customer_link(uuid,uuid,uuid,text,text,text)", "jobguard_runtime"), true);
       assert.equal(await execute("app.v2_pilot_quote_link_state(uuid,uuid,text)", "jobguard_runtime"), true);
+      // CW-31: the customer's page reads its extra facts as the identity role, as customer_portal_quote; runtime can't.
+      assert.equal(await execute("identity.v2_pilot_customer_quote_facts(uuid,uuid,uuid,text)", "jobguard_identity"), true);
+      assert.equal(await execute("identity.v2_pilot_customer_quote_facts(uuid,uuid,uuid,text)", "jobguard_runtime"), false);
+      assert.equal((await owner0("identity.v2_pilot_customer_quote_facts(uuid,uuid,uuid,text)")), "jobguard_migration");
       for (const fn of ["app.v2_pilot_emailed_grant(app.customer_portal_grant)", "app.v2_pilot_real_adapter_guard()", "app.v2_pilot_grant_life_guard()", "app.v2_pilot_one_session_guard()"]) {
         assert.equal(await execute(fn, "jobguard_runtime"), false, fn);
       }
@@ -107,7 +112,7 @@ test("CW-47 2348 real PostgreSQL: one real adapter, pilot only; emailed links la
       assert.match(check, /00:10:00.*30 days/u);
     });
 
-    await t.test("the issuer and the Send screen's read refuse a request not bound to the builder's own session", async () => {
+    await t.test("the issuer, the Send screen's read and the customer page's facts refuse a request not bound to its own session", async () => {
       const t1 = "11111111-1111-4111-8111-111111111111", job = "5cc8d134-3b1f-41be-91f2-0f5b2a70cb6d";
       await rolledBack(client, {}, async () => {
         assert.match(await refused(client, "SELECT app.v2_pilot_issue_customer_link($1,$2,$3,$4,$5,$6)",
@@ -116,6 +121,12 @@ test("CW-47 2348 real PostgreSQL: one real adapter, pilot only; emailed links la
       });
       await rolledBack(client, { rehearsal: true }, async () => {
         assert.match(await refused(client, "SELECT app.v2_pilot_quote_link_state($1,$2,$3)", [t1, job, "d".repeat(64)]), /PILOT_SEND_UNAVAILABLE/u);
+        assert.match(await refused(client, "SELECT identity.v2_pilot_customer_quote_facts($1,$2,$3,$4)", [t1, job, job, "d".repeat(64)]), /CUSTOMER_REFUSED/u);
+      });
+      // CW-31: the customer's page facts need this customer's live session for this job.
+      await rolledBack(client, {}, async () => {
+        assert.match(await refused(client, "SELECT identity.v2_pilot_customer_quote_facts($1,$2,$3,$4)", [t1, job, job, "d".repeat(64)]), /CUSTOMER_REFUSED/u);
+        assert.match(await refused(client, "SELECT identity.v2_pilot_customer_quote_facts($1,$2,$3,$4)", ["22222222-2222-4222-8222-222222222222", job, job, "d".repeat(64)]), /CUSTOMER_REFUSED/u);
       });
     });
   } finally {
