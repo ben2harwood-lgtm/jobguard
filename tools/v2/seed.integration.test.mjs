@@ -14507,47 +14507,69 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   } finally { await admin.query(`DROP DATABASE ${probe}`); }
 });
 
+// Locking queues the lock's Final Check, and the stack's scheduled worker picks it up within a minute. On slow CI runners
+// it sometimes finished inside Q74's next few calls (16 to 19 Dec): the explicit request then met a finished check
+// (FINAL_CHECK_SOURCE_CHANGED, "nothing to re-run"), or the issue went through and spent firm A's first invoice number,
+// which Q150 needs unspent. That is the product working; only the test's timing was loose. So, for this one job, the
+// check's queued run waits an hour until the open-check refusals are asserted, and is then released to run as normal.
+async function q74HoldFinalCheck(jobId) {
+  const name = `v2_seed_q74_hold_${jobId.replaceAll("-", "")}`;
+  await admin.query(`CREATE OR REPLACE FUNCTION graphile_worker.${name}() RETURNS trigger LANGUAGE plpgsql AS $hold$
+    BEGIN
+      IF NEW.payload->>'jobId' = '${jobId}' AND NEW.task_id = (SELECT id FROM graphile_worker._private_tasks
+        WHERE identifier = 'final_check_practice_run') THEN NEW.run_at := now() + interval '1 hour'; END IF;
+      RETURN NEW;
+    END $hold$;
+    REVOKE ALL ON FUNCTION graphile_worker.${name}() FROM PUBLIC;
+    CREATE TRIGGER ${name} BEFORE INSERT ON graphile_worker._private_jobs FOR EACH ROW EXECUTE FUNCTION graphile_worker.${name}();`);
+  return async () => {
+    await admin.query(`DROP TRIGGER IF EXISTS ${name} ON graphile_worker._private_jobs; DROP FUNCTION IF EXISTS graphile_worker.${name}();`);
+    await admin.query(`UPDATE graphile_worker._private_jobs SET run_at = now() WHERE payload->>'jobId' = $1 AND locked_at IS NULL
+      AND task_id = (SELECT id FROM graphile_worker._private_tasks WHERE identifier = 'final_check_practice_run')`, [jobId]);
+  };
+}
+
 test("Q74 done when: V2 builds, locks and requests Final Check through main's own code; quote + £240, penny-exact", async () => {
   const { app, draftJob, cookies, csrfToken } = await q74ReadyToLock();
-  const view = await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies }));
-  const { account } = view;
-  assert.equal(account.issueBlocked, false);
-  assert.deepEqual([account.totals.net.pence, account.totals.tax.pence, account.totals.total.pence], [62000, 12400, 74400]);
-  // The account's variation lines are exactly the approved extras total (K5A-1's one rule): £240.
-  const { approvedExtrasTotalSql } = await import("../../packages/db/dist/index.js");
-  const { rows: [{ tenant_id: q74Tenant }] } = await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [draftJob]);
-  const { rows: [extrasTotal] } = await admin.query(approvedExtrasTotalSql, [q74Tenant, draftJob]);
-  assert.equal(Number(extrasTotal.pence), 24000, "approvedExtrasTotal");
-  assert.equal(account.lines.filter(line => line.kind === "variation").reduce((sum, line) => sum + line.netPence, 0), 24000);
-  // Main's computation, not a copy: the revision the V2 route built is main's final_account_revision row.
-  const { rows: [revision] } = await admin.query("SELECT source_hash FROM app.final_account_revision WHERE id = $1", [account.id]);
-  assert.equal(revision.source_hash, account.sourceHash);
-  const lock = q74LockCommand(account);
-  const locked = await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken, body: lock }));
-  assert.equal(locked.finalAccountRevisionId, account.id);
-  // Replay returns the same lock; the same command id with a different body is a conflict; a new command is refused.
-  assert.equal((await app.closeOut.command(draftJob, lock)).id, locked.id);
-  await assert.rejects(app.closeOut.command(draftJob, { ...lock, expectedRevision: account.revision + 1 }), error => /IDEMPOTENCY|CONFLICT/u.test(error.code ?? error.message));
-  assert.equal((await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken,
-    body: q74LockCommand(account) }), 409)).code, "FINAL_ACCOUNT_ALREADY_LOCKED");
-  const run = await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
-  assert.equal(run.state, "requested");
-  assert.equal(run.lockId, locked.id);
-  const after = await app.closeOut.read(draftJob);
-  assert.equal(after.lock.id, locked.id);
-  // B1 stops here: Final Check has not completed, so the final invoice is refused, not issued.
-  const bare = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(),
-    finalAccountRevisionId: account.id, expectedSourceHash: account.sourceHash, invoiceKind: "final",
-    recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) };
-  // Q133: V2 never takes main's bare issue command; through the VAT gate it still stops at Final Check.
-  await assert.rejects(app.closeOut.command(draftJob, bare), { code: "VAT_CHECKLIST_REQUIRED" });
-  // Locking already queued this lock's check, and the scheduled worker can finish it within these few calls (CI, 14 and
-  // 16 Dec). Issuing then succeeds and spends firm A's first invoice number, which Q150 needs unspent. So the refusal is
-  // asserted while the check is still open; a check that already finished is this lock's own completed check instead.
-  const before = await app.closeOut.read(draftJob);
-  if (before.checkStatus === "completed") assert.equal(before.lock.id, locked.id, "the finished check is this lock's");
-  else await assert.rejects(q133Issue(app, draftJob, bare), { code: "FINAL_CHECK_NOT_COMPLETE" });
-  assert.equal((await k5bMoney(draftJob)).invoices, 0);
+  const releaseFinalCheck = await q74HoldFinalCheck(draftJob);
+  try {
+    const view = await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies }));
+    const { account } = view;
+    assert.equal(account.issueBlocked, false);
+    assert.deepEqual([account.totals.net.pence, account.totals.tax.pence, account.totals.total.pence], [62000, 12400, 74400]);
+    // The account's variation lines are exactly the approved extras total (K5A-1's one rule): £240.
+    const { approvedExtrasTotalSql } = await import("../../packages/db/dist/index.js");
+    const { rows: [{ tenant_id: q74Tenant }] } = await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [draftJob]);
+    const { rows: [extrasTotal] } = await admin.query(approvedExtrasTotalSql, [q74Tenant, draftJob]);
+    assert.equal(Number(extrasTotal.pence), 24000, "approvedExtrasTotal");
+    assert.equal(account.lines.filter(line => line.kind === "variation").reduce((sum, line) => sum + line.netPence, 0), 24000);
+    // Main's computation, not a copy: the revision the V2 route built is main's final_account_revision row.
+    const { rows: [revision] } = await admin.query("SELECT source_hash FROM app.final_account_revision WHERE id = $1", [account.id]);
+    assert.equal(revision.source_hash, account.sourceHash);
+    const lock = q74LockCommand(account);
+    const locked = await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken, body: lock }));
+    assert.equal(locked.finalAccountRevisionId, account.id);
+    // Replay returns the same lock; the same command id with a different body is a conflict; a new command is refused.
+    assert.equal((await app.closeOut.command(draftJob, lock)).id, locked.id);
+    await assert.rejects(app.closeOut.command(draftJob, { ...lock, expectedRevision: account.revision + 1 }), error => /IDEMPOTENCY|CONFLICT/u.test(error.code ?? error.message));
+    assert.equal((await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken,
+      body: q74LockCommand(account) }), 409)).code, "FINAL_ACCOUNT_ALREADY_LOCKED");
+    const run = await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+    assert.equal(run.state, "requested");
+    assert.equal(run.lockId, locked.id);
+    const after = await app.closeOut.read(draftJob);
+    assert.equal(after.lock.id, locked.id);
+    // B1 stops here: Final Check has not completed, so the final invoice is refused, not issued.
+    const bare = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(),
+      finalAccountRevisionId: account.id, expectedSourceHash: account.sourceHash, invoiceKind: "final",
+      recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) };
+    // Q133: V2 never takes main's bare issue command; through the VAT gate it still stops at Final Check.
+    await assert.rejects(app.closeOut.command(draftJob, bare), { code: "VAT_CHECKLIST_REQUIRED" });
+    // The check's run is held (q74HoldFinalCheck), so it is still open here and the issue is refused, every time.
+    assert.notEqual((await app.closeOut.read(draftJob)).checkStatus, "completed");
+    await assert.rejects(q133Issue(app, draftJob, bare), { code: "FINAL_CHECK_NOT_COMPLETE" });
+    assert.equal((await k5bMoney(draftJob)).invoices, 0);
+  } finally { await releaseFinalCheck(); }
 });
 
 // #1382 desktop Codex P1: after site work closes, ordinary extras refuse (JOB_WORK_CLOSED) but a forgotten line can still
