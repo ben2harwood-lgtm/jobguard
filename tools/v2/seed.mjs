@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { q104b } from "./fixtures/q104b.mjs";
 import { checkLocalTargets, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { validateSettings } from "./settings.mjs";
 import { refusePilotSeed } from "./pilot-bootstrap.mjs";
@@ -31,9 +32,10 @@ const source = [
   ]),
 ].join("\n");
 
-async function openFirm(identity, runtime, db, firm) {
+async function openFirm(identity, runtime, db, firm, { createOnly = false } = {}) {
   const { pool } = identity.provider.repository;
   const known = (await pool.query("SELECT 1 FROM identity.user_email WHERE email=$1", [firm.email])).rowCount;
+  if (known && createOnly) return;
   const input = { email: firm.email, purpose: known ? "signin" : "signup" };
   const origin = identity.allowedOrigin;
   const { fixtureCode } = await identity.request({ version: "identity-request.v1", ...input }, "127.0.0.1", origin);
@@ -156,7 +158,6 @@ export async function seedV2(client, expectedSystemId) {
   const { rows: [existing] } = await client.query(`SELECT j.id, j.accepted_quote_version_id
     FROM app.job_record_proposal p JOIN app.job j ON (j.tenant_id,j.id)=(p.tenant_id,p.job_id)
     WHERE p.capture_id=$1`, [captureId]);
-  if (existing?.accepted_quote_version_id) return existing.id;
 
   await import("./network.mjs");
   const [{ Pool }, db, { createIdentityApplication }, { createWorkspaceApplication }, { M1_QUOTE_POLICY }] = await Promise.all([
@@ -169,6 +170,13 @@ export async function seedV2(client, expectedSystemId) {
   const identity = createIdentityApplication(process.env);
   const pool = new Pool({ connectionString: settings.DATABASE_URL, max: 1 });
   try {
+    // Also seed older stacks. Never request another code for an existing journey account.
+    for (const { localPart, name } of [q104b.owner, q104b.otherFirm]) {
+      const email = `${localPart}@jobguard-v2.invalid`;
+      const firm = await openFirm(identity, pool, db, { email, name }, { createOnly: true });
+      await firm?.close();
+    }
+    if (existing?.accepted_quote_version_id) return existing.id;
     const other = await openFirm(identity, pool, db, second);
     await other.close();
     const builder = await openFirm(identity, pool, db, owner);
