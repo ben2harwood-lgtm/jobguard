@@ -5850,8 +5850,15 @@ test("V2-K8: every hire command persists one audit event, replays nothing, and r
   const link = { quoteRevisionId: plan.quoteRevisionId, scopeItemId: task.scopeItemId, templateTaskKey: task.key };
   const commands = [hireCommand("add", id, 0, { details: hireDetails }),
     hireCommand("edit", id, 1, { details: { ...hireDetails, weeklyCost: "130.02" } }),
-    hireCommand("link", id, 2, { tasks: [link] }), hireCommand("request_off_hire", id, 3), hireCommand("off_hire", id, 4)];
+    hireCommand("link", id, 2, { tasks: [link] }), hireCommand("request_off_hire", id, 3),
+    hireCommand("off_hire", id, 4, { offHireDate: "2026-01-03" })];
   for (const [index, command] of commands.entries()) {
+    if (command.action === "off_hire") {
+      for (const offHireDate of ["2025-12-31", "9999-12-31"]) {
+        await assert.rejects(app.command(draftJob, { ...command, offHireDate }), { code: "HIRE_INVALID" });
+      }
+      assert.equal((await hireEvents(draftJob)).length, index);
+    }
     const receipt = await app.command(draftJob, command);
     assert.equal(receipt.itemVersion, index + 1);
     assert.deepEqual(await app.command(draftJob, command), receipt);
@@ -5874,8 +5881,13 @@ test("V2-K8: every hire command persists one audit event, replays nothing, and r
       assert.deepEqual((await createWorkspaceApplication({ pool: runtime, sessionId }).hires.list(draftJob)).items, view.items);
     }
   }
-  const view = await app.list(draftJob);
+  const view = await createWorkspaceApplication({ pool: runtime, sessionId }).hires.list(draftJob);
   assert.equal(view.items[0].status, "off_hire");
+  assert.equal(view.items[0].offHireDate, "2026-01-03");
+  assert.equal(view.items[0].approximateCost, "55.72", "three days at £130.02 per week");
+  await assert.rejects(app.command(draftJob, { ...commands.at(-1), offHireDate: "2026-01-04" }),
+    { code: "HIRE_COMMAND_CONFLICT" });
+  assert.equal((await hireEvents(draftJob)).length, commands.length);
   assert.equal(view.items[0].reminder, false);
   await assert.rejects(app.command(draftJob, hireCommand("edit", id, 1, { details: hireDetails })), { code: "HIRE_VERSION_CONFLICT" });
   await assert.rejects(app.command(draftJob, hireCommand("edit", id, 5, { details: hireDetails })), { code: "HIRE_INVALID" });
@@ -5950,7 +5962,7 @@ test("V2-K8: audit failure rolls back add, edit, link and both status commands",
     hireCommand("edit", id, 1, { details: { ...hireDetails, supplier: "Fictional replacement" } }),
     hireCommand("link", id, 2, { tasks: [{ quoteRevisionId: plan.quoteRevisionId,
       scopeItemId: plan.tasks[0].scopeItemId, templateTaskKey: plan.tasks[0].key }] }),
-    hireCommand("request_off_hire", id, 3), hireCommand("off_hire", id, 4)];
+    hireCommand("request_off_hire", id, 3), hireCommand("off_hire", id, 4, { offHireDate: hireDetails.bookedFrom })];
   for (const [index, command] of commands.entries()) {
     await assert.rejects(new HireRepository(failing).command(context, draftJob, sessionId, command), { code: "FORCED" });
     assert.equal((await admin.query("SELECT 1 FROM app.v2_hire_revision WHERE command_id=$1", [command.commandId])).rowCount, 0);
