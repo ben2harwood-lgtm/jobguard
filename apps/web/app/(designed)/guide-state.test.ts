@@ -2,7 +2,7 @@
 // and that the sample note reads as four priced lines with the reader as it is (the reader itself is not changed).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { extractCaptureFixture } from "@jobguard/ai";
-import { GUIDE_STEPS, NO_GUIDE, SAMPLE_CUSTOMER, SAMPLE_EXTRA, SAMPLE_NOTE, SAMPLE_SITE, addSampleParties, followedStep, onStepPage, readGuide, stepDone, stepPath, writeGuide, type Guide } from "./guide-state";
+import { GUIDE_STEPS, NO_GUIDE, SAMPLE_CUSTOMER, SAMPLE_EXTRA, SAMPLE_NOTE, SAMPLE_SITE, addSampleParties, followedStep, guideScope, onStepPage, readGuide, stepDone, stepPath, writeGuide, type Guide } from "./guide-state";
 import { customerV1, siteV1 } from "@jobguard/core";
 import { practicePence } from "./practice-job-screens";
 import { withoutPractice } from "./home-screens";
@@ -66,15 +66,34 @@ describe("done checks", () => {
 });
 
 describe("stored guide", () => {
-  it("reads back what was written, and an older guide without an extra", () => {
+  const firm = (tenantId: string, pageSession?: string) => ({ tenantId, session: pageSession ? { pageSession } : {} });
+  it("is scoped to the firm and its signed-in session, and has no scope without a verified session", () => {
+    expect(guideScope(firm("tenant-1", "session-a"))).toBe("tenant-1:session-a");
+    expect(guideScope(firm("tenant-1"))).toBeNull();
+    expect(guideScope(null)).toBeNull();
+  });
+  it("reads back what was written under the same scope only, and an older guide without an extra", () => {
     storage();
-    writeGuide("firm-a", guide(4, { description: "Fit a shelf", pence: 4_000 }));
-    expect(readGuide("firm-a")).toEqual(guide(4, { description: "Fit a shelf", pence: 4_000 }));
-    expect(readGuide("firm-b")).toEqual(NO_GUIDE);
-    stored.set("cw22.guide.v1:firm-c", JSON.stringify({ active: true, step: 2, jobId: JOB, offered: true }));
-    expect(readGuide("firm-c")).toEqual(guide(2));
-    stored.set("cw22.guide.v1:firm-d", "{not json");
-    expect(readGuide("firm-d")).toEqual(NO_GUIDE);
+    const a = guideScope(firm("tenant-1", "session-a")), b = guideScope(firm("tenant-1", "session-b"));
+    writeGuide(a, guide(4, { description: "Fit a shelf", pence: 4_000 }));
+    expect(readGuide(a)).toEqual(guide(4, { description: "Fit a shelf", pence: 4_000 }));
+    // Two practice firms on one backing tenant, in one browser: neither sees nor overwrites the other's guide.
+    expect(readGuide(b)).toEqual(NO_GUIDE);
+    writeGuide(b, guide(2));
+    expect(readGuide(a)).toEqual(guide(4, { description: "Fit a shelf", pence: 4_000 }));
+    // The old tenant-only key is never read back.
+    stored.set("cw22.guide.v1:tenant-1", JSON.stringify(guide(3)));
+    expect(readGuide(guideScope(firm("tenant-1", "session-c")))).toEqual(NO_GUIDE);
+    stored.set("cw22.guide.v2:tenant-1:session-d", JSON.stringify({ active: true, step: 2, jobId: JOB, offered: true }));
+    expect(readGuide("tenant-1:session-d")).toEqual(guide(2));
+    stored.set("cw22.guide.v2:tenant-1:session-e", "{not json");
+    expect(readGuide("tenant-1:session-e")).toEqual(NO_GUIDE);
+  });
+  it("without a scope, reads nothing and writes nothing", () => {
+    storage();
+    writeGuide(null, guide(4, { description: "Fit a shelf", pence: 4_000 }));
+    expect(stored.size).toBe(0);
+    expect(readGuide(null)).toEqual(NO_GUIDE);
   });
 });
 

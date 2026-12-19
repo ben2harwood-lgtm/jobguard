@@ -78,10 +78,12 @@ test("CW-22: the practice job walks five steps at 360px, sends nothing and stays
     await tap(page.getByTestId("practice-extra-add"), "Add proposed variation");
     await expect(page.getByTestId("practice-extra-added")).toContainText("£120.00");
     await next("Next: see the final account");
-    // Step 5: the saved quote plus the extra, read-only.
+    // Step 5: the saved quote, read-only. The extra isn't approved, so it waits beside the total and stays out of it.
     await page.waitForURL(url => url.pathname === "/practice-job/final-account", WAIT);
     await expect(page.getByTestId("practice-final-quote")).toHaveText("£1,610.00", WAIT);
-    await expect(page.getByTestId("practice-final-total")).toHaveText("£1,730.00");
+    await expect(page.getByTestId("practice-final-total")).toHaveText("£1,610.00");
+    await expect(page.getByTestId("practice-final-extra-pending")).toContainText("Waiting for approval");
+    await expect(page.getByTestId("practice-final-extra")).toHaveText("£120.00");
     await next("Finish");
     await page.waitForURL(url => url.pathname === "/today", WAIT);
 

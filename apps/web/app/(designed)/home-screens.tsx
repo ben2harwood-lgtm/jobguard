@@ -12,6 +12,7 @@ import { ProofCapture } from "../ui/proof-capture";
 import { FinalAccount } from "../ui/final-account";
 import { FeeStatement } from "../ui/fee-statement";
 import { PracticeOffer } from "./practice-job-screens";
+import { guideScope } from "./guide-state";
 import { Card, Empty, Head, Legacy, Note, PHOTOS, RailIcon, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, quoteLine, documentLine, known, money, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
 const INNER_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
@@ -50,7 +51,7 @@ export function Today({ workspace, practice = false }: { workspace: Workspace; p
   const stage = featured ? STAGES.findIndex(([, statuses]) => statuses.includes(featured.status)) : -1;
   return <Shell workspace={{ ...workspace, pending: attention.items.length }} today title="Your jobs, under control." subtitle="Complete Works watches your jobs, flags problems early and helps you get paid for everything you’re entitled to." active="today">
     <section className="rr-dashboard" aria-label="Today dashboard" data-testid="designed-today">
-      {practice && jobs && !jobs.length && <PracticeOffer tenantId={workspace.tenantId}/>}
+      {practice && jobs && !jobs.length && <PracticeOffer scope={guideScope(workspace)}/>}
       <div className="rr-metrics">
         <button type="button" className="rr-metric rr-glass" onClick={() => router.push("/jobs")}><span className="rr-medallion mint"><RailIcon name="helmet"/></span><span><strong>{jobs ? active.length : "…"}</strong><small>jobs in progress</small></span><RailIcon name="chevron"/></button>
         <button type="button" className="rr-metric rr-glass" onClick={() => router.push("/check")}><span className="rr-medallion orange"><RailIcon name="alert"/></span><span><strong>{attention.complete || attention.items.length ? attention.items.length : "…"}</strong><small style={{ whiteSpace: "normal" }}>jobs need attention</small></span><RailIcon name="chevron"/></button>

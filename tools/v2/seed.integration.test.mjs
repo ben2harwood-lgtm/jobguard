@@ -20,6 +20,8 @@ import { AccountsExportRepository } from "../../packages/db/dist/index.js";
 import { SiteAttendanceRepository } from "../../packages/db/dist/index.js";
 // V2-SQ-E
 import { FirmProfileRepository, QuoteDeliveryRepository, QuoteDocumentRepository } from "../../packages/db/dist/index.js";
+import { CaptureRepository, PracticeJobRepository } from "../../packages/db/dist/index.js";
+import { extractCaptureFixture } from "../../packages/ai/dist/index.js";
 // V2-DF-12
 import { SPOKEN_NOTES_LINE, quotePdfText } from "../../packages/core/dist/index.js";
 // V2-E7 reminders.
@@ -414,12 +416,12 @@ const uuidPattern = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const customTaskKey = "custom-scope-item";
 
 async function draftForPlan(categories = ["Tiling", "Decorating", "Joinery", "Metalwork"],
-  descriptions = ["Tile the kitchen", "Decorate the hall", "Fit a shelf", "Repair a rail"], localPart = "builder", spoken = false) {
+  descriptions = ["Tile the kitchen", "Decorate the hall", "Fit a shelf", "Repair a rail"], localPart = "builder", spoken = false, practiceJob = false) {
   const { sessionId, realContext } = await signIn(localPart);
   const { capture, quote, workPlan } = createWorkspaceApplication({ pool: runtime, sessionId });
   const saved = await capture.create({
     contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
-    fixtureId: "v2-c2-draft-editing",
+    fixtureId: "v2-c2-draft-editing", ...(practiceJob ? { practiceJob: true } : {}),
     // V2-DF-12: spoken, the same words arrive as an on-device transcript.
     source: { kind: spoken ? "browser_local_transcript" : "text", text: ["JOB: Plan a fictional renovation",
       ...descriptions.map(description => `ITEM: ${description} | QTY: 1 | UNIT: item | RATE: £95.00`)].join("\n"),
@@ -17133,48 +17135,57 @@ test("FM-W1: £380 plus one approved cupboard, pending and declined outside, inv
     { version: "job-changes.v1", jobId: other.jobId, state: "held" });
 });
 
-// CW-22 guided first job (2345): the firm marks the job its practice walk made. The mark is firm-locked and
-// insert-only, and the database refuses anything that would send, link, accept or start the job, or approve an extra.
+// CW-22 guided first job (2345): the practice walk's draft is made and marked as the firm's practice job in one
+// transaction. The mark is firm-locked and insert-only, and the database refuses anything that would send, link, accept
+// or start the job, or approve an extra.
 const cw22Sql = readFileSync(new URL("../../packages/db/migrations/2345_v2_practice_job.sql", import.meta.url), "utf8");
 const CW22_GUARDED = ["acceptance_event", "customer_portal_grant", "job_activation", "quote_acceptance", "quote_send", "variation_approval"];
-async function cw22Mark(cookies, jobId, pageSession) {
-  return request(`/api/v2-backend/jobs/${jobId}/practice`, { cookies, pageSession, body: {} });
-}
+const cw22Draft = descriptions => draftForPlan(descriptions.map(() => "Decorating"), descriptions, "builder", false, true);
+const cw22Marked = async jobId => (await admin.query("SELECT firm_key FROM app.v2_practice_job WHERE job_id = $1", [jobId])).rows;
+const cw22Capture = (captureId, text) => ({ contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId,
+  fixtureId: "v2-c2-draft-editing", practiceJob: true, source: { kind: "text", text } });
+const cw22Kept = async captureId => (await admin.query(`SELECT (SELECT count(*)::int FROM app.capture_source WHERE id = $1) AS sources,
+  (SELECT count(*)::int FROM app.job_record_proposal WHERE capture_id = $1) AS proposals`, [captureId])).rows[0];
 
-test("CW-22 a firm marks its own draft as its practice job; it is listed as practice, and marking again changes nothing", async () => {
-  const { draftJob } = await draftForPlan(["Tiling", "Decorating"], ["Tile the practice wall", "Paint the practice ceiling"]);
+test("CW-22 the practice draft is made and marked in one step; a refused mark leaves no draft; it is listed as practice", async () => {
+  const { draftJob } = await cw22Draft(["Tile the practice wall", "Paint the practice ceiling"]);
+  const marked = await cw22Marked(draftJob);
+  assert.equal(marked.length, 1);
+  assert.match(marked[0].firm_key, /^practice:[a-f0-9]{64}$/u);
   const owner = await signIn("builder");
-  const page = (await json(await request("/api/session", { cookies: owner.cookies }))).pageSession;
-  // Signed out, without the page's session, or from another site: refused, and nothing is marked.
-  assert.equal((await cw22Mark(undefined, draftJob, page)).status, 401);
-  assert.equal((await json(await cw22Mark(owner.cookies, draftJob, undefined), 409)).code, "PRACTICE_JOB_SESSION_CHANGED");
-  assert.equal((await fetch(`${origin}/api/v2-backend/jobs/${draftJob}/practice`, { method: "POST", body: "{}",
-    headers: { origin: "https://elsewhere.invalid", "content-type": "application/json", cookie: owner.cookies, "x-jobguard-page-session": page } })).status, 403);
-  assert.equal((await json(await cw22Mark(owner.cookies, "not-a-job", page), 404)).code, "NOT_FOUND");
-  assert.equal((await admin.query("SELECT 1 FROM app.v2_practice_job WHERE job_id = $1", [draftJob])).rowCount, 0);
-  // The owner marks it; a second press is the same answer and no second row.
-  assert.deepEqual(await json(await cw22Mark(owner.cookies, draftJob, page)), { jobId: draftJob });
-  assert.deepEqual(await json(await cw22Mark(owner.cookies, draftJob, page)), { jobId: draftJob });
-  const { rows } = await admin.query("SELECT firm_key FROM app.v2_practice_job WHERE job_id = $1", [draftJob]);
-  assert.equal(rows.length, 1);
-  assert.match(rows[0].firm_key, /^practice:[a-f0-9]{64}$/u);
-  // The jobs list carries the mark, so Today and Money can leave the job out; other jobs are not marked.
   const listed = (await json(await request(jobsPath, { cookies: owner.cookies }))).jobs;
   assert.equal(listed.find(job => job.id === draftJob)?.practice, true);
   assert.ok(listed.some(job => job.id !== draftJob && job.practice === false));
-  // The second firm can neither mark nor see the first firm's job.
+  // The screen's own request: signed out is refused and keeps nothing; signed in, the draft it makes is marked.
+  const text = "JOB: Practice bathroom\nITEM: Fit a basin | QTY: 1 | UNIT: item | RATE: £95.00";
+  const signedOut = randomUUID();
+  assert.equal((await request("/api/jobs/capture", { body: cw22Capture(signedOut, text) })).status, 401);
+  assert.deepEqual(await cw22Kept(signedOut), { sources: 0, proposals: 0 });
+  const made = await json(await request("/api/jobs/capture", { cookies: owner.cookies, body: cw22Capture(randomUUID(), text) }), 201);
+  assert.equal((await cw22Marked(made.jobId)).length, 1);
+  // A mark the database refuses rolls the whole draft back: no source, proposal or job is left as an ordinary draft.
+  const { context, digest } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const refused = randomUUID();
+  const proposal = await extractCaptureFixture(refused, text, "v2-c2-draft-editing");
+  await assert.rejects(new CaptureRepository(runtime).persist(context, { practiceSessionDigest: digest,
+    practiceJobCredentialDigest: "0".repeat(64), captureId: refused, text, sourceKind: "text", proposal,
+    promptVersion: "cw22-refusal", schemaVersion: "cw22-refusal", model: "cw22-refusal" }), { code: "PRACTICE_JOB_EDITOR_REQUIRED" });
+  assert.deepEqual(await cw22Kept(refused), { sources: 0, proposals: 0 });
+  // An ordinary draft is never passed off as the practice draft on a retry with the same capture id.
+  const ordinary = randomUUID();
+  const app = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId });
+  const plain = await app.capture.create({ ...cw22Capture(ordinary, text), practiceJob: undefined });
+  await assert.rejects(app.capture.create(cw22Capture(ordinary, text)), { code: "PRACTICE_JOB_REFUSED" });
+  assert.equal((await cw22Marked(plain.jobId)).length, 0);
+  // The second firm can't see the first firm's practice job.
   const second = await signIn("second-builder");
-  const secondPage = (await json(await request("/api/session", { cookies: second.cookies }))).pageSession;
-  assert.equal((await json(await cw22Mark(second.cookies, draftJob, secondPage), 404)).code, "NOT_FOUND");
   assert.equal((await json(await request(jobsPath, { cookies: second.cookies }))).jobs.some(job => job.id === draftJob), false);
 });
 
 test("CW-22 a practice job is never sent, linked, accepted, started or given an approved extra; a used job can't be marked", async () => {
-  const { draftJob, lines, save } = await draftForPlan(["Tiling", "Decorating"], ["Tile the practice hall", "Paint the practice door"]);
+  const { draftJob, lines, save } = await cw22Draft(["Tile the practice hall", "Paint the practice door"]);
   const owner = await signIn("builder");
-  const page = (await json(await request("/api/session", { cookies: owner.cookies }))).pageSession;
   const app = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId });
-  await json(await cw22Mark(owner.cookies, draftJob, page));
   // The practice walk's own steps still work: a saved revision, a made-up customer and site, and a preview.
   await save(1, lines);
   const party = await app.parties.view({ sessionId: owner.sessionId }, draftJob);
@@ -17190,12 +17201,16 @@ test("CW-22 a practice job is never sent, linked, accepted, started or given an 
     version: "quote-preview-command.v1", recipient: "sample.customer@practice.invalid",
   });
   assert.equal((await app.quote.deliveryView(draftJob)).status, "previewed");
-  // Sending and recording an acceptance are refused by the database, whichever route asks.
+  // Sending and recording an acceptance are refused by the practice guard itself, and nothing reaches the outbox.
+  const outbox = async () => (await admin.query("SELECT count(*)::int AS n FROM app.action_outbox")).rows[0].n;
+  const before = await outbox();
+  const practiceRefusal = error => /PRACTICE_JOB_NOT_SENT/u.test(`${error?.message} ${error?.cause?.message ?? ""} ${error?.code ?? ""}`);
   await assert.rejects(app.quote.issue(draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
-    documentId, contentHash, recipient: "sample.customer@practice.invalid" }));
+    documentId, contentHash, recipient: "sample.customer@practice.invalid" }), practiceRefusal);
   await assert.rejects(app.quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
     documentId, documentVersion, documentHash: contentHash, statedCustomerName: "Sample customer", statedMethod: "verbal",
-    acceptedAt: new Date().toISOString() }));
+    acceptedAt: new Date().toISOString() }), practiceRefusal);
+  assert.equal(await outbox(), before, "nothing queued to send");
   for (const table of CW22_GUARDED)
     assert.equal((await admin.query(`SELECT 1 FROM app.${table} WHERE job_id = $1`, [draftJob])).rowCount, 0, table);
   assert.equal((await admin.query("SELECT status FROM app.job WHERE id = $1", [draftJob])).rows[0].status, "quoting");
@@ -17208,15 +17223,14 @@ test("CW-22 a practice job is never sent, linked, accepted, started or given an 
   assert.deepEqual(definer, { prosecdef: true, owner: "jobguard_migration" });
   // A job that has already been sent can never become a practice job.
   const used = await pxAcceptedJob();
-  assert.equal((await json(await cw22Mark(owner.cookies, used.draftJob, page), 409)).code, "PRACTICE_JOB_ALREADY_USED");
-  assert.equal((await admin.query("SELECT 1 FROM app.v2_practice_job WHERE job_id = $1", [used.draftJob])).rowCount, 0);
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  await assert.rejects(new PracticeJobRepository(runtime).mark(context, owner.sessionId, used.draftJob), { code: "PRACTICE_JOB_ALREADY_USED" });
+  assert.equal((await cw22Marked(used.draftJob)).length, 0);
 });
 
 test("CW-22 the mark is firm-locked and insert-only, runtime can't write it directly, and 2345 is safe to run twice", async () => {
-  const { draftJob } = await draftForPlan(["Tiling"], ["Tile the practice porch"]);
+  const { draftJob } = await cw22Draft(["Tile the practice porch"]);
   const owner = await signIn("builder");
-  const page = (await json(await request("/api/session", { cookies: owner.cookies }))).pageSession;
-  await json(await cw22Mark(owner.cookies, draftJob, page));
   const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
   await withTenant(runtime, context, async db =>
     assert.equal((await db.$client.query("SELECT 1 FROM app.v2_practice_job WHERE job_id = $1", [draftJob])).rowCount, 1));

@@ -1,7 +1,7 @@
 import { practiceFailure } from "../../../lib/synthetic-server";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { CaptureApplicationError } from "@jobguard/api/workspace";
+import { CaptureApplicationError, PracticeJobError } from "@jobguard/api/workspace";
 import { CaptureConflictError } from "@jobguard/db";
 import { hasSyntheticSession } from "../../../lib/synthetic-server";
 import { workspaceApplication } from "../../../lib/workspace-server";
@@ -19,4 +19,4 @@ async function boundedJson(request:Request):Promise<unknown|typeof TOO_LARGE>{
  const bytes=new Uint8Array(size);let at=0;for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.byteLength;}
  try{return JSON.parse(new TextDecoder().decode(bytes))}catch{return null}
 }
-export async function POST(request:Request){if(!hasSyntheticSession((await cookies()).get("jg_session")?.value))return NextResponse.json({code:"UNAUTHENTICATED"},{status:401});const body=await boundedJson(request).catch(()=>null);if(body===TOO_LARGE)return tooLarge();try{return NextResponse.json(await (await workspaceApplication()).capture.create(body),{status:201})}catch(e){const denied=practiceFailure(e);if(denied)return denied;const code=e instanceof CaptureApplicationError||e instanceof CaptureConflictError?e.code:"DATABASE_UNAVAILABLE";return NextResponse.json({code,originalInputRetained:true},{status:code==="CAPTURE_ID_REUSED"?409:code==="TENANT_FORBIDDEN"?403:code==="DATABASE_UNAVAILABLE"?503:400})}}
+export async function POST(request:Request){if(!hasSyntheticSession((await cookies()).get("jg_session")?.value))return NextResponse.json({code:"UNAUTHENTICATED"},{status:401});const body=await boundedJson(request).catch(()=>null);if(body===TOO_LARGE)return tooLarge();try{return NextResponse.json(await (await workspaceApplication()).capture.create(body),{status:201})}catch(e){const denied=practiceFailure(e);if(denied)return denied;/* CW-22: a practice draft that could not be marked was not made; nothing is kept. */if(e instanceof PracticeJobError)return NextResponse.json({code:e.code,originalInputRetained:true},{status:e.code==="PRACTICE_JOB_EDITOR_REQUIRED"?403:409});const code=e instanceof CaptureApplicationError||e instanceof CaptureConflictError?e.code:"DATABASE_UNAVAILABLE";return NextResponse.json({code,originalInputRetained:true},{status:code==="CAPTURE_ID_REUSED"?409:code==="TENANT_FORBIDDEN"?403:code==="DATABASE_UNAVAILABLE"?503:400})}}

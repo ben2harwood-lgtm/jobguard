@@ -9,41 +9,41 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { quoteWorkspaceResponseV1 } from "@jobguard/api/quote-contracts";
 import { Card, Empty, Note, Screen, Shell, money, useJobs, type Workspace } from "./designed-ui";
-import { GUIDE_EVENT, GUIDE_STEPS, NO_GUIDE, SAMPLE_EXTRA, readGuide, stepPath, writeGuide, type Guide } from "./guide-state";
+import { GUIDE_EVENT, GUIDE_STEPS, NO_GUIDE, SAMPLE_EXTRA, guideScope, readGuide, stepPath, writeGuide, type Guide, type GuideScope } from "./guide-state";
 
 const tap = { minHeight: 48 } as const;
 const OFFER_TEXT = "Five short steps on a sample job: hear a job note, check the prices, see the quote, add an extra and see the final account. A practice job is never sent and isn't counted in your figures.";
 
-function useGuide(tenantId: string): Guide {
+function useGuide(scope: GuideScope | null): Guide {
   const [guide, setGuide] = useState<Guide>(NO_GUIDE);
   useEffect(() => {
-    const load = () => setGuide(readGuide(tenantId));
+    const load = () => setGuide(readGuide(scope));
     load();
     window.addEventListener(GUIDE_EVENT, load);
     return () => window.removeEventListener(GUIDE_EVENT, load);
-  }, [tenantId]);
+  }, [scope]);
   return guide;
 }
 
 /** Starts the steps from the beginning, with a new practice job. */
-function start(tenantId: string, push: (path: string) => void) {
-  writeGuide(tenantId, { active: true, step: 1, jobId: null, offered: true, extra: null });
+function start(scope: GuideScope | null, push: (path: string) => void) {
+  writeGuide(scope, { active: true, step: 1, jobId: null, offered: true, extra: null });
   push(stepPath(1, null));
 }
 
 /** On a firm's first sign-in (no jobs of its own yet), once. "Not now" leaves it under More. */
-export function PracticeOffer({ tenantId }: { tenantId: string }) {
+export function PracticeOffer({ scope }: { scope: GuideScope | null }) {
   const router = useRouter();
-  const guide = useGuide(tenantId);
+  const guide = useGuide(scope);
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
-  if (!ready || guide.offered) return null;
+  if (!ready || !scope || guide.offered) return null;
   return <section className="rr-glass card card-body" data-testid="practice-offer" aria-label="Try it with a practice job" style={{ marginBottom: 16 }}>
     <h2 style={{ marginTop: 0 }}>Try it with a practice job (2 minutes)</h2>
     <p>{OFFER_TEXT}</p>
     <div style={{ display: "flex", gap: 8 }}>
-      <button type="button" className="btn primary" style={{ ...tap, flex: 1 }} data-testid="practice-offer-start" onClick={() => start(tenantId, router.push)}>Try it</button>
-      <button type="button" className="btn ghost" style={tap} onClick={() => writeGuide(tenantId, { ...guide, offered: true })}>Not now</button>
+      <button type="button" className="btn primary" style={{ ...tap, flex: 1 }} data-testid="practice-offer-start" onClick={() => start(scope, router.push)}>Try it</button>
+      <button type="button" className="btn ghost" style={tap} onClick={() => writeGuide(scope, { ...guide, offered: true })}>Not now</button>
     </div>
   </section>;
 }
@@ -55,12 +55,12 @@ export function DesignedPracticeJob() {
 /** Under More: reopen the practice job where its quote is, or start again with a new one. */
 function PracticeStart({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
-  const guide = useGuide(workspace.tenantId);
+  const guide = useGuide(guideScope(workspace));
   const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const existing = jobs?.filter(job => job.practice).at(-1) ?? null;
   const reopen = () => {
     if (!existing) return;
-    writeGuide(workspace.tenantId, { ...guide, active: true, step: 2, jobId: existing.id, offered: true });
+    writeGuide(guideScope(workspace), { ...guide, active: true, step: 2, jobId: existing.id, offered: true });
     router.push(stepPath(2, existing.id));
   };
   return <Shell workspace={workspace} title="Try it with a practice job." subtitle={OFFER_TEXT} active="more">
@@ -69,7 +69,7 @@ function PracticeStart({ workspace }: { workspace: Workspace }) {
       {failed ? <p role="alert">Your jobs did not load. Refresh the page to try again.</p> : !jobs ? <p role="status">Loading…</p>
         : <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {existing && <button type="button" className="btn primary" style={tap} data-testid="practice-reopen" onClick={reopen}>Open your practice job again</button>}
-          <button type="button" className={existing ? "btn" : "btn primary"} style={tap} data-testid="practice-start-new" onClick={() => start(workspace.tenantId, router.push)}>{existing ? "Start again with a new practice job" : "Start"}</button>
+          <button type="button" className={existing ? "btn" : "btn primary"} style={tap} data-testid="practice-start-new" onClick={() => start(guideScope(workspace), router.push)}>{existing ? "Start again with a new practice job" : "Start"}</button>
         </div>}
     </div></Card>
   </Shell>;
@@ -91,11 +91,11 @@ export function DesignedPracticeExtra() {
 
 /** Step 4: the real extras form's fields, pre-filled with a sample the builder can change, then "added" to this browser. */
 function PracticeExtra({ workspace }: { workspace: Workspace }) {
-  const guide = useGuide(workspace.tenantId);
+  const guide = useGuide(guideScope(workspace));
   const [description, setDescription] = useState<string>(SAMPLE_EXTRA.description);
   const [amount, setAmount] = useState((SAMPLE_EXTRA.pence / 100).toFixed(2));
   const pence = practicePence(amount), words = description.trim();
-  const add = () => { if (pence !== null && words) writeGuide(workspace.tenantId, { ...guide, extra: { description: words.slice(0, 200), pence } }); };
+  const add = () => { if (pence !== null && words) writeGuide(guideScope(workspace), { ...guide, extra: { description: words.slice(0, 200), pence } }); };
   return <Shell workspace={workspace} title="Add an extra." subtitle={GUIDE_STEPS[3].help} active="more">
     <Card title="Extra work and omissions"><div className="card-body" data-testid="practice-extra">
       <Note><strong>Practice view.</strong> {PRACTICE_EXTRA_NOTE}</Note>
@@ -117,9 +117,10 @@ export function DesignedPracticeFinalAccount() {
 
 type Account = { quoteLines: number; quoteNet: number };
 
-/** Step 5: the final account as it would be built, read-only: the quote's saved lines plus step 4's sample extra. */
+/** Step 5: the final account as it would be built, read-only: the quote's saved lines. Step 4's sample extra shows as
+ * waiting for approval and stays out of the total, as an unapproved extra does on a real job. */
 function PracticeFinalAccount({ workspace }: { workspace: Workspace }) {
-  const guide = useGuide(workspace.tenantId);
+  const guide = useGuide(guideScope(workspace));
   const { jobs } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const jobId = guide.jobId ?? jobs?.filter(job => job.practice).at(-1)?.id ?? null;
   const [account, setAccount] = useState<Account | null>(null), [failed, setFailed] = useState(false);
@@ -143,9 +144,13 @@ function PracticeFinalAccount({ workspace }: { workspace: Workspace }) {
         : !account ? <p role="status">Loading…</p>
         : <dl>
           <div className="date-row"><dt><strong>Quote</strong> ({account.quoteLines} {account.quoteLines === 1 ? "line" : "lines"})</dt><dd data-testid="practice-final-quote">{money(account.quoteNet)}</dd></div>
-          {extra && <div className="date-row"><dt>Extra: {extra.description} (not yet approved)</dt><dd data-testid="practice-final-extra">{money(extra.pence)}</dd></div>}
-          <div className="date-row"><dt><strong>Final account, before VAT</strong></dt><dd data-testid="practice-final-total"><strong>{money(account.quoteNet + (extra?.pence ?? 0))}</strong></dd></div>
+          <div className="date-row"><dt><strong>Final account, before VAT</strong></dt><dd data-testid="practice-final-total"><strong>{money(account.quoteNet)}</strong></dd></div>
         </dl>}
+      {account && extra && <article className="card card-body" data-testid="practice-final-extra-pending">
+        <h3 style={{ marginTop: 0 }}>Waiting for approval</h3>
+        <p>Extra: {extra.description} · <span data-testid="practice-final-extra">{money(extra.pence)}</span></p>
+        <p className="helper">Not in the total yet. It goes on the final account once your customer approves it.</p>
+      </article>}
     </div></Card>
   </Shell>;
 }

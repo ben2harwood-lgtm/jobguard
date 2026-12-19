@@ -10,7 +10,7 @@ import { jobWorkspaceResponseV1, type JobWorkspaceResponse } from "@jobguard/api
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { WalkIt } from "../ui/jobguard-app";
 import { PracticeJobContext } from "../ui/practice-job-context";
-import { SAMPLE_NOTE, addSampleParties, markPracticeJob, readGuide, writeGuide } from "./guide-state";
+import { SAMPLE_NOTE, addSampleParties, guideScope, readGuide, writeGuide } from "./guide-state";
 import { Card, Empty, Head, Icon, Legacy, Note, PHOTOS, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, onJobRefresh, type AttentionLink, catchLabel, type JobFacts, quoteLine, documentLine, known, money, readJson, shortDate, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
 const LIST_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
@@ -56,28 +56,23 @@ export function DesignedNewJob({ hostedSpeech = false }: { hostedSpeech?: boolea
 }
 function NewJob({ workspace, hostedSpeech }: { workspace: Workspace; hostedSpeech: boolean }) {
   const router = useRouter();
-  // CW-22: /jobs/new?practice=1 is the guided first job's first step. It starts from the sample note, and the job it
-  // makes is marked as the firm's practice job before the next step.
+  // CW-22: /jobs/new?practice=1 is the guided first job's first step. It starts from the sample note, and the server
+  // makes the draft and marks it as the firm's practice job in one transaction, so a refusal leaves no ordinary draft.
   // Server markup is the ordinary new-job page; the practice start swaps in once the address has been read.
   const [practice, setPractice] = useState(false);
-  const [markFailed, setMarkFailed] = useState(false);
   useEffect(() => setPractice(new URLSearchParams(window.location.search).get("practice") === "1"), []);
   const captured = (result: { jobId: string }) => {
     if (!practice) return;
-    void markPracticeJob(result.jobId, workspace.session.pageSession).then(async marked => {
-      setMarkFailed(!marked);
-      if (!marked) return;
-      writeGuide(workspace.tenantId, { ...readGuide(workspace.tenantId), active: true, step: 1, jobId: result.jobId, offered: true });
-      // Made-up customer and site, so the practice quote can be previewed without typing. If this fails, the Work
-      // page asks for them as on any job.
-      await addSampleParties(result.jobId);
-    });
+    const scope = guideScope(workspace);
+    writeGuide(scope, { ...readGuide(scope), active: true, step: 1, jobId: result.jobId, offered: true });
+    // Made-up customer and site, so the practice quote can be previewed without typing. If this fails, the Work
+    // page asks for them as on any job.
+    void addSampleParties(result.jobId);
   };
   return <Shell workspace={workspace} title="Start a new job." subtitle="Describe the work in your own words. Complete Works makes a draft for you to check — nothing is sent yet." active="jobs">
     {practice && <Note><strong>Practice job.</strong> Nothing on it is sent, and it isn't counted in your figures.</Note>}
-    {markFailed && <p role="alert">This draft could not be made your practice job. Go back to Today and try again.</p>}
     <WalkIt key={practice ? "practice" : "own"} designed mode="own" hostedSpeech={hostedSpeech} tenantId={workspace.tenantId} close={() => router.push("/jobs")} reviewHref={id => `/jobs/${id}/review`}
-      {...(practice ? { initialText: SAMPLE_NOTE, onCaptured: captured } : {})}/>
+      {...(practice ? { initialText: SAMPLE_NOTE, onCaptured: captured, practiceJob: true } : {})}/>
   </Shell>;
 }
 

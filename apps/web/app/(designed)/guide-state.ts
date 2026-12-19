@@ -1,6 +1,6 @@
 "use client";
 
-// CW-22 guided first job: where the builder is in the five practice steps. Kept in this browser only, per firm: it is
+// CW-22 guided first job: where the builder is in the five practice steps. Kept in this browser only, per firm and sign-in: it is
 // a reminder of the next screen, never evidence. The server knows which job is the practice job (migration 2345).
 import { z } from "zod";
 
@@ -9,7 +9,7 @@ export const GUIDE_STEPS = [
   { title: "Check the prices", help: "Check each line and its price, and answer the question. Change anything that's wrong, then confirm the list." },
   { title: "See the quote", help: "This is the quote your customer would get. Save it, then tap Preview this quote to see it. A practice job is never sent." },
   { title: "Add an extra", help: "Something extra came up on site? Say what it is and its price. On a real job you add extras on the job's Work page once it has started." },
-  { title: "See the final account", help: "Your quote plus the extra make the final account. On a real job the customer approves extras by link, then you send the final bill." },
+  { title: "See the final account", help: "This is your final account. The extra waits here until your customer approves it by link, then it goes on the final bill." },
 ] as const;
 export const GUIDE_STEP_COUNT = GUIDE_STEPS.length;
 
@@ -36,17 +36,29 @@ export const NO_GUIDE: Guide = { active: false, step: 1, jobId: null, offered: f
 export const SAMPLE_EXTRA = { description: "Replace a rotten floorboard", pence: 9_500 } as const;
 export const GUIDE_EVENT = "cw22-guide-changed";
 
-const key = (tenantId: string) => `cw22.guide.v1:${tenantId}`;
+/** Who a stored guide belongs to: the firm and the signed-in session the page was loaded under (the one-way page-session
+ * digest from /api/session). Practice firms can share a backing tenant, so the tenant alone is not a firm's identity;
+ * with no verified session there is no scope, and nothing is read or written. A new sign-in starts the guide afresh,
+ * and the practice job itself is found again from the server (the Practice job page). */
+export type GuideScope = string;
+export function guideScope(workspace: { tenantId: string; session: { pageSession?: string | undefined } } | null | undefined): GuideScope | null {
+  const session = workspace?.session.pageSession;
+  return workspace?.tenantId && session ? `${workspace.tenantId}:${session}` : null;
+}
 
-export function readGuide(tenantId: string): Guide {
+const key = (scope: GuideScope) => `cw22.guide.v2:${scope}`;
+
+export function readGuide(scope: GuideScope | null): Guide {
+  if (!scope) return NO_GUIDE;
   try {
-    const parsed = guideV1.safeParse(JSON.parse(localStorage.getItem(key(tenantId)) ?? "null"));
+    const parsed = guideV1.safeParse(JSON.parse(localStorage.getItem(key(scope)) ?? "null"));
     return parsed.success ? parsed.data : NO_GUIDE;
   } catch { return NO_GUIDE; }
 }
 
-export function writeGuide(tenantId: string, guide: Guide) {
-  try { localStorage.setItem(key(tenantId), JSON.stringify(guide)); } catch { /* The steps still work without storage. */ }
+export function writeGuide(scope: GuideScope | null, guide: Guide) {
+  if (!scope) return;
+  try { localStorage.setItem(key(scope), JSON.stringify(guide)); } catch { /* The steps still work without storage. */ }
   window.dispatchEvent(new Event(GUIDE_EVENT));
 }
 
@@ -77,17 +89,24 @@ export function followedStep(guide: Guide, pathname: string): number | null {
 /** Whether the step's own work is saved. Steps 2 and 3 are read from the server: the list is confirmed (the job is no
  * longer a draft), and the quote has been previewed. Step 1 is done once its job is marked, and step 4 once the
  * sample extra is added. */
-export async function stepDone(guide: Guide, signal?: AbortSignal): Promise<boolean> {
+export type StepStatus = "done" | "waiting" | "failed";
+
+/** Like stepDone, but tells a failed or timed-out read ("failed") apart from work not yet saved ("waiting"). */
+export async function stepStatus(guide: Guide, signal?: AbortSignal): Promise<StepStatus> {
   const { step, jobId } = guide;
-  if (!jobId) return false;
-  if (step === 1 || step === GUIDE_STEP_COUNT) return true;
-  if (step === 4) return guide.extra !== null;
+  if (!jobId) return "waiting";
+  if (step === 1 || step === GUIDE_STEP_COUNT) return "done";
+  if (step === 4) return guide.extra !== null ? "done" : "waiting";
   try {
     const response = await fetch(step === 2 ? `/api/jobs/${jobId}/proposal` : `/api/jobs/${jobId}/quotes/delivery`, { cache: "no-store", signal: signal ?? null });
-    if (!response.ok) return false;
+    if (!response.ok) return "failed";
     const body = await response.json() as { status?: unknown } | null;
-    return step === 2 ? typeof body?.status === "string" && body.status !== "draft" : body?.status === "previewed";
-  } catch { return false; }
+    return (step === 2 ? typeof body?.status === "string" && body.status !== "draft" : body?.status === "previewed") ? "done" : "waiting";
+  } catch { return "failed"; }
+}
+
+export async function stepDone(guide: Guide, signal?: AbortSignal): Promise<boolean> {
+  return await stepStatus(guide, signal) === "done";
 }
 
 /** Addresses the practice job's quote to the sample customer and site, once, through the job's own parties route.
@@ -108,11 +127,3 @@ export async function addSampleParties(jobId: string): Promise<boolean> {
   } catch { return false; }
 }
 
-/** Marks the job the first step just made as the firm's practice job. */
-export async function markPracticeJob(jobId: string, pageSession: string | undefined): Promise<boolean> {
-  try {
-    const response = await fetch(`/api/v2-backend/jobs/${jobId}/practice`, { method: "POST",
-      headers: { "content-type": "application/json", ...(pageSession ? { "x-jobguard-page-session": pageSession } : {}) } });
-    return response.ok;
-  } catch { return false; }
-}
