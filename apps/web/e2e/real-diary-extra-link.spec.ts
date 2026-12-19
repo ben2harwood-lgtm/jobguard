@@ -39,7 +39,8 @@ ITEM: Replace shelves`);
  ] as const) {
   await page.goto(path);
   const notice = page.getByTestId("diary-notice");
-  await expect(notice).toHaveText(JOB_DIARY_NOTICE);
+  // The stored notice keeps its wording; the screen shows the product name (CW-03).
+  await expect(notice).toHaveText(JOB_DIARY_NOTICE.replaceAll("JobGuard", "Complete Works"));
   const link = notice.getByRole("link", { name: "Log an extra", exact: true });
   await expect(link).toHaveAttribute("href", href);
   await link.click();

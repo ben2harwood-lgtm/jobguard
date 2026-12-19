@@ -12,6 +12,7 @@
         "apps/web/e2e/CH-5.spec.ts",
         "apps/web/e2e/UIWIRE-2.spec.ts",
         "apps/web/e2e/WALK-stress.spec.ts",
+        "apps/web/e2e/real-diary-extra-link.spec.ts",
         "apps/web/e2e/real-own-job-promise.spec.ts",
         "apps/web/e2e/switch-live.spec.ts",
         "tools/v2/quote-to-paid.browser.test.mjs"
