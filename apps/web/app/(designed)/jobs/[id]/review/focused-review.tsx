@@ -196,7 +196,9 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   // unsaved edits never saves for the builder; the screen stays and says to save first.
   const [nav] = useState(() => ({ base: null as string | null, pending: null as string | null, dirty: false,
     onCopy: false, applied: new Map<string, string>(), covered: new Map<string, string | null>(), recover: new Set<string>(),
-    renamed: new Set<string>() }));
+    renamed: new Set<string>(),
+    // CW-26: customer details typed in the short step and not saved yet (Save review doesn't save them).
+    details: false }));
   const [unsaved, setUnsaved] = useState(false);
   const [leaveProblem, setLeaveProblem] = useState("");
   // CW-26: whether the one bottom button was pressed, and the email typed in the short step when only that was missing.
@@ -204,6 +206,11 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   const [details, setDetails] = useState<DetailsNeeded | null>(null);
   const [detailsForm, setDetailsForm] = useState<DetailsForm>(EMPTY_DETAILS);
   const [detailsProblem, setDetailsProblem] = useState("");
+  /** Typed customer details are held like unsaved edits until the one button saves them (or they are cleared). */
+  const typedDetails = (form: DetailsForm) => {
+    nav.details = Object.values(form).some(value => typeof value === "string" && value.trim() !== "");
+    if (nav.details && !nav.onCopy) { pushReviewCopy(); nav.onCopy = true; }
+  };
   const tenantId = workspace?.tenantId ?? null;
   const load = useCallback(async () => {
     setFailed(null);
@@ -254,16 +261,18 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   /** Open the full job, unless the review has unsaved edits: then stay, keep them, and say to save first. */
   const leave = () => {
     const at = root();
+    if (nav.details) { stay("You have typed customer details that aren't saved. Press the button at the bottom to save them, or clear them, then open the full job."); return; }
     if (at && ((nav.base !== null && editorState(at) !== nav.base) || pendingRoomChange(at, nav.applied) || staleRoomPrice(at, nav.covered, nav.renamed))) { stay(); return; }
     location.assign(full);
   };
   // replace, so browser Back does not return to a confirmed review that would only redirect again.
   useEffect(() => {
     if (!handOff) return;
+    nav.details = false; // the scope is confirmed and the job opens; the Work page has its own customer form
     // CW-26: the one bottom button carries on to the quote's own Save draft revision and Preview on the Work page.
     if (straight.pressed) markStraight(jobId, straight.recipient);
     location.replace(`${full}#quote`);
-  }, [handOff, full, jobId, straight]);
+  }, [handOff, full, jobId, straight, nav]);
   useEffect(() => {
     if (!capture || typeof document === "undefined") return;
     const root = document.querySelector(`[data-testid=focused-review][data-job-id="${CSS.escape(jobId)}"]`);
@@ -286,7 +295,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       // Nothing is stepped over when the edits are saved (that would race a reload); Back does it, below.
       if (nav.dirty && !nav.onCopy) { pushReviewCopy(); nav.onCopy = true; }
       setUnsaved(nav.dirty);
-      if (!nav.dirty) setLeaveProblem("");
+      if (!nav.dirty && !nav.details) setLeaveProblem("");
     };
     read();
     const watch = new MutationObserver(read);
@@ -378,15 +387,15 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     // header and search results are buttons that change route in the app, not links), a reload or closing the tab.
     const elsewhere = (event: MouseEvent) => {
       const control = (event.target as Element | null)?.closest?.("a[href], button");
-      if (!control || !nav.dirty || root.contains(control) || !leavesReview(control, location.href)) return;
+      if (!control || !(nav.dirty || nav.details) || root.contains(control) || !leavesReview(control, location.href)) return;
       event.preventDefault(); event.stopPropagation(); stay();
     };
-    const unload = (event: BeforeUnloadEvent) => { if (nav.dirty) event.preventDefault(); };
+    const unload = (event: BeforeUnloadEvent) => { if (nav.dirty || nav.details) event.preventDefault(); };
     // Back off the pushed copy lands on this page's own entry. With unsaved edits, push the copy again and say to
     // save first. With nothing unsaved, carry on back, so one press of Back still leaves the page.
     const back = () => {
       if (!nav.onCopy || !location.pathname.endsWith("/review")) return;
-      if (nav.dirty) { pushReviewCopy(); stay(); return; }
+      if (nav.dirty || nav.details) { pushReviewCopy(); stay(); return; }
       nav.onCopy = false;
       history.back();
     };
@@ -440,6 +449,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     const result = await saveNeededDetails(jobId, details, detailsForm);
     if (!result.ok) { setDetailsProblem(result.problem); setTimeout(() => document.getElementById(`straight-details-${jobId}`)?.scrollIntoView({ block: "center" }), 0); return false; }
     straight.recipient = result.recipient;
+    nav.details = false;
     if (result.saved) setDetails(await readDetailsNeeded(jobId));
     straight.pressed = true;
     return true;
@@ -468,7 +478,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
         {summary && <Summary summary={summary} where="top"/>}
         {leaveProblem && <p role="alert" data-focused-review-problem="">{leaveProblem}</p>}
         {/* The designed review, as on the Work page (V2-SQ-I-1): designed cards, 44 px controls and the fixed Move to… sheet. */}
-        <div data-focused-review-editor=""><ReviewProposal designed key={jobId} result={capture} back={leave} straight={{ before, step: details && details !== "none" ? <DetailsStep jobId={jobId} needed={details} form={detailsForm} onChange={setDetailsForm} problem={detailsProblem}/> : null }} proofStage={null} beforeProof={null} beforeInvoices={null} finalAccount={null} practiceTools={null} onSnapshot={snapshot} onScope={snapshot}/></div>
+        <div data-focused-review-editor=""><ReviewProposal designed key={jobId} result={capture} back={leave} straight={{ before, step: details && details !== "none" ? <DetailsStep jobId={jobId} needed={details} form={detailsForm} onChange={form => { typedDetails(form); setDetailsForm(form); }} problem={detailsProblem}/> : null }} proofStage={null} beforeProof={null} beforeInvoices={null} finalAccount={null} practiceTools={null} onSnapshot={snapshot} onScope={snapshot}/></div>
         {summary && <Summary summary={summary} where="bottom"/>}
         <details id="focused-review-words"><summary style={{ minHeight: 44, display: "flex", alignItems: "center" }}>The original words saved with this draft</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{capture.source.text}</pre></details>
         {leaveProblem && <p>{leaveProblem}</p>}

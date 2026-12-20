@@ -88,6 +88,29 @@ describe("CW-26 one bottom button on the check screen", () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(fetch).not.toHaveBeenCalled();
   });
+  it("holds the whole review while the customer details save, and never confirms a price that became unreadable", async () => {
+    const fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
+    let finish!: (ok: boolean) => void;
+    const before = vi.fn(() => new Promise<boolean>(resolve => { finish = resolve; }));
+    const p = panel();
+    const props = { designed: true, straight: { before } };
+    all(p.render(props), n => n.props["data-testid"] === "straight-quote")[0]!.props.onClick();
+    await vi.waitFor(() => expect(before).toHaveBeenCalledTimes(1));
+    const held = p.render(props);
+    // Every field and the button are disabled while the details save (so the focused review keeps its editor inert).
+    expect(all(held, n => n.type === "fieldset")[0]!.props.disabled).toBe(true);
+    expect(all(held, n => n.props["data-testid"] === "straight-quote")[0]!.props.disabled).toBe(true);
+    all(held, n => n.props["data-testid"] === "straight-quote")[0]!.props.onClick();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(before).toHaveBeenCalledTimes(1);
+    // A price typed into anyway (the stale handler's render) is read again before confirming.
+    const price = all(held, n => n.type === "input" && String(n.props["aria-label"] ?? "").startsWith("Price "))[0]!;
+    price.props.onChange({ target: { value: "12..5" }, currentTarget: { value: "12..5" } });
+    finish(true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(all(p.render(props), n => n.type === "fieldset")[0]!.props.disabled).toBe(false);
+  });
   it("saves the review and confirms the scope, as Confirm scope does, once the customer step is done", async () => {
     const jobId = crypto.randomUUID(), proposalId = crypto.randomUUID(), reviewId = crypto.randomUUID();
     const accepted = { ...line, id: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), disposition: "accepted" as const, unitPricePence: null };
