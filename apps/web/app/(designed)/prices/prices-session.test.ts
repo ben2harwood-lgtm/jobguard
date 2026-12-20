@@ -34,6 +34,20 @@ describe("H1 PB-02 deadline", () => {
       expect(saveProblemText(error.code)).toContain("could not confirm the save");
     } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
   });
+  it("headers in time but a body that stalls past 20 seconds is aborted as unknown too", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("fetch", vi.fn(async (_path: string, init: RequestInit) => {
+        const stream = new ReadableStream({ start(controller) { init.signal?.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError"))); } });
+        return new Response(stream, { status: 200, headers: { "content-type": "application/json" } });
+      }));
+      const outcome = call("/x", { change: 1 }, "binding", SAVE_TIMEOUT_MS).then(() => "answered", (error: { code?: string }) => error);
+      await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS);
+      const error = await outcome as { code?: string };
+      expect(error).not.toBe("answered");
+      expect(unconfirmed(error.code)).toBe(true);
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
   it("an answer in time clears the deadline", async () => {
     vi.useFakeTimers();
     try {

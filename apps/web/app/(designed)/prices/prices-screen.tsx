@@ -27,17 +27,20 @@ export async function call<T>(path: string, body?: unknown, session?: string, ti
   // H1 PB-02: past the deadline the request is aborted and its outcome is unknown, so the screen leaves "Saving…".
   const deadline = timeoutMs ? new AbortController() : null;
   const timer = deadline ? setTimeout(() => deadline.abort(), timeoutMs) : null;
+  // The deadline covers reading the body too (#1608 Codex re-check): it is cleared only once the answer is fully read.
   try {
-    response = await fetch(path, { cache: "no-store", ...(deadline ? { signal: deadline.signal } : {}), ...(body === undefined ? {} : {
-      method: "POST", headers: { "content-type": "application/json", ...(session ? { [SESSION_HEADER]: session } : {}) }, body: JSON.stringify(body) }) });
-  } catch { throw new PriceRequestError(undefined); } finally { if (timer) clearTimeout(timer); }
-  // A 401 means signed out whatever its body says, so it is decided before the body is read.
-  if (response.status === 401) throw new PriceRequestError("UNAUTHENTICATED");
-  let data: unknown;
-  try { data = await response.json(); } catch { throw new PriceRequestError(undefined); }
-  if (!response.ok) throw new PriceRequestError((data as { code?: string } | null)?.code);
-  if (data === null || typeof data !== "object") throw new PriceRequestError(undefined);
-  return data as T;
+    try {
+      response = await fetch(path, { cache: "no-store", ...(deadline ? { signal: deadline.signal } : {}), ...(body === undefined ? {} : {
+        method: "POST", headers: { "content-type": "application/json", ...(session ? { [SESSION_HEADER]: session } : {}) }, body: JSON.stringify(body) }) });
+    } catch { throw new PriceRequestError(undefined); }
+    // A 401 means signed out whatever its body says, so it is decided before the body is read.
+    if (response.status === 401) throw new PriceRequestError("UNAUTHENTICATED");
+    let data: unknown;
+    try { data = await response.json(); } catch { throw new PriceRequestError(undefined); }
+    if (!response.ok) throw new PriceRequestError((data as { code?: string } | null)?.code);
+    if (data === null || typeof data !== "object") throw new PriceRequestError(undefined);
+    return data as T;
+  } finally { if (timer) clearTimeout(timer); }
 }
 /** H1 PB-02: the session check's small answer (no rates). */
 export function isSession(data: unknown): data is Pick<Book, "session" | "canEdit"> {
