@@ -18,12 +18,12 @@
       "shift": 0.893
     },
     "Check my draft": {
-      "usableMs": 6621,
-      "shift": 2.936
+      "usableMs": 4267,
+      "shift": 0.7
     },
     "Quote preview": {
-      "usableMs": 6479,
-      "shift": 1.264
+      "usableMs": 6821,
+      "shift": 2.076
     }
   },
   "allowances": {
@@ -43,12 +43,12 @@
       "shift": 1.2
     },
     "Check my draft": {
-      "ms": 9300,
-      "shift": 3.7
+      "ms": 6000,
+      "shift": 0.9
     },
     "Quote preview": {
-      "ms": 9100,
-      "shift": 1.6
+      "ms": 9600,
+      "shift": 2.6
     }
   }
 }

@@ -3,8 +3,8 @@
 // the pilot host serves it. The check fails when a screen is not usable within 2 seconds, or when the page jumps after
 // it first shows (layout shift above 0.1, the "good" line in Google's Core Web Vitals).
 //
-// "Usable" is the moment the screen's main area has its content and no "Loading…" line, busy region or address change
-// follows for 1.5 s. It is measured from the start of the navigation, in the page itself.
+// "Usable" is the moment the screen's own marker (a part drawn from the job's data) is showing, with no "Loading…" line,
+// busy region or address change, and it holds for 1.5 s. It is measured from the start of the navigation, in the page itself.
 //
 // Screens that are over 2 s today have a temporary allowance in tools/v2/speed-budget.json, at today's number plus a
 // margin, and each gets its own fix PR. Allowances only go: once a screen is within 2 s the check fails until its
@@ -29,22 +29,60 @@ export const SHIFT_LIMIT = 0.1;
  */
 export const PHONE_4G = { latency: 150, downloadThroughput: (1.6 * 1024 * 1024) / 8, uploadThroughput: (750 * 1024) / 8, cpuSlowdown: 4 };
 
+/**
+ * Each screen counts as having content only once its own marker is on the page, a part that renders from the job's
+ * real data (the frame's words and the job's caption alone don't count). `money: true` also needs a £ figure in it.
+ */
 export const SCREENS = [
-  { name: "Today", path: () => "/today" },
-  { name: "Job overview", path: job => `/jobs/${job}/overview` },
-  { name: "Work", path: job => `/jobs/${job}/work` },
-  { name: "Money", path: job => `/jobs/${job}/money` },
-  // The price check ("Check my draft"). On the seeded job (accepted) it moves on to the saved quote on Work.
-  { name: "Check my draft", path: job => `/jobs/${job}/review` },
-  // The quote preview, on Work. Usable once the quote section has shown.
-  { name: "Quote preview", path: job => `/jobs/${job}/work`, part: "#quote" },
+  { name: "Today", path: () => "/today", ready: { selector: '[data-testid="designed-today"]' } },
+  { name: "Job overview", path: jobs => `/jobs/${jobs.seeded}/overview`, ready: { selector: ".photo-card" } },
+  { name: "Work", path: jobs => `/jobs/${jobs.seeded}/work`, ready: { selector: '#work-plan [data-testid="task-line"]' } },
+  { name: "Money", path: jobs => `/jobs/${jobs.seeded}/money`, ready: { selector: 'section[aria-label="Job money position"]' } },
+  // The price check ("Check my draft") on a fresh draft made in before(): usable once its running total shows.
+  { name: "Check my draft", path: jobs => `/jobs/${jobs.draft}/review`, ready: { selector: '[data-testid="running-total"]', money: true } },
+  // The quote, priced and ready to preview, on a second job taken to "Price the work" in before().
+  { name: "Quote preview", path: jobs => `/jobs/${jobs.quote}/work#quote`, ready: { selector: '.quote-editor[data-quote-ready="true"] [data-testid="quote-net"]' } },
 ];
+
+/** Two typed lines, enough for a draft with a running total and a quote with figures. Fictional. */
+const TYPED_JOB = ["JOB: CW-30 speed practice", "ITEM: Paint the hall walls | £320.00", "ITEM: Replace the skirting | £180.00"].join("\n");
+
+/** Makes a fresh draft from typed lines, at full speed, and returns its id. */
+async function makeDraft(page, origin) {
+  await page.goto(`${origin}/jobs/new`, { timeout: 120_000 });
+  await page.getByLabel("Work details").fill(TYPED_JOB);
+  await page.getByRole("button", { name: "Make my draft", exact: true }).click();
+  await page.getByRole("button", { name: "Check and edit my draft", exact: true }).click({ timeout: 120_000 });
+  await page.waitForURL(url => /\/jobs\/[0-9a-f-]{36}/u.test(url.pathname), { timeout: 120_000 });
+  return new URL(page.url()).pathname.split("/")[2];
+}
+
+/** Takes a draft to a priced quote (customer and site, lines accepted, scope confirmed, Price the work). */
+async function makeQuote(page, origin) {
+  const jobId = await makeDraft(page, origin);
+  const slow = { timeout: 120_000 };
+  const click = async name => { const button = page.getByRole("button", { name, exact: true }); await button.waitFor(slow); await button.click(slow); };
+  await page.goto(`${origin}/jobs/${jobId}/work`, slow);
+  await page.getByLabel("Customer name", { exact: true }).fill("CW-30 Practice Customer", slow);
+  await page.getByLabel("Premises address", { exact: true }).fill("14 Fictional Lane");
+  await page.getByLabel("Town", { exact: true }).fill("Sampleford");
+  await page.getByLabel("UK postcode", { exact: true }).fill("ZY1 0AA");
+  await click("Save customer and site");
+  await page.getByTestId("party-customer").waitFor(slow);
+  for (const line of ["Paint the hall walls", "Replace the skirting"]) await click(`Accept ${line}`);
+  const disposal = page.getByLabel(/Answer Confirm disposal/u);
+  if (await disposal.count()) await disposal.fill("Builder removes fictional waste");
+  await click("Confirm scope");
+  await click("Price the work");
+  await page.locator('.quote-editor[data-quote-ready="true"]').waitFor(slow);
+  return jobId;
+}
 
 /**
  * Runs in the page from its first moment: watches whether the screen is ready (main area with words, no placeholder,
  * no busy region, the same address) and records when it last became ready, and every layout shift after first paint.
  */
-export function watchScript(part) {
+export function watchScript(ready) {
   // Layout shift is scored as Core Web Vitals does: shifts less than 1 s apart, within 5 s, form one window, and the
   // score is the worst window. Only shifts after the first paint count (what the builder sees jump).
   window.__cw30 = { readySince: null, shift: 0, window: { start: 0, last: 0, value: 0 }, firstPaint: null, state: "" };
@@ -67,13 +105,17 @@ export function watchScript(part) {
   const check = () => {
     const main = document.querySelector("main");
     const text = main?.innerText ?? "";
-    const placeholder = /This takes a moment\.|\bLoading\b[^\n]{0,60}…|Checking you are still signed in…/u.test(text)
+    const placeholder = /This takes a moment\.|\bLoading\b[^\n]{0,60}…|Getting your jobs ready|Checking[^\n]{0,60}…/u.test(text)
       || document.querySelector("[aria-busy=true]") !== null;
-    const ready = !!main && text.trim().length > 0 && !placeholder && (!part || document.querySelector(part) !== null);
-    const state = `${location.pathname}|${ready}`;
+    const marker = main?.querySelector(ready.selector);
+    const content = !!marker && (marker.innerText ?? "").trim().length > 0 && (!ready.money || /£\s?\d/u.test(marker.innerText));
+    // An error screen ("Your jobs did not load") is not usable, however fast it shows.
+    const failed = !!main?.querySelector('[role="alert"]') && /did not load|could not (load|open)|couldn.t (load|open)/iu.test(text);
+    const ready_ = content && !placeholder && !failed;
+    const state = `${location.pathname}|${ready_}`;
     if (state !== window.__cw30.state) {
       window.__cw30.state = state;
-      window.__cw30.readySince = ready ? performance.now() : null;
+      window.__cw30.readySince = ready_ ? performance.now() : null;
     }
   };
   const loop = () => { check(); setTimeout(loop, 25); };
@@ -102,14 +144,16 @@ export function staleAllowance(name, measured, allowance = {}) {
 
 const budget = JSON.parse(await readFile(new URL("./speed-budget.json", import.meta.url), "utf8"));
 const results = {};
-let browser, session, context;
+let browser, session, context, jobs;
 before(async () => {
   browser = await launchV2Browser();
   session = await signInOnce(browser);
   context = await v2Context(browser, session.storageState, 360);
-  // Warm the server once per screen, unthrottled, so the first measured screen doesn't pay a cold database or cache.
+  // Unthrottled set-up: a fresh draft for the price check and a priced quote, beside the seeded (accepted) job.
   const warm = await context.newPage();
-  for (const screen of SCREENS) await warm.goto(`${session.origin}${screen.path(session.jobId)}`, { timeout: 120_000 }).catch(() => undefined);
+  jobs = { seeded: session.jobId, draft: await makeDraft(warm, session.origin), quote: await makeQuote(warm, session.origin) };
+  // Warm the server once per screen, so the first measured screen doesn't pay a cold database or cache.
+  for (const screen of SCREENS) await warm.goto(`${session.origin}${screen.path(jobs)}`, { timeout: 120_000 }).catch(() => undefined);
   await warm.close();
 });
 after(async () => {
@@ -123,14 +167,14 @@ after(async () => {
 async function measure(screen) {
   const page = await context.newPage();
   try {
-    await page.addInitScript(watchScript, screen.part ?? null);
+    await page.addInitScript(watchScript, screen.ready);
     const cdp = await context.newCDPSession(page);
     await cdp.send("Network.enable");
     await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
     await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: PHONE_4G.latency,
       downloadThroughput: PHONE_4G.downloadThroughput, uploadThroughput: PHONE_4G.uploadThroughput });
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: PHONE_4G.cpuSlowdown });
-    await page.goto(`${session.origin}${screen.path(session.jobId)}`, { waitUntil: "commit", timeout: 90_000 });
+    await page.goto(`${session.origin}${screen.path(jobs)}`, { waitUntil: "commit", timeout: 90_000 });
     const deadline = Date.now() + 120_000;
     for (;;) {
       const state = await page.evaluate(() => window.__cw30 && { readySince: window.__cw30.readySince, now: performance.now(), shift: window.__cw30.shift })
@@ -150,8 +194,9 @@ for (const screen of SCREENS) {
   test(`CW-30 ${screen.name} is usable within ${LIMIT_MS / 1000} s on a 4G mid-range phone, without jumping`, { timeout: 300_000 }, async () => {
     // The best of two loads: one slow load on a shared CI runner is noise, two are a real problem.
     const first = await measure(screen);
-    const measured = first.usableMs <= LIMIT_MS && first.shift <= SHIFT_LIMIT ? first : await measure(screen);
-    const best = { usableMs: Math.min(first.usableMs, measured.usableMs), shift: Math.min(first.shift, measured.shift) };
+    // Both figures come from the same load: the first if it passes, else the better of the two (faster to usable).
+    const second = first.usableMs <= LIMIT_MS && first.shift <= SHIFT_LIMIT ? null : await measure(screen);
+    const best = second && second.usableMs < first.usableMs ? second : first;
     results[screen.name] = best;
     const allowance = budget.allowances[screen.name];
     assert.deepEqual(judge(screen.name, best, allowance), []);

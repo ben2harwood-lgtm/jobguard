@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw30b-speed-check-fixes": {
+      "branches": [
+        "claude/project-thread-kzttow-cw30b"
+      ],
+      "note": "CW-30 follow-up (#1631 review points): per-screen data markers, a real draft and a priced quote for Check my draft and the quote, error screens never usable, time and shift from the same load. Test-only.",
+      "allow": [
+        "tools/v2/speed.browser.test.mjs",
+        "tools/v2/speed-budget.json"
+      ]
+    }
+  }
+}
