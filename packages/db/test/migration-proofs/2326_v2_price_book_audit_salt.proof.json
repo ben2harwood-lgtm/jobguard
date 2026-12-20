@@ -1,0 +1,6 @@
+{
+  "migration": "2326_v2_price_book_audit_salt.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

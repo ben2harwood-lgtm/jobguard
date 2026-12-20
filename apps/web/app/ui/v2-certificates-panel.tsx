@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { certificateStorageKey, isCertificateTickValid, parseCertificateTicks, serialiseCertificateTicks,
-  v2Certificates, V2_CERTIFICATES_TEMPLATE_KEY, type CertificateTick, type CertificateTicks } from "./v2-certificates";
+import { certificateStorageKey, isCertificateTickValid, parseCertificateTicks, saveCertificateEdit, v2Certificates,
+  V2_CERTIFICATES_TEMPLATE_KEY, writeCertificateTicks, type CertificateSave, type CertificateTick, type CertificateTicks } from "./v2-certificates";
 import styles from "./practice-receipts.module.css";
 
 export function V2CertificatesPanel({ jobId }: { jobId: string }) {
@@ -13,26 +13,33 @@ export function V2CertificatesPanel({ jobId }: { jobId: string }) {
 function CertificatesDraft({ jobId }: { jobId: string }) {
   const [ticks, setTicks] = useState<CertificateTicks>({});
   const [loaded, setLoaded] = useState(false), [storageError, setStorageError] = useState("");
+  // H1 CE-02: while the saved list can't be read, an edit never overwrites it (see saveCertificateEdit).
+  const [readFailed, setReadFailed] = useState(false);
   useEffect(() => {
     try { setTicks(parseCertificateTicks(localStorage.getItem(certificateStorageKey(jobId)))); }
-    catch { setStorageError("The saved list could not be read on this device. Check each item again."); }
+    catch {
+      setReadFailed(true);
+      setStorageError("The saved list could not be read on this device. Check each item again.");
+    }
     setLoaded(true);
   }, [jobId]);
 
-  const change = (key: string, tick: CertificateTick) => {
-    const next = { ...ticks, [key]: tick };
-    setTicks(next);
-    try {
-      localStorage.setItem(certificateStorageKey(jobId), serialiseCertificateTicks(next));
-      setStorageError("");
-    } catch { setStorageError("Changes could not be saved on this device. Keep this page open and try again."); }
+  const settle = (result: CertificateSave) => {
+    setTicks(result.ticks);
+    if (result.saved) { setReadFailed(false); setStorageError(""); return; }
+    setStorageError(result.reason === "unreadable"
+      ? "The saved list on this device still can't be read, so this change isn't saved. Reload to try again, or replace the saved list with what you see here."
+      : "Changes could not be saved on this device. Keep this page open and try again.");
   };
+  const change = (key: string, tick: CertificateTick) => settle(saveCertificateEdit(localStorage, jobId, ticks, key, tick, readFailed));
+  const replace = () => settle(writeCertificateTicks(localStorage, jobId, ticks));
 
   return <section className={styles.panel} aria-labelledby="v2-certificates-title" aria-busy={!loaded}>
     <h2 id="v2-certificates-title">Certificates and product records</h2>
     <p className={styles.warning}>Saved on this device only. The handover pack (coming later) keeps the final list</p>
     <p>You record what you have. Complete Works does not issue or verify certificates.</p>
     {storageError && <p role="alert">{storageError}</p>}
+    {readFailed && storageError && <button type="button" style={{ minHeight: 44 }} onClick={replace}>Replace the saved list</button>}
     {!loaded && <p>Loading this device's list…</p>}
     {(v2Certificates[V2_CERTIFICATES_TEMPLATE_KEY] ?? []).map(certificate => {
       const tick = ticks[certificate.key] ?? { status: "still_needed", reason: "" };

@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "lanes": {
+    "cw-06-safety-odd-data": {
+      "branches": [
+        "claude/project-thread-trp08u-cw06"
+      ],
+      "note": "CW-06 (plan to 10, UX-6): close-job behind a menu with no default reason, plain task times and the quote line each task is for, plain stage dates with a three-year limit, a plan-first empty state, and the extras no-price notice only while writing one. Browser tests use dates one year out.",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/briefs.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/crew-lists.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/work-plan.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/work-plan.tsx",
+        "apps/web/app/api/v2-backend/jobs/[id]/work-plan/plan-response.ts",
+        "apps/web/app/ui/job-variations-dictation.test.tsx",
+        "apps/web/app/ui/job-variations.tsx",
+        "apps/web/app/ui/job-work-state.tsx",
+        "apps/web/app/ui/v2-payment-schedule.test.tsx",
+        "apps/web/app/ui/v2-payment-schedule.tsx",
+        "apps/web/e2e/CH-4.spec.ts",
+        "tools/v2/payment-schedule.browser.test.mjs",
+        "tools/v2/quote-to-paid.browser.test.mjs"
+      ]
+    }
+  }
+}
