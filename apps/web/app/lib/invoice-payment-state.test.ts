@@ -26,6 +26,17 @@ describe("server-fact payment status",()=>{
   expect(()=>deriveJobPaymentState([{...fact(),balancePence:0}])).toThrow("INCONSISTENT");
   expect(()=>deriveJobPaymentState([{...fact(),creditedPence:132001}])).toThrow("INVALID");
  });
+ it("Q149B: a final invoice owes only what its stage invoices left, and paying that settles it",()=>{
+  const final=(paid:number,deducted=24000):InvoicePaymentFact=>({id:"final",totalPence:74400,paidPence:paid,creditedPence:0,deductedPence:deducted,
+   balancePence:Math.max(0,74400-deducted-paid),customerCreditPence:Math.max(0,paid-(74400-deducted))});
+  expect(deriveJobPaymentState([final(0)]).state).toBe("unpaid");
+  expect(deriveJobPaymentState([final(1000)]).state).toBe("part_paid");
+  expect(deriveJobPaymentState([final(50400)]).state).toBe("paid");
+  expect(deriveJobPaymentState([final(50900)]).state).toBe("paid");
+  // A balance that still counts the deducted stages is a contradiction, never shown as owed.
+  expect(()=>deriveJobPaymentState([{...final(50400),balancePence:24000}])).toThrow("INCONSISTENT");
+  expect(()=>deriveJobPaymentState([final(0,74401)])).toThrow("INVALID");
+ });
  it("classifies 1000 generated exact-pence cases consistently",()=>{
   for(let n=1;n<=1000;n++){
    const total=n*101,credited=n%3===0?n:0,paid=n%2===0?total:Math.floor(total/2);

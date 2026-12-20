@@ -16280,6 +16280,49 @@ test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid a
   assert.ok(pdf.includes(`Now due VAT GBP: ${gbp(finalInvoice.taxDuePence)}`));
   assert.ok(pdf.includes(`Now due Total GBP: ${gbp(finalInvoice.totalDuePence)}`));
   assert.equal(BigInt(finalInvoice.taxDuePence) + lessTax, BigInt(finalRow.tax), "VAT due plus VAT already invoiced is the full VAT");
+  // Codex P1 on 4e27b5fd: what is owed on the final invoice is the amount now due everywhere main's receipts and lists
+  // read it (the invoice list, the receipt screen, the jobs list's payment label and the job value), through the routes.
+  // Pay part, pay the remainder, overpay, and reverse, each to the penny.
+  const due = Number(finalInvoice.totalDuePence), deducted = 74400 - due;
+  assert.ok(due > 0 && deducted > 0, "the stage invoices leave part of the final invoice due");
+  const { rows: [{ id: finalInvoiceId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  const receiptsPath = `/api/jobs/${draftJob}/customer-invoices/${finalInvoiceId}/receipts`;
+  const owedNow = async () => {
+    const listed = (await json(await request(`/api/jobs/${draftJob}/customer-invoices`, { cookies }))).invoices;
+    assert.equal(listed.length, 1);
+    const viewed = await json(await request(receiptsPath, { cookies }));
+    const value = await json(await request(`/api/jobs/${draftJob}/value`, { cookies }));
+    const job = (await json(await request(jobsPath, { cookies }))).jobs.find(row => row.id === draftJob);
+    assert.deepEqual([listed[0].totalPence, listed[0].deductedPence], [74400, deducted], "full gross and the deduction");
+    assert.deepEqual([viewed.invoice.balancePence, viewed.invoice.customerCreditPence], [listed[0].balancePence, listed[0].customerCreditPence],
+      "the receipt screen and the list agree");
+    assert.equal(value.outstandingGross.pence, listed[0].balancePence, "the job value owes what the invoice owes");
+    return { balance: listed[0].balancePence, credit: listed[0].customerCreditPence, label: job?.customerPayment, receipts: viewed.receipts };
+  };
+  const payFinal = async amountPence => {
+    const response = await request(receiptsPath, { cookies, csrf: csrfToken, body: q74bReceipt(finalInvoiceId, amountPence) });
+    assert.equal(response.status, 200, `receipt of ${amountPence}`);
+  };
+  const reverseFinal = async paymentId => {
+    const response = await request(`${receiptsPath}/reversals`, { cookies, csrf: csrfToken, body: { version: "practice-customer-receipt.reverse.v1",
+      commandId: randomUUID(), invoiceId: finalInvoiceId, paymentId, reason: "Fictional bank return" } });
+    assert.equal(response.status, 200, "reversal");
+  };
+  assert.deepEqual(await owedNow().then(({ balance, credit, label }) => [balance, credit, label]), [due, 0, "due"], "issued: only the amount now due");
+  await payFinal(1000);
+  assert.deepEqual(await owedNow().then(({ balance, credit, label }) => [balance, credit, label]), [due - 1000, 0, "part_paid"]);
+  await payFinal(due - 1000);
+  const settled = await owedNow();
+  assert.deepEqual([settled.balance, settled.credit, settled.label], [0, 0, "settled"], "paying the amount now due clears it");
+  await payFinal(500);
+  const over = await owedNow();
+  assert.deepEqual([over.balance, over.credit, over.label], [0, 500, "settled"], "an overpayment is the customer's credit, never more owed");
+  const live = over.receipts.filter(receipt => !receipt.reversal);
+  await reverseFinal(live.find(receipt => receipt.amountPence === 500).id);
+  assert.deepEqual(await owedNow().then(({ balance, credit }) => [balance, credit]), [0, 0], "reversing the overpayment");
+  await reverseFinal(live.find(receipt => receipt.amountPence === due - 1000).id);
+  assert.deepEqual(await owedNow().then(({ balance, credit, label }) => [balance, credit, label]), [due - 1000, 0, "part_paid"],
+    "reversing the remainder puts exactly that back");
   // Firm B can't fetch the paper or read the deductions.
   const outsider = await signIn("second-builder");
   const { rows: [{ id: finalId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);

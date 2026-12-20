@@ -8,6 +8,8 @@ export interface InvoicePaymentFact {
   // unknown provenance, never an inferred zero payment or credit.
   paidPence?: number | undefined;
   creditedPence?: number | undefined;
+  /** Q149B: stage invoices this final invoice deducts (V2 only). Already invoiced, so not owed on it. Absent means 0. */
+  deductedPence?: number | undefined;
 }
 export interface JobPaymentState {
   state: "not_invoiced" | "unpaid" | "part_paid" | "paid" | "credited" | "settled" | "outstanding" | "zero_balance";
@@ -33,8 +35,9 @@ export function deriveJobPaymentState(invoices: readonly InvoicePaymentFact[]): 
       completeSources = false; allCredits = false; continue;
     }
     const paid = amount(invoice.paidPence), credited = amount(invoice.creditedPence);
-    if (credited > total) throw new Error("INVALID_INVOICE_PAYMENT_FACT");
-    const debt = total - credited;
+    const deducted = amount(invoice.deductedPence ?? 0);
+    if (credited + deducted > total) throw new Error("INVALID_INVOICE_PAYMENT_FACT");
+    const debt = total - credited - deducted;
     const expectedBalance = debt > paid ? debt - paid : 0n;
     const expectedCredit = paid > debt ? paid - debt : 0n;
     if (balance !== expectedBalance || credit !== expectedCredit) throw new Error("INCONSISTENT_INVOICE_PAYMENT_FACTS");
