@@ -22,12 +22,15 @@ function lostSession(code: string | undefined): Stale | null {
 const SESSION_HEADER = "x-price-book-session";
 
 /** A body that cannot be read, even after a 200, is no answer at all: the caller treats it as unknown, never as empty. */
-async function call<T>(path: string, body?: unknown, session?: string, timeoutMs?: number): Promise<T> {
+export async function call<T>(path: string, body?: unknown, session?: string, timeoutMs?: number): Promise<T> {
   let response: Response;
+  // H1 PB-02: past the deadline the request is aborted and its outcome is unknown, so the screen leaves "Saving…".
+  const deadline = timeoutMs ? new AbortController() : null;
+  const timer = deadline ? setTimeout(() => deadline.abort(), timeoutMs) : null;
   try {
-    response = await fetch(path, { cache: "no-store", ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}), ...(body === undefined ? {} : {
+    response = await fetch(path, { cache: "no-store", ...(deadline ? { signal: deadline.signal } : {}), ...(body === undefined ? {} : {
       method: "POST", headers: { "content-type": "application/json", ...(session ? { [SESSION_HEADER]: session } : {}) }, body: JSON.stringify(body) }) });
-  } catch { throw new PriceRequestError(undefined); }
+  } catch { throw new PriceRequestError(undefined); } finally { if (timer) clearTimeout(timer); }
   // A 401 means signed out whatever its body says, so it is decided before the body is read.
   if (response.status === 401) throw new PriceRequestError("UNAUTHENTICATED");
   let data: unknown;
@@ -306,7 +309,7 @@ function StaleNotice({ why }: { why: Stale }) {
 /** How often an open page re-checks its session without being asked (two windows side by side). */
 const QUIET_CHECK_MS = 5_000;
 /** H1 PB-02: a list read or save that has not answered in this time counts as unconfirmed, never as hanging "Saving…". */
-const SAVE_TIMEOUT_MS = 20_000;
+export const SAVE_TIMEOUT_MS = 20_000;
 /** A session check that has not answered in this time counts as failed. */
 const CHECK_TIMEOUT_MS = 4_000;
 /** The same read as the list, marked so it can be told apart (logs, tests): the route ignores the query. */
