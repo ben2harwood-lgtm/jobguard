@@ -38,13 +38,17 @@ export function builderOrigin(request: Request) {
   return isTrustedBrowserOrigin(request);
 }
 
-const statusOf = (code: string) => code === "REPLY_COMMAND_CONFLICT" || code.endsWith("_VERSION_CONFLICT") ||
-  code === "REPLY_OUT_OF_DATE" || code === "REPLY_CLOSED" || code === "REPLY_FACT_CLOSED" || code === "REPLY_ALREADY_ANSWERED" ||
-  code.startsWith("OPEN_FACT_") ? 409 : 400;
+// H1 OF-05: an editor refusal is a 403, a malformed or mismatched command a 400, and only a changed or closed fact a 409.
+const OPEN_FACT_BAD_REQUEST = new Set(["OPEN_FACT_INVALID_COMMAND", "OPEN_FACT_INVALID_QUERY", "OPEN_FACT_KIND_MISMATCH",
+  "OPEN_FACT_REFERENCE_INVALID"]);
+const statusOf = (code: string) => code === "OPEN_FACT_EDITOR_REQUIRED" ? 403 : OPEN_FACT_BAD_REQUEST.has(code) ? 400
+  : code === "REPLY_COMMAND_CONFLICT" || code.endsWith("_VERSION_CONFLICT") || code === "REPLY_OUT_OF_DATE" || code === "REPLY_CLOSED"
+  || code === "REPLY_FACT_CLOSED" || code === "REPLY_ALREADY_ANSWERED" || code.startsWith("OPEN_FACT_") ? 409 : 400;
 
 export function factReplyFailure(error: unknown) {
   const denied = practiceFailure(error);
-  if (denied) return denied;
+  // H1 OF-05: a sign-in refusal keeps the reply headers too (no referrer, not indexed).
+  if (denied) { for (const [name, value] of Object.entries(factReplyHeaders)) denied.headers.set(name, value); return denied; }
   const code = routeErrorCode(error, "REPLY_INVALID_COMMAND");
   if (!code.startsWith("REPLY_") && !code.startsWith("OPEN_FACT_")) {
     return NextResponse.json({ code: "DATABASE_UNAVAILABLE" }, { status: 503, headers: factReplyHeaders });
