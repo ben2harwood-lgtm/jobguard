@@ -21,7 +21,9 @@ Until P1b lands, pilot stays exactly as closed as 2276 left it. Rehearsal never 
 guard (it needs `app.v2_is_pilot()`).
 
 Applied only in the V2 database; a no-op elsewhere. Safe to run twice (the swap is skipped
-once done; the contract is never overwritten). Refuses with `V2_LINKED_PRACTICE_GUARD_CHANGED`
+once done; the contract is never overwritten). Every V2 bootstrap pass re-runs 2276 and then 2343 (P1c's schema
+step runs the late V2 migrations after the package pass); 2276 then puts its closed guard back above the
+narrowed one, and 2343 takes that line out again, so the narrowed guard stays exactly once (fixed in P1c #1557). Refuses with `V2_LINKED_PRACTICE_GUARD_CHANGED`
 if 2276's guard is not found exactly once.
 
 Rollback: forward-fix preferred. To undo, re-run 0765's `lp6_session_authority` and then 2276.

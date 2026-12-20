@@ -15,19 +15,23 @@ const gate = (body = "") => `BEGIN;\nDO $v2$\nBEGIN\n  IF current_database() <> 
 const P = "packages/db/migrations/";
 
 test("the bootstrap's explicit V2 list is closed and nothing on this tree is late yet, or is in order", () => {
-  const source = readFileSync(new URL("./v2/bootstrap.mjs", import.meta.url), "utf8");
+  const source = readFileSync(new URL("./v2/schema.mjs", import.meta.url), "utf8");
   assert.deepEqual(listedInBootstrap(source), [...LISTED_V2_MIGRATIONS]);
   assert.equal(LISTED_V2_MIGRATIONS.at(-1), "2321_v2_imported_party_record.sql");
   assert.ok(source.includes("for (const migration of lateV2Migrations()) await client.query(migration.sql);"));
-  // Late migrations run after the whole closed list, before the seed.
+  // Late migrations run after the whole closed list; the shared schema step (P1c) finishes before any seed.
   assert.ok(source.indexOf("lateV2Migrations()) await") > source.indexOf("2321_v2_imported_party_record.sql"));
-  assert.ok(source.indexOf("lateV2Migrations()) await") < source.indexOf("await seedV2("));
+  assert.doesNotMatch(source, /seedV2/u);
+  const bootstrap = readFileSync(new URL("./v2/bootstrap.mjs", import.meta.url), "utf8");
+  assert.deepEqual(listedInBootstrap(bootstrap), [], "the rehearsal bootstrap lists no migration of its own");
+  assert.ok(bootstrap.indexOf("await provisionV2Schema(") > 0);
+  assert.ok(bootstrap.indexOf("await provisionV2Schema(") < bootstrap.indexOf("await seedV2("));
   lateV2Migrations(); // throws on any problem in this tree
 });
 
 test("adding a line to the closed list is refused", (t) => {
   const root = mkdtempSync(join(tmpdir(), "v2-order-")); t.after(() => rmSync(root, { recursive: true, force: true }));
-  const source = readFileSync(new URL("./v2/bootstrap.mjs", import.meta.url), "utf8")
+  const source = readFileSync(new URL("./v2/schema.mjs", import.meta.url), "utf8")
     .replace("  for (const migration", '  await client.query(readFileSync(new URL("../../packages/db/migrations/2313_v2_new.sql", import.meta.url), "utf8"));\n  for (const migration');
   assert.throws(() => lateV2Migrations({ bootstrapSource: source }), /explicit V2 migration list is closed/u);
 });
@@ -40,7 +44,7 @@ test("late migrations run in number order, from both directories, gate required 
   writeFileSync(join(pkg, "2393_v2_a.sql"), gate("-- a"));
   writeFileSync(join(pkg, "2108_main_only.sql"), "BEGIN;\nCOMMIT;\n"); // no V2 gate: the shared runner's, not the bootstrap's
   writeFileSync(join(tools, "2395_v2_lock.sql"), "DO $$ BEGIN END $$;\n");
-  const source = readFileSync(new URL("./v2/bootstrap.mjs", import.meta.url), "utf8");
+  const source = readFileSync(new URL("./v2/schema.mjs", import.meta.url), "utf8");
   const late = lateV2Migrations({ packagesDir: pathToFileURL(pkg + "/"), toolsDir: pathToFileURL(tools + "/"), bootstrapSource: source });
   assert.deepEqual(late.map((m) => m.name), ["2393_v2_a.sql", "2395_v2_lock.sql", "2397_v2_b.sql"]);
 });
