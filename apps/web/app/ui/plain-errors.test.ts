@@ -2,8 +2,8 @@
 // This walks every source file the designed builder screens import (the same reach as the screens themselves) and
 // reads each piece of text with TypeScript's parser. It fails when:
 //   - text shows a raw error code (CAPTURE_ID_REUSED) or puts a server code into the sentence (`refused (${code})`);
-//   - text says something "could not" happen and nothing after it, in the same text or in the element around it (the
-//     paragraph's box, with its buttons), says what to do next ("Try again", "Reload the page", a "Retry" button).
+//   - text says something "could not" happen and nothing after it, in the same text or beside it (its buttons and links,
+//     or the words in the same box), says what to do next ("Try again", "Reload the page", a "Retry" button).
 // Text already like that when the check was added is listed in plain-errors-baseline.json, so the check stops new cases
 // now. The list must only shrink: an entry that no longer matches fails too, so a fix also removes its line.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -20,7 +20,7 @@ export const NEXT_STEP = /\b(again|try|retry|give|paste|reload|refresh|tap|press
 const COULD_NOT = /\b(could ?n[o’']?t|couldn[’']t|could not)\b/iu;
 const RAW_CODE = /\b[A-Z]{2,}(?:_[A-Z0-9]+)+\b/u;
 /** Elements that are only a line of text: look one level further out for the buttons beside them. */
-const TEXT_ONLY = new Set(["p", "span", "strong", "em", "b", "small", "h1", "h2", "h3", "h4", "h5", "h6", "li", "label", "div", "Note", "Tag"]);
+const TEXT_ONLY = new Set(["p", "span", "strong", "em", "b", "small", "h1", "h2", "h3", "h4", "h5", "h6", "li", "label", "Note", "Tag"]);
 
 export type Problem = { file: string; kind: "raw-code" | "code-in-text" | "no-next-step"; text: string };
 
@@ -73,19 +73,39 @@ function elementText(node: ts.Node): string {
   return parts.join(" ").replace(/\s+/gu, " ");
 }
 
-/** The element whose text counts as "around" a message: its own element, or the box around a bare line of text. */
-function around(node: ts.Node): ts.Node | null {
-  let element: ts.Node | null = null;
+/** Buttons and links beside a line of text: their labels can be the next step ("Try again"). */
+const ACTIONS = new Set(["button", "a", "Link", "Action"]);
+
+/**
+ * What counts as "beside" a message: the rest of its own element, and in the element around a bare line of text, only
+ * the words directly in it and its buttons and links. A whole card's text doesn't count (pre-review, 20 Dec): words like
+ * open, add or check are in almost every card.
+ */
+function beside(node: ts.Node): string {
+  let own: ts.JsxElement | ts.JsxSelfClosingElement | null = null;
   for (let at: ts.Node | undefined = node.parent; at; at = at.parent) {
-    if (ts.isJsxElement(at) || ts.isJsxSelfClosingElement(at)) {
-      if (!element) {
-        element = at;
-        if (!TEXT_ONLY.has(tagName(at))) return element;
-      } else return at;
-    }
-    if (ts.isFunctionLike(at)) break;
+    if (ts.isJsxElement(at) || ts.isJsxSelfClosingElement(at)) { own = at; break; }
+    if (ts.isFunctionLike(at)) return "";
   }
-  return element;
+  if (!own) return "";
+  const parts = [elementText(own)];
+  if (!TEXT_ONLY.has(tagName(own))) return parts.join(" ");
+  const parent = own.parent;
+  if (!ts.isJsxElement(parent)) return parts.join(" ");
+  for (const child of parent.children) {
+    if (child === own) continue;
+    if (ts.isJsxText(child)) parts.push(child.text);
+    else if (ts.isJsxExpression(child) && child.expression && (ts.isStringLiteral(child.expression) || ts.isNoSubstitutionTemplateLiteral(child.expression))) parts.push(child.expression.text);
+    else if (ts.isJsxElement(child) || ts.isJsxSelfClosingElement(child)) {
+      // A button or link beside it, also one wrapped in its own line (<p><Action>Try again</Action></p>).
+      const actions = (at: ts.Node): void => {
+        if ((ts.isJsxElement(at) || ts.isJsxSelfClosingElement(at)) && ACTIONS.has(tagName(at))) { parts.push(elementText(at)); return; }
+        ts.forEachChild(at, actions);
+      };
+      actions(child);
+    }
+  }
+  return parts.join(" ").replace(/\s+/gu, " ");
 }
 
 export function scan(file: string, source: string): Problem[] {
@@ -110,9 +130,8 @@ export function scan(file: string, source: string): Problem[] {
     const said = text.match(COULD_NOT);
     if (said) {
       const after = text.slice(said.index! + said[0].length).replace(/^[^.!?]*[.!?]?/u, "");
-      const box = around(node);
-      const beside = box ? elementText(box).replace(text, " ") : "";
-      if (!NEXT_STEP.test(after) && !NEXT_STEP.test(beside)) problems.push({ file: relative, kind: "no-next-step", text });
+      const near = beside(node).replace(text, " ");
+      if (!NEXT_STEP.test(after) && !NEXT_STEP.test(near)) problems.push({ file: relative, kind: "no-next-step", text });
     }
   };
   visit(sf);
@@ -130,10 +149,12 @@ describe("CW-35 plain error messages", () => {
       "const d = 'The plan could not open. Reload the page to try again.';",
       "const e = <div><p>The plan could not open.</p><button>Try again</button></div>;",
       "const f = <div><p>The plan could not open.</p><button>Close</button><p>Nothing was changed.</p></div>;",
+      "const g = <Card><div><p>The plan could not open.</p></div><button>Open the plan</button></Card>;",
     ].join("\n")).map(problem => `${problem.kind}: ${problem.text}`);
     expect(found).toEqual([
       "raw-code: Refused (QUOTE_LOCKED). Reload the page.",
       "code-in-text: Request refused ({x}).",
+      "no-next-step: The plan could not open.",
       "no-next-step: The plan could not open.",
     ]);
   });

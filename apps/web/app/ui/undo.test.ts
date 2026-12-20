@@ -96,3 +96,15 @@ it("closing the screen settles a pending change as leaving", async () => {
   await flush();
   expect(commit).toHaveBeenCalledWith(true);
 });
+
+it("close ends the window and keeps the change, so a later Undo does nothing", async () => {
+  const view = mount();
+  const commit = vi.fn(), restore = vi.fn();
+  view().offer({ message: "Stage 3 removed.", restore, commit });
+  view().close();
+  await flush();
+  expect(commit).toHaveBeenCalledWith(false);
+  expect(view().pending).toBeNull();
+  view().undo();
+  expect(restore).not.toHaveBeenCalled();
+});

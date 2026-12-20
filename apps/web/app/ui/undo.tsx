@@ -19,6 +19,9 @@ export type Undo = {
   pending: { id: number; message: string } | null;
   offer: (offer: UndoOffer) => void;
   undo: () => void;
+  /** Ends the Undo window now, keeping the change (its server step runs). Call it when a save starts, so an Undo can't
+   * bring back on screen something that was just saved without it. */
+  close: () => void;
 };
 
 let lastId = 0;
@@ -57,7 +60,8 @@ export function useUndo(ms: number = UNDO_MS): Undo {
     window.addEventListener("pagehide", leave);
     return () => { window.removeEventListener("pagehide", leave); settle(true); };
   }, [settle]);
-  return { pending: pending && { id: pending.id, message: pending.message }, offer, undo };
+  const close = useCallback(() => settle(false), [settle]);
+  return { pending: pending && { id: pending.id, message: pending.message }, offer, undo, close };
 }
 
 /**

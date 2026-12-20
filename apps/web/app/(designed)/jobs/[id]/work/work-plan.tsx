@@ -343,7 +343,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
       {problem.reload && <div className="form-actions"><button type="button" className="btn small" onClick={reload}>Reload plan</button></div>}
     </Note></div>}
     {notice && <p className="card-body" role="status">{notice}</p>}
-    {outOfDate && <p className="card-body" role="status">The plan could not be refreshed and may be out of date.</p>}
+    {outOfDate && <p className="card-body" role="status">The plan could not be refreshed and may be out of date. Reload the page to see the latest.</p>}
     {plan === undefined && !problem && <p className="card-body" role="status">Loading plan…</p>}
     {plan && <div className="card-body form">
       <div role="status"><Note><strong>{stages[plan.state]}</strong>{plan.acceptanceCancelled && " · Acceptance cancelled"}</Note></div>

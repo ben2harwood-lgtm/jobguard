@@ -77,6 +77,7 @@ export function AvailabilityEditor({ contact, availability, onDone }: {
   };
 
   async function save() {
+    undo.close();
     setBusy(true);
     setProblem("");
     try {

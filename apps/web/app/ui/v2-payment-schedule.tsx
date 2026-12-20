@@ -73,6 +73,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   };
   const save = async () => {
     if (!view) return;
+    undo.close();
     if (stages.some(stage => stage.trigger === "date" && stageDateTooFar(stage.date))) { setError(STAGE_DATE_TOO_FAR); return; }
     const fingerprint = JSON.stringify(stages);
     if (pending.current?.fingerprint !== fingerprint) pending.current = { fingerprint, commandId: crypto.randomUUID() };

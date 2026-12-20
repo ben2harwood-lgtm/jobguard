@@ -60,6 +60,7 @@ export function HandoverScreen({ jobId }: { jobId: string }) {
   };
 
   async function post(body: Record<string, unknown>) {
+    undo.close();
     setBusy(true); setNotice("");
     try {
       const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
