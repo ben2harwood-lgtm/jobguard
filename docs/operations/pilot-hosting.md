@@ -78,6 +78,8 @@ The settings each process parses at start-up: API and web need `IDENTITY_DATABAS
 
 ## 7. Restore (drill before go-live, then monthly)
 
+The drill (before go-live, then monthly) is `docs/operations/pilot-restore-drill.md`: a second person follows it, and `tools/v2/pilot-restore-drill.mjs` restores, checks and reports. The steps below are the same path by hand, and the recovery.
+
 Run on the server against a scratch copy, never over the live volumes, with outbound mail/text/payment off (no `front` or `tunnel` for the scratch stack).
 
 1. Fetch the pair: `rclone copy r2:jobguard-pilot-backups/nightly/ /root/restore/ --include "*-<stamp>.*"` (same `RCLONE_CONFIG_R2_*` settings as `backup.sh`).

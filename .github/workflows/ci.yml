@@ -309,11 +309,12 @@ jobs:
             if [ "$status" -eq 0 ] && [ "$RUN_BACKUP_RESTORE" = "true" ]; then
               "${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/backup-restore.test.mjs || status=$?
             fi
+            # FM-R1's restore-drill test runs here too: its own two throwaway servers, no launcher.
             # P1c: the isolated pilot-schema tests need the V2 server shape (port 56432), which the launcher holds during
             # the suite above, so they skip there. Stop the launcher and run them on their own; here a busy port fails.
             if [ "$status" -eq 0 ]; then
               stop; trap - EXIT
-              "${clean[@]}" V2_PILOT_ISOLATED=1 node --test --test-concurrency=1 tools/v2/pilot.integration.test.mjs tools/v2/p4-pilot-linked-practice.integration.test.mjs || status=$?
+              "${clean[@]}" V2_PILOT_ISOLATED=1 node --test --test-concurrency=1 tools/v2/pilot.integration.test.mjs tools/v2/p4-pilot-linked-practice.integration.test.mjs tools/v2/pilot-restore-drill.integration.test.mjs || status=$?
             fi
           fi
           if [ "$status" -ne 0 ]; then tail -n 200 "$log"; fi
