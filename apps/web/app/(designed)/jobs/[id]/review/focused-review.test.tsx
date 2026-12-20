@@ -339,6 +339,24 @@ describe("V2-SQ-N focused review screen", () => {
       openFull();
       expect(assign).toHaveBeenCalledWith(`/jobs/${jobId}/work`);
     });
+    it("CW-26 (Codex P2): keeps holding an email typed for the quote after the button checks it, until the hand-off", async () => {
+      request.mockImplementation(async input => String(input).endsWith("/parties")
+        ? Response.json({ jobRevision: 1, current: { customer: { name: "Mrs Example", email: null } } }) : Response.json(capture));
+      await ready();
+      const proposal = () => nodes(render()).find(node => node.type === ReviewProposal)!;
+      const straight = () => proposal().props.straight as { before: () => Promise<boolean>; step: React.ReactElement<{ onChange: (form: unknown) => void }> | null };
+      await vi.waitFor(() => expect(straight().step).not.toBeNull());
+      const empty = { name: "", email: "", address: "", town: "", postcode: "" };
+      straight().step!.props.onChange({ ...empty, email: "mrs.example@fictional.invalid" });
+      render();
+      // The button checks the email and keeps it for the quote (nothing saved to the job), then confirm stops.
+      expect(await straight().before()).toBe(true);
+      openFull();
+      expect(assign).not.toHaveBeenCalled();
+      const reload = { preventDefault: vi.fn() };
+      windowListeners.beforeunload?.forEach(fn => fn(reload));
+      expect(reload.preventDefault).toHaveBeenCalled();
+    });
     it("holds the app's own navigation while edits are unsaved", async () => {
       await ready();
       // The app's rail and bottom bar are buttons that change route, outside this screen.

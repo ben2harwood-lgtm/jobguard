@@ -449,7 +449,8 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     const result = await saveNeededDetails(jobId, details, detailsForm);
     if (!result.ok) { setDetailsProblem(result.problem); setTimeout(() => document.getElementById(`straight-details-${jobId}`)?.scrollIntoView({ block: "center" }), 0); return false; }
     straight.recipient = result.recipient;
-    nav.details = false;
+    // Only details saved to the job are safe to leave; an email kept for the quote stays held until the hand-off.
+    if (result.saved) nav.details = false;
     if (result.saved) setDetails(await readDetailsNeeded(jobId));
     straight.pressed = true;
     return true;
