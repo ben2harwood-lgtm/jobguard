@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw22-practice-ci": {
+      "branches": [
+        "claude/project-thread-qd5g8m-practice-ci"
+      ],
+      "note": "CW-22 follow-up (Codex P2 on #1586): CI's V2 journey part also runs tools/v2/practice-job.browser.test.mjs (the guided practice job at 360 px), after the quote-to-paid journey on the same fresh stack, and warms its routes first so it meets built pages.",
+      "allow": [
+        ".github/workflows/ci.yml"
+      ]
+    }
+  }
+}

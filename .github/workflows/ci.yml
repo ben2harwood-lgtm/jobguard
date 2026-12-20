@@ -294,10 +294,16 @@ jobs:
             # 30 s (16 Dec: /jobs/:id/money on PRs, /customer/sign-in on v2/main). Open every page the journey goes to once
             # first (any job id compiles the route; no page here is behind the /api proxy), so it meets built pages.
             for path in /sign-in /jobs/new /jobs/00000000-0000-4000-8000-000000000000/work \
-              /jobs/00000000-0000-4000-8000-000000000000/money /customer/sign-in /customer/quote /customer/jobs/00000000-0000-4000-8000-000000000000; do
+              /jobs/00000000-0000-4000-8000-000000000000/money /customer/sign-in /customer/quote /customer/jobs/00000000-0000-4000-8000-000000000000 \
+              /today /jobs /practice-job /practice-job/extra /practice-job/final-account /jobs/00000000-0000-4000-8000-000000000000/review; do
               curl -s -o /dev/null --max-time 600 "http://127.0.0.1:3400$path" || true
             done
             "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/quote-to-paid.browser.test.mjs || status=$?
+            # CW-22: the guided practice job at 360 px, from the start button to Finish (its five steps, nothing sent, out of
+            # the firm's figures). After the journey, on the same stack, so the journey's second firm sees no practice job.
+            if [ "$status" -eq 0 ]; then
+              "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/practice-job.browser.test.mjs || status=$?
+            fi
           else
             "${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs || status=$?
             # Browser journeys on the same stack, over plain-HTTP loopback (a secure context for Chromium).
