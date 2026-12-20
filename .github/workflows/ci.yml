@@ -238,6 +238,7 @@ jobs:
     # The Q104B journey (push to v2/main or a full-ci PR) runs in its own part, on its own fresh stack.
     # Job-level, so the seed step's script stays free of expressions (tools/ci-workflow.test.mjs).
     env:
+      RUN_BACKUP_RESTORE: ${{ github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
       RUN_JOURNEY: ${{ github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
       SEED_PART: ${{ matrix.part }}
     steps:
@@ -291,14 +292,30 @@ jobs:
           if [ "$SEED_PART" = "journey" ]; then
             # Q104B: the quote-to-paid journey through the screens, at 360 and 1280 px (about 10 minutes per width),
             # on a fresh stack of its own (12 Dec: after the seed suite's long run, next dev stalled on the job page).
-            # next dev compiles the sign-in page on first use; open it once so the journey's sign-in meets a built page.
-            curl -s -o /dev/null --max-time 600 http://127.0.0.1:3400/sign-in || true
+            # next dev compiles each page on first use, and the 360 px run (first) met that cold compile past page.goto's
+            # 30 s (16 Dec: /jobs/:id/money on PRs, /customer/sign-in on v2/main). Open every page the journey goes to once
+            # first (any job id compiles the route; no page here is behind the /api proxy), so it meets built pages.
+            for path in /sign-in /jobs/new /jobs/00000000-0000-4000-8000-000000000000/work \
+              /jobs/00000000-0000-4000-8000-000000000000/money /customer/sign-in /customer/quote /customer/jobs/00000000-0000-4000-8000-000000000000; do
+              curl -s -o /dev/null --max-time 600 "http://127.0.0.1:3400$path" || true
+            done
             "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/quote-to-paid.browser.test.mjs || status=$?
           else
             "${clean[@]}" JOBGUARD_ENV=synthetic_demo "V2_SEED_PART=$SEED_PART" node --test tools/v2/seed.integration.test.mjs || status=$?
             # Browser journeys on the same stack, over plain-HTTP loopback (a secure context for Chromium); part 1 only.
             if [ "$status" -eq 0 ] && [ "$SEED_PART" = "1" ]; then
               "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs || status=$?
+            fi
+            # H2: back up the seeded database, restore it into a fresh server and check the copy (about 2 minutes, plus any
+            # sign-in rate-limit wait). Only on pushes to v2/main and on pull requests carrying the full-ci label.
+            if [ "$status" -eq 0 ] && [ "$RUN_BACKUP_RESTORE" = "true" ]; then
+              "${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/backup-restore.test.mjs || status=$?
+            fi
+            # P1c: the isolated pilot-schema tests need the V2 server shape (port 56432), which the launcher holds during
+            # the suite above, so they skip there. Stop the launcher and run them on their own; here a busy port fails.
+            if [ "$status" -eq 0 ]; then
+              stop; trap - EXIT
+              "${clean[@]}" V2_PILOT_ISOLATED=1 node --test --test-concurrency=1 tools/v2/pilot.integration.test.mjs tools/v2/p4-pilot-linked-practice.integration.test.mjs || status=$?
             fi
           fi
           if [ "$status" -ne 0 ]; then tail -n 200 "$log"; fi

@@ -1,0 +1,6 @@
+{
+  "migration": "2344_v2_invoice_number_firm_namespace.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

@@ -153,6 +153,17 @@ const publicBrief = ({ accessWindow: _a, photoIds: _p, expectedVersion: _e, ...b
 const LEFT_FOR_BUILDER = new Set<CrewBriefError["code"]>(["CREW_BRIEF_ACCEPTED_PLAN_REQUIRED", "CREW_BRIEF_TEMPLATE_UNAVAILABLE",
   "CREW_BRIEF_TRADE_NOT_FOUND", "CREW_BRIEF_PHOTO_NOT_FOUND", "CREW_BRIEF_OUT_OF_DATE", "CREW_BRIEF_VERSION_CONFLICT"]);
 
+/**
+ * The customer quote page's per-job advisory lock (2103, key 387), taken only once the job is visible to the bound firm,
+ * so another firm can never queue behind it. Anything that later locks the job row and then its quote draft takes this
+ * first, in the page's own order: advisory lock, job, draft.
+ */
+export async function lockCustomerPage(client: PoolClient, tenantId: string, jobId: string) {
+  const { rowCount } = await client.query("SELECT 1 FROM app.job WHERE (tenant_id, id) = ($1, $2)", [tenantId, jobId]);
+  if (!rowCount) throw new PracticeAccessError("NOT_FOUND");
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || ':' || $2::uuid::text, 387))", [tenantId, jobId]);
+}
+
 export class CrewBriefRepository {
   constructor(private readonly pool: Pool, private readonly template: WorkPlanTemplate = splashbackDecoratingTemplate) {}
 
@@ -172,6 +183,15 @@ export class CrewBriefRepository {
         const shown = publicBrief(row);
         return { ...shown, current: shown.content !== null && rebuilt !== null && canonical(rebuilt) === canonical(row.content) };
       }));
+    });
+  }
+
+  /** H1 B-02: whether D4 would brief this job now, so the briefs card offers Make brief only when it can succeed. */
+  lifecycle(context: VerifiedTenantContext, jobId: string) {
+    return withTenant(this.pool, context, async ({ $client }) => {
+      await this.requireJob($client, context.tenantId, jobId);
+      const head = await this.head($client, context.tenantId, jobId);
+      return { accepted: head?.accepted === true, closed: head?.closed === true };
     });
   }
 
@@ -289,7 +309,21 @@ export class CrewBriefRepository {
   }
 
   private async requireJob(client: PoolClient, tenantId: string, jobId: string, lock = false) {
-    if (lock) await client.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE", [tenantId, jobId]);
+    if (lock) {
+      // D4 (2251): hold the job row FOR SHARE until commit. A cancelled acceptance or a closure takes it FOR UPDATE,
+      // so it either waits for this brief, or commits first and every read below sees it. The job comes first; quote
+      // saves lock the draft and then only take KEY SHARE on the job, which FOR SHARE does not block.
+      // Desktop Codex P2 at c60d7796: the customer's quote page (2103) takes job and draft FOR SHARE and later upgrades
+      // the job to FOR UPDATE, all under its per-job advisory lock. Taking that lock first queues this brief behind the
+      // whole page transaction, so neither can hold a lock the other waits for.
+      await lockCustomerPage(client, tenantId, jobId);
+      try { await client.query("SELECT app.v2_job_share_lock($1, $2)", [tenantId, jobId]); }
+      catch (error) {
+        if ((error as { code?: string }).code === "42501") throw new PracticeAccessError("NOT_FOUND");
+        throw error;
+      }
+      await client.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE", [tenantId, jobId]);
+    }
     const { rowCount } = await client.query("SELECT 1 FROM app.job WHERE (tenant_id, id) = ($1, $2)", [tenantId, jobId]);
     if (!rowCount) throw new PracticeAccessError("NOT_FOUND");
   }
@@ -303,13 +337,14 @@ export class CrewBriefRepository {
 
   // The accepted plan's tasks, approved extras included, with every builder edit applied. This reads only
   // identifiers, scope wording, edits and whether an approved change adds work: never an amount.
-  private async planTasks(client: PoolClient, tenantId: string, jobId: string) {
-    const { rows: [head] } = await client.query<{ quoteRevisionId: string | null; templateKey: string | null; active: boolean }>(`
+  // The accepted plan's anchor, and whether D4 briefs this job now: an active acceptance (or a started job) and not closed.
+  private async head(client: PoolClient, tenantId: string, jobId: string) {
+    const { rows: [head] } = await client.query<{ quoteRevisionId: string | null; templateKey: string | null; accepted: boolean; closed: boolean }>(`
       SELECT q.quote_revision_id AS "quoteRevisionId", p.template_key AS "templateKey",
-        (a.id IS NOT NULL OR j.accepted_quote_version_id IS NOT NULL)
+        (a.id IS NOT NULL OR j.accepted_quote_version_id IS NOT NULL) AS accepted,
           -- A job whose latest closed/reopened event is a closure briefs no crew (as v2-plan-clashes reads it).
-          AND COALESCE((SELECT w.kind FROM app.job_work_state_event w WHERE (w.tenant_id, w.job_id) = (j.tenant_id, j.id)
-            AND w.kind IN ('closed', 'reopened') ORDER BY w.sequence DESC LIMIT 1), 'reopened') <> 'closed' AS active
+          COALESCE((SELECT w.kind FROM app.job_work_state_event w WHERE (w.tenant_id, w.job_id) = (j.tenant_id, j.id)
+            AND w.kind IN ('closed', 'reopened') ORDER BY w.sequence DESC LIMIT 1), 'reopened') = 'closed' AS closed
       FROM app.job j
       LEFT JOIN app.job_activation a ON (a.tenant_id, a.job_id) = (j.tenant_id, j.id)
       LEFT JOIN app.quote_document_version q ON (q.tenant_id, q.job_id, q.id) = (j.tenant_id, j.id,
@@ -320,9 +355,14 @@ export class CrewBriefRepository {
       LEFT JOIN app.v2_work_plan p ON (p.tenant_id, p.job_id, p.quote_revision_id) = (j.tenant_id, j.id, q.quote_revision_id)
       WHERE (j.tenant_id, j.id) = ($1, $2)
     `, [tenantId, jobId]);
+    return head;
+  }
+
+  private async planTasks(client: PoolClient, tenantId: string, jobId: string) {
+    const head = await this.head(client, tenantId, jobId);
     // A cancelled acceptance still anchors the plan, but a crew is only briefed while the job has an active
     // acceptance or has started: after cancellation the kept brief reads as out of date and can't be exported.
-    if (!head?.quoteRevisionId || !head.templateKey || !head.active) throw new CrewBriefError("CREW_BRIEF_ACCEPTED_PLAN_REQUIRED");
+    if (!head?.quoteRevisionId || !head.templateKey || !head.accepted || head.closed) throw new CrewBriefError("CREW_BRIEF_ACCEPTED_PLAN_REQUIRED");
     // V2-SQ-F: a stored plan reads through the template its row names, as the work plan does.
     const template = head.templateKey === this.template.key ? this.template : workPlanTemplates.get(head.templateKey);
     if (!template) throw new CrewBriefError("CREW_BRIEF_TEMPLATE_UNAVAILABLE");

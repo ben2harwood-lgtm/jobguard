@@ -1,10 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { PRICE_BOOK_KINDS, PRICE_BOOK_MAX_MARKUP_BASIS_POINTS, PRICE_BOOK_MAX_PENCE, PRICE_BOOK_TRADES, PRICE_LIST_IMPORT_MAX_ROWS,
   priceBookRateKey, priceBookRateV1, type PriceBookRate } from "@jobguard/core";
 import { appendAuditBatch } from "./audit.js";
-import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
+import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
 
@@ -54,6 +54,18 @@ function derivedId(...parts: string[]): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${((parseInt(hex[16]!, 16) & 0x3) | 0x8).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
+/**
+ * H1 PB-06: the audit digest of one rate revision, HMAC-SHA256 keyed by the row's audit_salt (2326) over the same JSON
+ * the unsalted digest used. Rate content has a small value space, so a plain digest let anyone holding the audit log
+ * confirm a guessed price.
+ */
+export function rateAuditDigest(salt: string, rate: { kind: string; name: string; trade: string; unit: string; pencePerUnit: number;
+  markupBasisPoints: number; retired: boolean }): string {
+  const { kind, name, trade, unit, pencePerUnit, markupBasisPoints, retired } = rate;
+  return createHmac("sha256", salt).update(JSON.stringify({ kind, name, trade, unit, pencePerUnit, markupBasisPoints, retired }))
+    .digest("hex");
+}
+
 export type PriceBookRateCommand = z.input<typeof priceBookRateCommandV1>;
 export type PriceBookEntry = PriceBookRate & { retired: boolean; actorMembershipId: string; recordedAt: Date };
 
@@ -97,11 +109,11 @@ export class PriceBookRepository {
         "SELECT max(revision) AS revision FROM app.v2_price_book_rate WHERE rate_id = $1", [command.rateId]);
       if ((head?.revision ?? 0) !== command.expectedRevision) throw new PriceBookError("PRICE_BOOK_VERSION_CONFLICT");
 
-      const saved = await client.query<PriceBookEntry>(`
+      const saved = await client.query<PriceBookEntry & { auditSalt: string }>(`
         INSERT INTO app.v2_price_book_rate (tenant_id, firm_key, rate_id, revision, previous_revision, command_id,
           kind, name, trade, unit, pence_per_unit, markup_basis_points, retired, actor_membership_id)
         VALUES ($1, app.current_firm_profile_key(), $2, $3::int + 1, nullif($3::int, 0), $4, $5, $6, $7, $8, $9, $10, $11, $12)
-        RETURNING ${columns}`, [context.tenantId, command.rateId, command.expectedRevision, command.commandId,
+        RETURNING ${columns}, audit_salt AS "auditSalt"`, [context.tenantId, command.rateId, command.expectedRevision, command.commandId,
         command.kind, command.name, command.trade, command.unit, command.pencePerUnit, command.markupBasisPoints,
         command.retired, editor.id])
         .catch((error: { code?: string }) => {
@@ -109,9 +121,9 @@ export class PriceBookRepository {
           if (error.code === "23505") throw new PriceBookError("PRICE_BOOK_VERSION_CONFLICT");
           throw error;
         });
-      const entry = saved.rows[0]!;
+      const { auditSalt, ...entry } = saved.rows[0]!;
       // A replay returned above, so each recorded rate appends exactly one event in this transaction.
-      await this.audit(database, editor.id, command, entry.revision);
+      await appendAuditBatch(database, [this.event(editor.id, command, entry.revision, auditSalt)]);
       return entry;
     });
   }
@@ -159,39 +171,37 @@ export class PriceBookRepository {
       const inBook = new Set(current.map(rate => priceBookRateKey(rate)));
       if (keys.some(key => inBook.has(key))) throw new PriceBookError("PRICE_BOOK_IMPORT_DUPLICATE");
 
-      const added: PriceBookEntry[] = [];
+      const added: PriceBookEntry[] = [], salts: string[] = [];
       for (const command of commands) {
-        const saved = await client.query<PriceBookEntry>(`
+        const saved = await client.query<PriceBookEntry & { auditSalt: string }>(`
           INSERT INTO app.v2_price_book_rate (tenant_id, firm_key, rate_id, revision, previous_revision, command_id,
             kind, name, trade, unit, pence_per_unit, markup_basis_points, retired, actor_membership_id)
           VALUES ($1, app.current_firm_profile_key(), $2, 1, NULL, $3, $4, $5, $6, $7, $8, $9, false, $10)
-          RETURNING ${columns}`, [context.tenantId, command.rateId, command.commandId, command.kind, command.name, command.trade,
+          RETURNING ${columns}, audit_salt AS "auditSalt"`, [context.tenantId, command.rateId, command.commandId, command.kind, command.name, command.trade,
           command.unit, command.pencePerUnit, command.markupBasisPoints, editor.id])
           .catch((error: { code?: string }) => {
             if (error.code === "23505") throw new PriceBookError("PRICE_BOOK_COMMAND_CONFLICT");
             throw error;
           });
-        added.push(saved.rows[0]!);
+        const { auditSalt, ...entry } = saved.rows[0]!;
+        added.push(entry);
+        salts.push(auditSalt);
       }
-      await appendAuditBatch(database, commands.map(command => this.event(editor.id!, command, 1, importId)));
+      await appendAuditBatch(database, commands.map((command, i) => this.event(editor.id!, command, 1, salts[i]!, importId)));
       return added;
     });
   }
 
-  private audit(database: TenantTransaction, actor: string, command: z.output<typeof priceBookRateCommandV1>, revision: number) {
-    return appendAuditBatch(database, [this.event(actor, command, revision)]);
-  }
-
-  private event(actor: string, command: z.output<typeof priceBookRateCommandV1>, revision: number, importId?: string) {
+  private event(actor: string, command: z.output<typeof priceBookRateCommandV1>, revision: number, salt: string, importId?: string) {
     const { kind, name, trade, unit, pencePerUnit, markupBasisPoints, retired } = command;
     return { id: randomUUID(), version: "audit.v1" as const, actorRef: `membership:${actor}`,
       eventType: "v2.price_book.rate_recorded", subjectType: "price_book_rate", subjectRef: command.rateId,
       payload: {
         references: { commandId: command.commandId, rateId: command.rateId,
           expectedRevision: String(command.expectedRevision), revision: String(revision), ...(importId ? { importId } : {}) },
-        // The firm's own prices stay out of the payload; only their digest is kept.
-        hashes: { rate: createHash("sha256").update(JSON.stringify({ kind, name, trade, unit, pencePerUnit, markupBasisPoints, retired }))
-          .digest("hex") },
+        // The firm's own prices stay out of the payload. Their digest is keyed by the rate row's own random audit_salt
+        // (2326), so holding the audit log alone can't confirm a guessed price; the row's holder can recompute it.
+        hashes: { rateKeyed: rateAuditDigest(salt, { kind, name, trade, unit, pencePerUnit, markupBasisPoints, retired }) },
         classifications: { action: "operational" as const },
       } };
   }
