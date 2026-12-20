@@ -8631,7 +8631,7 @@ test("third desktop review P2-7: an unissued preview made before V2 exclusions i
     contentHash: hash, recipient: "rooms@jobguard-v2.invalid" }), { message: "QUOTE_CHANGED" });
   const again = await preview();
   assert.notEqual(again.view.documentId, first.view.documentId);
-  assert.equal(again.document.pdfLayout, 2, "a new preview is frozen with the wrapping layout");
+  assert.equal(again.document.pdfLayout, 3, "a new preview is frozen with the wrapping layout");
   assert.deepEqual(again.document.exclusions, ["Replace the kitchen shelves: Customer is keeping the shelves"]);
 });
 test("SQ-E done when: the customer's quote is laid out by room, the bathroom as one figure, and reopening keeps it", async () => {
@@ -10499,7 +10499,8 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
   assert.deepEqual(event.payload.references, { ...event.payload.references, commandId: command.commandId, rateId: command.rateId,
     expectedRevision: "0", revision: "1" });
   const firstSalt = await assertKeyedRateDigest(event, rate);
-  assert.doesNotMatch(JSON.stringify(event.payload), /Fused|spur|6500|Electrics/u, "no prices or names in the payload");
+  // The price as a value, not four digits inside a hex digest or id: CI's 19 Dec run failed on a hash containing "c6500d".
+  assert.doesNotMatch(JSON.stringify(event.payload), /Fused|spur|(?<![0-9a-f-])6500(?![0-9a-f])|Electrics/u, "no prices or names in the payload");
 
   assert.deepEqual(await book.record(command), rate);
   await Promise.all([book.record(command), book.record(command)]);
@@ -10685,7 +10686,7 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
     assert.equal(event.actor_ref, `membership:${rate.actorMembershipId}`);
     assert.deepEqual(event.payload.references, { ...event.payload.references, rateId: rate.rateId, expectedRevision: "0", revision: "1",
       importId: command.importId });
-    assert.doesNotMatch(JSON.stringify(event.payload), new RegExp(`${word}|6500|Electrics`, "u"), "no prices or names in the payload");
+    assert.doesNotMatch(JSON.stringify(event.payload), new RegExp(`${word}|(?<![0-9a-f-])6500(?![0-9a-f])|Electrics`, "u"), "no prices or names in the payload");
     await assertKeyedRateDigest(event, rate);
   }
   await book.importRates(command);

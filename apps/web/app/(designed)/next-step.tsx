@@ -17,11 +17,13 @@ export type NextStepInput = {
   facts?: JobFacts | undefined;
   /** The saved site-work state of a live job; null while it loads or if it can't be read. */
   work: { finished: boolean; locked: boolean; closed: boolean } | null;
+  /** True when the job's Work tab carries the work plan (the full build); otherwise an accepted job starts from its quote. */
+  planned?: boolean | undefined;
 };
 export type NextStep = { label: string; tab: "work" | "money"; anchor: string };
 
 /** The one next step for a job, or null when there is nothing to send the builder to. */
-export function nextStep({ jobId, status, summary, facts, work }: NextStepInput): NextStep | null {
+export function nextStep({ jobId, status, summary, facts, work, planned }: NextStepInput): NextStep | null {
   const catchAction = facts?.value?.catchAttention[0];
   if (catchAction) return { label: "Review the saved extra", tab: "work", anchor: `#variation-${catchAction.id}` };
   switch (status) {
@@ -33,9 +35,13 @@ export function nextStep({ jobId, status, summary, facts, work }: NextStepInput)
       if (status === "quoting" && delivery === "delivered") return { label: "See the sent quote", tab: "work", anchor: "#quote" };
       return { label: "Price and send the quote", tab: "work", anchor: "#quote" };
     }
-    case "accepted": return { label: "Plan the work", tab: "work", anchor: "#work-plan" };
+    case "accepted": return planned ? { label: "Plan the work", tab: "work", anchor: "#work-plan" } : { label: "Start the job", tab: "work", anchor: "#quote" };
     case "live": {
       if (work?.closed) return null;
+      // Issuing and paying invoices leave a live job live: once an invoice exists, its payment decides the step.
+      const paid = facts?.payment?.state;
+      if (paid && paid !== "not_invoiced") return ["unpaid", "part_paid", "outstanding"].includes(paid)
+        ? { label: "Record a payment", tab: "money", anchor: "#customer-invoices" } : { label: "See the money trail", tab: "money", anchor: "#customer-invoices" };
       // Only a Final Check known to be clear sends the builder to the invoice; unknown checks open the Final Check.
       if (work?.locked) return facts?.blocker || !facts?.checksAvailable ? { label: "Open the Final Check", tab: "work", anchor: "#final-account-title" }
         : { label: "Issue the invoice", tab: "money", anchor: "#customer-invoices" };
@@ -96,11 +102,11 @@ function useLiveWork(jobId: string, live: boolean) {
 }
 
 /** The sticky bar: above the phone's bottom tabs, hidden while the builder is typing. */
-export function NextStepBar({ jobId, tab, status, summary, facts }: Omit<NextStepInput, "work"> & { tab: string }) {
+export function NextStepBar({ jobId, tab, status, summary, facts, planned }: Omit<NextStepInput, "work"> & { tab: string }) {
   const router = useRouter();
   const work = useLiveWork(jobId, status === "live");
   const [typing, setTyping] = useState(false);
-  const step = nextStep({ jobId, status, summary, facts, work });
+  const step = nextStep({ jobId, status, summary, facts, work, planned });
   useEffect(() => {
     let pending = 0;
     const changed = () => setTyping(isTyping(document.activeElement));

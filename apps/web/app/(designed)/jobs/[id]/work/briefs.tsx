@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CrewBrief, CrewBriefCommand } from "./brief-types";
 import { Card, Empty, Note, Tag } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
-import { PLAN_SAVED_EVENT } from "./work-plan";
+import { PLAN_SAVED_EVENT, taskTime } from "./work-plan";
 
 type Brief = CrewBrief & { current?: boolean };
 type View = { trades: string[]; briefs: Brief[]; code?: "QUOTE_REVISION_NOT_FOUND" | "WORK_PLAN_NOT_MADE" | "QUOTE_NOT_ACCEPTED" | "JOB_CLOSED" };
@@ -82,7 +82,7 @@ function TradeBrief({ path, trade, brief, planned, saved }: {
         <h4>{task.title}</h4>
         {/* D4 (#1139): a brief carries no quote wording, only a quantity in an allowed unit. */}
         {task.scope.quantity !== null && <p><strong>Quantity</strong> · {task.scope.quantity} {task.scope.unit ?? ""}</p>}
-        <p><strong>Duration</strong> · {task.durationMinutes} minutes</p>
+        <p><strong>Duration</strong> · {taskTime(task.durationMinutes)}</p>
         <p><strong>When</strong> · {task.visit ?? "To be agreed"}{task.owner && ` · ${task.owner}`}</p>
         <p><strong>Proof needed</strong> · {task.proofNeeded.join("; ") || "None recorded"}</p>
       </li>)}</ol>
