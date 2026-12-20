@@ -109,7 +109,8 @@ export class NativeCaptureUpload {
   let verifiedMedia = false;
   // V2-B2C: set when this item's encrypted key or bytes can't be read; the item is kept, never deleted for it.
   let unreadable = false;
-  let leaseRefusal: MediaRefusal | null = null;
+  // A refusal that stops this send but leaves the item as it is (and any progress saved): thrown after the write.
+  let stopped: MediaRefusal | null = null;
   const views = await this.document.transaction(async (data, checkpoint) => {
    const index = data.captures.findIndex(c => c.item.uploadId === uploadId);
    const capture = data.captures[index];
@@ -123,12 +124,17 @@ export class NativeCaptureUpload {
    let source: Awaited<ReturnType<NativeCaptureUpload["source"]>> | null = null;
    if (item.status !== "local_only" && item.status !== "uploading") return finish();
    try { source = await this.source(data, uploadId); }
-   catch (error) { if (!(error instanceof MediaRefusal && error.code === "MEDIA_UNREADABLE")) throw error; unreadable = true; return finish(); }
+   catch (error) {
+    // H1 OC-01: a key store or file that may come back is a retry: the item is left exactly as it was.
+    if (error instanceof MediaRefusal && error.code === "MEDIA_STORE_UNAVAILABLE") { stopped = error; return { data, result: [] }; }
+    if (!(error instanceof MediaRefusal && error.code === "MEDIA_UNREADABLE")) throw error;
+    unreadable = true; return finish();
+   }
    // V2-B2C (decision 4): an encrypted photo is sent only under this run's server-confirmed sign-in check, inside
    // 72 hours. Refused before anything is sent or saved, so the item stays queued exactly as it was.
    if (source.encrypted) {
     try { this.media!.assertSendLease(); }
-    catch (error) { if (!(error instanceof MediaRefusal)) throw error; leaseRefusal = error; return { data, result: [] }; }
+    catch (error) { if (!(error instanceof MediaRefusal)) throw error; stopped = error; return { data, result: [] }; }
    }
    const currentClientSha256 = await source.sha256();
    let status: z.infer<typeof statusReply> | null = null;
@@ -150,6 +156,12 @@ export class NativeCaptureUpload {
    }
    const send = async <T>(action: string, fields: object, schema: z.ZodType<T>) => {
     await this.authority.assertCurrent(partition);
+    // H1 OC-01: the 72-hour lease is checked before EVERY request, not once per transfer. One that runs out mid-upload
+    // stops before the next request; the progress so far is kept and the same item resumes after a fresh sign-in check.
+    if (source!.encrypted) {
+     try { this.media!.assertSendLease(); }
+     catch (error) { if (!(error instanceof MediaRefusal)) throw error; stopped = error; return null; }
+    }
     let reply: unknown;
     // The server session is the item's own id unless the server expired it and a new one was started (V2-B2C).
     const access = { version, uploadId: item.serverUploadId ?? uploadId, jobId: item.jobId };
@@ -198,6 +210,7 @@ export class NativeCaptureUpload {
      if (step.step === "append") {
       const bytes = await source.read(step.offset, step.offset + Math.min(step.byteLength, chunkBytes)).catch((error: unknown) => {
        if (error instanceof MediaRefusal && error.code === "MEDIA_UNREADABLE") { unreadable = true; return null; }
+       if (error instanceof MediaRefusal && error.code === "MEDIA_STORE_UNAVAILABLE") { stopped = error; return null; }
        throw error;
       });
       if (!bytes) break;
@@ -228,7 +241,7 @@ export class NativeCaptureUpload {
    }
    return finish();
   });
-  if (leaseRefusal) throw leaseRefusal;
+  if (stopped) throw stopped;
   // Receipt is durable at this point. A failed deletion is retried by EncryptedMediaStore.cleanup().
   if (verifiedMedia) await this.media?.cleanup().catch(() => undefined);
   return views;

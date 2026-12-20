@@ -245,3 +245,13 @@ body:has(.jgd) .sandbox-banner{position:sticky;top:0}
 .jgd .job-progress-note:not(.jgd-legacy *){margin:-6px 0 18px}
 .jgd .job-progress .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media(max-width:760px){.jgd .job-progress small:not(.jgd-legacy *){font-size:11px}}
+/* CW-04: the job's one "Next step" button. Fixed above the phone's bottom tabs (66px plus the safe area); a floating
+   button at the bottom right on wider screens. The spacer keeps the end of the page clear of it. */
+.jgd .next-step-bar{position:fixed;z-index:90;right:24px;bottom:24px;display:flex;max-width:calc(100vw - 48px)}
+.jgd .next-step-bar[hidden]{display:none}
+.jgd .next-step-bar .btn{min-height:48px;padding:12px 20px;font-size:14px;box-shadow:0 8px 24px #0d293c33}
+.jgd .next-step-spacer{height:72px}
+@media(max-width:760px){
+ .jgd .next-step-bar{left:12px;right:12px;bottom:calc(72px + env(safe-area-inset-bottom));max-width:none}
+ .jgd .next-step-bar .btn{flex:1;justify-content:center}
+}
