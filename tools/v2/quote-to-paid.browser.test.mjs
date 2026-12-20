@@ -230,3 +230,67 @@ for (const width of [360, 1280]) {
     assert.deepEqual(offOrigin, [], "every request stays on the practice origin");
   });
 }
+
+// CW-41 uses the same sign-in and the separate seeded, accepted job. Log a choice through E1,
+// then use the phone UI for the whole allowance journey. No quote changes or customer messages.
+test("CW-41 at 360px: two taps from More to the choice, save and reopen before going live", { timeout: 300_000 }, async () => {
+  const { origin, jobId, storageState } = builderSession;
+  const sessionId = storageState.cookies.find(cookie => cookie.name === "jg_session")?.value;
+  assert.ok(sessionId);
+  const { validateSettings } = await import("./settings.mjs");
+  const { Pool } = await import("../../packages/db/node_modules/pg/esm/index.mjs");
+  const { createWorkspaceApplication } = await import("../../apps/api/dist/workspace/index.js");
+  const { settings } = validateSettings({});
+  const pool = new Pool({ connectionString: settings.DATABASE_URL, max: 1 });
+  const question = "Which tiles for the splashback?";
+  const { JOBGUARD_ENV, JOBGUARD_LOCAL_V2 } = process.env;
+  try {
+    process.env.JOBGUARD_ENV = settings.JOBGUARD_ENV;
+    process.env.JOBGUARD_LOCAL_V2 = "1";
+    const { openFacts } = createWorkspaceApplication({ pool, sessionId });
+    await openFacts.command(jobId, { version: "v2-open-fact-command.v1", action: "log", commandId: crypto.randomUUID(),
+      scopeItemId: null, planTask: null, owner: { kind: "customer" }, neededBy: isoDaysAhead(30),
+      detail: { kind: "customer_choice", question, mayChangePrice: true } });
+  } finally {
+    if (JOBGUARD_ENV === undefined) delete process.env.JOBGUARD_ENV; else process.env.JOBGUARD_ENV = JOBGUARD_ENV;
+    if (JOBGUARD_LOCAL_V2 === undefined) delete process.env.JOBGUARD_LOCAL_V2; else process.env.JOBGUARD_LOCAL_V2 = JOBGUARD_LOCAL_V2;
+    await pool.end();
+  }
+
+  const context = await v2Context(browser, storageState, 360);
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(60_000);
+    page.setDefaultNavigationTimeout(120_000);
+    const foreign = [];
+    page.on("request", request => { if (new URL(request.url()).origin !== origin) foreign.push(request.url()); });
+    await page.goto(`${origin}/more`);
+    const main = page.getByRole("main");
+    await main.getByLabel("Job features open").selectOption(jobId);
+    await main.getByRole("navigation", { name: "Stages of a job" }).getByRole("link", { name: "Change" }).click();
+    await main.getByRole("link", { name: /Customer choices and allowances/u }).click();
+    await page.waitForURL(`${origin}/jobs/${jobId}/money#choice-allowances-heading`);
+    const card = main.getByTestId("v2-choice-allowances");
+    const item = card.getByRole("listitem").filter({ hasText: question });
+    await item.getByLabel("Allowance (£ per unit)").fill("25.00");
+    await item.getByLabel("How many?").fill("6");
+    await item.getByLabel("Unit, like").fill("m2");
+    await item.getByLabel("Chosen item").fill("Blue tiles");
+    const price = item.getByLabel("Chosen price (£ per unit)");
+    await price.fill("31.00");
+    const save = item.getByRole("button", { name: "Save choice" });
+    assert.ok((await save.boundingBox()).height >= 48);
+    await save.click();
+    await expect(card.getByRole("alert")).toContainText("while the job is live");
+    await price.fill("24.00");
+    await save.click();
+    await expect(item).toContainText("This fits the allowance. No extra needed.");
+    await page.reload();
+    await expect(item).toContainText("The customer chose Blue tiles at £24.00 per m2");
+    await expect(price).toHaveValue("24.00");
+    await expect(card.getByRole("alert")).toHaveCount(0);
+    assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
+    await shot(page, "cw41-choice-360.png");
+    assert.deepEqual(foreign, []);
+  } finally { await context.close(); }
+});

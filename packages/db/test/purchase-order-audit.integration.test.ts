@@ -68,6 +68,8 @@ beforeAll(async () => {
         "_v2_task_progress.sql",
         // V2-E2 fact replies.
         "_v2_fact_reply.sql",
+        // V2-E9 customer choices, provisioned by the V2 bootstrap.
+        "_v2_choice_allowance.sql",
         // V2-E7 fact reminders.
         "_v2_fact_reminder.sql",
         // V2-DV1 diary notes the customer can see, provisioned by the V2 bootstrap.
@@ -136,6 +138,7 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_job_keeping') AS keeping, to_regclass('app.v2_saved_words_erasure') AS erasure")).rows[0]).toEqual({ keeping: null, erasure: null });
   // H1 MM-03: the resolver read policy stays absent outside the V2 database.
   expect((await admin.query("SELECT count(*)::int AS n FROM pg_policy WHERE polname = 'v2_audit_firm_resolver'")).rows[0].n).toBe(0);
+  expect((await admin.query("SELECT to_regclass('app.v2_choice_allowance') AS allowance, to_regclass('app.v2_choice_allowance_step') AS step")).rows[0]).toEqual({ allowance: null, step: null });
 }, 60000);
 afterAll(async () => {
   await closeTestPools(runtime, admin); await postgres?.stop();

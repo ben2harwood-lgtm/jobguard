@@ -1,4 +1,5 @@
 import { V2PaymentSchedule } from "../../../../ui/v2-payment-schedule";
+import { V2ChoiceAllowances } from "../../../../ui/v2-choice-allowances";
 import { cookies } from "next/headers";
 import { DesignedJob } from "../../../jobs-screens";
 import { JobInvoices } from "../../../job-invoices";
@@ -17,6 +18,7 @@ export default async function JobMoneyPage({ params }: { params: Promise<{ id: s
   return <DesignedJob jobId={id} tab="money" planned={process.env.JOBGUARD_LOCAL_V2 === "1"}>
     {process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo" && !companyOnly && <V2PaymentSchedule jobId={id}/>}
     {!companyOnly && <><JobInvoices jobId={id}/><ValuePage jobId={id} designed/></>}
+    {process.env.JOBGUARD_LOCAL_V2 === "1" && !companyOnly && <V2ChoiceAllowances jobId={id}/>}
     <Legacy label="Value receipt" cards><JobMappedValue jobId={id}/></Legacy>
   </DesignedJob>;
 }

@@ -72,6 +72,7 @@ import { DataKeepingApplication } from "./data-keeping.application.js";
 import { TaskProgressApplication } from "./task-progress.application.js";
 import { FactReplyApplication } from "./fact-reply.application.js";
 import { SwapTellApplication } from "./swap-tell.application.js";
+import { ChoiceAllowanceApplication } from "./choice-allowance.application.js";
 import { VariationApplication } from "../variation/variation.application.js";
 import { RecoveryApplication } from "./recovery.application.js";
 import { DecisionsApplication } from "../decisions/decisions.application.js";
@@ -187,6 +188,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     taskProgress: new TaskProgressApplication(dependencies.pool, dependencies.sessionId),
     // V2-E2 replies by link.
     factReplies: new FactReplyApplication(dependencies.pool, dependencies.sessionId),
+    // V2-E9 customer choices and allowances.
+    choiceAllowances: new ChoiceAllowanceApplication(dependencies.pool, dependencies.sessionId),
     workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, crewCostRates: new CrewCostRateApplication(dependencies.pool, dependencies.sessionId), priceBook, vatRegistration: new VatRegistrationApplication(dependencies.pool, dependencies.sessionId),
     stageInvoices: new StageInvoiceApplication(dependencies.pool, dependencies.sessionId),
     invoiceNumberRun: new InvoiceNumberRunApplication(dependencies.pool, dependencies.sessionId), siteAttendance, quoteLines,
