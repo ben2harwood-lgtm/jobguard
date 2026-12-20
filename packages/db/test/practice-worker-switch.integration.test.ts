@@ -134,7 +134,9 @@ it("[PW11] concurrent duplicate and different commands serialize", async () => {
    expect(result.value).toMatchObject({ state: "acting", workerMembershipId: f.members.operative });
    expect(await state(c, f)).toEqual(result.value);
    expect((await lookup(c, f)).membershipId).toBe(f.members.operative);
+   const auditBeforeReplay = await text(c, "app.audit_event", f.p.tenantId);
    expect(await start(c, f, "operative", commands[index]!)).toEqual(result.value);
+   expect(await text(c, "app.audit_event", f.p.tenantId)).toEqual(auditBeforeReplay);
   } else {
    expect(result.reason).toBeInstanceOf(PracticeWorkerSwitchError);
    expect(result.reason).toMatchObject({ code: "SWITCH_OPEN" });
