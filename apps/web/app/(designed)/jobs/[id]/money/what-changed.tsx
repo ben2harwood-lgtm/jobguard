@@ -30,9 +30,6 @@ export function ChangeDetail({ account, row }: { account: Account; row: Change }
     {evidence.photoIds.map(id => <p key={id}>Verified photo · {id}</p>)}
     {evidence.captureIds.map(id => <p key={id}>Saved capture · {id}</p>)}
     {!evidence.photoIds.length && !evidence.captureIds.length && <p>No evidence linked</p>}
-    <a className="btn" style={{ minHeight: 44, marginTop: 8 }} href={`/jobs/${account.jobId}/work#variation-${row.variationId}`}>
-      View change history in Work
-    </a>
     {!row.inBill ? <p>Outside this bill. No invoice, credits or payments apply here.</p>
       : !invoice ? <p>Draft bill. No invoice, credits or payments yet.</p> : <>
         <p><b>Invoice {invoice.number}</b> · Figures below cover the whole invoice.</p>
@@ -43,6 +40,9 @@ export function ChangeDetail({ account, row }: { account: Account; row: Change }
           {payment.reversalId ? "Reversed payment" : "Recorded payment"} · {money(payment.amount.pence)} · {payment.paidOn}
         </p>)}
       </>}
+    <a className="btn" style={{ minHeight: 48, marginTop: 8 }} href={`/jobs/${account.jobId}/work#variation-${row.variationId}`}>
+      View change history in Work
+    </a>
   </div>;
 }
 
@@ -107,7 +107,7 @@ export function WhatChanged({ jobId }: { jobId: string }) {
 
   return <Card title="What changed?" sub="Quote, bill and changes exclude VAT." id="what-changed">
     <div className="card-body" style={{ display: "grid", gap: 12, overflowWrap: "anywhere" }}>
-      {failed ? <div role="alert">Changes could not load. <button className="btn" style={{ minHeight: 44 }} type="button" onClick={() => void load(null)}>Try again</button></div>
+      {failed ? <div role="alert">Changes could not load. <button className="btn" style={{ minHeight: 48 }} type="button" onClick={() => void load(null)}>Try again</button></div>
         : !summary ? <p role="status">Loading changes…</p>
         : !("differences" in summary) ? <p>{summary.state === "held" ? "The records do not match. Figures are unavailable." : "Waiting for an accepted quote."}</p>
         : <>
@@ -117,7 +117,7 @@ export function WhatChanged({ jobId }: { jobId: string }) {
             const key = rowKey(row), expanded = open === key;
             return <div key={key}>
               <button type="button" className="btn wide" aria-expanded={expanded}
-                style={{ minHeight: 44, textAlign: "left", justifyContent: "space-between" }}
+                style={{ minHeight: 48, textAlign: "left", justifyContent: "space-between" }}
                 onClick={() => {
                   if (!expanded) void load(key);
                   else { request.current?.abort(); setOpen(null); setDetail(null); }

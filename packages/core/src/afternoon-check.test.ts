@@ -135,6 +135,16 @@ describe("V2-E4 afternoon check", () => {
       expect(only(afternoonCheck(input({ tasks: [task(A, "tile", "2026-12-11", { crewRef: null, crewNamed: true })],
         bookedElsewhere: [`${crew}/2026-12-11`] })))).toMatchObject({ state: "ready", crewClash: "no clash" });
     });
+    // H1 CL-08: another job's plan couldn't be read. Only its crew records' tasks say "unknown"; nothing is blocked.
+    it("says unknown, not no clash, only for a crew record whose other bookings couldn't be read", () => {
+      expect(only(afternoonCheck(input({ uncheckedCrew: [crew] })))).toMatchObject({ state: "ready", crewClash: "unknown", reasons: [] });
+      expect(only(afternoonCheck(input({ uncheckedCrew: [other] })))).toMatchObject({ state: "ready", crewClash: "no clash" });
+      // A known clash still says clash.
+      expect(only(afternoonCheck(input({ uncheckedCrew: [crew], bookedElsewhere: [`${crew}/2026-12-11`] }))))
+        .toMatchObject({ state: "blocked", crewClash: "clash" });
+      expect(only(afternoonCheck(input({ tasks: [task(A, "tile", "2026-12-11", { crewRef: null, crewNamed: true })],
+        uncheckedCrew: [crew] })))).toMatchObject({ crewClash: "no clash" });
+    });
     it("offers no swap that would move the task onto a day its crew is booked elsewhere", () => {
       const shortfall = [{ scopeItemId: A, product: "Fictional tile", requiredPacks: "6", availablePacks: "0" }];
       const tasks = [task(A, "tile", "2026-12-11"), task(C, "skirting", "2026-12-14")];
@@ -196,3 +206,36 @@ describe("V2-E4 afternoon check", () => {
     });
   });
 });
+
+describe("V2-F1 follow-up: each task's own progress, and its room", () => {
+  const shortfall = [{ scopeItemId: A, product: "Fictional tile", requiredPacks: "6", availablePacks: "0" }];
+  const tasks = [task(A, "tile", "2026-12-11"), task(C, "skirting", "2026-12-14")];
+  it("shows a task already recorded Done as done, with nothing to fix and no swap", () => {
+    const row = only(afternoonCheck(input({ materials: shortfall, tasks, completed: { [`${A}/tile`]: true } })));
+    expect(row).toEqual({ scopeItemId: A, taskKey: "tile", title: "tile title", state: "done", reasons: ["Already recorded as done"],
+      crewClash: "no clash" });
+  });
+  it("blocks a task recorded Blocked on site, even when everything else is fine, until it is recorded Done", () => {
+    expect(only(afternoonCheck(input({ completed: { [`${A}/tile`]: false } }))))
+      .toMatchObject({ state: "blocked", reasons: ["Recorded as blocked on site"] });
+    expect(only(afternoonCheck(input({ completed: { [`${A}/tile`]: true } }))).state).toBe("done");
+    // No record, or a later Changed (which leaves the task out of the record), is judged on its inputs again.
+    expect(only(afternoonCheck(input({ completed: {} }))).state).toBe("ready");
+  });
+  it("never offers a partner already recorded Done, nor one recorded Blocked", () => {
+    expect(only(afternoonCheck(input({ materials: shortfall, tasks }))).swap).toMatchObject({ withTaskKey: "skirting" });
+    expect(only(afternoonCheck(input({ materials: shortfall, tasks, completed: { [`${C}/skirting`]: true } }))).swap).toBeUndefined();
+    expect(only(afternoonCheck(input({ materials: shortfall, tasks, completed: { [`${C}/skirting`]: false } }))).swap).toBeUndefined();
+  });
+  it("still offers a swap for a task blocked only by its own Blocked record", () => {
+    const row = only(afternoonCheck(input({ tasks, completed: { [`${A}/tile`]: false } })));
+    expect(row).toMatchObject({ state: "blocked", swap: { withTaskKey: "skirting", fromDate: "2026-12-14", toDate: "2026-12-11" } });
+  });
+  it("labels a row with its quote room when there is one, and changes nothing else", () => {
+    const plain = only(afternoonCheck(input()));
+    const roomed = only(afternoonCheck(input({ tasks: [task(A, "tile", "2026-12-11", { room: "Kitchen" })] })));
+    expect(roomed).toEqual({ ...plain, room: "Kitchen" });
+    expect(only(afternoonCheck(input({ tasks: [task(A, "tile", "2026-12-11", { room: null })] })))).toEqual(plain);
+  });
+});
+

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { expect as baseExpect } from "../../../apps/web/node_modules/@playwright/test/index.mjs";
 import { v2Context, v2Origin } from "./browser-session.mjs";
 
@@ -92,7 +94,8 @@ export async function checkJobChanges(browser, builder, other) {
     for (const context of [phone, desktop]) {
       const page = await context.newPage();
       const main = page.getByRole("main"), card = main.locator("#what-changed");
-      const reads = [];
+      const reads = [], offOrigin = [];
+      page.on("request", request => { if (new URL(request.url()).origin !== v2Origin()) offOrigin.push(request.url()); });
       page.on("request", request => { if (new URL(request.url()).pathname === path) reads.push(request.headers()["x-job-changes-view"]); });
       await page.goto(`${v2Origin()}/jobs`);
       const job = main.getByRole("article").filter({ hasText: fixture.title });
@@ -109,6 +112,7 @@ export async function checkJobChanges(browser, builder, other) {
       await expect(card).toContainText(/Accepted quote\s*£380\.00.*Latest bill · draft\s*£475\.00.*Difference\s*\+£95\.00/su);
       const cupboard = card.getByRole("button", { name: /Fit cupboard/u });
       await expect(cupboard).toContainText("In this bill");
+      assert.ok((await cupboard.boundingBox()).height >= 48, "change rows have a 48px tap target");
       assert.ok(reads.length && reads.every(view => view === "summary"));
       const [full] = await Promise.all([
         page.waitForResponse(response => response.url() === `${v2Origin()}${path}` && !response.request().headers()["x-job-changes-view"], slow),
@@ -132,6 +136,21 @@ export async function checkJobChanges(browser, builder, other) {
       await expect(cupboard).toHaveAttribute("aria-expanded", "false");
       await cupboard.press("Enter");
       await expect(card).toContainText(fixture.approvalId);
+      // More → Change → What changed? → cupboard is also three taps to the saved approval and evidence.
+      await page.goto(`${v2Origin()}/more`);
+      await page.getByLabel("Job features open").selectOption(fixture.jobId);
+      await main.getByRole("navigation", { name: "Stages of a job" }).getByRole("link", { name: "Change", exact: true }).click();
+      await main.getByRole("link", { name: /^What changed\?/u }).click();
+      await page.waitForURL(`${v2Origin()}/jobs/${fixture.jobId}/money#what-changed`);
+      await cupboard.click();
+      await expect(card).toContainText(fixture.approvalId);
+      await expect(card).toContainText(approval.evidence.captureIds[0]);
+      if (process.env.V2_TEST_SCREENSHOTS) {
+        await mkdir(process.env.V2_TEST_SCREENSHOTS, { recursive: true });
+        const width = page.viewportSize().width;
+        await card.screenshot({ path: join(process.env.V2_TEST_SCREENSHOTS, `fm-w2-approval-${width}.png`) });
+      }
+      assert.deepEqual(offOrigin, [], "FM-W2 stays on the practice origin");
       // From the job, Money → cupboard → Work also opens the actual source record.
       await card.getByRole("link", { name: "View change history in Work" }).click();
       const record = main.getByTestId(`variation-${fixture.variationId}`);

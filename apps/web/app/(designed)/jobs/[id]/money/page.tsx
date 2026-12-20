@@ -15,7 +15,7 @@ export default async function JobMoneyPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const jar = await cookies();
   const companyOnly = Boolean(jar.get("jobguard_session") && !jar.get("jg_session"));
-  return <DesignedJob jobId={id} tab="money">
+  return <DesignedJob jobId={id} tab="money" planned={process.env.JOBGUARD_LOCAL_V2 === "1"}>
     {process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo" && !companyOnly && <>
       <WhatChanged key={id} jobId={id}/>
       <V2PaymentSchedule jobId={id}/>
