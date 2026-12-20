@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "cw-18a-a11y-check": {
+      "branches": [
+        "claude/project-thread-trp08u-cw18a"
+      ],
+      "note": "CW-18a (plan to 10): axe on the key builder screens at 360 px in CI (a third v2-seed part), against a recorded baseline of today's serious and critical issues. Clearing the baseline is CW-18.",
+      "allow": [
+        ".github/workflows/ci.yml",
+        "tools/ci-workflow.test.mjs",
+        "tools/v2/a11y.browser.test.mjs",
+        "tools/v2/a11y-baseline.json"
+      ]
+    }
+  }
+}

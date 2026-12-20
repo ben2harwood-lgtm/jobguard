@@ -223,12 +223,12 @@ jobs:
     needs: [plan]
     if: ${{ needs.plan.outputs.run_seed == 'true' && (github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/v2/main') }}
     # Merge-speed fix 2 (13 Dec 2026): the Q104B journey runs beside the seed suite, on its own runner and fresh stack,
-    # instead of after it. The seed suite stays one run: its tests share one scenario (later tests and the end-of-run
+    # instead of after it. CW-18a (18 Dec 2026): a third part runs the accessibility check on its own fresh stack. The seed suite stays one run: its tests share one scenario (later tests and the end-of-run
     # FL/Q98 checks need earlier tests' rows), so it can't be split. Either part failing fails v2-seed.
     strategy:
       fail-fast: false
       matrix:
-        part: ["seed", "journey"]
+        part: ["seed", "journey", "a11y"]
     # ubuntu-24.04, like web: Playwright has no Chromium build for newer hosted images yet.
     runs-on: ubuntu-24.04
     # The suite is now ~464 tests. At 120 it was cut off at 309/464 with 0 failures (#1362, 13 Dec). 180 is no longer
@@ -287,7 +287,17 @@ jobs:
           done
           tail -n 20 "$log"
           status=0
-          if [ "$SEED_PART" = "journey" ]; then
+          if [ "$SEED_PART" = "a11y" ]; then
+            # CW-18a: axe on the key builder screens at 360 px, against tools/v2/a11y-baseline.json (about 1 minute).
+            # Open each page once first so next dev's cold compile doesn't eat the scan's time.
+            for path in /sign-in /today /jobs/new /more /jobs/00000000-0000-4000-8000-000000000000/review \
+              /jobs/00000000-0000-4000-8000-000000000000/work /jobs/00000000-0000-4000-8000-000000000000/overview \
+              /jobs/00000000-0000-4000-8000-000000000000/money /jobs/00000000-0000-4000-8000-000000000000/friday-update \
+              /jobs/00000000-0000-4000-8000-000000000000/records; do
+              curl -s -o /dev/null --max-time 600 "http://127.0.0.1:3400$path" || true
+            done
+            "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/a11y.browser.test.mjs || status=$?
+          elif [ "$SEED_PART" = "journey" ]; then
             # Q104B: the quote-to-paid journey through the screens, at 360 and 1280 px (about 10 minutes per width),
             # on a fresh stack of its own (12 Dec: after the seed suite's long run, next dev stalled on the job page).
             # next dev compiles each page on first use, and the 360 px run (first) met that cold compile past page.goto's
