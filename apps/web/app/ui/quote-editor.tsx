@@ -30,6 +30,14 @@ function deliveryNotice(status:string){
  if(status==="outcome_unknown")return "Delivery outcome unknown — check and reconcile before continuing.";
  return "Delivery has not completed — check the saved delivery before continuing.";
 }
+/**
+ * QJ-04: start the quote editor's four reads together. An unused read's failure is handled here, so it never surfaces
+ * as an unhandled rejection; the editor awaits the reads in order under its latest-load guard.
+ */
+export function startQuoteReads(jobId: string, get: (path: string, init: RequestInit) => Promise<Response> = fetch) {
+  const read = (path: string) => { const pending = get(`/api/jobs/${jobId}/${path}`, { cache: "no-store" }); pending.then(undefined, () => {}); return pending; };
+  return { quoteRead: read("quotes"), activationRead: read("quotes/activation"), deliveryRead: read("quotes/delivery"), acceptanceRead: read("quotes/acceptance") };
+}
 function pounds(pence:number){const absolute=Math.abs(pence),whole=String(Math.floor(absolute/100)).replace(/\B(?=(\d{3})+(?!\d))/gu,","),minor=String(absolute%100).padStart(2,"0");return`${pence<0?"-":""}£${whole}.${minor}`;}
 export function QuoteEditor({jobId,source,questions,back,onCommitted,sectionNavigationKey,readOnly=false,hidden=false,designed=false,proofStage=<WatchdogPanel disableControls={false}><ProofStage designed={designed} jobId={jobId}/></WatchdogPanel>,beforeProof,beforeInvoices,finalAccount=<JobFinalAccount jobId={jobId} beforeInvoices={beforeInvoices} designed={designed}/>,practiceTools=<PreventionChecks jobId={jobId}/>}:{jobId:string;source:Source[];questions:string[];back:()=>void;onCommitted?:()=>Promise<void>;sectionNavigationKey?:string|undefined;readOnly?:boolean;hidden?:boolean;designed?:boolean;proofStage?:ReactNode;beforeProof?:ReactNode;beforeInvoices?:ReactNode;finalAccount?:ReactNode;practiceTools?:ReactNode}){
  // V2-SQ-I-1: the designed look (copied from #918), classes only. designed=false keeps today's markup.
@@ -75,8 +83,7 @@ const[savedSections,setSavedSections]=useState("null");const layoutUnsaved=roomL
         // QJ-04: the four reads start together and are applied in the same order as before, so the editor is ready
         // after the slowest read rather than after all four in turn. Delivery and acceptance are used only when a
         // revision is saved; an unused read's failure is ignored, as before.
-        const read = (path: string) => { const pending = fetch(`/api/jobs/${jobId}/${path}`, { cache: "no-store" }); pending.then(undefined, () => {}); return pending; };
-        const quoteRead = read("quotes"), activationRead = read("quotes/activation"), deliveryRead = read("quotes/delivery"), acceptanceRead = read("quotes/acceptance");
+        const { quoteRead, activationRead, deliveryRead, acceptanceRead } = startQuoteReads(jobId);
         const response = await quoteRead;
         if (!response.ok) throw new Error("Quote read failed");
         const parsed = quoteWorkspaceResponseV1.parse(await response.json());if(!latestLoad())return;
