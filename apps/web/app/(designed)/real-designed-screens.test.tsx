@@ -357,6 +357,33 @@ it("on JobGuard Ultimate reads the bill check from V2's close-out read, never ma
   expect(paths).toContain(`/api/jobs/${job.id}/close-out/account`);
   expect(paths.some(path => path.includes("/final-account"))).toBe(false);
 });
+// CW-12: a finished Final Check's unanswered items show on Today, by count only, and a failed read changes nothing else.
+const found = (disposition: string | null, n: number) => ({ signalId: `30000000-0000-4000-8000-00000000000${n}`, signalRevision: 0, description: `Found ${n}`, evidence: [],
+  comparisons: { lockedLineIds: [], baselineItemIds: [] }, estimatedValuePence: null, disposition, answer: disposition });
+it("counts a finished Final Check's unanswered items for Today and links them to the check", async () => {
+  const fetch = reads({ "/final-check": response({ state: "completed", lockId: job.id, runId: job.id, items: [found(null, 1), found("not_chargeable", 2), found(null, 3)] }) });
+  vi.stubGlobal("fetch", fetch);
+  const result = await readJobFacts(job.id, job.tenantId);
+  expect(result.found).toBe(2); expect(result.checksAvailable).toBe(true); expect(result.blocker).toBeNull();
+  const [item] = attentionJobs([job], emptyDecisions, { [job.id]: result });
+  expect(item!.links).toContainEqual({ label: "Final Check found 2 things that may be missing from your bill. Answer them before you send the bill.", href: `/jobs/${job.id}/work#final-check` });
+  expect(item!.reasons.join(" ")).not.toMatch(/Found [0-9]|£/u);
+  const answered = reads({ "/final-check": response({ state: "completed", lockId: job.id, runId: job.id, items: [found("already_included", 1)] }) });
+  vi.stubGlobal("fetch", answered);
+  expect(attentionJobs([job], emptyDecisions, { [job.id]: await readJobFacts(job.id, job.tenantId) })).toEqual([]);
+});
+it.each([["pending", "FINAL_CHECK_NOT_COMPLETE"], ["failed", "FINAL_CHECK_FAILED"]] as const)("never reads the check's items while it is %s", async (status, guard) => {
+  const fetch = reads({ "/final-account/lock": response(lock(status, guard)) });
+  vi.stubGlobal("fetch", fetch);
+  const result = await readJobFacts(job.id, job.tenantId);
+  expect(result.found).toBeNull();
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/final-check"))).toBe(false);
+});
+it("leaves Today's other checks alone when the finished check can't be read", async () => {
+  vi.stubGlobal("fetch", reads({ "/final-check": response({ code: "UNAVAILABLE" }, 500) }));
+  const result = await readJobFacts(job.id, job.tenantId);
+  expect(result.found).toBeNull(); expect(result.checksAvailable).toBe(true); expect(result.blocker).toBeNull();
+});
 it("uses every saved invoice, including an older outstanding balance", async () => {
   vi.stubGlobal("fetch", reads({ "/customer-invoices": response({ version: 1, environment: "synthetic_demo", jobId: job.id, invoices: [{ ...invoice, id: "10000000-0000-4000-8000-000000000002", balancePence: 108000, paidPence: 0 }, invoice] }) }));
   expect((await readJobFacts(job.id, job.tenantId)).payment?.state).toBe("part_paid");

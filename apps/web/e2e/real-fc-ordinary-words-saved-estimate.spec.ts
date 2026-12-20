@@ -70,14 +70,14 @@ test("ordinary words survive the authorised saved reveal with £180.00 and one f
     if (!(await complete.isEnabled())) await click(page, "Rebuild from approved sources");
     await expect(complete).toBeEnabled(); await complete.click();
     await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     const checkPanel = page.getByTestId("final-check-reveal");
     await expect(checkPanel).toHaveAttribute("aria-busy", "false");
     const initial = await (await page.request.get(`/api/jobs/${jobId}/final-check`)).json();
     expect(initial.state).not.toBe("failed");
     if (initial.state !== "completed") await click(page, "Run the final check (practice)");
     await expect.poll(async () => {
-      await click(page, "Load the saved final check");
+      await click(page, "Check again");
       await expect(checkPanel).toHaveAttribute("aria-busy", "false");
       const saved = await (await page.request.get(`/api/jobs/${jobId}/final-check`)).json();
       expect(saved.state).not.toBe("failed");
@@ -85,7 +85,7 @@ test("ordinary words survive the authorised saved reveal with £180.00 and one f
     }, { timeout: 180_000, intervals: [1000, 3000, 5000] }).toBe("completed");
     // Reopen the saved job after persisted completion.
     await page.goto(`/jobs/${jobId}#quote`);
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     await expect(page.getByTestId("final-check-status")).toContainText("found 1 thing");
     const items = page.getByTestId("final-check-item");
     await expect(items).toHaveCount(1);
@@ -110,7 +110,7 @@ test("ordinary words survive the authorised saved reveal with £180.00 and one f
     expect(new Set(saved.items[0].evidence.map((source: { id: string }) => source.id)).size).toBe(2);
     await page.reload();
     expect(await read()).toEqual(saved);
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     await expect(items.getByTestId("final-check-estimate")).toHaveText(estimateLabel);
     await items.getByTestId("final-check-estimate").scrollIntoViewIfNeeded();
     await expect(items.getByTestId("final-check-estimate")).toBeInViewport();
@@ -131,7 +131,7 @@ test("ordinary words survive the authorised saved reveal with £180.00 and one f
     await page.reload();
     expect(await read()).toEqual(revealed);
     expect((await (await page.request.get(`/api/jobs/${jobId}/variations`)).json()).variations).toEqual(variations.variations);
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     await expect(items.getByRole("listitem")).toHaveCount(2);
     await expect(items.getByTestId("final-check-estimate")).toHaveText(estimateLabel);
   }

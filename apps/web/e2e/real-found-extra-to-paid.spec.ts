@@ -98,14 +98,14 @@ for (const scenario of [...scenarios.map(s=>({...s,paid:true})),{...scenarios[0]
     if (!(await complete.isEnabled())) await click(page, "Rebuild from approved sources");
     await expect(complete).toBeEnabled(); await complete.click();
     await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     const checkPanel = page.getByTestId("final-check-reveal");
     await expect(checkPanel).toHaveAttribute("aria-busy", "false");
     const initial = await (await page.request.get(`/api/jobs/${jobId}/final-check`)).json();
     expect(initial.state).not.toBe("failed");
     if (initial.state !== "completed") await click(page, "Run the final check (practice)");
     await expect.poll(async () => {
-      await click(page, "Load the saved final check");
+      await click(page, "Check again");
       await expect(checkPanel).toHaveAttribute("aria-busy", "false");
       const saved = await (await page.request.get(`/api/jobs/${jobId}/final-check`)).json();
       expect(saved.state).not.toBe("failed");
@@ -113,7 +113,7 @@ for (const scenario of [...scenarios.map(s=>({...s,paid:true})),{...scenarios[0]
     }, { timeout: 180_000, intervals: [1000, 3000, 5000] }).toBe("completed");
     // Reopen the saved job after persisted completion.
     await page.goto(`/jobs/${jobId}#quote`);
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     await expect(page.getByTestId("final-check-status")).toContainText("found 1 thing");
     const items = page.getByTestId("final-check-item");
     await expect(items).toHaveCount(1);
@@ -135,7 +135,7 @@ for (const scenario of [...scenarios.map(s=>({...s,paid:true})),{...scenarios[0]
     expect(new Set(saved.items[0].evidence.map((source: { id: string }) => source.id)).size).toBe(2);
     await page.reload();
     expect(await read()).toEqual(saved);
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     const confirmation = page.waitForResponse(r => r.url().endsWith(`/api/jobs/${jobId}/final-check/catches`) && r.request().method() === "POST");
     await items.getByRole("button", { name: "Yes — this was extra work", exact: true }).click();
     const confirmedResponse = await confirmation;
@@ -163,7 +163,7 @@ for (const scenario of [...scenarios.map(s=>({...s,paid:true})),{...scenarios[0]
     await editor.fill("175.00");
     // A successful unrelated save refreshes the mounted variation panel.
     await page.getByLabel("Variation price (£, optional)").fill("42.00");
-    await click(page,"Load the saved final check");
+    await click(page,"Check again");
     await page.evaluate(()=>window.dispatchEvent(new CustomEvent("job-saved",{detail:{jobId:location.pathname.split("/").at(-1)}})));
     await expect(editor).toHaveValue("175.00");
     await expect(page.getByLabel("Variation price (£, optional)")).toHaveValue("42.00");

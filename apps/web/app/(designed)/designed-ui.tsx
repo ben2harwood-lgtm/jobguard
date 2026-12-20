@@ -14,6 +14,7 @@ import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contra
 import { deriveJobPaymentState, type JobPaymentState } from "../lib/invoice-payment-state";
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { useV2CloseOut } from "../ui/close-out-route";
+import { finalCheckReadV1, foundOnToday } from "../ui/final-check-reveal-view";
 
 const RAIL_ICONS: Record<string, string> = {
   home: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z", jobs: "M4 6h16v15H4ZM8 6V3h8v3M4 11h16", bell: "M5 17h14l-2-3V9c0-7-10-7-10 0v5ZM10 21h4",
@@ -206,7 +207,9 @@ const lockReadV1 = z.object({ version: z.literal("final-account-lock.view.v1"), 
   invoiceGuard: z.enum(["FINAL_ACCOUNT_LOCK_REQUIRED", "FINAL_CHECK_NOT_COMPLETE", "FINAL_CHECK_FAILED"]).nullable(),
 });
 export type JobFacts = { agreed: number | null | undefined; payment: JobPaymentState | null; value: JobValue | null;
-  blocker: string | null; checksAvailable: boolean };
+  blocker: string | null; checksAvailable: boolean;
+  /** CW-12: unanswered items of a finished Final Check; null when unknown. Never counts towards checksAvailable. */
+  found?: number | null };
 export const unavailableFacts: JobFacts = { agreed: undefined, payment: null, value: null, blocker: null, checksAvailable: false };
 export const agreedLine = (facts?: JobFacts) => facts?.agreed === undefined ? "Agreed total unavailable" : facts.agreed === null ? "Nothing currently agreed" : `Agreed ${money(facts.agreed)}`;
 
@@ -226,7 +229,7 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
   const { job } = jobWorkspaceResponseV1.parse(await readJson(path, signal));
   if (job.id !== jobId || job.tenantId !== tenantId) throw new Error("WRONG_JOB_RESPONSE");
   signal?.throwIfAborted();
-  let revoked = false;
+  let revoked = false, finished = false;
   async function optional<T>(read: () => Promise<T>): Promise<T | undefined> {
     try { return await read(); } catch (error) {
       if (error instanceof Error && ["UNAUTHENTICATED", "FORBIDDEN"].includes(error.message)) revoked = true;
@@ -250,12 +253,25 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
       }
       return value;
     }),
-    optional(async () => projectBillCheck(await readBound(v2 ? "/close-out/account" : "/final-account/lock"), jobId, tenantId)),
+    optional(async () => {
+      const raw = await readBound(v2 ? "/close-out/account" : "/final-account/lock");
+      const blocker = projectBillCheck(raw, jobId, tenantId), view = lockReadV1.parse(raw);
+      finished = Boolean(view.lock) && blocker === null && view.checkStatus === "completed";
+      return blocker;
+    }),
   ]);
   signal?.throwIfAborted();
   if (revoked) return unavailableFacts;
+  // A finished check's unanswered items go on Today. A failed read leaves the count unknown and changes nothing else.
+  let found: number | null = null;
+  if (finished) {
+    try {
+      const check = finalCheckReadV1.parse(await readJson(`${path}/final-check`, signal));
+      if (check.state === "completed") found = check.items.filter(item => !item.disposition).length;
+    } catch { signal?.throwIfAborted(); }
+  }
   return { agreed: acceptance === undefined ? undefined : acceptance?.totalPence ?? null, payment: payment ?? null,
-    value: value ?? null, blocker: blocker ?? null, checksAvailable: blocker !== undefined && acceptance !== undefined && payment !== undefined && value !== undefined };
+    value: value ?? null, blocker: blocker ?? null, checksAvailable: blocker !== undefined && acceptance !== undefined && payment !== undefined && value !== undefined, found };
 }
 const JOB_EVENTS = ["job-lifecycle-changed", "job-saved", "jobguard:invoice-changed"];
 /**
@@ -316,6 +332,8 @@ export function attentionJobs(jobs: readonly JobSummary[], decisions: Decisions 
     }
     const blocker = facts?.[job.id]?.blocker;
     if (blocker) links.push({ label: blocker, href: `/jobs/${job.id}/work#final-account-title` });
+    const found = facts?.[job.id]?.found;
+    if (found) links.push({ label: foundOnToday(found), href: `/jobs/${job.id}/work#final-check` });
     return links.length ? [{ id: job.id, title: job.title, reasons: links.map(link => link.label), links, href: links[0]!.href }] : [];
   });
 }

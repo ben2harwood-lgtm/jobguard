@@ -134,10 +134,10 @@ test("steps 1–9: double-click every save/send without duplicate commercial rec
   await double(page, "Rebuild from approved sources");
   await double(page, "Complete final account");
   await expect(page.getByTestId("lock-state")).toHaveText("Final account completed");
-  await button(page, "Load the saved final check").click();
+  await button(page, "Check again").click();
   await double(page, "Run the final check (practice)");
   await expect.poll(async () => {
-    await button(page, "Load the saved final check").click();
+    await button(page, "Check again").click();
     return page.getByTestId("final-check-status").textContent();
   }, { timeout: 300_000, intervals: [3000] }).toContain("Complete Works' final check found 1 thing");
   await expect(tour(page)).toContainText("Step 8 of 9");

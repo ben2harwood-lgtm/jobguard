@@ -50,7 +50,7 @@ ITEM: Replace shelves`);
  await click(page, "Complete final account"); await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
  const checkPanel = page.getByTestId("final-check-reveal");
  const readCheck = async () => {
-  await click(page, "Load the saved final check"); await expect(checkPanel).toHaveAttribute("aria-busy", "false");
+  await click(page, "Check again"); await expect(checkPanel).toHaveAttribute("aria-busy", "false");
   return (await jsonResult(page.request.get(`/api/jobs/${jobId}/final-check`), "Read own-job final check")).state as string;
  };
  const initial = await readCheck(); expect(initial).not.toBe("failed");

@@ -75,10 +75,10 @@ test("own blank-firm job finds omitted hallway work and confirms only a draft ex
   if (!(await complete.isEnabled())) await click(page, "Rebuild from approved sources");
   await expect(complete).toBeEnabled(); await complete.click();
   await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
-  await click(page, "Load the saved final check");
+  await click(page, "Check again");
   await click(page, "Run the final check (practice)");
   await expect.poll(async () => {
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     return page.getByTestId("final-check-status").textContent();
   }, { timeout: 180_000, intervals: [1000, 3000, 5000] }).toContain("found 1 thing");
   const item = page.getByTestId("final-check-item").filter({ hasText: "hallway ceiling" });
