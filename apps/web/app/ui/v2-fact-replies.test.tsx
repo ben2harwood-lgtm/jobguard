@@ -1,7 +1,7 @@
 import React from "react";
 import { expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FactAsk, V2FactReplies, pastedAnswer } from "./v2-fact-replies";
+import { FactAsk, REPLAYED_LINK, V2FactReplies, pastedAnswer } from "./v2-fact-replies";
 it("shows the practice boundary and a loading state", () => {
   const html = renderToStaticMarkup(<V2FactReplies jobId="11111111-1111-4111-8111-111111111111"/>);
   expect(html).toContain("Replies received: apply?");
@@ -29,4 +29,17 @@ it("shows a request's reminder time and unconfirmed reason on its row", () => {
   expect(html).toContain("Reminder sent Tue 1 Dec, 12:00");
   expect(html).toContain("Unconfirmed: no reply by the day before");
   expect(html).not.toContain("the reply link expired");
+});
+
+// H1 OF-04: a retried Send link whose first answer was lost says so, instead of showing nothing.
+it("says a replayed link can't be shown again and how to send a new one", () => {
+  const fact = { id: "f", kind: "access", owner: { kind: "customer" }, neededBy: "2026-12-03",
+    detail: { kind: "access", need: "Side gate key" }, status: "open", version: 1 } as never;
+  const view = { facts: [fact], customer: { email: "c@jobguard-v2.invalid" }, recipients: [], replies: [], requests: [{ id: "r", factId: "f",
+    contactEmail: "c@jobguard-v2.invalid", status: "open", current: true }] } as never;
+  const html = renderToStaticMarkup(<FactAsk fact={fact} view={view} busy={false} link={REPLAYED_LINK} send={async () => null}
+    shown={() => undefined} reminders={[]}/>);
+  expect(html).toContain("This link was already made, but it can&#x27;t be shown again");
+  expect(html).toContain("press Cancel link and send a new one");
+  expect(html).not.toContain("open the reply page");
 });
