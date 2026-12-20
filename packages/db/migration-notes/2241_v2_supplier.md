@@ -1,8 +1,9 @@
 # 2241 · V2 Your suppliers list (Q146 / DF-15)
 
-RED (firm lock). The checked V2 bootstrap applies 2241 after the newest v2/main
-migration. The shared runner leaves databases without the dedicated V2 database
-name and firm policy untouched.
+RED (firm lock). 2241 is a late V2 migration (tools/v2/migration-order.mjs): the
+checked V2 bootstrap discovers it and runs it after its closed list, in number
+order, on every start. The shared runner leaves databases without the dedicated
+V2 database name and firm policy untouched.
 
 It adds `app.v2_supplier`, the practice firm's own saved merchants: a name, an
 optional branch, an optional order email (a reserved `.invalid` address, as
@@ -32,4 +33,5 @@ fresh state in a separate checkout.
 
 Seed proof: "DF-15 (2241): …" tests in `tools/v2/seed.integration.test.mjs`
 (two-firm isolation in the shared practice tenant and the second firm's real
-tenant, catalog and grants, practice-data checks, revisions and removal).
+tenant, catalog and grants, practice-data checks, revisions and removal, and a
+re-run of 2241 on a populated database that changes no row, policy or grant).

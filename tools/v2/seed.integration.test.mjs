@@ -18128,6 +18128,20 @@ test("DF-15 (2241): suppliers hold practice data only, a correction is a new rev
   // Putting it back is one more revision.
   await suppliers.record(supplierCommand({ supplierId: first.supplierId, expectedRevision: 3 }));
   assert.deepEqual((await listed()).map(s => s.revision), [4]);
+  // Upgrade with data: 2241 runs again on a populated database, as the bootstrap does on every start, and keeps
+  // every revision, the policy and the grants as they were.
+  const snapshot = async () => ({
+    rows: (await admin.query(`SELECT * FROM ${supplierTable} WHERE supplier_id = $1 ORDER BY revision`, [first.supplierId])).rows,
+    policies: (await admin.query(`SELECT polname, pg_get_expr(polqual, polrelid) AS qual, pg_get_expr(polwithcheck, polrelid) AS check
+      FROM pg_policy WHERE polrelid = '${supplierTable}'::regclass ORDER BY polname`)).rows,
+    grants: (await admin.query(`SELECT grantee, privilege_type FROM information_schema.role_table_grants
+      WHERE table_schema = 'app' AND table_name = 'v2_supplier' ORDER BY grantee, privilege_type`)).rows,
+  });
+  const before = await snapshot();
+  assert.equal(before.rows.length, 4);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2241_v2_supplier.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await snapshot(), before, "re-running 2241 on a populated database changes nothing");
+  assert.deepEqual((await listed()).map(s => s.revision), [4], "the supplier is still listed after the re-run");
 });
 
 test("audit-chain: packages/db/src/v2-supplier-repository.ts#SupplierRepository.record", async () => {
