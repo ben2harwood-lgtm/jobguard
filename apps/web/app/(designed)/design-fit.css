@@ -237,3 +237,16 @@ body:has(.jgd) .sandbox-banner{position:sticky;top:0}
  .jgd .next-step-bar{left:12px;right:12px;bottom:calc(72px + env(safe-area-inset-bottom));max-width:none}
  .jgd .next-step-bar .btn{flex:1;justify-content:center}
 }
+
+/* CW-09: the Work tab folds into stages. A closed stage is one 48px header with an optional status chip. */
+.jgd .work-stages{display:grid;gap:12px}
+.jgd details.work-stage{border-radius:14px;background:rgba(255,255,255,.62);border:1px solid #ffffffb0}
+.jgd details.work-stage>summary{list-style:none;cursor:pointer;min-height:48px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;font-weight:700;font-size:16px;color:#162e46}
+.jgd details.work-stage>summary::-webkit-details-marker{display:none}
+.jgd details.work-stage>summary:before{content:'';flex:none;width:9px;height:9px;border-right:2px solid #04717c;border-bottom:2px solid #04717c;transform:rotate(-45deg);transition:transform .15s}
+.jgd details.work-stage[open]>summary:before{transform:rotate(45deg)}
+.jgd details.work-stage>summary>span{flex:1;min-width:0}
+.jgd .work-stage-chip{font-size:13px;font-weight:600;color:#26405a;background:#e6f2f1;border-radius:999px;padding:3px 10px}
+.jgd details.work-stage>summary:focus-visible{outline:3px solid #04717c;outline-offset:2px;border-radius:14px}
+.jgd details.work-stage>.work-stage-body,.jgd details.work-stage>.job-work-tools{padding:0 10px 12px}
+.jgd details.work-stage>.work-stage-body>*+*{margin-top:12px}

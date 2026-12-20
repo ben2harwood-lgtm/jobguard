@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw09-fold-work": {
+      "branches": [
+        "claude/cw09-fold-work-4lzypu"
+      ],
+      "note": "CW-09 (= UX-4, plan to 10 wave 2): the Work tab folds into stages (Quote, extras and final account; Plan and crew; On site; More for this job). Only the job's current stage opens; the others are one-line headers. The demo-only practice tools fold under one closed header. Links to any section open the stage around it. Layout only; no section's logic, API or data changes.",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/work/work-stages.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/work-stages.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
+        "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/design-fit.css",
+        "apps/web/app/ui/workspace-shell.tsx",
+        "tools/v2/work-stages.browser.test.mjs",
+        "tools/v2/afternoon-check.browser.test.mjs",
+        "tools/v2/calendar-feed.browser.test.mjs",
+        "tools/v2/crew-briefs.browser.test.mjs",
+        "tools/v2/crew-lists.browser.test.mjs",
+        "tools/v2/fact-replies.browser.test.mjs",
+        "tools/v2/hire.browser.test.mjs",
+        "tools/v2/plan-clashes.browser.test.mjs",
+        "tools/v2/task-progress.browser.test.mjs",
+        "tools/v2/walk.browser.test.mjs"
+      ]
+    }
+  }
+}
