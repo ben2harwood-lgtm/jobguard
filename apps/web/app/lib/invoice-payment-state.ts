@@ -26,7 +26,11 @@ function amount(value: number): bigint {
  * that deducts its stages can be paid in full while a stage invoice is still unpaid, so the final alone is never the job.
  */
 export function jobPaymentFacts(response: { invoices: readonly InvoicePaymentFact[]; stageInvoices?: readonly InvoicePaymentFact[] | undefined }): InvoicePaymentFact[] {
-  return [...response.invoices, ...(response.stageInvoices ?? [])];
+  const stages = response.stageInvoices ?? [];
+  // Pre-review at 0f4e69e8: until the final invoice exists the job is "not invoiced", so every next step still says
+  // to issue it; stage invoices alone never make the job "paid" or send the builder to record a payment instead.
+  if (response.invoices.length === 0) return [];
+  return [...response.invoices, ...stages];
 }
 export function deriveJobPaymentState(invoices: readonly InvoicePaymentFact[]): JobPaymentState {
   const count = invoices.length;

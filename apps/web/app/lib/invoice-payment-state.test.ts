@@ -53,7 +53,9 @@ describe("Q149B job-level payment (Codex P1 at 27dc9f9e)", () => {
     expect(deriveJobPaymentState(jobPaymentFacts({ invoices: [final], stageInvoices: [deposit] })).state).toBe("part_paid");
     const paidLater = { ...deposit, paidPence: 13680, balancePence: 0 };
     expect(deriveJobPaymentState(jobPaymentFacts({ invoices: [final], stageInvoices: [paidLater] })).state).toBe("paid");
-    expect(deriveJobPaymentState(jobPaymentFacts({ invoices: [], stageInvoices: [{ ...deposit, paidPence: 0, balancePence: 13680 }] })).state).toBe("unpaid");
+    expect(deriveJobPaymentState(jobPaymentFacts({ invoices: [], stageInvoices: [{ ...deposit, paidPence: 0, balancePence: 13680 }] })).state).toBe("not_invoiced");
     expect(jobPaymentFacts({ invoices: [final] })).toEqual([final]);
+    // Stages paid or not, with no final invoice yet the job is not invoiced, never "paid", so the final is still issued.
+    expect(deriveJobPaymentState(jobPaymentFacts({ invoices: [], stageInvoices: [paidLater] })).state).toBe("not_invoiced");
   });
 });
