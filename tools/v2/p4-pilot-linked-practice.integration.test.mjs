@@ -8,8 +8,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import EmbeddedPostgres from "../../packages/db/node_modules/embedded-postgres/dist/index.js";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
-import { closeTestPools, freePort } from "../../packages/db/test/pool-test-utils.ts";
+import { freePort } from "../../packages/db/test/pool-test-utils.ts";
 import { provisionPilot } from "./pilot-bootstrap.mjs";
+import { endPools } from "./test/end-pools.mjs";
 
 const PRACTICE_TENANT = "11111111-1111-4111-8111-111111111111";
 const IDENTITY_TENANT = "44444444-4444-4444-8444-444444444444";
@@ -151,7 +152,8 @@ test("P4 2343 real PostgreSQL: pilot linked practice only for an admitted member
   } finally {
     if (savedMode === undefined) delete process.env.JOBGUARD_ENV; else process.env.JOBGUARD_ENV = savedMode;
     if (client) { await client.query("ROLLBACK").catch(() => undefined); client.release(); }
-    await closeTestPools(admin, control);
+    // Every connection has closed before the server stops (see endPools).
+    await endPools(admin, control);
     await postgres.stop();
     await rm(root, { recursive: true, force: true });
   }

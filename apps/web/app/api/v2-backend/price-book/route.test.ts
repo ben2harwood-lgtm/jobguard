@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PriceBookError } from "@jobguard/db";
 
-const { cookie, session, workspace, list, record, price, failure, pair } = vi.hoisted(() => ({
-  cookie: vi.fn(), session: vi.fn(), workspace: vi.fn(), list: vi.fn(), record: vi.fn(), price: vi.fn(), failure: vi.fn(), pair: vi.fn(),
+const { cookie, session, workspace, list, confirm, record, price, failure, pair } = vi.hoisted(() => ({
+  cookie: vi.fn(), session: vi.fn(), workspace: vi.fn(), list: vi.fn(), confirm: vi.fn(), record: vi.fn(), price: vi.fn(), failure: vi.fn(), pair: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: cookie }) }));
@@ -31,7 +31,8 @@ beforeEach(() => {
   vi.stubEnv("NODE_ENV", "production");
   cookie.mockReturnValue({ value: id });
   session.mockReturnValue(true);
-  workspace.mockResolvedValue({ priceBook: { list, record, price } });
+  workspace.mockResolvedValue({ priceBook: { list, confirm, record, price } });
+  confirm.mockResolvedValue(true);
   list.mockResolvedValue([stored]);
   record.mockResolvedValue(stored);
   price.mockResolvedValue([{ source: "price_book", unitPricePence: 6500, rate: { rateId: id, revision: 1, name: "Double socket" } }]);
@@ -74,6 +75,22 @@ describe("V2-Q92-UI price book routes", () => {
     expect(pair).toHaveBeenCalledWith("pool", id);
     pair.mockResolvedValueOnce(false);
     expect((await (await GET(new Request("http://localhost/"))).json()).canEdit).toBe(false);
+  });
+
+  it("H1 PB-02: the session check answers with the session alone and never reads the book", async () => {
+    const response = await GET(new Request(`${internal}?purpose=session`));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ session: sessionBinding(id), canEdit: true });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it("H1 PB-02: a session check for a session that has gone is refused like the list", async () => {
+    confirm.mockRejectedValueOnce(new Error("gone"));
+    failure.mockReturnValueOnce(Response.json({ code: "UNAUTHENTICATED" }, { status: 401 }));
+    const response = await GET(new Request(`${internal}?purpose=session`));
+    expect([response.status, await response.json()]).toEqual([401, { code: "UNAUTHENTICATED" }]);
+    expect(list).not.toHaveBeenCalled();
   });
 
   it("refuses a save from a form another session loaded, so a two-tab account switch never writes into the other firm", async () => {

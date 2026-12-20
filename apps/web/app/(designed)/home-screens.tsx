@@ -13,6 +13,7 @@ import { FinalAccount } from "../ui/final-account";
 import { FeeStatement } from "../ui/fee-statement";
 import { PracticeOffer } from "./practice-job-screens";
 import { guideScope } from "./guide-state";
+import { FeatureMenu } from "./more/feature-menu-screen";
 import { Card, Empty, Head, Legacy, Note, PHOTOS, RailIcon, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, quoteLine, documentLine, known, money, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
 const INNER_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
@@ -142,15 +143,15 @@ function MoneyHome({ workspace }: { workspace: Workspace }) {
         <div className="ledger-step"><div><strong>Invoice issued</strong><span>Recorded</span></div><small>Not proof of payment</small></div>
         <div className="ledger-step"><div><strong>Payment recorded</strong><span>Entered by hand</span></div><small>Not bank verified</small></div>
         <div className="divider"></div>
-        <div className="head-buttons"><a className="btn small" href="/value">Business value →</a><a className="btn small" href="/plans">Plans and fees →</a></div>
+        <div className="head-buttons"><a className="btn small" href="/value">Business value →</a></div>
       </div></Card></div>
     </div>
   </Shell>;
 }
 
 // ---------- More ----------
-export function DesignedMore({ prices = false, crew = false, accounts = false, customers = false }: { prices?: boolean; crew?: boolean; accounts?: boolean; customers?: boolean } = {}) {
-  return <Screen title="Built to protect your profit." active="more">{workspace => <More workspace={workspace} prices={prices} crew={crew} accounts={accounts} customers={customers}/>}</Screen>;
+export function DesignedMore({ v2 = false }: { v2?: boolean } = {}) {
+  return <Screen title={v2 ? "Everything it does" : "Built to protect your profit."} active="more">{workspace => v2 ? <FeatureMenu workspace={workspace}/> : <More workspace={workspace}/>}</Screen>;
 }
 const BENEFITS: [string, string, string][] = [
   ["01", "Never miss work at the quote", "Type or paste the job, confirm the list and price it from your own numbers."],
@@ -162,22 +163,9 @@ const BENEFITS: [string, string, string][] = [
   ["07", "Follow the bill to payment", "Keep approval, invoice and recorded payments separate, right to the end."],
 ];
 const TOOLS = { proof: "Add a photo", extra: "Add extra work", final: "Prepare the final bill", fee: "See the fee example" } as const;
-const LINKS: [string, string][] = [["/demo-s", "Small-builder practice chooser"], ["/practice-company", "Practice company"], ["/practice-bank", "Practice bank"], ["/value", "Business value"], ["/plans", "Plans"], ["/meter", "Jobs on the go"], ["/things-to-check-report", "Things-to-check report"], ["/admin/contractor", "Contractor organisation practice"], ["/contractor/work-orders", "Contractor work orders"], ["/contractor/dashboard", "Contractor dashboard"], ["/jobs", "Jobs"]];
+const LINKS: [string, string][] = [["/demo-s", "Small-builder practice chooser"], ["/practice-company", "Practice company"], ["/practice-bank", "Practice bank"], ["/value", "Business value"], ["/meter", "Jobs on the go"], ["/things-to-check-report", "Things-to-check report"], ["/admin/contractor", "Contractor organisation practice"], ["/contractor/work-orders", "Contractor work orders"], ["/contractor/dashboard", "Contractor dashboard"], ["/jobs", "Jobs"]];
 
-// V2-C3C-UI: "Your crew" is listed only on the practice V2 stack, where its route exists.
-const CREW_LINK: [string, string] = ["/crew", "Your crew"];
-// CW-22: reopen the guided practice job, V2 only.
-const PRACTICE_LINK: [string, string] = ["/practice-job", "Try it with a practice job (2 minutes)"];
-// V2-Q92-UI: "Your prices" likewise, only where V2's price book exists.
-const PRICES_LINK: [string, string] = ["/prices", "Your prices"];
-// V2-DF-17: the setup checklist sits with the V2 setup screens it links to.
-const START_LINK: [string, string] = ["/start", "Getting started: what to set up"];
-// V2-DF-11: the accounts CSV export, likewise V2 only.
-const ACCOUNTS_LINK: [string, string] = ["/accounts", "Export for your accounts"];
-// Q151 V2-DF-6a: bring your customers in from a list, likewise V2 only.
-const CUSTOMERS_LINK: [string, string] = ["/customers/import", "Bring your customers in"];
-
-function More({ workspace, prices, crew, accounts, customers }: { workspace: Workspace; prices: boolean; crew: boolean; accounts: boolean; customers: boolean }) {
+function More({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
   const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const [tool, setTool] = useState<keyof typeof TOOLS | null>(null);
@@ -190,7 +178,7 @@ function More({ workspace, prices, crew, accounts, customers }: { workspace: Wor
       {tool === "fee" && <div className="card-body" style={{ paddingTop: 0 }}><Note>The fee example needs a job whose quote has been accepted and started. If nothing appears below, no practice job has reached that step yet.</Note></div>}
     </Card></div>
     {tool && <div style={{ marginTop: 18 }}><Legacy label={TOOLS[tool]} cards>{tool === "proof" ? <ProofCapture close={close}/> : tool === "extra" ? <VariationFlow close={close}/> : tool === "final" ? <FinalAccount close={close}/> : <FeeStatement jobId={jobs?.[0]?.id ?? ""}/>}</Legacy></div>}
-    <div style={{ marginTop: 20 }}><Card title="Other practice views"><div className="work-list">{[...(prices ? [PRACTICE_LINK, START_LINK, PRICES_LINK] : []), ...(crew ? [CREW_LINK] : []), ...(accounts ? [ACCOUNTS_LINK] : []), ...(customers ? [CUSTOMERS_LINK] : []), ...LINKS].map(([href, label]) => <div className="work-item" key={href}><div className="work-text"><strong>{label}</strong></div><a className="btn small" href={href}>Open →</a></div>)}</div>
+    <div style={{ marginTop: 20 }}><Card title="Other practice views"><div className="work-list">{LINKS.map(([href, label]) => <div className="work-item" key={href}><div className="work-text"><strong>{label}</strong></div><a className="btn small" href={href}>Open →</a></div>)}</div>
       <div className="card-body"><Note>This is a practice workspace with made-up records. Nothing here sends a real message, takes a payment or creates a Complete Works fee.</Note></div>
     </Card></div>
   </Shell>;

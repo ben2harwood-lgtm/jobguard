@@ -19,6 +19,7 @@
         "apps/web/app/(designed)/home-screens.tsx",
         "apps/web/app/(designed)/jobs-links.test.tsx",
         "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/more/feature-menu.ts",
         "apps/web/app/(designed)/practice-job-screens.tsx",
         "apps/web/app/(designed)/practice-job/extra/page.tsx",
         "apps/web/app/(designed)/practice-job/final-account/page.tsx",
