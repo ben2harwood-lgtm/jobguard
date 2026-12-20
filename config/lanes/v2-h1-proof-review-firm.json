@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-proof-review-firm": {
+      "branches": [
+        "claude/h1-proof-review-firm-proof-1797090000"
+      ],
+      "note": "H1 pre-pilot PR-07 (AUTH-1 LATER 7409804300): the V2 cross-firm proof test sets up a real stage_review_event for the completion, so 'the other firm sees none' proves a hidden row; it also checks the builder's own firm sees it and the other firm can't add one. Test only.",
+      "allow": [
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

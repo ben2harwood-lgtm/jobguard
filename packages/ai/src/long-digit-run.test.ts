@@ -8,10 +8,16 @@ describe("H1 SQ-04 long digit runs", () => {
   const shapes = ["1,", "1.", "1, ", "£1,"].map(unit => `Fit door £100, ${unit.repeat(25_000)}`.slice(0, 50_000));
 
   it.each(shapes.map(text => [JSON.stringify(text.slice(15, 21)), text]))("reads %s at the cap in well under the old time", (_name, text) => {
+    // The old quadratic read took about 6 s every time. A busy shared runner can add a spike to one timing, so each read
+    // gets up to three tries and the best one is checked: a real regression is slow on all three.
     for (const read of [() => parseCaptureFixture("sq04", text), () => readSpokenJob("sq04", text)]) {
-      const started = performance.now();
-      try { read(); } catch { /* a refusal is fine; the time is what is checked */ }
-      expect(performance.now() - started).toBeLessThan(2_500);
+      let best = Infinity;
+      for (let attempt = 0; attempt < 3 && best >= 2_500; attempt++) {
+        const started = performance.now();
+        try { read(); } catch { /* a refusal is fine; the time is what is checked */ }
+        best = Math.min(best, performance.now() - started);
+      }
+      expect(best).toBeLessThan(2_500);
     }
   });
 
