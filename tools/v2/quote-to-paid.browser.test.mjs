@@ -37,6 +37,8 @@ const gross = net + vat; // 87066
 const deposit = halfEven(net * 30, 100); // 21766 (217.665 rounds to even)
 const stage = halfEven(net * 40, 100); // 29022
 const completion = net - deposit - stage; // 21767
+const isoDaysAhead = days => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+const shownDate = iso => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const pounds = pence => `${Math.floor(pence / 100).toLocaleString("en-GB")}.${String(pence % 100).padStart(2, "0")}`;
 
 let browser, builderSession, firmB;
@@ -185,12 +187,14 @@ for (const width of [360, 1280]) {
       const schedule = page.getByRole("main").getByRole("region", { name: "Payment schedule" });
       await expect(schedule.getByText(`Accepted quote total: £${pounds(net)} ex-VAT`, { exact: true })).toBeVisible(slow);
       const fields = schedule.locator("fieldset");
-      await fields.nth(1).getByLabel("Date", { exact: true }).fill("2099-01-01");
-      await fields.nth(2).getByLabel("Date", { exact: true }).fill("2099-02-01");
+      // Stage dates one year out (never far-future dates: the app refuses dates over three years ahead).
+      const stageIso = isoDaysAhead(365), completionIso = isoDaysAhead(396);
+      await fields.nth(1).getByLabel("Date", { exact: true }).fill(stageIso);
+      await fields.nth(2).getByLabel("Date", { exact: true }).fill(completionIso);
       await click("Set payment schedule", schedule);
       await expect(schedule.getByText(`Deposit — £${pounds(deposit)} ex-VAT`, { exact: true })).toBeVisible(slow);
-      await expect(schedule.getByText(`Stage — £${pounds(stage)} ex-VAT · due from 2099-01-01; amount fixed once it is due`, { exact: true })).toBeVisible();
-      await expect(schedule.getByText(`Completion — £${pounds(completion)} ex-VAT · due from 2099-02-01; amount fixed once it is due`, { exact: true })).toBeVisible();
+      await expect(schedule.getByText(`Stage — £${pounds(stage)} ex-VAT · due from ${shownDate(stageIso)}; amount fixed once it is due`, { exact: true })).toBeVisible();
+      await expect(schedule.getByText(`Completion — £${pounds(completion)} ex-VAT · due from ${shownDate(completionIso)}; amount fixed once it is due`, { exact: true })).toBeVisible();
       await click("Make draft invoice", schedule);
       const draft = schedule.getByTestId("stage-draft");
       await expect(draft).toBeVisible(slow);

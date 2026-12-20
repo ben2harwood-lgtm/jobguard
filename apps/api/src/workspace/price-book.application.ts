@@ -23,6 +23,12 @@ export class PriceBookApplication {
     return this.rates.list(context);
   }
 
+  /** H1 PB-02: the screen's session check. It authorises the session as list() does, but reads no rates. */
+  async confirm(): Promise<true> {
+    await this.authorize();
+    return true;
+  }
+
   async record(input: PriceBookRateCommand): Promise<PriceBookEntry> {
     const { context } = await this.authorize();
     if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");
