@@ -23,14 +23,17 @@ services:
   postgres:
     image: postgres:16.10-alpine
     restart: unless-stopped
+    # The V2 server shape every V2 migration checks (P1c): database jobguard_v2_local on port 5432 with its data in
+    # pgdata-v2, and jobguard_v2_admin as the cluster's administrator and migration owner.
     environment:
-      POSTGRES_USER: ${PG_ADMIN_USER:?}
+      POSTGRES_USER: jobguard_v2_admin
       POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:?}
-      POSTGRES_DB: ${PG_DATABASE:?}
+      POSTGRES_DB: jobguard_v2_local
+      PGDATA: /var/lib/postgresql/data/pgdata-v2
     volumes: ["pgdata:/var/lib/postgresql/data"]
     shm_size: 256mb
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "${PG_ADMIN_USER:?}", "-d", "${PG_DATABASE:?}"]
+      test: ["CMD", "pg_isready", "-U", "jobguard_v2_admin", "-d", "jobguard_v2_local"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -106,16 +109,25 @@ services:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?}
     depends_on: [front]
   bootstrap:
-    # One-shot: roles + migrations. Only this service sees the migration login.
-    # Its command comes from the pilot-mode packet (runbook section 6).
+    # One-shot, once per server (P1c, runbook section 5): every V2 role and migration, the logins' own passwords,
+    # the pilot marker, and no seed. It refuses a second run. Only this service sees the migration login; it also
+    # needs each app login's URL to set that login's password. Give it the server identity:
+    #   docker compose ... run --rm bootstrap node tools/v2/pilot-bootstrap.mjs <system identifier>
     profiles: ["bootstrap"]
     image: jobguard-pilot:current
     restart: "no"
     depends_on:
       postgres: { condition: service_healthy }
+    command: ["node", "tools/v2/pilot-bootstrap.mjs"]
     environment:
       JOBGUARD_ENV: ${JOBGUARD_ENV:?}
       MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?}
+      DATABASE_URL: ${RUNTIME_DATABASE_URL:?}
+      RUNTIME_DATABASE_URL: ${RUNTIME_DATABASE_URL:?}
+      IDENTITY_DATABASE_URL: ${IDENTITY_DATABASE_URL:?}
+      WORKER_DATABASE_URL: ${WORKER_DATABASE_URL:?}
+      GRAPHILE_DATABASE_URL: ${GRAPHILE_DATABASE_URL:?}
+      SHADOW_DATABASE_URL: ${SHADOW_DATABASE_URL:?}
 volumes:
   pgdata: {}
   objects: {}

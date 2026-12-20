@@ -45,6 +45,11 @@ export type AfternoonCheckInput = Readonly<{
    * Slots only: the check never learns which job, so it can only say clash or no clash.
    */
   bookedElsewhere: readonly string[];
+  /**
+   * H1 CL-08: crew records booked on another of the firm's jobs whose plan couldn't be read, so their bookings there
+   * are unknown. Their tasks say the clash check is unavailable instead of "no clash"; nothing else changes.
+   */
+  uncheckedCrew?: readonly string[];
 }>;
 export type AfternoonCheckSwap = Readonly<{ withScopeItemId: string; withTaskKey: string; withTitle: string; fromDate: string;
   toDate: string; planVersion: number }>;
@@ -52,7 +57,7 @@ export type AfternoonCheckState = "ready" | "blocked" | "waiting" | "done";
 export type AfternoonCheckRow = Readonly<{ scopeItemId: string; taskKey: string; title: string; room?: string;
   state: AfternoonCheckState; reasons: readonly string[]; swap?: AfternoonCheckSwap;
   /** Whether the task's crew record is booked on another of the firm's jobs that day. Free-text crew never clashes. */
-  crewClash: "clash" | "no clash" }>;
+  crewClash: "clash" | "no clash" | "unknown" }>;
 export type AfternoonCheck = Readonly<{ version: "v2-afternoon-check.v1"; jobId: string; planVersion: number;
   workday: string; calendar: "known" | "unknown"; calendarName: string | null; tasks: readonly AfternoonCheckRow[] }>;
 
@@ -214,7 +219,8 @@ export function afternoonCheck(input: AfternoonCheckInput): AfternoonCheck {
     return { scopeItemId: task.scopeItemId, taskKey: task.taskKey, title: task.title, ...(task.room && { room: task.room }), state,
       reasons: done ? [RECORDED_DONE_REASON] : [...known ? [] : ["Workday calendar unknown"], ...result.blocked, ...result.waiting],
       ...(swap && { swap }),
-      crewClash: bookedOn(input, task.crewRef, day) ? "clash" as const : "no clash" as const };
+      crewClash: bookedOn(input, task.crewRef, day) ? "clash" as const
+        : task.crewRef !== null && input.uncheckedCrew?.includes(task.crewRef) ? "unknown" as const : "no clash" as const };
   });
   return { ...base, workday: day, calendar: known ? "known" : "unknown",
     calendarName: known && calendar.state === "known" ? CALENDAR_NAMES[calendar.jurisdiction] : null, tasks: rows };
