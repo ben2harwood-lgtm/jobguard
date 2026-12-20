@@ -45,8 +45,20 @@ async function waitForPort(address, port, signal) {
   if (!signal.aborted) throw new Error(`V2 did not start listening on ${address}:${port}`);
 }
 
-async function serve(env, phone, onReady) {
-  const webArgs = ["apps/web/node_modules/next/dist/bin/next", "dev", "--hostname", phone?.address ?? host,
+/**
+ * CW-30: JOBGUARD_V2_WEB=production builds the web app once and serves it with `next start`, as the pilot host does,
+ * so page speed can be measured. The default stays `next dev`. The build runs with the same settings as the server,
+ * because Next fixes some of them into the pages at build time.
+ */
+function webMode(env) {
+  const mode = env.JOBGUARD_V2_WEB ?? "dev";
+  if (!["dev", "production"].includes(mode)) throw new Error("JOBGUARD_V2_WEB must be dev or production");
+  return mode;
+}
+
+async function serve(env, phone, onReady, mode = "dev") {
+  if (mode === "production" && phone) throw new Error("JOBGUARD_V2_WEB=production serves loopback only, not the phone origin");
+  const webArgs = ["apps/web/node_modules/next/dist/bin/next", mode === "production" ? "start" : "dev", "--hostname", phone?.address ?? host,
     "--port", String(ports.web)];
   if (phone) webArgs.push("--experimental-https", "--experimental-https-cert", phone.certFile,
     "--experimental-https-key", phone.keyFile);
@@ -154,6 +166,7 @@ function startDocker(dockerHost, baseEnv, settings) {
 }
 
 async function start() {
+  const mode = webMode(process.env);
   const { settings, phone: phoneSettings, backend } = validateSettings(process.env);
   refuseDotenvFiles(root);
   checkLocalTargets();
@@ -181,13 +194,19 @@ async function start() {
     run(process.execPath, ["tools/v2/bootstrap.mjs", postgres.id, selectedBackend], {
       ...runtimeEnv, ...phoneEnv, JOBGUARD_V2_BACKEND: selectedBackend,
     });
+    if (mode === "production") {
+      const next = fileURLToPath(new URL("../../apps/web/node_modules/next/dist/bin/next", import.meta.url));
+      const build = spawnSync(process.execPath, [next, "build"], { cwd: join(root, "apps/web"), stdio: "inherit",
+        env: { ...runtimeEnv, NODE_OPTIONS: `${runtimeEnv.NODE_OPTIONS} --max-old-space-size=6144` } });
+      if (build.status !== 0) throw new Error(`next build exited with ${build.signal ?? build.status}`);
+    }
     await serve({ ...runtimeEnv, AUTH_CODE_SECRET: authSecret() }, phone, () => {
       const signIn = `${settings.AUTH_ALLOWED_ORIGIN}/sign-in`;
       console.log(`JobGuard V2 ${phone ? "phone" : "web"}: ${signIn}`);
       if (phone) console.log("A self-signed certificate can show a warning on your phone. You can choose whether to trust it.");
       const api = phone ? `${settings.AUTH_ALLOWED_ORIGIN}${settings.NEXT_PUBLIC_API_URL}` : settings.NEXT_PUBLIC_API_URL;
       console.log(`JobGuard V2 API: ${api}/healthz`);
-    });
+    }, mode);
   } finally {
     await postgres.stop?.();
   }

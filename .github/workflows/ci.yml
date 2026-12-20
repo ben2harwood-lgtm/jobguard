@@ -225,10 +225,12 @@ jobs:
     # Merge-speed fix 2 (13 Dec 2026): the Q104B journey runs beside the seed suite, on its own runner and fresh stack,
     # instead of after it. The seed suite stays one run: its tests share one scenario (later tests and the end-of-run
     # FL/Q98 checks need earlier tests' rows), so it can't be split. Either part failing fails v2-seed.
+    # CW-30 (20 Dec 2026): a speed part builds the web app (next start, as the pilot host serves it) on its own stack and
+    # checks the key builder screens on a throttled 4G mid-range phone (tools/v2/speed.browser.test.mjs).
     strategy:
       fail-fast: false
       matrix:
-        part: ["seed", "journey"]
+        part: ["seed", "journey", "speed"]
     # ubuntu-24.04, like web: Playwright has no Chromium build for newer hosted images yet.
     runs-on: ubuntu-24.04
     # The suite is now ~464 tests. At 120 it was cut off at 309/464 with 0 failures (#1362, 13 Dec). 180 is no longer
@@ -271,7 +273,10 @@ jobs:
           clean=(env -i "PATH=$PATH" "HOME=$HOME" "LANG=C.UTF-8" "npm_config_store_dir=$store_dir"
             "COREPACK_ENABLE_DOWNLOAD_PROMPT=0" "JOBGUARD_V2_BACKEND=embedded")
           log="$RUNNER_TEMP/v2-launcher.log"
-          "${clean[@]}" setsid node tools/v2/start.mjs >"$log" 2>&1 &
+          # CW-30: the speed part measures a production build, so its launcher builds the web app and runs next start.
+          web_mode=()
+          if [ "$SEED_PART" = "speed" ]; then web_mode=("JOBGUARD_V2_WEB=production"); fi
+          "${clean[@]}" "${web_mode[@]}" setsid node tools/v2/start.mjs >"$log" 2>&1 &
           launcher=$!
           stop() { kill -TERM -- "-$launcher" 2>/dev/null || true; wait "$launcher" 2>/dev/null || true; }
           trap stop EXIT
@@ -287,7 +292,10 @@ jobs:
           done
           tail -n 20 "$log"
           status=0
-          if [ "$SEED_PART" = "journey" ]; then
+          if [ "$SEED_PART" = "speed" ]; then
+            # CW-30: usable within 2 s and no jumping on a 4G mid-range phone, against tools/v2/speed-budget.json (about 3 minutes).
+            "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/speed.browser.test.mjs || status=$?
+          elif [ "$SEED_PART" = "journey" ]; then
             # Q104B: the quote-to-paid journey through the screens, at 360 and 1280 px (about 10 minutes per width),
             # on a fresh stack of its own (12 Dec: after the seed suite's long run, next dev stalled on the job page).
             # next dev compiles each page on first use, and the 360 px run (first) met that cold compile past page.goto's
