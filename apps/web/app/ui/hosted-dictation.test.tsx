@@ -687,3 +687,41 @@ describe("Q134: unsure figure words follow the words into the review box", () =>
     expect(unsure?.map((span: { start: number; end: number }) => words.slice(span.start, span.end)) ?? []).toEqual(unsure ? ["fifty"] : []);
   });
 });
+
+it.each([false, true])("CW-19: the designed control uses the same bottom actions and typed fallback (hosted=%s)", async hostedSpeech => {
+  const onUse = vi.fn(), focus = vi.fn();
+  let callbacks!: Parameters<import("./local-dictation").LocalSpeechAdapter["start"]>[0];
+  if (!hostedSpeech) vi.stubGlobal("window", { __JOBGUARD_SPEECH_ADAPTER__: {
+    configuration: { language: "en-GB", processLocally: true, remoteFallback: false },
+    available: async () => "installed", install: async () => true,
+    start: (next: typeof callbacks) => { callbacks = next; return { stop: () => callbacks.end(), cancel: () => {} }; },
+  } });
+  const getElementById = vi.fn(() => ({ focus }));
+  vi.stubGlobal("document", { getElementById });
+  const render = () => { hooks.render("cw19"); return LocalDictation({ designed: true, hostedSpeech, typedInputId: "work-input", submitLabel: hostedSpeech ? "Make my draft" : "Add proposed variation", onUse }); };
+  const button = (label: string) => all(render(), node => node.type === "button" && text(node.props.children) === label)[0]!;
+  render(); await flush();
+  button("Type it instead").props.onClick();
+  expect(getElementById).toHaveBeenCalledWith("work-input"); expect(focus).toHaveBeenCalledOnce();
+  expect(button("Say the work").props.style.minHeight).toBe(48);
+  button("Say the work").props.onClick(); await flush();
+  if (!hostedSpeech) {
+    callbacks.final("Fit a rail", "phrase-1");
+    expect(button("Use these words").props.disabled).toBe(true);
+  }
+  expect(button("Type it instead").props.disabled).toBe(true);
+  const finish = button("Finish and show my words");
+  expect(finish.props.style.minHeight).toBe(48);
+  expect(all(render(), node => node.type === "button").at(-1)?.props.children).toBe("Finish and show my words");
+  expect(onUse).not.toHaveBeenCalled();
+  finish.props.onClick(); await flush();
+  const words = all(render(), node => node.type === "textarea")[0]!;
+  const raw = hostedSpeech ? hosted.result.ok && hosted.result.text : "Fit a rail";
+  expect(words.props.value).toBe(raw);
+  words.props.onChange({ target: { value: "Fit a new rail" } });
+  expect(button("Use these words").props.style.minHeight).toBe(48);
+  button("Use these words").props.onClick();
+  expect(onUse).toHaveBeenCalledWith("Fit a new rail", raw, ...(hostedSpeech ? ["hosted"] : []));
+  expect(hosted.calls.start).toBe(hostedSpeech ? 1 : 0);
+  expect(hosted.calls.probe).toBe(hostedSpeech ? 2 : 0);
+});
