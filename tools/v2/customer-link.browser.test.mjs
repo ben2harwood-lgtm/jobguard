@@ -13,9 +13,13 @@ import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { M1_QUOTE_POLICY } from "../../packages/core/dist/index.js";
 import { DEMO_TENANT_ID } from "../../packages/db/dist/index.js";
-import { expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { expect as baseExpect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
 import { validateSettings } from "./settings.mjs";
 import { launchV2Browser, signInOnce, v2Context, v2Origin } from "./test/browser-session.mjs";
+
+// QJ-01 (20 Dec): on next dev a job page fires dozens of reads at once, so a read or save can take 20-30 s.
+// The checks are unchanged; each one waits for a loaded server rather than 5 s.
+const expect = baseExpect.configure({ timeout: 45_000 });
 
 const { settings } = validateSettings({});
 const runtime = new Pool({ connectionString: settings.DATABASE_URL, max: 2 });
@@ -88,6 +92,8 @@ for (const width of [1280, 360]) {
     const builder = await v2Context(browser, session.storageState, width);
     // baseURL lets the customer's own request() reach the builder route below (desktop review P2 #3).
     const visitor = await browser.newContext({ viewport: { width, height: 900 }, ignoreHTTPSErrors: true, baseURL: v2Origin() });
+    // The same dev-server wait for page actions, such as waiting for the link's response.
+    for (const context of [builder, visitor]) context.setDefaultTimeout(60_000);
     try {
       const page = await builder.newPage();
       await page.goto(`${v2Origin()}/jobs/${job}#quote`);
