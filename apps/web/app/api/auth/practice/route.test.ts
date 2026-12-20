@@ -58,3 +58,26 @@ it.each([new PracticeAccessError("UNAUTHENTICATED"),new RequestBindingRefusedErr
 it("refuses missing/forged reset pairing without mutation",async()=>{
   f.jar.set("jg_session",randomUUID());for(const receipt of ["","v1."+"a".repeat(64)]){f.jar.set(pairingCookie,receipt);expect((await POST(request({...command,action:"reset"}))).status).toBe(401);}expect(f.enter).not.toHaveBeenCalled();
 });
+it("P4: the no-charge pilot server reaches the linked entry, which checks its database marker", async () => {
+  vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+  const response = await POST(request());
+  expect(response.status).toBe(200);
+  expect(f.enter).toHaveBeenCalledWith(f.pool, parent, secret, command);
+});
+it("P4: a pilot entry the gate refuses sets no cookies", async () => {
+  vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+  f.enter.mockRejectedValue(new PracticeAccessError("SYNTHETIC_MODE_REQUIRED"));
+  const response = await POST(request());
+  expect(response.ok).toBe(false);
+  expect(response.headers.get("set-cookie")).toBeNull();
+});
+it.each([["", "pilot_no_charge"], ["1", "production"]])("P4: LOCAL_V2=%s with %s stays 401 before identity", async (local, env) => {
+  vi.stubEnv("JOBGUARD_LOCAL_V2", local);
+  vi.stubEnv("JOBGUARD_ENV", env);
+  const response = await POST(request());
+  expect(response.status).toBe(401);
+  expect(f.enter).not.toHaveBeenCalled();
+  expect(f.session).not.toHaveBeenCalled();
+});
