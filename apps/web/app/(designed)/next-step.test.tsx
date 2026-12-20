@@ -58,19 +58,19 @@ it("work under way goes to logging an extra, also while the site-work state is s
   expect(step({ status: "live", work: null })).toEqual(extra);
 });
 
-it("finished on site goes to building the final account", () => {
+it("CW-28: finished on site opens the Finish and bill walk", () => {
   expect(step({ status: "live", work: { finished: true, locked: false, closed: false } }))
-    .toEqual({ label: "Build the final account", tab: "work", anchor: "#final-account-title" });
+    .toEqual({ label: "Finish and bill", tab: "finish", anchor: "" });
 });
 
-it("a locked final account waiting on its Final Check opens it; a clear one goes to issuing the invoice", () => {
+it("a locked final account waiting on its Final Check opens the walk at Final Check; a clear one goes to issuing the invoice", () => {
   const locked = { finished: true, locked: true, closed: false };
   expect(step({ status: "live", work: locked, facts: facts({ blocker: "Waiting for the Final Check — this bill stays locked." }) }))
-    .toEqual({ label: "Open the Final Check", tab: "work", anchor: "#final-account-title" });
+    .toEqual({ label: "Finish and bill", tab: "finish", anchor: "#finish-check" });
   expect(step({ status: "live", work: locked })).toEqual({ label: "Issue the invoice", tab: "money", anchor: "#customer-invoices" });
   // Checks that couldn't be read are not a clear Final Check.
-  expect(step({ status: "live", work: locked, facts: facts({ checksAvailable: false }) })?.label).toBe("Open the Final Check");
-  expect(step({ status: "live", work: locked, facts: undefined })?.label).toBe("Open the Final Check");
+  expect(step({ status: "live", work: locked, facts: facts({ checksAvailable: false }) })?.label).toBe("Finish and bill");
+  expect(step({ status: "live", work: locked, facts: undefined })?.label).toBe("Finish and bill");
 });
 
 it("an invoiced job goes to recording a payment, a paid one to its money trail", () => {

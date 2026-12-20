@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw28-finish-and-bill": {
+      "branches": [
+        "claude/cw28-finish-and-bill-4lzypu"
+      ],
+      "note": "RED money (no new sums). CW-28 (plan to 10 wave 3): one Finish and bill walk at /jobs/[id]/finish: 1 the work is done (JobWorkState finish, which now tells the page the job changed), 2 the final account builds itself once and its lines show (JobFinalAccount, same assemble command as its button) with the lock and Final Check (FinalAccountLock), 3 Final Check's finds (FinalCheckReveal), 4 open the invoice in Money (issuing stays there; nothing is sent from the walk). The Next step bar opens the walk for a finished job and for a locked one still waiting on Final Check. Every step is the existing screen and command. No migration, no API change.",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/finish/page.tsx",
+        "apps/web/app/(designed)/jobs/[id]/finish/finish-walk.tsx",
+        "apps/web/app/(designed)/jobs/[id]/finish/finish-walk.test.tsx",
+        "apps/web/app/(designed)/next-step.tsx",
+        "apps/web/app/(designed)/next-step.test.tsx",
+        "apps/web/app/ui/job-final-account.tsx",
+        "apps/web/app/ui/job-work-state.tsx",
+        "apps/web/app/ui/job-work-state.test.tsx",
+        "apps/web/app/(designed)/design-fit.css",
+        "tools/v2/finish-and-bill.browser.test.mjs"
+      ]
+    }
+  }
+}
