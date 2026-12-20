@@ -57,8 +57,12 @@ export function useUndo(ms: number = UNDO_MS): Undo {
   }, [take]);
   useEffect(() => {
     const leave = () => settle(true);
+    // Leaving settles the change but keeps the screen as it was. If the browser brings the page back from its
+    // back-forward cache, the Undo still showing would do nothing (its change has already been kept), so it goes.
+    const back = () => { if (!current.current) setPending(null); };
     window.addEventListener("pagehide", leave);
-    return () => { window.removeEventListener("pagehide", leave); settle(true); };
+    window.addEventListener("pageshow", back);
+    return () => { window.removeEventListener("pagehide", leave); window.removeEventListener("pageshow", back); settle(true); };
   }, [settle]);
   const close = useCallback(() => settle(false), [settle]);
   return { pending: pending && { id: pending.id, message: pending.message }, offer, undo, close };

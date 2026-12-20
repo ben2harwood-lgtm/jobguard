@@ -108,3 +108,24 @@ it("close ends the window and keeps the change, so a later Undo does nothing", a
   view().undo();
   expect(restore).not.toHaveBeenCalled();
 });
+
+it("coming back to the page from the browser's back-forward cache drops an Undo that was already settled", async () => {
+  const view = mount();
+  const commit = vi.fn(), restore = vi.fn();
+  view().offer({ message: "Mail dismissed.", restore, commit });
+  listeners.get("pagehide")!();
+  await flush();
+  expect(commit).toHaveBeenCalledWith(true);
+  expect(view().pending).not.toBeNull();
+  listeners.get("pageshow")!();
+  expect(view().pending).toBeNull();
+  view().undo();
+  expect(restore).not.toHaveBeenCalled();
+});
+
+it("a page shown again keeps an Undo that is still open", () => {
+  const view = mount();
+  view().offer({ message: "Stage removed.", restore: vi.fn() });
+  listeners.get("pageshow")!();
+  expect(view().pending?.message).toBe("Stage removed.");
+});

@@ -44,6 +44,8 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   const pending = useRef<{ fingerprint: string; commandId: string } | null>(null);
   const formRevision = useRef<string | null>(null);
   const path = `/api/jobs/${jobId}/payment-schedule`;
+  const undo = useUndo();
+  const closeUndo = undo.close;
   useEffect(() => {
     let active = true;
     const load = async () => {
@@ -54,22 +56,26 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         if (!response.ok) { setError(data.code === "SCHEDULE_ACCEPTANCE_REQUIRED" ? "Accept the quote before setting a payment schedule." : "Payment schedule unavailable. Try again."); return; }
         const form = formForRevision(formRevision.current, data.quoteRevisionId, []);
         formRevision.current = data.quoteRevisionId;
-        if (form.changed) { setStages(form.stages); pending.current = null; }
+        // A different accepted quote clears the form and ends any Undo, so no old stage comes back into the new form.
+        if (form.changed) { closeUndo(); setStages(form.stages); pending.current = null; }
         setView(data); setError(form.changed ? QUOTE_CHANGED_MESSAGE : "");
       } catch { if (active) setError("Payment schedule unavailable. Try again."); }
     };
     void load();
     const timer = setInterval(() => { void load(); }, 30_000);
     return () => { active = false; clearInterval(timer); };
-  }, [path]);
+  }, [path, closeUndo]);
   const change = (index: number, patch: Partial<StageDraft>) => setStages(current => current.map((stage, i) => i === index ? { ...stage, ...patch } : stage));
-  const undo = useUndo();
-  /** CW-35: removing the last stage offers Undo, which puts the same stage back where it was. */
+  /** CW-35: removing the last stage offers Undo, which puts the same stage back where it was, but only into the form for
+   * the same accepted quote. */
   const removeLastStage = () => {
-    const index = stages.length - 1, stage = stages[index];
+    const index = stages.length - 1, stage = stages[index], revision = formRevision.current;
     if (index < 1 || !stage) return;
     setStages(current => current.slice(0, -1));
-    undo.offer({ message: `Stage ${index + 1} removed.`, restore: () => setStages(current => [...current.slice(0, index), stage, ...current.slice(index)]) });
+    undo.offer({ message: `Stage ${index + 1} removed.`, restore: () => {
+      if (formRevision.current !== revision) return;
+      setStages(current => [...current.slice(0, index), stage, ...current.slice(index)]);
+    } });
   };
   const save = async () => {
     if (!view) return;

@@ -88,9 +88,11 @@ export function CustomerImport({ pageSession }: { pageSession: string | undefine
     undo.offer({ message: "The rest of your list was cleared.", restore: () => { setRead(before.read); setText(before.text); setMessage(before.message); } });
   };
   const refused = (code: string | undefined) => { setFailed(addProblemText(code)); if (endsPage(code)) { setEnded(true); setRead(null); setText(""); } };
-  const edit = <T,>(set: (value: T) => void) => (value: T) => { set(value); setRead(null); setMessage(""); };
+  // A new paste, choice or read ends the Undo window, so Undo can never put the old list over the new one.
+  const edit = <T,>(set: (value: T) => void) => (value: T) => { undo.close(); set(value); setRead(null); setMessage(""); };
   const bound = { "content-type": "application/json", ...(pageSession ? { "x-jobguard-page-session": pageSession } : {}) };
   async function preview() {
+    undo.close();
     setBusy(true); setFailed(""); setMessage("");
     try {
       const response = await fetch("/api/v2-backend/customers/import/preview", { method: "POST", cache: "no-store", headers: bound,

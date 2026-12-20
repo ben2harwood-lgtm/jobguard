@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw35b-undo-fixes": {
+      "branches": [
+        "claude/project-thread-kzttow-cw35b"
+      ],
+      "note": "CW-35 follow-up after #1624 (desktop Codex P2s at 159b6ad8): a back-forward-cache return drops an Undo that was already settled; a new paste or read on the customer import ends the Undo window; a poll showing another accepted quote ends the payment-stage Undo and Undo only restores into the same quote's form. Regression tests for all three.",
+      "allow": [
+        "apps/web/app/ui/undo.tsx",
+        "apps/web/app/ui/undo.test.ts",
+        "apps/web/app/ui/v2-payment-schedule.tsx",
+        "apps/web/app/ui/v2-payment-schedule-undo.test.tsx",
+        "apps/web/app/(designed)/customers/import/customer-import-screen.tsx",
+        "apps/web/app/(designed)/customers/import/customer-import-undo.test.tsx",
+        "config/lanes/v2-cw35b-undo-fixes.json"
+      ]
+    }
+  }
+}
