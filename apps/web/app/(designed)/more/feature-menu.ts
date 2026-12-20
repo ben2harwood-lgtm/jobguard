@@ -45,6 +45,7 @@ const ENTRIES: Record<MenuStage, Entry[]> = {
     { label: "Forwarded merchant mail", help: "Supplier emails you forward, matched to jobs.", href: "/inbound-mail" },
   ],
   change: [
+    { label: "Customer choices and allowances", help: "See what the customer picked and any extra cost.", job: { tab: "money", anchor: "choice-allowances-heading" } },
     { label: "Extras approved by link", help: "Price an extra and get the customer's yes.", job: { tab: "work", anchor: "variations-title" } },
     { label: "Payment schedule", help: "Deposit and stage payments, as agreed.", job: { tab: "money", anchor: "payment-schedule-heading" } },
     { label: "Job profit so far", help: "Quoted, spent and extras, including your crew's labour.", job: { tab: "work", anchor: "job-profit" } },
