@@ -8,6 +8,7 @@ async function enterQuote(page:Page){const button=B(page,"Price the work"),headi
 await Promise.race([button.waitFor({state:"visible",timeout:30_000}),heading.waitFor({state:"visible",timeout:30_000})]);if(await button.isVisible())await click(page,"Price the work");
 await expect(heading).toBeVisible({timeout:30_000})}
 async function enterLive(page:Page){await openReview(page);for(const n of["Protect room","Prepare walls","Paint walls","Finish trim","Clean site"])await click(page,`Accept ${n}`);
+await openLineMore(page, "Replace shelves");
 await click(page,"Dismiss Replace shelves");
 await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this practice quote");
 await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes waste");
@@ -35,6 +36,7 @@ await form.getByLabel("Change type").selectOption(direction);
 await form.getByLabel("Variation price (£, optional)").fill(amount);const button=form.getByRole("button",{name:"Add proposed variation",exact:true});for(let attempt=0;attempt<4;attempt++){await expect(button).toBeEnabled({timeout:45_000});
 await button.click();try{await expect(form.getByLabel("Description",{exact:true})).toHaveValue("",{timeout:5_000});return}catch{if(attempt===3)throw new Error("variation proposal did not persist after poll-retry")}}}
 import type { Route } from "@playwright/test";
+import { openLineMore } from "./helpers/line-more";
 async function recoveryAccess(page:Page){
  const journey=page.getByRole("main").getByTestId("uiwire15-journey");
  await expect(page.getByRole("note",{name:"Practice sandbox notice",exact:true})).toHaveText("Practice sandbox — synthetic data; nothing is sent or charged");
@@ -253,6 +255,7 @@ test("late background and abandoned requested checks preserve workbench focus",a
  });
  await openReview(page);
  for(const name of ["Protect room","Prepare walls","Paint walls","Finish trim","Clean site"])await click(page,`Accept ${name}`);
+ await openLineMore(page, "Replace shelves");
  await click(page,"Dismiss Replace shelves");await page.getByLabel("Dismissal reason Replace shelves").fill("Not needed");
  await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes waste");await click(page,"Confirm scope");
  await expect(page.getByTestId("job-status")).toHaveText("Quote being prepared");

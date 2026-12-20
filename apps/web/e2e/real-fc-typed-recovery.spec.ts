@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { Pool } from "pg";
 import { E2E_ADMIN_DATABASE_URL } from "./global-setup";
 import { startWatchdogJob } from "./helpers/capture-journey";
+import { openAllLineMores } from "./helpers/line-more";
 
 test("ordinary typed job retains its bill through bounded worker recovery", async ({ page }) => {
   test.setTimeout(420000);
@@ -27,6 +28,7 @@ test("ordinary typed job retains its bill through bounded worker recovery", asyn
     jobId = new URL(page.url()).pathname.split("/").at(-1)!;
     const quantities = page.getByRole("textbox", { name: /^Quantity /u });
     for (let i = 0; i < await quantities.count(); i++) await quantities.nth(i).fill("1");
+    await openAllLineMores(page);
     const units = page.getByRole("textbox", { name: /^Unit /u });
     for (let i = 0; i < await units.count(); i++) await units.nth(i).fill("item");
     const questions = page.getByRole("textbox", { name: /^Answer /u });

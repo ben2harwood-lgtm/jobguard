@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { startWatchdogJob } from "./helpers/capture-journey";
+import { openAllLineMores } from "./helpers/line-more";
 
 // Run headless in mobile-360 and desktop with at most two workers. No seeded catches or mocked responses.
 test.setTimeout(360_000);
@@ -29,6 +30,7 @@ test("own blank-firm job finds omitted hallway work and confirms only a draft ex
   await expect(page.locator(".quote-editor")).toHaveAttribute("data-quote-ready", "true");
   await expect(page.locator(".quote-line")).toHaveCount(1);
   await expect(page.getByLabel("Quantity Paint walls", { exact: true })).toHaveValue("1");
+  await openAllLineMores(page);
   await expect(page.getByLabel("Unit Paint walls", { exact: true })).toHaveValue("item");
   await expect(page.getByLabel("Unit rate Paint walls", { exact: true })).toHaveValue("200.00");
   await expect(page.getByTestId("quote-net")).toHaveText("GBP 200.00");

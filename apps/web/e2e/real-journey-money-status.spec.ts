@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Locator } from "@playwright/test";
 import { openFullJobIfFocused } from "./helpers/focused-review";
+import { openLineMore, openAllLineMores } from "./helpers/line-more";
 
 // Real own-job setup only: no seeded jobs, successful mocked reads, live AI or providers.
 // Both configured projects run; phone is explicitly the walk's 390 × 844.
@@ -44,13 +45,16 @@ async function createJob(page: Page, text: string, net: number, customer: string
     // The natural-items parser already separates this walk into two work items; older output was one line to Split.
     const lines = page.locator(".review-line");
     const separated = await lines.count() > 1;
+    await openAllLineMores(page);
     if (!separated) await lines.first().getByRole("button", { name: /^Split /u }).click();
     const parts = separated ? lines : lines.filter({ has: page.getByText("accepted", { exact: true }) });
     await expect(parts).toHaveCount(2);
     for (let i = 0; i < 2; i++) {
       const part = parts.nth(i);
+      await openAllLineMores(page);
       await part.getByRole("textbox", { name: /^Description /u }).fill(i === 0 ? "Paint hall stairs and landing" : "Gloss woodwork");
       await part.getByRole("textbox", { name: /^Quantity /u }).fill("1");
+      await openAllLineMores(page);
       await part.getByRole("textbox", { name: /^Unit /u }).fill("item");
       if (separated) await part.getByRole("button", { name: /^Accept /u }).click();
     }
@@ -58,8 +62,10 @@ async function createJob(page: Page, text: string, net: number, customer: string
     const lines = page.locator(".review-line");
     for (let i = 0; i < await lines.count(); i++) {
       const line = lines.nth(i);
+      await openAllLineMores(page);
       const description = await line.getByRole("textbox", { name: /^Description /u }).inputValue();
       if (description === "Replace shelves") {
+        await openLineMore(page, "Replace shelves");
         await line.getByRole("button", { name: "Dismiss Replace shelves", exact: true }).click();
         await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this fictional job");
       } else await line.getByRole("button", { name: /^Accept /u }).click();

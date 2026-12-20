@@ -6,6 +6,7 @@ import { E2E_ADMIN_DATABASE_URL } from "./global-setup";
 import { startWatchdogJob } from "./helpers/capture-journey";
 import { openNewJob } from "./helpers/spoken-quote-journey";
 import { openFullJobIfFocused } from "./helpers/focused-review";
+import { openAllLineMores } from "./helpers/line-more";
 
 // Both configured viewports use the designed controls and persisted Final Check.
 test.setTimeout(720_000);
@@ -29,6 +30,7 @@ for (const scenario of [...scenarios.map(s=>({...s,paid:true})),{...scenarios[0]
     jobId = new URL(page.url()).pathname.split("/")[2]!;
     const quantities = page.getByRole("textbox", { name: /^Quantity /u });
     for (let i = 0; i < await quantities.count(); i++) await quantities.nth(i).fill("1");
+    await openAllLineMores(page);
     const units = page.getByRole("textbox", { name: /^Unit /u });
     for (let i = 0; i < await units.count(); i++) await units.nth(i).fill("item");
     const questions = page.getByRole("textbox", { name: /^Answer /u });
