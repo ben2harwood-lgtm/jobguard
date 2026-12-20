@@ -399,14 +399,15 @@ it("marks a locked bill whose check is still running, and only that, as checking
   vi.stubGlobal("fetch", reads());
   expect((await readJobFacts(job.id, job.tenantId)).checking).toBe(false);
 });
-it("reads a running check again quietly every 15 s until it finishes, then stops", async () => {
+it("reads a running check again quietly every 15 s, through a failed read, until it finishes, then stops", async () => {
   const actual = await vi.importActual<typeof import("./designed-ui")>("./designed-ui");
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
     vi.stubGlobal("window", new EventTarget());
-    let status: "pending" | "completed" = "pending";
+    let status: "pending" | "completed" = "pending", failNext = false;
     const fetch = vi.fn((url: string) => reads({
-      "/final-account/lock": response(status === "pending" ? lock("pending", "FINAL_CHECK_NOT_COMPLETE") : lock("completed", null)),
+      "/final-account/lock": url.endsWith("/final-account/lock") && failNext ? (failNext = false, response({ code: "UNAVAILABLE" }, 503))
+        : response(status === "pending" ? lock("pending", "FINAL_CHECK_NOT_COMPLETE") : lock("completed", null)),
       "/final-check": response({ state: "completed", lockId: job.id, runId: job.id, items: [found(null, 1)] }),
     })(url));
     vi.stubGlobal("fetch", fetch); hooks.active = true;
@@ -418,6 +419,11 @@ it("reads a running check again quietly every 15 s until it finishes, then stops
     await vi.advanceTimersByTimeAsync(actual.CHECKING_MS);
     await vi.waitFor(() => expect(lockReads()).toBe(2));
     expect(render()?.[job.id]?.checking).toBe(true); // a quiet read keeps the facts on screen
+    // One failed read (503) while polling doesn't stop the polling.
+    failNext = true;
+    await vi.advanceTimersByTimeAsync(actual.CHECKING_MS);
+    await vi.waitFor(() => expect(lockReads()).toBe(3));
+    await vi.waitFor(() => expect(render()?.[job.id]?.checksAvailable).toBe(false));
     status = "completed";
     await vi.advanceTimersByTimeAsync(actual.CHECKING_MS);
     await vi.waitFor(() => expect(render()?.[job.id]?.found).toBe(1));

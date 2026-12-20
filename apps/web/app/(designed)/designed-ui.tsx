@@ -325,7 +325,10 @@ export function useJobFacts(tenantId: string, jobIds: readonly string[]) {
         .then(entries => {
           if (!current || run !== generation) return;
           setSaved({ key, facts: Object.fromEntries(entries) });
-          if (entries.some(([, facts]) => facts.checking) && quietReads < CHECKING_READS) { quietReads++; timer = setTimeout(() => load(true), CHECKING_MS); }
+          // Keep reading while a check runs, and through a failed read once polling has started, so one 503 never
+          // stops Today from showing the result. Bounded either way.
+          const waiting = entries.some(([, facts]) => facts.checking) || (quietReads > 0 && entries.some(([, facts]) => !jobChecked(facts)));
+          if (waiting && quietReads < CHECKING_READS) { quietReads++; timer = setTimeout(() => load(true), CHECKING_MS); }
         });
     };
     load(); const cleanup = onJobRefresh(requested, () => load());
