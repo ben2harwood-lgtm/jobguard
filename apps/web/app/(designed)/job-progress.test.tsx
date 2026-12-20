@@ -3,7 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { JobProgressBar, jobProgress } from "./job-progress";
 
-const render = (...args: Parameters<typeof jobProgress>) => renderToStaticMarkup(<JobProgressBar status={args[0]} delivery={args[1]}/>);
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
+const render = (...args: Parameters<typeof jobProgress>) => renderToStaticMarkup(<JobProgressBar jobId="11111111-1111-4111-8111-111111111111" status={args[0]} delivery={args[1]}/>);
 const states = (html: string) => [...html.matchAll(/<li class="(done|current|todo)"/gu)].map(match => match[1]);
 
 describe("CW-10 job progress on the job header", () => {
@@ -58,4 +60,13 @@ describe("CW-10 job progress on the job header", () => {
     for (const label of ["Quote", "Agreed", "Work", "Final account", "Paid"]) expect(html).toContain(`<small>${label}`);
     expect(html).not.toMatch(/\d+\s+of\s+\d+/u);
   });
+});
+
+it("a live job moves to the final account once the work is finished on site or the final account is locked", () => {
+  expect(jobProgress("live", undefined, null)).toEqual({ done: 2, next: "finish the work, then build the final account" });
+  expect(jobProgress("live", undefined, { finished: false, locked: false, closed: false })?.done).toBe(2);
+  expect(jobProgress("live", undefined, { finished: true, locked: false, closed: false })).toEqual({ done: 3, next: "build the final account" });
+  expect(jobProgress("live", undefined, { finished: true, locked: true, closed: false })).toEqual({ done: 3, next: "run the Final Check, then issue the invoice" });
+  // The site-work state only matters while the job is live.
+  expect(jobProgress("invoiced", undefined, { finished: true, locked: true, closed: false })?.done).toBe(4);
 });

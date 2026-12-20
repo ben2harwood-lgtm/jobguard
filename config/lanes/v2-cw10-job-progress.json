@@ -9,6 +9,7 @@
       "allow": [
         "apps/web/app/(designed)/job-progress.tsx",
         "apps/web/app/(designed)/job-progress.test.tsx",
+        "apps/web/app/(designed)/next-step.tsx",
         "apps/web/app/(designed)/jobs-screens.tsx",
         "apps/web/app/(designed)/design-fit.css",
         "apps/web/e2e/CW-10-job-progress.spec.ts"
