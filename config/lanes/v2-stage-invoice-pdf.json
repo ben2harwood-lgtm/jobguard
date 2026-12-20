@@ -30,7 +30,8 @@
         "apps/web/app/ui/practice-journey.tsx",
         "apps/web/app/ui/practice-journey-anchors.test.tsx",
         "packages/db/src/practice-invoice-repository.test.ts",
-        "packages/db/test/real-overview-paid-status.integration.test.ts"
+        "packages/db/test/real-overview-paid-status.integration.test.ts",
+        "packages/db/test/audit-dbsrc-03.test.ts"
       ]
     }
   }
