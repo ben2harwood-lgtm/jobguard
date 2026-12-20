@@ -7,12 +7,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import EmbeddedPostgres from "../../packages/db/node_modules/embedded-postgres/dist/index.js";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
-import { closeTestPools, freePort } from "../../packages/db/test/pool-test-utils.ts";
+import { freePort } from "../../packages/db/test/pool-test-utils.ts";
 import { lateV2Migrations } from "./migration-order.mjs";
 import { deploymentMode, practiceShell, provisionPilot, refusePilotSeed } from "./pilot-bootstrap.mjs";
 import { rehearsalLogins } from "./schema.mjs";
 import { seedV2 } from "./seed.mjs";
 import { mainDefinition } from "./test/main-routines.mjs";
+import { endPools } from "./test/end-pools.mjs";
 
 const migration = name => readFile(new URL(`../../packages/db/migrations/${name}.sql`, import.meta.url), "utf8");
 const guard = "\n  IF app.v2_is_pilot() THEN RETURN; END IF;";
@@ -185,8 +186,8 @@ test("P1a/P1c real PostgreSQL: complete empty pilot schema, immutable marker, up
   } finally {
     if (savedMode === undefined) delete process.env.JOBGUARD_ENV; else process.env.JOBGUARD_ENV = savedMode;
     if (client) { await client.query("ROLLBACK"); client.release(); }
-    // closeTestPools lets the closing sockets drain first, or stopping the cluster can throw 57P01 outside the test.
-    await closeTestPools(admin, control);
+    // Every connection has closed before the server stops (see endPools).
+    await endPools(admin, control);
     await postgres.stop();
     await rm(root, { recursive: true, force: true });
   }

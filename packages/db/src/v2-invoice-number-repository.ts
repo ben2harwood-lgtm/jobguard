@@ -20,13 +20,13 @@ export type InvoiceNumberRun = { prefix: string; nextNumber: number; highestIssu
 
 export class InvoiceNumberRunError extends Error {
   constructor(readonly code: "INVOICE_NUMBER_RUN_INVALID" | "INVOICE_NUMBER_EDITOR_REQUIRED" |
-    "INVOICE_NUMBER_RUN_VERSION_CONFLICT" | "INVOICE_NUMBER_RUN_BACKWARDS" | "PREFIX_TAKEN") {
+    "INVOICE_NUMBER_RUN_VERSION_CONFLICT" | "INVOICE_NUMBER_RUN_BACKWARDS" | "PREFIX_UNAVAILABLE") {
     super(code);
   }
 }
 
 const known = new Set(["INVOICE_NUMBER_RUN_INVALID", "INVOICE_NUMBER_EDITOR_REQUIRED", "INVOICE_NUMBER_RUN_VERSION_CONFLICT",
-  "INVOICE_NUMBER_RUN_BACKWARDS", "PREFIX_TAKEN"]);
+  "INVOICE_NUMBER_RUN_BACKWARDS", "PREFIX_UNAVAILABLE"]);
 const typed = (error: unknown): never => {
   const message = (error as { message?: string }).message;
   if (message && known.has(message)) throw new InvoiceNumberRunError(message as InvoiceNumberRunError["code"]);
