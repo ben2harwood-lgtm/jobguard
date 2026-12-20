@@ -29,7 +29,7 @@ test("local-only dictation is reviewed, persisted once, and confirmed",async({pa
 test("unsupported browser keeps typed fallback usable",async({page})=>{await inject(page,"unsupported");await openCapture(page);await expect(page.getByText("Voice doesn't work in this browser. Type the job below. It works the same way.",{exact:true})).toBeVisible();await expect(page.getByRole("button",{name:"Talk through a quote",exact:true})).toBeDisabled();await page.getByLabel("Work details").fill("Typed work remains");await expect(page.getByLabel("Work details")).toHaveValue("Typed work remains")});
 
 const refusals={
-  denied:"JobGuard can't use your microphone. To allow it, open this site's settings from the address bar, allow Microphone, then press Talk through a quote again. You can type the job below instead.",
+  denied:"Complete Works can't use your microphone. To allow it, open this site's settings from the address bar, allow Microphone, then press Talk through a quote again. You can type the job below instead.",
   "no-speech":"We didn't hear anything. Press Talk through a quote to try again, or type below.",
 } as const;
 for(const mode of ["denied","no-speech"] as const)test(`${mode} explains what happened, preserves typed work and still saves a typed draft`,async({page})=>{
@@ -47,7 +47,7 @@ for(const mode of ["denied","no-speech"] as const)test(`${mode} explains what ha
 
 test("one press asks for the microphone, loads the voice model and starts listening",async({page})=>{
   await inject(page,"downloadable");const speechRequests:string[]=[];page.on("request",r=>{if(/speech|transcri|audio/iu.test(r.url()))speechRequests.push(r.url())});await openCapture(page);
-  await expect(page.getByText("Uses your microphone on this phone or computer. The voice model (42.4 MiB) downloads once, the first time. Your voice is turned into words on this device and no audio leaves it. The words you check are sent to JobGuard when you press Make my draft.",{exact:true})).toBeVisible();
+  await expect(page.getByText("Uses your microphone on this phone or computer. The voice model (42.4 MiB) downloads once, the first time. Your voice is turned into words on this device and no audio leaves it. The words you check are sent to Complete Works when you press Make my draft.",{exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"Install on-device voice"})).toHaveCount(0);
   await page.getByRole("button",{name:"Talk through a quote",exact:true}).click();
   await expect(page.getByText("Listening on this device",{exact:true})).toBeVisible();

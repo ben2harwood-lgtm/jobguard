@@ -186,6 +186,15 @@ export class CrewBriefRepository {
     });
   }
 
+  /** H1 B-02: whether D4 would brief this job now, so the briefs card offers Make brief only when it can succeed. */
+  lifecycle(context: VerifiedTenantContext, jobId: string) {
+    return withTenant(this.pool, context, async ({ $client }) => {
+      await this.requireJob($client, context.tenantId, jobId);
+      const head = await this.head($client, context.tenantId, jobId);
+      return { accepted: head?.accepted === true, closed: head?.closed === true };
+    });
+  }
+
   async generate(context: VerifiedTenantContext, jobId: string, sessionId: string, input: CrewBriefCommand) {
     const parsed = crewBriefCommandShape.safeParse(input);
     if (!parsed.success) throw new CrewBriefError("CREW_BRIEF_INVALID_COMMAND");
@@ -328,13 +337,14 @@ export class CrewBriefRepository {
 
   // The accepted plan's tasks, approved extras included, with every builder edit applied. This reads only
   // identifiers, scope wording, edits and whether an approved change adds work: never an amount.
-  private async planTasks(client: PoolClient, tenantId: string, jobId: string) {
-    const { rows: [head] } = await client.query<{ quoteRevisionId: string | null; templateKey: string | null; active: boolean }>(`
+  // The accepted plan's anchor, and whether D4 briefs this job now: an active acceptance (or a started job) and not closed.
+  private async head(client: PoolClient, tenantId: string, jobId: string) {
+    const { rows: [head] } = await client.query<{ quoteRevisionId: string | null; templateKey: string | null; accepted: boolean; closed: boolean }>(`
       SELECT q.quote_revision_id AS "quoteRevisionId", p.template_key AS "templateKey",
-        (a.id IS NOT NULL OR j.accepted_quote_version_id IS NOT NULL)
+        (a.id IS NOT NULL OR j.accepted_quote_version_id IS NOT NULL) AS accepted,
           -- A job whose latest closed/reopened event is a closure briefs no crew (as v2-plan-clashes reads it).
-          AND COALESCE((SELECT w.kind FROM app.job_work_state_event w WHERE (w.tenant_id, w.job_id) = (j.tenant_id, j.id)
-            AND w.kind IN ('closed', 'reopened') ORDER BY w.sequence DESC LIMIT 1), 'reopened') <> 'closed' AS active
+          COALESCE((SELECT w.kind FROM app.job_work_state_event w WHERE (w.tenant_id, w.job_id) = (j.tenant_id, j.id)
+            AND w.kind IN ('closed', 'reopened') ORDER BY w.sequence DESC LIMIT 1), 'reopened') = 'closed' AS closed
       FROM app.job j
       LEFT JOIN app.job_activation a ON (a.tenant_id, a.job_id) = (j.tenant_id, j.id)
       LEFT JOIN app.quote_document_version q ON (q.tenant_id, q.job_id, q.id) = (j.tenant_id, j.id,
@@ -345,9 +355,14 @@ export class CrewBriefRepository {
       LEFT JOIN app.v2_work_plan p ON (p.tenant_id, p.job_id, p.quote_revision_id) = (j.tenant_id, j.id, q.quote_revision_id)
       WHERE (j.tenant_id, j.id) = ($1, $2)
     `, [tenantId, jobId]);
+    return head;
+  }
+
+  private async planTasks(client: PoolClient, tenantId: string, jobId: string) {
+    const head = await this.head(client, tenantId, jobId);
     // A cancelled acceptance still anchors the plan, but a crew is only briefed while the job has an active
     // acceptance or has started: after cancellation the kept brief reads as out of date and can't be exported.
-    if (!head?.quoteRevisionId || !head.templateKey || !head.active) throw new CrewBriefError("CREW_BRIEF_ACCEPTED_PLAN_REQUIRED");
+    if (!head?.quoteRevisionId || !head.templateKey || !head.accepted || head.closed) throw new CrewBriefError("CREW_BRIEF_ACCEPTED_PLAN_REQUIRED");
     // V2-SQ-F: a stored plan reads through the template its row names, as the work plan does.
     const template = head.templateKey === this.template.key ? this.template : workPlanTemplates.get(head.templateKey);
     if (!template) throw new CrewBriefError("CREW_BRIEF_TEMPLATE_UNAVAILABLE");

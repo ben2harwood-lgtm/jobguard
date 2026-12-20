@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -10,8 +10,10 @@ import { SwapTellApplication, createWorkspaceApplication } from "../../apps/api/
 import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, sameCustomerProposals, statesPrice } from "../../packages/core/dist/index.js";
 import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
+// V2-G3
+import { HandoverReleaseRepository, authorizePracticeJob } from "../../packages/db/dist/index.js";
 // V2-C3C
-import { CrewContactRepository } from "../../packages/db/dist/index.js";
+import { CrewAvailabilityRepository, CrewContactRepository } from "../../packages/db/dist/index.js";
 // V2-DF-11
 import { AccountsExportRepository } from "../../packages/db/dist/index.js";
 // V2-F8
@@ -34,10 +36,10 @@ import { joineryTemplate } from "./fixtures/joinery-template.mjs";
 import { uploadPracticePhoto } from "./test/practice-photo.mjs";
 // Q99 V2-CUST-LINK
 import { ShadowDemoGuideRepository } from "../../packages/db/dist/index.js";
-import { customerLinkRoutines, expectedIssuerBody, expectedV2Body, issuerRoutine, mainDefinition, v2Definition } from "./test/main-routines.mjs";
+import { customerLinkRoutines, expectedIssuerBody, expectedLiveBody, expectedV2Body, issuerRoutine, mainDefinition, v2Definition } from "./test/main-routines.mjs";
 // V2-FL
 import { readdirSync } from "node:fs";
-import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lockProblems, pendingTables, practiceCatalogClasses, practiceCatalogProblems, runtimeReadable, unresolvedAuditEvents } from "./firm-lock/guard.mjs";
+import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lockProblems, pendingTables, practiceCatalogClasses, practiceCatalogProblems, runtimeReadable, runtimeUnresolvedAuditEvents, unresolvedAuditEvents } from "./firm-lock/guard.mjs";
 
 const { settings } = validateSettings({});
 const origin = settings.AUTH_ALLOWED_ORIGIN;
@@ -49,10 +51,10 @@ const admin = new Pool({ connectionString: migrationUrl, max: 1 });
 const runtime = new Pool({ connectionString: settings.DATABASE_URL, max: 3 });
 const identity = createIdentityApplication({ ...settings, AUTH_CODE_SECRET: authSecret });
 
-async function request(path, { body, cookies, csrf } = {}) {
+async function request(path, { body, cookies, csrf, pageSession, extraHeaders } = {}) {
   return fetch(origin + path, {
     headers: { origin, "content-type": "application/json", ...(cookies && { cookie: cookies }),
-      ...(csrf && { "x-csrf-token": csrf }) },
+      ...(csrf && { "x-csrf-token": csrf }), ...(pageSession && { "x-jobguard-page-session": pageSession }), ...extraHeaders },
     ...(body && { method: "POST", body: JSON.stringify(body) }),
   });
 }
@@ -2822,6 +2824,85 @@ test("V2-E3 forecasts and confirmed dates add no stock; three of five received p
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
+// H1 MT-02 (#1275 LATER P2-1): the enquiry asks the merchant for E3's shortage, not D3's gross minus set-aside. A
+// receipt takes current off the enquiry, and regenerating asks only for what is still short.
+test("H1 MT-02: received packs come off the materials enquiry, and a receipt makes the saved enquiry out of date", async () => {
+  const { stock, owner, lineKey, forecast, materials, generate } = await stockSetup();
+  const position = async () => (await stock.read(jobId, stockQuery)).lines.find(line => line.lineKey === lineKey);
+  const before = await generate();
+  assert.equal(enquiryLine(before, lineKey).neededPacks, "5", "six needed, one set aside");
+  const add = await forecast();
+  await stock.execute(jobId, add);
+  assert.equal((await materials.read(jobId, materialsQuery)).enquiry.current, true, "a forecast is not stock");
+  await stock.execute(jobId, { version: add.version, action: "record_receipt", commandId: randomUUID(), deliveryId: add.deliveryId,
+    expectedVersion: 1, packsReceived: "3" });
+  assert.equal((await position()).shortPacks, "2");
+  const stale = await materials.read(jobId, materialsQuery);
+  assert.equal(stale.enquiry.current, false, "a receipt takes current off the enquiry");
+  const entry = stale.enquiry.outOfDate.find(item => item.lineKey === lineKey);
+  assert.ok(entry.changed.includes("received_packs") && entry.quantities, JSON.stringify(entry));
+  const after = await generate();
+  assert.equal(enquiryLine(after, lineKey).neededPacks, (await position()).shortPacks, "the enquiry asks for the shortage");
+  assert.equal(enquiryLine(after, lineKey).receivedPacksUsed, "3");
+  assert.equal((await materials.read(jobId, materialsQuery)).enquiry.current, true);
+  void owner;
+});
+
+// #1406 desktop Codex (7642155730) P1: a builder's pack count corrected after a delivery is set against the sum the
+// enquiry shows (the shortage), so it fits, and reconfirming it doesn't raise a clash.
+test("H1 MT-02 review: a pack count corrected after a delivery fits the shortage, and reconfirming it clears", async () => {
+  const { stock, lineKey, forecast, line, tilingId, generate } = await stockSetup();
+  assert.equal(enquiryLine(await generate(), lineKey).neededPacks, "5");
+  const add = await forecast();
+  await stock.execute(jobId, add);
+  await stock.execute(jobId, { version: add.version, action: "record_receipt", commandId: randomUUID(), deliveryId: add.deliveryId,
+    expectedVersion: 1, packsReceived: "3" });
+  await line(tilingId, lineKey, { packsOverride: "3" });
+  const corrected = pick(enquiryLine(await generate(), lineKey), ["calculatedPacks", "neededPacks", "builderPacks", "packsClash"]);
+  assert.deepEqual(corrected, { calculatedPacks: "2", neededPacks: "3", builderPacks: "3", packsClash: false });
+  await line(tilingId, lineKey, { packsOverride: "3" });
+  assert.deepEqual(pick(enquiryLine(await generate(), lineKey), ["neededPacks", "packsClash"]), { neededPacks: "3", packsClash: false });
+});
+
+// #1406 desktop Codex P2: a pack size change voids the set-aside packs for E3, and for the enquiry too, so the two agree
+// after a receipt against the new pack.
+test("H1 MT-02 review: a replaced pack size voids the set-aside in the enquiry, which then asks for E3's shortage", async () => {
+  const { stock, lineKey, forecast, line, tilingId, generate } = await stockSetup();
+  const position = async () => (await stock.read(jobId, stockQuery)).lines.find(item => item.lineKey === lineKey);
+  await line(tilingId, lineKey, { setAsidePacks: "2" });
+  await line(tilingId, lineKey, { packSize: { quantity: "2", unit: "m²" } });
+  const add = await forecast();
+  await stock.execute(jobId, add);
+  await stock.execute(jobId, { version: add.version, action: "record_receipt", commandId: randomUUID(), deliveryId: add.deliveryId,
+    expectedVersion: 1, packsReceived: "1" });
+  assert.deepEqual(pick(await position(), ["setAsidePacks", "receivedPacks", "requiredPacks", "shortPacks"]),
+    { setAsidePacks: "0", receivedPacks: "1", requiredPacks: "3", shortPacks: "2" });
+  const row = enquiryLine(await generate(), lineKey);
+  assert.deepEqual(pick(row, ["grossPacks", "setAsidePacksUsed", "receivedPacksUsed", "neededPacks"]),
+    { grossPacks: "3", setAsidePacksUsed: "0", receivedPacksUsed: "1", neededPacks: (await position()).shortPacks });
+});
+
+// #1406 desktop Codex P3: once set-aside and delivered packs cover a line, the enquiry asks the merchant for nothing
+// and the builder for no supplier or date for it; the line keeps its live state.
+test("H1 MT-02 review: a fully or over-delivered line leaves the enquiry and asks no supplier or date", async () => {
+  const { stock, lineKey, forecast, line, tilingId, generate, materials } = await stockSetup();
+  const receive = async packs => {
+    const add = await forecast();
+    await stock.execute(jobId, add);
+    await stock.execute(jobId, { version: add.version, action: "record_receipt", commandId: randomUUID(), deliveryId: add.deliveryId,
+      expectedVersion: 1, packsReceived: packs });
+  };
+  await receive("5");
+  await line(tilingId, lineKey, { supplier: null });
+  for (const view of [await generate(), await (async () => { await receive("2"); return generate(); })()]) {
+    assert.equal(enquiryLine(view, lineKey), undefined, "no merchant line");
+    assert.equal(view.enquiry.questions.some(item => item.lineKey === lineKey), false, "no supplier or date question");
+    const live = (await materials.read(jobId, materialsQuery)).lines.find(item => item.lineKey === lineKey);
+    assert.equal(live.calculation.neededPacks, "0");
+  }
+  assert.equal((await stock.read(jobId, stockQuery)).lines.find(item => item.lineKey === lineKey).receivedPacks, "7");
+});
+
 test("V2-E3 refuses stale, changed replay, over-receipt and invalid transitions; races have one winner", async () => {
   const { stock, owner, forecast } = await stockSetup();
   const add = await forecast();
@@ -3197,6 +3278,12 @@ test("C3C: crew records are forced to their own firm in the shared practice tena
   assert.equal((await own(`SELECT * FROM ${crewTable} WHERE crew_id = $1`, [mine.crewId])).rowCount, 1);
   await assert.rejects(own(`UPDATE ${crewTable} SET trade = 'x' WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
   await assert.rejects(own(`DELETE FROM ${crewTable} WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
+  // H1 MM-03 (2314): the owner's firm reads its own crew contact event; the other firm reads none.
+  const crewSeen = scope => withTenant(runtime, scope, db => db.$client.query(
+    "SELECT 1 FROM app.audit_event WHERE subject_type = 'crew_contact' AND subject_ref = $1", [mine.crewId]));
+  assert.ok((await crewEvents(mine.crewId)).length > 0);
+  assert.equal((await crewSeen(context)).rowCount, (await crewEvents(mine.crewId)).length, "the owner's firm reads its own crew event");
+  assert.equal((await crewSeen(shared)).rowCount, 0, "the other firm reads none");
 });
 
 test("C3C: contacts hold practice data only, and a correction is a new revision", async () => {
@@ -4531,10 +4618,18 @@ async function flJobFixture() {
     await client.query("SET LOCAL session_replication_role = replica");
     await client.query(`UPDATE app.job SET provenance = 'imported', practice_session_digest = NULL, practice_scenario = NULL
       WHERE id = ANY($1::uuid[])`, [[importedJob, orphanJob]]);
+    // H2: the import row's own command receipt too, in main's import shape (so its firm lock hides it like the job),
+    // so the planted rows keep every foreign key true: replica mode skips the check, but a backup's restore re-checks it.
+    const commandId = randomUUID();
+    await client.query(`INSERT INTO app.command_receipt (tenant_id, command_id, command_type, semantic_key, request_hash, status,
+      result, actor_membership_id, completed_at)
+      SELECT $1, $2, 'job.adopt_in_flight_v3', $5, $3, 'succeeded', $4, actor_membership_id, now()
+      FROM app.command_receipt WHERE tenant_id = $1 ORDER BY created_at LIMIT 1`,
+    [DEMO_TENANT_ID, commandId, "a".repeat(64), { jobId: importedJob, sourceJobId: sourceJob }, `import-v3:${commandId}`]);
     await client.query(`INSERT INTO app.job_import_v3 (tenant_id, id, job_id, source_job_id, session_digest, command_id,
       public_request_hash, fixture_id, snapshot, result, meter_exclusion_id, meter_reason, adopted_at)
       VALUES ($1, $2, $3, $4, $5, $6, $7, 'fictional-extension-v3', '{"lifecyclePoint":"live"}', $8, $9, 'ordinary_start_rule', now())`,
-    [DEMO_TENANT_ID, randomUUID(), importedJob, sourceJob, digest, randomUUID(), "a".repeat(64),
+    [DEMO_TENANT_ID, randomUUID(), importedJob, sourceJob, digest, commandId, "a".repeat(64),
       { jobId: importedJob, sourceJobId: sourceJob }, randomUUID()]);
     await client.query("COMMIT");
   } catch (error) {
@@ -5061,6 +5156,15 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
     "SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_audit_event_hidden(uuid, text, text, jsonb, uuid)'::regprocedure")).rows[0].prosrc;
   const hidden = await hiddenRule();
   const spokenExtras = await q144Shape();
+  // H1 FI-01's 2320 takes runtime's EXECUTE off 2106's job and audit rules and moves the receipt policy to the receipt's key.
+  const exposure = async () => (await admin.query(`SELECT
+    (SELECT array_agg(has_function_privilege('jobguard_runtime', f::regprocedure, 'EXECUTE') ORDER BY f) FROM unnest(array[
+      'app.v2_job_hidden(uuid, text)', 'app.v2_audit_hidden(uuid, text, jsonb)', 'app.v2_receipt_hidden(uuid, text, jsonb)']) f) AS runtime,
+    (SELECT pg_get_expr(polqual, polrelid) FROM pg_policy WHERE polrelid = 'app.command_receipt'::regclass
+      AND polname = 'v2_practice_job_receipt') AS receipt`)).rows[0];
+  const closed = await exposure();
+  assert.deepEqual(closed.runtime, [false, false, false]);
+  assert.match(closed.receipt, /v2_receipt_row_hidden\(tenant_id, command_id\)/u);
   // The stack runs 2135 straight after 2106, so a rerun of both leaves the policy as it was.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
@@ -5071,11 +5175,20 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   // K6A's 2184 adds inbound_mail to 2106's audit firm resolver, so a rerun of 2106 alone takes it back out;
   // the bootstrap always runs 2184 after 2106. Rerun it here as the bootstrap would, and the resolver is unchanged.
   await admin.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
+  // Q151's 2303 adds imported_party to the same resolver and an import arm to 2106's party rule, after 2184.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8"));
+  // H1 IP-01's 2321 takes back the runtime INSERT that 2303 grants, so it runs after 2303 here too.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2321_v2_imported_party_record.sql", import.meta.url), "utf8"));
   assert.equal(await firmResolver(), resolver);
   // Q74 B1's 2223 adds the terms-acceptance arm to 2106's v2_audit_event_hidden, so a rerun of 2106 alone takes it
   // back out (every firm then loses its own Final Check terms events); rerun it as the bootstrap would.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2223_v2_terms_event_firm.sql", import.meta.url), "utf8"));
   assert.equal(await hiddenRule(), hidden);
+  // A rerun of 2106 alone gives runtime the job rule again; the bootstrap runs 2320 after it, so rerun that too (twice).
+  for (let run = 0; run < 2; run += 1) {
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2320_v2_job_existence_oracle.sql", import.meta.url), "utf8"));
+    assert.deepEqual(await exposure(), closed);
+  }
   assert.doesNotMatch(before[0].q, /SELECT app\.current_firm_profile_key\(\)/u, "2135 review: the firm key is a live call per row, not cached");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
   await admin.query(q74bSql);
@@ -5615,6 +5728,21 @@ test("E8: from 6pm each crew's list goes once to the catcher, built from its cur
   assert.deepEqual(await e8Writes(liveJob), { lists: 2, events: 2 }, "two racing re-runs send nothing more");
 });
 
+test("E8: a task moved to another trade goes with its new brief; the old trade's brief no longer holds the list", async () => {
+  const fixture = await e8Fixture();
+  const { apps, jobId: liveJob, tia, dee } = fixture;
+  // Tia's only task tomorrow moves from tiling to decorating (same crew, same day); only the decorating brief is made again.
+  await fixture.edit("tiling-prepare", { trade: "decorator" });
+  await fixture.brief("decorator");
+  const view = await apps.crewDayLists.read(liveJob, e8Evening);
+  const states = Object.fromEntries(view.crews.map(crew => [crew.displayName, [crew.taskCount, crew.state]]));
+  assert.deepEqual([states[tia.displayName], states[dee.displayName]], [[1, "ready"], [1, "ready"]]);
+  await apps.crewDayLists.send(liveJob, e8Evening);
+  const { rows: [sent] } = await admin.query(`SELECT message FROM app.v2_crew_day_list WHERE job_id = $1 AND crew_id = $2`,
+    [liveJob, tia.crewId]);
+  assert.equal(sent.message.split("\n").filter(line => /^\d+\. /u.test(line)).length, 1, "the moved task, once");
+});
+
 test("E8: the second firm can't read or send the first firm's crew lists, and over HTTP a send needs a trusted origin", async () => {
   const fixture = await e8Fixture();
   const outsider = await signIn("second-builder");
@@ -5629,7 +5757,256 @@ test("E8: the second firm can't read or send the first firm's crew lists, and ov
   assert.equal(view.jobId, fixture.jobId);
   await json(await request(`/api/v2-backend/jobs/${fixture.jobId}/crew-lists`, { cookies, csrf: csrfToken,
     body: { version: "v2-crew-day-lists-send.v1", recipient: "someone@example.com" } }), 400);
+  // A well-formed send from a foreign origin, or with no origin, is refused before anything runs.
+  for (const headers of [{ origin: "https://elsewhere.invalid" }, {}]) {
+    const refused = await fetch(`${origin}/api/v2-backend/jobs/${fixture.jobId}/crew-lists`, { method: "POST",
+      headers: { "content-type": "application/json", cookie: cookies, "x-csrf-token": csrfToken, ...headers },
+      body: JSON.stringify({ version: "v2-crew-day-lists-send.v1" }) });
+    assert.deepEqual([refused.status, await refused.json()], [403, { code: "ORIGIN_FORBIDDEN" }], JSON.stringify(headers));
+  }
   assert.deepEqual(await e8Writes(fixture.jobId), { lists: 0, events: 0 });
+});
+
+// V2-F1 (Q105): builder-recorded progress on planned tasks, and E4's afternoon check reading it. Before the FL block,
+// so FL-F1 has a firm A row to prove. Fixed at 3pm London on Thursday 10 Dec 2026, as E4's cases are.
+const f1Now = new Date("2026-12-10T15:00:00Z");
+// Progress rows and progress audit events only: reading a plan after a quote save may make (and audit) a new plan.
+const f1Writes = async () => (await admin.query(`SELECT
+  (SELECT count(*)::int FROM app.audit_event WHERE event_type LIKE 'v2\\_task\\_progress.%') AS events,
+  (SELECT count(*)::int FROM app.v2_task_progress) AS progress`)).rows[0];
+// CH-2: progress is a site fact, so the job goes live first, through the real send, accept and switch-live commands.
+async function f1GoLive({ apps, sessionId, draftJob, cookies, read }) {
+  const partyView = await apps.parties.view({ sessionId }, draftJob);
+  await apps.parties.command({ sessionId }, draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: partyView.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Progress Customer",
+      email: "customer@jobguard-v2.invalid", phone: "+447700900042" }, customerRef: null,
+    site: { version: "site.v1", addressLines: ["45 Make-Believe Mews"], town: "Sampleford", postcode: "ZY1 0AA" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  const { view } = await apps.quote.preview(draftJob, { version: "quote-preview-command.v1", recipient: "customer@jobguard-v2.invalid" });
+  await apps.quote.issue(draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
+    documentId: view.documentId, contentHash: view.contentHash, recipient: "customer@jobguard-v2.invalid" });
+  await json(await request(`/api/jobs/${draftJob}/quotes/delivery/execute`, { cookies,
+    body: { version: "quote-execute-command.v1", documentId: view.documentId, mode: "success" } }));
+  await apps.quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
+    documentId: view.documentId, documentVersion: view.documentVersion, documentHash: view.contentHash,
+    statedCustomerName: "Fictional Progress Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
+  await apps.quote.activate(draftJob, switchLive());
+  await read();
+}
+async function f1Fixture(localPart = "builder", live = true) {
+  const fixture = await e4Fixture(localPart);
+  const paint = (await fixture.read()).tasks.find(task => task.scopeItemId === fixture.decorate.scopeItemId && task.key === "decorating-paint");
+  const edit = async (task, changes) => fixture.edit(planEdit(await fixture.read(), task, changes));
+  // The hall is prepared today and painted tomorrow: the paint task waits on its predecessor being done.
+  await edit(fixture.decorate, { scheduledDate: "2026-12-10" });
+  await edit(paint, { assigneeRef: fixture.tiler.crewId });
+  await edit(paint, { scheduledDate: "2026-12-11" });
+  if (live) await f1GoLive(fixture);
+  const progress = async (task, kind, note = "", changes = {}) => {
+    const plan = await fixture.read();
+    const latest = (await fixture.apps.taskProgress.read(fixture.draftJob)).progress
+      .filter(row => row.scopeItemId === task.scopeItemId && row.taskKey === task.key).at(-1);
+    return { version: "v2-task-progress-command.v1", commandId: randomUUID(), quoteRevisionId: plan.quoteRevisionId,
+      scopeItemId: task.scopeItemId, taskKey: task.key, expectedVersion: latest?.version ?? 0, kind, note, ...changes };
+  };
+  const paintRow = async () => (await fixture.apps.afternoonCheck.read(fixture.draftJob, f1Now)).tasks
+    .find(row => row.taskKey === "decorating-paint");
+  return { ...fixture, paint, progress, paintRow };
+}
+
+test("F1: Done, Blocked and Changed on a predecessor drive tomorrow's check; each records once, with one audit event", async () => {
+  const fixture = await f1Fixture();
+  const { apps, draftJob, decorate, progress, paintRow } = fixture;
+  const notDoneYet = `Not recorded as done yet: ${decorate.title}`;
+  assert.ok((await paintRow()).reasons.includes(notDoneYet), "with no record the predecessor is an open question");
+
+  const before = await f1Writes();
+  const done = await progress(decorate, "done");
+  const saved = await apps.taskProgress.record(draftJob, done);
+  assert.deepEqual({ ...saved, recordedAt: undefined, actorMembershipId: undefined }, { commandId: done.commandId,
+    quoteRevisionId: done.quoteRevisionId, scopeItemId: decorate.scopeItemId, taskKey: decorate.key, version: 1, kind: "done",
+    note: "", recordedAt: undefined, actorMembershipId: undefined });
+  assert.deepEqual(await f1Writes(), { events: before.events + 1, progress: before.progress + 1 }, "one row and one audit event");
+  const { rows: [event] } = await admin.query(`SELECT event_type, subject_type, subject_ref, payload FROM app.audit_event
+    WHERE payload->'references'->>'commandId' = $1`, [done.commandId]);
+  assert.equal(event.event_type, "v2_task_progress.done");
+  assert.deepEqual([event.subject_type, event.subject_ref], ["job", draftJob]);
+  assert.equal(event.payload.hashes.taskKey.length, 64);
+  // A predecessor recorded Done counts as complete: the open question goes.
+  assert.ok(!(await paintRow()).reasons.some(reason => reason.includes(decorate.title)), "Done clears the predecessor reason");
+
+  // A retry with the same command id replays the saved row and writes nothing; any other field conflicts.
+  const writes = await f1Writes();
+  assert.deepEqual(await apps.taskProgress.record(draftJob, done), saved);
+  await assert.rejects(apps.taskProgress.record(draftJob, { ...done, kind: "blocked", note: "No paint" }),
+    { code: "TASK_PROGRESS_COMMAND_CONFLICT" });
+  // A stale progress version (someone recorded since) is refused, as is Blocked without a reason.
+  await assert.rejects(apps.taskProgress.record(draftJob, { ...done, commandId: randomUUID() }), { code: "TASK_PROGRESS_VERSION_CONFLICT" });
+  await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "blocked", "   ")), { code: "TASK_PROGRESS_INVALID_COMMAND" });
+  assert.deepEqual(await f1Writes(), writes);
+
+  // Blocked: the predecessor is not done, so tomorrow's paint is blocked by it.
+  await apps.taskProgress.record(draftJob, await progress(decorate, "blocked", "Filler has not set"));
+  const blocked = await paintRow();
+  assert.equal(blocked.state, "blocked");
+  assert.ok(blocked.reasons.includes(`${decorate.title} is not done`));
+  // Changed says nothing about completion: the predecessor is an open question again.
+  await apps.taskProgress.record(draftJob, await progress(decorate, "changed", "Ceiling added to the prep"));
+  assert.ok((await paintRow()).reasons.includes(notDoneYet));
+  const view = await apps.taskProgress.read(draftJob);
+  assert.deepEqual(view.progress.map(row => [row.taskKey, row.version, row.kind, row.note]), [
+    ["decorating-prepare", 1, "done", ""], ["decorating-prepare", 2, "blocked", "Filler has not set"],
+    ["decorating-prepare", 3, "changed", "Ceiling added to the prep"]]);
+  const { rows: notes } = await admin.query(`SELECT count(*)::int AS n FROM app.audit_event
+    WHERE event_type LIKE 'v2_task_progress.%' AND payload::text LIKE '%Filler has not set%'`);
+  assert.equal(notes[0].n, 0, "the note never enters the audit chain in clear");
+
+  // Over HTTP: the route reads the same view, and recording needs a trusted origin and a fresh version.
+  const http = await json(await request(`/api/v2-backend/jobs/${draftJob}/task-progress`, { cookies: fixture.cookies }));
+  assert.equal(http.version, "v2-task-progress-view.v1");
+  assert.equal(http.progress.length, 3);
+  const stale = await progress(decorate, "done", "", { expectedVersion: 1 });
+  assert.equal((await json(await request(`/api/v2-backend/jobs/${draftJob}/task-progress`, { cookies: fixture.cookies,
+    csrf: fixture.csrfToken, body: stale }), 409)).code, "TASK_PROGRESS_VERSION_CONFLICT");
+  const viaHttp = await json(await request(`/api/v2-backend/jobs/${draftJob}/task-progress`, { cookies: fixture.cookies,
+    csrf: fixture.csrfToken, body: await progress(decorate, "done") }));
+  assert.equal(viaHttp.version, 4);
+  assert.ok(!(await paintRow()).reasons.some(reason => reason.includes(decorate.title)));
+});
+
+// F1 follow-up: tomorrow's check reads each task's own record too, not only its predecessors'.
+test("F1: tomorrow shows a task recorded Blocked as blocked and one recorded Done as done, and Changed judges it afresh", async () => {
+  const { apps, draftJob, decorate, paint, progress, paintRow } = await f1Fixture();
+  await apps.taskProgress.record(draftJob, await progress(decorate, "done"));
+  const fresh = await paintRow();
+  assert.ok(!fresh.reasons.includes("Recorded as blocked on site"));
+  assert.notEqual(fresh.state, "done");
+  const before = await f1Writes();
+  await apps.taskProgress.record(draftJob, await progress(paint, "blocked", "Ceiling still wet"));
+  const blocked = await paintRow();
+  assert.equal(blocked.state, "blocked");
+  assert.equal(blocked.reasons[0], "Recorded as blocked on site");
+  assert.doesNotMatch(JSON.stringify(blocked), /Ceiling still wet/u, "the builder's note stays on the progress record");
+  await apps.taskProgress.record(draftJob, await progress(paint, "done"));
+  const { swap: _unused, ...unswapped } = fresh;
+  assert.deepEqual(await paintRow(), { ...unswapped, state: "done", reasons: ["Already recorded as done"] }, "done is never swapped");
+  await apps.taskProgress.record(draftJob, await progress(paint, "changed", "Second coat added"));
+  assert.deepEqual(await paintRow(), fresh, "Changed leaves the task to be judged on its inputs again");
+  assert.deepEqual(await f1Writes(), { events: before.events + 3, progress: before.progress + 3 }, "reading the check writes nothing");
+});
+
+test("F1: a job that isn't live takes no progress, through the service, over HTTP or by a direct insert", async () => {
+  const { apps, draftJob, decorate, progress, sessionId, cookies, csrfToken } = await f1Fixture("builder", false);
+  const writes = await f1Writes();
+  const command = await progress(decorate, "done");
+  await assert.rejects(apps.taskProgress.record(draftJob, command), { code: "TASK_PROGRESS_JOB_NOT_LIVE" });
+  assert.equal((await json(await request(`/api/v2-backend/jobs/${draftJob}/task-progress`, { cookies, csrf: csrfToken,
+    body: await progress(decorate, "blocked", "Not live yet") }), 409)).code, "TASK_PROGRESS_JOB_NOT_LIVE");
+  // The table's own guard: a runtime insert that skips the service is refused before any row exists.
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  await assert.rejects(withTenant(runtime, context, db => db.$client.query(`INSERT INTO app.v2_task_progress
+    (tenant_id, job_id, scope_item_id, task_key, command_id, request_digest, quote_revision_id, expected_version, kind, note,
+      actor_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 'done', '', $8)`,
+  [context.tenantId, draftJob, decorate.scopeItemId, decorate.key, randomUUID(), "0".repeat(64), command.quoteRevisionId,
+    randomUUID()])), { message: "JOB_NOT_LIVE" });
+  assert.deepEqual(await f1Writes(), writes, "no row and no audit event");
+  assert.deepEqual((await apps.taskProgress.read(draftJob)).progress, []);
+});
+
+test("F1: a stale plan revision or a task off the plan is refused, and a closed job takes no progress", async () => {
+  const { apps, draftJob, decorate, progress } = await f1Fixture();
+  const writes = await f1Writes();
+  await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "done", "", { quoteRevisionId: randomUUID() })),
+    { code: "TASK_PROGRESS_PLAN_CHANGED" });
+  await assert.rejects(apps.taskProgress.record(draftJob, await progress({ ...decorate, key: "no-such-task" }, "done")),
+    { code: "TASK_PROGRESS_PLAN_CHANGED" });
+  await plantWorkEvent(draftJob, "closed");
+  try {
+    await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "done")), { code: "TASK_PROGRESS_JOB_CLOSED" });
+  } finally {
+    await plantWorkEvent(draftJob, "reopened", (await lastCloseEvent(draftJob)).id);
+  }
+  assert.deepEqual(await f1Writes(), writes, "nothing refused was recorded");
+  // Reopened, the live job takes progress again.
+  await apps.taskProgress.record(draftJob, await progress(decorate, "done"));
+  assert.equal((await apps.taskProgress.read(draftJob)).progress.length, 1);
+});
+
+test("F1: the second firm can't read or record progress on the first firm's job, nor see it in its own check", async () => {
+  const ours = await f1Fixture();
+  await ours.apps.taskProgress.record(ours.draftJob, await ours.progress(ours.decorate, "done"));
+  const outsider = await signIn("second-builder");
+  const theirApps = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  const writes = await f1Writes();
+  await assert.rejects(theirApps.taskProgress.read(ours.draftJob), { code: "NOT_FOUND" });
+  await assert.rejects(theirApps.taskProgress.record(ours.draftJob, await ours.progress(ours.decorate, "blocked", "Not ours")),
+    { code: "NOT_FOUND" });
+  await json(await request(`/api/v2-backend/jobs/${ours.draftJob}/task-progress`, { cookies: outsider.cookies }), 404);
+  assert.deepEqual(await f1Writes(), writes);
+  // The second firm's own job reads none of the first firm's progress. It stays a draft: going live would save a
+  // customer for the second firm, which DF-9's later "never offered to another firm" check counts as a leak.
+  const theirs = await f1Fixture("second-builder", false);
+  assert.deepEqual((await theirs.apps.taskProgress.read(theirs.draftJob)).progress, []);
+  assert.ok((await theirs.paintRow()).reasons.includes(`Not recorded as done yet: ${theirs.decorate.title}`));
+});
+
+test("H1 TP-02: a close waits for a progress write already under way, and progress after the close is refused", async () => {
+  const { apps, draftJob, decorate, progress, sessionId } = await f1Fixture();
+  // Copy A holds the job's share lock, then pauses before its quote lock and insert.
+  let paused, resume, pid;
+  const reached = new Promise(resolve => { paused = resolve; });
+  const gate = new Promise(resolve => { resume = resolve; });
+  const pausing = {
+    async connect() {
+      const client = await runtime.connect();
+      const query = client.query.bind(client);
+      client.query = async (sql, ...rest) => {
+        if (typeof sql === "string" && sql.includes("FROM app.quote_draft WHERE (tenant_id, job_id)")) {
+          pid = client.processID; paused(); await gate;
+        }
+        return query(sql, ...rest);
+      };
+      const release = client.release.bind(client);
+      client.release = (...args) => { client.query = query; return release(...args); };
+      return client;
+    },
+    query: (...args) => runtime.query(...args),
+  };
+  const recording = createWorkspaceApplication({ pool: pausing, sessionId }).taskProgress
+    .record(draftJob, await progress(decorate, "done"));
+  await reached;
+
+  // The close is sent while the progress write is open. It must wait on that write's job lock, not slip past it.
+  const state = await apps.workState.get(draftJob);
+  let closedFirst = false;
+  const closing = apps.workState.command(draftJob, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "close",
+    reason: "cancelled_by_customer", note: "Fictional close during a progress write" }).then(result => { closedFirst = true; return result; });
+  try {
+    for (let waited = 0; ; waited += 25) {
+      const { rowCount } = await admin.query(`SELECT 1 FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND $1 = ANY(pg_blocking_pids(pid))`, [pid]);
+      if (rowCount) break;
+      assert.equal(closedFirst, false, "the close committed while a progress write held the job open");
+      assert.ok(waited < 10000, "the close waits on the progress write's job lock");
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  } finally {
+    resume();
+  }
+  const [saved, closed] = await Promise.all([recording, closing]);
+  assert.equal(saved.kind, "done");
+  assert.equal(closed.events.at(-1).kind, "closed");
+
+  // The write that started first landed; the next one sees the close.
+  const writes = await f1Writes();
+  await assert.rejects(apps.taskProgress.record(draftJob, await progress(decorate, "blocked", "After the close")),
+    { code: "TASK_PROGRESS_JOB_CLOSED" });
+  assert.deepEqual(await f1Writes(), writes, "nothing after the close was recorded");
 });
 
 // V2-K8: hire persistence, audit, replay, failure and firm boundary proofs.
@@ -6337,22 +6714,47 @@ test("V2-E2: expired and cancelled links are refused plainly, and failed token a
   const view = await factReplies.read(jobId);
   assert.deepEqual([cancelled.id, expired.id].map(id => view.requests.find(entry => entry.id === id).status), ["cancelled", "expired"]);
 
-  // After 20 failed attempts in ten minutes, even a good token is refused until the window passes.
+  // OF-02 (2259): 20 failed attempts in ten minutes no longer lock out a live link. Only tokens that open nothing
+  // meet the count, and at the limit they add no more failure rows.
   const good = await request(factId);
   assert.equal((await factReplies.open(tokenOf(good))).status, "open");
-  const { rows: [{ failures }] } = await admin.query(`SELECT count(*)::int AS failures FROM control_plane.v2_fact_reply_failure
-    WHERE failed_at > clock_timestamp() - interval '10 minutes'`);
+  const recentFailures = async () => (await admin.query(`SELECT count(*)::int AS failures FROM control_plane.v2_fact_reply_failure
+    WHERE failed_at > clock_timestamp() - interval '10 minutes'`)).rows[0].failures;
+  const failures = await recentFailures();
   assert.ok(failures >= 4, String(failures));
+  // Under the limit, a made-up token still adds one failure.
+  await assert.rejects(factReplies.open("b".repeat(43)), { code: "REPLY_LINK_REFUSED" });
+  assert.equal(await recentFailures(), failures + 1);
   await admin.query(`INSERT INTO control_plane.v2_fact_reply_failure SELECT clock_timestamp() FROM generate_series(1, 20)`);
   try {
-    await assert.rejects(factReplies.open(tokenOf(good)), { code: "REPLY_LINK_REFUSED" });
-    await assert.rejects(factReplies.receive(tokenOf(good), linkAnswer({ arrangement: "Yes" })), { code: "REPLY_LINK_REFUSED" });
+    const atLimit = await recentFailures();
+    assert.equal((await factReplies.open(tokenOf(good))).status, "open", "a live link opens past the global count");
+    for (const token of ["c".repeat(43), tokenOf(cancelled), tokenOf(expired)]) {
+      await assert.rejects(factReplies.open(token), { code: "REPLY_LINK_REFUSED" });
+      await assert.rejects(factReplies.receive(token, linkAnswer({ arrangement: "Yes" })), { code: "REPLY_LINK_REFUSED" });
+    }
+    assert.equal(await recentFailures(), atLimit, "refusals at the limit add no failure rows");
+    const answered = await factReplies.receive(tokenOf(good), linkAnswer({ arrangement: "Side gate, code 1234" }));
+    assert.deepEqual([answered.action, answered.replayed], ["receive", false], "a live link takes its answer past the global count");
   } finally {
     await admin.query("DELETE FROM control_plane.v2_fact_reply_failure");
   }
-  assert.equal((await factReplies.open(tokenOf(good))).status, "open");
+  assert.equal((await factReplies.open(tokenOf(good))).status, "answered");
   // The scope table never keeps a row after a transaction.
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM control_plane.v2_fact_reply_scope")).rows[0].n, 0);
+});
+
+// OF-02 (migration 2259): 2158's scope open with the live-link lookup before the failed-token count.
+test("OF-02: the reply scope open keeps 2158's owner, security and grants, checks the link before the count, and 2259 is safe to run twice", async () => {
+  const routine = "app.v2_fact_reply_scope_open";
+  const before = await q99Catalog(routine);
+  assert.deepEqual([before.owner, before.prosecdef, before.proconfig], ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp"]]);
+  assert.ok(!/(^\{|,)=X\//.test(before.acl ?? ""), `no PUBLIC execute: ${before.acl}`);
+  const lookup = before.prosrc.indexOf("SELECT * INTO r FROM app.v2_fact_reply_request WHERE token_hash = h;");
+  const count = before.prosrc.indexOf("FROM control_plane.v2_fact_reply_failure WHERE failed_at > clock_timestamp() - interval '10 minutes'");
+  assert.ok(lookup > 0 && count > lookup, "the token is looked up before the failed-token count");
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2259_v2_fact_reply_link_limit.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await q99Catalog(routine), before);
 });
 
 test("V2-E2: forced reply policies hide every row from the second firm, and recorded rows are immutable", async () => {
@@ -7005,8 +7407,9 @@ test("V2-DF-7: a confirmed spoken quote's questions are offered, and only the bu
   assert.equal(offers.length, 3);
   assert.equal(offers[0].reviewAnswer, "Skip on the drive, customer to confirm");
   assert.equal(offers[0].said, null);
-  assert.deepEqual(offers[2].said, { start: 0, end: 13, text: "Fit six doors" });
-  assert.equal(df7Said.slice(offers[2].said.start, offers[2].said.end), "Fit six doors");
+  // SQ-ST-09: "six doors for £600" asks each or for all, quoting the work and its price.
+  assert.deepEqual(offers[2].said, { start: 0, end: 22, text: "Fit six doors for £600" });
+  assert.equal(df7Said.slice(offers[2].said.start, offers[2].said.end), "Fit six doors for £600");
   assert.equal(await factCount(), 0);
 
   // Confirm: an exact retry, even at the same moment, is one fact with one audit event.
@@ -7019,7 +7422,7 @@ test("V2-DF-7: a confirmed spoken quote's questions are offered, and only the bu
   await assert.rejects(app.openFacts.dismissSpoken(job, df7Dismiss(proposalId, 2)), { code: "OPEN_FACT_OFFER_CLOSED" });
   const [fact] = await app.openFacts.read(job, { ...factQuery, factId: add.commandId });
   assert.equal(fact.source, "spoken_quote");
-  assert.deepEqual(fact.spokenSource, { proposalId, captureId, questionIndex: 2, span: { start: 0, end: 13 } });
+  assert.deepEqual(fact.spokenSource, { proposalId, captureId, questionIndex: 2, span: { start: 0, end: 22 } });
   assert.deepEqual(fact.detail, add.detail);
   assert.deepEqual([fact.owner, fact.neededBy, fact.status, fact.version], [{ kind: "customer" }, "2026-12-18", "open", 1]);
   // It is an ordinary open question: the replies card can ask for it.
@@ -7445,6 +7848,141 @@ test("V2-DF-12: the deed answer sets the keep period, and saved words are erased
   assert.equal((await request(`/api/jobs/${job}/data-export`, { cookies: outsider.cookies })).status, 404);
 });
 
+// Every user table in every schema whose row text holds the text. Rows are read as the superuser, past row security.
+async function df12bHolders(text) {
+  const { rows: tables } = await admin.query(`SELECT format('%I.%I', n.nspname, c.relname) AS name FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p')
+      AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') ORDER BY 1`);
+  const found = [];
+  for (const { name } of tables) {
+    if ((await admin.query(`SELECT 1 FROM ${name} t WHERE strpos(t::text, $1) > 0 LIMIT 1`, [text])).rowCount) found.push(name);
+  }
+  return found;
+}
+
+// A job whose spoken-quote note carries a line no other job has, taken through main's real Final Check worker. The
+// search is for that one whole line ("ITEM: ... | QTY: 1 | UNIT: item | RATE: £95.00"), which has no quote, backslash or
+// line break for row text to escape. The job's own records (its title, the proposal's reading of the lines) hold the
+// builder's confirmed wording, which carries the marker too, so the needle is the raw note line, not the marker alone.
+async function df12bChecked() {
+  const marker = `DF12B ${randomUUID().slice(0, 8)}`;
+  const ready = await q74bChecked([undefined, [`Tile the kitchen ${marker}`, "Decorate the hall", "Fit a shelf", "Repair a rail"]]);
+  assert.equal(ready.view.checkStatus, "completed", "main's Final Check worker completed the check");
+  const said = (await admin.query(`SELECT s.id, s.tenant_id, s.content_text, s.sha256 FROM app.job_record_proposal p
+    JOIN app.capture_source s ON (s.tenant_id, s.id) = (p.tenant_id, p.source_id) WHERE p.job_id = $1`, [ready.draftJob])).rows[0];
+  const needle = said.content_text.split("\n").find(line => line.startsWith("ITEM:"));
+  assert.equal(needle, `ITEM: Tile the kitchen ${marker} | QTY: 1 | UNIT: item | RATE: £95.00`);
+  const frozen = async () => (await admin.query(`SELECT id, frozen_input FROM app.final_check_processing_source
+    WHERE job_id = $1 AND source_kind = 'builder_capture_not_scanned' AND source_ref = $2 ORDER BY id`, [ready.draftJob, said.id])).rows;
+  const excerpts = async () => (await admin.query(`SELECT count(*)::int AS n FROM app.proposal_review_line l JOIN app.proposal_review r
+    ON (r.tenant_id, r.id) = (l.tenant_id, l.review_id) WHERE r.job_id = $1 AND l.source_excerpt IS NOT NULL`, [ready.draftJob])).rows[0].n;
+  const before = await frozen();
+  assert.ok(before.length >= 1, "Final Check froze a copy of the capture");
+  assert.ok(before.every(row => row.frozen_input.content_text === said.content_text), "the copy holds the words before the erase");
+  assert.ok(await excerpts() > 0, "the review quoted the words before the erase");
+  const holders = await df12bHolders(needle);
+  assert.ok(holders.includes("app.capture_source") && holders.includes("app.final_check_processing_source"), holders.join());
+  // The job ended (the lock journey records no finish, so one is planted) more than 6 years ago.
+  await plantWorkEvent(ready.draftJob, "finished_on_site");
+  await df12Backdate(ready.draftJob, "6 years 2 days");
+  const owner = await signIn("builder");
+  const { dataKeeping } = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId });
+  assert.equal((await dataKeeping.status(ready.draftJob)).periodOver, true);
+  return { ...ready, said, needle, before, frozen, excerpts, owner, dataKeeping };
+}
+
+// After an erase: the words are in no table and no export, each frozen copy (same rows, by id) is the erased row, and
+// the review's excerpts are cleared.
+async function df12bGone(f) {
+  assert.deepEqual(await df12bHolders(f.needle), [], "the words are in no table");
+  const { rows: [erasedRow] } = await admin.query("SELECT to_jsonb(c) AS row FROM app.capture_source c WHERE id = $1", [f.said.id]);
+  assert.equal(erasedRow.row.sha256, f.said.sha256, "the hash still shows which words were saved");
+  assert.deepEqual(await f.frozen(), f.before.map(row => ({ id: row.id, frozen_input: erasedRow.row })), "each frozen copy is now the erased row");
+  assert.equal(await f.excerpts(), 0);
+  const response = await request(`/api/jobs/${f.draftJob}/data-export`, { cookies: f.owner.cookies });
+  assert.equal(response.status, 200);
+  const exported = await response.text();
+  assert.ok(exported.length > 0 && !exported.includes(f.needle), "the export holds no copy of the words");
+}
+
+// DF-12B (migration 2313, desktop Codex P1 on #1353): erasing the saved words also erases Final Check's frozen copy
+// of them and the quote review's quoted excerpts, so after the erase the words are found nowhere: not in any table,
+// not in the export. Another job's note with the same ordinary lines is left alone.
+test("DF-12B: after Final Check, erasing the saved words leaves them nowhere in the database or the export", async () => {
+  const other = await draftForPlan();
+  const { rows: [otherBefore] } = await admin.query(`SELECT s.id, s.content_text FROM app.job_record_proposal p
+    JOIN app.capture_source s ON (s.tenant_id, s.id) = (p.tenant_id, p.source_id) WHERE p.job_id = $1`, [other.draftJob]);
+  assert.match(otherBefore.content_text, /ITEM: Tile the kitchen \| QTY: 1/u);
+  const f = await df12bChecked();
+  assert.equal((await f.dataKeeping.command(f.draftJob, df12Command("erase_saved_words"))).erased, 1);
+  await df12bGone(f);
+  assert.equal((await admin.query("SELECT content_text FROM app.capture_source WHERE id = $1", [otherBefore.id])).rows[0].content_text,
+    otherBefore.content_text, "another job's note is untouched");
+
+  // Only the erase routine may change a frozen copy, and only to the erased row: a direct update, or one under the
+  // erase setting by another role, is refused, and the rows can't be deleted.
+  await assert.rejects(admin.query(`UPDATE app.final_check_processing_source SET frozen_input = '{}'::jsonb
+    WHERE job_id = $1 AND source_ref = $2`, [f.draftJob, f.said.id]), /immutable/u);
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SELECT set_config('app.v2_erasing_source', $1, true)", [`${f.said.tenant_id}:${f.said.id}`]);
+    await assert.rejects(admin.query(`UPDATE app.final_check_processing_source SET frozen_input = frozen_input
+      WHERE job_id = $1 AND source_ref = $2`, [f.draftJob, f.said.id]), /immutable/u);
+  } finally { await admin.query("ROLLBACK"); }
+  // The backfill's setting admits only the erased row too.
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SELECT set_config('app.v2_erasing_source', $1, true), set_config('app.v2_erase_backfill', '2313', true)",
+      [`${f.said.tenant_id}:${f.said.id}`]);
+    await assert.rejects(admin.query(`UPDATE app.final_check_processing_source SET frozen_input = '{}'::jsonb
+      WHERE job_id = $1 AND source_ref = $2`, [f.draftJob, f.said.id]), /immutable/u);
+  } finally { await admin.query("ROLLBACK"); }
+  await assert.rejects(admin.query("DELETE FROM app.final_check_processing_source WHERE job_id = $1", [f.draftJob]), /immutable/u);
+});
+
+// Upgrade (desktop Codex P2 on #1400): words erased under 2238's routine, before 2313, kept their copies. Running 2313
+// erases those copies too, and running it again changes nothing.
+test("DF-12B: 2313 erases the copies of words that were erased before it ran", async () => {
+  const migration = name => readFileSync(new URL(`../../packages/db/migrations/${name}.sql`, import.meta.url), "utf8");
+  const f = await df12bChecked();
+  await admin.query(migration("2238_v2_data_keeping"));
+  try {
+    assert.doesNotMatch((await admin.query("SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_saved_words_erase'::regproc")).rows[0].prosrc,
+      /final_check_processing_source/u, "2238's routine is back");
+    assert.equal((await f.dataKeeping.command(f.draftJob, df12Command("erase_saved_words"))).erased, 1);
+    const left = await df12bHolders(f.needle);
+    assert.ok(left.includes("app.final_check_processing_source") && !left.includes("app.capture_source"), `2238 left the frozen copy: ${left}`);
+  } finally {
+    // As the bootstrap runs them: 2247 redefines two of 2238's erase checks, then 2313.
+    await admin.query(migration("2247_v2_variation_spoken_capture"));
+    await admin.query(migration("2313_v2_erase_saved_word_copies"));
+  }
+  await df12bGone(f);
+  await admin.query(migration("2313_v2_erase_saved_word_copies"));
+  await df12bGone(f);
+});
+
+test("DF-12B: 2313 keeps the erase routine's owner and grants, and is safe to run twice", async () => {
+  const routine = async name => (await admin.query(`SELECT p.prosrc, pg_get_userbyid(p.proowner) AS owner, p.prosecdef, p.proacl::text AS acl
+    FROM pg_proc p WHERE p.oid = $1::regproc`, [name])).rows[0];
+  const triggers = async () => (await admin.query(`SELECT tgname, tgtype, tgfoid::regproc::text AS fn FROM pg_trigger
+    WHERE tgrelid = 'app.final_check_processing_source'::regclass AND NOT tgisinternal ORDER BY tgname`)).rows;
+  const erase = await routine("app.v2_saved_words_erase");
+  assert.deepEqual([erase.owner, erase.prosecdef], ["jobguard_migration", true]);
+  assert.doesNotMatch(erase.acl ?? "", /(^|[{,])=X\//u, "no PUBLIC execute");
+  assert.match(erase.prosrc, /final_check_processing_source/u);
+  const guard = await routine("app.v2_final_check_source_erase_guard");
+  assert.deepEqual([guard.owner, guard.prosecdef], ["jobguard_migration", false]);
+  const before = { erase, guard, triggers: await triggers() };
+  assert.deepEqual(before.triggers.map(row => [row.tgname, row.fn]), [["final_check_no_mutation", "app.reject_immutable_commercial_mutation"],
+    ["final_check_source_identity", "app.final_check_guard_fact"], ["v2_final_check_source_erase_guard", "app.v2_final_check_source_erase_guard"]]);
+  const sql = readFileSync(new URL("../../packages/db/migrations/2313_v2_erase_saved_word_copies.sql", import.meta.url), "utf8");
+  await admin.query(sql);
+  await admin.query(sql);
+  assert.deepEqual({ erase: await routine("app.v2_saved_words_erase"), guard: await routine("app.v2_final_check_source_erase_guard"),
+    triggers: await triggers() }, before);
+});
+
 // V2-FL (Q35 to Q39): the firm-lock guard, then every slice's firm A/B checks in name order.
 
 test("FL guard: every job-bound table runtime can touch is firm-locked or named in a pending slice", async () => {
@@ -7596,7 +8134,7 @@ test("AUTH-1 parity: the V2 read gives main's requirement in every state, and ma
     states.push([name, v2.requiredEvidenceType, v2.canChange, v2.statement?.includesElectricalWork ?? null]);
   };
   await check("no statement");
-  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
   await check("upload");
   const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
   await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
@@ -7634,7 +8172,7 @@ test("AUTH-1 the linked builder adds a progress photo and completes the stage; r
   assert.equal(read.scopeItemId, scopeItemId);
   assert.deepEqual([read.upload, read.completion, read.requiredEvidenceType, read.canChange], [null, null, "electrical_certificate", true]);
 
-  const select = auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" });
+  const select = auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" });
   const started = await auth1Proof(jobId, builder, select);
   assert.equal(started.upload.state, "pending");
   assert.deepEqual(await auth1Proof(jobId, builder, select), started, "a replay returns the recorded answer");
@@ -7659,6 +8197,10 @@ test("AUTH-1 the linked builder adds a progress photo and completes the stage; r
   assert.deepEqual(events, ["v2.proof.upload_started", "v2.proof.upload_finalized", "v2.proof.stage_recorded"]
     .map(event_type => ({ event_type, actor_ref: `membership:${credential.membership_id}` })));
   assert.notEqual(credential.membership_id, "d1500000-0000-4000-8000-000000000003");
+  // H1 PR-01: main's canonical proof.completed event names the builder too, once, and a replay adds none.
+  const { rows: completed } = await admin.query(`SELECT actor_ref FROM app.audit_event
+    WHERE event_type = 'proof.completed' AND subject_type = 'scope_item' AND subject_ref = $1`, [scopeItemId]);
+  assert.deepEqual(completed, [{ actor_ref: `membership:${credential.membership_id}` }]);
 
   // "No electrical work" stays refused on V2, with the message the builder sees.
   const refused = await auth1Post(jobId, builder, auth1Command("answer_statement", { includesElectricalWork: false }));
@@ -7668,6 +8210,186 @@ test("AUTH-1 the linked builder adds a progress photo and completes the stage; r
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.job_proof_statement WHERE job_id = $1", [jobId])).rows[0].n, 0);
 });
 
+// H1 PR-04/BL-05: an upload that ran out of time, or was refused, never strands the builder: a new image can be attached
+// and that one completes the stage. An interrupted check (left quarantined, still in time) can be run again.
+test("H1 proof: an expired upload is replaceable and a new image completes the stage; an interrupted check runs again", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const first = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  assert.equal(first.upload.replaceable, false);
+  // #1383 desktop Codex P2: a second attach while the first is still live (a lost answer retried under a new command id)
+  // is refused, so the first is never hidden.
+  const twice = await auth1Post(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  assert.equal(twice.status, 409);
+  assert.equal((await twice.json()).code, "V2_PROOF_UPLOAD_IN_PROGRESS");
+  // The upload's hour passes while its check was interrupted after quarantine (test administrator fixture): the case
+  // that used to block the final-account lock for good (0735 refuses every quarantined upload).
+  await auth1Fixture(`UPDATE app.evidence_upload SET state = 'quarantined', object_version_id = $2,
+    expires_at = clock_timestamp() - interval '1 minute' WHERE id = $1`, [first.upload.id, first.upload.objectVersionId]);
+  const stale = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([stale.upload.id, stale.upload.state, stale.upload.replaceable], [first.upload.id, "quarantined", true]);
+  const late = await auth1Post(jobId, builder, auth1Command("finalize", { uploadId: first.upload.id, objectVersionId: first.upload.objectVersionId }));
+  assert.equal(late.status, 422, "the expired upload still can't be checked");
+  assert.equal((await late.json()).code, "PROOF_INVALID");
+  // A new image replaces it, and is the one the panel shows. The expired one is retired as refused, with an audit event.
+  const second = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  assert.notEqual(second.upload.id, first.upload.id);
+  assert.deepEqual([second.upload.state, second.upload.replaceable], ["pending", false]);
+  assert.deepEqual((await admin.query("SELECT state, rejection_code FROM app.evidence_upload WHERE id = $1", [first.upload.id])).rows[0],
+    { state: "rejected", rejection_code: "expired_replaced" });
+  const retired = (await admin.query(`SELECT payload FROM app.audit_event WHERE event_type = 'v2.proof.upload_retired' AND subject_ref = $1`, [jobId])).rows;
+  assert.deepEqual(retired.map(row => [row.payload.references.uploadId, row.payload.references.replacedBy]), [[first.upload.id, second.upload.id]]);
+  // Its check is interrupted after the upload was quarantined: it stays checkable and a second check verifies it.
+  await auth1Fixture("UPDATE app.evidence_upload SET state = 'quarantined', object_version_id = $2 WHERE id = $1",
+    [second.upload.id, second.upload.objectVersionId]);
+  const interrupted = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([interrupted.upload.state, interrupted.upload.replaceable], ["quarantined", false]);
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: second.upload.id, objectVersionId: second.upload.objectVersionId }));
+  assert.equal(verified.upload.state, "verified");
+  const done = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  assert.equal(Boolean(done.completion), true);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.stage_completion WHERE job_id = $1", [jobId])).rows[0].n, 1);
+  // Nothing left counts as an upload in progress for the final-account lock (0735's own test).
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM app.evidence_upload u WHERE u.job_id = $1
+    AND (u.state = 'quarantined' OR (u.state = 'pending' AND u.expires_at > clock_timestamp()))`, [jobId])).rows[0].n, 0);
+  // #1383 desktop Codex P2 (7707691418): a stale tab still showing the expired upload presses Attach again. The checked
+  // certificate refuses it, so no new pending upload hides it or blocks the final-account lock.
+  const uploads = (await admin.query("SELECT count(*)::int AS n FROM app.evidence_upload WHERE job_id = $1", [jobId])).rows[0].n;
+  const staleTab = await auth1Post(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  assert.equal(staleTab.status, 409);
+  assert.equal((await staleTab.json()).code, "V2_PROOF_ALREADY_CHECKED");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.evidence_upload WHERE job_id = $1", [jobId])).rows[0].n, uploads);
+  const after = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([after.upload.id, after.upload.state, Boolean(after.completion)], [second.upload.id, "verified", true]);
+});
+
+// #1383 desktop Codex P3: a refused upload is replaceable too, through the database.
+test("H1 proof: a refused upload is replaceable and the new image is the one shown", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const first = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  await auth1Fixture("UPDATE app.evidence_upload SET state = 'rejected', rejection_code = 'object_invalid' WHERE id = $1", [first.upload.id]);
+  const refused = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([refused.upload.state, refused.upload.replaceable], ["rejected", true]);
+  const second = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  assert.deepEqual([second.upload.id !== first.upload.id, second.upload.state, second.upload.replaceable], [true, "pending", false]);
+  assert.equal((await admin.query("SELECT rejection_code FROM app.evidence_upload WHERE id = $1", [first.upload.id])).rows[0].rejection_code, "object_invalid");
+});
+
+// #1383 catch-up after #1386: a live upload of the wrong kind of file doesn't count as in progress, so the right one can be
+// attached; the wrong one stays recorded as it is (not retired).
+test("H1 proof: a live upload of the wrong file never blocks attaching the right one", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const photo = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  assert.equal(photo.upload.state, "pending");
+  const cert = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  assert.notEqual(cert.upload.id, photo.upload.id);
+  assert.equal(cert.upload.matchesRequirement, true);
+  assert.equal((await admin.query("SELECT state FROM app.evidence_upload WHERE id = $1", [photo.upload.id])).rows[0].state, "pending");
+  // The certificate, still live, refuses a second certificate.
+  const twice = await auth1Post(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  assert.equal(twice.status, 409);
+});
+
+// H1 PR-05 (AUTH-1 desktop Codex P2): two presses of one Attach that overlap (a lost answer retried while the first is
+// still running) record one upload_started event and give the same answer. The test holds the job's proof lock so both
+// requests are waiting inside beginUpload at once, then lets them through.
+test("H1 PR-05: two overlapping presses of one Attach record one upload_started event and the same answer", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const { rows: [{ tenant_id: tenantId }] } = await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [jobId]);
+  const select = auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" });
+  // A connection of its own: the admin pool has one connection, which the wait check below needs.
+  const holderPool = new Pool({ connectionString: migrationUrl, max: 1 });
+  const holder = await holderPool.connect();
+  let presses;
+  try {
+    await holder.query("SELECT pg_advisory_lock(hashtextextended('job-proof:'||$1::uuid::text||':'||$2::uuid::text,0))", [tenantId, jobId]);
+    presses = [auth1Post(jobId, builder, select), auth1Post(jobId, builder, select)];
+    const deadline = Date.now() + 60_000;
+    for (;;) {
+      const { rows: [waiting] } = await admin.query(`SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND $1 = ANY(pg_blocking_pids(pid))`, [holder.processID]);
+      if (waiting.n === 2) break;
+      assert.ok(Date.now() < deadline, "both presses reach the proof lock together");
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  } finally {
+    await holder.query("SELECT pg_advisory_unlock_all()");
+    holder.release();
+    await holderPool.end();
+  }
+  const answers = await Promise.all(presses.map(async press => { const response = await press; assert.equal(response.status, 200); return response.json(); }));
+  assert.deepEqual(answers[1], answers[0], "both presses get the first answer");
+  const { rows: events } = await admin.query(`SELECT event_type FROM app.audit_event
+    WHERE subject_type = 'job' AND subject_ref = $1 AND event_type LIKE 'v2.proof.%'`, [jobId]);
+  assert.deepEqual(events.map(row => row.event_type), ["v2.proof.upload_started"], "one upload_started, not two");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.evidence_upload WHERE job_id = $1", [jobId])).rows[0].n, 1);
+});
+
+// H1 PR-05 (AUTH-1 desktop Codex LATER; #1461 Codex P2 on older data): the panel shows the newest file of the kind the
+// stage needs. A newer file of the wrong kind (attached before #1461 refused attaching over a checked certificate) no
+// longer hides the checked certificate, so the builder can still complete the stage.
+test("H1 PR-05: the panel shows the newest file of the kind the stage needs, so a newer wrong file never hides a checked certificate", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const photo = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const cert = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: cert.upload.id, objectVersionId: cert.upload.objectVersionId }));
+  assert.equal(verified.upload.state, "verified");
+  // Test administrator fixture: older data, where the photo was attached after the certificate was checked.
+  await auth1Fixture("UPDATE app.evidence_upload SET created_at = clock_timestamp() + interval '1 minute' WHERE id = $1", [photo.upload.id]);
+  const read = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.deepEqual([read.upload.id, read.upload.state, read.upload.matchesRequirement], [cert.upload.id, "verified", true]);
+  const done = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: read.upload.evidenceId, scopeItemId }));
+  assert.ok(done.completion, "the checked certificate completes the stage");
+  assert.equal(done.upload.id, cert.upload.id);
+});
+
+test("H1 proof gate: a completion photo is filed as a photo and can't complete the electrical stage; the certificate can", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const read = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.equal(read.requiredEvidenceType, "electrical_certificate");
+  assert.equal(read.generatedFixture, "electrical-certificate", "the screen is told to attach the certificate");
+  const photo = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const checked = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: photo.upload.id, objectVersionId: photo.upload.objectVersionId }));
+  const { rows: [filed] } = await admin.query("SELECT evidence_type FROM app.evidence_object WHERE id=$1", [checked.upload.evidenceId]);
+  assert.equal(filed.evidence_type, "completion_photo", "the photo keeps its own type, not the stage's");
+  const refused = await auth1Post(jobId, builder, auth1Command("complete", { evidenceId: checked.upload.evidenceId, scopeItemId }));
+  assert.equal(refused.status, 422, "the electrical gate refuses a completion photo");
+  const { rows: [none] } = await admin.query("SELECT count(*)::int n FROM app.stage_completion WHERE job_id=$1", [jobId]);
+  assert.equal(none.n, 0, "no stage completion is written");
+  // #1386 review P2: the same job recovers. The screen is told the photo isn't what the stage needs, the builder attaches
+  // the certificate, and it completes the stage; the photo stays recorded.
+  const wrong = await json(await request(`/api/jobs/${jobId}/proof`, { cookies: builder.cookies }));
+  assert.equal(wrong.upload.matchesRequirement, false, "the screen can offer a replacement");
+  const cert = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: cert.upload.id, objectVersionId: cert.upload.objectVersionId }));
+  assert.equal(verified.upload.matchesRequirement, true);
+  const { rows: [certificate] } = await admin.query("SELECT evidence_type FROM app.evidence_object WHERE id=$1", [verified.upload.evidenceId]);
+  assert.equal(certificate.evidence_type, "electrical_certificate");
+  const done = await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  assert.ok(done.completion, "the certificate completes the stage");
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.evidence_object WHERE id=$1", [checked.upload.evidenceId])).rows[0].n, 1,
+    "the photo stays recorded");
+});
+
+// #1386 review P2: a photo verified before PR-03 kept the stage's type (electrical_certificate). A fresh completion
+// checks the original's own digest, so it can't complete the electrical stage.
+test("H1 proof gate: a photo filed under the certificate's type before the upgrade can't complete the electrical stage", async () => {
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const photo = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const checked = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: photo.upload.id, objectVersionId: photo.upload.objectVersionId }));
+  // Test administrator fixture: the label main's finalize gave it before PR-03.
+  await auth1Fixture("UPDATE app.evidence_object SET evidence_type='electrical_certificate' WHERE id=$1", [checked.upload.evidenceId]);
+  const refused = await auth1Post(jobId, builder, auth1Command("complete", { evidenceId: checked.upload.evidenceId, scopeItemId }));
+  assert.equal(refused.status, 422, "the original is a photo, whatever its stored type");
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.stage_completion WHERE job_id=$1", [jobId])).rows[0].n, 0);
+});
+
 // Revocation and expiry are separate cases: linked_practice_authority checks both on the credential.
 for (const [name, column, broken, restored] of [
   ["revoked", "revoked_at", () => new Date(), () => null],
@@ -7675,7 +8397,7 @@ for (const [name, column, broken, restored] of [
 ]) test(`AUTH-1 a linked session that is ${name} is refused on read, write and replay, and nothing is written`, async () => {
   const { jobId, scopeItemId } = await pxLiveJob();
   const builder = await signIn("builder");
-  const select = auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" });
+  const select = auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" });
   await auth1Proof(jobId, builder, select);
   const v2Proof = createWorkspaceApplication({ pool: runtime, sessionId: builder.sessionId }).v2Proof;
   const counts = async () => (await admin.query(`SELECT
@@ -7708,7 +8430,7 @@ for (const [name, after, objectVersion, left] of [
 ]) test(`AUTH-1 review: a linked session revoked ${name}`, async () => {
   const { jobId, scopeItemId } = await pxLiveJob();
   const builder = await signIn("builder");
-  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
   const digest = auth1Digest(builder.sessionId);
   const events = async () => (await admin.query(`SELECT count(*)::int AS n FROM app.audit_event
     WHERE subject_ref = $1::text AND event_type LIKE 'v2.proof.%'`, [jobId])).rows[0].n;
@@ -7746,12 +8468,12 @@ for (const [name, after, objectVersion, left] of [
 test("AUTH-1 the other firm gets 404 on read and write, and the runtime can't reach the read or the completion rows directly", async () => {
   const { jobId, scopeItemId } = await pxLiveJob();
   const builder = await signIn("builder");
-  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
   const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
   await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
   const outsider = await signIn("second-builder");
   assert.equal((await request(`/api/jobs/${jobId}/proof`, { cookies: outsider.cookies })).status, 404);
-  assert.equal((await auth1Post(jobId, outsider, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }))).status, 404);
+  assert.equal((await auth1Post(jobId, outsider, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }))).status, 404);
   await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).v2Proof.get(jobId), { code: "NOT_FOUND" });
 
   const { context: own } = await authenticatePracticeSession(runtime, builder.sessionId);
@@ -7769,7 +8491,21 @@ test("AUTH-1 the other firm gets 404 on read and write, and the runtime can't re
   const { rows: [completion] } = await admin.query("SELECT * FROM app.stage_completion WHERE job_id = $1", [jobId]);
   const query = (sql, params) => withTenant(runtime, other, db => db.$client.query(sql, params));
   assert.equal((await query("SELECT 1 FROM app.stage_completion WHERE job_id = $1", [jobId])).rowCount, 0);
-  assert.equal((await query("SELECT 1 FROM app.stage_review_event WHERE stage_completion_id = $1", [completion.id])).rowCount, 0);
+  // H1 PR-07: a review event really exists for this completion (as main's invalidation writes it; V2 has no invalidate
+  // command yet, so it is set up here), so the cross-firm check below proves a hidden row, not an empty table.
+  const invalidationId = randomUUID();
+  await auth1Fixture(`INSERT INTO app.evidence_invalidation (id, tenant_id, evidence_id, actor_membership_id, reason_code)
+    VALUES ($1, $2, $3, $4, 'verification_invalid')`, [invalidationId, completion.tenant_id, verified.upload.evidenceId, "d1500000-0000-4000-8000-000000000003"]);
+  await auth1Fixture(`INSERT INTO app.stage_review_event (id, tenant_id, stage_completion_id, evidence_invalidation_id, event_type)
+    VALUES (gen_random_uuid(), $1, $2, $3, 'proof_rework_required')`, [completion.tenant_id, completion.id, invalidationId]);
+  const ownQuery = (sql, params) => withTenant(runtime, own, db => db.$client.query(sql, params));
+  assert.equal((await ownQuery("SELECT 1 FROM app.stage_review_event WHERE stage_completion_id = $1", [completion.id])).rowCount, 1,
+    "the builder's own firm sees its review event");
+  assert.equal((await query("SELECT 1 FROM app.stage_review_event WHERE stage_completion_id = $1", [completion.id])).rowCount, 0,
+    "the other firm does not");
+  await assert.rejects(query(`INSERT INTO app.stage_review_event (id, tenant_id, stage_completion_id, evidence_invalidation_id, event_type)
+    VALUES (gen_random_uuid(), $1, $2, $3, 'proof_rework_required')`, [completion.tenant_id, completion.id, invalidationId]), { code: "42501" },
+  "the other firm can't add a review event to this completion");
   await assert.rejects(query(`INSERT INTO app.stage_completion (id, tenant_id, job_id, scope_item_id, stage, evidence_link_id, command_id)
     VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, gen_random_uuid())`,
   [completion.tenant_id, jobId, completion.scope_item_id, completion.stage, completion.evidence_link_id]), { code: "42501" });
@@ -7784,7 +8520,7 @@ test("AUTH-1 2137: another firm can't read or write this job's proof command ide
   // Desktop Codex review at e5ba6047: these 0096 tables had tenant-only policies, and the practice tenant holds several firms.
   const { jobId, scopeItemId } = await pxLiveJob();
   const builder = await signIn("builder");
-  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
   const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
   await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
   const outsider = await signIn("second-builder");
@@ -7814,6 +8550,83 @@ test("AUTH-1 2137: another firm can't read or write this job's proof command ide
   assert.deepEqual(before.map(row => [row.relation, row.polpermissive]), [["app.proof_application_response", false],
     ["app.watchdog_command_identity", false], ["app.watchdog_command_result", false]]);
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2137_v2_watchdog_command_firm_lock.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await policies(), before);
+});
+
+test("H1 PR-08: 2328 refuses a store row under another practice firm's watchdog command id, and installs over 0096's trigger", async () => {
+  // 0096's claim check is a SECURITY INVOKER trigger, and 2137 hides another firm's claim from runtime, so before 2328 a
+  // firm could store a row under a command id another firm had already claimed (a second effect of one command id).
+  const { jobId, scopeItemId } = await pxLiveJob();
+  const builder = await signIn("builder");
+  const started = await auth1Proof(jobId, builder, auth1Command("select_generated", { scopeItemId, fixture: "electrical-certificate" }));
+  const verified = await auth1Proof(jobId, builder, auth1Command("finalize", { uploadId: started.upload.id, objectVersionId: started.upload.objectVersionId }));
+  await auth1Proof(jobId, builder, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
+  const { rows: [claim] } = await admin.query(`SELECT tenant_id, command_id FROM app.watchdog_command_identity
+    WHERE job_id = $1 AND command_type = 'proof.complete' ORDER BY created_at DESC LIMIT 1`, [jobId]);
+  assert.ok(claim, "firm A's proof completion claimed its command id");
+  const { context: own } = await authenticatePracticeSession(runtime, builder.sessionId);
+  const { context: other } = await authenticatePracticeSession(runtime, (await signIn("second-builder")).sessionId);
+  const otherJobId = randomUUID(); // the probe store has no job key: any job other than firm A's
+  // A probe store with 0096's trigger and no rules of its own, so only the claim check decides.
+  await admin.query(`CREATE TABLE app.h1_pr08_probe (tenant_id uuid NOT NULL, job_id uuid NOT NULL, command_id uuid NOT NULL);
+    ALTER TABLE app.h1_pr08_probe OWNER TO jobguard_migration;
+    GRANT SELECT, INSERT ON app.h1_pr08_probe TO jobguard_runtime;
+    CREATE TRIGGER b_watchdog_command_id_before_insert BEFORE INSERT ON app.h1_pr08_probe
+      FOR EACH ROW EXECUTE FUNCTION app.reserve_watchdog_command_id('proof.complete','command_id')`);
+  const migration = readFileSync(new URL("../../packages/db/migrations/2328_v2_watchdog_command_claim.sql", import.meta.url), "utf8");
+  const original = readFileSync(new URL("../../packages/db/migrations/0096_watchdog_live.sql", import.meta.url), "utf8")
+    .match(/CREATE FUNCTION app\.reserve_watchdog_command_id\(\)[\s\S]*?END \$\$;/u)[0].replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION");
+  const store = (context, job, commandId = claim.command_id) => withTenant(runtime, context, db =>
+    db.$client.query("INSERT INTO app.h1_pr08_probe (tenant_id, job_id, command_id) VALUES ($1, $2, $3)", [context.tenantId, job, commandId]));
+  const stored = async () => (await admin.query("SELECT count(*)::int AS n FROM app.h1_pr08_probe")).rows[0].n;
+  const conflict = { code: "23505", message: "IDEMPOTENCY_CONFLICT" };
+  const routine = async () => (await admin.query(`SELECT p.proname, p.prosrc, p.prosecdef, pg_get_userbyid(p.proowner) AS owner, p.proacl::text AS acl
+    FROM pg_proc p WHERE p.oid IN ('app.reserve_watchdog_command_id()'::regprocedure, 'app.v2_watchdog_command_claim(uuid,uuid,text[],uuid)'::regprocedure)
+    ORDER BY 1`)).rows;
+  try {
+    assert.equal(other.tenantId, own.tenantId, "both firms share the practice tenant");
+    const installed = await routine();
+    assert.deepEqual(installed.map(row => [row.proname, row.prosecdef, row.owner]),
+      [["reserve_watchdog_command_id", false, "jobguard_migration"], ["v2_watchdog_command_claim", true, "jobguard_migration"]]);
+    assert.ok(installed[1].acl.includes("jobguard_runtime=X/") && !/(^|[{,])=X\//u.test(installed[1].acl), "runtime may execute the helper; PUBLIC may not");
+    // The other firm can't see the claim, yet its row under that id is refused, on its own job or on firm A's.
+    assert.equal((await withTenant(runtime, other, db => db.$client.query(
+      "SELECT count(*)::int AS n FROM app.watchdog_command_identity WHERE command_id = $1", [claim.command_id]))).rows[0].n, 0);
+    await assert.rejects(store(other, otherJobId), conflict);
+    await assert.rejects(store(other, jobId), conflict);
+    // Firm A's own later row under its completed command is still a second effect, and a fresh id is still free.
+    await assert.rejects(store(own, jobId), conflict);
+    await store(other, otherJobId, randomUUID());
+    assert.equal(await stored(), 1);
+    // The helper answers a verdict only, never another firm's job or command type.
+    assert.equal((await withTenant(runtime, other, db => db.$client.query(
+      "SELECT app.v2_watchdog_command_claim($1, $2, ARRAY['proof.complete'], $3) AS v", [other.tenantId, claim.command_id, otherJobId]))).rows[0].v, "conflict");
+    // Upgrade: over 0096's invoker trigger the other firm's row went in; 2328 refuses it again, and reruns change nothing.
+    await admin.query(original);
+    await store(other, otherJobId);
+    assert.equal(await stored(), 2, "0096's trigger alone can't see another firm's claim");
+    await admin.query(migration);
+    await assert.rejects(store(other, otherJobId), conflict);
+    await admin.query(migration);
+    assert.deepEqual(await routine(), installed);
+  } finally {
+    await admin.query(migration);
+    await admin.query("DROP TABLE app.h1_pr08_probe");
+  }
+});
+
+test("H1 AU-01: 2314 gives the audit firm resolver read-only policies, bound to the tenant (and firm, except command ids), and is safe to run twice", async () => {
+  const policies = async () => (await admin.query(`SELECT polrelid::regclass::text AS relation, polcmd::text AS command,
+      polroles::regrole[]::text AS roles, pg_get_expr(polqual, polrelid) AS qual, polwithcheck IS NULL AS no_check
+    FROM pg_policy WHERE polname = 'v2_audit_firm_resolver' ORDER BY 1`)).rows;
+  const before = await policies();
+  assert.deepEqual(before.map(row => [row.relation, row.command, row.roles, row.no_check]),
+    ["app.v2_crew_contact", "app.v2_inbound_command", "app.v2_inbound_item", "app.v2_price_book_rate"].map(relation => [relation, "r", "{jobguard_migration}", true]));
+  assert.ok(before.every(row => row.qual.includes("lp11_policy_tenant()")), "each is bound to the request's own tenant");
+  // A command id is unique only per firm, so the resolver must see every firm's use of one to leave a reused id unresolved.
+  assert.deepEqual(before.filter(row => row.qual.includes("current_firm_profile_key()")).map(row => row.relation),
+    ["app.v2_crew_contact", "app.v2_inbound_item", "app.v2_price_book_rate"], "every row table is also bound to the firm; the command table is not");
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2314_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policies(), before);
 });
 
@@ -8509,7 +9322,9 @@ async function orphanKeys(client, table, foreignKeys, jobBound, jobId) {
 
 // Run last: these synthetic cases add jobs after the seed's exact-count and
 // isolation assertions. They use the two sessions already exercised over HTTP.
-test("V2-K4 real PostgreSQL rehearsal", { timeout: 480_000 }, async t => {
+// 900 s: its 13 subtests took ~456 s on slow shared runners and hit the old 480 s cap
+// (#1436 at 31b3935f5 and 25fe1429f), cancelling the rest with every assertion passing.
+test("V2-K4 real PostgreSQL rehearsal", { timeout: 900_000 }, async t => {
   Object.assign(process.env, settings, { JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "synthetic_demo", AUTH_CODE_SECRET: authSecret });
   if (embedded) process.env.JOBGUARD_V2_STORAGE_DIR = storageData;
   const { runChasingProof } = await import("./chasing.integration.test.mjs");
@@ -9271,6 +10086,15 @@ test("B1B start and record append once, exact replays append nothing, and rows a
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_walk_entry WHERE session_id = $1", [sessionId])).rows[0].n, 1);
 });
 
+// P1a uses its own empty PostgreSQL cluster; the rehearsal guard probe rolls back.
+const { checkRehearsalGuard } = await import("./pilot.integration.test.mjs");
+// P4 2343 uses its own empty PostgreSQL cluster too.
+await import("./p4-pilot-linked-practice.integration.test.mjs");
+test("P1a rehearsal keeps linked practice; pilot returns no linked authority", async () => {
+  const { sessionId } = await signIn("builder");
+  await checkRehearsalGuard(admin, createHash("sha256").update(sessionId).digest("hex"), DEMO_TENANT_ID);
+});
+
 // must stay the last test: it signs the cached builder out
 // V2-E5A (Q02 part 1): same-firm double-booking check. Read-only: matches on the crew record only.
 const clashApp = sessionId => createWorkspaceApplication({ pool: runtime, sessionId }).planClashes;
@@ -9401,9 +10225,10 @@ test("E4: tomorrow shows blocked, waiting and a same-crew swap; the swap moves b
     quoteRevisionId: plan.quoteRevisionId,
     workday: "2026-12-11", calendar: "known", calendarName: "England and Wales calendar", tasks: [
       { scopeItemId: prepare.scopeItemId, taskKey: "tiling-prepare", title: prepare.title, state: "blocked",
-        reasons: ["6 packs of Fictional white metro tile still needed"], swap },
+        reasons: ["6 packs of Fictional white metro tile still needed"], swap, crewClash: "no clash" },
       { scopeItemId: decorate.scopeItemId, taskKey: "decorating-prepare", title: decorate.title, state: "waiting",
-        reasons: ["Materials not listed yet: Dust sheets, Filler", "Waiting for a delivery date: Fictional hall paint"], swap },
+        reasons: ["Materials not listed yet: Dust sheets, Filler", "Waiting for a delivery date: Fictional hall paint"], swap,
+        crewClash: "no clash" },
     ] });
   assert.doesNotMatch(JSON.stringify(check), new RegExp(`${fixture.tiler.crewId}|Tia Fictional`, "u"), "no crew names or ids");
 
@@ -9475,6 +10300,105 @@ test("E4: the second firm sees none of the first firm's tasks, facts, stock or c
   await assert.rejects(theirs.edit(planEdit(plan, shelf, { assigneeRef: ours.tiler.crewId })), { code: "WORK_PLAN_INVALID_EDIT" });
   // The first firm's check is unchanged by the second firm's activity.
   assert.equal((await ours.apps.afternoonCheck.read(ours.draftJob, e4Now)).tasks.length, 2);
+});
+
+// V2-E5 (Q106): tomorrow's check says clash or no clash when a crew record is booked on another of the firm's jobs.
+test("E5: tomorrow says clash when the crew is booked on another of the firm's jobs that day, never which job, and moving it clears it", async () => {
+  const fixture = await e4Fixture();
+  const { apps, draftJob } = fixture;
+  const clashOf = async () => (await apps.afternoonCheck.read(draftJob, e4Now)).tasks.map(row => [row.taskKey, row.crewClash]);
+  assert.deepEqual(await clashOf(), [["tiling-prepare", "no clash"], ["decorating-prepare", "no clash"]]);
+  const other = await bookedPlan(fixture.tiler.crewId, "2026-12-11");
+  const before = await writeCounts();
+  const check = await apps.afternoonCheck.read(draftJob, e4Now);
+  assert.deepEqual(await writeCounts(), before, "the check still writes nothing");
+  assert.deepEqual(check.tasks.map(row => [row.taskKey, row.state, row.crewClash, row.reasons.includes("Crew booked on another job that day"),
+    Boolean(row.swap)]), [["tiling-prepare", "blocked", "clash", true, false], ["decorating-prepare", "blocked", "clash", true, false]]);
+  assert.doesNotMatch(JSON.stringify(check), new RegExp(`${other.draftJob}|${await jobTitle(other.draftJob)}|${other.task.scopeItemId}`, "u"),
+    "never which job, nor its task");
+  // The other job's check says the same from its side.
+  const theirs = await apps.afternoonCheck.read(other.draftJob, e4Now);
+  assert.deepEqual(theirs.tasks.map(row => [row.taskKey, row.crewClash]), [[other.task.key, "clash"]]);
+  // Moving the other booking off the workday clears it on both; booking the crew on the swap partner's day stops the swap.
+  await other.edit(planEdit(await other.read(), other.task, { scheduledDate: "2026-12-14" }));
+  const moved = await apps.afternoonCheck.read(draftJob, e4Now);
+  assert.deepEqual(moved.tasks.map(row => [row.crewClash, Boolean(row.swap)]), [["no clash", false], ["no clash", false]]);
+  await other.edit(planEdit(await other.read(), other.task, { scheduledDate: "2026-12-16" }));
+  assert.deepEqual((await apps.afternoonCheck.read(draftJob, e4Now)).tasks.map(row => [row.crewClash, Boolean(row.swap)]),
+    [["no clash", true], ["no clash", true]]);
+});
+
+// H1 CL-08 (#1287 LATER): one other job whose plan can't be read must not break Tomorrow, the plan clash card or the
+// 6pm lists for a job that shares its crew. Only that job's crew is "clash check unavailable"; a readable job still clashes.
+// The failing read is a real statement error (division by zero), so it aborts the statement the way a broken row would.
+function failingPlanReadPool(pool, jobId) {
+  const wrap = client => new Proxy(client, { get(target, key) {
+    if (key !== "query") { const value = Reflect.get(target, key); return typeof value === "function" ? value.bind(target) : value; }
+    return (sql, params, ...rest) => typeof sql === "string" && sql.includes("WITH RECURSIVE history") && params?.[1] === jobId
+      ? target.query("SELECT 1/0", undefined) : target.query(sql, params, ...rest);
+  } });
+  return new Proxy(pool, { get(target, key) {
+    if (key === "connect") return async () => wrap(await target.connect());
+    const value = Reflect.get(target, key);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+}
+
+test("H1 CL-08: an unreadable plan on another job leaves only its own crew as clash check unavailable", async () => {
+  const fixture = await e4Fixture();
+  const { draftJob, sessionId } = fixture;
+  const readable = await bookedPlan(fixture.tiler.crewId, "2026-12-11");
+  const broken = await bookedPlan(fixture.tiler.crewId, "2026-12-14");
+  // A second crew record, booked only on this job, is not booked on the broken job.
+  const painter = await fixture.apps.crewContacts.record(crewCommand({ displayName: "Pat Fictional CL08" }));
+  const shelf = (await fixture.read()).tasks.find(task => task.scopeItemId === fixture.shelfTask.scopeItemId);
+  await fixture.edit(planEdit(await fixture.read(), shelf, { assigneeRef: painter.crewId }));
+  const apps = createWorkspaceApplication({ pool: failingPlanReadPool(runtime, broken.draftJob), sessionId });
+
+  const check = await apps.afternoonCheck.read(draftJob, e4Now);
+  // The readable job's clash is still found; the broken job only makes the tiler's rows unknown where they don't clash.
+  assert.deepEqual(check.tasks.map(row => [row.taskKey, row.crewClash]), [["tiling-prepare", "clash"], ["decorating-prepare", "clash"]]);
+  await readable.edit(planEdit(await readable.read(), readable.task, { scheduledDate: "2026-12-15" }));
+  const unknown = await apps.afternoonCheck.read(draftJob, e4Now);
+  assert.deepEqual(unknown.tasks.map(row => [row.taskKey, row.crewClash]), [["tiling-prepare", "unknown"], ["decorating-prepare", "unknown"]]);
+  assert.doesNotMatch(JSON.stringify(unknown), new RegExp(`${broken.draftJob}|${await jobTitle(broken.draftJob)}`, "u"), "never which job");
+  // The 6pm list reads the same check and still answers.
+  assert.equal((await apps.crewDayLists.read(draftJob, e8Evening)).workday, unknown.workday);
+
+  // The plan card's clash read names the job it couldn't check, for the tiler's tasks only, and keeps real clashes.
+  await readable.edit(planEdit(await readable.read(), readable.task, { scheduledDate: "2026-12-14" }));
+  const clashes = await apps.planClashes.read(draftJob);
+  const brokenTitle = await jobTitle(broken.draftJob), readableTitle = await jobTitle(readable.draftJob);
+  const shelfRow = clashes.tasks.find(row => row.scopeItemId === fixture.shelfTask.scopeItemId);
+  assert.equal(shelfRow, undefined, "the painter's task is untouched");
+  const tiler = clashes.tasks.filter(row => row.scopeItemId !== fixture.shelfTask.scopeItemId);
+  assert.ok(tiler.length > 0);
+  for (const row of tiler) assert.deepEqual(row.unchecked, [brokenTitle]);
+  assert.deepEqual(clashes.tasks.flatMap(row => row.clashes.map(clash => clash.jobTitle)), [],
+    "the readable job moved off this job's days");
+  // The readable job's own card sees this job's clash on 14 Dec as usual, and the broken one as unknown.
+  const theirs = await apps.planClashes.read(readable.draftJob);
+  assert.deepEqual(theirs.tasks.map(row => row.unchecked), [[brokenTitle]]);
+  assert.ok(readableTitle);
+
+  // With the plan readable again, it is an ordinary clash on the day it books.
+  const healthy = createWorkspaceApplication({ pool: runtime, sessionId });
+  assert.deepEqual((await healthy.afternoonCheck.read(draftJob, e4Now)).tasks.map(row => row.crewClash), ["no clash", "no clash"]);
+  assert.equal((await healthy.planClashes.read(draftJob)).tasks.some(row => row.unchecked), false);
+});
+
+test("E5: the second firm's bookings never make the first firm's crew clash, and it learns nothing of them", async () => {
+  const ours = await e4Fixture();
+  const theirs = await e4Fixture("second-builder");
+  // Both firms book their own crew on the same workday: neither is a clash.
+  for (const fixture of [ours, theirs]) {
+    const check = await fixture.apps.afternoonCheck.read(fixture.draftJob, e4Now);
+    assert.deepEqual(check.tasks.map(row => row.crewClash), ["no clash", "no clash"]);
+  }
+  // The second firm can't name the first firm's crew on its plan, so it can't book (or learn of) them.
+  const plan = await theirs.read();
+  await assert.rejects(theirs.edit(planEdit(plan, plan.tasks[0], { assigneeRef: ours.tiler.crewId })), { code: "WORK_PLAN_INVALID_EDIT" });
+  await assert.rejects(theirs.apps.afternoonCheck.read(ours.draftJob, e4Now), { code: "NOT_FOUND" });
 });
 
 // Issues a booked draft's quote through the app's own commands, as the acceptance test does.
@@ -9570,6 +10494,29 @@ test("E5A: a closed live job books no one on either card, and its plan is kept",
   assert.deepEqual([await titlesFor(own), await titlesFor(live)], [[], []]);
 });
 
+// H1 B-02: the briefs card reads whether D4 would brief this job, so a closed job or a cancelled acceptance offers no Make brief.
+test("H1 B-02: crew briefs know a job is closed or its acceptance is cancelled", async () => {
+  const { sessionId } = await signIn("builder");
+  const { workState, crewBriefs } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const tiler = await crewApp(sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
+  const live = await bookedPlan(tiler.crewId, "2027-03-26"), cancelled = await bookedPlan(tiler.crewId, "2027-03-26");
+  assert.deepEqual(await crewBriefs.lifecycle(live.draftJob), { accepted: false, closed: false }, "a draft quote is not accepted");
+  const quote = await issuedBooking(live);
+  await quote.accept();
+  await quote.activate();
+  assert.deepEqual(await crewBriefs.lifecycle(live.draftJob), { accepted: true, closed: false });
+  const state = await workState.get(live.draftJob);
+  await workState.command(live.draftJob, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "close",
+    reason: "cancelled_by_customer", note: "Fictional customer cancelled the work" });
+  assert.deepEqual(await crewBriefs.lifecycle(live.draftJob), { accepted: true, closed: true }, "a closed job is closed");
+  const other = await issuedBooking(cancelled);
+  await other.accept();
+  assert.deepEqual(await crewBriefs.lifecycle(cancelled.draftJob), { accepted: true, closed: false });
+  await other.dispose("acceptance_cancelled");
+  assert.deepEqual(await crewBriefs.lifecycle(cancelled.draftJob), { accepted: false, closed: false }, "a cancelled acceptance");
+});
+
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 // V2-Q92 (migration 2095): the practice firm's own price book fills in quote prices the builder did not say.
 import { PriceBookRepository } from "../../packages/db/dist/index.js";
@@ -9579,6 +10526,22 @@ const rateCommand = (changes = {}) => ({ version: "price-book-rate.v1", commandI
 const bookApp = sessionId => createWorkspaceApplication({ pool: runtime, sessionId }).priceBook;
 const rateEvents = async rateId => (await admin.query(`SELECT tenant_id, actor_ref, event_type, payload FROM app.audit_event
   WHERE subject_type = 'price_book_rate' AND subject_ref = $1 ORDER BY sequence`, [rateId])).rows;
+// H1 PB-06 (2326): a rate event's digest is HMAC-SHA256 keyed by the row's own audit_salt; neither the salt nor the
+// unsalted digest of the same content appears in the payload.
+const assertKeyedRateDigest = async (event, rate) => {
+  const { rows: [stored] } = await admin.query(`SELECT audit_salt FROM ${rateTable} WHERE rate_id = $1 AND revision = $2`,
+    [rate.rateId, rate.revision]);
+  assert.match(stored.audit_salt, /^[a-f0-9]{64}$/u);
+  assert.equal("auditSalt" in rate, false, "the salt never leaves the repository");
+  const content = JSON.stringify({ kind: rate.kind, name: rate.name, trade: rate.trade, unit: rate.unit, pencePerUnit: rate.pencePerUnit,
+    markupBasisPoints: rate.markupBasisPoints, retired: rate.retired });
+  assert.deepEqual(Object.keys(event.payload.hashes), ["rateKeyed"]);
+  assert.equal(event.payload.hashes.rateKeyed, createHmac("sha256", stored.audit_salt).update(content).digest("hex"));
+  const plain = createHash("sha256").update(content).digest("hex");
+  assert.ok(!JSON.stringify(event.payload).includes(plain), "no unsalted digest a guessed price could be checked against");
+  assert.ok(!JSON.stringify(event.payload).includes(stored.audit_salt), "the salt stays out of the audit payload");
+  return stored.audit_salt;
+};
 const rateInsert = `INSERT INTO ${rateTable} (tenant_id, firm_key, rate_id, revision, previous_revision, command_id, kind, name,
   trade, unit, pence_per_unit, markup_basis_points, retired, actor_membership_id)`;
 
@@ -9616,6 +10579,12 @@ test("Q92: rates are forced to their own firm in the shared practice tenant and 
     await assert.rejects(query(`UPDATE ${rateTable} SET pence_per_unit = 1 WHERE rate_id = $1`, [mine.rateId]), { code: "42501" });
     await assert.rejects(query(`DELETE FROM ${rateTable} WHERE rate_id = $1`, [mine.rateId]), { code: "42501" });
   }
+  // H1 MM-03 (2314): the owner's firm reads its own price book rate event; the other firm reads none.
+  const rateSeen = async session => withTenant(runtime, (await authenticatePracticeSession(runtime, session)).context, db => db.$client.query(
+    "SELECT 1 FROM app.audit_event WHERE subject_type = 'price_book_rate' AND subject_ref = $1", [mine.rateId]));
+  assert.ok((await rateEvents(mine.rateId)).length > 0);
+  assert.equal((await rateSeen(owner.sessionId)).rowCount, (await rateEvents(mine.rateId)).length, "the owner's firm reads its own rate event");
+  assert.equal((await rateSeen(outsider.sessionId)).rowCount, 0, "the other firm reads none");
   // Nor can a raw insert give another firm's rateId a later revision: it must name a predecessor in its own firm.
   for (const previous of [null, 1]) {
     await assert.rejects(withTenant(runtime, shared, async db => {
@@ -9701,7 +10670,7 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
   assert.equal(event.actor_ref, `membership:${rate.actorMembershipId}`);
   assert.deepEqual(event.payload.references, { ...event.payload.references, commandId: command.commandId, rateId: command.rateId,
     expectedRevision: "0", revision: "1" });
-  assert.match(event.payload.hashes.rate, /^[a-f0-9]{64}$/u);
+  const firstSalt = await assertKeyedRateDigest(event, rate);
   assert.doesNotMatch(JSON.stringify(event.payload), /Fused|spur|6500|Electrics/u, "no prices or names in the payload");
 
   assert.deepEqual(await book.record(command), rate);
@@ -9715,8 +10684,11 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
     [next.commandId]);
   assert.equal(count, 0, "audit-chain: rollback");
   assert.equal((await rateEvents(command.rateId)).length, 1, "audit-chain: rollback");
-  assert.equal((await book.record(next)).revision, 2);
-  assert.equal((await rateEvents(command.rateId)).length, 2);
+  const second = await book.record(next);
+  assert.equal(second.revision, 2);
+  const events = await rateEvents(command.rateId);
+  assert.equal(events.length, 2);
+  assert.notEqual(await assertKeyedRateDigest(events[1], second), firstSalt, "each revision has its own salt");
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
@@ -9746,8 +10718,12 @@ test("Q140 DF-9: a saved customer and site are offered on the firm's next job, r
   assert.equal(before.current, null);
   assert.ok(before.pairs.some(pair => pair.customerId === saved.currentIds.customerId && pair.siteId === saved.currentIds.siteId));
   for (const pair of before.pairs) assert.ok(before.customers.some(c => c.id === pair.customerId) && before.sites.some(s => s.id === pair.siteId), "only listed ids");
-  const proposals = sameCustomerProposals(before, { name: "fictional repeat customer", postcode: "zy30qq", addressLine: "", unit: "" });
+  // Q151 follow-up P3-7: the reuse below follows the matching decision, so the draft is the whole saved address (any
+  // spacing or case) and the proposal says sameUnit; a blank street line offers the customer only.
+  const proposals = sameCustomerProposals(before, { name: "fictional repeat customer", postcode: "zy30qq", addressLine: "7  pretend parade", town: "SAMPLEFORD", unit: "" });
   assert.equal(proposals.length, 1);
+  assert.equal(proposals[0].sameUnit, true, "the whole typed address is the saved place");
+  assert.deepEqual(sameCustomerProposals(before, { name: "fictional repeat customer", postcode: "zy30qq", addressLine: "", town: "Sampleford", unit: "" }).map(p => p.sameUnit), [false]);
   assert.equal((await parties.view(nextJob)).current, null, "viewing a proposal saves nothing");
 
   // Yes: the same customer and site ids are bound; no new customer or site row is made.
@@ -9882,6 +10858,7 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
     assert.deepEqual(event.payload.references, { ...event.payload.references, rateId: rate.rateId, expectedRevision: "0", revision: "1",
       importId: command.importId });
     assert.doesNotMatch(JSON.stringify(event.payload), new RegExp(`${word}|6500|Electrics`, "u"), "no prices or names in the payload");
+    await assertKeyedRateDigest(event, rate);
   }
   await book.importRates(command);
   for (const rate of added) assert.equal((await rateEvents(rate.rateId)).length, 1, "audit-chain: replay");
@@ -9893,6 +10870,405 @@ test("audit-chain: packages/db/src/v2-price-book-repository.ts#PriceBookReposito
   assert.equal((await rateEvents(after[0].rateId)).length, 1);
   await verifyTenantChain(DEMO_TENANT_ID);
   await retireAll(book, [...added, ...after]);
+});
+
+// H1 PB-06 upgrade: 2326 over a populated price book (the column taken off again) gives every existing row its own
+// salt, changes nothing else, and two more runs change no salt. Fresh installs are every other test in this file.
+test("H1 PB-06: migration 2326 salts every existing rate row once and reapplies without change", async () => {
+  const migration = readFileSync(new URL("../../packages/db/migrations/2326_v2_price_book_audit_salt.sql", import.meta.url), "utf8");
+  const rows = async () => (await admin.query(`SELECT (to_jsonb(r) - 'audit_salt')::text AS row, r.audit_salt
+    FROM ${rateTable} r ORDER BY tenant_id, rate_id, revision`)).rows;
+  const column = async () => (await admin.query(`SELECT a.attnotnull, pg_get_expr(d.adbin, d.adrelid) AS default_value,
+      (SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c WHERE c.conrelid = a.attrelid
+        AND c.conname = 'v2_price_book_rate_audit_salt_hex') AS check_constraint,
+      has_column_privilege('jobguard_runtime', a.attrelid, 'audit_salt', 'UPDATE') AS runtime_update
+    FROM pg_attribute a LEFT JOIN pg_attrdef d ON (d.adrelid, d.adnum) = (a.attrelid, a.attnum)
+    WHERE a.attrelid = $1::regclass AND a.attname = 'audit_salt' AND NOT a.attisdropped`, [rateTable])).rows;
+  const installed = await column(), before = await rows();
+  assert.equal(installed.length, 1);
+  assert.equal(installed[0].attnotnull, true);
+  assert.equal(installed[0].runtime_update, false, "runtime can't change a stored salt");
+  assert.ok(before.length >= 2, "positive control: earlier tests left rate rows");
+  try {
+    await admin.query(`ALTER TABLE ${rateTable} DROP COLUMN audit_salt`);
+  } finally {
+    await admin.query(migration);
+  }
+  const salted = await rows();
+  assert.deepEqual(salted.map(r => r.row), before.map(r => r.row), "the install changes no stored rate");
+  assert.ok(salted.every(r => /^[a-f0-9]{64}$/u.test(r.audit_salt)));
+  assert.equal(new Set(salted.map(r => r.audit_salt)).size, salted.length, "every existing row gets its own salt");
+  assert.deepEqual(await column(), installed, "the install over data gives the bootstrap's column");
+  for (let i = 0; i < 2; i++) {
+    await admin.query(migration);
+    assert.deepEqual(await rows(), salted, "a rerun changes no salt");
+  }
+});
+
+// Q151 V2-DF-6a (migration 2303): a builder's customer list, pasted or from a CSV file, is read first, then the rows
+// the builder confirms are added as ordinary customers and places of their own firm. The same rows again add nothing,
+// a possible existing customer is added only after the builder says it is a new one, and no other firm sees any of it.
+const customerImportApp = sessionId => createWorkspaceApplication({ pool: runtime, sessionId }).customerImport;
+const partiesFor = sessionId => { const app = createWorkspaceApplication({ pool: runtime, sessionId }).parties;
+  return { view: job => app.view({ sessionId }, job), command: (job, body) => app.command({ sessionId }, job, body) }; };
+const customerList = word => [
+  "Name,Phone,Email,Address,Town,Postcode",
+  `Fictional ${word} One,07700 900111,one-${word}@jobguard-v2.invalid,1 Pretend Road,Sampleford,ZY3 0QA`,
+  `Fictional ${word} Two,,,"2 Pretend Road, ZY3 0QB",Sampleford,`,
+  `No postcode ${word},,,3 Pretend Road,Sampleford,`,
+  `Fictional ${word} Three,01632 960111,,,,`,
+].join("\n");
+const readyRows = preview => preview.rows.flatMap(row => row.status === "ready" ? [row] : []);
+const confirmRows = (preview, importId = randomUUID(), newCustomer = false) => ({ version: "customer-import.v1", importId,
+  rows: readyRows(preview).map(row => ({ customer: row.customer, site: row.site, newCustomer })) });
+const previewFor = (app, text) => app.preview({ version: "customer-import-preview.v1", text, type: "person" });
+const saveParties = async (parties, job, changes) => {
+  const view = await parties.view(job);
+  return parties.command(job, { version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: view.jobRevision, expectedBindingId: view.currentIds?.bindingId ?? null, customerRef: null,
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false, ...changes });
+};
+
+test("Q151: a pasted customer list is read first, then added to its own firm only, and the same list again adds nothing", async () => {
+  const owner = await signIn("builder"), outsider = await signIn("second-builder");
+  const mine = customerImportApp(owner.sessionId), theirs = customerImportApp(outsider.sessionId);
+  const word = runWord(), text = customerList(word);
+  // #1374 desktop P3: the baseline is taken before the preview, so a preview that wrote would fail.
+  const counts = async () => (await admin.query(`SELECT (SELECT count(*)::int FROM app.customer) AS customers,
+    (SELECT count(*)::int FROM app.site) AS sites, (SELECT count(*)::int FROM app.v2_imported_party) AS imports`)).rows[0];
+  const beforePreview = await counts();
+  const preview = await previewFor(mine, text);
+  assert.equal(preview.ok, true);
+  assert.deepEqual(preview.rows.map(row => row.status), ["ready", "ready", "open", "ready"]);
+  assert.match(preview.rows[2].reasons.join(" "), /no postcode/u);
+  assert.deepEqual(preview.rows[1].site, { version: "site.v1", addressLines: ["2 Pretend Road"], town: "Sampleford", postcode: "ZY3 0QB" });
+  assert.equal(preview.rows[3].site, null, "a customer with no address comes in with no place");
+  assert.deepEqual(await counts(), beforePreview, "reading saves nothing");
+
+  const result = await mine.confirm(confirmRows(preview));
+  assert.equal(result.added.length, 3);
+  assert.equal(result.alreadyImported, 0);
+  const ids = result.added.map(row => row.customerId);
+  assert.deepEqual(result.added.map(row => row.siteId === null), [false, false, true]);
+
+  // The firm's job form lists them, with their places, and asks "same customer?" for a matching name and postcode.
+  const { draftJob } = await draftForPlan();
+  const parties = partiesFor(owner.sessionId);
+  const view = await parties.view(draftJob);
+  assert.ok(ids.every(id => view.customers.some(c => c.id === id)), "imported customers are in the picker");
+  assert.ok(result.added.every(row => !row.siteId || view.pairs.some(p => p.customerId === row.customerId && p.siteId === row.siteId)));
+  const [proposal] = sameCustomerProposals(view, { name: `fictional ${word} one`, postcode: "zy30qa", addressLine: "", unit: "" });
+  assert.equal(proposal?.customer.id, ids[0]);
+  // ...and binds one by id after a yes, with no new customer or place made.
+  const rows = async () => (await admin.query("SELECT (SELECT count(*) FROM app.customer)::int AS c, (SELECT count(*) FROM app.site)::int AS s")).rows[0];
+  const rowsBefore = await rows();
+  await saveParties(parties, draftJob, { customer: proposal.customer.customer,
+    customerRef: { id: proposal.customer.id, revisionId: proposal.customer.revisionId, expectedRevision: proposal.customer.revision },
+    site: proposal.site.site, reuseSiteId: proposal.site.id, expectedReuseRevisionId: proposal.site.revisionId, confirmSamePlace: true });
+  assert.deepEqual([(await parties.view(draftJob)).currentIds.customerId, (await parties.view(draftJob)).currentIds.siteId],
+    [ids[0], result.added[0].siteId]);
+  assert.deepEqual(await rows(), rowsBefore);
+
+  // The same list again: read as already imported, and confirming it (same or new import id) adds nothing.
+  const again = await previewFor(mine, text);
+  assert.deepEqual(again.rows.map(row => row.status), ["open", "open", "open", "open"]);
+  assert.match(again.rows[0].reasons.join(" "), /earlier import/u);
+  const replay = await mine.confirm(confirmRows(preview));
+  assert.deepEqual(replay, { added: [], alreadyImported: 3 });
+  await Promise.all([mine.confirm(confirmRows(preview)), mine.confirm(confirmRows(preview))]);
+  const imported = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_imported_party WHERE customer_id = ANY($1::uuid[])", [ids])).rows[0].n;
+  assert.equal(await imported(), 3);
+
+  // Another firm: reads the same list as new (it can't see firm A's), never sees or binds firm A's, and gets its own ids.
+  const outsiderPreview = await previewFor(theirs, text);
+  assert.ok(readyRows(outsiderPreview).every(row => row.sameAs.length === 0));
+  const { draftJob: otherJob } = await draftForPlan(undefined, undefined, "second-builder");
+  const other = partiesFor(outsider.sessionId);
+  const outsiderView = await other.view(otherJob);
+  assert.equal(outsiderView.customers.some(c => ids.includes(c.id)), false);
+  assert.equal(outsiderView.pairs.some(p => ids.includes(p.customerId)), false);
+  await assert.rejects(saveParties(other, otherJob, { customer: proposal.customer.customer,
+    customerRef: { id: proposal.customer.id, revisionId: proposal.customer.revisionId, expectedRevision: proposal.customer.revision },
+    site: proposal.site.site, reuseSiteId: proposal.site.id, expectedReuseRevisionId: proposal.site.revisionId, confirmSamePlace: true }),
+  { code: "NOT_FOUND" });
+  const theirResult = await theirs.confirm(confirmRows(outsiderPreview));
+  assert.equal(theirResult.added.length, 3);
+  assert.ok(theirResult.added.every(row => !ids.includes(row.customerId)), "ids are per firm");
+  assert.equal((await mine.confirm(confirmRows(outsiderPreview))).added.length, 0, "firm A's own rows stay its own");
+  assert.ok(!(await parties.view(draftJob)).customers.some(c => theirResult.added.some(row => row.customerId === c.id)));
+  const { context: shared } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  for (const scope of [shared, outsider.realContext]) {
+    const seen = await withTenant(runtime, scope, db => db.$client.query(`SELECT
+      (SELECT count(*)::int FROM app.v2_imported_party WHERE customer_id = ANY($1::uuid[])) AS imported,
+      (SELECT count(*)::int FROM app.customer_revision WHERE customer_id = ANY($1::uuid[])) AS customers,
+      (SELECT count(*)::int FROM app.site_revision WHERE site_id = ANY($2::uuid[])) AS sites`,
+    [ids, result.added.flatMap(row => row.siteId ? [row.siteId] : [])]));
+    assert.deepEqual(seen.rows[0], { imported: 0, customers: 0, sites: 0 });
+  }
+});
+
+test("Q151: a row that may be a customer the firm already has is added only after the builder says it is a new one", async () => {
+  const owner = await signIn("builder");
+  const app = customerImportApp(owner.sessionId), parties = partiesFor(owner.sessionId);
+  const word = runWord();
+  // A customer saved on one of the firm's jobs, the DF-9 way.
+  const { draftJob } = await draftForPlan();
+  await saveParties(parties, draftJob, { customer: { version: "customer.v1", type: "person", name: `Fictional ${word} Saved` },
+    site: { version: "site.v1", addressLines: ["9 Pretend Parade"], town: "Sampleford", postcode: "ZY3 0QD" } });
+  const saved = (await parties.view(draftJob)).currentIds.customerId;
+  const text = `Name,Phone,Address,Town,Postcode\nMr Fictional ${word} Saved,07700 900222,1 Other Road,Sampleford,ZY3 0QD`;
+  const preview = await previewFor(app, text);
+  assert.deepEqual(preview.rows[0].sameAs.map(match => match.customerId), [saved]);
+  const before = (await admin.query("SELECT count(*)::int AS n FROM app.customer")).rows[0].n;
+  await assert.rejects(app.confirm(confirmRows(preview)), { code: "CUSTOMER_IMPORT_SAME_CUSTOMER" });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer")).rows[0].n, before, "nothing added, nothing merged");
+  const result = await app.confirm(confirmRows(preview, randomUUID(), true));
+  assert.equal(result.added.length, 1);
+  assert.notEqual(result.added[0].customerId, saved, "a new customer, never merged into the saved one");
+  const { rows: [kept] } = await admin.query(`SELECT payload FROM app.customer_revision WHERE customer_id = $1 ORDER BY revision DESC LIMIT 1`, [saved]);
+  assert.equal(kept.payload.name, `Fictional ${word} Saved`, "the saved customer is unchanged");
+  // Now both are the firm's: a third row with that name and postcode asks about both.
+  const third = await previewFor(app, `Name,Phone,Address,Town,Postcode\nFictional ${word} Saved,07700 900333,1 Third Road,Sampleford,ZY3 0QD`);
+  assert.deepEqual(third.rows[0].sameAs.map(match => match.customerId).sort(), [saved, result.added[0].customerId].sort());
+});
+
+test("Q151: only the firm's builder imports; signed-out callers, another firm's session and unreadable commands are refused", async () => {
+  const owner = await signIn("builder"), outsider = await signIn("second-builder");
+  const word = runWord(), text = customerList(word);
+  await assert.rejects(createWorkspaceApplication({ pool: runtime }).customerImport.preview({ version: "customer-import-preview.v1", text, type: null }),
+    { code: "UNAUTHENTICATED" });
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const { CustomerImportRepository } = await import("../../packages/db/dist/index.js");
+  const repository = new CustomerImportRepository(runtime);
+  await assert.rejects(repository.preview(context, outsider.sessionId, text, { type: "person" }), { code: "CUSTOMER_IMPORT_EDITOR_REQUIRED" });
+  const preview = await previewFor(customerImportApp(owner.sessionId), text);
+  await assert.rejects(repository.confirm(context, outsider.sessionId, confirmRows(preview)), { code: "CUSTOMER_IMPORT_EDITOR_REQUIRED" });
+  const app = customerImportApp(owner.sessionId);
+  const [row] = confirmRows(preview).rows;
+  await assert.rejects(app.confirm({ version: "customer-import.v1", importId: randomUUID(), rows: [row, row] }), { code: "CUSTOMER_IMPORT_DUPLICATE" });
+  await assert.rejects(app.confirm({ version: "customer-import.v1", importId: randomUUID(),
+    rows: [{ ...row, customer: { ...row.customer, email: "someone@example.com" } }] }), { code: "CUSTOMER_IMPORT_INVALID" });
+  await assert.rejects(app.confirm({ version: "customer-import.v1", importId: "not-a-uuid", rows: [row] }), { code: "CUSTOMER_IMPORT_INVALID" });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer_revision WHERE payload->>'name' LIKE $1", [`%${word}%`])).rows[0].n, 0);
+
+  // Through the web: signed out is refused; the preview and the add both need the page's own session binding, so a
+  // firm switch in another tab before the preview (#1374 desktop Codex 7638456956 P1-1) or after it is refused.
+  const body = { version: "customer-import-preview.v1", text, type: "person" };
+  const binding = (await json(await request("/api/session", { cookies: owner.cookies }))).pageSession;
+  assert.ok(binding, "the page's session binding");
+  const call = (path, cookies, sent, payload) => fetch(origin + path, { method: "POST",
+    headers: { origin, "content-type": "application/json", cookie: cookies, ...(sent ? { "x-jobguard-page-session": sent } : {}) },
+    body: JSON.stringify(payload) });
+  const readFor = (cookies, sent) => call("/api/v2-backend/customers/import/preview", cookies, sent, body);
+  assert.equal((await readFor(undefined, binding)).status, 401);
+  assert.equal((await json(await readFor(owner.cookies), 409)).code, "CUSTOMER_IMPORT_SESSION_CHANGED");
+  assert.equal((await json(await readFor(outsider.cookies, binding), 409)).code, "CUSTOMER_IMPORT_SESSION_CHANGED", "switched before the preview");
+  const read = await json(await readFor(owner.cookies, binding));
+  assert.deepEqual(read.preview.rows.map(r => r.status), preview.rows.map(r => r.status));
+  assert.equal("session" in read, false);
+  const post = (cookies, sent) => call("/api/v2-backend/customers/import", cookies, sent, confirmRows(read.preview));
+  assert.equal((await json(await post(owner.cookies), 409)).code, "CUSTOMER_IMPORT_SESSION_CHANGED");
+  assert.equal((await json(await post(outsider.cookies, binding), 409)).code, "CUSTOMER_IMPORT_SESSION_CHANGED", "switched after the preview");
+  const foreign = await fetch(origin + "/api/v2-backend/customers/import/preview", { method: "POST",
+    headers: { origin: "https://elsewhere.invalid", "content-type": "application/json", cookie: owner.cookies, "x-jobguard-page-session": binding },
+    body: JSON.stringify(body) });
+  assert.equal(foreign.status, 403);
+  assert.equal((await json(await post(owner.cookies, binding), 201)).added.length, 3);
+  assert.deepEqual(await json(await post(owner.cookies, binding)), { added: [], alreadyImported: 3 });
+
+  const { rows: [acl] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+    has_table_privilege('jobguard_runtime',oid,'SELECT') AS can_read, has_table_privilege('jobguard_runtime',oid,'INSERT') AS can_insert,
+    has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate
+    FROM pg_class WHERE oid='app.v2_imported_party'::regclass`);
+  assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: false, can_mutate: false },
+    "H1 IP-01 (2321): runtime records ownership only through app.v2_record_imported_party");
+});
+
+// #1374 desktop Codex at aa3234aa (7638456956), through real job reuse.
+test("Q151 round 2: a Flat column keeps flats apart on a job, Mr and Mrs are two customers, and an email's domain case is kept usable", async () => {
+  const owner = await signIn("builder");
+  const app = customerImportApp(owner.sessionId), parties = partiesFor(owner.sessionId);
+  const word = runWord(), name = `Fictional ${word} Flats`;
+  // P1-2: a Flat column is the place's unit; a lettered flat inside the street line is left open.
+  const flats = await previewFor(app, ["Name,Flat,Address,Town,Postcode", `${name},Flat A,12 Pretend Street,Sampleford,ZY3 0QE`,
+    `Lettered ${word},,Flat B 12 Pretend Street,Sampleford,ZY3 0QE`].join("\n"));
+  assert.deepEqual(flats.rows.map(row => row.status), ["ready", "open"]);
+  assert.equal(flats.rows[0].site.unit, "Flat A");
+  const [flatA] = (await app.confirm(confirmRows(flats))).added;
+  const { draftJob } = await draftForPlan();
+  const offer = async unit => sameCustomerProposals(await parties.view(draftJob), { name, postcode: "ZY3 0QE", addressLine: "12 Pretend Street", town: "Sampleford", unit });
+  assert.deepEqual((await offer("Flat B")).map(match => [match.customer.id, match.sameUnit]), [[flatA.customerId, false]]);
+  assert.deepEqual((await offer("Flat A")).map(match => [match.customer.id, match.sameUnit]), [[flatA.customerId, true]]);
+  // Round 3 (7639149544 P1): a different street line at the same postcode is offered the customer, never the saved place.
+  assert.deepEqual(sameCustomerProposals(await parties.view(draftJob), { name, postcode: "ZY3 0QE", addressLine: "14 Pretend Street", unit: "Flat A" })
+    .map(match => [match.customer.id, match.sameUnit]), [[flatA.customerId, false]]);
+  // Round 3 P3: an over-long list is the parser's own "too long" answer, not a generic refusal.
+  assert.deepEqual(await previewFor(app, `Name\n${"x".repeat(200_001)}`), { ok: false, problem: "too_long" });
+  // The same customer on a job at Flat B gets a new place: Flat A's place is never bound to it.
+  const [match] = await offer("Flat B");
+  await saveParties(parties, draftJob, { customer: match.customer.customer,
+    customerRef: { id: match.customer.id, revisionId: match.customer.revisionId, expectedRevision: match.customer.revision },
+    site: { version: "site.v1", addressLines: ["12 Pretend Street"], town: "Sampleford", postcode: "ZY3 0QE", unit: "Flat B" } });
+  const bound = (await parties.view(draftJob)).currentIds;
+  assert.equal(bound.customerId, flatA.customerId);
+  assert.notEqual(bound.siteId, flatA.siteId, "Flat B is its own place");
+
+  // P2-3: Mr and Mrs at one address are two rows: the second is asked about, never taken as already imported.
+  const at = `,1 Pretend Close,Sampleford,ZY3 0QF`, head = "Name,Address,Town,Postcode";
+  const mr = await app.confirm(confirmRows(await previewFor(app, `${head}\nMr J ${word}${at}`)));
+  assert.equal(mr.added.length, 1);
+  const mrs = await previewFor(app, `${head}\nMrs J ${word}${at}`);
+  assert.equal(mrs.rows[0].status, "ready");
+  assert.deepEqual(mrs.rows[0].sameAs.map(m => m.customerId), [mr.added[0].customerId]);
+  assert.equal((await app.confirm(confirmRows(mrs, randomUUID(), true))).added.length, 1);
+
+  // P2-7: an email with an upper-case domain, even sent so by a client, is kept as the job form takes it.
+  const mail = await previewFor(app, `Name,Email\nFictional ${word} Mail,Jane@JOBGUARD-V2.INVALID`);
+  assert.equal(mail.rows[0].customer.email, "Jane@jobguard-v2.invalid");
+  const sent = confirmRows(mail);
+  sent.rows[0].customer.email = "Jane@JOBGUARD-V2.INVALID";
+  const [mailed] = (await app.confirm(sent)).added;
+  const { draftJob: mailJob } = await draftForPlan();
+  const picked = (await parties.view(mailJob)).customers.find(c => c.id === mailed.customerId);
+  assert.equal(picked.customer.email, "Jane@jobguard-v2.invalid");
+  await saveParties(parties, mailJob, { customer: picked.customer,
+    customerRef: { id: picked.id, revisionId: picked.revisionId, expectedRevision: picked.revision },
+    site: { version: "site.v1", addressLines: ["3 Pretend Close"], town: "Sampleford", postcode: "ZY3 0QF" } });
+  assert.equal((await parties.view(mailJob)).currentIds.customerId, mailed.customerId);
+});
+
+test("audit-chain: packages/db/src/v2-customer-import-repository.ts#CustomerImportRepository.confirm", async () => {
+  const owner = await signIn("builder");
+  const app = customerImportApp(owner.sessionId);
+  const word = runWord();
+  const preview = await previewFor(app, customerList(word));
+  const command = confirmRows(preview);
+  const events = async id => (await admin.query(`SELECT tenant_id, actor_ref, event_type, subject_type, payload FROM app.audit_event
+    WHERE subject_type = 'imported_party' AND subject_ref = $1`, [id])).rows;
+  const { CustomerImportRepository } = await import("../../packages/db/dist/index.js");
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  await assert.rejects(new CustomerImportRepository(failingAuditPool(runtime)).confirm(context, owner.sessionId, command), { code: "FORCED" });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer_revision WHERE payload->>'name' LIKE $1", [`%${word}%`])).rows[0].n, 0,
+    "audit-chain: rollback");
+  const result = await app.confirm(command);
+  for (const { customerId, siteId } of result.added) {
+    const [event, ...extra] = await events(customerId);
+    assert.equal(extra.length, 0, "audit-chain: event");
+    assert.equal(event.event_type, "v2.customer_import.recorded");
+    assert.equal(event.tenant_id, DEMO_TENANT_ID);
+    assert.match(event.actor_ref, /^membership:/u);
+    assert.deepEqual(event.payload.references, { ...event.payload.references, customerId, ...(siteId ? { siteId } : {}) });
+    assert.equal(JSON.stringify(event.payload).includes(command.importId), false, "the client's import id is kept only as a digest");
+    assert.equal(event.payload.hashes.importId, createHash("sha256").update(command.importId).digest("hex"));
+    assert.equal("siteId" in event.payload.references, Boolean(siteId));
+    assert.doesNotMatch(JSON.stringify(event.payload), new RegExp(`${word}|07700|Pretend`, "u"), "no names or contact details in the payload");
+  }
+  await app.confirm(command);
+  for (const { customerId } of result.added) assert.equal((await events(customerId)).length, 1, "audit-chain: replay");
+  await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+// H1 IP-01 (migration 2321, desktop Codex 7671317926): an import row can no longer name a customer or site another
+// firm reaches. Runtime has no INSERT on app.v2_imported_party; the definer refuses a party a job binding, a
+// job.parties event or an earlier import already reaches, so firm B never sees firm A's customer's revisions.
+test("IP-01: another firm's customer or site can't be claimed through an import row, and runtime can't insert one", async () => {
+  const owner = await signIn("builder"), outsider = await signIn("second-builder");
+  const word = runWord();
+  // Firm A: a customer and place saved on its job (a binding and job.parties events), and one it imported.
+  const { draftJob } = await draftForPlan();
+  const parties = partiesFor(owner.sessionId);
+  await saveParties(parties, draftJob, { customer: { version: "customer.v1", type: "person", name: `Fictional ${word} Bound` },
+    site: { version: "site.v1", addressLines: ["4 Pretend Close"], town: "Sampleford", postcode: "ZY3 0QE" } });
+  const { customerId: boundCustomer, siteId: boundSite } = (await parties.view(draftJob)).currentIds;
+  const mine = customerImportApp(owner.sessionId);
+  const [imported] = (await mine.confirm(confirmRows(await previewFor(mine,
+    `Name,Phone,Address,Town,Postcode\nFictional ${word} Imported,07700 900444,5 Pretend Close,Sampleford,ZY3 0QF`)))).added;
+  // Fresh ids for firm B's own customer and place: the definer makes the identities itself, so only a new id is owned.
+  const [freshCustomer, freshSite] = [randomUUID(), randomUUID()];
+  const { context: firmB } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const imports = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_imported_party")).rows[0].n;
+  const partyCount = async () => (await admin.query("SELECT (SELECT count(*) FROM app.customer)::int AS c, (SELECT count(*) FROM app.site)::int AS s")).rows[0];
+  const [before, partiesBefore] = [await imports(), await partyCount()];
+  const claim = (customer, site) => withTenant(runtime, firmB, db => db.$client.query(
+    "SELECT app.v2_record_imported_party($1, $2, $3, $4, $5)", ["c".repeat(64), customer, site, randomUUID(), randomUUID()]));
+  for (const [customer, site] of [[boundCustomer, null], [freshCustomer, boundSite], [imported.customerId, null],
+    [freshCustomer, imported.siteId]]) {
+    await assert.rejects(claim(customer, site), { code: "23505" }, "an existing id is never taken");
+  }
+  // Desktop Codex 7672073363: firm A makes a customer (its job.parties save) in a transaction that is still open while
+  // firm B names that id. B waits on the key, then fails when A commits: there is no window between a check and a write.
+  const racing = randomUUID();
+  const holder = await admin.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query("INSERT INTO app.customer (tenant_id, id) VALUES ($1, $2)", [DEMO_TENANT_ID, racing]);
+    const raced = claim(racing, null).then(() => "claimed", error => error.code);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await holder.query("COMMIT");
+    assert.equal(await raced, "23505", "the claim waits for firm A's commit, then fails");
+  } finally {
+    holder.release();
+  }
+  assert.deepEqual(await partyCount(), { c: partiesBefore.c + 1, s: partiesBefore.s }, "only firm A's own customer was made");
+  // The direct write 2303 allowed is gone.
+  await assert.rejects(withTenant(runtime, firmB, db => db.$client.query(`INSERT INTO app.v2_imported_party
+      (tenant_id, firm_key, row_key, customer_id, site_id, import_id, actor_membership_id)
+    VALUES ($1, app.current_firm_profile_key(), $2, $3, NULL, $4, $4)`, [DEMO_TENANT_ID, "d".repeat(64), boundCustomer, randomUUID()])),
+  { code: "42501" });
+  assert.equal(await imports(), before, "nothing was recorded");
+  const seen = await withTenant(runtime, firmB, db => db.$client.query(`SELECT
+    (SELECT count(*)::int FROM app.customer_revision WHERE customer_id = ANY($1::uuid[])) AS customers,
+    (SELECT count(*)::int FROM app.site_revision WHERE site_id = ANY($2::uuid[])) AS sites`,
+  [[boundCustomer, imported.customerId], [boundSite, imported.siteId]]));
+  assert.deepEqual(seen.rows[0], { customers: 0, sites: 0 }, "firm B never sees firm A's customers or places");
+  // Firm B's own fresh pair is still claimed, for firm B alone.
+  await claim(freshCustomer, freshSite);
+  const firmKey = (await withTenant(runtime, firmB, db => db.$client.query("SELECT app.current_firm_profile_key() AS k"))).rows[0].k;
+  assert.deepEqual((await admin.query("SELECT firm_key FROM app.v2_imported_party WHERE customer_id = $1", [freshCustomer])).rows,
+    [{ firm_key: firmKey }]);
+});
+
+test("Q151: migration 2303 is safe to run twice", async () => {
+  const shape = async () => (await admin.query(`SELECT
+    (SELECT array_agg(conname::text ORDER BY conname) FROM pg_constraint WHERE conrelid = 'app.v2_imported_party'::regclass) AS constraints,
+    (SELECT array_agg(polname::text || ':' || pg_get_expr(polqual, polrelid) ORDER BY polname) FROM pg_policy
+      WHERE polrelid = 'app.v2_imported_party'::regclass) AS policies,
+    (SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_party_hidden(uuid, text, uuid)'::regprocedure) AS party,
+    (SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_audit_event_firm(uuid, text, text)'::regprocedure) AS firm`)).rows[0];
+  const before = await shape();
+  assert.match(before.party, /v2_imported_party/u);
+  assert.match(before.firm, /'inbound_mail'/u, "2184's arm is kept");
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8"));
+  // H1 IP-01: re-running 2303 grants runtime INSERT again, so 2321 runs after it (as the bootstrap does), and is safe twice too.
+  for (let run = 0; run < 2; run += 1) {
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2321_v2_imported_party_record.sql", import.meta.url), "utf8"));
+  }
+  assert.deepEqual(await shape(), before);
+  assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', 'app.v2_imported_party', 'INSERT') AS can")).rows[0].can, false);
+});
+
+// Upgrade proof for 2303 over a database that already has 2106 and 2184: the two functions it replaces keep every
+// earlier rule word for word, and add only the import's own arm. (A populated pre-2303 stack upgraded with 2303 is
+// also run by hand for the PR: Q151, Q140 and FL-DF6A pass on it.)
+test("Q151 upgrade: 2303 keeps 2106's party rule and 2184's audit firm arms word for word, and adds only its own", async () => {
+  const source = (file, name) => {
+    const text = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+    const start = text.indexOf("$fn$", text.indexOf(`FUNCTION app.${name}(`)) + 4;
+    return text.slice(start, text.indexOf("$fn$", start));
+  };
+  const plain = text => text.replace(/--[^\n]*/gu, "").replace(/\s+/gu, " ").trim();
+  const live = async signature => (await admin.query("SELECT prosrc FROM pg_proc WHERE oid = $1::regprocedure", [signature])).rows[0].prosrc;
+  const party = plain(await live("app.v2_party_hidden(uuid, text, uuid)"));
+  const importArm = /IF EXISTS \(SELECT 1 FROM app\.v2_imported_party i .*?THEN RETURN false; END IF; /u;
+  assert.match(party, importArm, "the import arm comes first");
+  assert.equal(party.replace(importArm, ""), plain(source("packages/db/migrations/2106_v2_job_firm_owned_import.sql", "v2_party_hidden")),
+    "the rest is 2106's party rule unchanged");
+  const arms = text => plain(text).split(/(?=WHEN ')/u).filter(arm => arm.startsWith("WHEN '")).map(arm => arm.replace(/ END; END$/u, "").trim());
+  const now = arms(await live("app.v2_audit_event_firm(uuid, text, text)"));
+  const earlier = arms(source("tools/v2/migrations/2184_v2_inbound_mail.sql", "v2_audit_event_firm"));
+  assert.deepEqual(now.slice(0, earlier.length), earlier, "2184's arms unchanged and in order");
+  assert.deepEqual(now.slice(earlier.length).map(arm => arm.match(/^WHEN '([^']+)'/u)[1]), ["imported_party"], "only the import's arm is added");
 });
 
 // V2-Q93 (migration 2117): a quote line priced from the firm's book is saved through the usual quote save and says
@@ -9958,6 +11334,7 @@ const q99Authority = {
     "{jobguard_session_lookup=X/jobguard_session_lookup,jobguard_migration=X/jobguard_session_lookup,jobguard_binding_owner=X/jobguard_session_lookup}"],
 };
 const q99Sql = readFileSync(new URL("../../packages/db/migrations/2103_v2_customer_link.sql", import.meta.url), "utf8");
+const cl04Sql = readFileSync(new URL("../../packages/db/migrations/2262_v2_customer_signout.sql", import.meta.url), "utf8");
 const q99Refused = { code: "42501" };
 const q99Hash = value => createHash("sha256").update(value).digest("hex");
 const q99Customer = { version: "customer.v1", type: "person", name: "Fictional Link Customer",
@@ -10053,7 +11430,8 @@ const q99Effects = async () => (await admin.query(`SELECT
 test("Q99 parity: the live V2 catalog holds main's six bodies with only the predicate changed, and main's owners and grants", async () => {
   for (const name of q99Routines) {
     const live = await q99Catalog(name);
-    assert.equal(live.prosrc, expectedV2Body(name), name);
+    // CL-04 (2262) adds one sign-out block to customer_portal_use; every other body is 2103's exactly.
+    assert.equal(live.prosrc, expectedLiveBody(name), name);
     assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], q99Authority[name], name);
   }
   // The practice link never calls the issuer, so 2103 leaves it as main has it.
@@ -10072,6 +11450,8 @@ test("Q99: 2103 does nothing outside the V2 database and is safe to run twice", 
   const before = await Promise.all(q99Routines.map(q99Catalog));
   await admin.query(q99Sql);
   await admin.query(q99Sql);
+  // Re-running 2103 puts back its own customer_portal_use; the bootstrap applies 2262 after it, so this does too.
+  await admin.query(cl04Sql);
   assert.deepEqual(await Promise.all(q99Routines.map(q99Catalog)), before);
   const probe = `jobguard_q99_outside_${randomUUID().slice(0, 8)}`;
   await admin.query(`CREATE DATABASE ${probe}`);
@@ -10328,6 +11708,45 @@ test("Q99: a link stops working when the builder who issued it leaves, before or
   }
 });
 
+test("CL-04: a customer signs out while the link's builder has left, and the kept cookie stays dead when the builder is back", async () => {
+  const localPart = "second-builder";
+  const signedIn = await q99Linked(localPart);
+  assert.equal((await q99Read(signedIn.cookie, signedIn.job)).status, 200);
+  const { membershipId } = await signIn(localPart);
+  const signedOut = async () => (await admin.query(`SELECT count(*)::int AS n FROM app.customer_portal_session
+    WHERE job_id = $1 AND revoked_at IS NOT NULL`, [signedIn.job])).rows[0].n;
+  await admin.query("UPDATE app.membership SET revoked_at = clock_timestamp() WHERE id = $1", [membershipId]);
+  try {
+    assert.equal((await q99Read(signedIn.cookie, signedIn.job)).status, 401, "the link isn't current while the builder is away");
+    const out = await request("/api/customer-portal/signout", { cookies: signedIn.cookie, body: { version: "customer-signout.v1" } });
+    assert.deepEqual([out.status, await out.json()], [200, { version: "customer-signed-out.v1" }], "sign-out still works");
+    assert.match(out.headers.get("set-cookie") ?? "", /Max-Age=0/u);
+    assert.equal(await signedOut(), 1, "the server revoked the session");
+  } finally {
+    await admin.query("UPDATE app.membership SET revoked_at = NULL WHERE id = $1", [membershipId]);
+  }
+  // The builder is back, so the link is current again, but the kept cookie's session was revoked.
+  assert.equal((await q99Read(signedIn.cookie, signedIn.job)).status, 401, "a kept cookie doesn't come back");
+  const again = await request("/api/customer-portal/signout", { cookies: signedIn.cookie, body: { version: "customer-signout.v1" } });
+  assert.equal(again.status, 401, "a second sign-out on a revoked session is refused, as before");
+  const { rows } = await admin.query(`SELECT count(*)::int AS n FROM app.audit_event
+    WHERE subject_ref = $1 AND event_type = 'customer_portal.signed_out'`, [(await admin.query(
+    "SELECT id::text FROM app.customer_portal_session WHERE job_id = $1", [signedIn.job])).rows[0].id]);
+  assert.equal(rows[0].n, 1, "one signed-out audit event");
+});
+
+test("CL-04: a sign-out on another job's or a made-up cookie is still refused and revokes nothing", async () => {
+  const one = await q99Linked();
+  const other = await q99Linked();
+  const forged = one.cookie.replace(/\.([A-Za-z0-9_-]+)$/u, ".AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+  assert.notEqual(forged, one.cookie);
+  assert.equal((await request("/api/customer-portal/signout", { cookies: forged, body: { version: "customer-signout.v1" } })).status, 401);
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM app.customer_portal_session WHERE job_id = ANY($1)
+    AND revoked_at IS NOT NULL`, [[one.job, other.job]])).rows[0].n, 0);
+  assert.equal((await q99Read(one.cookie, one.job)).status, 200);
+  assert.equal((await q99Read(other.cookie, other.job)).status, 200);
+});
+
 test("Q99 round 2: the shared migration runner's pass is a no-op, so an upgraded rehearsal gets the same owners", async () => {
   // On an existing rehearsal the runner applies 2103 as jobguard_migration before the bootstrap's own pass.
   const catalog = async () => (await admin.query(`SELECT p.oid::regprocedure::text AS name, p.proowner::regrole::text AS owner,
@@ -10515,6 +11934,7 @@ test("Q98 V2-FL-CATALOG: no practice firm reads another firm's firm-owned audit 
         AND coalesce(CASE e.subject_type WHEN 'firm_profile' THEN e.subject_ref
           WHEN 'crew_contact' THEN (SELECT min(x.firm_key) FROM app.v2_crew_contact x WHERE x.tenant_id = e.tenant_id AND x.crew_id::text = e.subject_ref)
           WHEN 'price_book_rate' THEN (SELECT min(x.firm_key) FROM app.v2_price_book_rate x WHERE x.tenant_id = e.tenant_id AND x.rate_id::text = e.subject_ref)
+          WHEN 'imported_party' THEN (SELECT x.firm_key FROM app.v2_imported_party x WHERE x.tenant_id = e.tenant_id AND x.customer_id::text = e.subject_ref)
           WHEN 'audit-export' THEN (SELECT x.v2_firm_key FROM app.audit_export x WHERE x.tenant_id = e.tenant_id AND x.id::text = e.subject_ref) END, '') <> $3`,
     [DEMO_TENANT_ID, Object.keys(subjects.firm), firm.key]);
     const leaked = firm.seen.filter(row => foreign.some(f => f.subject_type === row.subject_type && f.subject_ref === row.subject_ref));
@@ -10546,8 +11966,8 @@ test("D4: a crew brief's audit event is read by its own firm and by no other", a
 
 // K5 blocks sit after K4: job-heavy tests placed earlier slow every later job read and push K4 past its limit.
 // V2-K5A: payment schedules only. Reuse suite sessions and existing quote helpers.
-async function k5AcceptedJob() {
-  const fixture = await draftForPlan();
+async function k5AcceptedJob(plan = []) {
+  const fixture = await draftForPlan(...plan);
   const { cookies, csrfToken } = await signIn("builder");
   const app = createWorkspaceApplication({ pool: runtime, sessionId: fixture.sessionId });
   const partyView = await app.parties.view({ sessionId: fixture.sessionId }, fixture.draftJob);
@@ -11368,8 +12788,94 @@ const k5bMoney = async jobId => (await admin.query(`SELECT
   (SELECT count(*)::int FROM app.final_account_lock WHERE job_id=$1) AS locks,
   (SELECT count(*)::int FROM app.journal) AS journals, (SELECT count(*)::int FROM app.journal_line) AS journal_lines,
   (SELECT count(*)::int FROM app.audit_event WHERE subject_ref=$1::text AND event_type LIKE '%invoice%') AS invoice_events`, [jobId])).rows[0];
-async function k5bSchedule(triggers) {
-  const fixture = await k5AcceptedJob();
+// BL-03 (2261): the schedule's insert share-locks the job row, the row an acceptance cancellation updates. The set
+// pauses just before its insert (it has already read the quote as accepted); the holder then makes exactly that
+// cancellation's app.job write (0723's record_quote_disposition) and keeps it open while the insert runs.
+async function bl03Race(outcome) {
+  const { app, draftJob, sessionId } = await k5AcceptedJob();
+  const view = await app.paymentSchedule.read(draftJob);
+  const command = k5Command(view, [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
+  let paused, resume;
+  const reachedInsert = new Promise(resolve => { paused = resolve; });
+  const gate = new Promise(resolve => { resume = resolve; });
+  let setterPid = null;
+  const pausing = { async connect() {
+    const client = await runtime.connect();
+    setterPid = client.processID;
+    const query = client.query.bind(client), release = client.release.bind(client);
+    client.query = async (sql, ...rest) => {
+      if (typeof sql === "string" && sql.includes("INSERT INTO app.v2_payment_schedule\n")) { paused(); await gate; }
+      return query(sql, ...rest);
+    };
+    client.release = (...args) => { client.query = query; return release(...args); };
+    return client;
+  } };
+  const { PaymentScheduleRepository } = await import("../../packages/db/dist/index.js");
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  let settled = false;
+  const setting = new PaymentScheduleRepository(pausing).set(context, draftJob, sessionId, command).finally(() => { settled = true; });
+  setting.catch(() => {});
+  // Codex: a setter that fails before its insert, or never reaches it, ends the test instead of hanging it.
+  let timer;
+  await Promise.race([reachedInsert, setting.then(() => { throw new Error("the set finished before its insert"); }),
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("the set never reached its insert")), 10000); })])
+    .finally(() => clearTimeout(timer));
+  const holder = await admin.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query(`UPDATE app.job SET status='quoting', revision=revision+1, accepted_quote_version_id=NULL,
+      updated_at=transaction_timestamp() WHERE id=$1`, [draftJob]);
+    resume();
+    // Codex: wait on the setter's own backend being blocked by this holder, not on a pg_stat_activity snapshot that
+    // can still show the setter's previous query.
+    for (let waited = 0; ; waited += 25) {
+      const { rows: [{ blocked }] } = await holder.query("SELECT pg_backend_pid() = ANY (pg_blocking_pids($1)) AS blocked", [setterPid]);
+      if (blocked) break;
+      assert.equal(settled, false, "the schedule can't finish while the cancellation holds the job row");
+      assert.ok(waited < 10000, "the schedule's insert waits on the job row");
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    await holder.query(outcome);
+  } catch (error) {
+    await holder.query("ROLLBACK").catch(() => {});
+    resume();
+    throw error;
+  } finally { holder.release(); }
+  const saved = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_payment_schedule WHERE job_id=$1", [draftJob])).rows[0].n;
+  return { setting, saved, command };
+}
+
+test("BL-03: a schedule set while an acceptance cancellation is committing waits, then is refused and writes nothing", async () => {
+  const { setting, saved, command } = await bl03Race("COMMIT");
+  await assert.rejects(setting, { code: "SCHEDULE_STALE" });
+  assert.equal(await saved(), 0, "no schedule on a quote that is no longer accepted");
+  assert.deepEqual(await k5Events(command.commandId), [], "and no audit event");
+});
+
+test("BL-03: a schedule that waited on the job row is set once the other write rolls back", async () => {
+  const { setting, saved } = await bl03Race("ROLLBACK");
+  assert.equal((await setting).version, 1);
+  assert.equal(await saved(), 1);
+});
+
+test("BL-03: 2261 is safe to run twice and leaves one insert trigger on the schedule", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2261_v2_payment_schedule_acceptance_lock.sql", import.meta.url), "utf8");
+  await admin.query(sql);
+  await admin.query(sql);
+  const { rows } = await admin.query(`SELECT tgname FROM pg_trigger WHERE tgrelid='app.v2_payment_schedule'::regclass
+    AND NOT tgisinternal AND tgname LIKE 'v2_payment_schedule_acceptance%'`);
+  assert.deepEqual(rows.map(row => row.tgname), ["v2_payment_schedule_acceptance_guard"]);
+  // AFTER INSERT, so the row's RLS check runs first: another tenant or firm gets 42501, not this guard's 40001 (K5A).
+  const { rows: [timing] } = await admin.query(`SELECT (tgtype & 2) = 0 AS after, (tgtype & 1) = 1 AS per_row FROM pg_trigger
+    WHERE tgrelid='app.v2_payment_schedule'::regclass AND tgname='v2_payment_schedule_acceptance_guard'`);
+  assert.deepEqual(timing, { after: true, per_row: true });
+  const { rows: [grants] } = await admin.query(`SELECT has_function_privilege('jobguard_runtime',
+    'app.v2_payment_schedule_acceptance_guard()', 'EXECUTE') AS runtime`);
+  assert.equal(grants.runtime, false, "trigger only, no direct call");
+});
+
+async function k5bSchedule(triggers, plan = []) {
+  const fixture = await k5AcceptedJob(plan);
   await fixture.app.quote.activate(fixture.draftJob, switchLive());
   const view = await fixture.app.paymentSchedule.read(fixture.draftJob);
   await fixture.app.paymentSchedule.set(fixture.draftJob, k5Command(view, triggers));
@@ -11385,7 +12891,7 @@ test("K5B-1 done when: the deposit's draft equals its frozen row; withdraw and d
   assert.equal(first.draftNo, 1);
   assert.equal(k5Pence(first.amount), BigInt(frozen.amount));
   assert.deepEqual([...first.countedApprovalIds].sort(), [...frozen.ids].sort());
-  assert.equal(first.label, "Draft · not an invoice · not sent");
+  assert.equal(first.label, "Draft · this is not a VAT invoice · not sent");
   const read = await app.paymentSchedule.read(draftJob);
   assert.deepEqual(read.schedule.stages[0].drafts.map(draft => draft.draftNo), [1]);
   assert.equal(read.schedule.stages[0].drafts[0].amount, read.schedule.stages[0].amount, "the draft shows what the screen showed");
@@ -11859,7 +13365,9 @@ test("EXTRAS-GUARD: a re-price can't revive an extra a customer choice withdrew,
         USING (tenant_id = (SELECT app.lp11_policy_tenant()));
       GRANT SELECT, INSERT ON app.v2_choice_allowance TO jobguard_runtime`);
     // Re-running 2116 now that the table exists adds its read policy; without it the guard, as owner, would read no rows.
+    // 2339 then puts back the guard's short wait (H1 EX-03), as a real upgrade would run it after 2116.
     await admin.query(readFileSync(new URL("../../packages/db/migrations/2116_v2_extras_guard.sql", import.meta.url), "utf8"));
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2339_v2_extras_guard_wait.sql", import.meta.url), "utf8"));
     assert.deepEqual((await admin.query(`SELECT polname, polcmd, polroles::regrole[]::text AS roles FROM pg_policy
       WHERE polrelid = 'app.v2_choice_allowance'::regclass ORDER BY polname`)).rows, [
       { polname: "v2_choice_allowance_runtime", polcmd: "*", roles: "{jobguard_runtime}" },
@@ -11932,6 +13440,29 @@ test("EXTRAS-GUARD: a withdrawal is refused after the final-account lock, and a 
   assert.deepEqual(await x.charges(), { n: 1, pence: 1500 });
 });
 
+test("H1 EX-03: a short hold on the job by another command is waited out, not reported busy; the portal's codes are the guard's", async () => {
+  const x = await egExtras();
+  const extra = await x.propose("fictional door stop", 900);
+  // Another command holds the job FOR UPDATE for a moment (300 ms), then lets go.
+  await admin.query("BEGIN");
+  let released = false;
+  try {
+    await admin.query("SELECT 1 FROM app.job WHERE id = $1 FOR UPDATE", [x.jobId]);
+    const letGo = new Promise(resolve => setTimeout(() => { released = true; resolve(admin.query("ROLLBACK")); }, 300));
+    await x.approve(extra);
+    assert.equal(released, true, "the approval waited for the hold to end");
+    await letGo;
+  } catch (error) {
+    if (!released) await admin.query("ROLLBACK");
+    throw error;
+  }
+  assert.deepEqual(await x.charges(), { n: 1, pence: 900 });
+  // apps/api's customer-variation.ts names these two refusals by SQLSTATE and message; they must stay the guard's own.
+  const { rows: [{ prosrc }] } = await admin.query("SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_guard_extras()'::regprocedure");
+  assert.match(prosrc, /RAISE EXCEPTION 'VARIATION_JOB_BUSY' USING ERRCODE = '40001';/u);
+  assert.match(prosrc, /RAISE EXCEPTION 'JOB_WORK_CLOSED';/u, "no ERRCODE, so P0001");
+});
+
 test("EXTRAS-GUARD: 2116 runs twice and changes nothing the second time", async () => {
   const triggers = async () => (await admin.query(`SELECT tgrelid::regclass::text AS relation, tgname FROM pg_trigger
     WHERE tgname = 'v2_extras_guard' ORDER BY 1`)).rows;
@@ -11939,6 +13470,14 @@ test("EXTRAS-GUARD: 2116 runs twice and changes nothing the second time", async 
   assert.deepEqual(first.map(row => row.relation), ["app.variation_approval", "app.variation_rejection", "app.variation_revision"]);
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2116_v2_extras_guard.sql", import.meta.url), "utf8"));
   assert.deepEqual(await triggers(), first);
+  // H1 EX-03: 2116 put back its NOWAIT-once guard; 2339 re-installs the short wait over it, as an upgrade does.
+  const guardSource = async () => (await admin.query("SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_guard_extras()'::regprocedure")).rows[0].prosrc;
+  assert.doesNotMatch(await guardSource(), /attempts >= 20/u);
+  for (let run = 0; run < 2; run++) {
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2339_v2_extras_guard_wait.sql", import.meta.url), "utf8"));
+    assert.match(await guardSource(), /attempts >= 20/u);
+    assert.deepEqual(await triggers(), first);
+  }
   const { rows: [fn] } = await admin.query(`SELECT prosecdef, proconfig, has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime
     FROM pg_proc p WHERE p.oid = 'app.v2_guard_extras()'::regprocedure`);
   assert.deepEqual(fn, { prosecdef: true, proconfig: ["search_path=pg_catalog, pg_temp"], runtime: false });
@@ -11986,7 +13525,8 @@ test("K6A forwards fixtures, holds real files, replays once and isolates both fi
   const { address } = await repo.address(auth,addressCommand);
   assert.deepEqual(await repo.address(auth,addressCommand),{address});
   assert.equal((await events(addressCommand.commandId)).length,1);
-  const { address: otherAddress } = await repo.address(second,command({}));
+  const otherAddressCommand = command({});
+  const { address: otherAddress } = await repo.address(second,otherAddressCommand);
   assert.notEqual(otherAddress,address);
   const receive = fields => command({recipient:address,messageId:randomUUID(),sender:"merchant@jobguard-v2.invalid",
     subject:`Invoice ${jobId}`,body:"",fixtureId:"materials-B-invoice",...fields});
@@ -12044,6 +13584,77 @@ test("K6A forwards fixtures, holds real files, replays once and isolates both fi
   await assert.rejects(repo.receive(auth,receive({recipient:otherAddress})),/NOT_FOUND/);
   assert.deepEqual((await repo.view(second)).items,[]);
   await assert.rejects(repo.command(second,command({action:"file",itemId:waiting.itemId,jobId})),/NOT_FOUND/);
+  // H1 MM-02: firm A's v2.inbound.* events exist (checked as administrator, so the checks below are not vacuous). Firm A
+  // reads all of them through its runtime connection (MM-03, 2314: before it, the audit firm resolver couldn't read the
+  // inbox rows, so firm A read none either), and firm B reads none.
+  const inboundEvents = (context, ids) => withTenant(runtime, context, db => db.$client.query(`SELECT event_type FROM app.audit_event
+    WHERE event_type LIKE 'v2.inbound.%' AND payload->'references'->>'commandId' = ANY($1::text[]) ORDER BY event_type`, [ids]));
+  const ownEventIds = [forward.commandId, manual.commandId, dismiss.commandId];
+  const threeEvents = ["v2.inbound.dismissed", "v2.inbound.filed", "v2.inbound.received"];
+  assert.deepEqual((await admin.query(`SELECT event_type FROM app.audit_event WHERE event_type LIKE 'v2.inbound.%'
+    AND payload->'references'->>'commandId' = ANY($1::text[]) ORDER BY event_type`, [ownEventIds])).rows.map(row => row.event_type),
+  threeEvents, "firm A's three events exist");
+  assert.deepEqual((await inboundEvents(auth.context, ownEventIds)).rows.map(row => row.event_type), threeEvents, "firm A reads its own");
+  assert.equal((await inboundEvents(second.context, ownEventIds)).rowCount, 0, "firm B sees none of firm A's events");
+  // Codex 7641875117 P2: address_created is the one inbound event that resolves through its command id. Each firm reads
+  // its own and not the other's, and each firm's complete inbound event set is exactly the events its own member made.
+  const addressIds = [addressCommand.commandId, otherAddressCommand.commandId];
+  const addressSql = `SELECT subject_ref FROM app.audit_event WHERE event_type = 'v2.inbound.address_created'
+    AND subject_ref = ANY($1::text[]) ORDER BY subject_ref`;
+  const addressEvents = async context => (await withTenant(runtime, context, db => db.$client.query(addressSql, [addressIds]))).rows.map(row => row.subject_ref);
+  assert.equal((await admin.query(addressSql, [addressIds])).rowCount, 2, "both firms' address events exist");
+  assert.deepEqual(await addressEvents(auth.context), [addressCommand.commandId], "firm A reads its own address event only");
+  assert.deepEqual(await addressEvents(second.context), [otherAddressCommand.commandId], "firm B reads its own address event only");
+  const inboundSet = async (context) => (await withTenant(runtime, context, db => db.$client.query(`SELECT id::text AS id FROM app.audit_event
+    WHERE event_type LIKE 'v2.inbound.%' ORDER BY id`))).rows.map(row => row.id);
+  // Both firms' practice sessions share the demo membership, so the split is by record: firm B has made only its
+  // address (K6A is the only test that sends inbound mail), and firm A made every other inbound event.
+  const allInbound = (await admin.query(`SELECT id::text AS id, subject_ref FROM app.audit_event WHERE event_type LIKE 'v2.inbound.%'
+    ORDER BY id`)).rows;
+  const madeByB = allInbound.filter(row => row.subject_ref === otherAddressCommand.commandId).map(row => row.id);
+  const madeByA = allInbound.filter(row => row.subject_ref !== otherAddressCommand.commandId).map(row => row.id);
+  assert.ok(madeByA.length >= 5 && madeByB.length === 1, "firm A made the K6A events above and firm B made its address");
+  assert.deepEqual(await inboundSet(auth.context), madeByA, "firm A's complete inbound event set");
+  assert.deepEqual(await inboundSet(second.context), madeByB, "firm B's complete inbound event set");
+  // Codex 7641875117 P1: a command id is the client's and unique only per firm. When firm B has used firm A's address
+  // command id too, the id names no single firm, so A's address event (which carries A's address) stays hidden from
+  // firm B, and from firm A as well (fail closed), as the administrator resolves it. Before the fix firm B's resolver saw
+  // only firm B's row, called the id firm B's, and showed firm B firm A's address event. Test administrator fixture:
+  // record firm B's use of the id directly (firm B already has its one address, so it can't send that command itself).
+  await auth1Fixture(`INSERT INTO app.v2_inbound_command(tenant_id, firm_key, command_id, request_hash, result)
+    SELECT tenant_id, firm_key, $1, repeat('0', 64), '{}'::jsonb FROM app.v2_inbound_command WHERE command_id = $2`,
+  [addressCommand.commandId, otherAddressCommand.commandId]);
+  try {
+    assert.deepEqual(await addressEvents(second.context), [otherAddressCommand.commandId], "firm B can't read firm A's address event through a reused id");
+    assert.deepEqual(await addressEvents(auth.context), [], "a reused id leaves firm A's address event unresolved, so it is hidden");
+  } finally {
+    await auth1Fixture(`DELETE FROM app.v2_inbound_command WHERE command_id = $1 AND request_hash = repeat('0', 64)`, [addressCommand.commandId]);
+  }
+  assert.deepEqual(await addressEvents(auth.context), [addressCommand.commandId], "firm A reads it again once the id is its own");
+  // Planner (12 Dec): firm B sending firm A's command id never gets A's stored result. Replay reads only firm B's own
+  // command rows (firm-bound RLS) and the key is (tenant, firm, command id): A's exact command is refused as an
+  // unknown mailbox, and with B's own mailbox it becomes B's own new item.
+  await assert.rejects(repo.receive(second, forward), /NOT_FOUND/);
+  const bOwn = await repo.receive(second, { ...forward, recipient: otherAddress });
+  assert.notEqual(bOwn.itemId, filed.itemId, "firm B gets its own item, not firm A's stored result");
+  assert.deepEqual((await repo.view(second)).items.map(item => item.id), [bOwn.itemId]);
+  assert.deepEqual(await repo.receive(auth, forward), filed, "firm A's replay is unchanged");
+  // H1 MM-02: firm A can't file its own waiting item to firm B's live job. The refusal is the same as for a job that
+  // doesn't exist, the item still waits, and nothing reaches firm B's job.
+  const theirs = await createWorkspaceApplication({ pool: runtime, sessionId: secondSession.sessionId }).capture.create({
+    contractVersion: "job_capture_v1", requested_tenant_id: auth.context.tenantId, captureId: randomUUID(), fixtureId: "v2-c2-draft-editing",
+    source: { kind: "text", text: "JOB: Fictional firm B job for MM-02\nITEM: Fit the shelf | QTY: 1 | UNIT: item | RATE: £40.00" } });
+  // Test administrator fixture: make firm B's job live, so only the firm wall can refuse the filing.
+  await auth1Fixture("UPDATE app.job SET status='live' WHERE id=$1", [theirs.jobId]);
+  assert.equal((await withTenant(runtime, second.context, db => db.$client.query("SELECT 1 FROM app.job WHERE id=$1 AND status='live'", [theirs.jobId]))).rowCount, 1,
+    "firm B can see its own live job");
+  const stray = await repo.receive(auth, receive({ sender: "unknown-mm02@jobguard-v2.invalid" }));
+  assert.equal(stray.state, "needs_job");
+  const crossFile = command({ action: "file", itemId: stray.itemId, jobId: theirs.jobId });
+  await assert.rejects(repo.command(auth, crossFile), /NOT_FOUND/);
+  assert.equal((await repo.view(auth)).items.find(item => item.id === stray.itemId).state, "needs_job", "the item still waits");
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.supplier_document_intake WHERE job_id=$1", [theirs.jobId])).rows[0].n, 0);
+  assert.equal((await events(crossFile.commandId)).length, 0);
   const firm=(await admin.query("SELECT firm_key FROM app.v2_inbound_address WHERE address=$1",[address])).rows[0].firm_key;
   await withTenant(runtime,second.context,async db=>{
     for(const table of ["v2_inbound_address","v2_inbound_item","v2_inbound_command"]){
@@ -12319,7 +13930,9 @@ test("K3 all three commands roll back their row when audit append fails after in
   } };
   let snapshot = null;
   for (const action of ["prepare", "edit", "send"]) {
-    const command = fridayCommand(action, snapshot?.sequence ?? 0, { week: "2026-12-14",
+    // A fixed past week no other test writes: DV1 prepares the real current week on the same job, so a week that is
+    // (or becomes) the current one makes this test's first prepare stale (it failed on 14 Dec 2026 for that reason).
+    const command = fridayCommand(action, snapshot?.sequence ?? 0, { week: "2026-11-16",
       ...(action === "edit" ? { content: { ...snapshot.content, thisWeek: ["Reviewed customer wording"] } } : {}),
       ...(action === "send" ? { contentHash: snapshot.contentHash } : {}) });
     await assert.rejects(new FridayUpdateRepository(failing).command(context, jobId, sessionId, command), { code: "FORCED" });
@@ -12507,6 +14120,74 @@ test("G1 done when: crew owner and due date; fixed by Jordan; Jordan refused as 
   assert.deepEqual(events, ["v2.snag.owner_set", "v2.snag.event_person", "v2.snag.event_person"]);
 });
 
+// SN-01 (migration 2260): a builder row names no person, so the builder may check the builder's fix (a lone
+// builder with no crew can close snags), while a crew member still can't check their own fix; and the register
+// works on an imported job the firm owns, which 2194's digest-only firm check refused.
+test("SN-01: the builder checks the builder's own fix (so a lone builder can close snags), a crew member still can't, and an imported job the firm owns takes register writes", async () => {
+  // The builder (a lone builder has no one else) fixes and then checks the same snag.
+  const job = await g1Job(), owner = await signIn("builder");
+  const own = await g1.add(owner, job, "Fictional sticking bathroom door");
+  await g1.post(owner, job, g1.event(own, "mark_fixed", { kind: "builder" }));
+  const checked = g1.snag(await g1.post(owner, job, g1.event(own, "mark_checked", { kind: "builder" })), own);
+  assert.equal(checked.state, "checked");
+  assert.deepEqual(await g1.mainEvents(own), [{ sequence: 1, kind: "fixed" }, { sequence: 2, kind: "checked" }]);
+
+  // A crew member is still refused as the checker of their own fix, with nothing written.
+  const kim = await g1.crew(owner, "Kim Fictional", "plasterer");
+  const snagId = await g1.add(owner, job, "Fictional crack by the landing light");
+  await g1.post(owner, job, g1.event(snagId, "mark_fixed", { kind: "crew", crewId: kim.crewId }));
+  assert.equal((await g1.post(owner, job, g1.event(snagId, "mark_checked", { kind: "crew", crewId: kim.crewId }), 409)).code, "V2_SNAG_CHECKER_IS_FIXER");
+  assert.deepEqual(await g1.mainEvents(snagId), [{ sequence: 1, kind: "fixed" }]);
+  assert.equal(g1.snag(await g1.post(owner, job, g1.event(snagId, "mark_checked", { kind: "builder" })), snagId).state, "checked");
+
+  // An imported job the builder's firm owns (2106's shape: no digest, a job_import_v3 row naming the firm's own job).
+  const { jobId: importedJob } = await pxLiveJob();
+  const { rows: [{ digest }] } = await admin.query("SELECT practice_session_digest AS digest FROM app.job WHERE id = $1", [job]);
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    // An imported job carries no quote lineage (0020's imported_never_quote_lineage); it stays live.
+    await client.query(`UPDATE app.job SET provenance = 'imported', practice_session_digest = NULL, practice_scenario = NULL,
+      accepted_quote_version_id = NULL, baseline_quote_version_id = NULL WHERE id = $1`, [importedJob]);
+    await client.query(`INSERT INTO app.job_import_v3 (tenant_id, id, job_id, source_job_id, session_digest, command_id,
+      public_request_hash, fixture_id, snapshot, result, meter_exclusion_id, meter_reason, adopted_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, 'fictional-extension-v3', '{"lifecyclePoint":"live"}', $8, $9, 'ordinary_start_rule', now())`,
+    [DEMO_TENANT_ID, randomUUID(), importedJob, job, digest, randomUUID(), "a".repeat(64), { jobId: importedJob, sourceJobId: job }, randomUUID()]);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+  const imported = await g1.add(owner, importedJob, "Fictional gap under the imported job's back door");
+  await g1.post(owner, importedJob, { version: "v2-snag-owner-command.v1", commandId: randomUUID(), snagId: imported, crewId: kim.crewId });
+  await g1.post(owner, importedJob, g1.event(imported, "mark_fixed", { kind: "crew", crewId: kim.crewId }));
+  const register = await g1.post(owner, importedJob, g1.event(imported, "mark_checked", { kind: "builder" }));
+  assert.deepEqual([g1.snag(register, imported).owner.name, g1.snag(register, imported).state], ["Kim Fictional", "checked"]);
+  // The other firm still reads and writes none of it.
+  const second = await signIn("second-builder");
+  assert.equal((await request(g1.path(importedJob), { cookies: second.cookies })).ok, false);
+  const secondAuth = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const table of g1Tables) assert.equal(await g1Seen(secondAuth.context, table, importedJob), 0, `${table}: hidden from the second firm`);
+  for (const table of ["app.v2_snag_owner", "app.v2_snag_event_person"]) {
+    assert.ok((await admin.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id = $1`, [importedJob])).rows[0].n > 0, `${table}: the imported job has rows`);
+  }
+});
+
+test("SN-01: 2260 keeps 2194's owner, security and trigger, and is safe to run twice", async () => {
+  const routine = "app.v2_snag_register_guard";
+  const before = await q99Catalog(routine);
+  assert.deepEqual([before.owner, before.prosecdef, before.proconfig], ["jobguard_migration", false, ["search_path=pg_catalog, pg_temp"]]);
+  assert.match(before.prosrc, /NEW\.person_kind = 'crew'/u);
+  assert.match(before.prosrc, /app\.v2_firm_owns_imported_job\(NEW\.tenant_id, NEW\.job_id\)/u);
+  const triggers = (await admin.query(`SELECT tgrelid::regclass::text AS rel FROM pg_trigger WHERE tgfoid = $1::regproc ORDER BY 1`, [routine])).rows.map(row => row.rel);
+  assert.deepEqual(triggers, ["app.v2_snag_event_person", "app.v2_snag_owner"]);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2260_v2_snag_register_check.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await q99Catalog(routine), before);
+});
+
 test("G1 agreed outstanding reads back and clears; a checked snag cannot be agreed; owner refusals and fallback", async () => {
   const job = await g1Job(), owner = await signIn("builder"), second = await signIn("second-builder");
   const snagId = await g1.add(owner, job, "Touch up the hall skirting", { assigneeLabel: "Dave (sparky)" });
@@ -12526,7 +14207,6 @@ test("G1 agreed outstanding reads back and clears; a checked snag cannot be agre
   assert.deepEqual([g1.snag(register, snagId).owner, g1.snag(register, snagId).assigneeLabel], [null, "Dave (sparky)"]);
   // The builder fixes, a crew member checks: then nothing is outstanding.
   await g1.post(owner, job, g1.event(snagId, "mark_fixed", { kind: "builder" }));
-  assert.equal((await g1.post(owner, job, g1.event(snagId, "mark_checked", { kind: "builder" }), 409)).code, "V2_SNAG_CHECKER_IS_FIXER");
   await g1.post(owner, job, g1.event(snagId, "mark_checked", { kind: "crew", crewId: mine.crewId }));
   assert.equal((await g1.post(owner, job, { version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId, agreed: true, note: "late" }, 409)).code,
     "V2_SNAG_NOTHING_OUTSTANDING");
@@ -12623,7 +14303,8 @@ test("G1 tables are forced, append only, firm-locked; person rows bind their own
       WHERE NOT t.tgisinternal AND (t.tgname LIKE '%snag%')) triggers`)).rows[0];
   const before = await catalog();
   assert.ok(before.functions.length >= 10 && before.policies.length >= 18, JSON.stringify([before.functions.length, before.policies.length]));
-  for (const file of ["2193_v2_snag_list.sql", "2194_v2_snag_register.sql"]) {
+  // SN-01: 2260 redefines 2194's guard, so the rerun follows the bootstrap order (2193, 2194, then 2260).
+  for (const file of ["2193_v2_snag_list.sql", "2194_v2_snag_register.sql", "2260_v2_snag_register_check.sql"]) {
     await admin.query(readFileSync(new URL(`../../packages/db/migrations/${file}`, import.meta.url), "utf8"));
   }
   assert.deepEqual(await catalog(), before, "2193 and 2194 rerun without change");
@@ -12636,9 +14317,481 @@ test("G1 tables are forced, append only, firm-locked; person rows bind their own
   assert.equal((await json(await request(g1.path(job), { cookies: second.cookies }), 404)).code, "NOT_FOUND");
 });
 
+// V2-G2 (Q56, migration 2295): handover pack versions. The builder ticks what goes in, previews, and saves frozen versions.
+const g2 = {
+  async job() {
+    const { jobId: job, scopeItemId, sessionId } = await pxLiveJob();
+    const owner = await signIn("builder");
+    const { context } = await authenticatePracticeSession(runtime, sessionId);
+    const app = createWorkspaceApplication({ pool: runtime, sessionId });
+    const photo = await uploadPracticePhoto(runtime, context, { jobId: job, scopeItemId });
+    const variationId = randomUUID();
+    const proposed = await app.variation.command(job, { version: "variation-command.v1", action: "propose", proposalId: variationId,
+      scopeItemId: randomUUID(), existingScopeItemId: null, lineageParentScopeItemId: null,
+      description: "splashback extended to the end of the worktop", captureText: "Customer asks to extend the splashback",
+      price: { quantity: "1", unit: "item", unitRatePence: 9500, direction: "addition" } });
+    await app.variation.command(job, { version: "variation-command.v1", action: "approve", variationId,
+      revisionId: proposed.variations.find(item => item.id === variationId).currentRevisionId, approvalId: randomUUID(),
+      attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+    const jordan = await g1.crew(owner, "Jordan Handover", "joiner"), sam = await g1.crew(owner, "Sam Handover", "decorator");
+    const snagId = randomUUID();
+    await json(await request(`/api/jobs/${job}/snags`, { cookies: owner.cookies, csrf: owner.csrfToken,
+      body: { version: "snag.v1", action: "add", commandId: randomUUID(), snagId, title: "Refit the hall door stop", dueOn: "2026-12-04" } }));
+    const register = body => request(`/api/jobs/${job}/snag-register`, { cookies: owner.cookies, csrf: owner.csrfToken, body }).then(response => json(response));
+    await register({ version: "v2-snag-owner-command.v1", commandId: randomUUID(), snagId, crewId: jordan.crewId });
+    await register({ version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId, agreed: true, note: "Visit agreed with Alex." });
+    return { job, owner, sessionId, context, photo, variationId, snagId, jordan, sam, register,
+      path: `/api/jobs/${job}/handover`,
+      post: (body, status = 200) => request(`/api/jobs/${job}/handover`, { cookies: owner.cookies, csrf: owner.csrfToken, body }).then(response => json(response, status)) };
+  },
+  save: (choice, expectedVersion = 0, commandId = randomUUID()) => ({ version: "v2-handover-save-command.v1", commandId, expectedVersion, choice }),
+  events: async commandId => (await admin.query(`SELECT payload FROM app.audit_event WHERE event_type='v2.handover.version_saved'
+    AND payload->'references'->>'commandId'=$1`, [commandId])).rows,
+};
+const g2Text = content => content.sections.flatMap(section => [section.title, ...section.lines]).join("\n");
+
+test("G2 done when: the builder ticks every section, previews, and saves version 1 with no amounts", async () => {
+  const f = await g2.job();
+  const view = await json(await request(f.path, { cookies: f.owner.cookies }));
+  assert.ok(view.sources.lines.length >= 3);
+  assert.deepEqual(view.versions, []);
+  assert.equal(JSON.stringify(view.sources).match(/pence|unitRate|netPence|signedDelta/iu), null, "the sources carry no money field");
+  const choice = { sections: ["done", "changes", "photos", "certificates", "snags", "contacts"],
+    lineIds: view.sources.lines.slice(0, 3).map(row => row.id), variationIds: [f.variationId], photoIds: [f.photo.evidenceId], snagIds: [f.snagId],
+    certificates: [{ text: "Tile adhesive and grout data sheets", status: "included" }, { text: "electrical certificate", status: "still_needed" }] };
+  const before = (await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_version WHERE job_id=$1", [f.job])).rows[0].n;
+  const { preview } = await f.post({ version: "v2-handover-preview.v1", choice });
+  assert.deepEqual(preview.refused, []);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_version WHERE job_id=$1", [f.job])).rows[0].n, before, "a preview writes nothing");
+  const command = g2.save(choice);
+  const { saved } = await f.post(command);
+  assert.equal(saved.version, 1);
+  assert.deepEqual(saved.content, preview.content, "the saved version is the previewed text");
+  const text = g2Text(saved.content);
+  assert.match(text, /Agreed change · splashback extended to the end of the worktop/u);
+  assert.match(text, /Refit the hall door stop · Jordan Handover · due 4 Dec\. Visit agreed with Alex\./u);
+  assert.match(text, /Still needed: electrical certificate\. Your builder will supply it separately\./u);
+  assert.match(text, /Site photo 1 · /u);
+  assert.deepEqual(saved.content.sections.find(section => section.key === "photos").photos, [{ id: f.photo.evidenceId, sha256: f.photo.sha256 }]);
+  const { rows: money } = await admin.query(`SELECT unit_rate_pence::text AS v FROM app.quote_line WHERE job_id=$1
+    UNION SELECT signed_delta_pence::text FROM app.variation_revision WHERE job_id=$1 UNION SELECT unit_rate_pence::text FROM app.variation_revision WHERE job_id=$1`, [f.job]);
+  const stored = (await admin.query("SELECT content FROM app.v2_handover_version WHERE job_id=$1 AND version=1", [f.job])).rows[0].content;
+  const storedText = g2Text(stored);
+  assert.doesNotMatch(storedText, /£|pence|pounds|\d+[.,]\d{2}\b/u);
+  for (const { v } of money.filter(row => Number(row.v) > 0)) {
+    assert.doesNotMatch(storedText, new RegExp(`\\b${v}\\b`, "u"));
+    assert.doesNotMatch(storedText, new RegExp(`\\b${(Number(v) / 100).toFixed(2).replace(".", "\\.")}\\b`, "u"));
+  }
+  assert.deepEqual((await f.post(command)).saved, { ...saved, replayed: true });
+  assert.equal((await g2.events(command.commandId)).length, 1);
+  const [event] = await g2.events(command.commandId);
+  assert.equal(event.payload.hashes.content, saved.contentHash);
+  assert.doesNotMatch(JSON.stringify(event.payload), /door stop|splashback|electrical/u);
+  const reloaded = await json(await request(f.path, { cookies: f.owner.cookies }));
+  assert.deepEqual(reloaded.versions.map(row => [row.version, row.contentHash]), [[1, saved.contentHash]]);
+});
+
+test("G2 a checked snag leaves Outstanding in version 2, and version 1 reads back unchanged", async () => {
+  const f = await g2.job();
+  const choice = { sections: ["snags", "contacts"], lineIds: [], variationIds: [], photoIds: [], snagIds: [f.snagId], certificates: [] };
+  const first = (await f.post(g2.save(choice))).saved;
+  await f.register({ version: "v2-snag-event-command.v1", commandId: randomUUID(), snagId: f.snagId, action: "mark_fixed", person: { kind: "crew", crewId: f.jordan.crewId } });
+  await f.register({ version: "v2-snag-event-command.v1", commandId: randomUUID(), snagId: f.snagId, action: "mark_checked", person: { kind: "crew", crewId: f.sam.crewId } });
+  const view = await json(await request(f.path, { cookies: f.owner.cookies }));
+  assert.equal(view.sources.snags.some(row => row.id === f.snagId), false, "a checked snag is not outstanding");
+  // Naming it again is refused; dropping it saves version 2.
+  assert.equal((await f.post(g2.save(choice, 1), 409)).code, "HANDOVER_SOURCE_CHANGED");
+  const second = (await f.post(g2.save({ ...choice, sections: ["contacts"], snagIds: [] }, 1))).saved;
+  assert.equal(second.version, 2);
+  assert.equal(second.content.sections.some(section => section.key === "snags"), false);
+  const again = (await admin.query("SELECT content, content_hash FROM app.v2_handover_version WHERE job_id=$1 AND version=1", [f.job])).rows[0];
+  assert.equal(again.content_hash, first.contentHash);
+  assert.deepEqual(again.content, first.content);
+});
+
+test("G2 refusals: an amount, a stale version, a snag checked after preview, another job's photo, nothing ticked", async () => {
+  const f = await g2.job();
+  const base = { sections: ["certificates"], lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: [{ text: "Spare tiles worth £40", status: "included" }] };
+  const amount = await f.post(g2.save(base), 409);
+  assert.deepEqual([amount.code, amount.refused], ["HANDOVER_LINE_REFUSED", [{ section: "certificates", line: "Spare tiles worth £40", reason: "amount" }]]);
+  assert.equal((await f.post(g2.save({ ...base, sections: [] }), 409)).code, "HANDOVER_NOTHING_CHOSEN");
+  const ok = { ...base, certificates: [{ text: "Spare tiles left in the loft", status: "included" }] };
+  await f.post(g2.save(ok));
+  assert.equal((await f.post(g2.save(ok, 0), 409)).code, "HANDOVER_VERSION_CONFLICT");
+  // Previewed with the snag, then the snag is checked before Save.
+  const withSnag = { ...ok, sections: ["snags"], certificates: [], snagIds: [f.snagId] };
+  assert.deepEqual((await f.post({ version: "v2-handover-preview.v1", choice: withSnag })).preview.refused, []);
+  await f.register({ version: "v2-snag-event-command.v1", commandId: randomUUID(), snagId: f.snagId, action: "mark_fixed", person: { kind: "builder" } });
+  await f.register({ version: "v2-snag-event-command.v1", commandId: randomUUID(), snagId: f.snagId, action: "mark_checked", person: { kind: "crew", crewId: f.sam.crewId } });
+  assert.equal((await f.post(g2.save(withSnag, 1), 409)).code, "HANDOVER_SOURCE_CHANGED");
+  // Another job's photo is never offered, and naming it is refused.
+  const other = await g2.job();
+  assert.equal((await json(await request(f.path, { cookies: f.owner.cookies }))).sources.photos.some(row => row.id === other.photo.evidenceId), false);
+  assert.equal((await f.post(g2.save({ ...ok, sections: ["photos"], certificates: [], photoIds: [other.photo.evidenceId] }, 1), 409)).code, "HANDOVER_SOURCE_CHANGED");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_version WHERE job_id=$1", [f.job])).rows[0].n, 1);
+});
+
+// Codex review on #998: a snag's note edited in another session after the preview must not be frozen unseen.
+test("G2 saves only the previewed text: a note changed after the preview refuses the save until it is previewed again", async () => {
+  const f = await g2.job();
+  const choice = { sections: ["snags"], lineIds: [], variationIds: [], photoIds: [], snagIds: [f.snagId], certificates: [] };
+  const first = (await f.post({ version: "v2-handover-preview.v1", choice })).preview;
+  assert.match(first.contentHash, /^[0-9a-f]{64}$/u);
+  await f.register({ version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId: f.snagId, agreed: true, note: "Visit moved to Friday." });
+  assert.equal((await f.post({ ...g2.save(choice), previewHash: first.contentHash }, 409)).code, "HANDOVER_SOURCE_CHANGED");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_version WHERE job_id=$1", [f.job])).rows[0].n, 0);
+  const again = (await f.post({ version: "v2-handover-preview.v1", choice })).preview;
+  assert.notEqual(again.contentHash, first.contentHash);
+  const { saved } = await f.post({ ...g2.save(choice), previewHash: again.contentHash });
+  assert.deepEqual(saved.content, again.content);
+  assert.equal(saved.contentHash, again.contentHash);
+  assert.match(g2Text(saved.content), /Visit moved to Friday\./u);
+});
+
+test("G2 the pack reads a snag's latest revision, and a revision after the preview refuses the save", async () => {
+  const f = await g2.job();
+  const choice = { sections: ["snags"], lineIds: [], variationIds: [], photoIds: [], snagIds: [f.snagId], certificates: [] };
+  const first = (await f.post({ version: "v2-handover-preview.v1", choice })).preview;
+  await json(await request(`/api/jobs/${f.job}/snags`, { cookies: f.owner.cookies, csrf: f.owner.csrfToken,
+    body: { version: "snag.v1", action: "revise", commandId: randomUUID(), snagId: f.snagId, expectedRevision: 1,
+      title: "Refit the hall door stop and buffer", location: null, assigneeLabel: null, dueOn: null } }));
+  assert.equal((await f.post({ ...g2.save(choice), previewHash: first.contentHash }, 409)).code, "HANDOVER_SOURCE_CHANGED");
+  const again = (await f.post({ version: "v2-handover-preview.v1", choice })).preview;
+  assert.match(g2Text(again.content), /Refit the hall door stop and buffer/u);
+  assert.doesNotMatch(g2Text(again.content), /2026-12-04|4 Dec/u, "the revision cleared the due date");
+  await f.post({ ...g2.save(choice), previewHash: again.contentHash });
+});
+
+test("G2 replay and conflict, append-only, firm A/B read check and route refusals", async () => {
+  const f = await g2.job();
+  const choice = { sections: ["contacts"], lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: [] };
+  const command = g2.save(choice);
+  await f.post(command);
+  assert.equal((await f.post({ ...command, choice: { ...choice, sections: ["contacts", "certificates"], certificates: [{ text: "Other", status: "included" }] } }, 409)).code,
+    "HANDOVER_COMMAND_CONFLICT");
+  for (const sql of ["UPDATE app.v2_handover_version SET content=content WHERE job_id=$1", "DELETE FROM app.v2_handover_version WHERE job_id=$1"])
+    await assert.rejects(withTenant(runtime, f.context, db => db.$client.query(sql, [f.job])), { code: "42501" });
+  const { rows: [catalog] } = await admin.query(`SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid='app.v2_handover_version'::regclass`);
+  assert.deepEqual(catalog, { relrowsecurity: true, relforcerowsecurity: true });
+  // Rule 29 / rule 30: no session, a bad session and the second firm see nothing.
+  await json(await request(f.path), 401);
+  const invalid = await request(f.path, { cookies: "jg_session=" + "x".repeat(43) });
+  assert.ok([401, 404].includes(invalid.status), String(invalid.status));
+  const second = await signIn("second-builder");
+  await json(await request(f.path, { cookies: second.cookies }), 404);
+  await json(await request(f.path, { cookies: second.cookies, csrf: second.csrfToken, body: g2.save(choice, 1) }), 404);
+  const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const scope of [second.realContext, secondContext]) await withTenant(runtime, scope, async db => {
+    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_handover_version WHERE job_id=$1", [f.job])).rowCount, 0);
+  });
+  await verifyTenantChain(f.context.tenantId);
+});
+
+test("G2 migration 2295 reruns without changing policies, triggers or rows", async () => {
+  const catalog = async () => (await admin.query(`SELECT
+    (SELECT string_agg(polname, ',' ORDER BY polname) FROM pg_policy WHERE polrelid='app.v2_handover_version'::regclass) AS policies,
+    (SELECT string_agg(tgname, ',' ORDER BY tgname) FROM pg_trigger WHERE tgrelid='app.v2_handover_version'::regclass AND NOT tgisinternal) AS triggers,
+    (SELECT relacl::text FROM pg_class WHERE oid='app.v2_handover_version'::regclass) AS acl,
+    (SELECT count(*)::int FROM app.v2_handover_version) AS rows`)).rows[0];
+  const before = await catalog();
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2295_v2_handover_version.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await catalog(), before);
+});
+
+test("G2 an approved extra stays on the handover while its replacement is priced but not approved, then shows the approved replacement", async () => {
+  const f = await g2.job();
+  const app = createWorkspaceApplication({ pool: runtime, sessionId: f.sessionId });
+  const changes = async () => (await json(await request(f.path, { cookies: f.owner.cookies }))).sources.variations
+    .filter(row => row.variationId === f.variationId);
+  const [approved] = await changes();
+  assert.equal(approved.description, "splashback extended to the end of the worktop");
+  const revisionId = randomUUID();
+  await app.variation.command(f.job, { version: "variation-command.v1", action: "revise", variationId: f.variationId, revisionId,
+    expectedRevisionId: approved.revisionId, description: "splashback extended round the corner",
+    price: { quantity: "1", unit: "item", unitRatePence: 12500, direction: "addition" } });
+  assert.deepEqual(await changes(), [approved], "the priced replacement isn't agreed yet, so the approved change stays");
+  await app.variation.command(f.job, { version: "variation-command.v1", action: "approve", variationId: f.variationId, revisionId,
+    approvalId: randomUUID(), attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+  assert.deepEqual(await changes(), [{ variationId: f.variationId, revisionId, description: "splashback extended round the corner" }]);
+});
+
+// V2-G3 (Q57, migration 2296): release a saved handover version by customer link, and "Acknowledge receipt".
+const g3 = {
+  // The builder's own "Finished on site" (WorkState.finish) and its other lifecycle buttons, over HTTP as the job page sends them.
+  // Release reads that finish, never scope_progress, so a job of any number of lines releases with no per-item completion.
+  workState: async (f, action, fields = () => ({})) => {
+    const path = `/api/jobs/${f.job}/work-state`;
+    const state = await json(await request(path, { cookies: f.owner.cookies }));
+    return json(await request(path, { cookies: f.owner.cookies, csrf: f.owner.csrfToken, body: { version: "job-work-state-command.v1",
+      commandId: randomUUID(), expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action, ...fields(state) } }), 201);
+  },
+  complete: f => g3.workState(f, "finish"),
+  release: (handoverVersion, commandId = randomUUID()) => ({ version: "v2-handover-release-command.v1", commandId, handoverVersion }),
+  releases: f => request(`${f.path}/releases`, { cookies: f.owner.cookies }).then(response => json(response)),
+  post: (f, body, status = 200) => request(`${f.path}/releases`, { cookies: f.owner.cookies, csrf: f.owner.csrfToken, body })
+    .then(response => json(response, status)),
+  open: token => request(`/handover/${token}`),
+  acknowledge: (token, status = 200, cookies) => request("/api/v2/handover", { cookies, body: { version: "v2-handover-acknowledge.v1", token } })
+    .then(response => json(response, status)),
+  // In process, for the catcher count and a past clock. The catcher logs metadata only, under local V2.
+  async direct(f, body, clock) {
+    const auth = await authorizePracticeJob(runtime, f.sessionId, f.job);
+    const repository = new HandoverReleaseRepository(practiceMaterialPool(runtime, auth.digest), clock);
+    const captured = [], info = console.info, local = process.env.JOBGUARD_LOCAL_V2;
+    console.info = line => captured.push(JSON.parse(line));
+    process.env.JOBGUARD_LOCAL_V2 = "1";
+    try { return { result: await repository.release(auth.context, f.job, f.sessionId, body).catch(error => error), captured }; }
+    finally { console.info = info; if (local === undefined) delete process.env.JOBGUARD_LOCAL_V2; else process.env.JOBGUARD_LOCAL_V2 = local; }
+  },
+  async ready() {
+    const f = await g2.job();
+    await g3.complete(f);
+    const view = await json(await request(f.path, { cookies: f.owner.cookies }));
+    const line = view.sources.lines[0].id;
+    const v1 = (await f.post(g2.save({ sections: ["done", "snags", "contacts"], lineIds: [line], variationIds: [], photoIds: [],
+      snagIds: [f.snagId], certificates: [] }))).saved;
+    return { ...f, line, v1 };
+  },
+};
+const linkTables = ["app.snag_event", "app.variation_approval", "app.final_account_lock", "app.customer_invoice", "app.v2_snag_owner",
+  "app.v2_snag_agreed", "app.v2_handover_version", "app.v2_handover_release"];
+const linkSnapshot = async jobId => Object.fromEntries(await Promise.all(linkTables.map(async table =>
+  [table, (await admin.query(`SELECT count(*)::int AS n, md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) AS rows
+    FROM ${table} t WHERE job_id=$1`, [jobId])).rows[0]])));
+
+test("G3 done when: the customer opens v1 by link, sees the outstanding snag, acknowledges, and later receives a corrected v2", async () => {
+  const f = await g3.ready();
+  const first = await g3.direct(f, g3.release(1));
+  assert.equal(first.result.replayed, false);
+  assert.deepEqual(first.captured, [{ event: "v2.delivery.captured", kind: "v2_handover_release" }], "one catcher delivery, metadata only");
+  const { rows: [stored] } = await admin.query("SELECT recipient_email, token_hash FROM app.v2_handover_release WHERE id=$1", [first.result.release.releaseId]);
+  assert.equal(stored.recipient_email, "customer@jobguard-v2.invalid");
+  assert.equal(stored.token_hash, createHash("sha256").update(first.result.token).digest("hex"), "only the hash is stored");
+  // The customer, with no sign-in.
+  const page = await g3.open(first.result.token);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get("cache-control")?.includes("no-store") ?? false, true);
+  const html = await page.text();
+  assert.match(html, /Outstanding snags/u);
+  assert.match(html, /Refit the hall door stop/u);
+  assert.match(html, /Receipt only: acknowledging this pack does not agree the account or sign off any snag\./u);
+  assert.doesNotMatch(html, /Newer version available/u);
+  assert.doesNotMatch(html, /£|pence/u);
+  const ack = await g3.acknowledge(first.result.token);
+  assert.equal(ack.replayed, false);
+  // The builder checks the snag, saves version 2 without it and releases it.
+  await f.register({ version: "v2-snag-event-command.v1", commandId: randomUUID(), snagId: f.snagId, action: "mark_fixed", person: { kind: "crew", crewId: f.jordan.crewId } });
+  await f.register({ version: "v2-snag-event-command.v1", commandId: randomUUID(), snagId: f.snagId, action: "mark_checked", person: { kind: "crew", crewId: f.sam.crewId } });
+  const v2 = (await f.post(g2.save({ sections: ["done", "contacts"], lineIds: [f.line], variationIds: [], photoIds: [], snagIds: [], certificates: [] }, 1))).saved;
+  const second = await g3.direct(f, g3.release(v2.version));
+  assert.equal(second.captured.length, 1, "one more delivery");
+  const old = await (await g3.open(first.result.token)).text();
+  assert.match(old, /Newer version available/u);
+  assert.match(old, /Refit the hall door stop/u, "version 1 still shows unchanged");
+  const corrected = await (await g3.open(second.result.token)).text();
+  assert.doesNotMatch(corrected, /Refit the hall door stop|Newer version available/u);
+  const { releases, siteComplete } = await g3.releases(f);
+  assert.equal(siteComplete, true);
+  assert.deepEqual(releases.map(row => [row.version, row.acknowledgedAt !== null, row.superseded]), [[1, true, true], [2, false, false]]);
+  assert.equal(JSON.stringify(releases).includes(first.result.token), false, "the history never carries a token");
+  // A replay returns the release without the link, and delivers nothing.
+  const replay = await g3.direct(f, { ...g3.release(1), commandId: (await admin.query("SELECT command_id FROM app.v2_handover_release WHERE id=$1",
+    [first.result.release.releaseId])).rows[0].command_id });
+  assert.deepEqual([replay.result.replayed, replay.result.token, replay.captured.length], [true, null, 0]);
+  const events = (await admin.query(`SELECT event_type, actor_ref, payload FROM app.audit_event WHERE subject_ref=$1
+    AND event_type IN ('v2.handover.released', 'v2.handover.acknowledged') ORDER BY sequence`, [f.job])).rows;
+  assert.deepEqual(events.map(row => row.event_type), ["v2.handover.released", "v2.handover.acknowledged", "v2.handover.released"]);
+  assert.equal(events[1].actor_ref, `handover_link:${first.result.release.releaseId}`);
+  assert.doesNotMatch(JSON.stringify(events), /door stop|customer@|jobguard-v2\.invalid/u);
+  await verifyTenantChain(f.context.tenantId);
+});
+
+test("G3 release is refused until the builder presses Finished on site, with no delivery and no row", async () => {
+  const f = await g2.job();
+  const saved = (await f.post(g2.save({ sections: ["contacts"], lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: [] }))).saved;
+  assert.equal((await g3.releases(f)).siteComplete, false);
+  const refused = await g3.direct(f, g3.release(saved.version));
+  assert.equal(refused.result.code, "HANDOVER_SITE_NOT_COMPLETE");
+  assert.deepEqual(refused.captured, []);
+  assert.equal((await g3.post(f, g3.release(saved.version), 409)).code, "HANDOVER_SITE_NOT_COMPLETE");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_release WHERE job_id=$1", [f.job])).rows[0].n, 0);
+  // "Finished on site" alone is enough: no scope item is completed one by one, and the financial lock is never read.
+  const finished = await g3.complete(f);
+  assert.equal(finished.events.at(-1).kind, "finished_on_site");
+  assert.equal((await g3.releases(f)).siteComplete, true);
+  const { rows: [scope] } = await admin.query(`SELECT (SELECT count(*)::int FROM app.scope_identity WHERE job_id=$1) AS items,
+    (SELECT count(*)::int FROM app.scope_progress WHERE job_id=$1 AND stage='complete') AS completed`, [f.job]);
+  assert.ok(scope.items >= 3, "a job of several lines");
+  assert.equal(scope.completed, 0, "no per-item completion was needed");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.final_account_lock WHERE job_id=$1", [f.job])).rows[0].n, 0);
+  assert.ok((await g3.post(f, g3.release(saved.version))).token);
+  // Cancelling the finish (new site work) closes release again until the builder finishes once more.
+  await g3.workState(f, "cancel_finish", state => ({ markerId: state.events.filter(event => event.kind === "finished_on_site").at(-1).id }));
+  assert.equal((await g3.releases(f)).siteComplete, false);
+  assert.equal((await g3.post(f, g3.release(saved.version), 409)).code, "HANDOVER_SITE_NOT_COMPLETE");
+  await g3.complete(f);
+  assert.ok((await g3.post(f, g3.release(saved.version))).token);
+  // A resume, a close and a reopen keep the finish, as WorkState reads it. In the practice sandbox an unlocked reopen
+  // needs capacity admission it doesn't have (see the work-plan close test), and finishing again after a locked
+  // reopen is refused (0749), so the resume and reopen are planted the way the lock journey would record them.
+  await g3.workState(f, "close", () => ({ reason: "other", note: "Fictional close after the work was finished" }));
+  assert.equal((await g3.releases(f)).siteComplete, true, "closed after the finish");
+  await plantWorkEvent(f.job, "reopened", (await admin.query(`SELECT id FROM app.job_work_state_event WHERE job_id=$1 AND kind='closed'
+    ORDER BY sequence DESC LIMIT 1`, [f.job])).rows[0].id);
+  await plantWorkEvent(f.job, "resumed");
+  assert.equal((await g3.releases(f)).siteComplete, true, "reopened and resumed after the finish");
+  assert.ok((await g3.post(f, g3.release(saved.version))).token, "a corrected handover can still be released");
+});
+
+test("G3 a job whose final account was locked without pressing Finished on site can still release its handover", async () => {
+  // Close-out can lock the account with no finish, and a finish is refused after the lock (0749).
+  const { draftJob: job, cookies, csrfToken, sessionId } = await q74ReadyToLock();
+  const account = (await json(await request(`/api/jobs/${job}/close-out/account`, { cookies }))).account;
+  const f = { job, sessionId, owner: { cookies, csrfToken }, path: `/api/jobs/${job}/handover`,
+    post: (body, status = 200) => request(`/api/jobs/${job}/handover`, { cookies, csrf: csrfToken, body }).then(response => json(response, status)) };
+  const saved = (await f.post(g2.save({ sections: ["contacts"], lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: [] }))).saved;
+  assert.equal((await g3.releases(f)).siteComplete, false, "not finished and not locked");
+  assert.equal((await g3.post(f, g3.release(saved.version), 409)).code, "HANDOVER_SITE_NOT_COMPLETE");
+  await json(await request(`/api/jobs/${job}/close-out/account`, { cookies, csrf: csrfToken, body: q74LockCommand(account) }));
+  const state = await json(await request(`/api/jobs/${job}/work-state`, { cookies }));
+  assert.equal(state.events.some(event => event.kind === "finished_on_site"), false, "locked with no finish");
+  assert.equal((await g3.releases(f)).siteComplete, true);
+  assert.ok((await g3.post(f, g3.release(saved.version))).token);
+});
+
+test("G3 a finish cancelled after the final account was locked doesn't strand the handover: the locked job can still release", async () => {
+  // 0749 refuses a new finish once the account is locked, so the lock has to stand in for it.
+  const { draftJob: job, cookies, csrfToken, sessionId } = await q74ReadyToLock();
+  const f = { job, sessionId, owner: { cookies, csrfToken }, path: `/api/jobs/${job}/handover`,
+    post: (body, status = 200) => request(`/api/jobs/${job}/handover`, { cookies, csrf: csrfToken, body }).then(response => json(response, status)) };
+  await g3.complete(f);
+  const account = (await json(await request(`/api/jobs/${job}/close-out/account`, { cookies }))).account;
+  await json(await request(`/api/jobs/${job}/close-out/account`, { cookies, csrf: csrfToken, body: q74LockCommand(account) }));
+  await g3.workState(f, "cancel_finish", state => ({ markerId: state.events.filter(event => event.kind === "finished_on_site").at(-1).id }));
+  const state = await json(await request(`/api/jobs/${job}/work-state`, { cookies }));
+  assert.equal(state.events.filter(event => ["finished_on_site", "finished_cancelled"].includes(event.kind)).at(-1)?.kind,
+    "finished_cancelled", "the finish was cancelled after the lock");
+  const saved = (await f.post(g2.save({ sections: ["contacts"], lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: [] }))).saved;
+  assert.equal((await g3.releases(f)).siteComplete, true);
+  assert.ok((await g3.post(f, g3.release(saved.version))).token);
+});
+
+test("G3 a stale tab can't release v1 after v2 is released: the older version is refused, with no delivery and no row", async () => {
+  const f = await g3.ready();
+  const v2 = (await f.post(g2.save({ sections: ["done", "contacts"], lineIds: [f.line], variationIds: [], photoIds: [], snagIds: [],
+    certificates: [] }, f.v1.version))).saved;
+  assert.ok((await g3.post(f, g3.release(f.v1.version))).token);
+  assert.ok((await g3.post(f, g3.release(v2.version))).token);
+  const stale = await g3.direct(f, g3.release(f.v1.version));
+  assert.equal(stale.result.code, "HANDOVER_RELEASE_STALE");
+  assert.deepEqual(stale.captured, []);
+  assert.equal((await g3.post(f, g3.release(f.v1.version), 409)).code, "HANDOVER_RELEASE_STALE");
+  const versions = (await admin.query("SELECT version FROM app.v2_handover_release WHERE job_id=$1 ORDER BY released_at, id", [f.job]))
+    .rows.map(row => row.version);
+  assert.deepEqual(versions, [f.v1.version, v2.version]);
+  // Re-sending the latest version is still allowed.
+  assert.ok((await g3.post(f, g3.release(v2.version))).token);
+  const view = await g3.releases(f);
+  assert.deepEqual(view.releases.map(row => [row.version, row.superseded]), [[f.v1.version, true], [v2.version, true], [v2.version, false]]);
+});
+
+test("G3 link refusals: a made-up token, an expired link and an altered link with the second firm signed in are one refusal", async () => {
+  const f = await g3.ready();
+  const expired = await g3.direct(f, { ...g3.release(1), expiresInDays: 30 }, () => Date.now() - 31 * 86_400_000);
+  const live = await g3.direct(f, g3.release(1));
+  const second = await signIn("second-builder");
+  const altered = live.result.token.slice(0, -1) + (live.result.token.endsWith("A") ? "B" : "A");
+  const bodies = [];
+  for (const [token, cookies] of [["x".repeat(43), undefined], [expired.result.token, undefined], [altered, second.cookies]]) {
+    bodies.push(await g3.acknowledge(token, 404, cookies));
+    const page = await (await g3.open(token)).text();
+    assert.match(page, /This link can’t be opened|This link can&#x27;t be opened|This link can’t/u);
+    assert.doesNotMatch(page, /Refit the hall door stop|£|pence/u);
+  }
+  assert.deepEqual(bodies, Array(3).fill({ code: "HANDOVER_LINK_REFUSED" }));
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_acknowledgement WHERE job_id=$1", [f.job])).rows[0].n, 0);
+  // The token is the capability: a valid link opens whoever is signed in, even the second firm's builder.
+  assert.match(await (await request(`/handover/${live.result.token}`, { cookies: second.cookies })).text(), /Refit the hall door stop/u);
+  // The firm check is on the builder routes: the second firm's builder cannot list or release the first firm's versions.
+  await json(await request(`${f.path}/releases`, { cookies: second.cookies }), 404);
+  await json(await request(`${f.path}/releases`, { cookies: second.cookies, csrf: second.csrfToken, body: g3.release(1) }), 404);
+});
+
+test("G3 acknowledging twice is one row, and both tables refuse UPDATE and DELETE", async () => {
+  const f = await g3.ready();
+  const { result } = await g3.direct(f, g3.release(1));
+  const first = await g3.acknowledge(result.token), again = await g3.acknowledge(result.token);
+  assert.deepEqual([again.replayed, again.acknowledgedAt], [true, first.acknowledgedAt]);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_acknowledgement WHERE job_id=$1", [f.job])).rows[0].n, 1);
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM app.audit_event WHERE subject_ref=$1 AND event_type='v2.handover.acknowledged'`, [f.job])).rows[0].n, 1);
+  for (const sql of ["UPDATE app.v2_handover_release SET firm_name=firm_name WHERE job_id=$1", "DELETE FROM app.v2_handover_release WHERE job_id=$1",
+    "UPDATE app.v2_handover_acknowledgement SET acknowledged_at=acknowledged_at WHERE job_id=$1", "DELETE FROM app.v2_handover_acknowledgement WHERE job_id=$1",
+    "INSERT INTO app.v2_handover_acknowledgement (tenant_id, job_id, release_id) SELECT tenant_id, job_id, id FROM app.v2_handover_release WHERE job_id=$1"])
+    await assert.rejects(withTenant(runtime, f.context, db => db.$client.query(sql, [f.job])), { code: "42501" });
+  for (const sql of ["UPDATE app.v2_handover_release SET firm_name=firm_name WHERE job_id=$1", "DELETE FROM app.v2_handover_acknowledgement WHERE job_id=$1"])
+    await assert.rejects(admin.query(sql, [f.job]));
+  const { rows } = await admin.query(`SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
+    WHERE oid IN ('app.v2_handover_release'::regclass, 'app.v2_handover_acknowledgement'::regclass) ORDER BY relname`);
+  assert.deepEqual(rows.map(row => [row.relrowsecurity, row.relforcerowsecurity]), [[true, true], [true, true]]);
+});
+
+test("G3 acknowledgement changes nothing else: snag, variation, lock, invoice and handover rows are identical", async () => {
+  const f = await g3.ready();
+  const { result } = await g3.direct(f, g3.release(1));
+  const before = await linkSnapshot(f.job);
+  await g3.acknowledge(result.token);
+  assert.deepEqual(await linkSnapshot(f.job), before);
+  const { rows: [{ triggers }] } = await admin.query(`SELECT coalesce(string_agg(tgname, ',' ORDER BY tgname), '') AS triggers FROM pg_trigger
+    WHERE tgrelid='app.v2_handover_acknowledgement'::regclass AND NOT tgisinternal`);
+  assert.equal(triggers, "v2_handover_acknowledgement_immutable", "no watchdog or other trigger on the receipt table");
+  const reloaded = await (await g3.open(result.token)).text();
+  assert.match(reloaded, /Receipt acknowledged/u);
+  assert.match(reloaded, /Refit the hall door stop/u, "the snag is still outstanding: receipt signs nothing off");
+});
+
+test("G3 a superseded link stays read-only: v1 released, v2 released, then v1 cannot be acknowledged", async () => {
+  const f = await g3.ready();
+  const first = await g3.direct(f, g3.release(1));
+  await f.register({ version: "v2-snag-event-command.v1", commandId: randomUUID(), snagId: f.snagId, action: "mark_fixed", person: { kind: "crew", crewId: f.jordan.crewId } });
+  await f.register({ version: "v2-snag-event-command.v1", commandId: randomUUID(), snagId: f.snagId, action: "mark_checked", person: { kind: "crew", crewId: f.sam.crewId } });
+  const v2 = (await f.post(g2.save({ sections: ["done", "contacts"], lineIds: [f.line], variationIds: [], photoIds: [], snagIds: [], certificates: [] }, 1))).saved;
+  const second = await g3.direct(f, g3.release(v2.version));
+  const old = await (await g3.open(first.result.token)).text();
+  assert.match(old, /This version can no longer be acknowledged/u);
+  assert.doesNotMatch(old, />Acknowledge receipt</u, "no receipt button on a superseded link");
+  assert.equal((await g3.acknowledge(first.result.token, 404)).code, "HANDOVER_LINK_REFUSED");
+  assert.equal((await admin.query("SELECT 1 FROM app.v2_handover_acknowledgement WHERE release_id=$1", [first.result.release.releaseId])).rowCount, 0);
+  assert.equal((await g3.acknowledge(second.result.token)).replayed, false, "the newest link still records receipt");
+});
+
+test("G3 firm A/B read check, and migration 2296 reruns without changing policies, triggers or rows", async () => {
+  const f = await g3.ready();
+  const { result } = await g3.direct(f, g3.release(1));
+  await g3.acknowledge(result.token);
+  const second = await signIn("second-builder");
+  const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const scope of [second.realContext, secondContext]) await withTenant(runtime, scope, async db => {
+    for (const table of ["app.v2_handover_release", "app.v2_handover_acknowledgement"])
+      assert.equal((await db.$client.query(`SELECT 1 FROM ${table} WHERE job_id=$1`, [f.job])).rowCount, 0, `${table} hidden`);
+  });
+  const catalog = async () => (await admin.query(`SELECT
+    (SELECT string_agg(polrelid::regclass::text || ':' || polname, ',' ORDER BY polrelid::regclass::text, polname) FROM pg_policy
+      WHERE polname LIKE 'v2_handover_%') AS policies,
+    (SELECT string_agg(tgname, ',' ORDER BY tgname) FROM pg_trigger WHERE tgrelid IN ('app.v2_handover_release'::regclass,
+      'app.v2_handover_acknowledgement'::regclass) AND NOT tgisinternal) AS triggers,
+    (SELECT string_agg(relacl::text, ',' ORDER BY relname) FROM pg_class WHERE oid IN ('app.v2_handover_release'::regclass,
+      'app.v2_handover_acknowledgement'::regclass)) AS acl,
+    (SELECT count(*)::int FROM app.v2_handover_release) + (SELECT count(*)::int FROM app.v2_handover_acknowledgement) AS rows`)).rows[0];
+  const before = await catalog();
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2296_v2_handover_release.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await catalog(), before);
+});
+
+
+
 // V2-K10: read-only profit, leak pair and access boundaries. Reuse suite sign-in.
 async function k10PricedJob() {
-  const { draftJob, lines, save } = await draftForPlan();
+  const { draftJob, lines, save, read, edit } = await draftForPlan();
   const { sessionId, cookies } = await signIn("builder");
   const app = createWorkspaceApplication({ pool: runtime, sessionId });
   await save(1, lines.map((line, index) => ({ ...line, unitRatePence: index === 0 ? 1840000 : 0 })));
@@ -12679,7 +14832,7 @@ async function k10PricedJob() {
   await app.supplierDocuments.confirm(draftJob, { version: "supplier-fact-correction.v1", commandId: randomUUID(),
     documentId: costDocument, documentType: "invoice", quantity: "1", unitPricePence: 910000,
     netPence: 910000, expectedRevision: 0, disposition: "manual_transcription" });
-  return { draftJob, costDocument, app };
+  return { draftJob, costDocument, app, read, edit };
 }
 
 test("K10 exact stored figures, complete hidden-finding pair, no write on repeated reads, second firm refused", async () => {
@@ -12835,7 +14988,29 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
 
 // Q74 V2-G6A (2222): a V2 builder closes the account through main's own final account, proof statement, terms,
 // dispositions, lock and Final Check request, reached through V2's close-out route with V2's own authority.
-const { finalCheckRoutines: q74Routines, proofAuthority: q74Proof, expectedCloseOutBody } = await import("./test/close-out-routines.mjs");
+const { finalCheckRoutines: q74Routines, proofAuthority: q74Proof, expectedCloseOutBody, expectedV2Body: expectedCloseOutV2Body } = await import("./test/close-out-routines.mjs");
+// Q133 (2307): a V2 invoice is issued only through the VAT gate, with the builder's standard-rated answers.
+const Q133_VAT = "GB123456789";
+const q133Yes = (changes = {}) => ({ version: "v2-vat-checklist.v1", vatNumberShown: "GB 123 4567 89", customer: "private",
+  property: "existing_home", energySavingInstall: false, retentionHeld: false, ...changes });
+// Q150 (2308): every V2 invoice takes its number from the firm's own run, so a firm issuing an invoice needs one.
+const q150Prefix = () => `F${randomUUID().replace(/-/gu, "").slice(0, 7).toUpperCase()}`;
+const q150Set = (prefix, nextNumber, expectedRevision = 0) => ({ version: "v2-invoice-number-run.v1", commandId: randomUUID(),
+  expectedRevision, prefix, nextNumber });
+async function q150Run(app) {
+  return await app.invoiceNumberRun.read() ?? app.invoiceNumberRun.set(q150Set(q150Prefix(), 1));
+}
+async function q133Register(app, registered = true, vatNumber = registered ? Q133_VAT : null) {
+  await q150Run(app);
+  const current = await app.vatRegistration.read();
+  if (current && current.registered === registered && current.vatNumber === vatNumber) return current;
+  return app.vatRegistration.record({ version: "v2-vat-registration.v1", commandId: randomUUID(),
+    expectedRevision: current?.revision ?? 0, registered, vatNumber });
+}
+async function q133Issue(app, jobId, issue, checklist = q133Yes()) {
+  await q133Register(app);
+  return app.closeOut.command(jobId, { version: "v2-final-invoice.issue.v1", issue, checklist });
+}
 const q74Sql = readFileSync(new URL("../../packages/db/migrations/2222_v2_close_out_authority.sql", import.meta.url), "utf8");
 // Main's owner, SECURITY DEFINER, config and grants for the seven, read from the live catalog before 2222 (7 Dec).
 const q74Authority = {
@@ -12864,8 +15039,8 @@ const q74LockCommand = account => ({ version: "final-account.lock.v1", commandId
 
 // Accepted 4 x £95 quote, one extra approved for £240, the deposit's stage draft drafted then withdrawn, and the
 // account built through V2's close-out with the proof statement and the completion photo in place.
-async function q74ReadyToLock() {
-  const fixture = await k5bSchedule(q74Triggers);
+async function q74ReadyToLock({ electrical = false, triggers = q74Triggers, plan = [] } = {}) {
+  const fixture = await k5bSchedule(triggers, plan);
   const { app, draftJob, cookies } = fixture;
   const proposalId = randomUUID();
   const proposed = await app.variation.command(draftJob, { version: "variation-command.v1", action: "propose", proposalId,
@@ -12878,12 +15053,13 @@ async function q74ReadyToLock() {
   await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, 1));
   let account = await q74Account(app, draftJob, 0);
   await app.closeOut.command(draftJob, { version: "practice-proof-command.v1", action: "answer_statement", commandId: randomUUID(),
-    includesElectricalWork: false });
+    includesElectricalWork: electrical });
   account = await q74Account(app, draftJob, account.revision);
   for (const finding of account.findings.filter(item => item.code === "mandatory_proof_missing")) {
     const [scopeItemId, kind] = finding.subjectRef.split(":");
-    assert.equal(kind, "completion_photo");
-    const started = await auth1Proof(draftJob, { cookies }, auth1Command("select_generated", { scopeItemId, fixture: "completion-photo" }));
+    assert.equal(kind, electrical ? "electrical_certificate" : "completion_photo");
+    const fixture = electrical ? "electrical-certificate" : "completion-photo";
+    const started = await auth1Proof(draftJob, { cookies }, auth1Command("select_generated", { scopeItemId, fixture }));
     const verified = await auth1Proof(draftJob, { cookies }, auth1Command("finalize", { uploadId: started.upload.id,
       objectVersionId: started.upload.objectVersionId }));
     await auth1Proof(draftJob, { cookies }, auth1Command("complete", { evidenceId: verified.upload.evidenceId, scopeItemId }));
@@ -12901,7 +15077,7 @@ async function q74ReadyToLock() {
 test("Q74 parity: the live V2 catalog holds main's bodies with only the predicate or the proof resolver changed, and main's owners and grants", async () => {
   for (const [name, pair] of Object.entries(q74Routines)) {
     const live = await q74Catalog(name);
-    assert.equal(live.prosrc, expectedCloseOutBody(name, pair), name);
+    assert.equal(live.prosrc, expectedCloseOutV2Body(name, pair), name);
     assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], q74Authority[name], name);
   }
   const proof = await q74Catalog(q74Proof.name);
@@ -12922,6 +15098,11 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   const before = await Promise.all(names.map(q74Catalog));
   await admin.query(q74Sql);
   await admin.query(q74Sql);
+  // Q150's 2308 changes 2222's final invoice routine (its number run), so a rerun of 2222 alone takes that back out;
+  // rerun 2308 after it, as the bootstrap does, and nothing has changed.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2308_v2_invoice_number_run.sql", import.meta.url), "utf8"));
+  // Q149's 2322 adds the final invoice's deduction line on top of 2308's, so it reruns last.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2322_v2_stage_invoice.sql", import.meta.url), "utf8"));
   assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
   const probe = `jobguard_q74_outside_${randomUUID().slice(0, 8)}`;
   await admin.query(`CREATE DATABASE ${probe}`);
@@ -12934,6 +15115,37 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
     } finally { await outside.end(); }
   } finally { await admin.query(`DROP DATABASE ${probe}`); }
 });
+
+// Final Check race (#1381, #1392, #1384 on CI): locking queues this lock's check (final_check_request_after_lock), and
+// the scheduled worker may admit and finish it at any moment. The worker only proceeds when it can take the job's cycle
+// lock (final-check-cycle:<tenant>:<job>, key 1430) without waiting (discoverFinalCheckRequests), and the explicit
+// request takes the same lock and waits for it (request_final_check_run). A test that must see the check before it
+// completes holds that lock on its own session: request() lets the waiting explicit request have it and takes it
+// straight back (the unlock and the relock go in one round trip, and a waiter blocks the worker's try), so the worker
+// never admits or finishes the check until release().
+async function q74HoldFinalCheck(draftJob) {
+  const { rows: [{ tenant_id: tenant }] } = await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [draftJob]);
+  const key = `final-check-cycle:${tenant}:${draftJob}`;
+  assert.match(key, /^final-check-cycle:[0-9a-f-]{36}:[0-9a-f-]{36}$/u);
+  const holder = new Pool({ connectionString: migrationUrl, max: 1 });
+  const client = await holder.connect();
+  await client.query("SELECT pg_advisory_lock(hashtextextended($1, 1430))", [key]);
+  const waiting = async () => (await admin.query(`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory'
+    AND objsubid = 1 AND NOT granted AND ((classid::bigint << 32) | objid::bigint) = hashtextextended($1, 1430)`, [key])).rows[0].n > 0;
+  return {
+    async request(app) {
+      const settled = app.closeOut.command(draftJob, { version: "final-check-run.request.v1" }).then(value => ({ value }), error => ({ error }));
+      for (let tries = 0; tries < 400 && !(await waiting()); tries += 1) await new Promise(resolve => setTimeout(resolve, 25));
+      await client.query(`SELECT pg_advisory_unlock(hashtextextended('${key}', 1430)); SELECT pg_advisory_lock(hashtextextended('${key}', 1430))`);
+      const { value, error } = await settled;
+      if (error) throw error;
+      return value;
+    },
+    async release() {
+      try { await client.query("SELECT pg_advisory_unlock_all()"); } finally { client.release(); await holder.end(); }
+    },
+  };
+}
 
 test("Q74 done when: V2 builds, locks and requests Final Check through main's own code; quote + £240, penny-exact", async () => {
   const { app, draftJob, cookies, csrfToken } = await q74ReadyToLock();
@@ -12950,6 +15162,9 @@ test("Q74 done when: V2 builds, locks and requests Final Check through main's ow
   // Main's computation, not a copy: the revision the V2 route built is main's final_account_revision row.
   const { rows: [revision] } = await admin.query("SELECT source_hash FROM app.final_account_revision WHERE id = $1", [account.id]);
   assert.equal(revision.source_hash, account.sourceHash);
+  // The worker is held off this job's check until the refused issue below (see q74HoldFinalCheck).
+  const held = await q74HoldFinalCheck(draftJob);
+  try {
   const lock = q74LockCommand(account);
   const locked = await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken, body: lock }));
   assert.equal(locked.finalAccountRevisionId, account.id);
@@ -12958,17 +15173,49 @@ test("Q74 done when: V2 builds, locks and requests Final Check through main's ow
   await assert.rejects(app.closeOut.command(draftJob, { ...lock, expectedRevision: account.revision + 1 }), error => /IDEMPOTENCY|CONFLICT/u.test(error.code ?? error.message));
   assert.equal((await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken,
     body: q74LockCommand(account) }), 409)).code, "FINAL_ACCOUNT_ALREADY_LOCKED");
-  const run = await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  const run = await held.request(app);
   assert.equal(run.state, "requested");
   assert.equal(run.lockId, locked.id);
   const after = await app.closeOut.read(draftJob);
   assert.equal(after.lock.id, locked.id);
-  // The final invoice is refused, not issued: on V2 it waits for each firm's own number run (Q150), which then
-  // brings back main's FINAL_CHECK_NOT_COMPLETE guard here.
-  await assert.rejects(app.closeOut.command(draftJob, { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(),
+  // B1 stops here: Final Check has not completed, so the final invoice is refused, not issued.
+  const bare = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(),
     finalAccountRevisionId: account.id, expectedSourceHash: account.sourceHash, invoiceKind: "final",
-    recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) }), { code: "V2_INVOICE_NUMBERING_PENDING" });
+    recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) };
+  // Q133: V2 never takes main's bare issue command; through the VAT gate it still stops at Final Check.
+  await assert.rejects(app.closeOut.command(draftJob, bare), { code: "VAT_CHECKLIST_REQUIRED" });
+  // Locking already queued this lock's check, and the scheduled worker can finish it within these few calls (CI, 14 and
+  // 16 Dec). Issuing then succeeds and spends firm A's first invoice number, which Q150 needs unspent. So the refusal is
+  // asserted while the check is still open; a check that already finished is this lock's own completed check instead.
+  const before = await app.closeOut.read(draftJob);
+  if (before.checkStatus === "completed") assert.equal(before.lock.id, locked.id, "the finished check is this lock's");
+  else await assert.rejects(q133Issue(app, draftJob, bare), { code: "FINAL_CHECK_NOT_COMPLETE" });
   assert.equal((await k5bMoney(draftJob)).invoices, 0);
+  } finally { await held.release(); }
+});
+
+// #1382 desktop Codex P1: after site work closes, ordinary extras refuse (JOB_WORK_CLOSED) but a forgotten line can still
+// be added at final review, before the lock. On V2 that command goes through the close-out route like the rest.
+test("Q153 a forgotten line added at final review after site work closes goes through V2 close-out, replays, and is billed once approved", async () => {
+  const { app, draftJob, cookies, csrfToken, account } = await q74ReadyToLock();
+  const state = await app.workState.get(draftJob);
+  const closed = await app.workState.command(draftJob, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "close", reason: "cancelled_by_customer",
+    note: "Fictional customer cancelled the rest of the work" });
+  assert.equal(closed.events.at(-1).kind, "closed");
+  const commandId = randomUUID();
+  const extra = { version: "final-review-extra.v1", commandId, scopeItemId: randomUUID(), description: "Fictional forgotten skirting",
+    captureText: "Found in final review", price: { quantity: "1", unit: "item", unitRatePence: 3000, direction: "addition" } };
+  await json(await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken, body: extra }));
+  await app.closeOut.command(draftJob, extra); // a replay adds nothing
+  const forgotten = (await app.variation.get(draftJob)).variations.filter(item => item.id === commandId);
+  assert.equal(forgotten.length, 1);
+  assert.equal(forgotten[0].state, "priced");
+  await app.variation.command(draftJob, { version: "variation-command.v1", action: "approve", variationId: commandId,
+    revisionId: forgotten[0].currentRevisionId, approvalId: randomUUID(), attestation: egAttestation });
+  const rebuilt = await q74Account(app, draftJob, account.revision);
+  assert.equal(rebuilt.totals.net.pence, account.totals.net.pence + 3000, "the forgotten £30 is on the bill, once");
+  assert.equal(rebuilt.lines.filter(line => line.kind === "variation").reduce((sum, line) => sum + line.netPence, 0), 27000);
 });
 
 test("Q74 replay and conflict: building, the statement, terms and dispositions replay and refuse a changed body", async () => {
@@ -13067,8 +15314,8 @@ test("Q74 firm B gets 404 on the close-out route and nothing is written; a custo
 
 // Q74 V2-G6A B2 (2229): main's Final Check worker reads a V2 job and its completion photo under its observation scope,
 // so the check completes and the final invoice is issued through main's own code, penny-exact.
-async function q74bChecked() {
-  const ready = await q74ReadyToLock();
+async function q74bChecked(plan = []) {
+  const ready = await q74ReadyToLock({ plan });
   const { app, draftJob, account } = ready;
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
   // Once on CI (#1366 at d3fc117f) a request made the instant after the lock was refused FINAL_CHECK_SOURCE_CHANGED.
@@ -13088,27 +15335,94 @@ async function q74bChecked() {
   return { ...ready, locked, view };
 }
 
-test("Q74 B2 done when: Final Check completes on a V2 job, and the final invoice is held until each firm has its own number run", async () => {
+// #1386 review P1: the electrical journey. The builder says the job has electrical work, attaches the generated
+// certificate, locks, and main's Final Check worker examines the certificate and completes.
+test("H1 PR-03: Final Check completes on a V2 job whose electrical proof is the generated certificate", async () => {
+  const { app, draftJob, account } = await q74ReadyToLock({ electrical: true });
+  assert.ok(account.findings.every(item => item.code !== "mandatory_proof_missing"), JSON.stringify(account.findings));
+  const counts = (await admin.query(`SELECT (SELECT count(*)::int FROM app.evidence_object WHERE job_id = $1
+      AND evidence_type = 'electrical_certificate') AS certificates,
+    (SELECT count(*)::int FROM app.stage_completion WHERE job_id = $1) AS stages`, [draftJob])).rows[0];
+  assert.ok(counts.certificates >= 1 && counts.stages >= 1, `the electrical stage was completed with the certificate: ${JSON.stringify(counts)}`);
+  await app.closeOut.command(draftJob, q74LockCommand(account));
+  await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  let view;
+  for (let tries = 0; tries < 90; tries += 1) {
+    view = await app.closeOut.read(draftJob);
+    if (view.checkStatus === "completed" || view.checkStatus === "failed") break;
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  assert.equal(view.checkStatus, "completed");
+});
+
+// Runs before any V2 invoice is issued in this file, while the builder's firm has no number run yet.
+test("Q150: with no invoice number run the final invoice is refused, writes nothing, and issues once the owner sets one", async () => {
+  const { app, draftJob, account, view, cookies, csrfToken } = await q74bChecked();
+  assert.equal(view.checkStatus, "completed");
+  // Earlier tests can give firm A a run (q150Run) before they issue anything; this test needs firm A with none, so the
+  // admin removes an unused run first. A run that has issued a number is never removed.
+  const earlier = await app.invoiceNumberRun.read();
+  if (earlier) {
+    assert.equal(earlier.highestIssued, 0, "firm A has issued no number before this test");
+    await admin.query("DELETE FROM app.v2_invoice_number_run WHERE prefix = $1 AND highest_issued = 0", [earlier.prefix]);
+  }
+  assert.equal(await app.invoiceNumberRun.read(), null);
+  const vat = await app.vatRegistration.read();
+  if (!vat?.registered) await app.vatRegistration.record({ version: "v2-vat-registration.v1", commandId: randomUUID(),
+    expectedRevision: vat?.revision ?? 0, registered: true, vatNumber: Q133_VAT });
+  const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+    expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid",
+    issuedOn: new Date().toISOString().slice(0, 10) };
+  const body = { version: "v2-final-invoice.issue.v1", issue, checklist: q133Yes() };
+  await assert.rejects(app.closeOut.command(draftJob, body), { code: "INVOICE_NUMBER_RUN_REQUIRED" });
+  const written = async () => [(await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n,
+    (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_number")).rows[0].n];
+  assert.deepEqual(await written(), [0, 0]);
+  // The checklist was kept, but the issue was refused. If the builder now records "not VAT-registered", a retry of the
+  // same command runs the gate again against the registration as it is now, and is refused, writing nothing.
+  const kept = await app.vatRegistration.read();
+  await app.vatRegistration.record({ version: "v2-vat-registration.v1", commandId: randomUUID(), expectedRevision: kept.revision,
+    registered: false, vatNumber: null });
+  await assert.rejects(app.closeOut.command(draftJob, body), { code: "VAT_NOT_REGISTERED" });
+  assert.deepEqual(await written(), [0, 0]);
+  await app.vatRegistration.record({ version: "v2-vat-registration.v1", commandId: randomUUID(), expectedRevision: kept.revision + 1,
+    registered: true, vatNumber: Q133_VAT });
+  const prefix = q150Prefix();
+  await app.invoiceNumberRun.set(q150Set(prefix, 41));
+  // Main's older practice invoice issue (POST /customer-invoices) is refused on V2 even with Final Check done and the
+  // owner's credential: it has no VAT gate and would number from the run every firm shares. Nothing is written.
+  const shared = async () => (await admin.query("SELECT COALESCE(sum(next_number), 0)::text n FROM app.customer_invoice_sequence")).rows[0].n;
+  const sharedBefore = await shared();
+  const practice = await request(`/api/jobs/${draftJob}/customer-invoices`, { cookies, csrf: csrfToken, body: {
+    version: "practice-customer-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+    expectedSourceHash: account.sourceHash, recipient: "fictional@example.invalid", issuedOn: issue.issuedOn } });
+  assert.deepEqual(await json(practice, 400), { code: "V2_INVOICE_GATE_REQUIRED" });
+  assert.deepEqual(await written(), [0, 0]);
+  assert.equal(await shared(), sharedBefore, "the shared DEMO-CUST run is untouched");
+  assert.deepEqual(await app.invoiceNumberRun.read(), { prefix, nextNumber: 41, highestIssued: 0, revision: 1 });
+  const issued = await app.closeOut.command(draftJob, body);
+  assert.equal(issued.jobId, draftJob);
+  assert.deepEqual((await q150Invoice(draftJob)).map(invoice => invoice.number), [`${prefix}-41`]);
+  assert.deepEqual(await written(), [1, 1]);
+  assert.deepEqual(await app.invoiceNumberRun.read(), { prefix, nextNumber: 42, highestIssued: 41, revision: 1 });
+});
+test("Q74 B2 done when: Final Check completes on a V2 job and the final invoice is quote + £240 + VAT to the penny", async () => {
   const { app, draftJob, account, view } = await q74bChecked();
   assert.equal(view.checkStatus, "completed");
-  // Q150 lifts this: main's lock-bound issue numbers from one run per tenant, and every V2 firm shares the practice
-  // tenant. Until then a final or supplementary issue is refused on the command and the route, and nothing is written.
-  const before = { effects: await effectCounts(), money: await k5bMoney(draftJob),
-    sequence: (await admin.query("SELECT coalesce(sum(next_number), 0)::text AS n FROM app.customer_invoice_sequence")).rows[0].n };
-  const builder = await signIn("builder");
-  for (const invoiceKind of ["final", "supplementary"]) {
-    const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
-      expectedSourceHash: account.sourceHash, invoiceKind, recipient: "fictional@example.invalid",
-      issuedOn: new Date().toISOString().slice(0, 10) };
-    await assert.rejects(app.closeOut.command(draftJob, issue), { code: "V2_INVOICE_NUMBERING_PENDING" }, invoiceKind);
-    const refused = await request(`/api/jobs/${draftJob}/close-out/account`, { cookies: builder.cookies, csrf: builder.csrfToken,
-      body: { ...issue, commandId: randomUUID() } });
-    assert.deepEqual(await json(refused, 400), { code: "V2_INVOICE_NUMBERING_PENDING" }, `${invoiceKind}: the route refuses`);
-  }
-  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n, 0);
-  assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob),
-    sequence: (await admin.query("SELECT coalesce(sum(next_number), 0)::text AS n FROM app.customer_invoice_sequence")).rows[0].n }, before,
-  "nothing written, and no invoice number taken");
+  const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+    expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid",
+    issuedOn: new Date().toISOString().slice(0, 10) };
+  await q133Issue(app, draftJob, issue);
+  const { rows: invoices } = await admin.query(`SELECT id, net_pence::int AS net, tax_pence::int AS tax, total_pence::int AS total,
+    pdf_sha256, final_account_revision_id FROM app.customer_invoice WHERE job_id = $1`, [draftJob]);
+  assert.equal(invoices.length, 1);
+  assert.deepEqual([invoices[0].net, invoices[0].tax, invoices[0].total], [62000, 12400, 74400]);
+  assert.equal(invoices[0].final_account_revision_id, account.id);
+  // The same command replays to the same invoice; a changed body under its id is refused; nothing new is written.
+  await q133Issue(app, draftJob, issue);
+  await assert.rejects(q133Issue(app, draftJob, { ...issue, recipient: "other@example.invalid" }));
+  const { rows: after } = await admin.query("SELECT id, pdf_sha256 FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  assert.deepEqual(after, [{ id: invoices[0].id, pdf_sha256: invoices[0].pdf_sha256 }]);
 });
 
 // One runtime transaction holding main's observation scope the way app.lp11_bind_observation_read leaves it (this
@@ -13254,6 +15568,645 @@ test("Q74 B2 catalog: only main's bind issues a scope, the check is a pinned run
   assert.deepEqual(policies, [{ relation: "app.job", policy: "v2_practice_firm", using_clause: true, check_clause: false }]);
 });
 
+// Q74 B3: a V2 final invoice is paid through main's own practice receipts, unchanged (no migration, no mount).
+async function q74bIssued() {
+  const checked = await q74bChecked();
+  const { app, draftJob, account } = checked;
+  assert.equal(checked.view.checkStatus, "completed");
+  await q133Issue(app, draftJob, { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(),
+    finalAccountRevisionId: account.id, expectedSourceHash: account.sourceHash, invoiceKind: "final",
+    recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) });
+  const { rows: [invoice] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  return { ...checked, invoiceId: invoice.id, receipts: `/api/jobs/${draftJob}/customer-invoices/${invoice.id}/receipts` };
+}
+const q74bReceipt = (invoiceId, amountPence) => ({ version: "practice-customer-receipt.record.v1", commandId: randomUUID(), invoiceId,
+  paidOn: new Date().toISOString().slice(0, 10), amountPence, method: "bank_transfer", reference: "Fictional bank ref" });
+
+test("Q74 B3: a V2 final invoice reaches Paid through main's receipts, penny-exact, and the money tab shows it; replay, conflict, part payment, overpayment and reversal", async () => {
+  const { draftJob, cookies, csrfToken, invoiceId, receipts } = await q74bIssued();
+  const post = async (path, body) => { const response = await request(path, { cookies, csrf: csrfToken, body }); return [response.status, await response.json()]; };
+  const view = async () => (await (await request(receipts, { cookies })).json()).invoice;
+  // The money tab's job list derives its payment label from main's invoice facts (deriveJobPaymentState).
+  const listed = async () => (await json(await request(jobsPath, { cookies }))).jobs.find(job => job.id === draftJob)?.customerPayment;
+  assert.equal(await listed(), "due");
+  assert.deepEqual([(await view()).totalPence, (await view()).balancePence], [74400, 74400]);
+  // A part payment leaves the exact balance; the same command replays to the same payment; a changed body under it is refused.
+  const part = q74bReceipt(invoiceId, 40000);
+  const [status, first] = await post(receipts, part);
+  assert.equal(status, 200);
+  assert.deepEqual([first.invoice.paidPence, first.invoice.balancePence, first.receipts.length], [40000, 34400, 1]);
+  assert.equal(await listed(), "part_paid");
+  const [, replay] = await post(receipts, part);
+  assert.deepEqual(replay.receipts.map(item => item.id), first.receipts.map(item => item.id));
+  const [conflict] = await post(receipts, { ...part, amountPence: 40001 });
+  assert.ok(conflict >= 400 && conflict < 500, `a changed body under the same command: ${conflict}`);
+  // Reversing it restores the balance; then the full amount marks the invoice paid, to the penny.
+  const [reversed, afterReversal] = await post(`${receipts}/reversals`, { version: "practice-customer-receipt.reverse.v1", commandId: randomUUID(),
+    paymentId: first.receipts[0].id, reason: "Fictional bounced transfer" });
+  assert.equal(reversed, 200);
+  assert.deepEqual([afterReversal.invoice.paidPence, afterReversal.invoice.balancePence], [0, 74400]);
+  const [, paid] = await post(receipts, q74bReceipt(invoiceId, 74400));
+  assert.deepEqual([paid.invoice.totalPence, paid.invoice.paidPence, paid.invoice.balancePence, paid.invoice.customerCreditPence],
+    [74400, 74400, 0, 0]);
+  assert.equal(await listed(), "settled", "the money tab shows the job paid");
+  // Main's rule on paying more than the balance: it is recorded and shown as customer credit, never a negative balance.
+  // Reversing it takes the credit away again; the invoice stays paid to the penny.
+  const [, over] = await post(receipts, q74bReceipt(invoiceId, 100));
+  assert.deepEqual([over.invoice.paidPence, over.invoice.balancePence, over.invoice.customerCreditPence], [74500, 0, 100]);
+  const [, back] = await post(`${receipts}/reversals`, { version: "practice-customer-receipt.reverse.v1", commandId: randomUUID(),
+    paymentId: over.receipts.at(-1).id, reason: "Fictional duplicate transfer returned" });
+  assert.deepEqual([back.invoice.paidPence, back.invoice.balancePence, back.invoice.customerCreditPence], [74400, 0, 0]);
+  assert.equal(await listed(), "settled");
+  const { rows } = await admin.query(`SELECT p.amount_pence::int AS amount, r.id IS NOT NULL AS reversed FROM app.customer_payment p
+    LEFT JOIN app.customer_payment_reversal r ON (r.tenant_id, r.payment_id) = (p.tenant_id, p.id) WHERE p.job_id = $1 ORDER BY p.created_at`, [draftJob]);
+  assert.deepEqual(rows, [{ amount: 40000, reversed: true }, { amount: 74400, reversed: false }, { amount: 100, reversed: true }]);
+});
+
+test("Q74 B3: firm B can't read or pay firm A's V2 invoice, and nothing is written", async () => {
+  const { draftJob, invoiceId, receipts } = await q74bIssued();
+  const outsider = await signIn("second-builder");
+  const before = { effects: await effectCounts(), money: await k5bMoney(draftJob),
+    payments: (await admin.query("SELECT count(*)::int AS n FROM app.customer_payment WHERE job_id = $1", [draftJob])).rows[0].n };
+  assert.equal((await request(receipts, { cookies: outsider.cookies })).status, 404);
+  assert.equal((await request(receipts, { cookies: outsider.cookies, csrf: outsider.csrfToken, body: q74bReceipt(invoiceId, 74400) })).status, 404);
+  assert.deepEqual({ effects: await effectCounts(), money: await k5bMoney(draftJob),
+    payments: (await admin.query("SELECT count(*)::int AS n FROM app.customer_payment WHERE job_id = $1", [draftJob])).rows[0].n }, before);
+});
+
+// Q74-D: main's close-out money rows keep the practice tenant's shared member; the V2 audit event written in the same
+// transaction is the record of who acted.
+const Q74D_EVENTS = ["v2.close_out.final_check_requested", "v2.close_out.invoice_recorded", "v2.close_out.lock_recorded", "v2.close_out.receipt_recorded"];
+const q74dEvents = async jobId => (await admin.query(`SELECT event_type AS type, actor_ref AS actor, payload->'references' AS refs
+  FROM app.audit_event WHERE subject_type = 'job' AND subject_ref = $1 AND event_type LIKE 'v2.close_out.%' ORDER BY event_type, sequence`,
+  [jobId])).rows;
+
+test("Q74-D: each V2 lock, Final Check request, final invoice and receipt records the real person once, in its own transaction", async () => {
+  const { app, draftJob, account, sessionId, cookies, csrfToken } = await q74ReadyToLock();
+  const { rows: [held] } = await admin.query("SELECT membership_id AS member FROM control_plane.identity_practice_credential WHERE token_digest = $1",
+    [createHash("sha256").update(sessionId).digest("hex")]);
+  const real = `membership:${held.member}`;
+  assert.notEqual(held.member, "d1500000-0000-4000-8000-000000000003", "the real person is not the shared practice member");
+  const lock = q74LockCommand(account);
+  await app.closeOut.command(draftJob, lock);
+  await app.closeOut.command(draftJob, lock);
+  // Locking already queues this lock's Final Check, and the scheduled worker may freeze or finish it before the explicit
+  // request (as in q74bChecked): then the request is refused FINAL_CHECK_PENDING or FINAL_CHECK_SOURCE_CHANGED, and a
+  // refused command records nothing. Anything else still fails. When it was accepted, it records exactly one event.
+  let requested = true;
+  try { await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" }); }
+  catch (error) { if (!["FINAL_CHECK_PENDING", "FINAL_CHECK_SOURCE_CHANGED"].includes(error?.code)) throw error; requested = false; }
+  for (let tries = 0; tries < 90 && (await app.closeOut.read(draftJob)).checkStatus !== "completed"; tries += 1) await new Promise(r => setTimeout(r, 2000));
+  const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+    expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid", issuedOn: new Date().toISOString().slice(0, 10) };
+  await q133Issue(app, draftJob, issue);
+  await q133Issue(app, draftJob, issue);
+  const { rows: [invoice] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  const receipts = `/api/jobs/${draftJob}/customer-invoices/${invoice.id}/receipts`;
+  const pay = q74bReceipt(invoice.id, 74400);
+  assert.equal((await request(receipts, { cookies, csrf: csrfToken, body: pay })).status, 200);
+  assert.equal((await request(receipts, { cookies, csrf: csrfToken, body: pay })).status, 200, "replay");
+  // Refused commands record nothing: a changed body under a used command id, and a lock of an already locked account.
+  assert.ok((await request(receipts, { cookies, csrf: csrfToken, body: { ...pay, amountPence: 1 } })).status >= 400);
+  await assert.rejects(app.closeOut.command(draftJob, q74LockCommand(account)));
+
+  const { rows: [locked] } = await admin.query("SELECT id, locking_membership_id AS actor FROM app.final_account_lock WHERE job_id = $1", [draftJob]);
+  const { rows: payments } = await admin.query("SELECT id FROM app.customer_payment WHERE job_id = $1", [draftJob]);
+  assert.equal(payments.length, 1);
+  const events = await q74dEvents(draftJob);
+  assert.deepEqual(events.map(event => event.type), Q74D_EVENTS.filter(type => requested || type !== "v2.close_out.final_check_requested"),
+    "one event per money row, none for replays or refusals");
+  for (const event of events) {
+    assert.equal(event.actor, real, event.type);
+    assert.deepEqual([event.refs.membershipId, event.refs.jobId], [held.member, draftJob], event.type);
+  }
+  const byType = Object.fromEntries(events.map(event => [event.type, event.refs]));
+  assert.deepEqual([byType["v2.close_out.lock_recorded"].rowId, byType["v2.close_out.lock_recorded"].commandId], [locked.id, lock.commandId]);
+  assert.deepEqual([byType["v2.close_out.invoice_recorded"].rowId, byType["v2.close_out.invoice_recorded"].commandId], [invoice.id, issue.commandId]);
+  assert.deepEqual([byType["v2.close_out.receipt_recorded"].rowId, byType["v2.close_out.receipt_recorded"].commandId], [payments[0].id, pay.commandId]);
+  if (requested) assert.ok(byType["v2.close_out.final_check_requested"].rowId, "the run's manifest");
+  // Main's rows still show the shared practice member: the V2 event is the record of who acted.
+  assert.equal(locked.actor, "d1500000-0000-4000-8000-000000000003");
+});
+
+test("Q74-D: the record is append-only for the runtime, and another firm reads none of it", async () => {
+  for (const privilege of ["UPDATE", "DELETE", "TRUNCATE"]) {
+    assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', 'app.audit_event', $1) AS ok", [privilege])).rows[0].ok, false, privilege);
+  }
+  const { draftJob } = await q74bIssued();
+  assert.ok((await q74dEvents(draftJob)).length >= 3, "the job has close-out records");
+  const outsider = await signIn("second-builder");
+  const { context } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const seen = await withTenant(runtime, context, async ({ $client: client }) => (await client.query(
+    "SELECT count(*)::int AS n FROM app.audit_event WHERE subject_ref = $1 AND event_type LIKE 'v2.close_out.%'", [draftJob])).rows[0].n);
+  assert.equal(seen, 0, "firm B");
+});
+
+test("Q74-D: a crew member of the same firm reads none of the close-out records through any route it has", async () => {
+  const { draftJob, sessionId, cookies, invoiceId, receipts } = await q74bIssued();
+  const events = await q74dEvents(draftJob);
+  assert.ok(events.length >= 3);
+  const { rows: [held] } = await admin.query(`SELECT identity_tenant_id AS tenant, membership_id AS member
+    FROM control_plane.identity_practice_credential WHERE token_digest = $1`, [createHash("sha256").update(sessionId).digest("hex")]);
+  // The MON-8 operative guard refuses an operative outside the old demo database, so this stand-in role flip (and its
+  // undo) runs with the table's triggers off, as the K10 crew fixture does.
+  const setRole = async role => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("UPDATE app.membership SET role = $3 WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member, role]);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  const paths = [`/api/jobs/${draftJob}/close-out/account`, `/api/jobs/${draftJob}/practice-feed`, `/api/jobs/${draftJob}/customer-invoices`,
+    receipts, `/api/jobs/${draftJob}/final-account`, `/api/jobs/${draftJob}/final-check`, "/api/contractor/audit-exports", jobsPath];
+  await setRole("operative");
+  try {
+    for (const path of paths) {
+      const body = await (await request(path, { cookies })).text();
+      assert.doesNotMatch(body, /v2\.close_out\./u, path);
+      assert.ok(!body.includes(held.member), `${path} names the person's membership`);
+    }
+  } finally {
+    await setRole("owner");
+  }
+  assert.equal((await request(receipts, { cookies })).status, 200, "restored");
+  assert.ok(invoiceId);
+});
+
+// Q133 V2 VAT safety gate (2307).
+const q133Bare = account => ({ version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+  expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid",
+  issuedOn: new Date().toISOString().slice(0, 10) });
+const q133Closeout = job => `/api/jobs/${job}/close-out/account`;
+
+test("Q133 done when: a registered builder's standard-rated answers issue the final invoice, penny-exact, and are kept with it", async () => {
+  const { app, draftJob, account, cookies, csrfToken } = await q74bChecked();
+  await q133Register(app);
+  const issue = q133Bare(account);
+  const body = { version: "v2-final-invoice.issue.v1", issue, checklist: q133Yes() };
+  await json(await request(q133Closeout(draftJob), { cookies, csrf: csrfToken, body }));
+  const { rows: invoices } = await admin.query(`SELECT id, net_pence::int AS net, tax_pence::int AS tax, total_pence::int AS total
+    FROM app.customer_invoice WHERE job_id = $1`, [draftJob]);
+  assert.deepEqual(invoices.map(row => [row.net, row.tax, row.total]), [[62000, 12400, 74400]], "main's figures, unchanged");
+  // The answers are kept against the issue command, with the number the builder confirmed; the receipt names the invoice.
+  const { rows: kept } = await admin.query(`SELECT c.vat_number, c.answers, r.result->>'invoiceId' AS invoice
+    FROM app.v2_invoice_vat_checklist c JOIN app.command_receipt r ON r.command_id = c.issue_command_id AND r.status = 'succeeded'
+    WHERE c.job_id = $1`, [draftJob]);
+  assert.deepEqual(kept, [{ vat_number: Q133_VAT, answers: q133Yes(), invoice: invoices[0].id }]);
+  // Replay returns the same invoice and keeps one answer row; other answers under the same command are refused.
+  await json(await request(q133Closeout(draftJob), { cookies, csrf: csrfToken, body }));
+  const changed = await request(q133Closeout(draftJob), { cookies, csrf: csrfToken, body: { ...body, checklist: q133Yes({ retentionHeld: true }) } });
+  assert.equal(changed.status, 409);
+  assert.equal((await changed.json()).code, "VAT_GATE_COMMAND_CONFLICT");
+  assert.deepEqual([(await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n,
+    (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_vat_checklist WHERE job_id = $1", [draftJob])).rows[0].n], [1, 1]);
+  // Main's bare issue command is never taken on V2.
+  const bare = await request(q133Closeout(draftJob), { cookies, csrf: csrfToken, body: q133Bare(account) });
+  assert.equal((await bare.json()).code, "VAT_CHECKLIST_REQUIRED");
+});
+
+test("Q133: every case JobGuard doesn't handle is refused with its plain reason, writes nothing and keeps the draft", async () => {
+  const { app, draftJob, account, cookies, csrfToken } = await q74bChecked();
+  await q133Register(app);
+  const counts = async () => [
+    (await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n,
+    (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_vat_checklist WHERE job_id = $1", [draftJob])).rows[0].n,
+    (await admin.query("SELECT count(*)::int n FROM app.audit_event WHERE subject_ref = $1 AND event_type = 'v2.vat_checklist.confirmed'", [draftJob])).rows[0].n];
+  const cases = [
+    [{ customer: "business" }, "VAT_BUSINESS_CUSTOMER", /reverse charge or CIS/u],
+    [{ customer: "landlord_or_developer" }, "VAT_BUSINESS_CUSTOMER", /reverse charge or CIS/u],
+    [{ property: "new_build" }, "VAT_REDUCED_RATE_WORK", /0% or 5%/u],
+    [{ property: "empty_two_years" }, "VAT_REDUCED_RATE_WORK", /0% or 5%/u],
+    [{ property: "conversion" }, "VAT_REDUCED_RATE_WORK", /0% or 5%/u],
+    [{ property: "not_a_home" }, "VAT_REDUCED_RATE_WORK", /0% or 5%/u],
+    [{ energySavingInstall: true }, "VAT_ENERGY_SAVING_WORK", /energy-saving/u],
+    [{ retentionHeld: true }, "VAT_RETENTION_HELD", /[Rr]etention/u],
+    [{ vatNumberShown: "GB987654321" }, "VAT_NUMBER_CHANGED", /VAT number has changed/u],
+  ];
+  for (const [changes, code, reason] of cases) {
+    const response = await request(q133Closeout(draftJob), { cookies, csrf: csrfToken,
+      body: { version: "v2-final-invoice.issue.v1", issue: q133Bare(account), checklist: q133Yes(changes) } });
+    assert.equal(response.status, 409, code);
+    const refused = await response.json();
+    assert.equal(refused.code, code);
+    assert.match(refused.reason, reason);
+    assert.match(refused.reason, /Your draft is kept\./u);
+    assert.deepEqual(await counts(), [0, 0, 0], `${code} wrote nothing`);
+  }
+  // A malformed checklist is refused before anything is read.
+  const malformed = await request(q133Closeout(draftJob), { cookies, csrf: csrfToken,
+    body: { version: "v2-final-invoice.issue.v1", issue: q133Bare(account), checklist: { ...q133Yes(), customer: "unknown" } } });
+  assert.equal(malformed.status, 400);
+  // The locked account is untouched, so the same job still issues once the builder answers for the case it is.
+  const { rows: [lock] } = await admin.query("SELECT count(*)::int n FROM app.final_account_lock WHERE job_id = $1", [draftJob]);
+  assert.equal(lock.n, 1);
+  await json(await request(q133Closeout(draftJob), { cookies, csrf: csrfToken,
+    body: { version: "v2-final-invoice.issue.v1", issue: q133Bare(account), checklist: q133Yes() } }));
+  assert.deepEqual(await counts(), [1, 1, 1]);
+});
+
+test("Q133: a builder who isn't VAT-registered can never issue an invoice showing VAT; a number must be GB with 9 or 12 digits", async () => {
+  const { app, draftJob, account, cookies, csrfToken } = await q74bChecked();
+  const path = "/api/v2-backend/firm/vat-registration";
+  const current = async () => (await json(await request(path, { cookies }))).registration;
+  const record = async (registered, vatNumber) => request(path, { cookies, csrf: csrfToken, body: { version: "v2-vat-registration.v1",
+    commandId: randomUUID(), expectedRevision: (await current())?.revision ?? 0, registered, vatNumber } });
+  for (const [registered, vatNumber] of [[true, null], [true, "GB12345678"], [true, "GB1234567890"], [true, "XI123456789"], [false, "GB123456789"]]) {
+    const response = await record(registered, vatNumber);
+    assert.equal(response.status, 400, `${registered} ${vatNumber}`);
+    assert.equal((await response.json()).code, "VAT_REGISTRATION_INVALID");
+  }
+  // A 12-digit number with spaces is kept in its plain GB form.
+  assert.equal((await (await record(true, "gb 123 456 789 012")).json()).registration.vatNumber, "GB123456789012");
+  assert.equal((await record(false, null)).status, 200);
+  try {
+    const response = await request(q133Closeout(draftJob), { cookies, csrf: csrfToken,
+      body: { version: "v2-final-invoice.issue.v1", issue: q133Bare(account), checklist: q133Yes() } });
+    assert.equal(response.status, 409);
+    const refused = await response.json();
+    assert.equal(refused.code, "VAT_NOT_REGISTERED");
+    assert.match(refused.reason, /can't issue an invoice that shows VAT\. Your draft is kept\./u);
+    assert.equal((await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n, 0);
+  } finally {
+    await q133Register(app);
+  }
+  // Each change is a new revision, recorded by the real person, with the number kept out of the audit payload.
+  const { rows: events } = await admin.query(`SELECT payload FROM app.audit_event WHERE event_type = 'v2.vat_registration.recorded'
+    ORDER BY sequence DESC LIMIT 1`);
+  assert.doesNotMatch(JSON.stringify(events), /123456789/u);
+});
+
+test("Q133: firm B gets 404 issuing on firm A's job and reads none of firm A's VAT records", async () => {
+  const { app, draftJob, account, cookies } = await q74bChecked();
+  await q133Register(app);
+  const outsider = await signIn("second-builder");
+  const response = await request(q133Closeout(draftJob), { cookies: outsider.cookies, csrf: outsider.csrfToken,
+    body: { version: "v2-final-invoice.issue.v1", issue: q133Bare(account), checklist: q133Yes() } });
+  assert.equal(response.status, 404);
+  const theirs = await json(await request("/api/v2-backend/firm/vat-registration", { cookies: outsider.cookies }));
+  assert.notEqual(theirs.registration?.vatNumber, Q133_VAT, "firm B never sees firm A's number");
+  const { context } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  assert.deepEqual(await withTenant(runtime, context, async ({ $client: client }) => [
+    (await client.query("SELECT count(*)::int n FROM app.v2_firm_vat_registration WHERE vat_number = $1", [Q133_VAT])).rows[0].n,
+    (await client.query("SELECT count(*)::int n FROM app.v2_invoice_vat_checklist")).rows[0].n]), [0, 0]);
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n, 0);
+  // A customer, or nobody, gets nothing.
+  for (const cookie of ["jg_customer_session=fictional-customer-token", ""]) {
+    assert.ok([401, 403, 404].includes((await request("/api/v2-backend/firm/vat-registration", { cookies: cookie })).status));
+  }
+  void cookies;
+});
+
+test("Q133: V2 can preview but not issue main's credit note on a V2 final invoice, so no credit goes out past the gate", async () => {
+  const { draftJob, cookies, csrfToken, invoiceId } = await q74bIssued();
+  const base = `/api/jobs/${draftJob}/customer-invoices/${invoiceId}/credit-notes`;
+  const preview = await request(`${base}/preview`, { cookies, csrf: csrfToken,
+    body: { version: "practice-credit-note.preview.v1", netPence: 1000, reason: "Fictional agreed reduction" } });
+  const previewBody = await preview.json();
+  assert.equal(preview.status, 200);
+  // Main's VAT on a partial credit: cumulative 20%, half up.
+  assert.deepEqual([previewBody.netPence, previewBody.taxPence, previewBody.totalPence], [-1000, -200, -1200]);
+  const issued = await request(base, { cookies, csrf: csrfToken, body: { version: "practice-credit-note.issue.v1", commandId: randomUUID(),
+    netPence: 1000, reason: "Fictional agreed reduction", previewHash: previewBody.previewHash } });
+  assert.deepEqual([issued.status, (await issued.json()).code], [400, "FORBIDDEN"]);
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.customer_credit_note WHERE invoice_id = $1", [invoiceId])).rows[0].n, 0);
+});
+
+test("Q133: 2307 is safe to run twice and both tables are firm-locked, owned and insert-only", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2307_v2_vat_gate.sql", import.meta.url), "utf8");
+  await admin.query(sql);
+  await admin.query(sql);
+  for (const table of ["v2_firm_vat_registration", "v2_invoice_vat_checklist"]) {
+    const { rows: [shape] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner
+      FROM pg_class WHERE oid = $1::regclass`, [`app.${table}`]);
+    assert.deepEqual(shape, { forced: true, owner: "jobguard_migration" }, table);
+    const { rows: policies } = await admin.query(`SELECT polname, polpermissive FROM pg_policy WHERE polrelid = $1::regclass ORDER BY polname`, [`app.${table}`]);
+    // The owner policy is read-only, for 2308's issue-time hold.
+    assert.deepEqual(policies, [{ polname: `${table}_owner`, polpermissive: true }, { polname: `${table}_runtime`, polpermissive: true },
+      { polname: "v2_practice_firm", polpermissive: false }], table);
+    const { rows: [owner] } = await admin.query(`SELECT polcmd, polroles::regrole[]::text[] AS roles FROM pg_policy
+      WHERE polrelid = $1::regclass AND polname = $2`, [`app.${table}`, `${table}_owner`]);
+    assert.deepEqual(owner, { polcmd: "r", roles: ["jobguard_migration"] }, table);
+    const { rows: grants } = await admin.query(`SELECT privilege_type FROM information_schema.role_table_grants
+      WHERE table_schema = 'app' AND table_name = $1 AND grantee = 'jobguard_runtime' ORDER BY privilege_type`, [table]);
+    assert.deepEqual(grants.map(grant => grant.privilege_type), ["INSERT", "SELECT"], table);
+  }
+  // A registered row needs a GB number of 9 or 12 digits; an unregistered row has none.
+  await assert.rejects(admin.query(`INSERT INTO app.v2_firm_vat_registration (tenant_id, firm_key, revision, command_id, registered,
+    vat_number, actor_membership_id) VALUES ($1, 'practice:' || repeat('a', 64), 1, gen_random_uuid(), true, 'GB12345', gen_random_uuid())`,
+  [DEMO_TENANT_ID]), { code: "23514" });
+});
+
+const q150Path = "/api/v2-backend/firm/invoice-number-run";
+const q150Issue = account => ({ version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+  expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid",
+  issuedOn: new Date().toISOString().slice(0, 10) });
+const q150Invoice = async job => (await admin.query(`SELECT invoice_number AS "number", pdf_sha256 AS "pdfSha256",
+  encode(pdf_bytes, 'escape') AS pdf FROM app.customer_invoice WHERE job_id = $1`, [job])).rows;
+
+test("Q150 done when: two issues at once take consecutive numbers, a refusal takes none, a replay keeps its number and PDF", async () => {
+  const first = await q74bChecked();
+  const second = await q74bChecked();
+  for (const job of [first, second]) assert.equal(job.view.checkStatus, "completed");
+  const { app } = first;
+  await q133Register(app);
+  const before = await app.invoiceNumberRun.read();
+  // A refused issue (a source hash that isn't the locked account's) consumes no number.
+  await assert.rejects(q133Issue(app, first.draftJob, { ...q150Issue(first.account), expectedSourceHash: "0".repeat(64) }));
+  assert.deepEqual(await app.invoiceNumberRun.read(), before);
+  const issues = [q150Issue(first.account), q150Issue(second.account)];
+  const results = await Promise.all([q133Issue(first.app, first.draftJob, issues[0]), q133Issue(second.app, second.draftJob, issues[1])]);
+  assert.deepEqual(results.map(result => result.jobId), [first.draftJob, second.draftJob]);
+  const numbers = [(await q150Invoice(first.draftJob))[0].number, (await q150Invoice(second.draftJob))[0].number];
+  assert.deepEqual([...numbers].sort((a, b) => Number(a.split("-")[1]) - Number(b.split("-")[1])),
+    [`${before.prefix}-${before.nextNumber}`, `${before.prefix}-${before.nextNumber + 1}`], "consecutive, no gap, no duplicate");
+  assert.deepEqual(await app.invoiceNumberRun.read(), { ...before, nextNumber: before.nextNumber + 2, highestIssued: before.nextNumber + 1 });
+  // Replay: the same number and the same PDF, and still one invoice.
+  const [kept] = await q150Invoice(first.draftJob);
+  await q133Issue(app, first.draftJob, issues[0]);
+  assert.deepEqual(await q150Invoice(first.draftJob), [kept]);
+  assert.deepEqual(await app.invoiceNumberRun.read(), { ...before, nextNumber: before.nextNumber + 2, highestIssued: before.nextNumber + 1 });
+  // The issued PDF shows the firm's number, and the practice watermark stays.
+  assert.equal(kept.number, numbers[0]);
+  assert.match(kept.pdf, new RegExp(`Number: ${numbers[0]}\\b`, "u"));
+  assert.match(kept.pdf, /SYNTHETIC - NOT A REAL INVOICE/u);
+  assert.doesNotMatch(kept.pdf, /DEMO-CUST-/u);
+});
+
+test("Q150: only the owner sets the run, forward only and version-checked; the prefix is the firm's own; firm B's run is its own", async () => {
+  const owner = await signIn("builder");
+  const get = async session => request(q150Path, { cookies: session.cookies });
+  const set = (session, body) => request(q150Path, { cookies: session.cookies, csrf: session.csrfToken, body });
+  const { run } = await json(await get(owner));
+  assert.ok(run, "the builder's firm has a run");
+  const backwards = await set(owner, q150Set(run.prefix, run.nextNumber - 1, run.revision));
+  assert.deepEqual([backwards.status, (await backwards.json()).code], [400, "INVOICE_NUMBER_RUN_BACKWARDS"]);
+  const stale = await set(owner, q150Set(run.prefix, run.nextNumber + 10, run.revision + 5));
+  assert.deepEqual([stale.status, (await stale.json()).code], [409, "INVOICE_NUMBER_RUN_VERSION_CONFLICT"]);
+  const forward = q150Set(run.prefix, run.nextNumber + 10, run.revision);
+  const moved = (await json(await set(owner, forward))).run;
+  assert.deepEqual(moved, { ...run, nextNumber: run.nextNumber + 10, revision: run.revision + 1 });
+  assert.deepEqual((await json(await set(owner, forward))).run, moved, "the same command replays");
+  const reused = await set(owner, { ...forward, nextNumber: run.nextNumber + 11 });
+  assert.equal(reused.status, 409, "the same command with another body conflicts");
+  // Firm B: its own run, its own start; it can't take firm A's prefix or see firm A's numbers.
+  const other = await signIn("second-builder");
+  const otherRun = (await json(await get(other))).run;
+  const taken = await set(other, q150Set(run.prefix, 500, otherRun?.revision ?? 0));
+  assert.deepEqual([taken.status, (await taken.json()).code], [409, "PREFIX_TAKEN"]);
+  const otherPrefix = q150Prefix();
+  const theirs = (await json(await set(other, q150Set(otherPrefix, Math.max(500, otherRun?.nextNumber ?? 0), otherRun?.revision ?? 0)))).run;
+  assert.equal(theirs.prefix, otherPrefix);
+  assert.ok(theirs.nextNumber >= 500);
+  assert.deepEqual((await json(await get(owner))).run, moved, "firm A's run is unchanged");
+  const { context } = await authenticatePracticeSession(runtime, other.sessionId);
+  assert.equal(await withTenant(runtime, context, async ({ $client: client }) => (await client.query(
+    "SELECT count(*)::int AS n FROM app.v2_invoice_number WHERE invoice_number LIKE $1", [`${run.prefix}-%`])).rows[0].n), 0, "firm B");
+  // Signed out: 401. A crew member of the owner's firm (the Q74-D role flip) is refused on read and set (the practice
+  // session refuses a non-owner before the route does, as in Q74-D).
+  assert.equal((await request(q150Path, {})).status, 401);
+  const { rows: [held] } = await admin.query(`SELECT identity_tenant_id AS tenant, membership_id AS member
+    FROM control_plane.identity_practice_credential WHERE token_digest = $1`, [createHash("sha256").update(owner.sessionId).digest("hex")]);
+  const setRole = async role => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("UPDATE app.membership SET role = $3 WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member, role]);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  await setRole("operative");
+  try {
+    const crewRead = (await get(owner)).status;
+    assert.ok([401, 403].includes(crewRead), `crew read: ${crewRead}`);
+    const crewSet = (await set(owner, q150Set(run.prefix, moved.nextNumber + 1, moved.revision))).status;
+    assert.ok([401, 403].includes(crewSet), `crew set: ${crewSet}`);
+  } finally {
+    await setRole("owner");
+  }
+  assert.deepEqual((await json(await get(owner))).run, moved, "the crew member changed nothing");
+});
+
+// Desktop Codex review of #1362 (11 Dec): Q133's check commits before main's issue starts, so 2308 checks again inside
+// the issue. The test calls the two halves of the close-out command one after the other with the change in between.
+test("Q133 review: a VAT registration changed after the checklist and before the issue is refused inside the issue, writing nothing", async () => {
+  const { app, draftJob, account } = await q74bChecked();
+  await q133Register(app);
+  const issue = q133Bare(account);
+  const closeOut = app.closeOut;
+  const { context } = await closeOut.access.job(draftJob);
+  await closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes(), issue);
+  const counts = async () => [(await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n,
+    (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_number")).rows[0].n];
+  const before = await counts();
+  const changed = error => /VAT_REGISTRATION_CHANGED/u.test(String(error?.message ?? error));
+  // Not registered any more, then registered under another number: both refused, nothing issued, no number taken.
+  await q133Register(app, false);
+  await assert.rejects(closeOut.lock.issueInvoice(draftJob, issue), changed);
+  await q133Register(app, true, "GB999999973");
+  await assert.rejects(closeOut.lock.issueInvoice(draftJob, issue), changed);
+  assert.deepEqual(await counts(), before);
+  // Main's issue with no checklist at all is refused by the same hold.
+  await assert.rejects(closeOut.lock.issueInvoice(draftJob, q133Bare(account)), /V2_INVOICE_GATE_REQUIRED/u);
+  // Through the close-out command the gate itself refuses first, with its plain reason.
+  await assert.rejects(closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue, checklist: q133Yes() }),
+    error => /^VAT_/u.test(error?.code ?? ""));
+  assert.deepEqual(await counts(), before);
+  // Registered again with the number the builder confirmed: the same command issues once.
+  await q133Register(app, true, Q133_VAT);
+  await closeOut.lock.issueInvoice(draftJob, issue);
+  assert.deepEqual(await counts(), [before[0] + 1, before[1] + 1]);
+});
+
+test("Q133 review: tries of one issue command at once give one answer row; different answers under one command: one is refused", async () => {
+  const { app, draftJob, account } = await q74bChecked();
+  await q133Register(app);
+  const closeOut = app.closeOut;
+  const { context } = await closeOut.access.job(draftJob);
+  const check = (issue, answers) => closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, answers, issue);
+  const rows = async issue => (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_vat_checklist WHERE issue_command_id = $1",
+    [issue.commandId])).rows[0].n;
+  const same = q133Bare(account);
+  const results = await Promise.all([1, 2, 3].map(() => check(same, q133Yes())));
+  for (const result of results) assert.deepEqual(result, results[0]);
+  assert.equal(await rows(same), 1);
+  const split = q133Bare(account);
+  const settled = await Promise.allSettled([check(split, q133Yes()), check(split, q133Yes({ vatNumberShown: "GB123456789" }))]);
+  assert.equal(settled.filter(result => result.status === "fulfilled").length, 1, JSON.stringify(settled.map(result => result.status)));
+  const refused = settled.find(result => result.status === "rejected").reason;
+  // The later one sees the first one's answers: a conflict (or the gate's own plain refusal), never a duplicate row.
+  assert.match(refused.code ?? "", /^VAT_/u, String(refused));
+  assert.equal(await rows(split), 1);
+});
+
+// Codex round 3 on #1362.
+async function q133PartyTypes(jobId) {
+  const { rows: [binding] } = await admin.query(`SELECT b.customer_revision_id AS customer, b.paying_party_revision_id AS payer
+    FROM app.job_party_current pc JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id)
+    WHERE pc.job_id = $1`, [jobId]);
+  const set = async (revisionId, type) => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("UPDATE app.customer_revision SET payload = jsonb_set(payload, '{type}', to_jsonb($2::text)) WHERE id = $1", [revisionId, type]);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  return { binding, set };
+}
+
+test("Q133 round 3: a job whose saved customer or paying party isn't a person is refused by the gate and inside the issue", async () => {
+  const { app, draftJob, account, cookies, csrfToken } = await q74bChecked();
+  await q133Register(app);
+  const { binding, set } = await q133PartyTypes(draftJob);
+  assert.ok(binding?.customer && binding?.payer, "the job has saved parties");
+  const counts = async () => [(await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n,
+    (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_vat_checklist WHERE job_id = $1", [draftJob])).rows[0].n];
+  const before = await counts();
+  try {
+    // The builder answers "private", but the saved customer is a business: refused with the plain reason, nothing written.
+    await set(binding.customer, "business");
+    const refused = await request(q133Closeout(draftJob), { cookies, csrf: csrfToken,
+      body: { version: "v2-final-invoice.issue.v1", issue: q133Bare(account), checklist: q133Yes() } });
+    assert.equal(refused.status, 409);
+    const body = await refused.json();
+    assert.equal(body.code, "VAT_BUSINESS_CUSTOMER");
+    assert.match(body.reason, /reverse charge or CIS/u);
+    assert.deepEqual(await counts(), before);
+    await set(binding.customer, "person");
+    // The checklist passes, then the paying party is corrected to a landlord before the issue: refused inside the issue.
+    const issue = q133Bare(account);
+    const closeOut = app.closeOut;
+    const { context } = await closeOut.access.job(draftJob);
+    await closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes(), issue);
+    await set(binding.payer, "landlord_or_agent");
+    await assert.rejects(closeOut.lock.issueInvoice(draftJob, issue), /VAT_BUSINESS_CUSTOMER/u);
+    await assert.rejects(closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue, checklist: q133Yes() }),
+      { code: "VAT_BUSINESS_CUSTOMER" });
+    assert.deepEqual((await counts())[0], before[0], "no invoice issued to a business");
+  } finally {
+    await set(binding.customer, "person");
+    await set(binding.payer, "person");
+  }
+  // Back to a person, the same job issues.
+  await app.closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue: q133Bare(account), checklist: q133Yes() });
+  assert.equal((await counts())[0], before[0] + 1);
+});
+
+test("Q133 round 3: a malformed issue writes nothing, and a retried command can't change its recipient, date or account", async () => {
+  const { app, draftJob, account, cookies, csrfToken } = await q74bChecked();
+  await q133Register(app);
+  const effects = async () => [
+    (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_vat_checklist WHERE job_id = $1", [draftJob])).rows[0].n,
+    (await admin.query("SELECT count(*)::int n FROM app.audit_event WHERE subject_ref = $1 AND event_type = 'v2.vat_checklist.confirmed'", [draftJob])).rows[0].n,
+    (await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [draftJob])).rows[0].n];
+  const before = await effects();
+  for (const bad of [{ recipient: "someone@example.com" }, { issuedOn: "2026-02-30" }, { expectedSourceHash: "x" }, { invoiceKind: "credit" }, { extra: 1 }]) {
+    const response = await request(q133Closeout(draftJob), { cookies, csrf: csrfToken,
+      body: { version: "v2-final-invoice.issue.v1", issue: { ...q133Bare(account), ...bad }, checklist: q133Yes() } });
+    assert.equal(response.status, 400, JSON.stringify(bad));
+    assert.deepEqual(await effects(), before, `${JSON.stringify(bad)} wrote nothing`);
+  }
+  // A supplementary invoice isn't taken through the VAT check yet: refused with a reason, nothing written.
+  const supplementary = await request(q133Closeout(draftJob), { cookies, csrf: csrfToken,
+    body: { version: "v2-final-invoice.issue.v1", issue: { ...q133Bare(account), invoiceKind: "supplementary" }, checklist: q133Yes() } });
+  assert.equal((await supplementary.json()).code, "SUPPLEMENTARY_INVOICE_NOT_SUPPORTED");
+  assert.deepEqual(await effects(), before);
+  // The answers are kept for one exact command: the same id with another recipient or date is a conflict.
+  const closeOut = app.closeOut;
+  const { context } = await closeOut.access.job(draftJob);
+  const issue = q133Bare(account);
+  await closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes(), issue);
+  for (const changed of [{ recipient: "other@example.invalid" }, { issuedOn: "2026-01-02" }]) {
+    await assert.rejects(closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes(), { ...issue, ...changed }),
+      { code: "VAT_GATE_COMMAND_CONFLICT" }, JSON.stringify(changed));
+  }
+  await closeOut.vat.check(context, closeOut.sessionId, draftJob, issue.commandId, account.id, q133Yes(), issue);
+});
+
+test("Q150 round 3: the last number, 999999999, is issued; after it the run is used up and refuses, taking nothing", async () => {
+  const first = await q74bChecked();
+  await q133Register(first.app);
+  const second = await q74bChecked();
+  const run = await first.app.invoiceNumberRun.read();
+  const firm = (await admin.query("SELECT firm_key FROM app.v2_invoice_number_run WHERE prefix = $1", [run.prefix])).rows[0].firm_key;
+  const { rows: [saved] } = await admin.query("SELECT next_number, highest_issued FROM app.v2_invoice_number_run WHERE firm_key = $1", [firm]);
+  await admin.query("UPDATE app.v2_invoice_number_run SET next_number = 999999999, highest_issued = 999999998 WHERE firm_key = $1", [firm]);
+  try {
+    await first.app.closeOut.command(first.draftJob, { version: "v2-final-invoice.issue.v1", issue: q133Bare(first.account), checklist: q133Yes() });
+    const { rows: [issued] } = await admin.query("SELECT invoice_number FROM app.customer_invoice WHERE job_id = $1", [first.draftJob]);
+    assert.equal(issued.invoice_number, `${run.prefix}-999999999`);
+    const numbers = async () => (await admin.query("SELECT count(*)::int n FROM app.v2_invoice_number WHERE firm_key = $1", [firm])).rows[0].n;
+    const taken = await numbers();
+    await assert.rejects(second.app.closeOut.command(second.draftJob, { version: "v2-final-invoice.issue.v1", issue: q133Bare(second.account),
+      checklist: q133Yes() }), { code: "INVOICE_NUMBER_RUN_EXHAUSTED" });
+    assert.equal(await numbers(), taken);
+    assert.equal((await admin.query("SELECT count(*)::int n FROM app.customer_invoice WHERE job_id = $1", [second.draftJob])).rows[0].n, 0);
+    assert.deepEqual((await admin.query("SELECT next_number::text FROM app.v2_invoice_number_run WHERE firm_key = $1", [firm])).rows[0],
+      { next_number: "1000000000" });
+  } finally {
+    // Later tests issue for this firm: put its run back (the number issued above stays issued and unique).
+    await admin.query("UPDATE app.v2_invoice_number_run SET next_number = $2, highest_issued = $3 WHERE firm_key = $1",
+      [firm, saved.next_number, saved.highest_issued]);
+  }
+});
+
+test("Q150 review: a prefix another firm has issued numbers under stays theirs after they change it", async () => {
+  const { app, draftJob, account } = await q74bChecked();
+  await q133Issue(app, draftJob, q133Bare(account));
+  const [{ number }] = await q150Invoice(draftJob);
+  const owner = await signIn("builder");
+  const get = async session => request(q150Path, { cookies: session.cookies });
+  const set = (session, body) => request(q150Path, { cookies: session.cookies, csrf: session.csrfToken, body });
+  const run = (await json(await get(owner))).run;
+  assert.ok(number.startsWith(`${run.prefix}-`));
+  // Firm A moves to a new prefix; firm B still can't take the old one, because A has issued numbers under it.
+  const moved = (await json(await set(owner, q150Set(q150Prefix(), run.nextNumber, run.revision)))).run;
+  assert.notEqual(moved.prefix, run.prefix);
+  const other = await signIn("second-builder");
+  const otherRun = (await json(await get(other))).run;
+  const taken = await set(other, q150Set(run.prefix, otherRun?.nextNumber ?? 1, otherRun?.revision ?? 0));
+  assert.deepEqual([taken.status, (await taken.json()).code], [409, "PREFIX_TAKEN"]);
+  assert.deepEqual((await json(await get(other))).run, otherRun, "firm B's run is unchanged");
+  // Firm A can go back to its own prefix, forward only as always.
+  const back = (await json(await set(owner, q150Set(run.prefix, moved.nextNumber, moved.revision)))).run;
+  assert.equal(back.prefix, run.prefix);
+});
+
+test("Q150: 2308 is safe to run twice, does nothing outside the V2 database, and the runtime only reads the run", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2308_v2_invoice_number_run.sql", import.meta.url), "utf8");
+  const catalog = async () => (await admin.query(`SELECT p.proname, p.prosrc, p.proowner::regrole::text AS owner,
+      has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime FROM pg_proc p
+    WHERE p.proname IN ('issue_lock_bound_customer_invoice', 'v2_allocate_invoice_number', 'v2_set_invoice_number_run',
+      'v2_vat_gate_hold') ORDER BY p.proname`)).rows;
+  const before = await catalog();
+  await admin.query(sql);
+  await admin.query(sql);
+  assert.deepEqual(await catalog(), before);
+  assert.deepEqual(before.map(row => [row.proname, row.owner, row.runtime]), [
+    ["issue_lock_bound_customer_invoice", "jobguard_migration", true],
+    ["v2_allocate_invoice_number", "jobguard_migration", false],
+    ["v2_set_invoice_number_run", "jobguard_migration", true],
+    ["v2_vat_gate_hold", "jobguard_migration", false]]);
+  for (const table of ["app.v2_invoice_number_run", "app.v2_invoice_number"]) {
+    const { rows: [rls] } = await admin.query("SELECT relrowsecurity AND relforcerowsecurity AS forced FROM pg_class WHERE oid = $1::regclass", [table]);
+    assert.equal(rls.forced, true, table);
+    for (const [privilege, allowed] of [["SELECT", true], ["INSERT", false], ["UPDATE", false], ["DELETE", false]]) {
+      assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', $1, $2) AS ok", [table, privilege])).rows[0].ok, allowed, `${table} ${privilege}`);
+    }
+  }
+  const probe = `jobguard_q150_outside_${randomUUID().slice(0, 8)}`;
+  await admin.query(`CREATE DATABASE ${probe}`);
+  try {
+    const outside = new Pool({ connectionString: Object.assign(new URL(migrationUrl), { pathname: `/${probe}` }).href, max: 1 });
+    try {
+      await outside.query("CREATE SCHEMA app; CREATE TABLE app.job (id uuid)");
+      await outside.query(sql);
+      assert.equal((await outside.query("SELECT count(*)::int AS n FROM pg_class WHERE relname LIKE 'v2_invoice_number%'")).rows[0].n, 0);
+    } finally { await outside.end(); }
+  } finally { await admin.query(`DROP DATABASE ${probe}`); }
+});
+
 // Ported from #1111 (AUTH-2): a revoked or expired builder link refuses close-out on read, route and command, and
 // nothing is written; restored, the same lock goes through.
 test("Q74 a revoked or expired builder link is refused on the close-out route and command, with nothing written", async () => {
@@ -13306,6 +16259,280 @@ test("Q74 terms event: the Final Check terms event is read by the firm that acce
       has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime FROM pg_proc p
     WHERE p.oid = 'app.v2_audit_event_record_firm(uuid, uuid)'::regprocedure`);
   assert.deepEqual(fn, { prosecdef: true, owner: "jobguard_migration", runtime: false });
+});
+
+// Q154: a V2 owner answers a revealed Final Check item ("not done", "already included" and so on) or confirms it as
+// extra work through close-out, never through main's routes. Each answer is main's own record_final_check_disposition
+// or catch behind V2's owner and firm check.
+// Fixture: main's worker decides from the evidence whether a checked signal is revealed. This one takes the signal
+// that the completed check classified and records the worker's verdict as a reveal (administrator, local database
+// only), so the answer path is what is tested, not the detector. The fixture's check classifies one signal; for a
+// second item it copies that signal, its classification and its reveal proof under a new signal id, in the same run.
+async function q154Revealed(items = 1) {
+  const checked = await q74bChecked();
+  assert.equal(checked.view.checkStatus, "completed");
+  const proofRows = async () => (await admin.query(`SELECT run_id, signal_id, lock_id, signal_revision FROM app.final_check_reveal_proof
+    WHERE job_id = $1 ORDER BY first_available_at, signal_id`, [checked.draftJob])).rows;
+  let proofs = await proofRows();
+  assert.equal(proofs.length, 1, "the completed check classified one signal on this job");
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    const [first] = proofs;
+    for (let copy = 1; copy < items; copy += 1) {
+      const signal = randomUUID(), classification = randomUUID();
+      await client.query(`INSERT INTO app.shadow_commercial_signal SELECT (jsonb_populate_record(NULL::app.shadow_commercial_signal,
+        to_jsonb(s) || jsonb_build_object('id', $3::uuid))).* FROM app.shadow_commercial_signal s WHERE s.job_id = $1 AND s.id = $2`,
+      [checked.draftJob, first.signal_id, signal]);
+      await client.query(`INSERT INTO app.shadow_signal_classification SELECT (jsonb_populate_record(NULL::app.shadow_signal_classification,
+        to_jsonb(c) || jsonb_build_object('id', $5::uuid, 'signal_id', $3::uuid))).* FROM app.shadow_signal_classification c
+        WHERE c.job_id = $1 AND c.run_id = $4 AND c.signal_id = $2`, [checked.draftJob, first.signal_id, signal, first.run_id, classification]);
+      await client.query(`INSERT INTO app.final_check_reveal_proof SELECT (jsonb_populate_record(NULL::app.final_check_reveal_proof,
+        to_jsonb(r) || jsonb_build_object('signal_id', $3::uuid, 'classification_id', $5::uuid))).* FROM app.final_check_reveal_proof r
+        WHERE r.job_id = $1 AND r.run_id = $4 AND r.signal_id = $2`, [checked.draftJob, first.signal_id, signal, first.run_id, classification]);
+    }
+    proofs = (await client.query(`SELECT run_id, signal_id, lock_id, signal_revision FROM app.final_check_reveal_proof
+      WHERE job_id = $1 ORDER BY first_available_at, signal_id = $2 DESC, signal_id`, [checked.draftJob, first.signal_id])).rows;
+    assert.equal(proofs.length, items);
+    // Each copy is whole: its proof names its own classification, for its own signal, in the same run.
+    const { rows: [broken] } = await client.query(`SELECT count(*)::int AS n FROM app.final_check_reveal_proof r
+      LEFT JOIN app.shadow_signal_classification c ON c.tenant_id = r.tenant_id AND c.job_id = r.job_id AND c.id = r.classification_id
+      WHERE r.job_id = $1 AND (c.id IS NULL OR c.signal_id <> r.signal_id OR c.run_id <> r.run_id)`, [checked.draftJob]);
+    assert.equal(broken.n, 0);
+    for (const proof of proofs) {
+      await client.query("UPDATE app.shadow_signal_classification SET outcome = 'reveal' WHERE job_id = $1 AND run_id = $2 AND signal_id = $3",
+        [checked.draftJob, proof.run_id, proof.signal_id]);
+      await client.query("UPDATE app.shadow_commercial_signal SET state = 'revealed', outcome = NULL WHERE job_id = $1 AND id = $2",
+        [checked.draftJob, proof.signal_id]);
+    }
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  const [proof] = proofs;
+  const answer = (overrides = {}, item = proof) => ({ version: "final-check.disposition.v1", commandId: randomUUID(), lockId: item.lock_id,
+    runId: item.run_id, signalId: item.signal_id, expectedSignalRevision: item.signal_revision, answer: "not_completed",
+    referenceId: null, ...overrides });
+  const extra = (item = proof) => ({ version: "final-check.catch.v1", commandId: randomUUID(), lockId: item.lock_id, runId: item.run_id,
+    signalId: item.signal_id, expectedSignalRevision: item.signal_revision });
+  const answers = async (item = proof) => (await admin.query(`SELECT d.disposition, s.state, s.revision FROM app.shadow_signal_disposition d
+    JOIN app.shadow_commercial_signal s ON s.tenant_id = d.tenant_id AND s.job_id = d.job_id AND s.id = d.signal_id
+    WHERE d.job_id = $1 AND d.signal_id = $2`, [checked.draftJob, item.signal_id])).rows;
+  return { ...checked, proof, proofs, answer, extra, answers };
+}
+
+test("Q154 done when: a V2 owner answers a revealed Final Check item through close-out, on that job only, and a replay changes nothing", async () => {
+  const { app, draftJob, proof, answer, answers } = await q154Revealed();
+  const shown = await app.closeOut.finalCheck(draftJob);
+  assert.deepEqual(shown.items.map(item => item.signalId), [proof.signal_id], "the owner sees the revealed item");
+  const body = answer();
+  const first = await app.closeOut.command(draftJob, body);
+  assert.deepEqual((await answers()).map(row => row.disposition), ["not_completed"]);
+  assert.deepEqual(await app.closeOut.command(draftJob, body), first, "the same command replays its saved result");
+  assert.equal((await answers()).length, 1, "a replay writes nothing");
+  await assert.rejects(app.closeOut.command(draftJob, { ...body, answer: "not_chargeable" }), { code: "IDEMPOTENCY_CONFLICT" });
+  // A new answer to the item that was just answered names a revision that has moved on: refused, nothing written.
+  const builder = await signIn("builder");
+  const again = await request(`/api/jobs/${draftJob}/close-out/account`, { cookies: builder.cookies, csrf: builder.csrfToken,
+    body: answer({ answer: "not_chargeable" }) });
+  assert.equal(again.status, 409, "a stale signal revision is a conflict");
+  assert.deepEqual((await answers()).map(row => row.disposition), ["not_completed"]);
+  const after = await app.closeOut.finalCheck(draftJob);
+  assert.equal(after.items.find(item => item.signalId === proof.signal_id)?.disposition, "not_completed");
+});
+
+test("Q154 firm B, crew and a stale revision are refused on the close-out route, and nothing is written", async () => {
+  const { app, draftJob, sessionId, cookies, csrfToken, proof, answer, extra, answers } = await q154Revealed();
+  const path = `/api/jobs/${draftJob}/close-out/account`;
+  const before = { effects: await effectCounts(), answers: await answers() };
+  assert.deepEqual(before.answers, []);
+  const outsider = await signIn("second-builder");
+  for (const body of [answer(), extra()]) {
+    assert.equal((await request(path, { cookies: outsider.cookies, csrf: outsider.csrfToken, body })).status, 404, body.version);
+    await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).closeOut.command(draftJob, body),
+      { code: "NOT_FOUND" }, body.version);
+  }
+  assert.equal((await request(path, { cookies: outsider.cookies })).status, 404, "firm B can't read the job's close-out");
+  await assert.rejects(app.closeOut.command(draftJob, answer({ expectedSignalRevision: proof.signal_revision + 1 })), { code: "STALE_REVISION" });
+  // An item this job's check never revealed (a made-up run) is refused by main's routine: exactly 403 FINAL_CHECK_FORBIDDEN.
+  for (const body of [answer({ runId: randomUUID() }), { ...extra(), runId: randomUUID() }]) {
+    await assert.rejects(app.closeOut.command(draftJob, body), { code: "FINAL_CHECK_FORBIDDEN" }, body.version);
+    const refused = await request(path, { cookies, csrf: csrfToken, body: { ...body, commandId: randomUUID() } });
+    assert.deepEqual(await json(refused, 403), { code: "FINAL_CHECK_FORBIDDEN" }, `${body.version}: the route refuses`);
+  }
+  // A linked member who isn't the owner (crew, finance) can't answer for the firm: a practice session authenticates
+  // only its owner, so theirs is refused before the item is read (exactly 401 UNAUTHENTICATED).
+  const credential = createHash("sha256").update(sessionId).digest("hex");
+  const { rows: [held] } = await admin.query(`SELECT identity_tenant_id AS tenant, membership_id AS member
+    FROM control_plane.identity_practice_credential WHERE token_digest = $1`, [credential]);
+  await admin.query("UPDATE app.membership SET role = 'finance' WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member]);
+  try {
+    for (const body of [answer(), extra()]) {
+      await assert.rejects(app.closeOut.command(draftJob, body), { code: "UNAUTHENTICATED" }, body.version);
+      const refused = await request(path, { cookies, csrf: csrfToken, body: { ...body, commandId: randomUUID() } });
+      assert.deepEqual(await json(refused, 401), { code: "UNAUTHENTICATED" }, `${body.version}: the route refuses`);
+    }
+  } finally {
+    await admin.query("UPDATE app.membership SET role = 'owner' WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member]);
+  }
+  assert.deepEqual({ effects: await effectCounts(), answers: await answers() }, before, "nothing written");
+});
+
+// Q154 FINAL-CHECK-KEY (migration 2270): main's answer receipt was keyed by the job alone, and receipts are unique
+// on (tenant, command type, key), so a second revealed item on the same job could never be answered. 2270 keys it by
+// job and item, inside the V2 database only.
+const q154KeyRoutine = "app.record_final_check_disposition";
+const q154Key = {
+  main: " VALUES(t,cid,'RecordFinalCheckDisposition',j::text,request_digest,'succeeded',result,actor.member_id,clock_timestamp());\n",
+  v2: " VALUES(t,cid,'RecordFinalCheckDisposition',j::text||':'||proof.signal_id::text,request_digest,'succeeded',result,actor.member_id,clock_timestamp());\n",
+};
+
+test("Q154 FINAL-CHECK-KEY parity: the live routine is main's body with only the receipt key changed, and main's owner, security and grants", async () => {
+  const main = mainDefinition(q154KeyRoutine);
+  assert.equal(main.body.split(q154Key.main).length, 2, "main's receipt line appears exactly once");
+  const expected = main.body.replace(q154Key.main, q154Key.v2);
+  assert.equal(v2Definition(q154KeyRoutine, "2270_v2_final_check_disposition_key.sql").body, expected, "2270 carries main's body with one change");
+  const authority = ["jobguard_migration", true, ["search_path=pg_catalog, app"],
+    "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"];
+  // 2291 (Q154B) runs after 2270 and adds one open-job check after the replay; the receipt key is 2270's either way.
+  const afterQ154b = expected.replace(q154bReplay[q154KeyRoutine], q154bReplay[q154KeyRoutine] + q154bOpen);
+  const live = await q99Catalog(q154KeyRoutine);
+  assert.equal(live.prosrc, afterQ154b);
+  assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], authority);
+  // Safe to run twice: 2270 alone gives its own body, and 2291 after it gives the live one back, as the bootstrap runs them.
+  const sql = readFileSync(new URL("../../packages/db/migrations/2270_v2_final_check_disposition_key.sql", import.meta.url), "utf8");
+  await admin.query(sql);
+  await admin.query(sql);
+  const again = await q99Catalog(q154KeyRoutine);
+  assert.deepEqual([again.prosrc, again.owner, again.prosecdef, again.proconfig, again.acl], [expected, ...authority]);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2291_v2_final_check_closed_job.sql", import.meta.url), "utf8"));
+  assert.equal((await q99Catalog(q154KeyRoutine)).prosrc, afterQ154b);
+});
+
+test("Q154 FINAL-CHECK-KEY: two revealed items on one job are both answered through close-out, and both replay", async () => {
+  const { app, draftJob, proofs, answer, answers } = await q154Revealed(2);
+  assert.notEqual(proofs[0].signal_id, proofs[1].signal_id);
+  const bodies = [answer({ answer: "not_completed" }, proofs[0]), answer({ answer: "not_chargeable" }, proofs[1])];
+  const results = [];
+  for (const body of bodies) results.push(await app.closeOut.command(draftJob, body));
+  assert.deepEqual(results.map(result => result.signalId), proofs.map(item => item.signal_id));
+  assert.deepEqual((await answers(proofs[0])).map(row => row.disposition), ["not_completed"]);
+  assert.deepEqual((await answers(proofs[1])).map(row => row.disposition), ["not_chargeable"]);
+  for (const [index, body] of bodies.entries()) {
+    assert.deepEqual(await app.closeOut.command(draftJob, body), results[index], `answer ${index + 1} replays its saved result`);
+  }
+  const { rows: receipts } = await admin.query(`SELECT semantic_key FROM app.command_receipt
+    WHERE tenant_id = $1 AND command_type = 'RecordFinalCheckDisposition' AND command_id = ANY($2::uuid[]) ORDER BY semantic_key`,
+  [DEMO_TENANT_ID, bodies.map(body => body.commandId)]);
+  assert.deepEqual(receipts.map(row => row.semantic_key), proofs.map(item => `${draftJob}:${item.signal_id}`).sort(),
+    "one receipt per item, keyed by job and item");
+  assert.equal((await answers(proofs[0])).length + (await answers(proofs[1])).length, 2, "the replays wrote nothing");
+});
+
+test("Q154 an owner confirms a revealed item as extra work through close-out: one unpriced JobGuard catch, linked to the item, no invoice or fee, and a replay changes nothing", async () => {
+  const { app, draftJob, proof, extra, answers } = await q154Revealed();
+  const money = async () => (await admin.query(`SELECT
+    (SELECT count(*)::int FROM app.customer_invoice WHERE job_id = $1) AS invoices,
+    (SELECT count(*)::int FROM app.variation WHERE job_id = $1) AS variations`, [draftJob])).rows[0];
+  const before = { effects: await effectCounts(), money: await money() };
+  const body = extra();
+  const first = await app.closeOut.command(draftJob, body);
+  assert.equal(first.disposition, "confirmed_extra");
+  assert.equal(first.variationId, body.commandId);
+  assert.deepEqual(await app.closeOut.command(draftJob, body), first, "the same command replays its saved result");
+  const { rows: catches } = await admin.query(`SELECT v.id, v.origin, o.kind, o.source_signal_id,
+      (SELECT count(*)::int FROM app.variation_revision r WHERE r.tenant_id = v.tenant_id AND r.variation_id = v.id) AS prices
+    FROM app.variation v JOIN app.extra_origin o ON o.tenant_id = v.tenant_id AND o.job_id = v.job_id AND o.variation_id = v.id
+    WHERE v.job_id = $1 AND v.origin = 'jobguard_catch'`, [draftJob]);
+  assert.deepEqual(catches, [{ id: body.commandId, origin: "jobguard_catch", kind: "jobguard_catch", source_signal_id: proof.signal_id,
+    prices: 0 }], "exactly one unpriced catch, linked to the revealed item");
+  assert.deepEqual((await answers()).map(row => [row.disposition, row.state]), [["confirmed_extra", "confirmed_extra"]]);
+  assert.deepEqual(await money(), { ...before.money, variations: before.money.variations + 1 }, "no invoice");
+  assert.deepEqual(await effectCounts(), before.effects, "no fee, obligation or queued work");
+});
+
+// Q154B CLOSED-JOB-ANSWER (migration 2291): once the job is closed, Final Check takes no new answer or catch, as
+// job-work-state-v1 says for any new use of a completed check. Both routines refuse after their stored-replay return,
+// so a true replay of an earlier answer still returns its saved result.
+const q154bOpen = " PERFORM app.ch4_require_open(t,j);\n";
+const q154bReplay = {
+  "app.record_final_check_disposition": " IF FOUND THEN IF prior.command_type<>'RecordFinalCheckDisposition' OR prior.request_hash<>request_digest OR prior.actor_membership_id<>actor.member_id THEN RAISE EXCEPTION 'IDEMPOTENCY_CONFLICT' USING ERRCODE='23505'; END IF;RETURN prior.result; END IF;\n",
+  "app.confirm_final_check_catch": " IF FOUND THEN IF prior.command_type<>'ConfirmJobGuardCatch' OR prior.request_hash<>request_digest OR prior.actor_membership_id<>actor.member_id OR prior.status<>'succeeded' THEN RAISE EXCEPTION 'IDEMPOTENCY_CONFLICT' USING ERRCODE='23505'; END IF;RETURN prior.result; END IF;\n",
+};
+
+test("Q154B CLOSED-JOB-ANSWER parity: both live routines are their earlier bodies with one open-job check after the replay, and main's owner, security and grants", async () => {
+  const earlier = {
+    "app.record_final_check_disposition": v2Definition("app.record_final_check_disposition", "2270_v2_final_check_disposition_key.sql").body,
+    "app.confirm_final_check_catch": mainDefinition("app.confirm_final_check_catch").body,
+  };
+  const sql = readFileSync(new URL("../../packages/db/migrations/2291_v2_final_check_closed_job.sql", import.meta.url), "utf8");
+  const check = async () => {
+    for (const [name, body] of Object.entries(earlier)) {
+      assert.equal(body.split(q154bReplay[name]).length, 2, `${name}: the replay return appears exactly once`);
+      const expected = body.replace(q154bReplay[name], q154bReplay[name] + q154bOpen);
+      assert.equal(v2Definition(name, "2291_v2_final_check_closed_job.sql").body, expected, `${name}: 2291 carries the earlier body with one line added`);
+      const live = await q99Catalog(name);
+      assert.equal(live.prosrc, expected, name);
+      assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], ["jobguard_migration", true, ["search_path=pg_catalog, app"],
+        "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"], name);
+    }
+  };
+  await check();
+  // Safe to run twice, and it leaves both routines as they were.
+  await admin.query(sql);
+  await admin.query(sql);
+  await check();
+});
+
+test("Q154B a closed job takes no new Final Check answer or catch on the close-out route, a true replay still returns its saved result, and nothing is written", async t => {
+  const { app, draftJob, cookies, csrfToken, proofs, answer, extra, answers } = await q154Revealed(3);
+  const path = `/api/jobs/${draftJob}/close-out/account`;
+  const post = body => request(path, { cookies, csrf: csrfToken, body });
+  const shown = async () => (await app.closeOut.finalCheck(draftJob)).items.map(item => item.signalId).sort();
+  assert.deepEqual(await shown(), proofs.map(item => item.signal_id).sort(), "the owner sees all three items");
+  // While the job is open, an answer and a catch go through the authenticated route, and each replays there.
+  const answered = answer({ answer: "not_completed" }, proofs[0]), caught = extra(proofs[2]);
+  const savedAnswer = await json(await post(answered)), savedCatch = await json(await post(caught));
+  assert.deepEqual([savedAnswer.signalId, savedAnswer.disposition], [proofs[0].signal_id, "not_completed"]);
+  assert.deepEqual([savedCatch.signalId, savedCatch.disposition, savedCatch.variationId], [proofs[2].signal_id, "confirmed_extra", caught.commandId]);
+  for (const [body, saved, proof, eventType, extraRefs] of [
+    [answered, savedAnswer, proofs[0], "final_check.disposition_recorded", {}],
+    [caught, savedCatch, proofs[2], "final_check.catch_confirmed", { variationId: caught.commandId }],
+  ]) {
+    await t.test(`C9 Q154 ${body.version} POST returns the saved receipt and replays without another audit event`, async () => {
+      const { rows } = await admin.query(`SELECT result FROM app.command_receipt
+        WHERE tenant_id = $1 AND command_id = $2 AND status = 'succeeded'`, [DEMO_TENANT_ID, body.commandId]);
+      assert.deepEqual(rows, [{ result: saved }], "the complete HTTP response matches the committed result");
+      const recorded = await answers(proof);
+      assert.deepEqual(recorded.map(row => row.disposition), [saved.disposition]);
+      const events = await df7Events(draftJob, eventType);
+      assert.deepEqual(events.map(ownReferences), [{ commandId: body.commandId, dispositionId: saved.dispositionId,
+        signalId: body.signalId, runId: body.runId, ...extraRefs }]);
+      assert.deepEqual(await json(await post(body)), saved, "the same POST replays its saved result");
+      assert.deepEqual(await answers(proof), recorded, "the replay left the disposition and revision unchanged");
+      assert.deepEqual(await df7Events(draftJob, eventType), events, "the replay appended nothing");
+    });
+  }
+  // The owner closes the job.
+  const state = await app.workState.get(draftJob);
+  const closed = await app.workState.command(draftJob, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "close", reason: "cancelled_by_customer",
+    note: "Fictional customer cancelled the work" });
+  assert.equal(closed.events.at(-1).kind, "closed");
+  const written = async () => ({ effects: await effectCounts(), answers: await Promise.all(proofs.map(item => answers(item))),
+    variations: (await admin.query("SELECT count(*)::int AS n FROM app.variation WHERE job_id = $1", [draftJob])).rows[0].n,
+    receipts: (await admin.query("SELECT count(*)::int AS n FROM app.command_receipt WHERE tenant_id = $1", [DEMO_TENANT_ID])).rows[0].n });
+  const before = await written();
+  // A true replay of an earlier answer and catch still returns the saved result.
+  assert.deepEqual(await json(await post(answered)), savedAnswer, "the earlier answer still replays");
+  assert.deepEqual(await json(await post(caught)), savedCatch, "the earlier catch still replays");
+  // A new answer or catch on the closed job is refused on the route and the command.
+  for (const body of [answer({ answer: "not_chargeable" }, proofs[1]), extra(proofs[1])]) {
+    assert.deepEqual(await json(await post(body), 400), { code: "JOB_WORK_CLOSED" }, `${body.version}: the route refuses`);
+    await assert.rejects(app.closeOut.command(draftJob, { ...body, commandId: randomUUID() }), { code: "JOB_WORK_CLOSED" }, body.version);
+  }
+  assert.deepEqual(await written(), before, "nothing written");
+  assert.deepEqual(await answers(proofs[1]), [], "the second item is still unanswered");
+  assert.deepEqual(await shown(), proofs.map(item => item.signal_id).sort(), "the owner still sees all three items");
 });
 
 // V2-DF-11 (Q142, no migration): the accounts CSV export. Each firm's builder downloads only their own firm's issued
@@ -13411,7 +16638,7 @@ test("V2-DF-11 accounts export: each builder downloads only their own firm's mon
   assert.ok(theirs.text.includes(`"${b.number}"`) && !theirs.text.includes(a.number), "and the other way round");
   // QuickBooks can't import credits from a file: its file leaves the credit out and names it, for entering by hand.
   assert.ok(!theirs.text.includes(b.creditNumber));
-  assert.deepEqual(theirs.leftOut, [{ kind: "credit_note", number: b.creditNumber, date: "2026-11-21", netPence: "-25000" }]);
+  assert.deepEqual(theirs.leftOut, [{ kind: "credit_note", number: b.creditNumber, date: "2026-11-21", netPence: "-25000", taxPence: "-5000", totalPence: "-30000" }]);
   assert.deepEqual(invoices.leftOut, []);
 
   const payments = await download(firmA.cookies, "payments", "xero", "2026-11-01", a.reversalDay > "2026-11-30" ? a.reversalDay : "2026-11-30");
@@ -13524,7 +16751,7 @@ test("Q104A quote to paid: typed quote, customer accepts by link, plan, live and
   const [frozen] = await k5bFrozen(job, 0);
   const draft = await json(await request(`/api/jobs/${job}/payment-schedule`, { cookies, csrf: csrfToken, body: await k5bDraft(job, 0) }));
   assert.deepEqual([draft.draftNo, k5Pence(draft.amount), BigInt(frozen.amount), draft.basis, draft.label],
-    [1, 11400n, 11400n, "net", "Draft · not an invoice · not sent"]);
+    [1, 11400n, 11400n, "net", "Draft · this is not a VAT invoice · not sent"]);
   assert.equal((await app.paymentSchedule.read(job)).schedule.stages[0].drafts[0].amount, "114.00", "the screen shows the drafted figure");
   // A draft is not an invoice: no invoice, payment, journal or lock exists for the job.
   const money = await k5bMoney(job);
@@ -13567,6 +16794,645 @@ test("Q104A quote to paid: typed quote, customer accepts by link, plan, live and
   }
 });
 
+// Q149 V2-K5B-2 (2322): a K5B-1 stage or deposit draft issued as a VAT invoice through Q133's gate with a Q150 number,
+// paid through receipts on main's rules, and deducted from the final invoice so no VAT is charged twice.
+const q149Triggers = [{ kind: "acceptance" }, { kind: "date", date: "2026-01-01" }, { kind: "date", date: "2026-01-02" }];
+const q149Path = job => `/api/jobs/${job}/stage-invoices`;
+const q149Vat = net => (BigInt(net) * 2n + 5n) / 10n;
+const q149Today = () => new Date().toISOString().slice(0, 10);
+const q149Live = async job => (await admin.query(`SELECT d.quote_revision_id AS "quoteRevisionId", d.stage_index AS "stageIndex",
+    d.draft_no AS "draftNo", d.amount_pence::text AS amount FROM app.v2_stage_invoice_draft d WHERE d.job_id = $1
+    AND NOT EXISTS (SELECT FROM app.v2_stage_invoice_draft_withdrawal w WHERE (w.tenant_id, w.job_id, w.quote_revision_id,
+      w.stage_index, w.draft_no) = (d.tenant_id, d.job_id, d.quote_revision_id, d.stage_index, d.draft_no))
+    ORDER BY d.stage_index, d.draft_no`, [job])).rows;
+const q149Issue = (draft, changes = {}) => ({ version: "v2-stage-invoice.issue.v1", commandId: randomUUID(),
+  quoteRevisionId: draft.quoteRevisionId, stageIndex: draft.stageIndex, draftNo: draft.draftNo, issuedOn: q149Today(),
+  checklist: q133Yes(), ...changes });
+const q149Pay = (invoice, amountPence, changes = {}) => ({ version: "v2-stage-receipt.record.v1", commandId: randomUUID(),
+  stageInvoiceId: invoice.id, paidOn: q149Today(), amountPence, method: "bank_transfer", reference: "Fictional transfer", ...changes });
+const q149Rows = async job => (await admin.query(`SELECT
+    (SELECT count(*)::int FROM app.v2_stage_invoice WHERE job_id = $1) AS invoices,
+    (SELECT count(*)::int FROM app.v2_invoice_number n JOIN app.v2_stage_invoice s ON s.id = n.document_id WHERE s.job_id = $1) AS numbers,
+    (SELECT count(*)::int FROM app.v2_invoice_vat_checklist WHERE job_id = $1) AS checklists,
+    (SELECT count(*)::int FROM app.v2_stage_invoice_payment WHERE job_id = $1) AS payments`, [job])).rows[0];
+// Deposit (stage 0, redrafted after q74's withdrawn draft 1) and the two date stages, all due, each with a live draft.
+async function q149Drafted() {
+  const ready = await q74ReadyToLock({ triggers: q149Triggers });
+  const { app, draftJob } = ready;
+  for (const stageIndex of [0, 1, 2]) await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, stageIndex));
+  await q133Register(app);
+  const drafts = await q149Live(draftJob);
+  assert.deepEqual(drafts.map(draft => [draft.stageIndex, draft.draftNo]), [[0, 2], [1, 1], [2, 1]]);
+  return { ...ready, drafts };
+}
+
+test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid and paid, each once in the accounts files; the final invoice is held until Q149B", async () => {
+  const { app, draftJob, account, drafts, cookies, csrfToken } = await q149Drafted();
+  // Final Check first (its source read is settled before any stage invoice is written), then the stage invoices.
+  const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
+  assert.ok(locked);
+  await app.closeOut.command(draftJob, { version: "final-check-run.request.v1" });
+  let view;
+  for (let tries = 0; tries < 90; tries += 1) {
+    view = await app.closeOut.read(draftJob);
+    if (view.checkStatus === "completed" || view.checkStatus === "failed") break;
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  assert.equal(view.checkStatus, "completed");
+  const run = await app.invoiceNumberRun.read();
+  // The deposit through the route, the two stages through the application: each is its draft's exact net plus 20% VAT.
+  const deposit = (await json(await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: q149Issue(drafts[0]) }))).invoice;
+  const stage1 = (await app.stageInvoices.command(draftJob, q149Issue(drafts[1]))).invoice;
+  const stage2 = (await app.stageInvoices.command(draftJob, q149Issue(drafts[2]))).invoice;
+  const stages = [deposit, stage1, stage2];
+  for (const [index, invoice] of stages.entries()) {
+    assert.equal(invoice.netPence, drafts[index].amount);
+    assert.equal(BigInt(invoice.taxPence), q149Vat(drafts[index].amount));
+    assert.equal(BigInt(invoice.totalPence), BigInt(invoice.netPence) + BigInt(invoice.taxPence));
+    assert.equal(invoice.number, `${run.prefix}-${run.nextNumber + index}`, "consecutive numbers from the firm's run");
+    assert.equal(invoice.vatNumber, Q133_VAT);
+    assert.equal(invoice.issuedOn, q149Today(), "the tax point is the issue date");
+  }
+  // Receipts on main's rules: part payment, full payment, an overpayment kept as credit, a reversal and a replay.
+  const half = Number(BigInt(deposit.totalPence) / 2n);
+  await app.stageInvoices.command(draftJob, q149Pay(deposit, half));
+  const wrong = q149Pay(stage1, Number(stage1.totalPence) - 1);
+  const wrongPaid = await app.stageInvoices.command(draftJob, wrong);
+  assert.deepEqual(await app.stageInvoices.command(draftJob, wrong).then(result => result.paymentId), wrongPaid.paymentId, "replay");
+  await assert.rejects(app.stageInvoices.command(draftJob, { ...wrong, amountPence: 5 }), { code: "STAGE_INVOICE_COMMAND_CONFLICT" });
+  const reverse = { version: "v2-stage-receipt.reverse.v1", commandId: randomUUID(), paymentId: wrongPaid.paymentId, reason: "Fictional wrong amount" };
+  await app.stageInvoices.command(draftJob, reverse);
+  await app.stageInvoices.command(draftJob, reverse);
+  await assert.rejects(app.stageInvoices.command(draftJob, { ...reverse, commandId: randomUUID() }), { code: "STAGE_PAYMENT_ALREADY_REVERSED" });
+  await app.stageInvoices.command(draftJob, q149Pay(stage1, Number(stage1.totalPence)));
+  await app.stageInvoices.command(draftJob, q149Pay(stage2, Number(stage2.totalPence) + 100, { method: "cash", reference: "Fictional cash" }));
+  const paid = (await app.stageInvoices.read(draftJob)).stageInvoices;
+  assert.deepEqual(paid.map(invoice => [invoice.paidPence, invoice.balancePence, invoice.creditPence]), [
+    [String(half), String(BigInt(deposit.totalPence) - BigInt(half)), "0"],
+    [stage1.totalPence, "0", "0"],
+    [String(BigInt(stage2.totalPence) + 100n), "0", "100"]]);
+  // Each stage invoice is one line in both accounts files, carrying its own VAT, to the penny.
+  const owner = await signIn("builder");
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const numbers = stages.map(invoice => invoice.number);
+  const stageTax = stages.reduce((sum, invoice) => sum + BigInt(invoice.taxPence), 0n);
+  for (const [format, numberAt, taxAt] of [["xero", 1, 10], ["quickbooks", 0, 9]]) {
+    const { csv } = await new AccountsExportRepository(runtime).export(context, owner.sessionId, { version: "accounts-export-query.v1",
+      kind: "invoices", format, from: q149Today(), to: q149Today() });
+    const lines = csv.split("\r\n").slice(1).filter(Boolean)
+      .map(line => [...line.matchAll(/"((?:[^"]|"")*)"/gu)].map(match => match[1].replaceAll('""', '"')));
+    const ours = lines.filter(cells => numbers.includes(cells[numberAt]));
+    for (const number of numbers) assert.equal(ours.filter(cells => cells[numberAt] === number).length, 1, `${format} ${number} once`);
+    assert.equal(ours.reduce((sum, cells) => sum + BigInt(cells[taxAt].replace(".", "")), 0n), stageTax, `${format} VAT to the penny`);
+  }
+  // HOLD until Q149B: main's final-invoice PDF can't show the deductions yet, so with stage invoices issued the final
+  // invoice is refused with a plain reason, through the application and the route, and nothing is written.
+  const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+    expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid", issuedOn: q149Today() };
+  const runBefore = await app.invoiceNumberRun.read();
+  await assert.rejects(q133Issue(app, draftJob, issue), { code: "V2_FINAL_DEDUCTIONS_PDF_PENDING" });
+  const held = await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken,
+    body: { version: "v2-final-invoice.issue.v1", issue: { ...issue, commandId: randomUUID() }, checklist: q133Yes() } });
+  const heldBody = await held.json();
+  assert.equal(heldBody.code, "V2_FINAL_DEDUCTIONS_PDF_PENDING");
+  assert.match(heldBody.reason, /stage invoices/u);
+  assert.deepEqual(await q150Invoice(draftJob), [], "no final invoice row");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_final_invoice_deduction WHERE job_id = $1", [draftJob])).rows[0].n, 0);
+  assert.deepEqual(await app.invoiceNumberRun.read(), runBefore, "no number taken");
+  assert.equal((await app.stageInvoices.read(draftJob)).finalInvoice, null);
+  // An issued draft can't be withdrawn.
+  await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 1, 1)).then(
+    () => assert.fail("an issued draft was withdrawn"), error => assert.match(String(error?.message ?? error), /STAGE_DRAFT_ISSUED/u));
+});
+
+test("Q149: a draft is issued once; replay, conflict, withdrawn drafts, the VAT gate, credit and firm B are refused and write nothing", async () => {
+  const { app, draftJob, drafts, cookies, csrfToken } = await q149Drafted();
+  const before = await q149Rows(draftJob);
+  // Q133's gate refuses a case JobGuard doesn't handle, with its plain reason, and writes nothing (no number taken).
+  const refused = await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: q149Issue(drafts[0], { checklist: q133Yes({ customer: "business" }) }) });
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).code, "VAT_BUSINESS_CUSTOMER");
+  assert.deepEqual(await q149Rows(draftJob), before);
+  // The withdrawn deposit draft (q74's draft 1) can't be issued.
+  const withdrawn = { ...drafts[0], draftNo: 1 };
+  await assert.rejects(app.stageInvoices.command(draftJob, q149Issue(withdrawn)), { code: "STAGE_DRAFT_NOT_LIVE" });
+  // Issued once; the same command replays the same invoice; the same command changed conflicts; another command for
+  // the same draft is refused.
+  const command = q149Issue(drafts[0]);
+  const first = (await app.stageInvoices.command(draftJob, command)).invoice;
+  const again = (await app.stageInvoices.command(draftJob, command)).invoice;
+  assert.deepEqual(again, first);
+  await assert.rejects(app.stageInvoices.command(draftJob, { ...command, issuedOn: "2026-01-05" }), { code: "STAGE_INVOICE_COMMAND_CONFLICT" });
+  await assert.rejects(app.stageInvoices.command(draftJob, q149Issue(drafts[0])), { code: "STAGE_DRAFT_ALREADY_ISSUED" });
+  assert.deepEqual(await q149Rows(draftJob), { ...before, invoices: 1, numbers: 1, checklists: before.checklists + 1 });
+  // Receipts follow main's rules (0749): 1p to £10bn, five methods, a trimmed reference of 1-120, a reversal reason 3-240.
+  for (const bad of [{ amountPence: 0 }, { amountPence: 1_000_000_000_001 }, { method: "crypto" }, { reference: "   " },
+    { reference: "x".repeat(121) }, { paidOn: "2026-02-30" }]) {
+    const response = await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: q149Pay(first, 100, bad) });
+    assert.equal(response.status, 400, JSON.stringify(bad));
+  }
+  const payment = await app.stageInvoices.command(draftJob, q149Pay(first, 100));
+  const shortReason = await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: { version: "v2-stage-receipt.reverse.v1",
+    commandId: randomUUID(), paymentId: payment.paymentId, reason: "no" } });
+  assert.equal(shortReason.status, 400);
+  // Credit notes aren't reachable on V2 yet, so a stage invoice can't be credited (REAL-ISSUE BLOCKER).
+  const credit = await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: { version: "v2-stage-invoice.credit.v1", stageInvoiceId: first.id } });
+  assert.equal(credit.status, 409);
+  assert.equal((await credit.json()).code, "STAGE_INVOICE_CREDIT_NOT_AVAILABLE");
+  // Firm B: 404 on every route, on firm A's job, invoice and payment, and nothing is written.
+  const outsider = await signIn("second-builder");
+  const writes = await q149Rows(draftJob);
+  assert.equal((await request(q149Path(draftJob), { cookies: outsider.cookies })).status, 404);
+  for (const body of [q149Issue(drafts[1]), q149Pay(first, 100), { version: "v2-stage-receipt.reverse.v1", commandId: randomUUID(),
+    paymentId: payment.paymentId, reason: "Fictional outsider" }]) {
+    assert.equal((await request(q149Path(draftJob), { cookies: outsider.cookies, csrf: outsider.csrfToken, body })).status, 404);
+  }
+  assert.deepEqual(await q149Rows(draftJob), writes);
+  // Firm B's own tables hold none of firm A's stage invoices.
+  const theirs = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  await assert.rejects(theirs.stageInvoices.read(draftJob), { code: "NOT_FOUND" });
+});
+
+test("Q149 review: a stage invoice raced against a number-run change settles both, in one lock order, with no deadlock", async () => {
+  const { app, draftJob, drafts } = await q149Drafted();
+  // Each stage issue takes the job's issue lock, then the firm's run row, then the audit head (its VAT checklist event
+  // waits until after the insert), the same order as the final invoice and a run change, so neither waits on the other
+  // in a cycle. Three rounds, each a stage issue and a run change started at once: both succeed every time.
+  for (const draft of drafts) {
+    const run = await app.invoiceNumberRun.read();
+    const [issued, changed] = await Promise.allSettled([
+      app.stageInvoices.command(draftJob, q149Issue(draft)),
+      app.invoiceNumberRun.set(q150Set(run.prefix, run.nextNumber + 10, run.revision))]);
+    assert.equal(issued.status, "fulfilled", String(issued.reason?.code ?? issued.reason?.message ?? issued.reason));
+    // A run change that read the run before the issue took a number may be refused as a version conflict; never a deadlock.
+    if (changed.status === "rejected") assert.equal(changed.reason?.code, "INVOICE_NUMBER_RUN_VERSION_CONFLICT", String(changed.reason?.message));
+    const number = Number(issued.value.invoice.number.split("-").at(-1));
+    assert.ok(number === run.nextNumber || number === run.nextNumber + 10, `numbered from the run before or after the change (${number})`);
+  }
+  const rows = await q149Rows(draftJob);
+  assert.equal(rows.invoices, 3);
+  assert.equal(rows.numbers, 3);
+});
+
+test("Q149 review: a draft's issue raced against its withdrawal settles as one; a direct insert without its checklist and approval is refused", async () => {
+  const { app, draftJob, drafts, sessionId } = await q149Drafted();
+  const { rows: [{ tenant }] } = await admin.query("SELECT tenant_id AS tenant FROM app.job WHERE id = $1", [draftJob]);
+  // Codex P1: an issue and a withdrawal of the same draft both take the draft's lock, so the second waits and then sees
+  // the first. Both are released only once PostgreSQL shows both waiting on it; a draft is never issued and withdrawn.
+  const draft = drafts[1];
+  const withdrawal = await k5bWithdraw(draftJob, draft.stageIndex, draft.draftNo);
+  const holder = await admin.connect();
+  let issued, withdrawn;
+  try {
+    await holder.query("BEGIN");
+    await holder.query("SELECT app.v2_stage_draft_lock($1, $2, $3, $4, $5)",
+      [tenant, draftJob, draft.quoteRevisionId, draft.stageIndex, draft.draftNo]);
+    issued = app.stageInvoices.command(draftJob, q149Issue(draft)).then(() => "issued", error => String(error?.code ?? error?.message));
+    // The guard's refusal reaches the caller as the raw database error (23514 with its message), as for any issued draft.
+    withdrawn = app.paymentSchedule.set(draftJob, withdrawal).then(() => "withdrawn", error => String(error?.message ?? error));
+    let waiting = 0;
+    for (let tries = 0; tries < 100 && waiting < 2; tries++) {
+      // The admin pool has one connection, held here, so the holder itself reads pg_locks.
+      waiting = (await holder.query("SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")).rows[0].n;
+      if (waiting < 2) await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(waiting >= 2, "the issue and the withdrawal both wait on the draft's lock");
+  } finally {
+    await holder.query("COMMIT");
+    holder.release();
+  }
+  const outcomes = [await issued, await withdrawn];
+  if (outcomes[0] === "issued") assert.match(outcomes[1], /STAGE_DRAFT_ISSUED/u);
+  else assert.deepEqual(outcomes, ["STAGE_DRAFT_NOT_LIVE", "withdrawn"]);
+  const { rows: [settled] } = await admin.query(`SELECT
+      (SELECT count(*)::int FROM app.v2_stage_invoice s WHERE (s.job_id, s.quote_revision_id, s.stage_index, s.draft_no) = ($1, $2, $3, $4)) AS invoices,
+      (SELECT count(*)::int FROM app.v2_stage_invoice_draft_withdrawal w WHERE (w.job_id, w.quote_revision_id, w.stage_index, w.draft_no) = ($1, $2, $3, $4)) AS withdrawals`,
+  [draftJob, draft.quoteRevisionId, draft.stageIndex, draft.draftNo]);
+  assert.equal(settled.invoices + settled.withdrawals, 1, JSON.stringify(settled));
+
+  // Codex P1: runtime can't insert a stage invoice that skipped the VAT checklist or the builder's approved Decision.
+  const first = (await app.stageInvoices.command(draftJob, q149Issue(drafts[0]))).invoice;
+  const { rows: [made] } = await admin.query(`SELECT command_id, request_digest, vat_number, registration_revision,
+    actor_membership_id, authorization_id FROM app.v2_stage_invoice WHERE id = $1`, [first.id]);
+  const { rows: [authorization] } = await admin.query(`SELECT a.action_type, a.content_hash, a.amount_pence::text AS amount,
+    r.resolution FROM app.action_authorization a JOIN app.decision_resolution r ON (r.tenant_id, r.id) = (a.tenant_id, a.resolution_id)
+    WHERE a.id = $1`, [made.authorization_id]);
+  assert.deepEqual(authorization, { action_type: "v2_stage_invoice.issue", content_hash: made.request_digest,
+    amount: first.totalPence, resolution: "approved" });
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const target = drafts[2];
+  const net = BigInt(target.amount), tax = q149Vat(net);
+  const raw = (commandId, authorizationId) => withTenant(runtime, context, db => db.$client.query(`INSERT INTO app.v2_stage_invoice
+      (tenant_id, firm_key, id, job_id, quote_revision_id, stage_index, draft_no, command_id, request_digest, issued_on, vat_number,
+       registration_revision, net_pence, tax_pence, total_pence, actor_membership_id, authorization_id)
+    VALUES ($1, app.current_firm_profile_key(), $2, $3, $4, $5, $6, $7, $8, current_date, $9, $10, $11, $12, $13, $14, $15)`,
+  [context.tenantId, randomUUID(), draftJob, target.quoteRevisionId, target.stageIndex, target.draftNo, commandId, made.request_digest,
+    made.vat_number, made.registration_revision, String(net), String(tax), String(net + tax), made.actor_membership_id, authorizationId]));
+  const before = await q149Rows(draftJob);
+  // No checklist for this command; then the first issue's checklist with no approval, and with the first issue's own
+  // approval (a different draft and amount).
+  await assert.rejects(raw(randomUUID(), made.authorization_id), /STAGE_INVOICE_UNAUTHORIZED/u);
+  await assert.rejects(raw(made.command_id, randomUUID()), /STAGE_INVOICE_UNAUTHORIZED/u);
+  await assert.rejects(raw(made.command_id, made.authorization_id), /STAGE_INVOICE_UNAUTHORIZED/u);
+  assert.deepEqual(await q149Rows(draftJob), before, "nothing written, no number taken");
+  // Runtime can't write approvals itself (0557); only 2322's routine makes one, for a gated command not yet issued.
+  const { rows: [writes] } = await admin.query(`SELECT has_table_privilege('jobguard_runtime', 'app.action_authorization', 'INSERT') AS auth,
+    has_table_privilege('jobguard_runtime', 'app.decision_resolution', 'INSERT') AS resolution`);
+  assert.deepEqual(writes, { auth: false, resolution: false });
+  await assert.rejects(withTenant(runtime, context, db => db.$client.query("SELECT app.v2_stage_invoice_approve($1, $2, 1, 100)",
+    [draftJob, randomUUID()])), /FORBIDDEN/u);
+  await assert.rejects(withTenant(runtime, context, db => db.$client.query("SELECT app.v2_stage_invoice_approve($1, $2, 1, 100)",
+    [draftJob, made.command_id])), /FORBIDDEN/u);
+  // Codex P2: two identical tries of one command at once both get the same invoice; one number, one row.
+  const same = q149Issue(target);
+  const [one, two] = await Promise.all([app.stageInvoices.command(draftJob, same), app.stageInvoices.command(draftJob, same)]);
+  assert.deepEqual(two.invoice, one.invoice);
+  assert.deepEqual(await q149Rows(draftJob), { ...before, invoices: before.invoices + 1, numbers: before.numbers + 1,
+    checklists: before.checklists + 1 });
+});
+
+test("Q149: 2322 is safe to run twice, adds one line to the final invoice routine, and the four tables are firm-locked and insert-only", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2322_v2_stage_invoice.sql", import.meta.url), "utf8");
+  const catalog = async () => (await admin.query(`SELECT p.proname, p.prosrc FROM pg_proc p
+    WHERE p.proname IN ('issue_lock_bound_customer_invoice', 'v2_stage_invoice_number', 'v2_record_final_deductions',
+      'v2_stage_invoice_issue_guard', 'v2_stage_draft_issued_guard', 'v2_stage_draft_lock', 'v2_stage_invoice_approve') ORDER BY p.proname`)).rows;
+  const before = await catalog();
+  await admin.query(sql);
+  await admin.query(sql);
+  assert.deepEqual(await catalog(), before);
+  const body = before.find(row => row.proname === "issue_lock_bound_customer_invoice").prosrc;
+  assert.equal(body.split("PERFORM app.v2_record_final_deductions(p_tenant,p_job,invoice_id,p_kind);").length, 2);
+  // The number only comes from inside the issue: a direct call is refused, and runtime can't reach the deduction writer.
+  await assert.rejects(admin.query("SELECT app.v2_stage_invoice_number($1)", [randomUUID()]), /FORBIDDEN/u);
+  const { rows: [grants] } = await admin.query(`SELECT has_function_privilege('jobguard_runtime', 'app.v2_record_final_deductions(uuid,uuid,uuid,text)', 'EXECUTE') AS deductions`);
+  assert.equal(grants.deductions, false);
+  for (const table of ["app.v2_stage_invoice", "app.v2_stage_invoice_payment", "app.v2_stage_invoice_payment_reversal", "app.v2_final_invoice_deduction"]) {
+    const { rows: [rls] } = await admin.query("SELECT relrowsecurity AND relforcerowsecurity AS forced FROM pg_class WHERE oid = $1::regclass", [table]);
+    assert.equal(rls.forced, true, table);
+    const { rows: [firm] } = await admin.query(`SELECT count(*)::int AS n FROM pg_policy WHERE polrelid = $1::regclass
+      AND polname = 'v2_practice_firm' AND NOT polpermissive`, [table]);
+    assert.equal(firm.n, 1, `${table} is firm-locked`);
+    for (const privilege of ["UPDATE", "DELETE"]) {
+      const { rows: [can] } = await admin.query("SELECT has_table_privilege('jobguard_runtime', $1, $2) AS ok", [table, privilege]);
+      assert.equal(can.ok, false, `${table} ${privilege}`);
+    }
+  }
+});
+
+// Q129 V2-DF-4 (2256; was 2204, then 2236): a builder-only cost day-rate per crew record, and the plan's expected labour in job profit.
+const q129Rate = (crewId, dayRatePence, expectedRevision = 0) => ({ version: "crew-cost-rate.v1", commandId: randomUUID(),
+  crewId, expectedRevision, dayRatePence });
+const q129RatesPath = "/api/v2-backend/crew/cost-rates";
+// The price book's session binding (shared.ts sessionBinding), which a day-rate save must also carry (Codex round 4).
+const q129Bind = sessionId => createHash("sha256").update(`jobguard-v2-price-book-binding:${sessionId}`).digest("base64url");
+async function q129PlannedJob() {
+  const priced = await k10PricedJob();
+  const { cookies, sessionId, csrfToken } = await signIn("builder");
+  const crew = crewApp(sessionId), rates = createWorkspaceApplication({ pool: runtime, sessionId }).crewCostRates;
+  const [ana, ben, cal] = [await crew.record(crewCommand({ displayName: "Ana Fictional Q129" })),
+    await crew.record(crewCommand({ displayName: "Ben Fictional Q129", phone: "07700900456" })),
+    await crew.record(crewCommand({ displayName: "Cal Fictional Q129", phone: "07700900789" }))];
+  const profit = async () => json(await request(`/api/jobs/${priced.draftJob}/profit-so-far`, { cookies }));
+  const before = await profit();
+  // Ana twice on one day (one crew-day), Ben the next day, Cal (no rate) that day too.
+  const days = [[ana, "2027-03-01"], [ana, "2027-03-01"], [ben, "2027-03-02"], [cal, "2027-03-02"]];
+  for (const [index, [person, scheduledDate]] of days.entries()) {
+    const plan = await priced.read();
+    await priced.edit(planEdit(plan, plan.tasks[index], { assigneeRef: person.crewId, scheduledDate }));
+  }
+  return { ...priced, cookies, sessionId, csrfToken, rates, ana, ben, cal, profit, before };
+}
+
+test("Q129: job profit shows the plan's expected labour at the builder's own day rates, penny-exact and apart from bills", async () => {
+  const { rates, ana, ben, cal, profit, before, cookies, csrfToken, sessionId } = await q129PlannedJob();
+  const unrated = await profit();
+  assert.deepEqual(unrated.expectedLabour, { cost: { pence: 0, currency: "GBP" }, crewDays: 3, unratedCrewDays: 3 });
+  const anaRate = q129Rate(ana.crewId, 18050);
+  const saved = await rates.record(anaRate);
+  assert.deepEqual([saved.revision, saved.dayRatePence], [1, 18050]);
+  assert.deepEqual(await rates.record(anaRate), saved, "replay");
+  await assert.rejects(rates.record({ ...anaRate, dayRatePence: 18051 }), { code: "CREW_COST_RATE_COMMAND_CONFLICT" });
+  await assert.rejects(rates.record(q129Rate(ana.crewId, 1)), { code: "CREW_COST_RATE_VERSION_CONFLICT" });
+  // Through the route too, then a change: Ben's current rate is his second revision.
+  // Codex round 4: a save with no binding, or another session's, is refused and writes nothing.
+  const benRows = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_crew_cost_rate WHERE crew_id = $1", [ben.crewId])).rows[0].n;
+  const otherSession = (await signIn("second-builder")).sessionId;
+  for (const binding of [undefined, q129Bind(otherSession), ""]) {
+    const refused = await request(q129RatesPath, { cookies, csrf: csrfToken, body: q129Rate(ben.crewId, 21000),
+      extraHeaders: binding === undefined ? undefined : { "x-price-book-session": binding } });
+    assert.equal(refused.status, 409);
+    assert.equal((await refused.json()).code, "PRICE_BOOK_SESSION_CHANGED");
+  }
+  assert.equal(await benRows(), 0, "a refused binding writes nothing");
+  const posted = await request(q129RatesPath, { cookies, csrf: csrfToken, body: q129Rate(ben.crewId, 21000),
+    extraHeaders: { "x-price-book-session": q129Bind(sessionId) } });
+  assert.equal(posted.status, 201);
+  await rates.record(q129Rate(ben.crewId, 22075, 1));
+  const read = await json(await request(q129RatesPath, { cookies }));
+  assert.equal(read.session, q129Bind(sessionId), "the read names the session it answered for");
+  const listed = read.rates;
+  assert.deepEqual(listed.filter(rate => [ana.crewId, ben.crewId, cal.crewId].includes(rate.crewId))
+    .map(rate => [rate.crewId, rate.revision, rate.dayRatePence]).sort(),
+  [[ana.crewId, 1, 18050], [ben.crewId, 2, 22075]].sort());
+  const after = await profit();
+  assert.deepEqual(after.expectedLabour, { cost: { pence: 40125, currency: "GBP" }, crewDays: 3, unratedCrewDays: 1 });
+  assert.match(after.summary, /Expected labour from the plan: £401\.25 for 2 crew-days at your day rates; 1 crew-day with no day rate yet is not counted\. This is an estimate, not a recorded cost\.$/u);
+  // Recorded bills, the budget and everything else are exactly as they were.
+  const { expectedLabour: _a, summary: _s, ...rest } = after;
+  const { expectedLabour: _b, summary: _t, ...was } = before;
+  assert.deepEqual(rest, was);
+  assert.equal(before.expectedLabour, undefined);
+  assert.equal(after.recordedCosts.pence, 910000);
+});
+
+test("Q129: day rates stay with the builder; firm B, crew and customers see and change nothing", async () => {
+  const { rates, ana, draftJob, sessionId, cookies } = await q129PlannedJob();
+  await rates.record(q129Rate(ana.crewId, 18050));
+  const rows = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_crew_cost_rate WHERE crew_id = $1", [ana.crewId])).rows[0].n;
+  // Firm B: its list never holds firm A's rate, and it can't rate firm A's crew record. A rated record clashes with
+  // firm A's hidden row and is refused as stale, an unrated one fails its crew-record key; both write nothing.
+  const outsider = await signIn("second-builder");
+  const theirs = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).crewCostRates;
+  assert.ok(!(await theirs.list({ version: "crew-cost-rate-query.v1" })).some(rate => rate.crewId === ana.crewId));
+  await assert.rejects(theirs.record(q129Rate(ana.crewId, 1)), { code: "CREW_COST_RATE_VERSION_CONFLICT" });
+  const { cal } = await q129PlannedJob();
+  await assert.rejects(theirs.record(q129Rate(cal.crewId, 1)), { code: "CREW_CONTACT_UNAVAILABLE" });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_crew_cost_rate WHERE crew_id = $1", [cal.crewId])).rows[0].n, 0);
+  const { context: outsiderContext } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  assert.equal(await withTenant(runtime, outsiderContext, async ({ $client: client }) => (await client.query(
+    "SELECT count(*)::int AS n FROM app.v2_crew_cost_rate WHERE crew_id = $1", [ana.crewId])).rows[0].n), 0, "firm B reads none");
+  assert.equal((await request(q129RatesPath, { cookies: outsider.cookies })).status, 200);
+  assert.doesNotMatch(await (await request(q129RatesPath, { cookies: outsider.cookies })).text(), new RegExp(ana.crewId, "u"));
+  // A customer, or nobody, gets nothing. Codex round 4: a real signed-in customer's jobguard_customer cookie, alone and
+  // next to the owner's own practice session (the proxy refuses any builder API with a customer cookie present).
+  const customer = await q99Linked();
+  assert.match(customer.cookie, /^jobguard_customer=/u);
+  for (const cookie of [customer.cookie, `${customer.cookie}; ${cookies}`, `${customer.cookie}; ${outsider.cookies}`, ""]) {
+    const response = await request(q129RatesPath, { cookies: cookie });
+    assert.ok([401, 403, 404].includes(response.status), `customer: ${response.status}`);
+    assert.doesNotMatch(await response.text(), /18050|180\.50/u);
+  }
+  // Crew: the same firm's member who isn't the owner reads no rate and changes none, and job profit refuses them.
+  const { rows: [held] } = await admin.query(`SELECT identity_tenant_id AS tenant, membership_id AS member
+    FROM control_plane.identity_practice_credential WHERE token_digest = $1`, [createHash("sha256").update(sessionId).digest("hex")]);
+  const setRole = async role => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("UPDATE app.membership SET role = $3 WHERE tenant_id = $1 AND id = $2", [held.tenant, held.member, role]);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  await setRole("operative");
+  try {
+    for (const path of [q129RatesPath, `/api/jobs/${draftJob}/profit-so-far`]) {
+      const response = await request(path, { cookies });
+      assert.ok([401, 403, 404].includes(response.status), `crew ${path}: ${response.status}`);
+      assert.doesNotMatch(await response.text(), /18050|180\.50|401\.25|expectedLabour/u, path);
+    }
+    // Crew are refused at the session gate (UNAUTHENTICATED) before the owner check could run.
+    await assert.rejects(rates.record(q129Rate(ana.crewId, 1, 1)), (error) => ["UNAUTHENTICATED", "CREW_COST_RATE_EDITOR_REQUIRED"].includes(error.code));
+  } finally {
+    await setRole("owner");
+  }
+  assert.equal(await rows(), 1, "nothing written by firm B, a customer or crew");
+});
+
+test("Q129: 2256 is safe to run twice and the rate table is firm-locked, owned and append-only", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2256_v2_crew_cost_rate.sql", import.meta.url), "utf8");
+  await admin.query(sql);
+  await admin.query(sql);
+  const { rows: [table] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+    has_table_privilege('jobguard_runtime', oid, 'SELECT') AS can_read, has_table_privilege('jobguard_runtime', oid, 'INSERT') AS can_insert,
+    has_table_privilege('jobguard_runtime', oid, 'UPDATE') AS can_update, has_table_privilege('jobguard_runtime', oid, 'DELETE') AS can_delete
+    FROM pg_class WHERE oid = 'app.v2_crew_cost_rate'::regclass`);
+  assert.deepEqual(table, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_update: false, can_delete: false });
+  const { rows: policies } = await admin.query(`SELECT polname, polpermissive FROM pg_policy WHERE polrelid = 'app.v2_crew_cost_rate'::regclass ORDER BY polname`);
+  assert.deepEqual(policies.map(row => [row.polname, row.polpermissive]), [["v2_crew_cost_rate_runtime", true], ["v2_practice_firm", false]]);
+});
+
+// V2-DF-3 (Q128, migration 2277): crew working days and days off, the crew import, and the plan's away warning.
+const daysTable = "app.v2_crew_availability";
+const daysCommand = (crewId, changes = {}) => ({ version: "crew-availability.v1", commandId: randomUUID(), crewId,
+  expectedRevision: 0, workingDays: [1, 2, 3, 4, 5], daysOff: ["2027-03-03"], ...changes });
+// The crew record is the subject of both its contact and its days events.
+const contactEvents = async crewId => (await crewEvents(crewId)).filter(event => event.event_type === "v2.crew_contact.recorded");
+const daysEvents = async crewId => (await admin.query(`SELECT tenant_id, actor_ref, event_type, payload FROM app.audit_event
+  WHERE subject_type = 'crew_contact' AND subject_ref = $1 AND event_type = 'v2.crew_availability.recorded' ORDER BY sequence`,
+[crewId])).rows;
+
+test("DF-3: crew working days are forced to their own firm, in the shared practice tenant and the second firm's real tenant", async () => {
+  const owner = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const mine = await crewApp(owner.sessionId).record(crewCommand());
+  const days = await crewApp(owner.sessionId).recordAvailability(daysCommand(mine.crewId));
+  assert.deepEqual([days.revision, days.workingDays, days.daysOff], [1, [1, 2, 3, 4, 5], ["2027-03-03"]]);
+  const { rows: [acl] } = await admin.query(`SELECT
+    relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+    has_table_privilege('jobguard_runtime',c.oid,'SELECT') AS can_read,
+    has_table_privilege('jobguard_runtime',c.oid,'INSERT') AS can_insert,
+    has_table_privilege('jobguard_runtime',c.oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate,
+    has_table_privilege('jobguard_identity',c.oid,'SELECT,INSERT,UPDATE,DELETE') AS identity_access,
+    has_table_privilege('jobguard_worker',c.oid,'SELECT,INSERT,UPDATE,DELETE') AS worker_access,
+    has_table_privilege('jobguard_infrastructure',c.oid,'SELECT,INSERT,UPDATE,DELETE') AS infra_access,
+    EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'v2_practice_firm' AND NOT p.polpermissive) AS firm_lock
+    FROM pg_class c WHERE c.oid=$1::regclass`, [daysTable]);
+  assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false,
+    identity_access: false, worker_access: false, infra_access: false, firm_lock: true });
+
+  const { context: shared } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  assert.equal(shared.tenantId, DEMO_TENANT_ID, "both firms' practice sessions share one backing tenant");
+  const { rows: [row] } = await admin.query(`SELECT tenant_id, firm_key FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId]);
+  assert.ok(!(await crewApp(outsider.sessionId).listAvailability({ version: "crew-availability-query.v1" }))
+    .some(entry => entry.crewId === mine.crewId));
+  for (const scope of [shared, outsider.realContext]) {
+    const query = (sql, params) => withTenant(runtime, scope, db => db.$client.query(sql, params));
+    assert.equal((await query(`SELECT * FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId])).rowCount, 0);
+    assert.equal((await query(`SELECT * FROM ${daysTable}`)).rows.filter(r => r.firm_key === row.firm_key).length, 0);
+    await assert.rejects(query(`INSERT INTO ${daysTable} (tenant_id, firm_key, crew_id, revision, previous_revision, command_id,
+      working_days, days_off, actor_membership_id) VALUES ($1, $2, $3, 2, 1, $4, '{1}', '{}', $5)`,
+    [row.tenant_id, row.firm_key, mine.crewId, randomUUID(), days.actorMembershipId]), { code: "42501", message: /row-level security/u });
+    await assert.rejects(query(`UPDATE ${daysTable} SET days_off = '{}' WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
+    await assert.rejects(query(`DELETE FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
+  }
+  // In its own firm's name, the second firm still can't give the first firm's crew record days: the foreign key needs
+  // a crew record in the same firm (here one with no days yet, so only that key can refuse it). Through the application
+  // it reads as not found, never revealed.
+  const bare = await crewApp(owner.sessionId).record(crewCommand({ phone: "07700900321" }));
+  await assert.rejects(withTenant(runtime, shared, async db => {
+    const { rows: [{ key }] } = await db.$client.query("SELECT app.current_firm_profile_key() AS key");
+    return db.$client.query(`INSERT INTO ${daysTable} (tenant_id, firm_key, crew_id, revision, command_id, working_days,
+      days_off, actor_membership_id) VALUES ($1, $2, $3, 1, $4, '{1}', '{}', $5)`,
+    [DEMO_TENANT_ID, key, bare.crewId, randomUUID(), days.actorMembershipId]);
+  }), { code: "23503" });
+  await assert.rejects(crewApp(outsider.sessionId).recordAvailability(daysCommand(bare.crewId)),
+    { code: "CREW_AVAILABILITY_CREW_NOT_FOUND" });
+  for (const expectedRevision of [0, 1]) {
+    await assert.rejects(crewApp(outsider.sessionId).recordAvailability(daysCommand(mine.crewId, { expectedRevision })),
+      { code: "CREW_AVAILABILITY_CREW_NOT_FOUND" });
+  }
+  const { rows } = await admin.query(`SELECT revision FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId]);
+  assert.deepEqual(rows, [{ revision: 1 }]);
+  // The owner's own firm sees its row; the runtime still cannot change it.
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const own = (sql, params) => withTenant(runtime, context, db => db.$client.query(sql, params));
+  assert.equal((await own(`SELECT * FROM ${daysTable} WHERE crew_id = $1`, [mine.crewId])).rowCount, 1);
+  await assert.rejects(own(`UPDATE ${daysTable} SET days_off = '{}' WHERE crew_id = $1`, [mine.crewId]), { code: "42501" });
+  // The database refuses a weekday outside 1 to 7 even when the application check is bypassed.
+  await assert.rejects(own(`INSERT INTO ${daysTable} (tenant_id, firm_key, crew_id, revision, previous_revision, command_id,
+    working_days, days_off, actor_membership_id) VALUES ($1, $2, $3, 2, 1, $4, '{0,8}', '{}', $5)`,
+  [DEMO_TENANT_ID, row.firm_key, mine.crewId, randomUUID(), days.actorMembershipId]), { code: "23514" });
+});
+
+test("audit-chain: packages/db/src/v2-crew-availability-repository.ts#CrewAvailabilityRepository.record", async () => {
+  const owner = await signIn("builder");
+  const crew = crewApp(owner.sessionId);
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const contact = await crew.record(crewCommand());
+  const command = daysCommand(contact.crewId, { workingDays: [5, 1, 3], daysOff: ["2027-04-02", "2027-03-03"] });
+  const saved = await crew.recordAvailability(command);
+  assert.deepEqual([saved.workingDays, saved.daysOff], [[1, 3, 5], ["2027-03-03", "2027-04-02"]], "stored sorted");
+  const [event, ...extra] = await daysEvents(contact.crewId);
+  assert.equal(extra.length, 0, "audit-chain: event");
+  assert.equal(event.tenant_id, DEMO_TENANT_ID);
+  assert.equal(event.actor_ref, `membership:${saved.actorMembershipId}`);
+  assert.deepEqual(event.payload.references, { ...event.payload.references, commandId: command.commandId,
+    crewId: contact.crewId, expectedRevision: "0", revision: "1" });
+  assert.match(event.payload.hashes.availability, /^[a-f0-9]{64}$/u);
+  assert.doesNotMatch(JSON.stringify(event.payload), /2027-0|workingDays|daysOff/u, "no days in the payload");
+
+  assert.deepEqual(await crew.recordAvailability(command), saved);
+  await Promise.all([crew.recordAvailability(command), crew.recordAvailability(command)]);
+  assert.equal((await daysEvents(contact.crewId)).length, 1, "audit-chain: replay");
+  await assert.rejects(crew.recordAvailability({ ...command, daysOff: [] }), { code: "CREW_AVAILABILITY_COMMAND_CONFLICT" });
+  await assert.rejects(crew.recordAvailability(daysCommand(contact.crewId)), { code: "CREW_AVAILABILITY_VERSION_CONFLICT" });
+  for (const bad of [{ workingDays: [0] }, { workingDays: [1, 1] }, { daysOff: ["2027-02-30"] }, { daysOff: ["2027-03-03", "2027-03-03"] }]) {
+    await assert.rejects(crew.recordAvailability(daysCommand(contact.crewId, { expectedRevision: 1, ...bad })),
+      { code: "CREW_AVAILABILITY_INVALID" });
+  }
+  const next = daysCommand(contact.crewId, { expectedRevision: 1, daysOff: [] });
+  await assert.rejects(new CrewAvailabilityRepository(failingAuditPool(runtime)).record(context, owner.sessionId, next),
+    { code: "FORCED" });
+  const { rows: [{ count }] } = await admin.query(`SELECT count(*)::int AS count FROM ${daysTable} WHERE command_id = $1`,
+    [next.commandId]);
+  assert.equal(count, 0, "audit-chain: rollback");
+  assert.equal((await daysEvents(contact.crewId)).length, 1, "audit-chain: rollback");
+  const changed = await crew.recordAvailability(next);
+  assert.deepEqual([changed.revision, changed.daysOff], [2, []]);
+  const listed = (await crew.listAvailability({ version: "crew-availability-query.v1" })).filter(row => row.crewId === contact.crewId);
+  assert.deepEqual(listed.map(row => row.revision), [2], "the list shows the newest revision only");
+  assert.equal((await daysEvents(contact.crewId)).length, 2);
+  await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+test("DF-3: a crew list is checked without saving, then added once; unreadable rows are left open and never guessed", async () => {
+  const owner = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const path = "/api/v2-backend/crew/import";
+  // H1 CX-2: the check and the add send the binding of the session the page was loaded under.
+  const binding = async who => (await json(await request("/api/session", { cookies: who.cookies }))).pageSession;
+  const [ownerPage, outsiderPage] = [await binding(owner), await binding(outsider)];
+  // Phones unique to this run, so earlier tests' crew never match.
+  const suffix = () => String(100 + Math.floor(Math.random() * 900));
+  // Three different numbers: a repeat between them would turn a ready row into repeated_phone.
+  const picked = new Set();
+  while (picked.size < 3) picked.add(suffix());
+  const [p1, p2, p3] = [...picked].map(n => `01632 960${n}`);
+  const already = await crewApp(owner.sessionId).record(crewCommand({ phone: `020 7946 0${suffix()}` }));
+  const text = ["Name,Trade,Phone,Email,Working days", `Ida Fictional,Tiler,${p1},ida@crew.jobguard-v2.invalid,Mon-Fri`,
+    `Ben Fictional,Joiner,${p2},,`, "Cal Fictional,Plumber,07911 123456,,", `Dee Fictional,Plasterer,${p3},,most days`,
+    `Eve Fictional,Tiler,${p1},,`, `Fay Fictional,Sparky,${already.phone},,`].join("\n");
+  const before = await admin.query(`SELECT (SELECT count(*)::int FROM ${crewTable}) AS crew, (SELECT count(*)::int FROM ${daysTable}) AS days,
+    (SELECT count(*)::int FROM app.audit_event) AS events`);
+  const preview = await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage, body: { version: "crew-import-preview.v1", text } }));
+  assert.deepEqual(preview.rows.map(row => [row.line, row.status, row.reason ?? row.displayName]), [[2, "ready", "Ida Fictional"],
+    [3, "ready", "Ben Fictional"], [4, "open", "phone"], [5, "open", "working_days"], [6, "open", "repeated_phone"],
+    [7, "open", "already_on_crew"]]);
+  assert.deepEqual((await admin.query(`SELECT (SELECT count(*)::int FROM ${crewTable}) AS crew, (SELECT count(*)::int FROM ${daysTable}) AS days,
+    (SELECT count(*)::int FROM app.audit_event) AS events`)).rows, before.rows, "checking writes nothing");
+  // The other firm doesn't see this firm's crew: the same row is ready to add for them.
+  const theirs = await json(await request(path, { cookies: outsider.cookies, pageSession: outsiderPage, body: { version: "crew-import-preview.v1", text } }));
+  assert.equal(theirs.rows.find(row => row.line === 7).status, "ready");
+
+  const command = { version: "crew-import.v1", commandId: randomUUID(), text };
+  // H1 CX-2: the owner's page checked the list, then the other firm signed in in another tab. The add (the owner's page
+  // binding with the other firm's cookie) is refused and writes nothing, and so is a request that sends no binding.
+  for (const [cookies, pageSession] of [[outsider.cookies, ownerPage], [owner.cookies, undefined]]) {
+    assert.equal((await json(await request(path, { cookies, pageSession, body: command }), 409)).code, "CREW_IMPORT_SESSION_CHANGED");
+  }
+  assert.deepEqual((await admin.query(`SELECT (SELECT count(*)::int FROM ${crewTable}) AS crew, (SELECT count(*)::int FROM ${daysTable}) AS days,
+    (SELECT count(*)::int FROM app.audit_event) AS events`)).rows, before.rows, "a switched session adds nothing");
+  const added = await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage, body: command }), 201);
+  assert.deepEqual(added.rows.map(row => [row.line, row.status]), [[2, "imported"], [3, "imported"], [4, "open"], [5, "open"],
+    [6, "open"], [7, "open"]]);
+  const [ida, ben] = added.rows;
+  const { rows: contacts } = await admin.query(`SELECT crew_id::text, display_name, phone, email FROM ${crewTable}
+    WHERE crew_id = ANY($1::uuid[]) ORDER BY display_name`, [[ida.crewId, ben.crewId]]);
+  assert.deepEqual(contacts.map(row => [row.display_name, row.email]), [["Ben Fictional", null], ["Ida Fictional", "ida@crew.jobguard-v2.invalid"]]);
+  const { rows: days } = await admin.query(`SELECT crew_id::text, working_days::int[] AS days FROM ${daysTable} WHERE crew_id = ANY($1::uuid[])`,
+    [[ida.crewId, ben.crewId]]);
+  assert.deepEqual(days, [{ crew_id: ida.crewId, days: [1, 2, 3, 4, 5] }], "only a row with working days gets them");
+  assert.equal((await contactEvents(ida.crewId)).length, 1);
+  assert.equal((await daysEvents(ida.crewId)).length, 1);
+
+  // A retry replays: the same records, no new rows or events, and the imported rows are not "already on your crew".
+  assert.deepEqual(await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage, body: command }), 201), added);
+  assert.equal((await contactEvents(ida.crewId)).length, 1);
+  assert.equal((await daysEvents(ida.crewId)).length, 1);
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM ${crewTable} WHERE phone = $1`, [p1.replace(/\s/gu, "")])).rows[0].n, 1);
+  // The same id with a changed row is a different import.
+  assert.equal((await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage,
+    body: { ...command, text: text.replace("Ida Fictional,Tiler", "Ida Fictional,Roofer") } }), 409)).code, "CREW_IMPORT_COMMAND_CONFLICT");
+  // A new import of the same list now leaves the added people for the builder to check.
+  const again = await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage, body: { version: "crew-import-preview.v1", text } }));
+  assert.deepEqual(again.rows.slice(0, 2).map(row => row.reason), ["already_on_crew", "already_on_crew"]);
+  // The other firm can add the same people to its own crew without touching or seeing this firm's records.
+  const outsiderAdded = await json(await request(path, { cookies: outsider.cookies, pageSession: outsiderPage, body: { ...command, commandId: randomUUID() } }), 201);
+  assert.equal(outsiderAdded.rows.filter(row => row.status === "imported").length, 3);
+  assert.ok(!(await crewApp(outsider.sessionId).list({ version: "crew-contact-query.v1" })).some(row => row.crewId === ida.crewId));
+  assert.equal((await json(await request(path, { cookies: owner.cookies, pageSession: ownerPage,
+    body: { version: "crew-import-preview.v1", text: Array.from({ length: 202 }, () => "a,b,07700900123").join("\n") } }), 400)).code,
+  "CREW_IMPORT_TOO_MANY_ROWS");
+  assert.equal((await json(await request(path, { body: command }), 401)).code, "UNAUTHENTICATED");
+  // The crew read carries each person's days for the picker.
+  const listed = await json(await request("/api/v2-backend/crew", { cookies: owner.cookies }));
+  assert.deepEqual(listed.availability.find(row => row.crewId === ida.crewId).workingDays, [1, 2, 3, 4, 5]);
+});
+
+test("DF-3: the plan's check says when the assigned crew member is off, and never for someone with no days set", async () => {
+  const { sessionId, cookies } = await signIn("builder");
+  const crew = crewApp(sessionId);
+  const tia = await crew.record(crewCommand({ displayName: "Tia Fictional" }));
+  const kit = await crew.record(crewCommand({ displayName: "Kit Fictional", phone: "07700900789" }));
+  // 2027-03-03 is a Wednesday, 2027-03-06 a Saturday.
+  const booked = await bookedPlan(tia.crewId, "2027-03-03");
+  const away = async () => (await clashApp(sessionId).read(booked.draftJob)).tasks;
+  assert.deepEqual(await away(), [], "no days set: never away");
+  await crew.recordAvailability(daysCommand(tia.crewId));
+  const before = await writeCounts();
+  assert.deepEqual(await away(), [{ scopeItemId: booked.task.scopeItemId, taskKey: booked.task.key, scheduledDate: "2027-03-03",
+    clashes: [], away: "day_off" }]);
+  assert.deepEqual(await writeCounts(), before, "the check still writes nothing");
+  await booked.edit(planEdit(await booked.read(), booked.task, { scheduledDate: "2027-03-06" }));
+  assert.equal((await away())[0].away, "not_working_day");
+  await booked.edit(planEdit(await booked.read(), booked.task, { scheduledDate: "2027-03-04" }));
+  assert.deepEqual(await away(), []);
+  // A warning only: the plan still saves the day off, and the HTTP check carries the same answer.
+  await booked.edit(planEdit(await booked.read(), booked.task, { scheduledDate: "2027-03-03" }));
+  const overHttp = await json(await request(`/api/v2-backend/jobs/${booked.draftJob}/plan-clashes`, { cookies }));
+  assert.equal(overHttp.tasks[0].away, "day_off");
+  // Reassigning to someone with no days set clears it.
+  await booked.edit(planEdit(await booked.read(), booked.task, { assigneeRef: kit.crewId }));
+  assert.deepEqual(await away(), []);
+  // A clash and a day off on the same task come back as one row.
+  await crew.recordAvailability(daysCommand(kit.crewId));
+  await bookedPlan(kit.crewId, "2027-03-03");
+  const [row, ...rest] = await away();
+  assert.equal(rest.length, 0);
+  assert.equal(row.away, "day_off");
+  assert.equal(row.clashes.length, 1);
+});
+
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
 test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-ruled, or holds no practice job data", async () => {
   const jobBound = new Set((await firmLockCatalog(admin)).map(row => row.relation));
@@ -13589,6 +17455,32 @@ test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-rul
     [DEMO_TENANT_ID, Object.keys(subjects.contractor)]);
   assert.deepEqual(contractor, [], "contractor-only subjects in the practice tenant");
   assert.deepEqual(await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture"), [], "practice audit events that resolve to no firm");
+  // H1 AU-01: and each firm's own runtime connection reads every event the rule gives it. The admin copy above reads
+  // every row, so it missed that 2106's resolver (a definer run as jobguard_migration) read none of the crew, rate or
+  // inbound mail rows, which hid those events from their own firm too. Checked for the suite's firms, which wrote them.
+  const runtimeFirms = [];
+  for (const sessionId of [firstSession?.sessionId, secondSession?.sessionId, (await signIn("builder")).sessionId, (await signIn("second-builder")).sessionId]) {
+    if (!sessionId) continue;
+    const { context } = await authenticatePracticeSession(runtime, sessionId);
+    const read = (sql, values) => withTenant(runtime, context, async db => (await db.$client.query(sql, values)).rows);
+    const [{ key }] = await read("SELECT app.current_firm_profile_key() AS key");
+    if (key && !runtimeFirms.some(firm => firm.key === key)) runtimeFirms.push({ key, read });
+  }
+  assert.ok(runtimeFirms.length >= 2, "two practice firms to read as");
+  const { rows: [{ owned }] } = await admin.query(`SELECT count(*)::int AS owned FROM app.audit_event
+    WHERE tenant_id = $1 AND (subject_type IN ('crew_contact', 'price_book_rate') OR event_type LIKE 'v2.inbound.%')`, [DEMO_TENANT_ID]);
+  assert.ok(owned > 0, "the run wrote crew, rate or inbound mail events, so the runtime check is not vacuous");
+  assert.deepEqual(await runtimeUnresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", runtimeFirms), [],
+    "firm-owned audit events their own firm can't read");
+  // The check can fail: without 2314's policy on the rate table (as on v2/main before it), a firm's own rate events
+  // are hidden from it. Test administrator fixture: drop the policy, then put it back by running 2314 again.
+  await admin.query("DROP POLICY v2_audit_firm_resolver ON app.v2_price_book_rate");
+  try {
+    assert.ok((await runtimeUnresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", runtimeFirms))
+      .some(problem => / price_book_rate v2\.price_book\.rate_recorded$/u.test(problem)), "a firm's own rate event it can't read");
+  } finally {
+    await admin.query(readFileSync(new URL("../../packages/db/migrations/2314_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
+  }
   // The check can fail: rates with no firm record, and decisions whose subject resolves to nothing.
   assert.ok((await unresolvedAuditEvents(admin, DEMO_TENANT_ID, "system:q89-fixture", async client => {
     await client.query("SET LOCAL session_replication_role = replica");
@@ -13771,12 +17663,191 @@ test("Q144 with DF-12: an extra's said words count as the job's saved words, are
     [x.jobId, otherLink.source_id, randomUUID()]), /KEEPING_SOURCE_NOT_ON_JOB/u);
 });
 
+// FM-W1. V2 issuance is held for firm numbering. As in DF-11, only the fixture
+// uses admin. All projections use the signed-in builder and the runtime pool.
+async function fmInvoice(job, account, adjustment = 0) {
+  const invoice = randomUUID(), number = `FMW1-${invoice.slice(0, 8)}`;
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.tenant_id',$1,true)", [DEMO_TENANT_ID]);
+    const { rows: [{ authorization_id: authorization }] } = await client.query(
+      "SELECT authorization_id FROM app.quote_send WHERE tenant_id=$1 AND job_id=$2", [DEMO_TENANT_ID, job]);
+    await client.query(`INSERT INTO app.customer_invoice(id,tenant_id,job_id,final_account_revision_id,authorization_id,
+      invoice_number,issued_on,issuer_details,tax_policy_version,currency,net_pence,tax_pence,total_pence,source_hash,
+      pdf_sha256,pdf_bytes,synthetic,watermark)
+      VALUES($1,$2,$3,$4,$5,$6,'2026-12-10','{}','candidate_m1_standard_v1','GBP',$7,$8,$9,$10,$10,$11,true,
+      'SYNTHETIC - NOT A REAL INVOICE')`, [invoice, DEMO_TENANT_ID, job, account.id, authorization, number,
+      account.totals.net.pence + adjustment, account.totals.tax.pence, account.totals.total.pence + adjustment,
+      account.sourceHash, Buffer.from("synthetic fixture")]);
+    await client.query("COMMIT");
+    return { invoice, number, authorization };
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+}
+
+function fmSettlementRace(job, { invoice, authorization, number }) {
+  const payment = randomUUID(), reversal = randomUUID(), credit = randomUUID();
+  const racing = k5RacingPool("FROM app.customer_payment p", async () => {
+    const client = await admin.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(`SELECT set_config('app.tenant_id',$1,true),
+        set_config('app.practice_material_digest',practice_session_digest,true) FROM app.job WHERE id=$2`, [DEMO_TENANT_ID, job]);
+      await client.query(`INSERT INTO app.customer_payment(id,tenant_id,job_id,invoice_id,authorization_id,paid_on,
+        amount_pence,currency,method,reference,builder_attested,provenance)
+        VALUES($1,$2,$3,$4,$5,'2026-12-11',12000,'GBP','cash','private receipt',true,'manual_builder_attestation')`,
+      [payment, DEMO_TENANT_ID, job, invoice, authorization]);
+      await client.query(`INSERT INTO app.customer_payment_reversal(id,tenant_id,job_id,payment_id,authorization_id,reason)
+        VALUES($1,$2,$3,$4,$5,'private reversal')`, [reversal, DEMO_TENANT_ID, job, payment, authorization]);
+      await client.query(`INSERT INTO app.customer_credit_note(id,tenant_id,job_id,invoice_id,authorization_id,credit_number,
+        amount_pence,currency,reason,net_pence,tax_pence,total_pence,tax_policy_version)
+        VALUES($1,$2,$3,$4,$5,$6,600,'GBP','private credit',-500,-100,-600,'candidate_m1_standard_v1')`,
+      [credit, DEMO_TENANT_ID, job, invoice, authorization, `CN-${number}`]);
+      await client.query("COMMIT");
+    } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  });
+  return { racing, payment, reversal, credit };
+}
+
+test("FM-W1: £380 plus one approved cupboard, pending and declined outside, invoice settlement in one snapshot", async () => {
+  const { app, draftJob: job, cookies, sessionId } = await k5bSchedule(q74Triggers);
+  const path = `/api/v2-backend/jobs/${job}/changes`;
+  const read = async () => {
+    const response = await request(path, { cookies });
+    assert.match(response.headers.get("cache-control"), /no-store/u);
+    return json(response);
+  };
+  assert.equal((await read()).state, "awaiting_bill");
+  const proposalId = randomUUID(), approvalId = randomUUID(), scopeItemId = randomUUID();
+  const proposed = await app.variation.command(job, { version: "variation-command.v1", action: "propose", proposalId,
+    scopeItemId, existingScopeItemId: null, lineageParentScopeItemId: null, description: "Fit cupboard",
+    spoken: { text: "Private spoken cupboard request", acquisition: q144Acquisition() },
+    captureText: "Private cupboard capture", price: { quantity: "1", unit: "item", unitRatePence: 9500, direction: "addition" } });
+  const revisionId = proposed.variations.find(item => item.id === proposalId).currentRevisionId;
+  await app.variation.command(job, { version: "variation-command.v1", action: "approve", variationId: proposalId,
+    revisionId, approvalId, attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+  const pending = await k5a1Propose(app, job, 1234), declined = await k5a1Propose(app, job, 4321);
+  await app.variation.command(job, { version: "variation-command.v1", action: "reject", ...declined, rejectionId: randomUUID() });
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const photo = await uploadPracticePhoto(runtime, context, { jobId: job, scopeItemId });
+  const { rows: [capture] } = await admin.query("SELECT source_id FROM app.v2_variation_capture WHERE variation_id=$1", [proposalId]);
+  const account = await q74Account(app, job, 0);
+  const events = async () => (await admin.query("SELECT count(*) FROM app.audit_event WHERE subject_ref=$1", [job])).rows[0].count;
+  const before = await events(), draft = await read();
+  assert.deepEqual(await read(), draft);
+  assert.equal(await events(), before);
+  assert.equal(draft.state, "ready");
+  assert.deepEqual([draft.acceptedQuote.net.pence, draft.latestBill.net.pence, draft.netChange.pence], [38000, 47500, 9500]);
+  assert.deepEqual([draft.acceptedQuote.vat.pence, draft.latestBill.vat.pence], [7600, 9500]);
+  assert.equal(draft.latestBill.invoice, null);
+  assert.equal(draft.stages[0].kind, "deposit");
+  assert.deepEqual(draft.differences.filter(row => row.inBill).map(row => row.amount.pence), [9500]);
+  const cupboard = draft.differences.find(row => row.variationId === proposalId);
+  const { rows: [approved] } = await admin.query("SELECT content_hash FROM app.variation_approval WHERE id=$1", [approvalId]);
+  assert.deepEqual(cupboard.approval, { approvalId, revisionId, revisionHash: approved.content_hash });
+  assert.deepEqual(cupboard.evidence, { photoIds: [photo.evidenceId], captureIds: [capture.source_id] });
+  assert.equal(draft.differences.find(row => row.variationId === pending.variationId).approval, "pending");
+  assert.equal(draft.differences.find(row => row.variationId === declined.variationId).approval, "declined");
+  assert.doesNotMatch(JSON.stringify(draft), /Private|captureText|objectKey|findings|customer@/iu);
+
+  const { invoice, number, authorization } = await fmInvoice(job, account);
+  const { racing, payment, reversal, credit } = fmSettlementRace(job, { invoice, authorization, number });
+  const earlier = await createWorkspaceApplication({ pool: racing.pool, sessionId }).jobChanges.read(job);
+  assert.equal(racing.hits(), 1);
+  assert.deepEqual([earlier.payments, earlier.credits], [[], []]);
+  const issued = await read();
+  assert.deepEqual(issued.latestBill.invoice, { id: invoice, number });
+  assert.deepEqual(issued.differences, draft.differences);
+  assert.deepEqual(issued.netChange, draft.netChange);
+  assert.deepEqual(issued.payments.map(p => [p.id, p.amount.pence, p.reversalId]), [[payment, 12000, reversal]]);
+  assert.deepEqual(issued.credits.map(c => [c.id, c.net.pence, c.vat.pence, c.total.pence]), [[credit, -500, -100, -600]]);
+  assert.doesNotMatch(JSON.stringify(issued), /private receipt|private reversal|private credit/iu);
+
+  const other = await pxLiveJob(undefined, undefined, "second-builder");
+  const second = await signIn("second-builder"), own = `/api/v2-backend/jobs/${other.jobId}/changes`;
+  assert.deepEqual(await json(await request(path, { cookies: second.cookies }), 404), { code: "NOT_FOUND" });
+  assert.equal((await request(path, { cookies: "jg_customer_session=fictional-customer-token" })).status, 401);
+  assert.equal((await json(await request(own, { cookies: second.cookies }))).state, "awaiting_bill");
+  for (const query of [`approvalId=${approvalId}`, `invoiceId=${invoice}`]) {
+    assert.deepEqual(await json(await request(`${own}?${query}`, { cookies: second.cookies }), 400), { code: "INVALID_QUERY" });
+  }
+  const otherApp = createWorkspaceApplication({ pool: runtime, sessionId: other.sessionId });
+  await fmInvoice(other.jobId, await q74Account(otherApp, other.jobId, 0), 1);
+  assert.deepEqual(await json(await request(own, { cookies: second.cookies })),
+    { version: "job-changes.v1", jobId: other.jobId, state: "held" });
+});
+
 // The FL slices run after Q98's end-of-run practice catalog (and before the SX signout, which stays last): their
 // fixtures write contractor rows (clients, contracts, org units) into the shared practice tenant that no product flow
 // writes, and Q96 copies every table.
 for (const file of readdirSync(new URL("./firm-lock/", import.meta.url)).filter(name => /^FL-.*\.checks\.mjs$/u.test(name)).sort()) {
   (await import(`./firm-lock/${file}`)).register(firmLockHelpers);
 }
+
+// H1 FI-01 (#1110 desktop Codex P2, 7311764452; migration 2320): practice firms share one backing tenant, so a firm
+// holding another firm's job id must not be able to tell it from an id that names nothing. Runtime can no longer run
+// the job rule (app.v2_job_hidden) or the audit rule behind it; the receipt policy reads the receipt itself, so its
+// check answers "hidden" alike for another firm's job and for nothing. Every other runtime helper that takes a job id
+// already answers alike.
+test("H1 FI-01: another firm can't tell a firm's job from a missing one through the job helpers", async () => {
+  const { draftJob, sessionId } = await draftForPlan();
+  const outsider = await signIn("second-builder");
+  const missing = randomUUID();
+  const { context: shared } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const ask = (sql, params) => withTenant(runtime, shared, db => db.$client.query(sql, params));
+  assert.equal((await ask("SELECT count(*)::int AS n FROM app.job WHERE id = $1", [draftJob])).rows[0].n, 0, "firm B can't see firm A's job");
+  for (const sql of ["SELECT app.v2_job_hidden($1, $2::text)", "SELECT app.v2_audit_hidden($1, 'job', jsonb_build_object('jobId', $2::text))",
+    "SELECT app.v2_receipt_hidden($1, 'import:' || $2::text, jsonb_build_object('jobId', $2::text))"]) {
+    for (const id of [draftJob, missing]) await assert.rejects(ask(sql, [DEMO_TENANT_ID, id]), { code: "42501" }, sql);
+  }
+  const probes = [
+    ["SELECT app.v2_decision_subject_hidden($1, 'job', $2::text, $3::uuid) AS v", id => [DEMO_TENANT_ID, id, randomUUID()]],
+    ["SELECT app.v2_decision_subject_hidden($1, 'other', 'job:' || $2::text, $3::uuid) AS v", id => [DEMO_TENANT_ID, id, randomUUID()]],
+    ["SELECT app.v2_audit_event_hidden($1, 'job', $2::text, jsonb_build_object('references', jsonb_build_object('jobId', $2::text)), $3::uuid) AS v",
+      id => [DEMO_TENANT_ID, id, randomUUID()]],
+    ["SELECT app.v2_firm_owns_imported_job($1, $2::uuid) AS v", id => [DEMO_TENANT_ID, id]],
+  ];
+  for (const [sql, args] of probes) {
+    const [job, none] = [(await ask(sql, args(draftJob))).rows[0].v, (await ask(sql, args(missing))).rows[0].v];
+    assert.equal(job, none, `${sql}: another firm's job answers like a missing one`);
+  }
+  // The receipt row check runtime can call itself: firm B gets the same answer for firm A's receipt as for a command
+  // id that names nothing, and firm A still sees its own receipt.
+  const { rows: [receipt] } = await admin.query(`SELECT command_id FROM app.command_receipt WHERE tenant_id = $1
+    AND (result::text LIKE '%' || $2 || '%' OR semantic_key LIKE '%' || $2 || '%') LIMIT 1`, [DEMO_TENANT_ID, draftJob]);
+  assert.ok(receipt, "the job has a receipt to probe");
+  const rowHidden = (scope, commandId) => withTenant(runtime, scope, db => db.$client.query(
+    "SELECT app.v2_receipt_row_hidden($1, $2::uuid) AS v", [DEMO_TENANT_ID, commandId])).then(r => r.rows[0].v);
+  assert.equal(await rowHidden(shared, receipt.command_id), true, "firm A's receipt is hidden from firm B");
+  assert.equal(await rowHidden(shared, randomUUID()), true, "a receipt that doesn't exist answers the same");
+  // The receipt check still answers for real receipts: the owner reads its own job's receipts and the other firm none.
+  const receipts = async (scope, job) => (await withTenant(runtime, scope, db => db.$client.query(
+    "SELECT count(*)::int AS n FROM app.command_receipt WHERE result::text LIKE '%' || $1 || '%' OR semantic_key LIKE '%' || $1 || '%'", [job]))).rows[0].n;
+  const { context: owner } = await authenticatePracticeSession(runtime, sessionId);
+  assert.equal(await rowHidden(owner, receipt.command_id), false, "firm A sees its own receipt");
+  const all = (await admin.query("SELECT count(*)::int AS n FROM app.command_receipt WHERE result::text LIKE '%' || $1 || '%' OR semantic_key LIKE '%' || $1 || '%'", [draftJob])).rows[0].n;
+  assert.ok(all > 0, "the job has receipts to prove");
+  assert.equal(await receipts(owner, draftJob), all);
+  assert.equal(await receipts(shared, draftJob), 0);
+});
+
+// H1 FI-01: app.v2_audit_event_firm reads a crew or rate id's firm as min(firm_key) over its revisions. That can't be
+// steered: revision 1 is unique per id, and each later revision's foreign key names the previous revision with the
+// same firm, so every revision of an id has the first one's firm. Another firm can't add a revision to this firm's id.
+test("H1 FI-01: another firm can't add a revision to a firm's crew contact or price book rate", async () => {
+  const owner = await signIn("builder"), outsider = await signIn("second-builder");
+  const rate = await bookApp(owner.sessionId).record(rateCommand({ name: "FI-01 rate", trade: "Tiling", unit: "each", pencePerUnit: 1000 }));
+  const { context: theirs } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const as = sql => withTenant(runtime, theirs, db => db.$client.query(sql, [DEMO_TENANT_ID, rate.rateId]));
+  const columns = `${rateInsert} SELECT $1, app.current_firm_profile_key(), $2`;
+  const values = `gen_random_uuid(), 'item', 'FI-01 rate', 'Tiling', 'each', 1, 0, false, gen_random_uuid()`;
+  await assert.rejects(as(`${columns}, 1, NULL, ${values}`), { code: "23505" });
+  await assert.rejects(as(`${columns}, 2, 1, ${values}`), { code: "23503" });
+  const firms = async (table, id) => (await admin.query(`SELECT count(DISTINCT firm_key)::int AS n FROM app.${table} GROUP BY tenant_id, ${id}
+    ORDER BY n DESC LIMIT 1`)).rows[0]?.n ?? 1;
+  assert.equal(await firms("v2_price_book_rate", "rate_id"), 1, "every rate id has one firm");
+  assert.equal(await firms("v2_crew_contact", "crew_id"), 1, "every crew id has one firm");
+});
 
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.

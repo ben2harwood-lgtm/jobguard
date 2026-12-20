@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-xm-4f": {
+      "branches": ["claude/project-thread-2k8989-xm4f"],
+      "note": "RED (AI capture) follow-up to XM-4 #1355 from its after-merge desktop review: options named in one sentence ('Either gas hob or induction, they'll pick.') and priced in separate later sentences or on new lines are held only when the price's own clause names an option; the teens (thirteen to nineteen) are option numbers; prices that name neither option keep their price. Both readers open the row and ask; no figure is picked.",
+      "allow": [
+        "packages/ai/src/option-price-holds.ts",
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/redteam/xm-4f-option-followup.test.ts",
+        "docs/fixtures/ai/golden-run.v1.json"
+      ]
+    }
+  }
+}

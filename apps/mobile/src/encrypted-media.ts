@@ -16,7 +16,8 @@ import type { WorkspaceDocument } from "./workspace-document";
  */
 export class MediaRefusal extends Error {
  constructor(readonly code: "MEDIA_TOO_LARGE" | "MEDIA_EMPTY" | "MEDIA_ENCRYPTION_FAILED" | "SIGN_IN_CHECK_REQUIRED"
-  | "OFFLINE_LEASE_EXPIRED" | "MEDIA_BUSY" | "MEDIA_DENIED" | "DISCARD_NOT_CONFIRMED" | "MEDIA_UNREADABLE") { super(code); this.name = "MediaRefusal"; }
+  | "OFFLINE_LEASE_EXPIRED" | "MEDIA_BUSY" | "MEDIA_DENIED" | "DISCARD_NOT_CONFIRMED" | "MEDIA_UNREADABLE"
+  | "MEDIA_STORE_UNAVAILABLE") { super(code); this.name = "MediaRefusal"; }
 }
 
 /** Encrypted chunk files only. Native adapter (app sandbox, excluded from backup) arrives with B2B1-device. */
@@ -193,18 +194,27 @@ export class EncryptedMediaStore {
   if (record.state !== "stored") throw new MediaRefusal("MEDIA_DENIED");
   // V2-B2C: a stored photo whose key or bytes can't be read can't be sent. It is never deleted for that: the builder
   // is asked (twice, through requestDiscard and confirmDiscard) whether to throw it away.
-  const raw = await this.vault.get(keyName(record.mediaId)).catch(() => null);
+  // H1 OC-01: only a key store that answers "no key" (or a malformed one) makes it unreadable. A key store that fails to
+  // answer at all (a locked keychain, say) may pass, so the send is retried later and nothing is flagged.
+  const raw = await this.vault.get(keyName(record.mediaId)).catch(() => { throw new MediaRefusal("MEDIA_STORE_UNAVAILABLE"); });
   if (!raw || !/^[0-9a-f]{64}$/u.test(raw)) throw new MediaRefusal("MEDIA_UNREADABLE");
   const key = unhex(raw), { byteLength, chunkBytes, chunkCount } = record.chunks;
   let cached: { index: number; bytes: Uint8Array } | null = null;
   const chunk = async (index: number) => {
    if (cached?.index === index) return cached.bytes;
    cached = null;
-   let plain: Uint8Array;
+   let plain: Uint8Array, file: Uint8Array;
+   const path = chunkPath(record.mediaId, index);
+   try { file = await this.files.read(path); }
+   catch {
+    // H1 OC-01: a chunk that is gone from disk can't be sent. One that is listed but couldn't be read, or a file list
+    // that fails too, may pass: retried later, never flagged.
+    const listed = await this.files.list(`media/${record.mediaId}/`).catch(() => { throw new MediaRefusal("MEDIA_STORE_UNAVAILABLE"); });
+    throw new MediaRefusal(listed.includes(path) ? "MEDIA_STORE_UNAVAILABLE" : "MEDIA_UNREADABLE");
+   }
    try {
-    const file = await this.files.read(chunkPath(record.mediaId, index));
     plain = await this.cipher.open(key, file.subarray(0, 12), aad(record.mediaId, index, chunkCount, byteLength), file.subarray(12));
-   } catch { throw new MediaRefusal("MEDIA_UNREADABLE"); } // missing chunk, or a tag that fails: tampered or corrupt
+   } catch { throw new MediaRefusal("MEDIA_UNREADABLE"); } // a tag that fails: tampered or corrupt
    const expected = index === chunkCount - 1 ? byteLength - index * chunkBytes : chunkBytes;
    if (plain.length !== expected) throw new MediaRefusal("MEDIA_UNREADABLE");
    cached = { index, bytes: plain };

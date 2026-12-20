@@ -113,7 +113,7 @@ function CheckLine({ book, session, onStale }: { book: number; session: string |
   const shown = result && explain(result);
   return <Card title="Preview: how your prices will fill in a quote" sub="Try a line. Checking saves nothing. Your saved prices fill a quote when someone chooses “Fill prices from your price book”.">
     <div className="card-body form" data-testid="check-line">
-      <ol><li>A price you said aloud or typed always wins.</li><li>Otherwise one of your prices may fit, with the same trade and unit. {fitRule("item")} {fitRule("material")} {fitRule("labour")}</li><li>For a fitted price or a material, anything more, such as a room, a size, other work or a second item (“sockets and switches”), and the line stays “needs a price” for you to fill in. So does a line two prices fit equally. JobGuard never guesses.</li><li>Prices are for one unit: the quote multiplies by the number on the line.</li></ol>
+      <ol><li>A price you said aloud or typed always wins.</li><li>Otherwise one of your prices may fit, with the same trade and unit. {fitRule("item")} {fitRule("material")} {fitRule("labour")}</li><li>For a fitted price or a material, anything more, such as a room, a size, other work or a second item (“sockets and switches”), and the line stays “needs a price” for you to fill in. So does a line two prices fit equally. Complete Works never guesses.</li><li>Prices are for one unit: the quote multiplies by the number on the line.</li></ol>
       <label>Quote line<input style={tap} value={description} maxLength={500} placeholder="Fit double sockets" onChange={e => edit(setDescription)(e.target.value)}/></label>
       <label>Quantity on the quote line (optional)<input style={tap} inputMode="decimal" value={quantity} maxLength={40} placeholder="Leave empty if the line has none" onChange={e => edit(setQuantity)(e.target.value)}/></label>
       <label>Trade<select style={tap} value={trade} onChange={e => edit(v => setTrade(v as PriceBookTrade))(e.target.value)}>{trades.map(t => <option key={t}>{t}</option>)}</select></label>
@@ -374,7 +374,7 @@ export function DesignedPrices() {
     {status && <main className="form" style={{ padding: 16, maxWidth: 640, margin: "0 auto" }} data-testid="prices-checking">
       {status === "pending"
         ? <p role="status">Checking you are still signed in…</p>
-        : <div role="alert"><Note tone="warning"><p>JobGuard could not check that you are still signed in, so your prices are hidden for now.</p>
+        : <div role="alert"><Note tone="warning"><p>Complete Works could not check that you are still signed in, so your prices are hidden for now.</p>
             <p><Action primary onClick={() => void revalidate()}>Try again</Action></p></Note></div>}
     </main>}
     {session && <div hidden={!!checking} style={checking ? { display: "none" } : undefined} aria-hidden={checking ? true : undefined} data-testid="prices-page">

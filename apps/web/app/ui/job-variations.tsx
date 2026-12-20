@@ -4,6 +4,7 @@ import {useCallback,useEffect,useRef,useState} from "react";
 import {variationWorkspaceResponseV1,type VariationWorkspaceResponse} from "@jobguard/api/variation-contracts";
 import { catchPriceProposals, finalCheckReadV1 } from "./final-check-reveal-view";
 import { LocalDictation } from "./local-dictation";
+import { LINKED_JOB_COPY } from "@jobguard/core";
 /** Q144 DF-13: the most words one said extra keeps (the API's cap); longer is refused on screen, never cut. */
 export const SAID_WORDS_LIMIT=50_000;
 /** The description box holds 500 characters; longer words fill it with their opening and say so. */
@@ -60,32 +61,40 @@ export function JobVariations({jobId,legacyPricing=true,designed=false,hidden=fa
  },[editing,view,proposals,jobId]);
  // Q144 review P1: a new dictation after each saved extra, so the next one never carries the last one's words.
  const[dictation,setDictation]=useState(0),[hearing,setHearing]=useState(false),autoFilled=useRef<string|null>(null);
+ const pendingPropose=useRef<{key:string;proposalId:string;scopeItemId:string}|null>(null);
  // Hiding the panel unmounts the dictation and its unused words with it, so nothing is left waiting.
  useEffect(()=>{if(hidden)setHearing(false);},[hidden]);
- async function command(body:unknown,afterSave?:()=>void){
+ async function command(body:unknown,afterSave?:()=>void,settled?:()=>void){
   if(writing.current)return false;
   const request=++epoch.current;
   writing.current=true;setBusy(true);setNotice("");
   try{
    const response=await fetch(`/api/jobs/${jobId}/variations`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
    if(currentJob.current!==jobId||epoch.current!==request)return false;
-   if(!response.ok){setNotice("This variation could not be changed. Reload and review the current revision.");return false;}
+   // H1 VR-02 (#1454 Codex P1): no failed answer proves nothing was saved. The route answers 400 when the read after a
+   // committed save fails, so the ids are kept on every failure and cleared only after a confirmed save. Reusing ids
+   // that never committed is harmless: the same extra is simply sent again.
+   if(!response.ok){const code=await response.json().then((body:{code?:unknown})=>body?.code,()=>undefined);if(currentJob.current!==jobId||epoch.current!==request)return false;setNotice(code==="POST_LOCK_WORK_REQUIRES_LINKED_JOB"?`${LINKED_JOB_COPY}. This job's final account is completed, so new extras go on a linked job.`:"This variation could not be changed. Reload and review the current revision.");return false;}
    const saved=variationWorkspaceResponseV1.parse(await response.json());
    if(currentJob.current!==jobId||epoch.current!==request)return false;
    if(saved.jobId!==jobId)throw new Error("WRONG_JOB_RESPONSE");
-   setView(saved);
+   settled?.();setView(saved);
    // Clear only the submitted draft, before reopening the editor. A second
    // entry can no longer be overwritten by the first request finishing late.
    afterSave?.();return true;
-  }catch{if(currentJob.current!==jobId||epoch.current!==request)return false;setNotice("The variation result is unknown. Read the saved history before submitting it again.");return false;}
+  }catch{if(currentJob.current!==jobId||epoch.current!==request)return false;setNotice("The variation result is unknown. Read the saved history, or press Add proposed variation again without changing it: the same extra is never added twice.");return false;}
   finally{if(currentJob.current===jobId&&epoch.current===request){writing.current=false;setBusy(false);}}
  }
  async function propose(){
   if(!view||writing.current||hearing)return;
   const price=amount===""?null:toPence(amount);
   if(amount!==""&&price===null){setNotice("Enter pounds and pence, for example 125.00");return;}
-  const proposalId=crypto.randomUUID(),scopeItemId=link==="existing"?view.parentScopeItemId:crypto.randomUUID();
-  await command({version:"variation-command.v1",action:"propose",proposalId,scopeItemId,existingScopeItemId:link==="existing"?scopeItemId:null,lineageParentScopeItemId:link==="new"?view.parentScopeItemId:null,description,captureText:description,...(said?{spoken:{text:said.text,acquisition:{contractVersion:"browser_local_dictation_v1",language:"en-GB",processLocally:true,audioUploaded:false,audioStored:false,humanEdited:said.text!==said.raw}}}:{}),price:price===null?null:{quantity:"1",unit:"item",unitRatePence:price,direction}},()=>{setDescription("");setSaid(null);setAmount("");autoFilled.current=null;setHearing(false);setDictation(n=>n+1);});
+  // H1 VR-02: the same extra keeps its ids until its outcome is known, so a press after a lost answer replays it.
+  const key=JSON.stringify([jobId,link,view.parentScopeItemId,description,said?.text??null,said?.raw??null,price,direction]);
+  const held=pendingPropose.current?.key===key?pendingPropose.current:null;
+  const proposalId=held?.proposalId??crypto.randomUUID(),scopeItemId=held?.scopeItemId??(link==="existing"?view.parentScopeItemId:crypto.randomUUID());
+  pendingPropose.current={key,proposalId,scopeItemId};
+  await command({version:"variation-command.v1",action:"propose",proposalId,scopeItemId,existingScopeItemId:link==="existing"?scopeItemId:null,lineageParentScopeItemId:link==="new"?view.parentScopeItemId:null,description,captureText:description,...(said?{spoken:{text:said.text,acquisition:{contractVersion:"browser_local_dictation_v1",language:"en-GB",processLocally:true,audioUploaded:false,audioStored:false,humanEdited:said.text!==said.raw}}}:{}),price:price===null?null:{quantity:"1",unit:"item",unitRatePence:price,direction}},()=>{setDescription("");setSaid(null);setAmount("");autoFilled.current=null;setHearing(false);setDictation(n=>n+1);},()=>{if(pendingPropose.current?.key===key)pendingPropose.current=null;});
  }
  // Q144 review r3 P2: dropping the words also drops an untouched description filled from them, and the dictation's own text.
  function dropSaid(){setSaid(null);setHearing(false);if(autoFilled.current!==null&&description===autoFilled.current)setDescription("");autoFilled.current=null;setNotice("");setDictation(n=>n+1);}

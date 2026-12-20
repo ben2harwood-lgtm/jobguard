@@ -5,3 +5,8 @@
 .jgd .crew-panel input:not(.jgd-legacy *),.jgd .crew-picker select:not(.jgd-legacy *){width:100%;max-width:100%;box-sizing:border-box}
 .jgd .crew-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .jgd .crew-list li{display:flex;flex-wrap:wrap;gap:4px 12px;overflow-wrap:anywhere}
+/* V2-DF-3: working-day checkboxes wrap on a phone; pasted text and file inputs fit the panel. */
+.jgd .crew-days{display:flex;flex-wrap:wrap;gap:8px 16px;border:0;padding:0;margin:0}
+.jgd .crew-days label{display:flex;align-items:center;gap:6px;min-height:44px}
+.jgd .crew-panel textarea:not(.jgd-legacy *){width:100%;max-width:100%;box-sizing:border-box;font:inherit}
+.jgd .crew-list code{flex-basis:100%;overflow-wrap:anywhere;font-size:.85em}
