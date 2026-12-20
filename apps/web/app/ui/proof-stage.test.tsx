@@ -144,6 +144,51 @@ it("Q153: on a V2 job page the statement saves through close-out, and attach, ch
   } finally { proofRoute.v2 = false; proofHooks.active = false; proofHooks.reset(); }
 });
 
+it.each([
+  { route: "V2 proof only", closeOut: false, v2Proof: true },
+  { route: "V2 close-out", closeOut: true, v2Proof: true },
+  { route: "main", closeOut: false, v2Proof: false },
+])("PR-02: $route shows only supported actions after loading and completing proof", async ({ closeOut, v2Proof }) => {
+  const fresh = { canChange: true, ...(v2Proof ? { generatedFixture: "electrical-certificate" } : {}) };
+  const view = {
+    ...fresh,
+    canChange: false, completion: { id: "c", reviewRequired: false },
+    upload: { id: "u", state: "verified", evidenceId: "e" },
+    statement: { includesElectricalWork: true, membershipId: "m", recordedAt: "t" },
+  };
+  vi.stubGlobal("React", React);
+  let saved: typeof fresh = fresh;
+  vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => saved }));
+  proofRoute.v2 = closeOut;
+  proofHooks.active = true;
+  const render = () => {
+    proofHooks.render();
+    const tree = ProofStage({ jobId: "11111111-1111-4111-8111-111111111111" });
+    proofHooks.effects();
+    return renderToStaticMarkup(tree);
+  };
+  try {
+    render();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const before = render();
+    expect(before).toContain("Attach generated practice image");
+    if (closeOut) expect(before).toContain("<details><summary");
+    if (v2Proof && !closeOut) {
+      expect(before).not.toContain("Does this job include electrical work?");
+      expect(before).not.toContain("You can optionally record");
+    }
+    saved = view;
+    proofHooks.reset();
+    render();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const html = render();
+    expect(html).toContain('data-testid="stage-status">Complete<');
+    expect(html).toContain("Builder’s statement: Yes.");
+    expect(html.includes("Simulate proof invalidation")).toBe(!v2Proof);
+    expect(html.includes("Does this job include electrical work?")).toBe(!v2Proof);
+  } finally { proofRoute.v2 = false; proofHooks.active = false; proofHooks.reset(); }
+});
+
 // #1383 desktop Codex P2/P3 (7707691418): failure sequences through the real handler.
 function proofPanel(post: (body: Record<string, unknown>, view: Record<string, unknown>) => Promise<unknown>, read?: () => Promise<unknown>) {
   const jobId = "11111111-1111-4111-8111-111111111111", scopeItemId = "11111111-1111-4111-8111-111111111112";

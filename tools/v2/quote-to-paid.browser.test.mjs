@@ -209,10 +209,22 @@ for (const width of [360, 1280]) {
       await page.goto(`${v2Origin()}/jobs/${jobId}/work#quote`);
       await expect(page.getByRole("heading", { name: "Job started · agreed quote saved", exact: true })).toBeVisible(slow);
       await expect(page.getByTestId("accepted-net")).toHaveText(`£${pounds(net)}`);
+      // PR-02: only close-out can change the requirement, and only before attachment.
+      const proof = page.getByRole("main").locator("#work-proof");
+      const change = proof.getByText("Change proof requirement", { exact: true });
+      const question = proof.getByText("Does this job include electrical work?", { exact: true });
+      await expect(change).toBeVisible();
+      await expect(question).toBeHidden();
+      await change.click();
+      await expect(question).toBeVisible();
+      await change.click();
       await click("Attach generated practice image");
       await click("Check file integrity");
       await click("Complete this stage");
       await expect(page.getByTestId("stage-status")).toHaveText("Complete", slow);
+      await expect(proof.getByTestId("stage-status")).toHaveText("Complete");
+      await expect(question).toHaveCount(0);
+      await expect(proof.getByText("Simulate proof invalidation", { exact: true })).toHaveCount(0);
       await click("Finished on site");
       await expect(page.getByTestId("work-state")).toHaveText("Finished on site", slow);
       await shot(page, `q104b-finished-${width}.png`);

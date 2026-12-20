@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-pr-02": {
+      "branches": ["codex/sandbox/cdx-pr-02"],
+      "note": "CX-1 PR-02 (T1) V2 proof stage controls, preserving the Q153 close-out route.",
+      "test": "pnpm --filter @jobguard/web test --maxWorkers=2 app/ui/proof-stage.test.tsx",
+      "allow": [
+        "apps/web/app/ui/proof-stage.tsx",
+        "apps/web/app/ui/proof-stage.test.tsx",
+        "tools/v2/quote-to-paid.browser.test.mjs"
+      ]
+    }
+  }
+}
