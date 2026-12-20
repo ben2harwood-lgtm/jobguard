@@ -84,6 +84,13 @@ it("keeps the same dictation when a save fails, so the builder's words are not l
  const tree=await sayAndSave("Fit a rail");
  expect(dictation(tree).key).toBe(before);
 });
+it("demo 18 Dec: an extra refused after the final account is completed says to use a linked job",async()=>{
+ const fetch=vi.fn().mockImplementation(async(url:string,init?:{method?:string})=>init?.method==="POST"?{ok:false,status:422,json:async()=>({code:"POST_LOCK_WORK_REQUIRES_LINKED_JOB"})}:{ok:true,json:async()=>url.endsWith("/final-check")?{state:"completed",items:[]}:workspace()});
+ vi.stubGlobal("fetch",fetch);render();await tick();render();
+ const text=JSON.stringify(nodes(await sayAndSave("Fit a rail")).map(n=>n.props.children).filter(c=>typeof c==="string"));
+ expect(text).toContain("final account is completed, so new extras go on a linked job");
+ expect(text).not.toContain("could not be changed");
+});
 it("the dictation sits outside the fieldset a save disables, and is told not to start or apply while saving",async()=>{
  setup();render();await tick();const tree=render();
  expect(nodes(fieldset(tree)).some(n=>n.type===LocalDictation)).toBe(false);
