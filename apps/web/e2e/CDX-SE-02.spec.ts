@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("Jobs conceals the pending detail and clears an open profile on a real session change", async ({ page, baseURL }) => {
+test("Jobs conceals the pending detail and clears an open profile on a real session change", async ({ page, baseURL }, testInfo) => {
   const origin = process.env.V2_TEST_ORIGIN ?? baseURL!;
   await page.goto(new URL("/jobs", origin).href);
   const startExample = () => page.evaluate(async () => (await fetch("/api/session", { method: "POST" })).ok);
@@ -33,6 +33,7 @@ test("Jobs conceals the pending detail and clears an open profile on a real sess
   try {
     await expect(caption).toBeHidden();
     await expect(main.locator("header h1")).not.toHaveText(title);
+    await testInfo.attach("pending-job-read", { body: await page.screenshot(), contentType: "image/png" });
   } finally { release(); }
   await expect(caption).toBeVisible();
   await main.getByRole("button", { name: "Alex profile" }).click();
@@ -44,6 +45,9 @@ test("Jobs conceals the pending detail and clears an open profile on a real sess
   await expect(caption).toHaveCount(0);
   await expect(page.locator(".rr-rail .rr-navigation b")).toHaveText("0");
   await expect(main.getByRole("button", { name: "Alex profile" })).toHaveCount(0);
+  await expect(page.locator("html")).toHaveJSProperty("scrollWidth", await page.locator("html").evaluate(el => el.clientWidth));
+  await testInfo.attach("session-changed", { body: await page.screenshot(), contentType: "image/png" });
+  testInfo.annotations.push({ type: "tap-count", description: "1 tap to open the profile; 0 taps to hide job details during re-read and clear the changed session. Session setup and focus events are test controls." });
   await page.reload();
   await expect(main.getByRole("alert")).toContainText("Use a job available to this practice session");
 });

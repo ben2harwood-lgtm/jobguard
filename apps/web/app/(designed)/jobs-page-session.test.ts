@@ -259,9 +259,15 @@ it.each(["jobs", "decisions"])("a bound %s refusal removes the workspace supplyi
 
 it.each(["CONFLICT", "not JSON", "null"])("a different 409 (%s) is a read failure, not an account switch", async body => {
   const pageA = await loadPage(SESSION_A);
+  const workspace = () => { hooks.render(); const [load] = useWorkspace(); hooks.flush(); return load; };
+  workspace(); await settle();
+  const before = workspace();
+  expect(before.state).toBe("ready");
   vi.stubGlobal("fetch", async () => new Response(body === "CONFLICT" ? JSON.stringify({ code: body }) : body, { status: 409 }));
   await expect(listJobs(pageA)).rejects.toThrow("UNAVAILABLE");
   expect(await readPracticeSent(pageA, SHARED_TENANT)).toBe("failed");
+  expect(workspace()).toBe(before);
+  hooks.reset();
   const props = { close: vi.fn(), tenantId: SHARED_TENANT, onCounts: vi.fn(), pageSession: pageA };
   const render = () => { hooks.render(); const tree = DecisionInbox(props); hooks.flush(); return collect(tree); };
   render(); await settle();
@@ -275,6 +281,22 @@ it.each([null, { ...advisory, title: {} }, { ...advisory, source: null }, { ...a
   stub.decisions.mockResolvedValue(inbox(row));
   render(); await settle();
   expect(render()).toContain("Decisions could not load");
+  expect(props.onCounts).not.toHaveBeenCalled();
+});
+
+it("a malformed Check reload clears the previous selection without publishing new counts", async () => {
+  const props = { close: vi.fn(), tenantId: SHARED_TENANT, onCounts: vi.fn(), pageSession: await loadPage(SESSION_A) };
+  const render = () => { hooks.render(); const tree = DecisionInbox(props); hooks.flush(); return tree; };
+  render(); await settle();
+  (find(render(), element => element.key === `finding-of-${SESSION_A}`)!.props.onClick as () => void)();
+  expect(collect(render())).toContain("Secret detail");
+  props.onCounts.mockClear();
+  stub.decisions.mockResolvedValue(inbox({ ...advisory, source: null }));
+  visibleAgain(); await settle();
+  const after = collect(render());
+  expect(after).toContain("Decisions could not load");
+  expect(after).not.toContain("Secret detail");
+  expect(after).not.toContain(`key:finding-of-${SESSION_A}`);
   expect(props.onCounts).not.toHaveBeenCalled();
 });
 
