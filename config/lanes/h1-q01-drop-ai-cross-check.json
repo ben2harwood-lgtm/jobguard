@@ -1,0 +1,27 @@
+{
+  "version": 2,
+  "lanes": {
+    "h1-q01-drop-ai-cross-check": {
+      "branches": [
+        "claude/h1-q01-drop-ai-cross-check-1797820000"
+      ],
+      "note": "Q-01: remove Q131's dormant AI cross-check of spoken-quote money (off under the no-API rule). The model-call contract and spend ledger type SQ-AIREAD shares move to spoken-ai-call.ts and ai-read-live.ts; migration 2221 (the shared spend counter) stays. The data-keeping sub-processor line now names the AI reading.",
+      "test": "packages/ai/src/spoken-ai-read.test.ts",
+      "allow": [
+        "packages/ai/src/spoken-ai-call.ts",
+        "packages/ai/src/spoken-cross-check.ts",
+        "packages/ai/src/spoken-cross-check.test.ts",
+        "packages/ai/src/index.ts",
+        "packages/ai/src/spoken-ai-read.ts",
+        "packages/ai/src/spoken-ai-read.test.ts",
+        "apps/api/src/capture/cross-check-live.ts",
+        "apps/api/src/capture/cross-check-live.test.ts",
+        "apps/api/src/capture/ai-read-live.ts",
+        "apps/api/src/capture/ai-read-live.test.ts",
+        "apps/api/src/capture/capture.application.ts",
+        "packages/core/src/v2-data-keeping.ts",
+        "docs/operations/v2-data-keeping.md"
+      ]
+    }
+  }
+}

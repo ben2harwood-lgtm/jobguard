@@ -1,14 +1,13 @@
 import { CrossCheckCallError, runAiRead, type CrossCheckModel } from "@jobguard/ai";
 import type { JobRecordProposal } from "@jobguard/core";
 import { DEMO_TENANT_ID } from "@jobguard/db";
-import type { SpendLedger } from "./cross-check-live.js";
 
 /**
  * SQ-AIREAD live wiring (Ben, 13 Dec: "Yes, build it behind a switch"). OFF unless JOBGUARD_SQ_AIREAD=on AND a key
  * is set in JOBGUARD_SQ_AIREAD_KEY AND JOBGUARD_ENV=synthetic_demo AND the tenant is the practice tenant.
  * A small model fills a fixed line shape from the note; code then keeps a price only when the note's own words read
  * as exactly that figure (packages/ai spoken-ai-read.ts). Any failure keeps the rules reader's proposal.
- * The model sees only the cleaned note. Spend is booked on the same shared daily counter as SQ-XCHK (migration 2221).
+ * The model sees only the cleaned note. Spend is booked on the shared daily counter (migration 2221, made for Q131).
  */
 export const SQ_AIREAD_MODEL = "claude-haiku-5-5" as const;
 export const SQ_AIREAD_MAX_TOKENS = 8_000;
@@ -48,6 +47,12 @@ export function aiReadUsageCostMicroUsd(usage: Usage | undefined): number | null
 }
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+
+/** The shared daily spend counter (V2 migration 2221), reached through the capture application's ledger. */
+export type SpendLedger = {
+  reserve(worstMicro: number, capMicro: number): Promise<string | null>;
+  settle(day: string, worstMicro: number, actualMicro: number): Promise<void>;
+};
 
 export function anthropicAiReadModel(key: string, transport: Fetch = fetch): CrossCheckModel {
   return {

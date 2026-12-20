@@ -59,8 +59,8 @@ export const SUB_PROCESSORS: readonly SubProcessor[] = Object.freeze([
   Object.freeze({ name: "Cloudflare", does: "Hosting the app, and hosted speech-to-text when it is switched on.",
     data: "Pages and requests; with hosted speech, the sound of the builder's voice for one call, held in memory and not stored.",
     inUse: true }),
-  Object.freeze({ name: "Anthropic", does: "The AI cross-check of a spoken quote, only when the firm switches it on.",
-    data: "The saved words of the quote being checked.", inUse: false }),
+  Object.freeze({ name: "Anthropic", does: "The AI reading of a spoken quote, only when it is switched on.",
+    data: "The words of the spoken quote it reads.", inUse: false }),
 ]);
 
 const DAY_MS = 86_400_000;

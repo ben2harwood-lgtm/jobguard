@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { calculateNetLine, jobRecordProposalV1, money, parseQuantity, type JobRecordProposal } from "@jobguard/core";
-import { CrossCheckCallError, type CrossCheckModel, type CrossCheckSwitch } from "./spoken-cross-check.js";
+import { CrossCheckCallError, type CrossCheckModel, type CrossCheckSwitch } from "./spoken-ai-call.js";
 import { findSaid, narrowSaid, spokenCount, spokenFigurePence } from "./spoken-figure.js";
 import { openUnsureProposal, type UnsureSpan } from "./unsure-figures.js";
 import { allPricesGross, grossQuestion, grossVat, grossVatBefore } from "./capture-fixture-parser.js";

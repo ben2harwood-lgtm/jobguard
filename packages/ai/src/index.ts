@@ -13,6 +13,6 @@ export * from "./merchant-extraction.js";
 export * from "./deepgram.js";
 export * from "./inbox-wording.js";
 export * from "./claude-provider.js";
-export * from "./spoken-cross-check.js";
+export * from "./spoken-ai-call.js";
 export * from "./spoken-ai-read.js";
 export * from "./spoken-figure.js";

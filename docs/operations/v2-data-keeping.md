@@ -41,7 +41,7 @@ spoken notes prints: "This quote was made from the builder's spoken notes; the r
 | Company | What it does | Data | In use |
 |---|---|---|---|
 | Cloudflare | Hosts the app. Runs hosted speech-to-text when it is switched on | Pages and requests; with hosted speech, the sound of the builder's voice for one call, held in memory and not stored | Yes |
-| Anthropic | The AI cross-check of a spoken quote, only when the firm switches it on | The saved words of the quote being checked | No (off until Ben's go) |
+| Anthropic | The AI reading of a spoken quote, only when it is switched on | The words of the spoken quote it reads | No (off until Ben's go) |
 
 Before real customers, confirm that Cloudflare's no-retention terms also cover the Deepgram Nova-3 partner
 model, and put this list in the privacy notice.

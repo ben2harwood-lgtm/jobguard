@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { extractCaptureFixture } from "@jobguard/ai";
 import { DEMO_TENANT_ID } from "@jobguard/db";
 import { aiReadCapture, aiReadDailyCapMicroUsd, aiReadUsageCostMicroUsd, aiReadWorstCostMicroUsd, anthropicAiReadModel } from "./ai-read-live.js";
-import type { SpendLedger } from "./cross-check-live.js";
+import type { SpendLedger } from "./ai-read-live.js";
 
 const ID = "6f1f0c38-4f6e-4e4f-9d6b-3d7a1d0c2b10";
 const note = "Kitchen: fit new sink £180. Tile splashback about £240.";

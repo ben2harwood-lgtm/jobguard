@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { calculateNetLine, money, parseQuantity, type JobRecordProposal } from "@jobguard/core";
 import { extractCaptureFixture } from "./capture.js";
-import { CrossCheckCallError, type CrossCheckModel, type CrossCheckSwitch } from "./spoken-cross-check.js";
+import { CrossCheckCallError, type CrossCheckModel, type CrossCheckSwitch } from "./spoken-ai-call.js";
 import { aiReadProposal, aiReadPrompt, aiReadQuestion, runAiRead, saidBare, type AiReadAnswer } from "./spoken-ai-read.js";
 import { bareAmountAsk, unconfirmedBareRows } from "@jobguard/core";
 import { findSaid, narrowSaid, spokenCount, spokenFigurePence } from "./spoken-figure.js";
