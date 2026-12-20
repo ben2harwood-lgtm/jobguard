@@ -86,6 +86,39 @@ it("DK-06: after Stop, Use waits for the last phrase, so a phrase still being re
   expect(d.onUse).toHaveBeenCalledExactlyOnceWith("Fit the rail and move the socket", "Fit the rail and move the socket");
 });
 
+it("DK-06 (#1609 VOICE-1): Use while still listening finishes the take first, then uses the words with the last phrase", async () => {
+  const s = speech(), d = solo();
+  d.render(); await flush();
+  d.button("Say the extra")!.props.onClick(); await flush();
+  s.callbacks().final("Fit the rail", "one");
+  expect(d.button("Use these words")!.props.disabled).toBe(false);
+  d.button("Use these words")!.props.onClick();
+  expect(s.stop).toHaveBeenCalledTimes(1);
+  expect(s.cancel).not.toHaveBeenCalled();
+  expect(d.onUse).not.toHaveBeenCalled();
+  expect(text(d.render())).toContain("Finishing your last words…");
+  s.callbacks().final("and move the socket", "two");
+  s.callbacks().end();
+  d.render();
+  expect(d.onUse).toHaveBeenCalledExactlyOnceWith("Fit the rail and move the socket", "Fit the rail and move the socket");
+  d.render();
+  expect(d.onUse).toHaveBeenCalledTimes(1);
+});
+
+it("DK-06: Use while listening that ends at the backstop leaves the words to check instead of using them", async () => {
+  vi.useFakeTimers();
+  const s = speech(), d = solo();
+  d.render(); await flush();
+  d.button("Say the extra")!.props.onClick(); await flush();
+  s.callbacks().final("Fit the rail", "one");
+  d.button("Use these words")!.props.onClick();
+  vi.advanceTimersByTime(LAST_PHRASE_WAIT_MS);
+  expect(text(d.render())).toContain(LAST_PHRASE_MISSING);
+  d.render();
+  expect(d.onUse).not.toHaveBeenCalled();
+  expect(d.words()).toBe("Fit the rail");
+});
+
 it("DK-06 (#1609 Codex P2): the wait outlasts the on-device adapter's 10 s drain, so a slow last phrase still lands", async () => {
   vi.useFakeTimers();
   expect(LAST_PHRASE_WAIT_MS).toBeGreaterThan(10_000);
