@@ -2,7 +2,7 @@
 // app.v2_pilot_linked_practice_allowed admits (P1b fills it in; 2343 creates it closed).
 // Uses an isolated real PostgreSQL cluster; it never touches the launcher's rehearsal database.
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -56,8 +56,30 @@ async function lp6(client) {
 }
 
 test("P4 2343 real PostgreSQL: pilot linked practice only for an admitted membership", { timeout: 240_000 }, async t => {
-  const directory = await mkdtemp(join(tmpdir(), "jobguard-p4-"));
-  const port = await freePort(60500, 100);
+  // P1c: the pilot schema step runs every V2 migration, so the cluster takes the V2 server shape (port 56432, a data
+  // directory ending /.jobguard/v2/postgres). Inside the seed suite the launcher holds 56432 and this skips; CI runs it
+  // again after stopping the launcher, with V2_PILOT_ISOLATED=1, where a busy port is a failure (as pilot.integration).
+  const root = await mkdtemp(join(tmpdir(), "jobguard-p4-"));
+  const directory = join(root, ".jobguard", "v2", "postgres");
+  await mkdir(join(root, ".jobguard", "v2"), { recursive: true });
+  for (const path of [root, join(root, ".jobguard"), join(root, ".jobguard", "v2")]) await chmod(path, 0o755);
+  const port = 56432;
+  const strict = process.env.V2_PILOT_ISOLATED === "1";
+  let free = false;
+  for (let waited = 0; !free; waited += 2) {
+    free = await freePort(port, 1).catch(() => null) === port;
+    if (free || !strict || waited >= 60) break;
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  if (!free) {
+    await rm(root, { recursive: true, force: true });
+    if (strict) throw new Error("port 56432 is still in use; the isolated P4 test cannot run");
+    t.skip("port 56432 is in use (a V2 launcher is running)"); return;
+  }
+  const secret = name => `p4-${name}-isolated-test-only-0123456789`;
+  const targets = { runtimePassword: secret("runtime"),
+    logins: { identity: secret("identity"), actions: secret("actions"), queue: secret("queue"), shadow: secret("shadow") },
+    graphileUrl: `postgresql://jobguard_v2_queue:${secret("queue")}@127.0.0.1:${port}/jobguard_v2_local` };
   const password = "p4-isolated-test-only";
   const postgres = new EmbeddedPostgres({ databaseDir: directory, port, user: "postgres", password,
     persistent: false, createPostgresUser: process.getuid?.() === 0,
@@ -72,8 +94,8 @@ test("P4 2343 real PostgreSQL: pilot linked practice only for an admitted member
     await control.query("CREATE DATABASE jobguard_v2_local");
     admin = new Pool({ ...connection, database: "jobguard_v2_local" });
     client = await admin.connect();
-    process.env.JOBGUARD_ENV = "pilot";
-    await provisionPilot(client, password);
+    process.env.JOBGUARD_ENV = "pilot_no_charge";
+    await provisionPilot(client, targets);
     const lp6Catalog = async () => (await client.query(`SELECT prosrc, proacl::text, pg_get_userbyid(proowner) AS owner
       FROM pg_proc WHERE oid='app.lp6_session_authority(text,text,uuid)'::regprocedure`)).rows[0];
 
@@ -120,6 +142,10 @@ test("P4 2343 real PostgreSQL: pilot linked practice only for an admitted member
           RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$ SELECT true $fn$`);
         await client.query(await migration("2343_v2_pilot_linked_practice_redeemed"));
         assert.deepEqual(await lp6Catalog(), before);
+        // A later bootstrap pass re-runs 2276 before 2343: 2276 re-adds its closed guard, 2343 takes it out again.
+        await client.query(await migration("2276_v2_pilot_linked_practice_off"));
+        await client.query(await migration("2343_v2_pilot_linked_practice_redeemed"));
+        assert.deepEqual(await lp6Catalog(), before, "2276 then 2343 again leaves the narrowed guard exactly once");
         assert.equal((await client.query("SELECT app.v2_pilot_linked_practice_allowed($1,$2) AS ok", [IDENTITY_TENANT, MEMBERSHIP])).rows[0].ok, true);
       } finally { await client.query("ROLLBACK"); }
     });
@@ -129,6 +155,6 @@ test("P4 2343 real PostgreSQL: pilot linked practice only for an admitted member
     // Every connection has closed before the server stops (see endPools).
     await endPools(admin, control);
     await postgres.stop();
-    await rm(directory, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
   }
 });

@@ -1,14 +1,16 @@
 // Registered by the full seed suite. Uses an isolated real PostgreSQL cluster;
 // it never marks, renames or clears the launcher's rehearsal database.
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import EmbeddedPostgres from "../../packages/db/node_modules/embedded-postgres/dist/index.js";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { freePort } from "../../packages/db/test/pool-test-utils.ts";
-import { deploymentMode, provisionPilot, refusePilotSeed } from "./pilot-bootstrap.mjs";
+import { lateV2Migrations } from "./migration-order.mjs";
+import { deploymentMode, practiceShell, provisionPilot, refusePilotSeed } from "./pilot-bootstrap.mjs";
+import { rehearsalLogins } from "./schema.mjs";
 import { seedV2 } from "./seed.mjs";
 import { mainDefinition } from "./test/main-routines.mjs";
 import { endPools } from "./test/end-pools.mjs";
@@ -16,10 +18,38 @@ import { endPools } from "./test/end-pools.mjs";
 const migration = name => readFile(new URL(`../../packages/db/migrations/${name}.sql`, import.meta.url), "utf8");
 const guard = "\n  IF app.v2_is_pilot() THEN RETURN; END IF;";
 
-test("P1a real PostgreSQL: empty pilot, immutable marker, upgrade and rehearsal isolation", { timeout: 240_000 }, async t => {
-  const directory = await mkdtemp(join(tmpdir(), "jobguard-p1a-"));
-  const port = await freePort(60400, 100);
+// P1c: the pilot schema step runs every V2 migration, and 2001 and the firm locks only run on a V2 server (port 56432
+// with a data directory ending /.jobguard/v2/postgres, or the compose server). This isolated cluster takes that shape
+// in a temporary directory, so it needs port 56432 free (it is not the launcher's cluster: no launcher may be running).
+const v2Port = 56432;
+const pilotTargets = (password = name => `p1c-${name}-isolated-test-only-0123456789`) => ({
+  runtimePassword: password("runtime"),
+  logins: { identity: password("identity"), actions: password("actions"), queue: password("queue"), shadow: password("shadow") },
+  graphileUrl: `postgresql://jobguard_v2_queue:${password("queue")}@127.0.0.1:${v2Port}/jobguard_v2_local`,
+});
+
+test("P1a/P1c real PostgreSQL: complete empty pilot schema, immutable marker, upgrade and rehearsal isolation", { timeout: 600_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "jobguard-p1c-"));
+  const directory = join(root, ".jobguard", "v2", "postgres");
+  // The cluster may run as a separate postgres user (root CI): it must reach its directory through the parents.
+  await mkdir(join(root, ".jobguard", "v2"), { recursive: true });
+  for (const path of [root, join(root, ".jobguard"), join(root, ".jobguard", "v2")]) await chmod(path, 0o755);
+  const port = v2Port;
+  // Inside the seed suite the launcher holds 56432, so this skips there; CI runs it again after stopping the launcher,
+  // with V2_PILOT_ISOLATED=1, where a busy port (after up to 60 s for the launcher's cluster to exit) is a failure.
+  const strict = process.env.V2_PILOT_ISOLATED === "1";
+  let free = false;
+  for (let waited = 0; !free; waited += 2) {
+    free = await freePort(port, 1).catch(() => null) === port;
+    if (free || !strict || waited >= 60) break;
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  if (!free) {
+    if (strict) throw new Error("port 56432 is still in use; the isolated pilot test cannot run");
+    t.skip("port 56432 is in use (a V2 launcher is running)"); return;
+  }
   const password = "p1a-isolated-test-only";
+  const targets = pilotTargets();
   const postgres = new EmbeddedPostgres({ databaseDir: directory, port, user: "postgres", password,
     persistent: false, createPostgresUser: process.getuid?.() === 0,
     initdbFlags: ["--lc-messages=C", "--encoding=UTF8"], onLog: () => undefined });
@@ -33,19 +63,52 @@ test("P1a real PostgreSQL: empty pilot, immutable marker, upgrade and rehearsal 
     await control.query("CREATE DATABASE jobguard_v2_local");
     admin = new Pool({ ...connection, database: "jobguard_v2_local" });
     client = await admin.connect();
-    process.env.JOBGUARD_ENV = "pilot";
+    process.env.JOBGUARD_ENV = "pilot_no_charge";
 
-    await t.test("fresh pilot bootstrap leaves no firms, users, jobs or money and refuses replay", async () => {
-      await provisionPilot(client, password);
+    await t.test("fresh pilot bootstrap leaves only the empty practice shell: no firms, jobs or money, and refuses replay", async () => {
+      await provisionPilot(client, targets);
       assert.equal(await deploymentMode(client), "pilot");
-      for (const relation of ["control_plane.tenant", "identity.identity_user", "app.account", "app.membership",
-        "app.job", "app.firm_profile", "control_plane.identity_practice_company", "app.journal", "app.audit_event"]) {
+      // Decision B: the linked-practice shell (2001's practice tenant, runtime user, account and owner membership) only.
+      for (const [relation, id] of Object.entries(practiceShell)) {
+        assert.deepEqual((await client.query(`SELECT id::text FROM ${relation}`)).rows, [{ id }], relation);
+      }
+      for (const relation of ["app.job", "app.firm_profile", "control_plane.identity_practice_company",
+        "control_plane.identity_practice_credential", "control_plane.practice_session", "app.journal", "app.audit_event"]) {
         assert.equal((await client.query(`SELECT count(*)::int AS n FROM ${relation}`)).rows[0].n, 0, relation);
       }
-      await assert.rejects(provisionPilot(client, password), /already marked/u);
+      await assert.rejects(provisionPilot(client, targets), /already marked/u);
       assert.equal((await client.query("SELECT count(*)::int AS n FROM app.v2_deployment")).rows[0].n, 1);
       await assert.rejects(seedV2(client, "unused"), /forbidden in pilot/u);
       await assert.rejects(refusePilotSeed(client, { JOBGUARD_ENV: "synthetic_demo" }), /forbidden in pilot/u);
+    });
+
+    await t.test("P1c: the pilot schema is the whole V2 schema, with the deployment's own logins", async () => {
+      // 2001 (routine fences retargeted, with its empty practice shell), the closed list's firm locks and the late list all ran.
+      const fence = (await client.query("SELECT pg_get_functiondef('app.current_firm_profile_key()'::regprocedure) AS d")).rows[0].d;
+      assert.match(fence, /'jobguard_v2_local'/u);
+      assert.doesNotMatch(fence, /'jobguard_synthetic_demo'/u);
+      for (const [table, policy] of [["app.job", "v2_practice_firm"], ["app.finding_suppression", "v2_practice_firm"]]) {
+        assert.equal((await client.query("SELECT count(*)::int AS n FROM pg_policy WHERE polrelid=$1::regclass AND polname=$2", [table, policy])).rows[0].n, 1, `${table} ${policy}`);
+      }
+      for (const late of lateV2Migrations().filter(m => /^CREATE TABLE IF NOT EXISTS app\.v2_\w+/mu.test(m.sql)).slice(0, 5)) {
+        const name = late.sql.match(/^CREATE TABLE IF NOT EXISTS (app\.v2_\w+)/mu)[1];
+        assert.ok((await client.query("SELECT to_regclass($1) AS r", [name])).rows[0].r, `${late.name} made ${name}`);
+      }
+      assert.ok((await client.query("SELECT to_regclass('graphile_worker.migrations') AS r")).rows[0].r, "graphile's own tables");
+      // Every V2 login connects with the pilot's own password, and not with the rehearsal's fixed one.
+      const logins = { jobguard_runtime: targets.runtimePassword, jobguard_identity: targets.logins.identity,
+        jobguard_v2_actions: targets.logins.actions, jobguard_v2_queue: targets.logins.queue, jobguard_v2_shadow: targets.logins.shadow };
+      for (const [user, secret] of Object.entries(logins)) {
+        const own = new Pool({ host: "127.0.0.1", port, user, password: secret, database: "jobguard_v2_local", max: 1 });
+        try { assert.equal((await own.query("SELECT current_user AS u")).rows[0].u, user); } finally { await own.end(); }
+      }
+      for (const [user, secret] of Object.entries({ ...Object.fromEntries(Object.entries(rehearsalLogins).map(([k, v]) => [
+        { identity: "jobguard_identity", actions: "jobguard_v2_actions", queue: "jobguard_v2_queue", shadow: "jobguard_v2_shadow" }[k], v])),
+        jobguard_runtime: "v2-local-runtime-only" })) {
+        const local = new Pool({ host: "127.0.0.1", port, user, password: secret, database: "jobguard_v2_local", max: 1 });
+        try { await assert.rejects(local.query("SELECT 1"), /password authentication failed/u, user); } finally { await local.end(); }
+      }
+      assert.equal((await client.query("SELECT has_database_privilege('jobguard_v2_queue','jobguard_v2_local','CREATE') AS c")).rows[0].c, false);
     });
 
     await t.test("marker refuses update, delete, truncate and another insert, including the owner", async () => {
@@ -112,12 +175,12 @@ test("P1a real PostgreSQL: empty pilot, immutable marker, upgrade and rehearsal 
 
     await t.test("seeded upgrade and a rehearsal marker both refuse pilot initialization", async () => {
       await client.query("BEGIN");
-      await client.query("INSERT INTO control_plane.tenant(id) VALUES ('11111111-1111-4111-8111-111111111111')");
-      await assert.rejects(provisionPilot(client, password), /existing seed or identity data/u);
+      await client.query("INSERT INTO control_plane.tenant(id) VALUES ('22222222-2222-4222-8222-222222222222')");
+      await assert.rejects(provisionPilot(client, targets), /existing seed or identity data/u);
       await client.query("ROLLBACK");
       await client.query("INSERT INTO app.v2_deployment(mode) VALUES ('rehearsal')");
       assert.equal((await client.query("SELECT app.v2_is_pilot() AS pilot")).rows[0].pilot, false);
-      await assert.rejects(provisionPilot(client, password), /already marked/u);
+      await assert.rejects(provisionPilot(client, targets), /already marked/u);
       await refusePilotSeed(client, { JOBGUARD_ENV: "synthetic_demo" });
     });
   } finally {
@@ -126,7 +189,7 @@ test("P1a real PostgreSQL: empty pilot, immutable marker, upgrade and rehearsal 
     // Every connection has closed before the server stops (see endPools).
     await endPools(admin, control);
     await postgres.stop();
-    await rm(directory, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
   }
 });
 
