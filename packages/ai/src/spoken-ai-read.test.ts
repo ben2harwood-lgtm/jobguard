@@ -281,6 +281,27 @@ describe("SQ-AIREAD proposal", () => {
     expect(saved(out.proposal)).toEqual([30000, 30000]);
   });
 
+  it("set D: asks which one when the note offers a choice of the same item with no 'or'", async () => {
+    const note = "Chrome tap eighty fitted brass tap one twenty fitted plus VAT let me know";
+    const out = aiReadProposal(await fallback(note), ID, note, answer([
+      L({ work: "chrome tap", work_words: "Chrome tap", price_words: "eighty", pence: 8000 }),
+      L({ work: "brass tap", work_words: "fitted brass tap", price_words: "one twenty", pence: 12000 })]));
+    expect(saved(out.proposal)).toEqual([null, null]);
+    expect(out.proposal.questions.map(q => q.question.value).join(" ")).toContain("choice between options");
+    // Two different taps with no request to choose are still two lines.
+    const two = "Fit kitchen tap £80. Fit bathroom tap £120.";
+    const b = aiReadProposal(await fallback(two), ID, two, answer([
+      L({ work: "kitchen tap", work_words: "Fit kitchen tap", price_words: "£80", pence: 8000 }),
+      L({ work: "bathroom tap", work_words: "Fit bathroom tap", price_words: "£120", pence: 12000 })]));
+    expect(saved(b.proposal)).toEqual([8000, 12000]);
+    // A choice cue alone does not open unrelated lines.
+    const mixed = "Fit tap £80, paint the door £120, let me know when suits.";
+    const c = aiReadProposal(await fallback(mixed), ID, mixed, answer([
+      L({ work: "tap", work_words: "Fit tap", price_words: "£80", pence: 8000 }),
+      L({ work: "door", work_words: "paint the door", price_words: "£120", pence: 12000 })]));
+    expect(saved(c.proposal)).toEqual([8000, 12000]);
+  });
+
   it("keeps questions inside the 500-character limit", () => {
     expect(aiReadQuestion("x".repeat(900), "the price was not firm", "y".repeat(120)).length).toBeLessThanOrEqual(500);
   });

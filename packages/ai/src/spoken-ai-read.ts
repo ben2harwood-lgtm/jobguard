@@ -126,6 +126,15 @@ function countUnsure(note: string, span: Span): boolean {
   const after = note.slice(span.end, Math.min(sentence.end, span.end + 40)).split(/,/u)[0]!;
   return HEDGE.test(note.slice(span.start, span.end)) || HEDGE.test(before) || HEDGE.test(after);
 }
+/** Words asking the customer to pick ("let me know", "which one", "your choice"): a priced list may be options. */
+const CHOICE = /(?<![\p{L}])(?:let (?:me|us) know|which (?:one|ones|you want|you'?d (?:like|prefer)|they want|you prefer|is best)|whichever|your (?:choice|call|pick)|up to (?:you|them)|depending (?:on )?which|choose|pick one|either one|one or the other)(?![\p{L}])/iu;
+/** The thing a line names, as its last word less trailing work words: "Chrome tap" and "fitted brass tap" are both "tap". */
+function headNoun(description: string): string | null {
+  const words = description.toLowerCase().replace(/[^\p{L}\s]/gu, " ").split(/\s+/u).filter(Boolean);
+  while (words.length && /^(?:fitted|supplied|installed|done|only|included|replaced|new|and|with|it|them|please)$/u.test(words.at(-1)!)) words.pop();
+  const last = words.at(-1);
+  return last ? last.replace(/(?<=..)e?s$/u, "") : null;
+}
 /** Words that say a figure again ("so the patio on its own is", "that comes to", "in total"), just before it. */
 const RESTATED = /(?<![\p{L}])(?:so|that['’]?s|that is|which is|on its own|comes? to|in total|altogether|total|making|makes|works? out)(?![\p{L}])/iu;
 
@@ -285,6 +294,18 @@ export function aiReadProposal(fallback: JobRecordProposal, sourceId: string, no
     questions.push(aiReadQuestion(line.description.value, "this looks like the total of another line said again", m.said ?? null));
     saved--; open++; savedTotal -= m.total; m.total = null;
   });
+  // Unseen set D (20 Dec): "Chrome tap eighty fitted brass tap one twenty fitted plus VAT let me know" offers a choice
+  // with no "or". When the note asks the customer to choose, saved lines naming the same thing ("tap") are asked.
+  if (CHOICE.test(note)) {
+    const heads = meta.map((m, i) => m.total === null ? null : headNoun(lines[i]!.description.value));
+    heads.forEach((h, i) => {
+      if (h === null || !heads.some((o, j) => j !== i && o === h)) return;
+      const m = meta[i]!, line = lines[i]!;
+      lines[i] = unpricedLine(line.description);
+      questions.push(aiReadQuestion(line.description.value, "the note offered a choice between options", m.said ?? null));
+      saved--; open++; savedTotal -= m.total!; m.total = null;
+    });
+  }
   let wholeJobPrice: JobRecordProposal["wholeJobPrice"];
   const whole = parsed.data.whole_job;
   if (whole) {
