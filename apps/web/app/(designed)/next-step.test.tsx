@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import type { JobSummary } from "../lib/contracts";
 import type { JobFacts } from "./designed-ui";
-import { NextStepBar, nextStep, type NextStepInput } from "./next-step";
+import { NextStepBar, nextStep, onStepScreen, type NextStepInput } from "./next-step";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 afterEach(() => vi.unstubAllGlobals());
@@ -97,4 +97,13 @@ it("the bar is one plain-words link to the step, never a button that does it", (
   expect(html).toContain("Plan the work →");
   expect(html).not.toContain("<button");
   expect(renderToStaticMarkup(<NextStepBar jobId={jobId} tab="work" status="lost" summary={summary({ status: "lost" })} facts={facts()}/>)).toBe("");
+});
+
+it("changes only the fragment when the step's section is on this screen, and opens the page otherwise", () => {
+  expect(onStepScreen(`/jobs/${jobId}/work`, jobId, "work")).toBe(true);
+  expect(onStepScreen(`/jobs/${jobId}/work/`, jobId, "work")).toBe(true);
+  // CW-28: the walk sits under the Work tab, but Work's sections (an extra to review) are not on it.
+  expect(onStepScreen(`/jobs/${jobId}/finish`, jobId, "work")).toBe(false);
+  expect(onStepScreen(`/jobs/${jobId}/work`, jobId, "money")).toBe(false);
+  expect(onStepScreen(`/jobs/other/work`, jobId, "work")).toBe(false);
 });

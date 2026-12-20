@@ -2,7 +2,8 @@
 // CW-28: "Finish and bill", one walk from the work being done to the invoice. Every step is the existing screen and
 // its existing command (finish on site, build the final account, lock and run Final Check, the Final Check finds,
 // then the invoice in Money), so no sum or rule is added here; the walk only opens the step the job is at.
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { jobWorkStateReadV1 } from "@jobguard/core";
 import { JobWorkState } from "../../../../ui/job-work-state";
 import { JobFinalAccount } from "../../../../ui/job-final-account";
@@ -33,6 +34,14 @@ export function finishStep(state: FinishState | null): FinishStepId {
  */
 export const accountBuildsItself = (current: FinishStepId) => current === "account";
 
+/**
+ * Links inside the reused steps that point at a section of the Work tab (an extra to price or approve) are written as
+ * bare fragments, which would go nowhere on this page. They open that section on the Work tab instead.
+ */
+export function workTabLink(jobId: string, href: string | null): string | null {
+  return href && /^#variation-[\w-]+$/u.test(href) ? `/jobs/${jobId}/work${href}` : null;
+}
+
 function useWorkState(jobId: string) {
   const [state, setState] = useState<FinishState | null | undefined>(undefined);
   const read = useCallback(async (signal: AbortSignal) => {
@@ -58,7 +67,15 @@ function useWorkState(jobId: string) {
 
 export function FinishSteps({ jobId, current, done, body }: { jobId: string; current: FinishStepId;
   done: ReadonlySet<FinishStepId>; body: (id: FinishStepId) => ReactNode }) {
-  return <section className="finish-walk" aria-labelledby="finish-walk-title" data-testid="finish-walk">
+  const router = useRouter();
+  const openOnWork = (event: MouseEvent<HTMLElement>) => {
+    const link = (event.target as Element | null)?.closest?.("a");
+    const to = workTabLink(jobId, link?.getAttribute("href") ?? null);
+    if (!to || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    router.push(to);
+  };
+  return <section className="finish-walk" aria-labelledby="finish-walk-title" data-testid="finish-walk" onClick={openOnWork}>
     <h2 id="finish-walk-title">Finish and bill</h2>
     <p>One step at a time, from the work being done to the invoice. Nothing is sent from here.</p>
     {FINISH_STEPS.map(step => <details key={`${step.id}:${current}`} id={`finish-${step.id}`} className="work-stage" open={step.id === current}>

@@ -104,7 +104,14 @@ function useLiveWork(jobId: string, live: boolean) {
 }
 
 /** The sticky bar: above the phone's bottom tabs, hidden while the builder is typing. */
-export function NextStepBar({ jobId, tab, status, summary, facts, planned }: Omit<NextStepInput, "work"> & { tab: string }) {
+/**
+ * True when the step's section is on this screen, so only the fragment needs to change. The pathname decides, not the
+ * tab the frame highlights: the Finish and bill walk sits under the Work tab but does not mount Work's sections.
+ */
+export function onStepScreen(pathname: string, jobId: string, tab: NextStep["tab"]) {
+  return pathname.replace(/\/+$/u, "") === `/jobs/${jobId}/${tab}`;
+}
+export function NextStepBar({ jobId, status, summary, facts, planned }: Omit<NextStepInput, "work"> & { /** The tab the frame highlights. */ tab: string }) {
   const router = useRouter();
   const work = useLiveWork(jobId, status === "live");
   const [typing, setTyping] = useState(false);
@@ -129,7 +136,7 @@ export function NextStepBar({ jobId, tab, status, summary, facts, planned }: Omi
   if (!step || (step.tab === "finish" && onWalk)) return null;
   const href = `/jobs/${jobId}/${step.tab}${step.anchor}`;
   const go = () => {
-    if (step.tab !== tab) { router.push(href); return; }
+    if (!onStepScreen(window.location.pathname, jobId, step.tab)) { router.push(href); return; }
     if (window.location.hash === step.anchor || !isWorkspaceAnchor(step.anchor)) {
       history.replaceState(null, "", href);
       scrollWhenReady(step.anchor);

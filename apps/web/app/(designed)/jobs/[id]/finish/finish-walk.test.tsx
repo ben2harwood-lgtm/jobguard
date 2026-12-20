@@ -1,9 +1,10 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { FINISH_STEPS, FinishSteps, accountBuildsItself, finishStep } from "./finish-walk";
+import { FINISH_STEPS, FinishSteps, accountBuildsItself, finishStep, workTabLink } from "./finish-walk";
 
 vi.stubGlobal("React", React);
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 const jobId = "00000000-0000-4000-8000-0000000000aa";
 
 describe("CW-28 Finish and bill", () => {
@@ -20,6 +21,11 @@ describe("CW-28 Finish and bill", () => {
     expect(FINISH_STEPS.map(step => accountBuildsItself(step.id))).toEqual([false, true, false, false]);
     expect(accountBuildsItself(finishStep({ finished: false, locked: false, closed: false }))).toBe(false);
     expect(accountBuildsItself(finishStep({ finished: true, locked: false, closed: false }))).toBe(true);
+  });
+
+  it("sends a link to an extra on the Work tab there, and leaves every other link alone", () => {
+    expect(workTabLink(jobId, "#variation-0b1c")).toBe(`/jobs/${jobId}/work#variation-0b1c`);
+    for (const href of [null, "#finish-check", `/jobs/${jobId}/money#customer-invoices`, "#variation-a b"]) expect(workTabLink(jobId, href)).toBeNull();
   });
 
   it("shows four steps in job order, only the current one open, done ones marked, each header a 48px fold", () => {
