@@ -9,6 +9,7 @@ import { jobsResponseV1, type JobSummary } from "../lib/contracts";
 import { jobWorkspaceResponseV1, type JobWorkspaceResponse } from "@jobguard/api/workspace-contracts";
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { WalkIt } from "../ui/jobguard-app";
+import { NextStepBar } from "./next-step";
 import { Card, Empty, Head, Icon, Legacy, Note, PHOTOS, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, onJobRefresh, type AttentionLink, catchLabel, type JobFacts, quoteLine, documentLine, known, money, readJson, shortDate, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
 const LIST_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
@@ -125,6 +126,8 @@ function JobFrame({ workspace, jobId, tab, plan, children }: { workspace: Worksp
     <div className="job-caption" style={{ margin: "-12px 0 19px" }} data-testid={`designed-job-${tab}`} data-job-id={job.id}>{statusTag(job.status)} {detail.attentionReasons.length ? <Tag tone="amber">Needs attention</Tag> : detail.attentionComplete ? <Tag tone="green">No current alerts</Tag> : <Tag>{detail.attentionFailed ? "Some job checks could not be loaded" : "Loading job checks…"}</Tag>} <span>Updated {shortDate(job.updatedAt)}</span></div>
     <nav className="job-tabs" aria-label="Job sections">{tabs.map(([id, label]) => <button key={id} type="button" className={id === tab ? "active" : ""} aria-current={id === tab ? "page" : undefined} onClick={() => router.push(`/jobs/${job.id}/${id}`)}>{label}</button>)}</nav>
     {tab === "overview" ? <Overview detail={detail} site={site}/> : tab === "work" ? <WorkTab plan={plan}>{children}</WorkTab> : tab === "money" ? <MoneyTab value={detail.value} status={job.status} facts={detail.facts}>{children}</MoneyTab> : <RecordsTab jobId={job.id}>{children}</RecordsTab>}
+    {/* CW-04: Overview has its own "Next action" card; Work and Money get the sticky bar. */}
+    {(tab === "work" || tab === "money") && <NextStepBar jobId={job.id} tab={tab} status={job.status} summary={summary} facts={detail.facts}/>}
   </Shell>;
 }
 

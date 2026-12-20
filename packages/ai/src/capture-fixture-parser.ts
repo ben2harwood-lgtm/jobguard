@@ -275,7 +275,9 @@ export function spokenPounds(words: string): number | null {
   for (const word of read.split(/[\s-]+/u)) {
     if (word === "and") { if (last !== "hundred" && last !== "thousand") return null; continue; }
     if (word === "a") { if (last !== null) return null; group = 1; last = "unit"; continue; }
-    if (word === "hundred") { if ((last !== "unit" && last !== "ten") || group === 0 || group > 99) return null; group *= 100; last = "hundred"; continue; }
+    // SQ-18: scale words never nest. After "thousand" only 1-999 may follow, so "two thousand and forty five hundred"
+    // is not one amount (it stays open and asked), never £6,500.
+    if (word === "hundred") { if ((last !== "unit" && last !== "ten") || group === 0 || group > (totalValue ? 9 : 99)) return null; group *= 100; last = "hundred"; continue; }
     if (word === "thousand") { if (last === null || last === "thousand" || totalValue) return null; totalValue = group * 1000; group = 0; last = "thousand"; continue; }
     const value = numberWords[word];
     if (value === undefined) return null;
