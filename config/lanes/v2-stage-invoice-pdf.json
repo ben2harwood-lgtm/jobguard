@@ -26,7 +26,10 @@
         "apps/web/app/ui/customer-payment-status.tsx",
         "apps/web/app/(designed)/designed-ui.tsx",
         "apps/web/app/ui/practice-next-step.ts",
-        "apps/web/app/ui/practice-next-step.test.ts"
+        "apps/web/app/ui/practice-next-step.test.ts",
+        "apps/web/app/ui/practice-journey.tsx",
+        "apps/web/app/ui/practice-journey-anchors.test.tsx",
+        "packages/db/src/practice-invoice-repository.test.ts"
       ]
     }
   }
