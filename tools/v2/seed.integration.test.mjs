@@ -10095,6 +10095,22 @@ test("P1a rehearsal keeps linked practice; pilot returns no linked authority", a
   await checkRehearsalGuard(admin, createHash("sha256").update(sessionId).digest("hex"), DEMO_TENANT_ID);
 });
 
+// P1b: the seeded rehearsal keeps 0111's fictional-only identity rules and refuses the pilot operator.
+test("P1b rehearsal refuses real addresses, pilot sessions and the first-owner operator", async () => {
+  assert.equal((await admin.query("SELECT app.v2_is_pilot() AS pilot")).rows[0].pilot, false);
+  await assert.rejects(admin.query(`INSERT INTO identity.challenge(id,email,purpose,digest,requested_at,expires_at)
+    VALUES (gen_random_uuid(),'owner@real-firm.example','signin',repeat('a',64),now(),now()+interval '1 minute')`), /V2_PILOT_ONLY_REAL_EMAIL/u);
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL ROLE jobguard_migration");
+    await assert.rejects(client.query("SELECT * FROM app.v2_pilot_invite_first_owner('Real Firm','owner@real-firm.example')"), /V2_PILOT_ONLY/u);
+  } finally { await client.query("ROLLBACK"); client.release(); }
+});
+
+// P1b uses its own empty PostgreSQL cluster.
+await import("./p1b-pilot-first-owner.integration.test.mjs");
+
 // must stay the last test: it signs the cached builder out
 // V2-E5A (Q02 part 1): same-firm double-booking check. Read-only: matches on the crew record only.
 const clashApp = sessionId => createWorkspaceApplication({ pool: runtime, sessionId }).planClashes;
