@@ -23,6 +23,7 @@ import { createWorkspaceApplication } from "../../apps/api/dist/workspace/index.
 import { DEMO_TENANT_ID, authenticatePracticeSession, withTenant } from "../../packages/db/dist/index.js";
 import { embeddedSystemId, verifyDatabaseTarget } from "./local-targets.mjs";
 import { database, host, migrationUrl, validateSettings } from "./settings.mjs";
+import { PG_TOOLS, SEED_BOOTSTRAP_CAPTURE_ID, pg16Tool, postgresMajor, unexpectedOrphanKeys } from "./backup-restore-checks.mjs";
 
 const { settings } = validateSettings({});
 const origin = settings.AUTH_ALLOWED_ORIGIN;
@@ -292,8 +293,20 @@ let restored, restoredAdmin, restoredRuntime;
 before(async () => {
   await verifyDatabaseTarget(admin, embedded ? embeddedSystemId() : process.env.JOBGUARD_V2_TEST_SYSTEM_ID, embedded);
   process.env.JOBGUARD_LOCAL_V2 = "1";
-  const version = run("pg_dump", ["--version"], "pg_dump --version").stdout;
-  assert.ok(Number(/(\d+)\.\d+/u.exec(version)?.[1]) >= 16, `pg_dump 16 or newer is needed, found: ${version.trim()}`);
+  // C4 (#1407 P3): a local run never makes a paid AI call, whatever the shell has set; CI already clears the environment.
+  process.env.JOBGUARD_SQ_XCHK = "off";
+  delete process.env.JOBGUARD_SQ_XCHK_KEY;
+  // C4 (#1407 P2): all three client tools are PostgreSQL 16, the embedded server's major (17+ write SET
+  // transaction_timeout, which a 16 server refuses).
+  for (const tool of PG_TOOLS) {
+    const version = run(pg16Tool(tool), ["--version"], `${tool} --version`).stdout;
+    assert.equal(postgresMajor(version), 16, `${tool} 16 is needed (install postgresql-client-16), found: ${version.trim()}`);
+  }
+  // C4 (#1407 P2): the seed marker is checked before this file writes anything, on the bootstrap capture seed.mjs makes,
+  // so the drafts below can't satisfy it themselves.
+  const { rows: [bootstrap] } = await admin.query(`SELECT EXISTS (SELECT 1 FROM app.job_record_proposal
+    WHERE capture_id=$1 AND tenant_id=$2 AND model='fixture-capture-v1') AS present`, [SEED_BOOTSTRAP_CAPTURE_ID, DEMO_TENANT_ID]);
+  const seededBootstrap = bootstrap.present;
 
   firmA = await practiceSession("builder");
   firmB = await practiceSession("second-builder");
@@ -310,17 +323,17 @@ before(async () => {
     await snapshotClient.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const { rows: [{ snapshot }] } = await snapshotClient.query("SELECT pg_export_snapshot() AS snapshot");
     const dump = join(work, "jobguard_v2_local.dump");
-    timings.dumpSeconds = run("pg_dump", ["--format=custom", `--snapshot=${snapshot}`, `--file=${dump}`, `--dbname=${migrationUrl}`],
+    timings.dumpSeconds = run(pg16Tool("pg_dump"), ["--format=custom", `--snapshot=${snapshot}`, `--file=${dump}`, `--dbname=${migrationUrl}`],
       "pg_dump").seconds;
     timings.dumpBytes = statSync(dump).size;
-    const roles = run("pg_dumpall", ["--roles-only", `--dbname=${withPort(migrationUrl, adminUrl.port, "postgres")}`], "pg_dumpall");
+    const roles = run(pg16Tool("pg_dumpall"), ["--roles-only", `--dbname=${withPort(migrationUrl, adminUrl.port, "postgres")}`], "pg_dumpall");
     writeFileSync(join(work, "roles.sql"), roles.stdout);
     timings.rolesSeconds = roles.seconds;
-    // The seed marker: the V2 database name, the bootstrap's fixture capture, and only fictional sign-in addresses.
+    // The seed marker: the V2 database name, the bootstrap capture (checked before the drafts), and only fictional
+    // sign-in addresses.
     const { rows: [marker] } = await snapshotClient.query(`SELECT current_database()='jobguard_v2_local' AS v2_database,
-      EXISTS (SELECT 1 FROM app.job_record_proposal WHERE model='fixture-capture-v1') AS seed_fixture,
       NOT EXISTS (SELECT 1 FROM identity.user_email WHERE email NOT LIKE '%@jobguard-v2.invalid') AS fictional_people`);
-    syntheticSeed = process.env.JOBGUARD_ENV === "synthetic_demo" && marker.v2_database && marker.seed_fixture && marker.fictional_people;
+    syntheticSeed = process.env.JOBGUARD_ENV === "synthetic_demo" && marker.v2_database && seededBootstrap && marker.fictional_people;
     original = { keys: await brokenForeignKeys(snapshotClient), catalog: await catalogOf(snapshotClient), data: await dataOf(snapshotClient), pence: await penceByJob(snapshotClient) };
   } finally {
     await snapshotClient.query("ROLLBACK").catch(() => {});
@@ -338,10 +351,13 @@ after(async () => {
 
 test("H2 the dump restores into a brand-new PostgreSQL server under the same database name", async t => {
   assert.ok(original.keys.checked > 100, "foreign keys were read");
-  // Holding a broken key out is for the synthetic seed only (its fixtures write in replica mode on purpose). Anywhere
-  // else an orphan row is a stop-and-investigate, and every key must come back VALID.
+  // Holding a broken key out is for the synthetic seed only (its fixtures write in replica mode on purpose), and only for
+  // the keys its fixture surgery is known to break, by name (C4, #1407 P2). Anything else is a stop-and-investigate, and
+  // every key must come back VALID.
   assert.ok(original.keys.broken.length === 0 || syntheticSeed,
     `rows break a foreign key outside the synthetic seed; stop and investigate: ${original.keys.broken.map(key => key.conname).join(", ")}`);
+  assert.deepEqual(unexpectedOrphanKeys(original.keys.broken), [],
+    "rows break a foreign key the seed fixtures are not known to break; stop and investigate");
   for (const key of original.keys.broken) {
     t.diagnostic(`H2 held foreign key (seed fixture surgery): ${key.child} ${key.conname}: ${key.rows} row(s)`);
   }
@@ -369,10 +385,10 @@ test("H2 the dump restores into a brand-new PostgreSQL server under the same dat
   // Every entry of the dump, less the held foreign keys, which go back NOT VALID once the data is in.
   const dump = join(work, "jobguard_v2_local.dump"), list = join(work, "restore.list");
   const held = original.keys.broken.map(key => `FK CONSTRAINT ${key.schema} ${key.table} ${key.conname} `);
-  const entries = run("pg_restore", ["--list", "--create", dump], "pg_restore --list").stdout.split("\n");
+  const entries = run(pg16Tool("pg_restore"), ["--list", "--create", dump], "pg_restore --list").stdout.split("\n");
   assert.equal(entries.filter(line => held.some(entry => line.includes(entry))).length, held.length, "each held key is one dump entry");
   writeFileSync(list, entries.filter(line => !held.some(entry => line.includes(entry))).join("\n"));
-  timings.restoreSeconds = run("pg_restore", ["--create", "--exit-on-error", `--use-list=${list}`,
+  timings.restoreSeconds = run(pg16Tool("pg_restore"), ["--create", "--exit-on-error", `--use-list=${list}`,
     `--dbname=${withPort(migrationUrl, port, "postgres")}`, dump], "pg_restore").seconds;
 
   restoredAdmin = new Pool({ connectionString: withPort(migrationUrl, port), max: 1 });

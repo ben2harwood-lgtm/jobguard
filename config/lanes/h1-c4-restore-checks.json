@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "h1-c4-restore-checks": {
+      "branches": [
+        "claude/h1-c4-restore-checks-1797730000"
+      ],
+      "note": "H1 C4 (#1407 desktop Codex P2/P3 LATER): the H2 backup-restore check pins pg_dump, pg_dumpall and pg_restore to PostgreSQL 16, checks the seed bootstrap capture before writing, holds out only the named seed fixture orphan keys, and turns off the live AI cross-check for local runs. Test and CI only; never weaker.",
+      "allow": [
+        "tools/v2/backup-restore.test.mjs",
+        "tools/v2/backup-restore-checks.mjs",
+        "tools/v2-backup-restore-checks.test.mjs",
+        ".github/workflows/ci.yml"
+      ]
+    }
+  }
+}
