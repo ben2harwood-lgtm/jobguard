@@ -180,17 +180,20 @@ export function nextWeekday(now: Date = new Date()): string {
   return day.toISOString().slice(0, 10);
 }
 
-/** CW-23: what the builder sees after "Suggest days". */
-export function suggestedNotice(count: number): string {
+/** CW-23: what the builder sees after "Suggest days". Says when bank holidays could not be checked for every day. */
+export function suggestedNotice(count: number, holidays: { checked: boolean; through: string | null } = { checked: true, through: null }): string {
   if (!count) return "Every task already has a day. Nothing was changed.";
-  return `${count === 1 ? "1 task has" : `${count} tasks have`} a suggested day. Change any day with Edit task. Nothing was sent.`;
+  const unchecked = holidays.checked ? ""
+    : holidays.through ? ` Bank holidays are only known up to ${shortDate(holidays.through)}, so check any day after that.`
+    : " Bank holidays could not be checked, so check the days.";
+  return `${count === 1 ? "1 task has" : `${count} tasks have`} a suggested day. Change any day with Edit task. Nothing was sent.${unchecked}`;
 }
 
 // CW-23: "Suggest days" fills each task with no day from its time and order, starting on the day the builder picks.
 function SuggestDays({ busy, suggest }: { busy: boolean; suggest: (startDate: string) => void }) {
   const [start, setStart] = useState(nextWeekday);
   return <form className="card-body form" data-testid="suggest-days" onSubmit={event => { event.preventDefault(); if (start) suggest(start); }}>
-    <p>Some tasks have no day yet. Pick when work can start and we'll fill in the days from each task's time, Monday to Friday, skipping bank holidays.</p>
+    <p>Some tasks have no day yet. Pick when work can start and we'll fill in the days from each task's time, Monday to Friday, skipping the bank holidays we know.</p>
     <fieldset disabled={busy} className="field-pair" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <label>Start on<input name="start" type="date" required value={start} onChange={event => setStart(event.currentTarget.value)}/></label>
     </fieldset>
@@ -359,12 +362,13 @@ export function WorkPlan({ jobId }: { jobId: string }) {
     setProblem(null);
     setNotice("");
     try {
-      const { suggested, plan: view } = await requestPlan<{ suggested: number; plan: PlanView }>(`${path}/suggest-days`, {
+      const { suggested, bankHolidaysChecked, bankHolidaysCheckedThrough, plan: view } = await requestPlan<{ suggested: number;
+        bankHolidaysChecked: boolean; bankHolidaysCheckedThrough: string | null; plan: PlanView }>(`${path}/suggest-days`, {
         version: "work-plan-suggest-days.v1", quoteRevisionId: plan.quoteRevisionId, expectedVersion: plan.version, startDate,
       });
       reads.current++;
       show(view);
-      setNotice(suggestedNotice(suggested));
+      setNotice(suggestedNotice(suggested, { checked: bankHolidaysChecked, through: bankHolidaysCheckedThrough }));
       if (suggested) window.dispatchEvent(new CustomEvent(PLAN_SAVED_EVENT, { detail: { jobId } }));
     } catch (error) {
       const stale = error instanceof PlanRequestError && error.message === "WORK_PLAN_VERSION_CONFLICT";

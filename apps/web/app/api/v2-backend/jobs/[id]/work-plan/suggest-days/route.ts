@@ -16,10 +16,10 @@ export async function POST(request: Request, { params }: Route) {
   try {
     const { id } = await params;
     const { workPlan, quote } = await workspaceApplication();
-    const { suggested } = await workPlan.suggestDays(id, input.data);
+    const { suggested, bankHolidaysChecked, bankHolidaysCheckedThrough } = await workPlan.suggestDays(id, input.data);
     const plan = await workPlan.view(id, { version: "work-plan-query.v1" });
     if (!plan) return failure("WORK_PLAN_VERSION_CONFLICT", 409);
-    return NextResponse.json({ suggested, plan: await planResponse(id, plan, quote) }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ suggested, bankHolidaysChecked, bankHolidaysCheckedThrough, plan: await planResponse(id, plan, quote) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return planFailure(error);
   }

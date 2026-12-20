@@ -294,7 +294,7 @@ describe("CW-23 Suggest days", () => {
     await mount();
     await vi.waitFor(() => expect(suggestForm()).toBeDefined());
     const dated = (date: string) => ({ ...task("fit", "Fit doors"), scheduledDate: date });
-    request.mockResolvedValueOnce(Response.json({ suggested: 2, plan: { ...view("rev-1", "draft",
+    request.mockResolvedValueOnce(Response.json({ suggested: 2, bankHolidaysChecked: true, bankHolidaysCheckedThrough: "2027-12-31", plan: { ...view("rev-1", "draft",
       [dated("2027-01-05"), { ...task("hang", "Hang doors"), scheduledDate: "2027-01-05" }]), version: 3 } }));
     (suggestForm()!.props.suggest as (start: string) => void)("2027-01-05");
     await vi.waitFor(() => expect(suggestForm()).toBeUndefined());
@@ -330,5 +330,8 @@ describe("CW-23 Suggest days", () => {
     expect(nextWeekday(new Date("2027-06-07T23:30:00Z"))).toBe("2027-06-09"); // 00:30 BST Tuesday -> Wednesday
     expect(suggestedNotice(1)).toBe("1 task has a suggested day. Change any day with Edit task. Nothing was sent.");
     expect(suggestedNotice(0)).toBe("Every task already has a day. Nothing was changed.");
+    expect(suggestedNotice(2, { checked: false, through: "2027-12-31" })).toBe("2 tasks have a suggested day. Change any day with Edit task. "
+      + "Nothing was sent. Bank holidays are only known up to 31 Dec, so check any day after that.");
+    expect(suggestedNotice(2, { checked: false, through: null })).toContain("Bank holidays could not be checked, so check the days.");
   });
 });

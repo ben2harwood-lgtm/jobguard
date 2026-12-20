@@ -20,7 +20,7 @@ beforeEach(() => {
   trusted.mockReturnValue(true);
   failure.mockReturnValue(null);
   workspace.mockResolvedValue({ workPlan: { suggestDays, view }, quote: { acceptanceView } });
-  suggestDays.mockResolvedValue({ suggested: 2, bankHolidaysKnown: true });
+  suggestDays.mockResolvedValue({ suggested: 2, bankHolidaysChecked: false, bankHolidaysCheckedThrough: "2027-12-31" });
   view.mockResolvedValue({ state: "draft", tasks: [], unplanned: [], quoteRevisionId, version: 5,
     changes: { added: [], changed: [], removed: [] }, scopeItems: [], templateKey: "trades.v1", extrasNotPlanned: [] });
 });
@@ -31,7 +31,7 @@ describe("CW-23 suggest-days route", () => {
     const response = await post(body);
     expect(response.status).toBe(200);
     expect(suggestDays).toHaveBeenCalledWith(jobId, body);
-    expect(await response.json()).toMatchObject({ suggested: 2, plan: { planMade: true, version: 5, quoteRevisionId } });
+    expect(await response.json()).toMatchObject({ suggested: 2, bankHolidaysChecked: false, bankHolidaysCheckedThrough: "2027-12-31", plan: { planMade: true, version: 5, quoteRevisionId } });
   });
 
   it("refuses an untrusted origin, a bad body, and anywhere outside the local V2 app, without saving", async () => {

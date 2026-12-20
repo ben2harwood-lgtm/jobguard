@@ -35,7 +35,7 @@ describe("CW-23 suggest days (fake repositories)", () => {
     new FixtureReadinessAdapters({ weather: [], holidays: [englandAndWalesBankHolidays] }));
 
   it("saves a day for each task without one, together, as ordinary edits on the plan the builder saw", async () => {
-    await expect(app().suggestDays(job, command(), now)).resolves.toEqual({ suggested: 4, bankHolidaysKnown: true });
+    await expect(app().suggestDays(job, command(), now)).resolves.toEqual({ suggested: 4, bankHolidaysChecked: true, bankHolidaysCheckedThrough: "2027-12-31" });
     expect(edits).toHaveBeenCalledTimes(1);
     const [, , session, sent] = edits.mock.calls[0]! as [unknown, string, string, { expectedVersion: number; taskKey: string;
       variationRevisionId?: string; changes: unknown }[]];
@@ -57,6 +57,16 @@ describe("CW-23 suggest days (fake repositories)", () => {
     expect(sent.map(edit => edit.changes.scheduledDate)).toEqual(["2027-03-25", "2027-03-30"]);
   });
 
+  it("says when a suggested day is past the bank holiday calendar, or the calendar is unavailable (Codex P2)", async () => {
+    vi.mocked(WorkPlanRepository.prototype.readCurrent).mockResolvedValue(plan([task(tiling, "prep", 1, 480), task(tiling, "tile", 2, 480)]) as never);
+    // Friday 31 Dec 2027 is inside the calendar, Monday 3 Jan 2028 (a substitute bank holiday) is not.
+    await expect(app().suggestDays(job, command({ startDate: "2027-12-31" }), now))
+      .resolves.toEqual({ suggested: 2, bankHolidaysChecked: false, bankHolidaysCheckedThrough: "2027-12-31" });
+    const unavailable = new WorkPlanApplication({} as Pool, "session", new FixtureReadinessAdapters({ weather: [], holidays: [] }));
+    await expect(unavailable.suggestDays(job, command(), now))
+      .resolves.toEqual({ suggested: 2, bankHolidaysChecked: false, bankHolidaysCheckedThrough: null });
+  });
+
   it("is a version conflict, with nothing saved, when the plan moved on since it was shown", async () => {
     await expect(app().suggestDays(job, command({ expectedVersion: 6 }), now)).rejects.toThrow(new WorkPlanError("WORK_PLAN_VERSION_CONFLICT"));
     await expect(app().suggestDays(job, command({ quoteRevisionId: variation }), now)).rejects.toThrow(new WorkPlanError("WORK_PLAN_VERSION_CONFLICT"));
@@ -72,7 +82,7 @@ describe("CW-23 suggest days (fake repositories)", () => {
 
   it("saves nothing when every task already has a day", async () => {
     vi.mocked(WorkPlanRepository.prototype.readCurrent).mockResolvedValue(plan([task(tiling, "prep", 1, 240, "2027-01-08")]) as never);
-    await expect(app().suggestDays(job, command(), now)).resolves.toEqual({ suggested: 0, bankHolidaysKnown: true });
+    await expect(app().suggestDays(job, command(), now)).resolves.toEqual({ suggested: 0, bankHolidaysChecked: true, bankHolidaysCheckedThrough: "2027-12-31" });
     expect(edits).not.toHaveBeenCalled();
   });
 

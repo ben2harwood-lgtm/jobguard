@@ -75,7 +75,7 @@ export class WorkPlanApplication {
 
   /**
    * CW-23: fills each task that has no day, in plan order, from its time and the working week (Monday to Friday,
-   * England and Wales bank holidays skipped when the calendar is known). Days already set stay. The days are
+   * England and Wales bank holidays skipped where the calendar covers the days; the answer says when it did not). Days already set stay. The days are
    * ordinary work-plan edits saved together in one transaction, so a plan that changed since it was shown is the
    * usual version conflict and nothing is saved. Nothing is sent to anyone.
    */
@@ -99,15 +99,20 @@ export class WorkPlanApplication {
       tasks: plan.tasks.map(task => ({ id: id(task.scopeItemId, task.key), position: task.position,
         durationMinutes: task.durationMinutes, scheduledDate: task.scheduledDate ?? null })) });
     const byId = new Map(plan.tasks.map(task => [id(task.scopeItemId, task.key), task]));
+    const variations = new Map(plan.scopeItems.flatMap(item => item.variationRevisionId ? [[item.scopeItemId, item.variationRevisionId]] : []));
     const edits: WorkPlanEdit[] = days.map((day, index) => {
       const task = byId.get(day.id)!;
-      const variationRevisionId = plan.scopeItems.find(item => item.scopeItemId === task.scopeItemId)?.variationRevisionId;
+      const variationRevisionId = variations.get(task.scopeItemId);
       return { version: "work-plan-edit.v1", commandId: randomUUID(), quoteRevisionId: plan.quoteRevisionId,
         expectedVersion: command.expectedVersion + index, scopeItemId: task.scopeItemId, taskKey: task.key,
         ...(variationRevisionId && { variationRevisionId }), changes: { scheduledDate: day.date } };
     });
     if (edits.length) await this.plans.editTogether(context, jobId, this.sessionId, edits);
-    return { suggested: edits.length, bankHolidaysKnown: calendar.state === "known" };
+    // Codex P2 on #1622: the calendar covers a fixed range (and may be stale or unavailable). Bank holidays count as
+    // checked only when every suggested day falls inside it; otherwise the answer says up to when they were checked.
+    const covered = calendar.state === "known" ? calendar.value : null;
+    const bankHolidaysChecked = covered !== null && days.every(day => day.date >= covered.from && day.date <= covered.through);
+    return { suggested: edits.length, bankHolidaysChecked, bankHolidaysCheckedThrough: covered?.through ?? null };
   }
 
   private authorize(jobId: string) {
