@@ -18,3 +18,6 @@
 /* No text under 14px. */
 body:has(.jgd) .sandbox-banner{font-size:14px}
 .jgd small,.jgd label>span{font-size:14px}
+/* The 14px floor makes the bottom tabs taller (labels were 9px), so on phones the next-step bar sits higher to stay
+   fully above them, and the page keeps room below its last section for the bar and the tabs (CW-04's check). */
+@media(max-width:760px){.jgd .next-step-bar{bottom:calc(88px + env(safe-area-inset-bottom))}.jgd .next-step-spacer{height:88px}}
