@@ -38,8 +38,7 @@
         "apps/web/e2e/real-overview-paid-status.spec.ts",
         "apps/web/e2e/real-own-job-promise.spec.ts",
         "apps/web/e2e/real-own-job-to-paid.spec.ts",
-        "apps/web/e2e/real-practice-firm-name-invoice.spec.ts",
-        "config/lanes/v2-cw12-final-check.json"
+        "apps/web/e2e/real-practice-firm-name-invoice.spec.ts"
       ]
     }
   }
