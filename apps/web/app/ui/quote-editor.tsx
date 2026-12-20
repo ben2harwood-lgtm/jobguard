@@ -72,18 +72,23 @@ const[savedSections,setSavedSections]=useState("null");const layoutUnsaved=roomL
       const seq = ++quoteLoadSeq.current; const latestLoad = () => currentJob() && seq === quoteLoadSeq.current;
       const readEpoch = acceptanceEpoch.current;
       try {
-        const response = await fetch(`/api/jobs/${jobId}/quotes`, { cache: "no-store" });
+        // QJ-04: the four reads start together and are applied in the same order as before, so the editor is ready
+        // after the slowest read rather than after all four in turn. Delivery and acceptance are used only when a
+        // revision is saved; an unused read's failure is ignored, as before.
+        const read = (path: string) => { const pending = fetch(`/api/jobs/${jobId}/${path}`, { cache: "no-store" }); pending.then(undefined, () => {}); return pending; };
+        const quoteRead = read("quotes"), activationRead = read("quotes/activation"), deliveryRead = read("quotes/delivery"), acceptanceRead = read("quotes/acceptance");
+        const response = await quoteRead;
         if (!response.ok) throw new Error("Quote read failed");
         const parsed = quoteWorkspaceResponseV1.parse(await response.json());if(!latestLoad())return;
-        const activationResponse=await fetch(`/api/jobs/${jobId}/quotes/activation`,{cache:"no-store"});if(!latestLoad())return;if(activationResponse.ok){const activationView=practiceActivationResponseV1.parse(await activationResponse.json());if(!latestLoad())return;setActivation(activationView.activation);setActivationTerms(activationView.terms);setLegacyPricing(activationView.savedV1Sample||activationView.activation?.policyVersion==="reference_fee_policy_v1");if(activationView.activation)setActivationScenario(activationView.activation.scenario);}
+        const activationResponse=await activationRead;if(!latestLoad())return;if(activationResponse.ok){const activationView=practiceActivationResponseV1.parse(await activationResponse.json());if(!latestLoad())return;setActivation(activationView.activation);setActivationTerms(activationView.terms);setLegacyPricing(activationView.savedV1Sample||activationView.activation?.policyVersion==="reference_fee_policy_v1");if(activationView.activation)setActivationScenario(activationView.activation.scenario);}
         const current = parsed.revisions.at(-1);setRoomLayout(parsed.roomLayout);applySaved(current?.sections,Boolean(current));
         setHistory(parsed.revisions.map((item) => ({ revision: item.revision, netPence: item.netPence })));
         setRevision(parsed.draft?.revision ?? 0);if(parsed.draft)setDraftId(parsed.draft.id);
         if (current) {
           // V2-C6: a line added since the saved revision is confirmed scope without a quote line; show it to price.
           setLines(v2AddLine?withAddedScope(current.lines,parsed.scope):current.lines);setLinesLoaded(true);savedForm.current=JSON.stringify({lines:current.lines,recipient,blocking});savedDraft.current=JSON.stringify({lines:current.lines,blocking});
-          const deliveryResponse=await fetch(`/api/jobs/${jobId}/quotes/delivery`,{cache:"no-store"});
-          if(!latestLoad())return;if(!deliveryResponse.ok)throw new Error("Delivery read failed");if(deliveryResponse.ok){const deliveryView=await deliveryResponse.json();if(!latestLoad())return;if(deliveryView){setDelivery(deliveryView.status);setSavedDocument(deliveryView);}}const acceptanceResponse=await fetch(`/api/jobs/${jobId}/quotes/acceptance`,{cache:"no-store"});if(acceptanceResponse.ok){const view=await acceptanceResponse.json();if(!latestLoad()||readEpoch!==acceptanceEpoch.current)return;setAcceptanceView(view);setAcceptance(view.activeAcceptance);setAcceptanceEvents(view.events.map((event:any)=>event.kind==="acceptance_cancelled"?`Acceptance cancelled for document v${event.documentVersion}`:event.kind==="declined"?`Declined document v${event.documentVersion}`:event.kind==="superseded"?`Superseded document v${event.documentVersion}`:`Accepted document v${event.documentVersion} by ${event.actor==="Customer (authenticated)"?"authenticated customer":"builder attestation"}`));}
+          const deliveryResponse=await deliveryRead;
+          if(!latestLoad())return;if(!deliveryResponse.ok)throw new Error("Delivery read failed");if(deliveryResponse.ok){const deliveryView=await deliveryResponse.json();if(!latestLoad())return;if(deliveryView){setDelivery(deliveryView.status);setSavedDocument(deliveryView);}}const acceptanceResponse=await acceptanceRead;if(acceptanceResponse.ok){const view=await acceptanceResponse.json();if(!latestLoad()||readEpoch!==acceptanceEpoch.current)return;setAcceptanceView(view);setAcceptance(view.activeAcceptance);setAcceptanceEvents(view.events.map((event:any)=>event.kind==="acceptance_cancelled"?`Acceptance cancelled for document v${event.documentVersion}`:event.kind==="declined"?`Declined document v${event.documentVersion}`:event.kind==="superseded"?`Superseded document v${event.documentVersion}`:`Accepted document v${event.documentVersion} by ${event.actor==="Customer (authenticated)"?"authenticated customer":"builder attestation"}`));}
         } else {
           setLines((all) => {
             const refreshed = all.map((line) => ({

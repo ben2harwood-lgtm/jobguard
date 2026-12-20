@@ -73,6 +73,8 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
   const [told, setTold] = useState<{ text: string; link: string | null } | null>(null);
   const reads = useRef(0);
   const pending = useRef<{ key: string; commandId: string } | null>(null);
+  // QJ-04: true while this card announces its own swap, so it reads the check once afterwards rather than once per event.
+  const announcing = useRef(false);
   const path = `/api/v2-backend/jobs/${encodeURIComponent(jobId)}/afternoon-check`;
   const tellPath = `/api/v2-backend/jobs/${encodeURIComponent(jobId)}/swap-tell`;
 
@@ -97,7 +99,7 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
     const changed = (event: Event) => {
       const detail: unknown = (event as CustomEvent).detail;
       const id = typeof detail === "string" ? detail : (detail as { jobId?: unknown } | null)?.jobId;
-      if (id === jobId) refresh();
+      if (id === jobId && !announcing.current) refresh();
     };
     const names = [PLAN_SAVED_EVENT, JOB_SAVED_EVENT, "job-lifecycle-changed"];
     names.forEach(name => window.addEventListener(name, changed));
@@ -122,7 +124,10 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
         const body: unknown = await response.json().catch(() => null);
         setTold({ text: isTold(body) ? toldText(body) : "Swapped.", link: toldLink(body) });
         // The plan card and the crew briefs reread the plan, the replies card rereads its questions; this card rereads the check.
-        for (const name of [PLAN_SAVED_EVENT, JOB_SAVED_EVENT]) window.dispatchEvent(new CustomEvent(name, { detail: { jobId } }));
+        announcing.current = true;
+        try {
+          for (const name of [PLAN_SAVED_EVENT, JOB_SAVED_EVENT]) window.dispatchEvent(new CustomEvent(name, { detail: { jobId } }));
+        } finally { announcing.current = false; }
       } else {
         // A refusal is final for this command; a server failure keeps it so the retry is the same command.
         if (response.status < 500) pending.current = null;
