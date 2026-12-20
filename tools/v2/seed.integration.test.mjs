@@ -17369,8 +17369,14 @@ test("Q144 a spoken extra keeps its words as an on-device source, shows them bac
   await x.propose(retry);
   await x.propose(retry);
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_variation_capture WHERE variation_id = $1", [retryId])).rows[0].n, 1);
-  await assert.rejects(x.propose({ ...retry, spoken: { text: `${q144Words}, and the hall`, acquisition: q144Acquisition() } }));
+  // H1 DK-07 (#1375 desktop Codex 7643302912 P3): the refusal is the command conflict itself, not any error, and the first
+  // words stay as they were.
+  await assert.rejects(x.propose({ ...retry, spoken: { text: `${q144Words}, and the hall`, acquisition: q144Acquisition() } }),
+    error => error instanceof Error && error.message === "COMMAND_CONFLICT");
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_variation_capture WHERE variation_id = $1", [retryId])).rows[0].n, 1);
+  assert.deepEqual((await admin.query(`SELECT s.content_text FROM app.v2_variation_capture c JOIN app.capture_source s
+      ON (s.tenant_id, s.id) = (c.tenant_id, c.source_id) WHERE c.variation_id = $1`, [retryId])).rows, [{ content_text: q144Words }]);
+  assert.equal((await x.variation.get(x.jobId)).variations.find(item => item.id === retryId).saidText, q144Words);
   // Words longer than the cap are refused whole, not cut.
   await assert.rejects(x.propose({ spoken: { text: "a".repeat(50_001), acquisition: q144Acquisition() } }), /INVALID_VARIATION_COMMAND/u);
 });
