@@ -33,8 +33,23 @@ it("a quote whose sending is unconfirmed, or already sent, is checked rather tha
   expect(step({ summary: summary({}, "delivered") })).toEqual({ label: "See the sent quote", tab: "work", anchor: "#quote" });
 });
 
-it("an accepted job goes to planning the work", () => {
-  expect(step({ status: "accepted" })).toEqual({ label: "Plan the work", tab: "work", anchor: "#work-plan" });
+it("an accepted job goes to planning the work where the Work tab has the plan, otherwise to starting it from the quote", () => {
+  expect(step({ status: "accepted", planned: true })).toEqual({ label: "Plan the work", tab: "work", anchor: "#work-plan" });
+  expect(step({ status: "accepted" })).toEqual({ label: "Start the job", tab: "work", anchor: "#quote" });
+  expect(step({ status: "accepted", planned: false })?.anchor).toBe("#quote");
+});
+
+it("a live job with an invoice follows its payment, not the job's stored stage", () => {
+  const payment = (state: NonNullable<JobFacts["payment"]>["state"]) => facts({ payment: { state, label: "", paymentStatus: "", invoiceCount: 1 } });
+  const locked = { finished: true, locked: true, closed: false };
+  for (const state of ["unpaid", "part_paid", "outstanding"] as const) {
+    expect(step({ status: "live", work: locked, facts: payment(state) })).toEqual({ label: "Record a payment", tab: "money", anchor: "#customer-invoices" });
+  }
+  for (const state of ["paid", "settled", "credited", "zero_balance"] as const) {
+    expect(step({ status: "live", work: locked, facts: payment(state) })).toEqual({ label: "See the money trail", tab: "money", anchor: "#customer-invoices" });
+  }
+  expect(step({ status: "live", work: locked, facts: payment("not_invoiced") })?.label).toBe("Issue the invoice");
+  expect(step({ status: "live", work: { ...locked, closed: true }, facts: payment("paid") })).toBeNull();
 });
 
 it("work under way goes to logging an extra, also while the site-work state is still loading", () => {
@@ -76,7 +91,7 @@ it("a lost or closed job shows no next step", () => {
 
 it("the bar is one plain-words link to the step, never a button that does it", () => {
   vi.stubGlobal("React", React);
-  const html = renderToStaticMarkup(<NextStepBar jobId={jobId} tab="work" status="accepted" summary={summary({ status: "accepted" })} facts={facts()}/>);
+  const html = renderToStaticMarkup(<NextStepBar jobId={jobId} tab="work" status="accepted" summary={summary({ status: "accepted" })} facts={facts()} planned/>);
   expect(html).toContain('aria-label="Next step"');
   expect(html).toContain(`href="/jobs/${jobId}/work#work-plan"`);
   expect(html).toContain("Plan the work →");
