@@ -17,6 +17,8 @@
         "apps/web/app/api/jobs/[id]/diary/route.test.ts",
         "apps/web/app/api/jobs/[id]/diary/route.ts",
         "apps/web/app/api/jobs/[id]/variations/route.ts",
+        "apps/web/app/ui/v2-certificates.test.ts",
+        "packages/core/src/watchdog.ts",
         "apps/web/app/ui/job-sources.tsx",
         "apps/web/app/ui/job-variations.tsx",
         "apps/web/app/ui/quote-editor.tsx",
