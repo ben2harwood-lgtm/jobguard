@@ -14,6 +14,7 @@ import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contra
 import { deriveJobPaymentState, type JobPaymentState } from "../lib/invoice-payment-state";
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { useV2CloseOut } from "../ui/close-out-route";
+import { PAGE_SESSION_HEADER } from "../lib/page-session-header";
 
 const RAIL_ICONS: Record<string, string> = {
   home: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z", jobs: "M4 6h16v15H4ZM8 6V3h8v3M4 11h16", bell: "M5 17h14l-2-3V9c0-7-10-7-10 0v5ZM10 21h4",
@@ -103,7 +104,7 @@ export const siteOrTitle = (job: JobSummary) => known(job.siteLabel) || job.titl
 
 /** `pageSession`, when given, binds the read to the session the page was loaded under (see /api/session). */
 export async function readJson(url: string, signal?: AbortSignal, pageSession?: string) {
-  const response = await fetch(url, { cache: "no-store", ...(signal ? { signal } : {}), ...(pageSession ? { headers: { "x-jobguard-page-session": pageSession } } : {}) });
+  const response = await fetch(url, { cache: "no-store", ...(signal ? { signal } : {}), ...(pageSession ? { headers: { [PAGE_SESSION_HEADER]: pageSession } } : {}) });
   if (response.status === 401) throw new Error("UNAUTHENTICATED");
   if (response.status === 409) throw new Error("SESSION_CHANGED");
   if (response.status === 403 || response.status === 404) throw new Error("FORBIDDEN");
@@ -411,7 +412,7 @@ export type SentRead = PracticeSent[] | "failed" | "changed" | "signed-out";
 export async function readPracticeSent(pageSession: string | undefined, tenantId: string | undefined, signal?: AbortSignal): Promise<SentRead> {
   if (!pageSession || !tenantId) return "signed-out";
   try {
-    const response = await fetch(`/api/practice-sent?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", headers: { "x-jobguard-page-session": pageSession }, ...(signal ? { signal } : {}) });
+    const response = await fetch(`/api/practice-sent?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", headers: { [PAGE_SESSION_HEADER]: pageSession }, ...(signal ? { signal } : {}) });
     if (response.status === 409) return "changed";
     if (response.status === 401) return "signed-out";
     if (!response.ok) return "failed";
@@ -444,19 +445,24 @@ function MessagesPanel({ pageSession, tenantId, focus, close }: { pageSession: s
   const [items, setItems] = useState<SentRead | null>(null);
   // Choosing Sent again reads it again, so a page left open never keeps showing rows from before an account switch.
   const [reads, setReads] = useState(0);
-  // Coming back to this tab reads again (rows cleared first), so rows from before a switch elsewhere never linger.
+  // Coming back to this tab reads again, so rows from before a switch elsewhere never linger. SE-01: while the page is
+  // hidden it shows no rows and reads nothing; hiding also cancels a read in flight (the effect below is cleaned up), so
+  // an answer that lands while hidden can't put the previous account's rows back to flash on return.
+  const [hidden, setHidden] = useState(false);
   useEffect(() => {
-    const again = () => { if (document.visibilityState !== "hidden") setReads(n => n + 1); };
-    window.addEventListener("focus", again); document.addEventListener("visibilitychange", again);
-    return () => { window.removeEventListener("focus", again); document.removeEventListener("visibilitychange", again); };
+    const visibility = () => setHidden(document.visibilityState === "hidden");
+    const focus = () => setReads(n => n + 1);
+    window.addEventListener("focus", focus); document.addEventListener("visibilitychange", visibility);
+    return () => { window.removeEventListener("focus", focus); document.removeEventListener("visibilitychange", visibility); };
   }, []);
   useEffect(() => {
+    setItems(null);
+    if (hidden) return;
     let live = true;
     const controller = new AbortController();
-    setItems(null);
     void readPracticeSent(pageSession, tenantId, controller.signal).then(read => { if (live) setItems(read); });
     return () => { live = false; controller.abort(); };
-  }, [pageSession, tenantId, reads]);
+  }, [pageSession, tenantId, reads, hidden]);
   useEffect(() => { if (focus && Array.isArray(items)) document.querySelector(`[data-sent-document="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: "nearest" }); }, [focus, items]);
   return <Panel title="Your messages" text="No real customer or supplier messages are connected to this practice workspace. Practice sends are listed under Sent." close={close}>
     <div className="rr-sent-tabs" role="tablist" aria-label="Messages views">{(["sent", "messages"] as const).map(id => <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => { if (id === "sent") setReads(n => n + 1); setView(id); }}>{id === "sent" ? "Sent" : "Messages"}</button>)}</div>
