@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw40e-firm-details-sessions": {
+      "branches": [
+        "claude/project-thread-qd5g8m-cw40e-sessions"
+      ],
+      "note": "CW-40e follow-up (Codex P2 on #1595, planner: merge before the 31 Dec pilot freeze): /firm-details uses the designed shell only for a practice session (/api/session ready). A contractor session or an identity session with no linked practice session, which /api/session refuses, gets the plain form again; it reads /api/firm-profile, whose own sign-in accepts them. Loading and session-changed keep the shell's state screen.",
+      "allow": [
+        "apps/web/app/(designed)/firm-details/firm-details-screen.tsx",
+        "apps/web/app/(designed)/firm-details/firm-details-screen.test.tsx"
+      ]
+    }
+  }
+}
