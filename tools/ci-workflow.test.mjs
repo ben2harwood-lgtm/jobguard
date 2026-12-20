@@ -20,6 +20,22 @@ function runScript(block) {
   return match[1].replace(/^          /gm, "");
 }
 
+test("CI merge keeps page warm-ups before one Q104B and one Q99 run", () => {
+  assert.doesNotMatch(workflow, /^(?:<<<<<<<|=======|>>>>>>>)/m);
+  const body = jobs["v2-seed"];
+  const script = runScript(body.slice(body.indexOf("      - name: Run the V2 seed suite")));
+  const paid = script.indexOf("node --test tools/v2/quote-to-paid.browser.test.mjs");
+  const customer = script.indexOf("node --test tools/v2/customer-link.browser.test.mjs");
+  assert.equal(script.match(/node --test tools\/v2\/quote-to-paid\.browser\.test\.mjs/g)?.length, 1);
+  assert.equal(script.match(/node --test tools\/v2\/customer-link\.browser\.test\.mjs/g)?.length, 1);
+  for (const path of ["/sign-in", "/jobs/new", "/work", "/money", "/customer/sign-in", "/customer/quote", "/customer/jobs/"]) {
+    const warm = script.indexOf(path);
+    assert.ok(warm >= 0 && warm < paid, `${path} must warm before Q104B`);
+  }
+  assert.ok(customer > paid, "Q99 follows Q104B");
+  assert.equal(spawnSync("bash", ["-n"], { input: script, encoding: "utf8" }).status, 0);
+});
+
 test("CI has concurrent core/web jobs behind an always-running checks gate", () => {
   assert.deepEqual(Object.keys(jobs).sort(), ["checks", "core", "core-checks", "core-db", "dependency-review", "plan", "secrets", "v2-seed", "web", "web-shards"]);
   const needs = jobs.checks.match(/^    needs: \[([^\]]+)\]$/m)?.[1].split(",").map((name) => name.trim());

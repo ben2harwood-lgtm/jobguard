@@ -22,3 +22,21 @@ Owner: data/security owner must assign the operator before a pilot. Review date:
 | Idempotency / retries | Challenge UUID is delivery identity; code consumed once; repeat requests obey cooldown; pending/unknown is never claimed delivered; no automatic network retries |
 | Kill switch / gate | Missing identity configuration disables initialization; adapter refuses all live routes regardless of credentials/mode supplied |
 | Approval / verification | No D04 approval, no live route evidence, no sends or spending; fixture contract and authored PG/browser tests only |
+
+## P3 pilot transport seam (16 December 2026), dark until D04
+
+`apps/api/src/auth/pilot-identity-email.ts` adds a Brevo transactional-email transport
+(EU provider, HTTPS `api.brevo.com/v3/smtp/email`) behind an `IdentityEmailSender` interface.
+It is **not a live route**:
+
+- `identityEmailFor()` builds it only for `JOBGUARD_ENV=pilot_no_charge` AND its narrow D04 entry
+  (`d04_pilot_identity_email_brevo_v1`, `apps/api/src/auth/pilot-email-decision.ts`) is approved. It is `proposed`, so pilot refuses
+  before any transport exists (zero network calls, tested). Env values or request flags cannot approve it.
+- `synthetic_demo` keeps the fixture catcher above, unchanged; production has no route.
+- Even when approved, it may send only `identity_challenge` (eight-digit code) and
+  `pilot_owner_invite` (https link). Other kinds throw before the network. A missing key or sender
+  refuses, with no fallback to the catcher.
+- Real pilot sign-in also needs the pilot identity migration (P1b, 2274): 0111 still limits
+  challenges and sessions to fictional `.invalid` identities.
+- Turning it on needs: a founder-approved D04 entry naming Brevo (EU hosting, subprocessors,
+  retention, DPA), 2274 landed, and `JOBGUARD_PILOT_BREVO_KEY` / `JOBGUARD_PILOT_SENDER` on the host.
