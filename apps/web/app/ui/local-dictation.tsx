@@ -265,9 +265,9 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
   function stop(){if(hosted.current){void stopHosted();return}setInterim("");const open=session.current;if(!open)return;setEnding(true);open.stop();const mine=run.current;
     setTimeout(()=>{if(!active.current||run.current!==mine||session.current!==open)return;applyAfterEnd.current=false;run.current++;open.cancel();session.current=null;setListening(false);setEnding(false);setInterim("");setMessage(LAST_PHRASE_MISSING)},LAST_PHRASE_WAIT_MS)}
   // Use while still listening asks the recogniser to finish (as Stop does) and uses the words once its last phrase is in.
-  // A recogniser closed by the backstop, an error or Cancel leaves the words to check instead.
+  // A recogniser closed by the backstop, an error or Cancel, or a form that became busy meanwhile, leaves the words to check instead.
   function applyWords(){setUsedText(finalText);cancelHosted();run.current++;session.current?.cancel();cancelLocalSpeech(engine.current);setListening(false);if(hostedUsed.current){const unsure=book.current.get(finalText);if(unsure.length)onUse(finalText,raw.current.join(" "),"hosted",unsure);else onUse(finalText,raw.current.join(" "),"hosted")}else onUse(finalText,raw.current.join(" "))}
-  useEffect(()=>{if(listening||!applyAfterEnd.current)return;applyAfterEnd.current=false;if(finalText.trim()!==""&&finalText!==usedText)applyWords();},[listening]);
+  useEffect(()=>{if(listening||!applyAfterEnd.current)return;applyAfterEnd.current=false;if(!applyDisabled&&finalText.trim()!==""&&finalText!==usedText)applyWords();},[listening]);
   // H1 DK-07: hiding the panel (switching to Scope) stops the microphone, or a start still getting ready, and keeps the words.
   useEffect(()=>{if(!hidden)return;if(loading)stopLoading();else stop();},[hidden]);
   function cancel(){

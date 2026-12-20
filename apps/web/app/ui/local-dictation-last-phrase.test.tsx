@@ -54,11 +54,11 @@ function speech() {
 }
 function solo() {
   const onUse = vi.fn(), onPending = vi.fn();
-  let hidden = false;
-  const render = () => { hooks.render("solo"); return LocalDictation({ onUse, onPending, submitLabel: "Add proposed variation", startLabel: "Say the extra", hidden }); };
+  let hidden = false, busy = false;
+  const render = () => { hooks.render("solo"); return LocalDictation({ onUse, onPending, submitLabel: "Add proposed variation", startLabel: "Say the extra", hidden, applyDisabled: busy }); };
   const button = (label: string) => all(render(), node => node.type === "button" && text(node.props.children) === label)[0];
   const words = () => all(render(), node => node.type === "textarea")[0]?.props.value as string | undefined;
-  return { render, button, words, onUse, onPending, hide(value: boolean) { hidden = value; render(); } };
+  return { render, button, words, onUse, onPending, hide(value: boolean) { hidden = value; render(); }, busy(value: boolean) { busy = value; render(); } };
 }
 
 beforeEach(() => { hooks.reset(); vi.stubGlobal("React", React); });
@@ -103,6 +103,23 @@ it("DK-06 (#1609 VOICE-1): Use while still listening finishes the take first, th
   expect(d.onUse).toHaveBeenCalledExactlyOnceWith("Fit the rail and move the socket", "Fit the rail and move the socket");
   d.render();
   expect(d.onUse).toHaveBeenCalledTimes(1);
+});
+
+it("DK-06 (#1609 Codex P2 7881715372): a form that turns busy while the last phrase finishes keeps the words waiting", async () => {
+  const s = speech(), d = solo();
+  d.render(); await flush();
+  d.button("Say the extra")!.props.onClick(); await flush();
+  s.callbacks().final("Fit the rail", "one");
+  d.button("Use these words")!.props.onClick();
+  d.busy(true);
+  s.callbacks().end();
+  d.render();
+  expect(d.onUse).not.toHaveBeenCalled();
+  expect(d.onPending).toHaveBeenLastCalledWith(true);
+  d.busy(false);
+  expect(d.words()).toBe("Fit the rail");
+  d.button("Use these words")!.props.onClick();
+  expect(d.onUse).toHaveBeenCalledExactlyOnceWith("Fit the rail", "Fit the rail");
 });
 
 it("DK-06: Use while listening that ends at the backstop leaves the words to check instead of using them", async () => {
