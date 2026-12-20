@@ -83,8 +83,11 @@ export const MISSED_WORDS = "(missed a few words)";
 const spoken = (words:(string|null)[])=>words.map(word=>word===null?MISSED_WORDS:word.trim()).filter(Boolean).join(" ");
 const clock = (seconds:number)=>`${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,"0")}`;
 export const HOSTED_UNAVAILABLE_MESSAGE = (startLabel:string)=>`The speech service can't take another recording right now, so voice now works on this device instead. Press ${startLabel} to start, or type below.`;
-/** H1 DK-06: after Stop, how long the on-device recogniser may take to hand over its last phrase before it is closed. */
-export const LAST_PHRASE_WAIT_MS=8000;
+/** H1 DK-06: after Stop, how long the on-device recogniser may take to hand over its last phrase before it is closed. Longer
+ * than the on-device adapter's own 10 s drain (local-speech.ts), so a slow device's last phrase still lands; this is only the
+ * backstop for a recogniser that never answers. */
+export const LAST_PHRASE_WAIT_MS=12_000;
+export const LAST_PHRASE_MISSING="Your last words may not have come through. Check the words below, or say the end again.";
 export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel="Talk through a quote",designed=false,hostedSpeech=false,onPending,hidden=false}:{onUse:(text:string,raw:string,method?:DictationMethod,unsure?:UnsureSpan[])=>void;submitLabel:string;applyDisabled?:boolean;startLabel?:string;designed?:boolean;hostedSpeech?:boolean;/** Q144: told whether words are being heard or wait unused, so a form can hold its own save until they are used or dropped. */onPending?:(pending:boolean)=>void;/** H1 DK-07: while hidden the microphone stops, but words already heard stay to be used or dropped. */hidden?:boolean}){
   const[adapter,setAdapter]=useState<LocalSpeechAdapter|null>(null),[availability,setAvailability]=useState<LocalAvailability|"checking">("installed"),[listening,setListening]=useState(false),[loading,setLoading]=useState(false),[interim,setInterim]=useState(""),[finalText,setFinalText]=useState(""),[message,setMessage]=useState("");
   const session=useRef<LocalSpeechSession|null>(null), seen=useRef(new Set<string>()),raw=useRef<string[]>([]),book=useRef(new SpanBook());
@@ -260,7 +263,7 @@ export function LocalDictation({onUse,submitLabel,applyDisabled=false,startLabel
   // H1 DK-06: Stop asks the recogniser to finish; Use waits until its last phrase is in. One that never ends is closed after
   // LAST_PHRASE_WAIT_MS, keeping the words already heard.
   function stop(){if(hosted.current){void stopHosted();return}setInterim("");const open=session.current;if(!open)return;setEnding(true);open.stop();const mine=run.current;
-    setTimeout(()=>{if(!active.current||run.current!==mine||session.current!==open)return;run.current++;open.cancel();session.current=null;setListening(false);setEnding(false);setInterim("")},LAST_PHRASE_WAIT_MS)}
+    setTimeout(()=>{if(!active.current||run.current!==mine||session.current!==open)return;run.current++;open.cancel();session.current=null;setListening(false);setEnding(false);setInterim("");setMessage(LAST_PHRASE_MISSING)},LAST_PHRASE_WAIT_MS)}
   // H1 DK-07: hiding the panel (switching to Scope) stops the microphone, or a start still getting ready, and keeps the words.
   useEffect(()=>{if(!hidden)return;if(loading)stopLoading();else stop();},[hidden]);
   function cancel(){

@@ -26,7 +26,7 @@ const hooks = vi.hoisted(() => {
   };
 });
 vi.mock("react", async original => ({ ...await original<typeof React>(), ...hooks }));
-import { LAST_PHRASE_WAIT_MS, LocalDictation, type LocalSpeechAdapter } from "./local-dictation";
+import { LAST_PHRASE_MISSING, LAST_PHRASE_WAIT_MS, LocalDictation, type LocalSpeechAdapter } from "./local-dictation";
 
 type Node = React.ReactElement<Record<string, any>>;
 function all(tree: React.ReactNode, match: (node: Node) => boolean): Node[] {
@@ -86,6 +86,23 @@ it("DK-06: after Stop, Use waits for the last phrase, so a phrase still being re
   expect(d.onUse).toHaveBeenCalledExactlyOnceWith("Fit the rail and move the socket", "Fit the rail and move the socket");
 });
 
+it("DK-06 (#1609 Codex P2): the wait outlasts the on-device adapter's 10 s drain, so a slow last phrase still lands", async () => {
+  vi.useFakeTimers();
+  expect(LAST_PHRASE_WAIT_MS).toBeGreaterThan(10_000);
+  const s = speech(), d = solo();
+  d.render(); await flush();
+  d.button("Say the extra")!.props.onClick(); await flush();
+  s.callbacks().final("Fit the rail", "one");
+  d.button("Stop listening")!.props.onClick();
+  vi.advanceTimersByTime(10_000);
+  s.callbacks().final("and move the socket", "two");
+  s.callbacks().end();
+  expect(s.cancel).not.toHaveBeenCalled();
+  expect(d.words()).toBe("Fit the rail and move the socket");
+  expect(text(d.render())).not.toContain(LAST_PHRASE_MISSING);
+  vi.advanceTimersByTime(LAST_PHRASE_WAIT_MS);
+  expect(text(d.render())).not.toContain(LAST_PHRASE_MISSING);
+});
 it("DK-06: a recogniser that never ends after Stop is closed after a short wait, keeping the words heard", async () => {
   vi.useFakeTimers();
   const s = speech(), d = solo();
@@ -99,6 +116,8 @@ it("DK-06: a recogniser that never ends after Stop is closed after a short wait,
   expect(s.cancel).toHaveBeenCalledTimes(1);
   expect(d.button("Use these words")!.props.disabled).toBe(false);
   expect(d.words()).toBe("Fit the rail");
+  // #1609 desktop Codex P2: the builder is told the end may be missing, not shown the words as if complete.
+  expect(text(d.render())).toContain(LAST_PHRASE_MISSING);
   // A late end from the closed session changes nothing.
   s.callbacks().final("stray", "late");
   expect(d.words()).toBe("Fit the rail");
