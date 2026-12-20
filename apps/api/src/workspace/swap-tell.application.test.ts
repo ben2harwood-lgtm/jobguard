@@ -30,7 +30,7 @@ describe("V2-E6 apply and tell application (fake repositories)", () => {
       unplanned: [], tasks: [task(tiling, "tile", "tiling", "2026-12-11"), task(painting, "skirting", "decorating", "2026-12-15")] } as never);
     vi.spyOn(OpenFactRepository.prototype, "read").mockResolvedValue([]);
     // V2-E5: no other job books this crew unless a test says so.
-    vi.spyOn(PlanClashRepository.prototype, "bookedElsewhere").mockResolvedValue([]);
+    vi.spyOn(PlanClashRepository.prototype, "bookedElsewhere").mockResolvedValue({ slots: [], uncheckedCrew: [] });
     vi.spyOn(QuoteRoomRepository.prototype, "roomsOf").mockResolvedValue(new Map());
     vi.spyOn(StockRepository.prototype, "read").mockResolvedValue({ jobId: job, deliveries: [], lines: [
       { scopeItemId: tiling, lineKey: "t", product: "Fictional tile", setAsidePacks: "0", receivedPacks: "4",
@@ -92,7 +92,7 @@ describe("V2-E6 apply and tell application (fake repositories)", () => {
     await app().apply(job, command, now);
     expect(apply).toHaveBeenCalledTimes(1);
     // Another job now books this crew on the 15th, the day the tiling would move to.
-    vi.mocked(PlanClashRepository.prototype.bookedElsewhere).mockResolvedValue([`${crew}/2026-12-15`]);
+    vi.mocked(PlanClashRepository.prototype.bookedElsewhere).mockResolvedValue({ slots: [`${crew}/2026-12-15`], uncheckedCrew: [] });
     await expect(app().apply(job, { ...command, commandId: "00000000-0000-4000-8000-0000000000d2" }, now))
       .rejects.toMatchObject({ code: "WORK_PLAN_VERSION_CONFLICT" });
     expect(apply).toHaveBeenCalledTimes(1);

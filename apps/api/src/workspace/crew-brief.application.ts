@@ -22,6 +22,11 @@ export class CrewBriefApplication {
     return this.briefs.read(context, jobId, parsed.data);
   }
 
+  async lifecycle(jobId: string) {
+    const { context } = await this.authorize(jobId);
+    return this.briefs.lifecycle(context, jobId);
+  }
+
   async generate(jobId: string, command: CrewBriefCommand) {
     const { context } = await this.authorize(jobId);
     if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");

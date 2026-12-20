@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isCheckView, isTold, toldLink, toldText } from "./afternoon-check";
+import { crewClashTag, isCheckView, isTold, noQuoteToPlan, toldLink, toldText } from "./afternoon-check";
 
 const jobId = "00000000-0000-4000-8000-000000000001";
 const scopeItemId = "00000000-0000-4000-8000-000000000010";
@@ -9,6 +9,14 @@ const view = { version: "v2-afternoon-check.v1", jobId, planVersion: 3, planMade
       withTitle: "Grout", fromDate: "2026-12-14", toDate: "2026-12-11", planVersion: 3 } }] };
 
 describe("V2-E4 Tomorrow card", () => {
+  it("CW-06: treats a job with no quote to plan from as an empty state, and every other refusal as a failure", () => {
+    expect(noQuoteToPlan(404, { code: "QUOTE_REVISION_NOT_FOUND" })).toBe(true);
+    expect(noQuoteToPlan(404, { code: "NOT_FOUND" })).toBe(false);
+    expect(noQuoteToPlan(503, { code: "QUOTE_REVISION_NOT_FOUND" })).toBe(false);
+    expect(noQuoteToPlan(503, { code: "WORK_PLAN_UNAVAILABLE" })).toBe(false);
+    expect(noQuoteToPlan(404, null)).toBe(false);
+  });
+
   it("shows only a versioned check for the job asked about", () => {
     expect(isCheckView(view, jobId)).toBe(true);
     expect(isCheckView(view, scopeItemId)).toBe(false);
@@ -19,6 +27,11 @@ describe("V2-E4 Tomorrow card", () => {
     expect(isCheckView(null, jobId)).toBe(false);
     expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], crewClash: "clash" }] }, jobId)).toBe(true);
     expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], crewClash: "Other job" }] }, jobId)).toBe(false);
+    // H1 CL-08: another job that books this crew couldn't be read.
+    expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], crewClash: "unknown" }] }, jobId)).toBe(true);
+    expect(crewClashTag("unknown")).toEqual(["amber", "Clash check unavailable"]);
+    expect(crewClashTag("clash")).toEqual(["red", "Crew clash"]);
+    expect(crewClashTag("no clash")).toEqual(["", "No crew clash"]);
     expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], crewClash: undefined }] }, jobId)).toBe(false);
     expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], state: "done", room: "Kitchen" }] }, jobId)).toBe(true);
     expect(isCheckView({ ...view, tasks: [{ ...view.tasks[0], room: 7 }] }, jobId)).toBe(false);
