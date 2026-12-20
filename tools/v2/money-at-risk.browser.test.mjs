@@ -25,6 +25,23 @@ test("CW-13 and CW-40d at 360px: plain money lines, each a link, and profit so f
   try {
     const page = await context.newPage();
     page.setDefaultNavigationTimeout(120_000); // next dev compiles each page on first use
+    // A schedule with a deposit due on acceptance and a stage dated 4 days ago, so the job has money to sort out.
+    // Saved from inside the page, as the schedule card saves it.
+    await page.goto(`${origin}/jobs/${jobId}/money`);
+    await page.evaluate(async ({ jobId, day, later }) => {
+      const path = `/api/jobs/${jobId}/payment-schedule`;
+      const read = await (await fetch(path, { cache: "no-store" })).json();
+      if (read.schedule) return;
+      const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+        version: "payment-schedule-set.v1", commandId: crypto.randomUUID(), jobId, quoteRevisionId: read.quoteRevisionId, expectedVersion: 0,
+        stages: [
+          { label: "Deposit", split: { kind: "percentage", value: "30" }, trigger: { kind: "acceptance" } },
+          { label: "Stage 2", split: { kind: "percentage", value: "40" }, trigger: { kind: "date", date: day } },
+          { label: "Completion", split: { kind: "percentage", value: "30" }, trigger: { kind: "date", date: later } },
+        ] }) });
+      if (!response.ok) throw new Error(`schedule:${response.status}:${await response.text()}`);
+    }, { jobId, day: new Date(Date.now() - 4 * 86_400_000).toISOString().slice(0, 10),
+      later: new Date(Date.now() + 300 * 86_400_000).toISOString().slice(0, 10) });
     await page.goto(`${origin}/jobs/${jobId}/money`);
     const profit = page.getByTestId("job-profit-money");
     await expect(profit).toBeVisible({ timeout: 120_000 });
@@ -37,6 +54,14 @@ test("CW-13 and CW-40d at 360px: plain money lines, each a link, and profit so f
     for (const [index, text] of texts.entries()) {
       assert.match(text, /not on any invoice yet|Final account not done|not invoiced yet/u);
       assert.ok((await jobLines.nth(index).boundingBox()).height >= 44, `${text} is a 44px tap target`);
+    }
+    assert.ok(texts.some(text => /^Deposit \(£[\d,]+\.\d{2}\) is due, not invoiced yet$/u.test(text)), JSON.stringify(texts));
+    assert.ok(texts.some(text => /^Stage 2 \(£[\d,]+\.\d{2}\) due 4 days ago, not invoiced yet$/u.test(text)), JSON.stringify(texts));
+    // Each stage line's amount is the payment schedule's own figure on this Money tab, to the penny.
+    const schedule = await page.locator("#payment-schedule-heading").locator("..").innerText();
+    for (const text of texts.filter(line => line.includes("not invoiced yet"))) {
+      const [, label, amount] = /^(.+) \(£([\d,]+\.\d{2})\)/u.exec(text);
+      assert.ok(schedule.includes(`${label} — £${amount.replaceAll(",", "")} ex-VAT`), `${label} £${amount} matches the schedule`);
     }
     assert.ok(await noSideways(page), "no sideways scroll on Money at 360px");
     await shots(page, "cw13-money-360.png");
