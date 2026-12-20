@@ -10348,6 +10348,20 @@ test("E4: the second firm sees none of the first firm's tasks, facts, stock or c
   assert.equal((await ours.apps.afternoonCheck.read(ours.draftJob, e4Now)).tasks.length, 2);
 });
 
+test("CL-03: tomorrow never claims no crew clash for free-text or unassigned tasks", async () => {
+  const fixture = await e4Fixture();
+  await fixture.edit(planEdit(await fixture.read(), fixture.prepare, { assignee: "Tia Fictional E4" }));
+  await fixture.edit(planEdit(await fixture.read(), fixture.decorate, { assigneeRef: null }));
+  const before = await writeCounts();
+  const read = () => fixture.apps.afternoonCheck.read(fixture.draftJob, e4Now);
+  const check = await read();
+  assert.deepEqual(check.tasks.map(row => [row.taskKey, row.crewClash]),
+    [["tiling-prepare", "unknown"], ["decorating-prepare", "unknown"]]);
+  assert.ok(check.tasks[1].reasons.includes("No crew assigned"));
+  assert.deepEqual(await read(), check, "a fresh read keeps the saved assignment result");
+  assert.deepEqual(await writeCounts(), before, "repeated checks write no plan, edit or audit event");
+});
+
 // V2-E5 (Q106): tomorrow's check says clash or no clash when a crew record is booked on another of the firm's jobs.
 test("E5: tomorrow says clash when the crew is booked on another of the firm's jobs that day, never which job, and moving it clears it", async () => {
   const fixture = await e4Fixture();
