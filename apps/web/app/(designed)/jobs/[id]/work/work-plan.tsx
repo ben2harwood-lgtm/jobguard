@@ -9,6 +9,16 @@ import { PlanClashWarning, awayFor, clashesFor, uncheckedFor, usePlanClashes } f
 // Sent after a task edit is saved, so other cards on the Work tab (the crew briefs) reread the plan.
 export const PLAN_SAVED_EVENT = "v2-plan-saved";
 
+/** CW-06: a task's time in plain words ("4 hours", "Half a day"), never a count of minutes over an hour. */
+export function taskTime(minutes: number): string {
+  if (minutes === 240) return "Half a day";
+  if (minutes === 480) return "A day";
+  const hours = Math.floor(minutes / 60), rest = minutes % 60;
+  const hourText = hours === 1 ? "1 hour" : `${hours} hours`;
+  if (!hours) return `${minutes} min`;
+  return rest ? `${hourText} ${rest} min` : hourText;
+}
+
 // The work-plan route's JSON, as this card reads it. Client code keeps server packages out.
 type Task = {
   key: string; scopeItemId: string; title: string; trade: string; durationMinutes: number; position: number;
@@ -16,6 +26,8 @@ type Task = {
 };
 type PlanView = {
   state: "draft" | "accepted" | "live"; tasks: Task[]; quoteRevisionId: string; version: number;
+  // CW-06: the quote line (or approved extra) each task is for, by scope item.
+  lines?: Record<string, string>;
   changes: { added: Task[]; changed: { before: Task; after: Task }[]; removed: Task[] };
   acceptanceCancelled: boolean;
   unplanned: { scopeItemId: string; title: string; key: string }[];
@@ -349,7 +361,8 @@ export function WorkPlan({ jobId }: { jobId: string }) {
         plan.changes.changed.some(row => taskId(row.after) === taskId(task));
       return <article className="card-body" key={taskId(task)}>
         <h3>{task.position}. {task.title}</h3>
-        <p>{task.trade} · {task.durationMinutes} min{plan.templateKey === "trades.v1" ? " (Typical time, change to suit)" : ""} · {shortDate(task.scheduledDate ?? "") || "Day to set"}{task.assignee ? ` · ${task.assignee}` : task.assigneeRef ? <> · <CrewName crewId={task.assigneeRef}/></> : ""}</p>
+        {plan.lines?.[task.scopeItemId] && <p data-testid="task-line">For: {plan.lines[task.scopeItemId]}</p>}
+        <p>{task.trade} · {taskTime(task.durationMinutes)}{plan.templateKey === "trades.v1" ? " (Typical time, change to suit)" : ""} · {shortDate(task.scheduledDate ?? "") || "Day to set"}{task.assignee ? ` · ${task.assignee}` : task.assigneeRef ? <> · <CrewName crewId={task.assigneeRef}/></> : ""}</p>
         <div className="job-caption">
           <Tag tone={task.scheduledDate ? "green" : "amber"}>{task.scheduledDate ? "Scheduled" : "Planned"}</Tag>
           {changed && <Tag tone="amber">Changed since last quote revision</Tag>}

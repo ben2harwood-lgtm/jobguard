@@ -104,11 +104,11 @@ export function useJobDetail(jobId: string, tenantId: string, pageSession?: stri
 }
 
 /** One job, any tab: the design's job header and tabs, with the tab's content below. */
-export function DesignedJob({ jobId, tab, plan, children }: { jobId: string; tab: JobTab; plan?: ReactNode; children?: ReactNode }) {
-  return <Screen title="Your job" active="jobs">{workspace => <JobFrame key={`${workspace.tenantId}:${jobId}`} workspace={workspace} jobId={jobId} tab={tab} plan={plan}>{children}</JobFrame>}</Screen>;
+export function DesignedJob({ jobId, tab, plan, planned, children }: { jobId: string; tab: JobTab; plan?: ReactNode; planned?: boolean | undefined; children?: ReactNode }) {
+  return <Screen title="Your job" active="jobs">{workspace => <JobFrame key={`${workspace.tenantId}:${jobId}`} workspace={workspace} jobId={jobId} tab={tab} plan={plan} planned={planned}>{children}</JobFrame>}</Screen>;
 }
 
-function JobFrame({ workspace, jobId, tab, plan, children }: { workspace: Workspace; jobId: string; tab: JobTab; plan?: ReactNode; children?: ReactNode }) {
+function JobFrame({ workspace, jobId, tab, plan, planned, children }: { workspace: Workspace; jobId: string; tab: JobTab; plan?: ReactNode; planned?: boolean | undefined; children?: ReactNode }) {
   const router = useRouter();
   const { detail: loadedDetail, failed } = useJobDetail(jobId, workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, [jobId]);
@@ -127,7 +127,7 @@ function JobFrame({ workspace, jobId, tab, plan, children }: { workspace: Worksp
     <nav className="job-tabs" aria-label="Job sections">{tabs.map(([id, label]) => <button key={id} type="button" className={id === tab ? "active" : ""} aria-current={id === tab ? "page" : undefined} onClick={() => router.push(`/jobs/${job.id}/${id}`)}>{label}</button>)}</nav>
     {tab === "overview" ? <Overview detail={detail} site={site}/> : tab === "work" ? <WorkTab plan={plan}>{children}</WorkTab> : tab === "money" ? <MoneyTab value={detail.value} status={job.status} facts={detail.facts}>{children}</MoneyTab> : <RecordsTab jobId={job.id}>{children}</RecordsTab>}
     {/* CW-04: Overview has its own "Next action" card; Work and Money get the sticky bar. */}
-    {(tab === "work" || tab === "money") && <NextStepBar jobId={job.id} tab={tab} status={job.status} summary={summary} facts={detail.facts}/>}
+    {(tab === "work" || tab === "money") && <NextStepBar jobId={job.id} tab={tab} status={job.status} summary={summary} facts={detail.facts} planned={planned}/>}
   </Shell>;
 }
 

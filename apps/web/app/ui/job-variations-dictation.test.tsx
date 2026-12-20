@@ -231,3 +231,18 @@ it("VR-02: changing the extra after a lost answer makes it a different extra wit
  await typeAndAdd("Fit two rails");
  expect(posts[1]!.proposalId).not.toBe(posts[0]!.proposalId);
 });
+it("CW-06: says an extra has no price only while one is being written without a price",async()=>{
+ setup();render();await tick();
+ const noPrice=(tree:React.ReactNode)=>nodes(tree).some(n=>n.props["data-testid"]==="variation-no-price");
+ const input=(tree:React.ReactNode,label:string)=>nodes(tree).find(n=>n.type==="label"&&(n.props.children as React.ReactNode[])[0]===label)!;
+ const type=(tree:React.ReactNode,label:string,value:string)=>{
+  const field=nodes(input(tree,label).props.children as React.ReactNode).find(n=>n.type==="input")!;
+  (field.props.onChange as (e:{target:{value:string}})=>void)({target:{value}});
+ };
+ let tree=render();
+ expect(noPrice(tree)).toBe(false);
+ type(tree,"Description","Fit a rail");tree=render();
+ expect(noPrice(tree)).toBe(true);
+ type(tree,"Price (£, optional)","40.00");tree=render();
+ expect(noPrice(tree)).toBe(false);
+});

@@ -90,7 +90,7 @@ export function V2InvoiceIssue({ jobId, locked, blocked, onV2 }: { jobId: string
     }
     const answer = await post(RUN, { version: "v2-invoice-number-run.v1", commandId: crypto.randomUUID(), expectedRevision: run?.revision ?? 0,
       prefix, nextNumber });
-    if (!answer.ok) setMessage(answer.data?.code === "PREFIX_TAKEN" ? "Another firm uses that prefix. Choose another." : "Your invoice numbers weren't saved. Try again.");
+    if (!answer.ok) setMessage(answer.data?.code === "PREFIX_UNAVAILABLE" ? "That prefix can't be used. Choose another." : "Your invoice numbers weren't saved. Try again.");
     await load();
   };
   const issue = async () => {
