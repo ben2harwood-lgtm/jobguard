@@ -11,6 +11,7 @@ import { VariationFlow } from "../ui/variation-flow";
 import { ProofCapture } from "../ui/proof-capture";
 import { FinalAccount } from "../ui/final-account";
 import { FeeStatement } from "../ui/fee-statement";
+import { FeatureMenu } from "./more/feature-menu-screen";
 import { Card, Empty, Head, Legacy, Note, PHOTOS, RailIcon, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, quoteLine, documentLine, known, money, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
 const INNER_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
@@ -40,8 +41,10 @@ export function Today({ workspace }: { workspace: Workspace }) {
   const featured = (jobs ?? []).find(job => job.status === "live") ?? jobs?.[0];
   const featuredValue = featured ? facts?.[featured.id]?.value : null;
   const stage = featured ? STAGES.findIndex(([, statuses]) => statuses.includes(featured.status)) : -1;
-  return <Shell workspace={{ ...workspace, pending: attention.items.length }} today title="Your jobs, under control." subtitle="JobGuard watches your jobs, flags problems early and helps you get paid for everything you’re entitled to." active="today">
+  return <Shell workspace={{ ...workspace, pending: attention.items.length }} today title="Your jobs, under control." subtitle="Complete Works watches your jobs, flags problems early and helps you get paid for everything you’re entitled to." active="today">
     <section className="rr-dashboard" aria-label="Today dashboard" data-testid="designed-today">
+      {/* CW-07: starting a job by voice is the first thing on Today, one tap from the new-job voice screen. */}
+      <button type="button" className="rr-button rr-say-new-job" data-testid="say-new-job" style={{ width: "100%", minHeight: 56, fontSize: 18, justifyContent: "center" }} onClick={() => router.push("/jobs/new")}><RailIcon name="mic"/> Say a new job</button>
       <div className="rr-metrics">
         <button type="button" className="rr-metric rr-glass" onClick={() => router.push("/jobs")}><span className="rr-medallion mint"><RailIcon name="helmet"/></span><span><strong>{jobs ? active.length : "…"}</strong><small>jobs in progress</small></span><RailIcon name="chevron"/></button>
         <button type="button" className="rr-metric rr-glass" onClick={() => router.push("/check")}><span className="rr-medallion orange"><RailIcon name="alert"/></span><span><strong>{attention.complete || attention.items.length ? attention.items.length : "…"}</strong><small style={{ whiteSpace: "normal" }}>jobs need attention</small></span><RailIcon name="chevron"/></button>
@@ -65,7 +68,7 @@ export function Today({ workspace }: { workspace: Workspace }) {
           </div>
         </section> : <section className="rr-feature rr-glass"><Empty title={failed ? "Your jobs did not load" : jobs ? "No jobs yet" : "Loading your jobs…"} text={jobs && !jobs.length ? "Start a new job to see it here." : "This takes a moment."}/></section>}
       </div>
-      <section className="rr-your-jobs rr-glass"><div className="rr-section-head"><h2>Your jobs</h2><div><button type="button" className="rr-text-button" onClick={() => router.push("/jobs")}>View all jobs <RailIcon name="arrow"/></button><button type="button" className="rr-button" onClick={() => router.push("/jobs/new")}><RailIcon name="plus"/> New quote</button></div></div>
+      <section className="rr-your-jobs rr-glass"><div className="rr-section-head"><h2>Your jobs</h2><div><button type="button" className="rr-text-button" onClick={() => router.push("/jobs")}>View all jobs <RailIcon name="arrow"/></button>{jobs && !jobs.length ? null : <button type="button" className="rr-button" onClick={() => router.push("/jobs/new")}><RailIcon name="plus"/> New quote</button>}</div></div>
         <div className="rr-job-grid">{(jobs ?? []).slice(0, 3).map((job, index) => <article className="rr-mini-job" key={job.id}>
           <button type="button" className="rr-mini-photo" aria-label={`Open ${job.title}`} onClick={() => router.push(`/jobs/${job.id}/overview`)}><span className={`rr-photo rr-photo-${["job-martin", "job-harper", "job-ocean"][index % 3]}`} role="img" aria-label="Illustrative image"></span></button>
           <div className="rr-mini-copy"><div className="rr-mini-top"><span className={`rr-status ${attention.items.some(item => item.id === job.id) ? "amber" : job.status === "live" ? "green" : "grey"}`}><i></i>{(attention.items.some(item => item.id === job.id) ? "Needs attention" : jobStatusLabels[job.status]).toUpperCase()}</span><button type="button" className="rr-mini-menu" aria-label="Open job records" onClick={() => router.push(`/jobs/${job.id}/records`)}>•••</button></div>
@@ -88,7 +91,7 @@ function Check({ workspace }: { workspace: Workspace }) {
   const [counts, setCounts] = useState(workspace.decisions?.counts ?? null);
   const attention = useAttention(workspace, jobs, facts, counts?.pending, failed);
   return <Shell workspace={{ ...workspace, pending: attention.items.length }} title="The things that need you." subtitle={INNER_SUBTITLE} active="check">
-    <Head kicker="THE JOBGUARD WATCHDOG" title="Only what needs attention." text="Every item says what we noticed, why it matters and what to do. No AI makes approvals, sends claims or spends money in this practice." action={<Tag tone={attention.items.length || !attention.complete ? "amber" : "green"}>{attention.items.length} jobs need attention</Tag>}/>
+    <Head kicker="THE COMPLETE WORKS WATCHDOG" title="Only what needs attention." text="Every item says what we noticed, why it matters and what to do. No AI makes approvals, sends claims or spends money in this practice." action={<Tag tone={attention.items.length || !attention.complete ? "amber" : "green"}>{attention.items.length} jobs need attention</Tag>}/>
     <div data-testid="designed-check">{attention.failed && <p role="status">Some job checks could not be loaded</p>}{attention.loading && <p role="status">Loading job checks…</p>}{attention.items.map(item => <Card key={item.id} title={item.title}><div className="card-body">{item.links.map((link, i) => <p key={i}><a href={link.href}>{link.label}</a></p>)}<a className="btn small" href={item.href}>Open Work / Final Check →</a></div></Card>)}<Legacy label="Decision inbox" cards><DecisionInbox tenantId={workspace.tenantId} pageSession={workspace.session.pageSession} close={() => router.push("/today")} onCounts={setCounts}/></Legacy></div>
   </Shell>;
 }
@@ -106,7 +109,7 @@ function MoneyHome({ workspace }: { workspace: Workspace }) {
   const paid = total(values, value => value.recordedGross.pence), approved = total(values, value => value.approvedExtras.pence);
   const show = (pence: number | null | undefined) => pence === undefined ? "…" : money(pence);
   return <Shell workspace={workspace} title="Know where every pound stands." subtitle={INNER_SUBTITLE} active="money">
-    <Head kicker="YOUR MONEY" title="Know where the money stands." text="Approved work, invoices and recorded payments have different meanings. JobGuard keeps them distinct."/>
+    <Head kicker="YOUR MONEY" title="Know where the money stands." text="Approved work, invoices and recorded payments have different meanings. Complete Works keeps them distinct."/>
     <div className="metric-grid" data-testid="designed-money">
       <div className="metric"><span>Approved extras</span><strong>{show(approved)}</strong><small>Not automatically invoiced</small></div>
       <div className="metric"><span>Invoiced, still outstanding</span><strong>{show(outstanding)}</strong><small>No bank verification</small></div>
@@ -128,15 +131,15 @@ function MoneyHome({ workspace }: { workspace: Workspace }) {
         <div className="ledger-step"><div><strong>Invoice issued</strong><span>Recorded</span></div><small>Not proof of payment</small></div>
         <div className="ledger-step"><div><strong>Payment recorded</strong><span>Entered by hand</span></div><small>Not bank verified</small></div>
         <div className="divider"></div>
-        <div className="head-buttons"><a className="btn small" href="/value">Business value →</a><a className="btn small" href="/plans">Plans and fees →</a></div>
+        <div className="head-buttons"><a className="btn small" href="/value">Business value →</a></div>
       </div></Card></div>
     </div>
   </Shell>;
 }
 
 // ---------- More ----------
-export function DesignedMore({ prices = false, crew = false, accounts = false }: { prices?: boolean; crew?: boolean; accounts?: boolean } = {}) {
-  return <Screen title="Built to protect your profit." active="more">{workspace => <More workspace={workspace} prices={prices} crew={crew} accounts={accounts}/>}</Screen>;
+export function DesignedMore({ v2 = false }: { v2?: boolean } = {}) {
+  return <Screen title={v2 ? "Everything it does" : "Built to protect your profit."} active="more">{workspace => v2 ? <FeatureMenu workspace={workspace}/> : <More workspace={workspace}/>}</Screen>;
 }
 const BENEFITS: [string, string, string][] = [
   ["01", "Never miss work at the quote", "Type or paste the job, confirm the list and price it from your own numbers."],
@@ -148,30 +151,23 @@ const BENEFITS: [string, string, string][] = [
   ["07", "Follow the bill to payment", "Keep approval, invoice and recorded payments separate, right to the end."],
 ];
 const TOOLS = { proof: "Add a photo", extra: "Add extra work", final: "Prepare the final bill", fee: "See the fee example" } as const;
-const LINKS: [string, string][] = [["/demo-s", "Small-builder practice chooser"], ["/practice-company", "Practice company"], ["/practice-bank", "Practice bank"], ["/value", "Business value"], ["/plans", "Plans"], ["/meter", "Jobs on the go"], ["/things-to-check-report", "Things-to-check report"], ["/admin/contractor", "Contractor organisation practice"], ["/contractor/work-orders", "Contractor work orders"], ["/contractor/dashboard", "Contractor dashboard"], ["/jobs", "Jobs"]];
+const LINKS: [string, string][] = [["/demo-s", "Small-builder practice chooser"], ["/practice-company", "Practice company"], ["/practice-bank", "Practice bank"], ["/value", "Business value"], ["/meter", "Jobs on the go"], ["/things-to-check-report", "Things-to-check report"], ["/admin/contractor", "Contractor organisation practice"], ["/contractor/work-orders", "Contractor work orders"], ["/contractor/dashboard", "Contractor dashboard"], ["/jobs", "Jobs"]];
 
-// V2-C3C-UI: "Your crew" is listed only on the practice V2 stack, where its route exists.
-const CREW_LINK: [string, string] = ["/crew", "Your crew"];
-// V2-Q92-UI: "Your prices" likewise, only where V2's price book exists.
-const PRICES_LINK: [string, string] = ["/prices", "Your prices"];
-// V2-DF-11: the accounts CSV export, likewise V2 only.
-const ACCOUNTS_LINK: [string, string] = ["/accounts", "Export for your accounts"];
-
-function More({ workspace, prices, crew, accounts }: { workspace: Workspace; prices: boolean; crew: boolean; accounts: boolean }) {
+function More({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
   const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const [tool, setTool] = useState<keyof typeof TOOLS | null>(null);
   const close = () => setTool(null);
   return <Shell workspace={workspace} title="Built to protect your profit." subtitle={INNER_SUBTITLE} active="more">
-    <Head kicker="WHY JOBGUARD EXISTS" title="One job. Seven ways profit escapes." text="JobGuard is the profit watchdog — not seven separate apps. It follows the same job and tells you what matters."/>
+    <Head kicker="WHY COMPLETE WORKS EXISTS" title="One job. Seven ways profit escapes." text="Complete Works is the profit watchdog — not seven separate apps. It follows the same job and tells you what matters."/>
     <div className="benefit-layout" data-testid="designed-more">{BENEFITS.map(([n, title, text]) => <article className="benefit" key={n}><span>{n} / PROFIT PROTECTION</span><h3>{title}</h3><p>{text}</p><button type="button" className="btn small" onClick={() => router.push("/jobs")}>Find this in a job →</button></article>)}</div>
     <div style={{ marginTop: 20 }}><Card title="Practice tools" sub="Quick ways in for a job already under way. Everything here is practice only.">
       <div className="card-body"><div className="head-buttons">{(Object.keys(TOOLS) as (keyof typeof TOOLS)[]).map(key => <button key={key} type="button" className={`btn small ${tool === key ? "primary" : ""}`} aria-pressed={tool === key} onClick={() => setTool(key)}>{TOOLS[key]}</button>)}</div></div>
       {tool === "fee" && <div className="card-body" style={{ paddingTop: 0 }}><Note>The fee example needs a job whose quote has been accepted and started. If nothing appears below, no practice job has reached that step yet.</Note></div>}
     </Card></div>
     {tool && <div style={{ marginTop: 18 }}><Legacy label={TOOLS[tool]} cards>{tool === "proof" ? <ProofCapture close={close}/> : tool === "extra" ? <VariationFlow close={close}/> : tool === "final" ? <FinalAccount close={close}/> : <FeeStatement jobId={jobs?.[0]?.id ?? ""}/>}</Legacy></div>}
-    <div style={{ marginTop: 20 }}><Card title="Other practice views"><div className="work-list">{[...(prices ? [PRICES_LINK] : []), ...(crew ? [CREW_LINK] : []), ...(accounts ? [ACCOUNTS_LINK] : []), ...LINKS].map(([href, label]) => <div className="work-item" key={href}><div className="work-text"><strong>{label}</strong></div><a className="btn small" href={href}>Open →</a></div>)}</div>
-      <div className="card-body"><Note>This is a practice workspace with made-up records. Nothing here sends a real message, takes a payment or creates a JobGuard fee.</Note></div>
+    <div style={{ marginTop: 20 }}><Card title="Other practice views"><div className="work-list">{LINKS.map(([href, label]) => <div className="work-item" key={href}><div className="work-text"><strong>{label}</strong></div><a className="btn small" href={href}>Open →</a></div>)}</div>
+      <div className="card-body"><Note>This is a practice workspace with made-up records. Nothing here sends a real message, takes a payment or creates a Complete Works fee.</Note></div>
     </Card></div>
   </Shell>;
 }

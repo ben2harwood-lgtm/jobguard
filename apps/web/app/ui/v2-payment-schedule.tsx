@@ -7,9 +7,21 @@ type StageDraft = { label: string; kind: "percentage" | "fixed"; value: string;
   trigger: "acceptance" | "date" | "task"; date: string; task: string };
 const blank = (index: number): StageDraft => ({ label: ["Deposit", "Stage", "Completion"][index] ?? "Stage",
   kind: "percentage", value: ["30", "40", "30"][index] ?? "0", trigger: index ? "date" : "acceptance", date: "", task: "" });
+/** CW-06: a stage date in plain words ("1 Feb 2027"). "Date not set" only when there is no date. */
+export function stageDate(date: string): string {
+  const day = /^\d{4}-\d{2}-\d{2}$/u.test(date) ? new Date(`${date}T12:00:00Z`) : null;
+  return day && !Number.isNaN(day.getTime())
+    ? day.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "Date not set";
+}
+/** CW-06: a stage date more than three years ahead is refused before saving (a typed 2099 was test data, not a plan). */
+export function stageDateTooFar(date: string, today: Date = new Date()): boolean {
+  const limit = new Date(today); limit.setUTCFullYear(limit.getUTCFullYear() + 3);
+  return /^\d{4}-\d{2}-\d{2}$/u.test(date) && date > limit.toISOString().slice(0, 10);
+}
+export const STAGE_DATE_TOO_FAR = "Pick a stage date within the next three years. Nothing was saved.";
 /** A date stage's amount is fixed when the stage becomes due (the first read on or after the date), not when it is invoiced. */
 export function DateStageLine({ label, amount, date }: { label: string; amount: string; date: string }) {
-  return <span>{label} — £{amount} ex-VAT · due from {date}; amount fixed once it is due</span>;
+  return <span>{label} — £{amount} ex-VAT · due from {stageDate(date)}; amount fixed once it is due</span>;
 }
 
 /**
@@ -94,6 +106,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   const change = (index: number, patch: Partial<StageDraft>) => setStages(current => current.map((stage, i) => i === index ? { ...stage, ...patch } : stage));
   const save = async () => {
     if (!view) return;
+    if (stages.some(stage => stage.trigger === "date" && stageDateTooFar(stage.date))) { setError(STAGE_DATE_TOO_FAR); return; }
     const fingerprint = JSON.stringify(stages);
     if (pending.current?.fingerprint !== fingerprint) pending.current = { fingerprint, commandId: crypto.randomUUID() };
     const commandId = pending.current.commandId;
@@ -165,7 +178,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
           ? <DateStageLine label={stage.label} amount={stage.amount} date={stage.trigger.date}/>
           : <strong>{stage.label} — £{stage.amount} ex-VAT</strong>}
         <p>{stage.frozen ? "Due now · amount fixed" : stage.status === "due" ? "Due now" : "Planned"} · {
-          stage.trigger.kind === "acceptance" ? "On acceptance" : stage.trigger.kind === "date" ? stage.trigger.date : `On task done: ${stage.trigger.taskKey}`}</p>
+          stage.trigger.kind === "acceptance" ? "On acceptance" : stage.trigger.kind === "date" ? stageDate(stage.trigger.date) : `On task done: ${stage.trigger.taskKey}`}</p>
         {stage.triggerRemoved && <p role="status">Trigger task removed from the plan. This stage stays in the total.</p>}
         {stage.status === "planned" && stage.trigger.kind === "task" && !stage.triggerRemoved && (() => {
           const { scopeItemId, taskKey } = stage.trigger;

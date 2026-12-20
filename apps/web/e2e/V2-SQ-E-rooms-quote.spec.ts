@@ -7,7 +7,7 @@ test.setTimeout(180_000);
 // The room layout is V2-only: the quote workspace offers it only when JOBGUARD_LOCAL_V2=1 (quote.application.ts).
 // The main web shards run without V2, so there they prove the plain quote is unchanged; under V2 the full journey runs.
 const v2 = process.env.JOBGUARD_LOCAL_V2 === "1";
-const words = "in the kitchen fit new units two thousand pounds and in the bathroom tile the floor five hundred pounds and move two sockets ninety pounds and in the hallway paint the walls six hundred pounds";
+const words = "in the kitchen fit new units two thousand pounds and in the bathroom tile the floor five hundred pounds and move two sockets ninety pounds for both and in the hallway paint the walls six hundred pounds";
 
 test("without V2 the quote editor keeps the plain list: no room heads and no Show as switch", async ({ page }) => {
   test.skip(v2, "V2 is on; the rooms journey below runs instead");

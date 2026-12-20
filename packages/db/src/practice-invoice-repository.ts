@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { appendAuditBatch } from "./audit.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
+import { recordV2CloseOutActor } from "./v2-close-out-authority.js";
 
 const amounts = `to_char(i.issued_on,'YYYY-MM-DD') issued_date,COALESCE((SELECT sum(c.amount_pence) FROM app.customer_credit_note c WHERE(c.tenant_id,c.invoice_id)=(i.tenant_id,i.id)),0) credited_pence,
  COALESCE((SELECT sum(p.amount_pence) FROM app.customer_payment p WHERE(p.tenant_id,p.invoice_id)=(i.tenant_id,i.id) AND NOT EXISTS(SELECT 1 FROM app.customer_payment_reversal r WHERE(r.tenant_id,r.payment_id)=(p.tenant_id,p.id))),0) paid_pence`;
@@ -148,6 +149,8 @@ export class PracticeInvoiceRepository {
    const row=(await db.$client.query<{payment_id:string}>(`SELECT * FROM app.record_practice_customer_receipt($1,$2,$3,$4,$5,$6::date,$7,$8,$9)`,[context.tenantId,input.jobId,input.invoiceId,input.actorMembershipId,input.commandId,input.paidOn,input.amountPence,input.method,input.reference])).rows[0]!;
    const seen=(await db.$client.query(`SELECT 1 FROM app.audit_event WHERE tenant_id=$1 AND event_type='customer_payment.synthetic_recorded' AND payload->'references'->>'paymentId'=$2`,[context.tenantId,row.payment_id])).rowCount;
    if(!seen)await appendAuditBatch(db,[{id:randomUUID(),version:"audit.v1",actorRef:`membership:${input.actorMembershipId}`,eventType:"customer_payment.synthetic_recorded",subjectType:"job",subjectRef:input.jobId,payload:{references:{paymentId:row.payment_id,invoiceId:input.invoiceId,commandId:input.commandId},classifications:{action:"financial",environment:"operational"}}}]);
+   // Q74-D (jobguard_v2_local only): the V2 record of who recorded this receipt, in this transaction.
+   await recordV2CloseOutActor(db,{event:"receipt",tenantId:context.tenantId,jobId:input.jobId,rowId:row.payment_id,commandId:input.commandId});
    return {paymentId:row.payment_id};
   }), () => Object.assign(new Error("FORBIDDEN"), { code: "42501" }));
  }

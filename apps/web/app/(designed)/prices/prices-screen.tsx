@@ -22,19 +22,30 @@ function lostSession(code: string | undefined): Stale | null {
 const SESSION_HEADER = "x-price-book-session";
 
 /** A body that cannot be read, even after a 200, is no answer at all: the caller treats it as unknown, never as empty. */
-async function call<T>(path: string, body?: unknown, session?: string, timeoutMs?: number): Promise<T> {
+export async function call<T>(path: string, body?: unknown, session?: string, timeoutMs?: number): Promise<T> {
   let response: Response;
+  // H1 PB-02: past the deadline the request is aborted and its outcome is unknown, so the screen leaves "Saving…".
+  const deadline = timeoutMs ? new AbortController() : null;
+  const timer = deadline ? setTimeout(() => deadline.abort(), timeoutMs) : null;
+  // The deadline covers reading the body too (#1608 Codex re-check): it is cleared only once the answer is fully read.
   try {
-    response = await fetch(path, { cache: "no-store", ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}), ...(body === undefined ? {} : {
-      method: "POST", headers: { "content-type": "application/json", ...(session ? { [SESSION_HEADER]: session } : {}) }, body: JSON.stringify(body) }) });
-  } catch { throw new PriceRequestError(undefined); }
-  // A 401 means signed out whatever its body says, so it is decided before the body is read.
-  if (response.status === 401) throw new PriceRequestError("UNAUTHENTICATED");
-  let data: unknown;
-  try { data = await response.json(); } catch { throw new PriceRequestError(undefined); }
-  if (!response.ok) throw new PriceRequestError((data as { code?: string } | null)?.code);
-  if (data === null || typeof data !== "object") throw new PriceRequestError(undefined);
-  return data as T;
+    try {
+      response = await fetch(path, { cache: "no-store", ...(deadline ? { signal: deadline.signal } : {}), ...(body === undefined ? {} : {
+        method: "POST", headers: { "content-type": "application/json", ...(session ? { [SESSION_HEADER]: session } : {}) }, body: JSON.stringify(body) }) });
+    } catch { throw new PriceRequestError(undefined); }
+    // A 401 means signed out whatever its body says, so it is decided before the body is read.
+    if (response.status === 401) throw new PriceRequestError("UNAUTHENTICATED");
+    let data: unknown;
+    try { data = await response.json(); } catch { throw new PriceRequestError(undefined); }
+    if (!response.ok) throw new PriceRequestError((data as { code?: string } | null)?.code);
+    if (data === null || typeof data !== "object") throw new PriceRequestError(undefined);
+    return data as T;
+  } finally { if (timer) clearTimeout(timer); }
+}
+/** H1 PB-02: the session check's small answer (no rates). */
+export function isSession(data: unknown): data is Pick<Book, "session" | "canEdit"> {
+  const answer = data as Partial<Book> | null;
+  return !!answer && typeof answer.session === "string" && typeof answer.canEdit === "boolean";
 }
 function isBook(data: unknown): data is Book {
   const book = data as Partial<Book> | null;
@@ -113,7 +124,7 @@ function CheckLine({ book, session, onStale }: { book: number; session: string |
   const shown = result && explain(result);
   return <Card title="Preview: how your prices will fill in a quote" sub="Try a line. Checking saves nothing. Your saved prices fill a quote when someone chooses “Fill prices from your price book”.">
     <div className="card-body form" data-testid="check-line">
-      <ol><li>A price you said aloud or typed always wins.</li><li>Otherwise one of your prices may fit, with the same trade and unit. {fitRule("item")} {fitRule("material")} {fitRule("labour")}</li><li>For a fitted price or a material, anything more, such as a room, a size, other work or a second item (“sockets and switches”), and the line stays “needs a price” for you to fill in. So does a line two prices fit equally. JobGuard never guesses.</li><li>Prices are for one unit: the quote multiplies by the number on the line.</li></ol>
+      <ol><li>A price you said aloud or typed always wins.</li><li>Otherwise one of your prices may fit, with the same trade and unit. {fitRule("item")} {fitRule("material")} {fitRule("labour")}</li><li>For a fitted price or a material, anything more, such as a room, a size, other work or a second item (“sockets and switches”), and the line stays “needs a price” for you to fill in. So does a line two prices fit equally. Complete Works never guesses.</li><li>Prices are for one unit: the quote multiplies by the number on the line.</li></ol>
       <label>Quote line<input style={tap} value={description} maxLength={500} placeholder="Fit double sockets" onChange={e => edit(setDescription)(e.target.value)}/></label>
       <label>Quantity on the quote line (optional)<input style={tap} inputMode="decimal" value={quantity} maxLength={40} placeholder="Leave empty if the line has none" onChange={e => edit(setQuantity)(e.target.value)}/></label>
       <label>Trade<select style={tap} value={trade} onChange={e => edit(v => setTrade(v as PriceBookTrade))(e.target.value)}>{trades.map(t => <option key={t}>{t}</option>)}</select></label>
@@ -149,7 +160,7 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
     // The checker's answers may be out of date from here on, whether or not this load succeeds.
     onBookChanged();
     try {
-      const next = await call<unknown>(API);
+      const next = await call<unknown>(API, undefined, undefined, SAVE_TIMEOUT_MS);
       if (!isBook(next)) throw new PriceRequestError(undefined);
       if (next.session !== bound.current) { onStale("switched"); return null; }
       if (mine !== loads.current) return null;
@@ -180,7 +191,7 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
     const attempt = lastAttempt.current = attemptFor(lastAttempt.current, next, retired, () => crypto.randomUUID());
     try {
       // Always the session the screen first loaded, never whatever a later reload returned.
-      await call(API, commandFor(next, attempt.ids, retired), bound.current);
+      await call(API, commandFor(next, attempt.ids, retired), bound.current, SAVE_TIMEOUT_MS);
       lastAttempt.current = null;
       // Saved: the checker's old answers go now, whether or not the list then reloads.
       onBookChanged();
@@ -212,7 +223,7 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
     if (!book || !bound.current) return;
     setBusy(true); setFailed(""); setDone("");
     try {
-      const { rates: added } = await call<{ rates: Rate[] }>(`${API}/import`, command, bound.current);
+      const { rates: added } = await call<{ rates: Rate[] }>(`${API}/import`, command, bound.current, SAVE_TIMEOUT_MS);
       onBookChanged();
       setDone(`Added ${added.length} ${added.length === 1 ? "price" : "prices"} from your list. Try a quote line in the checker below.`);
       await load();
@@ -300,6 +311,8 @@ function StaleNotice({ why }: { why: Stale }) {
 
 /** How often an open page re-checks its session without being asked (two windows side by side). */
 const QUIET_CHECK_MS = 5_000;
+/** H1 PB-02: a list read or save that has not answered in this time counts as unconfirmed, never as hanging "Saving…". */
+export const SAVE_TIMEOUT_MS = 20_000;
 /** A session check that has not answered in this time counts as failed. */
 const CHECK_TIMEOUT_MS = 4_000;
 /** The same read as the list, marked so it can be told apart (logs, tests): the route ignores the query. */
@@ -330,7 +343,7 @@ export function DesignedPrices() {
     try {
       const next = await call<unknown>(SESSION_CHECK, undefined, undefined, CHECK_TIMEOUT_MS);
       if (mine !== asked.current) return;
-      if (!isBook(next)) { setChecking("failed"); return; }
+      if (!isSession(next)) { setChecking("failed"); return; }
       if (!session) { setSession(next.session); setChecking(null); return; }
       if (next.session !== session) { setStale("switched"); return; }
       // A quiet success ends a check it overtook (the page says "Checking…"); a page hidden by a failed check stays
@@ -374,7 +387,7 @@ export function DesignedPrices() {
     {status && <main className="form" style={{ padding: 16, maxWidth: 640, margin: "0 auto" }} data-testid="prices-checking">
       {status === "pending"
         ? <p role="status">Checking you are still signed in…</p>
-        : <div role="alert"><Note tone="warning"><p>JobGuard could not check that you are still signed in, so your prices are hidden for now.</p>
+        : <div role="alert"><Note tone="warning"><p>Complete Works could not check that you are still signed in, so your prices are hidden for now.</p>
             <p><Action primary onClick={() => void revalidate()}>Try again</Action></p></Note></div>}
     </main>}
     {session && <div hidden={!!checking} style={checking ? { display: "none" } : undefined} aria-hidden={checking ? true : undefined} data-testid="prices-page">

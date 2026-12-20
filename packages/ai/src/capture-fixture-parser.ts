@@ -7,6 +7,7 @@ import { applyRateBasisHolds, rateBasisHolds } from "./rate-basis-holds.js";
 import { applySupplierPriceHolds, supplierPriceHolds } from "./supplier-price-holds.js";
 import { applyOptionPriceHolds, optionPriceHolds } from "./option-price-holds.js";
 import { applyMinimumChargeHolds, minimumChargeHolds, readingPlaced } from "./minimum-charge-holds.js";
+import { applyAsidePriceHolds, asidePriceHolds } from "./aside-price-holds.js";
 import { conversationalOpenWork } from "./conversation-open-work.js";
 
 export const CAPTURE_FIXTURE_PARSER_VERSION = "structured-capture-fixture/3" as const;
@@ -274,7 +275,9 @@ export function spokenPounds(words: string): number | null {
   for (const word of read.split(/[\s-]+/u)) {
     if (word === "and") { if (last !== "hundred" && last !== "thousand") return null; continue; }
     if (word === "a") { if (last !== null) return null; group = 1; last = "unit"; continue; }
-    if (word === "hundred") { if ((last !== "unit" && last !== "ten") || group === 0 || group > 99) return null; group *= 100; last = "hundred"; continue; }
+    // SQ-18: scale words never nest. After "thousand" only 1-999 may follow, so "two thousand and forty five hundred"
+    // is not one amount (it stays open and asked), never £6,500.
+    if (word === "hundred") { if ((last !== "unit" && last !== "ten") || group === 0 || group > (totalValue ? 9 : 99)) return null; group *= 100; last = "hundred"; continue; }
     if (word === "thousand") { if (last === null || last === "thousand" || totalValue) return null; totalValue = group * 1000; group = 0; last = "thousand"; continue; }
     const value = numberWords[word];
     if (value === undefined) return null;
@@ -613,7 +616,8 @@ export function twoVisibleWords(text: string, start: number, i: number): boolean
   return nextWord[gap]! < i;
 }
 // RT-FIX-21 repair 5 (#1132 P1-8): one whitespace run between the figure and its tail, so a long run is scanned once.
-const wholeJobTail = new RegExp(`(?:£?\\d[\\d,.]*(?:\\s*(?:pounds|quid))?|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand)){0,12}\\s+(?:pounds|quid))\\s+(?:for the whole job|for the lot|for everything|all in|in total|altogether)$`, "iu");
+// H1 SQ-04: a digit run is tried from its first digit only (?<!\d[,.]?), so a long "1,1,1,…" run is linear, not quadratic.
+const wholeJobTail = new RegExp(`(?:£?(?<!\\d[,.]?)\\d[\\d,.]*(?:\\s*(?:pounds|quid))?|(?:a|${numberWord})(?:[\\s-]+(?:and\\s+)?(?:${numberWord}|hundred|thousand)){0,12}\\s+(?:pounds|quid))\\s+(?:for the whole job|for the lot|for everything|all in|in total|altogether)$`, "iu");
 
 /** Normalize once, retaining raw offsets. Full suffixes keep arbitrarily spaced/format-obscured
  * words and correction cues exact; a fixed window can cut any of those predicates in half.
@@ -1305,6 +1309,16 @@ export function documentRevision(text: string): Cell | null {
 // `isWork` lets the context reader (SQ-C) also treat "in the kitchen rip out …" as work; the v1 parser passes the default.
 export function plainDraft(text: string, isWork: (value: string, alreadyVisible?: boolean) => boolean = workClause,
   isTiming: (value: string, alreadyVisible?: boolean) => boolean = (value, visible) => timing.test(visible ? value : visibleWorkText(value))): { chunks: Cell[]; corrections: Cell[]; notes: string[]; title: Cell | null; spokenJoins?: boolean; openWalkthrough?: true; hasClarifiedContext?: boolean; directOffer?: true; lineCoversTotal?: true } {
+  // #1398 desktop review P2-8: the held amounts (XM-1 rate, XM-6 supplier, XM-4 option), read once and only when needed.
+  let held: { priceStart: number; priceEnd: number; pence: number; question: string }[] | undefined;
+  const heldTotalQuestion = (chunk: Cell) => {
+    held ??= [...rateBasisHolds(text, amounts), ...supplierPriceHolds(text, amounts), ...optionPriceHolds(text, amounts)];
+    const end = chunk.start + chunk.value.length, said = amounts(chunk.value).map(amount => amount.pence);
+    if (said.length) return held.find(hold => hold.priceStart < end && hold.priceEnd > chunk.start && said.includes(hold.pence))?.question;
+    // A bare figure the amount reader leaves out ("Wickes want 800 in total for the kitchen") is read as pounds here only.
+    const bare = (value: string) => [...value.matchAll(/(?<![\d£.,])\d{2,6}(?![\d,.%])/gu)].map(match => ({ text: match[0], index: match.index, pence: Number(match[0]) * 100 }));
+    return [...rateBasisHolds(chunk.value, bare), ...supplierPriceHolds(chunk.value, bare), ...optionPriceHolds(chunk.value, bare)][0]?.question;
+  };
   const scheduled = retainedScheduledWork(text);
   if (scheduled) return { chunks: [scheduled.chunk], corrections: [], title: null, notes: [scheduled.note], spokenJoins: true, directOffer: true, lineCoversTotal: true };
   const revision = documentRevision(text);
@@ -1760,7 +1774,8 @@ export function plainDraft(text: string, isWork: (value: string, alreadyVisible?
       }
       if (chunk.correction) notes.push(correctionQuestion(chunk.correction));
       if (vatWords.test(chunk.value)) notes.push(`Confirm VAT: you said “${chunk.value.slice(0, 400)}”. VAT is not added or taken off.`);
-      notes.push(`You said “${chunk.value.slice(0, 400)}”. Add a price to each line, or put it on one line.`); return false;
+      // #1398 desktop review P2-8: a supplier's, unsettled or unchosen total asks its own question, never "add a price to each line".
+      notes.push(heldTotalQuestion(chunk) ?? `You said “${chunk.value.slice(0, 400)}”. Add a price to each line, or put it on one line.`); return false;
     }
     // A bare room-prefixed opening used to be a title. Retain it as work only
     // across a clear following work boundary. A correction/continuation after
@@ -1831,6 +1846,98 @@ export const spokenCount: Record<string, number> = { one: 1, two: 2, three: 3, f
 export const gluedPrice = /\b(?:pounds|quid|pence)\p{L}|£\s?\d[\d,.]*(?!(?:k|m|p|ish)(?![\p{L}]))\p{L}{2}/iu;
 /** RT-FIX-21 repair 5 (#1132 P1-5): count words other than a number ("sockets x3", "a pair of", "both", "a dozen"). */
 // #1132 pre-review 7309821189 P1-7: the multiplication sign and "times" are counts too ("×3", "3 times").
+// SQ-ST-09: words that say a price is for the whole lot ("for the lot", "all in", "the pair", "for both", "in total").
+// Desktop review #1311 round 3: a lot word is bound to the price: said right after the amount ("£75 for the three
+// sets", "£30 for the both of them"), or followed only by the price or its words ("for the pair, £300"), never as
+// part of the work ("between the pair of windows", "for both bedrooms for £120"). Desktop round 4: "between them"
+// is dropped, as it is placement as often as price ("three shelves between them"), so the price stays open.
+export const lotSaid = new RegExp(`\\b(?:(?<=(?:£\\s?[\\d,.]+|\\d|\\b(?:pounds?|quid|grand|hundred|thousand|fifty|twenty|thirty|forty|sixty|seventy|eighty|ninety|ten|five))[\\s,]{1,4})for\\s+(?:(?:all\\s+)?that|this|the\\s+(?:job|work)|(?:the\\s+)?(?:lot|pair|both|whole\\s+lot|two|three|four|five|six|seven|eight|nine|ten|twelve|\\d+))(?:\\s+of\\s+(?:them|those|these))?|(?:for\\s+)?the\\s+(?:lot|pair|both|whole\\s+lot)(?=\\s*(?:$|[^\\p{L}\\s]|(?:for|at|is|are|was|that['’]?s|comes|costs?|it['’]?s|and|so|then|pounds?|quid|please|altogether|all\\s+in|in\\s+total|${numberWord}|a\\s+hundred)(?![\\p{L}])))|all[\\s-]+in|(?<=(?:^|[,;:.!?]|£\\s?[\\d,.]+|\\d|\\b(?:pounds?|quid|grand|that['’]?s|so|it['’]?s|for|is|comes\\s+to|costs?))\\s{0,3})(?:altogether|all\\s+together)|in\\s+total|(?:the|a)\\s+total(?:\\s+of)?(?=\\s*(?:[£\\d,.]|$|${numberWord}|a\\s+hundred))|(?:that['’]?s|so|comes\\s+to)\\s+(?:a\\s+)?total|for\\s+(?:both|all|the\\s+(?:two|three|four|five|six|seven|eight|nine|ten|twelve|\\d+))(?:\\s+of\\s+(?:them|those))?(?=\\s*(?:$|[^\\p{L}\\s]|(?:for|at|is|are|was|that['’]?s|comes|costs?|it['’]?s|and|so|then|pounds?|quid|please|altogether|all\\s+in|in\\s+total|${numberWord}|a\\s+hundred)(?![\\p{L}])))|all\\s+(?:of\\s+them|(?:two|three|four|five|six|seven|eight|nine|ten|twelve|\\d+)))\\b`, "iu");
+/** Desktop review #1311 (Codex) P1-2: "all three" says the lot only for the counted work itself ("Fit all three doors,
+ * £300"), never for another count ("six sockets across all three bedrooms for £60"). Also reads a lot word said right after
+ * the line's own words ("three blinds for £120 all in", P2-5) when `after` is given. */
+export function lotSaidFor(value: string, after = ""): boolean {
+  const tail = /^[\s,]*(?:all[\s-]+in|for\s+the\s+(?:lot|whole\s+lot)|in\s+total|altogether|all\s+together)(?![\p{L}])/iu.test(after);
+  if (tail) return true;
+  if (!lotSaid.test(value)) return false;
+  const lots = [...value.matchAll(new RegExp(lotSaid.source, "giu"))];
+  return lots.some(lot => {
+    const allN = /^all\s+(\d+|\p{L}+)$/iu.exec(lot[0]);
+    if (allN && !/^\d/u.test(allN[1]!) && numberWords[allN[1]!.toLowerCase()] === undefined) return true;
+    if (!allN) return true;
+    const n = /^\d/u.test(allN[1]!) ? Number(allN[1]) : numberWords[allN[1]!.toLowerCase()];
+    // Codex round 3 P1-1: "across all three bedrooms" says where the work is. Any count of the work before it ("three sockets
+    // across all three bedrooms") is then not the lot, even the same number; with none ("architrave round all seven doors")
+    // the place's "all seven" still says the price is for the lot.
+    const placed = /\b(?:across|in|into|inside|between|through(?:out)?|over|on|around|round|of)\s+$/iu.test(value.slice(Math.max(0, lot.index - 16), lot.index))
+      && /^\s+(?!(?:for|at|is|are|was|that['’]?s|comes|costs?|it['’]?s|and|so|then|pounds?|quid|please)\b)\p{L}/iu.test(value.slice(lot.index + lot[0].length));
+    // Another count before it ("six sockets across all three bedrooms") means "all three" counts something else.
+    return ![...value.slice(0, lot.index).matchAll(manyCount)].some(match => {
+      const said = /^\d/u.test(match[1]!) ? Number(match[1]) : match[1]!.toLowerCase().split(/[\s-]+/u).reduce((sum, word) => sum + (numberWords[word] ?? 0), 0);
+      return said > 1 && (placed || said !== n);
+    });
+  });
+}
+/** Desktop review #1311 P2 (round 2) and Codex P2-4: a count said earlier in the same sentence ("Three bedrooms, skim the
+ * ceilings for £260"), with no price or job of its own in between, counts for this price too. Shared by both readers. */
+export function sharedLeadCount(text: string, chunkStart: number, chunkLead: string): boolean {
+  const before = text.slice(Math.max(0, chunkStart - 80), chunkStart);
+  // A sentence ends at ". ! ? ; or a new line", never at the point inside "£1,200.50".
+  const leadIn = before.slice(Math.max(0, ...[...before.matchAll(/[.!?;\n](?!\d)/gu)].map(end => end.index + 1)));
+  // Desktop review #1311 P2: a job of its own ("then paint the hall for £100") never takes an earlier job's count.
+  const lead = chunkLead.replace(/^[\s,]*(?:(?:and|then|also|next)\s+)+/iu, "");
+  const ownWork = workClause(lead, true) && (lead.replace(/^(?:supply\s+and\s+fit|supply\s+only|fit\s+only|re-?\p{L}+|\p{L}+)(?:\s+(?:and|&)\s+\p{L}+)?/iu, "")
+    .match(/\p{L}{3,}/gu) ?? []).some(word => !/^(?:for|the|and|only|each|supply|fit|fitted|supplied|pounds?|quid|cost|costs|price|that['’]?s|its|is|are|was|about|included|including|inc|incl)$/iu.test(word))
+    // …and the count was said with a job of its own ("Fit two doors, then paint the hall"), not a room ("Three bedrooms, skim the ceilings").
+    && workClause(leadIn.replace(/^[\s,.;!?]*(?:(?:and|then|also|next|so|right)[\s,]+)*/iu, ""), true);
+  // A bare figure of three digits or more ("for 450 then fix the guttering", "all in 1100 Office") is a price said
+  // without a pound sign, never a count for the next job.
+  return !ownWork && leadIn.trim() !== "" && !amounts(leadIn).length && !mentionedAmounts(leadIn).length && !new RegExp(`\\d{3,}(?!\\s*(?:${sizeOrMaterial}|mm|mil|cm|m|met(?:re|er)s?)(?![\\p{L}]))`, "iu").test(leadIn) && saysMany(leadIn);
+}
+// SQ-ST-09 base merge: a size ("762 wide", "24 kilowatt", "2 minute timer"), materials ("4 rolls", "2 tubes of
+// silicone") or the sides of one thing ("both gables") say what the work needs, not how many jobs a price is for.
+const sizeOrMaterial = String.raw`wide|high|deep|long|thick|tall|kilowatts?|kilo|minutes?|mins?|seconds?|rolls?|tubes?|sheets?|packs?|boxes|cartridges?|sides|ends|gables|series`;
+// SQ-ST-09: a count above one said for the work ("four window boards", "there's four of them", "two niches"). A label
+// ("Item two", "Bedroom 3", "Point two"), a size ("3 bed", "2 coats", "4 metres", "2 days") or an amount is not a count.
+const manyCount = new RegExp(`(?<![\\p{L}\\d.,£/:×-])(?<!(?:\\b[x×]|\\bby)\\s{1,4})(?<!(?:hundred|hunner|thousand|grand|point)(?:\\s{1,4}and)?[\\s-]{1,4})(\\d{1,4}|${numberWord}(?:[\\s-]+${numberWord})?)\\s+(?!(?:${numberWord}|hundred|hunner|hun|thousand|thou|grand|pounds?|layers?|passes|tins?|off|percent|%|gang|panel(?:led)?|core|pin|port|burner|ring|seater|tier|step\\s+ladder|(?:separate|different)(?=\\s+(?:jobs?|quotes?|things|bits|options|ways|visits?|days?|trips|prices|colou?rs|sizes|places|people|times|occasions|properties|addresses|sites|rooms|houses|customers)(?![\\p{L}]))|jobs?|quotes?|things|bits|trips|options|ways|lots|kids|children|dogs?|cats?|people|men|lads|of\\s+us|quid|k|p|pence|storey|story|coats?|days?|hours?|weeks?|months?|years?|nights?|visits?|met(?:re|er)s?|m|m2|mm|cm|sq|square|linear|foot|feet|ft|inch(?:es)?|percent|per|point|am|pm|o['’]?clock|x|by|to|or|and|a|an|in|at|for|quid|times|weeks?|sided|piece|part|way|bar|kw|amp|amps|mil|litres?|kg|tonnes?|bags?\\s+of|${sizeOrMaterial})(?![\\p{L}]))\\p{L}`, "giu");
+// "Raised beds, two" / "Dimmer switches, three": the count said after the work.
+const manyAfter = new RegExp(`,\\s*(?:there['’]?s\\s+|there\\s+(?:are|is)\\s+|that['’]?s\\s+)?(\\d{1,4}|${numberWord}(?:[\\s-]+${numberWord})?)(?:\\s+of\\s+(?:them|those|these))?\\s*(?:$|,)`, "iu");
+// Desktop review #1311 round 2: "two coats", "2 gang socket", "two days" say a size or a time, never how many jobs a price
+// is for, the same words `manyCount` leaves out.
+const notCountUnit = new RegExp(String.raw`^(?:${sizeOrMaterial}|coats?|layers?|passes|tins?|gang|panel(?:led)?|core|pin|port|burner|ring|seater|tier|storey|story|sided|piece|part|way|bar|kw|amps?|mil|litres?|kg|tonnes?|bags?|days?|hours?|weeks?|months?|years?|nights?|visits?|trips|times|met(?:re|er)s?|m|m2|mm|cm|sq|square|linear|foot|feet|ft|inch(?:es)?)(?![\p{L}])`, "iu");
+export function saysMany(description: string): boolean {
+  // Desktop review #1311 round 3: "three 2 gang sockets": an item count before a size said in digits is still a count.
+  // Desktop review #1311 (Codex) P1-1: the size in words too ("three two-gang sockets").
+  const sized = new RegExp(`(?<![\\p{L}\\d£.,])(\\d{1,3}|${numberWord})\\s+(?:\\d{1,2}|${numberWord})[\\s-]*(?:gang|panel(?:led)?|way|core|pin|port|burner|seater|tier|light|drawer|door|bar)(?![\\p{L}])`, "iu").exec(description);
+  // "an eight two six door" is one longer number, not a count and a size.
+  if (sized && !new RegExp(`(?:^|[^\\p{L}])(?:${numberWord})[\\s-]+$`, "iu").test(description.slice(Math.max(0, sized.index - 12), sized.index))
+    && (/^\d/u.test(sized[1]!) ? Number(sized[1]) : numberWords[sized[1]!.toLowerCase()] ?? 0) > 1) return true;
+  // Codex round 3 P1-2: "three 600mm radiators", "three 13 amp sockets": an item count before a measured size.
+  const measuredSize = new RegExp(`(?<![\\p{L}\\d£.,])(\\d{1,3}|${numberWord})\\s+\\d{1,4}(?:\\.\\d+)?\\s*(?:mm|mil|cm|amps?|a|w|watts?|kw|v|volts?|inch(?:es)?|in|ltr|litres?|l|kg)(?![\\p{L}\\d])[\\s-]*\\p{L}`, "iu").exec(description);
+  if (measuredSize && (/^\d/u.test(measuredSize[1]!) ? Number(measuredSize[1]) : numberWords[measuredSize[1]!.toLowerCase()] ?? 0) > 1
+    && !new RegExp(`(?:^|[^\\p{L}])(?:${numberWord})[\\s-]+$`, "iu").test(description.slice(Math.max(0, measuredSize.index - 12), measuredSize.index))) return true;
+  const countOf = (said: string) => /^\d/u.test(said) ? Number(said) : said.toLowerCase().split(/[\s-]+/u).reduce((total, word) => total + (numberWords[word] ?? 0), 0);
+  // Only the last 200 characters: the trailing strip below is linear on any input (pre-review #1311 P1-1).
+  const after = manyAfter.exec(description.slice(-200).replace(/(?:[\s,]+(?:at|for|@|that['’]?s|that is|which is|it['’]?s|call it))*[\s,]*$/iu, ""));
+  if (after && countOf(after[1]!) > 1 && !/\b(?:item|point|number|no\.?|bedroom|room|flat|unit|plot|phase|stage|option|step|floor|level)\s*,?\s*$/iu.test(description.slice(0, after.index))) return true;
+  for (const match of description.matchAll(manyCount)) {
+    if (countOf(match[1]!) < 2) continue;
+    // "Boiler service for 2025", "IKEA PAX 236 wardrobe", "the CAT six patch lead", "an eight two six door": a year, a model
+    // or part of a longer number (a word number only when the note is not all capitals: "FIT TWO SOCKETS" is a count).
+    // Codex round 3 P1-5: in a note said all in capitals, "THE 3 SOCKETS" is a count; only a name word before it is a model.
+    if (/^(?:19|20)\d\d$/u.test(match[1]!) || (/^\d/u.test(match[1]!) || /\p{Ll}/u.test(description)) && /\b\p{Lu}{2,}\s+$/u.test(description.slice(Math.max(0, match.index - 12), match.index))
+        && (/\p{Ll}/u.test(description) || !/\b(?:THE|A|AN|AND|ALL|OF|FOR|WITH|PLUS|NEW|FIT|FITTING|HANG|HANGING|PAINT|REPLACE|INSTALL|SUPPLY|ADD|PUT|MOVE|SWAP|CHANGE|REMOVE|THEN|ALSO|ANOTHER|OTHER|THOSE|THESE|THEM|UP|IN|ON|TO|BOTH|EXTRA|MORE)\s+$/u.test(description.slice(Math.max(0, match.index - 12), match.index)))
+      || new RegExp(`(?:^|[^\\p{L}])(?:${numberWord})[\\s-]+$`, "iu").test(description.slice(Math.max(0, match.index - 12), match.index))) continue;
+    // SQ-ST-09 base merge (#1316 desktop P2): "the wall between two windows" says where the work is, not how many.
+    if (/\b(?:between|beside|behind|above|below|under(?:neath)?|over|around|across|near|next\s+to|either\s+side\s+of)\s+(?:the\s+)?$/iu.test(description.slice(Math.max(0, match.index - 24), match.index))) continue;
+    if (/\b(?:item|point|number|no\.?|bedroom|bed|room|flat|unit|plot|house|phase|stage|day|week|option|part|step|line|floor|level|zone|area|door|window|apartment|block|cupboard|bay|socket|circuit|grade|class|type|size|category|zone|phase|section|stage|tier|lot|at)\s+$/iu.test(description.slice(Math.max(0, match.index - 14), match.index))) continue;
+    // "a 3 bed semi", "the four bedroom house": a size, not a count ("the four bedroom doors" is a count).
+    if (/^\s*(?:bed(?:room(?:ed)?)?(?![\p{L}])(?=\s*[,.]|\s*$)|bed(?:room)?s?(?:ed)?(?=\s+(?:detached|semi|terrace|house|flat|home|bungalow|property|place|maisonette|cottage|new[\s-]build|extension|loft|end)\b))(?:\s+(?:detached|semi(?:-detached)?|terrace[d]?|house|flat|home|bungalow|property|place|maisonette|cottage|new[\s-]build|extension|loft|semi|end)\b|\s*[,.]|\s*$)/iu.test(description.slice(match.index + match[1]!.length, match.index + match[1]!.length + 40))) continue;
+    // "12 Orchard Road": a house number is not a count.
+    if (/^\s*(?:[\p{L}'’-]+\s+){0,2}(?:road|rd|street|st|lane|ln|avenue|ave|close|drive|dr|way|crescent|court|place|terrace|gardens|grove|hill|row|walk|mews|square|park)\b/iu.test(description.slice(match.index + match[1]!.length, match.index + match[1]!.length + 40))) continue;
+    return true;
+  }
+  return groupCount.test(description.replace(/\d+(?:\.\d+)?\s*(?:[x×]|by)\s*\d+/giu, " ").replace(/\bboth\s+(?:sides|ends|gables)\b/giu, " "));
+}
 export const groupCount = /(?:^|\s)(?:[x×]\s?\d+|\d+\s?[x×]|\d+\s+times|(?:a\s+)?pairs?\s+of|both|(?:a\s+)?couple\s+of|(?:a\s+|half\s+a\s+)?dozen|several|(?:a\s+)?few)(?![\p{L}\d])/iu;
 export function spokenQuantity(description: string): { count: number; said: string; unit: string; unitStart: number } | null {
   const offset = leadingContentOffset(description);
@@ -1961,12 +2068,18 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
       questions[0] = question("Confirm disposal and waste allowance");
       questions.push(...draft.notes.map(question));
       lines = draft.chunks.map(chunk => {
-        if (chunk.recap) return {
-          description: { value: chunk.value, provenance: extracted(chunk.start, chunk.value.length) },
-          quantity: { value: "1", provenance: defaulted("One item per draft line; confirm before quoting") },
-          unit: { value: "item", provenance: defaulted("Draft work item; confirm before quoting") },
-          unitPricePence: { value: chunk.recap.pence, provenance: extracted(chunk.recap.priceStart, chunk.recap.priceEnd - chunk.recap.priceStart) },
-        };
+        if (chunk.recap) {
+          // Codex P1-3: a recapped price ("Put £112 on hanging two mirrors") gets the same each-or-all check.
+          const many = saysMany(chunk.value) && !lotSaidFor(chunk.value);
+          if (many) questions.push(question(`Check “${chunk.value.slice(0, 300)}”: is ${text.slice(chunk.recap.priceStart, chunk.recap.priceEnd)} each or for all of them? Confirm before quoting.`));
+          return {
+            description: { value: chunk.value, provenance: extracted(chunk.start, chunk.value.length) },
+            quantity: { value: "1", provenance: defaulted("One item per draft line; confirm before quoting") },
+            unit: { value: "item", provenance: defaulted("Draft work item; confirm before quoting") },
+            unitPricePence: many ? { value: null, provenance: defaulted("Each or for all was not said") }
+              : { value: chunk.recap.pence, provenance: extracted(chunk.recap.priceStart, chunk.recap.priceEnd - chunk.recap.priceStart) },
+          };
+        }
         const found = draft.openWalkthrough ? null : plainPrice(chunk);
         const after = found ? chunk.value.slice(found.at + found.value.length) : "";
         // "fit six doors at fifty pounds each": the price is for one of the counted items.
@@ -2042,7 +2155,24 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
         // RT-FIX-21 repair 5 (#1132 P1-5): "x3", "3x", "a pair of", "both", "a couple of", "a dozen" are counts too, and "@" is "at".
         const saidCount = !!countWords && !/^(?:\s)?(?:1|one)\s/iu.test(countWords[0]) || groupCount.test(kept);
         const atRate = !!rate && !each && (!!counted && counted.count > 1 || saidCount) && /(?:\bat|@)\s*$/iu.test(chunk.value.slice(0, rate.at));
+        // SQ-ST-09: "three blinds, forty quid": a count above one with no each, per, lot or "all in" is never read either
+        // way. The price stays open and the builder is asked which it is.
+        // "Garden, two outside lights, supply and fit, ninety pounds": a count said earlier in the same sentence, with no
+        // price of its own in between, counts for this price too.
+        const sharedCount = sharedLeadCount(text, chunk.start, chunk.value.slice(0, rate ? rate.at : chunk.value.length));
+        // Codex P2-7: "there's three of them in the house already, just this one" counts what is there, not this work.
+        const afterCount = /^[\s,]*(?:there['’]?s|there\s+are)\s/iu.test(after) && saysMany(after) && !/\b(?:just|only)\s+(?:this|the\s+one|the\s+new)\b|\balready\b/iu.test(after);
+        const countOpen = !atRate && !!rate && !each && !measured && (!!counted && counted.count > 1 && !notCountUnit.test(counted.unit) || !counted && (saysMany(chunk.value.slice(0, rate.at)) || sharedCount || afterCount
+          // Codex round 3 P1-3: a price said first ("I'd charge £95 to fit the two doors") is for the work said after it.
+          || /^\s*(?:pounds?|quid)?\s*(?:to|for)\s+(?!(?:the\s+)?(?:lot|pair|both|all|whole)\b)\p{L}/iu.test(chunk.value.slice(rate.at + rate.value.length)) && saysMany(chunk.value.slice(rate.at + rate.value.length))
+          // "a hundred and twenty pounds for fitting both", "£95 to hang all three": the work said after says the lot.
+          && !/\b(?:both|lot|pair|altogether|all)\b/iu.test(chunk.value.slice(rate.at + rate.value.length)))) && !lotSaidFor(chunk.value, text.slice(chunk.start + chunk.value.length, chunk.start + chunk.value.length + 40));
         if (atRate) questions.push(question(`Check “${kept.slice(0, 200)}”: is ${rate!.value} for each or for all of them? Confirm before quoting.`));
+        else if (countOpen) {
+          // The quote holds the amount, so it answers for it: no second "which work is this price for?".
+          const many = counted ? counted.count === 2 ? "both" : `all ${counted.said}` : "all of them";
+          questions.push(question(`Check “${chunk.value.slice(0, rate!.at + rate!.value.length).slice(-300)}”: is ${rate!.value} each or for ${many}? Confirm before quoting.`));
+        }
         else if (counted && rate && !each && counted.count > 1) {
           questions.push(question(`Check “${kept.slice(0, 200)}”: ${rate.value} is kept as the price for the whole line, not for each.`));
         }
@@ -2057,7 +2187,7 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
           unit: measured ? { value: measured.unit, provenance: extracted(chunk.start + measured.unitAt, measured.unitText.length) }
             : keepCount ? { value: counted.unit, provenance: extracted(chunk.start + scopeStart + counted.unitStart, counted.unit.length) }
             : { value: "item", provenance: defaulted("Draft work item; confirm before quoting") },
-          unitPricePence: { value: atRate ? null : rateValue, provenance: rateValue !== null && rate && !atRate
+          unitPricePence: { value: atRate || countOpen ? null : rateValue, provenance: rateValue !== null && rate && !atRate && !countOpen
             ? extracted(rate.start, rate.value.length) : defaulted("Rate not stated exactly; never invented") },
         };
       });
@@ -2214,6 +2344,11 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("A minimum charge, excess or deposit; confirm the price") } }));
   lines = minimumHeld.lines;
   questions.push(...minimumHeld.questions.map(value => question(value)));
+  // XM-9: an amount said as an aside (a bundle offer, work done or free, a base rate, a cut-off or included figure) stays open.
+  const asideHeld = applyAsidePriceHolds(asidePriceHolds(text, amounts), lines,
+    line => ({ ...line, unitPricePence: { value: null, provenance: defaulted("An amount said as an aside; confirm the price") } }));
+  lines = asideHeld.lines;
+  questions.push(...asideHeld.questions.map(value => question(value)));
   for (const { index, said } of revisedPriceLines(text, lines.map(line => ({ description: line.description.value, pence: line.unitPricePence.value,
       count: Number(line.quantity?.value ?? 1) || 1, start: line.description.provenance.kind === "extracted" ? line.description.provenance.span.start : text.indexOf(line.description.value) })))) {
     const line = lines[index]!;
@@ -2261,6 +2396,12 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
     if (price.value !== null && span && bareAmountPrice(text.slice(span.start, span.end)))
       questions.push(question(bareAmountQuestion(text.slice(span.start, span.end), price.value, line.description.value)));
   }
+  // #1354/#1355 desktop review P2: a total confirmed before a price was held must still match the lines left.
+  // #1398 desktop review P2-5: a total left out that way is still asked about, never silently dropped.
+  // Codex round 3 P2-8: a JOB total left out because a hold changed the lines is still asked about, never dropped silently.
+  const keptWhole = wholeJobPrice && fixedLinesMatchTotal(lines, wholeJobPrice.pence) ? wholeJobPrice : undefined;
+  if (wholeJobPrice && !keptWhole) questions.push(...unplacedAmountQuestions(text, lines.map(line => line.unitPricePence),
+    questions.map(item => item.question.value)).map(question));
   return {
     title: titleValue && title
       ? { value: titleValue, provenance: extracted(title.start + title.raw.indexOf(titleValue, 4), titleValue.length) }
@@ -2269,7 +2410,8 @@ function parseCaptureNote(sourceId: string, text: string): JobRecordProposal {
       : roomsTitle && lines.length > 1 ? { value: roomsTitle, provenance: { kind: "inferred" as const, note: "Named from the rooms said; no job title was stated" } }
       : { value: "Work described in your words", provenance: defaulted("No job title was stated") },
     lines,
-    ...(wholeJobPrice ? { wholeJobPrice } : {}),
+    // XM-9 desktop review P2-8: the stated JOB total is checked again against the lines left after every hold.
+    ...(keptWhole ? { wholeJobPrice: keptWhole } : {}),
     materials: [{ description: { value: "Review materials required", provenance: {
       kind: "inferred", note: "Suggestion for human review only",
     } } }],
@@ -2302,6 +2444,47 @@ const partSaid = (clause: string) => {
   return partNounWord.test(clause.replace(/^[\s,.;:]*(?:(?:then|and|so|also|next|plus)\s+)*[\p{L}'’-]+/iu, ""));
 };
 const figureWords = new RegExp(`(?<![\\p{L}\\d])${partFigure}`, "giu");
+// #1314 desktop review (after merge) P1-4: "I'll supply the bracket, thirty quid, and fit it for forty" says the price in
+// a supply part and a fitting part ("supply and fit" said together is one price, never two parts).
+// Only the builder supplying a thing ("supply the bracket", "supplying them"), never a supply noun ("32 amp supply,
+// fitted £950"), "supply only", or the customer supplying it ("customer's supplying them, fitting's £650").
+const supplyThenFit = /(?<!\b(?:customer|client|homeowner|owner|they|he|she|they['’]re|he['’]s|she['’]s)['’]?s?\s+(?:(?:is|are|will|['’]ll)\s+)?)\bsuppl(?:y|ying|ied)\s+(?:the|a|an|it|them|those|that|this|all|my|our)\b(?!\s+(?:and|&|n['’]?)\s+fit)(?:[^.!?;\n]|\.(?=\d)){0,120}?\bfit(?:ting|ted)?\b/iu;
+// Lane C (#1403 desktop round 1): the other order, "Fit the bracket for £40 and supply it for thirty quid".
+const fitThenSupply = /\bfit(?:ting)?\s+(?:the|a|an|my|our)\b(?:[^.!?;\n]|\.(?=\d)){0,120}?\bsuppl(?:y|ying)\s+(?:it|them|those|that)\b/iu;
+// A row that is only the other half of a supply and fit ("fit it", "supply it for thirty quid").
+// #1401 desktop review round 4 P2-4: "fit those 3 doors" counts other things, so a digit only counts as a price.
+const pairHalf = /^\s*(?:and\s+|then\s+)?(?:fit(?:ting)?|suppl(?:y|ying))\s+(?:it|them|that|those)(?=\s*(?:[,.;:!?]|$|(?:in|on|up|for|as|too|and|after|later|then|at)\b|£|\d(?![\d,.]*\s+(?!(?:pounds?|quid|squid|grand|k)\b)\p{L})))/iu;
+// P2-5: "£300 for labour and materials" names both parts of one inclusive price, not two prices.
+// #1401 desktop review P1-1: "labour plus materials on top" adds a part still to price, so it is not inclusive.
+// #1401 desktop review round 3 P1-2: "labour and materials charged separately" (or "are extra", "not included") adds a
+// part still to price too.
+// #1401 desktop review round 4 P1-1 and P1-3: only clearly inclusive wording ("for labour and materials." or "… all in",
+// "included", "together"), never "cost extra" or "plus materials on top" after it.
+const partsTogether = /\b(?:labou?r|materials?|parts)\s*(?:and|&|n['’]?)\s*(?:labou?r|materials?|parts)\b(?=\s*(?:$|[,.;:!?]|(?:all\s+in|(?:are\s+|is\s+)?included|inclusive|together|both|for\s+the\s+(?:lot|job))\b))/giu;
+// #1401 desktop review round 5 P1-1: conservative. Any add-on word anywhere in the window ("…, plus materials on top",
+// "cost extra") means the parts are not one inclusive price, so the builder is asked.
+const addOnSaid = /\b(?:plus|extra|on\s+top|separate(?:ly)?|additional|excluded|not\s+included|as\s+well|to\s+come|tbc|after(?:wards)?|later|on\s+top)\b/iu;
+// #1401 desktop review round 6 P1-1: conservative. The inclusive wording counts only when it is tied straight to this
+// line's own price ("£300 for labour and materials", "twenty five quid parts and labour", "labour and materials £300") and nothing but closing words follow it;
+// "I still need to price parts and materials" or "…, add fifteen for hinges" keeps the builder asked.
+const inclusiveTail = /^[\s,.;:!?]*(?:(?:all\s+in|(?:are\s+|is\s+)?included|inclusive|together|both|for\s+the\s+(?:lot|job))\b[\s,.;:!?]*)?$/iu;
+// #1401 desktop review round 7 P1-1 and P1-2 (conservative): and only when nothing else in the window names a part or a
+// figure ("labour still to price, £300 for parts and materials", "add fifteen for hinges, £300 for parts and labour").
+// A house number in an address ("at 9 Notreal Road") is not a figure.
+// #1401 desktop review round 8 P1-1: an outstanding or work cost ("fitting still to price") is another part too.
+const otherPartOrFigure = /\b(?:labou?r|materials?|parts|fitting|installation|installing|supply|supplying|price|\p{L}*priced|pricing|still|outstanding|later|separate(?:ly)?|added|extra|tbc)\b|\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|tenner|fiver|quid|pounds?)\b/iu;
+const addressNumber = /\b\d+[a-z]?\s+(?:\p{Lu}[\p{L}'’-]*\s+){1,3}(?:Road|Rd|Street|St|Avenue|Ave|Lane|Ln|Close|Drive|Dr|Way|Crescent|Place|Court|Gardens|Grove|Terrace|Mews|Row|Hill|Park|View|Walk|Square)\b/gu;
+const tiedToPrice = (window: string, own: { start: number; end: number }) => [...window.matchAll(partsTogether)].some(match => {
+  const end = match.index + match[0].length;
+  const others = (window.slice(0, Math.min(own.start, match.index)) + " " + window.slice(Math.max(own.end, end))
+    + " " + window.slice(Math.min(own.end, end), Math.max(own.start, match.index))).replace(addressNumber, " ");
+  // #1401 desktop review round 9 P1-1: another clause said before the price ("Fit the door, hinges unpriced, £300 …") is
+  // another cost, whatever its words.
+  if (otherPartOrFigure.test(others) || (window.slice(0, Math.min(own.start, match.index)).match(/[,;:]/gu) ?? []).length > 1) return false;
+  return (/^\s*(?:pounds?|quid)?\s*(?:(?:for|covers?|covering|including|incl?\.?)\s+(?:the\s+|all\s+the\s+|both\s+)?)?$/iu.test(window.slice(own.end, Math.max(own.end, match.index))) && match.index >= own.end
+    || end <= own.start && /^\s*(?:(?:is|are|comes?\s+to|together|all\s+in)\s*)*[,:\u2013\u2014-]?\s*$/iu.test(window.slice(end, own.start)))
+    && inclusiveTail.test(window.slice(Math.max(end, own.end)));
+});
 function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, lines: L[],
   extracted: (start: number, length: number) => L["unitPricePence"]["provenance"], defaulted: (note: string) => L["unitPricePence"]["provenance"],
   ask: (question: string) => void): L[] {
@@ -2313,18 +2496,28 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
   // A row that is only another part ("supply and apply, labour's £3,200"), with no spoken correction in it.
   // Pre-review #1314 P1-1: only a row that STARTS with a part is part-only ("tile the splashback labour £120" is work).
   const partOnly = lines.map(row => { spokenCorrection.lastIndex = 0;
-    const part = !spokenCorrection.test(row.description.value) && partLead.test(row.description.value.slice(0, 200));
+    // #1314 desktop review (after merge) P1-3: read the row's own source words up to its price ("paint’s £40"), since the
+    // shortened description ("paint’s") no longer holds the figure.
+    const said = row.description.provenance.kind === "extracted" && row.unitPricePence.provenance.kind === "extracted"
+      && row.unitPricePence.provenance.span.end > row.description.provenance.span.start
+      ? text.slice(row.description.provenance.span.start, row.unitPricePence.provenance.span.end) : row.description.value;
+    const part = !spokenCorrection.test(row.description.value) && partLead.test(said.slice(0, 200));
     spokenCorrection.lastIndex = 0; return part; });
   out.forEach((line, index) => {
     const price = line.unitPricePence;
-    const from = startOf(line);
-    if (price.value === null || price.provenance.kind !== "extracted" || from === null) return;
+    if (price.value === null || price.provenance.kind !== "extracted") return;
     const span = price.provenance.span;
+    // #1314 desktop review (after merge) P1-1: a description rebuilt without the customer's details ("Paint walls for
+    // Mr Example at 9 Notreal Road, labour £200 …") is inferred; its price's own words still anchor the window.
+    const from = startOf(line) ?? span.start;
     // The line's own words: from its description to the end of its sentence, never into the next row's words.
     const sentenceEnd = ends.find(end => end >= span.end) ?? text.length;
     // A following row that is only another part of this price ("paint's on me at £95", "so £635") stays in the window.
     const fragment = (other: L) => partLead.test(other.description.value.slice(0, 200))
-      || /^\s*(?:plus|so|and|that['’]?s|labou?r|materials?|parts)\b/iu.test(other.description.value);
+      || /^\s*(?:plus|so|and|that['’]?s|labou?r|materials?|parts)\b/iu.test(other.description.value)
+      // P1-4: "… supply the bracket, thirty quid, and fit it for forty": fitting "it" is the same item's other part.
+      // #1401 desktop review P2-8: "fit those doors" names other work, so only a bare "it/them/that/those" is the same item.
+      || pairHalf.test(other.description.value);
     const next = out.slice(index + 1).find(other => { const start = startOf(other); return start !== null && start > from && !fragment(other); });
     const nextStart = next ? startOf(next)! : undefined;
     // Never back into an earlier row's words, unless that row is only another part ("labour's £3,200" before
@@ -2332,10 +2525,29 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
     const earlier = lines.slice(0, index).filter((_row, other) => !partOnly[other])
       .flatMap(row => [row.description.provenance, row.unitPricePence.provenance])
       .reduce((last, said) => said.kind === "extracted" && said.span.end <= from ? Math.max(last, said.span.end) : last, -1);
-    const sentenceStart = Math.max((ends.filter(end => end < from).at(-1) ?? -1) + 1, from - 300, earlier);
+    // P1-3: a row that is only another part ("paint’s £40" after "labour one hundred and twenty") reads back to its
+    // sentence start, so the other part is in its window.
+    // Only when nothing but filler sits between the clause start and the part ("and the hall paint's £90" names other work).
+    // #1401 desktop review P1-3: a join said only with "and" straight after the other part's figure ("labour one hundred
+    // and twenty and paint's £40") is filler too.
+    const back = text.slice(Math.max(0, from - 80), from);
+    const lastFigure = [...back.matchAll(figureWords)].filter(match => /\d|pounds?|quid|hundred|thousand|grand|ty\b/iu.test(match[0])).at(-1);
+    const readBack = partOnly[index] && (/(?:^|[,;:])\s*(?:(?:and|then|plus|so|with|the)\s+)*$/iu.test(back)
+      || !!lastFigure && /^[\s,;:]*(?:(?:and|then|plus|so|with|the)\s+)*$/iu.test(back.slice(lastFigure.index + lastFigure[0].length)));
+    // #1401 desktop review P2-6: reading back stops at the work this part belongs to (the last row that is not only a
+    // part), so "Fit outside light £180, paint the kitchen, labour …, paint’s £40" leaves the light's price alone.
+    const workRow = lines.slice(0, index).findLastIndex((_row, other) => !partOnly[other]);
+    const workStart = workRow >= 0 ? startOf(lines[workRow]!) ?? -1 : -1;
+    // Lane C (#1403): "fit it" after "Supply the bracket, thirty" is the same item's other half, so it reads back too.
+    // Only when the work before says the other half ("Supply the bracket, thirty and fit it"), never "the customer is buying
+    // it so I'll just fit it, forty pounds labour".
+    const pairBack = pairHalf.test(line.description.value) && workStart >= 0
+      && (/^\s*(?:and\s+|then\s+)?fit/iu.test(line.description.value) ? /\bsuppl(?:y|ying)\s+(?:the|a|an|my|our)\b/iu : /\bfit(?:ting)?\s+(?:the|a|an|my|our)\b/iu).test(text.slice(workStart, from));
+    const sentenceStart = Math.max((ends.filter(end => end < from).at(-1) ?? -1) + 1, from - 300, readBack || pairBack ? workStart : earlier);
     const to = Math.min(sentenceEnd, nextStart ?? text.length, span.end + 300);
     const window = text.slice(sentenceStart, to), at = sentenceStart;
-    if (!partBefore.test(window) && !partAfter.test(window)) { partBefore.lastIndex = 0; partAfter.lastIndex = 0; return; }
+    const supplyFit = supplyThenFit.test(window) || fitThenSupply.test(window);
+    if (!partBefore.test(window) && !partAfter.test(window) && !supplyFit) { partBefore.lastIndex = 0; partAfter.lastIndex = 0; return; }
     partBefore.lastIndex = 0; partAfter.lastIndex = 0;
     // Desktop review #1314 P1-3: a correction inside the parts ("labour £120, paint's £40, sorry £50") never leaves one
     // half saved; the line stays open (and no stated whole is promoted).
@@ -2346,14 +2558,27 @@ function partPriced<L extends JobRecordProposal["lines"][number]>(text: string, 
     // ("fit outside light £120") next to another job's parts keeps its own price and never takes their whole.
     const own = { start: span.start - at, end: span.end - at };
     const saidBefore = amounts(window.slice(0, own.start)).reduce((last, amount) => Math.max(last, amount.index + amount.text.length), 0);
-    if (![...window.matchAll(partBefore), ...window.matchAll(partAfter)].some(match => match.index <= own.start && match.index + match[0].length >= own.end)
-      && !partSaid(window.slice(saidBefore, own.end))) return;
+    const partMatches = [...window.matchAll(partBefore), ...window.matchAll(partAfter)];
+    if (!partMatches.some(match => match.index <= own.start && match.index + match[0].length >= own.end)
+      && !partSaid(window.slice(saidBefore, own.end)) && !(supplyFit && /\b(?:suppl|fit)/iu.test(window.slice(saidBefore, own.end)))) return;
     // Two figures at least: a part and something else (another part, or a price).
-    const figures = [...window.matchAll(figureWords)].filter(match => /\d|pounds?|quid|hundred|thousand|grand|\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b/iu.test(match[0]));
+    const figures = [...window.matchAll(figureWords)].filter(match => (/\d|pounds?|quid|hundred|thousand|grand|\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b/iu.test(match[0])
+      // #1401 desktop review round 5 P1-2: conservative. A bare number before a labour-only price ("3 doors", "40 towards
+      // hinges") is always a second figure, so the builder is asked.
+      // #1401 desktop review P1-4: "fit it for fifteen" is a price however small, said after "for" or "at".
+      || /\b(?:for|at|plus|another)\s+$/iu.test(window.slice(Math.max(0, match.index - 8), match.index)) && /^[\p{L}\s-]+$/u.test(match[0].trim())
+        // #1401 desktop review round 4 P2-5: "for two hours" is a duration, not a price.
+        && !/^\s+(?:hours?|hrs?|days?|weeks?|mins?|minutes?|coats?|metres?|meters?|feet|foot|ft|mm|cm|men|people|blokes|lads)\b/iu.test(window.slice(match.index + match[0].length)))
+      // #1401 desktop review P1-2: only a count before this row's price; "plus 40 for hinges" after it is another figure.
+      // #1401 desktop review round 3 P1-1: "40 for hinges" is a price, so a count needs a counted thing after it.
+      // #1401 desktop review P2-7: a house number ("at 9 Notreal Road") is an address, never a figure.
+      && !(/^\d+[a-z]?$/iu.test(match[0].trim()) && /^\s+(?:\p{Lu}[\p{L}'’-]*\s+){1,3}(?:Road|Rd|Street|St|Avenue|Ave|Lane|Ln|Close|Drive|Dr|Way|Crescent|Place|Court|Gardens|Grove|Terrace|Mews|Row|Hill|Park|View|Walk|Square)\b/u.test(window.slice(match.index + match[0].length))));
+    // P1-2: "labour sixty quid, fan’s fifteen": two figures each said as a named part count, even under twenty.
+    const namedParts = new Set(partMatches.map(match => match.index)).size;
     // "plus a few quid for clips", "materials I'll price when I've measured": a part said without a figure counts too.
     const unpriced = /\b(?:a\s+few\s+(?:quid|pounds|bob)|a\s+bit\s+(?:extra|more|on\s+top))\b/iu.test(window)
-      || new Set([...window.matchAll(/\b(labou?r|materials?|parts)\b/giu)].map(match => match[1]!.toLowerCase().replace(/s$|ou/gu, m => m === "ou" ? "o" : ""))).size > 1;
-    if (figures.length < 2 && !unpriced && !corrected) return;
+      || new Set([...(addOnSaid.test(window) || !tiedToPrice(window, own) ? window : window.replace(partsTogether, " ")).matchAll(/\b(labou?r|materials?|parts)\b/giu)].map(match => match[1]!.toLowerCase().replace(/s$|ou/gu, m => m === "ou" ? "o" : ""))).size > 1;
+    if (figures.length < 2 && namedParts < 2 && !unpriced && !corrected) return;
     // Desktop review #1314 round 7, narrowed: a whole said after the parts ("so £160") is never promoted onto this line,
     // because which work it covers cannot be told from the words ("for the kitchen and hall", "for both rooms"). The line
     // stays open and the builder is asked for this work's whole price.
@@ -2562,9 +2787,10 @@ export const discountQuestion = (said: string, description: string) =>
 
 // Recognition-only fallback for unsupported money words (for example singular
 // "pound" and "three grand"). It creates questions, never numeric prices. The
-// word-chain bound prevents an unpriced number-word stream causing quadratic work.
+// word-chain bound prevents an unpriced number-word stream causing quadratic work, and a digit run is tried only
+// from its first digit (H1 SQ-04: "1,"x25,000 took 3.3 s here).
 const mentionWord = `(?:${numberWord}|a|an['’]|an|and|hundred|hunner|thousand|million|billion|half|quarter|point|dozen|couple)`;
-const moneyMention = new RegExp(`(?:[£€$][^\\s;!?|]+|(?:\\d[\\d,.]*|${mentionWord})(?:[\\s-]+${mentionWord}){0,25}\\s+(?:pounds?|quid|grand|euros?|dollars?|pence)(?![\\p{L}]))`, "giu");
+const moneyMention = new RegExp(`(?:[£€$][^\\s;!?|]+|(?:(?<!\\d[,.]?)\\d[\\d,.]*|${mentionWord})(?:[\\s-]+${mentionWord}){0,25}\\s+(?:pounds?|quid|grand|euros?|dollars?|pence)(?![\\p{L}]))`, "giu");
 export function mentionedAmounts(text: string): Amount[] {
   const exact = amounts(text);
   const exactLengths = new Map(exact.map(amount => [amount.index, amount.text.length]));

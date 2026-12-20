@@ -84,8 +84,8 @@ export function WorkspaceShell({jobId,initialPricing=false,designed=false}:{jobI
  useEffect(()=>{
   if(loading||!capture||!fragment)return;
   const root=document.getElementById("captured-job-workspace");if(!root)return;
-  if(!["#scope","#quote","#work-proof","#variations-title","#final-account-title","#final-check","#practice-tools","#job-diary","#customer-messages"].includes(fragment)&&!/^#(?:variation|invoice)-[a-f0-9-]{36}$/iu.test(fragment))return;
-  const selector=fragment==="#quote"?"#quote":fragment==="#scope"?"#scope":fragment==="#work-proof"?"#work-proof h2":fragment==="#variations-title"?"#variations-title":fragment==="#practice-tools"?"#practice-tools":fragment==="#final-check"?"#final-check":section==="final-account"?"#final-account-title":".quote-editor h2";
+  if(!["#scope","#quote","#quote-prompts-title","#work-proof","#variations-title","#final-account-title","#final-check","#practice-tools","#job-diary","#customer-messages"].includes(fragment)&&!/^#(?:variation|invoice)-[a-f0-9-]{36}$/iu.test(fragment))return;
+  const selector=fragment==="#quote"?"#quote":fragment==="#quote-prompts-title"?"#quote-prompts-title":fragment==="#scope"?"#scope":fragment==="#work-proof"?"#work-proof h2":fragment==="#variations-title"?"#variations-title":fragment==="#practice-tools"?"#practice-tools":fragment==="#final-check"?"#final-check":section==="final-account"?"#final-account-title":".quote-editor h2";
   let observer:MutationObserver|undefined;
   const source=/^#(?:variation|invoice)-[a-f0-9-]{36}$/iu.test(fragment)?fragment.slice(1):null;
   const focus=()=>{
@@ -126,7 +126,7 @@ export function WorkspaceShell({jobId,initialPricing=false,designed=false}:{jobI
    {legacy(<>
    <hr/>
    <h2 id="practice-tools">Practice tools — demo only, not part of your job</h2>
-   <p>These tools use fictional examples to explore JobGuard; they are separate from your job’s next steps.</p>
+   <p>These tools use fictional examples to explore Complete Works; they are separate from your job’s next steps.</p>
    <Materials jobId={jobId} scopeItemId={capture.proposal.lines[0]?.scopeItemId??""}/>
    <WatchdogPanel><PurchaseOrder jobId={jobId}/></WatchdogPanel>
    <WatchdogPanel><SupplierDocuments jobId={jobId}/></WatchdogPanel>

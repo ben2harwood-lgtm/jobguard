@@ -1,17 +1,36 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
+import { CrewAvailabilityRepository, crewAway, type CrewAvailability, type CrewAway } from "./v2-crew-availability-repository.js";
 import type { WorkPlanTask } from "./v2-work-plan-edits.js";
 import { WorkPlanError, WorkPlanRepository } from "./v2-work-plan-repository.js";
 
 /** V2-E5A: the other job is named only by its own firm's title and the clashing date. */
 export type PlanClash = { jobTitle: string; scheduledDate: string };
-export type TaskClashes = { scopeItemId: string; taskKey: string; scheduledDate: string; clashes: PlanClash[] };
+/** DF-3: away says the assigned crew member is off that day (a day off, or not one of their working days). */
+/** H1 CL-08: unchecked names the firm's other jobs that book this task's crew record but whose plan couldn't be read,
+ * so a clash with them is unknown ("clash check unavailable"), not ruled out. */
+export type TaskClashes = { scopeItemId: string; taskKey: string; scheduledDate: string; clashes: PlanClash[];
+  away?: CrewAway; unchecked?: string[] };
 export type PlanClashes = { version: "v2-plan-clashes.v1"; jobId: string; tasks: TaskClashes[] };
 
 type Booked = Pick<WorkPlanTask, "key" | "scopeItemId" | "scheduledDate" | "assigneeRef">;
 export type OtherPlan = { jobId: string; jobTitle: string; tasks: readonly Booked[] };
+/** H1 CL-08: another job that books some of this plan's crew records but whose plan couldn't be read. */
+export type UncheckedPlan = { jobId: string; jobTitle: string; crew: readonly string[] };
+/** H1 CL-08: the slots booked elsewhere, plus the crew records whose bookings on some other job are unknown. */
+export type BookedElsewhere = { slots: string[]; uncheckedCrew: string[] };
 
 const slot = (task: Booked) => task.assigneeRef && task.scheduledDate ? `${task.assigneeRef}/${task.scheduledDate}` : null;
+
+/**
+ * Pure. The "crewRef/date" slots on other jobs for the crew records `own` books, and for no one else, even when
+ * another job also books people this plan doesn't.
+ */
+export function bookedSlots(own: readonly Booked[], others: readonly OtherPlan[]): string[] {
+  const crew = new Set(own.flatMap(task => slot(task) ? [task.assigneeRef!] : []));
+  return [...new Set(others.flatMap(other => other.tasks.flatMap(task =>
+    task.assigneeRef && crew.has(task.assigneeRef) ? slot(task) ?? [] : [])))].sort();
+}
 
 /**
  * Pure matcher. A clash is the same crew record (assigneeRef) on the same date on another job.
@@ -39,15 +58,56 @@ export function matchPlanClashes(own: readonly Booked[], others: readonly OtherP
   });
 }
 
+/**
+ * Pure. DF-3: adds each booked task's away reason to the clash list. A task that clashes and is away keeps one row.
+ * Crew with no availability set are never away.
+ */
+export function withAway(own: readonly Booked[], clashes: readonly TaskClashes[],
+  availability: readonly Pick<CrewAvailability, "crewId" | "workingDays" | "daysOff">[]): TaskClashes[] {
+  const byCrew = new Map(availability.map(row => [row.crewId, row]));
+  const rows = new Map(clashes.map(row => [`${row.scopeItemId}/${row.taskKey}`, { ...row }]));
+  for (const task of own) {
+    if (!slot(task)) continue;
+    const away = crewAway(byCrew.get(task.assigneeRef!.toLowerCase()), task.scheduledDate!);
+    if (!away) continue;
+    const key = `${task.scopeItemId}/${task.key}`;
+    const row = rows.get(key) ?? { scopeItemId: task.scopeItemId, taskKey: task.key, scheduledDate: task.scheduledDate!, clashes: [] };
+    rows.set(key, { ...row, away });
+  }
+  return [...rows.values()];
+}
+
+/**
+ * Pure. H1 CL-08: adds, to each of this plan's booked tasks, the other jobs that book its crew record but couldn't be
+ * read, so only those tasks say the clash check is unavailable. Tasks of other crew records are untouched.
+ */
+export function withUnchecked(own: readonly Booked[], clashes: readonly TaskClashes[], unchecked: readonly UncheckedPlan[]): TaskClashes[] {
+  if (!unchecked.length) return [...clashes];
+  const rows = new Map(clashes.map(row => [`${row.scopeItemId}/${row.taskKey}`, { ...row }]));
+  for (const task of own) {
+    if (!slot(task)) continue;
+    const titles = unchecked.filter(plan => plan.crew.includes(task.assigneeRef!)).map(plan => plan.jobTitle)
+      .sort((a, b) => a.localeCompare(b));
+    if (!titles.length) continue;
+    const key = `${task.scopeItemId}/${task.key}`;
+    const row = rows.get(key) ?? { scopeItemId: task.scopeItemId, taskKey: task.key, scheduledDate: task.scheduledDate!, clashes: [] };
+    rows.set(key, { ...row, unchecked: titles });
+  }
+  return [...rows.values()];
+}
+
 export class PlanClashRepository {
   private readonly plans: WorkPlanRepository;
+  private readonly availability: CrewAvailabilityRepository;
 
   constructor(private readonly pool: Pool) {
     this.plans = new WorkPlanRepository(pool);
+    this.availability = new CrewAvailabilityRepository(pool);
   }
 
   /**
-   * Read-only. Never generates a plan, writes nothing and appends no audit event.
+   * Read-only. Never generates a plan, writes nothing and appends no audit event. DF-3 adds whether each task's
+ * crew member is off that day, from the firm's own crew availability.
    * Other jobs are limited to the signed-in firm twice: by row security (v2_practice_firm)
    * and by the explicit firm key below, which also leaves out jobs with no practice firm.
    */
@@ -56,41 +116,82 @@ export class PlanClashRepository {
       const empty: PlanClashes = { version: "v2-plan-clashes.v1", jobId, tasks: [] };
       const own = await this.plans.readCurrentIn(client, context.tenantId, jobId);
       if (!own || !own.tasks.some(slot)) return empty;
-      // Only a job with an edit naming one of this plan's crew records can book them, so the rest are not
-      // read. Its effective plan is still read below, so a later reassignment or date move is respected.
-      // A job books no one while it is lost, while its acceptance is cancelled (its plan is kept, anchored
-      // to that acceptance) or while its work is closed. Accepting or reopening it makes it count again.
-      // The same rule applies to the requested job, so a clash clears on both cards at once.
+      const found = await this.otherPlans(client, context.tenantId, jobId, own.tasks);
+      if (!found) return empty;
+      // DF-3: the firm's own availability for this plan's crew (row security keeps other firms' out).
       const crew = [...new Set(own.tasks.flatMap(task => slot(task) ? [task.assigneeRef!] : []))];
-      const { rows: booking } = await client.query<{ id: string; title: string }>(`
-        SELECT j.id, j.title FROM app.job j
-        WHERE j.tenant_id = $1 AND j.practice_session_digest IS NOT NULL
-          AND 'practice:' || j.practice_session_digest = app.current_firm_profile_key()
-          AND j.status <> 'lost'
-          AND (j.accepted_quote_version_id IS NOT NULL
-            OR EXISTS (SELECT FROM app.job_activation a WHERE (a.tenant_id, a.job_id) = (j.tenant_id, j.id))
-            OR NOT EXISTS (SELECT FROM app.quote_acceptance x WHERE (x.tenant_id, x.job_id) = (j.tenant_id, j.id)))
-          AND COALESCE((SELECT w.kind FROM app.job_work_state_event w
-            WHERE (w.tenant_id, w.job_id) = (j.tenant_id, j.id) AND w.kind IN ('closed', 'reopened')
-            ORDER BY w.sequence DESC LIMIT 1), 'reopened') <> 'closed'
-          AND EXISTS (SELECT FROM app.v2_work_plan_edit e
-            WHERE (e.tenant_id, e.job_id) = (j.tenant_id, j.id) AND e.changes->>'assigneeRef' = ANY($2::text[]))
-        ORDER BY j.id
-      `, [context.tenantId, crew]);
-      // PostgreSQL answers ids in lower case; a valid mixed-case id names the same job.
-      const ownId = jobId.toLowerCase();
-      if (!booking.some(job => job.id === ownId)) return empty;
-      const candidates = booking.filter(job => job.id !== ownId);
-      const others: OtherPlan[] = [];
-      for (const job of candidates) {
-        // A plan made from another template is not this screen's plan, so it is left out, not an error.
-        const plan = await this.plans.readCurrentIn(client, context.tenantId, job.id).catch((error: unknown) => {
-          if (error instanceof WorkPlanError && error.code === "WORK_PLAN_TEMPLATE_UNAVAILABLE") return null;
-          throw error;
-        });
-        if (plan) others.push({ jobId: job.id, jobTitle: job.title, tasks: plan.tasks });
-      }
-      return { ...empty, tasks: matchPlanClashes(own.tasks, others) };
+      const availability = await this.availability.listIn(client, crew.filter(id => /^[0-9a-f-]{36}$/iu.test(id)));
+      return { ...empty, tasks: withUnchecked(own.tasks,
+        withAway(own.tasks, matchPlanClashes(own.tasks, found.others), availability), found.unchecked) };
     });
+  }
+
+  /**
+   * V2-E5 (Q106): every "crewRef/date" slot this job's crew records are booked in on the firm's other jobs,
+   * on any date. Slots only: no other job's id, title or task, and only for crew records the given plan books.
+   * The caller passes the plan it is checking, so the booking lookup and the check read one plan revision.
+   * Read-only, under the same rules as above.
+   */
+  async bookedElsewhere(context: VerifiedTenantContext, jobId: string, own: readonly Booked[]): Promise<BookedElsewhere> {
+    return withTenant(this.pool, context, async ({ $client: client }) => {
+      const found = await this.otherPlans(client, context.tenantId, jobId, own);
+      // H1 CL-08: a plan that couldn't be read makes only its own crew records unknown; never a whole-check failure.
+      return { slots: bookedSlots(own, found?.others ?? []),
+        uncheckedCrew: [...new Set(found?.unchecked.flatMap(plan => plan.crew) ?? [])].sort() };
+    });
+  }
+
+  // The firm's other jobs that can book this plan's crew records, with their effective plans. Null when this
+  // job books no one itself. H1 CL-08: a job whose plan can't be read is returned as unchecked, with the crew records
+  // its edits name, and never fails the read of this job.
+  private async otherPlans(client: PoolClient, tenantId: string, jobId: string, own: readonly Booked[]):
+    Promise<{ others: OtherPlan[]; unchecked: UncheckedPlan[] } | null> {
+    if (!own.some(slot)) return null;
+    // Only a job with an edit naming one of this plan's crew records can book them, so the rest are not
+    // read. Its effective plan is still read below, so a later reassignment or date move is respected.
+    // A job books no one while it is lost, while its acceptance is cancelled (its plan is kept, anchored
+    // to that acceptance) or while its work is closed. Accepting or reopening it makes it count again.
+    // The same rule applies to the requested job, so a clash clears on both cards at once.
+    const crew = [...new Set(own.flatMap(task => slot(task) ? [task.assigneeRef!] : []))];
+    const { rows: booking } = await client.query<{ id: string; title: string; crew: string[] }>(`
+      SELECT j.id, j.title, ARRAY(SELECT DISTINCT e.changes->>'assigneeRef' FROM app.v2_work_plan_edit e
+          WHERE (e.tenant_id, e.job_id) = (j.tenant_id, j.id) AND e.changes->>'assigneeRef' = ANY($2::text[])
+          ORDER BY 1) AS crew
+        FROM app.job j
+      WHERE j.tenant_id = $1 AND j.practice_session_digest IS NOT NULL
+        AND 'practice:' || j.practice_session_digest = app.current_firm_profile_key()
+        AND j.status <> 'lost'
+        AND (j.accepted_quote_version_id IS NOT NULL
+          OR EXISTS (SELECT FROM app.job_activation a WHERE (a.tenant_id, a.job_id) = (j.tenant_id, j.id))
+          OR NOT EXISTS (SELECT FROM app.quote_acceptance x WHERE (x.tenant_id, x.job_id) = (j.tenant_id, j.id)))
+        AND COALESCE((SELECT w.kind FROM app.job_work_state_event w
+          WHERE (w.tenant_id, w.job_id) = (j.tenant_id, j.id) AND w.kind IN ('closed', 'reopened')
+          ORDER BY w.sequence DESC LIMIT 1), 'reopened') <> 'closed'
+        AND EXISTS (SELECT FROM app.v2_work_plan_edit e
+          WHERE (e.tenant_id, e.job_id) = (j.tenant_id, j.id) AND e.changes->>'assigneeRef' = ANY($2::text[]))
+      ORDER BY j.id
+    `, [tenantId, crew]);
+    // PostgreSQL answers ids in lower case; a valid mixed-case id names the same job.
+    const ownId = jobId.toLowerCase();
+    if (!booking.some(job => job.id === ownId)) return null;
+    const others: OtherPlan[] = [], unchecked: UncheckedPlan[] = [];
+    for (const job of booking.filter(job => job.id !== ownId)) {
+      // H1 CL-08: each other job's plan is read under its own savepoint, so a failed read (which aborts the statement)
+      // rolls back only that read, and the rest of this check carries on in the same transaction.
+      await client.query("SAVEPOINT v2_plan_clash_other");
+      let plan: Awaited<ReturnType<WorkPlanRepository["readCurrentIn"]>>;
+      try {
+        plan = await this.plans.readCurrentIn(client, tenantId, job.id);
+        await client.query("RELEASE SAVEPOINT v2_plan_clash_other");
+      } catch (error) {
+        await client.query("ROLLBACK TO SAVEPOINT v2_plan_clash_other");
+        // A plan made from another template is not this screen's plan, so it is left out, not an error.
+        if (!(error instanceof WorkPlanError && error.code === "WORK_PLAN_TEMPLATE_UNAVAILABLE"))
+          unchecked.push({ jobId: job.id, jobTitle: job.title, crew: job.crew });
+        continue;
+      }
+      if (plan) others.push({ jobId: job.id, jobTitle: job.title, tasks: plan.tasks });
+    }
+    return { others, unchecked };
   }
 }

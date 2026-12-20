@@ -7,6 +7,7 @@ import { linkedOwner, linkedPracticeSecret, pairingCookie, practiceCookieOptions
 import { practiceFailure } from "../../../lib/synthetic-server";
 const headers = { "Cache-Control": "no-store" };
 export async function POST(request: Request) {
+  if (process.env.JOBGUARD_ENV === "pilot") return new NextResponse(null, { status: 404, headers });
   if (process.env.JOBGUARD_ENV !== "synthetic_demo") return NextResponse.json({ code: "UNAUTHENTICATED" }, { status: 401, headers });
   const command = linkedPracticeCompanyCommandV1.safeParse(await request.json().catch(() => null));
   if (!command.success || new URL(request.url).search) return NextResponse.json({ code: "INVALID_PRACTICE_COMMAND" }, { status: 400, headers });
