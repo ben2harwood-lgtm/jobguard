@@ -21,7 +21,7 @@ export function openWorkStage(status: JobSummary["status"], planned: boolean, st
   return status === "accepted" && planned && stages.plan ? "plan" : "job";
 }
 
-/** Open every closed fold around the element the address points at, then show it (waiting up to 30 seconds while the
+/** Open every closed fold around the element the address points at, then show it (waiting up to 2 minutes while the
  *  section loads: the job workspace reloads its saved job on every address change). */
 export function revealHash(hash: string): () => void {
   let id: string;
@@ -41,7 +41,7 @@ export function revealHash(hash: string): () => void {
   if (reveal()) return () => {};
   const observer = new MutationObserver(() => { if (reveal()) observer.disconnect(); });
   observer.observe(document.body, { childList: true, subtree: true });
-  const timeout = window.setTimeout(() => observer.disconnect(), 30_000);
+  const timeout = window.setTimeout(() => observer.disconnect(), 120_000);
   return () => { observer.disconnect(); window.clearTimeout(timeout); };
 }
 

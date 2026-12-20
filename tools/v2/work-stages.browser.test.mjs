@@ -40,6 +40,15 @@ test("CW-09 Work at 360px: one stage open, the rest one-line headers, every sect
     }
     assert.ok(screens <= 3.5, `the Work tab is ${screens.toFixed(1)} screens at 360 x 900 (was 22 unfolded)`);
     assert.ok(await page.locator("#main").evaluate(element => element.scrollWidth <= element.clientWidth));
+    // Folding the open stage away and pressing the Next step button opens it again at its section.
+    await page.locator("summary").filter({ hasText: "Plan and crew" }).click();
+    await expect(page.locator("#work-plan")).toBeHidden();
+    await page.getByRole("navigation", { name: "Next step" }).getByRole("link", { name: /Plan the work/u }).click();
+    await expect(page.locator("#work-plan")).toBeVisible({ timeout: 30_000 });
+    // Pressing it again, with the address already at the plan, still opens the fold.
+    await page.locator("summary").filter({ hasText: "Plan and crew" }).click();
+    await page.getByRole("navigation", { name: "Next step" }).getByRole("link", { name: /Plan the work/u }).click();
+    await expect(page.locator("#work-plan")).toBeVisible({ timeout: 30_000 });
     // A tap on a header opens that stage.
     await page.locator("summary").filter({ hasText: "On site" }).click();
     await expect(page.locator("#task-progress")).toBeVisible({ timeout: 60_000 });

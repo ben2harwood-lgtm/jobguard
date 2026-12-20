@@ -11,6 +11,7 @@
         "apps/web/app/(designed)/jobs/[id]/work/work-stages.test.tsx",
         "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
         "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/next-step.tsx",
         "apps/web/app/(designed)/design-fit.css",
         "apps/web/app/ui/workspace-shell.tsx",
         "tools/v2/work-stages.browser.test.mjs",

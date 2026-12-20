@@ -58,6 +58,8 @@ function scrollWhenReady(anchor: string) {
   const reveal = () => {
     const target = document.getElementById(id);
     if (!target) return false;
+    // CW-09: the Work tab folds its stages; open every fold around the section first.
+    for (let fold = target.parentElement?.closest("details"); fold; fold = fold.parentElement?.closest("details") ?? null) fold.open = true;
     target.scrollIntoView({ block: "start" });
     return true;
   };
