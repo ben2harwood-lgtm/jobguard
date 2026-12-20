@@ -304,6 +304,10 @@ jobs:
             if [ "$status" -eq 0 ]; then
               "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs || status=$?
             fi
+            # CW-14: the type and surface floor (14 px text, contrast, one header with the firm's initials) on the key screens.
+            if [ "$status" -eq 0 ]; then
+              "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/type-floor.browser.test.mjs || status=$?
+            fi
             # H2: back up the seeded database, restore it into a fresh server and check the copy (about 2 minutes, plus any
             # sign-in rate-limit wait). Only on pushes to v2/main and on pull requests carrying the full-ci label.
             if [ "$status" -eq 0 ] && [ "$RUN_BACKUP_RESTORE" = "true" ]; then
