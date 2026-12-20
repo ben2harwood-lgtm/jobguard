@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pb07-price-book": {
+      "branches": ["claude/pb07-price-book-matcher-4lzypu"],
+      "note": "PB-07 re-cut of Codex draft #1494 with its pre-review P1 fixed: the pure price-book matcher only (labour rates refuse 'with/including/includes materials'; a strictly closer rate name blocks in any unit). No new web workflow.",
+      "test": "pnpm --filter @jobguard/core exec vitest run --maxWorkers=2 src/price-book.test.ts",
+      "allow": ["packages/core/src/price-book.ts", "packages/core/src/price-book.test.ts"]
+    }
+  }
+}
