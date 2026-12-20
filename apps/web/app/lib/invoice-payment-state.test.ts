@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deriveJobPaymentState, type InvoicePaymentFact } from "./invoice-payment-state";
+import { deriveJobPaymentState, jobPaymentFacts, type InvoicePaymentFact } from "./invoice-payment-state";
 const fact=(total=132000,paid=0,credited=0,id="invoice-a"):InvoicePaymentFact=>({id,totalPence:total,paidPence:paid,creditedPence:credited,balancePence:Math.max(0,total-credited-paid),customerCreditPence:Math.max(0,paid-(total-credited))});
 describe("server-fact payment status",()=>{
  it("does not call an unissued job paid",()=>expect(deriveJobPaymentState([]).state).toBe("not_invoiced"));
@@ -43,4 +43,17 @@ describe("server-fact payment status",()=>{
    expect(deriveJobPaymentState([fact(total,paid,credited)]).state).toBe(paid>=total-credited?"paid":"part_paid");
   }
  });
+});
+
+describe("Q149B job-level payment (Codex P1 at 27dc9f9e)", () => {
+  it("a final invoice paid in full never settles a job whose stage invoice is still unpaid", () => {
+    const final = { id: "final", totalPence: 74400, deductedPence: 45600, paidPence: 28800, creditedPence: 0, balancePence: 0, customerCreditPence: 0 };
+    const deposit = { id: "deposit", totalPence: 13680, paidPence: 6840, creditedPence: 0, balancePence: 6840, customerCreditPence: 0 };
+    expect(deriveJobPaymentState([final]).state).toBe("paid");
+    expect(deriveJobPaymentState(jobPaymentFacts({ invoices: [final], stageInvoices: [deposit] })).state).toBe("part_paid");
+    const paidLater = { ...deposit, paidPence: 13680, balancePence: 0 };
+    expect(deriveJobPaymentState(jobPaymentFacts({ invoices: [final], stageInvoices: [paidLater] })).state).toBe("paid");
+    expect(deriveJobPaymentState(jobPaymentFacts({ invoices: [], stageInvoices: [{ ...deposit, paidPence: 0, balancePence: 13680 }] })).state).toBe("unpaid");
+    expect(jobPaymentFacts({ invoices: [final] })).toEqual([final]);
+  });
 });

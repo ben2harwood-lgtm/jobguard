@@ -16746,13 +16746,20 @@ test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid a
   assert.equal(BigInt(finalInvoice.taxDuePence) + lessTax, BigInt(finalRow.tax), "VAT due plus VAT already invoiced is the full VAT");
   // Codex P1 on 4e27b5fd: what is owed on the final invoice is the amount now due everywhere main's receipts and lists
   // read it (the invoice list, the receipt screen, the jobs list's payment label and the job value), through the routes.
+  // Codex P1 on 27dc9f9e: the job's money is that final balance PLUS its stage invoices. The deposit is still half-paid
+  // here, so paying the final invoice in full never makes the job "settled"; paying the deposit later does, and a
+  // reversal of that stage receipt after the final is settled puts the job back to owing exactly that amount.
   // Pay part, pay the remainder, overpay, and reverse, each to the penny.
   const due = Number(finalInvoice.totalDuePence), deducted = 74400 - due;
   assert.ok(due > 0 && deducted > 0, "the stage invoices leave part of the final invoice due");
+  const depositLeft = Number(deposit.totalPence) - half;
+  assert.ok(depositLeft > 0, "the deposit stage invoice is still partly unpaid");
+  const stageCredit = 100; // stage 2's overpayment: the customer's credit on that invoice, never less owed on another
   const { rows: [{ id: finalInvoiceId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
   const receiptsPath = `/api/jobs/${draftJob}/customer-invoices/${finalInvoiceId}/receipts`;
   const owedNow = async () => {
-    const listed = (await json(await request(`/api/jobs/${draftJob}/customer-invoices`, { cookies }))).invoices;
+    const read = await json(await request(`/api/jobs/${draftJob}/customer-invoices`, { cookies }));
+    const listed = read.invoices;
     assert.equal(listed.length, 1);
     const viewed = await json(await request(receiptsPath, { cookies }));
     const value = await json(await request(`/api/jobs/${draftJob}/value`, { cookies }));
@@ -16760,8 +16767,19 @@ test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid a
     assert.deepEqual([listed[0].totalPence, listed[0].deductedPence], [74400, deducted], "full gross and the deduction");
     assert.deepEqual([viewed.invoice.balancePence, viewed.invoice.customerCreditPence], [listed[0].balancePence, listed[0].customerCreditPence],
       "the receipt screen and the list agree");
-    assert.equal(value.outstandingGross.pence, listed[0].balancePence, "the job value owes what the invoice owes");
-    return { balance: listed[0].balancePence, credit: listed[0].customerCreditPence, label: job?.customerPayment, receipts: viewed.receipts };
+    assert.deepEqual(read.stageInvoices.map(invoice => invoice.id), stages.map(invoice => invoice.id), "the job's stage invoices travel with it");
+    const stageOwed = read.stageInvoices.reduce((sum, invoice) => sum + invoice.balancePence, 0);
+    const stagePaid = read.stageInvoices.reduce((sum, invoice) => sum + invoice.paidPence, 0);
+    const finalPaid = listed[0].paidPence;
+    assert.equal(value.invoicedGross.pence, 74400, "the final's amount now due plus the stage invoices is the job's full gross");
+    assert.equal(value.recordedGross.pence, finalPaid + stagePaid, "receipts on the final and on every stage invoice");
+    return { balance: listed[0].balancePence, credit: listed[0].customerCreditPence, stageOwed, owed: value.outstandingGross.pence,
+      label: job?.customerPayment, receipts: viewed.receipts };
+  };
+  const check = async (expected, message) => {
+    const now = await owedNow();
+    assert.deepEqual([now.balance, now.credit, now.stageOwed, now.owed, now.label], expected, message);
+    return now;
   };
   const payFinal = async amountPence => {
     const response = await request(receiptsPath, { cookies, csrf: csrfToken, body: q74bReceipt(finalInvoiceId, amountPence) });
@@ -16772,21 +16790,26 @@ test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid a
       commandId: randomUUID(), invoiceId: finalInvoiceId, paymentId, reason: "Fictional bank return" } });
     assert.equal(response.status, 200, "reversal");
   };
-  assert.deepEqual(await owedNow().then(({ balance, credit, label }) => [balance, credit, label]), [due, 0, "due"], "issued: only the amount now due");
+  assert.equal(stageCredit, Number(paid[2].creditPence));
+  await check([due, 0, depositLeft, due + depositLeft, "part_paid"], "issued: the amount now due plus the deposit still owed");
   await payFinal(1000);
-  assert.deepEqual(await owedNow().then(({ balance, credit, label }) => [balance, credit, label]), [due - 1000, 0, "part_paid"]);
+  await check([due - 1000, 0, depositLeft, due - 1000 + depositLeft, "part_paid"], "part paid");
   await payFinal(due - 1000);
-  const settled = await owedNow();
-  assert.deepEqual([settled.balance, settled.credit, settled.label], [0, 0, "settled"], "paying the amount now due clears it");
+  await check([0, 0, depositLeft, depositLeft, "part_paid"], "the final paid in full while the deposit is still unpaid is never settled");
+  // The deposit's remainder, paid later: now nothing is owed anywhere on the job.
+  const depositPaid = await app.stageInvoices.command(draftJob, q149Pay(deposit, depositLeft));
+  await check([0, 0, 0, 0, "settled"], "the deposit paid later settles the job");
   await payFinal(500);
-  const over = await owedNow();
-  assert.deepEqual([over.balance, over.credit, over.label], [0, 500, "settled"], "an overpayment is the customer's credit, never more owed");
+  const over = await check([0, 500, 0, 0, "settled"], "an overpayment is the customer's credit, never more owed");
   const live = over.receipts.filter(receipt => !receipt.reversal);
   await reverseFinal(live.find(receipt => receipt.amountPence === 500).id);
-  assert.deepEqual(await owedNow().then(({ balance, credit }) => [balance, credit]), [0, 0], "reversing the overpayment");
+  await check([0, 0, 0, 0, "settled"], "reversing the overpayment");
+  // A stage receipt reversed after the final invoice is settled: the job owes exactly that stage amount again.
+  await app.stageInvoices.command(draftJob, { version: "v2-stage-receipt.reverse.v1", commandId: randomUUID(),
+    paymentId: depositPaid.paymentId, reason: "Fictional bank return" });
+  await check([0, 0, depositLeft, depositLeft, "part_paid"], "a stage receipt reversed after the final is settled");
   await reverseFinal(live.find(receipt => receipt.amountPence === due - 1000).id);
-  assert.deepEqual(await owedNow().then(({ balance, credit, label }) => [balance, credit, label]), [due - 1000, 0, "part_paid"],
-    "reversing the remainder puts exactly that back");
+  await check([due - 1000, 0, depositLeft, due - 1000 + depositLeft, "part_paid"], "reversing the remainder puts exactly that back");
   // Firm B can't fetch the paper or read the deductions.
   const outsider = await signIn("second-builder");
   const { rows: [{ id: finalId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);

@@ -21,6 +21,13 @@ function amount(value: number): bigint {
   if (!Number.isSafeInteger(value) || value < 0 || value > 1_000_000_000_000) throw new Error("INVALID_INVOICE_PAYMENT_FACT");
   return BigInt(value);
 }
+/**
+ * Q149B (Codex P1 at 27dc9f9e): a job's payment label reads its final invoices AND its stage invoices. A final invoice
+ * that deducts its stages can be paid in full while a stage invoice is still unpaid, so the final alone is never the job.
+ */
+export function jobPaymentFacts(response: { invoices: readonly InvoicePaymentFact[]; stageInvoices?: readonly InvoicePaymentFact[] | undefined }): InvoicePaymentFact[] {
+  return [...response.invoices, ...(response.stageInvoices ?? [])];
+}
 export function deriveJobPaymentState(invoices: readonly InvoicePaymentFact[]): JobPaymentState {
   const count = invoices.length;
   if (count === 0) return { state: "not_invoiced", label: "Work under way", paymentStatus: "No invoice issued", invoiceCount: 0 };

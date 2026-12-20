@@ -22,7 +22,10 @@ export function isReceiptDate(value: string): boolean {
 const receiptDate = z.string().refine(isReceiptDate, "Enter a valid calendar date");
 export const practiceInvoiceIssueV1=z.object({version:z.literal("practice-customer-invoice.issue.v1"),commandId:uuid,finalAccountRevisionId:uuid,expectedSourceHash:z.string().regex(/^[a-f0-9]{64}$/u),recipient:z.email({ error: "Invalid email" }).regex(/@example\.invalid$/u),issuedOn:receiptDate}).strict();
 export const practiceInvoiceV1=z.object({id:uuid,number:z.string(),issuedOn:z.string(),recipient:z.string(),pdfSha256:z.string().length(64),finalAccountRevisionId:uuid,sourceHash:z.string().length(64),netPence:pence,taxPence:pence,totalPence:pence,balancePence:pence,customerCreditPence:pence,paidPence:pence.optional(),creditedPence:pence.optional(),deductedPence:pence.optional(),delivery:z.literal("simulated_delivery")});
-export const practiceInvoiceResponseV1=z.object({version:z.literal(1),environment:z.literal("synthetic_demo"),jobId:uuid,invoices:z.array(practiceInvoiceV1)});
+// Q149B (Codex P1 at 27dc9f9e): the job's stage invoices with their unreversed receipts. Job-level payment labels add them
+// to the final invoices; per-invoice screens ignore them. Optional: main has no stage invoices.
+export const practiceStageInvoiceFactV1=z.object({id:uuid,number:z.string(),totalPence:pence,paidPence:pence,creditedPence:z.literal(0),balancePence:pence,customerCreditPence:pence});
+export const practiceInvoiceResponseV1=z.object({version:z.literal(1),environment:z.literal("synthetic_demo"),jobId:uuid,invoices:z.array(practiceInvoiceV1),stageInvoices:z.array(practiceStageInvoiceFactV1).optional()});
 export type PracticeInvoiceResponse=z.infer<typeof practiceInvoiceResponseV1>;
 export const practiceCreditPreviewV1=z.object({version:z.literal("practice-credit-note.preview.v1"),invoiceId:uuid,netPence:pence.positive(),reason:z.string().trim().min(3).max(240)}).strict();
 export const practiceCreditIssueV1=z.object({version:z.literal("practice-credit-note.issue.v1"),commandId:uuid,invoiceId:uuid,netPence:pence.positive(),reason:z.string().trim().min(3).max(240),previewHash:z.string().regex(/^[a-f0-9]{64}$/u)}).strict();

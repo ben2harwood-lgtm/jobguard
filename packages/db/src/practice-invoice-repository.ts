@@ -21,6 +21,29 @@ export async function finalInvoiceDeductedColumn(client: Querier, alias = "i"): 
   ? `COALESCE((SELECT sum(x.net_pence+x.tax_pence) FROM app.v2_final_invoice_deduction x WHERE(x.tenant_id,x.final_invoice_id)=(${alias}.tenant_id,${alias}.id)),0) deducted_pence`
   : "0::bigint deducted_pence";
 }
+/**
+ * Codex P1 at 27dc9f9e (Q149B): a job's money is its final invoice's reduced balance PLUS its stage invoices.
+ * Stage invoices live in their own V2 tables (2322), so every job-level total and payment label adds them here:
+ * each stage invoice with its unreversed receipts. Main's databases have no such table, so there it is empty.
+ */
+export type StageInvoiceFact = { id: string; number: string; totalPence: number; paidPence: number; creditedPence: 0; balancePence: number; customerCreditPence: number };
+export async function stageInvoiceFacts(client: Querier, tenantId: string, jobIds: readonly string[]): Promise<Map<string, StageInvoiceFact[]>> {
+ const facts = new Map<string, StageInvoiceFact[]>();
+ if (jobIds.length === 0) return facts;
+ const present = (await client.query<{ present: boolean }>("SELECT to_regclass('app.v2_stage_invoice') IS NOT NULL AS present")).rows[0]?.present === true;
+ if (!present) return facts;
+ const rows = (await client.query<any>(`SELECT s.job_id,s.id,s.invoice_number,s.total_pence,
+   COALESCE((SELECT sum(p.amount_pence) FROM app.v2_stage_invoice_payment p WHERE(p.tenant_id,p.job_id,p.stage_invoice_id)=(s.tenant_id,s.job_id,s.id)
+    AND NOT EXISTS(SELECT 1 FROM app.v2_stage_invoice_payment_reversal x WHERE(x.tenant_id,x.payment_id)=(p.tenant_id,p.id))),0) paid_pence
+  FROM app.v2_stage_invoice s WHERE s.tenant_id=$1 AND s.job_id=ANY($2::uuid[]) ORDER BY s.job_id,s.created_at,s.id`, [tenantId, jobIds])).rows;
+ for (const row of rows) {
+  const total = checkedPence(row.total_pence), paid = checkedPence(row.paid_pence);
+  const list = facts.get(row.job_id) ?? [];
+  list.push({ id: row.id, number: row.invoice_number, totalPence: total, paidPence: paid, creditedPence: 0, balancePence: Math.max(0, total - paid), customerCreditPence: Math.max(0, paid - total) });
+  facts.set(row.job_id, list);
+ }
+ return facts;
+}
 function checkedPence(value: unknown): number {
   const n = Number(value);
   if (!Number.isSafeInteger(n) || n < 0 || n > 1_000_000_000_000) throw new Error("INVOICE_AMOUNT_INVALID");
@@ -39,6 +62,13 @@ export class PracticeInvoiceRepository {
  }
  async list(context:VerifiedTenantContext,jobId:string) {
   return withTenant(this.pool,context,async db=>(await db.$client.query<any>(`SELECT i.*,${amounts},${await finalInvoiceDeductedColumn(db.$client)} FROM app.customer_invoice i WHERE i.tenant_id=$1 AND i.job_id=$2 ORDER BY i.created_at,i.id`,[context.tenantId,jobId])).rows.map(row=>this.map(row)));
+ }
+ /** The job's final invoices and its stage invoices, read in one transaction so the job-level payment label sees one moment. */
+ async listWithStages(context:VerifiedTenantContext,jobId:string) {
+  return withTenant(this.pool,context,async db=>{
+   const invoices=(await db.$client.query<any>(`SELECT i.*,${amounts},${await finalInvoiceDeductedColumn(db.$client)} FROM app.customer_invoice i WHERE i.tenant_id=$1 AND i.job_id=$2 ORDER BY i.created_at,i.id`,[context.tenantId,jobId])).rows.map(row=>this.map(row));
+   return {invoices,stageInvoices:(await stageInvoiceFacts(db.$client,context.tenantId,[jobId])).get(jobId)??[]};
+  });
  }
  async listForJobs(context:VerifiedTenantContext,jobIds:readonly string[],digest:string) {
   if(!/^[0-9a-f]{64}$/u.test(digest))throw new PracticeAccessError("UNAUTHENTICATED");
@@ -59,7 +89,8 @@ export class PracticeInvoiceRepository {
     groups.set(row.group_job_id,invoices);
    }
    if(jobIds.some(id=>!groups.has(id)))throw new PracticeAccessError("NOT_FOUND");
-   return [...groups].map(([jobId,invoices])=>({jobId,invoices}));
+   const stages=await stageInvoiceFacts(db.$client,context.tenantId,[...groups.keys()]);
+   return [...groups].map(([jobId,invoices])=>({jobId,invoices,stageInvoices:stages.get(jobId)??[]}));
   });
  }
  async issue(context:VerifiedTenantContext,input:{jobId:string;finalAccountRevisionId:string;actorMembershipId:string;commandId:string;recipient:string;issuedOn:string}) {

@@ -36,6 +36,7 @@ export class GuardedPracticeInvoiceRepository {
   }
  }
  list(...args: Parameters<PracticeInvoiceRepository["list"]>) { return this.projection().list(...args); }
+ listWithStages(...args: Parameters<PracticeInvoiceRepository["listWithStages"]>) { return this.projection().listWithStages(...args); }
  listForJobs(...args: Parameters<PracticeInvoiceRepository["listForJobs"]>) { return this.projection().listForJobs(...args); }
  artifact(...args: Parameters<PracticeInvoiceRepository["artifact"]>) { return this.projection().artifact(...args); }
  creditView(...args: Parameters<PracticeInvoiceRepository["creditView"]>) { return this.projection().creditView(...args); }
