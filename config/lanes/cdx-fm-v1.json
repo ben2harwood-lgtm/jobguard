@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-fm-v1": {
+      "branches": ["codex/sandbox/cdx-fm-v1"],
+      "note": "RED money. FM-V1 resolves cited room and item corrections in Reader A only. Pure reader tests, no web workflow or persistence change.",
+      "allow": [
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/voice-correction.ts",
+        "packages/ai/src/redteam/full-marks-cases.ts",
+        "packages/ai/src/redteam/full-marks-v1.test.ts"
+      ]
+    }
+  }
+}
