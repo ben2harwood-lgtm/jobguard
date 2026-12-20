@@ -17,6 +17,9 @@ export type MoneyAtRiskSchedule = { quoteRevisionId: string; stages: readonly Mo
 export type MoneyAtRiskInput = {
   jobId: string; today: string;
   extras: readonly CatchRow[] | null | undefined;
+  /** The job value's approved extras (net pence) and whether any customer invoice exists, from the same read. */
+  approvedExtrasPence?: number | null | undefined;
+  invoiced?: boolean | null | undefined;
   work: MoneyAtRiskWork | null;
   schedule: MoneyAtRiskSchedule | null;
   /** The stage invoices already issued, or null when they could not be read (then no stage line is shown). */
@@ -38,11 +41,16 @@ export function stagePence(amount: string): number | null {
 export function moneyAtRisk(input: MoneyAtRiskInput): MoneyAtRiskLine[] {
   const { jobId, today } = input;
   const lines: MoneyAtRiskLine[] = [];
-  // Approved extras with a price that are on no invoice yet: the same rows, and pence, as the job's own "ready to invoice".
+  // Before any invoice (no customer invoice and no stage invoice), every approved extra is on no invoice: the job
+  // value's own approved-extras figure. Once billing has started, only the extras Final Check found are known to be on
+  // no invoice (an extra can be shared across stage invoices), so the line names them as found.
+  const noInvoiceYet = input.invoiced === false && input.issuedStages !== null && input.issuedStages.length === 0;
   const ready = (input.extras ?? []).filter(row => row.status === "ready_to_invoice" && row.pence !== null && row.pence > 0);
-  if (ready.length) {
+  if (noInvoiceYet && input.approvedExtrasPence && input.approvedExtrasPence > 0) {
+    lines.push({ text: `${money(input.approvedExtrasPence)} of approved extras not on any invoice yet (ex-VAT)`, href: `/jobs/${jobId}/work#variations-title` });
+  } else if (ready.length) {
     const pence = ready.reduce((sum, row) => sum + row.pence!, 0);
-    lines.push({ text: `${money(pence)} of extras not on any invoice yet (ex-VAT)`, href: `/jobs/${jobId}/work#variation-${ready[0]!.id}` });
+    lines.push({ text: `${money(pence)} of extras we found, not on any invoice yet (ex-VAT)`, href: `/jobs/${jobId}/work#variation-${ready[0]!.id}` });
   }
   const work = input.work;
   if (work?.finishedOn && !work.locked && !work.closed) {
@@ -59,14 +67,14 @@ export function moneyAtRisk(input: MoneyAtRiskInput): MoneyAtRiskLine[] {
       if (pence === null || pence <= 0) return;
       const date = stage.trigger.kind === "date" ? stage.trigger.date : undefined;
       const late = date ? daysBetween(date, today) : 0;
-      lines.push({ text: `${stage.label} (${money(pence)}) ${late > 0 ? `due ${days(late)} ago` : "is due"}, not invoiced yet`,
+      lines.push({ text: `${stage.label} (${money(pence)} ex-VAT) ${late > 0 ? `due ${days(late)} ago` : "is due"}, not invoiced yet`,
         href: `/jobs/${jobId}/money#payment-schedule-heading` });
     });
   }
   return lines;
 }
 
-const scheduleReadV1 = z.object({ quoteRevisionId: z.string(), schedule: z.object({ stages: z.array(z.object({
+const scheduleReadV1 = z.object({ jobId: z.string(), quoteRevisionId: z.string(), schedule: z.object({ stages: z.array(z.object({
   label: z.string(), amount: z.string(), status: z.enum(["due", "planned"]),
   trigger: z.object({ kind: z.string(), date: z.string().optional() }) })) }).nullable() });
 const stageInvoicesReadV1 = z.object({ stageInvoices: z.array(z.object({ quoteRevisionId: z.string(), stageIndex: z.number().int() })) });
@@ -92,9 +100,11 @@ async function readJob(job: { id: string; status: string }, signal: AbortSignal,
     // The payment schedule and stage invoices are local-V2 reads.
     v2 && (job.status === "accepted" || job.status === "live") ? optional(async () => {
       const read = scheduleReadV1.parse(await readJson(`${path}/payment-schedule`, signal));
+      if (read.jobId !== job.id) throw new Error("WRONG_JOB_RESPONSE");
       return read.schedule ? { quoteRevisionId: read.quoteRevisionId, stages: read.schedule.stages } : null;
     }) : null,
-    v2 && (job.status === "accepted" || job.status === "live") ? optional(async () =>
+    // Outside local V2 there are no stage invoices.
+    !v2 ? [] : job.status === "accepted" || job.status === "live" || job.status === "invoiced" ? optional(async () =>
       stageInvoicesReadV1.parse(await readJson(`${path}/stage-invoices`, signal)).stageInvoices) : null,
   ]);
   return { work, schedule, issuedStages };
@@ -122,6 +132,8 @@ export function useMoneyAtRisk(jobs: readonly { id: string; status: string }[] |
   if (!jobs || read?.key !== key) return null;
   const today = londonDate(new Date());
   return Object.fromEntries(wanted.map(job => [job.id, moneyAtRisk({ jobId: job.id, today, extras: facts?.[job.id]?.value?.catchAttention,
+    approvedExtrasPence: facts?.[job.id]?.value?.approvedExtras.pence,
+    invoiced: facts?.[job.id]?.value ? facts[job.id]!.value!.invoicedGross.pence !== null : null,
     work: read.jobs[job.id]?.work ?? null, schedule: read.jobs[job.id]?.schedule ?? null,
     issuedStages: read.jobs[job.id]?.issuedStages ?? null })]));
 }

@@ -11,7 +11,10 @@ const crewDays = (count: number) => count === 1 ? "1 crew-day" : `${count} crew-
 export function profitLines(profit: V2JobProfit): string[] {
   if (!profit.quoted) return [];
   const lines = [`Quoted ${money(profit.quoted.pence)}, extras ${money(profit.approvedExtras.pence)}, spent ${money(profit.recordedCosts.pence)} so far.`];
-  if (profit.leftInBudget) lines.push(`${money(profit.leftInBudget.pence)} left in the budget.`);
+  if (profit.leftInBudget) {
+    const left = profit.leftInBudget.pence;
+    lines.push(left < 0 ? `${money(-left)} over budget.` : `${money(left)} left in the budget.`);
+  }
   const labour = profit.expectedLabour;
   if (labour) {
     const rated = labour.crewDays - labour.unratedCrewDays;

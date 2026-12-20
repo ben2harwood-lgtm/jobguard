@@ -19,9 +19,20 @@ describe("CW-13 money at risk", () => {
     expect(renderToStaticMarkup(<MoneyAtRiskList lines={[]}/>)).toBe("");
   });
 
-  it("adds up the approved extras on no invoice, to the penny of the job's own ready-to-invoice rows, and links to the first", () => {
-    const lines = moneyAtRisk({ ...base, extras: [extra("a", 8_500), extra("b", 1_99), extra("c", null, "needs_price"), extra("d", 5_000, "needs_approval")] });
-    expect(lines).toEqual([{ text: "£86.99 of extras not on any invoice yet (ex-VAT)", href: `/jobs/${jobId}/work#variation-a` }]);
+  it("before any invoice, shows the job's own approved extras figure, to the penny", () => {
+    const lines = moneyAtRisk({ ...base, approvedExtrasPence: 8_500, invoiced: false, extras: [extra("a", 1_99)] });
+    expect(lines).toEqual([{ text: "£85.00 of approved extras not on any invoice yet (ex-VAT)", href: `/jobs/${jobId}/work#variations-title` }]);
+    expect(lines[0]!.text.startsWith(money(8_500))).toBe(true);
+    // A stage invoice, a customer invoice, or stage invoices that can't be read: billing may have started.
+    for (const changes of [{ issuedStages: [{ quoteRevisionId: rev, stageIndex: 0 }] }, { invoiced: true }, { issuedStages: null }, { invoiced: null }]) {
+      expect(moneyAtRisk({ ...base, approvedExtrasPence: 8_500, invoiced: false, ...changes }).some(line => line.text.includes("approved extras"))).toBe(false);
+    }
+    expect(moneyAtRisk({ ...base, approvedExtrasPence: 0, invoiced: false })).toEqual([]);
+  });
+
+  it("once billing has started, adds up the extras Final Check found that are on no invoice, and links to the first", () => {
+    const lines = moneyAtRisk({ ...base, invoiced: true, extras: [extra("a", 8_500), extra("b", 1_99), extra("c", null, "needs_price"), extra("d", 5_000, "needs_approval")] });
+    expect(lines).toEqual([{ text: "£86.99 of extras we found, not on any invoice yet (ex-VAT)", href: `/jobs/${jobId}/work#variation-a` }]);
     // The same money() the Money tab uses for its figures.
     expect(lines[0]!.text.startsWith(money(8_699))).toBe(true);
   });
@@ -45,12 +56,12 @@ describe("CW-13 money at risk", () => {
     ] };
     const lines = moneyAtRisk({ ...base, schedule, issuedStages: [{ quoteRevisionId: rev, stageIndex: 0 }] });
     expect(lines).toEqual([
-      { text: "Stage 2 (£1,200.00) due 4 days ago, not invoiced yet", href: `/jobs/${jobId}/money#payment-schedule-heading` },
-      { text: "First fix (£450.50) is due, not invoiced yet", href: `/jobs/${jobId}/money#payment-schedule-heading` },
+      { text: "Stage 2 (£1,200.00 ex-VAT) due 4 days ago, not invoiced yet", href: `/jobs/${jobId}/money#payment-schedule-heading` },
+      { text: "First fix (£450.50 ex-VAT) is due, not invoiced yet", href: `/jobs/${jobId}/money#payment-schedule-heading` },
     ]);
     // An invoice for an older quote revision's stage does not count for this schedule.
     expect(moneyAtRisk({ ...base, schedule, issuedStages: [{ quoteRevisionId: "other", stageIndex: 0 }] })[0]!.text)
-      .toBe("Deposit (£300.00) is due, not invoiced yet");
+      .toBe("Deposit (£300.00 ex-VAT) is due, not invoiced yet");
     // When the stage invoices can't be read, no stage line is guessed.
     expect(moneyAtRisk({ ...base, schedule, issuedStages: null })).toEqual([]);
   });
@@ -63,7 +74,7 @@ describe("CW-13 money at risk", () => {
   });
 
   it("renders each line as a link, with no fear words", () => {
-    const html = renderToStaticMarkup(<MoneyAtRiskList lines={moneyAtRisk({ ...base, extras: [extra("a", 8_500)],
+    const html = renderToStaticMarkup(<MoneyAtRiskList lines={moneyAtRisk({ ...base, invoiced: true, extras: [extra("a", 8_500)],
       work: { finishedOn: "2027-01-09", locked: false, closed: false } })}/>);
     expect(html).toContain(`href="/jobs/${jobId}/work#variation-a"`);
     expect(html).toContain(`href="/jobs/${jobId}/work#final-account-title"`);
@@ -90,6 +101,12 @@ describe("CW-40d job profit so far on Money", () => {
     const lines = profitLines({ ...profit, expectedLabour: { cost: pence(60_000), crewDays: 4, unratedCrewDays: 1 } });
     expect(lines).toContain("Your crew's labour from the plan: about £600.00 for 3 crew-days. This is an estimate from your day rates.");
     expect(lines).toContain("1 crew-day in the plan has no day rate yet, so it is not counted.");
+  });
+
+  it("says over budget, never a minus amount left", () => {
+    const lines = profitLines({ ...profit, recordedCosts: pence(558_500), leftInBudget: pence(-50_000) });
+    expect(lines).toContain("£500.00 over budget.");
+    expect(lines.join(" ")).not.toContain("-");
   });
 
   it("shows nothing before a price is accepted", () => {
