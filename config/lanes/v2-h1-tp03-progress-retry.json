@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-tp03-progress-retry": {
+      "branches": [
+        "claude/h1-tp03-progress-retry-1797400400"
+      ],
+      "note": "H1 pre-pilot TP-03 (no migration): the Progress on site card resends a pending command unchanged on a retry of the same press, keeps it until a read shows it saved, and the Blocked/Changed form keeps the revision and version it was opened on.",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/work/task-progress.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/task-progress.test.tsx"
+      ]
+    }
+  }
+}

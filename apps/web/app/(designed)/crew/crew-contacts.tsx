@@ -87,10 +87,29 @@ export class CrewStore {
 
 export const CrewContext = createContext<CrewStore | null>(null);
 
+/** CW-16: a crew member added anywhere on the screen joins every crew list on it (the plan's picker, On site today). */
+export const CREW_SAVED_EVENT = "crew-saved";
+const isContact = (value: unknown): value is CrewContact => {
+  const row = value as CrewContact | null;
+  return typeof row?.crewId === "string" && Number.isInteger(row.revision) && typeof row.displayName === "string"
+    && typeof row.trade === "string" && typeof row.phone === "string" && (row.email === null || typeof row.email === "string");
+};
+
+/** Only a well-formed contact joins the list; anything else on the event is ignored. */
+export const crewSavedHandler = (store: CrewStore) => (event: Event) => {
+  const contact: unknown = (event as CustomEvent).detail;
+  if (isContact(contact)) store.saved(contact);
+};
+
 /** One crew list for one screen, read when the screen first needs it. */
 export function CrewProvider({ children }: { children: ReactNode }) {
   const [store] = useState(() => new CrewStore());
   useEffect(() => () => store.invalidate(), [store]);
+  useEffect(() => {
+    const added = crewSavedHandler(store);
+    window.addEventListener(CREW_SAVED_EVENT, added);
+    return () => window.removeEventListener(CREW_SAVED_EVENT, added);
+  }, [store]);
   return <CrewContext.Provider value={store}>{children}</CrewContext.Provider>;
 }
 
@@ -189,6 +208,7 @@ export function CrewAddForm({ onSaved, onCancel }: { onSaved?: (contact: CrewCon
     try {
       const contact = await saveCrew(draft, pending);
       saved(contact);
+      window.dispatchEvent(new CustomEvent(CREW_SAVED_EVENT, { detail: contact }));
       setDraft(blank);
       setNotice(`${contact.displayName} added to your crew.`);
       onSaved?.(contact);
