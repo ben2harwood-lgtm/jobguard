@@ -123,7 +123,7 @@ export function AccountsExport() {
         credits from a file, so these are not in it. Enter each one in QuickBooks by hand:
         <ul>{leftOut.map(row => <li key={`${row.kind}:${row.number}:${row.date}`}>{leftOutLine(row)}</li>)}</ul></Note></div>}
       <div className="form-actions">
-        <button type="submit" className="btn primary" disabled={busy || !choice.from || !choice.to}>{busy ? "Making the file…" : "Download CSV"}</button>
+        <button type="submit" className="btn primary" style={{ minHeight: 48 }} disabled={busy || !choice.from || !choice.to}>{busy ? "Making the file…" : "Download CSV"}</button>
       </div>
       <Note>Check the file before you import. The Xero file uses Xero&apos;s standard codes, 200 for sales and 310 for supplier
         bills. Each due date is set to the document&apos;s own date, so change it to your terms in Xero or QuickBooks. Supplier

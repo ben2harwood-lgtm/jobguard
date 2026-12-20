@@ -16837,6 +16837,63 @@ test("V2-DF-11 accounts export: each builder downloads only their own firm's mon
   await assert.rejects(new AccountsExportRepository(runtime).rows(context, randomUUID(),
     { version: "accounts-export-query.v1", kind: "invoices", format: "xero", from: "2026-11-01", to: "2026-11-30" }),
   { code: "ACCOUNTS_EXPORT_BUILDER_REQUIRED" });
+  // C6: use the suite's session and real export route. No extra code request, intercepted success or provider call.
+  const { chromium, expect } = await import("../../apps/web/node_modules/@playwright/test/index.mjs");
+  const browser = await chromium.launch({ executablePath: process.env.V2_TEST_CHROMIUM });
+  const browserOrigin = new URL(process.env.V2_TEST_ORIGIN ?? origin).origin;
+  try {
+    assert.equal(browserOrigin, new URL(origin).origin, "browser proof uses only this validated local V2 stack");
+    for (const width of [360, 1280]) {
+      const context = await browser.newContext({ viewport: { width, height: 800 }, ignoreHTTPSErrors: true });
+      try {
+        await context.addCookies(firmA.cookies.split("; ").map(cookie => {
+          const split = cookie.indexOf("=");
+          return { name: cookie.slice(0, split), value: cookie.slice(split + 1), url: browserOrigin };
+        }));
+        const page = await context.newPage();
+        const offOrigin = [];
+        page.on("request", request => { if (new URL(request.url()).origin !== browserOrigin) offOrigin.push(request.url()); });
+        await page.goto(`${browserOrigin}/accounts`);
+        const main = page.getByRole("main");
+        const form = main.getByTestId("accounts-export");
+        await form.getByLabel("QuickBooks", { exact: true }).check();
+        await form.getByLabel("From", { exact: true }).fill("2026-11-20");
+        await form.getByLabel("To", { exact: true }).fill("2026-11-20");
+        const button = form.getByRole("button", { name: "Download CSV", exact: true });
+        assert.ok((await button.boundingBox())?.height >= 48, "the bottom main action is at least 48px high");
+        // Four actions after opening Accounts: choose QuickBooks, set From, set To, download. No extra tap for credits.
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const [download, response] = await Promise.all([
+            page.waitForEvent("download"),
+            page.waitForResponse(response => new URL(response.url()).pathname === "/api/v2-backend/accounts/export"),
+            button.click(),
+          ]);
+          assert.equal(response.status(), 200);
+          assert.equal(response.headers()["x-row-count"], "0");
+          assert.equal((await response.text()).trim().split(/\r?\n/u).length, 1, "the CSV contains only its header");
+          assert.deepEqual(JSON.parse(decodeURIComponent(response.headers()["x-left-out"])), [
+            { kind: "credit_note", number: a.creditNumber, date: "2026-11-20", netPence: "-25000", taxPence: "-5000", totalPence: "-30000" },
+          ]);
+          assert.match(download.suggestedFilename(), /invoices-quickbooks/u);
+          await expect(form.getByRole("status")).toContainText("These dates contain only credits. See the list below.");
+          await expect(form.getByRole("status")).not.toContainText("nothing in those dates");
+          await expect(form.getByTestId("accounts-left-out")).toContainText(a.creditNumber);
+          await expect(form.getByTestId("accounts-left-out")).toContainText("-£250.00 net, -£50.00 VAT, -£300.00 total");
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+          if (attempt === 0) {
+            if (process.env.V2_TEST_SCREENSHOTS) await page.screenshot({
+              path: `${process.env.V2_TEST_SCREENSHOTS}/cdx-c6-credit-only-${width}.png`, fullPage: true,
+            });
+            await page.reload();
+            await form.getByLabel("QuickBooks", { exact: true }).check();
+            await form.getByLabel("From", { exact: true }).fill("2026-11-20");
+            await form.getByLabel("To", { exact: true }).fill("2026-11-20");
+          }
+        }
+        assert.deepEqual(offOrigin, [], "accounts makes no off-origin requests");
+      } finally { await context.close(); }
+    }
+  } finally { await browser.close(); }
   assert.deepEqual(await writes(), before, "an export writes, queues and sends nothing");
 });
 

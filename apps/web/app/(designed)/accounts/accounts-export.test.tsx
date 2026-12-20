@@ -31,6 +31,13 @@ describe("V2-DF-11 accounts export screen", () => {
     expect(downloadMessage({ ...file, leftOut: null })).toBe("Downloaded invoices.csv with only the column names.");
     expect(downloadMessage({ ...file, rows: 1, leftOut })).toBe("Downloaded invoices.csv with 1 row.");
   });
+  it.each(["credit_note", "supplier_credit"] as const)("explains a credit-only range with %s entries", kind => {
+    const file = { name: "credits.csv", rows: 0,
+      leftOut: [{ kind, number: "C6", date: "2026-11-20", netPence: "-25005" }] };
+    expect(downloadMessage(file)).toContain("These dates contain only credits. See the list below.");
+    expect(downloadMessage(file)).not.toContain("nothing in those dates");
+    expect(downloadMessage({ ...file, rows: 2, leftOut: [] })).toBe("Downloaded credits.csv with 2 rows.");
+  });
   it("H1 EX-01: shows a credit note's VAT and total, a supplier credit net only, and explains too many credits", () => {
     expect(leftOutLine({ kind: "credit_note", number: "CN-3", date: "2026-11-21", netPence: "-25000", taxPence: "-5000", totalPence: "-30000" }))
       .toBe("Credit note CN-3, 2026-11-21, -£250.00 net, -£50.00 VAT, -£300.00 total");
