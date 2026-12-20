@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "ci-seed-stall-guard": {
+      "branches": [
+        "claude/project-thread-trp08u-seed-guard"
+      ],
+      "note": "CI: the V2 seed step stops a hung run after 20 minutes with no test output (exit 124), instead of holding a hosted runner until the 300-minute job timeout. The timeout stays 300: healthy seed runs take 140 to 220 minutes on busy runners.",
+      "test": "node --test tools/ci-workflow.test.mjs tools/no-progress-guard.test.mjs",
+      "allow": [
+        ".github/workflows/ci.yml",
+        "tools/ci-workflow.test.mjs",
+        "tools/no-progress-guard.mjs",
+        "tools/no-progress-guard.test.mjs"
+      ]
+    }
+  }
+}

@@ -305,15 +305,18 @@ jobs:
             done
             "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/quote-to-paid.browser.test.mjs || status=$?
           else
-            "${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs || status=$?
+            # A stall guard: a hung run is stopped after 20 minutes with no test output (exit 124), instead of holding
+            # the runner until the 300-minute job timeout. Healthy runs print as each test finishes, 1 to 2 minutes apart.
+            guard=(node tools/no-progress-guard.mjs 20)
+            "${guard[@]}" "${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs || status=$?
             # Browser journeys on the same stack, over plain-HTTP loopback (a secure context for Chromium).
             if [ "$status" -eq 0 ]; then
-              "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs || status=$?
+              "${guard[@]}" "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs || status=$?
             fi
             # H2: back up the seeded database, restore it into a fresh server and check the copy (about 2 minutes, plus any
             # sign-in rate-limit wait). Only on pushes to v2/main and on pull requests carrying the full-ci label.
             if [ "$status" -eq 0 ] && [ "$RUN_BACKUP_RESTORE" = "true" ]; then
-              "${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/backup-restore.test.mjs || status=$?
+              "${guard[@]}" "${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/backup-restore.test.mjs || status=$?
             fi
             # P1c: the isolated pilot-schema tests need the V2 server shape (port 56432), which the launcher holds during
             # the suite above, so they skip there. Stop the launcher and run them on their own; here a busy port fails.

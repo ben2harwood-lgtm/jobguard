@@ -141,13 +141,15 @@ test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push 
   const script = body.slice(body.indexOf("      - name: Run the V2 seed suite"));
   assert.ok(script.includes('"JOBGUARD_V2_BACKEND=embedded"'));
   assert.ok(script.includes("setsid node tools/v2/start.mjs"));
-  assert.ok(script.includes('"${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs'));
+  // A hung seed run stops after 20 minutes without output instead of holding the runner for 300 (19 Dec 2026).
+  assert.ok(script.includes("guard=(node tools/no-progress-guard.mjs 20)\n"));
+  assert.ok(script.includes('"${guard[@]}" "${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs'));
   assert.doesNotMatch(script, /V2_SEED_SHARD/);
   // The journey part exits early unless it is a v2/main push or a full-ci PR; it never runs the seed suite.
   assert.ok(script.includes('if [ "$SEED_PART" = "journey" ] && [ "$RUN_JOURNEY" != "true" ]; then'));
   assert.ok(script.includes("node --test tools/v2/quote-to-paid.browser.test.mjs"));
   assert.ok(script.includes("clean=(env -i "));
-  assert.ok(script.includes('"${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs'));
+  assert.ok(script.includes('"${guard[@]}" "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs'));
   assert.doesNotMatch(script, /\$\{\{|DATABASE_URL|JOBGUARD_V2_BACKEND=docker|continue-on-error/);
 });
 
