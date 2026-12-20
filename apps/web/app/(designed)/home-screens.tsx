@@ -12,7 +12,7 @@ import { ProofCapture } from "../ui/proof-capture";
 import { FinalAccount } from "../ui/final-account";
 import { FeeStatement } from "../ui/fee-statement";
 import { FeatureMenu } from "./more/feature-menu-screen";
-import { Card, Empty, Head, Legacy, Note, PHOTOS, RailIcon, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, quoteLine, documentLine, known, money, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
+import { Card, Empty, Head, Legacy, Note, PHOTOS, RailIcon, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, quoteLine, documentLine, known, money, statusTag, useJobs, type JobFacts, type JobValue, type Workspace } from "./designed-ui";
 
 const INNER_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
 
@@ -21,6 +21,20 @@ function total(values: Record<string, JobValue | null> | null, pick: (value: Job
   if (Object.values(values).some(value => value === null || pick(value) === null)) return null;
   const amounts = Object.values(values).flatMap(value => { const pence = value ? pick(value) : null; return pence === null ? [] : [pence]; });
   return amounts.length ? amounts.reduce((sum, pence) => sum + pence, 0) : null;
+}
+
+function extrasThisYear(jobs: JobSummary[], facts: Record<string, JobFacts>) {
+  const year = new Date().getUTCFullYear().toString();
+  const paid: Record<string, JobValue | null> = {};
+  for (const job of jobs) {
+    const fact = facts[job.id];
+    // Don't present a partial total when a settled job or its receipt history failed to load.
+    if (job.customerPayment === "settled" && !fact?.checksAvailable) return null;
+    if (!fact?.paidExtras) continue;
+    if (!fact.paidExtras.paidOn) return null;
+    if (fact.paidExtras.paidOn.startsWith(year)) paid[job.id] = fact.value;
+  }
+  return total(paid, value => value.approvedExtras.pence);
 }
 
 // ---------- Today ----------
@@ -34,7 +48,8 @@ const ATTENTION_PHOTOS = ["crew", "boards", "invoice"];
 export function Today({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
   const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
-  const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
+  const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id), true);
+  const kept = jobs && facts ? extrasThisYear(jobs, facts) : null;
   const attention = useAttention(workspace, jobs, facts, 0, failed);
   const shown = attention.items;
   const active = (jobs ?? []).filter(job => job.status !== "lost" && job.status !== "paid");
@@ -50,6 +65,7 @@ export function Today({ workspace }: { workspace: Workspace }) {
         <button type="button" className="rr-metric rr-glass" onClick={() => router.push("/check")}><span className="rr-medallion orange"><RailIcon name="alert"/></span><span><strong>{attention.complete || attention.items.length ? attention.items.length : "…"}</strong><small style={{ whiteSpace: "normal" }}>jobs need attention</small></span><RailIcon name="chevron"/></button>
         <button type="button" className="rr-metric rr-glass rr-cost-metric" onClick={() => router.push("/money")}><span className="rr-medallion mint"><RailIcon name="database"/></span><span><b>Money by job</b><small>Invoices and payments are kept separate</small></span><RailIcon name="chevron"/></button>
       </div>
+      {kept && kept > 0 && kept <= 1_000_000_000_000 ? <p style={{ margin: 0 }}>Extras kept this year: {money(kept)}</p> : null}
       <div className="rr-main-grid">
         <section className="rr-attention rr-glass" style={{ height: "auto" }}><div className="rr-section-head"><h2>What needs you today</h2><button type="button" className="rr-text-button" onClick={() => router.push("/check")}>View all ({attention.items.length} jobs)</button></div>
           <div className="rr-attention-list" style={{ height: "auto", gridTemplateRows: "none" }}>{shown.length ? shown.map((item, index) => <article className="rr-attention-row" key={item.id}>

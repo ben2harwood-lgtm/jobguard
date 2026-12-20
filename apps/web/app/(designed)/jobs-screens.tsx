@@ -10,6 +10,7 @@ import { jobWorkspaceResponseV1, type JobWorkspaceResponse } from "@jobguard/api
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { WalkIt } from "../ui/jobguard-app";
 import { NextStepBar } from "./next-step";
+import { INVOICE_CHANGED_EVENT } from "../ui/customer-payment-status";
 import { Card, Empty, Head, Icon, Legacy, Note, PHOTOS, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, onJobRefresh, type AttentionLink, catchLabel, type JobFacts, quoteLine, documentLine, known, money, readJson, shortDate, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
 const LIST_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
@@ -126,6 +127,7 @@ function JobFrame({ workspace, jobId, tab, plan, planned, children }: { workspac
     <div className="job-caption" style={{ margin: "-12px 0 19px" }} data-testid={`designed-job-${tab}`} data-job-id={job.id}>{statusTag(job.status)} {detail.attentionReasons.length ? <Tag tone="amber">Needs attention</Tag> : detail.attentionComplete ? <Tag tone="green">No current alerts</Tag> : <Tag>{detail.attentionFailed ? "Some job checks could not be loaded" : "Loading job checks…"}</Tag>} <span>Updated {shortDate(job.updatedAt)}</span></div>
     <nav className="job-tabs" aria-label="Job sections">{tabs.map(([id, label]) => <button key={id} type="button" className={id === tab ? "active" : ""} aria-current={id === tab ? "page" : undefined} onClick={() => router.push(`/jobs/${job.id}/${id}`)}>{label}</button>)}</nav>
     {tab === "overview" ? <Overview detail={detail} site={site}/> : tab === "work" ? <WorkTab plan={plan}>{children}</WorkTab> : tab === "money" ? <MoneyTab value={detail.value} status={job.status} facts={detail.facts}>{children}</MoneyTab> : <RecordsTab jobId={job.id}>{children}</RecordsTab>}
+    {tab === "money" && planned && <JobPaidMoment jobId={job.id} facts={detail.facts}/>}
     {/* CW-04: Overview has its own "Next action" card; Work and Money get the sticky bar. */}
     {(tab === "work" || tab === "money") && <NextStepBar jobId={job.id} tab={tab} status={job.status} summary={summary} facts={detail.facts} planned={planned}/>}
   </Shell>;
@@ -238,6 +240,34 @@ function WorkTab({ plan, children }: { plan?: ReactNode; children?: ReactNode })
     {/* V2-SQ-I-1 (copied from #918): the work page wraps its own legacy panels, so its designed cards are not inside one. */}
     <section className="job-work-tools" aria-label="Job workspace">{children}</section>
   </>;
+}
+
+// The event only asks to show the screen. The refreshed job-wide facts decide
+// whether anything is owed and supply every figure. A reload never asks again.
+function JobPaidMoment({ jobId, facts }: { jobId: string; facts: JobFacts | undefined }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [invoiceId, setInvoiceId] = useState<string>();
+  useEffect(() => {
+    const changed = (event: Event) => {
+      const detail = (event as CustomEvent<{ jobId: string; paidInvoiceId?: string }>).detail;
+      if (detail?.jobId === jobId) setInvoiceId(detail.paidInvoiceId);
+    };
+    window.addEventListener(INVOICE_CHANGED_EVENT, changed);
+    return () => window.removeEventListener(INVOICE_CHANGED_EVENT, changed);
+  }, [jobId]);
+  useEffect(() => {
+    if (!invoiceId || !facts) return;
+    if (facts.paidExtras?.invoiceIds.includes(invoiceId)) dialog.current?.showModal();
+    else setInvoiceId(undefined);
+  }, [facts, invoiceId]);
+  if (!invoiceId || !facts?.paidExtras?.invoiceIds.includes(invoiceId)) return null;
+  return <dialog ref={dialog} className="rr-assist" aria-labelledby="job-paid-title" onClose={() => setInvoiceId(undefined)}>
+    <h2 id="job-paid-title">Job paid.</h2>
+    <p style={{ fontSize: 20, lineHeight: 1.6 }}>Quoted {money(facts.agreed)}, extras kept {money(facts.value?.approvedExtras.pence)}, paid {money(facts.value?.recordedGross.pence)}.</p>
+    <p>The quote and payment include VAT. Extras are before VAT.</p>
+    <p>You recorded this practice payment. We haven’t checked it with the bank.</p>
+    <button type="button" className="btn primary" style={{ width: "100%", minHeight: 48 }} onClick={() => dialog.current?.close()}>Done</button>
+  </dialog>;
 }
 
 export function MoneyTab({ value, facts, children }: { value: JobValue | null; status: JobSummary["status"]; facts?: JobFacts | undefined; children?: ReactNode }) {

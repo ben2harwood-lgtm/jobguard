@@ -4,8 +4,8 @@ import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contra
 import { deriveJobPaymentState, type JobPaymentState } from "../lib/invoice-payment-state";
 
 export const INVOICE_CHANGED_EVENT = "jobguard:invoice-changed";
-export function notifyInvoiceChanged(jobId:string):void {
-  window.dispatchEvent(new CustomEvent(INVOICE_CHANGED_EVENT,{detail:{jobId}}));
+export function notifyInvoiceChanged(jobId:string, paidInvoiceId?:string):void {
+  window.dispatchEvent(new CustomEvent(INVOICE_CHANGED_EVENT,{detail:{jobId, ...(paidInvoiceId && {paidInvoiceId})}}));
 }
 /** Recompute from authenticated server reads on mount, focus and invoice changes.
  * No DOM editing, local paid flag or frontend-only balance can mark a job paid.

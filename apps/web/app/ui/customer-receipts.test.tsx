@@ -1,6 +1,7 @@
 import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CustomerReceipts } from "./customer-receipts";
+import { notifyInvoiceChanged } from "./customer-payment-status";
 import type { PracticeReceiptView } from "../../../api/src/customer-invoice.contracts";
 
 vi.mock("@jobguard/api/customer-invoice-contracts", () => import("../../../api/src/customer-invoice.contracts.js"));
@@ -56,6 +57,17 @@ async function mount(balance = 108000) { fetch.mockResolvedValueOnce(response(sa
 beforeEach(() => { props = { jobId, invoiceId, onChanged }; identity = ""; fetch.mockReset(); onChanged.mockReset(); vi.stubGlobal("React", React); vi.stubGlobal("fetch", fetch); });
 afterEach(() => { hooks.reset(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+it("CW-34 asks for the paid screen only when a successful receipt clears the balance", async () => {
+ vi.mocked(notifyInvoiceChanged).mockClear();
+ await mount();
+ type("1079.99");
+ fetch.mockResolvedValueOnce(response(saved(1))); click("Record practice receipt"); await tick();
+ expect(notifyInvoiceChanged).not.toHaveBeenCalledWith(jobId, invoiceId);
+ fetch.mockResolvedValueOnce(response(saved(0))); click("Record practice receipt"); await tick();
+ expect(notifyInvoiceChanged).toHaveBeenLastCalledWith(jobId, invoiceId);
+ fetch.mockResolvedValueOnce(response(saved(0))); click("Refresh receipt history"); await tick();
+ expect(vi.mocked(notifyInvoiceChanged).mock.calls.filter(([, paid]) => paid === invoiceId)).toHaveLength(1);
+});
 it("receipt amount starts at the saved balance and preserves a typed partial payment", async () => {
  await mount(); expect(input().props.value).toBe("1080.00");
  type("123.45"); fetch.mockResolvedValueOnce(response(saved())); click("Refresh receipt history"); await tick();

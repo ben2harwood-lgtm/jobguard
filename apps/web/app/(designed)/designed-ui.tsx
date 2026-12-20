@@ -10,7 +10,7 @@ import { z } from "zod";
 import { jobsResponseV1, sessionResponseV1, type JobSummary, type SessionView } from "../lib/contracts";
 import { jobWorkspaceResponseV1 } from "@jobguard/api/workspace-contracts";
 import { jobValueResponseV1, catchAttentionV1 } from "@jobguard/api/value-contracts";
-import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contracts";
+import { practiceInvoiceResponseV1, practiceReceiptViewV1, type PracticeInvoiceResponse } from "@jobguard/api/customer-invoice-contracts";
 import { deriveJobPaymentState, type JobPaymentState } from "../lib/invoice-payment-state";
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { useV2CloseOut } from "../ui/close-out-route";
@@ -115,7 +115,7 @@ export const jobValueV1 = z.object({
   version: z.literal("job-value.v1"), environment: z.literal("synthetic_demo"), jobId: z.guid(),
   foundAfterLock: jobValueResponseV1.shape.foundAfterLock,
   catchAttention: z.array(catchAttentionV1).default([]),
-  approvedExtras: z.object({ pence: z.number().int().nullable() }), invoicedGross: z.object({ pence: z.number().int().nullable() }),
+  approvedExtras: z.object({ pence: z.number().int().nullable(), sources: z.array(z.object({ id: z.guid() })).optional() }), invoicedGross: z.object({ pence: z.number().int().nullable() }),
   recordedGross: z.object({ pence: z.number().int().nullable() }), outstandingGross: z.object({ pence: z.number().int().nullable() }),
   pendingExtras: z.array(z.unknown()),
 });
@@ -206,6 +206,7 @@ const lockReadV1 = z.object({ version: z.literal("final-account-lock.view.v1"), 
   invoiceGuard: z.enum(["FINAL_ACCOUNT_LOCK_REQUIRED", "FINAL_CHECK_NOT_COMPLETE", "FINAL_CHECK_FAILED"]).nullable(),
 });
 export type JobFacts = { agreed: number | null | undefined; payment: JobPaymentState | null; value: JobValue | null;
+  paidExtras?: { invoiceIds: string[]; paidOn?: string };
   blocker: string | null; checksAvailable: boolean };
 export const unavailableFacts: JobFacts = { agreed: undefined, payment: null, value: null, blocker: null, checksAvailable: false };
 export const agreedLine = (facts?: JobFacts) => facts?.agreed === undefined ? "Agreed total unavailable" : facts.agreed === null ? "Nothing currently agreed" : `Agreed ${money(facts.agreed)}`;
@@ -219,8 +220,41 @@ export function projectBillCheck(raw: unknown, jobId: string, tenantId: string) 
   if (view.checkStatus !== "completed" || view.invoiceGuard) return "Waiting for the Final Check — this bill stays locked. No invoice can be issued yet.";
   return null;
 }
+// Only count approved extras actually on the locked bill. A paid deposit, credit or
+// approval added after issue cannot turn into a paid job.
+const paidBill = z.object({
+  lock: z.object({ finalAccountRevisionId: z.guid() }),
+  account: z.object({ id: z.guid(), lines: z.array(z.object({ kind: z.string(), commercialRevisionId: z.guid() })) }),
+});
+function paidWithExtras(value: JobValue, invoices: PracticeInvoiceResponse["invoices"], raw: unknown) {
+  const extras = value.approvedExtras, paid = value.recordedGross.pence;
+  if (!extras.pence || extras.pence < 0 || !extras.sources?.length || !paid || paid < 0 ||
+      value.outstandingGross.pence !== 0 || paid !== value.invoicedGross.pence ||
+      invoices.some(i => i.creditedPence !== 0 || i.customerCreditPence !== 0)) return false;
+  const bill = paidBill.safeParse(raw);
+  if (!bill.success) return false;
+  const { lock, account } = bill.data;
+  return account.id === lock.finalAccountRevisionId && invoices.some(i => i.finalAccountRevisionId === account.id)
+    && extras.sources.every(source => account.lines.some(line => line.kind === "variation" && line.commercialRevisionId === source.id));
+}
+
+// Today uses the latest payment day across the job, excluding reversed receipts.
+async function lastPaymentDay(invoices: PracticeInvoiceResponse["invoices"], read: (path: string) => Promise<unknown>) {
+  let latest = "";
+  for (const invoice of invoices) {
+    if (!invoice.paidPence) continue;
+    const saved = practiceReceiptViewV1.parse(await read(`/customer-invoices/${invoice.id}/receipts`));
+    if (saved.invoice.id !== invoice.id || saved.invoice.paidPence !== invoice.paidPence ||
+        saved.invoice.balancePence !== 0 || saved.invoice.creditedPence !== 0) throw new Error("RECEIPTS_CHANGED");
+    const active = saved.receipts.filter(receipt => !receipt.reversal);
+    if (!active.length) throw new Error("RECEIPTS_UNAVAILABLE");
+    for (const receipt of active) if (receipt.paidOn > latest) latest = receipt.paidOn;
+  }
+  return latest;
+}
+
 // v2: on JobGuard Ultimate the bill check reads V2's close-out read (the same lock view); main's read refuses a V2 session.
-export async function readJobFacts(jobId: string, tenantId: string, signal?: AbortSignal, v2 = false): Promise<JobFacts> {
+export async function readJobFacts(jobId: string, tenantId: string, signal?: AbortSignal, v2 = false, includePaymentDay = false): Promise<JobFacts> {
   const path = `/api/jobs/${encodeURIComponent(jobId)}`;
   // Establish workspace membership before reading private facts; UUIDs alone are not authority.
   const { job } = jobWorkspaceResponseV1.parse(await readJson(path, signal));
@@ -239,9 +273,12 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
     if (identity.jobId !== jobId || (identity.tenantId !== undefined && identity.tenantId !== tenantId)) throw new Error("WRONG_JOB_RESPONSE");
     return raw;
   }
-  const [acceptance, payment, value, blocker] = await Promise.all([
+  const [acceptance, payments, value, bill] = await Promise.all([
     optional(async () => acceptanceReadV1.parse(await readBound("/quotes/acceptance")).activeAcceptance),
-    optional(async () => deriveJobPaymentState(practiceInvoiceResponseV1.parse(await readBound("/customer-invoices")).invoices)),
+    optional(async () => {
+      const { invoices } = practiceInvoiceResponseV1.parse(await readBound("/customer-invoices"));
+      return { invoices, payment: deriveJobPaymentState(invoices) };
+    }),
     optional(async () => {
       const value = jobValueV1.parse(await readBound("/value"));
       for (const row of [...value.foundAfterLock, ...value.catchAttention]) {
@@ -250,11 +287,21 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
       }
       return value;
     }),
-    optional(async () => projectBillCheck(await readBound(v2 ? "/close-out/account" : "/final-account/lock"), jobId, tenantId)),
+    optional(async () => {
+      const raw = await readBound(v2 ? "/close-out/account" : "/final-account/lock");
+      return { raw, blocker: projectBillCheck(raw, jobId, tenantId) };
+    }),
   ]);
+  const payment = payments?.payment, blocker = bill?.blocker;
+  let paidExtras: JobFacts["paidExtras"];
+  if (v2 && acceptance && value && bill && !blocker && payments?.payment.state === "paid" &&
+      paidWithExtras(value, payments.invoices, bill.raw)) {
+    const paidOn = includePaymentDay ? await optional(() => lastPaymentDay(payments.invoices, readBound)) : undefined;
+    paidExtras = { invoiceIds: payments.invoices.map(i => i.id), ...(paidOn && { paidOn }) };
+  }
   signal?.throwIfAborted();
   if (revoked) return unavailableFacts;
-  return { agreed: acceptance === undefined ? undefined : acceptance?.totalPence ?? null, payment: payment ?? null,
+  return { ...(paidExtras && { paidExtras }), agreed: acceptance === undefined ? undefined : acceptance?.totalPence ?? null, payment: payment ?? null,
     value: value ?? null, blocker: blocker ?? null, checksAvailable: blocker !== undefined && acceptance !== undefined && payment !== undefined && value !== undefined };
 }
 const JOB_EVENTS = ["job-lifecycle-changed", "job-saved", "jobguard:invoice-changed"];
@@ -279,10 +326,10 @@ export function onJobRefresh(jobIds: readonly string[], refresh: () => void) {
   return () => { returned(); for (const name of JOB_EVENTS) window.removeEventListener(name, changed); };
 }
 /** Identity is part of the render key as well as the effect: old-company data is never rendered for one frame. */
-export function useJobFacts(tenantId: string, jobIds: readonly string[]) {
+export function useJobFacts(tenantId: string, jobIds: readonly string[], includePaymentDay = false) {
   const ids = JSON.stringify(jobIds);
   const v2 = useV2CloseOut();
-  const key = `${tenantId}:${ids}:${v2}`;
+  const key = `${tenantId}:${ids}:${v2}:${includePaymentDay}`;
   const [saved, setSaved] = useState<{ key: string; facts: Record<string, JobFacts> } | null>(null);
   useEffect(() => {
     let current = true, generation = 0;
@@ -293,12 +340,12 @@ export function useJobFacts(tenantId: string, jobIds: readonly string[]) {
       controller?.abort(); controller = new AbortController();
       const signal = controller.signal;
       setSaved(null);
-      void Promise.all(requested.map(async id => [id, await readJobFacts(id, tenantId, signal, v2).catch(() => unavailableFacts)] as const))
+      void Promise.all(requested.map(async id => [id, await readJobFacts(id, tenantId, signal, v2, includePaymentDay).catch(() => unavailableFacts)] as const))
         .then(entries => { if (current && run === generation) setSaved({ key, facts: Object.fromEntries(entries) }); });
     };
     load(); const cleanup = onJobRefresh(requested, load);
     return () => { current = false; controller?.abort(); cleanup(); };
-  }, [key, ids, tenantId, v2]);
+  }, [key, ids, tenantId, v2, includePaymentDay]);
   return saved?.key === key ? saved.facts : null;
 }
 export type AttentionLink = { label: string; href: string };

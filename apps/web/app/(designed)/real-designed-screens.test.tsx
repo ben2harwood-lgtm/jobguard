@@ -357,6 +357,51 @@ it("on JobGuard Ultimate reads the bill check from V2's close-out read, never ma
   expect(paths).toContain(`/api/jobs/${job.id}/close-out/account`);
   expect(paths.some(path => path.includes("/final-account"))).toBe(false);
 });
+function paidReads({ extras = 101, paidOn = "2026-12-20", source = job.id, invoices = [invoice], receiptId = invoice.id } = {}) {
+  const check = lock("completed", null);
+  const receipt = { id: job.id, paidOn, amountPence: 108000, method: "cash", reference: "Practice", recordedAt: "2026-12-20", reversal: null };
+  return reads({
+    "/close-out/account": response({ ...check, lock: { ...check.lock, finalAccountRevisionId: job.id },
+      account: { id: job.id, lines: [{ kind: "variation", commercialRevisionId: job.id }] } }),
+    "/customer-invoices": response({ version: 1, environment: "synthetic_demo", jobId: job.id, invoices }),
+    "/value": response({ version: "job-value.v1", environment: "synthetic_demo", jobId: job.id,
+      approvedExtras: { pence: extras, sources: [{ id: source }] }, invoicedGross: { pence: 108000 },
+      recordedGross: { pence: 108000 }, outstandingGross: { pence: 0 }, pendingExtras: [] }),
+    [`/customer-invoices/${invoice.id}/receipts`]: response({ version: 1, jobId: job.id, environment: "synthetic_demo",
+      invoice: { ...invoice, id: receiptId }, eligibleRecoveryPrincipalPence: 0, baseCreditPence: 0,
+      receipts: [receipt, { ...receipt, id: job.tenantId, paidOn: "2099-01-01",
+        reversal: { id: job.id, reason: "Wrong date", reversedAt: "2099-01-01" } }] }),
+  });
+}
+it("CW-34 counts the job once on the last unreversed payment day and leaves out last year's jobs", async () => {
+  const year = new Date().getUTCFullYear();
+  vi.stubGlobal("fetch", paidReads({ paidOn: `${year}-01-01` }));
+  const paid = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  expect(paid.paidExtras).toEqual({ invoiceIds: [invoice.id], paidOn: `${year}-01-01` });
+  const second = { ...job, id: "10000000-0000-4000-8000-000000000002" };
+  state.jobs = [job, second].map(item => ({ ...item, customerPayment: "settled" }));
+  state.facts = { [job.id]: paid, [second.id]: { ...paid, paidExtras: { invoiceIds: [second.id], paidOn: `${year - 1}-12-31` } } };
+  const today = () => renderToStaticMarkup(<Today workspace={workspace}/>);
+  expect(today()).toContain("Extras kept this year: £1.01");
+  state.facts[second.id] = { ...paid, paidExtras: { invoiceIds: [second.id], paidOn: `${year}-01-02` } };
+  expect(today()).toContain("Extras kept this year: £2.02");
+  vi.stubGlobal("fetch", paidReads({ receiptId: second.id }));
+  state.facts[second.id] = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  expect(today()).not.toContain("Extras kept this year");
+});
+it.each([
+  { extras: 0 }, { source: job.tenantId },
+  { invoices: [{ ...invoice, creditedPence: 108000, paidPence: 0 }] },
+  { invoices: [{ ...invoice, paidPence: 107999, balancePence: 1 }] },
+  { invoices: [{ ...invoice, paidPence: 0, balancePence: 108000 }] },
+  { invoices: [invoice, { ...invoice, id: job.tenantId, paidPence: 0, balancePence: 108000 }] },
+])("CW-34 hides unbilled, absent, credited or still owed extras %#", async input => {
+  const fetch = paidReads(input);
+  vi.stubGlobal("fetch", fetch);
+  const result = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  expect(result.paidExtras).toBeUndefined();
+  expect(fetch.mock.calls.some(([url]) => url.endsWith("/receipts"))).toBe(false);
+});
 it("uses every saved invoice, including an older outstanding balance", async () => {
   vi.stubGlobal("fetch", reads({ "/customer-invoices": response({ version: 1, environment: "synthetic_demo", jobId: job.id, invoices: [{ ...invoice, id: "10000000-0000-4000-8000-000000000002", balancePence: 108000, paidPence: 0 }, invoice] }) }));
   expect((await readJobFacts(job.id, job.tenantId)).payment?.state).toBe("part_paid");
