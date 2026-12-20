@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { FINISH_STEPS, FinishSteps, finishStep } from "./finish-walk";
+import { FINISH_STEPS, FinishSteps, accountBuildsItself, finishStep } from "./finish-walk";
 
 vi.stubGlobal("React", React);
 const jobId = "00000000-0000-4000-8000-0000000000aa";
@@ -14,6 +14,12 @@ describe("CW-28 Finish and bill", () => {
     expect(finishStep({ finished: true, locked: true, closed: false })).toBe("check");
     // A locked account counts as finished work even if the marker was cancelled after locking.
     expect(finishStep({ finished: false, locked: true, closed: false })).toBe("check");
+  });
+
+  it("builds the final account only on its own step, never before the work is finished", () => {
+    expect(FINISH_STEPS.map(step => accountBuildsItself(step.id))).toEqual([false, true, false, false]);
+    expect(accountBuildsItself(finishStep({ finished: false, locked: false, closed: false }))).toBe(false);
+    expect(accountBuildsItself(finishStep({ finished: true, locked: false, closed: false }))).toBe(true);
   });
 
   it("shows four steps in job order, only the current one open, done ones marked, each header a 48px fold", () => {

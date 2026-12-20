@@ -27,6 +27,12 @@ export function finishStep(state: FinishState | null): FinishStepId {
   return "check";
 }
 
+/**
+ * The final account builds itself only while its step is the open one. Closed steps still mount inside <details>, so
+ * without this a job not yet finished on site would get an account as soon as the walk opens.
+ */
+export const accountBuildsItself = (current: FinishStepId) => current === "account";
+
 function useWorkState(jobId: string) {
   const [state, setState] = useState<FinishState | null | undefined>(undefined);
   const read = useCallback(async (signal: AbortSignal) => {
@@ -76,7 +82,7 @@ export function FinishWalk({ jobId }: { jobId: string }) {
   ]);
   return <FinishSteps jobId={jobId} current={step} done={done} body={id => {
     if (id === "done") return <JobWorkState designed jobId={jobId}/>;
-    if (id === "account") return <JobFinalAccount designed autoBuild jobId={jobId}/>;
+    if (id === "account") return <JobFinalAccount designed autoBuild={accountBuildsItself(step)} jobId={jobId}/>;
     if (id === "check") return <>
       <FinalCheckReveal designed jobId={jobId}/>
       <div className="form-actions"><button type="button" className="btn primary" style={{ minHeight: 48 }} disabled={!state?.locked}
