@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "lanes": {
+    "h1-qd08-browser-journeys-ci": {
+      "branches": [
+        "claude/h1-qd08-browser-journeys-ci-1797830000"
+      ],
+      "note": "QD-08: the handover browser journeys move onto the shared browser session helper, are brought up to date and join the v2-seed journey part of full CI. Designed buttons and form fields reach the 44px tap size those journeys check. The afternoon-check journey gets its setup fixed but stays out of CI for now (finding reported).",
+      "test": "tools/ci-workflow.test.mjs",
+      "allow": [
+        "tools/v2/test/browser-session.mjs",
+        "tools/v2/test/browser-session.d.mts",
+        "tools/v2/afternoon-check.browser.test.mjs",
+        "tools/v2/handover.browser.test.mjs",
+        "tools/v2/handover-release.browser.test.mjs",
+        "tools/ci-workflow.test.mjs",
+        ".github/workflows/ci.yml",
+        "apps/web/app/(designed)/design.css",
+        "apps/web/app/(designed)/design-tools.css"
+      ]
+    }
+  }
+}

@@ -298,6 +298,16 @@ jobs:
               curl -s -o /dev/null --max-time 600 "http://127.0.0.1:3400$path" || true
             done
             "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/quote-to-paid.browser.test.mjs || status=$?
+            # QD-08: the two handover journeys, which no required job ran before (both had drifted). They finish the seeded
+            # job on site, so they run last. Warm their pages first, as above.
+            for path in /jobs/00000000-0000-4000-8000-000000000000/records /jobs/00000000-0000-4000-8000-000000000000/handover \
+              /handover/QD08-warm-up-not-a-token; do
+              curl -s -o /dev/null --max-time 600 "http://127.0.0.1:3400$path" || true
+            done
+            for journey in handover handover-release; do
+              "${clean[@]}" JOBGUARD_ENV=synthetic_demo V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 \
+                node --test "tools/v2/$journey.browser.test.mjs" || status=$?
+            done
           else
             "${clean[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs || status=$?
             # Browser journeys on the same stack, over plain-HTTP loopback (a secure context for Chromium).

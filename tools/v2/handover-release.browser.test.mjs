@@ -5,57 +5,44 @@ import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { launchV2Browser, pageApi, signInOnce, v2Context, v2Origin } from "./test/browser-session.mjs";
 
-const origin = process.env.V2_TEST_ORIGIN;
-assert.ok(origin, "Set V2_TEST_ORIGIN to the V2 launcher's web or HTTPS phone origin");
-let browser, ownerState;
+const origin = v2Origin();
+let browser, ownerState, jobId;
 before(async () => {
-  browser = await chromium.launch({ executablePath: process.env.V2_TEST_CHROMIUM });
-  const owner = await browser.newContext({ ignoreHTTPSErrors: true });
-  try {
-    // Copied from the G2 browser test until BH1's shared helper is on this base.
-    const page = await owner.newPage();
-    await page.goto(origin + "/sign-in");
-    await page.getByLabel("Fictional email address").fill("builder@jobguard-v2.invalid");
-    await page.getByLabel("What do you want to do?").selectOption("signin");
-    await page.getByRole("button", { name: "Request code", exact: true }).click();
-    const code = page.getByTestId("fixture-code");
-    await expect(code).toHaveText(/^[0-9]{8}$/u);
-    await page.getByLabel("Eight-digit code").fill(await code.textContent());
-    await page.getByRole("button", { name: "Verify code", exact: true }).click();
-    await expect(page).toHaveURL(origin + "/practice-company");
-    ownerState = await owner.storageState();
-  } finally { await owner.close(); }
+  browser = await launchV2Browser();
+  ({ storageState: ownerState, jobId } = await signInOnce(browser));
 });
 after(async () => { await browser?.close(); });
 
 test("V2-G3 at 360px: release v1, the customer acknowledges, release v2, and v1's link says a newer version is available", { timeout: 120000 }, async () => {
-  const context = await browser.newContext({ viewport: { width: 360, height: 800 }, ignoreHTTPSErrors: true, storageState: ownerState });
+  const context = await v2Context(browser, ownerState, 360);
   const customer = await browser.newContext({ viewport: { width: 360, height: 800 }, ignoreHTTPSErrors: true });
   try {
-    const jobId = (await (await context.request.get(origin + "/api/jobs?tenantId=11111111-1111-4111-8111-111111111111")).json()).jobs[0].id;
-    await context.request.post(`${origin}/api/jobs/${jobId}/quotes/activation`, { headers: { origin },
+    // The builder's page makes every API call, so the session cookie goes with it on the loopback origin too.
+    const page = await context.newPage();
+    await page.goto(`${origin}/jobs/${jobId}/records`);
+    await pageApi(page, `/api/jobs/${jobId}/quotes/activation`, { method: "POST",
       data: { version: "practice-activation-command.v1", commandId: randomUUID(), scenario: "no_charge" } });
     // The builder's own "Finished on site" (WorkState.finish), the command the job page sends; release reads nothing else.
-    const workState = `${origin}/api/jobs/${jobId}/work-state`;
-    const state = await (await context.request.get(workState)).json();
+    const workState = `/api/jobs/${jobId}/work-state`;
+    const state = (await pageApi(page, workState)).body;
     const marker = state.events.filter(event => ["finished_on_site", "finished_cancelled"].includes(event.kind)).at(-1);
     if (marker?.kind !== "finished_on_site") {
-      const finished = await context.request.post(workState, { headers: { origin }, data: { version: "job-work-state-command.v1",
+      const finished = await pageApi(page, workState, { method: "POST", data: { version: "job-work-state-command.v1",
         commandId: randomUUID(), expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "finish" } });
-      assert.equal(finished.status(), 201, await finished.text());
+      assert.equal(finished.status, 201, JSON.stringify(finished.body));
     }
     const save = async () => {
-      const versions = (await (await context.request.get(`${origin}/api/jobs/${jobId}/handover`)).json()).versions;
-      const response = await context.request.post(`${origin}/api/jobs/${jobId}/handover`, { headers: { origin }, data: {
+      const versions = (await pageApi(page, `/api/jobs/${jobId}/handover`)).body.versions;
+      const response = await pageApi(page, `/api/jobs/${jobId}/handover`, { method: "POST", data: {
         version: "v2-handover-save-command.v1", commandId: randomUUID(), expectedVersion: versions.at(-1)?.version ?? 0,
         choice: { sections: ["contacts"], lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: [] } } });
-      assert.equal(response.status(), 200);
-      return (await response.json()).saved.version;
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      return response.body.saved.version;
     };
     const v1 = await save();
-    const page = await context.newPage();
     await page.goto(`${origin}/jobs/${jobId}/handover`);
     const releases = page.getByTestId("handover-releases");
     await expect(releases).toContainText("Release is independent of the financial lock.");
@@ -71,7 +58,7 @@ test("V2-G3 at 360px: release v1, the customer acknowledges, release v2, and v1'
     // Measured before the click: acknowledging removes the button.
     const acknowledge = view.getByRole("button", { name: "Acknowledge receipt" });
     await expect(acknowledge).toBeVisible();
-    assert.ok((await acknowledge.boundingBox()).height >= 44, "a 44px Acknowledge receipt button");
+    assert.ok((await acknowledge.boundingBox()).height >= 44, `a 44px Acknowledge receipt button, not ${(await acknowledge.boundingBox()).height}px`);
     await acknowledge.click();
     await expect(view.getByRole("status")).toContainText("Receipt acknowledged");
     assert.ok(await pack.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll at 360px");

@@ -54,7 +54,8 @@ async function tomorrowJob(title) {
   const plan0 = await read();
   const hall = plan0.tasks.find(task => task.key === "decorating-prepare");
   const shelfItem = scope.find(line => line.description === "Fit a shelf").scopeItemId;
-  await edit({ scopeItemId: shelfItem, key: "custom-scope-item" }, { position: 5, trade: "joiner", durationMinutes: 120 });
+  // The new custom task goes last: a position past the end of the plan is refused.
+  await edit({ scopeItemId: shelfItem, key: "custom-scope-item" }, { position: plan0.tasks.length + 1, trade: "joiner", durationMinutes: 120 });
   const shelf = (await read()).tasks.find(task => task.scopeItemId === shelfItem);
   const crew = await crewContacts.record({ version: "crew-contact.v1", commandId: randomUUID(), crewId: randomUUID(),
     expectedRevision: 0, displayName: "Tia Fictional", trade: "decorator", phone: "07700 900321", email: null });
@@ -130,8 +131,8 @@ for (const width of [360, 1280]) {
         assert.match(told.replyPath, /^\/reply\/[A-Za-z0-9_-]{43}$/u);
       } else await expect(shownLink).toHaveCount(0);
       await expect(rows).toHaveCount(1, { timeout: 30_000 });
-      await expect(rows.first()).toContainText(job.shelf.title);
-      await expect(rows.first()).toContainText(`Waiting to confirm access: We now plan ${job.shelf.title}`);
+      // The card reads the check again after the swap; on a cold dev server that read can take more than 5 s.
+      await expect(rows.first()).toContainText(`Waiting to confirm access: We now plan ${job.shelf.title}`, { timeout: 30_000 });
       await expect(card.getByRole("alert")).toHaveCount(0);
       const moved = await job.read();
       const dateOf = task => moved.tasks.find(item => item.key === task.key && item.scopeItemId === task.scopeItemId).scheduledDate;
