@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-tp02-progress-close-lock": {
+      "branches": [
+        "claude/h1-tp02-progress-close-lock-1797400300"
+      ],
+      "note": "H1 pre-pilot TP-02 (test only, no migration): already fixed by #1286 (F1 commit 3c12d299f, progress takes the job-row share lock first). Adds a two-connection regression: a close sent during a progress write waits for it, and progress after the close is refused.",
+      "allow": [
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

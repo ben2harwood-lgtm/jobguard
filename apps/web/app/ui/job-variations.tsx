@@ -4,6 +4,7 @@ import {useCallback,useEffect,useRef,useState} from "react";
 import {variationWorkspaceResponseV1,type VariationWorkspaceResponse} from "@jobguard/api/variation-contracts";
 import { catchPriceProposals, finalCheckReadV1 } from "./final-check-reveal-view";
 import { LocalDictation } from "./local-dictation";
+import { LINKED_JOB_COPY } from "@jobguard/core";
 /** Q144 DF-13: the most words one said extra keeps (the API's cap); longer is refused on screen, never cut. */
 export const SAID_WORDS_LIMIT=50_000;
 /** The description box holds 500 characters; longer words fill it with their opening and say so. */
@@ -73,7 +74,7 @@ export function JobVariations({jobId,legacyPricing=true,designed=false,hidden=fa
    // H1 VR-02 (#1454 Codex P1): no failed answer proves nothing was saved. The route answers 400 when the read after a
    // committed save fails, so the ids are kept on every failure and cleared only after a confirmed save. Reusing ids
    // that never committed is harmless: the same extra is simply sent again.
-   if(!response.ok){setNotice("This variation could not be changed. Reload and review the current revision.");return false;}
+   if(!response.ok){const code=await response.json().then((body:{code?:unknown})=>body?.code,()=>undefined);if(currentJob.current!==jobId||epoch.current!==request)return false;setNotice(code==="POST_LOCK_WORK_REQUIRES_LINKED_JOB"?`${LINKED_JOB_COPY}. This job's final account is completed, so new extras go on a linked job.`:"This variation could not be changed. Reload and review the current revision.");return false;}
    const saved=variationWorkspaceResponseV1.parse(await response.json());
    if(currentJob.current!==jobId||epoch.current!==request)return false;
    if(saved.jobId!==jobId)throw new Error("WRONG_JOB_RESPONSE");

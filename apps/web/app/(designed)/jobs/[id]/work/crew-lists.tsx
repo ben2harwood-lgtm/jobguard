@@ -6,6 +6,7 @@ import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
 import { BRIEF_SAVED_EVENT } from "./briefs";
 import { PLAN_SAVED_EVENT } from "./work-plan";
 import { noQuoteToPlan } from "./afternoon-check";
+import { AddCrewHere } from "../../../crew/add-crew-here";
 
 // V2-E8: the crew-lists route's JSON, as this card reads it. Client code keeps server packages out.
 type State = "sent" | "ready" | "brief_out_of_date" | "no_practice_address";
@@ -115,7 +116,10 @@ export function CrewLists({ jobId }: { jobId: string }) {
     <div className="card-body" data-testid="crew-lists">
       {problem && <div role="alert"><Note tone="warning">{problem}</Note></div>}
       {planFirst && <p data-testid="crew-lists-plan-first">Plan the work first. Crew lists show here once the job has a plan.</p>}
-      {view && view.crews.length === 0 && <p>No crew has a briefed task tomorrow. Assign crew and make their briefs first.</p>}
+      {view && view.crews.length === 0 && <>
+        <p>No crew has a briefed task tomorrow. Add your crew, give them tasks on the plan, then make their briefs.</p>
+        <AddCrewHere/>
+      </>}
       {view && view.crews.length > 0 && <ul className="list">
         {view.crews.map(crew => <li key={crew.crewId} data-testid="crew-list-row">
           <div><strong>{crew.displayName}</strong> <Tag tone={STATE[crew.state][0]}>{crew.state === "ready" && view.due ? "Ready to send" : STATE[crew.state][1]}</Tag></div>
