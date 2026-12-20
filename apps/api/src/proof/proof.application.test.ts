@@ -1,5 +1,5 @@
 import{describe,expect,it}from"vitest";import{hasCompleteImage}from"@jobguard/db";import{proofCommandV1}from"./contracts.js";import{generatePracticePng}from"./proof.application.js";
-describe("UIWIRE-7 proof API service boundary",()=>{it("generates a complete runtime PNG rather than a committed binary or header",()=>{const bytes=generatePracticePng();expect(hasCompleteImage(bytes,"image/png")).toBe(true);expect(hasCompleteImage(bytes.subarray(0,16),"image/png")).toBe(false);const corrupt=Buffer.from(bytes);corrupt.fill(0,45,55);expect(hasCompleteImage(corrupt,"image/png")).toBe(false)});it("strictly rejects deployment modes, arbitrary bytes and wrong actions",()=>{const base={version:"practice-proof-command.v1",action:"select_generated",commandId:crypto.randomUUID(),scopeItemId:crypto.randomUUID(),fixture:"completion-photo"};expect(proofCommandV1.safeParse(base).success).toBe(true);for(const extra of[{deploymentMode:"production"},{bytes:"real-upload"},{amount:1},{action:"send"}])expect(proofCommandV1.safeParse({...base,...extra}).success).toBe(false)})});
+describe("UIWIRE-7 proof API service boundary",()=>{it("generates a complete runtime PNG rather than a committed binary or header",async()=>{const bytes=generatePracticePng();expect(await hasCompleteImage(bytes,"image/png")).toBe(true);expect(await hasCompleteImage(bytes.subarray(0,16),"image/png")).toBe(false);const corrupt=Buffer.from(bytes);corrupt.fill(0,45,55);expect(await hasCompleteImage(corrupt,"image/png")).toBe(false)});it("strictly rejects deployment modes, arbitrary bytes and wrong actions",()=>{const base={version:"practice-proof-command.v1",action:"select_generated",commandId:crypto.randomUUID(),scopeItemId:crypto.randomUUID(),fixture:"completion-photo"};expect(proofCommandV1.safeParse(base).success).toBe(true);for(const extra of[{deploymentMode:"production"},{bytes:"real-upload"},{amount:1},{action:"send"}])expect(proofCommandV1.safeParse({...base,...extra}).success).toBe(false)})});
 
 
 // Exercise the actual ownership lookup and application error mapping; only DB/storage
@@ -134,9 +134,9 @@ describe.each(["existing", "concurrent"] as const)("round 13: %s-object finaliza
 });
 
 // DEMO-J3: the new source is an exact generated original, never caller bytes.
-it("generates a distinct complete fictional drainage PNG and accepts only the named recipe", () => {
+it("generates a distinct complete fictional drainage PNG and accepts only the named recipe", async () => {
  const ordinary = generatePracticePng(), drainage = generatePracticePng("j3-drainage-photo");
- expect(hasCompleteImage(drainage, "image/png")).toBe(true);
+ expect(await hasCompleteImage(drainage, "image/png")).toBe(true);
  expect(drainage.equals(ordinary)).toBe(false);
  expect(generatePracticePng("j3-drainage-photo")).toEqual(drainage);
  const command = { version: "practice-proof-command.v1", action: "select_generated", commandId: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), fixture: "j3-drainage-photo" };

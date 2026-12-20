@@ -2,7 +2,7 @@ import { lockJobProofAuthority } from "./job-proof-statement.js";
 import { rethrowJobWorkState, checkPostLockSourceLifecycle, refuseLockedNewSource } from "./job-work-state-sources.js";
 import { claimCommandIdentity, commandIdFor, findStoredResult, readCommandIdentity, requestHashFor, requireLiveJob, storeCommandResult } from "./watchdog.js";
 import { randomUUID } from "node:crypto";
-import { inflateSync } from "node:zlib";
+import { createInflate } from "node:zlib";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { syntheticSpeechAudio } from "@jobguard/core";
@@ -33,13 +33,37 @@ export class EvidenceError extends Error {
 }
 
 /** Rejects signatures/header-only files and structurally corrupt synthetic images. */
-/** A crafted PNG can inflate about 1000:1, so decompression is capped (a 12 MP RGBA photo is about 48 MB). */
+/** A crafted PNG can inflate about 1000:1, so decompression is capped. H1 EV-01: the cap is the larger of 64 MiB and the
+ * decoded size the PNG's own header declares (so a very large genuine photo passes), never more than PNG_MAX_DECODED_BYTES.
+ * The data is counted as it inflates and thrown away, so memory stays small whatever the cap. */
 const pngMaxInflatedBytes = 64 * 1024 * 1024;
-export function hasCompleteImage(bytes: Uint8Array, contentType: string): boolean {
+export const PNG_MAX_DECODED_BYTES = 512 * 1024 * 1024;
+const PNG_CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+const ADAM7 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]] as const;
+/** Bytes the image data inflates to (a filter byte per row), from IHDR; null for a header no decoder would accept. */
+function pngDecodedBytes(ihdr: Buffer): number | null {
+  const width = ihdr.readUInt32BE(0), height = ihdr.readUInt32BE(4), depth = ihdr[8]!, channels = PNG_CHANNELS[ihdr[9]!], interlace = ihdr[12]!;
+  if (!width || !height || !channels || ![1, 2, 4, 8, 16].includes(depth) || interlace > 1) return null;
+  const rows = (w: number, h: number) => (w && h ? h * (1 + Math.ceil((w * channels * depth) / 8)) : 0);
+  return interlace ? ADAM7.reduce((sum, [x, y, dx, dy]) => sum + rows(Math.ceil((width - x) / dx), Math.ceil((height - y) / dy)), 0) : rows(width, height);
+}
+function inflatesWithin(data: Buffer, limit: number): Promise<boolean> {
+  return new Promise(resolve => {
+    const stream = createInflate(); let total = 0, done = false;
+    const finish = (ok: boolean) => { if (done) return; done = true; stream.destroy(); resolve(ok); };
+    stream.on("data", (part: Buffer) => { total += part.length; if (total > limit) finish(false); });
+    stream.on("end", () => finish(true)); stream.on("error", () => finish(false));
+    stream.end(data);
+  });
+}
+/** Rejects signatures/header-only files and structurally corrupt synthetic images. */
+export async function hasCompleteImage(bytes: Uint8Array, contentType: string): Promise<boolean> {
   if (contentType === "image/png") {
     const b=Buffer.from(bytes); if(b.length<57||!b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return false;
-    let offset=8,ihdr=false,iend=false;const compressed:Buffer[]=[];
-    try{while(offset+12<=b.length){const length=b.readUInt32BE(offset);const type=b.toString("ascii",offset+4,offset+8);const end=offset+12+length;if(end>b.length)return false;const data=b.subarray(offset+8,offset+8+length);if(type==="IHDR")ihdr=length===13&&data.readUInt32BE(0)>0&&data.readUInt32BE(4)>0;if(type==="IDAT")compressed.push(data);if(type==="IEND"){iend=length===0&&end===b.length;break;}offset=end;}if(!ihdr||!iend||!compressed.length)return false;inflateSync(Buffer.concat(compressed),{maxOutputLength:pngMaxInflatedBytes});return true;}catch{return false;}
+    let offset=8,declared:number|null=null,iend=false;const compressed:Buffer[]=[];
+    try{while(offset+12<=b.length){const length=b.readUInt32BE(offset);const type=b.toString("ascii",offset+4,offset+8);const end=offset+12+length;if(end>b.length)return false;const data=b.subarray(offset+8,offset+8+length);if(type==="IHDR")declared=length===13?pngDecodedBytes(data):null;if(type==="IDAT")compressed.push(data);if(type==="IEND"){iend=length===0&&end===b.length;break;}offset=end;}}catch{return false;}
+    if(declared===null||declared>PNG_MAX_DECODED_BYTES||!iend||!compressed.length)return false;
+    return inflatesWithin(Buffer.concat(compressed),Math.max(pngMaxInflatedBytes,declared));
   }
   if(contentType==="image/jpeg")return bytes.length>4&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes.at(-2)===0xff&&bytes.at(-1)===0xd9;
   if(contentType==="image/webp")return bytes.length>12&&Buffer.from(bytes).toString("ascii",0,4)==="RIFF"&&Buffer.from(bytes).toString("ascii",8,12)==="WEBP";
@@ -126,7 +150,7 @@ export class EvidenceService {
       ? this.syntheticAudio
         ? (hasCompletePcmWav(object.bytes) ? null : "corrupt_image")
         : (object.byteLength !== 46 || object.bytes.length !== 46 || input.evidenceType !== "synthetic_speech_audio" || sha256(object.bytes) !== sha256(syntheticSpeechAudio()) ? "synthetic_audio_only" : null)
-      : !hasCompleteImage(object.bytes,object.contentType)?"corrupt_image":null;
+      : !(await hasCompleteImage(object.bytes,object.contentType))?"corrupt_image":null;
     if(rejection){await this.reject(context,input.uploadId,rejection,input.objectVersionId,authorize);throw new EvidenceError("OBJECT_INVALID",rejection);}
     return withTenant(this.pool,context,async db=>{
       const target=(await db.$client.query<{job_id:string;expected_content_type:string}>("SELECT job_id,expected_content_type FROM app.evidence_upload WHERE tenant_id=$1 AND id=$2",[context.tenantId,input.uploadId])).rows[0]; if(!target)throw new EvidenceError("UPLOAD_NOT_FOUND"); await this.assertSyntheticMedia(db,target.job_id,target.expected_content_type === "audio/wav");await checkPostLockSourceLifecycle(db,target.job_id);await requireLiveJob(db,target.job_id);await lockJobProofAuthority(db,target.job_id);
