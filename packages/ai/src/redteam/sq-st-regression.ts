@@ -14,22 +14,27 @@ export const loadSqSt = (file: string) =>
 const sourceId = "00000000-0000-4000-8000-000000000001";
 const figures = (rows: SqStCase["truth"]) =>
   new Set(rows.flatMap(t => [t.total_pence, t.rate_pence, ...(t.also_ok_pence ?? [])]).filter((v): v is number => v !== null));
-const stem = (word: string) => word.toLowerCase().replace(/(?:es|s)$/u, "");
+const words = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/u).filter(Boolean);
+/** A word's singular and plural readings: "gates" -> gates, gate, gat; "boxes" -> boxes, boxe, box. */
+const forms = (word: string) => [word, ...(word.endsWith("s") ? [word.slice(0, -1)] : []), ...(word.endsWith("es") ? [word.slice(0, -2)] : [])];
 /** The key's rows whose work word is in this row's description (plural or singular, any case). */
 export function keyedRows(item: SqStCase, description: string): SqStCase["truth"] {
-  const words = new Set(description.toLowerCase().split(/[^a-z0-9]+/u).filter(Boolean).map(stem));
-  return item.truth.filter(t => t.work !== undefined && t.work.toLowerCase().split(/[^a-z0-9]+/u).filter(Boolean).every(w => words.has(stem(w))));
+  const said = new Set(words(description).flatMap(forms));
+  return item.truth.filter(t => t.work !== undefined && words(t.work).every(w => forms(w).some(form => said.has(form))));
+}
+/** Whether a saved row's price (or price times quantity) is one of its own work's figures, or the whole quote's. */
+export function figureFits(item: SqStCase, description: string, pence: number, count = 1): boolean {
+  const own = keyedRows(item, description);
+  const ok = figures(own.length ? own : item.truth);
+  return ok.has(pence) || ok.has(pence * count);
 }
 export async function wrongFigures(item: SqStCase, fixtureId = "sq-st"): Promise<string[]> {
-  const pooled = figures(item.truth);
   const proposal = await extractCaptureFixture(sourceId, item.text, fixtureId);
   const reader = readSpokenJob(sourceId, item.text);
   return ([["capture", proposal.lines], ["reader", reader.lines]] as const).flatMap(([name, lines]) => (lines as typeof proposal.lines).flatMap(line => {
     const pence = line.unitPricePence.value;
     if (pence === null) return [];
     const count = Number(line.quantity?.value ?? 1) || 1;
-    const own = keyedRows(item, line.description.value);
-    const ok = own.length ? figures(own) : pooled;
-    return ok.has(pence) || ok.has(pence * count) ? [] : [`${name}: ${line.description.value} = ${pence}`];
+    return figureFits(item, line.description.value, pence, count) ? [] : [`${name}: ${line.description.value} = ${pence}`];
   }));
 }
