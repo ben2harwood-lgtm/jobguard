@@ -262,6 +262,17 @@ describe("SQ-AIREAD proposal", () => {
     }
   });
 
+  it("SQ-36 review: asks about a hedge inside the cited count, and keeps an unrelated price equal to a rate total", async () => {
+    const hedged = "Turf sixty square metres or so, £6 a metre.";
+    const a = aiReadProposal(await fallback(hedged), ID, hedged, answer([L({ work: "turf", work_words: "Turf", price_words: "£6", pence: 600, per_unit: true, quantity_words: "sixty square metres or so", quantity: 60, unit: "m2" })]));
+    expect(saved(a.proposal)).toEqual([null]);
+    const doors = "Fit three doors at £100 each. Paint the hallway £300.";
+    const b = aiReadProposal(await fallback(doors), ID, doors, answer([
+      L({ work: "doors", work_words: "Fit three doors", price_words: "£100", pence: 10000, per_unit: true, quantity_words: "three", quantity: 3, unit: "each" }),
+      L({ work: "hallway", work_words: "Paint the hallway", price_words: "£300", pence: 30000 })]));
+    expect(saved(b.proposal)).toEqual([30000, 30000]);
+  });
+
   it("still saves two separate single prices that happen to match", async () => {
     const note = "Paint the bedroom £300. Paint the landing £300.";
     const out = aiReadProposal(await fallback(note), ID, note, answer([
