@@ -12,7 +12,7 @@ export function saidDescription(text:string):{description:string;shortened:boole
 const ATT="Builder-recorded practice acceptance — not an authenticated customer signature";
 const pounds=(p:number)=>`${p<0?"−":""}£${(Math.abs(p)/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 const toPence=(value:string)=>{const m=/^(\d{1,11})(?:\.(\d{0,2}))?$/u.exec(value.trim());if(!m)return null;const result=BigInt(m[1]!)*100n+BigInt((m[2]??"").padEnd(2,"0"));return result<=1_000_000_000_000n?Number(result):null;};
-export function JobVariations({jobId,legacyPricing=true,designed=false,hidden=false}:{jobId:string;legacyPricing?:boolean;designed?:boolean;/** Q144 review r3 P1: while the panel is hidden, the dictation is unmounted, so no microphone keeps listening. */hidden?:boolean}) {
+export function JobVariations({jobId,legacyPricing=true,designed=false,hidden=false}:{jobId:string;legacyPricing?:boolean;designed?:boolean;/** H1 DK-07: while the panel is hidden the dictation stops its microphone but stays mounted, so unused words aren't lost. */hidden?:boolean}) {
  const [view,setView]=useState<VariationWorkspaceResponse|null>(null),[description,setDescription]=useState(""),[amount,setAmount]=useState(""),[direction,setDirection]=useState<"addition"|"omission">("addition"),[link,setLink]=useState<"new"|"existing">("new"),[notice,setNotice]=useState(""),[editing,setEditing]=useState<string|null>(null),[editAmount,setEditAmount]=useState("");
  const [busy,setBusy]=useState(false),[loadFailed,setLoadFailed]=useState(false);
  const [said,setSaid]=useState<{text:string;raw:string}|null>(null);
@@ -63,7 +63,6 @@ export function JobVariations({jobId,legacyPricing=true,designed=false,hidden=fa
  const[dictation,setDictation]=useState(0),[hearing,setHearing]=useState(false),autoFilled=useRef<string|null>(null);
  const pendingPropose=useRef<{key:string;proposalId:string;scopeItemId:string}|null>(null);
  // Hiding the panel unmounts the dictation and its unused words with it, so nothing is left waiting.
- useEffect(()=>{if(hidden)setHearing(false);},[hidden]);
  async function command(body:unknown,afterSave?:()=>void,settled?:()=>void){
   if(writing.current)return false;
   const request=++epoch.current;
@@ -100,8 +99,10 @@ export function JobVariations({jobId,legacyPricing=true,designed=false,hidden=fa
  function dropSaid(){setSaid(null);setHearing(false);if(autoFilled.current!==null&&description===autoFilled.current)setDescription("");autoFilled.current=null;setNotice("");setDictation(n=>n+1);}
  function takeSaid(text:string,raw:string){
   if(writing.current)return;
-  if(text.length>SAID_WORDS_LIMIT){setSaid(null);setNotice(`Those words are too long to keep with one extra (${text.length.toLocaleString("en-GB")} characters; the most is ${SAID_WORDS_LIMIT.toLocaleString("en-GB")}). Nothing was kept. Say the extra in shorter parts.`);return;}
-  const filled=saidDescription(text);if(!filled.description){setSaid(null);setNotice("No words were heard for this extra.");return;}
+  // H1 DK-06: a refused replacement also drops an untouched description filled from earlier words; a typed or changed one stays.
+  const refuse=(notice:string)=>{setSaid(null);if(autoFilled.current!==null&&description===autoFilled.current)setDescription("");autoFilled.current=null;setNotice(notice);};
+  if(text.length>SAID_WORDS_LIMIT){refuse(`Those words are too long to keep with one extra (${text.length.toLocaleString("en-GB")} characters; the most is ${SAID_WORDS_LIMIT.toLocaleString("en-GB")}). Nothing was kept. Say the extra in shorter parts.`);return;}
+  const filled=saidDescription(text);if(!filled.description){refuse("No words were heard for this extra.");return;}
   setSaid({text,raw});setDescription(filled.description);autoFilled.current=filled.description;
   setNotice(filled.shortened?"The description shows the start of what you said. All of your words are kept with this extra when you press Add extra.":"");
  }
@@ -121,7 +122,7 @@ export function JobVariations({jobId,legacyPricing=true,designed=false,hidden=fa
   <div className="variation-summary"><div><span>Approved additions</span><strong data-testid="approved-additions">{pounds(view.approvedAdditionsPence)}</strong></div><div><span>Approved omissions</span><strong data-testid="approved-omissions">{pounds(view.approvedOmissionsPence)}</strong></div><div><span>Pending extras</span><strong data-testid="pending-extras">{pounds(view.pendingExtrasPence)}</strong></div><div><span>Agreed price (before VAT)</span><strong data-testid="variation-baseline">{pounds(view.baselinePence)}</strong></div>{legacyPricing&&<div><span>Recovery cap</span><strong data-testid="variation-cap">{pounds(view.capPence)}</strong></div>}</div>
   <h3>Record changed work</h3>
   {/* Q144 review P2-3: outside the disabled fieldset, so Stop and Cancel still work while a save is in flight; applyDisabled blocks new starts and Use. */}
-  {designed&&view.keepsSaidWords&&!hidden&&<LocalDictation key={dictation} onPending={setHearing} designed startLabel="Say the extra" submitLabel="Add extra" applyDisabled={busy} onUse={(text,raw)=>takeSaid(text,raw)}/>}
+  {designed&&view.keepsSaidWords&&<LocalDictation key={dictation} hidden={hidden} onPending={setHearing} designed startLabel="Say the extra" submitLabel="Add extra" applyDisabled={busy} onUse={(text,raw)=>takeSaid(text,raw)}/>}
   <fieldset disabled={busy} style={{border:0,padding:0,margin:0,minWidth:0}}>
    <section className={designed ? "variation-entry form" : "variation-entry"}>
     <label>Description<input value={description} onChange={e=>setDescription(e.target.value)}/></label>{said&&<div data-testid="variation-said-pending"><p>These exact words are kept with this extra when you press Add extra: “{said.text}”. Type the price yourself; nothing is priced from what you said.</p></div>}{(said||hearing)&&<button type="button" className={buttonClass} onClick={dropSaid}>Don't keep these words</button>}{hearing&&<p data-testid="variation-said-unused">Press Use these words, or Don't keep these words, before adding this extra.</p>}
