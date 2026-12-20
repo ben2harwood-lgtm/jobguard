@@ -91,8 +91,10 @@ for (const width of [1280, 360]) {
     try {
       const page = await builder.newPage();
       await page.goto(`${v2Origin()}/jobs/${job}#quote`);
-      // The editor loads its saved draft first; Preview stays disabled until then.
-      await expect(page.getByRole("button", { name: "Preview this quote", exact: true })).toBeEnabled({ timeout: 30_000 });
+      // The editor loads its saved draft first; Preview stays disabled until then. On next dev the job page fires about
+      // fifty reads at once and the editor reads its quote, activation, delivery and acceptance one after another, so
+      // the first load can take 30-40 s (QJ-01, 20 Dec): wait for it rather than for a cold server.
+      await expect(page.getByRole("button", { name: "Preview this quote", exact: true })).toBeEnabled({ timeout: 90_000 });
       const click = async name => {
         const button = page.getByRole("button", { name, exact: true });
         await expect(button).toBeEnabled();

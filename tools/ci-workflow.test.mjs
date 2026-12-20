@@ -146,8 +146,9 @@ test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push 
   // The journey part exits early unless it is a v2/main push or a full-ci PR; it never runs the seed suite.
   assert.ok(script.includes('if [ "$SEED_PART" = "journey" ] && [ "$RUN_JOURNEY" != "true" ]; then'));
   assert.ok(script.includes("node --test tools/v2/quote-to-paid.browser.test.mjs"));
-  // QD-08: the handover journeys run in the journey part too, after quote-to-paid (they finish the seeded job on site).
-  assert.ok(script.includes("for journey in handover handover-release; do"));
+  // QD-08: five more journeys run in the journey part, crew briefs first and the handover pair (which finish the
+  // seeded job on site) last.
+  assert.ok(script.includes("for journey in crew-briefs afternoon-check customer-link handover handover-release; do"));
   assert.ok(script.includes('node --test "tools/v2/$journey.browser.test.mjs" || status=$?'));
   assert.ok(script.includes("clean=(env -i "));
   assert.ok(script.includes('"${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs'));

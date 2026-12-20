@@ -4,8 +4,12 @@ import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { expect as baseExpect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
 import { launchV2Browser, pageApi, signInOnce, v2Context, v2Origin } from "./test/browser-session.mjs";
+
+// QJ-01..03 (20 Dec): on next dev a job page fires dozens of reads at once, so a screen can take 20-30 s to load.
+// The checks are unchanged; each one waits for a loaded server rather than 5 s.
+const expect = baseExpect.configure({ timeout: 45_000 });
 
 const origin = v2Origin();
 let browser, ownerState, jobId;
@@ -15,7 +19,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-test("V2-G2 handover at 360px: tick, preview, save, then version 1 in the history after reload", { timeout: 120000 }, async () => {
+test("V2-G2 handover at 360px: tick, preview, save, then version 1 in the history after reload", { timeout: 300_000 }, async () => {
   const context = await v2Context(browser, ownerState, 360);
   try {
     const page = await context.newPage();
