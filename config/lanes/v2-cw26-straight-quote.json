@@ -15,7 +15,8 @@
         "apps/web/app/ui/quote-editor.tsx",
         "apps/web/app/(designed)/jobs/[id]/review/focused-review.tsx",
         "apps/web/app/(designed)/jobs/[id]/review/details-step.tsx",
-        "tools/v2/straight-quote.browser.test.mjs"
+        "tools/v2/straight-quote.browser.test.mjs",
+        "apps/web/app/(designed)/jobs/[id]/review/focused-review.test.tsx"
       ]
     }
   }
