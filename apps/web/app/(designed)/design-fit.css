@@ -237,3 +237,12 @@ body:has(.jgd) .sandbox-banner{position:sticky;top:0}
  .jgd .next-step-bar{left:12px;right:12px;bottom:calc(72px + env(safe-area-inset-bottom));max-width:none}
  .jgd .next-step-bar .btn{flex:1;justify-content:center}
 }
+
+/* CW-13: money at risk, one quiet line each under the job header and on Today. */
+.money-at-risk { list-style: none; margin: -8px 0 16px; padding: 0; display: grid; gap: 4px; }
+.money-at-risk li a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 10px;
+  background: rgba(255, 196, 120, 0.16); color: inherit; font-size: 14px; line-height: 1.4; text-decoration: underline; text-underline-offset: 3px; }
+.money-at-risk-today { padding: 16px; margin-bottom: 16px; }
+.money-at-risk-today h2 { font-size: 17px; margin: 0 0 8px; }
+.money-at-risk-today h3 { font-size: 14px; margin: 8px 0 4px; }
+.money-at-risk-today .money-at-risk { margin: 0; }
