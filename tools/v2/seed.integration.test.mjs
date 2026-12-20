@@ -8622,7 +8622,7 @@ test("third desktop review P2-7: an unissued preview made before V2 exclusions i
     contentHash: hash, recipient: "rooms@jobguard-v2.invalid" }), { message: "QUOTE_CHANGED" });
   const again = await preview();
   assert.notEqual(again.view.documentId, first.view.documentId);
-  assert.equal(again.document.pdfLayout, 2, "a new preview is frozen with the wrapping layout");
+  assert.equal(again.document.pdfLayout, 3, "a new preview is frozen with the wrapping layout");
   assert.deepEqual(again.document.exclusions, ["Replace the kitchen shelves: Customer is keeping the shelves"]);
 });
 test("SQ-E done when: the customer's quote is laid out by room, the bathroom as one figure, and reopening keeps it", async () => {
