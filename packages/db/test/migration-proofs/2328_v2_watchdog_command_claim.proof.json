@@ -1,0 +1,6 @@
+{
+  "migration": "2328_v2_watchdog_command_claim.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

@@ -40,7 +40,9 @@ describe("spokenFigurePence", () => {
     ["one hundred and fifteen pounds", 11500], ["forty", 4000], ["one oh five", 10500],
   ])("%s is %i pence", (words, pence) => expect(spokenFigurePence(words)).toBe(pence));
   it.each(["21 50", "£2 60", "two grand and a bit", "between 300 and 350", "300 or 350", "four hundred odd", "fiddy", "one point two grand",
-    "two to three hundred", "£300 £400", "hundred and for", "and", "", "2 100 and 60 quid", "four hundred and"])("%s reads as nothing", words =>
+    "two to three hundred", "£300 £400", "hundred and for", "and", "", "2 100 and 60 quid", "four hundred and",
+    // SQ-18: scale words never nest.
+    "two thousand and forty five hundred pounds", "one thousand twelve hundred"])("%s reads as nothing", words =>
     expect(spokenFigurePence(words)).toBeNull());
 });
 
