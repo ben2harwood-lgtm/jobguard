@@ -74,6 +74,9 @@ for (const [name, path] of SCREENS) {
       await page.goto(`${session.origin}${path(session.jobId)}`, { timeout: 90_000 });
       await page.getByRole("main").first().waitFor({ timeout: 60_000 });
       await page.waitForTimeout(3_000);
+      // The header reads the session after the screen's own data; on a slow runner the initials can land later.
+      await page.waitForFunction(() => document.querySelector("header.rr-header .rr-header-tools .rr-round:not(.rr-notify)")?.textContent?.trim(),
+        undefined, { timeout: 30_000 }).catch(() => undefined);
       const found = await page.evaluate(measure);
       assert.deepEqual(found.small, [], `${name}: text under 14 px`);
       assert.deepEqual(found.splitWords, [], `${name}: a heading word breaks across lines`);
