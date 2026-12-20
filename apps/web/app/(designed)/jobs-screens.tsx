@@ -130,7 +130,7 @@ function JobFrame({ workspace, jobId, tab, plan, stages, planned, children }: { 
     <nav className="job-tabs" aria-label="Job sections">{tabs.map(([id, label]) => <button key={id} type="button" className={id === tab ? "active" : ""} aria-current={id === tab ? "page" : undefined} onClick={() => router.push(`/jobs/${job.id}/${id}`)}>{label}</button>)}</nav>
     {tab === "overview" ? <Overview detail={detail} site={site}/> : tab === "work" ? stages ? <WorkTab folded={<WorkStages status={job.status} planned={planned} stages={stages} chips={{ job: pendingLine(detail.value) }}/>}/> : <WorkTab plan={plan}>{children}</WorkTab> : tab === "money" ? <MoneyTab value={detail.value} status={job.status} facts={detail.facts}>{children}</MoneyTab> : <RecordsTab jobId={job.id}>{children}</RecordsTab>}
     {/* CW-04: Overview has its own "Next action" card; Work and Money get the sticky bar. */}
-    {(tab === "work" || tab === "money") && <NextStepBar jobId={job.id} tab={tab} status={job.status} summary={summary} facts={detail.facts}/>}
+    {(tab === "work" || tab === "money") && <NextStepBar jobId={job.id} tab={tab} status={job.status} summary={summary} facts={detail.facts} planned={planned}/>}
   </Shell>;
 }
 
