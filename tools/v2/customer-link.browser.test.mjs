@@ -15,7 +15,7 @@ import { M1_QUOTE_POLICY } from "../../packages/core/dist/index.js";
 import { DEMO_TENANT_ID } from "../../packages/db/dist/index.js";
 import { expect as baseExpect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
 import { validateSettings } from "./settings.mjs";
-import { launchV2Browser, signInOnce, v2Context, v2Origin } from "./test/browser-session.mjs";
+import { launchV2Browser, pageApi, signInOnce, v2Context, v2Origin } from "./test/browser-session.mjs";
 
 // QJ-01 (20 Dec): on next dev a job page fires dozens of reads at once, so a read or save can take 20-30 s.
 // The checks are unchanged; each one waits for a loaded server rather than 5 s.
@@ -121,8 +121,12 @@ for (const width of [1280, 360]) {
       await separate.getByRole("link", { name: "Review your quote", exact: true }).click();
       for (const [description] of items) await expect(separate.getByText(description).first()).toBeVisible();
       await expect(separate.getByText(/Total £288\.00/u)).toBeVisible();
-      const builderRoute = await separate.request.get(`${v2Origin()}/api/jobs/${job}/quotes`);
-      assert.deepEqual([builderRoute.status(), await builderRoute.json()], [401, { code: "UNAUTHENTICATED" }],
+      // From the signed-in customer page, so the customer's Secure cookie goes with it on the loopback origin too
+      // (request() would drop it and prove only that an anonymous call is refused).
+      const customerRoute = await pageApi(separate, "/api/customer-portal/quote", { method: "POST", data: { version: "customer-quote-read.v1", jobId: job } });
+      assert.equal(customerRoute.status, 200, "the same page call carries the customer's session to the customer's own route");
+      const builderRoute = await pageApi(separate, `/api/jobs/${job}/quotes`);
+      assert.deepEqual([builderRoute.status, builderRoute.body], [401, { code: "UNAUTHENTICATED" }],
         "the customer cookie never opens the builder's quote route");
       await shot(separate, `q99-customer-quote-${width}.png`);
       await separate.getByRole("button", { name: "Accept this quote", exact: true }).click();
