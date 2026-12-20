@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EMPTY_DETAILS, emailProblem, markStraight, readDetailsNeeded, SAVING_LABELS, saveNeededDetails, STRAIGHT_LABEL, STRAIGHT_TTL_MS, takeStraight } from "./straight-quote";
+import { EMPTY_DETAILS, emailProblem, markStraight, readDetailsNeeded, SAVING_LABELS, saveNeededDetails, STRAIGHT_LABEL, STRAIGHT_TTL_MS, straightAccepts, straightRowKey, takeStraight } from "./straight-quote";
 
 const jobId = "00000000-0000-4000-8000-0000000000a1";
 const request = vi.fn<typeof fetch>();
@@ -112,5 +112,28 @@ describe("CW-26 short customer step", () => {
     request.mockRejectedValueOnce(new Error("offline"));
     expect(await saveNeededDetails(jobId, "all", full)).toEqual({ ok: false, problem: "The customer details could not be saved. Check your connection and press the button again. Nothing else changed." });
     expect(events).toEqual([]);
+  });
+});
+
+describe("CW-26b the one button also accepts rows still proposed", () => {
+  const row = (id: string, description: string, unitPricePence: number | null, disposition = "proposed") => ({ id, description, quantity: "1", unit: "item", unitPricePence, disposition });
+  const answered = (question: string) => ({ question, blocking: true, disposition: "answered", answer: "Yes, included" });
+  it("accepts every proposed row when all are priced and nothing is open, and leaves the others alone", () => {
+    expect(straightAccepts([row("a", "Fit new units", 180000), row("b", "Skip hire", 28000, "accepted"), row("c", "Make good", null, "dismissed")], [answered("Confirm disposal and waste allowance")]))
+      .toEqual({ accept: ["a"], open: [], held: [] });
+  });
+  it("accepts nothing while any question is open, and lists it", () => {
+    expect(straightAccepts([row("a", "Fit new units", 180000)], [{ question: "Confirm disposal", blocking: true, disposition: "unresolved", answer: null }, { question: "Typed nothing", blocking: true, disposition: "answered", answer: " " }]))
+      .toEqual({ accept: [], open: ["Confirm disposal", "Typed nothing"], held: [] });
+  });
+  it("never accepts an unpriced row, a provisional sum or an allowance, and accepts nothing else meanwhile", () => {
+    expect(straightAccepts([row("a", "Fit new units", 180000), row("b", "Make good", null), row("c", "Provisional sum for electrics", 50000), row("d", "Rip out", 40000)],
+      [answered("You said “about 400”. That is an allowance, estimate or range, not a fixed price. Confirm the price for “Rip out”, or keep it as a provisional sum.")]))
+      .toEqual({ accept: [], open: [], held: ["Add a price to ‘Make good’, or dismiss it.", "Accept or dismiss ‘Provisional sum for electrics’ yourself: its price is an allowance or estimate.", "Accept or dismiss ‘Rip out’ yourself: its price is an allowance or estimate."] });
+  });
+  it("keys a row by everything the builder can see, so an edit since drawing changes its key", () => {
+    const a = row("a", "Fit new units", 180000);
+    expect(straightRowKey(a)).toBe(straightRowKey({ ...a }));
+    for (const edit of [{ description: "Fit units" }, { quantity: "2" }, { unit: "m" }, { unitPricePence: 180001 }]) expect(straightRowKey({ ...a, ...edit })).not.toBe(straightRowKey(a));
   });
 });

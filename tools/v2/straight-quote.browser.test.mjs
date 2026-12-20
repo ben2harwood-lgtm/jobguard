@@ -1,4 +1,4 @@
-// CW-26: the straight-through quote at 360px on the 18 Dec kitchen sentence, from Today to the Send button showing.
+// CW-26 and CW-26b: the straight-through quote at 360px on the 18 Dec kitchen sentence, from Today to the Send button showing.
 // Counts every tap and typed field. One button on the check screen ("Looks right, show me the quote") saves the review,
 // confirms the scope, saves the quote and opens its preview; nothing is sent.
 // Run against the V2 local stack: V2_TEST_ORIGIN=… node --test tools/v2/straight-quote.browser.test.mjs
@@ -38,7 +38,6 @@ test("CW-26: the 18 Dec sentence goes from Today to Send in one check-screen but
     // "Make good" and "clean up 150" came out as two rows; the builder keeps one at £150 and dismisses the other.
     for (const [row, price] of [["Rip out the old units", "400"], ["Fit new units 1800", "1800"], ["Tile the splashback 350", "350"], ["Skip hire 280", "280"], ["clean up 150", "150"]]) {
       await type(page.getByLabel(`Price ${row}`, { exact: true }), price, `price ${row}`);
-      await tap(page.getByRole("button", { name: new RegExp(`^Accept\\s+${row}$`, "u") }), `Accept ${row}`);
     }
     await tap(page.getByRole("button", { name: "Dismiss Make good", exact: true }), "Dismiss Make good");
     for (const answer of await page.getByLabel(/^Answer /u).all()) await type(answer, "Yes, included", `answer ${await answer.getAttribute("aria-label")}`);
@@ -52,6 +51,8 @@ test("CW-26: the 18 Dec sentence goes from Today to Send in one check-screen but
     await type(details.getByLabel("Town"), "Leeds", "town");
     await type(details.getByLabel("Postcode"), "LS1 1AA", "postcode");
 
+    // CW-26b: the button also accepts the five priced rows still proposed, and says so above it.
+    await expect(page.getByTestId("straight-accepts")).toHaveText("This also accepts the 5 rows above that you haven't accepted yet.");
     // One button, at least 48px, with the nothing-sent line under it and the old buttons under More.
     await expect(page.getByTestId("straight-nothing-sent")).toHaveText("Nothing is sent until you press Send.");
     await expect(page.getByTestId("straight-more")).toContainText("Save review");
@@ -70,8 +71,8 @@ test("CW-26: the 18 Dec sentence goes from Today to Send in one check-screen but
 
     const taps = actions.filter(action => action.startsWith("tap")).length, typed = actions.length - taps;
     console.log(`CW-26 count without CW-01: ${taps} taps + ${typed} typed fields = ${actions.length}\n${actions.join("\n")}`);
-    // 25 without CW-01 (measured 20 Dec). With CW-01 and CW-02 the four said prices are pre-filled behind one
-    // "Yes, all these prices are right" tap and "Make good and clean up 150" stays one row: about 17.
-    assert.equal(actions.length, 25, actions.join("\n"));
+    // 20 without CW-01 (measured 20 Dec; 25 before CW-26b's accept). With CW-01 and CW-02 the four said prices are
+    // pre-filled behind one "Yes, all these prices are right" tap and "Make good and clean up 150" stays one row: about 12.
+    assert.equal(actions.length, 20, actions.join("\n"));
   } finally { await context.close(); }
 });
