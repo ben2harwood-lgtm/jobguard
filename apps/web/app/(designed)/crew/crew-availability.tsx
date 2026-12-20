@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { UndoBar, useUndo } from "../../ui/undo";
 import { Note, shortDate } from "../designed-ui";
 import { useCrewContacts, type CrewAvailability, type CrewContact } from "./crew-contacts";
 
@@ -64,6 +65,7 @@ export function AvailabilityEditor({ contact, availability, onDone }: {
   const [dayOff, setDayOff] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const undo = useUndo();
   const pending = useRef<{ payload: string; commandId: string } | null>(null);
   const { availabilitySaved } = useCrewContacts();
 
@@ -99,11 +101,15 @@ export function AvailabilityEditor({ contact, availability, onDone }: {
     {draft.daysOff.length ? <ul className="crew-list" aria-label="Days off">
       {draft.daysOff.map(day => <li key={day}><span>{shortDate(day) || day} {day.slice(0, 4)}</span>
         <button type="button" className="btn small" disabled={busy} aria-label={`Remove day off ${day}`}
-          onClick={() => setDraft(current => ({ ...current, daysOff: current.daysOff.filter(value => value !== day) }))}>Remove</button>
+          onClick={() => {
+            setDraft(current => ({ ...current, daysOff: current.daysOff.filter(value => value !== day) }));
+            undo.offer({ message: `Day off ${shortDate(day) || day} removed.`, restore: () => setDraft(current => withPendingDayOff(current, day)) });
+          }}>Remove</button>
       </li>)}
     </ul> : <p>No days off.</p>}
     <label>Add a day off<input type="date" value={dayOff} disabled={busy} onChange={event => setDayOff(event.currentTarget.value)}/></label>
     <div className="form-actions"><button type="button" className="btn small" disabled={busy || !dayOff} onClick={addDayOff}>Add day off</button></div>
+    <UndoBar undo={undo}/>
     {problem && <div role="alert"><Note tone="warning">{problem}</Note></div>}
     <div className="form-actions">
       <button type="button" className="btn" disabled={busy} onClick={onDone}>Cancel</button>
