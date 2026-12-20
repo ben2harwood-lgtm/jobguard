@@ -217,7 +217,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
       if (onReturn && loaded.current && !refused(error)) setOutOfDate(true);
       else {
         if (refused(error)) { loaded.current = false; setEditing(null); setPlan(undefined); setOutOfDate(false); }
-        setProblem({ message: "The plan could not open. Your job is unchanged.", reload: true, read: true });
+        setProblem({ message: "The plan could not open. Your job is unchanged. Reload the page to try again.", reload: true, read: true });
       }
       return false;
     });
@@ -271,7 +271,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
         const { view, current } = await readPlan();
         if (current) show(view);
       } catch {
-        setProblem({ message: "The task was saved, but the updated plan could not open.", reload: true, read: true });
+        setProblem({ message: "The task was saved, but the updated plan could not open. Reload the page to see it.", reload: true, read: true });
       }
     } catch (error) {
       const stale = error instanceof PlanRequestError && error.message === "WORK_PLAN_VERSION_CONFLICT";

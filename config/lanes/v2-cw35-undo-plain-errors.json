@@ -1,0 +1,45 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw35-undo-plain-errors": {
+      "branches": [
+        "claude/project-thread-kzttow"
+      ],
+      "note": "CW-35 (plan to 10, wave 3): a shared 10-second Undo (app/ui/undo.tsx) instead of 'Are you sure?' on removals the builder made (draft discard, day off, handover certificate, last payment stage, forwarded mail dismiss, 'Not needed' reminder, clearing the rest of a customer list). Server steps wait until Undo closes. Plain error text with a next step and no codes, guarded by app/ui/plain-errors.test.ts with a shrinking baseline. Continues Builder A's 644436cf. Check-screen dismiss and clear room price wait for #1615.",
+      "allow": [
+        "apps/web/app/ui/undo.tsx",
+        "apps/web/app/ui/undo.test.ts",
+        "apps/web/app/ui/plain-errors.test.ts",
+        "apps/web/app/ui/plain-errors-baseline.json",
+        "apps/web/app/(designed)/crew/crew-availability.tsx",
+        "apps/web/app/(designed)/crew/crew-import.tsx",
+        "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/inbound-mail/tray.tsx",
+        "apps/web/app/(designed)/customers/import/customer-import-screen.tsx",
+        "apps/web/app/(designed)/jobs/[id]/rams/rams-screen.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/briefs.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/crew-lists.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/materials.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/measurements.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/task-progress.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/work-plan.tsx",
+        "apps/web/app/(designed)/start/steps.ts",
+        "apps/web/app/firm-details/firm-details.tsx",
+        "apps/web/app/ui/capture-error-message.ts",
+        "apps/web/app/ui/capture-error-message.test.ts",
+        "apps/web/app/ui/v2-calendar-feed.tsx",
+        "apps/web/app/ui/v2-hire-items.tsx",
+        "apps/web/app/ui/v2-fact-replies.tsx",
+        "apps/web/app/ui/v2-price-book-fill.tsx",
+        "apps/web/app/ui/v2-quote-prompts-panel.tsx",
+        "apps/web/app/ui/v2-handover.tsx",
+        "apps/web/app/ui/v2-payment-schedule.tsx",
+        "apps/web/e2e/real-discard-draft.spec.ts",
+        "apps/web/e2e/v2-c5.spec.mts",
+        "tools/v2/inbound-mail.browser.test.mjs",
+        "apps/web/app/ui/walk-it-retry.test.tsx"
+      ]
+    }
+  }
+}
