@@ -52,10 +52,10 @@ export function NudgeCard({ scope, jobs, now = () => new Date() }: { scope: stri
   return <section className="rr-glass nudge-card" data-testid="nudge-card" data-kind={found.kind} aria-label="Reminder" style={{ padding: 16, display: "grid", gap: 8 }}>
     <h2 style={{ margin: 0, fontSize: 18 }}>{friday ? "This week's update is ready to check" : "Anything to add for today?"}</h2>
     <p style={{ margin: 0 }}>{friday ? `${found.job.title}: check it and send it when you're happy. Nothing goes until you press Send.` : `${found.job.title}: extras, photos or a note. Nothing is sent to the customer.`}</p>
-    <a className="rr-button" data-testid="nudge-open" href={friday ? `/jobs/${found.job.id}/friday-update` : `/jobs/${found.job.id}/work`} style={{ minHeight: 48, justifyContent: "center", textAlign: "center" }}>{friday ? "Check this week's update" : `Add to ${found.job.title}`}</a>
     <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px", alignItems: "center" }}>
       <button type="button" className="rr-text-button" data-testid="nudge-dismiss" style={{ minHeight: 48 }} onClick={() => { dismissToday(scope, now()); setHidden(true); }}>Not today</button>
       <a href="/reminders" style={{ minHeight: 48, display: "inline-flex", alignItems: "center" }}>Reminder settings</a>
     </div>
+    <a className="rr-button" data-testid="nudge-open" href={friday ? `/jobs/${found.job.id}/friday-update` : `/jobs/${found.job.id}/work`} style={{ minHeight: 48, justifyContent: "center", textAlign: "center" }}>{friday ? "Check this week's update" : `Add to ${found.job.title}`}</a>
   </section>;
 }

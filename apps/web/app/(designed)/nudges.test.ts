@@ -70,6 +70,12 @@ describe("CW-33 which job to prompt about", () => {
     request.mockImplementation(async () => Response.json({ entries: [{ receivedAt: "2026-12-16T10:00:00Z" }] }));
     expect(await findNudge("daily", jobs, at("2026-12-16T19:00:00Z"), signal)).toBeNull();
   });
+  it("daily: an unreadable or malformed diary does not mean nothing was logged", async () => {
+    for (const body of [{}, { entries: null }, { entries: [{ receivedAt: "invalid" }] }]) {
+      request.mockImplementation(async () => Response.json(body));
+      expect(await findNudge("daily", jobs, at("2026-12-16T19:00:00Z"), signal)).toBeNull();
+    }
+  });
   it("friday: the first live job whose update for this week isn't sent", async () => {
     request.mockResolvedValueOnce(Response.json({ snapshot: { sentAt: "2026-12-18T10:00:00Z" } }))
       .mockResolvedValueOnce(Response.json({ snapshot: null }));
