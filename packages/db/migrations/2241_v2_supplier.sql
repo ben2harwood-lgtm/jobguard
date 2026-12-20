@@ -64,6 +64,37 @@ BEGIN
     WITH CHECK (tenant_id = (SELECT app.lp11_policy_tenant()) AND firm_key = (SELECT app.current_firm_profile_key()));
   REVOKE ALL ON app.v2_supplier FROM PUBLIC, jobguard_runtime, jobguard_identity, jobguard_worker, jobguard_shadow, jobguard_infrastructure;
   GRANT SELECT, INSERT ON app.v2_supplier TO jobguard_runtime;
+
+  -- A supplier's audit events name no job, so 2106's v2_audit_event_hidden shows them only when
+  -- app.v2_audit_event_firm resolves them to the caller's firm. That resolver runs as this table's owner, which
+  -- forced row security also binds: let it read the bound tenant's rows of the caller's own firm, as 2314 does for
+  -- crew records and price-book rates.
+  DROP POLICY IF EXISTS v2_audit_firm_resolver ON app.v2_supplier;
+  CREATE POLICY v2_audit_firm_resolver ON app.v2_supplier FOR SELECT TO jobguard_migration
+    USING (tenant_id = (SELECT app.lp11_policy_tenant()) AND firm_key = (SELECT app.current_firm_profile_key()));
+
+  -- 2303's resolver, unchanged, plus 'supplier' (a supplier's id; every revision carries the first one's firm).
+  -- The bootstrap re-runs 2303 on every start and then this late migration, so this body must stay a superset of the
+  -- newest listed one.
+  CREATE OR REPLACE FUNCTION app.v2_audit_event_firm(t uuid, st text, sr text)
+  RETURNS text
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $fn$ BEGIN
+    RETURN CASE st
+      WHEN 'firm_profile' THEN (SELECT x.company_key FROM app.firm_profile x WHERE x.tenant_id = t AND x.company_key = sr)
+      WHEN 'crew_contact' THEN (SELECT min(x.firm_key) FROM app.v2_crew_contact x WHERE x.tenant_id = t AND x.crew_id::text = sr)
+      WHEN 'price_book_rate' THEN (SELECT min(x.firm_key) FROM app.v2_price_book_rate x WHERE x.tenant_id = t AND x.rate_id::text = sr)
+      WHEN 'audit-export' THEN (SELECT x.v2_firm_key FROM app.audit_export x WHERE x.tenant_id = t AND x.id::text = sr)
+      WHEN 'inbound_mail' THEN coalesce(
+        (SELECT x.firm_key FROM app.v2_inbound_item x WHERE x.tenant_id = t AND x.id::text = sr),
+        -- A command id is the client's and unique only per firm, so it resolves only when one firm used it.
+        (SELECT CASE WHEN count(DISTINCT x.firm_key) = 1 THEN min(x.firm_key) END
+          FROM app.v2_inbound_command x WHERE x.tenant_id = t AND x.command_id::text = sr))
+      WHEN 'imported_party' THEN (SELECT x.firm_key FROM app.v2_imported_party x WHERE x.tenant_id = t AND x.customer_id::text = sr)
+      WHEN 'supplier' THEN (SELECT min(x.firm_key) FROM app.v2_supplier x WHERE x.tenant_id = t AND x.supplier_id::text = lower(sr))
+    END;
+  END $fn$;
+  REVOKE ALL ON FUNCTION app.v2_audit_event_firm(uuid, text, text) FROM PUBLIC;
 END
 $v2$;
 COMMIT;

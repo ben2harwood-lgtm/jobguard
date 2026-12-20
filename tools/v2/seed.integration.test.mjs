@@ -18035,10 +18035,13 @@ test("DF-15 (2241): suppliers are forced to their own firm in the shared practic
   assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false,
     identity_access: false, worker_access: false, infra_access: false });
   // One policy, firm and tenant both, for reads and writes.
-  const { rows: policies } = await admin.query(`SELECT polname, pg_get_expr(polqual, polrelid) AS qual,
-    pg_get_expr(polwithcheck, polrelid) AS checked FROM pg_policy WHERE polrelid = $1::regclass`, [supplierTable]);
-  assert.deepEqual(policies.map(p => p.polname), ["v2_supplier_runtime"]);
-  for (const expression of [policies[0].qual, policies[0].checked]) {
+  const { rows: policies } = await admin.query(`SELECT polname, polcmd, polroles::regrole[]::text[] AS roles,
+    pg_get_expr(polqual, polrelid) AS qual, pg_get_expr(polwithcheck, polrelid) AS checked FROM pg_policy
+    WHERE polrelid = $1::regclass ORDER BY polname`, [supplierTable]);
+  assert.deepEqual(policies.map(p => [p.polname, p.polcmd, p.roles]), [
+    ["v2_audit_firm_resolver", "r", ["jobguard_migration"]], ["v2_supplier_runtime", "*", ["jobguard_runtime"]]]);
+  // The runtime's rule for reads and writes, and the audit resolver's read: both bound to the tenant and the caller's firm.
+  for (const expression of [policies[1].qual, policies[1].checked, policies[0].qual]) {
     assert.match(expression, /firm_key = \( SELECT app\.current_firm_profile_key\(\)/u);
     assert.match(expression, /tenant_id = \( SELECT app\.lp11_policy_tenant\(\)/u);
   }
@@ -18084,6 +18087,15 @@ test("DF-15 (2241): suppliers are forced to their own firm in the shared practic
     { code: "42501" });
   await assert.rejects(own(`DELETE FROM ${supplierTable} WHERE supplier_id = $1`, [mine.supplierId]), { code: "42501" });
   assert.ok((await supplierApp(owner.sessionId).list(supplierQuery)).some(s => s.supplierId === mine.supplierId));
+  // Codex P2 at 4278458d: a supplier's audit event names no job, so it is visible to its own firm only through the
+  // firm resolver. Read it the way each firm would, through the runtime.
+  const events = async scope => (await withTenant(runtime, scope, db => db.$client.query(`SELECT event_type FROM app.audit_event
+    WHERE subject_type = 'supplier' AND subject_ref = $1`, [mine.supplierId]))).rows.map(r => r.event_type);
+  assert.deepEqual(await events(context), ["v2.supplier.recorded"], "the owning firm sees its supplier's audit event");
+  assert.deepEqual(await events(shared), [], "the other firm in the shared practice tenant does not");
+  assert.deepEqual(await events(outsider.realContext), [], "nor does the other firm's real tenant");
+  await assert.rejects(withTenant(runtime, context, db => db.$client.query("SELECT app.v2_audit_event_firm($1, 'supplier', $2)",
+    [DEMO_TENANT_ID, mine.supplierId])), { code: "42501" }, "the runtime cannot call the resolver itself");
 });
 
 test("DF-15 (2241): suppliers hold practice data only, a correction is a new revision, and a removal leaves the list", async () => {
