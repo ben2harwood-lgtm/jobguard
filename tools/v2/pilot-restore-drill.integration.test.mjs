@@ -86,7 +86,7 @@ test("FM-R1: the drill restores into scratch, passes its checks and reports what
     { run, now: () => new Date("2026-12-21T09:00:00Z") });
   assert.equal(result.ok, true, result.report);
   if (process.env.SHOW) console.log(result.report);
-  assert.deepEqual(result.checks.map(check => check.ok), [true, true, true, true]);
+  assert.deepEqual(result.checks.map(check => check.ok), [true, true, true, true, true]);
   assert.deepEqual(result.flight.outbox.map(row => row.id), ["00000000-0000-4000-8000-0000000000a1"]);
   assert.deepEqual(result.flight.sentSince.map(row => row.status), ["succeeded"], "the email sent after the backup would go twice");
   assert.equal(result.flight.jobs, 1);
@@ -125,7 +125,19 @@ test("FM-R1: a row dated before the backup but missing from the copy fails the d
 test("FM-R1: the drill refuses the live server and a scratch database already holding pilot data", { timeout: 60_000 }, async () => {
   await assert.rejects(drill({ scratch: url(livePort), live: url(livePort), dump, backupAt }, { run }), /scratch target is the live server/u);
   // The copy restored by the first test is marked pilot and holds jobs: a second drill must not drop it.
-  await assert.rejects(drill({ scratch: url(scratchPort), dump, backupAt }, { run }), /marked pilot and holds \d+ job\(s\)/u);
+  await assert.rejects(drill({ scratch: url(scratchPort), live: url(livePort), dump, backupAt }, { run }),
+    /already holds data in app\.job/u);
+  // Without --live the drill cannot tell the scratch server from the live one, so it refuses.
+  await assert.rejects(drill({ scratch: url(scratchPort), dump, backupAt }, { run }), /--live is required/u);
+  // A pilot with firms and users but no jobs yet is still live data: it must not be dropped either.
+  const copy = new Pool({ connectionString: url(scratchPort), max: 1 });
+  try {
+    await copy.query("DELETE FROM app.customer_invoice; DELETE FROM app.job");
+    await copy.query("CREATE SCHEMA control_plane; CREATE TABLE control_plane.tenant(id uuid PRIMARY KEY)");
+    await copy.query("INSERT INTO control_plane.tenant(id) VALUES ($1)", [FIRM_A]);
+  } finally { await copy.end(); }
+  await assert.rejects(drill({ scratch: url(scratchPort), live: url(livePort), dump, backupAt }, { run }),
+    /already holds data in control_plane\.tenant/u);
   const { rows: [{ n }] } = await livePool.query("SELECT count(*)::int AS n FROM app.job");
   assert.equal(n, 3, "live untouched");
 });

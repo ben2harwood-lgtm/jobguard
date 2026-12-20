@@ -9,6 +9,7 @@
       "test": "tools/v2/pilot-restore-drill.integration.test.mjs",
       "allow": [
         "tools/v2/pilot-restore-drill.mjs",
+        "tools/v2/pilot-bootstrap.mjs",
         "tools/v2/pilot-restore-drill.integration.test.mjs",
         "tools/v2-pilot-restore-drill.test.mjs",
         "docs/operations/pilot-restore-drill.md",

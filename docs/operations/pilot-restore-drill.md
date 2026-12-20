@@ -16,7 +16,7 @@ the pilot's release tag in `/srv/jobguard`.
 apt install postgresql-client-16          # the same major version as the pilot's PostgreSQL
 # Node and the database driver, taken from the pilot image so the versions match the app:
 docker create --name drill-tools jobguard-pilot:current
-docker cp drill-tools:/app /root/drill-app
+rm -rf /root/drill-app && mkdir /root/drill-app && docker cp drill-tools:/app/. /root/drill-app/
 docker cp drill-tools:/usr/local/bin/node /root/drill-app/node
 docker rm drill-tools
 ```
@@ -93,6 +93,8 @@ In flight at the backup time (what a real recovery would have to deal with):
 - **Queued graphile jobs.** These run again when the worker starts.
 - **Stored objects with no row:** an upload that finished after the database dump. **Rows whose object is missing:**
   a photo or proof the copy points at but the object backup lacks. Both should be 0 or explained.
+  With `--objects`, a row whose object key is missing fails the drill. The check compares keys only: it does not
+  restore the objects or compare their bytes or versions.
 - **Invoices and payments recorded on live after the backup:** what a recovery from this backup would lose and
   someone would have to re-enter.
 

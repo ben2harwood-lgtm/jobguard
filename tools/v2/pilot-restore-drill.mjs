@@ -16,6 +16,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
+import { existingDeploymentData } from "./pilot-bootstrap.mjs";
 
 export const DATABASE = "jobguard_v2_local";
 const OURS = `n.nspname NOT IN ('pg_catalog','information_schema','pg_toast') AND n.nspname NOT LIKE 'pg_temp%'
@@ -44,7 +45,8 @@ export function parseArgs(argv) {
     if (!["--scratch", "--live", "--dump", "--backup-at", "--objects", "--report-dir"].includes(flag)) throw new Error(`Unknown option ${flag}`);
     options[flag.slice(2)] = inline ?? argv[++i];
   }
-  for (const required of ["scratch", "dump", "backup-at"]) if (!options[required]) throw new Error(`--${required} is required`);
+  // --live is required: comparing server identities is what tells the scratch target from the live one.
+  for (const required of ["scratch", "live", "dump", "backup-at"]) if (!options[required]) throw new Error(`--${required} is required`);
   return { ...options, backupAt: backupTime(options["backup-at"]) };
 }
 
@@ -67,11 +69,13 @@ const readOnly = url => new Pool({ connectionString: url, max: 1, options: "-c d
 const systemId = async client => (await client.query("SELECT system_identifier::text AS id FROM pg_control_system()")).rows[0].id;
 
 /**
- * Refuses a scratch target that is the live server, or whose jobguard database already holds pilot data. A freshly
- * bootstrapped scratch database (marker, no firm data) may be replaced; anything with jobs or firms in it is not.
+ * Refuses a scratch target that is the live server, or whose jobguard database holds any firm, user, session or job
+ * (the pilot bootstrap's own definition of a non-empty deployment), whatever it is marked. Only a missing or freshly
+ * bootstrapped scratch database (the empty practice shell) may be dropped and replaced.
  */
 export async function refuseLiveTarget(scratchMaintenance, live) {
-  if (live && await systemId(scratchMaintenance) === await systemId(live)) {
+  if (!live) throw new Error("Refused: --live is required, to tell the scratch server from the live one.");
+  if (await systemId(scratchMaintenance) === await systemId(live)) {
     throw new Error("Refused: the scratch target is the live server. Restore only into the jobguard-restore project.");
   }
   const exists = (await scratchMaintenance.query("SELECT 1 FROM pg_database WHERE datname=$1", [DATABASE])).rowCount > 0;
@@ -79,14 +83,10 @@ export async function refuseLiveTarget(scratchMaintenance, live) {
   const url = Object.assign(new URL(scratchMaintenance.options.connectionString), { pathname: `/${DATABASE}` }).href;
   const target = readOnly(url);
   try {
-    const { rows: [state] } = await target.query(`SELECT
-        to_regclass('app.v2_deployment') IS NOT NULL AS marked_table,
-        to_regclass('app.job') IS NOT NULL AS jobs_table`);
-    const mode = state.marked_table ? (await target.query("SELECT mode FROM app.v2_deployment")).rows[0]?.mode ?? null : null;
-    const jobs = state.jobs_table ? (await target.query("SELECT count(*)::int AS n FROM app.job")).rows[0].n : 0;
-    if (mode === "pilot" && jobs > 0) {
-      throw new Error(`Refused: ${DATABASE} on the scratch target is marked pilot and holds ${jobs} job(s). ` +
-        "That looks like live data. Restore only into an empty scratch server.");
+    const relation = await existingDeploymentData(target);
+    if (relation) {
+      throw new Error(`Refused: ${DATABASE} on the scratch target already holds data in ${relation}. ` +
+        "That may be live data. Restore only into an empty scratch server (drop the old copy's volume first).");
     }
   } finally { await target.end(); }
 }
@@ -232,6 +232,16 @@ export async function inFlight(restored, live, backupAt, objectKeys = null) {
   return report;
 }
 
+/**
+ * With --objects: every evidence row's object key must be in the storage backup. This compares keys only; it does not
+ * restore the objects or check their versions, lengths or hashes (see the runbook).
+ */
+export function objectChecks(flight) {
+  if (!flight.rowsWithoutObject) return [];
+  return [{ name: "Every evidence row's object key is in the storage backup", ok: flight.rowsWithoutObject.length === 0,
+    problems: flight.rowsWithoutObject.map(key => `no object for ${key}`), note: "keys only, not bytes or versions" }];
+}
+
 export async function runChecks(restored, live, backupAt) {
   const checks = [];
   const add = (name, problems, note = "") => checks.push({ name, ok: problems.length === 0, problems, note });
@@ -289,6 +299,7 @@ export async function drill(options, { run = spawnSync, now = () => new Date() }
     const checks = await runChecks(restored, live, options.backupAt);
     const keys = options.objects ? readFileSync(options.objects, "utf8").split("\n").map(line => line.trim()).filter(Boolean) : null;
     const flight = await inFlight(restored, live, options.backupAt, keys);
+    checks.push(...objectChecks(flight));
     const finishedAt = now();
     const report = renderReport({ backupAt: options.backupAt, restoreSeconds, checks, flight, finishedAt });
     let path = null;

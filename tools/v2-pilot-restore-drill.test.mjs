@@ -2,7 +2,7 @@
 // tools/v2/pilot-restore-drill.integration.test.mjs).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { backupTime, parseArgs, renderReport, requireTools, scratchUrls } from "./v2/pilot-restore-drill.mjs";
+import { backupTime, objectChecks, parseArgs, renderReport, requireTools, scratchUrls } from "./v2/pilot-restore-drill.mjs";
 
 test("FM-R1: the backup stamp from backup.sh and ISO times are both read as the backup time", () => {
   assert.equal(backupTime("20261220T0230Z").toISOString(), "2026-12-20T02:30:00.000Z");
@@ -11,11 +11,13 @@ test("FM-R1: the backup stamp from backup.sh and ISO times are both read as the 
 });
 
 test("FM-R1: scratch, dump and backup time are required; unknown options are refused", () => {
-  const options = parseArgs(["--scratch", "postgresql://a@10.0.0.2/x", "--dump=/root/restore/db.dump", "--backup-at", "20261220T0230Z"]);
+  const options = parseArgs(["--scratch", "postgresql://a@10.0.0.2/x", "--live", "postgresql://a@10.0.0.3/x", "--dump=/root/restore/db.dump", "--backup-at", "20261220T0230Z"]);
   assert.equal(options.dump, "/root/restore/db.dump");
   assert.equal(options.backupAt.toISOString(), "2026-12-20T02:30:00.000Z");
   assert.throws(() => parseArgs(["--dump", "x", "--backup-at", "20261220T0230Z"]), /--scratch is required/u);
-  assert.throws(() => parseArgs(["--scratch", "x", "--dump", "y", "--backup-at", "20261220T0230Z", "--force"]), /Unknown option --force/u);
+  // Without the live server the drill can't tell scratch from live, so it refuses to start.
+  assert.throws(() => parseArgs(["--scratch", "x", "--dump", "y", "--backup-at", "20261220T0230Z"]), /--live is required/u);
+  assert.throws(() => parseArgs(["--scratch", "x", "--live", "z", "--dump", "y", "--backup-at", "20261220T0230Z", "--force"]), /Unknown option --force/u);
   assert.deepEqual(scratchUrls("postgresql://u:p@10.0.0.2:5432/anything"), {
     maintenance: "postgresql://u:p@10.0.0.2:5432/postgres", restored: "postgresql://u:p@10.0.0.2:5432/jobguard_v2_local" });
 });
@@ -38,4 +40,12 @@ test("FM-R1: the report says FAIL and lists each problem when a check fails", ()
   assert.match(report, /Result: FAIL/u);
   assert.match(report, /- FAIL: Every row recorded .*\n {2}- app\.job: 1 row\(s\) dated before the backup are missing/u);
   assert.match(report, /Stored objects with no row: not checked \(no --objects\)/u);
+});
+
+test("FM-R1: with --objects, an evidence row whose object key is not in the storage backup fails the drill", () => {
+  assert.deepEqual(objectChecks({ rowsWithoutObject: null }), [], "no object list, no object check");
+  assert.equal(objectChecks({ rowsWithoutObject: [] })[0].ok, true);
+  const [missing] = objectChecks({ rowsWithoutObject: ["firm-a/photo-2.jpg"] });
+  assert.equal(missing.ok, false);
+  assert.deepEqual(missing.problems, ["no object for firm-a/photo-2.jpg"]);
 });
