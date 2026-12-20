@@ -2,6 +2,7 @@
 
 // Jobs list, a job's four tabs and starting a new job, in the approved design.
 // Routes: /api/jobs, /api/jobs/[id], /api/jobs/[id]/value, /api/jobs/[id]/things-to-check, /api/jobs/[id]/parties.
+import { SitePhoto } from "../ui/phone-capture";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
@@ -125,6 +126,7 @@ function JobFrame({ workspace, jobId, tab, plan, planned, children }: { workspac
     <div className="job-header"><Head kicker={`JOB ${job.id.slice(0, 8).toUpperCase()}`} title={job.title} text={[site || "Site details needed", customer || "Customer details needed"].join(" · ")}/></div>
     <div className="job-caption" style={{ margin: "-12px 0 19px" }} data-testid={`designed-job-${tab}`} data-job-id={job.id}>{statusTag(job.status)} {detail.attentionReasons.length ? <Tag tone="amber">Needs attention</Tag> : detail.attentionComplete ? <Tag tone="green">No current alerts</Tag> : <Tag>{detail.attentionFailed ? "Some job checks could not be loaded" : "Loading job checks…"}</Tag>} <span>Updated {shortDate(job.updatedAt)}</span></div>
     <nav className="job-tabs" aria-label="Job sections">{tabs.map(([id, label]) => <button key={id} type="button" className={id === tab ? "active" : ""} aria-current={id === tab ? "page" : undefined} onClick={() => router.push(`/jobs/${job.id}/${id}`)}>{label}</button>)}</nav>
+    {job.status === "live" && (tab === "work" || tab === "records") && <SitePhoto jobId={job.id}/>}
     {tab === "overview" ? <Overview detail={detail} site={site}/> : tab === "work" ? <WorkTab plan={plan}>{children}</WorkTab> : tab === "money" ? <MoneyTab value={detail.value} status={job.status} facts={detail.facts}>{children}</MoneyTab> : <RecordsTab jobId={job.id}>{children}</RecordsTab>}
     {/* CW-04: Overview has its own "Next action" card; Work and Money get the sticky bar. */}
     {(tab === "work" || tab === "money") && <NextStepBar jobId={job.id} tab={tab} status={job.status} summary={summary} facts={detail.facts} planned={planned}/>}

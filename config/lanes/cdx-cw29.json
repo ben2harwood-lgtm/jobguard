@@ -1,0 +1,41 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-cw29": {
+      "branches": [
+        "codex/sandbox/cdx-cw29"
+      ],
+      "receipt": "/tmp/night-cdx-cw29-build-20261220T113052Z-msg.txt",
+      "note": "T2 CW-29 and CW-45a. Encrypted pending notes, unpriced extras and site photos in linked V2 practice. Home screen install. No migration.",
+      "test": "phone-store.test.ts, tools/v2/seed.integration.test.mjs and the 360px quote-to-paid.browser.test.mjs journey",
+      "allow": [
+        "apps/web/app/(designed)/designed-ui.tsx",
+        "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/jobs/[id]/records/page.tsx",
+        "apps/web/app/(designed)/layout.tsx",
+        "apps/web/app/(designed)/more/feature-menu-screen.tsx",
+        "apps/web/app/api/jobs/[id]/diary/route.test.ts",
+        "apps/web/app/api/jobs/[id]/diary/route.ts",
+        "apps/web/app/api/jobs/[id]/variations/route.ts",
+        "apps/web/app/ui/job-sources.tsx",
+        "apps/web/app/ui/job-variations.tsx",
+        "apps/web/app/ui/quote-editor.tsx",
+        "apps/web/app/ui/workspace-shell.tsx",
+        "packages/db/src/index.ts",
+        "tools/v2/quote-to-paid.browser.test.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "apps/web/app/api/jobs/[id]/site-photo/route.ts",
+        "apps/web/app/ui/phone-capture.tsx",
+        "apps/web/app/ui/phone-install.tsx",
+        "apps/web/app/ui/phone-store.test.ts",
+        "apps/web/app/ui/phone-store.ts",
+        "apps/web/public/complete-works.webmanifest",
+        "apps/web/public/cw-192.png",
+        "apps/web/public/cw-512.png",
+        "apps/web/public/cw-worker.js",
+        "packages/db/src/v2-site-photo.ts",
+        "tools/v2/test/phone-capture.mjs"
+      ]
+    }
+  }
+}

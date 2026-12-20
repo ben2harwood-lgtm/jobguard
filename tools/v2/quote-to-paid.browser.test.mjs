@@ -2,6 +2,7 @@
 // A typed quote, the customer accepting that exact version in a separate browser, the work plan, the deposit draft and
 // the job finished on site. Every money figure is checked to the penny; a second firm sees none of the job at each
 // step; and the only message, the quote, goes to the local catcher. The rest stops at the named blockers below.
+import { phoneCapture } from "./test/phone-capture.mjs";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -181,6 +182,8 @@ for (const width of [360, 1280]) {
       await expect(plan.getByText("Live plan", { exact: true })).toBeVisible(slow);
       await shot(page, `q104b-plan-${width}.png`);
       await firmBSeesNothing(other, jobId, "work plan");
+
+      if (width === 360) await phoneCapture(page, v2Origin(), jobId, shot);
 
       // 4. Deposit draft: 30% on acceptance, due at once. A draft is never an invoice and never sent.
       await page.goto(`${v2Origin()}/jobs/${jobId}/money`);
