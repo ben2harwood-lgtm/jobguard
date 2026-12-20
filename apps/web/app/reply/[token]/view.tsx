@@ -66,7 +66,7 @@ export function ReplyView({ token, view, failure }: { token: string; view: Reply
 
   let body: React.ReactNode;
   if (failure === "refused" || error === "refused") {
-    body = <Problem><strong>This link has expired or was cancelled.</strong> Nothing was recorded. If you still want to answer, contact your builder.</Problem>;
+    body = <Problem><strong>This link has expired or was cancelled.</strong> If you already answered, your builder has your answer. If not, contact your builder to answer.</Problem>;
   } else if (failure === "problem" || !view) {
     body = <Problem><strong>This page could not open.</strong> No answer has been sent. Try the link again later.</Problem>;
   } else if (sent) {
