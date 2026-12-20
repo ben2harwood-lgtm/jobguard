@@ -16,6 +16,7 @@ vi.mock("../designed-ui", async original => ({
 }));
 import { DesignedMore } from "../home-screens";
 import { STAGES, featureMenu } from "./feature-menu";
+import MorePage from "./page";
 
 const APP = join(__dirname, "..", "..");
 const jobId = "11111111-1111-4111-8111-111111111111";
@@ -68,7 +69,7 @@ describe("CW-27 everything on, in job order", () => {
   });
   it("every entry opens a screen that exists, and every job section it names is a real heading", () => {
     const known = ids();
-    for (const { items } of featureMenu(jobId)) for (const item of items) {
+    for (const { items } of featureMenu(jobId, { practice: true })) for (const item of items) {
       const url = new URL(item.href!, "https://app.invalid");
       const path = url.pathname.replace(jobId, "[id]").slice(1);
       expect(route(path), `${item.label}: ${url.pathname}`).toBe(true);
@@ -97,6 +98,27 @@ describe("CW-27 everything on, in job order", () => {
     expect(html).toContain(`href="/jobs/${jobId}/snags"`);
     state.jobs = [];
     expect(renderToStaticMarkup(<DesignedMore v2/>)).toContain("Job features open a job once you have one.");
+  });
+  it("the practice job entry shows only where the server offers practice, as Today's offer does", () => {
+    const practiceEntry = 'href="/practice-job"';
+    const labels = (practice: boolean) => featureMenu(jobId, { practice }).flatMap(stage => stage.items.map(item => item.href));
+    expect(labels(true)).toContain("/practice-job");
+    expect(labels(false)).not.toContain("/practice-job");
+    expect(featureMenu(jobId).flatMap(stage => stage.items.map(item => item.href))).not.toContain("/practice-job");
+    // The More page lists it from the same server check that gates Today's offer and /practice-job itself.
+    const before = process.env.JOBGUARD_LOCAL_V2;
+    try {
+      process.env.JOBGUARD_LOCAL_V2 = "1";
+      expect(MorePage().props).toEqual({ v2: true });
+      expect(renderToStaticMarkup(<DesignedMore v2/>)).toContain(practiceEntry);
+      for (const flag of [undefined, "", "0", "true"]) {
+        if (flag === undefined) delete process.env.JOBGUARD_LOCAL_V2; else process.env.JOBGUARD_LOCAL_V2 = flag;
+        expect(MorePage().props).toEqual({ v2: false });
+      }
+      expect(renderToStaticMarkup(<DesignedMore/>)).not.toContain(practiceEntry);
+    } finally {
+      if (before === undefined) delete process.env.JOBGUARD_LOCAL_V2; else process.env.JOBGUARD_LOCAL_V2 = before;
+    }
   });
   it("the older build keeps its own More page", () => {
     const html = renderToStaticMarkup(<DesignedMore/>);

@@ -6,11 +6,11 @@ import { featureMenu } from "./feature-menu";
 import styles from "./feature-menu.module.css";
 
 /** CW-27: More lists everything Complete Works does, under the five stages of a job, in job order. */
-export function FeatureMenu({ workspace }: { workspace: Workspace }) {
+export function FeatureMenu({ workspace, practice = false }: { workspace: Workspace; practice?: boolean }) {
   const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const [chosen, setChosen] = useState<string | null>(null);
   const job = jobs?.find(item => item.id === chosen) ?? jobs?.[0] ?? null;
-  const stages = featureMenu(job?.id ?? null);
+  const stages = featureMenu(job?.id ?? null, { practice });
   return <Shell workspace={workspace} title="Everything it does" subtitle="In the order a job goes: quote, plan, run, change and close." active="more">
     <Head kicker="EVERYTHING, IN JOB ORDER" title="Find any feature" text="Each one is listed once, under the stage of the job where you use it."/>
     <nav className={styles.stages} aria-label="Stages of a job" data-testid="designed-more">

@@ -150,8 +150,10 @@ function MoneyHome({ workspace }: { workspace: Workspace }) {
 }
 
 // ---------- More ----------
+// `v2` is the page's server check (JOBGUARD_LOCAL_V2 === "1"), the same one that gates Today's practice offer and
+// /practice-job, so it is also what lists the practice job in the menu.
 export function DesignedMore({ v2 = false }: { v2?: boolean } = {}) {
-  return <Screen title={v2 ? "Everything it does" : "Built to protect your profit."} active="more">{workspace => v2 ? <FeatureMenu workspace={workspace}/> : <More workspace={workspace}/>}</Screen>;
+  return <Screen title={v2 ? "Everything it does" : "Built to protect your profit."} active="more">{workspace => v2 ? <FeatureMenu workspace={workspace} practice={v2}/> : <More workspace={workspace}/>}</Screen>;
 }
 const BENEFITS: [string, string, string][] = [
   ["01", "Never miss work at the quote", "Type or paste the job, confirm the list and price it from your own numbers."],

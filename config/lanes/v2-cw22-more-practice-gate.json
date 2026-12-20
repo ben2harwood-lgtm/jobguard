@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw22-more-practice-gate": {
+      "branches": [
+        "claude/project-thread-qd5g8m-more-gate"
+      ],
+      "note": "CW-22 follow-up (Codex P2/P3 on #1586): the More menu lists 'Try it with a practice job' only where the server offers practice, the same JOBGUARD_LOCAL_V2 check that gates Today's practice offer and /practice-job itself. featureMenu() leaves the entry out unless told practice is available.",
+      "allow": [
+        "apps/web/app/(designed)/home-screens.tsx",
+        "apps/web/app/(designed)/more/feature-menu.ts",
+        "apps/web/app/(designed)/more/feature-menu-screen.tsx",
+        "apps/web/app/(designed)/more/feature-menu.test.tsx"
+      ]
+    }
+  }
+}

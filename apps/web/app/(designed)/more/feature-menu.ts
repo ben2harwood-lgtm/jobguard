@@ -4,7 +4,7 @@
 
 export type MenuStage = "quote" | "plan" | "run" | "change" | "close";
 type JobPlace = { tab: "work" | "money" | "records" | "walk" | "rams" | "friday-update" | "snags" | "handover"; anchor?: string };
-type Entry = { label: string; help: string } & ({ href: string } | { job: JobPlace });
+type Entry = { label: string; help: string; practiceOnly?: boolean } & ({ href: string } | { job: JobPlace });
 export type MenuItem = { label: string; help: string; href: string | null; onJob: boolean };
 
 export const STAGES: [MenuStage, string, string][] = [
@@ -24,8 +24,9 @@ const ENTRIES: Record<MenuStage, Entry[]> = {
     { label: "Don't forget prompts", help: "Things jobs like this usually need.", job: { tab: "work", anchor: "quote-prompts-title" } },
     { label: "Send the quote for a yes by link", help: "The customer accepts on their phone.", job: { tab: "work", anchor: "quote" } },
     { label: "Bring your customers in", help: "Add your customer list in one go.", href: "/customers/import" },
-    // CW-22: the guided practice job, reopened from here as well as from Today's offer.
-    { label: "Try it with a practice job (2 minutes)", help: "A sample job from note to final account. Nothing is sent.", href: "/practice-job" },
+    // CW-22: the guided practice job, reopened from here as well as from Today's offer. Only listed where the server
+    // says practice is available (the same flag Today's offer uses), because /practice-job is a 404 everywhere else.
+    { label: "Try it with a practice job (2 minutes)", help: "A sample job from note to final account. Nothing is sent.", href: "/practice-job", practiceOnly: true },
     { label: "Getting started checklist", help: "What to set up first.", href: "/start" },
     { label: "Your firm details", help: "Name, address and VAT on your paperwork.", href: "/firm-details" },
   ],
@@ -62,9 +63,10 @@ const ENTRIES: Record<MenuStage, Entry[]> = {
   ],
 };
 
-/** The menu for a builder whose chosen job is `jobId` (null when they have no job yet: those entries say so). */
-export function featureMenu(jobId: string | null): { stage: MenuStage; title: string; intro: string; items: MenuItem[] }[] {
-  return STAGES.map(([stage, title, intro]) => ({ stage, title, intro, items: ENTRIES[stage].map(entry => {
+/** The menu for a builder whose chosen job is `jobId` (null when they have no job yet: those entries say so).
+ *  `practice` is the server's practice-job availability (as Today's offer); without it the practice entry is left out. */
+export function featureMenu(jobId: string | null, { practice = false }: { practice?: boolean } = {}): { stage: MenuStage; title: string; intro: string; items: MenuItem[] }[] {
+  return STAGES.map(([stage, title, intro]) => ({ stage, title, intro, items: ENTRIES[stage].filter(entry => practice || !entry.practiceOnly).map(entry => {
     if ("href" in entry) return { label: entry.label, help: entry.help, href: entry.href, onJob: false };
     const { tab, anchor } = entry.job;
     return { label: entry.label, help: entry.help, onJob: true,
