@@ -120,6 +120,33 @@ it("#1132 P1-5 (migration 2108): a single row saved as the room's one price relo
     await expect(db.$client.query("UPDATE app.proposal_review_line SET price_basis='per_unit' WHERE tenant_id=$1 AND review_id=$2", [TENANT, review.reviewId])).rejects.toThrow(/check constraint/u);
   });
 });
+it("CW-02 LATER (b) (migration 2349): an answer the confirm button wrote reloads with its mark, a typed one carries none, and it confirms", async () => {
+  const repository = new ProposalReviewRepository(runtime);
+  const { review } = await fixture();
+  const answer = (q: ProposalReview["questions"][number], pressed: boolean) => ({ ...q, disposition: "answered" as const, answer: "Yes, £100 is right", ...(pressed ? { confirmedBy: "button" as const } : {}) });
+  const saved = await repository.save(context, { ...review, questions: review.questions.map(q => answer(q, true)) }, 0);
+  const pressed = (await repository.read(context, review.jobId))!;
+  expect(pressed.questions[0]).toMatchObject({ answer: "Yes, £100 is right", confirmedBy: "button" });
+  await withTenant(runtime, context, async db => {
+    expect((await db.$client.query("SELECT confirmed_by FROM app.proposal_review_question WHERE tenant_id=$1 AND review_id=$2", [TENANT, review.reviewId])).rows).toEqual([{ confirmed_by: "button" }]);
+  });
+  // The mark is only ever 'button', and only on an answered question.
+  for (const change of ["confirmed_by='typed'", "disposition='carry_to_quote',answer=NULL"])
+    await expect(withTenant(runtime, context, db => db.$client.query(`UPDATE app.proposal_review_question SET ${change} WHERE tenant_id=$1 AND review_id=$2`, [TENANT, review.reviewId]))).rejects.toThrow(/check constraint/u);
+  // The same words typed: saved and read back with no mark key at all.
+  await repository.save(context, { ...pressed, questions: pressed.questions.map(q => { const { confirmedBy: _, ...typed } = q; return answer(typed, false); }) }, saved.revision);
+  const typed = (await repository.read(context, review.jobId))!;
+  expect(typed.questions[0]).toMatchObject({ answer: "Yes, £100 is right" });
+  expect(typed.questions[0]).not.toHaveProperty("confirmedBy");
+  // 0521 rebuilds the saved review without the mark; the confirmed content leaves it out, so a marked review still confirms.
+  const again = await repository.save(context, { ...typed, questions: typed.questions.map(q => answer(q, true)) }, typed.revision);
+  const final = (await repository.read(context, review.jobId))!;
+  expect(final.revision).toBe(again.revision);
+  await new UserCommandDispatcher(runtime).dispatch(context, command(final), new ConfirmProposalReview(final));
+  await withTenant(runtime, context, async db => {
+    expect((await db.$client.query("SELECT status FROM app.job WHERE id=$1", [review.jobId])).rows[0].status).toBe("quoting");
+  });
+});
 it("#1165 e2e (V2-SQ-N): a review holding a room's one price confirms, and the job moves to quoting at that price", async () => {
   const repository = new ProposalReviewRepository(runtime);
   const { review } = await fixture();

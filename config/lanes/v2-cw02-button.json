@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw02-button": {
+      "branches": [
+        "claude/project-thread-dhtmmg-cw02-button"
+      ],
+      "note": "CW-02 LATER (b), RED (Ben's re-review of #1575, 19 Dec; coordinator decision 20 Dec 04:30): a pre-filled bare amount is confirmed only by a press of its confirm button, never by typing the button's words. The question records the press (confirmedBy 'button', migration 2349 app.proposal_review_question.confirmed_by); the shared core rule (screen and server confirm) needs the mark as well as the words; typing in the answer box clears it.",
+      "allow": [
+        "apps/api/src/capture/bare-amount-confirm.test.ts",
+        "apps/web/app/(designed)/jobs/[id]/review/focused-review.test.tsx",
+        "apps/web/app/ui/bare-amount-answer.test.ts",
+        "apps/web/app/ui/review-proposal.test.tsx",
+        "apps/web/app/ui/review-proposal.tsx",
+        "packages/core/src/bare-amount-answer.ts",
+        "packages/core/src/bare-amount-confirm.test.ts",
+        "packages/core/src/review.ts",
+        "packages/db/src/review-repository.ts",
+        "packages/db/test/review.integration.test.ts",
+        "packages/db/migration-notes/2349_review_question_confirmed_by.md",
+        "packages/db/migrations/2349_review_question_confirmed_by.sql",
+        "packages/db/test/migration-proofs/2349_review_question_confirmed_by.proof.json"
+      ]
+    }
+  }
+}
