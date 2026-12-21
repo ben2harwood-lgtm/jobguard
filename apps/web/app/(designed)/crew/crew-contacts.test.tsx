@@ -57,6 +57,26 @@ describe("V2-C3C-UI crew contacts", () => {
     expect(crewRefusal(undefined)).toBe("The crew member could not be saved. Check your connection and try again.");
   });
 
+  // CREW-PS: a screen that knows the session it was loaded under sends it with every read and save, so the server can
+  // refuse it after a sign-in to another firm in a second tab, and the builder is told plainly that nothing was saved.
+  it("CREW-PS: a bound screen sends its page session on the read and the save, and a switched session is explained", async () => {
+    const bound = new CrewStore(request, "page-binding");
+    request.mockResolvedValueOnce(Response.json({ crew: [] }));
+    await bound.load();
+    expect(new Headers(request.mock.calls[0]![1]!.headers).get("x-jobguard-page-session")).toBe("page-binding");
+    request.mockResolvedValueOnce(Response.json({ code: "SESSION_CHANGED" }, { status: 409 }));
+    const refused = await saveCrew(draft, { current: null }, "page-binding").then(() => "saved", (error: CrewSaveError) => error.message);
+    const init = request.mock.calls[1]![1]!;
+    expect(new Headers(init.headers).get("x-jobguard-page-session")).toBe("page-binding");
+    expect(new Headers(init.headers).get("content-type")).toBe("application/json");
+    expect(refused).toBe("SESSION_CHANGED");
+    expect(crewRefusal(refused)).toBe("You signed in to a different account in another tab. Nothing was saved. Reload this page to add crew to that account.");
+    // An unbound screen (a job's plan) is unchanged: no header, so the route treats it as before.
+    request.mockResolvedValueOnce(Response.json({ crew: [] }));
+    await store.load();
+    expect(new Headers(request.mock.calls[2]![1]!.headers).has("x-jobguard-page-session")).toBe(false);
+  });
+
   it("a saved contact is in the crew list and the work plan's picker at once, without a reload", async () => {
     request.mockResolvedValueOnce(Response.json({ crew: [sam] }));
     await store.load();

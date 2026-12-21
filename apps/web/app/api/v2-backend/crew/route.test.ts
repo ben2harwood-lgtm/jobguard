@@ -75,6 +75,20 @@ describe("V2-C3C-UI crew route", () => {
     expect((await GET(bound(pageSessionBinding(sessionId)))).status).toBe(200);
   });
 
+  // CREW-PS (from #1124's safety check): a crew screen left open from one firm, after the same person signs into
+  // another firm in a second tab, must not add the typed contact to the firm the cookie now names.
+  it("refuses a save bound to another session before recording anything, and saves the page's own", async () => {
+    const bound = (value: string) => post(command, { origin: allowed, "x-jobguard-page-session": value });
+    const refused = await POST(bound(pageSessionBinding("another-session")));
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ code: "SESSION_CHANGED" });
+    expect(record).not.toHaveBeenCalled();
+    expect(workspace).not.toHaveBeenCalled();
+    const saved = await POST(bound(pageSessionBinding(sessionId)));
+    expect(saved.status).toBe(201);
+    expect(record).toHaveBeenCalledWith(command);
+  });
+
   it("refuses a linked session without its exact pairing before any read or write", async () => {
     for (const [error, status, code] of [[new PracticeAccessError("UNAUTHENTICATED"), 401, "UNAUTHENTICATED"],
       [new AuthError("UNAUTHENTICATED"), 401, "UNAUTHENTICATED"], [new AuthError("TENANT_FORBIDDEN"), 403, "FORBIDDEN"]] as const) {

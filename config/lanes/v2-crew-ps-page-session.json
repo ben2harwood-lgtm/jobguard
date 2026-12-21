@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-crew-ps-page-session": {
+      "branches": [
+        "claude/project-thread-kzttow-crewps"
+      ],
+      "note": "RED firm separation, no migration. CREW-PS (from #1124's safety check): the crew POST refuses a page bound to another session (pageSessionRefusal, as GET already does), and the Your crew screen sends its page session on the crew read and save.",
+      "allow": [
+        "apps/web/app/api/v2-backend/crew/route.ts",
+        "apps/web/app/api/v2-backend/crew/route.test.ts",
+        "apps/web/app/(designed)/crew/crew-contacts.tsx",
+        "apps/web/app/(designed)/crew/crew-contacts.test.tsx",
+        "apps/web/app/(designed)/crew/crew-screen.tsx"
+      ]
+    }
+  }
+}

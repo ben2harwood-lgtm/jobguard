@@ -32,6 +32,10 @@ export async function GET(request: Request) {
 // One crew-contact.v1 command, passed to CrewContactApplication.record unchanged: a commandId
 // replays, expectedRevision guards a correction, and the made-up phone and .invalid email rules apply.
 export async function POST(request: Request) {
+  // CREW-PS: like GET, a save from a page loaded under another session is refused before anything is recorded, so a
+  // crew screen left open from one firm can't add the typed contact to the firm the cookie now names.
+  const switched = pageSessionRefusal(request, (await cookies()).get("jg_session")?.value);
+  if (switched) return switched;
   const refused = await signedIn();
   if (refused) return refused;
   // Rule 21: configured origins only, never the request URL or forwarded headers.
