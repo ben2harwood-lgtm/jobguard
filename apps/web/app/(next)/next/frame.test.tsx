@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import Layout from "./layout";
-import { NextFirm, NextJobs, NextMoney } from "./screens";
+import { NextJobs } from "./jobs-screen";
+import { NextFirm, NextMoney } from "./screens";
 import { NextToday } from "./today-screen";
 import { featureMenu } from "../../(designed)/more/feature-menu";
 
@@ -15,7 +16,7 @@ let load: { state: string; workspace?: typeof workspace };
 vi.mock("../../(designed)/designed-ui", () => ({
   useWorkspace: () => [load, vi.fn()], useJobFacts: () => ({}), useAttention: () => ({ items: [], complete: true, loading: false, failed: false }),
   known: (value: string) => value, money: (pence: number) => `£${pence / 100}`,
-  useJobs: () => ({ jobs: [{ id: "job-1", title: "Kitchen" }], failed: false }),
+  useJobs: () => ({ jobs: [{ id: "job-1", title: "Kitchen", status: "accepted", customerLabel: "" }], failed: false }),
   SearchEntry: () => null, MessagesEntry: () => null, SettingsPanel: () => null, StateScreen: () => <p>Today’s sign-in screen</p>,
 }));
 

@@ -84,3 +84,20 @@
   .main > .card, .main > .rows, .main > section, .main > .job { max-width: 640px; }
 }
 @media (prefers-reduced-motion: reduce) { .app * { transition: none; } }
+
+/* DB-C3: the jobs list. */
+.jobList { list-style: none; padding: 0; margin: 0 0 12px; }
+.app .jobCard { display: grid; gap: 2px; padding: 18px 20px; color: var(--body); text-decoration: none; overflow-wrap: anywhere; }
+.jobTop { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.jobTop strong { font-family: "NextArchivo", "NextInter", sans-serif; font-stretch: 92%; font-size: 21px; font-weight: 700; line-height: 1.15; color: var(--ink); min-width: 0; }
+.stage { flex: none; font-size: 15px; color: var(--muted); }
+.quietWords { color: var(--muted); }
+.bars { display: flex; gap: 4px; margin: 11px 0 9px; }
+.bars span { flex: 1; height: 6px; border-radius: 3px; background: #ddd7ca; }
+.bars span[data-bar="done"] { background: #1d7a4c; }
+.bars span[data-bar="now"] { background: #e0a500; }
+.where { font-weight: 600; }
+.amber { color: #8a4f00; }
+.where.quietWords { font-weight: 400; }
+.app .find { display: block; box-sizing: border-box; width: 100%; height: 54px; margin: 0 0 12px; padding: 0 16px; border: 1px solid #cfc7b6; border-radius: 16px; background: var(--card); color: var(--ink); font: 400 16px "NextInter", system-ui, sans-serif; }
+.app .find:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }

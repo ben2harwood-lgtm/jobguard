@@ -91,6 +91,17 @@ export function Frame({ active, heading, back, children }: { active?: Tab; headi
 
 export type Row = { id?: string; title: string; text?: string; short?: boolean; href?: string; press?: () => void };
 
+/** Waiting for the jobs: two grey bars, no result it does not have. */
+export function Loading() {
+  return <><Heading>Checking your jobs…</Heading><div className={styles.card} aria-hidden="true"><span className={styles.ghost}/><span className={styles.ghost}/></div></>;
+}
+
+export function JobsFailed({ retry }: { retry: () => void }) {
+  return <><Heading>Your jobs didn’t load.</Heading>
+    <div className={styles.card}><p className={styles.words} role="alert">Nothing is lost. Check your signal and try again.</p>
+      <button type="button" className={styles.press} onClick={retry}>Try again</button></div></>;
+}
+
 /** One card of rows; the whole row is the button. A row with no address says so and does nothing. */
 export function Rows({ label, rows }: { label: string; rows: readonly Row[] }) {
   return <ul className={`${styles.card} ${styles.rows}`} aria-label={label}>{rows.map(row => {

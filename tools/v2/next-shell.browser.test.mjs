@@ -14,7 +14,7 @@ import { expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
 import { launchV2Browser, signInOnce, v2Context, v2Origin } from "./test/browser-session.mjs";
 
 const off = process.env.V2_TEST_NEW_DASHBOARD === "off";
-const ADDRESSES = [["/next/today", /need|all clear|first quote|couldn’t check/u], ["/next/jobs", "Your jobs"], ["/next/money", "Money"], ["/next/firm", "Your firm"]];
+const ADDRESSES = [["/next/today", /need|all clear|first quote|couldn’t check/u], ["/next/jobs", /jobs? on\./u], ["/next/money", "Money"], ["/next/firm", "Your firm"]];
 let origin, browser, storageState;
 before(async () => {
   browser = await launchV2Browser();

@@ -2,24 +2,18 @@
 
 import Link from "next/link";
 import { useAttention, useJobFacts, useJobs, type Workspace } from "../../(designed)/designed-ui";
-import { Frame, Heading, Rows, type Open } from "./frame";
+import { Frame, Heading, JobsFailed, Loading, Rows, type Open } from "./frame";
 import { todayHeading, todayItems } from "./today-items";
 import styles from "./frame.module.css";
 
 // DB-C2: the new Today, with To check inside it. Same reads as today's Today and To check; nothing here changes data.
-
-function Loading() {
-  return <><Heading>Checking your jobs…</Heading><div className={styles.card} aria-hidden="true"><span className={styles.ghost}/><span className={styles.ghost}/></div></>;
-}
 
 function Today({ workspace, open }: { workspace: Workspace; open: Open }) {
   const { jobs, failed: jobsFailed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
   const attention = useAttention(workspace, jobs, facts, 0, jobsFailed);
 
-  if (jobsFailed) return <><Heading>Your jobs didn’t load.</Heading>
-    <div className={styles.card}><p className={styles.words} role="alert">Nothing is lost. Check your signal and try again.</p>
-      <button type="button" className={styles.press} onClick={open.retry}>Try again</button></div></>;
+  if (jobsFailed) return <JobsFailed retry={open.retry}/>;
   if (!jobs || attention.loading) return <Loading/>;
   if (jobs.length === 0) return <><Heading>Let’s do your first quote.</Heading>
     <div className={styles.card}><p className={styles.words}>Walk round, say what you see, and we’ll write it up.</p>

@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-db-c3-jobs": {
+      "branches": [
+        "claude/project-thread-pu6cq8-dbc3"
+      ],
+      "note": "DB-C3: the new jobs list, from today's reads. One function in next-step.tsx is exported; nothing else of today's screens, APIs or data changes.",
+      "allow": [
+        "apps/web/app/(designed)/next-step.tsx",
+        "apps/web/app/(next)/next/frame.tsx",
+        "apps/web/app/(next)/next/frame.module.css",
+        "apps/web/app/(next)/next/frame.test.tsx",
+        "apps/web/app/(next)/next/job-stage.ts",
+        "apps/web/app/(next)/next/jobs-screen.tsx",
+        "apps/web/app/(next)/next/jobs.test.tsx",
+        "apps/web/app/(next)/next/jobs/page.tsx",
+        "apps/web/app/(next)/next/screens.tsx",
+        "apps/web/app/(next)/next/today-items.ts",
+        "apps/web/app/(next)/next/today-screen.tsx",
+        "tools/v2/next-shell.browser.test.mjs"
+      ]
+    }
+  }
+}

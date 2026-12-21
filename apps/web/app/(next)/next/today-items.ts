@@ -3,7 +3,7 @@ import type { JobSummary } from "../../lib/contracts";
 import { pounds } from "./amounts";
 
 /** One thing that needs the builder: the words of the design brief, over the same rows To check lists. */
-export type TodayItem = { key: string; who: string; line: string; title: string; sentence: string; button: string; href: string };
+export type TodayItem = { key: string; jobId: string; who: string; line: string; title: string; sentence: string; button: string; href: string };
 
 const beforeVat = (description: string) => `${description.replace(/[.\s]+$/u, "")}. Before VAT.`;
 
@@ -21,7 +21,7 @@ export function todayItems(jobs: readonly JobSummary[], attention: readonly Atte
     return entry.links.map((link, index) => {
       // `line` is the row's second line: who it is for and what it is, so two items on one job read differently.
       const item = (rank: number, title: string, sentence: string, button: string, about = sentence, pence = 0) =>
-        ({ rank, pence, item: { key: `${job.id}:${index}`, who, line: `${customer || job.title}: ${about}`, title, sentence, button, href: link.href } });
+        ({ rank, pence, item: { key: `${job.id}:${index}`, jobId: job.id, who, line: `${customer || job.title}: ${about}`, title, sentence, button, href: link.href } });
       const row = facts?.[job.id]?.value?.catchAttention.find(value => link.href.endsWith(`#variation-${value.id}`));
       if (row?.status === "needs_price") return item(job.status === "live" ? 0 : 4, "An extra needs a price", row.description, "Price it");
       if (row?.status === "needs_approval") return item(3, `${pounds(row.pence)} extra waiting for a yes`, beforeVat(row.description), "Open the extra", row.description);
