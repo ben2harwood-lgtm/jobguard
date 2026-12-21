@@ -16,6 +16,7 @@
         "packages/db/MIGRATIONS.md",
         "packages/db/migrations/0818_extra_work_list_owner_read.sql",
         "packages/db/src/enterprise-dashboard-queries.ts",
+        "packages/db/test/contractor-full-demo-package.integration.test.ts",
         "packages/db/test/enterprise-dashboard.integration.test.ts",
         "packages/db/test/extra-commercial-reads.integration.test.ts",
         "packages/db/test/lp6d-runtime-classification.json",
