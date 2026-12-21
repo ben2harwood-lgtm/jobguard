@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "lanes": {
+    "ag-ds-03-04-jobs-screen": {
+      "branches": [
+        "ag/ds-03-04-jobs-screen"
+      ],
+      "note": "DS-03/04 (Antigravity-built): 409 session-changed wording, company-only Work hides Money links, JobInvoices stays mounted on error. Lane file added by the PR steward so the lane lint can check it.",
+      "allow": [
+        "apps/web/app/(designed)/job-invoices.test.tsx",
+        "apps/web/app/(designed)/job-invoices.tsx",
+        "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/page.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
+        "apps/web/app/(designed)/real-designed-screens.test.tsx",
+        "apps/web/app/ui/final-account-lock.test.tsx",
+        "apps/web/app/ui/final-account-lock.tsx",
+        "apps/web/app/ui/job-final-account.test.tsx",
+        "apps/web/app/ui/job-final-account.tsx",
+        "apps/web/app/ui/workspace-shell-order.test.tsx",
+        "apps/web/app/ui/workspace-shell.tsx"
+      ]
+    }
+  }
+}
