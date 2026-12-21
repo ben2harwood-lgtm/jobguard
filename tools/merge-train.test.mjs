@@ -1,9 +1,11 @@
 // Merge-speed fix 3 (Ben, 13 Dec 2026): the merge-train tool's refusals.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MAX_PIECES, addedV2Migrations, checksAt, landRefusals, migrationCheckRefusal, pieceProblems, readApprovals } from "./merge-train.mjs";
+import { MAX_PIECES, addedV2Migrations, checksAt, landRefusals, migrationCheckRefusal, pieceProblems, pieceWarnings, prFiles, readApprovals } from "./merge-train.mjs";
 
 const sha = (c) => c.repeat(40);
+// What GitHub says about a routine piece built by Sonnet, now.
+const meta = { title: "Words round", body: "Builder model: Sonnet 5.6\nTier: routine", files: ["apps/web/app/(designed)/more/feature-menu.ts"] };
 const piece = (pr, extra = {}) => ({ pr, head: sha("a"), review: "clean", reviewer: "desktop Codex", red: false, benWords: null, ...extra });
 
 test("approvals: a clean routine piece rides; pieces come back in PR-number order", () => {
@@ -33,7 +35,7 @@ test("approvals: at most eight pieces, no repeats, a known base", () => {
 });
 
 test("live check: open, into the base, same repo, not draft, unchanged head, green checks", () => {
-  const ok = { state: "open", merged: false, draft: false, baseRef: "v2/main", sameRepo: true, head: sha("a"), checks: "success" };
+  const ok = { state: "open", merged: false, draft: false, baseRef: "v2/main", sameRepo: true, head: sha("a"), checks: "success", ...meta };
   assert.deepEqual(pieceProblems(piece(7), ok, "v2/main"), []);
   const bad = (change, pattern) => assert.match(pieceProblems(piece(7), { ...ok, ...change }, "v2/main").join(), pattern);
   bad({ state: "closed" }, /not open/u);
@@ -57,7 +59,7 @@ test("checksAt reads the newest `checks` run and reports a run still going", () 
 });
 
 test("landing refuses a rider withdrawn while the train ran: closed, merged, draft, retargeted, moved or no longer green", () => {
-  const ok = { state: "open", merged: false, draft: false, baseRef: "v2/main", sameRepo: true, head: sha("a"), checks: "success" };
+  const ok = { state: "open", merged: false, draft: false, baseRef: "v2/main", sameRepo: true, head: sha("a"), checks: "success", ...meta };
   const pieces = [piece(7), piece(8, { head: sha("b") })];
   const inTrain = new Set([sha("a"), sha("b")]);
   const refuse = (change) => landRefusals({ base: "v2/main", pieces, inTrain,
@@ -72,7 +74,7 @@ test("landing refuses a rider withdrawn while the train ran: closed, merged, dra
 });
 
 test("landing ignores a piece dropped at build, and refuses a merge that isn't in the approvals file", () => {
-  const ok = { state: "closed", merged: false, draft: true, baseRef: "main", sameRepo: true, head: sha("a"), checks: "failure" };
+  const ok = { state: "closed", merged: false, draft: true, baseRef: "main", sameRepo: true, head: sha("a"), checks: "failure", ...meta };
   assert.deepEqual(landRefusals({ base: "v2/main", pieces: [piece(7)], inTrain: new Set(), liveOf: () => ok }), []);
   assert.match(landRefusals({ base: "v2/main", pieces: [], inTrain: new Set([sha("d")]), liveOf: () => ok }).join(), /dddddddd, which is not in the approvals file/u);
 });
@@ -84,4 +86,73 @@ test("a train that adds V2 migrations needs the order check in its tree", () => 
   assert.match(migrationCheckRefusal(added, false), /2310_v2_x\.sql.*can't be checked/u);
   assert.equal(migrationCheckRefusal(added, true), null);
   assert.equal(migrationCheckRefusal([], false), null);
+});
+
+const live = { state: "open", merged: false, draft: false, baseRef: "v2/main", sameRepo: true, head: sha("a"), ...meta };
+const BEFORE = new Date("2026-12-22T00:00:00Z"), AFTER = new Date("2027-01-04T00:00:00Z");
+
+test("A: a routine piece rides on its named quick result; a bare red checks never rides", () => {
+  assert.deepEqual(pieceProblems(piece(7), { ...live, checks: "failure", quick: "success" }, "v2/main", BEFORE), []);
+  assert.deepEqual(pieceProblems(piece(7), { ...live, checks: "success", quick: undefined }, "v2/main", BEFORE), []);
+  for (const quick of ["failure", "in_progress", undefined]) {
+    assert.match(pieceProblems(piece(7), { ...live, checks: "failure", quick }, "v2/main", BEFORE).join(), /a routine piece needs a green quick or checks/u);
+  }
+});
+
+test("B: a RED piece needs its own full run, whatever its quick result", () => {
+  const red = piece(7, { red: true, benWords: "cmsg_x" });
+  const body = "Builder model: Opus 5.5\nTier: RED";
+  assert.deepEqual(pieceProblems(red, { ...live, body, checks: "success" }, "v2/main", BEFORE), []);
+  assert.match(pieceProblems(red, { ...live, body, checks: "failure", quick: "success" }, "v2/main", BEFORE).join(), /needs its own full run/u);
+});
+
+test("E: RED is worked out from the files and title too, so a wrong label can't skip Ben's words or the full run", () => {
+  const sneaky = { ...live, files: ["packages/db/migrations/2399_x.sql"], checks: "failure", quick: "success" };
+  const found = pieceProblems(piece(7), sneaky, "v2/main", BEFORE).join("\n");
+  assert.match(found, /RED by its files \(packages\/db\/migrations\/2399_x\.sql\)/u);
+  assert.match(found, /needs its own full run/u);
+  assert.match(pieceProblems(piece(7), { ...live, title: "[RED] money", checks: "success" }, "v2/main", BEFORE).join(), /RED by its tier or title/u);
+});
+
+test("E: Sonnet never builds RED; Opus on routine work is a warning", () => {
+  const red = piece(7, { red: true, benWords: "cmsg_x" });
+  assert.match(pieceProblems(red, { ...live, body: "Builder model: Sonnet 5.6\nTier: RED", checks: "success" }, "v2/main", BEFORE).join(), /never Sonnet/u);
+  const opus = { ...live, body: "Builder model: Opus 5.5\nTier: routine", checks: "success" };
+  assert.deepEqual(pieceProblems(piece(7), opus, "v2/main", BEFORE), []);
+  assert.match(pieceWarnings(piece(7), opus, BEFORE).join(), /routine work built by Opus/u);
+});
+
+test("E: the reviewer's model must differ from the builder's", () => {
+  assert.match(pieceProblems(piece(7, { reviewer: "Sonnet 5.6 review thread" }), { ...live, checks: "success" }, "v2/main", BEFORE).join(),
+    /reviewed by the builder's own model \(sonnet\)/u);
+  assert.deepEqual(pieceProblems(piece(7, { reviewer: "Claude Opus 5.5 pre-review" }), { ...live, checks: "success" }, "v2/main", BEFORE), []);
+});
+
+test("E: a missing builder or tier line warns until 4 Jan 2027, then refuses", () => {
+  const bare = { ...live, body: "No lines here.", checks: "success" };
+  assert.deepEqual(pieceProblems(piece(7), bare, "v2/main", BEFORE), []);
+  assert.match(pieceWarnings(piece(7), bare, BEFORE).join(), /no "Builder model:" line \(refused from 2027-01-04\)/u);
+  const after = pieceProblems(piece(7), bare, "v2/main", AFTER).join("\n");
+  assert.match(after, /no "Builder model:" line/u);
+  assert.match(after, /no "Tier:" line/u);
+});
+
+test("F: test-setup changes ride only with Ben's own words", () => {
+  for (const file of [".github/workflows/ci.yml", "tools/ci-plan.mjs", "tools/merge-train.mjs", "tools/pr-meta.mjs"]) {
+    const setup = { ...live, files: [file], checks: "success" };
+    assert.match(pieceProblems(piece(7), setup, "v2/main", BEFORE).join(), /changes test setup/u, file);
+    assert.deepEqual(pieceProblems(piece(7, { benWords: "cmsg_ben" }), setup, "v2/main", BEFORE), [], file);
+  }
+  assert.match(pieceProblems(piece(7), { ...live, files: undefined, checks: "success" }, "v2/main", BEFORE).join(), /changed files could not be read/u);
+});
+
+test("prFiles pages through every changed file, renamed ones by both names", () => {
+  const page = (n, count) => Array.from({ length: count }, (_, i) => ({ filename: `f${n}-${i}` }));
+  const pages = [page(1, 100), [...page(2, 1), { filename: "new.ts", previous_filename: "old.ts" }]];
+  const asked = [];
+  const files = prFiles(5, (args) => { asked.push(args[0]); return pages[asked.length - 1]; });
+  assert.equal(asked.length, 2);
+  assert.match(asked[1], /pulls\/5\/files\?per_page=100&page=2$/u);
+  assert.equal(files.length, 103);
+  assert.ok(files.includes("old.ts") && files.includes("new.ts"));
 });

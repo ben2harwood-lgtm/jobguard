@@ -8,12 +8,28 @@ The merge thread runs it. Nothing about who may approve a merge changes.
 A PR rides only if, at its **current head**:
 
 1. it is open, ready (not draft) and targets `v2/main` from this repository;
-2. `checks` is green;
+2. **RED**: its own `checks` is green (a RED pull request always runs everything). **Routine**: `checks` or the named
+   `quick` check is green. A ready routine pull request runs only the quick checks (core checks, lane lint, the DB
+   shards, secrets, dependency scan, builder lines); its `checks` fails on purpose with "it lands in a batch". The train
+   runs the browser and seed suites once for every rider. A bare red `checks` without a green `quick` never rides;
 3. an independent review is CLEAN: a different model from the builder's (for Claude-built pieces, a desktop
    Codex review session), recorded with a `Reviewer model:` line;
 4. if it is RED (money, firm isolation, migration or anything Ben marked RED): **Ben's own merge words name it**. A
    relayed message, a card tapped by an agent, or "merge all" said before the PR existed is not enough.
    T2 pieces need no words (Ben, 25 Nov: "merge T2 when clean").
+
+Since the faster build plan (Ben, 21 Dec 2026 20:55 UTC) the tool also reads each PR's body and changed files:
+
+5. RED is worked out from the approvals file, the PR body's `Tier:` line, a `[RED]` title **and the changed files**
+   (migrations, sign-in and identity, money, firm separation: `tools/pr-meta.mjs`). A piece that is RED by its files
+   but not marked red is refused until it is, with Ben's words.
+6. The PR body names its `Builder model:`. Sonnet never builds RED. The approvals file's `reviewer` must be a different
+   model from the builder. A missing line is a warning until 4 Jan 2027, then a refusal.
+7. Test-setup changes (`.github/**`, `tools/ci-plan.mjs`, `tools/merge-train.mjs`, `tools/pr-meta.mjs`) ride only with
+   Ben's own words, like RED.
+
+After a train lands, the push run on v2/main finds the train's `full-proof` check on the exact same commit and repeats
+nothing heavy (plan mode `proven`). If that can't be proved, the push runs everything.
 
 The merge thread writes these facts into an approvals file (format in `tools/merge-train.mjs`). The tool refuses any
 entry that doesn't claim them, then checks 1, 2 and the head live on GitHub.

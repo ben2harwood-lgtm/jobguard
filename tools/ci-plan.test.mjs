@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DIFF_ARGS, planCi } from "./ci-plan.mjs";
+import { DIFF_ARGS, planCi, provenFullRun } from "./ci-plan.mjs";
 
 const ready = { event: "pull_request", draft: false };
 const strip = ({ reason, ...rest }) => rest;
@@ -33,13 +33,58 @@ test("a draft with the full-ci label is planned like a ready pull request", () =
   assert.equal(planCi({ ...ready, draft: true, fullCi: false, files: ["packages/db/migrations/2091.sql"] }).mode, "quick");
 });
 
-test("every code, contract or fixture change runs everything, Markdown read by tests included", () => {
+const readyQuick = { mode: "ready-quick", runDb: true, runWeb: false, runSeed: false };
+test("every code, contract or fixture change runs the DB suite; with full-ci it runs everything", () => {
   for (const file of [
     "apps/web/app/api/jobs/[id]/notice-fixtures/route.ts", "apps/web/app/page.tsx", "apps/mobile/src/capture.js",
     "packages/db/MIGRATIONS.md", "packages/db/migration-notes/0749_x.md", "docs/contracts/lp-0-effective-privileges-v1.json",
     "docs/contracts/recovery-timing-pin-v1.md", "docs/fixtures/a.json", "tools/v2/start.mjs", "tools/notes.md",
     ".github/workflows/ci.yml", "pnpm-lock.yaml", "package.json", "config/ops-alerts.v1.json", "docs/diagram.png",
-  ]) assert.deepEqual(strip(planCi({ ...ready, files: ["README.md", file] })), full, file);
+  ]) {
+    assert.deepEqual(strip(planCi({ ...ready, files: ["README.md", file] })), readyQuick, file);
+    assert.deepEqual(strip(planCi({ ...ready, fullCi: true, files: ["README.md", file] })), full, file);
+  }
+});
+
+test("A: a ready routine pull request runs the quick checks and the DB shards only", () => {
+  const plan = planCi({ ...ready, files: ["apps/web/app/(designed)/more/feature-menu.ts"] });
+  assert.deepEqual(strip(plan), readyQuick);
+  assert.match(plan.reason, /batch/u);
+});
+
+test("B: a RED pull request always runs everything, label or not", () => {
+  assert.deepEqual(strip(planCi({ ...ready, red: true, files: ["apps/web/app/page.tsx"] })), full);
+  // A RED draft without the label is still a quick draft: drafts never claim a full result.
+  assert.equal(planCi({ ...ready, draft: true, red: true, files: ["apps/web/app/page.tsx"] }).mode, "quick");
+});
+
+test("C: a batch (train/*) pull request always runs everything, draft or not", () => {
+  for (const draft of [true, false]) {
+    assert.deepEqual(strip(planCi({ ...ready, draft, headRef: "train/20261221-a", files: ["apps/web/app/page.tsx"] })), full);
+  }
+  // A branch merely containing "train" is not a batch.
+  assert.equal(planCi({ ...ready, headRef: "claude/train-fix", files: ["apps/web/app/page.tsx"] }).mode, "ready-quick");
+});
+
+test("D: a push repeats nothing heavy only when its exact commit has a proven full run", () => {
+  assert.deepEqual(strip(planCi({ event: "push", files: [], provenFull: true })), { mode: "proven", runDb: false, runWeb: false, runSeed: false });
+  for (const provenFull of [false, undefined, "true", 1]) assert.deepEqual(strip(planCi({ event: "push", files: [], provenFull })), full, String(provenFull));
+  // Proof never shortens a pull request run.
+  assert.equal(planCi({ ...ready, provenFull: true, files: ["apps/web/app/page.tsx"] }).mode, "ready-quick");
+});
+
+test("D: only a completed, successful full-proof check from GitHub Actions on the same commit counts", async () => {
+  const sha = "a".repeat(40);
+  const run = (over = {}) => ({ name: "full-proof", head_sha: sha, status: "completed", conclusion: "success", app: { slug: "github-actions" }, ...over });
+  const answer = (runs) => async (path) => { assert.equal(path, `commits/${sha}/check-runs?check_name=full-proof&per_page=100`); return { check_runs: runs }; };
+  assert.equal(await provenFullRun(sha, answer([run()])), true);
+  for (const bad of [{ conclusion: "cancelled" }, { conclusion: "skipped" }, { conclusion: "failure" }, { status: "in_progress", conclusion: null },
+    { head_sha: "b".repeat(40) }, { name: "checks" }, { app: { slug: "someone-else" } }]) {
+    assert.equal(await provenFullRun(sha, answer([run(bad)])), false, JSON.stringify(bad));
+  }
+  assert.equal(await provenFullRun(sha, answer([])), false, "no proof");
+  assert.equal(await provenFullRun(sha, async () => { throw new Error("API down"); }), false, "API error runs everything");
+  assert.equal(await provenFullRun("abc", answer([run()])), false, "not a full sha");
 });
 
 test("plain documentation and lane files skip the heavy suites", () => {
@@ -61,6 +106,7 @@ test("a moved contract lists its old path, so moving it into docs still runs eve
     git("checkout", "-q", "-"); git("merge", "-q", "--no-ff", "move", "-m", "merge");
     const files = git(...DIFF_ARGS).split("\0").filter(Boolean).sort();
     assert.deepEqual(files, ["docs/archive/pin-v1.md", "docs/contracts/pin-v1.md"]);
-    assert.equal(planCi({ ...ready, files }).mode, "full");
+    assert.equal(planCi({ ...ready, files }).mode, "ready-quick");
+    assert.equal(planCi({ ...ready, fullCi: true, files }).mode, "full");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

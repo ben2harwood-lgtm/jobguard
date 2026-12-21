@@ -21,9 +21,9 @@ function runScript(block) {
 }
 
 test("CI has concurrent core/web jobs behind an always-running checks gate", () => {
-  assert.deepEqual(Object.keys(jobs).sort(), ["checks", "core", "core-checks", "core-db", "dependency-review", "plan", "secrets", "v2-seed", "web", "web-shards"]);
+  assert.deepEqual(Object.keys(jobs).sort(), ["checks", "core", "core-checks", "core-db", "dependency-review", "full-proof", "plan", "pr-meta", "quick", "secrets", "v2-seed", "web", "web-shards"]);
   const needs = jobs.checks.match(/^    needs: \[([^\]]+)\]$/m)?.[1].split(",").map((name) => name.trim());
-  assert.deepEqual(needs?.sort(), ["core", "dependency-review", "plan", "secrets", "v2-seed", "web"]);
+  assert.deepEqual(needs?.sort(), ["core", "dependency-review", "plan", "pr-meta", "secrets", "v2-seed", "web"]);
   assert.match(jobs.checks, /^    if: \$\{\{ always\(\) \}\}$/m);
   assert.match(jobs.checks, /^    timeout-minutes: 5$/m);
   assert.equal((jobs.checks.match(/^      - /gm) ?? []).length, 1);
@@ -77,12 +77,13 @@ test("web retains Playwright failure evidence with a pinned upload action", () =
 });
 
 for (const [gate, dependencies] of Object.entries({
-  checks: { ...resultEnv, V2_SEED: "v2-seed", PLAN: "plan" },
+  checks: { ...resultEnv, V2_SEED: "v2-seed", PR_META: "pr-meta", PLAN: "plan" },
+  quick: { CORE: "core", SECRETS: "secrets", DEPENDENCY_REVIEW: "dependency-review", PR_META: "pr-meta", PLAN: "plan" },
   core: { CORE_CHECKS: "core-checks", CORE_DB: "core-db", PLAN: "plan" },
   web: { WEB_SHARDS: "web-shards", PLAN: "plan" },
 })) test(`the actual ${gate} aggregate shell fails closed for every dependency result`, () => {
   const body = jobs[gate];
-  assert.match(body, new RegExp(`^    timeout-minutes: ${gate === "checks" ? 5 : 90}$`, "m"));
+  assert.match(body, new RegExp(`^    timeout-minutes: ${gate === "checks" || gate === "quick" ? 5 : 90}$`, "m"));
   assert.match(body, /^    if: \$\{\{ always\(\) \}\}$/m);
   const needs = body.match(/^    needs: \[([^\]]+)\]$/m)?.[1].split(",").map((name) => name.trim());
   assert.deepEqual(needs?.sort(), Object.values(dependencies).sort());
@@ -92,7 +93,8 @@ for (const [gate, dependencies] of Object.entries({
   const script = runScript(body);
   // The checks gate also needs to know whether this run is a V2 run; here it is one.
   // Every gate reads the plan; here it asks for every heavy job.
-  const scope = { ...planOutputs, ...(gate === "checks" ? { V2_SEED_REQUIRED: "true" } : {}) };
+  const scope = { ...planOutputs, ...(gate === "checks" ? { V2_SEED_REQUIRED: "true" } : {}),
+    ...(gate === "checks" || gate === "quick" ? { PR_META_REQUIRED: "true" } : {}) };
   const success = { ...scope, ...Object.fromEntries(Object.keys(dependencies).map((name) => [name, "success"])) };
   function execute(env) {
     const result = spawnSync("bash", ["--noprofile", "--norc", "-e", "-u", "-o", "pipefail", "-c", script], { env, encoding: "utf8" });
@@ -153,7 +155,7 @@ test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push 
 
 test("the checks gate requires v2-seed success on V2 runs and a skip everywhere else", () => {
   const script = runScript(jobs.checks);
-  const passing = { ...planOutputs, PLAN: "success", ...Object.fromEntries(Object.keys(resultEnv).map((name) => [name, "success"])) };
+  const passing = { ...planOutputs, PLAN: "success", PR_META: "success", PR_META_REQUIRED: "true", ...Object.fromEntries(Object.keys(resultEnv).map((name) => [name, "success"])) };
   const execute = (env) => spawnSync("bash", ["--noprofile", "--norc", "-e", "-u", "-o", "pipefail", "-c", script], { env, encoding: "utf8" }).status;
   assert.equal(execute({ ...passing, V2_SEED_REQUIRED: "false", V2_SEED: "skipped" }), 0, "main and other runs skip v2-seed");
   // A V2 run whose plan found nothing the seed suite covers must have skipped it, and nothing else.
@@ -256,7 +258,8 @@ test("no job uses a self-hosted runner, and the plan job only reads event data t
 
 test("every gate fails a draft (quick) run and any unknown plan, even when every result is success", () => {
   for (const [gate, results] of Object.entries({
-    checks: { ...Object.fromEntries(Object.keys(resultEnv).map((name) => [name, "success"])), V2_SEED: "success", V2_SEED_REQUIRED: "true" },
+    checks: { ...Object.fromEntries(Object.keys(resultEnv).map((name) => [name, "success"])), V2_SEED: "success", V2_SEED_REQUIRED: "true", PR_META: "success", PR_META_REQUIRED: "true" },
+    quick: { CORE: "success", SECRETS: "success", DEPENDENCY_REVIEW: "success", PR_META: "success", PR_META_REQUIRED: "true" },
     core: { CORE_CHECKS: "success", CORE_DB: "success" },
     web: { WEB_SHARDS: "success" },
   })) {
@@ -278,4 +281,37 @@ test("every gate fails a draft (quick) run and any unknown plan, even when every
   for (const value of ["success", "failure", "cancelled", ""]) assert.equal(run({ ...ok, RUN_DB: "false", CORE_DB: value }), 1, value);
   assert.equal(run({ ...ok, RUN_DB: "true", CORE_DB: "skipped" }), 1);
   assert.equal(run({ ...ok, RUN_DB: "", CORE_DB: "skipped" }), 1);
+});
+
+test("faster build plan: routine runs pass core and quick but fail web and checks; proven pushes pass every gate", () => {
+  const gate = (name, env) => spawnSync("bash", ["--noprofile", "--norc", "-e", "-u", "-o", "pipefail", "-c", runScript(jobs[name])], { env, encoding: "utf8" });
+  const routine = { MODE: "ready-quick", RUN_DB: "true", RUN_WEB: "false", RUN_SEED: "false", PLAN: "success" };
+  assert.equal(gate("core", { ...routine, CORE_CHECKS: "success", CORE_DB: "success" }).status, 0);
+  assert.equal(gate("quick", { ...routine, CORE: "success", SECRETS: "success", DEPENDENCY_REVIEW: "success", PR_META: "success", PR_META_REQUIRED: "true" }).status, 0);
+  const web = gate("web", { ...routine, WEB_SHARDS: "skipped" });
+  assert.equal(web.status, 1);
+  assert.match(web.stderr, /run once in its batch/u);
+  const checks = gate("checks", { ...routine, CORE: "success", WEB: "success", SECRETS: "success", DEPENDENCY_REVIEW: "success",
+    V2_SEED: "skipped", V2_SEED_REQUIRED: "true", PR_META: "success", PR_META_REQUIRED: "true" });
+  assert.equal(checks.status, 1);
+  assert.match(checks.stderr, /lands in a batch/u);
+  const proven = { MODE: "proven", RUN_DB: "false", RUN_WEB: "false", RUN_SEED: "false", PLAN: "success" };
+  assert.equal(gate("core", { ...proven, CORE_CHECKS: "success", CORE_DB: "skipped" }).status, 0);
+  assert.equal(gate("web", { ...proven, WEB_SHARDS: "skipped" }).status, 0);
+  assert.equal(gate("checks", { ...proven, CORE: "success", WEB: "success", SECRETS: "success", DEPENDENCY_REVIEW: "success",
+    V2_SEED: "skipped", V2_SEED_REQUIRED: "true", PR_META: "skipped", PR_META_REQUIRED: "false" }).status, 0);
+  // A proven push that still ran a heavy suite, or a pull request that skipped pr-meta, fails closed.
+  assert.equal(gate("core", { ...proven, CORE_CHECKS: "success", CORE_DB: "success" }).status, 1);
+  assert.equal(gate("quick", { ...routine, CORE: "success", SECRETS: "success", DEPENDENCY_REVIEW: "success", PR_META: "skipped", PR_META_REQUIRED: "true" }).status, 1);
+});
+
+test("faster build plan: the plan reads PR data only through env, full-proof follows only a full green run, pr-meta only on PRs", () => {
+  for (const line of ["PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}", "PR_TITLE: ${{ github.event.pull_request.title }}",
+    "PR_BODY: ${{ github.event.pull_request.body }}", "GITHUB_TOKEN: ${{ github.token }}"]) assert.ok(jobs.plan.includes(line), line);
+  assert.ok(jobs.plan.includes("    permissions: { contents: read, pull-requests: read, checks: read }\n"));
+  assert.ok(jobs["full-proof"].includes("    needs: [plan, checks]\n"));
+  assert.ok(jobs["full-proof"].includes("    if: ${{ always() && needs.plan.outputs.mode == 'full' && needs.checks.result == 'success' }}\n"));
+  assert.ok(jobs["pr-meta"].includes("    if: ${{ github.event_name == 'pull_request' }}\n"));
+  assert.doesNotMatch(jobs["pr-meta"], /^        run: .*\$\{\{/mu);
+  assert.ok(runScript(jobs["pr-meta"]).includes("node tools/pr-meta.mjs"));
 });

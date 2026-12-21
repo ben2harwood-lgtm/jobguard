@@ -15,10 +15,16 @@ concurrency:
 # The plan job (tools/ci-plan.mjs) picks the heavy jobs: drafts run quick checks only (unless they carry the
 # "full-ci" label, which plans them like ready pull requests), and ready
 # pull requests that change only plain documentation or lane files skip the DB, browser and seed suites.
+# Faster build plan (Ben, 21 Dec 2026 20:55 UTC; from Codex's #1413): a ready ROUTINE pull request runs the quick
+# checks (core-checks and the DB shards) and turns `quick` green, while `checks` fails on purpose; it lands in a batch
+# (train/*), which runs everything once. RED pull requests (tier, title or changed files) and batches always run
+# everything. A push whose exact commit already passed a full run (`full-proof`) repeats nothing heavy.
 jobs:
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # checks: read lets a push find the `full-proof` check of an earlier full run on the same commit.
+    permissions: { contents: read, pull-requests: read, checks: read }
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       run_db: ${{ steps.plan.outputs.run_db }}
@@ -33,7 +39,26 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_DRAFT: ${{ github.event.pull_request.draft }}
           PR_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: node tools/ci-plan.mjs
+  pr-meta:
+    # Every pull request names its builder model and tier (tools/pr-meta.mjs). Sonnet never builds RED; a missing line
+    # is a warning until 4 Jan 2027, then a refusal. Pushes have no body, so this job is skipped on them.
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with: { fetch-depth: 2, persist-credentials: false }
+      - name: Check the builder model and tier lines
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          PR_FILES=$(git diff --no-renames --name-only HEAD^1 HEAD) node tools/pr-meta.mjs
   core-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -125,7 +150,7 @@ jobs:
           printf 'plan: %s\nmode: %s\nrun db: %s\n' "${PLAN:-}" "${MODE:-}" "${RUN_DB:-}"
           printf 'core-checks: %s\ncore-db: %s\n' "${CORE_CHECKS:-}" "${CORE_DB:-}"
           case "${MODE:-}" in
-            full|docs) ;;
+            full|docs|ready-quick|proven) ;;
             quick) echo "Draft pull request: quick checks only. Full checks run when it is marked ready." >&2; exit 1 ;;
             *) exit 1 ;;
           esac
@@ -208,7 +233,8 @@ jobs:
           printf 'plan: %s\nmode: %s\nrun web: %s\n' "${PLAN:-}" "${MODE:-}" "${RUN_WEB:-}"
           printf 'web-shards: %s\n' "${WEB_SHARDS:-}"
           case "${MODE:-}" in
-            full|docs) ;;
+            full|docs|proven) ;;
+            ready-quick) echo "Routine pull request: the browser suites run once in its batch (train), or here with the full-ci label." >&2; exit 1 ;;
             quick) echo "Draft pull request: quick checks only. Full checks run when it is marked ready." >&2; exit 1 ;;
             *) exit 1 ;;
           esac
@@ -325,7 +351,7 @@ jobs:
           if [ "$status" -ne 0 ]; then tail -n 200 "$log"; fi
           exit "$status"
   checks:
-    needs: [plan, core, web, secrets, dependency-review, v2-seed]
+    needs: [plan, core, web, secrets, dependency-review, v2-seed, pr-meta]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -340,16 +366,25 @@ jobs:
           SECRETS: ${{ needs.secrets.result }}
           DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
           V2_SEED: ${{ needs.v2-seed.result }}
+          PR_META: ${{ needs.pr-meta.result }}
+          PR_META_REQUIRED: ${{ github.event_name == 'pull_request' }}
           V2_SEED_REQUIRED: ${{ github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/v2/main' }}
         run: |
           printf 'core: %s\nweb: %s\nsecrets: %s\ndependency-review: %s\n' "${CORE:-}" "${WEB:-}" "${SECRETS:-}" "${DEPENDENCY_REVIEW:-}"
           printf 'v2-seed: %s\nv2-seed required: %s\n' "${V2_SEED:-}" "${V2_SEED_REQUIRED:-}"
+          printf 'pr-meta: %s\npr-meta required: %s\n' "${PR_META:-}" "${PR_META_REQUIRED:-}"
           printf 'plan: %s\nmode: %s\nrun seed: %s\n' "${PLAN:-}" "${MODE:-}" "${RUN_SEED:-}"
           case "${MODE:-}" in
-            full|docs) ;;
+            full|docs|proven) ;;
+            ready-quick) echo "Routine pull request: quick checks only (see \`quick\`). It lands in a batch (train) that runs everything once; it can't merge on its own without the full-ci label." >&2; exit 1 ;;
             quick) echo "Draft pull request: quick checks only. Full checks run when it is marked ready." >&2; exit 1 ;;
             *) exit 1 ;;
           esac
+          # Pull requests must pass the builder-line check; pushes have skipped it.
+          if [ "${PR_META_REQUIRED:-}" = "true" ]; then expected_meta=success
+          elif [ "${PR_META_REQUIRED:-}" = "false" ]; then expected_meta=skipped
+          else exit 1
+          fi
           # V2 runs must pass the seed suite unless the plan found a documentation-only change;
           # every other run must have skipped it.
           if [ "${RUN_SEED:-}" != "true" ] && [ "${RUN_SEED:-}" != "false" ]; then
@@ -367,9 +402,53 @@ jobs:
              [ "${WEB:-}" != "success" ] ||
              [ "${SECRETS:-}" != "success" ] ||
              [ "${DEPENDENCY_REVIEW:-}" != "success" ] ||
-             [ "${V2_SEED:-}" != "$expected_v2_seed" ]; then
+             [ "${V2_SEED:-}" != "$expected_v2_seed" ] ||
+             [ "${PR_META:-}" != "$expected_meta" ]; then
             exit 1
           fi
+  quick:
+    # The named quick result for a routine pull request: core checks (with lane lint), the DB shards, secrets, the
+    # dependency scan and the builder lines all passed. The batch tool accepts a routine piece on this; `checks` stays
+    # the only gate for merging on its own.
+    needs: [plan, core, secrets, dependency-review, pr-meta]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the quick checks to succeed
+        env:
+          PLAN: ${{ needs.plan.result }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          CORE: ${{ needs.core.result }}
+          SECRETS: ${{ needs.secrets.result }}
+          DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
+          PR_META: ${{ needs.pr-meta.result }}
+          PR_META_REQUIRED: ${{ github.event_name == 'pull_request' }}
+        run: |
+          printf 'plan: %s\nmode: %s\ncore: %s\nsecrets: %s\ndependency-review: %s\npr-meta: %s\n' "${PLAN:-}" "${MODE:-}" "${CORE:-}" "${SECRETS:-}" "${DEPENDENCY_REVIEW:-}" "${PR_META:-}"
+          case "${MODE:-}" in
+            ready-quick|full|docs|proven) ;;
+            quick) echo "Draft pull request: quick checks only. Full checks run when it is marked ready." >&2; exit 1 ;;
+            *) exit 1 ;;
+          esac
+          if [ "${PR_META_REQUIRED:-}" = "true" ]; then expected_meta=success
+          elif [ "${PR_META_REQUIRED:-}" = "false" ]; then expected_meta=skipped
+          else exit 1
+          fi
+          if [ "${PLAN:-}" != "success" ] || [ "${CORE:-}" != "success" ] || [ "${SECRETS:-}" != "success" ] ||
+             [ "${DEPENDENCY_REVIEW:-}" != "success" ] || [ "${PR_META:-}" != "$expected_meta" ]; then
+            exit 1
+          fi
+  full-proof:
+    # Written only by a FULL run whose `checks` passed. A later push of the exact same commit (a landed train) finds it
+    # and skips the heavy suites (tools/ci-plan.mjs, mode "proven"). A docs-only, quick or cancelled run never writes it.
+    needs: [plan, checks]
+    if: ${{ always() && needs.plan.outputs.mode == 'full' && needs.checks.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Record that this commit passed a full run
+        run: echo "Full CI passed on this commit."
   secrets:
     runs-on: ubuntu-latest
     steps:

@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-fb34-faster-tests": {
+      "branches": [
+        "claude/project-thread-kzttow-fb34"
+      ],
+      "note": "Faster build plan fixes 3 and 4 (Ben, 21 Dec 2026 20:55 UTC; from Codex's #1413): routine PRs run quick checks and ride trains on a named `quick` result; RED and train PRs run everything; a landed train's push repeats nothing heavy when `full-proof` exists on the exact commit; builder model and tier lines; batch tool refuses same-model reviews, Sonnet-built RED, and test-setup changes without Ben's words. Test-setup change: Ben's merge list.",
+      "allow": [
+        ".github/workflows/ci.yml",
+        "docs/operations/merge-train.md",
+        "tools/ci-plan.mjs",
+        "tools/ci-plan.test.mjs",
+        "tools/ci-workflow.test.mjs",
+        "tools/merge-train.mjs",
+        "tools/merge-train.test.mjs",
+        "tools/pr-meta.mjs",
+        "tools/pr-meta.test.mjs"
+      ]
+    }
+  }
+}

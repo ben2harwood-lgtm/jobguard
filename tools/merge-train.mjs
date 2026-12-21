@@ -23,11 +23,22 @@
  *        head unchanged, checks green), and every RED piece has Ben's words; then moves the
  *        base to the train head with a non-forced ref update. GitHub then shows every piece and the train as merged.
  *        The require-checks ruleset still applies: the base only moves to a commit whose `checks` passed.
+ *
+ * Faster build plan, fixes 3 and 4 (Ben, 21 Dec 2026 20:55 UTC):
+ * - A ROUTINE piece rides on its named quick result (the `quick` check, green when core checks, the DB shards, secrets,
+ *   the dependency scan and the builder lines passed): its own `checks` fails on purpose, because the train runs the
+ *   browser and seed suites once for everyone. A bare red `checks` without a green `quick` never rides.
+ * - A RED piece (by the approvals file, its PR body's Tier line, a [RED] title or its changed files, see
+ *   tools/pr-meta.mjs) needs its own green `checks` (its own full run) and Ben's words.
+ * - The reviewer's model must differ from the builder's (the PR body's "Builder model:" line). Sonnet never builds RED.
+ * - Test-setup changes (.github/**, tools/ci-plan.mjs, tools/merge-train.mjs, tools/pr-meta.mjs) need Ben's words too.
+ * - A missing builder or tier line is a warning until 4 Jan 2027, then a refusal.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assessMeta, modelFamily, testSetupFiles } from "./pr-meta.mjs";
 
 export const MIN_PIECES = 2;
 export const MAX_PIECES = 8;
@@ -60,8 +71,11 @@ export function readApprovals(json) {
   return { base: json.base, pieces: [...pieces].sort((a, b) => a.pr - b.pr), problems };
 }
 
-/** Pure: checks one piece against what GitHub says now. live = { state, merged, draft, baseRef, sameRepo, head, checks }. */
-export function pieceProblems(piece, live, base) {
+/**
+ * Pure: checks one piece against what GitHub says now.
+ * live = { state, merged, draft, baseRef, sameRepo, head, checks, quick, title, body, files }.
+ */
+export function pieceProblems(piece, live, base, now = new Date()) {
   const problems = [];
   const label = `#${piece.pr}`;
   if (live.state !== "open" || live.merged) problems.push(`${label} is not open`);
@@ -69,24 +83,63 @@ export function pieceProblems(piece, live, base) {
   if (!live.sameRepo) problems.push(`${label} comes from a fork; its branch can't ride a train`);
   if (live.draft) problems.push(`${label} is a draft`);
   if (live.head !== piece.head) problems.push(`${label} moved since its review (${piece.head.slice(0, 8)} -> ${String(live.head).slice(0, 8)}); review the new head first`);
-  if (live.checks !== "success") problems.push(`${label}: checks is ${live.checks ?? "missing"} at its head, not success`);
+  if (!Array.isArray(live.files)) {
+    problems.push(`${label}: its changed files could not be read, so its risk can't be checked`);
+    return problems;
+  }
+  const meta = assessMeta({ body: live.body, title: live.title, files: live.files, now });
+  const red = piece.red === true || meta.red;
+  if (meta.red && piece.red !== true) problems.push(`${label} is RED by ${meta.redFiles.length ? `its files (${meta.redFiles.slice(0, 3).join(", ")})` : "its tier or title"}: mark it red and give Ben's words`);
+  for (const refusal of meta.refusals) problems.push(`${label}: ${refusal}`);
+  // RED: its own full run. Routine: its full run, or its named quick result; never a bare red checks.
+  if (red) {
+    if (live.checks !== "success") problems.push(`${label}: checks is ${live.checks ?? "missing"} at its head, not success (a RED piece needs its own full run)`);
+  } else if (live.checks !== "success" && live.quick !== "success") {
+    problems.push(`${label}: checks is ${live.checks ?? "missing"} and quick is ${live.quick ?? "missing"} at its head; a routine piece needs a green quick or checks`);
+  }
+  const reviewer = modelFamily(piece.reviewer);
+  if (meta.family && reviewer && reviewer === meta.family) problems.push(`${label}: reviewed by the builder's own model (${meta.family}); it needs a review from a different model`);
+  const setup = testSetupFiles(live.files);
+  if (setup.length && !(typeof piece.benWords === "string" && piece.benWords.trim())) {
+    problems.push(`${label} changes test setup (${setup.slice(0, 3).join(", ")}): it rides only with Ben's own words in benWords`);
+  }
   return problems;
+}
+
+/** Pure: what a rider should know but that doesn't stop it (missing lines before 4 Jan, Opus on routine work). */
+export function pieceWarnings(piece, live, now = new Date()) {
+  if (!Array.isArray(live.files)) return [];
+  return assessMeta({ body: live.body, title: live.title, files: live.files, now }).warnings.map((warning) => `#${piece.pr}: ${warning}`);
 }
 
 function gh(args) { return JSON.parse(execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 })); }
 const git = (args, options = {}) => execFileSync("git", args, { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024, ...options }).trim();
 
-export function checksAt(sha, api = gh) {
-  const runs = api([`repos/${REPO}/commits/${sha}/check-runs?check_name=checks&per_page=100`]).check_runs ?? [];
+export function checksAt(sha, api = gh, name = "checks") {
+  const runs = api([`repos/${REPO}/commits/${sha}/check-runs?check_name=${name}&per_page=100`]).check_runs ?? [];
   if (!runs.length) return undefined;
   const latest = [...runs].sort((a, b) => (a.started_at < b.started_at ? 1 : -1))[0];
   return latest.status === "completed" ? latest.conclusion : latest.status;
 }
 
+/** Every changed file of a pull request (pages of 100; GitHub lists at most 3,000). */
+export function prFiles(pr, api = gh) {
+  const files = [];
+  for (let page = 1; page <= 30; page += 1) {
+    const batch = api([`repos/${REPO}/pulls/${pr}/files?per_page=100&page=${page}`]);
+    files.push(...batch.map((file) => file.filename), ...batch.filter((file) => file.previous_filename).map((file) => file.previous_filename));
+    if (batch.length < 100) return files;
+  }
+  return undefined; // more than GitHub lists: unknown
+}
+
 export function livePiece(pr, api = gh) {
   const p = api([`repos/${REPO}/pulls/${pr}`]);
+  let files;
+  try { files = prFiles(pr, api); } catch { files = undefined; }
   return { state: p.state, merged: p.merged, draft: p.draft, baseRef: p.base.ref, sameRepo: p.head.repo?.full_name === REPO,
-    head: p.head.sha, branch: p.head.ref, checks: checksAt(p.head.sha, api) };
+    head: p.head.sha, branch: p.head.ref, checks: checksAt(p.head.sha, api), quick: checksAt(p.head.sha, api, "quick"),
+    title: p.title, body: p.body, files };
 }
 
 function load(argv) {
@@ -122,13 +175,14 @@ export function landRefusals({ base, pieces, inTrain, liveOf }) {
 function check(argv, api = gh, approvals = load(argv)) {
   const { base, pieces, problems } = approvals;
   if (problems.length) throw new Error(`Approvals refused:\n${problems.join("\n")}`);
-  const riders = [], left = [];
+  const riders = [], left = [], warnings = [];
   for (const piece of pieces) {
     const live = livePiece(piece.pr, api);
     const found = pieceProblems(piece, live, base);
+    warnings.push(...pieceWarnings(piece, live));
     if (found.length) left.push(...found); else riders.push({ ...piece, branch: live.branch });
   }
-  return { base, riders, left };
+  return { base, riders, left, warnings };
 }
 
 function build(argv) {
