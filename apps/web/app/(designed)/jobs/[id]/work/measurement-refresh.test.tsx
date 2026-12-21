@@ -15,7 +15,9 @@ vi.mock("react", async original => ({ ...(await original<typeof import("react")>
   useCallback: (fn: unknown) => fn,
   useEffect: (effect: () => void | (() => void)) => hooks.effects.push(effect),
 }));
-vi.mock("../../../designed-ui", () => ({ Card: "section", Empty: "p", Note: "p", Tag: "span", shortDate: String }));
+vi.mock("../../../designed-ui", () => ({ Card: "section", Empty: "p", Note: "p", Tag: "span", shortDate: String,
+  // v2/main: Tomorrow also re-reads when the builder returns to the tab; the tests here drive saves only.
+  onTabReturn: () => () => undefined }));
 
 function elements(node: React.ReactNode): React.ReactElement<Record<string, unknown>>[] {
   if (Array.isArray(node)) return node.flatMap(elements);

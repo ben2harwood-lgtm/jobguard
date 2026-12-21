@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-ce02-certificate-drafts": {
+      "branches": [
+        "claude/h1-ce02-certificate-drafts-1797370000"
+      ],
+      "note": "H1 pre-pilot CE-02 (routine, no migration): certificate device drafts, free-text reasons included, are cleared on sign-out, and an edit after a storage read failure never overwrites the saved list.",
+      "allow": [
+        "apps/web/app/ui/v2-certificates.ts",
+        "apps/web/app/ui/v2-certificates-panel.tsx",
+        "apps/web/app/ui/v2-certificates.test.ts",
+        "apps/web/app/sign-in/sign-in.tsx",
+        "apps/web/app/sign-in/sign-in.test.tsx"
+      ]
+    }
+  }
+}
