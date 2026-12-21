@@ -116,5 +116,5 @@
 @media (max-width: 699px) {
   /* The one main button stays above the tab bar; the space under the rows keeps them clear of it. */
   .main:has(.go) { padding-bottom: 96px; }
-  .go { position: fixed; left: 0; right: 0; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 19; padding: 16px 18px 4px; background: linear-gradient(rgba(244,241,234,0), var(--page) 40%); }
+  .go { position: fixed; left: 0; right: 0; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 19; padding: 16px 18px 12px; background: linear-gradient(rgba(244,241,234,0), var(--page) 40%); }
 }
