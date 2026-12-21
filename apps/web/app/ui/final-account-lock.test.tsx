@@ -290,6 +290,15 @@ describe("Q153: on a V2 job page", () => {
   expect(markup).toContain(`href="/jobs/${jobId}/money#payment-schedule-heading"`);
   expect(markup).toContain('data-error-code="V2_STAGE_DRAFT_OPEN"');
  });
+ it("omits the payment-schedule Money link when hideMoneyLink is set", async () => {
+  const { fetch } = await setupReady();
+  fetch.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ code: "V2_STAGE_DRAFT_OPEN" }) });
+  const renderHidden = () => { hooks.render(); const tree = FinalAccountLock({ jobId, account: { ...account, issueBlocked: false }, onChanged: async () => undefined, designed: true, hideMoneyLink: true }); hooks.effects(); return tree; };
+  (find(renderHidden(), "Complete final account")!.props.onClick as () => void)(); await tick();
+  const markup = renderToStaticMarkup(renderHidden());
+  expect(markup).toContain("A deposit or stage draft is still open.");
+  expect(markup).not.toContain(`href="/jobs/${jobId}/money#payment-schedule-heading"`);
+ });
  it("names the owner-only refusal", async () => {
   const { render, fetch } = await setupReady();
   fetch.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ code: "WORK_PLAN_EDITOR_REQUIRED" }) });

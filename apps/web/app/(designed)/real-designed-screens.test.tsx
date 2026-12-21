@@ -2,7 +2,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { JobSummary } from "../lib/contracts";
-const state = vi.hoisted(() => ({ jobs: [] as JobSummary[], facts: null as Record<string, JobFacts> | null, decisions: null as Decisions | null }));
+const state = vi.hoisted(() => ({ jobs: [] as JobSummary[], jobsFailed: false, jobsChanged: false, facts: null as Record<string, JobFacts> | null, decisions: null as Decisions | null }));
 const hooks = vi.hoisted(() => {
   let cursor = 0;
   const slots: unknown[] = [], effects: (() => void)[] = [];
@@ -46,7 +46,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("./designed-ui", async original => {
   const actual = await original<typeof import("./designed-ui")>();
   return { ...actual, Screen: ({ children }: { children: (workspace: Workspace) => React.ReactNode }) => children(workspace),
-    useJobs: () => ({ jobs: state.jobs, failed: false }), useJobFacts: () => state.facts,
+    useJobs: () => ({ jobs: state.jobs, failed: state.jobsFailed, changed: state.jobsChanged }), useJobFacts: () => state.facts,
     useAttention: () => ({ items: actual.attentionJobs(state.jobs, state.decisions, state.facts), complete: state.decisions !== null && state.facts !== null && state.jobs.every(job => state.facts?.[job.id]?.checksAvailable), loading: state.facts === null && state.decisions === null, failed: state.facts !== null && (state.decisions === null || state.jobs.some(job => !state.facts?.[job.id]?.checksAvailable)) }) };
 });
 import { StateScreen, shortDate, quoteLine, agreedLine, attentionJobs, projectBillCheck, readJobFacts, unavailableFacts, jobValueV1, catchLabel, type JobFacts, type Decisions, type Workspace } from "./designed-ui";
@@ -530,4 +530,44 @@ it.each(["draft", "quoting", "accepted", "live", "invoiced", "paid", "lost"] as 
   const html = renderToStaticMarkup(<Overview site="Site" detail={{ job: { ...detailJob, status }, summary: job, value: null, checks: 0, photo: "" }}/>);
   expect(html.includes("Discard this draft")).toBe(status === "draft");
   expect(html).not.toContain("Yes, discard it");
+});
+
+it("binds useJobDetail's list read to pageSession and reports 409 as session-changed wording", async () => {
+  const events = new EventTarget(); vi.stubGlobal("window", events);
+  const pageSession = "session-binding-a";
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => response(url.includes("?tenantId=")
+    ? { version: 1, tenantId: job.tenantId, jobs: [job] }
+    : { version: 1, environment: "synthetic_demo", job: detailJob }));
+  vi.stubGlobal("fetch", fetch); hooks.active = true;
+  const renderHook = () => { hooks.render(); const result = useJobDetail(job.id, job.tenantId, pageSession); hooks.flush(); return result; };
+  renderHook();
+  await vi.waitFor(() => expect(renderHook().detail?.job.id).toBe(job.id));
+  const listCall = fetch.mock.calls.find(([url]) => String(url).includes("?tenantId="));
+  expect(listCall?.[1]?.headers).toEqual({ "x-jobguard-page-session": pageSession });
+  fetch.mockImplementation(async (url: string) => url.includes("?tenantId=")
+    ? response({ code: "SESSION_CHANGED" }, 409)
+    : response({ version: 1, environment: "synthetic_demo", job: detailJob }));
+  events.dispatchEvent(new Event("focus"));
+  await vi.waitFor(() => expect(renderHook()).toMatchObject({ detail: null, failed: "changed" }));
+  hooks.reset();
+  const renderPage = () => { hooks.render(); const html = renderToStaticMarkup(<DesignedJob jobId={job.id} tab="overview"/>); hooks.flush(); return html; };
+  renderPage();
+  await vi.waitFor(() => {
+    const html = renderPage();
+    expect(html).toContain("Your practice session changed");
+    expect(html).toContain("Another tab signed in to a different practice session.");
+    expect(html).toContain("Reload");
+    expect(html).not.toContain("Your job could not load");
+  });
+});
+
+it("shows session-changed wording instead of a generic load error on JobsList when useJobs receives 409", () => {
+  state.jobsFailed = true; state.jobsChanged = true;
+  try {
+    const html = renderToStaticMarkup(<JobsList workspace={workspace}/>);
+    expect(html).toContain("Your practice session changed");
+    expect(html).toContain("Another tab signed in to a different practice session.");
+    expect(html).toContain("Reload");
+    expect(html).not.toContain("Your jobs did not load");
+  } finally { state.jobsFailed = false; state.jobsChanged = false; }
 });

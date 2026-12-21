@@ -29,10 +29,11 @@ import { PaymentFeeStatements } from "./payment-fee-statements";
 import { CustomerMessages, JobDiary } from "./job-sources";
 import { JobWorkState } from "./job-work-state";
 import { FinalCheckReveal } from "./final-check-reveal";
+import { JobFinalAccount } from "./job-final-account";
 const stages=["Scope","Quote","Work","Final account","Payment"];
 
 // Tours can open pricing directly without triggering ordinary fragment navigation.
-export function WorkspaceShell({jobId,initialPricing=false,designed=false}:{jobId:string;initialPricing?:boolean;designed?:boolean}){
+export function WorkspaceShell({jobId,initialPricing=false,designed=false,companyOnly=false}:{jobId:string;initialPricing?:boolean;designed?:boolean;companyOnly?:boolean}){
  // V2-SQ-I-1 (copied from #918): designed, the review, quote and customer-and-site cards sit outside the legacy wrapper;
  // every other panel keeps its legacy look inside one. designed=false keeps today's markup.
  const legacy=(children:ReactNode)=>designed?<div className="jgd-legacy jgd-tools"><div className="workspace-page">{children}</div></div>:children;
@@ -122,7 +123,7 @@ export function WorkspaceShell({jobId,initialPricing=false,designed=false}:{jobI
    <JobParties designed={designed} jobId={jobId}/>
    <V2JobProfit key={`profit:${jobId}`} jobId={jobId}/>
    {/* The same saved status removes pre-live proof and enables the editor proof slot. */}
-   <section id="scope" tabIndex={-1}><div id="quote" tabIndex={-1}><ReviewProposal designed={designed} key={jobId} result={capture} initialPricing={pricing} sectionNavigationKey={fragment} sectionView={fragment==="#scope"?"scope":pricing?"pricing":undefined} proofStage={hasStartedWork(capture.status)?undefined:null} beforeProof={<><JobWorkState designed={designed} jobId={jobId}/>{legacy(<><JobDiary key={`diary:${jobId}`} jobId={jobId} extrasHref="#variations-title"/><CustomerMessages key={`messages:${jobId}`} jobId={jobId}/></>)}</>} beforeInvoices={<FinalCheckReveal designed={designed} jobId={jobId}/>} practiceTools={null} onSnapshot={acceptSnapshot} onScope={snapshot=>{if(snapshot.jobId!==currentJobId.current)return;acceptSnapshot(snapshot);setFragment("#scope");history.replaceState(null,"",`${location.pathname}${location.search}#scope`);}} back={()=>location.assign("/jobs")}/></div></section>
+   <section id="scope" tabIndex={-1}><div id="quote" tabIndex={-1}><ReviewProposal designed={designed} key={jobId} result={capture} initialPricing={pricing} sectionNavigationKey={fragment} sectionView={fragment==="#scope"?"scope":pricing?"pricing":undefined} proofStage={hasStartedWork(capture.status)?undefined:null} beforeProof={<><JobWorkState designed={designed} jobId={jobId}/>{legacy(<><JobDiary key={`diary:${jobId}`} jobId={jobId} extrasHref="#variations-title"/><CustomerMessages key={`messages:${jobId}`} jobId={jobId}/></>)}</>} beforeInvoices={<FinalCheckReveal designed={designed} jobId={jobId}/>} finalAccount={companyOnly?<JobFinalAccount jobId={jobId} beforeInvoices={<FinalCheckReveal designed={designed} jobId={jobId}/>} designed={designed} hideMoneyLink/>:undefined} practiceTools={null} onSnapshot={acceptSnapshot} onScope={snapshot=>{if(snapshot.jobId!==currentJobId.current)return;acceptSnapshot(snapshot);setFragment("#scope");history.replaceState(null,"",`${location.pathname}${location.search}#scope`);}} back={()=>location.assign("/jobs")}/></div></section>
    {legacy(<>
    <hr/>
    <h2 id="practice-tools">Practice tools — demo only, not part of your job</h2>

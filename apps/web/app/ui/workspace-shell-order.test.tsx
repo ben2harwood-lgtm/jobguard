@@ -386,3 +386,19 @@ it("reveals the region before focusing and leaves the redirected Start control a
  expect(target.focus).toHaveBeenCalledWith({preventScroll:true});
  expect(target.scrollIntoView).toHaveBeenCalledExactlyOnceWith({block:"start"});
 });
+
+it("designed WorkspaceShell omits the Work link to hidden Money invoices when companyOnly is true", () => {
+ vi.stubGlobal("React", React);
+ const capture: CaptureWorkspaceResponse = {
+  version: 1, environment: "synthetic_demo", captureId: jobId, jobId, proposalId: jobId, reviewId: jobId,
+  status: "live", source: { text: "Fictional room", version: 1, kind: "text", acquisition: null, audioByteLength: 0 },
+  proposal: { title: "Fictional decorating job", lines: [], questions: [] }, review: null,
+ };
+ const render = (companyOnly: boolean) => {
+  state.live = true; state.effects = []; state.setters = [];
+  state.values = [null, capture, null, false, "#quote"];
+  return renderToStaticMarkup(WorkspaceShell({ jobId, designed: true, companyOnly }));
+ };
+ expect(render(false)).toContain(`href="/jobs/${jobId}/money#customer-invoices"`);
+ expect(render(true)).not.toContain(`href="/jobs/${jobId}/money#customer-invoices"`);
+});

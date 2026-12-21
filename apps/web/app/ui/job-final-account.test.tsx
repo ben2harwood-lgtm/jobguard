@@ -176,3 +176,23 @@ it("Q153: a V2 owner-only refusal is named in plain words", async () => {
     expect(text(render())).toContain("Only the firm's owner can build, review or complete the final account.");
   } finally { closeOut.v2 = false; }
 });
+
+it("designed final account omits the Money invoices link when hideMoneyLink is set (company-only sessions)", async () => {
+  vi.stubGlobal("React", React);
+  const account = {
+    id: "11111111-1111-4111-8111-111111111112", revision: 1, sourceHash: "a".repeat(64), taxPolicyVersion: "reference",
+    totals: { net: { pence: 18000, currency: "GBP" as const }, tax: { pence: 3600, currency: "GBP" as const }, total: { pence: 21600, currency: "GBP" as const } },
+    issueBlocked: false, findings: [], lines: [], proof: [], pending: [],
+  };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ...view, account }) }));
+  const render = (hideMoneyLink?: boolean) => { hooks.render(); const tree = JobFinalAccount({ jobId, designed: true, ...(hideMoneyLink ? { hideMoneyLink } : {}) }); hooks.effects(); return tree; };
+  render();
+  await tick();
+  const findLink = (node: React.ReactNode): Node | undefined => {
+    if (Array.isArray(node)) return node.map(findLink).find(Boolean);
+    if (!React.isValidElement<Record<string, unknown>>(node)) return undefined;
+    return node.type === "a" && node.props.href === `/jobs/${jobId}/money#customer-invoices` ? node : findLink(node.props.children as React.ReactNode);
+  };
+  expect(findLink(render(false))).toBeDefined();
+  expect(findLink(render(true))).toBeUndefined();
+});
