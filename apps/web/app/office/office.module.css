@@ -1,0 +1,30 @@
+.frame {display:flex;min-height:100vh;background:#f3f5f8;color:#1c2733;font-size:15px;line-height:1.5}
+.frame ul {list-style:none;margin:0;padding:0}
+.frame a:focus-visible {outline:3px solid #0e9a93;outline-offset:2px}
+.side {flex:none;width:216px;padding:24px 14px}
+.product {display:flex;align-items:center;gap:8px;margin:0 0 20px;padding:0 10px;color:#0a1420;font-weight:650;font-size:13px}
+.mark {display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:8px;background:#0b7d78;color:#fff}
+.place {display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border-radius:10px;color:#44515f;text-decoration:none}
+.place[aria-current="page"] {background:#fff;color:#0a1420;font-weight:650}
+.main {flex:1;min-width:0;padding:22px clamp(16px,3.4vw,48px) 56px;overflow-wrap:anywhere}
+.heading {margin:34px 0 8px;color:#0a1420;font-size:34px;font-weight:650;line-height:1.15;letter-spacing:-.03em}
+.under {margin:0 0 24px;color:#5a6878;font-size:17px}
+.card {max-width:860px;background:#fff;border-radius:16px;box-shadow:0 1px 2px rgba(10,20,32,.05),0 6px 24px rgba(10,20,32,.05);overflow:hidden}
+.card li + li {border-top:1px solid #edf0f4}
+.row {display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:60px;padding:15px 22px;color:#1c2733;text-decoration:none}
+.row:hover {background:#eaf4f3}
+.frame .row:focus-visible {outline-offset:-3px}
+.row strong {display:block;color:#0a1420;font-weight:600}
+.line {display:block;color:#5a6878;font-size:13px}
+.chevron {color:#0b6b66;font-size:22px}
+.quiet {display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border:1px solid #cfd6df;border-radius:12px;background:#fff;color:#0b6b66;font-weight:600;text-decoration:none}
+@media(max-width:759px){
+  .frame {display:block}
+  .side {width:auto;padding:16px 16px 0}
+  .product {margin-bottom:12px;padding:0}
+  .side ul {display:flex;flex-wrap:wrap;gap:4px}
+  .side li {flex:1 1 0;min-width:max-content}
+  .place {flex-direction:column;justify-content:center;gap:2px;min-height:52px;padding:6px 4px;font-size:14px}
+  .main {padding-top:0}
+  .heading {margin-top:24px}
+}
