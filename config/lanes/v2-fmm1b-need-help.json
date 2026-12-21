@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-fmm1b-need-help": {
+      "branches": [
+        "claude/project-thread-kzttow-fmm1b"
+      ],
+      "note": "FM-M1b: the builder's \"I need help\" entry in More and its help screen; a tap counts help_needed through the FM-M1 door (at most one per session, job and hour), sends nothing and stores no text.",
+      "allow": [
+        "apps/api/src/pilot-help.application.ts",
+        "apps/api/src/pilot-help.application.test.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/web/app/api/pilot/help/route.ts",
+        "apps/web/app/(designed)/help/page.tsx",
+        "apps/web/app/(designed)/help/need-help-screen.tsx",
+        "apps/web/app/(designed)/help/need-help-screen.test.tsx",
+        "apps/web/app/(designed)/help/need-help.module.css",
+        "apps/web/app/(designed)/more/feature-menu.ts",
+        "apps/web/app/(designed)/more/feature-menu-screen.tsx",
+        "apps/web/app/(designed)/more/feature-menu.module.css",
+        "apps/web/app/(designed)/more/feature-menu.test.tsx"
+      ]
+    }
+  }
+}

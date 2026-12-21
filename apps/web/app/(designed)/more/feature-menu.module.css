@@ -9,3 +9,4 @@
 .link small { display: block; margin-top: 2px; }
 .link > span:first-child { flex: 1; min-width: 0; }
 .stages a { text-decoration: none; }
+:global(.jgd) a.help:global(.btn) { min-height: 48px; font-size: 14px; display: flex; align-items: center; justify-content: center; margin: 0 0 12px; text-decoration: none; }

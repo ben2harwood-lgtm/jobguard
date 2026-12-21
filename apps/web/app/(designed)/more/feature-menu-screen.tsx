@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Card, Head, Shell, useJobs, type Workspace } from "../designed-ui";
-import { featureMenu } from "./feature-menu";
+import { featureMenu, helpHref } from "./feature-menu";
 import styles from "./feature-menu.module.css";
 
 /** CW-27: More lists everything Complete Works does, under the five stages of a job, in job order. */
@@ -16,6 +16,8 @@ export function FeatureMenu({ workspace }: { workspace: Workspace }) {
     <nav className={styles.stages} aria-label="Stages of a job" data-testid="designed-more">
       {stages.map(({ stage, title }) => <a key={stage} className="btn small" href={`#stage-${stage}`}>{title}</a>)}
     </nav>
+    {/* FM-M1b: one plain way to say you're stuck, from wherever the builder is. */}
+    <a className={`btn ${styles.help}`} href={helpHref(job?.id ?? null)} data-testid="more-need-help">I need help</a>
     <div className={styles.job}>
       {jobs && jobs.length > 0
         ? <label>Job features open

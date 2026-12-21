@@ -98,6 +98,15 @@ describe("CW-27 everything on, in job order", () => {
     state.jobs = [];
     expect(renderToStaticMarkup(<DesignedMore v2/>)).toContain("Job features open a job once you have one.");
   });
+  it("FM-M1b: one plain \"I need help\" entry, naming the chosen job, opening a help screen that exists", () => {
+    const html = renderToStaticMarkup(<DesignedMore v2/>);
+    expect(html.match(/>I need help</gu)).toHaveLength(1);
+    expect(html).toContain(`href="/help?job=${jobId}"`);
+    expect(route("help")).toBe(true);
+    state.jobs = [];
+    expect(renderToStaticMarkup(<DesignedMore v2/>)).toContain('href="/help" data-testid="more-need-help"');
+    expect(readFileSync(join(APP, "(designed)", "more", "feature-menu.module.css"), "utf8")).toMatch(/a\.help:global\(\.btn\) \{ min-height: 48px;/u);
+  });
   it("the older build keeps its own More page", () => {
     const html = renderToStaticMarkup(<DesignedMore/>);
     expect(html).toContain("One job. Seven ways profit escapes.");

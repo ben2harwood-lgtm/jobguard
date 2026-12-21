@@ -69,3 +69,8 @@ export function featureMenu(jobId: string | null): { stage: MenuStage; title: st
       href: jobId ? `/jobs/${encodeURIComponent(jobId)}/${tab}${anchor ? `#${anchor}` : ""}` : null };
   }) }));
 }
+
+/** FM-M1b: the "I need help" entry opens the help screen, naming the chosen job so the tap is counted against it. */
+export function helpHref(jobId: string | null): string {
+  return jobId ? `/help?job=${encodeURIComponent(jobId)}` : "/help";
+}

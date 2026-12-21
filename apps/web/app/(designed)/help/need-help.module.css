@@ -1,0 +1,4 @@
+/* FM-M1b: the mail link and the way back are thumb-sized (48 px) at 360 px wide; the address wraps rather than overflows. */
+:global(.jgd .card-body) p.lead.lead { font-size: 15px; color: inherit; line-height: 1.5; overflow-wrap: anywhere; }
+.mail { display: inline-flex; align-items: center; min-height: 48px; font-weight: 600; }
+:global(.jgd) a.back:global(.btn) { min-height: 48px; font-size: 14px; display: inline-flex; align-items: center; margin-top: 8px; }
