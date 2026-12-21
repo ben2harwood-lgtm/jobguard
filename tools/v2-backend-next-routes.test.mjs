@@ -47,9 +47,11 @@ function usedPaths() {
       const path = match[1].replace(/\$\{[^}]*\}/gu, "{id}").replace(/\/$/u, "");
       const holder = text.slice(0, match.index).match(/(?:const|let)\s+(\w+)\s*=\s*`$/u)?.[1];
       const suffixes = holder ? [...text.matchAll(new RegExp(`\\$\\{${holder}\\}(/[^"'\`\\s?#$]*)`, "gu"))].map(m => m[1]) : [];
-      if (holder && suffixes.length > 0 && !new RegExp(`fetch\\(\\s*${holder}\\b`, "u").test(text)) {
-        for (const suffix of suffixes) add(`${path}${suffix}`, ` (via ${holder})`);
-      } else add(path, "");
+      // The base path is checked too when the variable itself is requested (passed to a call or concatenated), so
+      // fetch(holder) next to `${holder}/x` in the same file is caught. A React dependency list is not a request.
+      const bareUse = holder && new RegExp(`\\(\\s*${holder}\\s*[,)]|\\+\\s*${holder}\\b|\\b${holder}\\s*\\+`, "u").test(text.slice(match.index + match[0].length));
+      for (const suffix of suffixes) add(`${path}${suffix}`, ` (via ${holder})`);
+      if (!holder || suffixes.length === 0 || bareUse) add(path, "");
     }
   }
   return used;
@@ -66,9 +68,25 @@ test("every /api/v2-backend path used by web code has a Next route file", () => 
     + "Add a route under apps/web/app/api/v2-backend (then run deploy/pilot/next-api-routes.sh):\n" + missing.join("\n"));
 });
 
-test("Next-owned /api/v2-backend route handlers do not forward over HTTP", () => {
-  const offenders = walk(routeBase).filter(isSource)
-    .filter(file => /\bfetch\s*\(|\bhttps?\.request\s*\(|from\s+["'](?:undici|axios|node:https?)["']|127\.0\.0\.1|:3401\b/u.test(readFileSync(file, "utf8")))
+/** The route files plus every web source file they import by relative path, followed transitively. */
+function routeModules() {
+  const seen = new Set(), queue = walk(routeBase).filter(isSource);
+  while (queue.length > 0) {
+    const file = queue.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    for (const [, spec] of readFileSync(file, "utf8").matchAll(/from\s+["'](\.{1,2}\/[^"']+)["']/gu)) {
+      const base = join(file, "..", spec);
+      const found = [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts")].find(path => { try { return statSync(path).isFile(); } catch { return false; } });
+      if (found && found.startsWith(webApp) && isSource(found)) queue.push(found);
+    }
+  }
+  return [...seen];
+}
+
+test("Next-owned /api/v2-backend route handlers and the web modules they import do not forward over HTTP", () => {
+  const offenders = routeModules()
+    .filter(file => /\bfetch\s*\(|\bhttps?\.request\s*\(|from\s+["'](?:undici|axios|node:https?)["']|https?:\/\/(?:127\.0\.0\.1|localhost)\b|:3401\b/u.test(readFileSync(file, "utf8")))
     .map(file => posix(relative(root, file)));
   assert.deepEqual(offenders, [], "a v2-backend route handler must call the application in-process, not the API over HTTP");
 });
@@ -79,5 +97,7 @@ test("the path finder catches an unrouted path and a path built from a variable"
   assert.equal(routed("jobs/x/work-plan"), true);
   assert.equal(routed("jobs/x/not-a-route"), false);
   assert.equal(routed("jobs/x"), false);
-  assert.ok([...usedPaths().keys()].includes("jobs/{id}/task-progress"), "variable-built paths are followed");
+  const used = [...usedPaths().keys()];
+  assert.ok(used.includes("jobs/{id}/task-progress"), "variable-built paths are followed");
+  assert.ok(!used.includes("jobs/{id}"), "a variable only extended (or listed as a dependency) is not itself a request");
 });
