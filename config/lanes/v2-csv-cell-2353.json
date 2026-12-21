@@ -13,6 +13,7 @@
         "packages/db/test/plan-entitlement-lifecycle-upgrade.integration.test.ts",
         "packages/core/src/csv-cell.ts",
         "packages/core/src/csv-cell.test.ts",
+        "packages/core/src/contractor-billing.test.ts",
         "packages/ai/src/redteam/rt07-boundaries.test.ts",
         "docs/testing/spoken-quote-hardening/FINDINGS.md"
       ]
