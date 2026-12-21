@@ -109,7 +109,8 @@ export class AfternoonCheckApplication {
       this.completion ? this.completion(context.tenantId, jobId) : new TaskProgressRepository(this.pool).completion(context, jobId),
       readHolidays(this.adapters, "england-and-wales", now.toISOString()),
       // V2-E5: the crew's slots on the firm's other jobs, as "crewRef/date" only.
-      plan ? new PlanClashRepository(this.pool).bookedElsewhere(context, jobId, plan.tasks) : [],
+      // H1 CL-08: another job whose plan can't be read leaves only its own crew records unknown.
+      plan ? new PlanClashRepository(this.pool).bookedElsewhere(context, jobId, plan.tasks) : { slots: [], uncheckedCrew: [] },
       // The quote's rooms for the plan's own revision, as labels only. An approved extra is in no room.
       plan ? new QuoteRoomRepository(this.pool).roomsOf(context, plan.quoteRevisionId) : new Map<string, string>(),
     ]);
@@ -126,7 +127,7 @@ export class AfternoonCheckApplication {
         crewRef: task.assigneeRef && firmCrew.has(task.assigneeRef) ? task.assigneeRef : null,
         crewNamed: !task.assigneeRef && Boolean(task.assignee?.trim()), materialNeeds: task.materialNeeds,
         room: rooms.get(task.scopeItemId.toLowerCase()) ?? null })),
-      completed, facts: facts.map(factOf), bookedElsewhere,
+      completed, facts: facts.map(factOf), bookedElsewhere: bookedElsewhere.slots, uncheckedCrew: bookedElsewhere.uncheckedCrew,
       materials: (stock?.lines ?? []).map(line => ({ scopeItemId: line.scopeItemId, product: line.product ?? null,
         requiredPacks: line.requiredPacks, availablePacks: line.availablePacks })) });
     return { view: { ...check, planMade: plan !== null, quoteRevisionId: plan?.quoteRevisionId ?? null }, plan };

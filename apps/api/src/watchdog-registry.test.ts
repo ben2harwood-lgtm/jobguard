@@ -609,6 +609,8 @@ vi.mock("../../web/app/lib/synthetic-server", async () => {
   const adapters: Record<string, unknown> = {
     // These transport fixtures are unlinked; pairing adds no identity requirement.
     "./linked-practice-entry": { enforcePracticePair: async () => false },
+    // CW-46: the real practice-mode check (rehearsal, or the V2 pilot), not a double.
+    "./practice-mode": await import("../../web/app/lib/practice-mode"),
     "server-only": {}, "next/headers": {}, "next/server": { NextResponse: { json: Response.json } },
     "@jobguard/db": db, "@jobguard/api/workspace": {}, "pg": {},
   };

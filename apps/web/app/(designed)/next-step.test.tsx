@@ -1,0 +1,100 @@
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, expect, it, vi } from "vitest";
+import type { JobSummary } from "../lib/contracts";
+import type { JobFacts } from "./designed-ui";
+import { NextStepBar, nextStep, type NextStepInput } from "./next-step";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+afterEach(() => vi.unstubAllGlobals());
+
+const jobId = "11111111-1111-4111-8111-111111111111";
+const summary = (over: Partial<JobSummary> = {}, delivery: JobSummary["document"]["delivery"] = "not_sent"): JobSummary => ({
+  id: jobId, title: "Kitchen refit", status: "quoting", customerLabel: "Sam Fictional", siteLabel: "1 Practice Road",
+  document: { kind: "quote", reference: "Q-1", delivery }, ...over,
+} as JobSummary);
+const facts = (over: Partial<JobFacts> = {}): JobFacts => ({ agreed: 100000, payment: null, value: null, blocker: null, checksAvailable: true, ...over });
+const step = (input: Partial<NextStepInput>) => nextStep({ jobId, status: "quoting", summary: summary(), facts: facts(), work: null, ...input });
+
+it("a quote being prepared goes to pricing and sending the quote", () => {
+  expect(step({ status: "draft", summary: summary({ status: "draft" }) })).toEqual({ label: "Price and send the quote", tab: "work", anchor: "#quote" });
+  expect(step({})).toEqual({ label: "Price and send the quote", tab: "work", anchor: "#quote" });
+});
+
+it("a quote with no customer or site asks for them first", () => {
+  for (const missing of [{ customerLabel: "Details needed" }, { siteLabel: "Details needed" }, { customerLabel: "" }]) {
+    expect(step({ summary: summary(missing) })).toEqual({ label: "Add customer and site", tab: "work", anchor: `#parties-${jobId}` });
+  }
+});
+
+it("a quote whose sending is unconfirmed, or already sent, is checked rather than sent again", () => {
+  expect(step({ summary: summary({}, "queued") })?.label).toBe("Check the quote was sent");
+  expect(step({ summary: summary({}, "outcome_unknown") })?.label).toBe("Check the quote was sent");
+  expect(step({ summary: summary({}, "delivered") })).toEqual({ label: "See the sent quote", tab: "work", anchor: "#quote" });
+});
+
+it("an accepted job goes to planning the work where the Work tab has the plan, otherwise to starting it from the quote", () => {
+  expect(step({ status: "accepted", planned: true })).toEqual({ label: "Plan the work", tab: "work", anchor: "#work-plan" });
+  expect(step({ status: "accepted" })).toEqual({ label: "Start the job", tab: "work", anchor: "#quote" });
+  expect(step({ status: "accepted", planned: false })?.anchor).toBe("#quote");
+});
+
+it("a live job with an invoice follows its payment, not the job's stored stage", () => {
+  const payment = (state: NonNullable<JobFacts["payment"]>["state"]) => facts({ payment: { state, label: "", paymentStatus: "", invoiceCount: 1 } });
+  const locked = { finished: true, locked: true, closed: false };
+  for (const state of ["unpaid", "part_paid", "outstanding"] as const) {
+    expect(step({ status: "live", work: locked, facts: payment(state) })).toEqual({ label: "Record a payment", tab: "money", anchor: "#customer-invoices" });
+  }
+  for (const state of ["paid", "settled", "credited", "zero_balance"] as const) {
+    expect(step({ status: "live", work: locked, facts: payment(state) })).toEqual({ label: "See the money trail", tab: "money", anchor: "#customer-invoices" });
+  }
+  expect(step({ status: "live", work: locked, facts: payment("not_invoiced") })?.label).toBe("Issue the invoice");
+  expect(step({ status: "live", work: { ...locked, closed: true }, facts: payment("paid") })).toBeNull();
+});
+
+it("work under way goes to logging an extra, also while the site-work state is still loading", () => {
+  const extra = { label: "Log an extra", tab: "work", anchor: "#variations-title" };
+  expect(step({ status: "live", work: { finished: false, locked: false, closed: false } })).toEqual(extra);
+  expect(step({ status: "live", work: null })).toEqual(extra);
+});
+
+it("finished on site goes to building the final account", () => {
+  expect(step({ status: "live", work: { finished: true, locked: false, closed: false } }))
+    .toEqual({ label: "Build the final account", tab: "work", anchor: "#final-account-title" });
+});
+
+it("a locked final account waiting on its Final Check opens it; a clear one goes to issuing the invoice", () => {
+  const locked = { finished: true, locked: true, closed: false };
+  expect(step({ status: "live", work: locked, facts: facts({ blocker: "Waiting for the Final Check — this bill stays locked." }) }))
+    .toEqual({ label: "Open the Final Check", tab: "work", anchor: "#final-account-title" });
+  expect(step({ status: "live", work: locked })).toEqual({ label: "Issue the invoice", tab: "money", anchor: "#customer-invoices" });
+  // Checks that couldn't be read are not a clear Final Check.
+  expect(step({ status: "live", work: locked, facts: facts({ checksAvailable: false }) })?.label).toBe("Open the Final Check");
+  expect(step({ status: "live", work: locked, facts: undefined })?.label).toBe("Open the Final Check");
+});
+
+it("an invoiced job goes to recording a payment, a paid one to its money trail", () => {
+  expect(step({ status: "invoiced" })).toEqual({ label: "Record a payment", tab: "money", anchor: "#customer-invoices" });
+  expect(step({ status: "paid" })).toEqual({ label: "See the money trail", tab: "money", anchor: "#customer-invoices" });
+});
+
+it("a saved extra that needs review comes first", () => {
+  const value = { catchAttention: [{ id: "22222222-2222-4222-8222-222222222222" }] } as unknown as JobFacts["value"];
+  expect(step({ status: "live", facts: facts({ value }) }))
+    .toEqual({ label: "Review the saved extra", tab: "work", anchor: "#variation-22222222-2222-4222-8222-222222222222" });
+});
+
+it("a lost or closed job shows no next step", () => {
+  expect(step({ status: "lost" })).toBeNull();
+  expect(step({ status: "live", work: { finished: false, locked: false, closed: true } })).toBeNull();
+});
+
+it("the bar is one plain-words link to the step, never a button that does it", () => {
+  vi.stubGlobal("React", React);
+  const html = renderToStaticMarkup(<NextStepBar jobId={jobId} tab="work" status="accepted" summary={summary({ status: "accepted" })} facts={facts()} planned/>);
+  expect(html).toContain('aria-label="Next step"');
+  expect(html).toContain(`href="/jobs/${jobId}/work#work-plan"`);
+  expect(html).toContain("Plan the work →");
+  expect(html).not.toContain("<button");
+  expect(renderToStaticMarkup(<NextStepBar jobId={jobId} tab="work" status="lost" summary={summary({ status: "lost" })} facts={facts()}/>)).toBe("");
+});

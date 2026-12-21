@@ -135,6 +135,16 @@ describe("V2-E4 afternoon check", () => {
       expect(only(afternoonCheck(input({ tasks: [task(A, "tile", "2026-12-11", { crewRef: null, crewNamed: true })],
         bookedElsewhere: [`${crew}/2026-12-11`] })))).toMatchObject({ state: "ready", crewClash: "no clash" });
     });
+    // H1 CL-08: another job's plan couldn't be read. Only its crew records' tasks say "unknown"; nothing is blocked.
+    it("says unknown, not no clash, only for a crew record whose other bookings couldn't be read", () => {
+      expect(only(afternoonCheck(input({ uncheckedCrew: [crew] })))).toMatchObject({ state: "ready", crewClash: "unknown", reasons: [] });
+      expect(only(afternoonCheck(input({ uncheckedCrew: [other] })))).toMatchObject({ state: "ready", crewClash: "no clash" });
+      // A known clash still says clash.
+      expect(only(afternoonCheck(input({ uncheckedCrew: [crew], bookedElsewhere: [`${crew}/2026-12-11`] }))))
+        .toMatchObject({ state: "blocked", crewClash: "clash" });
+      expect(only(afternoonCheck(input({ tasks: [task(A, "tile", "2026-12-11", { crewRef: null, crewNamed: true })],
+        uncheckedCrew: [crew] })))).toMatchObject({ crewClash: "no clash" });
+    });
     it("offers no swap that would move the task onto a day its crew is booked elsewhere", () => {
       const shortfall = [{ scopeItemId: A, product: "Fictional tile", requiredPacks: "6", availablePacks: "0" }];
       const tasks = [task(A, "tile", "2026-12-11"), task(C, "skirting", "2026-12-14")];

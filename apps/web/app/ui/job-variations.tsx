@@ -4,6 +4,7 @@ import {useCallback,useEffect,useRef,useState} from "react";
 import {variationWorkspaceResponseV1,type VariationWorkspaceResponse} from "@jobguard/api/variation-contracts";
 import { catchPriceProposals, finalCheckReadV1 } from "./final-check-reveal-view";
 import { LocalDictation } from "./local-dictation";
+import { LINKED_JOB_COPY } from "@jobguard/core";
 /** Q144 DF-13: the most words one said extra keeps (the API's cap); longer is refused on screen, never cut. */
 export const SAID_WORDS_LIMIT=50_000;
 /** The description box holds 500 characters; longer words fill it with their opening and say so. */
@@ -11,7 +12,7 @@ export function saidDescription(text:string):{description:string;shortened:boole
 const ATT="Builder-recorded practice acceptance — not an authenticated customer signature";
 const pounds=(p:number)=>`${p<0?"−":""}£${(Math.abs(p)/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 const toPence=(value:string)=>{const m=/^(\d{1,11})(?:\.(\d{0,2}))?$/u.exec(value.trim());if(!m)return null;const result=BigInt(m[1]!)*100n+BigInt((m[2]??"").padEnd(2,"0"));return result<=1_000_000_000_000n?Number(result):null;};
-export function JobVariations({jobId,legacyPricing=true,designed=false,hidden=false}:{jobId:string;legacyPricing?:boolean;designed?:boolean;/** Q144 review r3 P1: while the panel is hidden, the dictation is unmounted, so no microphone keeps listening. */hidden?:boolean}) {
+export function JobVariations({jobId,legacyPricing=true,designed=false,hidden=false}:{jobId:string;legacyPricing?:boolean;designed?:boolean;/** H1 DK-07: while the panel is hidden the dictation stops its microphone but stays mounted, so unused words aren't lost. */hidden?:boolean}) {
  const [view,setView]=useState<VariationWorkspaceResponse|null>(null),[description,setDescription]=useState(""),[amount,setAmount]=useState(""),[direction,setDirection]=useState<"addition"|"omission">("addition"),[link,setLink]=useState<"new"|"existing">("new"),[notice,setNotice]=useState(""),[editing,setEditing]=useState<string|null>(null),[editAmount,setEditAmount]=useState("");
  const [busy,setBusy]=useState(false),[loadFailed,setLoadFailed]=useState(false);
  const [said,setSaid]=useState<{text:string;raw:string}|null>(null);
@@ -62,7 +63,6 @@ export function JobVariations({jobId,legacyPricing=true,designed=false,hidden=fa
  const[dictation,setDictation]=useState(0),[hearing,setHearing]=useState(false),autoFilled=useRef<string|null>(null);
  const pendingPropose=useRef<{key:string;proposalId:string;scopeItemId:string}|null>(null);
  // Hiding the panel unmounts the dictation and its unused words with it, so nothing is left waiting.
- useEffect(()=>{if(hidden)setHearing(false);},[hidden]);
  async function command(body:unknown,afterSave?:()=>void,settled?:()=>void){
   if(writing.current)return false;
   const request=++epoch.current;
@@ -73,7 +73,7 @@ export function JobVariations({jobId,legacyPricing=true,designed=false,hidden=fa
    // H1 VR-02 (#1454 Codex P1): no failed answer proves nothing was saved. The route answers 400 when the read after a
    // committed save fails, so the ids are kept on every failure and cleared only after a confirmed save. Reusing ids
    // that never committed is harmless: the same extra is simply sent again.
-   if(!response.ok){setNotice("This variation could not be changed. Reload and review the current revision.");return false;}
+   if(!response.ok){const code=await response.json().then((body:{code?:unknown})=>body?.code,()=>undefined);if(currentJob.current!==jobId||epoch.current!==request)return false;setNotice(code==="POST_LOCK_WORK_REQUIRES_LINKED_JOB"?`${LINKED_JOB_COPY}. This job's final account is completed, so new extras go on a linked job.`:"This variation could not be changed. Reload and review the current revision.");return false;}
    const saved=variationWorkspaceResponseV1.parse(await response.json());
    if(currentJob.current!==jobId||epoch.current!==request)return false;
    if(saved.jobId!==jobId)throw new Error("WRONG_JOB_RESPONSE");
@@ -99,8 +99,10 @@ export function JobVariations({jobId,legacyPricing=true,designed=false,hidden=fa
  function dropSaid(){setSaid(null);setHearing(false);if(autoFilled.current!==null&&description===autoFilled.current)setDescription("");autoFilled.current=null;setNotice("");setDictation(n=>n+1);}
  function takeSaid(text:string,raw:string){
   if(writing.current)return;
-  if(text.length>SAID_WORDS_LIMIT){setSaid(null);setNotice(`Those words are too long to keep with one extra (${text.length.toLocaleString("en-GB")} characters; the most is ${SAID_WORDS_LIMIT.toLocaleString("en-GB")}). Nothing was kept. Say the extra in shorter parts.`);return;}
-  const filled=saidDescription(text);if(!filled.description){setSaid(null);setNotice("No words were heard for this extra.");return;}
+  // H1 DK-06: a refused replacement also drops an untouched description filled from earlier words; a typed or changed one stays.
+  const refuse=(notice:string)=>{setSaid(null);if(autoFilled.current!==null&&description===autoFilled.current)setDescription("");autoFilled.current=null;setNotice(notice);};
+  if(text.length>SAID_WORDS_LIMIT){refuse(`Those words are too long to keep with one extra (${text.length.toLocaleString("en-GB")} characters; the most is ${SAID_WORDS_LIMIT.toLocaleString("en-GB")}). Nothing was kept. Say the extra in shorter parts.`);return;}
+  const filled=saidDescription(text);if(!filled.description){refuse("No words were heard for this extra.");return;}
   setSaid({text,raw});setDescription(filled.description);autoFilled.current=filled.description;
   setNotice(filled.shortened?"The description shows the start of what you said. All of your words are kept with this extra when you press Add proposed variation.":"");
  }
@@ -120,14 +122,14 @@ export function JobVariations({jobId,legacyPricing=true,designed=false,hidden=fa
   <div className="variation-summary"><div><span>Approved additions</span><strong data-testid="approved-additions">{pounds(view.approvedAdditionsPence)}</strong></div><div><span>Approved omissions</span><strong data-testid="approved-omissions">{pounds(view.approvedOmissionsPence)}</strong></div><div><span>Pending extras</span><strong data-testid="pending-extras">{pounds(view.pendingExtrasPence)}</strong></div><div><span>Accepted baseline</span><strong data-testid="variation-baseline">{pounds(view.baselinePence)}</strong></div>{legacyPricing&&<div><span>Recovery cap</span><strong data-testid="variation-cap">{pounds(view.capPence)}</strong></div>}</div>
   <h3>Record changed work</h3>
   {/* Q144 review P2-3: outside the disabled fieldset, so Stop and Cancel still work while a save is in flight; applyDisabled blocks new starts and Use. */}
-  {designed&&view.keepsSaidWords&&!hidden&&<LocalDictation key={dictation} onPending={setHearing} designed startLabel="Say the extra" submitLabel="Add proposed variation" applyDisabled={busy} onUse={(text,raw)=>takeSaid(text,raw)}/>}
+  {designed&&view.keepsSaidWords&&<LocalDictation key={dictation} hidden={hidden} onPending={setHearing} designed startLabel="Say the extra" submitLabel="Add proposed variation" applyDisabled={busy} onUse={(text,raw)=>takeSaid(text,raw)}/>}
   <fieldset disabled={busy} style={{border:0,padding:0,margin:0,minWidth:0}}>
    <section className={designed ? "variation-entry form" : "variation-entry"}>
     <label>Description<input value={description} onChange={e=>setDescription(e.target.value)}/></label>{said&&<div data-testid="variation-said-pending"><p>These exact words are kept with this extra when you press Add proposed variation: “{said.text}”. Type the price yourself; nothing is priced from what you said.</p></div>}{(said||hearing)&&<button type="button" className={buttonClass} onClick={dropSaid}>Don't keep these words</button>}{hearing&&<p data-testid="variation-said-unused">Press Use these words, or Don't keep these words, before adding this extra.</p>}
     <label>Change type<select value={direction} onChange={e=>setDirection(e.target.value as typeof direction)}><option value="addition">Extra work</option><option value="omission">Omission</option></select></label>
     <label>Which work does this change?<select aria-label="Which work does this change?" value={link} onChange={e=>setLink(e.target.value as typeof link)}><option value="new">New work</option><option value="existing">Change work already agreed</option></select></label>
     <label>Price (£, optional)<input aria-label="Variation price (£, optional)" inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
-    <button className={primaryClass} disabled={busy||hearing||!description.trim()} onClick={()=>void propose()}>Add proposed variation</button>{amount===""&&<p>Missing price — approval unavailable</p>}
+    <button className={primaryClass} disabled={busy||hearing||!description.trim()} onClick={()=>void propose()}>Add proposed variation</button>{description.trim()!==""&&amount.trim()===""&&<p data-testid="variation-no-price">No price yet. You can add this extra now and price it before it is approved.</p>}
    </section>
    <div className="variation-list">{view.variations.map(v=>{const current=v.revisions.find(r=>r.id===v.currentRevisionId);return <article className={designed ? "card card-body" : undefined} id={`variation-${v.id}`} key={v.id} data-testid={`variation-${v.id}`}><h3>{v.description}</h3>{v.saidText!==undefined&&<p className="variation-said" data-testid={`variation-said-${v.id}`}>Said: “{v.saidText}”</p>}<p>{v.existingScopeItemId?"Existing scope ID retained":"New linked scope ID"}: <code>{v.scopeItemId}</code></p>{!current&&<p>Needs a price</p>}{!current&&proposals.get(v.id)!=null&&<p>Proposed price from the evidence: {pounds(proposals.get(v.id)!)}. Check the net price and VAT treatment, then save and approve the exact revision.</p>}{v.revisions.map(r=><section key={r.id} className="variation-revision"><strong>Price revision {r.revision} · {pounds(r.signedDeltaPence)}</strong><p>{r.approved?"Approved and saved":r.rejected?"Rejected — retained in history":r.id===v.currentRevisionId?"Proposed — not billable":"Superseded revision"}</p><p>Source: {r.source} · Actor: {r.actor}</p>{r.approved&&<p>{r.approvalMethod==="customer_authenticated"?"Authenticated customer approval for this exact revision":r.approvalMethod==="customer_evidence"?"Recorded customer approval evidence":ATT}</p>}</section>)}{current&&!current.approved&&!current.rejected&&<div className="variation-actions"><button className={buttonClass} onClick={()=>void approve(v.id,current.id)}>Approve exact revision</button><button className={buttonClass} onClick={()=>void reject(v.id,current.id)}>Reject revision</button></div>}{editing===v.id?<div className={designed ? "form" : undefined}><label>New price (£)<input aria-label={`New price ${v.description}`} value={editAmount} onChange={e=>setEditAmount(e.target.value)}/></label><button className={buttonClass} onClick={()=>void revise(v.id,current&&current.signedDeltaPence<0?"omission":"addition")}>Save new proposed revision</button></div>:null}<button className={buttonClass} onClick={()=>{if(editing===v.id)return;setEditing(v.id);setEditRevisionId(v.currentRevisionId);setEditAmount(current?(Math.abs(current.signedDeltaPence)/100).toFixed(2):proposals.get(v.id)!=null?(proposals.get(v.id)!/100).toFixed(2):"");}}>Change price</button></article>;})}</div>
   </fieldset>
