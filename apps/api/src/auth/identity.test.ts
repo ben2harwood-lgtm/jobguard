@@ -90,7 +90,7 @@ describe("M0-6L route, cookie and server composition boundaries",()=>{
   const adapters:Record<string,unknown>={"server-only":{},"next/headers":{cookies:cookie},"next/server":{NextResponse:{json:Response.json}},"@jobguard/db":{authenticatePracticeSession:authenticate},"@jobguard/api/workspace":{createWorkspaceApplication:workspace},"pg":{Pool:pool}};
   const environment:Record<string,string|undefined>={DATABASE_URL:"postgresql://fixture.invalid/synthetic"};
   // CW-46: the real practice-mode check, reading this test's environment (as the loaded modules do).
-  const {practiceModeOpen}=await import("../../../web/app/lib/practice-mode");
+  const {practiceModeOpen}=await import(/* the web source, loaded by URL so it stays outside this package's build */ new URL("../../../web/app/lib/practice-mode.ts", import.meta.url).href);
   adapters["./practice-mode"]=adapters["../../lib/practice-mode"]={practiceModeOpen:()=>practiceModeOpen(environment)};
   const load=async(path:string,imports:Record<string,unknown>=adapters)=>{
    const exports:Record<string,any>={};
