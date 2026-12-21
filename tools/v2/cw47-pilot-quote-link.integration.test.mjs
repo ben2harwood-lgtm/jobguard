@@ -51,6 +51,7 @@ test("CW-47 2348 real PostgreSQL: one real adapter, pilot only; emailed links la
       const execute = async (fn, role) => (await client.query("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [role, fn])).rows[0].ok;
       assert.equal(await execute("app.v2_pilot_issue_customer_link(uuid,uuid,uuid,text,text,text)", "jobguard_runtime"), true);
       assert.equal(await execute("app.v2_pilot_quote_link_state(uuid,uuid,text)", "jobguard_runtime"), true);
+      assert.equal(await execute("app.v2_pilot_withdraw_customer_link(uuid,uuid,text,uuid)", "jobguard_runtime"), true);
       // CW-31: the customer's page reads its extra facts as the identity role, as customer_portal_quote; runtime can't.
       assert.equal(await execute("identity.v2_pilot_customer_quote_facts(uuid,uuid,uuid,text)", "jobguard_identity"), true);
       assert.equal(await execute("identity.v2_pilot_customer_quote_facts(uuid,uuid,uuid,text)", "jobguard_runtime"), false);
@@ -127,6 +128,75 @@ test("CW-47 2348 real PostgreSQL: one real adapter, pilot only; emailed links la
       await rolledBack(client, {}, async () => {
         assert.match(await refused(client, "SELECT identity.v2_pilot_customer_quote_facts($1,$2,$3,$4)", [t1, job, job, "d".repeat(64)]), /CUSTOMER_REFUSED/u);
         assert.match(await refused(client, "SELECT identity.v2_pilot_customer_quote_facts($1,$2,$3,$4)", ["22222222-2222-4222-8222-222222222222", job, job, "d".repeat(64)]), /CUSTOMER_REFUSED/u);
+      });
+    });
+
+    // Planner 21 Dec: a withdraw names ONE link, so a retry that arrives after a newer send can't cancel the newer link.
+    // Who is asking is stubbed inside the rolled-back transaction (the bound request and the practice session lookup,
+    // which need a signed-in linked session); the firm lock under test is real: the job must belong to the asking
+    // builder's own session. Foreign keys are skipped so the probe can hold bare grant rows.
+    await t.test("withdraw ends only the named link: a late retry can't cancel a newer link, and another firm can't withdraw", async () => {
+      const t1 = "11111111-1111-4111-8111-111111111111";
+      const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+      const firmA = { digest: "a".repeat(64), member: id(1), job: id(11) }, firmB = { digest: "b".repeat(64), member: id(2), job: id(12) };
+      const stubs = async () => {
+        await client.query("SET LOCAL session_replication_role = replica");
+        await client.query("SET LOCAL app.tenant_id = '11111111-1111-4111-8111-111111111111'");
+        await client.query("CREATE OR REPLACE FUNCTION app.current_actor() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('probe.actor',true),'')::uuid $$");
+        await client.query("CREATE OR REPLACE FUNCTION app.current_tenant() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '11111111-1111-4111-8111-111111111111'::uuid $$");
+        // The row policies' bound tenant (the routine runs as its owner, which row security still applies to).
+        await client.query("CREATE OR REPLACE FUNCTION app.lp11_policy_tenant() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '11111111-1111-4111-8111-111111111111'::uuid $$");
+        await client.query(`CREATE OR REPLACE FUNCTION app.authenticate_practice_session(digest text, requested_tenant uuid DEFAULT '11111111-1111-4111-8111-111111111111'::uuid)
+          RETURNS TABLE(tenant_id uuid, membership_id uuid, identity_user_id uuid) LANGUAGE sql STABLE AS $$
+          SELECT requested_tenant, CASE digest WHEN '${firmA.digest}' THEN '${firmA.member}'::uuid WHEN '${firmB.digest}' THEN '${firmB.member}'::uuid END, NULL::uuid $$`);
+        await client.query("CREATE TEMP TABLE audit_probe(subject uuid, action text) ON COMMIT DROP");
+        await client.query("GRANT INSERT, SELECT ON audit_probe TO PUBLIC"); // the replaced routine keeps its owner
+        await client.query("CREATE OR REPLACE FUNCTION app.customer_portal_audit(t uuid, subject uuid, kind text) RETURNS void LANGUAGE sql AS $$ INSERT INTO audit_probe VALUES (subject, kind) $$");
+        for (const firm of [firmA, firmB]) {
+          await client.query("INSERT INTO app.job(id,tenant_id,title,practice_session_digest,practice_scenario) VALUES ($1,$2,'Probe job',$3,'home')", [firm.job, t1, firm.digest]);
+        }
+      };
+      let next = 100;
+      const send = async (job, { adapter = "brevo_customer_link", expires = "30 days" } = {}) => {
+        const grant = id(next++), outboxId = id(next++);
+        await client.query(`INSERT INTO app.action_outbox(id,tenant_id,authorization_id,adapter,provider_effect_key,action_type,content_hash,immutable_content,
+          aggregate_revision,policy_version,authorization_expires_at,status) VALUES ($1,$2,$3,$4,$5,'customer_portal.signin.send',repeat('c',64),'{}',1,'customer-link.pilot.v1',now()+interval '1 day','succeeded')`,
+          [outboxId, t1, id(next++), adapter, `probe-${outboxId}`]);
+        await client.query(`INSERT INTO app.customer_portal_grant(tenant_id,id,company_id,job_id,customer_id,party_binding_id,customer_revision_id,token_digest,
+          issuer_membership_id,outbox_id,issued_at,expires_at) VALUES ($1,$2,$3,$4,$3,$3,$3,$5,$6,$7,now()+$8::interval-interval '30 days',now()+$8::interval)`,
+          [t1, grant, id(next++), job, grant.replaceAll("-", "").repeat(2), firmA.member, outboxId, expires]);
+        return grant;
+      };
+      const withdraw = async (firm, job, grant) => {
+        await client.query("SELECT set_config('probe.actor',$1,true)", [firm.member]);
+        await client.query("SAVEPOINT withdraw");
+        try {
+          const answer = (await client.query("SELECT app.v2_pilot_withdraw_customer_link($1,$2,$3,$4) AS r", [t1, job, firm.digest, grant])).rows[0].r;
+          await client.query("RELEASE SAVEPOINT withdraw");
+          return answer;
+        } catch (error) { await client.query("ROLLBACK TO SAVEPOINT withdraw"); return error.message; }
+      };
+      const live = async grant => (await client.query("SELECT revoked_at IS NULL AS live FROM app.customer_portal_grant WHERE id=$1", [grant])).rows[0].live;
+      await rolledBack(client, {}, async () => {
+        await stubs();
+        const first = await send(firmA.job);
+        assert.equal(await withdraw(firmA, firmA.job, first), "withdrawn");
+        assert.equal(await live(first), false);
+        const second = await send(firmA.job);
+        assert.equal(await withdraw(firmA, firmA.job, first), "already_ended", "the replayed first withdraw is a no-op");
+        assert.equal(await live(second), true, "the newer link stays live");
+        assert.deepEqual((await client.query("SELECT subject::text, action FROM audit_probe")).rows, [{ subject: first, action: "revoked" }]);
+        // Another firm's builder: refused on the other firm's job, and the link isn't found from their own job.
+        assert.match(await withdraw(firmB, firmA.job, second), /REQUEST_BINDING_REFUSED/u);
+        assert.match(await withdraw(firmB, firmB.job, second), /CUSTOMER_LINK_NOT_FOUND/u);
+        assert.equal(await live(second), true);
+        // Only the pilot's own emailed links; an expired link has already ended.
+        assert.match(await withdraw(firmA, firmA.job, await send(firmA.job, { adapter: "fake_email" })), /CUSTOMER_LINK_NOT_FOUND/u);
+        assert.equal(await withdraw(firmA, firmA.job, await send(firmA.job, { expires: "-1 second" })), "already_ended");
+        assert.equal(await withdraw(firmA, firmA.job, second), "withdrawn");
+      });
+      await rolledBack(client, { rehearsal: true }, async () => {
+        assert.match(await refused(client, "SELECT app.v2_pilot_withdraw_customer_link($1,$2,$3,$4)", [t1, firmA.job, firmA.digest, id(1)]), /PILOT_SEND_UNAVAILABLE/u);
       });
     });
   } finally {

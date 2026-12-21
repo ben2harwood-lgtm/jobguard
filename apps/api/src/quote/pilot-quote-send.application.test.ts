@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   mode: "pilot" as string, details: null as unknown, issueError: null as Error | null, executed: [] as unknown[],
-  calls: [] as string[], adapterResult: null as unknown,
+  calls: [] as string[], adapterResult: null as unknown, withdrawAnswer: "withdrawn" as string | Error,
 }));
 vi.mock("@jobguard/db", () => ({
   requireV2Features: vi.fn(async () => { if (h.mode !== "pilot") throw new Error("SYNTHETIC_MODE_REQUIRED"); return "pilot"; }),
@@ -11,7 +11,9 @@ vi.mock("@jobguard/db", () => ({
     async sendDetails() { h.calls.push("details"); return h.details; }
     async lastLink() { return { reference: "Q-0007", delivery: h.adapterResult && (h.adapterResult as { kind: string }).kind === "succeeded" ? "sent" : "not_confirmed" }; }
     async issueLink(_context: unknown, input: unknown) { h.calls.push("issueLink"); h.executed.push(input); if (h.issueError) throw h.issueError; return { outboxId: "outbox-1" }; }
-    async withdraw() { h.calls.push("withdraw"); return 1; }
+    async withdraw(_context: unknown, jobId: string, _digest: string, linkId: string) {
+      h.calls.push(`withdraw:${jobId}:${linkId}`); if (h.withdrawAnswer instanceof Error) throw h.withdrawAnswer; return h.withdrawAnswer;
+    }
   },
   QuoteDeliveryRepository: class {
     async preview(_c: unknown, _j: string, recipient: string) { h.calls.push(`preview:${recipient}`); return { documentId: "doc-1", hash: "h".repeat(64), document: { issuer: { name: "Lee & Sons" }, reference: "Q-0007" } }; }
@@ -36,7 +38,8 @@ const email = () => ({ deliver: vi.fn(async () => ({ kind: "succeeded" as const,
 const app = (mail: { deliver: ReturnType<typeof vi.fn> } = email(), origin = "https://pilot.completeworkshq.co.uk") =>
   ({ mail, app: new PilotQuoteSendApplication({} as never, "session", { origin, digest: value => `digest:${value}`.padEnd(64, "0"), email: mail as never }) });
 
-beforeEach(() => { Object.assign(h, { mode: "pilot", details: saved, issueError: null, executed: [], calls: [], adapterResult: null }); });
+const withdrawCommand = { version: "pilot-quote-withdraw.v1", linkId: "0b6f1d2e-3c4a-4b5c-8d6e-7f8091a2b3c4" };
+beforeEach(() => { Object.assign(h, { mode: "pilot", details: saved, issueError: null, executed: [], calls: [], adapterResult: null, withdrawAnswer: "withdrawn" }); });
 
 describe("CW-47 pilot quote send", () => {
   it("refuses outside the V2 pilot before reading anything or sending", async () => {
@@ -44,7 +47,7 @@ describe("CW-47 pilot quote send", () => {
     const { app: send, mail } = app();
     await expect(send.view(job)).rejects.toMatchObject({ code: "PILOT_SEND_UNAVAILABLE" });
     await expect(send.send(job, command)).rejects.toMatchObject({ code: "PILOT_SEND_UNAVAILABLE" });
-    await expect(send.withdraw(job)).rejects.toMatchObject({ code: "PILOT_SEND_UNAVAILABLE" });
+    await expect(send.withdraw(job, withdrawCommand)).rejects.toMatchObject({ code: "PILOT_SEND_UNAVAILABLE" });
     expect(h.calls).toEqual([]);
     expect(mail.deliver).not.toHaveBeenCalled();
   });
@@ -101,5 +104,19 @@ describe("CW-47 pilot quote send", () => {
     expect(pilotQuoteSendFailure(Object.assign(new Error("Pilot email is not configured"), { code: "PILOT_SEND_UNAVAILABLE" }))).toEqual({ status: 403, code: "PILOT_SEND_UNAVAILABLE" });
     expect(pilotQuoteSendFailure(Object.assign(new Error("permission denied"), { code: "42501" }))).toEqual({ status: 503, code: "PILOT_SEND_FAILED" });
     expect(pilotQuoteSendFailure(new Error("QUOTE_CHANGED"))).toEqual({ status: 409, code: "QUOTE_CHANGED" });
+  });
+
+  it("withdraws only the link it names; a late retry on an ended link changes nothing and says so", async () => {
+    const { app: send } = app();
+    await expect(send.withdraw(job, {})).rejects.toMatchObject({ code: "INVALID_PILOT_SEND" });
+    await expect(send.withdraw(job, { ...withdrawCommand, linkId: "every" })).rejects.toMatchObject({ code: "INVALID_PILOT_SEND" });
+    expect(h.calls).toEqual([]);
+    expect(await send.withdraw(job, withdrawCommand)).toEqual({ version: "pilot-quote-link-withdrawn.v2", linkId: withdrawCommand.linkId, outcome: "withdrawn" });
+    h.withdrawAnswer = "already_ended";
+    expect(await send.withdraw(job, withdrawCommand)).toMatchObject({ outcome: "already_ended" });
+    expect(h.calls).toEqual([`withdraw:${job}:${withdrawCommand.linkId}`, `withdraw:${job}:${withdrawCommand.linkId}`]);
+    h.withdrawAnswer = new Error("CUSTOMER_LINK_NOT_FOUND");
+    const failure = await send.withdraw(job, withdrawCommand).catch(error => pilotQuoteSendFailure(error));
+    expect(failure).toEqual({ status: 404, code: "NOT_FOUND" });
   });
 });

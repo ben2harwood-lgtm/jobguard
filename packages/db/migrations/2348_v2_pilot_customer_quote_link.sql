@@ -10,7 +10,10 @@
 --    is the practice issuer's own. The rehearsal issuer is not changed.
 -- 2. app.action_outbox may hold that one real adapter name, and only on the pilot database under its own policy
 --    (a trigger), so rehearsal and practice sends stay fake and caught locally.
--- 3. app.v2_pilot_quote_link_state: the Send screen's read of its own job's newest pilot link.
+-- 3. app.v2_pilot_quote_link_state: the Send screen's read of its own job's newest pilot link (with its grant id), and
+--    app.v2_pilot_withdraw_customer_link: the builder withdraws that ONE link by its id (planner 21 Dec), not every live
+--    link on the job like 2103's app.v2_customer_link_revoke (unchanged here), so a retried withdraw answers
+--    'already_ended' and can't cancel a newer link.
 -- 4. A grant may last 30 days only as the pilot's emailed link (constraint + trigger); main's stay 10 minutes.
 -- 5. identity.customer_portal_use: that emailed link opens again while it lasts (2103's body, one condition).
 -- 6. app.lp11_open_customer_scope: the same one condition (2103's body).
@@ -135,7 +138,7 @@ $issue$;
     OR NOT EXISTS (SELECT 1 FROM app.job WHERE tenant_id=t AND id=j AND practice_session_digest=session_digest) THEN
     RAISE EXCEPTION 'REQUEST_BINDING_REFUSED' USING ERRCODE='42501';
    END IF;
-   SELECT jsonb_build_object('documentId',g.quote_document_id,'reference',d.reference,'documentVersion',d.document_version,
+   SELECT jsonb_build_object('linkId',g.id,'documentId',g.quote_document_id,'reference',d.reference,'documentVersion',d.document_version,
      'issuedAt',g.issued_at,'expiresAt',g.expires_at,'revoked',g.revoked_at IS NOT NULL,'status',o.status) INTO r
      FROM app.customer_portal_grant g
      JOIN app.quote_document_version d ON (d.tenant_id,d.job_id,d.id)=(g.tenant_id,g.job_id,g.quote_document_id)
@@ -146,6 +149,36 @@ $issue$;
   END $state$;
   REVOKE ALL ON FUNCTION app.v2_pilot_quote_link_state(uuid,uuid,text) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_pilot_quote_link_state(uuid,uuid,text) TO jobguard_runtime;
+
+  -- 3b. The builder withdraws ONE link: the one their Send screen showed (its grant id), never "every live link on the job"
+  --     (2103's app.v2_customer_link_revoke). A withdraw retried after a lost answer therefore cannot cancel a newer link:
+  --     on a link that has already ended (withdrawn, superseded, expired) it answers 'already_ended' and changes nothing.
+  CREATE OR REPLACE FUNCTION app.v2_pilot_withdraw_customer_link(t uuid, j uuid, session_digest text, link uuid) RETURNS text
+   LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $withdraw$
+  DECLARE g record; ts timestamptz;
+  BEGIN
+   IF current_database()<>'jobguard_v2_local' OR t IS DISTINCT FROM '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_is_pilot()
+   THEN RAISE EXCEPTION 'PILOT_SEND_UNAVAILABLE' USING ERRCODE='42501'; END IF;
+   IF app.current_actor() IS NULL OR t IS DISTINCT FROM app.current_tenant()
+    OR (SELECT membership_id FROM app.authenticate_practice_session(session_digest,t)) IS DISTINCT FROM app.current_actor() THEN
+    RAISE EXCEPTION 'REQUEST_BINDING_REFUSED' USING ERRCODE='42501';
+   END IF;
+   PERFORM pg_advisory_xact_lock(hashtextextended(t::text||':'||j::text,387));
+   IF NOT EXISTS (SELECT 1 FROM app.job WHERE tenant_id=t AND id=j AND practice_session_digest=session_digest)
+   THEN RAISE EXCEPTION 'REQUEST_BINDING_REFUSED' USING ERRCODE='42501'; END IF;
+   SELECT c.id, c.outbox_id, c.revoked_at, c.expires_at INTO g
+     FROM app.customer_portal_grant c JOIN app.action_outbox o ON (o.tenant_id,o.id)=(c.tenant_id,c.outbox_id)
+    WHERE c.tenant_id=t AND c.job_id=j AND c.id=link AND o.adapter='brevo_customer_link' FOR UPDATE OF c;
+   IF g.id IS NULL THEN RAISE EXCEPTION 'CUSTOMER_LINK_NOT_FOUND' USING ERRCODE='P0002'; END IF;
+   ts := clock_timestamp();
+   IF g.revoked_at IS NOT NULL OR g.expires_at<=ts THEN RETURN 'already_ended'; END IF;
+   UPDATE app.customer_portal_grant SET revoked_at=ts WHERE tenant_id=t AND id=g.id;
+   UPDATE app.action_outbox SET status='cancelled',updated_at=ts WHERE tenant_id=t AND id=g.outbox_id AND status IN('pending','retryable');
+   PERFORM app.customer_portal_audit(t,g.id,'revoked');
+   RETURN 'withdrawn';
+  END $withdraw$;
+  REVOKE ALL ON FUNCTION app.v2_pilot_withdraw_customer_link(uuid,uuid,text,uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_pilot_withdraw_customer_link(uuid,uuid,text,uuid) TO jobguard_runtime;
 
   ALTER TABLE app.action_outbox DROP CONSTRAINT IF EXISTS action_outbox_adapter_check;
   ALTER TABLE app.action_outbox ADD CONSTRAINT action_outbox_adapter_check

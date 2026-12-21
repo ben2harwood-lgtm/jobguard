@@ -5,7 +5,7 @@ import { usePilotMode } from "./pilot-mode";
 // CW-47, V2 pilot only: the builder's Send screen. It shows who the quote goes to (the job's saved customer) and the
 // exact email they will get, and sends only on the builder's own "Send now" tap. One tap, one email: a repeat tap,
 // retry or refresh finds the live link and sends nothing. No reminders, no automatic or bulk sends.
-type LastLink = { reference: string; documentVersion: number; sentAt: string; expiresAt: string; withdrawn: boolean;
+type LastLink = { linkId: string; reference: string; documentVersion: number; sentAt: string; expiresAt: string; withdrawn: boolean;
   delivery: "sending" | "sent" | "not_confirmed" | "cancelled" };
 type View = { available: boolean; blocked: "CUSTOMER_EMAIL_REQUIRED" | "FIRM_DETAILS_REQUIRED" | null;
   customer: { name: string; email: string | null } | null; firm: { name: string; replyTo: string | null };
@@ -60,12 +60,17 @@ export function PilotQuoteSendPanel({ jobId, disabled = false }: { jobId: string
     } catch { setStatus("The send couldn't be confirmed. Check below before trying again."); await load().catch(() => undefined); }
     finally { setWorking(null); }
   }
-  async function withdraw() {
+  async function withdraw(linkId: string) {
     if (busy) return;
     setWorking("withdraw"); setStatus("Withdrawing the link…");
     try {
-      const response = await fetch(`/api/jobs/${jobId}/quotes/pilot-send`, { method: "DELETE", cache: "no-store" });
-      setStatus(response.ok ? "Link withdrawn. Your customer now sees \"ask your builder for a new link\"." : "The link couldn't be withdrawn. Try again.");
+      // Names the link shown here, so a retry can only ever end this link, never a newer one.
+      const response = await fetch(`/api/jobs/${jobId}/quotes/pilot-send`, { method: "DELETE", cache: "no-store",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: "pilot-quote-withdraw.v1", linkId }) });
+      const body = await response.json().catch(() => ({})) as { outcome?: string };
+      setStatus(!response.ok ? "The link couldn't be withdrawn. Try again."
+        : body.outcome === "already_ended" ? "That link had already ended. Nothing else was changed."
+        : "Link withdrawn. Your customer now sees \"ask your builder for a new link\".");
       await load();
     } catch { setStatus("The link couldn't be withdrawn. Try again."); }
     finally { setWorking(null); }
@@ -92,7 +97,7 @@ export function PilotQuoteSendPanel({ jobId, disabled = false }: { jobId: string
       <button type="button" disabled={disabled || busy} onClick={() => void send()}>{working === "send" ? "Sending…" : "Send now"}</button>
       <button type="button" disabled={busy} onClick={() => setOpen(false)}>Not yet</button>
     </div>}
-    {live && <button type="button" disabled={busy} onClick={() => void withdraw()}>Withdraw link</button>}
+    {live && <button type="button" disabled={busy} onClick={() => void withdraw(last.linkId)}>Withdraw link</button>}
     <p role="status">{status}</p>
   </section>;
 }

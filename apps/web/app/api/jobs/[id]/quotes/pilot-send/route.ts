@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
 const closed = () => NextResponse.json({ code: "PILOT_SEND_UNAVAILABLE" }, { status: 403, headers });
 
-/** CW-47: the V2 pilot's quote send. GET shows who it goes to and the exact email; POST is the builder's one tap; DELETE withdraws the link. */
+/** CW-47: the V2 pilot's quote send. GET shows who it goes to and the exact email; POST is the builder's one tap; DELETE withdraws the one link it names. */
 async function application(request: Request | null) {
   const identity = identityApplication();
   if (request && request.headers.get("origin") !== identity.allowedOrigin) throw Object.assign(new Error("CUSTOMER_REFUSED"), { code: "CUSTOMER_REFUSED" });
@@ -33,6 +33,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 }
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (v2FeatureMode(process.env) !== "pilot") return closed();
-  try { return NextResponse.json(await (await application(request)).withdraw((await params).id), { headers }); }
+  try {
+    const body = await request.json().catch(() => null);
+    return NextResponse.json(await (await application(request)).withdraw((await params).id, body), { headers });
+  }
   catch (error) { const failure = pilotQuoteSendFailure(error); return NextResponse.json({ code: failure.code }, { status: failure.status, headers }); }
 }

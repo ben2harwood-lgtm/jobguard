@@ -17,8 +17,10 @@ import { BrevoPilotCustomerEmail, pilotCustomerMessage, type PilotSendResult } f
 export const pilotQuoteSendCommandV1 = z.object({
   version: z.literal("pilot-quote-send.v1"), commandId: z.guid(), expectedRevision: z.number().int().nonnegative(),
 }).strict();
+/** The withdraw names the link the Send screen showed (lastLink.linkId). */
+export const pilotQuoteWithdrawCommandV1 = z.object({ version: z.literal("pilot-quote-withdraw.v1"), linkId: z.guid() }).strict();
 export type PilotQuoteSendCode = "PILOT_SEND_UNAVAILABLE" | "INVALID_PILOT_SEND" | "CUSTOMER_EMAIL_REQUIRED"
-  | "FIRM_DETAILS_REQUIRED" | "CUSTOMER_LINK_RATE_LIMITED";
+  | "FIRM_DETAILS_REQUIRED" | "CUSTOMER_LINK_RATE_LIMITED" | "NOT_FOUND";
 export class PilotQuoteSendError extends Error { constructor(readonly code: PilotQuoteSendCode) { super(code); } }
 
 export type PilotQuoteSendDeps = {
@@ -120,10 +122,17 @@ export class PilotQuoteSendApplication {
     return this.result(auth, jobId, "sent", recipient);
   }
 
-  async withdraw(jobId: string) {
+  async withdraw(jobId: string, raw: unknown) {
     const auth = await this.authorize(jobId);
-    const withdrawn = await this.repository.withdraw(auth.context, jobId, auth.digest);
-    return { version: "pilot-quote-link-withdrawn.v1" as const, withdrawn };
+    const input = pilotQuoteWithdrawCommandV1.safeParse(raw);
+    if (!input.success) throw new PilotQuoteSendError("INVALID_PILOT_SEND");
+    try {
+      const outcome = await this.repository.withdraw(auth.context, jobId, auth.digest, input.data.linkId);
+      return { version: "pilot-quote-link-withdrawn.v2" as const, linkId: input.data.linkId, outcome };
+    } catch (error) {
+      if (error instanceof Error && error.message === "CUSTOMER_LINK_NOT_FOUND") throw new PilotQuoteSendError("NOT_FOUND");
+      throw error;
+    }
   }
 
   private async result(auth: { context: Parameters<V2PilotQuoteSendRepository["lastLink"]>[0]; digest: string }, jobId: string,
