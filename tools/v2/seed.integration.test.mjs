@@ -5179,6 +5179,8 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8"));
   // H1 IP-01's 2321 takes back the runtime INSERT that 2303 grants, so it runs after 2303 here too.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2321_v2_imported_party_record.sql", import.meta.url), "utf8"));
+  // Q146's 2241 adds supplier to the same resolver; it is a late V2 migration, so the bootstrap runs it after all of these.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2241_v2_supplier.sql", import.meta.url), "utf8"));
   assert.equal(await firmResolver(), resolver);
   // Q74 B1's 2223 adds the terms-acceptance arm to 2106's v2_audit_event_hidden, so a rerun of 2106 alone takes it
   // back out (every firm then loses its own Final Check terms events); rerun it as the bootstrap would.
@@ -8621,11 +8623,12 @@ test("H1 AU-01: 2314 gives the audit firm resolver read-only policies, bound to 
     FROM pg_policy WHERE polname = 'v2_audit_firm_resolver' ORDER BY 1`)).rows;
   const before = await policies();
   assert.deepEqual(before.map(row => [row.relation, row.command, row.roles, row.no_check]),
-    ["app.v2_crew_contact", "app.v2_inbound_command", "app.v2_inbound_item", "app.v2_price_book_rate"].map(relation => [relation, "r", "{jobguard_migration}", true]));
+    ["app.v2_crew_contact", "app.v2_inbound_command", "app.v2_inbound_item", "app.v2_price_book_rate", "app.v2_supplier"]
+      .map(relation => [relation, "r", "{jobguard_migration}", true]), "2314's four, and Q146's 2241 for suppliers");
   assert.ok(before.every(row => row.qual.includes("lp11_policy_tenant()")), "each is bound to the request's own tenant");
   // A command id is unique only per firm, so the resolver must see every firm's use of one to leave a reused id unresolved.
   assert.deepEqual(before.filter(row => row.qual.includes("current_firm_profile_key()")).map(row => row.relation),
-    ["app.v2_crew_contact", "app.v2_inbound_item", "app.v2_price_book_rate"], "every row table is also bound to the firm; the command table is not");
+    ["app.v2_crew_contact", "app.v2_inbound_item", "app.v2_price_book_rate", "app.v2_supplier"], "every row table is also bound to the firm; the command table is not");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2314_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policies(), before);
 });
@@ -11291,6 +11294,8 @@ test("Q151: migration 2303 is safe to run twice", async () => {
   for (let run = 0; run < 2; run += 1) {
     await admin.query(readFileSync(new URL("../../packages/db/migrations/2321_v2_imported_party_record.sql", import.meta.url), "utf8"));
   }
+  // Q146's 2241 adds supplier to the audit firm resolver after 2303; the bootstrap runs it as a late migration.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2241_v2_supplier.sql", import.meta.url), "utf8"));
   assert.deepEqual(await shape(), before);
   assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', 'app.v2_imported_party', 'INSERT') AS can")).rows[0].can, false);
 });
@@ -11315,7 +11320,9 @@ test("Q151 upgrade: 2303 keeps 2106's party rule and 2184's audit firm arms word
   const now = arms(await live("app.v2_audit_event_firm(uuid, text, text)"));
   const earlier = arms(source("tools/v2/migrations/2184_v2_inbound_mail.sql", "v2_audit_event_firm"));
   assert.deepEqual(now.slice(0, earlier.length), earlier, "2184's arms unchanged and in order");
-  assert.deepEqual(now.slice(earlier.length).map(arm => arm.match(/^WHEN '([^']+)'/u)[1]), ["imported_party"], "only the import's arm is added");
+  // Q146's 2241 then adds the supplier's arm after it (a late V2 migration, run after 2303).
+  assert.deepEqual(now.slice(earlier.length).map(arm => arm.match(/^WHEN '([^']+)'/u)[1]), ["imported_party", "supplier"],
+    "only the import's arm, then the supplier's, are added");
 });
 
 // V2-Q93 (migration 2117): a quote line priced from the firm's book is saved through the usual quote save and says
