@@ -40,6 +40,7 @@ describe("DB-C1 the frame", () => {
     expect(html).toContain('href="/jobs/new"');
     expect(html).toContain('aria-label="Find anything"');
     expect(html).toContain(">BB<");
+    expect(html).toContain('aria-label="Your firm, BB"');
     expect(html).not.toContain("/next/check");
   });
   it("has every feature in today's list on Your firm, for the first job", () => {

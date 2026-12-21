@@ -55,7 +55,7 @@ export function Frame({ active, heading, children }: { active?: Tab; heading: st
       <span className={styles.space}/>
       <button type="button" className={styles.search} aria-label="Find anything" onClick={() => setPanel("search")}><Magnifier/><span className={styles.searchWords}>Find anything</span></button>
       <Link href={SAY_IT_HREF} className={styles.topSay}><Microphone/>Say it</Link>
-      <Link href="/next/firm" className={styles.firm} aria-label="Your firm">{firm || "…"}</Link>
+      <Link href="/next/firm" className={styles.firm} aria-label={firm ? `Your firm, ${firm}` : "Your firm"}>{firm || "…"}</Link>
     </header>
     <main id="main" className={styles.main} data-testid={active ? `next-${active}` : "next-firm"}>
       <h1 ref={title} tabIndex={-1} className={styles.heading}>{failed ? "Your jobs didn’t load." : load.state === "loading" ? "Checking your jobs…" : heading}</h1>
