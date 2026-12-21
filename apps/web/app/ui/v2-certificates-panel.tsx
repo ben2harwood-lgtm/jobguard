@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { certificatesForTemplate, certificateStorageKey, isCertificateTickValid, parseCertificateTicks,
-  serialiseCertificateTicks, type CertificateTick, type CertificateTicks } from "./v2-certificates";
+import { certificatesForTemplate, certificateStorageKey, isCertificateTickValid, parseCertificateTicks, saveCertificateEdit,
+  writeCertificateTicks, type CertificateSave, type CertificateTick, type CertificateTicks } from "./v2-certificates";
 import styles from "./practice-receipts.module.css";
 
 type PlanState =
@@ -20,6 +20,8 @@ function CertificatesDraft({ jobId }: { jobId: string }) {
   const [plan, setPlan] = useState<PlanState>({ status: "loading" });
   const [ticks, setTicks] = useState<CertificateTicks>({});
   const [storageError, setStorageError] = useState("");
+  // H1 CE-02: while the saved list can't be read, an edit never overwrites it (see saveCertificateEdit).
+  const [readFailed, setReadFailed] = useState(false);
   useEffect(() => {
     let current = true;
     void fetch(`/api/v2-backend/jobs/${encodeURIComponent(jobId)}/work-plan`, { cache: "no-store" })
@@ -38,7 +40,10 @@ function CertificatesDraft({ jobId }: { jobId: string }) {
         if (!templateKey) { setPlan({ status: "error" }); return; }
         if (certificatesForTemplate(templateKey).length > 0) {
           try { setTicks(parseCertificateTicks(localStorage.getItem(certificateStorageKey(jobId, templateKey)), templateKey)); }
-          catch { setStorageError("The saved list could not be read on this device. Check each item again."); }
+          catch {
+            setReadFailed(true);
+            setStorageError("The saved list could not be read on this device. Check each item again.");
+          }
         }
         setPlan({ status: "ready", templateKey });
       })
@@ -46,15 +51,18 @@ function CertificatesDraft({ jobId }: { jobId: string }) {
     return () => { current = false; };
   }, [jobId]);
 
+  const settle = (result: CertificateSave) => {
+    setTicks(result.ticks);
+    if (result.saved) { setReadFailed(false); setStorageError(""); return; }
+    setStorageError(result.reason === "unreadable"
+      ? "The saved list on this device still can't be read, so this change isn't saved. Reload to try again, or replace the saved list with what you see here."
+      : "Changes could not be saved on this device. Keep this page open and try again.");
+  };
   const change = (key: string, tick: CertificateTick) => {
     if (plan.status !== "ready") return;
-    const next = { ...ticks, [key]: tick };
-    setTicks(next);
-    try {
-      localStorage.setItem(certificateStorageKey(jobId, plan.templateKey), serialiseCertificateTicks(next, plan.templateKey));
-      setStorageError("");
-    } catch { setStorageError("Changes could not be saved on this device. Keep this page open and try again."); }
+    settle(saveCertificateEdit(localStorage, jobId, ticks, key, tick, readFailed, plan.templateKey));
   };
+  const replace = () => { if (plan.status === "ready") settle(writeCertificateTicks(localStorage, jobId, ticks, plan.templateKey)); };
 
   const certificates = plan.status === "ready" ? certificatesForTemplate(plan.templateKey) : [];
 
@@ -63,6 +71,7 @@ function CertificatesDraft({ jobId }: { jobId: string }) {
     <p className={styles.warning}>Saved on this device only. The handover pack (coming later) keeps the final list</p>
     <p>You record what you have. Complete Works does not issue or verify certificates.</p>
     {storageError && <p role="alert">{storageError}</p>}
+    {readFailed && storageError && <button type="button" style={{ minHeight: 44 }} onClick={replace}>Replace the saved list</button>}
     {plan.status === "loading" && <p>Loading this device's list…</p>}
     {plan.status === "error" && <p role="alert">The job's work plan could not be loaded, so the certificates list cannot be shown. Reload the page to try again.</p>}
     {plan.status === "no_plan" && <p>Make this job's work plan first to see the certificates checklist for its template.</p>}

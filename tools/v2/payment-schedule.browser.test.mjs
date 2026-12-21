@@ -15,6 +15,8 @@ async function launchV2Browser() {
   return chromium.launch({ executablePath: process.env.V2_TEST_CHROMIUM });
 }
 
+const isoDaysAhead = days => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
 // K5A #929 at 7560b597: one page sign-in, then enter practice with its CSRF token.
 async function signInOnce(browser, { jobTitle = "Occupied-home kitchen splashback and hall decorating" } = {}) {
   const origin = v2Origin();
@@ -95,8 +97,9 @@ for (const width of [360,1280]) {
       const save = section.getByRole("button",{name:"Set payment schedule"});
       if(await save.count()) {
         const fields = section.locator("fieldset");
-        await fields.nth(1).getByLabel("Date",{exact:true}).fill("2099-01-01");
-        await fields.nth(2).getByLabel("Date",{exact:true}).fill("2099-02-01");
+        // Stage dates one year out (the app refuses dates over three years ahead).
+        await fields.nth(1).getByLabel("Date",{exact:true}).fill(isoDaysAhead(365));
+        await fields.nth(2).getByLabel("Date",{exact:true}).fill(isoDaysAhead(396));
         await save.click();
       }
       await expect(section.getByText("Due now",{exact:false})).toHaveCount(1);

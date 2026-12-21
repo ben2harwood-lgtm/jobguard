@@ -200,6 +200,7 @@ describe("CE-01 V2CertificatesPanel template selection", () => {
     expect(alerts()).toEqual(["The saved list could not be read on this device. Check each item again."]);
     const select = shown().find(node => node.type === "select" && node.props.id === "certificate-waste");
     (select!.props.onChange as (event: { target: { value: string } }) => void)({ target: { value: "got_it" } });
-    expect(alerts()).toEqual(["Changes could not be saved on this device. Keep this page open and try again."]);
+    // H1 CE-02 (on v2/main): the saved list still can't be read, so the edit never overwrites it.
+    expect(alerts()).toEqual(["The saved list on this device still can't be read, so this change isn't saved. Reload to try again, or replace the saved list with what you see here."]);
   });
 });

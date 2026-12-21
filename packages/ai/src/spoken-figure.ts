@@ -58,8 +58,9 @@ function wordsValue(w: readonly string[]): number | null {
     let rest = w.slice(thousandAt + 1);
     if (!rest.length) return lead * 1000;
     if (rest[0] === "and") rest = rest.slice(1);
+    // SQ-18: scale words never nest: "two thousand and forty five hundred" is not one figure.
     const r = belowThousand(rest, 0);
-    return r && r[1] === rest.length ? lead * 1000 + r[0] : null;
+    return r && r[1] === rest.length && r[0] < 1000 ? lead * 1000 + r[0] : null;
   }
   const long = belowThousand(w, 0);
   if (long && long[1] === w.length) return long[0];

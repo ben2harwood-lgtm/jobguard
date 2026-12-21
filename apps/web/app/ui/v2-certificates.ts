@@ -83,3 +83,43 @@ export function parseCertificateTicks(raw: string | null, templateKey = V2_CERTI
     .filter(certificate => Object.hasOwn(saved.ticks, certificate.key))
     .map(certificate => [certificate.key, saved.ticks[certificate.key]!]));
 }
+
+const CERTIFICATE_KEY_PREFIX = "jobguard:v2-certificates:";
+type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
+
+/** H1 CE-02: every certificate draft on this device (free-text reasons included) is removed when a builder signs out,
+ * so the next person on a shared device can't read them. Returns false if the device's storage can't be cleared. */
+export function clearCertificateDrafts(storage: DraftStorage): boolean {
+  try {
+    const keys: string[] = [];
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
+      if (key?.startsWith(CERTIFICATE_KEY_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) storage.removeItem(key);
+    return true;
+  } catch { return false; }
+}
+
+export type CertificateSave =
+  | { saved: true; ticks: CertificateTicks }
+  | { saved: false; ticks: CertificateTicks; reason: "unreadable" | "unwritable" };
+
+/** H1 CE-02: one edit. After the saved list couldn't be read (`readFailed`), it is read again first: if it now reads,
+ * the edit is added to it; if it still can't be read, nothing is written, so the first edit never overwrites the
+ * whole stored list. `replace` writes what is on screen in place of an unreadable list, only when the builder asks. */
+export function saveCertificateEdit(storage: DraftStorage, jobId: string, onScreen: CertificateTicks, key: string,
+  tick: CertificateTick, readFailed: boolean, templateKey = V2_CERTIFICATES_TEMPLATE_KEY): CertificateSave {
+  let ticks: CertificateTicks = { ...onScreen, [key]: tick };
+  if (readFailed) {
+    try { ticks = { ...parseCertificateTicks(storage.getItem(certificateStorageKey(jobId, templateKey)), templateKey), ...ticks }; }
+    catch { return { saved: false, ticks, reason: "unreadable" }; }
+  }
+  return writeCertificateTicks(storage, jobId, ticks, templateKey);
+}
+
+export function writeCertificateTicks(storage: DraftStorage, jobId: string, ticks: CertificateTicks,
+  templateKey = V2_CERTIFICATES_TEMPLATE_KEY): CertificateSave {
+  try { storage.setItem(certificateStorageKey(jobId, templateKey), serialiseCertificateTicks(ticks, templateKey)); return { saved: true, ticks }; }
+  catch { return { saved: false, ticks, reason: "unwritable" }; }
+}
