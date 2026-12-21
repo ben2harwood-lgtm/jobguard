@@ -76,7 +76,7 @@ echo "ok 1 sign-in page through the front"
 echo "ok 2 API through the front"
 unauth=$(status_of /api/v2-backend/jobs/00000000-0000-4000-8000-000000000000/readiness)
 [[ "$unauth" == 401 ]] || fail "a request without a session got $unauth, not 401"
-gated=$(status_with_cookie /api/v2-backend/jobs/00000000-0000-4000-8000-000000000000/work-plan "smoke-$(openssl rand -hex 8)")
+gated=$(status_with_cookie /api/v2-backend/price-book "smoke-$(openssl rand -hex 8)")
 [[ "$gated" == 401 ]] || fail "a made-up session on a Next API route got $gated, not 401 (503 = practice gate not loaded)"
 echo "ok 3 no session or a made-up one, 401"
 for service in api web worker; do
