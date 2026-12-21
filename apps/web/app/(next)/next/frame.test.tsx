@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import Layout from "./layout";
 import { NextJobs } from "./jobs-screen";
-import { NextFirm, NextMoney } from "./screens";
+import { NextFirm } from "./firm-screen";
+import { NextMoney } from "./screens";
 import { NextToday } from "./today-screen";
-import { featureMenu } from "../../(designed)/more/feature-menu";
 
 vi.stubGlobal("React", React);
 const { notFound } = vi.hoisted(() => ({ notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }) }));
@@ -47,19 +47,13 @@ describe("DB-C1 the frame", () => {
     expect(html).toContain('aria-label="Your firm, BB"');
     expect(html).not.toContain("/next/check");
   });
-  it("has every feature in today's list on Your firm, for the first job", () => {
-    const html = renderToStaticMarkup(<NextFirm/>);
-    const hrefs = featureMenu("job-1").flatMap(stage => stage.items).flatMap(item => item.href ? [item.href] : []);
-    expect(hrefs.length).toBeGreaterThan(20);
-    for (const href of hrefs) expect(html).toContain(`href="${href.replace(/&/gu, "&amp;")}"`);
-  });
   it("puts the way back on inner pages only", () => {
     expect(renderToStaticMarkup(<NextFirm/>).match(/href="\/next\/today"[^>]*>‹ Today</gu)).toHaveLength(2);
     expect(renderToStaticMarkup(<NextJobs/>)).not.toContain("‹");
   });
   it("has its own card for switching firm, at the bottom of Your firm", () => {
     const html = renderToStaticMarkup(<NextFirm/>);
-    expect(html.indexOf(">Switch firm<")).toBeGreaterThan(html.lastIndexOf('href="/jobs/job-1/'));
+    expect(html.indexOf(">Switch firm, sign out<")).toBeGreaterThan(html.lastIndexOf('href="/jobs/job-1/'));
   });
   it("never shows a result it does not have while loading or after a failure", () => {
     load = { state: "loading" };

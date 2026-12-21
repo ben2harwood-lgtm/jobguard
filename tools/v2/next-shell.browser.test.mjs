@@ -70,7 +70,7 @@ for (const width of off ? [] : [360, 390, 1280]) {
       await expect(page.getByRole("dialog", { name: /Search|Find/u })).toBeVisible({ timeout: 30_000 });
       await page.keyboard.press("Escape");
       // The last address is Your firm: its Messages row opens the same panel as today's screens.
-      await page.getByRole("button", { name: /^Messages/u }).click();
+      await page.getByRole("button", { name: /^Sent messages/u }).click();
       await expect(page.getByRole("dialog", { name: /messages/iu })).toBeVisible({ timeout: 30_000 });
       await page.keyboard.press("Escape");
       // Switch firm opens today's own panel, with the current firm pressed. Choosing reloads this address.

@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-db-c7-firm": {
+      "branches": [
+        "claude/project-thread-pu6cq8-dbc7"
+      ],
+      "note": "DB-C7: the new Your firm screen and the nothing-left-out test. It imports today's page gates and setup read; it changes no file of today's screens, APIs or data.",
+      "allow": [
+        "apps/web/app/(next)/next/firm-screen.tsx",
+        "apps/web/app/(next)/next/firm/page.tsx",
+        "apps/web/app/(next)/next/screens.tsx",
+        "apps/web/app/(next)/next/frame.test.tsx",
+        "apps/web/app/(next)/next/your-firm.test.tsx",
+        "tools/v2/next-shell.browser.test.mjs"
+      ]
+    }
+  }
+}
