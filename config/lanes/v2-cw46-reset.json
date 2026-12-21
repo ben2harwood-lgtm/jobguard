@@ -13,6 +13,7 @@
         "packages/db/migrations/2351_v2_pilot_linked_practice_no_reset.sql",
         "packages/db/src/blank-practice-company.reset.test.ts",
         "packages/db/src/blank-practice-company.ts",
+        "packages/db/test/migration-proofs/2351_v2_pilot_linked_practice_no_reset.proof.json",
         "tools/v2/cw46-reset.integration.test.mjs",
         "tools/v2/seed.integration.test.mjs"
       ]
