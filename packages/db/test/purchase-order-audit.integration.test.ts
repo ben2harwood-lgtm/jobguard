@@ -85,6 +85,7 @@ beforeAll(async () => {
         // V2-G2 handover versions and V2-G3 release.
         "_v2_handover_version.sql", "_v2_handover_release.sql",
         // H1 MM-03 audit firm resolver read policies, provisioned by the V2 bootstrap.
+        "_v2_handover_release_stop.sql", "_v2_review_request.sql", "_v2_aftercare_offer.sql",
         "_v2_audit_firm_resolver_read.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration") &&
@@ -136,6 +137,18 @@ beforeAll(async () => {
   expect((await admin.query("SELECT to_regclass('app.v2_job_keeping') AS keeping, to_regclass('app.v2_saved_words_erasure') AS erasure")).rows[0]).toEqual({ keeping: null, erasure: null });
   // H1 MM-03: the resolver read policy stays absent outside the V2 database.
   expect((await admin.query("SELECT count(*)::int AS n FROM pg_policy WHERE polname = 'v2_audit_firm_resolver'")).rows[0].n).toBe(0);
+  // V2-G1: the snag register stays absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_snag_owner') AS owner")).rows[0].owner).toBeNull();
+  // V2-G2: handover versions stay absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_handover_version') AS handover")).rows[0].handover).toBeNull();
+  // V2-G3: handover releases stay absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_handover_release') AS handover")).rows[0].handover).toBeNull();
+  // V2-G4: handover link stops stay absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_handover_release_stop') AS stop")).rows[0].stop).toBeNull();
+  // V2-G8: review requests stay absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_review_request') AS review")).rows[0].review).toBeNull();
+  // V2-G9: aftercare offers stay absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_aftercare_offer') AS aftercare")).rows[0].aftercare).toBeNull();
 }, 60000);
 afterAll(async () => {
   await closeTestPools(runtime, admin); await postgres?.stop();
