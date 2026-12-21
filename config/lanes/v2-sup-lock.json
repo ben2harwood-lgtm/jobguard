@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-sup-lock": {
+      "branches": [
+        "claude/project-thread-fwjnnb-suplock"
+      ],
+      "note": "SUP-LOCK (RED firm, migration 2356): the restrictive firm lock on the five supplier document and fact tables, carried over from the closed #1324. Lock and proofs only.",
+      "allow": [
+        "packages/db/migration-notes/2356_v2_supplier_document_firm_lock.md",
+        "packages/db/migrations/2356_v2_supplier_document_firm_lock.sql",
+        "packages/db/test/migration-proofs/2356_v2_supplier_document_firm_lock.proof.json",
+        "tools/v2/firm-lock/FL-SUP.checks.mjs",
+        "tools/v2/firm-lock/pending/FL-5.json"
+      ]
+    }
+  }
+}
