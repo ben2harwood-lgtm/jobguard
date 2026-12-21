@@ -95,7 +95,7 @@ for (const scenario of [...scenarios.map(s=>({...s,paid:true})),{...scenarios[0]
     if (await terms.isEnabled()) await terms.click();
     await expect(panel).toHaveAttribute("aria-busy", "false");
     // Known stale account state belongs to REAL-OWN-JOB-TO-PAID.
-    if (!(await complete.isEnabled())) await click(page, "Rebuild from approved sources");
+    if (!(await complete.isEnabled())) await click(page, "Update with approved extras");
     await expect(complete).toBeEnabled(); await complete.click();
     await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
     await click(page, "Load the saved final check");
@@ -156,7 +156,7 @@ for (const scenario of [...scenarios.map(s=>({...s,paid:true})),{...scenarios[0]
     await expect(extra).toBeVisible();
     await expect(extra).toContainText("Proposed price from the evidence");
     await expect(extra).toContainText(`£${(scenario.estimate/100).toFixed(2)}`);
-    await expect(extra.getByRole("button",{name:"Approve exact revision",exact:true})).toHaveCount(0);
+    await expect(extra.getByRole("button",{name:"Approve this price",exact:true})).toHaveCount(0);
     await page.reload();
     const editor=extra.getByRole("textbox",{name:`New price ${scenario.description}`,exact:true});
     await expect(editor).toHaveValue((scenario.estimate/100).toFixed(2));
@@ -202,13 +202,13 @@ for (const scenario of [...scenarios.map(s=>({...s,paid:true})),{...scenarios[0]
     await expect(page.getByTestId("lock-bound-invoices")).toContainText("still the locked account");
     await editor.fill((scenario.estimate/100).toFixed(2));
     await extra.getByRole("button",{name:"Save new proposed revision",exact:true}).click();
-    await expect(extra.getByRole("button",{name:"Approve exact revision",exact:true})).toBeVisible();
+    await expect(extra.getByRole("button",{name:"Approve this price",exact:true})).toBeVisible();
     await expect(supplement).toBeDisabled();
-    await extra.getByRole("button",{name:"Approve exact revision",exact:true}).click();
+    await extra.getByRole("button",{name:"Approve this price",exact:true}).click();
     await expect(extra).toContainText("Approved and saved");
     await expect(supplement).toBeDisabled();
     const rebuild=page.waitForResponse(r=>r.url().endsWith(`/api/jobs/${jobId}/final-account`)&&r.request().method()==="POST");
-    await click(page,"Rebuild from approved sources");
+    await click(page,"Update with approved extras");
     const built=await rebuild;expect(built.ok(),await built.text()).toBe(true);
     const descendant=await account();expect(descendant.id).not.toBe(locked.finalAccountRevisionId);
     expect(descendant.lines.filter((l:{kind:string})=>l.kind==="variation")).toHaveLength(1);

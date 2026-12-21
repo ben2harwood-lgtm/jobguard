@@ -29,7 +29,7 @@ for (const electrical of [false,true]) test(electrical ? "REAL-GAP-PROOF-BY-TRAD
   });
   const rebuild = async () => {
     const response = page.waitForResponse(r => r.url().endsWith(`/api/jobs/${jobId}/final-account`) && r.request().method() === "POST");
-    await click("Rebuild from approved sources");
+    await click("Update with approved extras");
     const saved = await response; expect(saved.ok(), await saved.text()).toBe(true);
     await expect(page.getByTestId("final-account-lock")).toBeVisible();
   };
@@ -55,7 +55,7 @@ ITEM: Replace shelves`);
     await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");
     await click("Confirm scope"); await click("Price the work");
     await expect(page.locator(".quote-editor")).toHaveAttribute("data-quote-ready", "true");
-    await expect(page.getByTestId("quote-net")).toHaveText("GBP 900.00");
+    await expect(page.getByTestId("quote-net")).toHaveText("£900.00");
     await click("Save draft revision"); await expect(page.getByTestId("quote-revision")).toHaveText("1");
     await click("Preview this quote"); await click("Simulate sending this quote");
     await expect(page.getByTestId("quote-delivery")).toHaveText(/^(Queued — not sent|Simulated delivery — nothing sent)$/u);
@@ -105,7 +105,7 @@ ITEM: Replace shelves`);
     await expect(panel.getByText("Final check terms accepted.", { exact: true })).toBeVisible();
     await expect(panel.getByRole("button", { name: "Complete final account", exact: true })).toBeDisabled();
     // Regression: the old screen silently left this button grey after proof.
-    await expect(panel.getByText(/press “Rebuild from approved sources” to include the saved proof/u)).toBeVisible();
+    await expect(panel.getByText(/press “Update with approved extras” to include the saved proof/u)).toBeVisible();
     await rebuild();
     const current = await account(); expect(current.issueBlocked).toBe(false);
     expect(current.proofStatement.includesElectricalWork).toBe(electrical);

@@ -64,7 +64,7 @@ test("walk 2 saved facts select the no-extra account and paid end states", async
   await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");
   await click("Confirm scope"); await click("Price the work");
   await expect(page.locator(".quote-editor")).toHaveAttribute("data-quote-ready", "true");
-  await expect(page.getByTestId("quote-net")).toHaveText("GBP 900.00");
+  await expect(page.getByTestId("quote-net")).toHaveText("£900.00");
   await click("Save draft revision"); await expect(page.getByTestId("quote-revision")).toHaveText("1");
   await click("Preview this quote"); await click("Simulate sending this quote");
   await expect(page.getByTestId("quote-delivery")).toHaveText(/^(Queued — not sent|Simulated delivery — nothing sent)$/u);

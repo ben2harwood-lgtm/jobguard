@@ -76,7 +76,7 @@ test("ordinary towel-rail words persist one possible extra with both sources and
     if (await terms.isEnabled()) await terms.click();
     await expect(panel).toHaveAttribute("aria-busy", "false");
     // Known stale account state belongs to REAL-OWN-JOB-TO-PAID.
-    if (!(await complete.isEnabled())) await click(page, "Rebuild from approved sources");
+    if (!(await complete.isEnabled())) await click(page, "Update with approved extras");
     await expect(complete).toBeEnabled(); await complete.click();
     await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
     await click(page, "Load the saved final check");
