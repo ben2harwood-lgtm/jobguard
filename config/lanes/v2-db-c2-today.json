@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-db-c2-today": {
+      "branches": [
+        "claude/project-thread-pu6cq8-dbc2"
+      ],
+      "note": "DB-C2: the new Today with To check inside it, from today's reads. No change to today's screens, APIs or data.",
+      "allow": [
+        "apps/web/app/(next)/next/frame.tsx",
+        "apps/web/app/(next)/next/frame.module.css",
+        "apps/web/app/(next)/next/frame.test.tsx",
+        "apps/web/app/(next)/next/screens.tsx",
+        "apps/web/app/(next)/next/today-items.ts",
+        "apps/web/app/(next)/next/today-screen.tsx",
+        "apps/web/app/(next)/next/today.test.tsx",
+        "apps/web/app/(next)/next/today/page.tsx",
+        "tools/v2/next-shell.browser.test.mjs"
+      ]
+    }
+  }
+}

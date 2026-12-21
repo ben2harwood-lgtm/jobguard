@@ -9,13 +9,6 @@ import styles from "./frame.module.css";
 
 // DB-C1 placeholders. Each one opens today's screen, so nothing is out of reach while the new screens are built.
 
-export function NextToday() {
-  return <Frame active="today" heading="Today">{() => <Rows label="Today" rows={[
-    { title: "Today’s screen", text: "The new one is coming in the next piece.", href: "/today" },
-    { title: "See everything waiting", text: "The list of things to check.", href: "/check" },
-  ]}/>}</Frame>;
-}
-
 export function NextJobs() {
   return <Frame active="jobs" heading="Your jobs">{() => <Rows label="Jobs" rows={[
     { title: "All your jobs", text: "The new list is coming.", href: "/jobs" },

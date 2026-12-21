@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import Layout from "./layout";
-import { NextFirm, NextJobs, NextMoney, NextToday } from "./screens";
+import { NextFirm, NextJobs, NextMoney } from "./screens";
+import { NextToday } from "./today-screen";
 import { featureMenu } from "../../(designed)/more/feature-menu";
 
 vi.stubGlobal("React", React);
@@ -12,7 +13,9 @@ vi.mock("next/navigation", () => ({ notFound, useRouter: () => ({ push: vi.fn() 
 const workspace = { session: { pageSession: "p", tenants: [{ id: "t", name: "Bramble Button Builders" }] }, tenantId: "t", pending: 0, decisions: null };
 let load: { state: string; workspace?: typeof workspace };
 vi.mock("../../(designed)/designed-ui", () => ({
-  useWorkspace: () => [load, vi.fn()], useJobs: () => ({ jobs: [{ id: "job-1", title: "Kitchen" }], failed: false }),
+  useWorkspace: () => [load, vi.fn()], useJobFacts: () => ({}), useAttention: () => ({ items: [], complete: true, loading: false, failed: false }),
+  known: (value: string) => value, money: (pence: number) => `£${pence / 100}`,
+  useJobs: () => ({ jobs: [{ id: "job-1", title: "Kitchen" }], failed: false }),
   SearchEntry: () => null, MessagesEntry: () => null, SettingsPanel: () => null, StateScreen: () => <p>Today’s sign-in screen</p>,
 }));
 
@@ -63,7 +66,7 @@ describe("DB-C1 the frame", () => {
     load = { state: "error" };
     const failed = renderToStaticMarkup(<NextToday/>);
     expect(failed).toContain("Try again");
-    expect(failed).not.toContain("See everything waiting");
+    expect(failed).not.toContain("all clear");
   });
   it("keeps today's screen when signed out", () => {
     load = { state: "signed-out" };

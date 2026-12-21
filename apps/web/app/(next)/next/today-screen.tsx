@@ -1,0 +1,56 @@
+"use client";
+
+import Link from "next/link";
+import { useAttention, useJobFacts, useJobs, type Workspace } from "../../(designed)/designed-ui";
+import { Frame, Heading, Rows, type Open } from "./frame";
+import { todayHeading, todayItems } from "./today-items";
+import styles from "./frame.module.css";
+
+// DB-C2: the new Today, with To check inside it. Same reads as today's Today and To check; nothing here changes data.
+
+function Loading() {
+  return <><Heading>Checking your jobs…</Heading><div className={styles.card} aria-hidden="true"><span className={styles.ghost}/><span className={styles.ghost}/></div></>;
+}
+
+function Today({ workspace, open }: { workspace: Workspace; open: Open }) {
+  const { jobs, failed: jobsFailed } = useJobs(workspace.tenantId, workspace.session.pageSession);
+  const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
+  const attention = useAttention(workspace, jobs, facts, 0, jobsFailed);
+
+  if (jobsFailed) return <><Heading>Your jobs didn’t load.</Heading>
+    <div className={styles.card}><p className={styles.words} role="alert">Nothing is lost. Check your signal and try again.</p>
+      <button type="button" className={styles.press} onClick={open.retry}>Try again</button></div></>;
+  if (!jobs || attention.loading) return <Loading/>;
+  if (jobs.length === 0) return <><Heading>Let’s do your first quote.</Heading>
+    <div className={styles.card}><p className={styles.words}>Walk round, say what you see, and we’ll write it up.</p>
+      <Link href="/jobs/new" className={styles.press}>Say it</Link></div></>;
+
+  const items = todayItems(jobs, attention.items, facts, workspace.decisions);
+  const done = attention.complete && !attention.failed;
+  const [first, ...rest] = items;
+  // The full inbox stays on /check; the link shows when it holds more than the decisions listed here.
+  const more = (workspace.decisions?.counts.pending ?? 1) > items.filter(item => item.button === "Answer it").length;
+  return <>
+    <Heading>{todayHeading(items.length, done)}</Heading>
+    <div className={styles.column}>
+      {first && <section className={styles.card} aria-label="First thing">
+        <p className={styles.who}>{first.who}</p>
+        <h2 className={styles.title}>{first.title}</h2>
+        <p className={styles.words}>{first.sentence}</p>
+        <Link href={first.href} className={styles.press}>{first.button}</Link>
+      </section>}
+      {rest.length > 0 && <Rows label="Also needs you" rows={rest.map(item => ({ id: item.key, title: item.title, text: item.who, href: item.href }))}/>}
+      {!done && <div className={styles.card}><p className={styles.words} role="status">Some jobs couldn’t be checked, so there may be more.</p>
+        <button type="button" className={styles.quiet} onClick={open.retry}>Try again</button></div>}
+      {done && items.length === 0 && <div className={styles.clear}>
+        <svg aria-hidden="true" width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-7"/></svg>
+        <p>Nothing needs a decision right now.</p>
+      </div>}
+      {more && <p><Link href="/check" className={styles.back}>See everything waiting ›</Link></p>}
+    </div>
+  </>;
+}
+
+export function NextToday() {
+  return <Frame active="today">{(workspace, open) => <Today workspace={workspace} open={open}/>}</Frame>;
+}

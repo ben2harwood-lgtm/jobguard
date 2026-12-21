@@ -27,9 +27,12 @@ function Tabs({ active, className }: { active: Tab | undefined; className: strin
  */
 export type Back = { href: string; label: string };
 /** Today's own panels, opened over the new screens. */
-export type Open = { messages: () => void; settings: () => void };
+export type Open = { messages: () => void; settings: () => void; retry: () => void };
 
-export function Frame({ active, heading, back, children }: { active?: Tab; heading: string; back?: Back; children: (workspace: Workspace, open: Open) => ReactNode }) {
+/** A page's own heading, for a page whose words depend on what it reads. */
+export const Heading = ({ children }: { children: ReactNode }) => <h1 tabIndex={-1} className={styles.heading}>{children}</h1>;
+
+export function Frame({ active, heading, back, children }: { active?: Tab; heading?: string; back?: Back; children: (workspace: Workspace, open: Open) => ReactNode }) {
   const [load, retry] = useWorkspace();
   const [panel, setPanel] = useState<"search" | "messages" | "settings" | null>(null);
   const [sentFocus, setSentFocus] = useState<string | null>(null);
@@ -42,7 +45,7 @@ export function Frame({ active, heading, back, children }: { active?: Tab; headi
     if (query.get("panel") === "sent") { setSentFocus(query.get("document")); setPanel("messages"); }
   }, []);
   useEffect(() => { setDate(new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")); }, []);
-  useEffect(() => { if (retried.current && load.state !== "loading") { retried.current = false; title.current?.focus(); } }, [load.state]);
+  useEffect(() => { if (retried.current && load.state !== "loading") { retried.current = false; (title.current ?? document.querySelector<HTMLElement>("#main h1"))?.focus(); } }, [load.state]);
 
   if (load.state === "signed-out" || load.state === "changed")
     return <div className="jgd"><StateScreen load={load} retry={retry} title="Your jobs" active="today"/></div>;
@@ -50,6 +53,7 @@ export function Frame({ active, heading, back, children }: { active?: Tab; headi
   const workspace = load.state === "ready" ? load.workspace : null;
   const failed = load.state === "error";
   const firm = workspace ? initials(firmName(workspace)) : "";
+  const again = () => { retried.current = true; retry(); };
   // Inner pages: the way back takes the date's place on a phone, and sits above the heading on a wide screen.
   const backLink = (className: string | undefined) => back && <Link href={back.href} className={className}>‹ {back.label}</Link>;
   return <div className={styles.app}>
@@ -65,11 +69,11 @@ export function Frame({ active, heading, back, children }: { active?: Tab; headi
     </header>
     <main id="main" className={styles.main} data-testid={active ? `next-${active}` : "next-firm"}>
       {backLink(styles.backMain)}
-      <h1 ref={title} tabIndex={-1} className={styles.heading}>{failed ? "Your jobs didn’t load." : load.state === "loading" ? "Checking your jobs…" : heading}</h1>
+      {(heading !== undefined || !workspace) && <h1 ref={title} tabIndex={-1} className={styles.heading}>{failed ? "Your jobs didn’t load." : load.state === "loading" ? "Checking your jobs…" : heading}</h1>}
       {load.state === "loading" && <div className={styles.card} aria-hidden="true"><span className={styles.ghost}/><span className={styles.ghost}/></div>}
       {failed && <div className={styles.card}><p className={styles.words} role="alert">Nothing is lost. Check your signal and try again.</p>
-        <button type="button" className={styles.press} onClick={() => { retried.current = true; retry(); }}>Try again</button></div>}
-      {workspace && <Fragment key={workspace.tenantId}>{children(workspace, { messages: () => { setSentFocus(null); setPanel("messages"); }, settings: () => setPanel("settings") })}</Fragment>}
+        <button type="button" className={styles.press} onClick={again}>Try again</button></div>}
+      {workspace && <Fragment key={workspace.tenantId}>{children(workspace, { messages: () => { setSentFocus(null); setPanel("messages"); }, settings: () => setPanel("settings"), retry: again })}</Fragment>}
     </main>
     <div className={styles.bar} data-testid="next-tabs">
       <Tabs active={active} className={styles.pill}/>
@@ -84,14 +88,14 @@ export function Frame({ active, heading, back, children }: { active?: Tab; headi
   </div>;
 }
 
-export type Row = { title: string; text?: string; href?: string; press?: () => void };
+export type Row = { id?: string; title: string; text?: string; href?: string; press?: () => void };
 
 /** One card of rows; the whole row is the button. A row with no address says so and does nothing. */
 export function Rows({ label, rows }: { label: string; rows: readonly Row[] }) {
   return <ul className={`${styles.card} ${styles.rows}`} aria-label={label}>{rows.map(row => {
     const words = <span><strong>{row.title}</strong>{row.text && <small>{row.text}</small>}</span>;
     const chevron = <span aria-hidden="true" className={styles.chevron}>›</span>;
-    return <li key={`${row.title}|${row.href ?? ""}`}>{row.href
+    return <li key={row.id ?? `${row.title}|${row.href ?? ""}`}>{row.href
       ? <Link href={row.href} className={styles.row}>{words}{chevron}</Link>
       : row.press
         ? <button type="button" className={styles.row} onClick={row.press}>{words}{chevron}</button>

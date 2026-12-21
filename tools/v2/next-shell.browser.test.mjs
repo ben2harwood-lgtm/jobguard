@@ -14,7 +14,7 @@ import { expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
 import { launchV2Browser, signInOnce, v2Context, v2Origin } from "./test/browser-session.mjs";
 
 const off = process.env.V2_TEST_NEW_DASHBOARD === "off";
-const ADDRESSES = [["/next/today", "Today"], ["/next/jobs", "Your jobs"], ["/next/money", "Money"], ["/next/firm", "Your firm"]];
+const ADDRESSES = [["/next/today", /need|all clear|first quote|couldn’t check/u], ["/next/jobs", "Your jobs"], ["/next/money", "Money"], ["/next/firm", "Your firm"]];
 let origin, browser, storageState;
 before(async () => {
   browser = await launchV2Browser();
@@ -42,6 +42,12 @@ for (const width of off ? [] : [360, 390, 1280]) {
       for (const [address, heading] of ADDRESSES) {
         await page.goto(`${origin}${address}`, { timeout: 180_000 });
         await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading, { timeout: 90_000 });
+        // One yellow thing only: with a yellow button on the page, the round Say it is dark.
+        if (width < 700) {
+          const own = await page.locator("main [class*=press]").count();
+          const round = await page.getByTestId("next-say-it").evaluate(node => getComputedStyle(node).backgroundColor);
+          assert.equal(round, own ? "rgb(21, 24, 25)" : "rgb(255, 198, 41)", `${address}: ${own} yellow buttons`);
+        }
         const tabs = page.getByRole("navigation", { name: "Main" }).filter({ visible: true });
         await expect(tabs).toHaveCount(1);
         await expect(tabs.getByRole("link")).toHaveText(["Today", "Jobs", "Money"]);

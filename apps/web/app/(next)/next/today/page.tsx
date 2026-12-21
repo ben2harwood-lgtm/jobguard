@@ -1,4 +1,4 @@
-import { NextToday } from "../screens";
+import { NextToday } from "../today-screen";
 
 export const metadata = { title: "Today" };
 
