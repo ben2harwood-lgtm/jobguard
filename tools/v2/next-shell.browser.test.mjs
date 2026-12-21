@@ -11,14 +11,16 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import AxeBuilder from "../../apps/web/node_modules/@axe-core/playwright/dist/index.mjs";
 import { expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
-import { launchV2Browser, signInOnce, v2Context } from "./test/browser-session.mjs";
+import { launchV2Browser, signInOnce, v2Context, v2Origin } from "./test/browser-session.mjs";
 
 const off = process.env.V2_TEST_NEW_DASHBOARD === "off";
 const ADDRESSES = [["/next/today", "Today"], ["/next/jobs", "Your jobs"], ["/next/money", "Money"], ["/next/firm", "Your firm"]];
 let origin, browser, storageState;
 before(async () => {
   browser = await launchV2Browser();
-  ({ origin, storageState } = await signInOnce(browser));
+  // With the switch off nothing needs a session: the addresses do not exist for anyone.
+  if (off) origin = v2Origin();
+  else ({ origin, storageState } = await signInOnce(browser));
 });
 after(async () => browser?.close());
 
@@ -32,8 +34,8 @@ test(`DB-C1 every /next address is ${off ? "404 with the switch off" : "200 with
   } finally { await context.close(); }
 });
 
-for (const width of [360, 390, 1280]) {
-  test(`DB-C1 the shell at ${width}px: tabs, Say it, no sideways scroll, no axe violations`, { timeout: 600_000, skip: off }, async () => {
+for (const width of off ? [] : [360, 390, 1280]) {
+  test(`DB-C1 the shell at ${width}px: tabs, Say it, no sideways scroll, no axe violations`, { timeout: 600_000 }, async () => {
     const context = await v2Context(browser, storageState, width);
     try {
       const page = await context.newPage();
