@@ -39,7 +39,8 @@ export function ceilingFor(name, recorded = baseline) {
 export const SCREENS = [
   { name: "Today", path: () => "/today" },
   { name: "New quote", path: () => "/jobs/new" },
-  { name: "Check my draft", path: job => `/jobs/${job}/review` },
+  // On the seeded job (accepted), Check my draft moves on to the saved quote on Work.
+  { name: "Check my draft", path: job => `/jobs/${job}/review`, at: /^\/jobs\/[^/]+\/(?:review|work)$/u },
   { name: "Job overview", path: job => `/jobs/${job}/overview` },
   { name: "Work", path: job => `/jobs/${job}/work` },
   { name: "Money", path: job => `/jobs/${job}/money` },
@@ -62,7 +63,8 @@ export function shownWords() {
   const pick = selector => [...main.querySelectorAll(selector)]
     .filter(element => shown(element) && !element.closest(theirs) && !element.closest("details:not([open])"))
     .map(element => element.innerText.replace(/\s+/gu, " ").trim())
-    .filter(text => text.length > 0 && text.length < 300);
+    // Long help paragraphs are scored too: readingAge() splits them into sentences.
+    .filter(text => text.length > 0);
   const headings = pick("h1, h2, h3, h4");
   const buttons = pick("button, a.btn, [role=button]");
   const help = pick(".page-head p, .card-head p, .card-body > p, small, label > span, .hint, [role=status]");
@@ -113,6 +115,13 @@ for (const screen of SCREENS) {
       await page.goto(`${session.origin}${screen.path(session.jobId)}`, { timeout: 90_000 });
       await page.getByRole("main").first().waitFor({ timeout: 60_000 });
       await settle(page);
+      // A sign-in page or an error screen would read easily and pass for the wrong reason: be on the screen asked for.
+      const pathname = new URL(page.url()).pathname;
+      const expected = new URL(screen.path(session.jobId), session.origin).pathname;
+      assert.ok(screen.at ? screen.at.test(pathname) : pathname === expected, `${screen.name} ended on ${pathname}, not ${expected}`);
+      // A whole-screen error (no page heading) is not the screen. A section that failed to load is left to the other
+      // checks: its words are still scored.
+      assert.ok(await page.locator("main .page-head h2, main h1").first().isVisible(), `${screen.name} shows no page heading`);
       // The seeded job's title is the builder's words, wherever the app shows it.
       const items = (await page.evaluate(shownWords)).map(item => item.split(session.jobTitle ?? JOB_TITLE).join(" ").trim()).filter(Boolean);
       assert.ok(items.length >= 3, `${screen.name} showed only ${items.length} headings, buttons or help lines: the scan read the wrong page`);
