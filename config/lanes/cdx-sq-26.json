@@ -2,7 +2,7 @@
   "version": 2,
   "lanes": {
     "cdx-sq-26": {
-      "branches": ["codex/sandbox/cdx-sq-26"],
+      "branches": ["codex/sandbox/cdx-sq-26", "claude/project-thread-trp08u-sq26"],
       "note": "SQ-26: keep bare provisional sums open in the spoken quote reader. Pure parser change, no new web workflow.",
       "test": "pnpm --filter @jobguard/ai test src/redteam/sq-st-03.test.ts --maxWorkers=2",
       "allow": [
