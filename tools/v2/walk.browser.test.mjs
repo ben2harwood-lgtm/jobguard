@@ -210,9 +210,23 @@ test("WALK-PHOTO photo before a room waits in Needs room, then is filed and show
     assert.equal(bytes.status(), 200);
     assert.equal(bytes.headers()["content-type"], "image/png");
     assert.deepEqual(Buffer.from(await bytes.body()), png);
+    // A large photo is shrunk on the phone before it is sent: longest side 2048 px, as a JPEG.
+    const big = Buffer.from((await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 3000; canvas.height = 1500;
+      const draw = canvas.getContext("2d");
+      draw.fillStyle = "#3a6"; draw.fillRect(0, 0, 3000, 1500);
+      return canvas.toDataURL("image/png");
+    })).split(",")[1], "base64");
+    await input.setInputFiles({ name: "wide.png", mimeType: "image/png", buffer: big });
+    const shrunk = walk.getByRole("img", { name: "Photo 4 in Kitchen", exact: true }).first();
+    await expect(shrunk).toBeVisible();
+    const sent = await page.request.get(new URL(await shrunk.getAttribute("src"), origin).href);
+    assert.equal(sent.headers()["content-type"], "image/jpeg");
+    assert.deepEqual(await shrunk.evaluate(async img => { await img.decode(); return [img.naturalWidth, img.naturalHeight]; }), [2048, 1024]);
     await page.reload();
     const saved = walk.getByRole("list", { name: "Saved walk entries" });
-    await expect(saved.getByTestId("walk-entry")).toHaveCount(3);
+    await expect(saved.getByTestId("walk-entry")).toHaveCount(4);
     await expect(saved.getByRole("img", { name: "Photo 1 in Kitchen", exact: true })).toBeVisible();
     await expect(walk.getByText("Nothing waiting for a room.", { exact: true })).toBeVisible();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);

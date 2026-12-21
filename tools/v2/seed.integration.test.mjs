@@ -10,7 +10,7 @@ import { SwapTellApplication, createWorkspaceApplication } from "../../apps/api/
 import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, sameCustomerProposals, statesPrice } from "../../packages/core/dist/index.js";
 import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
-import { readV2WalkPhoto, saveV2WalkPhoto } from "../../packages/db/dist/index.js";
+import { readV2WalkPhoto, saveV2WalkPhoto, WALK_PHOTO_LIMITS, WALK_PHOTO_PILOT_LIMITS, walkPhotoLimits } from "../../packages/db/dist/index.js";
 // V2-G3
 import { HandoverReleaseRepository, authorizePracticeJob } from "../../packages/db/dist/index.js";
 // V2-C3C
@@ -10271,6 +10271,46 @@ describe("WALK-PHOTO walk photo bytes", () => {
     await assert.rejects(saveV2WalkPhoto(runtime, owner.sessionId, body(otherJob, photoId, { bytes: Uint8Array.from([...png.slice(0, -12), ...png.slice(-12)].map((b, i) => i === 40 ? b ^ 1 : b)) })),
       { code: "OBJECT_INVALID" });
     assert.equal((await photoEvents(photoId)).length, 1);
+  });
+
+  test("pilot limits: photo size, photos and bytes per job, and the firm's space refuse, audited, with nothing stored", async () => {
+    const MB = 1024 * 1024;
+    assert.deepEqual({ ...WALK_PHOTO_LIMITS }, { photoBytes: 20 * MB, photosPerJob: 100, jobBytes: 100 * MB, firmBytes: 500 * MB });
+    assert.deepEqual({ ...WALK_PHOTO_PILOT_LIMITS }, { ...WALK_PHOTO_LIMITS, photoBytes: 5 * MB });
+    assert.equal(walkPhotoLimits({ JOBGUARD_ENV: "synthetic_demo" }), WALK_PHOTO_LIMITS);
+    assert.equal(walkPhotoLimits({ JOBGUARD_ENV: "pilot_no_charge" }), WALK_PHOTO_PILOT_LIMITS);
+    const { walk, ownerContext, otherJob, owner } = await walkSetup();
+    const { sessionId, photoId: first } = await named(walk, otherJob);
+    const second = walkId();
+    await walk.record(otherJob, entryCommand(sessionId, 3, { kind: "photo", photoId: second }, new Date()));
+    const space = async () => (await withTenant(runtime, ownerContext, db => db.$client.query(`SELECT
+      count(*) FILTER (WHERE job_id = $1)::int AS "onJob", coalesce(sum(octet_length(bytes)) FILTER (WHERE job_id = $1), 0)::int AS "jobBytes",
+      coalesce(sum(octet_length(bytes)), 0)::int AS "firmBytes" FROM app.v2_walk_photo_original`, [otherJob]))).rows[0];
+    const stored = async id => (await admin.query("SELECT count(*)::int AS n FROM app.v2_walk_photo_original WHERE photo_id = $1", [id])).rows[0].n;
+    const refusals = async id => (await admin.query(`SELECT payload FROM app.audit_event WHERE event_type = 'v2.walk_photo.refused'
+      AND payload->'references'->>'photoId' = $1 ORDER BY sequence`, [id])).rows.map(row => row.payload.references.reason);
+    const roomy = { ...WALK_PHOTO_LIMITS };
+    const refuses = async (limits, code) => {
+      await assert.rejects(saveV2WalkPhoto(runtime, owner.sessionId, body(otherJob, second), limits), { name: "WalkPhotoLimitError", code });
+      assert.equal(await stored(second), 0);
+      assert.equal((await photoEvents(second)).length, 0);
+    };
+    await refuses({ ...roomy, photoBytes: png.length - 1 }, "PHOTO_TOO_LARGE");
+    const before = await space();
+    await saveV2WalkPhoto(runtime, owner.sessionId, body(otherJob, first), { ...roomy, photosPerJob: before.onJob + 1 });
+    const used = await space();
+    assert.equal(used.onJob, before.onJob + 1);
+    // A retry of a photo already kept still replays at the limit.
+    await saveV2WalkPhoto(runtime, owner.sessionId, body(otherJob, first), { ...roomy, photosPerJob: used.onJob });
+    await refuses({ ...roomy, photosPerJob: used.onJob }, "JOB_PHOTO_LIMIT");
+    await refuses({ ...roomy, jobBytes: used.jobBytes + png.length - 1 }, "JOB_PHOTO_LIMIT");
+    // The firm's space counts only this firm's originals (forced RLS), to the exact byte.
+    await refuses({ ...roomy, firmBytes: used.firmBytes + png.length - 1 }, "FIRM_PHOTO_SPACE_FULL");
+    assert.deepEqual(await refusals(second), ["photo_too_large", "job_photo_limit", "job_photo_limit", "firm_photo_space_full"]);
+    await saveV2WalkPhoto(runtime, owner.sessionId, body(otherJob, second),
+      { ...roomy, jobBytes: used.jobBytes + png.length, firmBytes: used.firmBytes + png.length, photosPerJob: used.onJob + 1 });
+    assert.equal(await stored(second), 1);
+    assert.equal((await photoEvents(second)).length, 1);
   });
 
   test("the photo table is firm-locked, insert only, and refuses a photo the walk never named", async () => {

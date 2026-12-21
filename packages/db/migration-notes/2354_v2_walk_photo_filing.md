@@ -23,3 +23,10 @@ insert trigger refuses a photo that no `photo` walk entry on the same job names 
 SELECT and INSERT only, with forced RLS and the same restrictive `v2_practice_firm` policy: an original is never changed
 or deleted. The repository replays an exact retry and refuses different bytes under the same photo ID. Its audit event
 `v2.walk_photo.saved` carries IDs and the hash only.
+
+Pilot limits: while originals live in Postgres, the save refuses a photo over 5 MB in pilot (20 MB in rehearsal;
+`PHOTO_TOO_LARGE`), past 100 photos or 100 MB on a job (`JOB_PHOTO_LIMIT`), or past 500 MB of originals for a firm
+(`FIRM_PHOTO_SPACE_FULL`). Sums run under forced RLS, so only the firm's own rows count, inside a per-tenant advisory
+lock. Each refusal is audited as `v2.walk_photo.refused` (IDs and the reason) and nothing is stored. The phone shrinks
+photos to 2048 px JPEG at 0.8 before sending. Moving walk photo originals to the object store is owed before sales open
+(WALK-PHOTO-2, by 14 Jan).

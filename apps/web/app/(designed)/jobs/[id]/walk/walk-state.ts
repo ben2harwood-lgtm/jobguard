@@ -61,7 +61,27 @@ export function leavesWalk(target: { closest(selector: string): unknown } | null
 }
 
 /** WALK-PHOTO: what a photo shows while its bytes are on the way, saved, or need another try. */
-export function photoStatus(entry: Pick<EntryView, "photo">, upload: "uploading" | "failed" | undefined) {
+export type PhotoUpload = "uploading" | "failed" | "too_large" | "job_full" | "firm_full";
+
+/** Plain words for a photo the pilot's photo limits turned away. */
+export const PHOTO_LIMIT_WORDS = {
+  too_large: "That photo is too big to keep. Take it again.",
+  job_full: "This job has reached its photo limit (100 photos). This photo wasn't kept.",
+  firm_full: "Your firm has used all its photo space for now. This photo wasn't kept. Ask us for more space.",
+} as const;
+export type PhotoLimit = keyof typeof PHOTO_LIMIT_WORDS;
+export const PHOTO_LIMIT_CODES: Record<string, PhotoLimit> = {
+  PHOTO_TOO_LARGE: "too_large", JOB_PHOTO_LIMIT: "job_full", FIRM_PHOTO_SPACE_FULL: "firm_full",
+};
+
+/** Longest side, in pixels, and JPEG quality the phone shrinks a walk photo to before it is sent. */
+export const PHOTO_SHRINK = { longestSide: 2048, quality: 0.8 } as const;
+export function shrunkSize(width: number, height: number) {
+  const scale = Math.min(1, PHOTO_SHRINK.longestSide / Math.max(width, height));
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), scale };
+}
+
+export function photoStatus(entry: Pick<EntryView, "photo">, upload: PhotoUpload | undefined) {
   if (entry.photo?.state === "verified") return "saved";
   if (upload) return upload;
   return entry.photo?.state === "rejected" ? "failed" : "waiting";

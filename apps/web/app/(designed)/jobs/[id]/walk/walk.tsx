@@ -4,9 +4,28 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { WalkEntryCommand, WalkPhotoFilingCommand, WalkSessionCommand } from "@jobguard/api/workspace";
 import { Card, Note, Tag } from "../../../designed-ui";
-import { currentRoom, filingLabel, leavesWalk, needsRoom, roomSummaryEntries, newEntry, photoStatus, restoreEntry, validMeasurement, type EntryBody, type EntryView, type SessionView } from "./walk-state";
+import { currentRoom, filingLabel, leavesWalk, needsRoom, roomSummaryEntries, newEntry, photoStatus, PHOTO_LIMIT_CODES, PHOTO_LIMIT_WORDS, PHOTO_SHRINK, restoreEntry, shrunkSize, validMeasurement, type EntryBody, type EntryView, type PhotoUpload, type SessionView } from "./walk-state";
 
 type Pending = ({ action: "start" } & WalkSessionCommand) | ({ action: "record" } & WalkEntryCommand) | ({ action: "file" } & WalkPhotoFilingCommand);
+
+/**
+ * Shrinks a walk photo on the phone before it is sent: longest side 2048 px, JPEG at 0.8, so it is usually 0.3 to 0.8 MB.
+ * A photo already small enough, or one the browser can't redraw, is sent as it is (the server still caps it).
+ */
+async function shrinkPhoto(file: File): Promise<Blob> {
+  if (typeof createImageBitmap !== "function") return file;
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const { width, height, scale } = shrunkSize(bitmap.width, bitmap.height);
+    if (scale === 1 && file.size <= 1024 * 1024) { bitmap.close(); return file; }
+    const canvas = document.createElement("canvas");
+    canvas.width = width; canvas.height = height;
+    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, "image/jpeg", PHOTO_SHRINK.quality));
+    return blob && (scale < 1 || blob.size < file.size) ? blob : file;
+  } catch { return file; }
+}
 
 function PhotoRoomPicker({ entry, rooms, blocked, file }: {
   entry: EntryView; rooms: EntryView[]; blocked: boolean; file: (roomCaptureOrder: number) => void;
@@ -38,8 +57,8 @@ export function Walk({ jobId }: { jobId: string }) {
   const roomInput = useRef<HTMLInputElement>(null);
   // WALK-PHOTO: a photo's walk entry is saved first, then its bytes. The chosen file stays here until they arrive,
   // so a failed upload can be tried again without taking the photo again (it is lost on reload, like other unsaved entries).
-  const photoFiles = useRef(new Map<string, { file: File; capturedAt: string }>());
-  const [uploads, setUploads] = useState<Record<string, "uploading" | "failed">>({});
+  const photoFiles = useRef(new Map<string, { file: Blob; capturedAt: string }>());
+  const [uploads, setUploads] = useState<Record<string, PhotoUpload>>({});
   const cameraInput = useRef<HTMLInputElement>(null);
   // A ref closes the double-tap window before React commits the disabled controls.
   const sending = useRef(false);
@@ -133,6 +152,16 @@ export function Walk({ jobId }: { jobId: string }) {
       const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/walk-photos/${photoId}`, { method: "PUT",
         headers: { "content-type": held.file.type, "x-captured-at": held.capturedAt, "x-jobguard-page-session": pageSession },
         body: held.file });
+      if (response.status === 409) {
+        const { code } = await response.json().catch(() => ({})) as { code?: string };
+        const full = code ? PHOTO_LIMIT_CODES[code] : undefined;
+        if (full) {
+          photoFiles.current.delete(photoId);
+          setUploads(current => ({ ...current, [photoId]: full }));
+          setProblem(PHOTO_LIMIT_WORDS[full]);
+          return;
+        }
+      }
       if (!response.ok) throw new Error("not saved");
       photoFiles.current.delete(photoId);
       const refreshed = await fetch(endpoint, { cache: "no-store" });
@@ -150,7 +179,7 @@ export function Walk({ jobId }: { jobId: string }) {
       return;
     }
     const photoId = crypto.randomUUID(), capturedAt = new Date().toISOString();
-    photoFiles.current.set(photoId, { file, capturedAt });
+    photoFiles.current.set(photoId, { file: await shrinkPhoto(file), capturedAt });
     if (await save({ action: "record", ...newEntry(session.sessionId, entries, { kind: "photo", photoId }, crypto.randomUUID(), capturedAt) }))
       await upload(photoId);
   }
@@ -161,6 +190,7 @@ export function Walk({ jobId }: { jobId: string }) {
       alt={`Photo ${entry.captureOrder}${entry.linkedRoom ? ` in ${entry.linkedRoom}` : ""}`} width={160} height={120}
       style={{ objectFit: "cover", borderRadius: 8, display: "block" }} loading="lazy"/>;
     const held = entry.photoId ? photoFiles.current.has(entry.photoId) : false;
+    if (status in PHOTO_LIMIT_WORDS) return <p>{PHOTO_LIMIT_WORDS[status as keyof typeof PHOTO_LIMIT_WORDS]}</p>;
     return <p>{status === "uploading" ? "Photo uploading…"
       : held ? <>Photo not uploaded yet. <button type="button" className="btn" onClick={() => void upload(entry.photoId!)}>Try again</button></>
       : "This photo didn't finish uploading. Take it again."}</p>;
