@@ -128,7 +128,8 @@ test("DB-C10 from 1024px Today has the job board beside it; a phone does not", {
     try {
       const page = await context.newPage();
       await page.goto(`${origin}/next/today`, { timeout: 180_000 });
-      const board = page.getByRole("list", { name: "Your jobs" });
+      // By selector: a hidden list has no role to find on a phone.
+      const board = page.locator('ul[aria-label="Your jobs"]');
       await expect(board).toBeAttached({ timeout: 120_000 });
       if (width < 1024) await expect(board).toBeHidden();
       else {
