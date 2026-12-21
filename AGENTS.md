@@ -1,9 +1,11 @@
 # AGENTS.md — JobGuard build conventions
 
-**Revision:** 3.0 · 30 September 2026 (consolidated with `BUILD_PLAN.md` rev 3.0)  
+**Revision:** 3.1 · 21 December 2026 (consolidated with `BUILD_PLAN.md` rev 3.0)  
 **Companion:** `BUILD_PLAN.md`, revision 3.0  
 **Status:** implementation instructions, not a statement that the repository or any feature has been verified.
 
+> **Rev 3.1 note:** §5.13 now matches the review rules Ben approved on 21 December 2026, and a new §5.17 holds the technical rules that used to live in the builder queue files.
+>
 > **Rev 3.0 note:** `BUILD_PLAN.md` is now one consolidated plan (rev 3.0): contractor track §9, small-builder track §10, the build loop §2 (Codex builds locally, Claude checks, Ben merges), one dependency graph §12. The line between the deals is 7 jobs at once, per company; the Firm and Contractor subscription plans are withdrawn. §5.10 and §5.15 are scoped per track. Rev 2.5 is preserved at `docs/archive/AGENTS.rev2.5.md`.
 >
 > **Rev 2.5 note:** JobGuard now has two commercial tracks. The enterprise track (contractors; rev 2.5 `BUILD_PLAN.md` §16, now §9) charges 10% of site-originated extras and surfaces possible extras live; the SME track (small builders; §14/§15) is unchanged. §5.14 is scoped to the SME track and a new §5.16 sets the enterprise rules. Rev 2.4 is preserved at `docs/archive/AGENTS.rev2.4.md`.
@@ -198,9 +200,11 @@ Use last-writer-wins only for an explicit allowlist of non-commercial fields. Mo
 
 Offline intent may be queued, but stale approval, changed price, revoked membership, missing upload, or conflicting revision must be surfaced and re-approved/reconciled. Do not show a queued send as sent or a queued payment as settled.
 
-### 5.13 Independent review for RED pieces; green CI for the rest (simple loop, 28 Oct 2026)
+### 5.13 Independent review for every piece (21 December 2026)
 
-JobGuard builds in the simple loop recorded in `~/.local/share/full-steam/SIMPLE_LOOP.md` (Ben, 28 October 2026). A builder builds one piece as one reviewable PR. **RED** pieces (money, fees or allocation; sign-in or sessions; tenant isolation, RLS or privileges; shadow or hidden data) get one review from an independent reviewer, a different model or session from the builder, before merge, recorded against the exact head reviewed. Every other piece merges when all required CI is green against current main. A builder never reviews, accepts or merges its own work. A deterministic check result is labelled as such and is not presented as a review. "Source-inspected", "test-executed" and "independently-verified" remain three different claims, and missing evidence is a hold, not a pass. Security and commercial approvals remain separate evidence, never inferred from green CI (§2, item 10).
+A builder never reviews, accepts or merges its own work. **RED** means money, fees or allocation; sign-in or sessions; tenant isolation, RLS, grants or migrations; shadow or hidden data. A RED piece gets two independent reviews, one from a different company's model, and Ben's own merge go. Every other piece gets one independent review by a different model. A change to CI or the test setup also needs Ben's own merge go. Each review names the exact head it read; a moved head needs its changes reviewed. All required CI is green before merge.
+
+"Source-inspected", "test-executed" and "independently-verified" remain three different claims, and missing evidence is a hold, not a pass. A deterministic check result is labelled as such and is not presented as a review. Security and commercial approvals remain separate evidence, never inferred from green CI (§2, item 10).
 
 ### 5.14 The shadow bill is hidden, fair and fee-bounded (rev 2.3; SME track only from rev 2.5)
 
@@ -228,6 +232,32 @@ JobGuard builds in the simple loop recorded in `~/.local/share/full-steam/SIMPLE
 - **Nothing is held back on this track.** Possible extras are surfaced live to the contractor's supervisors; the §5.14 shadow bill is off unless a contract enables an end-of-job check.
 - **Only the contractor's approval chain makes an extra billable.** Operatives may log anything; no detector, model or operative can make an amount fee-bearing without the required approvals, billing and payment.
 - **Settlement comes from the contractor's own billing and payment data** with audit rights; every fee line is traceable to its origin, approvals, invoice and payment. JobGuard acts as processor for residents' and clients' data (D12 v4).
+
+### 5.17 Technical rules that reviews keep catching (moved from the builder queue rules, 21 December 2026)
+
+**Audit events (adds to §5.7)**
+- A command that changes data appends exactly one event with `appendAuditBatch`, in the same transaction. Three executed tests prove it on real PostgreSQL: the event is appended, an exact replay appends nothing, and a forced failure leaves neither the row nor the event.
+- Never use the key `version` in audit payload references.
+- `app.lp4_seal_audit` refuses event names containing words that claim authority (such as `approv…`, `paid`, `accept…`, `issued`, `complet…`) from a lower-trust writer. A real approval, payment, issue or lock goes through its existing checked operation. Anything else uses a plain name. Never rename a real authority event to get past the check.
+
+**Commands and migrations**
+- Every command carries person, time, job, expected version and replay identity. A stale version is refused, and so is a reused identity with changed content.
+- Use only a reserved migration number and keep it. Include the migration note and proof file.
+- A `2xxx` migration keeps the gate `current_database() <> 'jobguard_v2_local'` at the top and needs no entry in `tools/v2/bootstrap.mjs`. If it must follow another new one, give it the higher number and add `-- v2-after: <stem>`. If two new migrations replace the same function, view, trigger or policy, the later one carries both changes and names the other in `-- v2-after:`.
+- A new table has RLS enabled and forced, least-privilege grants, and a second-firm test showing select, insert, update and delete reach none of the rows.
+
+**Links and origins**
+- A new POST route checks `Origin` against configured origins only: `resolveVerifiedTenantContext` with `identity.allowedOrigin` when signed in, or `isTrustedBrowserOrigin`. A customer link compares `Origin` exactly with `AUTH_ALLOWED_ORIGIN` and refuses when that is unset. Never compare with `request.url`, and never trust forwarded headers. Test that foreign, missing and forged origins are refused.
+- An action by link without sign-in uses the existing customer job link's database check. A recorded customer agreement is immutable to the runtime role, with a test.
+
+**One job total**
+- The job total is the accepted quote revision plus every approved variation, whatever its origin. Leave out unapproved variations and findings that are still hidden. Amounts are exact decimal strings. Reuse the existing approved-variation query and money helpers.
+
+**Tests**
+- Anything with a table is tested on real PostgreSQL. A bug fix shows its test failing before the fix.
+- Never weaken, skip or delete a test or guard to get green. A test that skips itself fails in CI.
+- Browser tests sign in once per file with `signInOnce` from `tools/v2/test/browser-session.mjs` so they don't trip the sign-in limit, check only the page's own content, and run with the development indicator off.
+- Tests make no real sends and no paid AI calls.
 
 ## 6. M1 core loop and success claim
 
