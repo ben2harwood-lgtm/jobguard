@@ -93,3 +93,33 @@ it("keeps anonymous upgrade fallback narrow and refuses legacy start for a linke
     .rejects.toMatchObject({ code: "UNAUTHENTICATED" });
   expect(query).toHaveBeenCalledTimes(1);
 });
+it("P4: pilot enters linked practice only on a database carrying the pilot marker; other modes stay refused", async () => {
+  const { enterLinkedPracticeCompany } = await import("./blank-practice-company.js");
+  const secret = "fictional-identity-key-longer-than-32-characters", command = { version: "linked-practice-company.v1", action: "enter" };
+  const marked = (pilot: boolean) => {
+    const query = vi.fn(async (sql: string) => ({ rows: sql.includes("v2_is_pilot") ? [{ pilot }] : [] }));
+    return { pool: { query } as unknown as Pool, query };
+  };
+  vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+  const pilot = marked(true);
+  await expect(enterLinkedPracticeCompany(pilot.pool, randomUUID(), secret, command)).resolves.toEqual(expect.any(String));
+  expect(pilot.query.mock.calls.map(([sql]) => sql)).toEqual(["SELECT app.v2_is_pilot() AS pilot", "SELECT identity.enter_linked_practice($1,$2,$3,$4)"]);
+  const unmarked = marked(false);
+  await expect(enterLinkedPracticeCompany(unmarked.pool, randomUUID(), secret, command)).rejects.toThrow("SYNTHETIC_MODE_REQUIRED");
+  expect(unmarked.query.mock.calls.some(([sql]) => sql.includes("enter_linked_practice"))).toBe(false);
+  for (const [local, env] of [["", "pilot_no_charge"], ["1", "production"], ["1", "pilot"]]) {
+    vi.stubEnv("JOBGUARD_LOCAL_V2", local);
+    vi.stubEnv("JOBGUARD_ENV", env);
+    const other = marked(true);
+    await expect(enterLinkedPracticeCompany(other.pool, randomUUID(), secret, command)).rejects.toThrow("SYNTHETIC_MODE_REQUIRED");
+    expect(other.query).not.toHaveBeenCalled();
+  }
+});
+it("P4: blank practice companies stay rehearsal only, even on a marked pilot database", async () => {
+  vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+  const { pool, query } = database();
+  await expect(startBlankPracticeCompany(pool, { version: "blank-practice-company.v1", action: "start" })).rejects.toThrow("SYNTHETIC_MODE_REQUIRED");
+  expect(query).not.toHaveBeenCalled();
+});

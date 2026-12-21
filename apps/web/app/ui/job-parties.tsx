@@ -141,7 +141,9 @@ export function JobParties({ jobId, designed = false }: { jobId: string; designe
   /** DF-9: the builder said yes, this is the customer (and, when every typed address field matches, the place). */
   function acceptSameCustomer(match: ReturnType<typeof sameCustomerProposals>[number]) {
     touched.current = true; chooseCustomer(match.customer);
-    if (!match.sameUnit || !match.site) return;
+    // A customer-only yes also drops any saved place the builder picked earlier, so the typed place is saved as a new
+    // one, as the prompt says (Q151 follow-up P2-2).
+    if (!match.sameUnit || !match.site) { setReuse(""); setConfirm(false); return; }
     const x = match.site; rebase(b => ({ ...b, sites: [...b.sites.filter(y => y.id !== x.id), x] }));
     setAddress(x.site.addressLines[0] ?? ""); setMore(moreAddressLines(x.site.addressLines)); setTown(x.site.town); setPostcode(x.site.postcode);
     setUnit(x.site.unit ?? ""); setUprn(x.site.uprn ?? ""); setReuse(x.id); setConfirm(true);
@@ -210,7 +212,7 @@ export function JobParties({ jobId, designed = false }: { jobId: string; designe
         const contact = [m.customer.customer.phone, m.customer.customer.email].filter(Boolean).join(", ");
         const yesLabel = reusePlace ? "Yes, same customer and place" : "Yes, same customer";
         return <div key={key} role="group" aria-label="Same customer?" className={designed ? "note" : undefined}>
-          <p><strong>Same customer?</strong> {m.customer.customer.name}{place ? ` at ${place}` : contact ? ` (${contact})` : ""} is already saved.{reusePlace ? "" : place ? " The place is different, so it stays separate." : " The place stays separate."}</p>
+          <p><strong>Same customer?</strong> {m.customer.customer.name}{place ? ` at ${place}` : contact ? ` (${contact})` : ""} is already saved.{reusePlace ? "" : place ? " The address you typed is not exactly the saved one, so a yes reuses the customer only and your address is saved as a new place." : " The place stays separate."}</p>
           <button type="button" className={buttonClass} aria-label={yesLabel} onClick={() => acceptSameCustomer(m)}>{yesLabel}</button>{" "}
           <button type="button" className={buttonClass} aria-label="No, a different customer" onClick={() => setDeclined([...declined, key])}>No, a different customer</button>
         </div>;

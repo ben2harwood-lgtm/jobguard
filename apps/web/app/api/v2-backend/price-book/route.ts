@@ -19,8 +19,16 @@ export async function GET(request: Request) {
   const refused = await signedIn();
   if (refused) return refused;
   try {
-    const rates = await (await workspaceApplication()).priceBook.list({ version: "price-book-query.v1" });
+    const { priceBook } = await workspaceApplication();
     const sessionId = (await cookies()).get("jg_session")?.value ?? "";
+    // H1 PB-02: the screen's session check (focus, the quiet timer) needs the session, not the whole book, so a slow
+    // phone answers well inside its 4 s limit. It is authorised exactly as the list is.
+    if (new URL(request.url).searchParams.get("purpose") === "session") {
+      await priceBook.confirm();
+      return NextResponse.json({ session: sessionBinding(sessionId), canEdit: await enforcePracticePair(syntheticPool(), sessionId) },
+        { headers });
+    }
+    const rates = await priceBook.list({ version: "price-book-query.v1" });
     const canEdit = await enforcePracticePair(syntheticPool(), sessionId);
     return NextResponse.json({ rates: rates.map(({ actorMembershipId: _actor, ...rate }) => rate), session: sessionBinding(sessionId), canEdit },
       { headers });

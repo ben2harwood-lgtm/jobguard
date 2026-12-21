@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw16-add-crew": {
+      "branches": [
+        "claude/cw16-add-crew-4lzypu"
+      ],
+      "note": "CW-16 (plan to 10, Ben approved 18 Dec): where Crew lists and On site today say crew is missing, an 'Add a crew member' button opens the existing crew-record form in place, so the builder stays on the job. A saved crew member joins every crew list on the screen. No API or data change.",
+      "allow": [
+        "apps/web/app/(designed)/crew/add-crew-here.tsx",
+        "apps/web/app/(designed)/crew/add-crew-here.test.tsx",
+        "apps/web/app/(designed)/crew/crew-contacts.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/crew-lists.tsx",
+        "apps/web/app/ui/v2-site-attendance.tsx",
+        "tools/v2/crew-lists.browser.test.mjs"
+      ]
+    }
+  }
+}

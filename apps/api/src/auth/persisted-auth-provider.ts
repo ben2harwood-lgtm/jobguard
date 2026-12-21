@@ -4,6 +4,7 @@ import { EnterpriseIdentityRepository, IdentityRepository } from "@jobguard/db";
 import { AuthError, roles, type ActiveMembership, type AuthPrincipal, type AuthProvider, type ChallengeRequest, type Role, type VerificationResult } from "./auth-provider.js";
 import { challengeRequestV1, verifyCodeV1 } from "./auth-schemas.js";
 import { FixtureIdentityEmail } from "./identity-email.js";
+import type { IdentityEmailSender } from "./pilot-identity-email.js";
 
 export class PersistedAuthProvider implements AuthProvider {
   // Nest and Next both compose this provider. Binding belongs here so every consumer,
@@ -12,7 +13,7 @@ export class PersistedAuthProvider implements AuthProvider {
   constructor(
     readonly repository: IdentityRepository,
     private readonly secret: string,
-    private readonly emailAdapter = new FixtureIdentityEmail(),
+    private readonly emailAdapter: IdentityEmailSender = new FixtureIdentityEmail(),
     private readonly environment = "synthetic_demo",
     private readonly now: () => number = Date.now,
     private readonly makeCode: () => string = () => randomInt(100_000_000).toString().padStart(8, "0"),
@@ -23,10 +24,10 @@ export class PersistedAuthProvider implements AuthProvider {
   assertRecipient(email:string):void { this.emailAdapter.assertRecipient(email,this.environment); }
   digest(value: string): string { return createHmac("sha256", this.secret).update(value).digest("hex"); }
   async requestCode(raw: ChallengeRequest): Promise<{ accepted: true; fixtureCode?: string }> {
-    const input = challengeRequestV1.parse(raw), email = input.email.trim().toLowerCase();
+    const input = challengeRequestV1.parse(raw), email = input.email.trim().toLowerCase().normalize("NFC");
     this.assertRecipient(email);
     const id = randomUUID(), code = this.makeCode();
-    await this.repository.transaction(async client => {
+    const stored = await this.repository.transaction(async client => {
       // Serialize the backstop across processes before the existing IP/email locks.
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["identity-request-global"]);
       const ipDigest = this.digest(`ip:${input.ip}`);
@@ -36,16 +37,31 @@ export class PersistedAuthProvider implements AuthProvider {
       const count = (await client.query<{ count: number }>("SELECT count(*)::int count FROM identity.request_window WHERE ip_digest=$1 AND requested_at>$2", [ipDigest, since])).rows[0]!.count;
       const emailCount = (await client.query<{ count: number }>("SELECT count(*)::int count FROM identity.challenge WHERE email=$1 AND requested_at>$2", [email, since])).rows[0]!.count;
       const globalCount = (await client.query<{ count: number }>("SELECT count(*)::int count FROM identity.request_window WHERE requested_at>$1", [since])).rows[0]!.count;
-      if ((latest && time - latest.requested_at.getTime() < 60_000) || count >= 10 || emailCount >= 10 || globalCount >= 100) throw new AuthError("RATE_LIMITED");
+      // Pilot (2275): the per-address limits also count requests that stored nothing, so a repeat request is limited
+      // the same way whether or not the address is known; the limit never says who has an account.
+      const pilot = this.environment === "pilot_no_charge", addressDigest = this.digest(`pilot-code-request:${email}`);
+      const quiet = pilot ? (await client.query<{ latest: Date | null; count: number }>(`SELECT max(requested_at) FILTER (WHERE purpose=$2) latest,
+        count(*) FILTER (WHERE requested_at>$3)::int count FROM identity.v2_pilot_code_request WHERE email_digest=$1`, [addressDigest, input.purpose, since])).rows[0]!
+        : { latest: null, count: 0 };
+      if ((latest && time - latest.requested_at.getTime() < 60_000) || (quiet.latest && time - quiet.latest.getTime() < 60_000)
+        || count >= 10 || emailCount >= 10 || quiet.count >= 10 || globalCount >= 100) throw new AuthError("RATE_LIMITED");
       await client.query("INSERT INTO identity.request_window VALUES($1,$2)", [ipDigest, new Date(time)]);
+      if (pilot) await client.query("INSERT INTO identity.v2_pilot_code_request VALUES($1,$2,$3)", [addressDigest, input.purpose, new Date(time)]);
+      // Pilot (2275): a code goes only to a known user signing in or an open invitation's own address. Anything else
+      // is answered exactly like a sent code, but nothing is stored or sent, so no one can make JobGuard email a stranger.
+      if (this.environment === "pilot_no_charge" && !(await client.query<{ ok: boolean }>("SELECT identity.v2_pilot_code_allowed($1,$2,$3) AS ok",
+        [email, input.purpose, input.invitationId ?? null])).rows[0]!.ok) return false;
       await client.query(`INSERT INTO identity.challenge(id,email,purpose,invitation_id,digest,requested_at,expires_at)
         VALUES($1,$2,$3,$4,$5,$6,$7)`, [id,email,input.purpose,input.invitationId ?? null,this.digest(`${id}:${code}`),new Date(time),new Date(time+600_000)]);
       await client.query("INSERT INTO identity.security_event(id,event_type,subject_id) VALUES($1,'challenge.requested',$2)", [randomUUID(), id]);
+      return true;
     });
+    if (!stored) return { accepted: true };
     // Delivery happens only after commit; pending/unknown never implies successful delivery.
     try {
       await this.emailAdapter.deliver({version:"identity-email.v1",category:"identity_challenge",challengeId:id,email,code,environment:this.environment});
-      await this.repository.pool.query("UPDATE identity.challenge SET delivery_state='fixture_delivered' WHERE id=$1", [id]);
+      // The catcher delivered it (demo), or the provider accepted it (pilot; 2274 adds that state, pilot only).
+      await this.repository.pool.query("UPDATE identity.challenge SET delivery_state=$2 WHERE id=$1", [id, this.environment === "synthetic_demo" ? "fixture_delivered" : "provider_accepted"]);
     } catch {
       await this.repository.pool.query("UPDATE identity.challenge SET delivery_state='outcome_unknown' WHERE id=$1", [id]);
       throw new AuthError("DELIVERY_UNAVAILABLE");
@@ -54,7 +70,7 @@ export class PersistedAuthProvider implements AuthProvider {
   }
   async verifyCode(emailInput: string, purpose: ChallengeRequest["purpose"], code: string, invitationId?: string, previousSessionToken?: string): Promise<VerificationResult> {
     const input = verifyCodeV1.parse({ email: emailInput, purpose, code, ...(invitationId ? { invitationId } : {}) });
-    const email = input.email.trim().toLowerCase();
+    const email = input.email.trim().toLowerCase().normalize("NFC");
     this.assertRecipient(email);
     // Failure counters must commit: return a typed failure from the transaction, throw afterwards.
     const refusals: { connectionId: string; code: string }[] = [];
@@ -143,7 +159,7 @@ export class PersistedAuthProvider implements AuthProvider {
   }
   /** Mailbox proof only: the latest signin challenge is consumed; no verified latch, provisioning or session. */
   async proveEmergencyMailbox(emailInput:string,code:string):Promise<string|undefined> {
-    const input=verifyCodeV1.parse({email:emailInput,purpose:"signin",code}),email=input.email.trim().toLowerCase();
+    const input=verifyCodeV1.parse({email:emailInput,purpose:"signin",code}),email=input.email.trim().toLowerCase().normalize("NFC");
     this.assertRecipient(email);
     return this.repository.transaction(async client=>{
       await this.repository.lock(client,email);

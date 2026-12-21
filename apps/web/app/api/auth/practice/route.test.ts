@@ -15,6 +15,15 @@ const command={version:"linked-practice-company.v1",action:"enter"};
 const request=(body:unknown=command,origin:string|null="https://practice.invalid",csrfToken:string|null=csrf)=>new Request("https://practice.invalid/api/auth/practice",{method:"POST",headers:{...(origin?{origin}:{}),...(csrfToken?{"x-csrf-token":csrfToken}:{}),"content-type":"application/json"},body:JSON.stringify(body)});
 beforeEach(()=>{vi.clearAllMocks();vi.stubEnv("JOBGUARD_ENV","synthetic_demo");vi.stubEnv("AUTH_CODE_SECRET",secret);f.jar.clear();f.jar.set("jobguard_session",parent);f.enter.mockResolvedValue(randomUUID());f.session.mockResolvedValue({csrfToken:csrf,memberships:[{role:"owner"}]});});
 afterEach(()=>vi.unstubAllEnvs());
+it("answers plain 404 in pilot before parsing or accessing identity and sets no cookies", async () => {
+  vi.stubEnv("JOBGUARD_ENV", "pilot");
+  const response = await POST(new Request("https://practice.invalid/api/auth/practice", { method: "POST", body: "bad json" }));
+  expect(response.status).toBe(404);
+  expect(await response.text()).toBe("");
+  expect(response.headers.get("set-cookie")).toBeNull();
+  expect(f.enter).not.toHaveBeenCalled();
+  expect(f.session).not.toHaveBeenCalled();
+});
 it("enters through the identity pool and sets opaque credentials only in HttpOnly cookies after success",async()=>{
   f.jar.set("jg_session",randomUUID());
   const response=await POST(request());
@@ -48,4 +57,27 @@ it.each([new PracticeAccessError("UNAUTHENTICATED"),new RequestBindingRefusedErr
 });
 it("refuses missing/forged reset pairing without mutation",async()=>{
   f.jar.set("jg_session",randomUUID());for(const receipt of ["","v1."+"a".repeat(64)]){f.jar.set(pairingCookie,receipt);expect((await POST(request({...command,action:"reset"}))).status).toBe(401);}expect(f.enter).not.toHaveBeenCalled();
+});
+it("P4: the no-charge pilot server reaches the linked entry, which checks its database marker", async () => {
+  vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+  const response = await POST(request());
+  expect(response.status).toBe(200);
+  expect(f.enter).toHaveBeenCalledWith(f.pool, parent, secret, command);
+});
+it("P4: a pilot entry the gate refuses sets no cookies", async () => {
+  vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+  f.enter.mockRejectedValue(new PracticeAccessError("SYNTHETIC_MODE_REQUIRED"));
+  const response = await POST(request());
+  expect(response.ok).toBe(false);
+  expect(response.headers.get("set-cookie")).toBeNull();
+});
+it.each([["", "pilot_no_charge"], ["1", "production"]])("P4: LOCAL_V2=%s with %s stays 401 before identity", async (local, env) => {
+  vi.stubEnv("JOBGUARD_LOCAL_V2", local);
+  vi.stubEnv("JOBGUARD_ENV", env);
+  const response = await POST(request());
+  expect(response.status).toBe(401);
+  expect(f.enter).not.toHaveBeenCalled();
+  expect(f.session).not.toHaveBeenCalled();
 });

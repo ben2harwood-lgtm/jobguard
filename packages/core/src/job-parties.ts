@@ -132,7 +132,11 @@ export function sameCustomerProposals(view: Pick<PartiesWorkspace, "customers" |
     // The saved place is offered for reuse only when every address field matches exactly once normalised: flat or
     // unit, every address line, town, postcode and property reference. Otherwise a yes reuses the customer only and the
     // typed place is saved as a new one, so a yes never replaces anything the builder typed.
-    const samePlace = lines([draft.addressLine, ...(draft.moreLines ?? [])]) === lines(site.site.addressLines)
+    // The first address line is compared on its own and must not be blank, so a street typed only under "more lines"
+    // never lines up with a saved first line (Q151 follow-up P3-5).
+    const first = normalized(draft.addressLine);
+    const samePlace = first !== "" && first === normalized(site.site.addressLines[0] ?? "")
+      && lines(draft.moreLines ?? []) === lines(site.site.addressLines.slice(1))
       && normalized(draft.town ?? "") === normalized(site.site.town) && matchPostcode(draft.postcode) === matchPostcode(site.site.postcode)
       && normalized(draft.uprn ?? "") === normalized(site.site.uprn ?? "");
     out.push({ customer, site, sameUnit: samePlace && normalized(site.site.unit ?? "") === normalized(draft.unit) });
