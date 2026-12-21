@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pilot-ph3": {
+      "branches": [
+        "claude/pilot-ph3-update"
+      ],
+      "note": "RED PH-3 (pilot-server packets 21 Dec 2026, migrations): the pilot bootstrap records a migration ledger (public.jobguard_v2_pilot_migration: kind, name, sha-256) and tools/v2/pilot-update.mjs is the only update route for a marked pilot database: fresh pg_dump -Fc of jobguard_v2_local required, refuses unknown, drifted or out-of-order migrations, applies only new ones in register order (V2 file + ledger row in one transaction), never seeds or writes firm rows, no-op when current. deploy/pilot/update.sh runs it on the host; runbook section 5 corrected. No new migration.",
+      "test": "tools/v2/pilot-update.integration.test.mjs (real PostgreSQL on 56432; CI runs it with the other isolated pilot tests after stopping the launcher, V2_PILOT_ISOLATED=1); tools/v2/pilot.integration.test.mjs; tools/v2-pilot.test.mjs",
+      "allow": [
+        "tools/v2/pilot-update.mjs",
+        "tools/v2/pilot-ledger.mjs",
+        "tools/v2/pilot-bootstrap.mjs",
+        "tools/v2/pilot-update.integration.test.mjs",
+        "deploy/pilot/**",
+        "docs/operations/pilot-hosting.md",
+        ".github/workflows/ci.yml",
+        ".gitignore"
+      ]
+    }
+  }
+}

@@ -113,7 +113,9 @@ services:
     # the pilot marker, and no seed. It refuses a second run. Only this service sees the migration login; it also
     # needs each app login's URL to set that login's password. Give it the server identity:
     #   docker compose ... run --rm bootstrap node tools/v2/pilot-bootstrap.mjs <system identifier>
+    # Updates after that go through deploy/pilot/update.sh (PH-3: pilot-update.mjs, backup first, only new migrations).
     profiles: ["bootstrap"]
+    volumes: ["./backups:/backups:ro"]  # the update's pre-update pg_dump, read-only
     image: jobguard-pilot:current
     restart: "no"
     depends_on:

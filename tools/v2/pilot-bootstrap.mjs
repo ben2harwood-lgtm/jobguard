@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { database, postgresData } from "./settings.mjs";
 import { assertPostgresTarget } from "./local-targets.mjs";
 import { provisionV2Schema, rehearsalLogins } from "./schema.mjs";
+import { pilotMigrationPlan, recordPilotLedger } from "./pilot-ledger.mjs";
 
 /** The deployment mode a pilot process runs with: the same value packages/config's identity enum and D04's gates use. */
 export const PILOT_ENV = "pilot_no_charge";
@@ -62,6 +63,9 @@ export async function provisionPilot(client, targets, env = process.env) {
     await requireEmptyDeployment(client);
     const migrations = await provisionV2Schema(client, targets);
     await requireEmptyDeployment(client);
+    // PH-3: record exactly which migration files built this database, so the update (pilot-update.mjs) can apply only
+    // newer ones and refuse a changed or unknown one.
+    await recordPilotLedger(client, await pilotMigrationPlan());
     await client.query("INSERT INTO app.v2_deployment(mode) VALUES ('pilot')");
     return migrations;
   } finally {
