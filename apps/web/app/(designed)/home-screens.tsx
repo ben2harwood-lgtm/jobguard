@@ -23,6 +23,12 @@ function total(values: Record<string, JobValue | null> | null, pick: (value: Job
   return amounts.length ? amounts.reduce((sum, pence) => sum + pence, 0) : null;
 }
 
+/**
+ * Only a paid job can have extras kept, so the yearly figure reads just those jobs (and any whose payment state could
+ * not be read), never every job on the books: with hundreds of jobs, waiting for all of them kept the figure off Today.
+ */
+export const mayHavePaidExtras = (job: JobSummary) => job.customerPayment === "settled" || job.customerPayment === "unknown";
+
 function extrasThisYear(jobs: JobSummary[], facts: Record<string, JobFacts>) {
   const year = new Date().getUTCFullYear().toString();
   const paid: Record<string, JobValue | null> = {};
@@ -48,8 +54,14 @@ const ATTENTION_PHOTOS = ["crew", "boards", "invoice"];
 export function Today({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
   const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
-  const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id), true);
-  const kept = jobs && facts ? extrasThisYear(jobs, facts) : null;
+  const paidJobs = (jobs ?? []).filter(mayHavePaidExtras);
+  const paidFacts = useJobFacts(workspace.tenantId, paidJobs.map(job => job.id), true);
+  // The browser sends a handful of requests to the app at a time, in order. Every job's checks (five reads each) wait
+  // until the paid jobs' are in, so a firm with hundreds of jobs doesn't queue the yearly figure behind all of them.
+  const paidRead = paidFacts !== null;
+  const allFacts = useJobFacts(workspace.tenantId, paidRead ? (jobs ?? []).map(job => job.id) : []);
+  const facts = paidRead ? allFacts : null;
+  const kept = jobs && paidFacts ? extrasThisYear(paidJobs, paidFacts) : null;
   const attention = useAttention(workspace, jobs, facts, 0, failed);
   const shown = attention.items;
   const active = (jobs ?? []).filter(job => job.status !== "lost" && job.status !== "paid");

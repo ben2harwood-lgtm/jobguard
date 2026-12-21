@@ -2,7 +2,8 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { JobSummary } from "../lib/contracts";
-const state = vi.hoisted(() => ({ jobs: [] as JobSummary[], facts: null as Record<string, JobFacts> | null, decisions: null as Decisions | null }));
+const state = vi.hoisted(() => ({ jobs: [] as JobSummary[], facts: null as Record<string, JobFacts> | null, decisions: null as Decisions | null,
+  factReads: [] as Array<{ ids: readonly string[]; paymentDay: boolean }> }));
 const hooks = vi.hoisted(() => {
   let cursor = 0;
   const slots: unknown[] = [], effects: (() => void)[] = [];
@@ -46,7 +47,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("./designed-ui", async original => {
   const actual = await original<typeof import("./designed-ui")>();
   return { ...actual, Screen: ({ children }: { children: (workspace: Workspace) => React.ReactNode }) => children(workspace),
-    useJobs: () => ({ jobs: state.jobs, failed: false }), useJobFacts: () => state.facts,
+    useJobs: () => ({ jobs: state.jobs, failed: false }), useJobFacts: (_tenant: string, ids: readonly string[], paymentDay = false) => { state.factReads.push({ ids, paymentDay }); return state.facts; },
     useAttention: () => ({ items: actual.attentionJobs(state.jobs, state.decisions, state.facts), complete: state.decisions !== null && state.facts !== null && state.jobs.every(job => state.facts?.[job.id]?.checksAvailable), loading: state.facts === null && state.decisions === null, failed: state.facts !== null && (state.decisions === null || state.jobs.some(job => !state.facts?.[job.id]?.checksAvailable)) }) };
 });
 import { StateScreen, shortDate, quoteLine, agreedLine, attentionJobs, projectBillCheck, readJobFacts, unavailableFacts, jobValueV1, catchLabel, type JobFacts, type Decisions, type Workspace } from "./designed-ui";
@@ -388,6 +389,17 @@ it("CW-34 counts the job once on the last unreversed payment day and leaves out 
   vi.stubGlobal("fetch", paidReads({ receiptId: second.id }));
   state.facts[second.id] = await readJobFacts(job.id, job.tenantId, undefined, true, true);
   expect(today()).not.toContain("Extras kept this year");
+});
+it("CW-34 Today reads payment days only for paid jobs (or jobs whose payment state is unknown), and those first", () => {
+  const ids = ["10000000-0000-4000-8000-000000000011", "10000000-0000-4000-8000-000000000012", "10000000-0000-4000-8000-000000000013"];
+  state.jobs = (["settled", "due", "unknown"] as const).map((customerPayment, index) => ({ ...job, id: ids[index]!, customerPayment }));
+  state.facts = {}; state.factReads = [];
+  renderToStaticMarkup(<Today workspace={workspace}/>);
+  // The paid jobs are read first; every job's checks are asked for once those are in.
+  expect(state.factReads.map(read => [read.paymentDay, read.ids])).toEqual([[true, [ids[0], ids[2]]], [false, ids]]);
+  state.factReads = []; state.facts = null;
+  renderToStaticMarkup(<Today workspace={workspace}/>);
+  expect(state.factReads.map(read => [read.paymentDay, read.ids])).toEqual([[true, [ids[0], ids[2]]], [false, []]]);
 });
 it.each([
   { extras: 0 }, { source: job.tenantId },
