@@ -16,9 +16,11 @@ x-app: &app
 # PH-1: api, worker and web run in V2 pilot feature mode (JOBGUARD_LOCAL_V2=1 with JOBGUARD_ENV=pilot_no_charge; see
 # packages/core/src/v2-feature-mode.ts). The API listens on 0.0.0.0 inside its container only so the front proxy can
 # reach api:3401 over this compose network: no service below has a "ports:" entry, so nothing opens on the host.
+# JOBGUARD_ENV is written here, not read from .env: a .env saying synthetic_demo would turn the public pilot into the
+# rehearsal (anonymous practice sessions for anyone).
 x-v2-pilot: &v2pilot
   JOBGUARD_LOCAL_V2: "1"
-  JOBGUARD_ENV: ${JOBGUARD_ENV:?}
+  JOBGUARD_ENV: pilot_no_charge
 x-storage: &storage
   S3_ENDPOINT: http://objects:9000
   S3_BUCKET: ${S3_BUCKET:?}
@@ -127,7 +129,7 @@ services:
       postgres: { condition: service_healthy }
     command: ["node", "tools/v2/pilot-bootstrap.mjs"]
     environment:
-      JOBGUARD_ENV: ${JOBGUARD_ENV:?}
+      JOBGUARD_ENV: pilot_no_charge
       MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?}
       DATABASE_URL: ${RUNTIME_DATABASE_URL:?}
       RUNTIME_DATABASE_URL: ${RUNTIME_DATABASE_URL:?}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { apiListenHost } from "./listen-host.js";
+import { servesOpenApi } from "./bootstrap.js";
 
 const pilot = { JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "pilot_no_charge" };
 const rehearsal = { JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "synthetic_demo" };
@@ -23,5 +24,12 @@ describe("apiListenHost", () => {
     for (const host of ["::", "10.0.0.5", "api", " 0.0.0.0"]) {
       expect(() => apiListenHost({ ...pilot, JOBGUARD_API_HOST: host })).toThrow("API_LISTEN_HOST_REFUSED");
     }
+  });
+});
+
+describe("servesOpenApi", () => {
+  it("hides the schema page only on the pilot", () => {
+    expect(servesOpenApi({ JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "pilot_no_charge" })).toBe(false);
+    for (const env of [{}, { JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "synthetic_demo" }, { JOBGUARD_ENV: "pilot_no_charge" }]) expect(servesOpenApi(env)).toBe(true);
   });
 });
