@@ -53,14 +53,16 @@ The `age` private key is made once, stored only in Ben's password manager, and n
 5. Cron: `30 2 * * * /srv/jobguard/deploy/pilot/backup.sh >> /var/log/jobguard-backup.log 2>&1`.
 6. Restore drill (section 7), then the H3 quote-to-payment rehearsal against `https://pilot.<domain>`.
 
-Updates (PH-3): `git pull` at the next release tag, then `deploy/pilot/update.sh`. The bootstrap never runs again: it refuses a marked database. The script builds the new image, regenerates the Next route list, stops front, web, worker and api, and takes a `pg_dump -Fc` into `deploy/pilot/backups/` (mode 700, git- and image-ignored). It then runs `tools/v2/pilot-update.mjs` in the bootstrap container and starts everything again. The update:
+Updates (PH-3): `git pull` at the next release tag, then `deploy/pilot/update.sh`. The bootstrap never runs again: it refuses a marked database. The script builds the new image, regenerates the Next route list, stops front, web, worker and api, and takes a `pg_dump -Fc` into `deploy/pilot/backups/` (mode 700, git- and image-ignored), reading it back whole with the server's `pg_restore`. The running image is kept as `jobguard-pilot:previous` first. It then runs `tools/v2/pilot-update.mjs` in the bootstrap container and starts everything again. The update:
 
 - refuses without that dump (a pg_dump custom file of `jobguard_v2_local`, under 6 hours old), on a database without the pilot marker, or on one without the migration ledger `public.jobguard_v2_pilot_migration` (written by the bootstrap since PH-3);
 - refuses if any migration already applied is missing from this release (unknown) or differs from it byte for byte (drift, sha-256), or if a new migration would come before one already applied (out of order);
+- refuses a release with new shared-schema (non-V2) migrations, naming any V2-patched routine they redefine: V2 migrations patch shared routines (firm locks, the pilot sign-in checks), and only a fresh bootstrap re-runs them all. Such a release needs its own reviewed procedure;
 - otherwise applies only the new ones, in register order: the shared runner's list, then the V2 closed list, then the late V2 list by number. Each V2 file and its ledger row go in one transaction;
+- after applying, compares every routine, row-security policy and table switch in the app schemas with before: anything changed that no new migration names fails the update (firm-lock check);
 - never seeds, never writes firm, user, job or money rows itself, and never touches the marker. With nothing new it changes nothing, so running it twice is safe.
 
-If it refuses or fails, the apps stay stopped: read the message, fix the release or restore the dump (section 7). Nightly off-site backups (`backup.sh`) are separate.
+If it refuses or fails, the apps stay stopped: read the message. If it refused before applying anything, go back with `docker image tag jobguard-pilot:previous jobguard-pilot:current` and `up -d`; if it applied migrations, also restore the dump (section 7). Nightly off-site backups (`backup.sh`) are separate.
 
 ## 6. Pilot bootstrap (P1c) and what is still open
 

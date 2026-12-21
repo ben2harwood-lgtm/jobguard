@@ -9,11 +9,12 @@
 //   in register order (the shared runner's list, then the V2 closed list, then the late V2 list by number);
 // - it never seeds, never writes a firm, user, job or money row itself, never touches the marker; with nothing new
 //   it changes nothing, so running it twice is safe.
+import { spawnSync } from "node:child_process";
 import { openSync, readSync, closeSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { database } from "./settings.mjs";
 import { assertPostgresTarget } from "./local-targets.mjs";
-import { LISTED_V2_MIGRATIONS } from "./migration-order.mjs";
+import { LISTED_V2_MIGRATIONS, definedObjects } from "./migration-order.mjs";
 import { PILOT_ENV, deploymentMode, pilotSettings } from "./pilot-bootstrap.mjs";
 import { LEDGER, keyOf, pilotMigrationPlan } from "./pilot-ledger.mjs";
 
@@ -51,7 +52,7 @@ export function pendingMigrations(ledgerRows, plan) {
  * The backup the update needs: a pg_dump custom-format file of jobguard_v2_local, written in the last 6 hours.
  * deploy/pilot/update.sh takes it, with the apps stopped, just before the update.
  */
-export function checkBackup(path, now = Date.now(), maxAgeMs = 6 * 3600_000) {
+export function checkBackup(path, now = Date.now(), maxAgeMs = 6 * 3600_000, pgRestore = "pg_restore") {
   if (!path) throw new Error("Pilot update refused: no backup (pass --backup <pg_dump file>)");
   let stat;
   try { stat = statSync(path); } catch { throw new Error("Pilot update refused: the backup file does not exist"); }
@@ -64,16 +65,91 @@ export function checkBackup(path, now = Date.now(), maxAgeMs = 6 * 3600_000) {
   if (head.subarray(0, 5).toString("latin1") !== "PGDMP" || !head.includes(Buffer.from(database))) {
     throw new Error(`Pilot update refused: the backup is not a pg_dump -Fc of ${database}`);
   }
+  // The header alone doesn't prove the file is whole: a custom dump keeps its contents list at the start. Read every
+  // byte back through pg_restore (to /dev/null) wherever it is installed. The pilot image has no PostgreSQL client,
+  // so deploy/pilot/update.sh does the same full read with the server's own pg_restore before calling the update.
+  const restore = spawnSync(pgRestore, ["--file=/dev/null", path], { stdio: ["ignore", "ignore", "pipe"], timeout: 30 * 60_000 });
+  if (restore.error?.code === "ENOENT") return "header";
+  if (restore.status !== 0) throw new Error("Pilot update refused: the backup cannot be read back whole (pg_restore failed)");
+  return "whole";
 }
 
-async function applyV2(client, entry) {
-  const ledger = `INSERT INTO ${LEDGER}(kind,name,sha256) VALUES ('v2',${literal(entry.name)},${literal(entry.sha256)});`;
-  // A file with its own BEGIN/COMMIT gets the ledger row inside that transaction; any other is wrapped in one.
-  const own = /^(?:\s*(?:--[^\n]*)?\n)*\s*BEGIN;/u.test(entry.sql) && /COMMIT;\s*$/u.test(entry.sql);
-  const sql = own ? entry.sql.replace(/COMMIT;\s*$/u, `${ledger}\nCOMMIT;\n`) : `BEGIN;\n${entry.sql}\n;\n${ledger}\nCOMMIT;\n`;
+/** The SQL that applies one V2 file and records it, in one transaction. Refuses a file with any other shape. */
+export function v2Transaction(entry, extra = "") {
+  const ledger = `INSERT INTO ${LEDGER}(kind,name,sha256) VALUES ('v2',${literal(entry.name)},${literal(entry.sha256)});${extra}`;
+  // Trailing blank and comment lines don't count, so a note after COMMIT can't split the file from its ledger row.
+  const lines = entry.sql.split("\n");
+  while (lines.length && /^\s*(?:--.*)?$/u.test(lines.at(-1))) lines.pop();
+  const body = lines.join("\n");
+  const finalCommit = /\bCOMMIT;[ \t]*(?:--[^\n]*)?$/u;
+  const own = /^(?:\s*(?:--[^\n]*)?\n)*\s*BEGIN;/u.test(body) && finalCommit.test(body);
+  if (own) return body.replace(finalCommit, `${ledger}\nCOMMIT;\n`);
+  if (/^\s*(?:BEGIN|COMMIT|ROLLBACK|START\s+TRANSACTION)\s*;/imu.test(body)) {
+    throw new Error(`Pilot update refused: ${entry.name} controls its own transaction in a shape the update can't record safely`);
+  }
+  return `BEGIN;\n${body}\n;\n${ledger}\nCOMMIT;\n`;
+}
+
+async function applyV2(client, entry, extra) {
+  const sql = v2Transaction(entry, extra);
   try { await client.query(sql); } catch (error) { await client.query("ROLLBACK").catch(() => undefined); throw error; }
 }
 const literal = value => `'${String(value).replaceAll("'", "''")}'`;
+
+/**
+ * Every routine and row-security policy in the app's schemas (definition, owner, grants, security settings), and
+ * every table's row-security switches: what the firm locks and the pilot sign-in checks are made of.
+ */
+export async function securitySnapshot(client) {
+  const { rows } = await client.query(`
+    SELECT 'function:' || p.oid::regprocedure::text AS key,
+      md5(pg_get_functiondef(p.oid) || '|' || p.proowner::regrole::text || '|' || coalesce(p.proacl::text, '') || '|' ||
+          p.prosecdef::text || '|' || coalesce(p.proconfig::text, '')) AS hash, p.proname::text AS name
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname IN ('app', 'control_plane', 'identity', 'public') AND p.prokind IN ('f', 'p')
+    UNION ALL
+    SELECT 'policy:' || c.oid::regclass::text || '.' || pol.polname,
+      md5(coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') || '|' || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '') ||
+          '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|' ||
+          array_to_string(ARRAY(SELECT r::regrole::text FROM unnest(pol.polroles) r ORDER BY 1), ',')), pol.polname::text
+    FROM pg_policy pol JOIN pg_class c ON c.oid = pol.polrelid
+    UNION ALL
+    SELECT 'table:' || c.oid::regclass::text, c.relrowsecurity::text || c.relforcerowsecurity::text, c.relname::text
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname IN ('app', 'control_plane', 'identity') AND c.relkind IN ('r', 'p')`);
+  return new Map(rows.map(row => [row.key, row]));
+}
+
+/** Objects the update changed or removed that no new migration names: the firm locks must survive every update. */
+export function unexplainedChanges(before, after, pending) {
+  const text = pending.map(entry => entry.sql.toLowerCase()).join("\n");
+  const changed = [];
+  for (const [key, row] of before) {
+    const now = after.get(key);
+    if (now?.hash === row.hash) continue;
+    if (!text.includes(row.name.toLowerCase())) changed.push(`${key}${now ? "" : " (removed)"}`);
+  }
+  return changed;
+}
+
+/**
+ * A release whose shared-runner migrations (not V2 files) are new is refused: V2 migrations patch shared routines
+ * (2001's fences, 2276/2343's pilot sign-in checks, firm locks), and a fresh shared definition would silently replace
+ * them. The bootstrap and every rehearsal start re-run the whole V2 list to cover that; a live pilot doesn't. Names
+ * the shared routines each one defines that V2 migrations also touch.
+ */
+export function refuseSharedMigrations(pending, plan) {
+  const v2 = plan.filter(entry => entry.kind === "v2");
+  const v2Names = new Set(v2.map(entry => entry.name));
+  const shared = pending.filter(entry => entry.kind === "common" && !v2Names.has(entry.name));
+  if (!shared.length) return;
+  const v2Text = v2.map(entry => entry.sql.toLowerCase()).join("\n");
+  const details = shared.map(entry => {
+    const clashes = [...definedObjects(entry.sql)].filter(object => v2Text.includes(object.split(":")[1].split(".").at(-1)));
+    return clashes.length ? `${entry.name} (redefines ${clashes.join(", ")}, which V2 migrations patch)` : entry.name;
+  });
+  throw new Error(`Pilot update refused: new shared-schema migrations ${details.join("; ")}. They could undo V2 firm locks and pilot checks; this release needs a reviewed procedure, not the update`);
+}
 
 /**
  * @param {{ runtimePassword: string, graphileUrl: string }} targets  from pilotSettings
@@ -93,23 +169,29 @@ export async function updatePilot(client, targets, { backup, plan, now } = {}, e
     const releasePlan = plan ?? await pilotMigrationPlan();
     const pending = pendingMigrations((await client.query(`SELECT kind,name,sha256 FROM ${LEDGER}`)).rows, releasePlan);
     if (!pending.length) return [];
-    const commonPending = pending.filter(entry => entry.kind === "common");
-    if (commonPending.length) {
-      // The shared runner skips what its own ledger (public.jobguard_schema_migration) already has, as on every
-      // rehearsal start. Same step and same temporary grants as the bootstrap.
-      const { provisionSyntheticSchema } = await import("../../packages/db/dist/demo-bootstrap.js");
-      await provisionSyntheticSchema(client, database, targets.runtimePassword);
-      for (const entry of commonPending) {
-        await client.query(`INSERT INTO ${LEDGER}(kind,name,sha256) VALUES ('common',$1,$2)`, [entry.name, entry.sha256]);
-      }
-      // graphile-worker's own tables, in case the release moved its version (the queue login needs CREATE briefly).
-      const { runMigrations } = await import("../../apps/api/node_modules/graphile-worker/dist/index.js");
-      await client.query(`GRANT CREATE ON DATABASE "${database}" TO jobguard_v2_queue`);
-      try { await runMigrations({ connectionString: targets.graphileUrl }); }
-      finally { await client.query(`REVOKE CREATE ON DATABASE "${database}" FROM jobguard_v2_queue`); }
+    refuseSharedMigrations(pending, releasePlan);
+    const before = await securitySnapshot(client);
+    // A new V2 file in packages/db/migrations is also on the shared runner's list: record it there too, in the same
+    // transaction, as the shared runner would have.
+    const commonAlso = new Set(pending.filter(entry => entry.kind === "common").map(entry => entry.name));
+    for (const entry of pending.filter(e => e.kind === "v2")) {
+      const shared = commonAlso.delete(entry.name)
+        ? `\nINSERT INTO ${LEDGER}(kind,name,sha256) VALUES ('common',${literal(entry.name)},${literal(releasePlan.find(e => e.kind === "common" && e.name === entry.name).sha256)});` +
+          `\nINSERT INTO public.jobguard_schema_migration(migration_name) VALUES (${literal(entry.name)}) ON CONFLICT DO NOTHING;`
+        : "";
+      await applyV2(client, entry, shared);
     }
-    for (const entry of pending.filter(e => e.kind === "v2")) await applyV2(client, entry);
+    if (commonAlso.size) throw new Error(`Pilot update refused: ${[...commonAlso].join(", ")} pending on the shared list without its V2 entry`);
+    // graphile-worker's own tables, in case the release moved its version (the queue login needs CREATE briefly).
+    const { runMigrations } = await import("../../apps/api/node_modules/graphile-worker/dist/index.js");
+    await client.query(`GRANT CREATE ON DATABASE "${database}" TO jobguard_v2_queue`);
+    try { await runMigrations({ connectionString: targets.graphileUrl }); }
+    finally { await client.query(`REVOKE CREATE ON DATABASE "${database}" FROM jobguard_v2_queue`); }
     if (await deploymentMode(client) !== "pilot") throw new Error("Pilot update: the pilot marker changed; restore the backup");
+    const unexplained = unexplainedChanges(before, await securitySnapshot(client), pending.filter(e => e.kind === "v2"));
+    if (unexplained.length) {
+      throw new Error(`Pilot update: firm-lock check failed, these changed without a new migration naming them: ${unexplained.join(", ")}. Keep the apps stopped and restore the backup`);
+    }
     return pending.map(keyOf);
   } finally {
     await client.query(UNLOCK);

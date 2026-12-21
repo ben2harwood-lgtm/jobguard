@@ -3,7 +3,7 @@
 // port, and CI runs it after stopping the launcher (V2_PILOT_ISOLATED=1), where a busy port fails.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -11,7 +11,7 @@ import EmbeddedPostgres from "../../packages/db/node_modules/embedded-postgres/d
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { freePort } from "../../packages/db/test/pool-test-utils.ts";
 import { deploymentMode, provisionPilot } from "./pilot-bootstrap.mjs";
-import { LEDGER, checkBackup, pendingMigrations, pilotMigrationPlan, updatePilot } from "./pilot-update.mjs";
+import { LEDGER, checkBackup, pendingMigrations, pilotMigrationPlan, refuseSharedMigrations, unexplainedChanges, updatePilot, v2Transaction } from "./pilot-update.mjs";
 import { sha256 } from "./pilot-ledger.mjs";
 import { endPools } from "./test/end-pools.mjs";
 
@@ -46,22 +46,57 @@ test("PH-3 unit: the ledger comparison refuses unknown, changed and out-of-order
 
 test("PH-3 unit: the update needs a fresh pg_dump of jobguard_v2_local", async () => {
   const dir = await mkdtemp(join(tmpdir(), "jobguard-ph3-backup-"));
+  const missingTool = join(dir, "no-pg-restore-here");
   try {
     assert.throws(() => checkBackup(undefined), /no backup/u);
     assert.throws(() => checkBackup(join(dir, "missing.dump")), /does not exist/u);
     const text = join(dir, "text.sql");
     await writeFile(text, `-- PostgreSQL database dump\n${"x".repeat(100)}jobguard_v2_local`);
-    assert.throws(() => checkBackup(text), /not a pg_dump -Fc/u);
+    assert.throws(() => checkBackup(text, Date.now(), undefined, missingTool), /not a pg_dump -Fc/u);
     const other = join(dir, "other.dump");
     await writeFile(other, `PGDMP${"\0".repeat(80)}jobguard_synthetic_demo`);
-    assert.throws(() => checkBackup(other), /not a pg_dump -Fc of jobguard_v2_local/u);
+    assert.throws(() => checkBackup(other, Date.now(), undefined, missingTool), /not a pg_dump -Fc of jobguard_v2_local/u);
     const good = join(dir, "good.dump");
     await writeFile(good, `PGDMP${"\0".repeat(80)}jobguard_v2_local`);
-    checkBackup(good);
+    assert.equal(checkBackup(good, Date.now(), undefined, missingTool), "header", "header only where no pg_restore is installed");
     const old = new Date(Date.now() - 7 * 3600_000);
     await utimes(good, old, old);
-    assert.throws(() => checkBackup(good), /older than 6 hours/u);
+    assert.throws(() => checkBackup(good, Date.now(), undefined, missingTool), /older than 6 hours/u);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("PH-3 unit: shared-schema migrations are refused, naming the V2-patched routines they redefine", () => {
+  const entry = (kind, name, sql) => ({ kind, name, sql, sha256: sha256(sql) });
+  const v2Patch = entry("v2", "2343_patch.sql", "SELECT pg_get_functiondef('app.lp6_session_authority(text,text,uuid)'::regprocedure);");
+  const lateBoth = "BEGIN; DO $v2$ BEGIN END $v2$; COMMIT;";
+  const plan = [entry("common", "0900_shared.sql", "CREATE OR REPLACE FUNCTION app.lp6_session_authority(a text) RETURNS int LANGUAGE sql AS 'SELECT 1';"),
+    entry("common", "2400_late.sql", lateBoth), v2Patch, entry("v2", "2400_late.sql", lateBoth)];
+  assert.throws(() => refuseSharedMigrations([plan[0], plan[1], plan[3]], plan),
+    /0900_shared\.sql \(redefines function:app\.lp6_session_authority, which V2 migrations patch\).*reviewed procedure/u);
+  // A V2 file that also sits on the shared runner's list is not a shared-schema migration.
+  refuseSharedMigrations([plan[1], plan[3]], plan);
+});
+
+test("PH-3 unit: every V2 file is applied with its ledger row in one transaction, whatever trails its COMMIT", async () => {
+  const entry = sql => ({ kind: "v2", name: "2999_x.sql", sql, sha256: sha256(sql) });
+  for (const sql of ["BEGIN;\nSELECT 1;\nCOMMIT;\n", "BEGIN;\nSELECT 1;\nCOMMIT;\n-- note after\n\n", "BEGIN;\nSELECT 1;\nCOMMIT; -- same line\n"]) {
+    const out = v2Transaction(entry(sql));
+    assert.match(out, /INSERT INTO public\.jobguard_v2_pilot_migration[^\n]*\nCOMMIT;\n$/u);
+    assert.equal(out.match(/COMMIT;/gu).length, 1, sql);
+  }
+  assert.match(v2Transaction(entry("DO $v2$ BEGIN\n  NULL;\nEND\n$v2$;\n")), /^BEGIN;\n[\s\S]*INSERT INTO[^\n]*\nCOMMIT;\n$/u);
+  assert.throws(() => v2Transaction(entry("SELECT 1;\nCOMMIT;\nSELECT 2;\n")), /controls its own transaction/u);
+  const plan = await pilotMigrationPlan();
+  for (const e of plan.filter(e => e.kind === "v2")) v2Transaction(e); // every V2 file of this release has a safe shape
+});
+
+test("PH-3 unit: a change to a routine or policy that no new migration names fails the firm-lock check", () => {
+  const before = new Map([["function:app.lp6_session_authority(text,text,uuid)", { hash: "a", name: "lp6_session_authority" }],
+    ["policy:app.job.v2_practice_firm", { hash: "b", name: "v2_practice_firm" }]]);
+  const after = new Map([["function:app.lp6_session_authority(text,text,uuid)", { hash: "c", name: "lp6_session_authority" }]]);
+  assert.deepEqual(unexplainedChanges(before, after, [{ sql: "CREATE TABLE app.other (id int);" }]),
+    ["function:app.lp6_session_authority(text,text,uuid)", "policy:app.job.v2_practice_firm (removed)"]);
+  assert.deepEqual(unexplainedChanges(before, after, [{ sql: "-- rewrites app.lp6_session_authority; drops v2_practice_firm" }]), []);
 });
 
 test("PH-3 real PostgreSQL: update applies only the new migration, keeps firm rows, is a no-op twice, refuses drift", { timeout: 900_000 }, async t => {
@@ -131,6 +166,15 @@ test("PH-3 real PostgreSQL: update applies only the new migration, keeps firm ro
       assert.equal(await deploymentMode(client), "pilot");
     });
 
+    await t.test("a real dump cut short is refused: the whole file is read back", async () => {
+      const whole = await readFile(dump);
+      const cut = join(root, "cut.dump");
+      await writeFile(cut, whole.subarray(0, Math.floor(whole.length * 0.6)));
+      assert.equal(checkBackup(dump), "whole");
+      assert.throws(() => checkBackup(cut), /cannot be read back whole/u);
+      await assert.rejects(updatePilot(client, targets, { backup: cut, plan: [...release, probe()] }), /cannot be read back whole/u);
+    });
+
     await t.test("a second run applies nothing and changes nothing", async () => {
       const ledger = (await client.query(`SELECT kind,name,sha256,applied_at FROM ${LEDGER} ORDER BY kind,name`)).rows;
       assert.deepEqual(await updatePilot(client, targets, { backup: dump, plan: [...release, probe()] }), []);
@@ -152,6 +196,34 @@ test("PH-3 real PostgreSQL: update applies only the new migration, keeps firm ro
       assert.equal((await client.query("SELECT to_regclass('app.ph3_must_not_exist') AS r")).rows[0].r, null);
       assert.equal((await client.query(`SELECT count(*)::int AS n FROM ${LEDGER}`)).rows[0].n, ledger);
       assert.deepEqual(await firmRows(client), before);
+      await client.query(`UPDATE ${LEDGER} SET sha256=$1 WHERE kind='v2' AND name='2002_v2_work_plan.sql'`,
+        [release.find(e => e.kind === "v2" && e.name === "2002_v2_work_plan.sql").sha256]);
+    });
+
+    await t.test("refuses a new shared-schema migration that would replace a V2-patched routine, before any change", async () => {
+      const shared = { kind: "common", name: "0999_ph3_shared_replace.sql",
+        sql: "BEGIN;\nCREATE OR REPLACE FUNCTION app.lp6_session_authority(text,text,uuid) RETURNS SETOF record LANGUAGE sql AS 'SELECT NULL::record';\nCOMMIT;\n" };
+      shared.sha256 = sha256(shared.sql);
+      const guard = async () => (await client.query("SELECT pg_get_functiondef('app.lp6_session_authority(text,text,uuid)'::regprocedure) AS d")).rows[0].d;
+      const pilotCheck = await guard();
+      assert.match(pilotCheck, /v2_pilot_linked_credential_allowed/u, "2343's pilot sign-in check is in place");
+      const common = release.filter(e => e.kind === "common");
+      await assert.rejects(updatePilot(client, targets, { backup: dump, plan: [...common, shared, ...release.filter(e => e.kind === "v2"), probe()] }),
+        /0999_ph3_shared_replace\.sql \(redefines function:app\.lp6_session_authority, which V2 migrations patch\)/u);
+      assert.equal(await guard(), pilotCheck);
+    });
+
+    await t.test("an update that changes a firm lock without naming it fails the firm-lock check", async () => {
+      // Built by concatenation, so the routine's name never appears in the file: what the check is for.
+      const sneaky = { kind: "v2", name: "2997_ph3_sneaky.sql", sql: `BEGIN;
+DO $x$ BEGIN EXECUTE 'ALTER FUNCTION app.' || 'v2_is' || '_pilot() SET search_path = pg_catalog, public'; END $x$;
+COMMIT;
+` };
+      sneaky.sha256 = sha256(sneaky.sql);
+      await assert.rejects(updatePilot(client, targets, { backup: dump, plan: [...release, probe(), sneaky] }),
+        /firm-lock check failed, these changed without a new migration naming them: function:app\.v2_is_pilot\(\)/u);
+      await client.query("ALTER FUNCTION app.v2_is_pilot() SET search_path = pg_catalog, pg_temp");
+      await client.query(`DELETE FROM ${LEDGER} WHERE kind='v2' AND name='2997_ph3_sneaky.sql'`);
     });
 
     await t.test("refuses a pilot database without a ledger, and outside pilot mode", async () => {
