@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-csv-cell-2353": {
+      "branches": [
+        "claude/project-thread-kzttow-csvcell"
+      ],
+      "note": "RED (database change). Replaces #1162: migration 2353 (Ben approved as 2089; first numbered 2104) makes app.cb_csv_cell protect a formula starter after leading spaces, tabs or carriage returns, the same rule as packages/core csvCell; billingCsvCell matches byte for byte.",
+      "allow": [
+        "packages/db/migrations/2353_cb_csv_cell_space_formula.sql",
+        "packages/db/test/migration-proofs/2353_cb_csv_cell_space_formula.proof.json",
+        "packages/db/test/migfix-7-upgrade.integration.test.ts",
+        "packages/db/test/plan-entitlement-lifecycle-upgrade.integration.test.ts",
+        "packages/core/src/csv-cell.ts",
+        "packages/core/src/csv-cell.test.ts",
+        "packages/ai/src/redteam/rt07-boundaries.test.ts",
+        "docs/testing/spoken-quote-hardening/FINDINGS.md"
+      ]
+    }
+  }
+}
