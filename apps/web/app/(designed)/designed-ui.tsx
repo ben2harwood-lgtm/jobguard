@@ -11,7 +11,7 @@ import { jobsResponseV1, sessionResponseV1, type JobSummary, type SessionView } 
 import { jobWorkspaceResponseV1 } from "@jobguard/api/workspace-contracts";
 import { jobValueResponseV1, catchAttentionV1 } from "@jobguard/api/value-contracts";
 import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contracts";
-import { deriveJobPaymentState, type JobPaymentState } from "../lib/invoice-payment-state";
+import { deriveJobPaymentState, jobPaymentFacts, type JobPaymentState } from "../lib/invoice-payment-state";
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { useV2CloseOut } from "../ui/close-out-route";
 
@@ -19,7 +19,7 @@ const RAIL_ICONS: Record<string, string> = {
   home: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z", jobs: "M4 6h16v15H4ZM8 6V3h8v3M4 11h16", bell: "M5 17h14l-2-3V9c0-7-10-7-10 0v5ZM10 21h4",
   money: "M3 21V12h4v9m3 0V7h4v14m3 0V2h4v19M2 21h21", more: "M5 12h.01M12 12h.01M19 12h.01", search: "m16 16 5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
   message: "M21 3H3v14h5v5l5-5h8ZM7 10h.01M12 10h.01M17 10h.01", settings: "M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1ZM16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0",
-  chevron: "m9 5 7 7-7 7", close: "m5 5 14 14M19 5 5 19", arrow: "M4 12h16m-6-6 6 6-6 6", plus: "M12 4v16M4 12h16",
+  chevron: "m9 5 7 7-7 7", close: "m5 5 14 14M19 5 5 19", arrow: "M4 12h16m-6-6 6 6-6 6", plus: "M12 4v16M4 12h16", mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 11a7 7 0 0 0 14 0M12 18v3M8 21h8",
   people: "M3 21v-4c0-5 10-5 10 0v4M12 6a4 4 0 1 1-8 0 4 4 0 0 1 8 0M16 3c6 0 6 8 0 8m0 3c5 0 5 5 5 7", box: "m12 2 9 5v11l-9 5-9-5V7ZM3 7l9 5 9-5M12 12v11M7 5l9 5v6",
   file: "M5 2h9l5 5v15H5ZM14 2v6h5M8 12h8M8 16h8", helmet: "M3 17v-4a9 9 0 0 1 18 0v4ZM9 3v9M15 3v9M1 18h22M3 22h18",
   database: "M21 5c0 5-18 5-18 0s18-5 18 0ZM3 5v5c0 5 18 5 18 0V5M3 10v5c0 5 18 5 18 0v-5M3 15v5c0 5 18 5 18 0v-5", alert: "m12 2 10 20H2ZM12 8v6M12 17v1",
@@ -241,7 +241,7 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
   }
   const [acceptance, payment, value, blocker] = await Promise.all([
     optional(async () => acceptanceReadV1.parse(await readBound("/quotes/acceptance")).activeAcceptance),
-    optional(async () => deriveJobPaymentState(practiceInvoiceResponseV1.parse(await readBound("/customer-invoices")).invoices)),
+    optional(async () => deriveJobPaymentState(jobPaymentFacts(practiceInvoiceResponseV1.parse(await readBound("/customer-invoices"))))),
     optional(async () => {
       const value = jobValueV1.parse(await readBound("/value"));
       for (const row of [...value.foundAfterLock, ...value.catchAttention]) {

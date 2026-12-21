@@ -84,6 +84,13 @@ it("keeps the same dictation when a save fails, so the builder's words are not l
  const tree=await sayAndSave("Fit a rail");
  expect(dictation(tree).key).toBe(before);
 });
+it("demo 18 Dec: an extra refused after the final account is completed says to use a linked job",async()=>{
+ const fetch=vi.fn().mockImplementation(async(url:string,init?:{method?:string})=>init?.method==="POST"?{ok:false,status:422,json:async()=>({code:"POST_LOCK_WORK_REQUIRES_LINKED_JOB"})}:{ok:true,json:async()=>url.endsWith("/final-check")?{state:"completed",items:[]}:workspace()});
+ vi.stubGlobal("fetch",fetch);render();await tick();render();
+ const text=JSON.stringify(nodes(await sayAndSave("Fit a rail")).map(n=>n.props.children).filter(c=>typeof c==="string"));
+ expect(text).toContain("final account is completed, so new extras go on a linked job");
+ expect(text).not.toContain("could not be changed");
+});
 it("the dictation sits outside the fieldset a save disables, and is told not to start or apply while saving",async()=>{
  setup();render();await tick();const tree=render();
  expect(nodes(fieldset(tree)).some(n=>n.type===LocalDictation)).toBe(false);
@@ -223,4 +230,19 @@ it("VR-02: changing the extra after a lost answer makes it a different extra wit
  await typeAndAdd("Fit a rail");
  await typeAndAdd("Fit two rails");
  expect(posts[1]!.proposalId).not.toBe(posts[0]!.proposalId);
+});
+it("CW-06: says an extra has no price only while one is being written without a price",async()=>{
+ setup();render();await tick();
+ const noPrice=(tree:React.ReactNode)=>nodes(tree).some(n=>n.props["data-testid"]==="variation-no-price");
+ const input=(tree:React.ReactNode,label:string)=>nodes(tree).find(n=>n.type==="label"&&(n.props.children as React.ReactNode[])[0]===label)!;
+ const type=(tree:React.ReactNode,label:string,value:string)=>{
+  const field=nodes(input(tree,label).props.children as React.ReactNode).find(n=>n.type==="input")!;
+  (field.props.onChange as (e:{target:{value:string}})=>void)({target:{value}});
+ };
+ let tree=render();
+ expect(noPrice(tree)).toBe(false);
+ type(tree,"Description","Fit a rail");tree=render();
+ expect(noPrice(tree)).toBe(true);
+ type(tree,"Price (£, optional)","40.00");tree=render();
+ expect(noPrice(tree)).toBe(false);
 });

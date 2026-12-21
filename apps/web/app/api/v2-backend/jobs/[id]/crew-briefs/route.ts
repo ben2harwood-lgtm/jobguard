@@ -37,10 +37,13 @@ export async function GET(request: Request, { params }: Route) {
     // A plan made from a draft quote can't be briefed until the quote is accepted (D4 refuses with
     // CREW_BRIEF_ACCEPTED_PLAN_REQUIRED), so it offers no Make brief (Codex P2 4697291975).
     const draft = plan?.state === "draft";
+    // H1 B-02: D4 also refuses a closed job and a cancelled acceptance, so neither offers Make brief; kept briefs still show.
+    const life = plan && !draft ? await crewBriefs.lifecycle(id) : null;
+    const closed = life?.closed === true, unaccepted = draft || life?.accepted === false;
     // D4 builds approved-extra tasks too (Codex P2 4735131702), so every trade on the stored plan gets a card.
-    const trades = draft ? [] : [...new Set(plan?.tasks.map(task => task.trade) ?? [])]
+    const trades = unaccepted || closed ? [] : [...new Set(plan?.tasks.map(task => task.trade) ?? [])]
       .filter(trade => !query.data.trade || trade === query.data.trade);
-    const code = !plan ? (noQuote ? "QUOTE_REVISION_NOT_FOUND" : "WORK_PLAN_NOT_MADE") : draft ? "QUOTE_NOT_ACCEPTED" : null;
+    const code = !plan ? (noQuote ? "QUOTE_REVISION_NOT_FOUND" : "WORK_PLAN_NOT_MADE") : closed ? "JOB_CLOSED" : unaccepted ? "QUOTE_NOT_ACCEPTED" : null;
     return reply({ trades, briefs: await crewBriefs.read(id, query.data), ...(code ? { code } : {}) });
   } catch (error) { return failure(error); }
 }
