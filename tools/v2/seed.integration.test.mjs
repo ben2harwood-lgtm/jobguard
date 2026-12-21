@@ -20,7 +20,7 @@ import { AccountsExportRepository } from "../../packages/db/dist/index.js";
 // V2-F8
 import { SiteAttendanceRepository } from "../../packages/db/dist/index.js";
 // V2-SQ-E
-import { FirmProfileRepository, QuoteDeliveryRepository, QuoteDocumentRepository } from "../../packages/db/dist/index.js";
+import { FirmProfileRepository, QuoteDeliveryRepository, QuoteDocumentRepository, operateOutbox } from "../../packages/db/dist/index.js";
 // V2-DF-12
 import { SPOKEN_NOTES_LINE, quotePdfText } from "../../packages/core/dist/index.js";
 // V2-E7 reminders.
@@ -2032,11 +2032,9 @@ const lastCloseEvent = async targetJobId => (await admin.query(`SELECT id, kind 
 
 // Stands in for a close or a reopen. Reopening needs capacity admission, which the practice sandbox does not have
 // (see E5A), so this fixture writes the event with its receipt checks skipped.
-async function plantWorkEvent(targetJobId, kind, predecessorId = null) {
-  await admin.query("BEGIN");
-  try {
-    await admin.query("SET LOCAL session_replication_role = replica");
-    await admin.query(`INSERT INTO app.job_work_state_event (tenant_id, job_id, id, sequence, kind, fact_at,
+// The insert alone, for a caller that already holds a transaction with triggers skipped.
+const workEventInsert = (db, targetJobId, kind, predecessorId = null) =>
+  db.query(`INSERT INTO app.job_work_state_event (tenant_id, job_id, id, sequence, kind, fact_at,
       actor_membership_id, command_id, predecessor_id, close_reason, close_note, request_hash, audit_event_id)
       SELECT j.tenant_id, j.id, $2, COALESCE((SELECT max(w.sequence) FROM app.job_work_state_event w
         WHERE (w.tenant_id, w.job_id) = (j.tenant_id, j.id)), 0) + 1, $3, now(),
@@ -2044,6 +2042,12 @@ async function plantWorkEvent(targetJobId, kind, predecessorId = null) {
         CASE WHEN $3 = 'closed' THEN 'cancelled_by_customer' END, CASE WHEN $3 = 'closed' THEN 'Fictional close' END,
         repeat('a', 64), $6
       FROM app.job j WHERE j.id = $1`, [targetJobId, randomUUID(), kind, randomUUID(), predecessorId, randomUUID()]);
+
+async function plantWorkEvent(targetJobId, kind, predecessorId = null) {
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SET LOCAL session_replication_role = replica");
+    await workEventInsert(admin, targetJobId, kind, predecessorId);
     await admin.query("COMMIT");
   } catch (error) {
     await admin.query("ROLLBACK");
@@ -3978,6 +3982,183 @@ test("D4: a closed job briefs no crew, and its brief counts again once the job i
   }
   assert.equal((await latest()).current, true, "after reopening the brief is current again");
   assert.equal(JSON.parse(await crewBriefs.exportInternal(jobId, "tiler")).brief.trade, "tiler");
+});
+
+// D4 (2251): runtime can't lock app.job itself, so brief generation holds the job row FOR SHARE through one checked
+// definer. A closure or a cancelled acceptance takes the row FOR UPDATE: it waits for the brief, or the brief waits
+// for it and then sees it.
+const d4Sql = readFileSync(new URL("../../packages/db/migrations/2251_v2_job_share_lock.sql", import.meta.url), "utf8");
+const d4Holder = () => new Pool({ connectionString: migrationUrl, max: 2 });
+// Takes the job row as the close trigger (0144) and record_quote_disposition (0723) do.
+const d4HoldJob = async db => {
+  await db.query("BEGIN");
+  await db.query("SELECT 1 FROM app.job WHERE id = $1 FOR UPDATE", [jobId]);
+  return (await db.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+};
+const d4Close = async db => {
+  await db.query("SET LOCAL session_replication_role = replica");
+  await workEventInsert(db, jobId, "closed");
+  await db.query("COMMIT");
+};
+const d4Reopen = async () => {
+  const last = await lastCloseEvent(jobId);
+  if (last?.kind === "closed") await plantWorkEvent(jobId, "reopened", last.id);
+};
+
+test("D4 (2251): the job-row lock is an owner-only definer that refuses another firm's job without locking it", async () => {
+  const { owner } = await briefSetup();
+  const catalog = async () => (await admin.query(`SELECT p.proowner::regrole::text AS owner, p.prosecdef, p.proconfig,
+    p.proacl::text AS acl FROM pg_proc p WHERE p.oid = 'app.v2_job_share_lock(uuid,uuid)'::regprocedure`)).rows[0];
+  const expected = { owner: "jobguard_migration", prosecdef: true, proconfig: ["search_path=pg_catalog, pg_temp"],
+    acl: "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}" };
+  assert.deepEqual(await catalog(), expected, "no PUBLIC, worker or shadow execute; only the runtime brief path");
+  await admin.query(d4Sql);
+  assert.deepEqual(await catalog(), expected, "rerunning 2251 replaces the function in place");
+  // The definer copies app.job's v2_practice_firm rule (2135); a change to that rule must revisit 2251.
+  const { rows: [policy] } = await admin.query(`SELECT pg_get_expr(polqual, polrelid) AS qual FROM pg_policy
+    WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'`);
+  for (const part of ["practice_session_digest", "provenance", "v2_firm_owns_imported_job"]) {
+    assert.ok(policy.qual.includes(part), `app.job's firm rule still has ${part}: ${policy.qual}`);
+  }
+
+  const outsider = await signIn("second-builder");
+  const { context } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  const { context: ownerContext } = await authenticatePracticeSession(runtime, owner.sessionId);
+  assert.equal(context.tenantId, ownerContext.tenantId, "both practice firms share the practice tenant");
+  // A refusal must come before any lock: with the owner's job held, a call that tried to lock would time out (55P03).
+  const lock = (scope, tenant, job) => withTenant(runtime, scope, async db => {
+    await db.$client.query("SET LOCAL lock_timeout = '2s'");
+    await db.$client.query("SELECT app.v2_job_share_lock($1, $2)", [tenant, job]);
+  });
+  const holder = d4Holder();
+  const db = await holder.connect();
+  try {
+    await d4HoldJob(db);
+    await assert.rejects(lock(context, DEMO_TENANT_ID, jobId), { code: "42501", message: "JOB_LOCK_REFUSED" },
+      "the second firm is refused at once, not queued behind the job row");
+    await assert.rejects(lock(ownerContext, randomUUID(), jobId), { code: "42501" }, "another tenant is refused");
+    await assert.rejects(lock(ownerContext, DEMO_TENANT_ID, randomUUID()), { code: "42501" }, "an unknown job is refused");
+    await assert.rejects(lock(ownerContext, DEMO_TENANT_ID, jobId), { code: "55P03" }, "the owning firm does wait on the row");
+  } finally {
+    await db.query("ROLLBACK");
+    db.release();
+    await holder.end();
+  }
+  await lock(ownerContext, DEMO_TENANT_ID, jobId);
+  const { crewBriefs } = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId });
+  await assert.rejects(crewBriefs.generate(jobId, { version: "v2-crew-brief-command.v1", commandId: randomUUID(),
+    trade: "tiler", expectedVersion: 0, accessWindow: "Weekdays 08:30 to 16:00", photoIds: [] }), { code: "NOT_FOUND" });
+});
+
+test("D4 (2251): brief generation waits for a closure holding the job row, then sees it and writes nothing", async () => {
+  const { crewBriefs, command } = await briefSetup();
+  const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
+  const expectedVersion = (await latest())?.version ?? 0;
+  const before = await briefRows();
+  const holder = d4Holder();
+  const db = await holder.connect();
+  try {
+    const pid = await d4HoldJob(db);
+    const generating = crewBriefs.generate(jobId, command("tiler", { expectedVersion }));
+    const settled = generating.then(() => "settled", () => "settled");
+    let blocked = false;
+    for (let tries = 0; tries < 100 && !blocked; tries++) {
+      blocked = (await admin.query("SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))", [pid])).rowCount > 0;
+      if (!blocked && await Promise.race([settled, new Promise(resolve => setTimeout(resolve, 100, "waiting"))]) === "settled") break;
+    }
+    assert.ok(blocked, "generation waits on the job row the closure holds");
+    await d4Close(db);
+    await assert.rejects(generating, { code: "CREW_BRIEF_ACCEPTED_PLAN_REQUIRED" }, "after the wait it sees the closure");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    db.release();
+    await holder.end();
+    await d4Reopen();
+  }
+  assert.deepEqual(await briefRows(), before, "no brief, photo or receipt for the closed job");
+});
+
+test("D4 (2251): closures racing brief generation never deadlock, and a brief either lands first or is refused", async () => {
+  const { crewBriefs, command } = await briefSetup();
+  const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
+  const holder = d4Holder();
+  try {
+    for (let round = 0; round < 6; round++) {
+      const expectedVersion = (await latest())?.version ?? 0;
+      const closing = (async () => {
+        const db = await holder.connect();
+        try {
+          await d4HoldJob(db);
+          await d4Close(db);
+        } catch (error) {
+          await db.query("ROLLBACK").catch(() => {});
+          throw error;
+        } finally { db.release(); }
+      })();
+      const [brief, close] = await Promise.allSettled([crewBriefs.generate(jobId, command("tiler", { expectedVersion })), closing]);
+      assert.equal(close.status, "fulfilled", `round ${round}: the closure commits (${close.reason?.code ?? ""})`);
+      if (brief.status === "rejected") {
+        assert.equal(brief.reason.code, "CREW_BRIEF_ACCEPTED_PLAN_REQUIRED", `round ${round}: refused, not ${brief.reason.code}`);
+      } else {
+        // An unchanged brief keeps its version; a changed one takes the next.
+        assert.ok([expectedVersion, expectedVersion + 1].includes(brief.value.version), `round ${round}: the brief landed first`);
+        assert.equal((await latest()).current, false, `round ${round}: the closure then makes it out of date`);
+      }
+      await d4Reopen();
+    }
+  } finally {
+    await holder.end();
+    await d4Reopen();
+  }
+});
+
+// Desktop Codex P2 at c60d7796 (and the pre-review P2 before it): the customer's quote page (2103) takes its per-job
+// advisory lock, then the job and the quote draft FOR SHARE, then upgrades the job to FOR UPDATE. Generation takes the
+// same advisory lock first, so it queues behind the whole page and never holds the job share the upgrade waits for.
+test("D4 (2251): brief generation queues behind the customer quote page's whole lock sequence, so they never deadlock", async () => {
+  const { crewBriefs, command } = await briefSetup();
+  const latest = async () => (await crewBriefs.read(jobId, { ...briefQuery, trade: "tiler" }))[0];
+  const expectedVersion = (await latest())?.version ?? 0;
+  const holder = d4Holder();
+  const db = await holder.connect();
+  try {
+    // The page's order, as identity.customer_portal_quote runs it (2103 lines 132-144, 178-184).
+    await db.query("BEGIN");
+    const { rows: [{ tenant, pid }] } = await db.query("SELECT tenant_id AS tenant, pg_backend_pid() AS pid FROM app.job WHERE id = $1",
+      [jobId]);
+    await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || ':' || $2::uuid::text, 387))", [tenant, jobId]);
+    await db.query("SELECT 1 FROM app.job WHERE id = $1 FOR SHARE", [jobId]);
+    await db.query("SELECT 1 FROM app.quote_draft WHERE job_id = $1 FOR SHARE", [jobId]);
+    const generating = crewBriefs.generate(jobId, command("tiler", { expectedVersion }));
+    const settled = generating.then(() => "settled", () => "settled");
+    let blocked = false;
+    for (let tries = 0; tries < 100 && !blocked; tries++) {
+      blocked = (await admin.query("SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))", [pid])).rowCount > 0;
+      if (!blocked && await Promise.race([settled, new Promise(resolve => setTimeout(resolve, 100, "waiting"))]) === "settled") break;
+    }
+    assert.ok(blocked, "generation waits behind the customer page");
+    const { rows: waits } = await admin.query(`SELECT l.locktype FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+      WHERE $1::int = ANY(pg_blocking_pids(a.pid)) AND NOT l.granted`, [pid]);
+    assert.deepEqual(waits.map(wait => wait.locktype), ["advisory"], "on the page's advisory lock, before any row lock");
+    // The upgrade that deadlocked before (generation held the job share and waited for the draft): now it gets the
+    // job at once, and the page commits.
+    await db.query("SET LOCAL lock_timeout = '2s'");
+    await db.query("SELECT 1 FROM app.job WHERE id = $1 FOR UPDATE", [jobId]);
+    await db.query("SELECT 1 FROM app.quote_draft WHERE job_id = $1 FOR SHARE", [jobId]);
+    await db.query("COMMIT");
+    const brief = await generating;
+    const shown = await latest();
+    assert.deepEqual([shown.version, shown.current], [brief.version, true], "the brief lands once the customer page commits");
+    assert.ok([expectedVersion, expectedVersion + 1].includes(brief.version), "an unchanged brief keeps its version");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    db.release();
+    await holder.end();
+  }
 });
 
 // Desktop Codex P1 on 0148f108: a command id is claimed once in the tenant. Retrying it against another job conflicts,
@@ -9961,6 +10142,34 @@ test("#1132 review: a 0 quantity saved under older rules is never previewed or s
   await assert.rejects(preview(), { message: "QUOTE_NOT_ISSUABLE" });
 });
 
+// H1 QD-06 (#1132 follow-ups): reopening a quote follows the copy the customer actually holds.
+test("QD-06: a sent copy reopens as sent even when its draft has a 0 quantity saved under older rules", async () => {
+  const { jobId, lines, save, preview, app } = await sqeQuote("builder", q99Customer.email);
+  const saved = await save(0);
+  const { view: first } = await preview();
+  await app.quote.issue(jobId, { version: "quote-send-command.v1", commandId: randomUUID(), documentId: first.documentId,
+    contentHash: first.contentHash, recipient: q99Customer.email });
+  await asAdminWithoutTriggers("UPDATE app.quote_line SET quantity_decimal='0' WHERE quote_revision_id=$1 AND scope_item_id=$2", [saved.revisions.at(-1).id, lines[0].scopeItemId]);
+  const reopened = await preview();
+  assert.deepEqual([reopened.view.documentId, reopened.view.contentHash], [first.documentId, first.contentHash]);
+});
+test("QD-06: a cancelled send is not the customer's copy, so reopening makes a fresh preview that can be sent", async () => {
+  const { jobId, context, save, preview, app } = await sqeQuote("builder", q99Customer.email);
+  await save(0);
+  const { view: first } = await preview();
+  await app.quote.issue(jobId, { version: "quote-send-command.v1", commandId: randomUUID(), documentId: first.documentId,
+    contentHash: first.contentHash, recipient: q99Customer.email });
+  const { rows: [{ outbox_action_id: action }] } = await admin.query("SELECT outbox_action_id FROM app.quote_send WHERE document_id = $1", [first.documentId]);
+  await operateOutbox(runtime, context, action, "cancel");
+  assert.equal((await admin.query("SELECT status FROM app.action_outbox WHERE id = $1", [action])).rows[0].status, "cancelled");
+  const reopened = await preview();
+  assert.notEqual(reopened.view.documentId, first.documentId, "the cancelled copy is not reopened");
+  assert.ok(reopened.document.documentVersion > first.documentVersion);
+  await app.quote.issue(jobId, { version: "quote-send-command.v1", commandId: randomUUID(), documentId: reopened.view.documentId,
+    contentHash: reopened.view.contentHash, recipient: q99Customer.email });
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.quote_send WHERE document_id = $1", [reopened.view.documentId])).rows[0].n, 1);
+});
+
 test("#1132 review: a tab holding an older preview cannot send it once the draft has moved on, and a committed send still replays", async () => {
   const email = "customer@jobguard-v2.invalid";
   const { jobId, lines, save, preview, app } = await sqeQuote("builder", email);
@@ -10235,8 +10444,10 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
     let result = await insert(row);
     // A content digest (sha256) is never renamed: checks tie it to the row's bytes (job_source_original), and a child
     // that follows the parent's rename would then fail them. The keys holding it also hold a mapped id.
+    // IV-01b: nor is an invoice's firm (v2_firm_key, keyed by the per-firm number index): its check takes only a
+    // practice firm key, and suffixing the invoice number alone already makes the copy unique.
     const text = columns.filter(c => c.keyed && (c.type === "text" || c.type.startsWith("character")) && row[c.name] != null
-      && c.name !== "sha256");
+      && c.name !== "sha256" && c.name !== "v2_firm_key");
     // On a collision, keyed text is suffixed and a keyed uuid kept for a table outside the job (an authorization)
     // is given a fresh value too; that reference isn't job-bound, so no lock depends on it.
     const outsideKeyed = columns.filter(c => c.keyed && c.type === "uuid" && !mapped.has(c.name)
@@ -11101,6 +11312,22 @@ for (const action of ["switch", "send"]) {
     await verifyTenantChain(f.context.tenantId);
   });
 }
+
+// P1b: the seeded rehearsal keeps 0111's fictional-only identity rules and refuses the pilot operator.
+test("P1b rehearsal refuses real addresses, pilot sessions and the first-owner operator", async () => {
+  assert.equal((await admin.query("SELECT app.v2_is_pilot() AS pilot")).rows[0].pilot, false);
+  await assert.rejects(admin.query(`INSERT INTO identity.challenge(id,email,purpose,digest,requested_at,expires_at)
+    VALUES (gen_random_uuid(),'owner@real-firm.example','signin',repeat('a',64),now(),now()+interval '1 minute')`), /V2_PILOT_ONLY_REAL_EMAIL/u);
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL ROLE jobguard_migration");
+    await assert.rejects(client.query("SELECT * FROM app.v2_pilot_invite_first_owner('Real Firm','owner@real-firm.example')"), /V2_PILOT_ONLY/u);
+  } finally { await client.query("ROLLBACK"); client.release(); }
+});
+
+// P1b uses its own empty PostgreSQL cluster.
+await import("./p1b-pilot-first-owner.integration.test.mjs");
 
 // must stay the last test: it signs the cached builder out
 // V2-E5A (Q02 part 1): same-firm double-booking check. Read-only: matches on the crew record only.
@@ -16004,6 +16231,8 @@ const Q133_VAT = "GB123456789";
 const q133Yes = (changes = {}) => ({ version: "v2-vat-checklist.v1", vatNumberShown: "GB 123 4567 89", customer: "private",
   property: "existing_home", energySavingInstall: false, retentionHeld: false, ...changes });
 // Q150 (2308): every V2 invoice takes its number from the firm's own run, so a firm issuing an invoice needs one.
+// H1 IV-01b (2344): numbers are per firm; it replaces 2308's run setter and loosens its uniqueness, after 2308 every time.
+const iv01bSql = readFileSync(new URL("../../packages/db/migrations/2344_v2_invoice_number_firm_namespace.sql", import.meta.url), "utf8");
 const q150Prefix = () => `F${randomUUID().replace(/-/gu, "").slice(0, 7).toUpperCase()}`;
 const q150Set = (prefix, nextNumber, expectedRevision = 0) => ({ version: "v2-invoice-number-run.v1", commandId: randomUUID(),
   expectedRevision, prefix, nextNumber });
@@ -16111,8 +16340,10 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   // Q150's 2308 changes 2222's final invoice routine (its number run), so a rerun of 2222 alone takes that back out;
   // rerun 2308 after it, as the bootstrap does, and nothing has changed.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2308_v2_invoice_number_run.sql", import.meta.url), "utf8"));
-  // Q149's 2322 adds the final invoice's deduction line on top of 2308's, so it reruns last.
+  // Q149's 2322 adds the final invoice's deduction line on top of 2308's, so it reruns next.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2322_v2_stage_invoice.sql", import.meta.url), "utf8"));
+  // H1 IV-01b: 2344 replaces 2308's run setter and makes 2322's stage numbers per firm; it runs last every time.
+  await admin.query(iv01bSql);
   assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
   const probe = `jobguard_q74_outside_${randomUUID().slice(0, 8)}`;
   await admin.query(`CREATE DATABASE ${probe}`);
@@ -16959,13 +17190,14 @@ test("Q150: only the owner sets the run, forward only and version-checked; the p
   assert.deepEqual((await json(await set(owner, forward))).run, moved, "the same command replays");
   const reused = await set(owner, { ...forward, nextNumber: run.nextNumber + 11 });
   assert.equal(reused.status, 409, "the same command with another body conflicts");
-  // Firm B: its own run, its own start; it can't take firm A's prefix or see firm A's numbers.
+  // Firm B: its own run, its own start; it can't see firm A's numbers. H1 IV-01b (2344): numbers are per firm, so
+  // firm B may use the same prefix as firm A (nothing tells it whether another firm does).
   const other = await signIn("second-builder");
   const otherRun = (await json(await get(other))).run;
-  const taken = await set(other, q150Set(run.prefix, 500, otherRun?.revision ?? 0));
-  assert.deepEqual([taken.status, (await taken.json()).code], [409, "PREFIX_TAKEN"]);
+  const same = (await json(await set(other, q150Set(run.prefix, Math.max(500, otherRun?.nextNumber ?? 0), otherRun?.revision ?? 0)))).run;
+  assert.equal(same.prefix, run.prefix, "firm B may use firm A's prefix");
   const otherPrefix = q150Prefix();
-  const theirs = (await json(await set(other, q150Set(otherPrefix, Math.max(500, otherRun?.nextNumber ?? 0), otherRun?.revision ?? 0)))).run;
+  const theirs = (await json(await set(other, q150Set(otherPrefix, same.nextNumber, same.revision)))).run;
   assert.equal(theirs.prefix, otherPrefix);
   assert.ok(theirs.nextNumber >= 500);
   assert.deepEqual((await json(await get(owner))).run, moved, "firm A's run is unchanged");
@@ -17161,7 +17393,9 @@ test("Q150 round 3: the last number, 999999999, is issued; after it the run is u
   }
 });
 
-test("Q150 review: a prefix another firm has issued numbers under stays theirs after they change it", async () => {
+// H1 IV-01b (2344): this was "stays theirs" (PREFIX_TAKEN). Numbers are per firm now, so firm B may use the prefix
+// firm A has issued under; firm A's numbers are unchanged and firm A can still go back to it.
+test("Q150 review + IV-01b: a prefix another firm has issued numbers under can be used by firm B; numbers stay per firm", async () => {
   const { app, draftJob, account } = await q74bChecked();
   await q133Issue(app, draftJob, q133Bare(account));
   const [{ number }] = await q150Invoice(draftJob);
@@ -17170,14 +17404,18 @@ test("Q150 review: a prefix another firm has issued numbers under stays theirs a
   const set = (session, body) => request(q150Path, { cookies: session.cookies, csrf: session.csrfToken, body });
   const run = (await json(await get(owner))).run;
   assert.ok(number.startsWith(`${run.prefix}-`));
-  // Firm A moves to a new prefix; firm B still can't take the old one, because A has issued numbers under it.
+  // Firm A moves to a new prefix; firm B may take the old one (its numbers are its own).
   const moved = (await json(await set(owner, q150Set(q150Prefix(), run.nextNumber, run.revision)))).run;
   assert.notEqual(moved.prefix, run.prefix);
   const other = await signIn("second-builder");
   const otherRun = (await json(await get(other))).run;
-  const taken = await set(other, q150Set(run.prefix, otherRun?.nextNumber ?? 1, otherRun?.revision ?? 0));
-  assert.deepEqual([taken.status, (await taken.json()).code], [409, "PREFIX_TAKEN"]);
-  assert.deepEqual((await json(await get(other))).run, otherRun, "firm B's run is unchanged");
+  const shared = await set(other, q150Set(run.prefix, otherRun?.nextNumber ?? 1, otherRun?.revision ?? 0));
+  assert.equal(shared.status, 200);
+  const sharedRun = (await shared.json()).run;
+  assert.equal(sharedRun.prefix, run.prefix);
+  assert.equal((await q150Invoice(draftJob))[0].number, number, "firm A's invoice keeps its number");
+  // Firm B moves on again, so later tests see firm B on a prefix of its own.
+  await set(other, q150Set(q150Prefix(), sharedRun.nextNumber, sharedRun.revision));
   // Firm A can go back to its own prefix, forward only as always.
   const back = (await json(await set(owner, q150Set(run.prefix, moved.nextNumber, moved.revision)))).run;
   assert.equal(back.prefix, run.prefix);
@@ -17190,8 +17428,11 @@ test("Q150: 2308 is safe to run twice, does nothing outside the V2 database, and
     WHERE p.proname IN ('issue_lock_bound_customer_invoice', 'v2_allocate_invoice_number', 'v2_set_invoice_number_run',
       'v2_vat_gate_hold') ORDER BY p.proname`)).rows;
   const before = await catalog();
+  // 2344 (H1 IV-01b) replaces 2308's run setter and runs after it, as the bootstrap does.
   await admin.query(sql);
+  await admin.query(iv01bSql);
   await admin.query(sql);
+  await admin.query(iv01bSql);
   assert.deepEqual(await catalog(), before);
   assert.deepEqual(before.map(row => [row.proname, row.owner, row.runtime]), [
     ["issue_lock_bound_customer_invoice", "jobguard_migration", true],
@@ -17212,9 +17453,107 @@ test("Q150: 2308 is safe to run twice, does nothing outside the V2 database, and
     try {
       await outside.query("CREATE SCHEMA app; CREATE TABLE app.job (id uuid)");
       await outside.query(sql);
+      await outside.query(iv01bSql);
       assert.equal((await outside.query("SELECT count(*)::int AS n FROM pg_class WHERE relname LIKE 'v2_invoice_number%'")).rows[0].n, 0);
     } finally { await outside.end(); }
   } finally { await admin.query(`DROP DATABASE ${probe}`); }
+});
+
+// H1 IV-01b (2344): every practice firm shares one backing tenant, and each numbers its invoices in its own namespace.
+// Two firms may hold the same invoice number; one firm can't hold a number twice; a customer invoice carries its job's
+// firm and its number is unique per firm; no tenant-wide number or prefix key is left; reserved prefixes
+// are refused alike; and firm B may use firm A's prefix, so a refusal never shows another firm's prefix.
+test("H1 IV-01b: invoice numbers are per firm in the shared practice tenant; reserved prefixes are refused alike", async () => {
+  const { app, draftJob, account } = await q74bChecked();
+  await q133Issue(app, draftJob, q133Bare(account));
+  const { rows: [issued] } = await admin.query("SELECT id, tenant_id AS tenant, invoice_number AS number FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  const { rows: [mine] } = await admin.query("SELECT firm_key AS firm, number::int AS number FROM app.v2_invoice_number WHERE document_id = $1", [issued.id]);
+  assert.equal(issued.number, `${issued.number.split("-")[0]}-${mine.number}`);
+  // A second firm (the administrator stands in for its issue) holds the very same invoice number.
+  const otherFirm = `practice:${createHash("sha256").update(randomUUID()).digest("hex")}`;
+  const allocate = (number, invoiceNumber) => admin.query(`INSERT INTO app.v2_invoice_number (tenant_id, firm_key, number,
+    invoice_number, document_kind, document_id) VALUES ($1, $2, $3, $4, 'final', $5)`, [issued.tenant, otherFirm, number, invoiceNumber, randomUUID()]);
+  try {
+    await admin.query(`INSERT INTO app.v2_invoice_number_run (tenant_id, firm_key, prefix, next_number, highest_issued, revision, updated_by)
+      VALUES ($1, $2, $3, $4, $5, 1, $6)`, [issued.tenant, otherFirm, issued.number.split("-")[0], mine.number + 2, mine.number + 1, randomUUID()]);
+    await allocate(mine.number, issued.number);
+    await assert.rejects(allocate(mine.number + 1, issued.number), { code: "23505" }, "one firm can't hold one invoice number twice");
+  } finally {
+    await admin.query("DELETE FROM app.v2_invoice_number WHERE firm_key = $1", [otherFirm]);
+    await admin.query("DELETE FROM app.v2_invoice_number_run WHERE firm_key = $1", [otherFirm]);
+  }
+  // The issued invoice carries its job's firm (from the job, not the session), the firm that numbered it. Invoices
+  // can't be updated (main's immutability trigger), so with triggers off, in one rolled-back transaction, the
+  // administrator stands in for another invoice: under firm A's key the same number is refused; under another firm's
+  // key the very same number is allowed.
+  const { rows: [keyed] } = await admin.query(`SELECT i.v2_firm_key AS firm, 'practice:' || j.practice_session_digest AS own
+    FROM app.customer_invoice i JOIN app.job j ON (j.tenant_id, j.id) = (i.tenant_id, i.job_id) WHERE i.id = $1`, [issued.id]);
+  assert.deepEqual([keyed.firm, keyed.firm], [keyed.own, mine.firm], "the invoice's firm is its job's firm, which numbered it");
+  const { rows: [sibling] } = await admin.query("SELECT id FROM app.customer_invoice WHERE v2_firm_key = $1 AND id <> $2 LIMIT 1",
+    [keyed.firm, issued.id]);
+  assert.ok(sibling, "firm A has another issued invoice (Q150 done when)");
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("SAVEPOINT same_firm");
+    await assert.rejects(client.query("UPDATE app.customer_invoice SET invoice_number = $2 WHERE id = $1", [sibling.id, issued.number]),
+      { code: "23505", constraint: "customer_invoice_number_per_firm" });
+    await client.query("ROLLBACK TO SAVEPOINT same_firm");
+    const moved = await client.query("UPDATE app.customer_invoice SET v2_firm_key = $2, invoice_number = $3 WHERE id = $1",
+      [sibling.id, otherFirm, issued.number]);
+    assert.equal(moved.rowCount, 1, "another firm may hold the same number");
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+  assert.equal((await q150Invoice(draftJob)).length, 1);
+  // No tenant-wide number or prefix key is left; every other tenant keeps a unique customer invoice number.
+  const keys = (await admin.query(`SELECT conrelid::regclass::text || ' ' || pg_get_constraintdef(oid) AS key FROM pg_constraint
+    WHERE conrelid IN ('app.customer_invoice'::regclass, 'app.v2_invoice_number'::regclass, 'app.v2_invoice_number_run'::regclass,
+      'app.v2_stage_invoice'::regclass) AND contype IN ('u', 'p') ORDER BY 1`)).rows.map(row => row.key);
+  for (const gone of ["app.customer_invoice UNIQUE (tenant_id, invoice_number)", "app.v2_invoice_number UNIQUE (tenant_id, invoice_number)",
+    "app.v2_invoice_number_run UNIQUE (tenant_id, prefix)", "app.v2_stage_invoice UNIQUE (tenant_id, invoice_number)"]) assert.ok(!keys.includes(gone), gone);
+  for (const kept of ["app.v2_invoice_number UNIQUE (tenant_id, firm_key, invoice_number)", "app.v2_invoice_number UNIQUE (tenant_id, document_id)",
+    "app.v2_invoice_number_run PRIMARY KEY (tenant_id, firm_key)", "app.v2_stage_invoice UNIQUE (tenant_id, firm_key, invoice_number)"])
+    assert.ok(keys.includes(kept), kept);
+  const indexes = Object.fromEntries((await admin.query(`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'app'
+    AND indexname IN ('customer_invoice_number_per_firm', 'customer_invoice_number_no_firm')`)).rows.map(row => [row.indexname, row.indexdef]));
+  assert.match(indexes.customer_invoice_number_per_firm, /UNIQUE INDEX .*\(tenant_id, v2_firm_key, invoice_number\) WHERE \(v2_firm_key IS NOT NULL\)/u);
+  assert.match(indexes.customer_invoice_number_no_firm, /UNIQUE INDEX .*\(tenant_id, invoice_number\) WHERE \(v2_firm_key IS NULL\)/u);
+  // Outside the practice tenant an invoice can never carry a firm.
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer_invoice WHERE v2_firm_key IS NOT NULL AND tenant_id <> $1",
+    [issued.tenant])).rows[0].n, 0);
+  // Firm B: firm A's prefix is accepted; reserved prefixes are refused alike, also behind a stale revision.
+  const owner = await signIn("builder");
+  const other = await signIn("second-builder");
+  const get = async session => request(q150Path, { cookies: session.cookies });
+  const set = (session, body) => request(q150Path, { cookies: session.cookies, csrf: session.csrfToken, body });
+  const ownRun = (await json(await get(owner))).run;
+  let otherRun = (await json(await get(other))).run;
+  if (!otherRun) otherRun = (await json(await set(other, q150Set(q150Prefix(), 1, 0)))).run;
+  const answer = async (prefix, revision = otherRun.revision) => {
+    const response = await set(other, q150Set(prefix, otherRun.nextNumber, revision));
+    return [response.status, await response.json()];
+  };
+  const refused = [409, { code: "PREFIX_UNAVAILABLE" }];
+  for (const reserved of ["TEST", "DEMO", "CREDIT", "VOID"]) assert.deepEqual(await answer(reserved), refused, reserved);
+  assert.deepEqual(await answer(ownRun.prefix, otherRun.revision + 5), await answer("TEST", otherRun.revision + 5));
+  assert.deepEqual((await json(await get(other))).run, otherRun, "nothing was saved");
+  const [status, body] = await answer(ownRun.prefix);
+  assert.equal(status, 200, "firm B may use firm A's prefix");
+  assert.equal(body.run.prefix, ownRun.prefix);
+  otherRun = (await json(await set(other, q150Set(q150Prefix(), body.run.nextNumber, body.run.revision)))).run;
+  // A firm that already runs a reserved prefix keeps it (test administrator fixture), and still moves it forward.
+  await admin.query("UPDATE app.v2_invoice_number_run SET prefix = 'SAMPLE' WHERE prefix = $1", [otherRun.prefix]);
+  try {
+    const kept = (await json(await set(other, q150Set("SAMPLE", otherRun.nextNumber + 1, otherRun.revision)))).run;
+    assert.deepEqual([kept.prefix, kept.nextNumber], ["SAMPLE", otherRun.nextNumber + 1]);
+    otherRun = (await json(await set(other, q150Set(otherRun.prefix, kept.nextNumber, kept.revision)))).run;
+  } finally {
+    await admin.query("UPDATE app.v2_invoice_number_run SET prefix = $1 WHERE prefix = 'SAMPLE'", [otherRun.prefix]);
+  }
+  assert.deepEqual((await json(await get(owner))).run, ownRun, "firm A's run is unchanged");
 });
 
 // Ported from #1111 (AUTH-2): a revoked or expired builder link refuses close-out on read, route and command, and
@@ -18560,8 +18899,14 @@ test("Q144 a spoken extra keeps its words as an on-device source, shows them bac
   await x.propose(retry);
   await x.propose(retry);
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_variation_capture WHERE variation_id = $1", [retryId])).rows[0].n, 1);
-  await assert.rejects(x.propose({ ...retry, spoken: { text: `${q144Words}, and the hall`, acquisition: q144Acquisition() } }));
+  // H1 DK-07 (#1375 desktop Codex 7643302912 P3): the refusal is the command conflict itself, not any error, and the first
+  // words stay as they were.
+  await assert.rejects(x.propose({ ...retry, spoken: { text: `${q144Words}, and the hall`, acquisition: q144Acquisition() } }),
+    error => error instanceof Error && error.message === "COMMAND_CONFLICT");
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_variation_capture WHERE variation_id = $1", [retryId])).rows[0].n, 1);
+  assert.deepEqual((await admin.query(`SELECT s.content_text FROM app.v2_variation_capture c JOIN app.capture_source s
+      ON (s.tenant_id, s.id) = (c.tenant_id, c.source_id) WHERE c.variation_id = $1`, [retryId])).rows, [{ content_text: q144Words }]);
+  assert.equal((await x.variation.get(x.jobId)).variations.find(item => item.id === retryId).saidText, q144Words);
   // Words longer than the cap are refused whole, not cut.
   await assert.rejects(x.propose({ spoken: { text: "a".repeat(50_001), acquisition: q144Acquisition() } }), /INVALID_VARIATION_COMMAND/u);
 });
