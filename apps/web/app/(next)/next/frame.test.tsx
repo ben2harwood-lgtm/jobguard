@@ -13,7 +13,7 @@ const workspace = { session: { pageSession: "p", tenants: [{ id: "t", name: "Bra
 let load: { state: string; workspace?: typeof workspace };
 vi.mock("../../(designed)/designed-ui", () => ({
   useWorkspace: () => [load, vi.fn()], useJobs: () => ({ jobs: [{ id: "job-1", title: "Kitchen" }], failed: false }),
-  SearchEntry: () => null, MessagesEntry: () => null, StateScreen: () => <p>Today’s sign-in screen</p>,
+  SearchEntry: () => null, MessagesEntry: () => null, SettingsPanel: () => null, StateScreen: () => <p>Today’s sign-in screen</p>,
 }));
 
 beforeEach(() => { load = { state: "ready", workspace }; });
@@ -52,6 +52,10 @@ describe("DB-C1 the frame", () => {
   it("puts the way back on inner pages only", () => {
     expect(renderToStaticMarkup(<NextFirm/>).match(/href="\/next\/today"[^>]*>‹ Today</gu)).toHaveLength(2);
     expect(renderToStaticMarkup(<NextJobs/>)).not.toContain("‹");
+  });
+  it("has its own card for switching firm, at the bottom of Your firm", () => {
+    const html = renderToStaticMarkup(<NextFirm/>);
+    expect(html.indexOf(">Switch firm<")).toBeGreaterThan(html.lastIndexOf('href="/jobs/job-1/'));
   });
   it("never shows a result it does not have while loading or after a failure", () => {
     load = { state: "loading" };

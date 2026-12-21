@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { MessagesEntry, SearchEntry, StateScreen, useWorkspace, type Workspace } from "../../(designed)/designed-ui";
+import { MessagesEntry, SearchEntry, SettingsPanel, StateScreen, useWorkspace, type Workspace } from "../../(designed)/designed-ui";
 import styles from "./frame.module.css";
 
 export type Tab = "today" | "jobs" | "money";
@@ -26,10 +26,12 @@ function Tabs({ active, className }: { active: Tab | undefined; className: strin
  * bottom of a phone, or in the header on a wide screen. Signed out and "another tab signed in" stay as today's screens.
  */
 export type Back = { href: string; label: string };
+/** Today's own panels, opened over the new screens. */
+export type Open = { messages: () => void; settings: () => void };
 
-export function Frame({ active, heading, back, children }: { active?: Tab; heading: string; back?: Back; children: (workspace: Workspace, openMessages: () => void) => ReactNode }) {
+export function Frame({ active, heading, back, children }: { active?: Tab; heading: string; back?: Back; children: (workspace: Workspace, open: Open) => ReactNode }) {
   const [load, retry] = useWorkspace();
-  const [panel, setPanel] = useState<"search" | "messages" | null>(null);
+  const [panel, setPanel] = useState<"search" | "messages" | "settings" | null>(null);
   const [sentFocus, setSentFocus] = useState<string | null>(null);
   const [date, setDate] = useState("");
   const title = useRef<HTMLHeadingElement>(null);
@@ -67,7 +69,7 @@ export function Frame({ active, heading, back, children }: { active?: Tab; headi
       {load.state === "loading" && <div className={styles.card} aria-hidden="true"><span className={styles.ghost}/><span className={styles.ghost}/></div>}
       {failed && <div className={styles.card}><p className={styles.words} role="alert">Nothing is lost. Check your signal and try again.</p>
         <button type="button" className={styles.press} onClick={() => { retried.current = true; retry(); }}>Try again</button></div>}
-      {workspace && <Fragment key={workspace.tenantId}>{children(workspace, () => { setSentFocus(null); setPanel("messages"); })}</Fragment>}
+      {workspace && <Fragment key={workspace.tenantId}>{children(workspace, { messages: () => { setSentFocus(null); setPanel("messages"); }, settings: () => setPanel("settings") })}</Fragment>}
     </main>
     <div className={styles.bar} data-testid="next-tabs">
       <Tabs active={active} className={styles.pill}/>
@@ -77,6 +79,7 @@ export function Frame({ active, heading, back, children }: { active?: Tab; headi
     {panel && <div className="jgd">
       {panel === "search" && <SearchEntry workspace={workspace} close={() => setPanel(null)}/>}
       {panel === "messages" && <MessagesEntry workspace={workspace} focus={sentFocus} close={() => setPanel(null)}/>}
+      {panel === "settings" && workspace && <SettingsPanel workspace={workspace} close={() => setPanel(null)}/>}
     </div>}
   </div>;
 }

@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-db-c1b-firm-switch": {
+      "branches": [
+        "claude/project-thread-pu6cq8-dbc1b"
+      ],
+      "note": "DB-C1b: today's settings panel (firm switcher) opens from the new Your firm screen. The only change to today's screens is the word export on SettingsPanel.",
+      "allow": [
+        "apps/web/app/(designed)/designed-ui.tsx",
+        "apps/web/app/(next)/next/frame.tsx",
+        "apps/web/app/(next)/next/screens.tsx",
+        "apps/web/app/(next)/next/frame.test.tsx",
+        "tools/v2/next-shell.browser.test.mjs"
+      ]
+    }
+  }
+}

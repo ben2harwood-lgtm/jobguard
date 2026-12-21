@@ -488,7 +488,7 @@ function SearchPanel({ tenantId, pageSession, close }: { tenantId: string; pageS
   </Panel>;
 }
 
-function SettingsPanel({ workspace, close }: { workspace: Workspace; close: () => void }) {
+export function SettingsPanel({ workspace, close }: { workspace: Workspace; close: () => void }) {
   function choose(id: string) { try { localStorage.setItem(TENANT_KEY, id); } catch { /* storage unavailable */ } window.location.reload(); }
   return <Panel title={`${workspace.session.principal.displayName}’s practice workspace`} text="Signed in to a synthetic demo only. Nothing here can send a message, take a payment or create a Complete Works fee." close={close}>
     <div className="rr-profile-options">{workspace.session.tenants.map(tenant => <button key={tenant.id} type="button" aria-pressed={tenant.id === workspace.tenantId} onClick={() => choose(tenant.id)}>{tenant.id === workspace.tenantId ? "✓ " : ""}{tenant.name}</button>)}<a href="/more">Practice tools and contractor views →</a></div>

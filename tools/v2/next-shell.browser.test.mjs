@@ -66,6 +66,14 @@ for (const width of off ? [] : [360, 390, 1280]) {
       // The last address is Your firm: its Messages row opens the same panel as today's screens.
       await page.getByRole("button", { name: /^Messages/u }).click();
       await expect(page.getByRole("dialog", { name: /messages/iu })).toBeVisible({ timeout: 30_000 });
+      await page.keyboard.press("Escape");
+      // Switch firm opens today's own panel, with the current firm pressed. Choosing reloads this address.
+      await page.getByRole("button", { name: /^Switch firm/u }).click();
+      const panel = page.getByRole("dialog", { name: /workspace/iu });
+      await expect(panel.getByRole("button", { pressed: true })).toHaveCount(1, { timeout: 30_000 });
+      await panel.getByRole("button", { pressed: true }).click();
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your firm", { timeout: 90_000 });
+      await expect(page).toHaveURL(`${origin}/next/firm`);
     } finally { await context.close(); }
   });
 }
