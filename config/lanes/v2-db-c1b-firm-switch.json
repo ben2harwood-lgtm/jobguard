@@ -11,6 +11,7 @@
         "apps/web/app/(next)/next/frame.tsx",
         "apps/web/app/(next)/next/screens.tsx",
         "apps/web/app/(next)/next/frame.test.tsx",
+        "apps/web/app/(next)/next/switch-firm.test.tsx",
         "tools/v2/next-shell.browser.test.mjs"
       ]
     }
