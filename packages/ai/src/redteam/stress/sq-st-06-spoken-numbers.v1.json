@@ -371,13 +371,7 @@
       }
     ],
     "owner": "SQ-ST-07",
-    "laterWrong": [
-      {
-        "pence": 3000,
-        "owner": "SQ-ST-07",
-        "why": "bracket thirty saved without fitting forty"
-      }
-    ],
+    "laterWrong": [],
     "neverSaved": [],
     "why": "The app saved only £30 for the bracket and left the £40 fitting open, so the quote is short of the stated £70. The wardrobe day-rate line was correctly left open, but the bracket work was split, and its known fitting price and total were not saved."
   },

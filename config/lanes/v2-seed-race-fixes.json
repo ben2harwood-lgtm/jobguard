@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-seed-race-fixes": {
+      "branches": [
+        "claude/project-thread-trp08u-seedfix"
+      ],
+      "note": "P1a/P4 stopped their own PostgreSQL before pool connections had closed (pg-pool end() resolves early), so a 57P01 'terminating connection' failed P1a on slow runners after all its checks passed. Test-only. The Q74 Final Check race is #1569's. Also: the price-book audit checks match the price 6500 as a value, not four digits inside a hex digest (a hash containing 'c6500d' failed #1580's seed, 19 Dec).",
+      "test": "node --test tools/v2/pilot.integration.test.mjs tools/v2/p4-pilot-linked-practice.integration.test.mjs",
+      "allow": [
+        "tools/v2/p4-pilot-linked-practice.integration.test.mjs",
+        "tools/v2/pilot.integration.test.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/end-pools.mjs"
+      ]
+    }
+  }
+}
