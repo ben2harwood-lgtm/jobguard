@@ -48,6 +48,8 @@ for (const width of off ? [] : [360, 390, 1280]) {
         const say = page.getByRole("link", { name: "Say it" }).filter({ visible: true });
         await expect(say).toHaveCount(1);
         await expect(say).toHaveAttribute("href", "/jobs/new");
+        // Only the inner page has a way back, and only one copy of it shows at any width.
+        await expect(page.getByRole("link", { name: /Today$/u, exact: false }).filter({ hasText: "‹" }).filter({ visible: true })).toHaveCount(address === "/next/firm" ? 1 : 0);
         const box = await say.boundingBox();
         assert.ok(box.height >= 44, `Say it is ${box.height}px high`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${address} scrolls sideways`);

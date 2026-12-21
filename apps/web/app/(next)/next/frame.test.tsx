@@ -49,6 +49,10 @@ describe("DB-C1 the frame", () => {
     expect(hrefs.length).toBeGreaterThan(20);
     for (const href of hrefs) expect(html).toContain(`href="${href.replace(/&/gu, "&amp;")}"`);
   });
+  it("puts the way back on inner pages only", () => {
+    expect(renderToStaticMarkup(<NextFirm/>).match(/href="\/next\/today"[^>]*>‹ Today</gu)).toHaveLength(2);
+    expect(renderToStaticMarkup(<NextJobs/>)).not.toContain("‹");
+  });
   it("never shows a result it does not have while loading or after a failure", () => {
     load = { state: "loading" };
     expect(renderToStaticMarkup(<NextToday/>)).toContain("Checking your jobs…");

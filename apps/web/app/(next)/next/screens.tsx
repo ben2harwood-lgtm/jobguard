@@ -34,16 +34,15 @@ function Firm({ workspace, openMessages }: { workspace: Workspace; openMessages:
   const [chosen, setChosen] = useState<string | null>(null);
   const job = jobs?.find(item => item.id === chosen) ?? jobs?.[0] ?? null;
   return <>
-    <Link href="/next/today" className={styles.back}>‹ Today</Link>
     <Rows label="Your messages and settings" rows={[
       { title: "Messages", text: "What you have sent.", press: openMessages },
       { title: "Settings and switching firm", text: "On today’s screen.", href: "/today" },
     ]}/>
     {jobs && jobs.length > 0
-      ? <label className={styles.job}>Job features open
-        <select value={job?.id ?? ""} onChange={event => setChosen(event.currentTarget.value)}>
+      ? <label className={styles.job}>Which job?
+        <span className={styles.picker}><select value={job?.id ?? ""} onChange={event => setChosen(event.currentTarget.value)}>
           {jobs.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-        </select></label>
+        </select><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></label>
       : <p className={styles.words}>{failed ? "Your jobs did not load, so job features can’t open a job yet." : jobs ? "Job features open a job once you have one." : "Loading your jobs…"}</p>}
     {featureMenu(job?.id ?? null).map(({ stage, title, items }) => <section key={stage} aria-label={title}>
       <h2 className={styles.section}>{title}</h2>
@@ -53,5 +52,5 @@ function Firm({ workspace, openMessages }: { workspace: Workspace; openMessages:
 }
 
 export function NextFirm() {
-  return <Frame heading="Your firm">{(workspace, openMessages) => <Firm workspace={workspace} openMessages={openMessages}/>}</Frame>;
+  return <Frame heading="Your firm" back={{ href: "/next/today", label: "Today" }}>{(workspace, openMessages) => <Firm workspace={workspace} openMessages={openMessages}/>}</Frame>;
 }

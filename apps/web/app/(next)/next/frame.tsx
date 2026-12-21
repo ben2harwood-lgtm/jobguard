@@ -25,7 +25,9 @@ function Tabs({ active, className }: { active: Tab | undefined; className: strin
  * The new frame: date, Find anything and Your firm at the top; Today, Jobs, Money and the round Say it button at the
  * bottom of a phone, or in the header on a wide screen. Signed out and "another tab signed in" stay as today's screens.
  */
-export function Frame({ active, heading, children }: { active?: Tab; heading: string; children: (workspace: Workspace, openMessages: () => void) => ReactNode }) {
+export type Back = { href: string; label: string };
+
+export function Frame({ active, heading, back, children }: { active?: Tab; heading: string; back?: Back; children: (workspace: Workspace, openMessages: () => void) => ReactNode }) {
   const [load, retry] = useWorkspace();
   const [panel, setPanel] = useState<"search" | "messages" | null>(null);
   const [sentFocus, setSentFocus] = useState<string | null>(null);
@@ -46,11 +48,13 @@ export function Frame({ active, heading, children }: { active?: Tab; heading: st
   const workspace = load.state === "ready" ? load.workspace : null;
   const failed = load.state === "error";
   const firm = workspace ? initials(firmName(workspace)) : "";
+  // Inner pages: the way back takes the date's place on a phone, and sits above the heading on a wide screen.
+  const backLink = (className: string | undefined) => back && <Link href={back.href} className={className}>‹ {back.label}</Link>;
   return <div className={styles.app}>
     <a className={styles.skip} href="#main">Skip to content</a>
     <header className={styles.header}>
       <span className={styles.brand}>Complete Works</span>
-      <span className={styles.date}>{date}</span>
+      {back ? backLink(styles.backTop) : <span className={styles.date}>{date}</span>}
       <Tabs active={active} className={styles.topTabs}/>
       <span className={styles.space}/>
       <button type="button" className={styles.search} aria-label="Find anything" onClick={() => setPanel("search")}><Magnifier/><span className={styles.searchWords}>Find anything</span></button>
@@ -58,6 +62,7 @@ export function Frame({ active, heading, children }: { active?: Tab; heading: st
       <Link href="/next/firm" className={styles.firm} aria-label={firm ? `Your firm, ${firm}` : "Your firm"}>{firm || "…"}</Link>
     </header>
     <main id="main" className={styles.main} data-testid={active ? `next-${active}` : "next-firm"}>
+      {backLink(styles.backMain)}
       <h1 ref={title} tabIndex={-1} className={styles.heading}>{failed ? "Your jobs didn’t load." : load.state === "loading" ? "Checking your jobs…" : heading}</h1>
       {load.state === "loading" && <div className={styles.card} aria-hidden="true"><span className={styles.ghost}/><span className={styles.ghost}/></div>}
       {failed && <div className={styles.card}><p className={styles.words} role="alert">Nothing is lost. Check your signal and try again.</p>
@@ -83,7 +88,7 @@ export function Rows({ label, rows }: { label: string; rows: readonly Row[] }) {
   return <ul className={`${styles.card} ${styles.rows}`} aria-label={label}>{rows.map(row => {
     const words = <span><strong>{row.title}</strong>{row.text && <small>{row.text}</small>}</span>;
     const chevron = <span aria-hidden="true" className={styles.chevron}>›</span>;
-    return <li key={row.title}>{row.href
+    return <li key={`${row.title}|${row.href ?? ""}`}>{row.href
       ? <Link href={row.href} className={styles.row}>{words}{chevron}</Link>
       : row.press
         ? <button type="button" className={styles.row} onClick={row.press}>{words}{chevron}</button>
