@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw20-reading-age": {
+      "branches": [
+        "claude/project-thread-kzttow-cw20"
+      ],
+      "note": "CW-20 reading-age check: a scorer for the builder app's headings, buttons and help lines, its allow-list and ceilings, a browser test on the key screens, and the one CI line that runs it in the V2 seed job.",
+      "allow": [
+        ".github/workflows/ci.yml",
+        "tools/reading-age.test.mjs",
+        "tools/v2/reading-age.mjs",
+        "tools/v2/reading-age.browser.test.mjs",
+        "tools/v2/reading-age-allow.json",
+        "tools/v2/reading-age-baseline.json"
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+[
+  { "word": "customer", "reason": "Everyday word for the person the builder works for; no shorter word means the same." },
+  { "word": "customers", "reason": "Plural of customer, an everyday word for the builder." },
+  { "word": "invoice", "reason": "The legal name of the bill a builder must issue; using another word would mislead." },
+  { "word": "invoices", "reason": "Plural of invoice, the legal name of the bill." },
+  { "word": "certificate", "reason": "Trade term: the electrical, gas or building control certificate is called that on site." },
+  { "word": "certificates", "reason": "Plural of certificate, a trade term." },
+  { "word": "electrical", "reason": "Trade name of the work (electrical work, electrical certificate)." },
+  { "word": "electrician", "reason": "Trade name of the person doing the work." },
+  { "word": "decorator", "reason": "Trade name of the person doing the work." },
+  { "word": "decorating", "reason": "Trade name of the work." },
+  { "word": "materials", "reason": "Everyday trade word for what is bought for a job." },
+  { "word": "deposit", "reason": "Everyday money word every builder uses when agreeing a job." },
+  { "word": "accountant", "reason": "The person the export is for; no plainer word names them." },
+  { "word": "vat", "reason": "Legal tax name; builders know it by these letters." },
+  { "word": "rams", "reason": "Trade name of the risk assessment and method statement every site asks for." }
+]
