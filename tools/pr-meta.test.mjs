@@ -65,3 +65,8 @@ test("a wrong path RED: an Opus builder may lower it with a reason; Sonnet can't
   assert.equal(assessMeta({ body: "Builder model: Opus 5.5\nTier: RED\nNot RED because: x", files, now: BEFORE }).red, true);
   assert.equal(assessMeta({ title: "[RED] x", body: "Builder model: Opus 5.5\nTier: routine\nNot RED because: x", files, now: BEFORE }).red, true);
 });
+
+test("a missing or unknown Tier means a full run: only a stated routine piece takes the quick path", () => {
+  assert.equal(assessMeta({ body: "Builder model: Sonnet 5.6\nTier: routine", files: [], now: BEFORE }).fullRun, false);
+  for (const body of ["", "Builder model: Sonnet 5.6", "Tier: soon"]) assert.equal(assessMeta({ body, files: [], now: BEFORE }).fullRun, true, body);
+});

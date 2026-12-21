@@ -13,7 +13,8 @@
  *   run whose gates all passed). That is a landed train: the push repeats nothing heavy. If it can't be proved (no
  *   proof, a docs-only or cancelled run, the API unreachable), the push runs everything.
  * - full: everything else: pushes without proof, train/* batches, RED pull requests (by tier, title or changed files,
- *   see tools/pr-meta.mjs), labelled pull requests, and any pull request whose state or diff is unknown.
+ *   see tools/pr-meta.mjs), pull requests with no usable Tier line (unknown risk counts as RED), labelled pull
+ *   requests, and any pull request whose state or diff is unknown.
  *
  * The DB suite reads web and mobile handlers, contracts and fixtures under docs/, and Markdown under packages/, so no
  * code or contract change can skip it. The plan only ever skips work; the gates still fail closed on any unexpected result.
@@ -77,7 +78,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const draftText = process.env.PR_DRAFT;
   const fullCi = process.env.PR_FULL_CI === "true";
   // RED by tier, title or files. Unknown files already plan a full run.
-  const red = event === "pull_request" && assessMeta({ body: process.env.PR_BODY, title: process.env.PR_TITLE, files: files ?? [] }).red;
+  // A missing or unknown Tier line counts as RED here: only a stated routine piece takes the quick path.
+  const red = event === "pull_request" && assessMeta({ body: process.env.PR_BODY, title: process.env.PR_TITLE, files: files ?? [] }).fullRun;
   let provenFull = false;
   if (event === "push" && process.env.GITHUB_TOKEN && process.env.GITHUB_REPOSITORY) {
     const fetchJson = async (path) => {

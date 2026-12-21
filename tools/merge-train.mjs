@@ -29,7 +29,9 @@
  *   the dependency scan and the builder lines passed): its own `checks` fails on purpose, because the train runs the
  *   browser and seed suites once for everyone. A bare red `checks` without a green `quick` never rides.
  * - A RED piece (by the approvals file, its PR body's Tier line, a [RED] title or its changed files, see
- *   tools/pr-meta.mjs) needs its own green `checks` (its own full run) and Ben's words.
+ *   tools/pr-meta.mjs) needs its own green `checks` (its own full run) and Ben's words. A piece with no usable Tier
+ *   line also needs its own green `checks`: unknown risk never takes the quick path. The train itself always needs
+ *   its own green `checks` (land).
  * - The reviewer's model must differ from the builder's (the PR body's "Builder model:" line). Sonnet never builds RED.
  * - Test-setup changes (.github/**, tools/ci-plan.mjs, tools/merge-train.mjs, tools/pr-meta.mjs) need Ben's words too.
  * - A missing builder or tier line is a warning until 4 Jan 2027, then a refusal.
@@ -91,9 +93,10 @@ export function pieceProblems(piece, live, base, now = new Date()) {
   const red = piece.red === true || meta.red;
   if (meta.red && piece.red !== true) problems.push(`${label} is RED by ${meta.redFiles.length ? `its files (${meta.redFiles.slice(0, 3).join(", ")})` : "its tier or title"}: mark it red and give Ben's words`);
   for (const refusal of meta.refusals) problems.push(`${label}: ${refusal}`);
-  // RED: its own full run. Routine: its full run, or its named quick result; never a bare red checks.
-  if (red) {
-    if (live.checks !== "success") problems.push(`${label}: checks is ${live.checks ?? "missing"} at its head, not success (a RED piece needs its own full run)`);
+  // RED, or a risk level that is missing or unknown: its own full run. Stated routine: its full run, or its named quick
+  // result; never a bare red checks.
+  if (red || meta.unknownTier) {
+    if (live.checks !== "success") problems.push(`${label}: checks is ${live.checks ?? "missing"} at its head, not success (${red ? "a RED piece" : "a piece with no Tier line counts as RED here and"} needs its own full run)`);
   } else if (live.checks !== "success" && live.quick !== "success") {
     problems.push(`${label}: checks is ${live.checks ?? "missing"} and quick is ${live.quick ?? "missing"} at its head; a routine piece needs a green quick or checks`);
   }

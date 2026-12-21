@@ -167,3 +167,19 @@ test("prFiles pages through every changed file, renamed ones by both names", () 
   assert.equal(files.length, 103);
   assert.ok(files.includes("old.ts") && files.includes("new.ts"));
 });
+
+test("coordinator's gate cases: routine on quick; RED and unknown risk need their own checks", () => {
+  // Stated routine: green quick at its exact head is enough.
+  assert.deepEqual(pieceProblems(piece(7), { ...live, checks: "failure", quick: "success" }, "v2/main", BEFORE), []);
+  // RED with only quick green: refused.
+  const red = piece(7, { red: true, benWords: "b", reviewer: "Sonnet 5.6 + desktop Codex" });
+  assert.match(pieceProblems(red, { ...live, body: "Builder model: Opus 5.5\nTier: RED", checks: "failure", quick: "success" }, "v2/main", BEFORE).join(),
+    /a RED piece needs its own full run/u);
+  // Missing or unknown Tier with only quick green: refused (counts as RED here), even before 4 Jan.
+  for (const body of ["Builder model: Sonnet 5.6", "Builder model: Sonnet 5.6\nTier: maybe", ""]) {
+    assert.match(pieceProblems(piece(7), { ...live, body, checks: "failure", quick: "success" }, "v2/main", BEFORE).join(),
+      /no Tier line counts as RED here and needs its own full run/u, JSON.stringify(body));
+    assert.deepEqual(pieceProblems(piece(7), { ...live, body, checks: "success" }, "v2/main", BEFORE), [], JSON.stringify(body));
+  }
+  // The train itself: land refuses a moved or unchecked rider, and land() checks the train's own `checks` (see land()).
+});

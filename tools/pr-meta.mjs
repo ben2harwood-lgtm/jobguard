@@ -93,7 +93,10 @@ export function assessMeta({ body, title, files, now = new Date() }) {
   if (meta.tier === "routine" && red && pathRed) warnings.push(`stated routine, but it is RED by ${fromFiles.length ? `its files (${fromFiles.slice(0, 3).join(", ")})` : "its title"}: it is treated as RED`);
   if (red && meta.family === "sonnet") refusals.push("RED work is built by Opus, never Sonnet: move it to an Opus builder");
   if (!red && meta.family === "opus") warnings.push("routine work built by Opus: Sonnet builds routine pieces");
-  return { red, family: meta.family, builder: meta.builder, refusals, warnings, redFiles: fromFiles };
+  // No usable Tier line: the risk is unknown, so the piece never takes the routine shortcut (CI runs everything and the
+  // batch tool wants its own green `checks`), even before the missing line becomes a refusal on 4 Jan.
+  const unknownTier = meta.tier === null;
+  return { red, unknownTier, fullRun: red || unknownTier, family: meta.family, builder: meta.builder, refusals, warnings, redFiles: fromFiles };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
