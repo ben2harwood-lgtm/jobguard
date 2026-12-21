@@ -1,11 +1,11 @@
 {
   "version": 2,
   "lanes": {
-    "cdx-cw43": {
+    "v2-cw43-aftercare": {
       "branches": [
-        "codex/sandbox/cdx-cw43"
+        "claude/project-thread-kzttow-cw43"
       ],
-      "note": "CW-43 refresh of #1036 aftercare. T2 packet; inherited database/RLS and token-link changes require RED independent review. Router owns the pending base merge and its inherited lane files. No sends outside the local test inbox.",
+      "note": "CW-43 aftercare: refresh of #1036 (V2-G4 handover link stop, G8 review request, G9 aftercare offers; migrations 2084-2086 ordered by v2-after headers), carried from Codex's codex/sandbox/cdx-cw43. Practice and the local catcher only: nothing goes to a customer. Inherited tables, RLS and customer-link changes get RED review.",
       "test": "tools/v2/handover-release.browser.test.mjs",
       "allow": [
         "apps/api/src/workspace/aftercare.application.test.ts",
