@@ -1,0 +1,33 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-df4-labour": {
+      "branches": [
+        "claude/project-thread-trp08u-q129"
+      ],
+      "note": "RED money. Q129 V2-DF-4: a builder-only crew cost day-rate in its own firm-locked relation (migration 2256, was 2204 then 2236, app.v2_crew_cost_rate, append-only revisions), and K10 job profit shows expected labour from the plan's assigned crew-days priced at those rates, kept apart from recorded supplier bills. A crew-day with no rate is counted as unrated, never as zero. Mounts on main-owned files: v2-job-profit-repository.ts (reads the plan and rates after the owner check), workspace/application.ts (wires crewCostRates), crew-screen.tsx (shows the rates panel).",
+      "allow": [
+        "packages/db/migrations/2256_v2_crew_cost_rate.sql",
+        "packages/db/migration-notes/2256_v2_crew_cost_rate.md",
+        "packages/db/test/migration-proofs/2256_v2_crew_cost_rate.proof.json",
+        "packages/db/src/v2-crew-cost-rate-repository.ts",
+        "packages/db/src/v2-crew-cost-rate-repository.test.ts",
+        "packages/db/src/v2-job-profit-repository.ts",
+        "packages/db/src/index.ts",
+        "packages/core/src/v2-job-profit.ts",
+        "packages/core/src/v2-job-profit.test.ts",
+        "apps/api/src/workspace/crew-cost-rate.application.ts",
+        "apps/api/src/workspace/application.ts",
+        "apps/web/app/api/v2-backend/crew/cost-rates/route.ts",
+        "apps/web/app/(designed)/crew/crew-cost-rates.tsx",
+        "apps/web/app/(designed)/crew/crew-cost-rates.test.tsx",
+        "apps/web/app/(designed)/crew/crew-screen.tsx",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/firm-lock/practice-catalog.json",
+        "tools/v2/seed.integration.test.mjs",
+        "apps/web/app/ui/v2-job-profit.tsx",
+        "apps/web/app/ui/v2-job-profit.test.tsx"
+      ]
+    }
+  }
+}

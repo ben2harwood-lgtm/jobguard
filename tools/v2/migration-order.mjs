@@ -1,6 +1,7 @@
 // Merge-speed fix 1 (Ben, 13 Dec 2026): V2 migration numbers that never need renumbering.
 //
-// V2 migrations never ran in number order: the checked bootstrap (tools/v2/bootstrap.mjs) runs its own explicit list
+// V2 migrations never ran in number order: the checked bootstrap's schema step (tools/v2/schema.mjs, shared by the
+// rehearsal and pilot bootstraps since P1c; it was in tools/v2/bootstrap.mjs) runs its own explicit list
 // on every start, and in the shared runner (packages/db/src/migrate.ts) each V2 file is a no-op outside the V2
 // rehearsal database. So a V2 number only has to be unique; it never had to be above the base's highest. Requiring
 // that made every landing push every other migration PR to renumber, catch up, and rerun the 2-3 hour seed.
@@ -15,6 +16,7 @@
 //   shared runner and bootstrap). Two late migrations that define the same function, view, trigger or policy must be
 //   ordered this way, or v2MigrationOrderProblems refuses them (the PR's CI fails, it never silently picks a winner).
 import { readFileSync, readdirSync } from "node:fs";
+import { isWhollyGatedV2, mentionsV2Database } from "./migration-gate.mjs";
 
 export const V2_GATE = "current_database() <> 'jobguard_v2_local'";
 const V2_FILE = /^(2\d{3})_[a-z0-9_]+\.sql$/u;
@@ -165,7 +167,7 @@ export function v2MigrationOrderProblems(migrations, listed = LISTED_V2_MIGRATIO
 export function lateV2Migrations({
   packagesDir = new URL("../../packages/db/migrations/", import.meta.url),
   toolsDir = new URL("./migrations/", import.meta.url),
-  bootstrapSource = readFileSync(new URL("./bootstrap.mjs", import.meta.url), "utf8"),
+  bootstrapSource = readFileSync(new URL("./schema.mjs", import.meta.url), "utf8"),
 } = {}) {
   const listed = listedInBootstrap(bootstrapSource);
   if (JSON.stringify(listed) !== JSON.stringify(LISTED_V2_MIGRATIONS)) {
@@ -173,8 +175,10 @@ export function lateV2Migrations({
   }
   const listedSet = new Set(listed);
   const read = (dir, name, where) => ({ name, dir: where, url: new URL(name, dir), sql: readFileSync(new URL(name, dir), "utf8") });
-  const fromPackages = readdirSync(packagesDir).filter((name) => V2_FILE.test(name) && !listedSet.has(name)).map((name) => read(packagesDir, name, "packages"))
-    .filter((m) => m.sql.includes(V2_GATE));
+  const unlisted = readdirSync(packagesDir).filter((name) => V2_FILE.test(name) && !listedSet.has(name)).map((name) => read(packagesDir, name, "packages"));
+  const malformed = unlisted.filter((m) => !isWhollyGatedV2(m.sql) && mentionsV2Database(m.sql)).map((m) => m.name);
+  if (malformed.length) throw new Error(`V2 migration order refused:\n${malformed.join(", ")} name the V2 database but are not wholly gated (tools/v2/migration-gate.mjs)`);
+  const fromPackages = unlisted.filter((m) => isWhollyGatedV2(m.sql));
   const fromTools = readdirSync(toolsDir).filter((name) => name.endsWith(".sql") && !listedSet.has(name)).map((name) => read(toolsDir, name, "tools"));
   const late = [...fromPackages, ...fromTools];
   const problems = v2MigrationOrderProblems(late);

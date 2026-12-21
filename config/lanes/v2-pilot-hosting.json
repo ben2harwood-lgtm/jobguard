@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pilot-hosting": {
+      "branches": [
+        "claude/project-thread-u395xb"
+      ],
+      "note": "RED P1c (after #1411 deploy config): one V2 schema step shared by the rehearsal and pilot bootstraps; the pilot bootstrap builds the whole V2 schema with the deployment's own login passwords on the compose postgres, minus 2001's fixed practice principal, and never seeds. Pilot mode value is pilot_no_charge. No new migration.",
+      "test": "tools/v2-pilot.test.mjs; tools/v2/pilot.integration.test.mjs (real PostgreSQL on port 56432; CI runs it after stopping the seed launcher, V2_PILOT_ISOLATED=1); tools/v2-migration-order.test.mjs",
+      "allow": [
+        "deploy/pilot/**",
+        "docs/operations/pilot-hosting.md",
+        "tools/v2/schema.mjs",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/pilot-bootstrap.mjs",
+        "tools/v2/seed.mjs",
+        "tools/v2/migration-order.mjs",
+        "tools/v2/pilot.integration.test.mjs",
+        "tools/v2-pilot.test.mjs",
+        "tools/v2-migration-order.test.mjs",
+        "tools/v2-customer-link.test.mjs",
+        "apps/web/app/api/auth/practice/route.ts",
+        "apps/web/app/api/auth/practice/route.test.ts",
+        ".github/workflows/ci.yml",
+        "tools/v2/p4-pilot-linked-practice.integration.test.mjs",
+        "packages/db/migrations/2343_v2_pilot_linked_practice_redeemed.sql",
+        "packages/db/migration-notes/2343_v2_pilot_linked_practice_redeemed.md"
+      ]
+    }
+  }
+}
