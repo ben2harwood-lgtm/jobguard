@@ -44,7 +44,7 @@ export function register(helpers) {
   const claimParties = async (db, context, actor) => {
     const command = uuid();
     const input = { version: "repository-command.v1", actorMembershipId: actor, input: {}, legacyJson: "{}" };
-    await db.$client.query("SELECT app.begin_command($1,$2,'job.parties',$2,$3::jsonb,'{}'::jsonb,$4::jsonb)", [input.version, command,
+    await db.$client.query("SELECT app.begin_command($1,$2,'job.parties',$3,$4::jsonb,'{}'::jsonb,$5::jsonb)", [input.version, command, command,
       JSON.stringify({ tenantId: context.tenantId, actorMembershipId: actor, subjectType: "job", subjectRef: MISSING }), JSON.stringify(input)]);
     return { command };
   };
