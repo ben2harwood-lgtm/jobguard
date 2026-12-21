@@ -29,14 +29,14 @@ export function NextMoney() {
 }
 
 /** Until DB-C7: every feature in today's list, so nothing is unreachable from the new frame. */
-function Firm({ workspace }: { workspace: Workspace }) {
+function Firm({ workspace, openMessages }: { workspace: Workspace; openMessages: () => void }) {
   const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const [chosen, setChosen] = useState<string | null>(null);
   const job = jobs?.find(item => item.id === chosen) ?? jobs?.[0] ?? null;
   return <>
     <Link href="/next/today" className={styles.back}>‹ Today</Link>
     <Rows label="Your messages and settings" rows={[
-      { title: "Messages", text: "What you have sent.", href: "/next/firm?panel=sent" },
+      { title: "Messages", text: "What you have sent.", press: openMessages },
       { title: "Settings and switching firm", text: "On today’s screen.", href: "/today" },
     ]}/>
     {jobs && jobs.length > 0
@@ -53,5 +53,5 @@ function Firm({ workspace }: { workspace: Workspace }) {
 }
 
 export function NextFirm() {
-  return <Frame heading="Your firm">{workspace => <Firm workspace={workspace}/>}</Frame>;
+  return <Frame heading="Your firm">{(workspace, openMessages) => <Firm workspace={workspace} openMessages={openMessages}/>}</Frame>;
 }

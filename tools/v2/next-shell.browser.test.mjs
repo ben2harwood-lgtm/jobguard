@@ -58,6 +58,10 @@ for (const width of [360, 390, 1280]) {
       }
       await page.getByRole("button", { name: "Find anything" }).click();
       await expect(page.getByRole("dialog", { name: /Search|Find/u })).toBeVisible({ timeout: 30_000 });
+      await page.keyboard.press("Escape");
+      // The last address is Your firm: its Messages row opens the same panel as today's screens.
+      await page.getByRole("button", { name: /^Messages/u }).click();
+      await expect(page.getByRole("dialog", { name: /messages/iu })).toBeVisible({ timeout: 30_000 });
     } finally { await context.close(); }
   });
 }

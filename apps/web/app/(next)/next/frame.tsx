@@ -25,7 +25,7 @@ function Tabs({ active, className }: { active: Tab | undefined; className: strin
  * The new frame: date, Find anything and Your firm at the top; Today, Jobs, Money and the round Say it button at the
  * bottom of a phone, or in the header on a wide screen. Signed out and "another tab signed in" stay as today's screens.
  */
-export function Frame({ active, heading, children }: { active?: Tab; heading: string; children: (workspace: Workspace) => ReactNode }) {
+export function Frame({ active, heading, children }: { active?: Tab; heading: string; children: (workspace: Workspace, openMessages: () => void) => ReactNode }) {
   const [load, retry] = useWorkspace();
   const [panel, setPanel] = useState<"search" | "messages" | null>(null);
   const [sentFocus, setSentFocus] = useState<string | null>(null);
@@ -62,7 +62,7 @@ export function Frame({ active, heading, children }: { active?: Tab; heading: st
       {load.state === "loading" && <div className={styles.card} aria-hidden="true"><span className={styles.ghost}/><span className={styles.ghost}/></div>}
       {failed && <div className={styles.card}><p className={styles.words} role="alert">Nothing is lost. Check your signal and try again.</p>
         <button type="button" className={styles.press} onClick={() => { retried.current = true; retry(); }}>Try again</button></div>}
-      {workspace && <Fragment key={workspace.tenantId}>{children(workspace)}</Fragment>}
+      {workspace && <Fragment key={workspace.tenantId}>{children(workspace, () => { setSentFocus(null); setPanel("messages"); })}</Fragment>}
     </main>
     <div className={styles.bar} data-testid="next-tabs">
       <Tabs active={active} className={styles.pill}/>
@@ -76,14 +76,17 @@ export function Frame({ active, heading, children }: { active?: Tab; heading: st
   </div>;
 }
 
-export type Row = { title: string; text?: string; href?: string };
+export type Row = { title: string; text?: string; href?: string; press?: () => void };
 
 /** One card of rows; the whole row is the button. A row with no address says so and does nothing. */
 export function Rows({ label, rows }: { label: string; rows: readonly Row[] }) {
   return <ul className={`${styles.card} ${styles.rows}`} aria-label={label}>{rows.map(row => {
     const words = <span><strong>{row.title}</strong>{row.text && <small>{row.text}</small>}</span>;
+    const chevron = <span aria-hidden="true" className={styles.chevron}>›</span>;
     return <li key={row.title}>{row.href
-      ? <Link href={row.href} className={styles.row}>{words}<span aria-hidden="true" className={styles.chevron}>›</span></Link>
-      : <span className={styles.row} aria-disabled="true">{words}</span>}</li>;
+      ? <Link href={row.href} className={styles.row}>{words}{chevron}</Link>
+      : row.press
+        ? <button type="button" className={styles.row} onClick={row.press}>{words}{chevron}</button>
+        : <span className={styles.row} aria-disabled="true">{words}</span>}</li>;
   })}</ul>;
 }
