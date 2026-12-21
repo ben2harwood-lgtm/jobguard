@@ -1,0 +1,66 @@
+/* DB-C1: colours and type from the design brief (01-commercial-home.md), scoped to the new screens. */
+@font-face { font-family: "NextArchivo"; src: url("./fonts/archivo.woff2") format("woff2"); font-weight: 600 900; font-stretch: 75% 100%; font-display: swap; }
+@font-face { font-family: "NextInter"; src: url("./fonts/inter.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+
+.app {
+  --page: #f4f1ea; --card: #fffdf8; --ink: #151819; --body: #1d2122; --muted: #5d625f; --press: #ffc629;
+  --divider: #ece6d9; --soft: #e8e3d7; --selected: #ebe5d8; --ring: #0b7d78;
+  min-height: 100vh; background: var(--page); color: var(--body); font: 400 16px/1.42 "NextInter", system-ui, sans-serif;
+  padding: calc(30px + env(safe-area-inset-top)) 18px calc(120px + env(safe-area-inset-bottom));
+}
+.app a, .app button, .app select, .app h1:focus { outline-offset: 2px; }
+.app a:focus-visible, .app button:focus-visible, .app select:focus-visible, .app h1:focus-visible { outline: 3px solid var(--ring); }
+
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 18px; top: 4px; background: var(--card); color: var(--ink); padding: 12px; z-index: 30; }
+
+.header { display: flex; align-items: center; gap: 8px; min-height: 46px; margin-bottom: 14px; }
+.date { color: var(--muted); }
+.space { flex: 1; }
+.brand, .topTabs, .topSay, .searchWords { display: none; }
+.app .search, .firm { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; }
+.app .search { background: var(--soft); color: var(--ink); }
+.app .firm { background: var(--ink); color: #fff; font-weight: 650; font-size: 14px; text-decoration: none; }
+
+.main { display: block; max-width: 1240px; margin: 0 auto; }
+.heading { font-family: "NextArchivo", "NextInter", sans-serif; font-stretch: 90%; font-size: 38px; font-weight: 750; line-height: 1.03; letter-spacing: -.03em; text-wrap: balance; color: var(--ink); margin: 0 0 20px; overflow-wrap: anywhere; }
+.section { font-family: "NextArchivo", "NextInter", sans-serif; font-stretch: 92%; font-size: 19px; font-weight: 700; letter-spacing: -.015em; color: var(--ink); margin: 22px 0 10px; }
+.card { background: var(--card); border-radius: 20px; box-shadow: 0 1px 2px rgba(40,34,20,.05), 0 8px 24px rgba(40,34,20,.06); padding: 20px 20px 18px; margin: 0 0 12px; }
+.words { margin: 0 0 18px; color: var(--muted); }
+.ghost { display: block; height: 14px; border-radius: 7px; background: var(--divider); margin: 8px 0; }
+.app .press { width: 100%; min-height: 56px; border: 0; border-radius: 16px; background: var(--press); color: var(--ink); font: 700 18px "NextInter", system-ui, sans-serif; }
+
+.rows { list-style: none; padding: 0; overflow: hidden; }
+.rows li + li { border-top: 1px solid var(--divider); }
+.app .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 62px; padding: 14px 18px; color: var(--body); text-decoration: none; }
+.row strong { display: block; font-size: 16px; font-weight: 650; }
+.row small { display: block; font-size: 14px; color: var(--muted); }
+.row[aria-disabled="true"] strong { color: var(--muted); }
+.chevron { color: var(--muted); font-size: 20px; }
+.app .back { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); text-decoration: none; }
+.job { display: grid; gap: 6px; margin: 18px 0 0; font-size: 14px; color: var(--muted); }
+.job select { min-height: 48px; width: 100%; font-size: 16px; }
+
+.bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; align-items: center; z-index: 20; padding: 16px 18px calc(20px + env(safe-area-inset-bottom)); background: linear-gradient(rgba(244,241,234,0), var(--page) 60%); }
+.pill { flex: 1; display: flex; height: 64px; padding: 5px; border-radius: 32px; background: var(--card); box-shadow: 0 2px 6px rgba(40,34,20,.08), 0 12px 32px rgba(40,34,20,.16); margin: 0; }
+.app .tab { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 27px; color: var(--ink); font-weight: 650; text-decoration: none; }
+.app .tab[aria-current="page"] { background: var(--selected); }
+.app .say { flex: none; display: flex; align-items: center; justify-content: center; width: 64px; height: 64px; border-radius: 50%; background: var(--press); color: var(--ink); }
+.app .sayDark { background: var(--ink); color: var(--press); }
+
+@media (min-width: 700px) {
+  .app { padding: 22px clamp(18px, 3.4vw, 48px) 48px; }
+  .header { gap: 16px; max-width: 1240px; margin: 0 auto 38px; flex-wrap: wrap; }
+  .date, .bar { display: none; }
+  .brand { display: inline; font-family: "NextArchivo", "NextInter", sans-serif; font-size: 20px; font-weight: 700; color: var(--ink); }
+  .topTabs { display: flex; padding: 4px; border-radius: 26px; background: var(--soft); margin: 0; }
+  .app .topTabs .tab { flex: none; padding: 0 18px; }
+  .app .topTabs .tab[aria-current="page"] { background: var(--card); }
+  .app .search { width: auto; min-width: 210px; height: 48px; padding: 0 18px; border: 1px solid #d8d0bf; border-radius: 24px; background: var(--card); justify-content: flex-start; }
+  .searchWords { display: inline; color: var(--muted); }
+  .app .topSay { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px; border-radius: 24px; background: var(--ink); color: var(--press); font-weight: 700; text-decoration: none; }
+  .app .firm { width: 48px; height: 48px; }
+  .heading { font-size: 40px; }
+  .main > .card, .main > .rows, .main > section, .main > .job { max-width: 640px; }
+}
+@media (prefers-reduced-motion: reduce) { .app * { transition: none; } }
