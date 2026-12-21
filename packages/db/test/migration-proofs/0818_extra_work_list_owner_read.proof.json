@@ -1,0 +1,54 @@
+{
+  "migration": "0818_extra_work_list_owner_read.sql",
+  "lp0": [
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.cr_read_scope(uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "eb527295952f440d2a03dc58739a6fba1dfeed826ce444cadba89898f38fdf48",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.contractor_job_team",
+          "app.contractor_member_active",
+          "app.contractor_session",
+          "app.extra_duplicate_unresolved",
+          "app.mon8_feature_decision",
+          "app.xa_covers"
+        ]
+      },
+      "after": {
+        "identity": "function:app.cr_read_scope(uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "e4ae21c0d0def7bda481bdbec633a6597af63ab9bff0b96471ad71fa2f09aa3b",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.contractor_job_team",
+          "app.contractor_member_active",
+          "app.contractor_session",
+          "app.extra_duplicate_unresolved",
+          "app.mon8_feature_decision",
+          "app.xa_covers"
+        ]
+      }
+    }
+  ],
+  "upgrade": [],
+  "tenancy": []
+}
