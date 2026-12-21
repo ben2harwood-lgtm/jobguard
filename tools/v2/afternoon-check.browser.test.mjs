@@ -99,6 +99,7 @@ for (const width of [360, 1280]) {
       await expect(rows.first()).toContainText("Waiting");
       await expect(rows.first()).toContainText("Waiting for a delivery date: Fictional hall paint");
       await expect(card).toContainText("England and Wales calendar");
+      await expect(rows.first()).toContainText("No crew clash"); // V2-E5: the crew isn't booked on another job tomorrow
       await expect(rows.first()).toContainText(`Proposed: not changed until you tap Swap. Bring forward ${job.shelf.title}`);
       assert.doesNotMatch(await card.innerText(), /Tia|07700|£|pence/u, "the card names tasks, never crew details or money");
       // Nothing moved just by looking.

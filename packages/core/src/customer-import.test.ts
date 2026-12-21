@@ -231,6 +231,27 @@ describe("Q151 customer list import", () => {
     expect(rows[2]).toMatchObject({ status: "open" });
     expect(rows[3]).toMatchObject({ status: "ready", site: { addressLines: ["1 Flat Lane"] } });
   });
+  it("follow-up P2-1: a flat on its own line never hides the address's postcode, so two postcodes leave the row open", () => {
+    const rows = ready("Name,Address,Address 2,Town,Postcode\nJane Smith,\"12 High Street, LS1 4AB\",Flat 2,Leeds,LS1 4AD\nJo Smith,12 High Street LS1 4AB,Flat 2,Leeds,LS1 4AD\nJim Smith,\"12 High Street, LS1 4AB\",Flat 2,Leeds,LS1 4AB\nJen Smith,\"12 High Street, LS1 4AB, Rose Court\",,Leeds,LS1 4AB");
+    expect(rows[0]).toMatchObject({ status: "open", reasons: expect.arrayContaining([expect.stringContaining("two postcodes")]) });
+    expect(rows[1]).toMatchObject({ status: "open", reasons: expect.arrayContaining([expect.stringContaining("seems to end with a postcode")]) });
+    expect(rows[2]).toMatchObject({ status: "ready", site: { addressLines: ["12 High Street"], unit: "Flat 2", postcode: "LS1 4AB" } });
+    expect(rows[3]).toMatchObject({ status: "open", reasons: expect.arrayContaining([expect.stringContaining("in the middle")]) });
+  });
+
+  it("follow-up P3-5: a blank first address line never reuses a saved place, even with the street under more lines", () => {
+    const [row] = ready("Name,Address,Town,Postcode\nLee Lettings,12 High Street,Leeds,LS1 4AB");
+    if (row!.status !== "ready" || !row!.site) throw new Error("not ready");
+    const customerId = "7d0f8b8e-1c1a-4c3b-9a55-1b2c3d4e5f60", siteId = "7d0f8b8e-1c1a-4c3b-9a55-1b2c3d4e5f61";
+    const view = { currentIds: null, pairs: [{ customerId, siteId }],
+      customers: [{ id: customerId, revisionId: customerId, revision: 1, customer: row!.customer }],
+      sites: [{ id: siteId, revisionId: siteId, site: row!.site, matchKey: "" }] } as unknown as Parameters<typeof sameCustomerProposals>[0];
+    const offer = (addressLine: string, moreLines: string[]) => sameCustomerProposals(view, { name: "Lee Lettings", postcode: "LS1 4AB", addressLine, moreLines, town: "Leeds", unit: "" });
+    expect(offer("", ["12 High Street"]).map(match => match.sameUnit)).toEqual([false]);
+    expect(offer("12 High Street", []).map(match => match.sameUnit)).toEqual([true]);
+    expect(offer("12 High Street", ["Rose Court"]).map(match => match.sameUnit)).toEqual([false]);
+  });
+
   it("refuses lists it cannot read safely", () => {
     expect(previewCustomerList("", person)).toEqual({ ok: false, problem: "empty" });
     expect(previewCustomerList("Phone\n123", person)).toEqual({ ok: false, problem: "no_name_column" });
