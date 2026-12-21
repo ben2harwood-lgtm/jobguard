@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FirmDetailsScreen } from "../firm-details/firm-details";
+import { clearCertificateDrafts } from "../ui/v2-certificates";
 type Session={csrfToken:string;principal:{id:string};memberships:{id:string;tenantId:string;role:string;name:string}[]};
 // What an accepted invitation did to this browser's sign-in: nobody was signed in ("new"), the business was added to the
 // account that was already signed in ("added"), or verification signed this browser in as a different account ("switched").
@@ -65,6 +66,9 @@ export function IdentitySignIn({ embedded = false }: { embedded?: boolean }) {
   }
   async function signout() {
     setBusy(true);setError("");
+    // H1 CE-02: certificate drafts on this device (with their free-text reasons) go before the session does, so a
+    // shared device keeps nothing for the next person even if the sign-out request fails.
+    try{clearCertificateDrafts(localStorage);}catch{/* storage unavailable: nothing was kept */}
     try {
       const response=await fetch("/api/auth/signout",{method:"POST",headers:{"x-csrf-token":session!.csrfToken}});
       if(!response.ok)throw new Error("Sign out failed");

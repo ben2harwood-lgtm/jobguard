@@ -235,3 +235,27 @@ it.each([false,true])("ordinary verification automatically enters only an eligib
   if(ambiguous){expect(fetcher).toHaveBeenCalledTimes(2);expect(assign).not.toHaveBeenCalled();expect(state.writes).toContain("Your practice firm needs exactly one current owner membership. No business has been selected.");}
   else{expect(fetcher).toHaveBeenNthCalledWith(3,"/api/auth/practice",{method:"POST",headers:{"content-type":"application/json","x-csrf-token":"fictional-csrf"},body:JSON.stringify({version:"linked-practice-company.v1",action:"enter"})});expect(assign).toHaveBeenCalledWith("/practice-company");}
 });
+
+function fakeStorage(entries: Record<string, string>) {
+  const map = new Map(Object.entries(entries));
+  return { map, storage: { get length() { return map.size; }, key: (index: number) => [...map.keys()][index] ?? null,
+    getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => void map.set(key, value),
+    removeItem: (key: string) => void map.delete(key), clear: () => map.clear() } };
+}
+it.each([true, false])("H1 CE-02: signing out clears this device's certificate drafts, reasons included (sign-out ok=%s)", async ok => {
+  const { map, storage } = fakeStorage({
+    "jobguard:v2-certificates:job-a:splashback-decorating.v1": JSON.stringify({ version: "v2-certificates.v1", ticks: { gas: { status: "not_needed", reason: "No gas in this flat" } } }),
+    "jobguard:v2-certificates:job-b:splashback-decorating.v1": "{}",
+    "jobguard:quote-draft": "kept",
+  });
+  vi.stubGlobal("localStorage", storage);
+  const fetch = vi.fn().mockResolvedValue({ ok });
+  vi.stubGlobal("fetch", fetch);
+  state.live = true;
+  state.values = ["builder@practice.invalid", "signin", "", "", "", false, false, "", { ...owner, csrfToken: "fictional-csrf" }, false, false, null];
+  const signout = elements(interactionTree(), "button").find(button => button.props.children === "Sign out")!;
+  (signout.props.onClick as () => void)();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(fetch).toHaveBeenCalledWith("/api/auth/signout", { method: "POST", headers: { "x-csrf-token": "fictional-csrf" } });
+  expect([...map.keys()]).toEqual(["jobguard:quote-draft"]);
+});

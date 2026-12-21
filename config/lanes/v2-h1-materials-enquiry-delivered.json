@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-materials-enquiry-delivered": {
+      "branches": ["claude/h1-materials-enquiry-delivered-1797130000"],
+      "note": "H1 pre-pilot MT-02 (#1275 LATER P2-1): the materials enquiry asks the merchant for E3's shortage (gross minus set-aside minus packs received for the current product and pack), and a receipt takes current off a saved enquiry. No migration; no money.",
+      "allow": [
+        "packages/db/src/v2-materials-enquiry-repository.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
