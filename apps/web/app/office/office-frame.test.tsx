@@ -10,7 +10,7 @@ const answer = (status: number, body: unknown = {}) => vi.fn(async () => new Res
 
 describe("office access follows the existing contractor read", () => {
   it.each([
-    [200, {}, "open"], [401, { code: "UNAUTHENTICATED" }, "refused"], [403, { code: "MODE_FORBIDDEN" }, "refused"],
+    [200, {}, "open"], [401, { code: "UNAUTHENTICATED" }, "signedOut"], [403, { code: "MODE_FORBIDDEN" }, "refused"],
     [403, { code: "PERMISSION_DENIED" }, "open"], [409, { code: "INCONSISTENT_WORK_INPUT" }, "open"], [503, { code: "DATABASE_UNAVAILABLE" }, "open"],
   ])("answer %i %o leaves the frame %s", async (status, body, expected) => {
     expect(await officeAccess(answer(status, body))).toBe(expected);
@@ -21,13 +21,15 @@ describe("office access follows the existing contractor read", () => {
 });
 
 describe("office frame", () => {
-  const html = (access: "checking" | "open" | "refused") => renderToStaticMarkup(createElement(OfficeFrameView, { access, path: "/office/reports", children: "PLACE" }));
+  const html = (access: "checking" | "open" | "signedOut" | "refused") => renderToStaticMarkup(createElement(OfficeFrameView, { access, path: "/office/reports", children: "PLACE" }));
   it("shows no menu and no page until the answer is in, or once refused", () => {
-    for (const access of ["checking", "refused"] as const) {
+    for (const access of ["checking", "signedOut", "refused"] as const) {
       expect(html(access)).not.toContain("<nav");
       expect(html(access)).not.toContain("PLACE");
     }
     expect(html("refused")).toContain("Your office admin can change that.");
+    expect(html("refused")).not.toContain("href=");
+    expect(html("signedOut")).toMatch(/href="\/admin\/contractor"[^>]*>Sign in</);
   });
   it("marks only the current place", () => {
     expect(html("open").match(/aria-current="page"/g)).toHaveLength(1);

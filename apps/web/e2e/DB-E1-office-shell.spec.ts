@@ -13,11 +13,23 @@ const places = ["Home", "Extras", "Reports", "Setup"] as const;
 test("without a contractor session the office shows no menu and no links", async ({ page }) => {
   for (const path of ["/office", "/office/extras", "/office/reports", "/office/setup"]) {
     await page.goto(path);
-    await expect(page.getByRole("heading", { level: 1, name: "You don't have access to this." })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "You're signed out." })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute("href", "/admin/contractor");
     await expect(page.getByRole("navigation", { name: "Office" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: /Work orders/ })).toHaveCount(0);
   }
-  await audit(page, "office-refused");
+  await audit(page, "office-signed-out");
+  if (process.env.DB_E1_SHOTS) await page.screenshot({ path: `${process.env.DB_E1_SHOTS}/${test.info().project.name}-signed-out.png`, fullPage: true });
+});
+
+// Transport fixture: a forbidding mode can't be produced by the demo server itself.
+test("a forbidden mode says no access, with nothing to press", async ({ page }) => {
+  await page.route("**/api/contractor/extra-work-list", route => route.fulfill({ status: 403, json: { code: "MODE_FORBIDDEN" } }));
+  await page.goto("/office");
+  await expect(page.getByRole("heading", { level: 1, name: "You don't have access to this." })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link")).toHaveCount(0);
+  await audit(page, "office-no-access");
+  if (process.env.DB_E1_SHOTS) await page.screenshot({ path: `${process.env.DB_E1_SHOTS}/${test.info().project.name}-no-access.png`, fullPage: true });
 });
 
 test("a signed-in contractor session reaches all four places", async ({ page }) => {
