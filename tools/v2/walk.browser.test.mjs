@@ -108,9 +108,9 @@ for (const [width, phone] of [[360, false], [1280, false], [390, true]]) {
       await walk.getByRole("button", { name: "Add room", exact: true }).click();
       const saved = walk.getByRole("list", { name: "Saved walk entries" });
       await expect(saved.getByTestId("walk-entry")).toHaveCount(1);
-      await expect(walk.getByRole("button", { name: "Take photo", exact: true })).toBeDisabled();
-      await expect(walk.getByText("Photos arrive in the next update", { exact: true })).toBeVisible();
-      assert.equal(await walk.locator('input[type="file"],audio,video').count(), 0);
+      await expect(walk.getByRole("button", { name: "Take photo", exact: true })).toBeEnabled();
+      await expect(walk.getByText("Photos go under Kitchen.", { exact: true })).toBeVisible();
+      assert.equal(await walk.locator("audio,video").count(), 0);
 
       // Let the server commit, then lose the response. Retry must replay the exact command.
       const attempts = [];
@@ -148,7 +148,7 @@ for (const [width, phone] of [[360, false], [1280, false], [390, true]]) {
       await walk.getByRole("button", { name: "Add measurement", exact: true }).click();
       await expect(saved.getByTestId("walk-entry")).toHaveCount(4);
       const before = await saved.innerText();
-      const sessionId = await walk.getByLabel("Walk session", { exact: true }).inputValue();
+      const sessionId = await walk.getByRole("combobox", { name: /^Walk session/u }).inputValue();
       await page.reload();
       await expect(saved.getByTestId("walk-entry")).toHaveCount(4);
       assert.equal(await saved.innerText(), before);
@@ -166,7 +166,7 @@ for (const [width, phone] of [[360, false], [1280, false], [390, true]]) {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       if (process.env.V2_TEST_SCREENSHOTS) await page.screenshot({
         path: `${process.env.V2_TEST_SCREENSHOTS}/v2-b1b-walk-${width}${phone ? "-phone" : ""}.png`, fullPage: true });
-      await walk.getByLabel("Pick a room", { exact: true }).selectOption("Kitchen");
+      await walk.getByRole("combobox", { name: /^Pick a room/u }).selectOption("Kitchen");
       await expect(saved.getByTestId("walk-entry")).toHaveCount(5);
       await expect(walk.getByRole("heading", { name: "So far in Kitchen", exact: true })).toBeVisible();
       await expect(walk.getByText("Keep the existing cupboard", { exact: true })).toHaveCount(1);
@@ -175,3 +175,46 @@ for (const [width, phone] of [[360, false], [1280, false], [390, true]]) {
     } finally { await context.close(); }
   });
 }
+
+// WALK-PHOTO (replaces #973): a photo taken before any room waits in Needs room, is filed under a room, and a photo
+// taken in a room goes straight under it. Both show their saved thumbnail, read back from the server.
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+test("WALK-PHOTO photo before a room waits in Needs room, then is filed and shown at 360px", { timeout: 120_000 }, async () => {
+  const context = await browser.newContext({ viewport: { width: 360, height: 900 }, ignoreHTTPSErrors: true, storageState });
+  try {
+    const page = await context.newPage();
+    await page.goto(`${origin}/jobs/${jobId}/work`);
+    const main = page.getByRole("main");
+    await main.getByRole("link", { name: "Walk the job", exact: true }).click();
+    const walk = main.getByRole("region", { name: "Walk the job", exact: true });
+    const start = walk.getByRole("button", { name: /^(Start a walk|Start another walk)$/u });
+    await expect(start).toBeEnabled();
+    await start.click();
+    await expect(walk.getByText("Photos taken before you add a room wait in Needs room.", { exact: true })).toBeVisible();
+    const take = walk.getByRole("button", { name: "Take photo", exact: true });
+    assert.ok((await take.boundingBox()).height >= 48);
+    const input = walk.getByTestId("walk-photo-input");
+    await input.setInputFiles({ name: "before.png", mimeType: "image/png", buffer: png });
+    const waiting = walk.getByRole("article", { name: "Photo 1 needs room", exact: true });
+    await expect(waiting.getByRole("img", { name: "Photo 1", exact: true })).toBeVisible();
+    await walk.getByLabel("New room", { exact: true }).fill("Kitchen");
+    await walk.getByRole("button", { name: "Add room", exact: true }).click();
+    await waiting.getByRole("combobox", { name: /^File under…/u }).selectOption({ label: "Kitchen (room 2)" });
+    await waiting.getByRole("button", { name: "File photo 1", exact: true }).click();
+    await expect(walk.getByText("Nothing waiting for a room.", { exact: true })).toBeVisible();
+    await expect(walk.getByRole("img", { name: "Photo 1 in Kitchen", exact: true }).first()).toBeVisible();
+    await input.setInputFiles({ name: "kitchen.png", mimeType: "image/png", buffer: png });
+    const second = walk.getByRole("img", { name: "Photo 3 in Kitchen", exact: true }).first();
+    await expect(second).toBeVisible();
+    const bytes = await page.request.get(new URL(await second.getAttribute("src"), origin).href);
+    assert.equal(bytes.status(), 200);
+    assert.equal(bytes.headers()["content-type"], "image/png");
+    assert.deepEqual(Buffer.from(await bytes.body()), png);
+    await page.reload();
+    const saved = walk.getByRole("list", { name: "Saved walk entries" });
+    await expect(saved.getByTestId("walk-entry")).toHaveCount(3);
+    await expect(saved.getByRole("img", { name: "Photo 1 in Kitchen", exact: true })).toBeVisible();
+    await expect(walk.getByText("Nothing waiting for a room.", { exact: true })).toBeVisible();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  } finally { await context.close(); }
+});

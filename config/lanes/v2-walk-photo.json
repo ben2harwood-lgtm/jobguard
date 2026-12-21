@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-walk-photo": {
+      "branches": [
+        "claude/project-thread-qd5g8m-walk-photo"
+      ],
+      "note": "WALK-PHOTO (replaces #973): take a photo on the walk, file it under a room, and a Needs room tray for photos taken before any room. Migration 2354 adds the append-only filing table and the walk photo original table (both firm-locked, insert only). Synthetic-only in this PR.",
+      "allow": [
+        "apps/api/src/workspace/walk.application.ts",
+        "apps/web/app/(designed)/jobs/[id]/walk/walk-state.test.ts",
+        "apps/web/app/(designed)/jobs/[id]/walk/walk-state.ts",
+        "apps/web/app/(designed)/jobs/[id]/walk/walk.tsx",
+        "apps/web/app/api/jobs/[id]/walk-photos/[photoId]/route.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/walk/route.test.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/walk/route.ts",
+        "packages/db/migration-notes/2354_v2_walk_photo_filing.md",
+        "packages/db/migrations/2354_v2_walk_photo_filing.sql",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-walk-photo.ts",
+        "packages/db/src/v2-walk-repository.ts",
+        "packages/db/test/migration-proofs/2354_v2_walk_photo_filing.proof.json",
+        "packages/db/test/v2-walk-photo-filing.test.ts",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/walk.browser.test.mjs"
+      ]
+    }
+  }
+}
