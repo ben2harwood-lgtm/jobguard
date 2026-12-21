@@ -8,7 +8,7 @@ firm A's job as a draft with a saved review, an accepted job and a live job:
 
 | Routine | Firm B on firm A's job, before 2357 | After |
 | --- | --- | --- |
-| `bind_job_parties` | bound parties onto the draft (with B's own claimed command); told an accepted job from a missing one | same as missing (`NOT_FOUND` P0002) |
+| `bind_job_parties` | could bind parties onto the draft; told an accepted job from a missing one | same as missing (`NOT_FOUND` P0002) |
 | `switch_job_live_v3` | told the job from a missing one; took its row lock | same as missing (`NOT_FOUND` 42501) |
 | `start_quote_from_review` | told the review from a missing one | same as missing (`REVIEW_REVISION_CONFLICT`) |
 | `prepare_final_review_extra` | told the live job from a missing one; took its row lock | same as missing (`FORBIDDEN`) |
