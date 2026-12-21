@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
-import { SwapTellApplication, createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
+import { PlanClashApplication, SwapTellApplication, createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, sameCustomerProposals, statesPrice } from "../../packages/core/dist/index.js";
 import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
@@ -10222,6 +10222,54 @@ test("E5A: the second firm's same-named crew on the same day gives no clash and 
   const again = await bookedPlan(mine.crewId, "2027-03-10");
   assert.deepEqual((await clashApp(owner.sessionId).read(ours.draftJob)).tasks[0].clashes,
     [{ jobTitle: await jobTitle(again.draftJob), scheduledDate: "2027-03-10" }]);
+});
+
+// DB-C12a: the same bookings read once for the whole firm, for Today. The tests share a database, so each looks only at its own crew.
+const firmClashApp = (sessionId, now) => new PlanClashApplication(runtime, sessionId, () => new Date(now));
+
+test("DB-C12a: the firm read finds the double booking on both jobs, agrees with the per-job check, writes nothing, and clears when a day moves", async () => {
+  const { sessionId, cookies } = await signIn("builder");
+  const lee = await crewApp(sessionId).record(crewCommand({ displayName: "Lee Fictional C12" }));
+  const alone = await crewApp(sessionId).record(crewCommand({ displayName: "Kim Fictional C12" }));
+  const first = await bookedPlan(lee.crewId, "2027-04-05");
+  const second = await bookedPlan(lee.crewId, "2027-04-05");
+  await bookedPlan(alone.crewId, "2027-04-05");
+  const read = async now => { const result = await firmClashApp(sessionId, now).readFirm();
+    return result.clashes.filter(clash => [lee.crewId, alone.crewId].includes(clash.crewId)); };
+  const before = await writeCounts();
+  const [clash, ...rest] = await read("2027-04-04T12:00:00Z");
+  assert.deepEqual(await writeCounts(), before, "the read makes no plan and appends no audit event");
+  assert.deepEqual(rest, []);
+  assert.deepEqual({ ...clash, jobs: undefined }, { crewId: lee.crewId, crewName: "Lee Fictional C12", date: "2027-04-05", jobs: undefined });
+  assert.deepEqual(clash.jobs.map(job => job.id).sort(), [first.draftJob, second.draftJob].sort());
+  for (const job of clash.jobs) assert.equal(job.title, await jobTitle(job.id));
+  assert.equal((await clashApp(sessionId).read(first.draftJob)).tasks[0].clashes.length, 1);
+  // The day itself still counts; from London midnight after it, it is past. 23:30 UTC on 5 April is 00:30 on 6 April in London.
+  assert.equal((await read("2027-04-05T22:30:00Z")).length, 1);
+  assert.deepEqual(await read("2027-04-05T23:30:00Z"), []);
+  const overHttp = await request("/api/v2-backend/crew/clashes", { cookies });
+  assert.equal(overHttp.status, 200);
+  assert.ok((await overHttp.json()).clashes.some(row => row.crewId === lee.crewId));
+
+  await second.edit(planEdit(await second.read(), second.task, { scheduledDate: "2027-04-06" }));
+  assert.deepEqual(await read("2027-04-04T12:00:00Z"), []);
+});
+
+test("DB-C12a: each firm reads only its own double bookings, with no name, title or id of the other's", async () => {
+  const owner = await signIn("builder"), outsider = await signIn("second-builder");
+  const mine = await crewApp(owner.sessionId).record(crewCommand({ displayName: "Owner Crew C12" }));
+  const theirs = await crewApp(outsider.sessionId).record(crewCommand({ displayName: "Outsider Crew C12" }));
+  const ours = [await bookedPlan(mine.crewId, "2027-04-12"), await bookedPlan(mine.crewId, "2027-04-12")];
+  const others = [await bookedPlan(theirs.crewId, "2027-04-12", "second-builder"), await bookedPlan(theirs.crewId, "2027-04-12", "second-builder")];
+  const now = "2027-04-11T12:00:00Z";
+  const seenByOwner = await firmClashApp(owner.sessionId, now).readFirm(), seenByOutsider = await firmClashApp(outsider.sessionId, now).readFirm();
+  assert.ok(seenByOwner.clashes.some(clash => clash.crewId === mine.crewId && clash.jobs.length === 2));
+  assert.ok(seenByOutsider.clashes.some(clash => clash.crewId === theirs.crewId && clash.jobs.length === 2));
+  assert.doesNotMatch(JSON.stringify(seenByOwner), new RegExp([theirs.crewId, "Outsider Crew", ...others.map(plan => plan.draftJob)].join("|"), "u"));
+  assert.doesNotMatch(JSON.stringify(seenByOutsider), new RegExp([mine.crewId, "Owner Crew", ...ours.map(plan => plan.draftJob)].join("|"), "u"));
+  const signedOut = await request("/api/v2-backend/crew/clashes");
+  assert.equal(signedOut.status, 401);
+  await assert.rejects(firmClashApp(randomUUID(), now).readFirm());
 });
 
 // V2-E4: the afternoon check. Fixed at 3pm London on Thursday 10 Dec 2026, so tomorrow is Friday 11 Dec.
