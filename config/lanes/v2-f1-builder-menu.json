@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-f1-builder-menu": {
+      "branches": ["claude/project-thread-pu6cq8-f1"],
+      "note": "F-1: the builder app shows no prices and links to none. Display only: no subscription, consent, money or sign-in logic changes.",
+      "allow": [
+        "apps/web/app/plans/builder-app.ts",
+        "apps/web/app/plans/builder-plans.test.tsx",
+        "apps/web/app/plans/page.tsx",
+        "apps/web/app/sign-in/page.tsx",
+        "apps/web/app/sign-in/sign-in.tsx",
+        "apps/web/app/practice-company/page.tsx"
+      ]
+    }
+  }
+}
