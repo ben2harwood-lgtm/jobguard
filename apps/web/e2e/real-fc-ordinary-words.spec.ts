@@ -79,14 +79,14 @@ test("ordinary towel-rail words persist one possible extra with both sources and
     if (!(await complete.isEnabled())) await click(page, "Rebuild from approved sources");
     await expect(complete).toBeEnabled(); await complete.click();
     await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     const checkPanel = page.getByTestId("final-check-reveal");
     await expect(checkPanel).toHaveAttribute("aria-busy", "false");
     const initial = await (await page.request.get(`/api/jobs/${jobId}/final-check`)).json();
     expect(initial.state).not.toBe("failed");
     if (initial.state !== "completed") await click(page, "Run the final check (practice)");
     await expect.poll(async () => {
-      await click(page, "Load the saved final check");
+      await click(page, "Check again");
       await expect(checkPanel).toHaveAttribute("aria-busy", "false");
       const saved = await (await page.request.get(`/api/jobs/${jobId}/final-check`)).json();
       expect(saved.state).not.toBe("failed");
@@ -94,7 +94,7 @@ test("ordinary towel-rail words persist one possible extra with both sources and
     }, { timeout: 180_000, intervals: [1000, 3000, 5000] }).toBe("completed");
     // Reload the saved job after persisted completion to refresh the existing invoice guard.
     await page.goto(`/jobs/${jobId}#quote`);
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     await expect(page.getByTestId("final-check-status")).toContainText(scenario.found ? "found 1 thing" : "didn't spot anything missing");
     const items = page.getByTestId("final-check-item");
     await expect(items).toHaveCount(scenario.found ? 1 : 0);

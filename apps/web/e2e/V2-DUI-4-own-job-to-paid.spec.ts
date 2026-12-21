@@ -112,14 +112,14 @@ ITEM: Replace shelves`);
     // A second identical rebuild must reuse the head, never replace the locked bill.
     await rebuild();
     expect(await account()).toEqual(current);
-    await click("Load the saved final check");
+    await click("Check again");
     const checkPanel = page.getByTestId("final-check-reveal");
     await expect(checkPanel).toHaveAttribute("aria-busy", "false");
     const readCheck = async () => {
       // Poll the snapshot loaded by the screen. A second API read can observe
       // worker completion after the screen has already loaded a pending result.
       const loaded = page.waitForResponse(response => response.url().endsWith(`/api/jobs/${jobId}/final-check`) && response.request().method() === "GET");
-      await click("Load the saved final check");
+      await click("Check again");
       const response = await loaded;
       expect(response.ok()).toBe(true);
       const saved = await response.json();

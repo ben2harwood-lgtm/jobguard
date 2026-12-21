@@ -237,7 +237,7 @@ async function finishAndInvoice(page: Page, jobId: string, netPence: number, gro
     // A worker that has already completed legitimately removes the run button.
     // Do not restart failed work or infer completion from an absent control.
     await expect.poll(async () => (await read(page, root(jobId) + "/final-check")).state, { timeout: 180_000, intervals: [3_000] }).toBe("completed");
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     const { FINAL_CHECK_EMPTY_TEXT } = await (new Function("specifier", "return import(specifier)") as
       (specifier: string) => Promise<typeof import("@jobguard/core")>)(pathToFileURL(join(process.cwd(), "../../packages/core/dist/final-check.js")).href);
     await expect.poll(async () => {
