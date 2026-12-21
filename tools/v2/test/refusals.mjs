@@ -64,6 +64,9 @@ export const builderGetRoutes = [
     assert.equal(body.version, "job-changes.v1"); assert.equal(body.jobId, jobId);
     assert.ok(["ready", "awaiting_bill"].includes(body.state)); assert.ok(body.acceptedQuote.lines.length);
   } },
+  // V2-DF-5 (Q130): the accepted quote's material costs, builder-only; the seeded job may or may not be seeded yet.
+  { path: "/api/v2-backend/jobs/{jobId}/materials/costs", expect: (body, { jobId }) => {
+    assert.equal(body.jobId, jobId); assert.ok(Array.isArray(body.costs)); assert.equal(body.totalCost.currency, "GBP"); } },
 ];
 
 export function bindBuilderRoutes({ jobId, tenantId }) {
