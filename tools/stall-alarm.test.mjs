@@ -53,7 +53,7 @@ function fakeApi({ open, landed, issues = [] }) {
     if (method !== "GET") { writes.push({ method, path, body }); return {}; }
     if (path.startsWith("pulls?state=open")) return Number(/&page=(\d+)/.exec(path)[1]) === 1 ? open.slice(0, 100) : open.slice(100);
     if (path.startsWith("pulls?state=closed")) return [{ merged_at: ago(landed) }];
-    if (path.startsWith("issues?")) return issues;
+    if (path.startsWith("issues?")) { assert.doesNotMatch(path, /creator=/); return issues; }
     throw new Error(`unexpected ${path}`);
   };
   return { api, writes };
@@ -76,4 +76,10 @@ test("closing comments first, and a dry run writes nothing", async () => {
   const dry = fakeApi(moving);
   assert.equal((await run({ api: dry.api, owner: "owner", now, dryRun: true })).action, "close");
   assert.equal(dry.writes.length, 0);
+});
+
+test("an alarm already open is found, so a continuing stall never opens a second one", async () => {
+  const { api, writes } = fakeApi({ open: [pull(1)], landed: 8, issues: [{ ...alarmIssue(1), number: 3, user: { login: "someone" } }, alarmIssue(2)] });
+  assert.equal((await run({ api, owner: "owner", now })).action, "none");
+  assert.equal(writes.length, 0);
 });

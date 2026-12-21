@@ -84,7 +84,8 @@ export async function run({ api, owner, now, dryRun = false }) {
   const openPulls = await allPages(api, `pulls?state=open&base=${base}`);
   const closedPulls = await api("GET", `pulls?state=closed&base=${base}&sort=updated&direction=desc&per_page=100`);
   const state = assess({ now, openPulls, lastLandedAt: lastLanding(closedPulls) });
-  const alarm = findAlarm(await allPages(api, `issues?state=open&creator=${encodeURIComponent(BOT)}`));
+  // Read every open issue and match the author here: a server-side filter that missed our issue would open a new one every hour.
+  const alarm = findAlarm(await allPages(api, "issues?state=open"));
   const action = nextAction(state, alarm, now);
   if (dryRun) return { action, state };
   if (action === "open") {
