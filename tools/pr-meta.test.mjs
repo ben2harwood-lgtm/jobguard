@@ -53,3 +53,15 @@ test("the CI entry fails on a refusal and passes with warnings", () => {
   assert.equal(refused.status, 1);
   assert.match(refused.stdout, /::error::RED work is built by Opus/u);
 });
+
+test("a wrong path RED: an Opus builder may lower it with a reason; Sonnet can't; a stated RED or [RED] title never lowers", () => {
+  const files = ["apps/web/app/(designed)/money/page.tsx"];
+  const opus = assessMeta({ body: "Builder model: Opus 5.5\nTier: routine\nNot RED because: wording only, no money logic", files, now: BEFORE });
+  assert.equal(opus.red, false);
+  assert.match(opus.warnings.join(), /path RED lowered by the Opus builder: wording only/u);
+  const sonnet = assessMeta({ body: "Builder model: Sonnet 5.6\nTier: routine\nNot RED because: wording only", files, now: BEFORE });
+  assert.equal(sonnet.red, true);
+  assert.match(sonnet.warnings.join(), /only an Opus builder can lower/u);
+  assert.equal(assessMeta({ body: "Builder model: Opus 5.5\nTier: RED\nNot RED because: x", files, now: BEFORE }).red, true);
+  assert.equal(assessMeta({ title: "[RED] x", body: "Builder model: Opus 5.5\nTier: routine\nNot RED because: x", files, now: BEFORE }).red, true);
+});

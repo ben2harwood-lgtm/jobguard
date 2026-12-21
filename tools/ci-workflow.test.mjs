@@ -290,11 +290,11 @@ test("faster build plan: routine runs pass core and quick but fail web and check
   assert.equal(gate("quick", { ...routine, CORE: "success", SECRETS: "success", DEPENDENCY_REVIEW: "success", PR_META: "success", PR_META_REQUIRED: "true" }).status, 0);
   const web = gate("web", { ...routine, WEB_SHARDS: "skipped" });
   assert.equal(web.status, 1);
-  assert.match(web.stderr, /run once in its batch/u);
+  assert.match(web.stderr, /^Nothing is wrong\. This lands in a batch\./u);
   const checks = gate("checks", { ...routine, CORE: "success", WEB: "success", SECRETS: "success", DEPENDENCY_REVIEW: "success",
     V2_SEED: "skipped", V2_SEED_REQUIRED: "true", PR_META: "success", PR_META_REQUIRED: "true" });
   assert.equal(checks.status, 1);
-  assert.match(checks.stderr, /lands in a batch/u);
+  assert.match(checks.stderr, /^Nothing is wrong\. This lands in a batch\./u);
   const proven = { MODE: "proven", RUN_DB: "false", RUN_WEB: "false", RUN_SEED: "false", PLAN: "success" };
   assert.equal(gate("core", { ...proven, CORE_CHECKS: "success", CORE_DB: "skipped" }).status, 0);
   assert.equal(gate("web", { ...proven, WEB_SHARDS: "skipped" }).status, 0);

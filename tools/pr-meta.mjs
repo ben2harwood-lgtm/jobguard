@@ -31,6 +31,18 @@ const plain = (file) => file.endsWith(".md") || file.startsWith("config/lanes/")
 export const redFiles = (files = []) => files.filter((file) => !plain(file) && RED_PATHS.some((pattern) => pattern.test(file)));
 export const testSetupFiles = (files = []) => files.filter((file) => TEST_SETUP.some((pattern) => pattern.test(file)));
 
+/** Families from another company than Anthropic: RED needs one of its two reviews from one of these. */
+export const OTHER_COMPANY = ["codex", "gemini", "dot"];
+
+/** Every model family a free-text reviewer note names ("Opus pre-review x2 + desktop Codex" -> opus, codex). */
+export function modelFamilies(text) {
+  const t = String(text ?? "").toLowerCase();
+  const found = [];
+  for (const [family, pattern] of [["sonnet", /\bsonnet\b/u], ["opus", /\bopus\b/u], ["haiku", /\bhaiku\b/u], ["fable", /\bfable\b/u],
+    ["codex", /\bcodex\b|\bgpt\b/u], ["gemini", /\bgemini\b/u], ["dot", /\bdot\b/u]]) if (pattern.test(t)) found.push(family);
+  return found;
+}
+
 /** Which model family a free-text name means. */
 export function modelFamily(text) {
   const t = String(text ?? "").toLowerCase();
@@ -62,14 +74,23 @@ export function assessMeta({ body, title, files, now = new Date() }) {
   const meta = parseMeta(body);
   const fromFiles = redFiles(files);
   const titled = /^\s*\[RED\]/iu.test(String(title ?? ""));
-  const red = meta.tier === "red" || titled || fromFiles.length > 0;
   const refusals = [], warnings = [];
+  // A path rule can misfire (a wording-only change to a money screen). An Opus builder may lower a RED that comes ONLY
+  // from paths with a "Not RED because:" line; the reviewer sees the reason. Sonnet can't: its line is ignored. A stated
+  // RED tier or a [RED] title is never lowered.
+  const override = line(body, "Not RED because");
+  let pathRed = fromFiles.length > 0;
+  if (pathRed && override && meta.tier !== "red" && !titled) {
+    if (meta.family === "opus") { pathRed = false; warnings.push(`path RED lowered by the Opus builder: ${override} (files: ${fromFiles.slice(0, 3).join(", ")})`); }
+    else warnings.push(`"Not RED because:" is ignored: only an Opus builder can lower a RED that comes from the files`);
+  }
+  const red = meta.tier === "red" || titled || pathRed;
   const strict = now >= new Date(META_REQUIRED_FROM);
   const missing = (what) => (strict ? refusals : warnings).push(`the PR body has no "${what}:" line${strict ? "" : ` (refused from ${META_REQUIRED_FROM.slice(0, 10)})`}`);
   if (!meta.builder) missing("Builder model");
   if (!meta.tierText) missing("Tier");
   else if (!meta.tier) warnings.push(`Tier "${meta.tierText}" is neither RED nor routine`);
-  if (meta.tier === "routine" && red) warnings.push(`stated routine, but it is RED by ${fromFiles.length ? `its files (${fromFiles.slice(0, 3).join(", ")})` : "its title"}: it is treated as RED`);
+  if (meta.tier === "routine" && red && pathRed) warnings.push(`stated routine, but it is RED by ${fromFiles.length ? `its files (${fromFiles.slice(0, 3).join(", ")})` : "its title"}: it is treated as RED`);
   if (red && meta.family === "sonnet") refusals.push("RED work is built by Opus, never Sonnet: move it to an Opus builder");
   if (!red && meta.family === "opus") warnings.push("routine work built by Opus: Sonnet builds routine pieces");
   return { red, family: meta.family, builder: meta.builder, refusals, warnings, redFiles: fromFiles };

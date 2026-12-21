@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-kzttow-fb34"
       ],
-      "note": "Faster build plan fixes 3 and 4 (Ben, 21 Dec 2026 20:55 UTC; from Codex's #1413): routine PRs run quick checks and ride trains on a named `quick` result; RED and train PRs run everything; a landed train's push repeats nothing heavy when `full-proof` exists on the exact commit; builder model and tier lines; batch tool refuses same-model reviews, Sonnet-built RED, and test-setup changes without Ben's words. Test-setup change: Ben's merge list.",
+      "note": "Faster build plan fixes 3 and 4 (Ben, 21 Dec 2026 20:55 UTC; from Codex's #1413): routine PRs run quick checks and ride trains (Not RED because: lets Opus lower a path-only RED) on a named `quick` result; RED and train PRs run everything; a landed train's push repeats nothing heavy when `full-proof` exists on the exact commit; builder model and tier lines; batch tool refuses same-model reviews, Sonnet-built RED, and test-setup changes without Ben's words. Test-setup change: Ben's merge list.",
       "allow": [
         ".github/workflows/ci.yml",
         "docs/operations/merge-train.md",

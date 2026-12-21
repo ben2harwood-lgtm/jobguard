@@ -6,7 +6,7 @@ import { MAX_PIECES, addedV2Migrations, checksAt, landRefusals, migrationCheckRe
 const sha = (c) => c.repeat(40);
 // What GitHub says about a routine piece built by Sonnet, now.
 const meta = { title: "Words round", body: "Builder model: Sonnet 5.6\nTier: routine", files: ["apps/web/app/(designed)/more/feature-menu.ts"] };
-const piece = (pr, extra = {}) => ({ pr, head: sha("a"), review: "clean", reviewer: "desktop Codex", red: false, benWords: null, ...extra });
+const piece = (pr, extra = {}) => ({ pr, head: sha("a"), review: "clean", reviewer: "Claude Opus 5.5 review thread", red: false, benWords: null, ...extra });
 
 test("approvals: a clean routine piece rides; pieces come back in PR-number order", () => {
   const { pieces, problems } = readApprovals({ base: "v2/main", pieces: [piece(1402), piece(1401)] });
@@ -100,7 +100,7 @@ test("A: a routine piece rides on its named quick result; a bare red checks neve
 });
 
 test("B: a RED piece needs its own full run, whatever its quick result", () => {
-  const red = piece(7, { red: true, benWords: "cmsg_x" });
+  const red = piece(7, { red: true, benWords: "cmsg_x", reviewer: "Sonnet 5.6 + desktop Codex" });
   const body = "Builder model: Opus 5.5\nTier: RED";
   assert.deepEqual(pieceProblems(red, { ...live, body, checks: "success" }, "v2/main", BEFORE), []);
   assert.match(pieceProblems(red, { ...live, body, checks: "failure", quick: "success" }, "v2/main", BEFORE).join(), /needs its own full run/u);
@@ -118,14 +118,25 @@ test("E: Sonnet never builds RED; Opus on routine work is a warning", () => {
   const red = piece(7, { red: true, benWords: "cmsg_x" });
   assert.match(pieceProblems(red, { ...live, body: "Builder model: Sonnet 5.6\nTier: RED", checks: "success" }, "v2/main", BEFORE).join(), /never Sonnet/u);
   const opus = { ...live, body: "Builder model: Opus 5.5\nTier: routine", checks: "success" };
-  assert.deepEqual(pieceProblems(piece(7), opus, "v2/main", BEFORE), []);
+  assert.deepEqual(pieceProblems(piece(7, { reviewer: "Sonnet 5.6 review thread" }), opus, "v2/main", BEFORE), []);
   assert.match(pieceWarnings(piece(7), opus, BEFORE).join(), /routine work built by Opus/u);
 });
 
-test("E: the reviewer's model must differ from the builder's", () => {
-  assert.match(pieceProblems(piece(7, { reviewer: "Sonnet 5.6 review thread" }), { ...live, checks: "success" }, "v2/main", BEFORE).join(),
-    /reviewed by the builder's own model \(sonnet\)/u);
-  assert.deepEqual(pieceProblems(piece(7, { reviewer: "Claude Opus 5.5 pre-review" }), { ...live, checks: "success" }, "v2/main", BEFORE), []);
+test("E: Ben's review table: a different model reviews; Opus and Sonnet count as different; RED needs another company", () => {
+  const ok = { ...live, checks: "success" };
+  const opusBuilt = { ...ok, body: "Builder model: Opus 5.5\nTier: routine" };
+  // Opus reviews what Sonnet builds; Sonnet reviews routine Opus work.
+  assert.deepEqual(pieceProblems(piece(7, { reviewer: "Claude Opus 5.5 pre-review" }), ok, "v2/main", BEFORE), []);
+  assert.deepEqual(pieceProblems(piece(7, { reviewer: "Sonnet 5.6 review thread" }), opusBuilt, "v2/main", BEFORE), []);
+  // Only the builder's own model: refused.
+  assert.match(pieceProblems(piece(7, { reviewer: "Sonnet 5.6 review thread" }), ok, "v2/main", BEFORE).join(), /only by the builder's own model \(sonnet\)/u);
+  assert.match(pieceProblems(piece(7, { reviewer: "Opus 5.5 pre-review" }), opusBuilt, "v2/main", BEFORE).join(), /only by the builder's own model \(opus\)/u);
+  // RED: two Claude reviews aren't enough; one must come from another company (an earlier Codex CLEAN that still holds counts).
+  const red = { ...ok, body: "Builder model: Opus 5.5\nTier: RED" };
+  assert.match(pieceProblems(piece(7, { red: true, benWords: "b", reviewer: "Sonnet 5.6 x2" }), red, "v2/main", BEFORE).join(), /another company's model/u);
+  for (const reviewer of ["Sonnet 5.6 + desktop Codex", "Sonnet 5.6 + Gemini (Ben)", "Sonnet 5.6 + Dot (Ben)"]) {
+    assert.deepEqual(pieceProblems(piece(7, { red: true, benWords: "b", reviewer }), red, "v2/main", BEFORE), [], reviewer);
+  }
 });
 
 test("E: a missing builder or tier line warns until 4 Jan 2027, then refuses", () => {

@@ -234,7 +234,7 @@ jobs:
           printf 'web-shards: %s\n' "${WEB_SHARDS:-}"
           case "${MODE:-}" in
             full|docs|proven) ;;
-            ready-quick) echo "Routine pull request: the browser suites run once in its batch (train), or here with the full-ci label." >&2; exit 1 ;;
+            ready-quick) echo "Nothing is wrong. This lands in a batch. The browser suites run once in its batch (train), or here with the full-ci label." >&2; exit 1 ;;
             quick) echo "Draft pull request: quick checks only. Full checks run when it is marked ready." >&2; exit 1 ;;
             *) exit 1 ;;
           esac
@@ -376,7 +376,7 @@ jobs:
           printf 'plan: %s\nmode: %s\nrun seed: %s\n' "${PLAN:-}" "${MODE:-}" "${RUN_SEED:-}"
           case "${MODE:-}" in
             full|docs|proven) ;;
-            ready-quick) echo "Routine pull request: quick checks only (see \`quick\`). It lands in a batch (train) that runs everything once; it can't merge on its own without the full-ci label." >&2; exit 1 ;;
+            ready-quick) echo "Nothing is wrong. This lands in a batch. Routine pull request: its result is the \`quick\` check; the batch (train) runs everything once. Add the full-ci label only to merge it on its own." >&2; exit 1 ;;
             quick) echo "Draft pull request: quick checks only. Full checks run when it is marked ready." >&2; exit 1 ;;
             *) exit 1 ;;
           esac

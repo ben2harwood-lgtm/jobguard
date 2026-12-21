@@ -38,7 +38,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assessMeta, modelFamily, testSetupFiles } from "./pr-meta.mjs";
+import { OTHER_COMPANY, assessMeta, modelFamilies, testSetupFiles } from "./pr-meta.mjs";
 
 export const MIN_PIECES = 2;
 export const MAX_PIECES = 8;
@@ -97,8 +97,15 @@ export function pieceProblems(piece, live, base, now = new Date()) {
   } else if (live.checks !== "success" && live.quick !== "success") {
     problems.push(`${label}: checks is ${live.checks ?? "missing"} and quick is ${live.quick ?? "missing"} at its head; a routine piece needs a green quick or checks`);
   }
-  const reviewer = modelFamily(piece.reviewer);
-  if (meta.family && reviewer && reviewer === meta.family) problems.push(`${label}: reviewed by the builder's own model (${meta.family}); it needs a review from a different model`);
+  // Ben's table (21 Dec): Opus reviews what Sonnet builds; Sonnet reviews routine Opus work; RED gets two reviews, one
+  // from another company's model (an earlier CLEAN from desktop Codex, Gemini or Dot that still holds counts).
+  const reviewers = modelFamilies(piece.reviewer);
+  if (meta.family && reviewers.length && reviewers.every((family) => family === meta.family)) {
+    problems.push(`${label}: reviewed only by the builder's own model (${meta.family}); it needs a review from a different model`);
+  }
+  if (red && !reviewers.some((family) => OTHER_COMPANY.includes(family))) {
+    problems.push(`${label}: a RED piece needs one of its reviews from another company's model (desktop Codex, Gemini or Dot); name it in reviewer`);
+  }
   const setup = testSetupFiles(live.files);
   if (setup.length && !(typeof piece.benWords === "string" && piece.benWords.trim())) {
     problems.push(`${label} changes test setup (${setup.slice(0, 3).join(", ")}): it rides only with Ben's own words in benWords`);
