@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useJobs, type Workspace } from "../../(designed)/designed-ui";
-import { featureMenu } from "../../(designed)/more/feature-menu";
+import type { Workspace } from "../../(designed)/designed-ui";
 import { loadGettingStarted } from "../../(designed)/start/start-screen";
 import { Frame, Rows, type Open, type Row } from "./frame";
 import styles from "./frame.module.css";
@@ -49,30 +48,10 @@ export function firmRows(closed: ClosedPages, setupDone: boolean, messages: () =
   return setupDone ? [...rows, start] : [start, ...rows];
 }
 
-/** Job features, for one chosen job. They move to the job's own page with DB-C4; until then nothing is left out. */
-function OnJobs({ workspace }: { workspace: Workspace }) {
-  const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const job = jobs?.find(item => item.id === chosen) ?? jobs?.[0] ?? null;
-  return <>
-    {jobs && jobs.length > 0
-      ? <label className={styles.job}>Which job?
-        <span className={styles.picker}><select value={job?.id ?? ""} onChange={event => setChosen(event.currentTarget.value)}>
-          {jobs.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-        </select><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></label>
-      : <p className={styles.words}>{failed ? "Your jobs did not load, so job features can’t open a job yet." : jobs ? "Job features open a job once you have one." : "Loading your jobs…"}</p>}
-    {featureMenu(job?.id ?? null).map(({ stage, title, items }) => <section key={stage} aria-label={title}>
-      <h2 className={styles.section}>{title}</h2>
-      <Rows label={title} rows={items.filter(item => item.onJob).map(item => ({ title: item.label, text: item.help, ...(item.href ? { href: item.href } : {}) }))}/>
-    </section>)}
-  </>;
-}
-
 function Firm({ workspace, open, closed }: { workspace: Workspace; open: Open; closed: ClosedPages }) {
   const setupDone = useSetupDone(workspace.session.pageSession, closed.includes("/start"));
   return <>
     <Rows label="Your firm" rows={firmRows(closed, setupDone, open.messages)}/>
-    <OnJobs workspace={workspace}/>
     <h2 className={styles.section}>This app</h2>
     <Rows label="Switch firm" rows={[{ title: "Switch firm, sign out", text: "Choose which of your firms you’re working in, or sign out.", press: open.settings }]}/>
   </>;

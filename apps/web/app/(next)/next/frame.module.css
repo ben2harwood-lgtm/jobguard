@@ -101,3 +101,20 @@
 .where.quietWords { font-weight: 400; }
 .app .find { display: block; box-sizing: border-box; width: 100%; height: 54px; margin: 0 0 12px; padding: 0 16px; border: 1px solid #cfc7b6; border-radius: 16px; background: var(--card); color: var(--ink); font: 400 16px "NextInter", system-ui, sans-serif; }
 .app .find:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+
+/* DB-C4: one job. */
+.sub { margin: -14px 0 18px; font-size: 17px; color: var(--muted); overflow-wrap: anywhere; }
+.stages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 0 0 16px; }
+.app .stages button { display: grid; align-content: start; justify-items: center; gap: 8px; min-height: 52px; padding: 4px 0; border: 0; border-radius: 8px; background: none; color: var(--muted); font: 400 14px "NextInter", system-ui, sans-serif; }
+.app .stages button[aria-pressed="true"] { color: var(--ink); font-weight: 750; }
+.stages span { width: 100%; height: 8px; border-radius: 4px; background: #ddd7ca; }
+.stages span[data-bar="done"] { background: #1d7a4c; }
+.stages span[data-bar="now"] { background: #e0a500; }
+.pair { display: flex; flex-wrap: wrap; gap: 8px; }
+.go { padding-bottom: 8px; }
+.go p { margin: 0 0 8px; font-weight: 600; }
+@media (max-width: 699px) {
+  /* The one main button stays above the tab bar; the space under the rows keeps them clear of it. */
+  .main:has(.go) { padding-bottom: 96px; }
+  .go { position: fixed; left: 0; right: 0; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 19; padding: 16px 18px 4px; background: linear-gradient(rgba(244,241,234,0), var(--page) 40%); }
+}

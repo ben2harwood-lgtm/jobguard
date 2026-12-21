@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-db-c4-job": {
+      "branches": [
+        "claude/project-thread-pu6cq8-dbc4"
+      ],
+      "note": "DB-C4: one job with its five stages and one next step, from today's job reads and today's discard route. No change to today's screens, APIs or data.",
+      "allow": [
+        "apps/web/app/(next)/next/firm-screen.tsx",
+        "apps/web/app/(next)/next/frame.module.css",
+        "apps/web/app/(next)/next/job-rows.ts",
+        "apps/web/app/(next)/next/job-screen.tsx",
+        "apps/web/app/(next)/next/job.test.tsx",
+        "apps/web/app/(next)/next/jobs-screen.tsx",
+        "apps/web/app/(next)/next/jobs.test.tsx",
+        "apps/web/app/(next)/next/jobs/[id]/page.tsx",
+        "apps/web/app/(next)/next/your-firm.test.tsx",
+        "tools/v2/next-shell.browser.test.mjs"
+      ]
+    }
+  }
+}

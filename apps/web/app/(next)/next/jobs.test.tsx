@@ -40,7 +40,7 @@ describe("DB-C3 the new jobs list", () => {
   it("shows each job still on with its stage and next step, in order, and leaves finished ones behind a button", () => {
     const html = render();
     expect(html).toContain("5 jobs on.");
-    const links = [...html.matchAll(/href="\/jobs\/(\w+)\/overview"/gu)].map(match => match[1]);
+    const links = [...html.matchAll(/href="\/next\/jobs\/(\w+)"/gu)].map(match => match[1]);
     expect(links).toEqual(["live", "accepted", "draft", "quoting", "invoiced"]);
     for (const words of ["Log an extra", "Plan the work", "Price and send the quote", "Record a payment", 'aria-label="Run stage"', 'aria-label="Plan stage"', 'aria-label="Close stage"']) expect(html).toContain(words);
     expect(html).toContain(">Finished jobs</button>");
@@ -49,7 +49,7 @@ describe("DB-C3 the new jobs list", () => {
   it("puts a job with something waiting first, with Today's words", () => {
     state.facts = { ...state.facts, quoting: facts([extra]) };
     const html = render();
-    expect(html.indexOf('href="/jobs/quoting/overview"')).toBeLessThan(html.indexOf('href="/jobs/live/overview"'));
+    expect(html.indexOf('href="/next/jobs/quoting"')).toBeLessThan(html.indexOf('href="/next/jobs/live"'));
     expect(html).toContain("£65 extra waiting for a yes");
     expect(jobsInOrder(all, ["paid", "draft"]).map(item => item.id).slice(0, 3)).toEqual(["paid", "draft", "live"]);
   });

@@ -13,8 +13,7 @@ import styles from "./frame.module.css";
 
 // DB-C3: the new jobs list, from the reads today's list makes. Nothing here changes data.
 
-/** Today's screen for a job, until DB-C4 gives it a page of its own. */
-export const jobHref = (jobId: string) => `/jobs/${jobId}/overview`;
+export const jobHref = (jobId: string) => `/next/jobs/${jobId}`;
 
 function Bars({ stage }: { stage: ReturnType<typeof jobStage> }) {
   if (!stage) return null;

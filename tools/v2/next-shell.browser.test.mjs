@@ -83,3 +83,34 @@ for (const width of off ? [] : [360, 390, 1280]) {
     } finally { await context.close(); }
   });
 }
+
+for (const width of off ? [] : [360, 1280]) {
+  test(`DB-C4 one job at ${width}px: from the list, five stages, one next step, no axe violations`, { timeout: 600_000 }, async () => {
+    const context = await v2Context(browser, storageState, width);
+    try {
+      const page = await context.newPage();
+      await page.goto(`${origin}/next/jobs`, { timeout: 180_000 });
+      await page.locator('main a[href^="/next/jobs/"]').first().click();
+      const stages = page.locator("main [role=group] button");
+      await expect(stages).toHaveText(["Quote", "Plan", "Run", "Change", "Close"], { timeout: 120_000 });
+      await expect(page.locator("main [role=group] button[aria-pressed=true]")).toHaveCount(1);
+      for (const button of await stages.all()) assert.ok((await button.boundingBox()).height >= 44);
+      await stages.nth(4).click();
+      await expect(page.getByRole("list", { name: "Close" })).toBeVisible();
+      await expect(page.locator("main [class*=press]")).toHaveCount(1);
+      // The main button never covers the last row once scrolled to the end.
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      const last = await page.getByRole("list", { name: "Close" }).getByRole("listitem").last().boundingBox();
+      const go = await page.locator("main [class*=press]").boundingBox();
+      if (width < 700) assert.ok(last.y + last.height <= go.y, "the main button covers the last row");
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "scrolls sideways");
+      const { violations } = await new AxeBuilder({ page }).include("#main").include("header").analyze();
+      assert.deepEqual(violations.map(v => `${v.id}: ${v.nodes.map(n => n.target).join(", ")}`), []);
+      if (process.env.V2_TEST_SCREENSHOTS) {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await mkdir(process.env.V2_TEST_SCREENSHOTS, { recursive: true });
+        await page.screenshot({ path: join(process.env.V2_TEST_SCREENSHOTS, `job-${width}.png`) });
+      }
+    } finally { await context.close(); }
+  });
+}

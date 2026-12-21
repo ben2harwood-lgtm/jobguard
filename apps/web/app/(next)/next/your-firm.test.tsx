@@ -7,6 +7,7 @@ import { firmRows, NextFirm } from "./firm-screen";
 import { NextJobs } from "./jobs-screen";
 import { NextMoney } from "./screens";
 import { NextToday } from "./today-screen";
+import { stageRows } from "./job-rows";
 import { featureMenu } from "../../(designed)/more/feature-menu";
 
 vi.stubGlobal("React", React);
@@ -26,9 +27,14 @@ const names = (closed: Parameters<typeof firmRows>[0], done = false) => firmRows
 describe("DB-C7 Your firm", () => {
   it("leaves nothing in today's list of features without a link under /next", () => {
     const html = [<NextToday key="t"/>, <NextJobs key="j"/>, <NextMoney key="m"/>, <NextFirm key="f"/>].map(element => renderToStaticMarkup(element)).join("");
+    const rows = stageRows("job-1", "draft", true).flat().flatMap(row => row.href ? [row.href] : []);
     const entries = featureMenu("job-1").flatMap(stage => stage.items);
     expect(entries.length).toBeGreaterThan(30);
-    for (const entry of entries) expect(html, entry.label).toContain(`href="${entry.href!.replace(/&/gu, "&amp;")}"`);
+    for (const entry of entries) {
+      // A job feature is a row on the job's own page; everything else is on one of the other /next screens.
+      if (entry.onJob) expect(rows, entry.label).toContain(entry.href);
+      else expect(html, entry.label).toContain(`href="${entry.href}"`);
+    }
   });
   it("lists the brief's rows, with Getting started first until it is finished", () => {
     expect(names([])).toEqual(["Getting started", "Your prices", "Add prices from a list", "Your customers", "Your crew", "Merchant emails",
