@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-flfx-route-test": {
+      "branches": [
+        "claude/project-thread-kzttow-fxroute"
+      ],
+      "note": "Test only. FL-FX follow-up to #1666: a two-firm HTTP test on task progress, the route whose repository takes the job's share lock before its own firm query. Guards the application-layer firm check (TaskProgressApplication.authorize).",
+      "allow": [
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
