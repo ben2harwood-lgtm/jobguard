@@ -35,7 +35,10 @@
 .title { font-family: "NextArchivo", "NextInter", sans-serif; font-stretch: 92%; font-size: 23px; font-weight: 700; line-height: 1.15; color: var(--ink); margin: 0 0 6px; overflow-wrap: anywhere; }
 .app a.press { display: flex; align-items: center; justify-content: center; text-decoration: none; }
 .app .quiet { min-height: 48px; padding: 0 18px; border: 1px solid #cfc7b6; border-radius: 16px; background: var(--card); color: var(--ink); font: 650 16px "NextInter", system-ui, sans-serif; }
-.clear { display: grid; justify-items: start; gap: 12px; color: var(--ring); font-size: 18px; }
+.clear { display: grid; justify-items: start; gap: 14px; padding: 26px 22px; font-size: 18px; }
+.app .short, .row small.short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.app .all { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); text-decoration: none; }
+.dateMain { display: none; margin: 0 0 6px; color: var(--muted); }
 .clear p { margin: 0; color: var(--body); }
 /* One yellow thing only: Say it turns dark when the page has its own yellow button. */
 .app:has(main .press) .say { background: var(--ink); color: var(--press); }
@@ -68,6 +71,7 @@
   .header { gap: 16px; max-width: 1240px; margin: 0 auto 38px; flex-wrap: wrap; }
   .date, .bar, .app .backTop { display: none; }
   .app .backMain { display: inline-flex; }
+  .dateMain { display: block; }
   .brand { display: inline; font-family: "NextArchivo", "NextInter", sans-serif; font-size: 20px; font-weight: 700; color: var(--ink); }
   .topTabs { display: flex; padding: 4px; border-radius: 26px; background: var(--soft); margin: 0; }
   .app .topTabs .tab { flex: none; padding: 0 18px; }

@@ -69,6 +69,7 @@ export function Frame({ active, heading, back, children }: { active?: Tab; headi
     </header>
     <main id="main" className={styles.main} data-testid={active ? `next-${active}` : "next-firm"}>
       {backLink(styles.backMain)}
+      {active === "today" && <p className={styles.dateMain}>{date}</p>}
       {(heading !== undefined || !workspace) && <h1 ref={title} tabIndex={-1} className={styles.heading}>{failed ? "Your jobs didn’t load." : load.state === "loading" ? "Checking your jobs…" : heading}</h1>}
       {load.state === "loading" && <div className={styles.card} aria-hidden="true"><span className={styles.ghost}/><span className={styles.ghost}/></div>}
       {failed && <div className={styles.card}><p className={styles.words} role="alert">Nothing is lost. Check your signal and try again.</p>
@@ -88,12 +89,12 @@ export function Frame({ active, heading, back, children }: { active?: Tab; headi
   </div>;
 }
 
-export type Row = { id?: string; title: string; text?: string; href?: string; press?: () => void };
+export type Row = { id?: string; title: string; text?: string; short?: boolean; href?: string; press?: () => void };
 
 /** One card of rows; the whole row is the button. A row with no address says so and does nothing. */
 export function Rows({ label, rows }: { label: string; rows: readonly Row[] }) {
   return <ul className={`${styles.card} ${styles.rows}`} aria-label={label}>{rows.map(row => {
-    const words = <span><strong>{row.title}</strong>{row.text && <small>{row.text}</small>}</span>;
+    const words = <span><strong>{row.title}</strong>{row.text && <small className={row.short ? styles.short : undefined}>{row.text}</small>}</span>;
     const chevron = <span aria-hidden="true" className={styles.chevron}>›</span>;
     return <li key={row.id ?? `${row.title}|${row.href ?? ""}`}>{row.href
       ? <Link href={row.href} className={styles.row}>{words}{chevron}</Link>

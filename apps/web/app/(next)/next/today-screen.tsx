@@ -34,19 +34,19 @@ function Today({ workspace, open }: { workspace: Workspace; open: Open }) {
     <Heading>{todayHeading(items.length, done)}</Heading>
     <div className={styles.column}>
       {first && <section className={styles.card} aria-label="First thing">
-        <p className={styles.who}>{first.who}</p>
+        <p className={`${styles.who} ${styles.short}`}>{first.who}</p>
         <h2 className={styles.title}>{first.title}</h2>
         <p className={styles.words}>{first.sentence}</p>
         <Link href={first.href} className={styles.press}>{first.button}</Link>
       </section>}
-      {rest.length > 0 && <Rows label="Also needs you" rows={rest.map(item => ({ id: item.key, title: item.title, text: item.who, href: item.href }))}/>}
-      {!done && <div className={styles.card}><p className={styles.words} role="status">Some jobs couldn’t be checked, so there may be more.</p>
+      {rest.length > 0 && <Rows label="Also needs you" rows={rest.map(item => ({ id: item.key, title: item.title, text: item.line, short: true, href: item.href }))}/>}
+      {!done && <div className={styles.card}><p className={styles.words} role="status">Some jobs couldn’t be checked, so {items.length ? "there may be more" : "something may be waiting"}.</p>
         <button type="button" className={styles.quiet} onClick={open.retry}>Try again</button></div>}
-      {done && items.length === 0 && <div className={styles.clear}>
-        <svg aria-hidden="true" width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-7"/></svg>
+      {done && items.length === 0 && <div className={`${styles.card} ${styles.clear}`}>
+        <svg aria-hidden="true" width="52" height="52" viewBox="0 0 52 52"><circle cx="26" cy="26" r="26" fill="#1d7a4c"/><path d="m15 27 8 8 15-17" fill="none" stroke="#fff" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
         <p>Nothing needs a decision right now.</p>
       </div>}
-      {more && <p><Link href="/check" className={styles.back}>See everything waiting ›</Link></p>}
+      {more && <p><Link href="/check" className={styles.all}>See everything waiting ›</Link></p>}
     </div>
   </>;
 }

@@ -7,6 +7,7 @@
       ],
       "note": "DB-C2: the new Today with To check inside it, from today's reads. No change to today's screens, APIs or data.",
       "allow": [
+        "apps/web/app/(next)/next/amounts.ts",
         "apps/web/app/(next)/next/frame.tsx",
         "apps/web/app/(next)/next/frame.module.css",
         "apps/web/app/(next)/next/frame.test.tsx",

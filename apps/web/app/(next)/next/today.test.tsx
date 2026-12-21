@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NextToday } from "./today-screen";
 import { todayHeading, todayItems } from "./today-items";
+import { pounds } from "./amounts";
 import { attentionJobs, type Decisions, type JobFacts } from "../../(designed)/designed-ui";
 import type { JobSummary } from "../../lib/contracts";
 
@@ -37,10 +38,12 @@ describe("DB-C2 the new Today", () => {
     const attention = attentionJobs(jobs, decisions, full);
     const items = todayItems(jobs, attention, full, decisions);
     expect(items.map(item => item.href).sort()).toEqual(attention.flatMap(entry => entry.links.map(link => link.href)).sort());
-    expect(items.map(item => item.title)).toEqual(["An extra needs a price", "£90.00 agreed, not on a bill", "£20.00 agreed, not on a bill",
-      "Deposit: which account?", "£65.00 extra waiting for a yes", "An extra needs a price", "The final bill is stuck"]);
+    expect(items.map(item => item.title)).toEqual(["An extra needs a price", "£90 agreed, not on a bill", "£20 agreed, not on a bill",
+      "Deposit: which account?", "£65 extra waiting for a yes", "An extra needs a price", "The final bill is stuck"]);
     expect(items[0]).toMatchObject({ who: "Mrs Patel, Hall", sentence: "Leak", button: "Price it", href: "/jobs/j2/work#variation-e" });
     expect(items[2]!.sentence).toBe("Shelf. Before VAT.");
+    expect(items[2]!.line).toBe("Mrs Patel: Shelf.");
+    expect(items[1]!.line).toBe("Mrs Patel: Skirting");
     const html = renderToStaticMarkup(<NextToday/>);
     expect(html).toContain("7 things need you.");
     for (const item of items) expect(html).toContain(`href="${item.href}"`);
@@ -58,9 +61,14 @@ describe("DB-C2 the new Today", () => {
     Object.assign(state, { failed: true, complete: false });
     const partial = renderToStaticMarkup(<NextToday/>);
     expect(partial).toContain("We couldn’t check everything.");
-    expect(partial).toContain("there may be more");
+    expect(partial).toContain("something may be waiting");
     expect(partial).not.toMatch(/all clear|Nothing needs/u);
     expect(todayHeading(2, false)).toBe("At least 2 things need you.");
+    Object.assign(state, { jobs, facts: full });
+    expect(renderToStaticMarkup(<NextToday/>)).toContain("there may be more");
+  });
+  it("writes pence only when there are any", () => {
+    expect([pounds(18000), pounds(6450), pounds(123400), pounds(-500)]).toEqual(["£180", "£64.50", "£1,234", "-£5"]);
   });
   it("has a state for loading, no jobs and jobs that did not load", () => {
     state.loading = true;
