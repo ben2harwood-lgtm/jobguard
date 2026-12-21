@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "dep-plist5-v2": {
+      "branches": [
+        "claude/deps-tar-plist-4lzypu"
+      ],
+      "note": "Dependency audit: GHSA-rwwr-mcmf-whxp (plist binary parser recursion, high) appeared in the registry on 21 Dec and failed dependency-review on every PR. The one copy (Expo config-plugins > xcode > simple-plist) is overridden to plist 5.1.2 (published 19 Nov, past the 14-day release-age rule). Expo iOS prebuild passes with it. No app code change.",
+      "test": "node tools/dependency-audit.mjs",
+      "allow": [
+        "package.json",
+        "pnpm-lock.yaml"
+      ]
+    }
+  }
+}
