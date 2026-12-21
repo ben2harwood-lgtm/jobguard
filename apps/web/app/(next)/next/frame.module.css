@@ -113,8 +113,49 @@
 .pair { display: flex; flex-wrap: wrap; gap: 8px; }
 .go { padding-bottom: 8px; }
 .go p { margin: 0 0 8px; font-weight: 600; }
+.jobPage, .wide { max-width: 640px; }
+.stageHead, .boardHead, .todayBoard { display: none; }
+.stageColumn[data-shown="false"] { display: none; }
 @media (max-width: 699px) {
   /* The one main button stays above the tab bar; the space under the rows keeps them clear of it. */
   .main:has(.go) { padding-bottom: 96px; }
   .go { position: fixed; left: 0; right: 0; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 19; padding: 16px 18px 12px; background: linear-gradient(rgba(244,241,234,0), var(--page) 40%); }
+}
+
+/* DB-C10: the laptop layout, from 1024px. */
+@media (min-width: 1024px) {
+  .today { display: grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); gap: 40px; align-items: start; }
+  .todayBoard { display: block; min-width: 0; }
+  .todayBoard .section { font-size: 21px; margin: 4px 0 14px; }
+
+  .wide, .jobPage { max-width: none; }
+  .board { background: var(--card); border-radius: 20px; box-shadow: 0 1px 2px rgba(40,34,20,.05), 0 8px 24px rgba(40,34,20,.06); overflow: hidden; margin: 0 0 16px; }
+  .boardHead, .app .jobCard { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(270px, 1.9fr) minmax(150px, 1.1fr); column-gap: 24px; }
+  .boardHead { padding: 16px 24px 12px; font-size: 14px; color: var(--muted); }
+  .stageNames { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+  .jobList { margin: 0; }
+  .jobList li { border-top: 1px solid var(--divider); }
+  .app .jobCard { margin: 0; border-radius: 0; box-shadow: none; background: none; min-height: 78px; padding: 16px 24px; align-content: center; }
+  .jobTop { grid-column: 1; grid-row: 1; }
+  .jobTop strong { font-size: 17px; }
+  .jobCard .stage { display: none; }
+  .jobCard > .quietWords:not(.where) { grid-column: 1; grid-row: 2; font-size: 14px; }
+  .jobCard .bars { grid-column: 2; grid-row: 1 / span 2; align-self: center; margin: 0; }
+  .jobCard .bars span { height: 8px; border-radius: 4px; }
+  .jobCard .where { grid-column: 3; grid-row: 1 / span 2; align-self: center; font-size: 15px; }
+
+  .jobPage { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: start; }
+  .jobPage > * { grid-column: 1 / -1; }
+  .jobPage > .jobHead { grid-column: 1; grid-row: 1; }
+  .jobPage > .go { grid-column: 2; grid-row: 1; min-width: 260px; }
+  .stages { display: none; }
+  .columns { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; align-items: start; }
+  .stageColumn[data-shown="false"] { display: block; }
+  .stageHead { display: block; margin: 0 0 10px; font: 700 16px "NextInter", system-ui, sans-serif; color: var(--ink); }
+  .stageHead span { display: block; height: 8px; margin-bottom: 8px; border-radius: 4px; background: #ddd7ca; }
+  .stageHead span[data-bar="done"] { background: #1d7a4c; }
+  .stageHead span[data-bar="now"] { background: #e0a500; }
+  .stageHead small { margin-left: 8px; font-size: 14px; font-weight: 400; color: var(--muted); }
+  .stageColumn .row { padding: 12px 14px; }
+  .stageColumn .chevron { display: none; }
 }

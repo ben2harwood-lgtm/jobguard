@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useAttention, useJobFacts, useJobs, type Workspace } from "../../(designed)/designed-ui";
 import { Frame, Heading, JobsFailed, Loading, Rows, type Open } from "./frame";
+import { firstItems, JobBoard } from "./jobs-screen";
+import { jobsInOrder } from "./job-stage";
 import { todayHeading, todayItems } from "./today-items";
 import styles from "./frame.module.css";
 
 // DB-C2: the new Today, with To check inside it. Same reads as today's Today and To check; nothing here changes data.
 
-function Today({ workspace, open }: { workspace: Workspace; open: Open }) {
+function Today({ workspace, open, planned }: { workspace: Workspace; open: Open; planned: boolean }) {
   const { jobs, failed: jobsFailed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
   const attention = useAttention(workspace, jobs, facts, 0, jobsFailed);
@@ -24,9 +26,12 @@ function Today({ workspace, open }: { workspace: Workspace; open: Open }) {
   const [first, ...rest] = items;
   // The full inbox stays on /check; the link shows when it holds more than the decisions listed here.
   const more = (workspace.decisions?.counts.pending ?? 1) > items.filter(item => item.button === "Answer it").length;
-  return <>
-    <Heading>{todayHeading(items.length, done)}</Heading>
+  // The board is for wide screens; on a phone the jobs are on the Jobs tab. A job that did not go ahead is not on it.
+  const onBoard = firstItems(items);
+  const board = jobsInOrder(jobs.filter(job => job.status !== "lost"), [...onBoard.keys()]);
+  return <div className={styles.today}>
     <div className={styles.column}>
+      <Heading>{todayHeading(items.length, done)}</Heading>
       {first && <section className={styles.card} aria-label="First thing">
         <p className={`${styles.who} ${styles.short}`}>{first.who}</p>
         <h2 className={styles.title}>{first.title}</h2>
@@ -42,9 +47,13 @@ function Today({ workspace, open }: { workspace: Workspace; open: Open }) {
       </div>}
       {more && <p><Link href="/check" className={styles.all}>See everything waiting ›</Link></p>}
     </div>
-  </>;
+    {board.length > 0 && <section className={styles.todayBoard} aria-labelledby="your-jobs">
+      <h2 className={styles.section} id="your-jobs">Your jobs</h2>
+      <JobBoard jobs={board} label="Your jobs" facts={facts} items={onBoard} planned={planned}/>
+    </section>}
+  </div>;
 }
 
-export function NextToday() {
-  return <Frame active="today">{(workspace, open) => <Today workspace={workspace} open={open}/>}</Frame>;
+export function NextToday({ planned = false }: { planned?: boolean }) {
+  return <Frame active="today">{(workspace, open) => <Today workspace={workspace} open={open} planned={planned}/>}</Frame>;
 }

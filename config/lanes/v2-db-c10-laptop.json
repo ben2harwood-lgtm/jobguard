@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-db-c10-laptop": {
+      "branches": [
+        "claude/project-thread-pu6cq8-dbc10"
+      ],
+      "note": "DB-C10: laptop layout for Today, Jobs and one job. Layout only; no new reads or changes to data.",
+      "allow": [
+        "apps/web/app/(next)/next/frame.module.css",
+        "apps/web/app/(next)/next/job-screen.tsx",
+        "apps/web/app/(next)/next/jobs-screen.tsx",
+        "apps/web/app/(next)/next/today-screen.tsx",
+        "apps/web/app/(next)/next/today/page.tsx",
+        "tools/v2/next-shell.browser.test.mjs"
+      ]
+    }
+  }
+}

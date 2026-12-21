@@ -73,25 +73,33 @@ function Job({ workspace, open, jobId, planned, pagesOn }: { workspace: Workspac
     : step && { label: step.label, href: `/jobs/${jobId}/${step.tab}${step.anchor}`, why: "" };
   const stage = jobStage(job, checks);
   const shown = chosen ?? stage?.now ?? 0;
-  return <>
-    <Heading>{customer || job.title}</Heading>
-    <p className={styles.sub}>{customer ? job.title : "Add who it’s for"}</p>
-    <div className={styles.column}>
-      <div className={styles.stages} role="group" aria-label={!stage ? "Stages" : stage.done ? "All stages done" : `${STAGES[stage.now]} stage`}>
-        {STAGES.map((name, index) => <button key={name} type="button" aria-pressed={index === shown} onClick={() => setChosen(index)}>
-          <span data-bar={!stage ? "later" : stage.done || index < stage.now ? "done" : index === stage.now ? "now" : "later"}/>{name}
-        </button>)}
-      </div>
-      <Rows label={STAGES[shown]!} rows={stageRows(jobId, status, pagesOn)[shown]!}/>
-      {status === "draft" && shown === 0 && <Discard jobId={jobId} revision={job.revision}/>}
-      {(!checks?.checksAvailable || attention.failed) && <div className={styles.card}><p className={styles.words} role="status">Some checks didn’t load, so there may be more to do.</p>
-        <button type="button" className={styles.quiet} onClick={open.retry}>Try again</button></div>}
-      {go && <div className={styles.go}>
-        {go.why && <p className={styles.amber}>{go.why}</p>}
-        <Link href={go.href} className={styles.press}>{go.label}</Link>
-      </div>}
+  const barOf = (index: number) => !stage ? "later" : stage.done || index < stage.now ? "done" : index === stage.now ? "now" : "later";
+  const rows = stageRows(jobId, status, pagesOn);
+  return <div className={styles.jobPage}>
+    <div className={styles.jobHead}>
+      <Heading>{customer || job.title}</Heading>
+      <p className={styles.sub}>{customer ? job.title : "Add who it’s for"}</p>
     </div>
-  </>;
+    <div className={styles.stages} role="group" aria-label={!stage ? "Stages" : stage.done ? "All stages done" : `${STAGES[stage.now]} stage`}>
+      {STAGES.map((name, index) => <button key={name} type="button" aria-pressed={index === shown} onClick={() => setChosen(index)}>
+        <span data-bar={barOf(index)}/>{name}
+      </button>)}
+    </div>
+    {/* A phone shows the chosen stage; a wide screen shows all five side by side. */}
+    <div className={styles.columns}>
+      {STAGES.map((name, index) => <section key={name} className={styles.stageColumn} data-shown={index === shown}>
+        <h2 className={styles.stageHead}><span data-bar={barOf(index)}/>{name}{barOf(index) !== "later" && <small>{barOf(index) === "done" ? "Done" : "Now"}</small>}</h2>
+        <Rows label={name} rows={rows[index]!}/>
+        {status === "draft" && index === 0 && <Discard jobId={jobId} revision={job.revision}/>}
+      </section>)}
+    </div>
+    {(!checks?.checksAvailable || attention.failed) && <div className={styles.card}><p className={styles.words} role="status">Some checks didn’t load, so there may be more to do.</p>
+      <button type="button" className={styles.quiet} onClick={open.retry}>Try again</button></div>}
+    {go && <div className={styles.go}>
+      {go.why && <p className={styles.amber}>{go.why}</p>}
+      <Link href={go.href} className={styles.press}>{go.label}</Link>
+    </div>}
+  </div>;
 }
 
 export function NextJob({ jobId, planned = false, pagesOn = false }: { jobId: string; planned?: boolean; pagesOn?: boolean }) {

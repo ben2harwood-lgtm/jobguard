@@ -32,6 +32,22 @@ function Where({ job, facts, item, planned }: { job: JobSummary; facts: JobFacts
   return step && <span className={styles.where}>{step.label}</span>;
 }
 
+/** Cards on a phone; on a wide screen the same rows as one board with the five stages named across the top. */
+export function JobBoard({ jobs, label, facts, items, planned }: { jobs: readonly JobSummary[]; label: string; facts: Record<string, JobFacts> | null; items: ReadonlyMap<string, TodayItem>; planned: boolean }) {
+  if (jobs.length === 0) return null;
+  return <div className={styles.board}>
+    <div className={styles.boardHead} aria-hidden="true"><span>Job</span><span className={styles.stageNames}>{STAGES.map(name => <span key={name}>{name}</span>)}</span><span>Where it is</span></div>
+    <ul className={styles.jobList} aria-label={label}>{jobs.map(job => <JobCard key={job.id} job={job} facts={facts?.[job.id]} item={items.get(job.id)} planned={planned}/>)}</ul>
+  </div>;
+}
+
+/** Today's first item for each job that has one. */
+export function firstItems(items: readonly TodayItem[]) {
+  const first = new Map<string, TodayItem>();
+  for (const item of items) if (!first.has(item.jobId)) first.set(item.jobId, item);
+  return first;
+}
+
 function JobCard({ job, facts, item, planned }: { job: JobSummary; facts: JobFacts | undefined; item: TodayItem | undefined; planned: boolean }) {
   const customer = known(job.customerLabel), stage = jobStage(job, facts);
   return <li><Link href={jobHref(job.id)} className={`${styles.card} ${styles.jobCard}`}>
@@ -54,22 +70,19 @@ function Jobs({ workspace, open, planned }: { workspace: Workspace; open: Open; 
   if (jobs.length === 0) return <><Heading>{jobsHeading(jobs)}</Heading>
     <div className={`${styles.card} ${styles.column}`}><h2 className={styles.title}>No jobs yet.</h2><p className={styles.words}>Say your first one and it shows up here.</p></div></>;
 
-  const items = todayItems(jobs, attention.items, facts, workspace.decisions);
-  const first = new Map<string, TodayItem>();
-  for (const item of items) if (!first.has(item.jobId)) first.set(item.jobId, item);
+  const first = firstItems(todayItems(jobs, attention.items, facts, workspace.decisions));
   const ordered = jobsInOrder(jobs, [...first.keys()]);
   const search = jobs.length > 8;
   const wanted = search ? filter.trim().toLowerCase() : "";
   const found = wanted ? ordered.filter(job => `${job.title} ${job.siteLabel} ${job.customerLabel}`.toLowerCase().includes(wanted)) : null;
-  const list = (shown: readonly JobSummary[], label: string) => shown.length > 0 && <ul className={styles.jobList} aria-label={label}>
-    {shown.map(job => <JobCard key={job.id} job={job} facts={facts?.[job.id]} item={first.get(job.id)} planned={planned}/>)}</ul>;
+  const list = (shown: readonly JobSummary[], label: string) => <JobBoard jobs={shown} label={label} facts={facts} items={first} planned={planned}/>;
   const finished = ordered.filter(isFinished);
   return <>
     <Heading>{jobsHeading(jobs)}</Heading>
-    <div className={styles.column}>
+    <div className={styles.wide}>
       {search && <input type="search" className={styles.find} aria-label="Find a job" placeholder="Find a job" value={filter} onChange={event => setFilter(event.currentTarget.value)}/>}
       {found
-        ? list(found, "Jobs found") || <p className={styles.words} role="status">No jobs match that. Try fewer letters.</p>
+        ? found.length ? list(found, "Jobs found") : <p className={styles.words} role="status">No jobs match that. Try fewer letters.</p>
         : <>
           {list(ordered.filter(job => !isFinished(job)), "Jobs")}
           {finished.length > 0 && <p><button type="button" className={styles.quiet} aria-expanded={showFinished} onClick={() => setShowFinished(shown => !shown)}>Finished jobs</button></p>}

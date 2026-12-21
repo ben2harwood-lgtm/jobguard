@@ -94,8 +94,15 @@ for (const width of off ? [] : [360, 1280]) {
       const stages = page.locator("main [role=group] button");
       await expect(stages).toHaveText(["Quote", "Plan", "Run", "Change", "Close"], { timeout: 120_000 });
       await expect(page.locator("main [role=group] button[aria-pressed=true]")).toHaveCount(1);
-      for (const button of await stages.all()) assert.ok((await button.boundingBox()).height >= 44);
-      await stages.nth(4).click();
+      // A phone shows one stage at a time; a wide screen (DB-C10) shows all five side by side.
+      if (width < 1024) {
+        for (const button of await stages.all()) assert.ok((await button.boundingBox()).height >= 44);
+        await stages.nth(4).click();
+        await expect(page.getByRole("list", { name: "Quote" })).toBeHidden();
+      } else {
+        for (const name of ["Quote", "Plan", "Run", "Change", "Close"]) await expect(page.getByRole("list", { name })).toBeVisible();
+        await expect(stages.first()).toBeHidden();
+      }
       await expect(page.getByRole("list", { name: "Close" })).toBeVisible();
       await expect(page.locator("main [class*=press]")).toHaveCount(1);
       // The main button never covers the last row once scrolled to the end.
@@ -114,3 +121,22 @@ for (const width of off ? [] : [360, 1280]) {
     } finally { await context.close(); }
   });
 }
+
+test("DB-C10 from 1024px Today has the job board beside it; a phone does not", { skip: off, timeout: 600_000 }, async () => {
+  for (const width of [360, 1280]) {
+    const context = await v2Context(browser, storageState, width);
+    try {
+      const page = await context.newPage();
+      await page.goto(`${origin}/next/today`, { timeout: 180_000 });
+      const board = page.getByRole("list", { name: "Your jobs" });
+      await expect(board).toBeAttached({ timeout: 120_000 });
+      if (width < 1024) await expect(board).toBeHidden();
+      else {
+        await expect(board).toBeVisible();
+        const heading = await page.getByRole("heading", { level: 1 }).boundingBox(), box = await board.boundingBox();
+        assert.ok(box.x > heading.x + heading.width, "the board is not beside the heading");
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${width} scrolls sideways`);
+    } finally { await context.close(); }
+  }
+});
