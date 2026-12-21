@@ -4,10 +4,10 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CrewBrief, CrewBriefCommand } from "./brief-types";
 import { Card, Empty, Note, Tag } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
-import { PLAN_SAVED_EVENT } from "./work-plan";
+import { PLAN_SAVED_EVENT, taskTime } from "./work-plan";
 
 type Brief = CrewBrief & { current?: boolean };
-type View = { trades: string[]; briefs: Brief[]; code?: "QUOTE_REVISION_NOT_FOUND" | "WORK_PLAN_NOT_MADE" | "QUOTE_NOT_ACCEPTED" };
+type View = { trades: string[]; briefs: Brief[]; code?: "QUOTE_REVISION_NOT_FOUND" | "WORK_PLAN_NOT_MADE" | "QUOTE_NOT_ACCEPTED" | "JOB_CLOSED" };
 async function read<T>(path: string, command?: CrewBriefCommand): Promise<T> {
   const response = await fetch(path, { cache: "no-store", ...(command ? {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(command),
@@ -82,7 +82,7 @@ function TradeBrief({ path, trade, brief, planned, saved }: {
         <h4>{task.title}</h4>
         {/* D4 (#1139): a brief carries no quote wording, only a quantity in an allowed unit. */}
         {task.scope.quantity !== null && <p><strong>Quantity</strong> · {task.scope.quantity} {task.scope.unit ?? ""}</p>}
-        <p><strong>Duration</strong> · {task.durationMinutes} minutes</p>
+        <p><strong>Duration</strong> · {taskTime(task.durationMinutes)}</p>
         <p><strong>When</strong> · {task.visit ?? "To be agreed"}{task.owner && ` · ${task.owner}`}</p>
         <p><strong>Proof needed</strong> · {task.proofNeeded.join("; ") || "None recorded"}</p>
       </li>)}</ol>
@@ -160,8 +160,9 @@ export function Briefs({ jobId }: { jobId: string }) {
         : !trades.length ? <Empty title="No briefs yet" text={view.code === "QUOTE_REVISION_NOT_FOUND"
           ? "Accept a quote to plan the work first" : view.code === "WORK_PLAN_NOT_MADE"
           ? "Make the plan first." : view.code === "QUOTE_NOT_ACCEPTED"
-          ? "Accept the quote before making crew briefs." : "Assign a planned task to a trade first."}/>
-        : <div className="card-body form">{trades.map(trade => <TradeBrief key={`${jobId}/${trade}`} path={path} trade={trade}
+          ? "Accept the quote before making crew briefs." : view.code === "JOB_CLOSED"
+          ? "This job is closed, so no crew can be briefed." : "Assign a planned task to a trade first."}/>
+        : <div className="card-body form">{view.code === "JOB_CLOSED" && <Note>This job is closed. Its briefs are kept, but no new version can be made.</Note>}{trades.map(trade => <TradeBrief key={`${jobId}/${trade}`} path={path} trade={trade}
           planned={view.trades.includes(trade)} brief={view.briefs.find(brief => brief.trade === trade)}
           saved={brief => { setView(previous => previous && { ...previous,
             briefs: [...previous.briefs.filter(row => row.trade !== trade), brief] });
