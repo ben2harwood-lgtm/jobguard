@@ -89,6 +89,9 @@ describe("M0-6L route, cookie and server composition boundaries",()=>{
   const pool=vi.fn(), authenticate=vi.fn(), workspace=vi.fn(), identity=vi.fn(), cookie=vi.fn(async()=>({get:()=>({value:"b690f3c7-0d23-4c83-bca2-5f60ce9a0f19"})}));
   const adapters:Record<string,unknown>={"server-only":{},"next/headers":{cookies:cookie},"next/server":{NextResponse:{json:Response.json}},"@jobguard/db":{authenticatePracticeSession:authenticate},"@jobguard/api/workspace":{createWorkspaceApplication:workspace},"pg":{Pool:pool}};
   const environment:Record<string,string|undefined>={DATABASE_URL:"postgresql://fixture.invalid/synthetic"};
+  // CW-46: the real practice-mode check, reading this test's environment (as the loaded modules do).
+  const {practiceModeOpen}=await import("../../../web/app/lib/practice-mode");
+  adapters["./practice-mode"]=adapters["../../lib/practice-mode"]={practiceModeOpen:()=>practiceModeOpen(environment)};
   const load=async(path:string,imports:Record<string,unknown>=adapters)=>{
    const exports:Record<string,any>={};
    const js=transpileModule(await readFile(sourceFixtureUrl(`../../../web/app/${path}`, import.meta.url),"utf8"),{compilerOptions:{module:ModuleKind.CommonJS}}).outputText;
@@ -140,7 +143,9 @@ describe("M0-6L route, cookie and server composition boundaries",()=>{
   }
   expect(callers).toEqual(["principal-bridge.ts"]);
   const web=sourceFixtureUrl("../../../web/app/lib/", import.meta.url);
-  for(const file of ["identity-server.ts","synthetic-server.ts","workspace-server.ts"]){const source=await readFile(new URL(file,web),"utf8");expect(source).not.toMatch(/verifiedTenantContextFromMembership|as\s+VerifiedTenantContext/u);if(file!=="identity-server.ts")expect(source).toContain('process.env.JOBGUARD_ENV');}
+  for(const file of ["identity-server.ts","synthetic-server.ts","workspace-server.ts"]){const source=await readFile(new URL(file,web),"utf8");expect(source).not.toMatch(/verifiedTenantContextFromMembership|as\s+VerifiedTenantContext/u);if(file!=="identity-server.ts")expect(source).toMatch(/if\s*\(\s*!practiceModeOpen\(\)\s*\)\s*throw/u);}
+  // CW-46: the mode check moved to practice-mode.ts (rehearsal, or the V2 pilot); it still reads the deployment mode itself.
+  const mode=await readFile(new URL("practice-mode.ts",web),"utf8");expect(mode).toContain('env.JOBGUARD_ENV === "synthetic_demo"');expect(mode).toContain('v2FeatureMode(env) === "pilot"');
  });
  it("keeps Auth.js adapter-only and MemoryAuthProvider construction test-only across the applications",async()=>{
   for(const root of [sourceFixtureUrl("../", import.meta.url),sourceFixtureUrl("../../../web/app/", import.meta.url)]) {

@@ -129,6 +129,8 @@ it("Next quote delivery GET maps missing, invented and stranger practice session
  const adapters:Record<string,unknown>={
   // These transport fixtures are unlinked; pairing adds no identity requirement.
   "./linked-practice-entry": { enforcePracticePair: async () => false },
+  // CW-46: the real practice-mode check (rehearsal, or the V2 pilot), not a double.
+  "./practice-mode": await import("../../web/app/lib/practice-mode"),
   "server-only":{},"next/headers":{cookies:async()=>({get:()=>token?{value:token}:undefined})},
   "next/server":{NextResponse:{json}},"@jobguard/db":{PracticeAccessError},"@jobguard/api/workspace":{},"pg":{},
  };

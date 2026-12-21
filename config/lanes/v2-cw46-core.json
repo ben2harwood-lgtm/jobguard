@@ -6,6 +6,11 @@
         "claude/project-thread-dhtmmg-cw46"
       ],
       "allow": [
+        "apps/api/src/auth/identity.test.ts",
+        "apps/api/src/practice-transports.test.ts",
+        "apps/api/src/recovery-follow-up.controller.test.ts",
+        "apps/api/src/recovery-message.controller.test.ts",
+        "apps/api/src/watchdog-registry.test.ts",
         "apps/web/app/(designed)/start/page.tsx",
         "apps/web/app/api/session/route.ts",
         "apps/web/app/api/value/route.ts",
