@@ -9,6 +9,7 @@
 #   2. the Nest API answers through the front (/api/v2-backend/healthz);
 #   3. a request without a session gets 401 from a Nest API route (not one the front sends to Next), and a made-up
 #      session cookie on a Next-owned API route is refused by the linked-practice gate (401, not 503 "gate unavailable");
+#   3b. a path Next owns (next-routes.caddy, e.g. jobs/:id/task-progress) is answered by Next, not Nest;
 #   4. the api, web and worker run in pilot feature mode (v2FeatureMode = "pilot");
 #   5. no service publishes a port on the host (the tunnel is the only way in);
 #   6. every started service is still running (none restarting or exited).
@@ -35,6 +36,9 @@ admin=$(hex)
   # The tunnel service is never started here; compose still needs the values to read the file.
   echo "CLOUDFLARE_TUNNEL_TOKEN=unused-in-smoke"
   echo "CLOUDFLARED_TAG=unused-in-smoke"
+  # PH-2's mail settings: a made-up key and sender. Nothing here requests a sign-in code, so nothing is sent.
+  echo "JOBGUARD_PILOT_BREVO_KEY=smoke-not-a-key-$(hex)"
+  echo "JOBGUARD_PILOT_SENDER=no-reply@pilot-smoke.invalid"
 } > "$env_file"
 chmod 600 "$env_file"
 compose() { docker compose -p "$project" -f deploy/pilot/compose.yml --env-file "$env_file" "$@"; }
@@ -79,6 +83,13 @@ unauth=$(status_of /api/v2-backend/jobs/00000000-0000-4000-8000-000000000000/rea
 gated=$(status_with_cookie /api/v2-backend/price-book "smoke-$(openssl rand -hex 8)")
 [[ "$gated" == 401 ]] || fail "a made-up session on a Next API route got $gated, not 401 (503 = practice gate not loaded)"
 echo "ok 3 no session or a made-up one, 401"
+# Next answers with "Vary: rsc..."; Nest (Express) with "X-Powered-By: Express". A stale route list sends it to Nest.
+# (busybox wget prints no headers on a 4xx, so ask from the api container with fetch.)
+owner=$(compose exec -T api node --input-type=module -e \
+  'const r = await fetch("http://front:8080/api/v2-backend/jobs/00000000-0000-4000-8000-000000000000/task-progress");
+   console.log(r.headers.get("x-powered-by") ? "nest" : /\brsc\b/.test(r.headers.get("vary") ?? "") ? "next" : "unknown");' || true)
+[[ "$owner" == next ]] || fail "jobs/:id/task-progress was answered by '$owner', not the web app (is next-routes.caddy current?)"
+echo "ok 3b a Next-owned API path reaches the web app"
 for service in api web worker; do
   mode=$(compose exec -T "$service" node --input-type=module -e \
     'const { v2FeatureMode } = await import("/app/packages/core/dist/v2-feature-mode.js"); console.log(v2FeatureMode(process.env));' || true)
