@@ -83,7 +83,7 @@ test("V2-K8: off-hire journey persists at 360 and 1280px on the phone origin", {
       const page = await context.newPage();
       const external = [];
       page.on("request", request => { if (new URL(request.url()).origin !== origin) external.push(request.url()); });
-      await page.goto(`${origin}/jobs/${jobId}/work`);
+      await page.goto(`${origin}/jobs/${jobId}/work#hire-items`);
       // The work page loads ~25 panels and reflows for several seconds; act only once it is quiet.
       await page.waitForLoadState("networkidle", { timeout: 120_000 });
       const hires = page.getByRole("main").getByTestId("v2-hire-items");

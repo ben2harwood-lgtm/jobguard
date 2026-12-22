@@ -343,40 +343,40 @@ export function VoiceJourney() {
         if (!screen().querySelector(".variation-list article")) {
           await fill('.variation-entry input:not([aria-label])', "Extra preparation");
           await fill('[aria-label="Variation price (£, optional)"]', "125.00");
-          await click("Add proposed variation", signal);
+          await click("Add extra", signal);
         }
-        await click("Approve exact revision", signal);
+        await click("Approve this price", signal);
       },
       async (_, signal) => {
-        await until(() => [...screen().querySelectorAll("button")].some(button => ["Build final account", "Rebuild from approved sources"].includes(button.textContent ?? "")), signal);
+        await until(() => [...screen().querySelectorAll("button")].some(button => ["Build final account", "Update with approved extras"].includes(button.textContent ?? "")), signal);
         if (text("lock-state") !== "Final account completed") {
           if (text("work-state") !== "Finished on site") await click("Finished on site", signal);
           await until(() => text("work-state") === "Finished on site", signal);
           if (!text("final-gross")) await click("Build final account", signal);
-          else await click("Rebuild from approved sources", signal);
+          else await click("Update with approved extras", signal);
         }
         await until(() => !!text("lock-state"), signal);
         if (text("lock-state") !== "Final account completed") {
-          const selects = [...screen().querySelectorAll<HTMLSelectElement>('select[aria-label^="Disposition "]')];
-          await until(() => screen().querySelectorAll('select[aria-label^="Disposition "]').length > 0, signal);
-          for (const select of (selects.length ? selects : screen().querySelectorAll<HTMLSelectElement>('select[aria-label^="Disposition "]'))) {
+          const selects = [...screen().querySelectorAll<HTMLSelectElement>('select[aria-label^="Status "]')];
+          await until(() => screen().querySelectorAll('select[aria-label^="Status "]').length > 0, signal);
+          for (const select of (selects.length ? selects : screen().querySelectorAll<HTMLSelectElement>('select[aria-label^="Status "]'))) {
             await fill(`[aria-label=${JSON.stringify(select.getAttribute("aria-label"))}]`, "done");
             await until(() => screen().querySelector('[data-testid="final-account-lock"]')?.getAttribute("aria-busy") === "false", signal);
           }
           const terms = [...screen().querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Accept final check terms");
           if (terms && !terms.disabled) await click("Accept final check terms", signal);
-          await click("Rebuild from approved sources", signal);
+          await click("Update with approved extras", signal);
           await until(() => screen().querySelector('[data-testid="final-account-lock"]')?.getAttribute("aria-busy") === "false", signal);
           await click("Complete final account", signal);
         }
         // Reload the existing screen's read models after the immutable lock commits.
         await until(() => text("lock-state") === "Final account completed", signal);
-        await click("Load the saved final check", signal);
+        await click("Check again", signal);
         await until(() => screen().querySelector('[data-testid="final-check-reveal"]')?.getAttribute("aria-busy") === "false", signal);
         if (!done[6]!()) await click("Run the final check (practice)", signal);
         while (!done[6]!()) {
           await new Promise(resolve => setTimeout(resolve, 3000)); signal.throwIfAborted();
-          await click("Load the saved final check", signal);
+          await click("Check again", signal);
         }
         const result = screen().querySelector<HTMLElement>('[data-testid="final-check-item"]');
         if (!result?.textContent?.includes("fitted loft hatch")) throw new Error("The saved final check has no loft-hatch finding. Inspect it before continuing.");
