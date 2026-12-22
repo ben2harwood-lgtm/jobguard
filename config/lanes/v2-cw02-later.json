@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw02-later": {
+      "branches": [
+        "claude/project-thread-dhtmmg-cw02-later"
+      ],
+      "note": "CW-02 LATER (Ben's re-review of #1575, 19 Dec, P2): the 'Yes, all these prices are right' handler drawn on an earlier render read the price text of that render, so after an unreadable edit it could still confirm the row at its old rate. It now reads the latest typed text through a ref, updated on every keystroke. UI only.",
+      "allow": [
+        "apps/web/app/ui/review-proposal.tsx",
+        "apps/web/app/ui/review-proposal.test.tsx"
+      ]
+    }
+  }
+}

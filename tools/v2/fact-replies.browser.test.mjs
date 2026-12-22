@@ -100,7 +100,7 @@ for (const width of [360, 1280]) {
       const page = await builder.newPage();
       const foreign = [];
       for (const each of [page]) each.on("request", request => { if (new URL(request.url()).origin !== origin) foreign.push(request.url()); });
-      await page.goto(`${origin}/jobs/${jobId}/work`);
+      await page.goto(`${origin}/jobs/${jobId}/work#fact-replies-heading`);
       const section = page.getByRole("main").getByTestId("v2-fact-replies");
       await expect(section.getByRole("heading", { name: "Replies received: apply?" })).toBeVisible(slow);
       const ask = section.getByRole("article", { name: `Ask: ${need}` });
