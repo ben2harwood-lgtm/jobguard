@@ -1,8 +1,9 @@
 // Merge-speed (Ben, 15 Dec 2026): the V2 seed suite runs in parts, one fresh stack each (tools/v2/test/seed-parts.mjs).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
-import { EVERY_PART, FL_ROW_PARTS, SEED_PARTS, seedParts, selectedPart } from "./v2/test/seed-parts.mjs";
+import { EVERY_PART, FL_ROW_PARTS, SEED_PARTS, seedFloor, seedParts, selectedPart } from "./v2/test/seed-parts.mjs";
 
 const fakeTest = () => {
   const ran = [], skipped = [];
@@ -71,4 +72,53 @@ test("CI runs one seed job per part, and the journey", () => {
   const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   const parts = Array.from({ length: SEED_PARTS }, (_, index) => `"${index + 1}"`);
   assert.ok(workflow.includes(`        part: [${parts.join(", ")}, "journey"]\n`), "the v2-seed matrix lists every part");
+});
+
+// SEED-REG (22 Dec 2026): a throw while the seed suite registers must fail the run, not drop the tests after it.
+test("SEED-REG: a run whose registration throws part-way exits non-zero and names the file", () => {
+  const fixture = new URL("./v2/test/fixtures/seed-reg-throw.mjs", import.meta.url);
+  const run = spawnSync(process.execPath, ["--test", fixture.pathname], { encoding: "utf8", env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "NODE_TEST_CONTEXT")), V2_SEED_PART: "" } });
+  const output = run.stdout + run.stderr;
+  assert.notEqual(run.status, 0, output);
+  assert.match(output, /seed-reg-throw\.mjs stopped registering after 2 tests/u, output);
+  assert.match(output, /seed registration: 2 tests registered \(part 1 2, part 2 0, part 3 0, part 4 0, every part 0\); this run \(part 1\) runs 2/u, output);
+  assert.match(output, /registered 2 tests, below the floor of 3/u, output);
+  assert.doesNotMatch(output, /✔ never registered/u, "the test after the throw never ran");
+});
+
+test("SEED-REG: registration counts each part, says what this run runs, and checks the end and the floor", () => {
+  const fake = fakeTest();
+  const { test, seedPart, registration } = seedParts(fake.nodeTest, { selected: 2 });
+  test("one a");
+  seedPart(2);
+  test("two a");
+  test("two b");
+  seedPart(EVERY_PART);
+  test("catalog");
+  assert.deepEqual(registration.counts(), { total: 4, kept: 3, parts: { 1: 1, 2: 2, 3: 0, 4: 0, [EVERY_PART]: 1 }, selected: 2, finished: false });
+  assert.match(registration.summary(), /^seed registration: 4 tests registered \(part 1 1, part 2 2, part 3 0, part 4 0, every part 1\); this run \(part 2\) runs 3$/u);
+  assert.throws(() => registration.check({ floor: 4 }), /stopped registering after 4 tests/u);
+  registration.finish();
+  assert.doesNotThrow(() => registration.check({ floor: 4 }));
+  assert.throws(() => registration.check({ floor: 5 }), /registered 4 tests, below the floor of 5/u);
+});
+
+test("SEED-REG: the seed suite checks its registration and finishes on its last line", () => {
+  const source = readFileSync(new URL("./v2/seed.integration.test.mjs", import.meta.url), "utf8");
+  assert.match(source, /registration\.check\(\{ floor: seedFloor\(\), file: "tools\/v2\/seed\.integration\.test\.mjs" \}\)/u);
+  const code = source.split("\n").filter(line => line.trim() && !line.trim().startsWith("//"));
+  assert.equal(code.at(-1), "registration.finish();", "registration.finish() must stay the last line");
+});
+
+test("SEED-REG: the floor is a whole number and may only be raised", () => {
+  const floor = seedFloor();
+  assert.ok(Number.isInteger(floor) && floor > 0, String(floor));
+  let base;
+  try {
+    base = JSON.parse(execFileSync("git", ["show", "origin/v2/main:tools/v2/test/seed-floor.json"],
+      { cwd: new URL("..", import.meta.url), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })).registered;
+  } catch {
+    base = undefined; // no base copy yet (this change adds the file), or no v2/main ref in this checkout
+  }
+  if (base !== undefined) assert.ok(floor >= base, `the floor went down from ${base} to ${floor}`);
 });
