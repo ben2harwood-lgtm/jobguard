@@ -18835,6 +18835,11 @@ test("PILOT-INVOICE done when: in pilot the deposit, both stages and the final i
   assert.ok(pdf.includes(`(Amount due: \\243${(final.due.totalPence / 100).toLocaleString("en-GB", { minimumFractionDigits: 2 })}) Tj`));
   assert.deepEqual((await pinvRows(draftJob)).map(row => [row.kind, row.number]),
     [["deposit", stages[0].number], ["stage", stages[1].number], ["stage", stages[2].number], ["final", final.number]]);
+  // The accounts export names the customer on every deposit and stage row from the frozen copy (pilot only).
+  const { context: exporter } = await authenticatePracticeSession(runtime, sessionId);
+  const exported = (await new AccountsExportRepository(runtime).rows(exporter, sessionId, { version: "accounts-export-query.v1",
+    kind: "invoices", format: "xero", from: q149Today(), to: q149Today() })).filter(row => stages.some(stage => stage.number === row.number));
+  assert.deepEqual(exported.map(row => [row.number, row.contact]), stages.map(stage => [stage.number, payer.name]));
   // A replay of the same freeze keeps the first copy.
   await pinvFinal(sessionId, draftJob, Q133_VAT, { kind: "site" });
   assert.equal((await pinvRows(draftJob)).length, 4);
@@ -18891,6 +18896,11 @@ test("PILOT-INVOICE: a missing detail refuses the issue in plain words, and no i
   // Rehearsal is unchanged: the same issue outside pilot writes no plain document.
   const rehearsal = (await app.stageInvoices.command(draftJob, q149Issue(drafts[0]))).invoice;
   assert.equal(rehearsal.number, `${run.prefix}-${run.nextNumber}`);
+  // Rehearsal keeps the plain "Customer" on a stage row in the accounts export (no frozen copy there).
+  const { context: exporter } = await authenticatePracticeSession(runtime, sessionId);
+  const [exported] = (await new AccountsExportRepository(runtime).rows(exporter, sessionId, { version: "accounts-export-query.v1",
+    kind: "invoices", format: "xero", from: q149Today(), to: q149Today() })).filter(row => row.number === rehearsal.number);
+  assert.equal(exported.contact, null);
   assert.deepEqual(await pinvRows(draftJob), []);
 });
 
