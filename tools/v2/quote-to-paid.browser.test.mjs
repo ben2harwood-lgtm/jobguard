@@ -7,13 +7,14 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { expect as baseExpect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { q104b } from "./fixtures/q104b.mjs";
 import { launchV2Browser, signInOnce, v2Context, v2Origin } from "./test/browser-session.mjs";
 
 // The launcher serves next dev, which compiles each route on first use and is slow under the job page's polling.
 const expect = baseExpect.configure({ timeout: 60_000 });
 const slow = { timeout: 180_000 };
 const screenshots = process.env.V2_TEST_SCREENSHOTS;
-const catcher = "customer@jobguard-v2.invalid";
+const catcher = q104b.customer.email;
 /**
  * What the journey cannot reach through the screens on v2/main yet. Named in the PR body and sent to the planner.
  * - Final account and Final Check: the Work page's "Build final account" posts to main's /final-account, which refuses
@@ -44,9 +45,9 @@ const pounds = pence => `${Math.floor(pence / 100).toLocaleString("en-GB")}.${St
 let browser, builderSession, firmB;
 before(async () => {
   browser = await launchV2Browser();
-  builderSession = await signInOnce(browser);
-  // A second practice firm, as seed.integration.test.mjs uses it. It has no seeded job.
-  firmB = await signInOnce(browser, { localPart: "second-builder", jobTitle: null });
+  // Neither firm owns the prices fixture. This journey creates its own jobs at both widths.
+  builderSession = await signInOnce(browser, { localPart: q104b.owner.localPart, jobTitle: null });
+  firmB = await signInOnce(browser, { localPart: q104b.otherFirm.localPart, jobTitle: null });
 });
 after(async () => browser?.close());
 
@@ -112,14 +113,13 @@ for (const width of [360, 1280]) {
       }
       jobId = new URL(page.url()).pathname.split("/")[2];
       await expect(page.getByText("Details needed — add a customer and site before previewing a quote or switching live.")).toBeVisible(slow);
-      await page.getByLabel("Customer name", { exact: true }).fill("Q104B Practice Customer");
-      // The catcher's own customer address: V2 refuses any other recipient.
+      await page.getByLabel("Customer name", { exact: true }).fill(q104b.customer.name);
       await page.getByLabel("Customer email (fictional, optional)").fill(catcher);
       await page.getByLabel("Premises address", { exact: true }).fill("14 Fictional Lane");
       await page.getByLabel("Town", { exact: true }).fill("Sampleford");
       await page.getByLabel("UK postcode", { exact: true }).fill("ZY1 0AA");
       await click("Save customer and site");
-      await expect(page.getByTestId("party-customer")).toHaveText("Q104B Practice Customer", slow);
+      await expect(page.getByTestId("party-customer")).toHaveText(q104b.customer.name, slow);
       for (const [description] of lines) await click(`Accept ${description}`);
       const disposal = page.getByLabel(/Answer Confirm disposal/u);
       if (await disposal.count()) await disposal.fill("Builder removes fictional waste");

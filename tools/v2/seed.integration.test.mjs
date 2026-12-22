@@ -32,6 +32,7 @@ import { embeddedSystemId, storageData, verifyDatabaseTarget } from "./local-tar
 import { migrationUrl, validateSettings } from "./settings.mjs";
 
 import { joineryTemplate } from "./fixtures/joinery-template.mjs";
+import { q104b } from "./fixtures/q104b.mjs";
 // V2-PX
 import { uploadPracticePhoto } from "./test/practice-photo.mjs";
 // Q99 V2-CUST-LINK
@@ -211,8 +212,17 @@ test("a fresh owner session reloads the fictional job, both work areas and the e
 
 test("the checked bootstrap reruns without duplicating or delivering anything", async () => {
   const before = await counts();
-  assert.deepEqual(before, { identities: 2, firms: 2, jobs: 1, customers: 1, merchants: 1,
+  assert.deepEqual(before, { identities: 4, firms: 4, jobs: 1, customers: 1, merchants: 1,
     bindings: 1, materials: 1, revisions: 1, documents: 1, acceptances: 1, sends: 1 });
+  // Q104B needs two fresh sign-ins immediately after prices. Only signup may have used these inboxes.
+  const emails = [q104b.owner, q104b.otherFirm].map(firm => `${firm.localPart}@jobguard-v2.invalid`).sort();
+  const journeySeed = async () => (await admin.query(`SELECT p.contact_email AS email,
+    (SELECT count(*)::int FROM identity.challenge WHERE email=p.contact_email AND purpose='signin') AS signins,
+    (SELECT count(*)::int FROM app.audit_event WHERE tenant_id=p.tenant_id AND subject_ref=p.company_key
+      AND event_type='firm_profile.saved') AS saves
+    FROM app.firm_profile p WHERE p.contact_email=ANY($1::text[]) ORDER BY p.contact_email`, [emails])).rows;
+  const expected = emails.map(email => ({ email, signins: 0, saves: 1 }));
+  assert.deepEqual(await journeySeed(), expected);
   const targets = Object.fromEntries(Object.entries(settings).filter(([key]) =>
     key !== "MIGRATION_DATABASE_URL" && !(embedded && key.startsWith("S3_"))));
   const result = spawnSync(process.execPath, ["tools/v2/bootstrap.mjs", systemId, backend], {
@@ -225,6 +235,7 @@ test("the checked bootstrap reruns without duplicating or delivering anything", 
   assert.ok(result.stdout.includes(`${origin}/jobs/${jobId}/work#quote`));
   assert.doesNotMatch(result.stdout, /v2\.delivery\.captured/u);
   assert.deepEqual(await counts(), before);
+  assert.deepEqual(await journeySeed(), expected);
 });
 
 test("the second firm's fresh session cannot list or open the job, and forced RLS hides its rows", async () => {
