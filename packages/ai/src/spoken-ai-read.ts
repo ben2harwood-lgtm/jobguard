@@ -131,9 +131,10 @@ const CHOICE = /(?<![\p{L}])(?:let (?:me|us) know|which (?:one|ones|you want|you
 /** The thing a line names, as its last word less trailing work words: "Chrome tap" and "fitted brass tap" are both "tap". */
 function headNoun(description: string): string | null {
   const words = description.toLowerCase().replace(/[^\p{L}\s]/gu, " ").split(/\s+/u).filter(Boolean);
-  while (words.length && /^(?:fitted|supplied|installed|done|only|included|replaced|new|and|with|it|them|please)$/u.test(words.at(-1)!)) words.pop();
+  while (words.length && /^(?:fitted|supplied|installed|done|only|included|replaced|new|and|with|it|them|please|each|per|extra)$/u.test(words.at(-1)!)) words.pop();
   const last = words.at(-1);
-  return last ? last.replace(/(?<=..)e?s$/u, "") : null;
+  // "tiles"/"tile" and "boxes"/"box" name the same thing.
+  return last ? last.replace(/(?<=..)(?:(?<=x|ch|sh|ss)es|(?<!s)s)$/u, "") : null;
 }
 /** Words that say a figure again ("so the patio on its own is", "that comes to", "in total"), just before it. */
 const RESTATED = /(?<![\p{L}])(?:so|that['’]?s|that is|which is|on its own|comes? to|in total|altogether|total|making|makes|works? out)(?![\p{L}])/iu;

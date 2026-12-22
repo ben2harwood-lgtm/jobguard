@@ -288,6 +288,12 @@ describe("SQ-AIREAD proposal", () => {
       L({ work: "brass tap", work_words: "fitted brass tap", price_words: "one twenty", pence: 12000 })]));
     expect(saved(out.proposal)).toEqual([null, null]);
     expect(out.proposal.questions.map(q => q.question.value).join(" ")).toContain("choice between options");
+    // Plural and trailing rate words still match: "tiles each" and "tile".
+    const tiles = "Grey tiles each twenty quid, white tile eighteen quid, let me know.";
+    const d = aiReadProposal(await fallback(tiles), ID, tiles, answer([
+      L({ work: "grey tiles", work_words: "Grey tiles each", price_words: "twenty quid", pence: 2000 }),
+      L({ work: "white tile", work_words: "white tile", price_words: "eighteen quid", pence: 1800 })]));
+    expect(saved(d.proposal)).toEqual([null, null]);
     // Two different taps with no request to choose are still two lines.
     const two = "Fit kitchen tap £80. Fit bathroom tap £120.";
     const b = aiReadProposal(await fallback(two), ID, two, answer([
