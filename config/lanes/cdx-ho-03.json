@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-ho-03": {
+      "branches": ["codex/sandbox/cdx-ho-03"],
+      "allow": [
+        "apps/web/app/ui/v2-handover-release-label.test.tsx",
+        "apps/web/app/ui/v2-handover-release-label.tsx",
+        "packages/core/src/v2-handover-pack.test.ts",
+        "packages/core/src/v2-handover-pack.ts",
+        "packages/db/src/v2-handover-release-repository.ts",
+        "packages/db/src/v2-handover-repository.ts",
+        "tools/v2/firm-lock/FL-G2.checks.mjs",
+        "tools/v2/firm-lock/FL-G3.checks.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

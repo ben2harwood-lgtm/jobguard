@@ -31,7 +31,7 @@ const sha256 = (value: string) => createHash("sha256").update(value).digest("hex
 export const handoverLinkTokenHash = (token: string) => sha256(token);
 
 export class HandoverReleaseRepository {
-  constructor(private readonly pool: Pool, private readonly clock: () => number = Date.now) {}
+  constructor(private readonly pool: Pool) {}
 
   private async releases(client: PoolClient, tenantId: string, jobId: string) {
     return (await client.query<HandoverRelease>(`
@@ -87,9 +87,11 @@ export class HandoverReleaseRepository {
         const release = (await this.releases(client, context.tenantId, jobId)).find(row => row.releaseId === prior.id)!;
         return { release, token: null, recipient: release.recipient, replayed: true };
       }
-      const saved = (await client.query<{ contentHash: string }>(`SELECT content_hash AS "contentHash" FROM app.v2_handover_version
-        WHERE (tenant_id, job_id, version) = ($1, $2, $3)`, [context.tenantId, jobId, command.handoverVersion])).rows[0];
-      if (!saved) throw new HandoverReleaseError("HANDOVER_RELEASE_NOT_FOUND");
+      const saved = (await client.query<{ version: number; contentHash: string }>(`SELECT version, content_hash AS "contentHash"
+        FROM app.v2_handover_version WHERE (tenant_id, job_id) = ($1, $2) ORDER BY version DESC LIMIT 1`,
+      [context.tenantId, jobId])).rows[0];
+      if (!saved || command.handoverVersion > saved.version) throw new HandoverReleaseError("HANDOVER_RELEASE_NOT_FOUND");
+      if (command.handoverVersion < saved.version) throw new HandoverReleaseError("HANDOVER_RELEASE_STALE");
       // The job's current customer contact, as E2 reads it.
       const party = (await client.query<{ email: string | null; bindingId: string; revisionId: string }>(`SELECT
         cr.payload->>'email' AS email, b.id AS "bindingId", b.customer_revision_id AS "revisionId"
@@ -102,14 +104,17 @@ export class HandoverReleaseRepository {
       const firmName = (await readFirmProfile(db))?.tradingName ?? "Your builder";
       const token = randomBytes(32).toString("base64url");
       const releaseId = randomUUID();
-      const releasedAt = new Date(this.clock());
-      const expiresAt = new Date(releasedAt.getTime() + command.expiresInDays * 86_400_000);
+      let expiresAt: Date;
       try {
-        await client.query(`INSERT INTO app.v2_handover_release (tenant_id, job_id, id, version, content_hash, recipient_email, party_binding_id,
+        const inserted = await client.query<{ expires_at: Date }>(`INSERT INTO app.v2_handover_release (tenant_id, job_id, id, version, content_hash, recipient_email, party_binding_id,
           customer_revision_id, firm_name, token_hash, request_hash, command_id, actor_membership_id, released_at, expires_at)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+          SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, stamp, stamp + $14::int * interval '24 hours'
+          FROM (SELECT clock_timestamp() AS stamp) AS release_time
+          ON CONFLICT (tenant_id, command_id) DO NOTHING RETURNING expires_at`,
         [context.tenantId, jobId, releaseId, command.handoverVersion, saved.contentHash, recipient, party.bindingId, party.revisionId, firmName,
-          handoverLinkTokenHash(token), requestHash, command.commandId, actor, releasedAt, expiresAt]);
+          handoverLinkTokenHash(token), requestHash, command.commandId, actor, command.expiresInDays]);
+        if (!inserted.rows[0]) throw new HandoverReleaseError("HANDOVER_RELEASE_COMMAND_CONFLICT");
+        expiresAt = inserted.rows[0].expires_at;
       } catch (error) {
         if (/V2_HANDOVER_SITE_NOT_COMPLETE/u.test((error as Error).message)) throw new HandoverReleaseError("HANDOVER_SITE_NOT_COMPLETE");
         if (/V2_HANDOVER_RELEASE_STALE/u.test((error as Error).message)) throw new HandoverReleaseError("HANDOVER_RELEASE_STALE");

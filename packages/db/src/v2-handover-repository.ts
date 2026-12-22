@@ -140,9 +140,12 @@ export class HandoverRepository {
       const contentHash = sha256(JSON.stringify(composed.content));
       if (command.previewHash && command.previewHash !== contentHash) throw new HandoverError("HANDOVER_SOURCE_CHANGED");
       const saved = (await client.query<HandoverVersion>(`INSERT INTO app.v2_handover_version (tenant_id, job_id, version, command_id,
-        content, sources, content_hash, request_hash, actor_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${columns}`,
+        content, sources, content_hash, request_hash, actor_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        ON CONFLICT (tenant_id, command_id) DO NOTHING RETURNING ${columns}`,
       [context.tenantId, jobId, latest + 1, command.commandId, JSON.stringify(composed.content), JSON.stringify(composed.sources),
-        contentHash, requestHash, actor])).rows[0]!;
+        contentHash, requestHash, actor])).rows[0];
+      // The unique key also covers other practice firms whose rows the replay lookup cannot see.
+      if (!saved) throw new HandoverError("HANDOVER_COMMAND_CONFLICT");
       await appendAuditBatch(db, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`, eventType: "v2.handover.version_saved",
         subjectType: "job", subjectRef: jobId, payload: {
           references: { commandId: command.commandId, handoverVersion: String(saved.version),

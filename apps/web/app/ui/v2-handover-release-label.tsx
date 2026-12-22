@@ -23,7 +23,7 @@ export function releaseLine(row: { version: number; recipient: string; releasedA
 }
 export function releaseProblemText(code: string | undefined) {
   if (code === "HANDOVER_SITE_NOT_COMPLETE") return "Not released: press “Finished on site” on the job first.";
-  if (code === "HANDOVER_RELEASE_STALE") return "Not released: a newer version has already been released. Reload to see it.";
+  if (code === "HANDOVER_RELEASE_STALE") return "Not released: a newer version has been saved. Reload to see it.";
   if (code === "HANDOVER_NO_RECIPIENT") return "Not released: the job has no customer email. Add it on the job’s parties.";
   return "Not released. Try again.";
 }
