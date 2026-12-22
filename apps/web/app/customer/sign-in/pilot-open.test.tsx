@@ -63,3 +63,18 @@ it("CW-47 extras: a link ending in /extra opens the one extra, with no sign-in w
     expect(location.replace).toHaveBeenCalledWith("/customer/extras?job=job-1");
   } finally { location.hash = "#t1/job-1/c1/SECRET"; }
 });
+
+it("CW-47 Friday: a link ending in /friday opens the week's update; any other ending opens nothing", async () => {
+  location.hash = "#t1/job-1/c1/SECRET/friday";
+  try {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true })));
+    const tree = mount();
+    const html = renderToStaticMarkup(tree);
+    expect(html).toContain("Your Friday update");
+    expect(html).not.toMatch(/sign in|sign-in|signed|practice|SECRET/iu);
+    buttons(tree)[0]!.props.onClick!(); await settle();
+    expect(location.replace).toHaveBeenCalledWith("/customer/friday?job=job-1");
+    location.hash = "#t1/job-1/c1/SECRET/elsewhere"; hooks.cells = []; hooks.effects = [];
+    expect(buttons(mount())).toHaveLength(0);
+  } finally { location.hash = "#t1/job-1/c1/SECRET"; }
+});

@@ -72,9 +72,10 @@ export function fridayWeekLabel(week: string) {
   return new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
     .format(new Date(week + "T00:00:00Z")).replace(",", "");
 }
-export function fridayMessage(snapshot: Pick<FridaySnapshot, "content" | "week">) {
+/** CW-47: in the pilot the update goes to the builder's real customer, so it carries no practice line. */
+export function fridayMessage(snapshot: Pick<FridaySnapshot, "content" | "week">, pilot = false) {
   const content = fridayContentV1.parse(snapshot.content);
-  return ["Practice sandbox — synthetic data; nothing is sent or charged", `Your Friday update · week of ${fridayWeekLabel(snapshot.week)}`,
+  return [...(pilot ? [] : ["Practice sandbox — synthetic data; nothing is sent or charged"]), `Your Friday update · week of ${fridayWeekLabel(snapshot.week)}`,
     "This week", ...(content.thisWeek.length ? content.thisWeek : [fridayEmpty.thisWeek]),
     "Photos", fridayEmpty.photos, "Next week", ...(content.nextWeek.length ? content.nextWeek : [fridayEmpty.nextWeek])].join("\n");
 }
