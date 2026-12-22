@@ -103,6 +103,8 @@ type IssueProps = { jobId: string; locked?: LockedRevision | null; blocked?: boo
  * or saved-invoice read of one job can carry to the next.
  */
 /** SUPP-INV, outside review P2: a builder who isn't VAT-registered is never told the extras invoice carries VAT. */
+const stageId = (stage: StageToIssue) => `stage:${stage.quoteRevisionId}/${stage.stageIndex}/${stage.draftNo}`;
+
 export function extraInvoiceNote(registered: boolean) {
   return `The extra work agreed after the final invoice goes on its own invoice, with its own number${registered ? " and VAT" : ""}.`;
 }
@@ -129,7 +131,9 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
   const pending = useRef<{ commandId: string; body: string } | null>(null);
   // Only the latest read may set the panel, so a slow earlier one can't replace it. Once an issue is accepted, no second
   // command is sent while the saved history catches up (outside review P2).
-  const reads = useRef(0), accepted = useRef(false);
+  // The latch names the invoice it issued (a stage draft, or the final account revision), so a later one on the same
+  // panel, such as the extras invoice after the final one, is not blocked (second review P2).
+  const reads = useRef(0), accepted = useRef<string | null>(null);
   const load = useCallback(async () => {
     const read = ++reads.current, latest = () => read === reads.current;
     try {
@@ -227,14 +231,14 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
     await load();
   };
   const issueStage = async (target: StageToIssue) => {
-    if (!registration || !answers || issued || !pilotReady || accepted.current) return;
+    if (!registration || !answers || issued || !pilotReady || accepted.current === stageId(target)) return;
     const shownNumber = registration.registered ? registration.vatNumber ?? "" : "";
     const fingerprint = JSON.stringify(v2StageIssueCommand("", target, shownNumber, answers, today(), billing, adaptationAnswer));
     const commandId = pending.current?.body === fingerprint ? pending.current.commandId : crypto.randomUUID();
     pending.current = { commandId, body: fingerprint };
     const issuedOn = (JSON.parse(fingerprint) as { issuedOn: string }).issuedOn;
     const answer = await post(`/api/jobs/${encodeURIComponent(jobId)}/stage-invoices`, v2StageIssueCommand(commandId, target, shownNumber, answers, issuedOn, billing, adaptationAnswer));
-    if (answer.ok) { pending.current = null; accepted.current = true; setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
+    if (answer.ok) { pending.current = null; accepted.current = stageId(target); setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
     if (answer.status === 0 || answer.status >= 500) { setMessage(V2_ISSUE_UNCONFIRMED); return; }
     pending.current = null;
     setMessage(v2IssueRefusal(answer.data));
@@ -243,14 +247,14 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
     if (stage) { await issueStage(stage); return; }
     const target = extra ?? locked;
     const kind = extra ? "supplementary" : "final";
-    if (!target || !registration || !answers || issued || !pilotReady || accepted.current) return;
+    if (!target || !registration || !answers || issued || !pilotReady || accepted.current === target.id) return;
     const shownNumber = registration.registered ? registration.vatNumber ?? "" : "";
     const draft = v2IssueCommand("", target, shownNumber, answers, today(), billing, adaptationAnswer, kind);
     const fingerprint = JSON.stringify(draft);
     const commandId = pending.current?.body === fingerprint ? pending.current.commandId : crypto.randomUUID();
     pending.current = { commandId, body: fingerprint };
     const answer = await post(`/api/jobs/${encodeURIComponent(jobId)}/close-out/account`, v2IssueCommand(commandId, target, shownNumber, answers, draft.issue.issuedOn, billing, adaptationAnswer, kind));
-    if (answer.ok) { pending.current = null; accepted.current = true; setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
+    if (answer.ok) { pending.current = null; accepted.current = target.id; setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
     if (answer.status === 0 || answer.status >= 500) { setMessage(V2_ISSUE_UNCONFIRMED); return; }
     pending.current = null;
     setMessage(v2IssueRefusal(answer.data));
