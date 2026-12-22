@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e17a-office-possible-extras": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe17a"
+      ],
+      "allow": [
+        "apps/web/app/ui/possible-extras.tsx",
+        "apps/web/app/office/jobs/[id]/possible-extras/page.tsx",
+        "apps/web/app/office/jobs/[id]/possible-extras/screen.tsx",
+        "apps/web/app/office/jobs/[id]/possible-extras/screen.module.css",
+        "apps/web/app/office/jobs/[id]/possible-extras/screen.test.tsx",
+        "apps/web/app/office/setup/checks/checks.tsx",
+        "apps/web/e2e/ENT-8a-possible-extras.spec.ts"
+      ],
+      "note": "DB-E17a (design brief 17): possible extras in the office at /office/jobs/[id]/possible-extras. Same reads and commands as today's screen (now shared); the old address is unchanged; setup checks link to the new one. No command, permission or sum changes."
+    }
+  }
+}

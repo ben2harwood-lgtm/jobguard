@@ -10,7 +10,7 @@
 .main button:focus-visible,.main a:focus-visible,.main input:focus-visible {outline:3px solid #166534;outline-offset:3px}
 .main button:disabled {opacity:.5;cursor:not-allowed}
 .primary {background:#166534 !important;color:#fff !important;border-color:#166534 !important}
-.scroll {max-width:100%;overflow-x:auto}
+.scroll {position:relative;max-width:100%;overflow-x:auto}
 .main table {border-collapse:collapse;min-width:max-content;width:100%}
 .main th,.main td {text-align:left;padding:8px;border-bottom:1px solid #e2e8f0;vertical-align:top;overflow-wrap:normal;word-break:normal;white-space:nowrap}
 .main td.wrap {white-space:normal;min-width:16em;overflow-wrap:anywhere}
@@ -26,3 +26,7 @@
 .muted {color:#475569}
 .revision {border-top:2px solid #cbd5e1;margin-top:16px;padding-top:8px}
 .ident {font-family:ui-monospace,monospace;font-size:.85em}
+.search {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px}
+.search label {flex-basis:100%}
+.search input {min-height:44px;flex:1 1 220px;min-width:0;padding:8px 12px;border:1px solid #64748b;border-radius:6px;font:inherit}
+.pages {display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:12px 0}
