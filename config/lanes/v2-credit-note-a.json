@@ -11,7 +11,6 @@
         "apps/web/app/ui/customer-credit-notes.test.tsx",
         "apps/web/app/ui/customer-credit-notes.tsx",
         "apps/web/app/ui/customer-invoices.tsx",
-        "config/lanes/v2-credit-note-a.json",
         "packages/core/src/pilot-invoice.test.ts",
         "packages/core/src/pilot-invoice.ts",
         "packages/db/migration-notes/2372_v2_pilot_credit_note.md",
