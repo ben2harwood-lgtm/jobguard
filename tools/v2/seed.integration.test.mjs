@@ -12336,6 +12336,63 @@ test("Q99 knock-on: practice pay-now in V2 reads a real practice invoice, and wr
   assert.ok(shown.options.length > 0, "the practice payment choices are shown");
   await settleQueue();
   assert.deepEqual(await durable(), before);
+
+  // Q149B-PAYNOW (2361): a V2 final invoice takes off the stage invoices already issued for its job (2322), so the
+  // customer's page must not ask for that money again. An administrative fixture stands in for the stage invoice.
+  const pay = who => q99Identity("SELECT identity.customer_practice_pay_now($1,$2,$3,$4) result", [who.tenantId, who.job, who.customerId, who.digest]);
+  const page = async () => json(await fetch(origin + "/api/customer-portal/practice-pay-now", { headers: { origin, cookie: a.cookie } }));
+  const deduct = async (net, tax, job = a.job, finalInvoice = invoice) => {
+    const client = await admin.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica"); // no real stage invoice row behind it
+      await client.query(`INSERT INTO app.v2_final_invoice_deduction(tenant_id,firm_key,final_invoice_id,job_id,stage_invoice_id,
+        stage_invoice_number,net_pence,tax_pence) SELECT $1, 'practice:' || practice_session_digest, $2, $3, $4, 'Q99-STAGE', $5, $6
+        FROM app.job WHERE id = $7`, [a.tenantId, finalInvoice, job, randomUUID(), net, tax, a.job]);
+      await client.query("COMMIT");
+    } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  };
+  const other = await q99Linked("second-builder");
+  await deduct(3001, 600);
+  assert.deepEqual(await pay(a), { invoiceNumber: number, balancePence: 8399 }, "£120.00 less £30.01 and its £6.00 VAT");
+  const less = await page();
+  assert.equal(less.amountDue.pence, 8399, "the customer's page shows the amount now due");
+  assert.ok(less.options.length > 0);
+  for (const option of less.options) assert.equal(option.customerTotal.pence, 8399, option.rail);
+  await deduct(1000, 200);
+  assert.equal((await pay(a)).balancePence, 7199, "every stage invoice comes off, not only one");
+  // Rows for another invoice or another job never come off this one.
+  await deduct(500, 100, a.job, randomUUID());
+  await deduct(500, 100, other.job);
+  assert.equal((await pay(a)).balancePence, 7199);
+  // The reader's owner sees the rows only inside this customer's own billing read.
+  const seen = async (who, purpose) => {
+    const client = await admin.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL ROLE jobguard_migration");
+      if (who) await client.query("SELECT app.lp11_open_customer_scope($1,$2,$3,$4,'resolve')", [who.tenantId, who.job, who.customerId, who.digest]);
+      if (purpose) await client.query("SELECT app.lp11_customer_operation($1)", [purpose]);
+      return (await client.query("SELECT count(*)::int AS n FROM app.v2_final_invoice_deduction WHERE job_id = $1", [a.job])).rows[0].n;
+    } finally { await client.query("ROLLBACK"); client.release(); }
+  };
+  assert.equal(await seen(a, "billing"), 3);
+  assert.equal(await seen(a, "stage"), 0, "not in the customer's other reads");
+  assert.equal(await seen(a, null), 0, "not before the billing read starts");
+  assert.equal(await seen(other, "billing"), 0, "another firm's customer reads none");
+  assert.equal(await seen(null, null), 0, "no customer signed in");
+  await assert.rejects(pay({ ...other, job: a.job }), { code: "42501" }, "another firm's customer can't read this job's amount");
+  // Everything already invoiced leaves nothing to pay, never a negative amount.
+  await deduct(6000, 1200);
+  assert.equal((await pay(a)).balancePence, 0);
+  const nothing = await page();
+  assert.deepEqual([nothing.amountDue.pence, nothing.options], [0, []]);
+  // 2361 is safe to run twice and keeps the routine's owner, config and grants.
+  const pay2361 = await q99Catalog("identity.customer_practice_pay_now");
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2361_v2_pay_now_stage_deductions.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await q99Catalog("identity.customer_practice_pay_now"), pay2361);
+  assert.equal(pay2361.prosrc.split("app.v2_final_invoice_deduction").length, 2);
+  assert.deepEqual([pay2361.owner, pay2361.prosecdef, pay2361.proconfig], ["jobguard_migration", true, ["search_path=pg_catalog"]]);
 });
 
 // Desktop P1 on 652ab1c0: a firm profile, crew contact, price book rate or audit export event is its owning firm's only.
