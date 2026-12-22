@@ -5,6 +5,8 @@ import type { Pool } from "pg";
 import { appendAuditBatch } from "./audit.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { recordV2CloseOutActor } from "./v2-close-out-authority.js";
+import { v2FeatureMode } from "@jobguard/core";
+import { freezePilotCreditNote } from "./v2-pilot-invoice-repository.js";
 
 const amounts = `to_char(i.issued_on,'YYYY-MM-DD') issued_date,COALESCE((SELECT sum(c.amount_pence) FROM app.customer_credit_note c WHERE(c.tenant_id,c.invoice_id)=(i.tenant_id,i.id)),0) credited_pence,
  COALESCE((SELECT sum(p.amount_pence) FROM app.customer_payment p WHERE(p.tenant_id,p.invoice_id)=(i.tenant_id,i.id) AND NOT EXISTS(SELECT 1 FROM app.customer_payment_reversal r WHERE(r.tenant_id,r.payment_id)=(p.tenant_id,p.id))),0) paid_pence`;
@@ -166,6 +168,9 @@ export class PracticeInvoiceRepository {
   });
   return withTenant(this.pool,context,async db=>{
    const row=(await db.$client.query<any>(`SELECT * FROM app.issue_practice_customer_credit_note($1,$2,$3,$4,$5,$6,$7,$8)`,[context.tenantId,input.jobId,input.invoiceId,input.actorMembershipId,input.commandId,input.netPence,input.reason,input.previewHash])).rows[0];
+   // CREDIT-NOTE A (2372): in the pilot the credit note is frozen as a plain document in the same transaction; a refused
+   // copy rolls the credit back. A replay finds its copy already there.
+   if(v2FeatureMode(process.env)==="pilot")await freezePilotCreditNote(db,context.tenantId,input.jobId,row.credit_note_id);
    const seen=(await db.$client.query(`SELECT 1 FROM app.audit_event WHERE tenant_id=$1 AND event_type='customer_credit_note.synthetic_approved' AND payload->'references'->>'creditNoteId'=$2`,[context.tenantId,row.credit_note_id])).rowCount;
    if(!seen)await appendAuditBatch(db,[{id:randomUUID(),version:"audit.v1",actorRef:`membership:${input.actorMembershipId}`,eventType:"customer_credit_note.synthetic_approved",subjectType:"job",subjectRef:input.jobId,payload:{references:{creditNoteId:row.credit_note_id,invoiceId:input.invoiceId,commandId:input.commandId},hashes:{pdfSha256:row.pdf_sha256,previewHash:input.previewHash},classifications:{action:"commercial",environment:"operational"}}}]);
    return {creditNoteId:row.credit_note_id,creditNumber:row.credit_number,pdfSha256:row.pdf_sha256.trim(),totalPence:Number(row.total_pence)};
