@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e17d-materials": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe17d"
+      ],
+      "allow": [
+        "apps/web/app/office/**",
+        "apps/web/app/contractor/jobs/\\[id\\]/materials-issues/materials-issues.tsx",
+        "apps/web/e2e/DB-E17d-materials.spec.ts"
+      ],
+      "note": "DB-E17d: materials on one job, in the Enterprise office."
+    }
+  }
+}
