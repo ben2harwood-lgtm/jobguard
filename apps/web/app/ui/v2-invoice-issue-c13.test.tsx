@@ -55,7 +55,9 @@ function children(node: React.ReactNode): Element[] {
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 function render() {
   hooks.render();
-  const tree = V2InvoiceIssue({ jobId, locked, blocked: false });
+  // V2InvoiceIssue is a keyed wrapper (outside review): render the panel inside it.
+  let tree: React.ReactNode = V2InvoiceIssue({ jobId, locked, blocked: false });
+  while (React.isValidElement(tree) && typeof tree.type === "function") tree = (tree.type as (props: unknown) => React.ReactNode)(tree.props);
   hooks.effects(); return tree;
 }
 /** A server that answers the three reads, with the saved invoices read from `saved` each time, and records POSTs. */

@@ -38,9 +38,10 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, paused, error,
   const [problem, setProblem] = React.useState("");
   // The reason box shows only for the payment being undone, after its Undo is pressed.
   const [undoing, setUndoing] = React.useState<string | null>(null);
-  const recorded = React.useRef(receipts.length);
-  // After a payment is saved, the amount box offers what is still owed.
-  React.useEffect(() => { if (receipts.length !== recorded.current) { recorded.current = receipts.length; setAmount(amountText(balancePence)); } }, [receipts.length, balancePence]);
+  // After a payment is saved or undone, the amount box offers what is still owed.
+  const settled = `${receipts.length}:${receipts.filter(r => r.reversed).length}`;
+  const recorded = React.useRef(settled);
+  React.useEffect(() => { if (settled !== recorded.current) { recorded.current = settled; setAmount(amountText(balancePence)); } }, [settled, balancePence]);
   const disabled = busy || paused;
   function record() {
     const amountPence = parseReceiptPounds(amount);
