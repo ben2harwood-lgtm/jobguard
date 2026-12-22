@@ -18,7 +18,7 @@ function IntegrityPanel({ jobId }: { jobId: string }) {
 function IntegrityPanelContent({ jobId }: { jobId: string }) {
  const journey = useIntegrityJourney(jobId);
  return <>
-  <p>These are source-linked prompts, not evidence of cheating or proof of fraud. They cannot reprice, change the jobs-on-the-go meter, charge, penalise, suspend or change eligibility or authority.</p>
+  <p>These are source-linked prompts, not evidence of cheating or proof of fraud. They cannot reprice, charge, penalise, suspend or change eligibility or authority.</p>
   {journey.state.status === "loading" ? <p role="status">Loading recorded sources…</p>
    : journey.state.status === "error" ? <><p role="alert">{journey.state.message}</p><button onClick={journey.reload}>Reload recorded checks</button></>
    : journey.state.status === "v3" ? <IntegrityV3Results view={journey.state.view} open={journey.open} />
