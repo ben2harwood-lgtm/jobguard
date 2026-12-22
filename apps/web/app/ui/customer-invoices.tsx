@@ -39,7 +39,8 @@ function invoiceFailureMessage(code: string, unchangedLockedRevision = false): s
 }
 type LockInvoiceGuard = { code: "FINAL_ACCOUNT_LOCK_REQUIRED" | "FINAL_CHECK_NOT_COMPLETE" | "FINAL_CHECK_FAILED" | null; kind: "final" | "supplementary"; lockedRevision?:{id:string;sourceHash:string;issueBlocked:boolean} };
 // issueElsewhere (V2 only, Q133): the invoice is issued through the VAT check panel, so these issue buttons are hidden;
-// the saved invoices, receipts and credit notes still show here.
+// the saved invoices and receipts still show here. Credit notes and supplementary invoices are hidden there (C13)
+// until V2 supports them: V2 refuses a supplementary issue, and its invoice run has no credit-note kind.
 export function CustomerInvoices({jobId,finalAccount,lockGuard,designed=false,issueElsewhere=false}:{jobId:string;finalAccount:{id:string;sourceHash:string;issueBlocked:boolean};lockGuard?:LockInvoiceGuard;designed?:boolean;issueElsewhere?:boolean}) {
  if(lockGuard)return <LockBoundCustomerInvoices jobId={jobId} finalAccount={finalAccount} guard={lockGuard} designed={designed} issueElsewhere={issueElsewhere}/>;
  return <PracticeCustomerInvoices jobId={jobId} finalAccount={finalAccount} designed={designed} issueElsewhere={issueElsewhere}/>;
@@ -103,8 +104,8 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{
    <p>Artifact hash <code data-testid="invoice-artifact-hash">{invoice.pdfSha256}</code></p>
    <a href={`/api/jobs/${jobId}/customer-invoices/${invoice.id}`} download>Download synthetic invoice PDF</a>
    <CustomerInvoicePayNow/>
-   <p>Need to change it? Issue a correction; this snapshot and number cannot be edited.</p>
-   <CustomerCreditNotes jobId={jobId} invoiceId={invoice.id} onChanged={()=>void load(true)}/>
+   {!issueElsewhere&&<><p>Need to change it? Issue a correction; this snapshot and number cannot be edited.</p>
+   <CustomerCreditNotes jobId={jobId} invoiceId={invoice.id} onChanged={()=>void load(true)}/></>}
    <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} onChanged={()=>void load(true)}/>
   </article>)}
   {busy&&<p role="status">Issuing this invoice. Wait for the saved result before continuing.</p>}
@@ -175,8 +176,8 @@ function LockBoundCustomerInvoices({jobId,finalAccount,guard,designed,issueElsew
   {!issueElsewhere&&<><button className={designed ? "btn primary" : undefined} style={{minHeight:44,minWidth:44}} disabled={finalDisabled} onClick={()=>void issue("final")}>Issue final invoice</button>
   <button className={designed ? "btn" : undefined} style={{minHeight:44,minWidth:44}} disabled={supplementaryDisabled} onClick={()=>void issue("supplementary")}>Issue supplementary invoice</button></>}
   {busy&&<p role="status">Issuing this invoice. Wait for the saved result before continuing.</p>}
-  {issued&&!hasFinal&&<p>Issue the final invoice before adding a supplementary invoice.</p>}
-  {hasFinal&&finalAccount.id===guard.lockedRevision?.id&&<p>This is still the locked account. Approve the extra, then press “Update with approved extras” to create a later account for its supplementary invoice.</p>}
+  {!issueElsewhere&&issued&&!hasFinal&&<p>Issue the final invoice before adding a supplementary invoice.</p>}
+  {!issueElsewhere&&hasFinal&&finalAccount.id===guard.lockedRevision?.id&&<p>This is still the locked account. Approve the extra, then press “Update with approved extras” to create a later account for its supplementary invoice.</p>}
   {hasFinal&&!unbilled&&finalAccount.id!==guard.lockedRevision?.id&&<p>This account has already been billed. There are no new unbilled sources in this revision.</p>}
   {guard.code&&<p role="alert" data-error-code={guard.code}>{invoiceGuardMessages[guard.code]}</p>}
   {finalAccount.issueBlocked&&<p>Complete the required proof, then press “Update with approved extras” before issuing this bill.</p>}

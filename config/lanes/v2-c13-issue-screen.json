@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-c13-issue-screen": {
+      "branches": [
+        "claude/project-thread-trp08u-c13"
+      ],
+      "note": "C13 (RED money UI, no migration): on V2 the final-invoice VAT answers start unanswered and Issue stays off until each is given; the issued state and number come from the saved invoice history; credit notes and supplementary prompts are hidden until V2 supports them. Main is unchanged.",
+      "allow": [
+        "apps/web/app/ui/v2-invoice-issue.tsx",
+        "apps/web/app/ui/v2-invoice-issue-c13.test.tsx",
+        "apps/web/app/ui/customer-invoices.tsx",
+        "apps/web/app/ui/customer-invoices.test.tsx"
+      ]
+    }
+  }
+}

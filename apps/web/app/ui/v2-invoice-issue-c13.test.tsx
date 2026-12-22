@@ -1,0 +1,163 @@
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { UNANSWERED, V2InvoiceIssue, answered } from "./v2-invoice-issue";
+
+// C13: the V2 issue panel's VAT answers start unanswered, and "issued" comes from the saved invoice history.
+vi.mock("@jobguard/api/customer-invoice-contracts", () => import("../../../api/src/customer-invoice.contracts.js"));
+vi.mock("./customer-payment-status", () => ({ notifyInvoiceChanged: vi.fn(), INVOICE_CHANGED_EVENT: "invoice-changed" }));
+const hooks = vi.hoisted(() => {
+  let cursor = 0;
+  const slots: { value?: unknown; current?: unknown; deps?: readonly unknown[]; cleanup?: (() => void) | undefined }[] = [];
+  const effects: (() => void)[] = [];
+  return {
+    reset() { for (const slot of slots) slot?.cleanup?.(); cursor = 0; slots.length = 0; effects.length = 0; },
+    render() { cursor = 0; },
+    effects() { while (effects.length) effects.shift()!(); },
+    useState(initial: unknown) {
+      const index = cursor++;
+      slots[index] ??= { value: initial };
+      return [slots[index]!.value, (value: unknown) => {
+        slots[index]!.value = typeof value === "function" ? (value as (old: unknown) => unknown)(slots[index]!.value) : value;
+      }];
+    },
+    useRef(initial: unknown) { return slots[cursor++] ??= { current: initial }; },
+    useCallback(fn: unknown, deps: readonly unknown[]) {
+      const index = cursor++, old = slots[index];
+      if (!old?.deps || !deps.every((v, i) => Object.is(v, old.deps![i]))) slots[index] = { value: fn, deps };
+      return slots[index]!.value;
+    },
+    useEffect(fn: () => (() => void) | void, deps: readonly unknown[]) {
+      const index = cursor++, old = slots[index];
+      if (!old?.deps || !deps.every((v, i) => Object.is(v, old.deps![i]))) {
+        slots[index] = { deps };
+        effects.push(() => { old?.cleanup?.(); slots[index]!.cleanup = fn() || undefined; });
+      }
+    },
+  };
+});
+vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof React>(), ...hooks }));
+
+const jobId = "18000000-0000-4000-8000-000000000001";
+const locked = { id: "18000000-0000-4000-8000-000000000002", sourceHash: "a".repeat(64) };
+const invoice = { id: "18000000-0000-4000-8000-000000000004", number: "INV-7", issuedOn: "2026-12-22", recipient: "practice-customer@example.invalid",
+  pdfSha256: "b".repeat(64), finalAccountRevisionId: locked.id, sourceHash: locked.sourceHash, netPence: 81055, taxPence: 16211, totalPence: 97266,
+  balancePence: 97266, customerCreditPence: 0, delivery: "simulated_delivery" };
+const history = (invoices: unknown[]) => ({ version: 1, environment: "synthetic_demo", jobId, invoices });
+const registration = { revision: 1, registered: true, vatNumber: "GB123456789" };
+const run = { prefix: "INV", nextNumber: 7, highestIssued: 6, revision: 1 };
+type Element = React.ReactElement<Record<string, unknown>>;
+function children(node: React.ReactNode): Element[] {
+  if (Array.isArray(node)) return node.flatMap(children);
+  if (!React.isValidElement<Record<string, unknown>>(node)) return [];
+  return [node, ...children(node.props.children as React.ReactNode)];
+}
+const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+function render() {
+  hooks.render();
+  const tree = V2InvoiceIssue({ jobId, locked, blocked: false });
+  hooks.effects(); return tree;
+}
+/** A server that answers the three reads, with the saved invoices read from `saved` each time, and records POSTs. */
+function server(saved: { invoices: unknown[] }, onPost?: (body: unknown) => void) {
+  return vi.fn(async (input: string, init?: RequestInit) => {
+    if (init?.method === "POST") { onPost?.(JSON.parse(String(init.body))); return { ok: true, status: 200, json: async () => ({}) }; }
+    if (input.includes("vat-registration")) return { ok: true, status: 200, json: async () => ({ registration }) };
+    if (input.includes("invoice-number-run")) return { ok: true, status: 200, json: async () => ({ run }) };
+    if (input.endsWith("/customer-invoices")) return { ok: true, status: 200, json: async () => history(saved.invoices) };
+    throw new Error(`unexpected ${input}`);
+  });
+}
+const issueButton = (tree: React.ReactNode) => children(tree).find(node => node.type === "button" && node.props.children === "Issue final invoice");
+const selects = (tree: React.ReactNode) => children(tree).filter(node => node.type === "select");
+const choose = (select: Element, value: string) => (select.props.onChange as (event: unknown) => void)({ target: { value } });
+
+beforeEach(() => {
+  vi.stubGlobal("React", React);
+  vi.stubGlobal("window", new EventTarget());
+  vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
+  vi.stubGlobal("crypto", { randomUUID: () => "18000000-0000-4000-8000-0000000000ff" });
+});
+afterEach(() => { hooks.reset(); vi.unstubAllGlobals(); });
+
+describe("C13 P2-3: the VAT answers start unanswered", () => {
+  it("has no pre-filled answer, and answered() is null until every one is given", () => {
+    expect(UNANSWERED).toEqual({ customer: null, property: null, energySavingInstall: null, retentionHeld: null });
+    expect(answered(UNANSWERED)).toBeNull();
+    expect(answered({ customer: "private", property: "existing_home", energySavingInstall: false, retentionHeld: null })).toBeNull();
+    expect(answered({ customer: "private", property: "existing_home", energySavingInstall: false, retentionHeld: false }))
+      .toEqual({ customer: "private", property: "existing_home", energySavingInstall: false, retentionHeld: false });
+  });
+
+  it("shows four unanswered questions and keeps Issue off until the last one is answered; then sends exactly those answers", async () => {
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", server({ invoices: [] }, body => posts.push(body)));
+    render(); await tick();
+    let tree = render();
+    expect(selects(tree).map(node => node.props.value)).toEqual(["", "", "", ""]);
+    expect(issueButton(tree)!.props.disabled).toBe(true);
+    expect(renderToStaticMarkup(tree as React.ReactElement)).toContain("Answer every question above to issue.");
+    const values = ["private", "existing_home", "no", "no"];
+    for (const [index, value] of values.entries()) {
+      expect(issueButton(render())!.props.disabled).toBe(true);
+      choose(selects(render())[index]!, value);
+    }
+    tree = render();
+    expect(selects(tree).map(node => node.props.value)).toEqual(values);
+    expect(issueButton(tree)!.props.disabled).toBe(false);
+    // Choosing "Choose an answer" again takes the answer back.
+    choose(selects(render())[2]!, "");
+    expect(issueButton(render())!.props.disabled).toBe(true);
+    choose(selects(render())[2]!, "yes");
+    const form = children(render()).find(node => node.type === "form")!;
+    (form.props.onSubmit as (event: unknown) => void)({ preventDefault() {} }); await tick();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ checklist: { vatNumberShown: "GB123456789", customer: "private", property: "existing_home",
+      energySavingInstall: true, retentionHeld: false } });
+  });
+});
+
+describe("C13 P2-7: issued comes from the saved invoice history", () => {
+  it("shows Issued and the saved number on first load (a reload), with no Issue form", async () => {
+    vi.stubGlobal("fetch", server({ invoices: [invoice] }));
+    render(); await tick();
+    const tree = render();
+    const status = children(tree).find(node => node.props["data-testid"] === "v2-invoice-issued")!;
+    expect(renderToStaticMarkup(status)).toContain("INV-7");
+    expect(renderToStaticMarkup(status)).toContain("Issued.");
+    expect(issueButton(tree)).toBeUndefined();
+  });
+
+  it("after an issue it shows the number the server saved, read back from the history, not a local flag", async () => {
+    const saved = { invoices: [] as unknown[] };
+    const fetch = server(saved, () => { saved.invoices = [{ ...invoice, number: "INV-8" }]; });
+    vi.stubGlobal("fetch", fetch);
+    render(); await tick();
+    for (const [index, value] of ["private", "existing_home", "no", "no"].entries()) choose(selects(render())[index]!, value);
+    const form = children(render()).find(node => node.type === "form")!;
+    (form.props.onSubmit as (event: unknown) => void)({ preventDefault() {} }); await tick(); await tick();
+    const markup = renderToStaticMarkup(render() as React.ReactElement);
+    expect(markup).toContain("INV-8");
+    expect(fetch.mock.calls.filter(call => String(call[0]).endsWith("/customer-invoices")).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("a saved invoice issued in another window shows once the invoice-changed event arrives", async () => {
+    const saved = { invoices: [] as unknown[] };
+    vi.stubGlobal("fetch", server(saved));
+    render(); await tick();
+    expect(issueButton(render())).toBeDefined();
+    saved.invoices = [invoice];
+    window.dispatchEvent(new CustomEvent("invoice-changed", { detail: { jobId } })); await tick();
+    expect(renderToStaticMarkup(render() as React.ReactElement)).toContain("INV-7");
+  });
+
+  it("a history that can't be read shows the retry, never an Issue button", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: string) => input.endsWith("/customer-invoices")
+      ? { ok: false, status: 503, json: async () => ({}) }
+      : { ok: true, status: 200, json: async () => (input.includes("vat-registration") ? { registration } : { run }) }));
+    render(); await tick();
+    const tree = render();
+    expect(issueButton(tree)).toBeUndefined();
+    expect(renderToStaticMarkup(tree as React.ReactElement)).toContain("Try again");
+  });
+});

@@ -1,18 +1,32 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normaliseVatNumber } from "@jobguard/core";
-import { notifyInvoiceChanged } from "./customer-payment-status";
+import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contracts";
+import { INVOICE_CHANGED_EVENT, notifyInvoiceChanged } from "./customer-payment-status";
+import { jobPageFetch } from "./job-page-fetch";
 
 /**
  * Q133/Q150, V2 only: the Money screen's way to issue the final invoice. On V2 an invoice is issued only through the
  * VAT check (main's lock-bound issue button is refused there), so this panel collects what the check needs: the
  * firm's VAT registration, its invoice number run and the builder's standard-rated answers, then sends one
  * v2-final-invoice.issue.v1 command. Outside V2 the registration route answers 404 and the panel shows nothing.
+ * C13: the VAT answers start unanswered and Issue stays off until each is given; whether the invoice is issued comes
+ * from the saved invoice history, so it survives a reload.
  */
 type Registration = { revision: number; registered: boolean; vatNumber: string | null } | null;
 type Run = { prefix: string; nextNumber: number; highestIssued: number; revision: number } | null;
 type Answers = { customer: "private" | "business" | "landlord_or_developer";
   property: "existing_home" | "new_build" | "empty_two_years" | "conversion" | "not_a_home"; energySavingInstall: boolean; retentionHeld: boolean };
+/** The builder's answers as given so far: null until chosen. Nothing is pre-filled. */
+export type DraftAnswers = { [K in keyof Answers]: Answers[K] | null };
+export const UNANSWERED: DraftAnswers = { customer: null, property: null, energySavingInstall: null, retentionHeld: null };
+/** Every answer given, or null while any is still unanswered. */
+export function answered(draft: DraftAnswers): Answers | null {
+  const { customer, property, energySavingInstall, retentionHeld } = draft;
+  return customer === null || property === null || energySavingInstall === null || retentionHeld === null ? null
+    : { customer, property, energySavingInstall, retentionHeld };
+}
+type Issued = { number: string } | null;
 export type LockedRevision = { id: string; sourceHash: string };
 
 const REGISTRATION = "/api/v2-backend/firm/vat-registration";
@@ -44,10 +58,10 @@ export function v2IssueRefusal(body: { code?: string; reason?: string } | null):
 
 export function V2InvoiceIssue({ jobId, locked, blocked, onV2 }: { jobId: string; locked: LockedRevision | null; blocked: boolean;
   onV2?: (v2: boolean) => void }) {
-  const [state, setState] = useState<{ registration: Registration; run: Run } | "loading" | "not_v2" | "not_owner" | "failed">("loading");
-  const [answers, setAnswers] = useState<Answers>({ customer: "private", property: "existing_home", energySavingInstall: false, retentionHeld: false });
+  const [state, setState] = useState<{ registration: Registration; run: Run; issued: Issued } | "loading" | "not_v2" | "not_owner" | "failed">("loading");
+  const [draft, setDraft] = useState<DraftAnswers>(UNANSWERED);
   const [vatText, setVatText] = useState(""), [prefix, setPrefix] = useState(""), [next, setNext] = useState("1");
-  const [message, setMessage] = useState(""), [busy, setBusy] = useState(false), [issued, setIssued] = useState(false);
+  const [message, setMessage] = useState(""), [busy, setBusy] = useState(false);
   // One command per issue, kept until its answer is read, so a retry after a lost answer replays instead of issuing twice.
   const pending = useRef<{ commandId: string; body: string } | null>(null);
   const load = useCallback(async () => {
@@ -57,15 +71,28 @@ export function V2InvoiceIssue({ jobId, locked, blocked, onV2 }: { jobId: string
       onV2?.(true);
       if (registration.status === 401 || registration.status === 403) { setState("not_owner"); return; }
       if (!registration.ok || !run.ok) { setState("failed"); return; }
-      setState({ registration: (await registration.json()).registration ?? null, run: (await run.json()).run ?? null });
+      // The saved invoice history says whether this job's final invoice is issued. On V2 only a final invoice can be.
+      const history = await jobPageFetch(`/api/jobs/${encodeURIComponent(jobId)}/customer-invoices`, { cache: "no-store" });
+      if (!history.ok) { setState("failed"); return; }
+      const saved = practiceInvoiceResponseV1.parse(await history.json());
+      if (saved.jobId !== jobId) { setState("failed"); return; }
+      const first = saved.invoices[0];
+      setState({ registration: (await registration.json()).registration ?? null, run: (await run.json()).run ?? null,
+        issued: first ? { number: first.number } : null });
     } catch { setState("failed"); }
-  }, [onV2]);
-  useEffect(() => { void load(); }, [load, jobId]);
+  }, [onV2, jobId]);
+  useEffect(() => {
+    void load();
+    const changed = (event: Event) => { if ((event as CustomEvent<{ jobId?: string }>).detail?.jobId === jobId) void load(); };
+    window.addEventListener(INVOICE_CHANGED_EVENT, changed);
+    return () => window.removeEventListener(INVOICE_CHANGED_EVENT, changed);
+  }, [load, jobId]);
   if (state === "loading" || state === "not_v2") return null;
   if (state === "not_owner") return <p>Only the builder who owns the firm can issue invoices.</p>;
-  if (state === "failed") return <div role="alert"><p>Your VAT and invoice number settings could not load.</p>
+  if (state === "failed") return <div role="alert"><p>Your VAT and invoice number settings, or this job&apos;s saved invoices, could not load.</p>
     <button className="btn" style={tap} type="button" onClick={() => void load()}>Try again</button></div>;
-  const { registration, run } = state;
+  const { registration, run, issued } = state;
+  const answers = answered(draft);
   const post = async (path: string, body: unknown) => {
     setBusy(true); setMessage("");
     try {
@@ -94,21 +121,24 @@ export function V2InvoiceIssue({ jobId, locked, blocked, onV2 }: { jobId: string
     await load();
   };
   const issue = async () => {
-    if (!locked || !registration?.vatNumber) return;
+    if (!locked || !registration?.vatNumber || !answers || issued) return;
     const draft = v2IssueCommand("", locked, registration.vatNumber, answers);
     const fingerprint = JSON.stringify(draft);
     const commandId = pending.current?.body === fingerprint ? pending.current.commandId : crypto.randomUUID();
     pending.current = { commandId, body: fingerprint };
     const answer = await post(`/api/jobs/${encodeURIComponent(jobId)}/close-out/account`, v2IssueCommand(commandId, locked, registration.vatNumber, answers, draft.issue.issuedOn));
-    if (answer.ok) { pending.current = null; setIssued(true); setMessage("Invoice issued."); notifyInvoiceChanged(jobId); return; }
+    if (answer.ok) { pending.current = null; setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
     if (answer.status === 0 || answer.status >= 500) { setMessage(V2_ISSUE_UNCONFIRMED); return; }
     pending.current = null;
     setMessage(v2IssueRefusal(answer.data));
   };
-  const set = <K extends keyof Answers>(key: K, value: Answers[K]) => setAnswers(current => ({ ...current, [key]: value }));
+  const set = <K extends keyof DraftAnswers>(key: K, value: DraftAnswers[K]) => setDraft(current => ({ ...current, [key]: value }));
+  const yesNo = (value: string) => value === "yes" ? true : value === "no" ? false : null;
+  const shown = (value: boolean | null) => value === null ? "" : value ? "yes" : "no";
   return <section data-testid="v2-invoice-issue" aria-label="Issue the final invoice">
     <h3>Issue the final invoice</h3>
-    {!registration?.registered ? <form className="form" onSubmit={event => { event.preventDefault(); void register(); }}>
+    {issued ? <p role="status" data-testid="v2-invoice-issued">Issued. Invoice number <strong>{issued.number}</strong>.</p>
+    : !registration?.registered ? <form className="form" onSubmit={event => { event.preventDefault(); void register(); }}>
       <p>Complete Works issues invoices that show 20% VAT. Add your VAT number first. If you aren&apos;t VAT-registered, Complete Works can&apos;t issue this invoice yet.</p>
       <label>Your VAT number<input style={tap} value={vatText} onChange={event => setVatText(event.target.value)} placeholder="GB123456789"/></label>
       <button className="btn" style={tap} type="submit" disabled={busy}>Save VAT number</button>
@@ -121,17 +151,21 @@ export function V2InvoiceIssue({ jobId, locked, blocked, onV2 }: { jobId: string
     </form>
     : <form className="form" onSubmit={event => { event.preventDefault(); void issue(); }}>
       <p>Your VAT number: <strong>{registration.vatNumber}</strong>. Next invoice number: <strong>{run.prefix}-{run.nextNumber}</strong>.</p>
-      <label>Who is the customer?<select style={tap} value={answers.customer} onChange={event => set("customer", event.target.value as Answers["customer"])}>
-        <option value="private">A private person</option><option value="business">A business</option>
+      <p>Answer each question. Nothing is chosen for you.</p>
+      <label>Who is the customer?<select style={tap} value={draft.customer ?? ""} onChange={event => set("customer", (event.target.value || null) as DraftAnswers["customer"])}>
+        <option value="">Choose an answer</option><option value="private">A private person</option><option value="business">A business</option>
         <option value="landlord_or_developer">A landlord or developer</option></select></label>
-      <label>What is the property?<select style={tap} value={answers.property} onChange={event => set("property", event.target.value as Answers["property"])}>
-        <option value="existing_home">An existing home</option><option value="new_build">A new build</option>
+      <label>What is the property?<select style={tap} value={draft.property ?? ""} onChange={event => set("property", (event.target.value || null) as DraftAnswers["property"])}>
+        <option value="">Choose an answer</option><option value="existing_home">An existing home</option><option value="new_build">A new build</option>
         <option value="empty_two_years">A home empty for two years or more</option><option value="conversion">A conversion</option>
         <option value="not_a_home">Not a home</option></select></label>
-      <label><input type="checkbox" checked={answers.energySavingInstall} onChange={event => set("energySavingInstall", event.target.checked)}/> The work installs energy-saving materials</label>
-      <label><input type="checkbox" checked={answers.retentionHeld} onChange={event => set("retentionHeld", event.target.checked)}/> The customer is holding back retention money</label>
-      <button className="btn primary" style={tap} type="submit" disabled={busy || blocked || !locked || issued}>Issue final invoice</button>
+      <label>Does the work install energy-saving materials?<select style={tap} value={shown(draft.energySavingInstall)} onChange={event => set("energySavingInstall", yesNo(event.target.value))}>
+        <option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+      <label>Is the customer holding back retention money?<select style={tap} value={shown(draft.retentionHeld)} onChange={event => set("retentionHeld", yesNo(event.target.value))}>
+        <option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+      <button className="btn primary" style={tap} type="submit" disabled={busy || blocked || !locked || !answers}>Issue final invoice</button>
       {!locked && <p>Lock the final account before issuing.</p>}
+      {locked && !answers && <p>Answer every question above to issue.</p>}
     </form>}
     {busy && <p role="status">Saving. Wait for the result before continuing.</p>}
     {message && <p role={message === "Invoice issued." ? "status" : "alert"}>{message}</p>}
