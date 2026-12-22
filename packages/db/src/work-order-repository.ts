@@ -7,8 +7,8 @@ import { z } from "zod";
 import {
   ContractorError, ContractorPartyError, SorPricingError, WorkOrderError, contractorPartyAuditPayload, diffWorkOrderRevision, isWorkOrderRowErrorCode, matchWorkOrderLines, parseWorkOrderCsv, priceWorkOrderLines,
   selectSorVersion, validateWorkOrderRow, workOrderAuditPayloadV1, workOrderBatchAuditPayloadV1, workOrderBatchDetailV1, workOrderContentFields, workOrderErrorCodes, workOrderImportResultV1, workOrderOverviewV1,
-  workOrderPartiesComplete, workOrderRevisionsV1, workOrderSampleCatalogV1,
-  type SorItemRate, type WorkOrderErrorCode, type WorkOrderPricedLine, type WorkOrderReceipt, type WorkOrderRow, type WorkOrderRowErrorCode,
+  workOrderPartiesComplete, workOrderRegisterPageSize, workOrderRevisionsV1, workOrderSampleCatalogV1,
+  type SorItemRate, type WorkOrderErrorCode, type WorkOrderPricedLine, type WorkOrderReceipt, type WorkOrderRegisterQuery, type WorkOrderRow, type WorkOrderRowErrorCode,
 } from "@jobguard/core";
 import { appendAuditBatch, type AuditEventInput } from "./audit.js";
 import { ContractorPartyRepository } from "./contractor-party-repository.js";
@@ -310,8 +310,11 @@ export class WorkOrderRepository {
     };
   }
 
-  /** Office view: recent import batches and the order register. Resident contact is never part of it (CH-3b). */
-  async overview(principal: AuthenticatedMembership) {
+  /**
+   * Office view: recent import batches and the order register. Resident contact is never part of it (CH-3b). Without `register` the orders are the
+   * latest 200. With it (DB-E15) they are one page of the orders this member covers that match the search, so every one can be reached.
+   */
+  async overview(principal: AuthenticatedMembership, register?: WorkOrderRegisterQuery) {
     try {
       return await withTenant(this.pool, requireContractorRequestContext(principal), async db => {
         await assertContractorGate(db, principal, "retained_import");
@@ -327,11 +330,17 @@ export class WorkOrderRepository {
           `WITH covered AS MATERIALIZED (${COVERED_CLIENTS})
            SELECT w.id,w.reference,w.job_id,j.status job_status,o.name client_name,r.status,r.revision,r.priority,r.issued_on::text,r.net_total_pence
            FROM app.work_order w JOIN covered ON covered.id=w.client_id JOIN app.work_order_current k ON(k.tenant_id,k.work_order_id)=(w.tenant_id,w.id) JOIN app.work_order_revision r ON(r.tenant_id,r.work_order_id,r.id)=(k.tenant_id,k.work_order_id,k.revision_id)
-           JOIN app.job j ON(j.tenant_id,j.id)=(w.tenant_id,w.job_id) JOIN app.client_organisation o ON(o.tenant_id,o.id)=(w.tenant_id,w.client_id) ORDER BY w.created_at DESC,w.reference LIMIT 200`, [principal.tenantId, principal.membershipId])).rows;
+           JOIN app.job j ON(j.tenant_id,j.id)=(w.tenant_id,w.job_id) JOIN app.client_organisation o ON(o.tenant_id,o.id)=(w.tenant_id,w.client_id) 
+           -- The search narrows the covered orders only. strpos matches the text itself, so % and _ are ordinary characters.
+           WHERE $3='' OR strpos(lower(w.reference),lower($3))>0 OR strpos(lower(o.name),lower($3))>0
+           ORDER BY w.created_at DESC,w.reference,w.id LIMIT $4 OFFSET $5`, [principal.tenantId, principal.membershipId, register?.q ?? "",
+          // One row past the page says whether older orders follow it.
+          register ? workOrderRegisterPageSize + 1 : 200, register ? (register.page - 1) * workOrderRegisterPageSize : 0])).rows;
         return workOrderOverviewV1.parse({
           version: "work-order-overview.v1", environment: "synthetic_demo", realExternalActions: 0, samples: workOrderSampleCatalogV1,
           batches: batches.map(b => ({ id: b.id, sourceName: b.source_name, sourceKind: b.source_kind, createdAt: iso(b.created_at), counts: { rows: b.row_count, created: b.created_count, revised: b.revised_count, unchanged: b.unchanged_count, rejected: b.rejected_count } })),
-          orders: orders.map(o => ({ id: o.id, reference: o.reference, jobId: o.job_id, jobStatus: o.job_status, clientName: o.client_name, status: o.status, revision: o.revision, priority: o.priority, issuedOn: o.issued_on, netTotalPence: Number(o.net_total_pence) })),
+          orders: (register ? orders.slice(0, workOrderRegisterPageSize) : orders).map(o => ({ id: o.id, reference: o.reference, jobId: o.job_id, jobStatus: o.job_status, clientName: o.client_name, status: o.status, revision: o.revision, priority: o.priority, issuedOn: o.issued_on, netTotalPence: Number(o.net_total_pence) })),
+          ...(register && { register: { ...register, more: orders.length > workOrderRegisterPageSize } }),
         });
       });
     } catch (error) { throw workOrderFailure(error); }

@@ -35,6 +35,19 @@ describe("ENT-2 application boundary (adapter tests, not PostgreSQL proof)", () 
       await expect(scheduling.siteVisits(missing, id)).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
     }
   });
+  it("DB-E15: passes a register search on trimmed, defaults the page, and refuses anything else before the read", async () => {
+    process.env.JOBGUARD_ENV = "synthetic_demo";
+    const { WorkOrderRepository } = await import("@jobguard/db"), member = { tenantId: id } as never;
+    vi.spyOn(WorkOrderRepository.prototype, "resolveSession").mockResolvedValue(member);
+    const read = vi.spyOn(WorkOrderRepository.prototype, "overview").mockResolvedValue({} as never), orders = new WorkOrderApplication(new Pool());
+    await orders.overview(principal); expect(read).toHaveBeenLastCalledWith(member);
+    await orders.overview(principal, { q: "  WO-1 " }); expect(read).toHaveBeenLastCalledWith(member, { q: "WO-1", page: 1 });
+    await orders.overview(principal, { page: 4 }); expect(read).toHaveBeenLastCalledWith(member, { q: "", page: 4 });
+    read.mockClear();
+    for (const query of [{ page: 0 }, { page: -1 }, { page: 1.5 }, { page: "2" }, { q: "x".repeat(101) }, { q: "a\0b" }, { q: ["a", "b"] }, { tenantId: other }, null])
+      await expect(orders.overview(principal, query), JSON.stringify(query)).rejects.toMatchObject({ code: "INVALID_COMMAND" });
+    expect(read).not.toHaveBeenCalled();
+  });
   it("refuses arbitrary uploads and forged request fields before any session lookup (Q8: generated, selectable files only)", async () => {
     process.env.JOBGUARD_ENV = "synthetic_demo";
     const resolve = vi.spyOn((await import("@jobguard/db")).WorkOrderRepository.prototype, "resolveSession");

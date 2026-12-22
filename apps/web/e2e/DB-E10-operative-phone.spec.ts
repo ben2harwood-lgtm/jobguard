@@ -48,6 +48,7 @@ test("home, my extras and today's capture at phone sizes", async ({ page }) => {
   await page.route("**/api/northside/extras", route => route.fulfill({ json: { extras: [] } }));
   await page.goto("/site/extra");
   await expect(page.getByRole("heading", { level: 1, name: "Log an extra" })).toBeVisible();
+  await expect(page.getByLabel("What extra did they ask for?")).toBeVisible();
   const back = page.getByRole("link", { name: "‹ Your jobs" });
   await expect(back).toHaveAttribute("href", "/office/phone");
   const attach = page.getByRole("button", { name: "Attach practice photo" });

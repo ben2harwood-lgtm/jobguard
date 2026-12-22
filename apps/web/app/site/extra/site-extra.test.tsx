@@ -119,7 +119,7 @@ it("C4d: a member the Northside read refuses sees their own extras from the cont
   expect(html).not.toContain('role="alert"');
   expect(html).toContain("My fictional extra");
   expect(html).toContain("Logged - waiting for a price and approval");
-  expect(html).toContain("£123.45");
+  expect(html).not.toContain("£"); // DB-E10b: an operative is never shown a price
   expect(html).toContain('data-photo-route="contractor"');
 });
 it.each(["operative", "supervisor"])("C4d: on the contractor list a %s keeps the proceed controls its role allows (#1501 Codex P2)", async role => {
@@ -133,4 +133,7 @@ it.each(["operative", "supervisor"])("C4d: on the contractor list a %s keeps the
 });
 it("C4d: a Northside member never asks the contractor list", async () => {
   expect((await screen("operative")).urls).not.toContain("/api/contractor/site/extras");
+});
+it("DB-E10b: hiding the price is only for operatives", async () => {
+  expect((await screen("supervisor", true, false, "list")).html).toContain("price £123.45");
 });

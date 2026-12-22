@@ -11,11 +11,15 @@ import styles from "./office.module.css";
  * missing or ended session (signed out) or a mode that forbids contractor screens closes the frame. A role that may not read the
  * work list, or a read that fails, still gets the links: each linked screen does its own check.
  */
-export async function officeAccess(read: typeof fetch = fetch): Promise<"open" | "signedOut" | "refused"> {
+export async function officeAccess(read: typeof fetch = fetch): Promise<"open" | "noList" | "signedOut" | "refused"> {
   try {
     const response = await read("/api/contractor/extra-work-list", { cache: "no-store" });
     if (response.status === 401) return "signedOut";
-    if (response.status === 403 && (await response.json() as { code?: string }).code === "MODE_FORBIDDEN") return "refused";
+    if (response.status === 403) {
+      const { code } = await response.json() as { code?: string };
+      if (code === "MODE_FORBIDDEN") return "refused";
+      if (code === "PERMISSION_DENIED") return "noList";
+    }
     return "open";
   } catch {
     return "open";
@@ -37,9 +41,9 @@ export function OfficeFrameView({ access, path, menu, fontClass, children }: { a
   return <div className={`${styles.frame} ${fontClass ?? ""}`}>
     <div className={styles.side}>
       <p className={styles.product}><span className={styles.mark} aria-hidden="true">✓</span>Complete Works Enterprise</p>
-      {access === "open" && menu && <nav aria-label="Office">
-        <ul>{officePlaces.map(place => <li key={place.href}>
-          <Link className={styles.place} href={place.href} prefetch={false} aria-current={path === place.href || (place.href === "/office" && path === "/office/supervisor") ? "page" : undefined}>
+      {(access === "open" || access === "noList") && menu && <nav aria-label="Office">
+        <ul>{officePlaces.filter(place => access === "open" || place.label !== "Extras").map(place => <li key={place.href}>
+          <Link className={styles.place} href={place.href} prefetch={false} aria-current={path === place.href || (place.label === "Extras" && path.startsWith("/office/extras/")) || (place.href === "/office" && path === "/office/supervisor") ? "page" : undefined}>
             <Icon path={icons[place.label]!}/>{place.label}
           </Link>
         </li>)}</ul>
@@ -56,7 +60,12 @@ export function OfficeFrameView({ access, path, menu, fontClass, children }: { a
         <h1 className={styles.heading}>You don&apos;t have access to this.</h1>
         <p className={styles.under}>Your office admin can change that.</p>
       </>}
-      {access === "open" && children}
+      {(access === "open" || access === "noList") && <>
+        {access === "open" && <form className={styles.search} action="/office/extras" role="search">
+          <input type="search" name="q" maxLength={100} required aria-label="Find a work order or code" placeholder="Find a work order or code"/>
+        </form>}
+        {children}
+      </>}
     </main>
   </div>;
 }
