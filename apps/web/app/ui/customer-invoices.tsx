@@ -8,6 +8,7 @@ import { INVOICE_CHANGED_EVENT, notifyInvoiceChanged } from "./customer-payment-
 import { FINAL_CHECK_CHANGED_EVENT } from "./final-check-reveal-view";
 import { CustomerInvoicePayNow } from "./pay-now-synthetic";
 import { PilotInvoiceFacts } from "./pilot-invoice-facts";
+import { PilotStageReceipts } from "./pilot-receipts";
 // A saved-history refresh or account rebuild can remount an issuer. Neither
 // authorises a second command after a lost response in this page session.
 const uncertainIssues = new WeakMap<Window, Set<string>>();
@@ -103,12 +104,13 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{
     <div><dt>Balance due</dt><dd data-testid="invoice-balance">{pounds(invoice.balancePence)}</dd></div>
    </dl>
    <a className={designed ? "btn" : undefined} href={`/api/jobs/${jobId}/customer-invoices/${invoice.id}`} download={`Invoice ${invoice.number}.pdf`}>Download invoice PDF</a>
-   <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} onChanged={()=>void load(true)}/>
+   <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} pilot onChanged={()=>void load(true)}/>
   </article>)}
   {(view.stageInvoices??[]).filter(stage=>stage.kind).map(stage=><article key={stage.id} data-testid="pilot-stage-invoice">
    <PilotInvoiceFacts number={stage.number} kind={stage.kind} billTo={stage.billTo}/><dl>
     <div><dt>Invoice total</dt><dd>{pounds(stage.totalPence)}</dd></div><div><dt>Balance due</dt><dd>{pounds(stage.balancePence)}</dd></div></dl>
    <a className={designed ? "btn" : undefined} href={`/api/jobs/${jobId}/stage-invoices/${stage.id}/pdf`} download={`Invoice ${stage.number}.pdf`}>Download invoice PDF</a>
+   <PilotStageReceipts key={stage.id} jobId={jobId} stageInvoiceId={stage.id} designed={designed} onChanged={()=>void load(true)}/>
   </article>)}
   {error&&<p role="alert" data-error-code={errorCode}>{error}</p>}
   {error&&<button className={designed ? "btn" : undefined} type="button" disabled={busy} onClick={()=>void load(true)}>Refresh saved invoice history</button>}

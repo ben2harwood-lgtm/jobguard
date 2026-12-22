@@ -4,14 +4,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isReceiptDate, parseReceiptPounds, practiceReceiptViewV1, type PracticeReceiptView } from "@jobguard/api/customer-invoice-contracts";
 import { deriveJobPaymentState } from "../lib/invoice-payment-state";
 import { notifyInvoiceChanged } from "./customer-payment-status";
+import { PILOT_RECEIPT_WORDS, PilotReceiptPanel } from "./pilot-receipts";
 const gbp=(p:number)=>`GBP ${(p/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
-type ReceiptProps={jobId:string;invoiceId:string;onChanged:()=>void;designed?:boolean};
+// pilot (PILOT-RECEIPTS): plain wording for money already received outside the app; no practice text or ids.
+type ReceiptProps={jobId:string;invoiceId:string;onChanged:()=>void;designed?:boolean;pilot?:boolean};
 export function CustomerReceipts(props:ReceiptProps) {
  return <ReceiptForm key={`${props.jobId}:${props.invoiceId}`} {...props}/>;
 }
 // The keyed form drops every invoice-specific field before another invoice renders.
 const balanceAmount=(p:number)=>p>0?`${Math.trunc(p/100)}.${String(p%100).padStart(2,"0")}`:"";
-function ReceiptForm({jobId,invoiceId,onChanged,designed}:ReceiptProps) {
+function ReceiptForm({jobId,invoiceId,onChanged,designed,pilot}:ReceiptProps) {
  const [view,setView]=useState<PracticeReceiptView|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[busy,setBusy]=useState(false),[unconfirmed,setUnconfirmed]=useState(false);
  const [amount,setAmount]=useState(""),[paidOn,setPaidOn]=useState(()=>new Date().toISOString().slice(0,10)),[method,setMethod]=useState("bank_transfer"),[reference,setReference]=useState("Practice customer receipt"),[reason,setReason]=useState("Practice receipt correction");
  const writing=useRef(false),active=useRef(false),sequence=useRef(0),initialised=useRef(false),uncertain=useRef(false);
@@ -53,13 +55,14 @@ function ReceiptForm({jobId,invoiceId,onChanged,designed}:ReceiptProps) {
   // A command supersedes any earlier read. Reads cannot start during a write.
   const current=++sequence.current;
   const isCurrent=()=>active.current&&current===sequence.current;
-  const unknown=()=>{uncertain.current=true;setUnconfirmed(true);setError("The result is unknown. Check saved receipt history; do not record the same payment again.");};
+  const unknown=()=>{uncertain.current=true;setUnconfirmed(true);setError(pilot?PILOT_RECEIPT_WORDS.unknown:"The result is unknown. Check saved receipt history; do not record the same payment again.");};
   writing.current=true;setBusy(true);setError("");
   try{
    const response=await fetch(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
    if(!isCurrent())return;
    if(!response.ok){
     if(response.status>=500)unknown();
+    else if(pilot)setError(response.status===409?PILOT_RECEIPT_WORDS.conflict:PILOT_RECEIPT_WORDS.refused);
     else setError(response.status===409?"This receipt command conflicts with saved history. Refresh and review it.":"The receipt request was refused. Check the amount, date, reference and saved invoice.");
     return;
    }
@@ -80,8 +83,14 @@ function ReceiptForm({jobId,invoiceId,onChanged,designed}:ReceiptProps) {
   if(reason.trim().length<3||reason.trim().length>240){setError("Give a correction reason of 3 to 240 characters.");return;}
   await submit(`${base}/reversals`,{version:"practice-customer-receipt.reverse.v1",commandId:crypto.randomUUID(),paymentId,reason});
  }
- if(loading&&!view)return <section aria-live="polite"><h4>Record a customer receipt</h4><p>Loading customer receipts…</p></section>;
- if(!view)return <section role="alert"><h4>Record a customer receipt</h4><p>{error}</p><button className={designed ? "btn" : undefined} onClick={()=>void load()}>Try receipt history again</button></section>;
+ const heading=pilot?PILOT_RECEIPT_WORDS.heading:"Record a customer receipt";
+ if(loading&&!view)return <section aria-live="polite"><h4>{heading}</h4><p>{pilot?"Loading payments…":"Loading customer receipts…"}</p></section>;
+ if(!view)return <section role="alert"><h4>{heading}</h4><p>{pilot?PILOT_RECEIPT_WORDS.loadFailed:error}</p><button className={designed ? "btn" : undefined} onClick={()=>void load()}>Try receipt history again</button></section>;
+ if(pilot)return <PilotReceiptPanel balancePence={view.invoice.balancePence} designed={designed} busy={busy||loading} paused={unconfirmed} error={error}
+  receipts={view.receipts.map(p=>({id:p.id,paidOn:p.paidOn,amountPence:p.amountPence,method:p.method,reference:p.reference,reversed:p.reversal!==null,reversalReason:p.reversal?.reason}))}
+  onRecord={entry=>void submit(base,{version:"practice-customer-receipt.record.v1",commandId:crypto.randomUUID(),...entry})}
+  onUndo={(paymentId,why)=>void submit(`${base}/reversals`,{version:"practice-customer-receipt.reverse.v1",commandId:crypto.randomUUID(),paymentId,reason:why})}
+  onCheckAgain={()=>{uncertain.current=false;setUnconfirmed(false);void load();}}/>;
  const status=deriveJobPaymentState([view.invoice]);
  const disabled=busy||loading||unconfirmed;
  return <section className="customer-receipts" aria-label="Customer receipts and balance history" aria-busy={busy||loading}>

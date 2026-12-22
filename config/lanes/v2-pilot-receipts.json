@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pilot-receipts": {
+      "branches": [
+        "claude/project-thread-trp08u-pilot-receipts"
+      ],
+      "note": "PILOT-RECEIPTS (RED money, after PILOT-EXPORT-NAMES, no migration): in pilot a builder records a payment already received outside the app (bank transfer, cash, cheque) against a deposit, stage or final invoice, part payments included, and undoes one recorded by mistake. Plain wording, no ids; takes no payment and sends nothing. The stage-invoice read lists each stage invoice's payments. Rehearsal wording is unchanged.",
+      "allow": [
+        "config/lanes/v2-pilot-receipts.json",
+        "packages/db/src/v2-stage-invoice-repository.ts",
+        "apps/api/src/customer-invoice.contracts.ts",
+        "apps/web/app/ui/customer-invoices.tsx",
+        "apps/web/app/ui/customer-receipts.tsx",
+        "apps/web/app/ui/pilot-receipts.tsx",
+        "apps/web/app/ui/pilot-receipts.test.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
