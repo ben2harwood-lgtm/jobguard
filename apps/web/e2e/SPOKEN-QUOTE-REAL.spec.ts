@@ -55,7 +55,7 @@ test("a recorded spoken job goes through the real on-device recogniser to a save
       { description: second, quantity: "6", unit: second.replace(/^fit six /u, ""), price: "", fill: "50" },
       { description: third, quantity: "1", unit: "item", price: "200.00" },
     ],
-    before: "Total so far £600.00 · incomplete: 1 row needs a price", after: "Total so far £900.00 · complete", net: "GBP 900.00",
+    before: "Total so far £600.00 · incomplete: 1 row needs a price", after: "Total so far £900.00 · complete", net: "£900.00",
   });
   expect(capture.source.kind).toBe("browser_local_transcript");
   // The saved source is the recogniser's words, untouched by the builder before the draft.

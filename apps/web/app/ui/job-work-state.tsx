@@ -51,9 +51,9 @@ export function JobWorkState({ jobId, company, designed = false }: { jobId: stri
     if (!current(requestEpoch)) return;
     pending.current = null;
     if (body.code === "POST_LOCK_WORK_REQUIRES_LINKED_JOB") setOffer(true);
-    else if (body.code === "METER_PROJECTION_MISMATCH") setError("The jobs-on-the-go meter could not be verified. Nothing was changed.");
+    else if (body.code === "METER_PROJECTION_MISMATCH") setError("This could not be checked just now. Nothing was changed. Try again.");
     else if (body.code === "METER_UPGRADE_REQUIRED") setError("Your Solo plan and grace place are full. Move to Builder before starting this site work.");
-    else if (body.code === "CAPACITY_ADMISSION_UNAVAILABLE") setError("Resuming site work waits for the jobs-on-the-go meter. Nothing was changed.");
+    else if (body.code === "CAPACITY_ADMISSION_UNAVAILABLE") setError("Resuming site work could not be checked just now. Nothing was changed. Try again.");
     else if (response.status === 409) setError("This job changed or the action is not available now. The saved state has been reloaded; check it before trying again.");
     else setError("The action was refused. Nothing was changed.");
     inFlight.current = false; await read(); return;
@@ -82,7 +82,7 @@ export function JobWorkState({ jobId, company, designed = false }: { jobId: stri
     {closed && <button className={designed ? "btn" : undefined} type="button" disabled={busy} onClick={() => act("reopen", { closeEventId: view.closedEventId })}>Reopen job</button>}
     {!closed && <button className={designed ? "btn" : undefined} type="button" disabled={busy || view.locked} onClick={() => act("resume")}>Resume site work</button>}
    </div>
-   <p>{view.locked ? "Reopening permits administration only. New site work needs a linked job." : "Resuming or reopening checks the saved jobs-on-the-go meter before it records the event."}</p>
+   {view.locked && <p>Reopening permits administration only. New site work needs a linked job.</p>}
    {/* CW-06: closing a job sits behind a closed "•••" menu and has no preselected reason: the builder chooses one. */}
    {!closed && <details className="job-more-actions" data-testid="close-job-menu"><summary aria-label="More job actions: close this job">••• Close this job</summary><fieldset className={designed ? "work-actions form" : styles.actions}>
     <legend>Close job</legend>
