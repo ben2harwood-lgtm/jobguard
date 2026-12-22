@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-browser-tests-ci": {
+      "branches": [
+        "claude/project-thread-kzttow-browserci"
+      ],
+      "note": "Run the Commercial browser tests automatically (test setup; Ben's go 22 Dec; Opus build). A separate workflow runs every V2 browser test that CI's v2-seed job doesn't, in four shards on free hosted runners, after each landing on v2/main and by hand. It never runs on pull requests and is not in the checks gate, so it reports only for its first week. The Friday update spec accepts plain HTTP on loopback like the other browser tests.",
+      "allow": [
+        ".github/workflows/v2-browser.yml",
+        "tools/v2/browser-shards.mjs",
+        "tools/v2-browser-shards.test.mjs",
+        "tools/ci-workflow.test.mjs",
+        "apps/web/v2-browser/friday-update.browser.ts",
+        "apps/web/playwright.v2-k3.config.ts"
+      ]
+    }
+  }
+}
