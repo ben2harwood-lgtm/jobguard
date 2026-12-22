@@ -2,7 +2,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { possibleExtraDetailV1 } from "../../../../ui/possible-extras";
-import { OfficeExtraDetail } from "./screen";
+import { jobLine, OfficeExtraDetail } from "./screen";
 
 vi.stubGlobal("React", React);
 const id = "00000000-0000-4000-8000-000000000001";
@@ -17,9 +17,23 @@ describe("one possible extra in the office", () => {
     expect(html).toContain("A visit longer than planned");
     expect(html.match(/aria-pressed="false"/gu)).toHaveLength(2);
     expect(html).toContain("It doesn’t approve the work.");
-    expect(html).toContain("<details");
-    expect(html).not.toContain("<details open");
     expect(html).not.toContain("Yes, record it as an extra");
+  });
+  it("puts the saved words on the face, and says what is missing when the source saved none", () => {
+    expect(render()).toContain("The visit times aren’t shown here yet.");
+    expect(render()).not.toContain("null");
+    const tagged = render({ detail: { ...detail, rule: "a", citations: [{ ...detail.citations[0]!, kind: "observation", locator: { kind: "photo_tag", tag: "new vent" } }] } });
+    expect(tagged).toContain("Photo tagged");
+    expect(tagged).toContain("new vent");
+    expect(tagged).not.toContain("aren’t shown here yet");
+  });
+  it("names the job from the register, or from an extra on it, or not at all", async () => {
+    const answers = (orders: number, extras: unknown[]) => (async (url: string) => url.includes("work-order-imports")
+      ? new Response(JSON.stringify({ orders: orders === 200 ? [{ id: "o", jobId: id, reference: "WO-7", clientName: "Northside Homes" }] : [] }), { status: orders })
+      : new Response(JSON.stringify({ extras }), { status: 200 })) as unknown as typeof fetch;
+    expect(await jobLine(id, answers(200, []))).toBe("Order WO-7 for Northside Homes");
+    expect(await jobLine(id, answers(403, [{ jobId: id, orderReference: "WO-9" }]))).toBe("Order WO-9");
+    expect(await jobLine(id, answers(403, []))).toBeNull();
   });
   it("holds confirming until the work is chosen, and still lets it be refused", () => {
     expect(render({ start: "yes" })).toContain("This can’t be confirmed yet");

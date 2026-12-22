@@ -156,7 +156,7 @@ test("the office screen records an extra with one confirmation and fits 360, 390
  try {
   await context.addCookies([{ name: "jg_session", value: f.sessions.supervisor!, url: origin }]);
   await page.goto(`/office/jobs/${f.jobId}/possible-extras`);
-  await expect(page.getByRole("heading", { name: "1 possible extra to look at." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "One possible extra to look at." })).toBeVisible();
   await shoot("list");
   await page.getByRole("button", { name: /Materials above the order/ }).click();
   const detail = page.getByRole("region", { name: "Possible extra detail" });
@@ -172,6 +172,8 @@ test("the office screen records an extra with one confirmation and fits 360, 390
   await page.getByRole("button", { name: "Check what was recorded" }).click();
   await expect(detail).toContainText("Recorded as an extra, with no price yet.");
   await shoot("recorded");
+  if (page.viewportSize()!.width < 1100) await page.getByRole("button", { name: "‹ Possible extras" }).click();
+  await expect(page.getByRole("heading", { name: "Nothing left to look at." })).toBeVisible();
   expect((await c.admin.query("SELECT count(*)::int n FROM app.prompt_resolution WHERE tenant_id=$1 AND prompt_id=$2", [f.p.tenantId, prompt.id])).rows[0].n).toBe(1);
   await context.addCookies([{ name: "jg_session", value: f.sessions.operative!, url: origin }]);
   await page.goto(`/office/jobs/${f.jobId}/possible-extras`);

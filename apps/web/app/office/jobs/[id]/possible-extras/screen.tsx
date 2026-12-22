@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { usePossibleExtras, type Choice, type Detail, type ScopeLine, type Selection } from "../../../../ui/possible-extras";
 import office from "../../../office.module.css";
+import { loadOrders } from "../../../setup/checks/checks";
 import styles from "./screen.module.css";
 
 export const found: Record<Detail["rule"], string> = {
@@ -14,8 +15,43 @@ export const outcomes: Record<string, string> = {
   dismissed: "Recorded as not an extra.",
 };
 export const when = (iso: string) => { const date = new Date(iso); return Number.isNaN(date.getTime()) ? iso
-  : date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Europe/London" }); };
+  : date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/London" }).replace(",", ""); };
+/** What each rule means, in one sentence. It describes the rule, never a number the read doesn't carry. */
+const meaning: Record<Detail["rule"], string> = {
+  a: "A photo or note shows work that isn’t on the order.",
+  b: "The materials recorded as sent add up to more than the order allows for.",
+  c: "A site visit took longer than the order allows for.",
+  d: "Someone answered yes to a question at the end of a visit.",
+};
+/** Where the read carries none of the underlying values, the page says which are missing rather than sending people to codes. */
+const notShown: Record<Detail["rule"], string> = {
+  a: "The words from the photo or note aren’t shown here yet. Check them before you answer.",
+  b: "The quantities aren’t shown here yet. Check the stores records before you answer.",
+  c: "The visit times aren’t shown here yet. Check them before you answer.",
+  d: "The answer’s words aren’t shown here yet. Check them before you answer.",
+};
+/** "Order {reference} for {client}" from the register, or the reference an extra on this job carries. */
+export async function jobLine(jobId: string, read: typeof fetch = fetch) {
+  const order = (await loadOrders(read))?.find(each => each.jobId === jobId);
+  if (order) return `Order ${order.reference} for ${order.clientName}`;
+  try {
+    const response = await read("/api/northside/extras", { cache: "no-store" });
+    if (!response.ok) return null;
+    const { extras } = await response.json() as { extras?: { jobId: string; orderReference?: string }[] };
+    const reference = extras?.find(each => each.jobId === jobId)?.orderReference;
+    return reference ? `Order ${reference}` : null;
+  } catch { return null; }
+}
+/** The words or tag saved with a source, exactly as saved. Materials, visits and answers save none. */
+export function recorded(detail: Detail) {
+  return detail.citations.flatMap((citation): (readonly [string, string])[] => {
+    const locator = (citation.locator ?? {}) as { quote?: unknown; tag?: unknown };
+    return typeof locator.quote === "string" ? [["Words recorded", `“${locator.quote}”`]]
+      : typeof locator.tag === "string" ? [["Photo tagged", locator.tag]] : [];
+  });
+}
 const plain = (value: string) => value.replace(/[_-]+/gu, " ");
+const sources: Record<string, string> = { materials: "The stores records", visit: "A site visit", closeout: "An end-of-visit answer", observation: "A photo or note" };
 type Items = Awaited<ReturnType<ReturnType<typeof usePossibleExtras>["searchWork"]>>;
 
 /** One possible extra: what was found, the two equal answers, and everything recorded folded away (design brief 17). */
@@ -31,6 +67,7 @@ export function OfficeExtraDetail({ detail, choices, lines = [], busy, ambiguous
   // The same hold as today's screen: no confirming without the choice the server needs.
   const held = (needsWork && !work) || (ambiguous && !choices.length && !(detail.rule === "b" && lines.length));
   const selection: Selection = { ...(existing ? { existingExtraId: existing } : {}), ...(scope ? { excessScopeItemId: scope } : {}), ...(work ? { confirmedWorkIdentity: work } : {}) };
+  const facts = recorded(detail);
   async function search() {
     if (!searchWork || searching || busy) return;
     setSearching(true); setWork(""); setItems([]); setSearchError("");
@@ -40,7 +77,13 @@ export function OfficeExtraDetail({ detail, choices, lines = [], busy, ambiguous
   }
   return <section className={styles.detail} aria-label="Possible extra detail">
     <h2>{found[detail.rule]}</h2>
-    <p className={styles.quiet}>Found {when(detail.surfacedAt)}, from {[...new Set(detail.citations.map(citation => plain(citation.kind)))].join(" and ") || "the job record"}.</p>
+    <p>{meaning[detail.rule]}</p>
+    <dl className={styles.facts}>
+      {facts.map(([label, value], index) => <div key={index}><dt>{label}</dt><dd>{value}</dd></div>)}
+      <div><dt>From</dt><dd>{[...new Set(detail.citations.map(citation => sources[citation.kind] ?? plain(citation.kind)))].join(" and ") || "the job record"}</dd></div>
+      <div><dt>Found</dt><dd>{when(detail.surfacedAt)}</dd></div>
+    </dl>
+    {!facts.length && <p>{notShown[detail.rule]}</p>}
     {detail.resolution ? <p role="status" className={styles.done}>{outcomes[detail.resolution] ?? `Recorded: ${detail.resolution}.`}{detail.reason ? ` Why: ${detail.reason}` : ""}</p>
       : !resolve ? null : <>
         <p>This records an extra with no price. It doesn’t approve the work.</p>
@@ -79,7 +122,7 @@ export function OfficeExtraDetail({ detail, choices, lines = [], busy, ambiguous
         {citation.evidenceId && <> · evidence <code>{citation.evidenceId}</code></>}
         {citation.objectVersion && <> · file version {citation.objectVersion}</>}
         <p>SHA-256 <code>{citation.sha256}</code></p>
-        <pre>{JSON.stringify(citation.locator, null, 2)}</pre>
+        {citation.locator != null && <pre>{JSON.stringify(citation.locator, null, 2)}</pre>}
       </li>)}</ul>
     </details>
   </section>;
@@ -91,12 +134,18 @@ export function OfficePossibleExtras({ jobId, canFinish }: { jobId: string; canF
   const items = lane?.items.map(item => detail?.id === item.id ? { ...item, resolution: detail.resolution } : item) ?? [];
   const waiting = items.filter(item => !item.resolution).length;
   const count = `${waiting}${lane?.nextCursor ? " or more" : ""}`;
-  const heading = !lane ? "Possible extras." : waiting === 0 ? "Nothing to look at." : waiting === 1 && !lane.nextCursor ? "1 possible extra to look at."
-    : `${count} possible extras to look at.`;
+  const heading = !lane ? "Possible extras." : waiting === 0 ? (items.length ? "Nothing left to look at." : "Nothing to look at.")
+    : waiting === 1 && !lane.nextCursor ? "One possible extra to look at." : `${count} possible extras to look at.`;
+  // Which job this is, from the order register. Someone who can't read it just doesn't see the line.
+  const [job, setJob] = useState<string | null>(null);
+  useEffect(() => { void jobLine(jobId).then(setJob); }, [jobId]);
+  // The list is read again, so an item just answered doesn't come back as waiting.
+  const back = () => { close(); void load(); };
   return <div className={detail ? styles.opened : undefined}>
-    <p><Link className={styles.back} href="/contractor/work-orders" prefetch={false}>‹ Work orders</Link></p>
-    <h1 className={`${office.heading} ${styles.lead}`}>{heading}</h1>
-    <p className={office.under}>Practice. Nothing here is sent or charged.</p>
+    <p className={styles.backRow}><Link className={styles.back} href="/contractor/work-orders" prefetch={false}>‹ Work orders</Link>
+      {detail && <button type="button" className={styles.all} onClick={back}>‹ Possible extras</button>}</p>
+    <h1 className={`${office.heading} ${styles.lead}`}><span className={styles.wide}>{heading}</span>{detail && <span className={styles.narrow}>{found[detail.rule]}</span>}</h1>
+    {job && <p className={office.under}>{job}</p>}
     {busy && !lane && !detail && <p role="status">Getting them…</p>}
     {error === "EXTRA_FORBIDDEN" ? <p role="alert">Only a supervisor can see this list. Surveyors and commercial managers can open a link to one.</p>
       : outcome === "unknown" ? <p role="alert">We couldn’t tell if that saved. Check before you press again.</p>
@@ -116,7 +165,6 @@ export function OfficePossibleExtras({ jobId, canFinish }: { jobId: string; canF
         {canFinish && <p><Link className={styles.back} href={`/contractor/jobs/${jobId}/possible-extras`} prefetch={false}>Finish this job ›</Link></p>}
       </div>
       {detail && <div>
-        <button type="button" className={styles.all} onClick={() => { close(); if (!lane) void load(); }}>‹ All possible extras</button>
         <OfficeExtraDetail key={detail.id} detail={detail} choices={choices} lines={lines} busy={busy} ambiguous={ambiguous} searchWork={searchWork}
           {...(!uncertain ? { resolve: (action, reason, selection) => void resolve(action, reason, selection) } : {})}/>
         {(uncertain || error) && <button type="button" className={styles.small} disabled={busy} onClick={() => void load(undefined, detail.id)}>Check what was recorded</button>}
