@@ -110,7 +110,7 @@ test("SEED-REG: the seed suite checks its registration and finishes on its last 
   assert.equal(code.at(-1), "registration.finish();", "registration.finish() must stay the last line");
   // Sonnet review P2: three top-level tests come from imported files, outside the wrapper's count. Their imports stay.
   for (const file of ["pilot.integration.test.mjs", "p4-pilot-linked-practice.integration.test.mjs", "p1b-pilot-first-owner.integration.test.mjs"]) {
-    assert.match(source, new RegExp(`await import\\("\\./${file.replaceAll(".", "\\.")}"\\)`, "u"), `the seed suite still imports ${file}`);
+    assert.match(source, new RegExp(`^(?:const [^=]+= )?await import\\("\\./${file.replaceAll(".", "\\.")}"\\);`, "mu"), `the seed suite still imports ${file}`);
   }
 });
 
