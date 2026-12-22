@@ -15,7 +15,6 @@
         "apps/web/app/ui/v2-invoice-issue.tsx",
         "apps/web/app/ui/v2-issue-warning.test.tsx",
         "apps/web/app/ui/v2-issue-warning.tsx",
-        "config/lanes/v2-supp-inv.json",
         "packages/core/src/pilot-invoice.test.ts",
         "packages/core/src/pilot-invoice.ts",
         "packages/db/migration-notes/2368_v2_supplementary_invoice.md",
