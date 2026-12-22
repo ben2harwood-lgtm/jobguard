@@ -18,7 +18,6 @@ export function BringInView({ read, chosen, busy, problem, result, onChoose, onS
   return <div className={styles.page}>
     <p className={styles.backRow}><Link className={styles.back} href={list} prefetch={false}>‹ Work orders</Link></p>
     <h1 className={frame.heading} tabIndex={-1} ref={heading}>{result ? result.replayed ? "This file was already brought in." : headline(result.counts) : "Bring in a file"}</h1>
-    <p className={frame.under}>Practice. Nothing here is sent or charged.</p>
     {problem && <p role="alert" className={styles.problem}>{problem}</p>}
     {result ? <>
       {result.replayed && <p>Nothing new was added.</p>}

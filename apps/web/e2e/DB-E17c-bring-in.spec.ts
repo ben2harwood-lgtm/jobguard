@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { installContractorAgreementFixture } from "./contractor-agreement-fixture.js";
 
 // DB-E17c "Bring in a file", against the real practice company.
+test.beforeEach(async ({ page }) => { await installContractorAgreementFixture(page); });
+
 async function check(page: Page, name: string) {
   const { default: AxeBuilder } = await import("@axe-core/playwright");
   for (const width of [360, 390, 1280]) {
@@ -24,9 +27,13 @@ test("the office brings in a file, sees why rows were refused, and can't add it 
   await page.getByRole("button", { name: "Bring it in", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "2 orders brought in, 5 rows to look at." })).toBeFocused();
   await check(page, "refused");
-  await page.getByRole("button", { name: "Bring in another" }).click();
-  await page.getByLabel(/Orders with problems/).check();
-  await page.getByRole("button", { name: "Bring it in", exact: true }).click();
+  // A file with refused rows can be tried again; a clean file brought in twice adds nothing.
+  for (let time = 0; time < 2; time++) {
+    await page.getByRole("button", { name: "Bring in another" }).click();
+    await page.getByLabel(/Starter orders/).check();
+    await page.getByRole("button", { name: "Bring it in", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Bring in another" })).toBeVisible();
+  }
   await expect(page.getByRole("heading", { level: 1, name: "This file was already brought in." })).toBeVisible();
   await check(page, "again");
 });
