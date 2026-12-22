@@ -1,4 +1,4 @@
--- v2-after: 2103_v2_customer_link, 2273_v2_deployment
+-- v2-after: 2103_v2_customer_link, 2262_v2_customer_signout, 2273_v2_deployment
 -- CW-47 quote send (pilot only). Ben, 18 Dec 2026: from the 3 Jan pilot a builder may send a quote link to their real
 -- customer, only on the builder's own tap (card cmsg_017sAKPbdvcrmzH55hP5zkSL7S1GWS1wAUT3Q9A8TGGTeE), through Brevo on
 -- the free plan (card cmsg_017sAKPbdvcrmzH55hP5zkSL278SKVXbvpKTVi5knSMA7f).
@@ -15,7 +15,7 @@
 --    link on the job like 2103's app.v2_customer_link_revoke (unchanged here), so a retried withdraw answers
 --    'already_ended' and can't cancel a newer link.
 -- 4. A grant may last 30 days only as the pilot's emailed link (constraint + trigger); main's stay 10 minutes.
--- 5. identity.customer_portal_use: that emailed link opens again while it lasts (2103's body, one condition).
+-- 5. identity.customer_portal_use: that emailed link opens again while it lasts (2262's body, one condition).
 -- 6. app.lp11_open_customer_scope: the same one condition (2103's body).
 BEGIN;
 
@@ -234,7 +234,7 @@ $issue$;
       ON app.customer_portal_session FOR EACH ROW EXECUTE FUNCTION app.v2_pilot_one_session_guard();
   END IF;
 
-  -- 5. identity.customer_portal_use: 2103's body with one change (marked CW-47): a pilot emailed link may be opened again
+  -- 5. identity.customer_portal_use: 2262's body (2103 plus CL-04 sign-out) with one change (marked CW-47): a pilot emailed link may be opened again
   --    while it lasts, so the customer can come back to the quote from their email. Every other link stays one use.
 CREATE OR REPLACE FUNCTION identity.customer_portal_use(t uuid,j uuid,c uuid,digest text,session_digest text,operation text) RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $use$
@@ -261,6 +261,14 @@ BEGIN
    WHERE own_job.tenant_id=t AND own_job.id=j FOR SHARE OF p;
  END IF;
  ts:=clock_timestamp();
+ -- CL-04 (V2 only): signing out needs only the customer's own live session, never a current link, so a kept cookie
+ -- can't work again when the link's issuer, quote or practice session comes back.
+ IF operation='signout' AND s.id IS NOT NULL AND s.revoked_at IS NULL AND s.expires_at>ts THEN
+  UPDATE app.customer_portal_session SET revoked_at=ts WHERE tenant_id=t AND id=s.id;
+  PERFORM app.customer_portal_audit(t,s.id,'signed_out');
+  IF opened THEN PERFORM app.lp11_close_customer_scope(); END IF;
+  RETURN jsonb_build_object('version','customer-session.v1','jobId',j,'customerId',c,'companyId',g.company_id);
+ END IF;
  IF g.id IS NULL OR NOT app.customer_portal_current(g) THEN RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501'; END IF;
  IF operation='redeem' THEN
   -- CW-47: a pilot quote link from the builder's email opens again until it ends (30 days, withdrawn or superseded);

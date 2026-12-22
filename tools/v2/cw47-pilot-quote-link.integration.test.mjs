@@ -8,7 +8,6 @@ import { test } from "node:test";
 import EmbeddedPostgres from "../../packages/db/node_modules/embedded-postgres/dist/index.js";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { freePort } from "../../packages/db/test/pool-test-utils.ts";
-import { provisionPilot } from "./pilot-bootstrap.mjs";
 
 async function rolledBack(client, { rehearsal = false } = {}, body) {
   await client.query("BEGIN");
@@ -43,8 +42,14 @@ test("CW-47 2348 real PostgreSQL: one real adapter, pilot only; emailed links la
     await control.query("CREATE DATABASE jobguard_v2_local");
     admin = new Pool({ ...connection, database: "jobguard_v2_local" });
     client = await admin.connect();
-    process.env.JOBGUARD_ENV = "pilot";
-    await provisionPilot(client, password);
+    process.env.JOBGUARD_ENV = "pilot_no_charge";
+    // As the identity-marker test: the shared migrations on an isolated port (provisionPilot needs the launcher's own
+    // port and data directory), with linked practice's database fence retargeted as 2001 does, then marked pilot.
+    const { provisionSyntheticSchema } = await import("../../packages/db/dist/demo-bootstrap.js");
+    await provisionSyntheticSchema(client, "jobguard_v2_local", password);
+    const parent = (await client.query("SELECT pg_get_functiondef('app.linked_practice_parent(text)'::regprocedure) AS d")).rows[0].d;
+    await client.query(parent.replace("'jobguard_synthetic_demo'", "'jobguard_v2_local'"));
+    await client.query("INSERT INTO app.v2_deployment(mode) VALUES ('pilot')");
 
     await t.test("catalog: runtime may call the issuer and the Send screen's read only; replaced routines keep their owners", async () => {
       const owner0 = async fn => (await client.query("SELECT pg_get_userbyid(proowner) AS o FROM pg_proc WHERE oid=$1::regprocedure", [fn])).rows[0].o;

@@ -40,7 +40,9 @@ describe("spokenFigurePence", () => {
     ["one hundred and fifteen pounds", 11500], ["forty", 4000], ["one oh five", 10500],
   ])("%s is %i pence", (words, pence) => expect(spokenFigurePence(words)).toBe(pence));
   it.each(["21 50", "£2 60", "two grand and a bit", "between 300 and 350", "300 or 350", "four hundred odd", "fiddy", "one point two grand",
-    "two to three hundred", "£300 £400", "hundred and for", "and", "", "2 100 and 60 quid", "four hundred and"])("%s reads as nothing", words =>
+    "two to three hundred", "£300 £400", "hundred and for", "and", "", "2 100 and 60 quid", "four hundred and",
+    // SQ-18: scale words never nest.
+    "two thousand and forty five hundred pounds", "one thousand twelve hundred"])("%s reads as nothing", words =>
     expect(spokenFigurePence(words)).toBeNull());
 });
 
@@ -244,6 +246,39 @@ describe("SQ-AIREAD proposal", () => {
         expect(saved((await one(note, { price_words: words, pence })).proposal), note + words).toEqual([null]);
       }
     });
+  });
+
+  it("SQ-36: asks about a hedged count and a restated total, and never moves the patio rate onto the turf", async () => {
+    const note = "Front garden, lay the new turf, about sixty square metres, six pound a metre, and the porcelain patio out the back, twenty two square metres at ninety five pounds a metre. So the patio on its own is two thousand and ninety pounds. Then the fence, somewhere between eight and nine hundred depending on the posts.";
+    const turf = L({ work: "turf", work_words: "lay the new turf", price_words: "six pound", pence: 600, per_unit: true, quantity_words: "about sixty square metres", quantity: 60, unit: "m2" });
+    const patio = L({ work: "patio", work_words: "porcelain patio", price_words: "ninety five pounds", pence: 9500, per_unit: true, quantity_words: "twenty two square metres", quantity: 22, unit: "m2" });
+    const again = L({ work: "patio", work_words: "the patio on its own", price_words: "two thousand and ninety pounds", pence: 209000 });
+    const fence = L({ work: "fence", work_words: "the fence", open_reason: "range" });
+    for (const lines of [[turf, patio, fence], [turf, patio, again, fence],
+      [L({ ...turf, price_words: "ninety five pounds", pence: 9500, per_unit: false, quantity_words: null, quantity: null }), again, fence]]) {
+      const out = aiReadProposal(await fallback(note), ID, note, answer(lines));
+      expect(saved(out.proposal).filter(v => v !== null)).toEqual([209000]);
+      everyFigureTraces(note, out.proposal);
+    }
+  });
+
+  it("SQ-36 review: asks about a hedge inside the cited count, and keeps an unrelated price equal to a rate total", async () => {
+    const hedged = "Turf sixty square metres or so, £6 a metre.";
+    const a = aiReadProposal(await fallback(hedged), ID, hedged, answer([L({ work: "turf", work_words: "Turf", price_words: "£6", pence: 600, per_unit: true, quantity_words: "sixty square metres or so", quantity: 60, unit: "m2" })]));
+    expect(saved(a.proposal)).toEqual([null]);
+    const doors = "Fit three doors at £100 each. Paint the hallway £300.";
+    const b = aiReadProposal(await fallback(doors), ID, doors, answer([
+      L({ work: "doors", work_words: "Fit three doors", price_words: "£100", pence: 10000, per_unit: true, quantity_words: "three", quantity: 3, unit: "each" }),
+      L({ work: "hallway", work_words: "Paint the hallway", price_words: "£300", pence: 30000 })]));
+    expect(saved(b.proposal)).toEqual([30000, 30000]);
+  });
+
+  it("still saves two separate single prices that happen to match", async () => {
+    const note = "Paint the bedroom £300. Paint the landing £300.";
+    const out = aiReadProposal(await fallback(note), ID, note, answer([
+      L({ work: "bedroom", work_words: "Paint the bedroom", price_words: "£300", pence: 30000 }),
+      L({ work: "landing", work_words: "Paint the landing", price_words: "£300", pence: 30000 })]));
+    expect(saved(out.proposal)).toEqual([30000, 30000]);
   });
 
   it("keeps questions inside the 500-character limit", () => {

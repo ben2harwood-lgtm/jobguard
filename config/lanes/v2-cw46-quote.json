@@ -13,17 +13,23 @@
         "apps/web/app/(designed)/jobs/[id]/money/page.tsx",
         "apps/web/app/(designed)/jobs/[id]/walk/page.tsx",
         "apps/web/app/(designed)/jobs/[id]/walk/walk.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
         "apps/web/app/(designed)/jobs/new/page.tsx",
         "apps/web/app/api/jobs/[id]/spoken-questions/route.test.ts",
         "apps/web/app/api/jobs/[id]/spoken-questions/route.ts",
         "apps/web/app/api/v2-backend/jobs/[id]/quotes/activation/route.ts",
         "apps/web/app/api/v2-backend/jobs/[id]/walk/route.test.ts",
         "apps/web/app/api/v2-backend/jobs/[id]/walk/route.ts",
+        "apps/web/app/ui/job-parties-pilot.test.tsx",
+        "apps/web/app/ui/job-parties.tsx",
         "apps/web/app/ui/jobguard-app.tsx",
+        "apps/web/app/ui/proof-stage.tsx",
+        "apps/web/app/ui/workspace-shell.tsx",
         "packages/db/src/v2-payment-schedule-pilot.test.ts",
-        "packages/db/src/v2-payment-schedule-repository.ts"
+        "packages/db/src/v2-payment-schedule-repository.ts",
+        "tools/v2/seed.integration.test.mjs"
       ],
-      "note": "CW-46 quote area (RED identity): walk, payment schedule, customer import, switch-live route, spoken-question offers and the new-job/walk wording open in the V2 pilot (LOCAL_V2=1 + pilot_no_charge; repositories check the pilot DB marker). Hosted speech and AI reads stay rehearsal only; customer sends are CW-47. No migrations. Opens after CW-46 core lands."
+      "note": "CW-46 quote area (RED identity): walk, payment schedule, customer import, switch-live route, spoken-question offers and the new-job/walk wording open in the V2 pilot (LOCAL_V2=1 + pilot_no_charge; repositories check the pilot DB marker). Hosted speech and AI reads stay rehearsal only; customer sends are CW-47. No migrations. Opens after CW-46 core lands. Pilot builders see their own real customer (empty customer form, no fictional labels, no practice underway import) and an honest proof stage (no generated practice image; attaching is not switched on yet)."
     }
   }
 }

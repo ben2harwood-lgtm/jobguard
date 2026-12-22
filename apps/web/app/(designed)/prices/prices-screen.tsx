@@ -22,19 +22,30 @@ function lostSession(code: string | undefined): Stale | null {
 const SESSION_HEADER = "x-price-book-session";
 
 /** A body that cannot be read, even after a 200, is no answer at all: the caller treats it as unknown, never as empty. */
-async function call<T>(path: string, body?: unknown, session?: string, timeoutMs?: number): Promise<T> {
+export async function call<T>(path: string, body?: unknown, session?: string, timeoutMs?: number): Promise<T> {
   let response: Response;
+  // H1 PB-02: past the deadline the request is aborted and its outcome is unknown, so the screen leaves "Saving…".
+  const deadline = timeoutMs ? new AbortController() : null;
+  const timer = deadline ? setTimeout(() => deadline.abort(), timeoutMs) : null;
+  // The deadline covers reading the body too (#1608 Codex re-check): it is cleared only once the answer is fully read.
   try {
-    response = await fetch(path, { cache: "no-store", ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}), ...(body === undefined ? {} : {
-      method: "POST", headers: { "content-type": "application/json", ...(session ? { [SESSION_HEADER]: session } : {}) }, body: JSON.stringify(body) }) });
-  } catch { throw new PriceRequestError(undefined); }
-  // A 401 means signed out whatever its body says, so it is decided before the body is read.
-  if (response.status === 401) throw new PriceRequestError("UNAUTHENTICATED");
-  let data: unknown;
-  try { data = await response.json(); } catch { throw new PriceRequestError(undefined); }
-  if (!response.ok) throw new PriceRequestError((data as { code?: string } | null)?.code);
-  if (data === null || typeof data !== "object") throw new PriceRequestError(undefined);
-  return data as T;
+    try {
+      response = await fetch(path, { cache: "no-store", ...(deadline ? { signal: deadline.signal } : {}), ...(body === undefined ? {} : {
+        method: "POST", headers: { "content-type": "application/json", ...(session ? { [SESSION_HEADER]: session } : {}) }, body: JSON.stringify(body) }) });
+    } catch { throw new PriceRequestError(undefined); }
+    // A 401 means signed out whatever its body says, so it is decided before the body is read.
+    if (response.status === 401) throw new PriceRequestError("UNAUTHENTICATED");
+    let data: unknown;
+    try { data = await response.json(); } catch { throw new PriceRequestError(undefined); }
+    if (!response.ok) throw new PriceRequestError((data as { code?: string } | null)?.code);
+    if (data === null || typeof data !== "object") throw new PriceRequestError(undefined);
+    return data as T;
+  } finally { if (timer) clearTimeout(timer); }
+}
+/** H1 PB-02: the session check's small answer (no rates). */
+export function isSession(data: unknown): data is Pick<Book, "session" | "canEdit"> {
+  const answer = data as Partial<Book> | null;
+  return !!answer && typeof answer.session === "string" && typeof answer.canEdit === "boolean";
 }
 function isBook(data: unknown): data is Book {
   const book = data as Partial<Book> | null;
@@ -149,7 +160,7 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
     // The checker's answers may be out of date from here on, whether or not this load succeeds.
     onBookChanged();
     try {
-      const next = await call<unknown>(API);
+      const next = await call<unknown>(API, undefined, undefined, SAVE_TIMEOUT_MS);
       if (!isBook(next)) throw new PriceRequestError(undefined);
       if (next.session !== bound.current) { onStale("switched"); return null; }
       if (mine !== loads.current) return null;
@@ -180,7 +191,7 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
     const attempt = lastAttempt.current = attemptFor(lastAttempt.current, next, retired, () => crypto.randomUUID());
     try {
       // Always the session the screen first loaded, never whatever a later reload returned.
-      await call(API, commandFor(next, attempt.ids, retired), bound.current);
+      await call(API, commandFor(next, attempt.ids, retired), bound.current, SAVE_TIMEOUT_MS);
       lastAttempt.current = null;
       // Saved: the checker's old answers go now, whether or not the list then reloads.
       onBookChanged();
@@ -212,7 +223,7 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
     if (!book || !bound.current) return;
     setBusy(true); setFailed(""); setDone("");
     try {
-      const { rates: added } = await call<{ rates: Rate[] }>(`${API}/import`, command, bound.current);
+      const { rates: added } = await call<{ rates: Rate[] }>(`${API}/import`, command, bound.current, SAVE_TIMEOUT_MS);
       onBookChanged();
       setDone(`Added ${added.length} ${added.length === 1 ? "price" : "prices"} from your list. Try a quote line in the checker below.`);
       await load();
@@ -300,6 +311,8 @@ function StaleNotice({ why }: { why: Stale }) {
 
 /** How often an open page re-checks its session without being asked (two windows side by side). */
 const QUIET_CHECK_MS = 5_000;
+/** H1 PB-02: a list read or save that has not answered in this time counts as unconfirmed, never as hanging "Saving…". */
+export const SAVE_TIMEOUT_MS = 20_000;
 /** A session check that has not answered in this time counts as failed. */
 const CHECK_TIMEOUT_MS = 4_000;
 /** The same read as the list, marked so it can be told apart (logs, tests): the route ignores the query. */
@@ -330,7 +343,7 @@ export function DesignedPrices() {
     try {
       const next = await call<unknown>(SESSION_CHECK, undefined, undefined, CHECK_TIMEOUT_MS);
       if (mine !== asked.current) return;
-      if (!isBook(next)) { setChecking("failed"); return; }
+      if (!isSession(next)) { setChecking("failed"); return; }
       if (!session) { setSession(next.session); setChecking(null); return; }
       if (next.session !== session) { setStale("switched"); return; }
       // A quiet success ends a check it overtook (the page says "Checking…"); a page hidden by a failed check stays
