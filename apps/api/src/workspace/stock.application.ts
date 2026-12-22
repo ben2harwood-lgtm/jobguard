@@ -1,3 +1,4 @@
+import { v2FeatureMode } from "@jobguard/core";
 import { StockRepository, StockError, stockQueryV1, PracticeAccessError,
   type StockCommand, type StockQuery } from "@jobguard/db";
 import type { Pool } from "pg";
@@ -23,7 +24,8 @@ export class StockApplication {
     return this.stock.execute(context, jobId, this.sessionId, command);
   }
   private authorize(jobId: string) {
-    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") {
+    // Rehearsal, or (CW-46 plan area) the V2 pilot: stock is the builder's own count, and nothing here orders or sends.
+    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || v2FeatureMode(process.env) === null) {
       throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
     }
     return this.access.job(jobId);

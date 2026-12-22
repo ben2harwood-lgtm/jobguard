@@ -48,6 +48,8 @@ export function CrewLists({ jobId }: { jobId: string }) {
   const [view, setView] = useState<View | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [planFirst, setPlanFirst] = useState(false);
+  // Crew lists stay off in the pilot (Ben, 18 Dec): the card says so instead of offering a send.
+  const [pilotOff, setPilotOff] = useState(false);
   const [busy, setBusy] = useState(false);
   const reads = useRef(0);
 
@@ -59,6 +61,7 @@ export function CrewLists({ jobId }: { jobId: string }) {
       if (response.ok && isCrewListView(body, jobId)) { setView(body); setProblem(null); setPlanFirst(false); }
       // CW-06: no quote to plan from yet is an empty state, not a failure.
       else if (noQuoteToPlan(response.status, body)) { setView(null); setProblem(null); setPlanFirst(true); }
+      else if (response.status === 409 && (body as { code?: unknown } | null)?.code === "CREW_LIST_PILOT_OFF") { setView(null); setProblem(null); setPilotOff(true); }
       else { setPlanFirst(false); setProblem("Crew lists could not open. Nothing was sent."); }
     }).catch(() => { if (read === reads.current) { setPlanFirst(false); setProblem("Crew lists could not open. Nothing was sent."); } });
   }, [jobId, path]);
@@ -109,6 +112,9 @@ export function CrewLists({ jobId }: { jobId: string }) {
     }
   }
 
+  if (pilotOff) return <Card title="Crew lists" id="crew-lists">
+    <div className="card-body" data-testid="crew-lists"><p>Crew lists aren't sent in the pilot yet. Tell your crew their tasks yourself for now.</p></div>
+  </Card>;
   if (!view && !problem && !planFirst) return null;
   const waiting = view?.crews.some(crew => crew.state === "ready") ?? false;
   const sub = view ? `For ${shortDate(view.workday) || view.workday} · sent to the practice inbox only` : undefined;

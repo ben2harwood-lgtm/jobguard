@@ -1,0 +1,39 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw46-plan": {
+      "branches": [
+        "claude/project-thread-dhtmmg-cw46-plan"
+      ],
+      "allow": [
+        "apps/api/src/workspace/crew-day-list.application.test.ts",
+        "apps/api/src/workspace/crew-day-list.application.ts",
+        "apps/api/src/workspace/rams.application.ts",
+        "apps/api/src/workspace/rams.controller.ts",
+        "apps/api/src/workspace/stock.application.ts",
+        "apps/web/app/(designed)/jobs/[id]/rams/page.tsx",
+        "apps/web/app/(designed)/jobs/[id]/rams/rams-screen.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/briefs.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/crew-lists.tsx",
+        "apps/web/app/api/jobs/[id]/rams/route.test.ts",
+        "apps/web/app/api/jobs/[id]/rams/route.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/crew-briefs/route.test.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/crew-briefs/route.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/crew-lists/route.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/materials/route.test.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/materials/route.ts",
+        "packages/db/migrations/2367_v2_pilot_rams_mode.sql",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-crew-day-list-repository.ts",
+        "packages/db/src/v2-rams-draft.ts",
+        "packages/db/src/v2-rams-repository.ts",
+        "packages/db/test/migration-proofs/2367_v2_pilot_rams_mode.proof.json",
+        "packages/db/test/v2-rams-draft.test.ts",
+        "packages/db/test/v2-stock.test.ts",
+        "tools/v2/cw46-plan-rams-mode.integration.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ],
+      "note": "CW-46 plan area (RED: database change, firm-separated pilot data). Opens in the V2 pilot: stock, materials (enquiries stay internal drafts; merchant orders stay off) and RAMS, whose saved versions say 'pilot_no_charge' in the pilot (migration 2367: 2068's snapshot rule names both modes, and an insert trigger matches the mode to app.v2_is_pilot()). Crew lists stay off in the pilot (Ben, 18 Dec): the card says so and the send is refused. Crew briefs and /crew wait for Builder E's CREW-PS (#1668). No inbound mail or supplier-document writer is opened. Opens after CW-46 core (#1643) lands."
+    }
+  }
+}

@@ -10145,6 +10145,7 @@ test("P1b rehearsal refuses real addresses, pilot sessions and the first-owner o
 
 // P1b uses its own empty PostgreSQL cluster.
 await import("./p1b-pilot-first-owner.integration.test.mjs");
+await import("./cw46-plan-rams-mode.integration.test.mjs");
 
 // must stay the last test: it signs the cached builder out
 // V2-E5A (Q02 part 1): same-firm double-booking check. Read-only: matches on the crew record only.

@@ -28,6 +28,15 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("V2-D5B-B crew briefs boundary", () => {
+  it("CW-46 plan area: in the V2 pilot briefs say they are not switched on, and nothing can be made or exported", async () => {
+    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+    const read = await get();
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual({ trades: [], briefs: [], code: "PILOT_OFF" });
+    expect((await get("?trade=tiler&export=internal")).status).toBe(200);
+    expect((await post(command())).status).toBe(404);
+    expect(mocks.workspace).not.toHaveBeenCalled();
+  });
   it.each([["0", "synthetic_demo"], ["1", "production"], ["", "synthetic_demo"]])("leaves non-V2 requests unavailable (%s / %s)", async (flag, mode) => {
     vi.stubEnv("JOBGUARD_LOCAL_V2", flag); vi.stubEnv("JOBGUARD_ENV", mode);
     for (const response of [await get(), await get("?trade=tiler&export=internal"), await post(command())]) {
