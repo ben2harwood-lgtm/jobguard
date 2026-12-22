@@ -1,3 +1,4 @@
+import { CrewBriefTranslationApplication } from "./crew-brief-translation.application.js";
 // V2-K5A: builder-only working payment schedule.
 import { PaymentScheduleApplication } from "./payment-schedule.application.js";
 import { V2CloseOutApplication } from "./v2-close-out.application.js";
@@ -165,6 +166,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     jobChanges: new V2JobChangesApplication(dependencies.pool, dependencies.sessionId),
     // V2-DF-11: read-only accounts CSV export.
     accountsExport: new AccountsExportApplication(dependencies.pool, dependencies.sessionId),
+    // V2-D4B: request-scoped practice translation.
+    crewBriefTranslations: new CrewBriefTranslationApplication(dependencies.pool, dependencies.sessionId),
     // V2-K5A
     paymentSchedule: new PaymentScheduleApplication(dependencies.pool, dependencies.sessionId),
     closeOut: new V2CloseOutApplication(dependencies.pool, dependencies.sessionId),
