@@ -44,7 +44,8 @@ describe("are the records all there", () => {
     const pack = (states: string[]) => ({ reason: null, report: { content: "intact" }, sections: states.map((state, i) => ({ name: `s${i}`, state })) }) as never;
     expect(headline(pack(["present", "absent"]))).toBe("One thing missing from the pack.");
     expect(headline(pack(["absent", "absent"]))).toBe("2 things missing from the pack.");
-    expect(headline(pack(["present", "present"]))).toBe("Everything is in the pack.");
+    expect(headline(pack(["present", "present"]))).toBe("All 2 parts are in the pack.");
+    expect(renderToStaticMarkup(<ResultList result={{ reason: null, report: null, manifestDigest: null, sections: [] } as never}/>)).toContain("Outside time stamp");
   });
   it("lists the extras by name and takes the newest request", async () => {
     expect(renderToStaticMarkup(<WhichExtra extras={[{ extraId: "e", description: "Rotten sill", orderReference: "WO-1" }]} onChoose={() => {}}/>)).toContain("Rotten sill");

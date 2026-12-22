@@ -28,7 +28,7 @@ export function headline(result: BundleCheckResult) {
   if (result.report?.content === "damaged") return "Look at this: a file in the pack has changed or is missing.";
   const missing = result.sections.filter(section => section.state === "absent").length;
   if (missing) return missing === 1 ? "One thing missing from the pack." : `${missing} things missing from the pack.`;
-  return result.sections.every(section => section.state === "present") ? "Everything is in the pack." : "Look at this: not everything was checked.";
+  return result.sections.every(section => section.state === "present") ? `All ${result.sections.length} parts are in the pack.` : "Look at this: not everything was checked.";
 }
 
 export function ResultList({ result }: { result: BundleCheckResult }) {
@@ -39,7 +39,10 @@ export function ResultList({ result }: { result: BundleCheckResult }) {
       const mark = section.state === "present" ? [styles.ok, "✓"] : section.state === "absent" ? [styles.look, "–"] : ["", "?"];
       return <li key={section.name} className={styles.check}><span aria-hidden="true" className={`${styles.mark} ${mark[0]}`}>{mark[1]}</span>
         <span><strong>{name}</strong><span className={frame.line}>{section.state === "present" ? there : section.state === "absent" ? missing : "Not checked yet."}</span></span></li>;
-    })}</ul>
+    })}
+      {/* Nothing outside the app proves when these were recorded, so the page always says so. It is not counted as missing. */}
+      <li className={styles.check}><span aria-hidden="true" className={styles.mark}>…</span>
+        <span><strong>Outside time stamp</strong><span className={frame.line}>Coming. The times are our own record.</span></span></li></ul>
     {result.report && <details className={styles.recorded}><summary>Everything recorded</summary>
       <p>Content: {result.report.content}. Missing files: {result.report.absent.length}. Changed files: {result.report.altered.length}.</p>
       <p>Checkpoint: {result.report.checkpoint}. Nothing outside the app has confirmed these records.</p>
