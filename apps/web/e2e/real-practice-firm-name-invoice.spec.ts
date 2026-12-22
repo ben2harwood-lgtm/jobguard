@@ -92,7 +92,7 @@ async function journey(page: Page, savedName: string | null) {
  await panel.getByRole("button",{name:"Accept final check terms",exact:true}).click();
  await expect(panel.getByText("Final check terms accepted.",{exact:true})).toBeVisible();
  const rebuilding = page.waitForResponse(r=>r.url().endsWith(`/api/jobs/${job}/final-account`)&&r.request().method()==="POST");
- await click(page,"Rebuild from approved sources");
+ await click(page,"Update with approved extras");
  const rebuilt = await rebuilding; expect(rebuilt.ok(),await rebuilt.text()).toBe(true);
  expect((await rebuilt.json()).account.issueBlocked).toBe(false);
  await noOverflow(page);

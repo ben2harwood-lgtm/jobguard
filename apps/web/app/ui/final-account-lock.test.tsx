@@ -74,7 +74,7 @@ it("after Done and terms, stale proof still refuses completion and names the reb
  expect(find(tree, "Complete final account")!.props.disabled).toBe(true);
  expect(find(tree, "Accept final check terms")!.props.disabled).toBe(true);
  expect(markup).toContain("Final check terms accepted.");
- expect(markup).toContain("Rebuild from approved sources” to include the saved proof");
+ expect(markup).toContain("Update with approved extras” to include the saved proof");
  expect(fetch).toHaveBeenCalledTimes(1); // Explaining a guard never changes the bill.
 });
 it("unreviewed scope and missing terms each explain why completion is disabled", async () => {

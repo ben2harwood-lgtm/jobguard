@@ -12,7 +12,7 @@ async function add(page: Page, description: string, price: string, direction: st
   await form.getByLabel("Description", { exact: true }).fill(description);
   await form.getByLabel("Change type").selectOption(direction);
   await form.getByLabel("Variation price (£, optional)").fill(price);
-  await click(page, "Add proposed variation");
+  await click(page, "Add extra");
   await expect(form.getByLabel("Description", { exact: true })).toHaveValue("");
 }
 
@@ -57,13 +57,13 @@ test("DEMO-J1 fresh selection launch, five-line job, completed worker check, rec
   expect(new Set(scopeIds).size).toBe(5);
   await click(page, "Price the work");
   await expect(page.locator(".quote-editor")).toHaveAttribute("data-quote-ready", "true");
-  await expect(page.getByTestId("quote-net")).toHaveText("GBP 900.00");
+  await expect(page.getByTestId("quote-net")).toHaveText("£900.00");
   await click(page, "Save draft revision");
   await expect(page.getByTestId("quote-revision")).toHaveText("1");
   await page.getByLabel("Unit rate Clean site").fill("200.00");
   await click(page, "Save draft revision");
   await expect(page.getByTestId("quote-revision")).toHaveText("2");
-  await expect(page.getByTestId("quote-net")).toHaveText("GBP 1,000.00");
+  await expect(page.getByTestId("quote-net")).toHaveText("£1,000.00");
   for (const step of ["Preview this quote", "Simulate sending this quote", "Continue fake worker", "Record practice acceptance", "Start this practice job"]) await click(page, step);
   await expect(page.getByTestId("activation-policy")).toHaveText("reference_fee_policy_v3");
   const activation = await read(page, `${root}/quotes/activation`);
@@ -75,9 +75,9 @@ test("DEMO-J1 fresh selection launch, five-line job, completed worker check, rec
   await add(page, "Extra preparation", "125.00", "addition");
   await add(page, "Omit cabinet painting", "25.00", "omission");
   await add(page, "Pending trim repair", "50.00", "addition");
-  await page.getByRole("button", { name: "Approve exact revision", exact: true }).nth(0).click();
+  await page.getByRole("button", { name: "Approve this price", exact: true }).nth(0).click();
   await expect(page.getByTestId("approved-additions")).toHaveText("£125.00");
-  await page.getByRole("button", { name: "Approve exact revision", exact: true }).nth(0).click();
+  await page.getByRole("button", { name: "Approve this price", exact: true }).nth(0).click();
   await expect(page.getByTestId("approved-omissions")).toHaveText("−£25.00");
   // Evaluate the ordinary Watchdog command, not a seeded finding or completion.
   const session = await read(page, "/api/session");
@@ -89,15 +89,15 @@ test("DEMO-J1 fresh selection launch, five-line job, completed worker check, rec
   await click(page, "Check file integrity");
   await click(page, "Complete this stage");
   await expect(page.getByTestId("stage-status")).toHaveText("Complete");
-  await click(page, "Rebuild from approved sources");
+  await click(page, "Update with approved extras");
   await expect(page.getByText("Finish the required proof before issuing this bill", { exact: true })).toHaveCount(0);
   const account = (await read(page, `${root}/final-account`)).account;
   expect(account.lines.filter((line: { kind: string }) => line.kind === "baseline").map((line: { scopeItemId: string }) => line.scopeItemId).sort()).toEqual(scopeIds.sort());
   expect(account.pending).toHaveLength(1);
   for (const name of names) {
-    await page.getByLabel(`Disposition ${name}`, { exact: true }).selectOption("done");
-    await expect(page.getByLabel(`Disposition ${name}`, { exact: true })).toBeEnabled();
-    await expect(page.getByLabel(`Disposition ${name}`, { exact: true })).toHaveValue("done");
+    await page.getByLabel(`Status ${name}`, { exact: true }).selectOption("done");
+    await expect(page.getByLabel(`Status ${name}`, { exact: true })).toBeEnabled();
+    await expect(page.getByLabel(`Status ${name}`, { exact: true })).toHaveValue("done");
   }
   // Terms are tenant-wide and may already be accepted by another practice job.
   const review = await read(page, `${root}/final-account/lock`);
