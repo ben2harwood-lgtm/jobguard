@@ -4,7 +4,7 @@ import { jobPageFetch as fetch } from "./job-page-fetch";
 import { useCallback, useEffect, useState } from "react";
 import { parsePoundsToPence } from "@jobguard/core";
 import { materialsCommandFor, useMaterialsCommand } from "./materials-command";
-import { canApproveOrder, orderMatchesForm } from "./purchase-order-state";
+import { canApproveOrder, orderMatchesForm, pollWithoutPileUp } from "./purchase-order-state";
 
 type Order = {
   draftId: string;
@@ -59,7 +59,7 @@ export function PurchaseOrder({ jobId }: { jobId: string }) {
   }, [load]);
   useEffect(() => {
     if (requirementId) return;
-    const timer = setInterval(() => { if (!flow.isBusy()) void load().catch(() => setError("Could not refresh purchase order")); }, 1_500);
+    const timer = setInterval(pollWithoutPileUp(() => load().catch(() => setError("Could not refresh purchase order")), flow.isBusy), 1_500);
     return () => clearInterval(timer);
   }, [requirementId, load, flow]);
   async function revise() {

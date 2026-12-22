@@ -15,3 +15,17 @@ export function orderMatchesForm(order: Preview, form: OrderForm): boolean {
 export function canApproveOrder(order: Preview | null, form: OrderForm, busy: boolean): boolean {
   return !busy && order !== null && order.differencePence === 0 && orderMatchesForm(order, form);
 }
+
+/**
+ * A poll tick that does nothing while a materials command runs or while the previous read is still out. A slow server
+ * (next dev compiling, a weak phone signal) answered later than the 1.5 s tick, so reads piled up: about seven at once,
+ * filling the browser's six connections to the site and holding every other save on the job page behind them.
+ */
+export function pollWithoutPileUp(read: () => Promise<unknown>, busy: () => boolean) {
+  let reading = false;
+  return () => {
+    if (reading || busy()) return;
+    reading = true;
+    void read().finally(() => { reading = false; });
+  };
+}

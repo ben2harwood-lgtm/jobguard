@@ -4,8 +4,11 @@ import { expect as baseExpect } from "../../apps/web/node_modules/@playwright/te
 import { launchV2Browser, signInOnce, v2Context, v2Origin } from "./test/browser-session.mjs";
 
 // QJ-02 (20 Dec): on next dev the work page fires dozens of reads at once, so a briefs read or save can take 20-30 s.
-// The checks are unchanged; each one waits for a loaded server rather than 5 s.
-const expect = baseExpect.configure({ timeout: 45_000 });
+// Since CW-09 the page opens every stage's cards together (about forty reads, each compiling its route first), and the
+// browser sends only six requests at a time to one origin over plain HTTP, so a brief save pressed early queues behind
+// them: 23 s measured before it reached a server that answered in 1-5 s. The checks are unchanged; each one waits for
+// a loaded server rather than 5 s.
+const expect = baseExpect.configure({ timeout: 90_000 });
 
 // V2-C9: reading never makes the plan and the seed makes none, so make it once before looking for brief cards.
 // Making is idempotent: a plan left by an earlier run is returned unchanged.
@@ -41,7 +44,7 @@ before(async () => {
 after(async () => browser?.close());
 
 for (const width of [360, 1280]) {
-  test(`D5B-B makes, reloads, revises and exports the tiling brief at ${width}px on the phone origin`, { timeout: 300_000 }, async () => {
+  test(`D5B-B makes, reloads, revises and exports the tiling brief at ${width}px on the phone origin`, { timeout: 480_000 }, async () => {
     const context = await v2Context(browser, storageState, width);
     // The same dev-server wait for page actions, such as the export's download.
     context.setDefaultTimeout(60_000);

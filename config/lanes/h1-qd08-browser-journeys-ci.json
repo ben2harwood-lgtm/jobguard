@@ -18,7 +18,10 @@
         "tools/ci-workflow.test.mjs",
         ".github/workflows/ci.yml",
         "apps/web/app/(designed)/design.css",
-        "apps/web/app/(designed)/design-tools.css"
+        "apps/web/app/(designed)/design-tools.css",
+        "apps/web/app/ui/purchase-order.tsx",
+        "apps/web/app/ui/purchase-order-state.ts",
+        "apps/web/app/ui/purchase-order-state.test.ts"
       ]
     }
   }
