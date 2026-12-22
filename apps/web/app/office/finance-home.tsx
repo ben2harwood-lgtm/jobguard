@@ -22,13 +22,13 @@ function Row({ row, main }: { row: JobRow; main: boolean }) {
     <div className={styles.todo}>
       <span className={styles.ring} aria-hidden="true"/>
       <span className={styles.todoWords}><strong>{words.title}</strong><span className={styles.line}>{words.line}</span>
-        {row.money.missing > 0 && row.money.total !== null && <span className={styles.line}>{extras(row.money.missing)} couldn&apos;t be counted.</span>}</span>
+        {row.money.missing > 0 && row.money.total !== null && <span className={styles.line}>The amount for {extras(row.money.missing)} isn’t known.</span>}</span>
       <button type="button" className={main ? styles.button : styles.quiet} aria-expanded={open} aria-controls={listId}
         aria-label={`Choose a job: ${words.title}`} onClick={() => setOpen(!open)}>Choose a job</button>
     </div>
     {open && <ul id={listId} className={styles.jobs} aria-label={`Jobs: ${words.title}`}>
       {row.jobs.map(job => <li key={job.jobId}><Link className={styles.row} href={`/contractor/jobs/${job.jobId}/billing`} prefetch={false}>
-        <span><strong>{job.reference}</strong><span className={styles.line}>{extras(job.count)}{worth(job.money) && `, ${worth(job.money)}`}</span></span>
+        <span><strong>{job.reference}</strong><span className={styles.line}>{extras(job.count)}, {worth(job.money) || "amount not known"}</span></span>
         <span className={styles.chevron} aria-hidden="true">›</span>
       </Link></li>)}
     </ul>}
@@ -43,14 +43,14 @@ export function FinanceHomeView({ work, again }: { work: FinanceWork; again: () 
     <p><Link className={styles.quiet} href="/office/extras" prefetch={false}>See all extras</Link></p>
   </>;
   return <>
-    <h1 className={styles.heading}>{count === 0 ? "We couldn't check everything." : count === 1 ? "One thing to finish." : `${count} things to finish.`}</h1>
+    <h1 className={styles.heading}>{count === 0 ? "We couldn’t check everything." : count === 1 ? "One thing to finish." : `${count} things to finish.`}</h1>
     {count > 0 && <p className={styles.under}>Start at the top.</p>}
-    {!work.complete && <p className={styles.note} role="status">Some of your work couldn&apos;t be loaded, so there may be more. <button type="button" className={styles.textButton} onClick={again}>Try again</button></p>}
+    {!work.complete && <p className={styles.note} role="status">Some of your work couldn’t be loaded, so there may be more. <button type="button" className={styles.textButton} onClick={again}>Try again</button></p>}
     {count > 0 && <ul className={styles.card}>
       {work.rows.map((row, index) => <Row key={row.kind} row={row} main={index === 0}/>)}
       {work.exceptions > 0 && <li><div className={styles.todo}>
         <span className={styles.ring} aria-hidden="true"/>
-        <span className={styles.todoWords}><strong>Sort {work.exceptions} {work.exceptions === 1 ? "record" : "records"} that didn&apos;t come through</strong>
+        <span className={styles.todoWords}><strong>Sort {work.exceptions} {work.exceptions === 1 ? "record" : "records"} that didn’t come through</strong>
           <span className={styles.line}>Each one says why.</span></span>
         <Link className={work.rows.length ? styles.quiet : styles.button} href="/contractor/connector-exceptions" prefetch={false}>See why</Link>
       </div></li>}
@@ -78,7 +78,7 @@ export function FinanceHome() {
     <div className={`${styles.card} ${styles.bars}`} aria-hidden="true"><span/><span/><span/></div>
   </>;
   if (answer[0] === null && (answer[1] === null || answer[1] === "hidden")) return <>
-    <h1 className={styles.heading}>Your work didn&apos;t load.</h1>
+    <h1 className={styles.heading}>Your work didn’t load.</h1>
     <p className={styles.under}>Nothing has changed or been lost.</p>
     <p><button type="button" className={styles.button} onClick={() => void load()}>Try again</button></p>
   </>;

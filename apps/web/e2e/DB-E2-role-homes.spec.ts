@@ -99,13 +99,13 @@ test("the finance home lists its work, opens a job and never hides a failed read
   await page.goto("/office");
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { level: 1, name: "3 things to finish." })).toBeVisible();
-  await expect(main.getByRole("status")).toContainText("Some of your work couldn't be loaded, so there may be more.");
+  await expect(main.getByRole("status")).toContainText("Some of your work couldn’t be loaded, so there may be more.");
   await audit(page, "home-finance-part-failed");
   failing = false;
   await main.getByRole("button", { name: "Try again" }).click();
   await expect(main.getByRole("heading", { level: 1, name: "4 things to finish." })).toBeVisible();
   await expect(main.getByText("4 approved extras, at least £528.40.")).toBeVisible();
-  await expect(main.getByText("1 extra couldn't be counted.")).toBeVisible();
+  await expect(main.getByText("The amount for 1 extra isn’t known.")).toBeVisible();
   await expect(main.getByText("2 billed extras worth £330.00 are waiting for a payment.")).toBeVisible();
   await audit(page, "home-finance");
   // Keyboard only, from the page to a job.

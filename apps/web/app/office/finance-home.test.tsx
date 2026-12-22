@@ -29,7 +29,7 @@ describe("DB-E5 finance home", () => {
     expect(page).toContain("4 things to finish.");
     expect(page).toContain("3 approved extras, £9,086.41.");
     expect(page).toContain("2 billed extras worth £5.00 are waiting for a payment.");
-    expect(page).toContain("Sort 2 records that didn't come through");
+    expect(page).toContain("Sort 2 records that didn’t come through");
   });
   it("leaves out work the client put on an order line, but never drops a bill for it", () => {
     const work = financeWork(list([item("approved_not_exported", { onClientOrder: true, approvedNetPence: 100 }), item("billed_not_paid", { onClientOrder: true, balance: p("100") })]), exceptions());
@@ -38,7 +38,7 @@ describe("DB-E5 finance home", () => {
   it("never shows an unknown amount as zero or as the whole total", () => {
     const some = financeWork(list([item("approved_not_exported", { approvedNetPence: 5000 }), item("approved_not_exported")]), exceptions());
     expect(rowWords(some.rows[0]!).line).toBe("2 approved extras, at least £50.00.");
-    expect(html(some)).toContain("1 extra couldn't be counted.");
+    expect(html(some)).toContain("The amount for 1 extra isn’t known.");
     const none = financeWork(list([item("approved_not_exported", { approvedNetPence: null })]), exceptions());
     expect(rowWords(none.rows[0]!).line).toBe("One approved extra.");
     expect(html(none)).not.toContain("£");
@@ -53,7 +53,7 @@ describe("DB-E5 finance home", () => {
     expect(html(financeWork(list([]), "hidden"))).toContain("Nothing is waiting on you.");
     for (const work of [financeWork(list([], [{}]), exceptions()), financeWork(null, exceptions()), financeWork(list([]), null)]) {
       expect(html(work)).not.toContain("Nothing is waiting");
-      expect(html(work)).toContain("couldn't be loaded, so there may be more.");
+      expect(html(work)).toContain("couldn’t be loaded, so there may be more.");
     }
   });
   it("tells a refused, a failed and a malformed read apart", async () => {
