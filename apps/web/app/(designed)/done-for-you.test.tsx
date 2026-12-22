@@ -11,7 +11,7 @@ afterEach(() => vi.unstubAllGlobals());
 const tenantId = "10000000-0000-4000-8000-000000000001";
 const jobId = "11111111-1111-4111-8111-111111111111";
 const job = { id: jobId, title: "Hall and stairs", customerLabel: "Mr Okafor", status: "live", siteLabel: "1 Practice Road",
-  document: { kind: "quote", reference: "Q-1", delivery: "sent" } } as JobSummary;
+  document: { kind: "quote", reference: "Q-1", delivery: "sent" } } as unknown as JobSummary;
 // 09:12 in London in winter is 09:12 UTC.
 const line = (over: Partial<DoneForYouLine> = {}): DoneForYouLine => ({ kind: "plan_drafted", jobId, jobTitle: "Hall and stairs",
   count: null, at: "2026-12-22T09:12:00Z", week: null, stage: null, sent: null, ...over });
