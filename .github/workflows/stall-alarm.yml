@@ -1,0 +1,34 @@
+name: Stall alarm
+# Every hour: if finished work is waiting but nothing has landed on v2/main for 6 hours, open an
+# issue assigned to the repository owner. See tools/stall-alarm.mjs. Scheduled workflows run only
+# from the default branch, so this file must live on main to watch v2/main.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Report only, change nothing
+        type: boolean
+        default: true
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+concurrency:
+  group: stall-alarm
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with: { persist-credentials: false, sparse-checkout: tools }
+      - uses: actions/setup-node@v4.0.3
+        with: { node-version: 24.15.0 }
+      - name: Check whether landing has stalled
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: node tools/stall-alarm.mjs
