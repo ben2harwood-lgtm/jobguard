@@ -52,7 +52,8 @@
         "tools/commercial-integrity-boundary.unresolved.json",
         "tools/commercial-integrity-current-source-guard.unresolved.json",
         "tools/v2/cw47-pilot-quote-link.integration.test.mjs",
-        "tools/v2/seed.integration.test.mjs"
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/main-routines.mjs"
       ],
       "note": "CW-47 quote send (RED: a real customer email). V2 pilot only: the builder's own tap sends the job's saved customer one Brevo email with a link to that exact quote (migration 2348: own issuer, outbox guard, 30-day reopenable link, D04 entry d04_pilot_customer_email_brevo_v1). Rehearsal and practice sends stay fake and caught locally. Opens after the CW-46 quote area lands."
     }
