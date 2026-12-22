@@ -1248,7 +1248,16 @@ test("DV1 a marked diary note reaches the Friday draft; an amount is refused; an
     .some(entry => [tiles.id, socket.id, unmarked.id].includes(entry.id)), false, "the previous week offers none of these notes");
   const updates = new FridayUpdateRepository(runtime);
   const planTasks = (await createWorkspaceApplication({ pool: runtime, sessionId }).workPlan.read(jobId, planQuery)).tasks;
-  const planLines = fridayContentFromPlan(week, planTasks).thisWeek;
+  // CW-05: the draft also lists what happened on site this week (the shared job's earlier tests record site work), read
+  // the way the repository reads it, so the plan-and-site lines are exact and only the marked note differs.
+  const site = {
+    events: (await admin.query(`SELECT kind, fact_at AS "factAt" FROM app.job_work_state_event WHERE job_id = $1
+      AND kind IN ('first_site_evidence', 'finished_on_site', 'finished_cancelled') ORDER BY sequence`, [jobId])).rows
+      .map(row => ({ kind: row.kind, factAt: row.factAt.toISOString() })),
+    progress: (await admin.query(`SELECT scope_item_id::text AS "scopeItemId", task_key AS "taskKey", kind, recorded_at AS "recordedAt"
+      FROM app.v2_task_progress WHERE job_id = $1 ORDER BY scope_item_id, task_key, expected_version`, [jobId])).rows.map(row => ({ ...row, recordedAt: row.recordedAt.toISOString() })),
+  };
+  const planLines = fridayContentFromPlan(week, planTasks, [], site).thisWeek;
   const prepare = async () => {
     const prior = await updates.read(context, jobId, week);
     return (await json(await request(path, { cookies, csrf: csrfToken, body: fridayCommand("prepare", prior?.sequence ?? 0, { week }) }))).snapshot;
@@ -14650,6 +14659,28 @@ test("K3 prepares from scheduled plan work, edits persisted text and sends one e
   const editAgain = (await post(fridayCommand("edit", first.snapshot.sequence, { content: edit.content }))).snapshot;
   assert.equal(editAgain.sentAt, null); assert.equal(editAgain.contentVersion, edited.contentVersion + 1);
   await verifyTenantChain(context.tenantId);
+});
+
+test("CW-05: this week's prepared update lists site work recorded this week, not only scheduled tasks", async () => {
+  const { londonDay } = await import("../../packages/db/dist/index.js");
+  const { draftJob } = await k10PricedJob();
+  const { cookies, csrfToken } = await signIn("builder");
+  // This week's Monday, London time, as the Friday update counts weeks.
+  const today = londonDay(new Date().toISOString());
+  const day = new Date(`${today}T00:00:00Z`);
+  const week = new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10);
+  const prepare = async expectedVersion => (await json(await request(`/api/jobs/${draftJob}/friday-update`, { cookies, csrf: csrfToken,
+    body: { ...fridayCommand("prepare", expectedVersion), week } }))).snapshot;
+  const before = await prepare(0);
+  assert.equal(before.content.thisWeek.includes("Finished on site"), false);
+  // The job's work-state events are read as recorded (first site evidence comes only from real site sources, so it
+  // is covered by the unit tests); a finish on site this week is listed.
+  await plantWorkEvent(draftJob, "finished_on_site");
+  const after = await prepare(before.sequence);
+  assert.ok(after.content.thisWeek.includes("Finished on site"));
+  const preview = await json(await request(`/api/jobs/${draftJob}/friday-update?week=${week}`, { cookies }));
+  assert.doesNotMatch(preview.message, /No work scheduled this week\./u);
+  assert.match(preview.message, /Finished on site/u);
 });
 
 test("K3 all three commands roll back their row when audit append fails after insertion", async () => {
