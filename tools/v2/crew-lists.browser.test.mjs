@@ -70,7 +70,7 @@ for (const width of [360, 1280]) {
         if (request.url().endsWith("/crew-lists") && request.method() === "POST") posts.push(request.url());
       });
       const card = page.getByRole("main").locator("#crew-lists");
-      await page.goto(`${origin}/jobs/${jobId}/work`);
+      await page.goto(`${origin}/jobs/${jobId}/work#crew-lists`);
       await expect(card).toContainText("sent to the practice inbox only", { timeout: 30_000 });
       await expect(card).toContainText("No crew has a briefed task tomorrow");
       await expect(card.getByRole("alert")).toHaveCount(0);
@@ -95,7 +95,7 @@ test("CW-16 Add a crew member from Crew lists without leaving the job, then tap 
     const page = await context.newPage();
     page.setDefaultNavigationTimeout(60_000);
     page.on("request", request => { if (new URL(request.url()).origin !== origin) foreign.push(request.url()); });
-    await page.goto(`${origin}/jobs/${jobId}/work`);
+    await page.goto(`${origin}/jobs/${jobId}/work#crew-lists`);
     const card = page.getByRole("main").locator("#crew-lists");
     await expect(card).toContainText("No crew has a briefed task tomorrow", { timeout: 30_000 });
     const add = card.getByRole("button", { name: "Add a crew member" });

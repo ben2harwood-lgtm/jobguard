@@ -146,7 +146,7 @@ for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
     await openQuote(page, jobId);
     const net = page.getByTestId("quote-net");
-    await expect(net).toHaveText("GBP 1,450.00");
+    await expect(net).toHaveText("£1,450.00");
     const preview = page.getByRole("button", { name: "Preview this quote" });
     // A preview made before the add goes out of date by the editor's signature rule.
     await preview.click();
@@ -182,7 +182,7 @@ for (const width of widths) {
     const fridge = page.locator(".quote-line").filter({ hasText: "Move the fridge freezer" });
     await fridge.getByRole("checkbox").uncheck();
     await page.getByLabel("Exclusion reason Move the fridge freezer").fill("Customer will move it");
-    await expect(net).toHaveText("GBP 1,495.00");
+    await expect(net).toHaveText("£1,495.00");
     await page.getByRole("button", { name: "Save draft revision" }).click();
     await expect(page.getByTestId("quote-revision")).toHaveText("2");
     const saved = await savedQuote(page, jobId);
@@ -190,7 +190,7 @@ for (const width of widths) {
     await expect(preview).toBeEnabled();
     await preview.click();
     await expect(page.getByRole("region", { name: "Quote preview" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Coverage diff" })).toContainText("Move the fridge freezer: Customer will move it");
+    await expect(page.getByRole("region", { name: "What’s priced" })).toContainText("Move the fridge freezer: Customer will move it");
     await shot(page, "priced", width);
     checkRequests();
   });

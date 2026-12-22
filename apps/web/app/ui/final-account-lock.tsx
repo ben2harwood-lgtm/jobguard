@@ -10,7 +10,7 @@ import {
 import { CustomerInvoices, invoiceGuardMessages } from "./customer-invoices";
 
 import { INVOICE_CHANGED_EVENT } from "./customer-payment-status";
-import { FINAL_CHECK_CHANGED_EVENT } from "./final-check-reveal-view";
+import { FINAL_CHECK_CHANGED_EVENT, FOUND_MONEY_LEAD, FOUND_MONEY_TITLE } from "./final-check-reveal-view";
 import { closeOutCommandPath, closeOutReadPath, useV2CloseOut, v2CloseOutMessage } from "./close-out-route";
 
 const uuid = z.string().uuid();
@@ -126,16 +126,18 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
         <p>{FINAL_ACCOUNT_REVIEW_PROMPT}</p>
         <section aria-label="Captured variations">{view.captures.map(capture => <p key={capture.id}>{capture.description} · {capture.state} · {capture.netPence === null ? "Unpriced" : `£${(capture.netPence / 100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`}</p>)}</section>
         <fieldset disabled={busy} style={{ minWidth: 0, margin: 0, padding: 0, border: 0 }}>
-          {baseline.map(line => <label key={line.scopeItemId} style={designed ? undefined : { display: "block" }}>Disposition {line.description}
-            <select style={targetSize} aria-label={`Disposition ${line.description}`} value={view.dispositions.find(item => item.scopeItemId === line.scopeItemId)?.disposition ?? ""}
+          {baseline.map(line => <label key={line.scopeItemId} style={designed ? undefined : { display: "block" }}>Status {line.description}
+            <select style={targetSize} aria-label={`Status ${line.description}`} value={view.dispositions.find(item => item.scopeItemId === line.scopeItemId)?.disposition ?? ""}
               onChange={event => { if (event.target.value) void command("dispositions", { version: "final-account.disposition.v1", commandId: crypto.randomUUID(), scopeItemId: line.scopeItemId, disposition: event.target.value }); }}>
-              <option value="">Choose disposition</option><option value="done">Done</option><option value="removed">Removed</option><option value="deferred">Deferred</option>
+              <option value="">Choose</option><option value="done">Done</option><option value="removed">Removed</option><option value="deferred">Deferred</option>
             </select>
           </label>)}
           {/* On V2 this posts through the close-out route too, so a forgotten line can still be added after site work closes. */}
           <label style={designed ? undefined : { display: "block" }}>Final-review extra description<input style={targetSize} value={description} onChange={event => setDescription(event.target.value)} /></label>
           <label style={designed ? undefined : { display: "block" }}>Final-review extra price (£, optional)<input style={targetSize} inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></label>
           <button className={designed ? "btn" : undefined} style={targetSize} disabled={!description.trim()} onClick={() => void addReviewExtra()}>Add final-review extra</button>
+          <h3 data-testid="found-money-title">{FOUND_MONEY_TITLE}</h3>
+          <p data-testid="found-money-lead">{FOUND_MONEY_LEAD}</p>
           <ul>{FINAL_CHECK_TERMS_STATEMENTS.map(statement => <li key={statement}>{statement}</li>)}</ul>
           {busy && <p role="status">Saving your final-account review. Wait for this to finish before continuing.</p>}
           {view.termsAccepted && <p>Final check terms accepted.</p>}
@@ -143,7 +145,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
           <p>{FINAL_ACCOUNT_DECLARATION}</p>
           {!allDisposed && <p>Choose Done, Removed or Deferred for every accepted line before completing the final account.</p>}
           {!view.termsAccepted && <p>Press “Accept final check terms” before completing the final account.</p>}
-          {account.issueBlocked && <p>Complete the required proof, then press “Rebuild from approved sources” to include the saved proof in this bill. You can then complete the final account.</p>}
+          {account.issueBlocked && <p>Complete the required proof, then press “Update with approved extras” to include the saved proof in this bill. You can then complete the final account.</p>}
           {waiting.length > 0 && <section aria-label="Extras not on this bill yet">
             <h3>Extras not on this bill yet</h3>
             <ul>
