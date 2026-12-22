@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-jobs-list-speed": {
+      "branches": [
+        "claude/jobs-list-speed-local",
+        "claude/project-thread-fwjnnb-jobs-speed"
+      ],
+      "note": "Jobs list speed (RED: migration 2371 on app.job, indexes only). The list starts from the firm's own jobs. Same rows, order and firm lock.",
+      "allow": [
+        "packages/db/src/job-parties-repository.ts",
+        "packages/db/migrations/2371_v2_jobs_list_speed.sql",
+        "packages/db/migration-notes/2371_v2_jobs_list_speed.md",
+        "packages/db/test/migration-proofs/2371_v2_jobs_list_speed.proof.json",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
