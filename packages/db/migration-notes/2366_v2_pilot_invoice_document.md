@@ -6,6 +6,7 @@ It adds one table, `app.v2_pilot_invoice_document`: the plain invoice a pilot bu
 
 - Insert-only: an update or delete raises `PILOT_INVOICE_DOCUMENT_IMMUTABLE`.
 - An insert must name an invoice of the same firm and job, with the same number, that already exists in `app.customer_invoice` (final) or `app.v2_stage_invoice` (stage, deposit); anything else raises `PILOT_INVOICE_DOCUMENT_REFUSED`.
+- A number is unique within its firm only (`UNIQUE (tenant_id, firm_key, invoice_number)`, 2344's rule): every pilot firm shares the pilot tenant and picks its own prefix, so two firms may both hold INV-1. A database that ran the earlier text had a tenant-wide rule; a rerun swaps it.
 - Row level security uses the usual firm lock plus the restrictive `v2_practice_firm` policy. The runtime role may only select and insert.
 
 Nothing else changes. Rehearsal and practice never write to this table, and main's practice invoice artifact (2222 and its V2 substitutions) is untouched.
