@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { normaliseVatNumber, NOT_VAT_REGISTERED, V2_VAT_REFUSALS, v2VatChecklistV1, v2VatGate, type V2VatChecklist, type V2VatRefusal, type V2VatRegistration } from "@jobguard/core";
+import { normaliseVatNumber, NOT_VAT_REGISTERED, V2_VAT_REFUSALS, v2FeatureMode, v2VatChecklistV1, v2VatGate, type V2VatChecklist, type V2VatRefusal, type V2VatRegistration } from "@jobguard/core";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { appendAuditBatch, type AuditEventInput } from "./audit.js";
@@ -139,7 +139,7 @@ export class VatGateRepository {
     // Not issued yet (first try, or a retry after a refused issue): the gate runs against the registration as it is now,
     // so a builder who has since recorded "not VAT-registered" or a new number can't issue with the old answers.
     await client.query("SELECT pg_advisory_xact_lock_shared(hashtext('v2_firm_vat_registration:' || app.current_firm_profile_key()))");
-    const decision = v2VatGate(await current(client), answers, account);
+    const decision = v2VatGate(await current(client), answers, account, { pilot: v2FeatureMode(process.env) === "pilot" });
     if (!decision.allowed) throw new VatGateError(decision.code, decision.reason);
     // CW-11c: the job keeps the VAT mode its accepted quote was priced in. A builder who registers (or deregisters) after
     // the customer accepted finishes that job in the quote's mode; issuing in the other mode is refused, nothing written.

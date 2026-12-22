@@ -45,3 +45,12 @@ describe("PILOT-INVOICE: in the pilot the builder confirms where the bill goes",
     expect(billingFrom("other", "a\nb\nc\nd\ne", "BS6 2BB")).toBeNull();
   });
 });
+
+describe("PILOT-INVOICE: the pilot's extra reduced and zero rate question", () => {
+  it("is sent only when asked", () => {
+    const locked = { id: "rev-1", sourceHash: "a".repeat(64) };
+    expect(v2IssueCommand("cmd-1", locked, "GB123456789", answers, "2026-12-11").checklist).not.toHaveProperty("adaptationOrMobilityWork");
+    expect(v2IssueCommand("cmd-1", locked, "GB123456789", answers, "2026-12-11", { kind: "site" }, false).checklist)
+      .toEqual({ version: "v2-vat-checklist.v1", vatNumberShown: "GB123456789", ...answers, adaptationOrMobilityWork: false });
+  });
+});

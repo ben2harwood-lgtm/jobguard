@@ -18752,7 +18752,8 @@ const pinvStage = async (sessionId, job, body) => {
   const { context } = await authorizePracticeJob(runtime, sessionId, job);
   return pinvAsPilot(() => new StageInvoiceRepository(runtime).issue(context, job, sessionId, body));
 };
-const pinvSite = { billingAddress: { kind: "site" } };
+const pinvAnswered = { checklist: q133Yes({ adaptationOrMobilityWork: false }) };
+const pinvSite = { ...pinvAnswered, billingAddress: { kind: "site" } };
 const pinvOther = { kind: "other", addressLines: ["7 Fictional Road", "Bristol"], postcode: "BS6 2BB" };
 const pinvFinal = async (sessionId, job, vatNumber, billing) => {
   const { context } = await authorizePracticeJob(runtime, sessionId, job);
@@ -18787,8 +18788,14 @@ test("PILOT-INVOICE done when: in pilot the deposit, both stages and the final i
   const { app, draftJob, account, drafts, sessionId } = await q152Checked();
   await pinvWithAddress(sessionId, async () => {
   const stages = [];
+  // In the pilot a registered firm also answers the disabled adaptation and mobility aid question; unanswered or yes is refused.
+  await assert.rejects(pinvStage(sessionId, draftJob, q149Issue(drafts[0], { billingAddress: { kind: "site" } })),
+    { code: "VAT_PILOT_QUESTION_UNANSWERED" });
+  await assert.rejects(pinvStage(sessionId, draftJob, q149Issue(drafts[0], { billingAddress: { kind: "site" },
+    checklist: q133Yes({ adaptationOrMobilityWork: true }) })), error => error.code === "VAT_ADAPTATION_OR_MOBILITY_WORK"
+    && /disabled person can be 0% VAT/u.test(error.reason));
   // A registered firm must confirm where the bill goes: with no answer the deposit is refused and nothing is written.
-  await assert.rejects(pinvStage(sessionId, draftJob, q149Issue(drafts[0])), error => error.code === "PILOT_INVOICE_DETAILS_MISSING"
+  await assert.rejects(pinvStage(sessionId, draftJob, q149Issue(drafts[0], pinvAnswered)), error => error.code === "PILOT_INVOICE_DETAILS_MISSING"
     && error.reason === "Add the billing address of the person paying (confirm the site address or enter another) before issuing this invoice. Nothing was issued.");
   assert.deepEqual(await pinvRows(draftJob), []);
   for (const draft of drafts) stages.push((await pinvStage(sessionId, draftJob, q149Issue(draft, pinvSite))).invoice);
@@ -18875,7 +18882,7 @@ test("PILOT-INVOICE: a missing detail refuses the issue in plain words, and no i
   const run = await app.invoiceNumberRun.read();
   await setAddress([]);
   try {
-    await assert.rejects(pinvStage(sessionId, draftJob, q149Issue(drafts[0])), error => error.code === "PILOT_INVOICE_DETAILS_MISSING"
+    await assert.rejects(pinvStage(sessionId, draftJob, q149Issue(drafts[0], pinvAnswered)), error => error.code === "PILOT_INVOICE_DETAILS_MISSING"
       && /^Add (.+, )?your business address( and .+)? before issuing this invoice\. Nothing was issued\.$/u.test(error.reason));
   } finally { await setAddress(null); }
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice WHERE job_id = $1", [draftJob])).rows[0].n, 0);
