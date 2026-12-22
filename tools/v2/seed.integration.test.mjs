@@ -19011,12 +19011,14 @@ test("PILOT-RECEIPTS done when: part payments, a double tap, a mistake put right
   const { rows: [{ id: finalId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
   const finalPay = amountPence => ({ version: "practice-customer-receipt.record.v1", commandId: randomUUID(), invoiceId: finalId,
     paidOn: q149Today(), amountPence, method: "bank_transfer", reference: "GREEN FINAL" });
-  const invoices = new GuardedPracticeInvoiceRepository(runtime, sessionId);
+  // Without the session's material pool: on this base it is opened in pilot only by the pilot sign-in gate (#1643), which
+  // the pilot walk covers. Same SQL, same firm context.
+  const invoices = new GuardedPracticeInvoiceRepository(runtime);
   await pinvAsPilot(() => invoices.recordReceipt(owner, { jobId: draftJob, ...finalPay(firstPart), actorMembershipId: PRC_MEMBERSHIP }));
   // The Money card in the pilot, read as CustomerInvoiceApplication.get does: each invoice's balance, and the stage
   // invoices' paid and owed, to the penny.
   const money = await pinvAsPilot(async () => pilotInvoiceList(draftJob, await invoices.listWithStages(owner, draftJob),
-    new Map((await new PilotInvoiceRepository(runtime, sessionId).listForJob(owner, draftJob)).map(row => [row.invoiceId, row.document]))));
+    new Map((await new PilotInvoiceRepository(runtime).listForJob(owner, draftJob)).map(row => [row.invoiceId, row.document]))));
   assert.equal(money.pilot, true);
   assert.deepEqual(money.invoices.map(i => [i.id, i.balancePence]), [[finalId, due - firstPart]], "the final owes what is left after the stages and the part payment");
   assert.deepEqual(money.stageInvoices.map(s => [s.id, String(s.paidPence), String(s.balancePence)]),
