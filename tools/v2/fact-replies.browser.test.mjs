@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { loopbackState } from "./test/browser-session.mjs";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { validateSettings } from "./settings.mjs";
@@ -63,7 +64,7 @@ async function signInOnce(browser, { jobTitle = "Occupied-home kitchen splashbac
     const jobId = jobs.find(job => job.title.includes(jobTitle))?.id;
     assert.ok(jobId, `The seeded job must appear in Jobs: ${jobTitle}`);
     step = "save session";
-    return { origin, storageState: await context.storageState(), csrfToken, jobId };
+    return { origin, storageState: loopbackState(await context.storageState()), csrfToken, jobId };
   } catch (cause) {
     const error = new Error(`V2 browser session failed at ${step}`, { cause });
     error.name = "V2BrowserSessionError";

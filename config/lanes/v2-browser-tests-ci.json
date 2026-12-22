@@ -19,7 +19,12 @@
         "tools/v2/walk.browser.test.mjs",
         "tools/v2/calendar-feed.browser.test.mjs",
         "tools/v2/certificates.browser.test.mjs",
-        "tools/v2/hire.browser.test.mjs"
+        "tools/v2/hire.browser.test.mjs",
+        "tools/v2/crew-briefs.browser.test.mjs",
+        "tools/v2/handover-release.browser.test.mjs",
+        "tools/v2/handover.browser.test.mjs",
+        "tools/v2/snag-register.browser.test.mjs",
+        "tools/v2/test/browser-session.mjs"
       ]
     }
   }

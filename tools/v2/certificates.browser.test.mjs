@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { loopbackState } from "./test/browser-session.mjs";
 
 const origin = process.env.V2_TEST_ORIGIN;
 // Plain HTTP only on loopback with V2_TEST_LOOPBACK=1 (the CI browser jobs), as browser-session.mjs allows.
@@ -44,7 +45,7 @@ before(async () => {
     const { jobs } = await response.json();
     jobId = jobs.find(job => job.title.includes("Occupied-home kitchen splashback and hall decorating"))?.id;
     assert.ok(jobId, "The seeded job must appear in Jobs");
-    storageState = await context.storageState();
+    storageState = loopbackState(await context.storageState());
     if (process.env.V2_TEST_SCREENSHOTS) await mkdir(process.env.V2_TEST_SCREENSHOTS, { recursive: true });
   } finally { await context.close(); }
 });

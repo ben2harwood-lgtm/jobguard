@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { loopbackState } from "./test/browser-session.mjs";
 // Copied from V2-BH1 (3e9fad3b), pending its merge; only the DB import path changes.
 function v2Origin() {
   const origin = process.env.V2_TEST_ORIGIN;
@@ -64,7 +65,7 @@ async function signInOnce(browser, { jobTitle = "Occupied-home kitchen splashbac
     const jobId = jobs.find(job => job.title.includes(jobTitle))?.id;
     assert.ok(jobId, `The seeded job must appear in Jobs: ${jobTitle}`);
     step = "save session";
-    return { origin, storageState: await context.storageState(), csrfToken, jobId };
+    return { origin, storageState: loopbackState(await context.storageState()), csrfToken, jobId };
   } catch (cause) {
     const error = new Error(`V2 browser session failed at ${step}`, { cause });
     error.name = "V2BrowserSessionError";

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { loopbackState } from "./test/browser-session.mjs";
 
 // Q32: K5A sign-in pattern copied until Q20 is present on this base, with the navigation wait.
 // Copied from V2-BH1 browser-session.mjs at 3e9fad3b until that helper merges.
@@ -65,7 +66,7 @@ async function signInOnce(browser, { jobTitle = "Occupied-home kitchen splashbac
     const jobId = jobs.find(job => job.title.includes(jobTitle))?.id;
     assert.ok(jobId, `The seeded job must appear in Jobs: ${jobTitle}`);
     step = "save session";
-    return { origin, storageState: await context.storageState(), csrfToken, jobId };
+    return { origin, storageState: loopbackState(await context.storageState()), csrfToken, jobId };
   } catch (cause) {
     const error = new Error(`V2 browser session failed at ${step}`, { cause });
     error.name = "V2BrowserSessionError";
