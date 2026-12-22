@@ -5,6 +5,8 @@
 // those routes return; anything else says it is not recorded yet. Existing working tools are
 // hosted inside <Legacy>, which keeps the app's own styles (see tools/scope-reference-css.mjs).
 import { PhoneProvider } from "../ui/phone-capture";
+import { GuideBar } from "./guide-bar";
+import { guideScope } from "./guide-state";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
@@ -421,7 +423,7 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
       </header>
       <div id="reference-content" className={today ? "" : "rr-inner-content"}>{workspace?.session.linkedCompany && workspace.session.pageSession
         ? <PhoneProvider key={workspace.session.pageSession + workspace.tenantId} session={workspace.session.pageSession} tenant={workspace.tenantId}>{children}</PhoneProvider>
-        : children}</div>
+        : children}{workspace && <GuideBar scope={guideScope(workspace)}/>}</div>
       <footer className="rr-footer"><span>Practice workspace · fictional records · no real messages, invoices or payments sent</span></footer>
     </main>
     <nav className="rr-mobile-nav" inert={staticChrome} aria-label="Mobile navigation">{TABS.map(([id, label, icon]) => <button key={id} type="button" className={active === id ? "active" : ""} aria-current={active === id ? "page" : undefined} onClick={() => go(id)}><RailIcon name={icon}/><span>{label}</span></button>)}</nav>

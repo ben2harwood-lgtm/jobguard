@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { openAllLineMores } from "./helpers/line-more";
 
 const words = "New kitchen worktops for Mrs Sample at 4 Madeup Lane. Fit two oak worktops, about 1400 quid all in.";
 const email = "mrs-sample@example.invalid";
@@ -45,6 +46,7 @@ async function draftQuote(page: Page, enterEmail: boolean) {
   for (const quantity of await page.getByRole("textbox", { name: /^Quantity /u }).all()) {
     if (!(await quantity.inputValue())) await quantity.fill("1");
   }
+  await openAllLineMores(page);
   for (const unit of await page.getByRole("textbox", { name: /^Unit /u }).all()) {
     if (!(await unit.inputValue())) await unit.fill("item");
   }
