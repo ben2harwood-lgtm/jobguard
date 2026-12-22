@@ -15,7 +15,9 @@ export function register(helpers) {
       "SELECT polname, polpermissive, pg_get_expr(polqual, polrelid) AS q FROM pg_policy WHERE polrelid = 'app.v2_friday_update'::regclass ORDER BY 1")).rows;
     const before = await policies();
     assert.deepEqual(before.map(row => [row.polname, row.polpermissive]),
-      [["v2_friday_update_runtime", true], ["v2_practice_firm", false]]);
+      // CW-47 2364 adds v2_friday_update_definer: SELECT for jobguard_migration only, so the pilot link's definer
+      // routines can read the sent update. Runtime and the restrictive firm lock are unchanged.
+      [["v2_friday_update_definer", true], ["v2_friday_update_runtime", true], ["v2_practice_firm", false]]);
     await admin.query(readFileSync(new URL("../../../packages/db/migrations/2142_v2_friday_update.sql", import.meta.url), "utf8"));
     assert.deepEqual(await policies(), before);
   });
