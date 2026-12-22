@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { V2_ISSUE_UNCONFIRMED, V2InvoiceIssue, billingFrom, v2IssueCommand, v2IssueRefusal, v2StageIssueCommand } from "./v2-invoice-issue";
+import { V2_ISSUE_UNCONFIRMED, V2InvoiceIssue, billingFrom, v2IssueCommand, v2IssueRefusal, v2StageIssueCommand, extraInvoiceNote } from "./v2-invoice-issue";
 
 vi.mock("./customer-payment-status", () => ({ notifyInvoiceChanged: vi.fn(), INVOICE_CHANGED_EVENT: "invoice-changed" }));
 
@@ -100,5 +100,12 @@ describe("outside review: one job's invoice history or answers never carry to an
     expect(panel(a).key).toBe(a);
     expect(panel(b).key).toBe(b);
     expect(panel(a).type).toBe(panel(b).type);
+  });
+});
+
+describe("outside review: the extras invoice note follows the firm's VAT answer", () => {
+  it("mentions VAT only for a VAT-registered builder", () => {
+    expect(extraInvoiceNote(true)).toBe("The extra work agreed after the final invoice goes on its own invoice, with its own number and VAT.");
+    expect(extraInvoiceNote(false)).toBe("The extra work agreed after the final invoice goes on its own invoice, with its own number.");
   });
 });

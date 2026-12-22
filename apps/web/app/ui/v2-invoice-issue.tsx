@@ -102,6 +102,11 @@ type IssueProps = { jobId: string; locked?: LockedRevision | null; blocked?: boo
  * Outside review: keyed by job, so the panel starts afresh on another job. No VAT answer, issued state, pending command
  * or saved-invoice read of one job can carry to the next.
  */
+/** SUPP-INV, outside review P2: a builder who isn't VAT-registered is never told the extras invoice carries VAT. */
+export function extraInvoiceNote(registered: boolean) {
+  return `The extra work agreed after the final invoice goes on its own invoice, with its own number${registered ? " and VAT" : ""}.`;
+}
+
 export function V2InvoiceIssue(props: IssueProps) {
   return <V2InvoiceIssuePanel key={props.jobId} {...props}/>;
 }
@@ -257,7 +262,7 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
   const target = extra ?? locked;
   return <section data-testid={stage ? "v2-stage-issue" : extra ? "v2-extra-issue" : "v2-invoice-issue"} aria-label={`Issue the ${what}`}>
     {stage ? <h4>Issue this {what}: {stage.label}</h4> : <h3>Issue the {what}</h3>}
-    {extra && !issued && <p>The extra work agreed after the final invoice goes on its own invoice, with its own number and VAT.</p>}
+    {extra && !issued && <p>{extraInvoiceNote(registration?.registered === true)}</p>}
     {issued ? <><p role="status" data-testid="v2-invoice-issued">Issued. Invoice number <strong>{issued.number}</strong>.</p>
       {/* Round 2 walk: a deposit is usually paid long before the final account exists, so its payments are recorded here. */}
       {stage && issued.id && <PilotStageReceipts jobId={jobId} stageInvoiceId={issued.id} designed onChanged={() => undefined}/>}</>
