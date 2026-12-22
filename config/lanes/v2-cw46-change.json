@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw46-change": {
+      "branches": [
+        "claude/project-thread-dhtmmg-cw46-change"
+      ],
+      "allow": [
+        "apps/api/src/job-source.application.ts",
+        "apps/api/src/workspace/hire.application.ts",
+        "apps/api/src/workspace/v2-job-changes.application.ts",
+        "apps/api/src/workspace/v2-job-profit.application.test.ts",
+        "apps/api/src/workspace/v2-job-profit.application.ts",
+        "apps/web/app/api/jobs/[id]/diary/route.ts",
+        "apps/web/app/api/jobs/[id]/profit-so-far/route.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/changes/route.ts",
+        "apps/web/app/layout.tsx",
+        "apps/web/app/ui/job-sources-pilot.test.tsx",
+        "apps/web/app/ui/job-sources.tsx",
+        "apps/web/app/ui/pilot-mode.tsx"
+      ],
+      "note": "CW-46 change area: in the V2 pilot the builder's extras (already open), agreed against billed, job profit so far, hires and the builder's own job diary open (each still behind the linked practice session check, which needs a pilot-marked database). Customer messages (made-up customers) and late sources stay rehearsal only; the panel says recording them isn't switched on. The Friday update stays closed: 2142 pins its recipient to the catcher address, so a real update needs its own migration with CW-47's Friday send."
+    }
+  }
+}

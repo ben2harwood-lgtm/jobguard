@@ -3,12 +3,14 @@ import { PracticeAccessError, readJobChanges } from "@jobguard/db";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { PracticeAccess } from "../practice-access.js";
+import { v2FeatureMode } from "@jobguard/core";
 
 export class V2JobChangesApplication {
   constructor(private readonly pool: Pool, private readonly sessionId?: string) {}
 
   async read(jobId: string) {
-    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") {
+    // CW-46: rehearsal and the V2 pilot; the practice session check needs a pilot-marked database.
+    if (v2FeatureMode(process.env) === null) {
       throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
     }
     if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");

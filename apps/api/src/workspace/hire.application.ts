@@ -2,6 +2,7 @@ import { HireRepository, HireError, PracticeAccessError, WorkPlanError, hireComm
 import type { Pool } from "pg";
 import { WorkPlanApplication } from "./work-plan.application.js";
 import { PracticeAccess } from "../practice-access.js";
+import { v2FeatureMode } from "@jobguard/core";
 export type { HireItem, HireTask } from "@jobguard/db";
 
 /** Builder-only V2 operational records. No send, ledger, detector or fee dependency. */
@@ -13,7 +14,8 @@ export class HireApplication {
     this.hires = new HireRepository(pool);
   }
   private async authorize(jobId: string) {
-    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") {
+    // CW-46: rehearsal and the V2 pilot; the practice session check needs a pilot-marked database.
+    if (v2FeatureMode(process.env) === null) {
       throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
     }
     if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");
