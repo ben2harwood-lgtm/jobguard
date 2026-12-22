@@ -143,15 +143,30 @@ test("CW-47 2365 real PostgreSQL: an extra link agrees to its own extra revision
         assert.equal(await approve(one.session, extraOne.revision), "admitted", "its own extra revision");
         assert.match(await approve(one.session, extraTwo.revision), /CUSTOMER_REFUSED/u, "another extra on the same job");
         assert.match(await approve(one.session, extraOneNewer.revision), /CUSTOMER_REFUSED/u, "a newer price of the same extra");
-        // A session from a link that isn't an extra link (the quote link): unchanged, as main decides.
+        // A session from a link that isn't an extra link (the quote link) can't agree to an extra in the pilot, so an
+        // extra the builder never sent can't be agreed; nor can a customer approval with no provenance row at all.
+        const quoteSession = id(next++), quoteGrant = id(next++);
+        await client.query("SET LOCAL session_replication_role = replica");
+        await client.query(`INSERT INTO app.customer_portal_session(tenant_id,id,job_id,customer_id,grant_id,token_digest,issued_at,expires_at)
+          VALUES ($1,$2,$3,$4,$5,repeat('f',64),now(),now()+interval '1 hour')`, [t1, quoteSession, firmA.job, id(9), quoteGrant]);
+        assert.match(await approve(quoteSession, extraTwo.revision), /CUSTOMER_REFUSED/u, "the quote link's session");
+        assert.match(await approve(null, extraTwo.revision), /CUSTOMER_REFUSED/u, "no provenance row");
+        // The builder's own record of an agreement is untouched.
+        assert.equal(await approve(null, extraTwo.revision, "builder_attestation"), "admitted");
+      });
+    });
+
+    await t.test("rehearsal keeps main's behaviour for customer approvals without an extra link", async () => {
+      await rolledBack(client, { rehearsal: true }, async () => {
+        await stubs();
+        await client.query("CREATE TEMP TABLE va_probe ON COMMIT DROP AS SELECT id, tenant_id, revision_id, method FROM app.variation_approval WITH NO DATA");
+        await client.query("CREATE TRIGGER guard BEFORE INSERT ON va_probe FOR EACH ROW EXECUTE FUNCTION app.v2_pilot_extra_link_approval_guard()");
         const quoteSession = id(next++), quoteGrant = id(next++);
         await client.query("SET LOCAL session_replication_role = replica");
         await client.query(`INSERT INTO app.customer_portal_session(tenant_id,id,job_id,customer_id,grant_id,token_digest,issued_at,expires_at)
           VALUES ($1,$2,$3,$4,$5,repeat('f',64),now(),now()+interval '1 hour')`, [t1, quoteSession, firmA.job, id(9), quoteGrant]);
         assert.equal(await approve(quoteSession, extraTwo.revision), "admitted");
-        // The builder's own approval (no customer session) and other methods are untouched.
         assert.equal(await approve(null, extraTwo.revision), "admitted");
-        assert.equal(await approve(null, extraTwo.revision, "builder_attestation"), "admitted");
       });
     });
 

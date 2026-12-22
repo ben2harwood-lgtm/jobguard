@@ -197,7 +197,7 @@ $issue$;
 
   -- 5. A session opened from an extra link agrees to that exact extra revision only. main's customer_variation writes
   --    its provenance row (customer_variation_approval: approval id + session) before the approval, so the approval
-  --    insert can find the session's link here. Approvals from any other session are untouched.
+  --    insert can find the session's link here. In the pilot, customer approvals from any other session are refused.
   CREATE OR REPLACE FUNCTION app.v2_pilot_extra_link_approval_guard() RETURNS trigger
    LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $guard$
   DECLARE bound uuid;
@@ -207,7 +207,12 @@ $issue$;
      JOIN app.customer_portal_session s ON (s.tenant_id,s.id)=(cva.tenant_id,cva.customer_session_id)
      JOIN app.v2_pilot_extra_link l ON (l.tenant_id,l.grant_id)=(s.tenant_id,s.grant_id)
     WHERE cva.tenant_id=NEW.tenant_id AND cva.variation_approval_id=NEW.id;
-   IF bound IS NOT NULL AND bound IS DISTINCT FROM NEW.revision_id THEN
+   -- In the pilot a customer may agree to an extra only through that extra's own link: an approval with no extra link
+   -- behind it (the quote link's session, or no provenance row at all) is refused, so an extra the builder never sent
+   -- can't be agreed (pre-review P2). Rehearsal keeps main's behaviour.
+   IF bound IS NULL THEN
+    IF app.v2_is_pilot() THEN RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501'; END IF;
+   ELSIF bound IS DISTINCT FROM NEW.revision_id THEN
     RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501';
    END IF;
    RETURN NEW;
