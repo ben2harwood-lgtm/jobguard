@@ -6,6 +6,7 @@ import { sectionLine } from "../handover/[token]/designed";
 import { youAnswered } from "../reply/[token]/designed";
 import { ReplyView } from "../reply/[token]/view";
 import { DesignedStages, stageName } from "../customer/stages-designed";
+import { showPracticeLine } from "./switch";
 
 Object.assign(globalThis, { React });
 
@@ -45,5 +46,23 @@ describe("the customer's pages in the new look", () => {
     expect(youAnswered("After 8.")).toBe("You answered “After 8.”");
     expect(sectionLine({ key: "certificates", title: "c", lines: ["Gas", "Still needed: Boiler. Later."] })).toBe("1 here, 1 still to come");
     expect(stageName("first_fix")).toBe("First fix");
+  });
+});
+
+describe("the practice line", () => {
+  const line = "Practice only. Nothing here is real.";
+  const pages = (practice: boolean) => [
+    renderToStaticMarkup(<CustomerPackView token="t" view={pack} failure={null} designed practice={practice}/>),
+    renderToStaticMarkup(<CustomerPackView token="" view={null} failure="refused" designed practice={practice}/>),
+    renderToStaticMarkup(<ReplyView token="t" view={null} failure="refused" designed practice={practice}/>),
+    renderToStaticMarkup(<DesignedStages stages={[]} message="" busy={false} acknowledge={() => {}} practice={practice}/>),
+  ];
+  it("shows on all three pages in practice", () => {
+    expect(showPracticeLine({ JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "synthetic_demo" })).toBe(true);
+    for (const html of pages(true)) expect(html).toContain(line);
+  });
+  it("never shows to a pilot customer", () => {
+    expect(showPracticeLine({ JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "pilot_no_charge" })).toBe(false);
+    for (const html of pages(false)) expect(html).not.toContain(line);
   });
 });

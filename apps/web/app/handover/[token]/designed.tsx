@@ -18,17 +18,18 @@ const dayAndTime = (iso: string) => new Intl.DateTimeFormat("en-GB", { day: "num
   timeZone: "Europe/London" }).format(new Date(iso));
 
 /** Design brief 16, handover. The pack is the released version exactly as saved; only the frame around it changes. */
-export function DesignedPack({ view, failure, refused, acknowledgedAt, error, busy, acknowledge }: {
+export function DesignedPack({ view, failure, refused, acknowledgedAt, error, busy, acknowledge, practice }: {
+  practice?: boolean;
   view: HandoverLinkView | null; failure: "refused" | "problem" | null; refused: boolean; acknowledgedAt: string | null;
   error: "refused" | "problem" | null; busy: boolean; acknowledge: () => void;
 }) {
-  if (refused) return <CustomerFrame testId="handover-pack-page">
+  if (refused) return <CustomerFrame practice={practice} testId="handover-pack-page">
     <Heading>This link has stopped working.</Heading><Alert>Ask your builder for a new one.</Alert>
   </CustomerFrame>;
-  if (failure === "problem" || !view) return <CustomerFrame testId="handover-pack-page">
+  if (failure === "problem" || !view) return <CustomerFrame practice={practice} testId="handover-pack-page">
     <Heading>Your handover pack</Heading><Alert>{linkProblem}</Alert>
   </CustomerFrame>;
-  return <CustomerFrame firm={view.firmName} testId="handover-pack-page">
+  return <CustomerFrame practice={practice} firm={view.firmName} testId="handover-pack-page">
     <Heading sub={`Sent ${day(view.releasedAt)}`}>Your handover pack</Heading>
     {view.newerAvailable && <Alert role="status">{newerAvailable}</Alert>}
     <div className={`${styles.card} ${styles.rows}`}>

@@ -4,6 +4,7 @@ import type { ReplyLinkView } from "@jobguard/api/workspace";
 import { Alert, CustomerFrame, Heading, customerStyles as styles } from "../../customer-frame/frame";
 
 type Props = {
+  practice?: boolean;
   view: ReplyLinkView | null; failure: "refused" | "problem" | null; error: "refused" | "answered" | "invalid" | "problem" | null;
   busy: boolean; submit: (event: FormEvent<HTMLFormElement>) => void; sent: { text: string; current: boolean } | null; answered: string | null;
   ready: boolean; pick: string; setPick: (value: string) => void; other: string; setOther: (value: string) => void;
@@ -14,21 +15,21 @@ type Props = {
 export const youAnswered = (text: string) => `You answered “${text}”${/[.!?…]$/u.test(text) ? "" : "."}`;
 
 /** Design brief 16, one question. The saved read has no firm name, so the page says "your builder". */
-export function DesignedReply({ view, failure, error, busy, submit, sent, answered, ready, pick, setPick, other, setOther, date, setDate, text, setText }: Props) {
-  if (failure === "refused" || error === "refused") return <CustomerFrame testId="reply-page">
+export function DesignedReply({ view, failure, error, busy, submit, sent, answered, ready, pick, setPick, other, setOther, date, setDate, text, setText, practice }: Props) {
+  if (failure === "refused" || error === "refused") return <CustomerFrame practice={practice} testId="reply-page">
     <Heading>This link has stopped working.</Heading>
     <Alert>If you already answered, your builder has your answer. If not, ask your builder for a new link.</Alert>
   </CustomerFrame>;
-  if (failure === "problem" || !view) return <CustomerFrame testId="reply-page">
+  if (failure === "problem" || !view) return <CustomerFrame practice={practice} testId="reply-page">
     <Heading>This page could not open.</Heading><Alert>No answer has been sent. Try the link again later.</Alert>
   </CustomerFrame>;
   const heading = <Heading sub="One question from your builder">{view.question}</Heading>;
-  if (sent) return <CustomerFrame testId="reply-page">{heading}
+  if (sent) return <CustomerFrame practice={practice} testId="reply-page">{heading}
     <div role="status" className={styles.card}><p className={styles.title}>Answer sent.</p><p>{youAnswered(sent.text)}</p>
       <p>{sent.current ? "Thank you. You can close this page."
         : "The builder changed this question after sending the link, so they will check your answer before using it."}</p></div>
   </CustomerFrame>;
-  if (view.status === "answered" || error === "answered") return <CustomerFrame testId="reply-page">{heading}
+  if (view.status === "answered" || error === "answered") return <CustomerFrame practice={practice} testId="reply-page">{heading}
     <div role="status" className={styles.card}><p className={styles.title}>Already answered.</p>
       {answered !== null && <p>{youAnswered(answered)}</p>}<p>Nothing more is needed. To change your answer, contact your builder.</p></div>
   </CustomerFrame>;
@@ -36,7 +37,7 @@ export function DesignedReply({ view, failure, error, busy, submit, sent, answer
   const row = (value: string, label: string) => <label key={value} className={styles.answer}>
     <input type="radio" name="answer" value={value} checked={pick === value} onChange={() => setPick(value)}/>{label}
   </label>;
-  return <CustomerFrame testId="reply-page">{heading}
+  return <CustomerFrame practice={practice} testId="reply-page">{heading}
     <form onSubmit={submit}>
       {!view.current && <Alert role="status">This question has changed since the link was sent. You can still answer. Your answer is kept and the builder checks it before using it.</Alert>}
       {view.kind === "customer_choice" && <fieldset className={styles.group}><legend className={styles.under}>Choose one answer</legend>

@@ -20,7 +20,7 @@ function Problem({ children }: { children: React.ReactNode }) {
   return <div role="alert"><Note tone="warning">{children}</Note></div>;
 }
 
-export function ReplyView({ token, view, failure, designed = false }: { token: string; view: ReplyLinkView | null; failure: "refused" | "problem" | null; designed?: boolean }) {
+export function ReplyView({ token, view, failure, designed = false, practice = true }: { token: string; view: ReplyLinkView | null; failure: "refused" | "problem" | null; designed?: boolean; practice?: boolean }) {
   const [pick, setPick] = useState("");
   const [other, setOther] = useState("");
   const [date, setDate] = useState("");
@@ -62,7 +62,7 @@ export function ReplyView({ token, view, failure, designed = false }: { token: s
     finally { setBusy(false); }
   }
 
-  if (designed) return <DesignedReply view={view} failure={failure} error={error} busy={busy} submit={submit}
+  if (designed) return <DesignedReply practice={practice} view={view} failure={failure} error={error} busy={busy} submit={submit}
     sent={sent && { text: shown(sent.answer), current: sent.current }} answered={view?.answer ? shown(view.answer) : null}
     ready={!!answer()} pick={pick} setPick={setPick} other={other} setOther={setOther} date={date} setDate={setDate} text={text} setText={setText}/>;
 
