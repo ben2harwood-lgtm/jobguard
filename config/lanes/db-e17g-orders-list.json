@@ -10,6 +10,7 @@
         "apps/web/app/office/work-orders/screen.tsx",
         "apps/web/app/office/work-orders/screen.module.css",
         "apps/web/app/office/work-orders/screen.test.tsx",
+        "apps/web/app/office/office-frame.tsx",
         "apps/web/app/office/setup/groups.ts",
         "apps/web/e2e/DB-E17g-orders.spec.ts"
       ],

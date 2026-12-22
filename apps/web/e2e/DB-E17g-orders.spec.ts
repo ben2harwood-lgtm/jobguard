@@ -31,6 +31,7 @@ test("the list, a search with nothing, the next page and a failed read", async (
   const first = page.getByRole("link", { name: /FICTIONAL-1001/ });
   await expect(first).toHaveAttribute("href", `/contractor/work-orders/${id(1)}`);
   expect((await first.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(page.getByRole("search")).toHaveCount(1); // the frame's own box steps aside here
   await audit(page, "orders"); await shot(page, "orders");
 
   await page.getByRole("button", { name: "Older orders" }).click();

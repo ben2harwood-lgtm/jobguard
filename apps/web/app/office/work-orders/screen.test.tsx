@@ -14,12 +14,12 @@ describe("the work orders list", () => {
     const html = view(overview);
     expect(html).toContain("1 December 2026");
     expect(html).toContain("£86.40");
-    expect(html).not.toContain("Revision");
+    expect(html).not.toContain("Version");
     expect(html).not.toContain("Urgent");
   });
   it("shows a revision and a priority when there is one", () => {
     const html = view({ ...overview, orders: [{ ...order, revision: 2, priority: "emergency" }] });
-    expect(html).toContain("Revision 2");
+    expect(html).toContain("Version 2");
     expect(html).toContain("Emergency");
   });
   it("never shows an empty list for a failed or refused read", async () => {

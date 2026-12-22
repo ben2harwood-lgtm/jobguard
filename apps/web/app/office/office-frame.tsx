@@ -61,7 +61,8 @@ export function OfficeFrameView({ access, path, fontClass, children }: { access:
         <p className={styles.under}>Your office admin can change that.</p>
       </>}
       {(access === "open" || access === "noList") && <>
-        {access === "open" && <form className={styles.search} action="/office/extras" role="search">
+        {/* The work orders list searches the whole register itself, so one box is enough there. */}
+        {access === "open" && path !== "/office/work-orders" && <form className={styles.search} action="/office/extras" role="search">
           <input type="search" name="q" maxLength={100} required aria-label="Find a work order or code" placeholder="Find a work order or code"/>
         </form>}
         {children}

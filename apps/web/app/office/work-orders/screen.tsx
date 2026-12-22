@@ -30,13 +30,13 @@ export function OrdersView({ loaded, onPage, onRetry, onClear }: { loaded: Loade
     {q && <p role="status" className={styles.note}>{orders.length === 0 && page === 1 ? `No orders match “${q}”.` : `Orders matching “${q}”`} <button type="button" className={styles.link} onClick={onClear}>Show all orders</button></p>}
     {orders.length === 0 ? (q ? null : <p>{page > 1 ? "No more orders." : "No orders yet. Bring in a file to start."}</p>)
       : <div className={`${frame.card} ${styles.list}`}>
-        <div className={`${styles.cells} ${styles.titles}`} aria-hidden="true"><span>Order</span><span>Client</span><span>Status</span><span>Issued</span><span>Net</span></div>
-        <ul>{orders.map(order => <li key={order.id}><Link className={`${styles.cells} ${styles.order}`} href={`/contractor/work-orders/${order.id}`} prefetch={false}>
-          <span className={styles.reference}><strong>{order.reference}</strong>{order.priority !== "routine" && <em>{order.priority === "urgent" ? "Urgent" : "Emergency"}</em>}{order.revision > 1 && <small>Revision {order.revision}</small>}</span>
+        <div className={`${styles.cells} ${styles.titles}`} aria-hidden="true"><span>Order</span><span>Client</span><span>Status</span><span>Issued</span><span>Net</span><span/></div>
+        <ul>{orders.map(order => <li key={order.id}><Link className={`${styles.cells} ${styles.order}${order.status === "cancelled" ? ` ${styles.cancelled}` : ""}`} href={`/contractor/work-orders/${order.id}`} prefetch={false}>
+          <span className={styles.reference}><strong>{order.reference}</strong>{order.priority !== "routine" && <em>{order.priority === "urgent" ? "Urgent" : "Emergency"}</em>}{order.revision > 1 && <small>Version {order.revision}</small>}</span>
           <span className={styles.client}>{order.clientName}</span>
-          <span className={styles.status}>{statusOf(order)}</span>
-          <span className={styles.issued}>{day(order.issuedOn)}</span>
+          <span className={styles.when}><span className={styles.status}>{statusOf(order)}</span><span className={styles.issued}>{day(order.issuedOn)}</span>{order.revision > 1 && <span className={styles.version}>Version {order.revision}</span>}</span>
           <span className={styles.net}>{pounds(order.netTotalPence)}</span>
+          <span className={styles.chevron} aria-hidden="true">›</span>
         </Link></li>)}</ul>
       </div>}
     {register && (register.page > 1 || register.more) && <nav aria-label="Order pages" className={styles.pages}>
@@ -45,7 +45,7 @@ export function OrdersView({ loaded, onPage, onRetry, onClear }: { loaded: Loade
       <button type="button" className={`${frame.quiet} ${styles.button}`} disabled={!register.more} onClick={() => onPage(register.page + 1)}>Older orders</button>
     </nav>}
     <p className={styles.note}>Residents&apos; contact details are held separately and aren&apos;t shown here.</p>
-    <p><Link className={styles.link} href="/contractor/work-orders" prefetch={false}>Bring in a file, and past imports</Link></p>
+    <div className={`${frame.card} ${styles.more}`}><Link className={frame.row} href="/contractor/work-orders" prefetch={false}><strong>Bring in a file, and past imports</strong><span aria-hidden="true" className={frame.chevron}>›</span></Link></div>
   </>;
 }
 
