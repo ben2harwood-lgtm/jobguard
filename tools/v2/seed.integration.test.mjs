@@ -18040,6 +18040,46 @@ test("H1 FI-01: another firm can't add a revision to a firm's crew contact or pr
 
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
+// CW-46 quote area (planner FL sweep, 21 Dec): the database's own job-owner checks for bind_job_parties and
+// switch_job_live_v3 are being tightened separately (2357); until then the routes are what keep firms apart. The second
+// firm, signed in and holding a valid CSRF token, sends the first firm's own current revisions to both routes.
+test("CW-46 quote area: the second firm can neither save parties on, nor switch live, the first firm's accepted job; nothing changes", async () => {
+  const { draftJob, sessionId } = await pxAcceptedJob();
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const second = await signIn("second-builder");
+  const state = async () => ({
+    parties: await app.parties.view({ sessionId }, draftJob),
+    activation: await app.quote.activationView(draftJob),
+    job: (await admin.query("SELECT to_jsonb(j) AS row FROM app.job j WHERE id = $1", [draftJob])).rows[0].row,
+    effects: await effectCounts(),
+  });
+  const before = await state();
+  const saveParties = {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: before.parties.jobRevision, expectedBindingId: before.parties.currentIds?.bindingId ?? null,
+    customer: { version: "customer.v1", type: "person", name: "Fictional Firm B Customer", email: "firm-b@jobguard-v2.invalid" },
+    customerRef: null, site: { version: "site.v1", addressLines: ["1 Other Firm Road"], town: "Sampleford", postcode: "ZY1 0AB" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: true,
+  };
+  const refused = async (path, body) => {
+    const response = await request(path, { cookies: second.cookies, csrf: second.csrfToken, body });
+    const reply = await response.json().catch(() => ({}));
+    assert.ok([403, 404].includes(response.status), `${path}: ${response.status} ${reply.code}`);
+    assert.ok(!JSON.stringify(reply).includes("Fictional Photo Customer"), `${path} names nothing of the first firm's`);
+  };
+  await refused(`/api/jobs/${draftJob}/parties`, saveParties);
+  await refused(`/api/jobs/${draftJob}/parties`, { ...saveParties, correct: false, commandId: randomUUID() });
+  await refused(`/api/v2-backend/jobs/${draftJob}/quotes/activation`, switchLive());
+  await refused(`/api/jobs/${draftJob}/quotes/activation`, switchLive());
+  const reads = await request(`/api/jobs/${draftJob}/parties`, { cookies: second.cookies });
+  assert.ok([403, 404].includes(reads.status), "the second firm cannot read the parties either");
+  assert.deepEqual(await state(), before, "the first firm's parties, quote activation, job row and side effects are unchanged");
+  // The owner's own switch live still works, so the refusals above were about the firm, not the job's state.
+  await json(await request(`/api/v2-backend/jobs/${draftJob}/quotes/activation`, { cookies: (await signIn("builder")).cookies,
+    csrf: (await signIn("builder")).csrfToken, body: switchLive() }));
+});
+
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
   assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
   await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
