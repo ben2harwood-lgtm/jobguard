@@ -133,6 +133,37 @@ export function register(helpers) {
     }
   });
 
+  test("FL-SWEEP-3: the synthetic-demo money and receipt routines refuse in the V2 database, the own firm included", async () => {
+    const liveJob = await prepareLive();
+    const d = "f".repeat(64);
+    const answers = [];
+    for (const [label, sql, args] of [
+      ["allocate_stored_receipt_line", "SELECT app.allocate_stored_receipt_line($1,$2,$3,'{}'::jsonb)", j => [j, uuid(), d]],
+      ["merchant_delivery_record_read", "SELECT app.merchant_delivery_record_read($1,$2,$3)", j => [j, d, uuid()]],
+      ["read_platform_fee_collection", "SELECT app.read_platform_fee_collection($1,$2)", j => [j, d]],
+      ["read_platform_fee_statements", "SELECT app.read_platform_fee_statements($1,$2)", j => [j, d]],
+      ["read_receipt_allocation_facts", "SELECT app.read_receipt_allocation_facts($1,$2,$3,'{}'::jsonb,'{}'::jsonb)", j => [j, uuid(), d]],
+      ["read_success_fee_v3", "SELECT app.read_success_fee_v3($1,$2)", j => [j, d]],
+      ["retention_records", "SELECT app.retention_records($1,$2,$3,$4,'{}'::jsonb,'x')", j => [j, d, uuid(), uuid()]],
+      ["simulation_fee_demo_settle", "SELECT app.simulation_fee_demo_settle($1,$2,'{}'::jsonb)", j => [j, d]],
+      ["simulation_money_run", "SELECT app.simulation_money_run($1,$2,'{}'::jsonb)", j => [j, d]],
+      ["switch_job_live", "SELECT app.switch_job_live($1,$2,$3,$4,$5,$6,1,'x'::character,1,0::bigint,0::bigint,'a','b','c',$7,clock_timestamp(),$8,$9)",
+        j => [j, uuid(), uuid(), uuid(), uuid(), uuid(), uuid(), uuid(), uuid()]],
+      ["work_order_begin", "SELECT app.work_order_begin($1,$2,$3)", j => [j, uuid(), d]],
+      ["write_platform_fee_collection", "SELECT app.write_platform_fee_collection($1,$2,'{}'::jsonb)", j => [j, d]],
+      ["write_platform_fee_statement", "SELECT app.write_platform_fee_statement($1,$2,'{}'::jsonb)", j => [j, d]],
+      ["write_receipt_allocation_facts", "SELECT app.write_receipt_allocation_facts($1,$2,$3,'{}'::jsonb,'{}'::jsonb)", j => [j, uuid(), d]],
+      ["write_success_fee_v3", "SELECT app.write_success_fee_v3($1,$2,'{}'::jsonb,'{}'::jsonb)", j => [j, d]],
+    ]) {
+      // Each refuses before any lookup in the V2 database: 42501, or its own *_DARK refusal.
+      const own = await attempt(liveJob.firmA, sql, () => args(liveJob.jobId));
+      answers.push(`${label}: ${own.error ?? "answered"}`);
+      if (!/^(42501 |P0001 [A-Z_]+_DARK$)/u.test(own.error ?? "")) continue;
+      await alike(liveJob.firmB, label, sql, (t, a, which) => args(job(liveJob, which)), own.error);
+    }
+    assert.ok(answers.every(line => /: (42501 |P0001 [A-Z_]+_DARK$)/u.test(line)), `the own firm is refused by each:\n${answers.join("\n")}`);
+  });
+
   test("FL-SWEEP-2: 2357 keeps owner, definer, settings and grants, adds the rule once each, and applies twice unchanged", async () => {
     const catalog = async () => (await admin.query(`SELECT p.oid::regprocedure::text AS signature, p.proowner::regrole::text AS owner,
       p.prosecdef, p.proacl::text AS acl, p.prosrc FROM pg_proc p WHERE p.oid = ANY($1::regprocedure[]) ORDER BY 1`, [patched])).rows;
