@@ -30,7 +30,7 @@ import { FactReminderApplication } from "../../apps/api/dist/workspace/index.js"
 import { SnagRepository, practiceMaterialPool } from "../../packages/db/dist/index.js";
 // PILOT-INVOICE
 import { PilotInvoiceRepository, StageInvoiceRepository, freezePilotFinalInvoice } from "../../packages/db/dist/index.js";
-import { GuardedPracticeInvoiceRepository, DEMO_MEMBERSHIP_ID as PRC_MEMBERSHIP } from "../../packages/db/dist/index.js";
+import { GuardedPracticeInvoiceRepository } from "../../packages/db/dist/index.js";
 import { pilotInvoiceList } from "../../apps/api/dist/pilot-invoice-list.js";
 import { embeddedSystemId, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { migrationUrl, validateSettings } from "./settings.mjs";
@@ -19011,10 +19011,11 @@ test("PILOT-RECEIPTS done when: part payments, a double tap, a mistake put right
   const { rows: [{ id: finalId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
   const finalPay = amountPence => ({ version: "practice-customer-receipt.record.v1", commandId: randomUUID(), invoiceId: finalId,
     paidOn: q149Today(), amountPence, method: "bank_transfer", reference: "GREEN FINAL" });
-  // Without the session's material pool: on this base it is opened in pilot only by the pilot sign-in gate (#1643), which
-  // the pilot walk covers. Same SQL, same firm context.
+  // Main's receipts need the session's own pool, which on this base only the pilot sign-in gate (#1643) opens in pilot
+  // mode, so this one payment is recorded outside it. The receipt code has no pilot branch; the pilot walk records the
+  // same payment on the real pilot setup. The Money list below is read in pilot mode.
+  await app.customerInvoice.recordReceipt(draftJob, finalPay(firstPart));
   const invoices = new GuardedPracticeInvoiceRepository(runtime);
-  await pinvAsPilot(() => invoices.recordReceipt(owner, { jobId: draftJob, ...finalPay(firstPart), actorMembershipId: PRC_MEMBERSHIP }));
   // The Money card in the pilot, read as CustomerInvoiceApplication.get does: each invoice's balance, and the stage
   // invoices' paid and owed, to the penny.
   const money = await pinvAsPilot(async () => pilotInvoiceList(draftJob, await invoices.listWithStages(owner, draftJob),
