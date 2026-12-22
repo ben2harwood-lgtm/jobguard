@@ -164,7 +164,9 @@ it("a refresh that fails with a server fault keeps the bill on screen and says s
 it("only a refusal the screen explains keeps its code; crashes, proxies and bad bodies get plain words", async () => {
  const answer = (status: number, body: string) => lockRefusalCode(new Response(body, { status }));
  expect(await answer(409, '{"code":"STALE_REVISION"}')).toBe("STALE_REVISION");
- for (const [status, body] of [[500, '{"code":"DATABASE_UNAVAILABLE"}'], [503, "<html>Bad gateway</html>"], [400, "not json"], [403, '{"code":"INTERNAL"}'], [409, '{"code":"<b>x</b>"}'], [409, "{}"]] as const)
+ expect(await answer(409, '{"code":"FINAL_CHECK_NOT_COMPLETE"}')).toBe("FINAL_CHECK_NOT_COMPLETE");
+ expect(await answer(409, '{"code":"V2_STAGE_DRAFT_OPEN"}')).toBe("V2_STAGE_DRAFT_OPEN");
+ for (const [status, body] of [[500, '{"code":"DATABASE_UNAVAILABLE"}'], [503, "<html>Bad gateway</html>"], [400, "not json"], [403, '{"code":"INTERNAL"}'], [409, '{"code":"<b>x</b>"}'], [409, "{}"], [403, '{"code":"FORBIDDEN"}']] as const)
   expect(await answer(status, body)).toBeNull();
 });
 it("ignores a superseded successful lock snapshot that arrives after the latest read", async () => {

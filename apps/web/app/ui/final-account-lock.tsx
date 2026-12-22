@@ -39,12 +39,15 @@ const targetSize = { minHeight: 44, minWidth: 44 };
 // or a parser's own text. Those now show plain words; the codes the screen explains are kept as they are.
 export const LOCK_LOAD_FAILED = "The final account didn't load. Nothing was changed. Try again.";
 export const LOCK_SAVE_UNKNOWN = "We couldn't confirm that saved. Check the bill below before you press it again.";
-const KNOWN_REFUSAL = /^[A-Z][A-Z0-9_]+$/u;
-/** The refusal code a failed answer carries, or null when it carries none (a crash page, a proxy error, no body). */
+function explained(code: string) {
+  return code === "STALE_REVISION" || Object.hasOwn(invoiceGuardMessages, code) || v2CloseOutMessage(code) !== null;
+}
+/** The refusal code a failed answer carries when this screen has words for it, else null (a crash page, a proxy error,
+ *  no body, or a code the builder would only see raw). */
 export async function lockRefusalCode(response: Response): Promise<string | null> {
   if (response.status >= 500) return null;
   const failure = await response.json().catch(() => null) as { code?: unknown } | null;
-  return typeof failure?.code === "string" && KNOWN_REFUSAL.test(failure.code) && failure.code !== "INTERNAL" ? failure.code : null;
+  return typeof failure?.code === "string" && explained(failure.code) ? failure.code : null;
 }
 const pounds = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
 
