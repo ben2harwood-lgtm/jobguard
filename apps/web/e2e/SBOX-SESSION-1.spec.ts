@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { startWatchdogJob } from "./helpers/capture-journey";
+import { openAllLineMores } from "./helpers/line-more";
 
 test("creation binds ownership before another session's first read or write", async ({ page, browser }) => {
   expect((await page.request.post("/api/session")).ok()).toBe(true);
@@ -52,6 +53,7 @@ test("creation binds ownership before another session's first read or write", as
       for (const line of proposal.lines) {
         await page.getByRole("button", { name: `Accept ${line.description.value}`, exact: true }).click();
         if (line.quantity.value === null) await page.getByLabel(`Quantity ${line.description.value}`, { exact: true }).fill("1");
+        await openAllLineMores(page);
         if (line.unit.value === null) await page.getByLabel(`Unit ${line.description.value}`, { exact: true }).fill("item");
       }
       for (const question of proposal.questions) await page.getByLabel(`Answer ${question.question.value}`, { exact: true }).fill("Fictional builder confirms this practice scope");
