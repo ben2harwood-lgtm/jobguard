@@ -123,7 +123,8 @@ export function WorkspaceShell({jobId,initialPricing=false,designed=false}:{jobI
    <V2JobProfit key={`profit:${jobId}`} jobId={jobId}/>
    {/* The same saved status removes pre-live proof and enables the editor proof slot. */}
    <section id="scope" tabIndex={-1}><div id="quote" tabIndex={-1}><ReviewProposal designed={designed} key={jobId} result={capture} initialPricing={pricing} sectionNavigationKey={fragment} sectionView={fragment==="#scope"?"scope":pricing?"pricing":undefined} proofStage={hasStartedWork(capture.status)?undefined:null} beforeProof={<><JobWorkState designed={designed} jobId={jobId}/>{legacy(<><JobDiary key={`diary:${jobId}`} jobId={jobId} extrasHref="#variations-title"/><CustomerMessages key={`messages:${jobId}`} jobId={jobId}/></>)}</>} beforeInvoices={<FinalCheckReveal designed={designed} jobId={jobId}/>} practiceTools={null} onSnapshot={acceptSnapshot} onScope={snapshot=>{if(snapshot.jobId!==currentJobId.current)return;acceptSnapshot(snapshot);setFragment("#scope");history.replaceState(null,"",`${location.pathname}${location.search}#scope`);}} back={()=>location.assign("/jobs")}/></div></section>
-   {legacy(<>
+   {/* CW-09: in the design the demo-only practice tools fold under one closed header; #practice-tools opens it. */}
+   {(designed?(tools:ReactNode)=><details className="work-stage practice-tools-fold"><summary><span>Practice tools — demo only</span></summary>{legacy(tools)}</details>:legacy)(<>
    <hr/>
    <h2 id="practice-tools">Practice tools — demo only, not part of your job</h2>
    <p>These tools use fictional examples to explore Complete Works; they are separate from your job’s next steps.</p>

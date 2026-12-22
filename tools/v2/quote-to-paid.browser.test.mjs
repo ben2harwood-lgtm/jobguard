@@ -127,7 +127,7 @@ for (const width of [360, 1280]) {
       await click("Confirm scope");
       await click("Price the work");
       await expect(page.locator(".quote-editor")).toHaveAttribute("data-quote-ready", "true", slow);
-      await expect(page.getByTestId("quote-net")).toHaveText(`GBP ${pounds(net)}`);
+      await expect(page.getByTestId("quote-net")).toHaveText(`£${pounds(net)}`);
       await click("Save draft revision");
       await expect(page.getByTestId("quote-revision")).toHaveText("1", slow);
       const previewed = page.waitForResponse(response => response.url().endsWith(`/api/jobs/${jobId}/quotes/preview`), slow);
