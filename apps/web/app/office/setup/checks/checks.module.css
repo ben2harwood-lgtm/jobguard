@@ -1,0 +1,4 @@
+.back {display:inline-flex;align-items:center;min-height:44px;color:#0b6b66;font-weight:600;text-decoration:none}
+.choose {display:grid;gap:5px;max-width:520px;margin-bottom:8px;color:#5a6878;font-size:13px}
+.choose select {width:100%;min-height:46px;padding:0 12px;border:1px solid #cfd6df;border-radius:12px;background:#fff;color:#1c2733;font:inherit;font-size:15px}
+.retry {font:inherit;font-weight:600;cursor:pointer}
