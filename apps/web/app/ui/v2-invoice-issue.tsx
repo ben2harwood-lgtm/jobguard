@@ -120,7 +120,8 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
     try {
       const [registration, run] = await Promise.all([fetch(REGISTRATION, { cache: "no-store" }), fetch(RUN, { cache: "no-store" })]);
       if (!latest()) return;
-      if (registration.status === 404) { setState("not_v2"); onV2?.(false); return; }
+      // Outside review: the stage card waits for this answer before offering Withdraw. Off V2, nothing can be issued.
+      if (registration.status === 404) { setState("not_v2"); onV2?.(false); onStageIssuedRef.current?.(false); return; }
       onV2?.(true);
       if (registration.status === 401 || registration.status === 403) { setState("not_owner"); return; }
       if (!registration.ok || !run.ok) { setState("failed"); return; }
@@ -128,7 +129,7 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
       const stage = stageRef.current;
       if (stage) {
         // Pilot only: whether this draft is issued comes from the job's saved stage invoices.
-        if (registered.pilot !== true) { setState("not_v2"); return; }
+        if (registered.pilot !== true) { setState("not_v2"); onStageIssuedRef.current?.(false); return; }
         const saved = await jobPageFetch(`/api/jobs/${encodeURIComponent(jobId)}/stage-invoices`, { cache: "no-store" });
         if (!latest()) return;
         if (!saved.ok) { setState("failed"); return; }
