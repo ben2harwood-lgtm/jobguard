@@ -5,7 +5,9 @@ import { after, before, test } from "node:test";
 import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
 
 const origin = process.env.V2_TEST_ORIGIN;
-assert.ok(origin && new URL(origin).protocol === "https:", "V2_TEST_ORIGIN must be the launcher's HTTPS phone origin");
+// Plain HTTP only on loopback with V2_TEST_LOOPBACK=1 (the CI browser jobs), as browser-session.mjs allows.
+const loopbackOrigin = origin && process.env.V2_TEST_LOOPBACK === "1" && new URL(origin).protocol === "http:" && ["127.0.0.1", "localhost"].includes(new URL(origin).hostname);
+assert.ok(origin && (new URL(origin).protocol === "https:" || loopbackOrigin), "V2_TEST_ORIGIN must be the launcher's HTTPS phone origin, or plain HTTP on loopback");
 let browser, storageState, jobId;
 
 // K5A #929 sign-in pattern, with the navigation wait required by rule 22.

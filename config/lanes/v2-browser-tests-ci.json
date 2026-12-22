@@ -5,7 +5,7 @@
       "branches": [
         "claude/project-thread-kzttow-browserci"
       ],
-      "note": "Run the Commercial browser tests automatically (test setup; Ben's go 22 Dec; Opus build). A separate workflow runs every V2 browser test that CI's v2-seed job doesn't, in four shards on free hosted runners, after each landing on v2/main and by hand. It never runs on pull requests and is not in the checks gate, so it reports only for its first week. The Friday update spec and four older copies of the sign-in helper accept plain HTTP on loopback like the other browser tests.",
+      "note": "Run the Commercial browser tests automatically (test setup; Ben's go 22 Dec; Opus build). A separate workflow runs every V2 browser test that CI's v2-seed job doesn't, in four shards on free hosted runners, after each landing on v2/main and by hand. It never runs on pull requests and is not in the checks gate, so it reports only for its first week. The Friday update spec and seven older copies of the sign-in helper accept plain HTTP on loopback like the other browser tests.",
       "allow": [
         ".github/workflows/v2-browser.yml",
         "tools/v2/browser-shards.mjs",
@@ -16,7 +16,10 @@
         "tools/v2/fact-replies.browser.test.mjs",
         "tools/v2/inbound-mail.browser.test.mjs",
         "tools/v2/payment-schedule.browser.test.mjs",
-        "tools/v2/walk.browser.test.mjs"
+        "tools/v2/walk.browser.test.mjs",
+        "tools/v2/calendar-feed.browser.test.mjs",
+        "tools/v2/certificates.browser.test.mjs",
+        "tools/v2/hire.browser.test.mjs"
       ]
     }
   }
