@@ -80,8 +80,8 @@ export function Completion({ jobId }: { jobId: string }) {
     {items?.length === 0 && <p>No finishing photos or notes on this job yet.</p>}
     {!!items?.length && <form onSubmit={event => void save(event)}>
       <fieldset disabled={locked} className={styles.plain}><legend className={styles.hidden}>What it shows</legend>
-        <fieldset className={`${frame.card} ${styles.choices}`}><legend>Which one?</legend>
-          {items.map(item => <label key={item.evidenceId}><input type="radio" name="evidence" checked={chosen === item.evidenceId} onChange={() => choose(item.evidenceId)}/><span>{nameOf(items, item)}</span></label>)}
+        <fieldset className={styles.choices}><legend>Which one?</legend>
+          <div className={frame.card}>{items.map(item => <label key={item.evidenceId}><input type="radio" name="evidence" checked={chosen === item.evidenceId} onChange={() => choose(item.evidenceId)}/><span>{nameOf(items, item)}</span></label>)}</div>
         </fieldset>
         {source?.mediaKind === "completion_photo" && (source.photoTags.length
           ? <fieldset className={styles.tags}><legend>What does it show?</legend>
