@@ -27,6 +27,7 @@
         "docs/decisions/d04-providers-residency.md",
         "packages/core/src/index.ts",
         "packages/core/src/pilot-extra-price.ts",
+        "packages/core/src/watchdog.ts",
         "packages/db/migrations/2365_v2_pilot_extra_link.sql",
         "packages/db/src/index.ts",
         "packages/db/src/v2-pilot-extra-send-repository.ts",
