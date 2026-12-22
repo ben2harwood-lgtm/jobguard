@@ -229,4 +229,81 @@ for (const width of [360, 1280]) {
     }
     assert.deepEqual(offOrigin, [], "every request stays on the practice origin");
   });
+
+  test(`C10 QE-01: Retry after a lost response keeps one line, two deliberate adds keep two at ${width}px`, async () => {
+    const builder = await v2Context(browser, builderSession.storageState, width);
+    try {
+      const page = await builder.newPage();
+      const main = page.getByRole("main");
+      await page.goto(`${v2Origin()}/jobs/new`);
+      await main.getByLabel("Work details").fill(`JOB: Fictional QE-01 room ${width}\nITEM: Paint walls | £200.00`);
+      const capture = page.waitForResponse(`${v2Origin()}/api/jobs/capture`, slow);
+      await main.getByRole("button", { name: "Make my draft" }).click();
+      const captured = await capture;
+      assert.equal(captured.status(), 201);
+      const { jobId } = await captured.json();
+      await page.goto(`${v2Origin()}/jobs/${jobId}/work`);
+      await main.getByRole("button", { name: "Accept Paint walls", exact: true }).click(slow);
+      await main.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");
+      await main.getByRole("button", { name: "Confirm scope", exact: true }).click();
+      // The Quote link keeps #quote in the URL so a reload reopens this editor.
+      await main.getByRole("navigation", { name: "Saved job sections" }).getByRole("link", { name: "Quote" }).click(slow);
+
+      const url = `${v2Origin()}/api/v2-backend/jobs/${jobId}/quotes/lines`;
+      const box = main.getByTestId("v2-quote-add-line");
+      const pending = box.getByTestId("add-line-unsettled");
+      const rows = description => main.getByLabel(`Quantity ${description}`, { exact: true });
+      const add = async description => {
+        await box.getByLabel("Describe the line to add").fill(description);
+        await box.getByRole("button", { name: "Add this line" }).click(slow);
+      };
+
+      // Forward the first POST once in Chromium so Secure practice cookies work on CI's HTTP loopback.
+      // Lose only its reply, after the real server has committed the line.
+      await page.route(url, async route => {
+        await page.evaluate(async ({ url, body }) => {
+          await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body });
+        }, { url, body: route.request().postData() });
+        await route.abort("failed");
+      }, { times: 1 });
+      const created = page.waitForResponse(url, slow);
+      await add("Move the cupboard");
+      const first = await created;
+      assert.equal(first.status(), 201);
+      const receipt = await first.json();
+      assert.equal(receipt.replayed, false);
+      await expect(pending).toBeVisible();
+
+      const attempts = [];
+      page.on("request", request => {
+        if (request.url() === url) attempts.push(request.postDataJSON());
+      });
+      await page.reload();
+      await expect(pending).toContainText("An added line may not have saved. Check the list below.", slow);
+      await expect(rows("Move the cupboard")).toHaveCount(1);
+      assert.equal(attempts.length, 0, "reload must not resend the add");
+      const replay = page.waitForResponse(url, slow);
+      await pending.getByRole("button", { name: "Retry “Move the cupboard”", exact: true }).click();
+      const retried = await replay;
+      assert.equal(retried.status(), 200);
+      assert.deepEqual(attempts, [first.request().postDataJSON()]);
+      assert.deepEqual(await retried.json(), { ...receipt, replayed: true });
+      await expect(pending).toHaveCount(0);
+      await expect(box.getByRole("status")).toContainText("Move the cupboard added without a price.");
+      await expect(rows("Move the cupboard")).toHaveCount(1);
+
+      for (const count of [1, 2]) {
+        await add("Fit a shelf");
+        await expect(rows("Fit a shelf")).toHaveCount(count);
+      }
+      assert.equal(attempts.length, 3);
+      assert.equal(new Set(attempts.map(command => command.commandId)).size, 3);
+      await page.reload();
+      await expect(rows("Move the cupboard")).toHaveCount(1, slow);
+      await expect(rows("Fit a shelf")).toHaveCount(2);
+      await expect(pending).toHaveCount(0);
+    } finally {
+      await builder.close();
+    }
+  });
 }
