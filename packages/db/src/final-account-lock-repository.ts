@@ -9,6 +9,7 @@ import {
 } from "@jobguard/core";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
 import { assertV2CloseOutOnV2Database, recordV2CloseOutActor } from "./v2-close-out-authority.js";
+import { freezePilotFinalInvoice } from "./v2-pilot-invoice-repository.js";
 
 export const FINAL_LOCK_UPLOAD_WAIT_MS = 5000;
 const uuid = z.guid({ error: "Invalid uuid" });
@@ -111,7 +112,7 @@ export class FinalAccountLockRepository {
   }); } catch (error) { return typed(error); }
  }
  /** `noVat` (Q152, V2 only): the V2 VAT checklist recorded no VAT number, so the issue routine charges no VAT. */
- async issueInvoice(context: VerifiedTenantContext, raw: z.infer<typeof invoiceInput>, options: { noVat?: boolean } = {}) {
+ async issueInvoice(context: VerifiedTenantContext, raw: z.infer<typeof invoiceInput>, options: { noVat?: boolean; pilot?: { vatNumber: string | null } } = {}) {
   const c = parse(invoiceInput, raw);
   // Command-level guard and routine-level guard are separate: SQL rechecks under serialization.
   const view = await this.read(context,c.jobId);
@@ -133,6 +134,8 @@ export class FinalAccountLockRepository {
    if (net.pence!==result.netPence || tax.pence!==result.taxPence || addMoney(net,tax).pence!==result.totalPence || (!matches(allocation) && !historicalReplay) || lines.some(l=>addMoney(money(Number(l.net_pence)),money(Number(l.tax_pence))).pence!==Number(l.gross_pence))) throw new Error("INVOICE_AMOUNT_INVALID");
    // Q74-D (jobguard_v2_local only): the V2 record of who issued, in this transaction.
    await recordV2CloseOutActor(db, { event: "invoice", tenantId: context.tenantId, jobId: c.jobId, rowId: result.invoiceId, commandId: c.commandId });
+   // PILOT-INVOICE (pilot only): the plain invoice is frozen in this transaction; a missing detail refuses the whole issue.
+   if (options.pilot) await freezePilotFinalInvoice(db, context.tenantId, c.jobId, result.invoiceId, options.pilot.vatNumber);
    return result;
   }); } catch (error) {
    // Classify only the new revoked-member replay refusal, after SQL's original

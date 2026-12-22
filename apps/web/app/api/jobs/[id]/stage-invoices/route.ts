@@ -14,6 +14,9 @@ function failure(error: unknown) {
     if (error.code === "VAT_CHECKLIST_INVALID") return reply({ code: error.code }, 400);
     return reply({ code: error.code, ...(error.reason ? { reason: error.reason } : {}) }, 409);
   }
+  // PILOT-INVOICE (pilot only): a detail the invoice needs is missing; nothing was issued.
+  const pilot = error as { code?: unknown; reason?: unknown } | null;
+  if (pilot?.code === "PILOT_INVOICE_DETAILS_MISSING") return reply({ code: pilot.code, reason: pilot.reason }, 409);
   if (error instanceof StageInvoiceError) return reply({ code: error.code }, error.code === "STAGE_INVOICE_INVALID" ? 400 : 409);
   return practiceFailure(error) ?? reply({ code: "STAGE_INVOICES_UNAVAILABLE" }, 503);
 }

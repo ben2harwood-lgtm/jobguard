@@ -1,0 +1,32 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pilot-invoice": {
+      "branches": [
+        "claude/project-thread-trp08u-pilot-invoice"
+      ],
+      "note": "PILOT-INVOICE (RED money, migration 2366, after CW-11c): in pilot only, a plain invoice PDF the builder can hand to the customer, for final, stage and deposit invoices. The document is frozen in TypeScript in the issuing transaction into 2366's insert-only table and every PDF is rendered from it. Missing invoice details refuse the issue with the list of what's missing. Not VAT-registered shows no VAT and no VAT number. Rehearsal and practice are unchanged.",
+      "allow": [
+        "apps/api/src/customer-invoice.application.ts",
+        "apps/api/src/final-account-lock.application.ts",
+        "apps/api/src/workspace/stage-invoice.application.ts",
+        "apps/api/src/workspace/v2-close-out.application.ts",
+        "apps/web/app/api/jobs/[id]/close-out/account/route.ts",
+        "apps/web/app/api/jobs/[id]/stage-invoices/[invoiceId]/pdf/route.ts",
+        "apps/web/app/api/jobs/[id]/stage-invoices/route.ts",
+        "config/lanes/v2-pilot-invoice.json",
+        "packages/core/src/index.ts",
+        "packages/core/src/pilot-invoice.test.ts",
+        "packages/core/src/pilot-invoice.ts",
+        "packages/db/migration-notes/2366_v2_pilot_invoice_document.md",
+        "packages/db/migrations/2366_v2_pilot_invoice_document.sql",
+        "packages/db/src/final-account-lock-repository.ts",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-pilot-invoice-repository.ts",
+        "packages/db/src/v2-stage-invoice-repository.ts",
+        "packages/db/test/migration-proofs/2366_v2_pilot_invoice_document.proof.json",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

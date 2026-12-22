@@ -1,0 +1,143 @@
+import { createHash } from "node:crypto";
+import type { Pool, PoolClient } from "pg";
+import { jobPartiesSnapshotV1, pilotInvoiceDocumentV1, pilotInvoiceMissing, pilotInvoiceMissingReason, renderPilotInvoicePdf,
+  type PilotInvoiceDocument } from "@jobguard/core";
+import { readFirmProfile } from "./firm-profile-repository.js";
+import { practiceMaterialPool } from "./practice-session.js";
+import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
+
+/**
+ * PILOT-INVOICE (V2 pilot only, 2366). The plain invoice a builder hands to their customer: frozen once, when the invoice
+ * is issued, in the same transaction, and every PDF is rendered from that frozen copy. Callers decide pilot or not;
+ * rehearsal and practice never call this, so main's practice document is unchanged there.
+ */
+export class PilotInvoiceError extends Error {
+  constructor(readonly code: "PILOT_INVOICE_DETAILS_MISSING" | "PILOT_INVOICE_NOT_FOUND", readonly reason?: string) {
+    super(code);
+  }
+}
+
+type Client = Pick<PoolClient, "query">;
+type Parties = { payerName: string | null; payerEmail: string | null; siteAddressLines: string[]; sitePostcode: string | null };
+
+async function parties(client: Client, tenantId: string, jobId: string): Promise<Parties> {
+  const { rows: [row] } = await client.query<{ snapshot: unknown }>(`SELECT s.snapshot FROM app.job_party_snapshot s
+    JOIN app.job_party_current x ON (x.tenant_id, x.binding_id) = (s.tenant_id, s.binding_id)
+    WHERE (s.tenant_id, s.job_id) = ($1, $2)`, [tenantId, jobId]);
+  const parsed = jobPartiesSnapshotV1.safeParse(row?.snapshot);
+  if (!parsed.success) return { payerName: null, payerEmail: null, siteAddressLines: [], sitePostcode: null };
+  const { payingParty, site } = parsed.data;
+  return { payerName: payingParty.name, payerEmail: payingParty.email ?? null,
+    siteAddressLines: [...(site.unit ? [site.unit] : []), ...site.addressLines, site.town], sitePostcode: site.postcode };
+}
+
+/** Before an issue in the pilot: every detail a VAT invoice needs is on file, or a plain refusal that names what's missing. */
+export async function requirePilotInvoiceDetails(db: TenantTransaction, tenantId: string, jobId: string,
+  vat: { registered: boolean; vatNumber: string | null }): Promise<void> {
+  const profile = await readFirmProfile(db);
+  const party = await parties(db.$client, tenantId, jobId);
+  const missing = pilotInvoiceMissing({ supplierName: profile?.tradingName ?? null, supplierAddressLines: profile?.addressLines ?? [],
+    registered: vat.registered, vatNumber: vat.vatNumber, ...party });
+  if (missing.length) throw new PilotInvoiceError("PILOT_INVOICE_DETAILS_MISSING", pilotInvoiceMissingReason(missing));
+}
+
+async function base(db: TenantTransaction, tenantId: string, jobId: string, vatNumber: string | null) {
+  const profile = await readFirmProfile(db);
+  const party = await parties(db.$client, tenantId, jobId);
+  const missing = pilotInvoiceMissing({ supplierName: profile?.tradingName ?? null, supplierAddressLines: profile?.addressLines ?? [],
+    registered: vatNumber !== null, vatNumber, ...party });
+  if (missing.length || !profile) throw new PilotInvoiceError("PILOT_INVOICE_DETAILS_MISSING", pilotInvoiceMissingReason(missing));
+  return {
+    supplier: { name: profile.tradingName, addressLines: profile.addressLines,
+      ...(profile.contactEmail ? { email: profile.contactEmail } : {}), ...(profile.contactPhone ? { phone: profile.contactPhone } : {}) },
+    vatNumber,
+    billTo: { name: party.payerName!, email: party.payerEmail! },
+    site: { addressLines: party.siteAddressLines, postcode: party.sitePostcode! },
+  };
+}
+
+async function store(client: Client, tenantId: string, jobId: string, invoiceId: string, raw: unknown): Promise<PilotInvoiceDocument> {
+  const document = pilotInvoiceDocumentV1.parse(raw);
+  const json = JSON.stringify(document);
+  // A replay of the same issue finds its frozen copy already there and keeps it.
+  await client.query(`INSERT INTO app.v2_pilot_invoice_document (tenant_id, firm_key, job_id, invoice_kind, invoice_id, invoice_number,
+      document, document_sha256)
+    VALUES ($1, app.current_firm_profile_key(), $2, $3, $4, $5, $6::jsonb, $7) ON CONFLICT (tenant_id, invoice_id) DO NOTHING`,
+  [tenantId, jobId, document.kind, invoiceId, document.number, json, createHash("sha256").update(json).digest("hex")]);
+  return document;
+}
+
+/** A deposit or stage invoice, inside the transaction that issued it. */
+export async function freezePilotStageInvoice(db: TenantTransaction, tenantId: string, jobId: string, stageInvoiceId: string) {
+  const { rows: [stage] } = await db.$client.query<{ number: string; issued_on: string; vat_number: string | null; net: string; tax: string;
+    total: string; stage_index: number; label: string | null; trigger: string | null }>(`
+    SELECT s.invoice_number AS number, to_char(s.issued_on, 'YYYY-MM-DD') AS issued_on, s.vat_number, s.net_pence::text AS net,
+      s.tax_pence::text AS tax, s.total_pence::text AS total, s.stage_index,
+      p.stages -> s.stage_index ->> 'label' AS label, p.stages -> s.stage_index -> 'trigger' ->> 'kind' AS trigger
+    FROM app.v2_stage_invoice s
+    LEFT JOIN app.v2_payment_schedule p ON (p.tenant_id, p.job_id, p.quote_revision_id) = (s.tenant_id, s.job_id, s.quote_revision_id)
+    WHERE (s.tenant_id, s.job_id, s.id) = ($1, $2, $3)`, [tenantId, jobId, stageInvoiceId]);
+  if (!stage) throw new PilotInvoiceError("PILOT_INVOICE_NOT_FOUND");
+  const kind = stage.stage_index === 0 && stage.trigger === "acceptance" ? "deposit" : "stage";
+  const net = Number(stage.net), tax = Number(stage.tax), total = Number(stage.total);
+  const description = `${kind === "deposit" ? "Deposit" : `Stage payment ${stage.stage_index + 1}`}${stage.label ? `: ${stage.label}` : ""}`;
+  return store(db.$client, tenantId, jobId, stageInvoiceId, { version: "pilot-invoice.v1", kind, number: stage.number,
+    issuedOn: stage.issued_on, supplyDate: stage.issued_on, ...await base(db, tenantId, jobId, stage.vat_number),
+    lines: [{ description, netPence: net }], netPence: net, taxPence: tax, totalPence: total, billed: [],
+    due: { netPence: net, taxPence: tax, totalPence: total } });
+}
+
+/** The final invoice, inside the transaction that issued it: its lines, its full figures and the stage invoices it takes off. */
+export async function freezePilotFinalInvoice(db: TenantTransaction, tenantId: string, jobId: string, invoiceId: string,
+  vatNumber: string | null) {
+  const { $client: client } = db;
+  const { rows: [invoice] } = await client.query<{ number: string; issued_on: string; supply: string | null; net: string; tax: string;
+    total: string; revision: string }>(`
+    SELECT i.invoice_number AS number, to_char(i.issued_on, 'YYYY-MM-DD') AS issued_on,
+      to_char((l.locked_at AT TIME ZONE 'Europe/London')::date, 'YYYY-MM-DD') AS supply,
+      i.net_pence::text AS net, i.tax_pence::text AS tax, i.total_pence::text AS total, i.final_account_revision_id AS revision
+    FROM app.customer_invoice i LEFT JOIN app.final_account_lock l ON (l.tenant_id, l.job_id) = (i.tenant_id, i.job_id)
+    WHERE (i.tenant_id, i.job_id, i.id) = ($1, $2, $3)`, [tenantId, jobId, invoiceId]);
+  if (!invoice) throw new PilotInvoiceError("PILOT_INVOICE_NOT_FOUND");
+  const { rows: lines } = await client.query<{ description: string; net: string }>(`SELECT description, net_pence::text AS net
+    FROM app.final_account_line WHERE (tenant_id, job_id, final_account_revision_id) = ($1, $2, $3) ORDER BY line_kind, ordinal, id`,
+  [tenantId, jobId, invoice.revision]);
+  const { rows: billed } = await client.query<{ number: string; issued_on: string; net: string; tax: string }>(`
+    SELECT d.stage_invoice_number AS number, to_char(s.issued_on, 'YYYY-MM-DD') AS issued_on, d.net_pence::text AS net,
+      d.tax_pence::text AS tax
+    FROM app.v2_final_invoice_deduction d JOIN app.v2_stage_invoice s ON (s.tenant_id, s.job_id, s.id) = (d.tenant_id, d.job_id, d.stage_invoice_id)
+    WHERE (d.tenant_id, d.job_id, d.final_invoice_id) = ($1, $2, $3) ORDER BY s.issued_on, s.stage_index, s.id`,
+  [tenantId, jobId, invoiceId]);
+  const net = Number(invoice.net), tax = Number(invoice.tax), total = Number(invoice.total);
+  const rows = billed.map(row => ({ number: row.number, issuedOn: row.issued_on, netPence: Number(row.net), taxPence: Number(row.tax),
+    totalPence: Number(row.net) + Number(row.tax) }));
+  const less = (key: "netPence" | "taxPence" | "totalPence") => rows.reduce((sum, row) => sum + row[key], 0);
+  return store(client, tenantId, jobId, invoiceId, { version: "pilot-invoice.v1", kind: "final", number: invoice.number,
+    issuedOn: invoice.issued_on, supplyDate: invoice.supply ?? invoice.issued_on, ...await base(db, tenantId, jobId, vatNumber),
+    lines: lines.map(line => ({ description: line.description, netPence: Number(line.net) })), netPence: net, taxPence: tax,
+    totalPence: total, billed: rows, due: { netPence: net - less("netPence"), taxPence: tax - less("taxPence"),
+      totalPence: total - less("totalPence") } });
+}
+
+export class PilotInvoiceRepository {
+  constructor(private readonly pool: Pool, private readonly sessionId?: string) {}
+
+  // Same firm-bound read as GuardedPracticeInvoiceRepository: the session's practice material pool when there is a session.
+  private scopedPool(): Pool {
+    return this.sessionId ? practiceMaterialPool(this.pool, createHash("sha256").update(this.sessionId).digest("hex")) : this.pool;
+  }
+
+  /** The frozen document of one of the job's invoices (final, stage or deposit), or PILOT_INVOICE_NOT_FOUND. */
+  document(context: VerifiedTenantContext, jobId: string, invoiceId: string): Promise<PilotInvoiceDocument> {
+    return withTenant(this.scopedPool(), context, async ({ $client: client }) => {
+      const { rows: [row] } = await client.query<{ document: unknown }>(`SELECT document FROM app.v2_pilot_invoice_document
+        WHERE (tenant_id, job_id, invoice_id) = ($1, $2, $3)`, [context.tenantId, jobId, invoiceId]);
+      if (!row) throw new PilotInvoiceError("PILOT_INVOICE_NOT_FOUND");
+      return pilotInvoiceDocumentV1.parse(row.document);
+    });
+  }
+
+  async pdf(context: VerifiedTenantContext, jobId: string, invoiceId: string): Promise<Uint8Array> {
+    return renderPilotInvoicePdf(await this.document(context, jobId, invoiceId));
+  }
+}

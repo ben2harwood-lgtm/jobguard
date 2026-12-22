@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { V2_STANDARD_TAX_POLICY, V2_VAT_REFUSALS, v2VatChecklistV1 } from "@jobguard/core";
+import { V2_STANDARD_TAX_POLICY, V2_VAT_REFUSALS, v2FeatureMode, v2VatChecklistV1 } from "@jobguard/core";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { appendAuditBatch } from "./audit.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { VatGateError, VatGateRepository } from "./v2-vat-gate-repository.js";
+import { freezePilotStageInvoice } from "./v2-pilot-invoice-repository.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u)
@@ -137,6 +138,8 @@ export class StageInvoiceRepository {
         requestDigest, command.issuedOn, vatNumber, registrationRevision, String(net), String(tax), String(net + tax), editor,
         approval!.authorizationId]).catch(mapIssueError);
       const issued = (await this.stageByCommand(client, context.tenantId, command.commandId))!;
+      // PILOT-INVOICE (pilot only): the plain invoice is frozen in this transaction; a missing detail refuses the issue.
+      if (v2FeatureMode(process.env) === "pilot") await freezePilotStageInvoice(database, context.tenantId, jobId, inserted.rows[0]!.id);
       await appendAuditBatch(database, [...(auditEvent ? [auditEvent] : []), { id: randomUUID(), version: "audit.v1", actorRef: `membership:${editor}`,
         eventType: "v2.stage_invoice.raised", subjectType: "job", subjectRef: jobId,
         payload: { references: { stageInvoiceId: inserted.rows[0]!.id, invoiceNumber: issued.invoiceNumber, commandId: command.commandId,

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { PracticeAccessError, VatGateRepository, v2CloseOutPool, withTenant } from "@jobguard/db";
-import { V2_VAT_REFUSALS, v2VatChecklistV1 } from "@jobguard/core";
+import { V2_VAT_REFUSALS, v2FeatureMode, v2VatChecklistV1 } from "@jobguard/core";
 import { z } from "zod";
 import { FinalAccountApplication } from "../final-account.application.js";
 import { FinalAccountLockApplication } from "../final-account-lock.application.js";
@@ -116,7 +116,9 @@ export class V2CloseOutApplication {
     // Q150: the number comes from the firm's own run (2308); with no run set, the builder is asked to set one first.
     // Q152: no VAT number on the checklist (the builder isn't VAT-registered) means the invoice is net only, and the
     // money cross-check expects VAT 0. A replay returns the checklist's own number, so it stays in the same mode.
-    return this.lock.issueInvoice(jobId, parsed.data.issue, { noVat: gate.vatNumber === null }).catch((error: { message?: string }) => {
+    // PILOT-INVOICE: in the pilot the plain invoice is frozen with the issue, carrying the checklist's VAT number.
+    const pilot = v2FeatureMode(process.env) === "pilot" ? { vatNumber: gate.vatNumber } : undefined;
+    return this.lock.issueInvoice(jobId, parsed.data.issue, { noVat: gate.vatNumber === null, ...(pilot ? { pilot } : {}) }).catch((error: { message?: string }) => {
       if (error?.message === "INVOICE_NUMBER_RUN_REQUIRED") throw new V2CloseOutError("INVOICE_NUMBER_RUN_REQUIRED");
       if (error?.message === "INVOICE_NUMBER_RUN_EXHAUSTED") throw new V2CloseOutError("INVOICE_NUMBER_RUN_EXHAUSTED",
         "Your invoice numbers have reached 999999999, the last one Complete Works can issue. Nothing was issued.");

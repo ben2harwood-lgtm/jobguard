@@ -1,4 +1,5 @@
-import { PracticeAccessError, StageInvoiceRepository } from "@jobguard/db";
+import { renderPilotInvoicePdf, v2FeatureMode } from "@jobguard/core";
+import { PilotInvoiceRepository, PracticeAccessError, StageInvoiceRepository } from "@jobguard/db";
 import type { Pool } from "pg";
 import { PracticeAccess } from "../practice-access.js";
 
@@ -9,10 +10,21 @@ export { StageInvoiceError, stageInvoiceIssueV1, stageReceiptRecordV1, stageRece
 export class StageInvoiceApplication {
   private readonly access: PracticeAccess;
   private readonly repo: StageInvoiceRepository;
+  private readonly pilot: PilotInvoiceRepository;
 
   constructor(pool: Pool, private readonly sessionId?: string) {
     this.access = new PracticeAccess(pool, sessionId);
     this.repo = new StageInvoiceRepository(pool);
+    this.pilot = new PilotInvoiceRepository(pool, sessionId);
+  }
+
+  /** PILOT-INVOICE: the plain PDF of a stage or deposit invoice, pilot only (rehearsal and practice have no stage PDF). */
+  async pdf(jobId: string, invoiceId: string) {
+    if (v2FeatureMode(process.env) !== "pilot") throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
+    const { context } = await this.authorize(jobId);
+    const document = await this.pilot.document(context, jobId, invoiceId);
+    if (document.kind === "final") throw new PracticeAccessError("NOT_FOUND");
+    return renderPilotInvoicePdf(document);
   }
 
   async read(jobId: string) {

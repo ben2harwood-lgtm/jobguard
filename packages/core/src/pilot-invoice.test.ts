@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import { SYNTHETIC_INVOICE_WATERMARK } from "./customer-billing.js";
+import { PILOT_INVOICE_HEADING, pilotInvoiceDocumentV1, pilotInvoiceMissing, pilotInvoiceMissingReason, pilotInvoiceText,
+  renderPilotInvoicePdf, type PilotInvoiceDocument } from "./pilot-invoice.js";
+
+// PILOT-INVOICE: the plain invoice a pilot builder hands to their customer (deposit, stage and final).
+const supplier = { name: "Harbour Joinery Ltd", addressLines: ["4 Quay Street", "Bristol", "BS1 4XX"], email: "office@harbour.test", phone: "0117 000 0000" };
+const billTo = { name: "Sam Patel", email: "sam.patel@example.test" };
+const site = { addressLines: ["Flat 2", "12 Mill Lane", "Bristol"], postcode: "BS3 1AA" };
+const vat = (net: number) => Math.floor((net * 2 + 5) / 10);
+const deposit = (overrides: Partial<PilotInvoiceDocument> = {}): PilotInvoiceDocument => ({
+  version: "pilot-invoice.v1", kind: "deposit", number: "INV-1", issuedOn: "2027-01-04", supplyDate: "2027-01-04", supplier,
+  vatNumber: "GB123456789", billTo, site, lines: [{ description: "Deposit: on acceptance", netPence: 123_457 }],
+  netPence: 123_457, taxPence: vat(123_457), totalPence: 123_457 + vat(123_457), billed: [],
+  due: { netPence: 123_457, taxPence: vat(123_457), totalPence: 123_457 + vat(123_457) }, ...overrides });
+const final = (registered = true): PilotInvoiceDocument => {
+  const lines = [{ description: "Kitchen units fitted", netPence: 400_001 }, { description: "Worktops", netPence: 250_003 },
+    { description: "Omit: tiling", netPence: -10_000 }];
+  const net = 640_004, tax = registered ? vat(net) : 0;
+  const billed = [{ number: "INV-1", issuedOn: "2027-01-04", netPence: 123_457, taxPence: registered ? vat(123_457) : 0 },
+    { number: "INV-2", issuedOn: "2027-02-01", netPence: 200_001, taxPence: registered ? vat(200_001) : 0 }]
+    .map(row => ({ ...row, totalPence: row.netPence + row.taxPence }));
+  const less = (key: "netPence" | "taxPence" | "totalPence") => billed.reduce((sum, row) => sum + row[key], 0);
+  return { version: "pilot-invoice.v1", kind: "final", number: "INV-3", issuedOn: "2027-03-01", supplyDate: "2027-02-26", supplier,
+    vatNumber: registered ? "GB123456789" : null, billTo, site, lines, netPence: net, taxPence: tax, totalPence: net + tax, billed,
+    due: { netPence: net - less("netPence"), taxPence: tax - less("taxPence"), totalPence: net + tax - less("totalPence") } };
+};
+const pdfString = (document: PilotInvoiceDocument) => new TextDecoder().decode(renderPilotInvoicePdf(document));
+
+describe("PILOT-INVOICE document", () => {
+  it("prints every detail a VAT invoice needs, headed Invoice, with the money to the penny", () => {
+    const rows = pilotInvoiceText(final());
+    expect(rows[0]).toBe(PILOT_INVOICE_HEADING);
+    expect(PILOT_INVOICE_HEADING).toBe("Invoice");
+    for (const row of ["Harbour Joinery Ltd", "4 Quay Street", "VAT registration number: GB123456789", "Invoice number: INV-3",
+      "Invoice date: 01/03/2027", "Date of supply: 26/02/2027", "For: Final account", "Sam Patel", "sam.patel@example.test",
+      "12 Mill Lane", "BS3 1AA", "Kitchen units fitted | £4,000.01", "Omit: tiling | -£100.00", "Total excluding VAT: £6,400.04",
+      "VAT at 20%: £1,280.01", "Total: £7,680.05", "Invoice INV-1 of 04/01/2027: £1,234.57 + VAT £246.91 = £1,481.48",
+      "Invoice INV-2 of 01/02/2027: £2,000.01 + VAT £400.00 = £2,400.01", "Now due excluding VAT: £3,165.46",
+      "VAT now due: £633.10", "Amount due: £3,798.56"]) expect(rows).toContain(row);
+  });
+
+  it("a deposit and a stage invoice stand alone: no deductions, amount due is the total", () => {
+    const rows = pilotInvoiceText(deposit());
+    expect(rows).toContain("For: Deposit");
+    expect(rows).toContain("Total: £1,481.48");
+    expect(rows).toContain("Amount due: £1,481.48");
+    expect(rows.join("\n")).not.toContain("Already invoiced");
+    const stage = deposit({ kind: "stage", number: "INV-2", lines: [{ description: "Stage payment 2: first fix", netPence: 123_457 }] });
+    expect(pilotInvoiceText(stage)).toContain("For: Stage payment");
+    expect(() => pilotInvoiceDocumentV1.parse(deposit({ billed: final().billed }))).toThrow(/PILOT_INVOICE_BILLED_ON_STAGE/u);
+  });
+
+  it("a firm that isn't VAT-registered shows no VAT and no VAT number", () => {
+    const text = pilotInvoiceText(final(false)).join("\n");
+    expect(text).not.toMatch(/VAT registration number|VAT at 20%|VAT now due|\+ VAT/u);
+    expect(text).toContain("No VAT (not VAT-registered)");
+    expect(text).toContain("Total: £6,400.04");
+    expect(text).toContain("Amount due: £3,165.46");
+    expect(() => pilotInvoiceDocumentV1.parse({ ...final(false), taxPence: 1, totalPence: 640_005,
+      due: { ...final(false).due, taxPence: 1, totalPence: 306_547 } })).toThrow(/PILOT_INVOICE_VAT_WITHOUT_NUMBER/u);
+  });
+
+  it("refuses money that does not agree to the penny", () => {
+    const good = final();
+    expect(() => pilotInvoiceDocumentV1.parse(good)).not.toThrow();
+    expect(() => pilotInvoiceDocumentV1.parse({ ...good, netPence: good.netPence + 1, totalPence: good.totalPence + 1 })).toThrow(/LINES_NOT_NET/u);
+    expect(() => pilotInvoiceDocumentV1.parse({ ...good, totalPence: good.totalPence + 1 })).toThrow(/TOTAL_MISMATCH/u);
+    expect(() => pilotInvoiceDocumentV1.parse({ ...good, taxPence: good.taxPence + 1, totalPence: good.totalPence + 1 })).toThrow(/VAT_NOT_STANDARD/u);
+    expect(() => pilotInvoiceDocumentV1.parse({ ...good, due: { ...good.due, totalPence: good.due.totalPence - 1 } })).toThrow(/DUE_MISMATCH/u);
+    expect(() => pilotInvoiceDocumentV1.parse({ ...good, billed: [{ ...good.billed[0]!, totalPence: 1 }, good.billed[1]!] })).toThrow(/BILLED_TOTAL_MISMATCH/u);
+  });
+
+  it("the PDF carries no ids, hashes, JSON or practice wording", () => {
+    const pdf = pdfString(final());
+    expect(pdf.startsWith("%PDF-1.4")).toBe(true);
+    expect(pdf).toContain("(Invoice) Tj");
+    expect(pdf).toContain("(Amount due: \\2433,798.56) Tj");
+    expect(pdf).not.toContain(SYNTHETIC_INVOICE_WATERMARK);
+    expect(pdf).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-|[0-9a-f]{32}|\{"|pilot-invoice\.v1|SYNTHETIC|practice/iu);
+    const many = { ...final(), lines: Array.from({ length: 120 }, (_, index) => ({ description: `Line ${index + 1}`, netPence: index ? 0 : 640_004 })) };
+    expect(pdfString(many)).toContain("/Count 4");
+  });
+
+  it("names what is missing in plain words and issues nothing", () => {
+    const complete = { supplierName: "Harbour Joinery Ltd", supplierAddressLines: ["4 Quay Street"], registered: true, vatNumber: "GB123456789",
+      payerName: "Sam Patel", payerEmail: "sam@example.test", siteAddressLines: ["12 Mill Lane"], sitePostcode: "BS3 1AA" };
+    expect(pilotInvoiceMissing(complete)).toEqual([]);
+    expect(pilotInvoiceMissing({ ...complete, registered: false, vatNumber: null })).toEqual([]);
+    const missing = pilotInvoiceMissing({ ...complete, supplierAddressLines: [" "], vatNumber: null, payerEmail: null, sitePostcode: "" });
+    expect(missing).toEqual(["your business address", "your VAT number", "the email of the person paying", "the site address"]);
+    expect(pilotInvoiceMissingReason(missing)).toBe("Add your business address, your VAT number, the email of the person paying and the site address before issuing this invoice. Nothing was issued.");
+    expect(pilotInvoiceMissingReason(["your business name"])).toBe("Add your business name before issuing this invoice. Nothing was issued.");
+  });
+});

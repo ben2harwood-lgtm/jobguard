@@ -214,3 +214,4 @@ export { csvCell } from "./csv-cell.js";
 export * from "./v2-handover-pack.js";
 export * from "./v2-vat-gate.js";
 export * from "./v2-feature-mode.js";
+export * from "./pilot-invoice.js";
