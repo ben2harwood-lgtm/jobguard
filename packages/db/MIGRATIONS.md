@@ -1662,5 +1662,6 @@ in the bodies changes. Forward fix only.
 `owner` exactly as it already admits `finance`: the session's own membership role, plus that member's current, unrevoked
 tenant-wide grant for that role. The only caller is `ExtraCommercialReadRepository.read`, whose role matrix gives the owner the
 work list and refuses every other read. `feeReader` stays finance only. The permission matrix does not change, so the owner
-gains no other permission. No table, policy, grant or row changes. Recovery is forward only: a later migration can restore the
+gains no other permission. The body also asks for unresolved duplicates only on jobs that have an extra; the answers are the same,
+and a firm with 2,000 orders no longer waits several seconds for it. No table, policy, grant or row changes. Recovery is forward only: a later migration can restore the
 0786 body, which closes the read again; there is no stored data to undo.

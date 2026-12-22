@@ -20,6 +20,7 @@
         "packages/db/test/contractor-full-demo-package.integration.test.ts",
         "packages/db/test/enterprise-dashboard.integration.test.ts",
         "packages/db/test/extra-commercial-reads.integration.test.ts",
+        "packages/db/test/extra-duplicate-candidates.integration.test.ts",
         "packages/db/test/lp6d-runtime-classification.json",
         "packages/db/test/migfix-7-upgrade.integration.test.ts",
         "packages/db/test/migration-proofs/0818_extra_work_list_owner_read.proof.json",

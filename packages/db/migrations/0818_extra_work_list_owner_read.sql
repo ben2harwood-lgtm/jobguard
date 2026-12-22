@@ -4,6 +4,8 @@
 -- role matrix (packages/core/src/extra-commercial-reads.ts) gives the owner the work list and refuses the other three reads.
 -- feeReader stays finance only. The permission matrix (app.contractor_allowed, app.contractor_role_permits) does not change,
 -- so the owner gains no job.read, extra.price, extra.approve or dashboard.read permission.
+-- It also asks for unresolved duplicates only on jobs that have an extra. The answers are the same (every group member joins
+-- app.extra_origin); with 2,000 orders the old body spent several seconds asking about jobs that have none.
 -- Forward fix only: to withdraw the read, replace this body with the 0786 body in a later migration. No row is written.
 BEGIN;
 
@@ -34,7 +36,10 @@ BEGIN
  END IF;
  -- Finance and owner (tenant grant checked above) cover every synthetic contractor work-order job; any other role needs a covering job grant.
  SELECT jsonb_agg(jsonb_build_object('jobId',j.id,'teamId',app.contractor_job_team(j.id),
-   'duplicateGroups',coalesce((SELECT jsonb_agg(jsonb_build_object('groupId',u.group_id,'extras',u.extras) ORDER BY u.group_id) FROM app.extra_duplicate_unresolved(t,j.id) u),'[]'::jsonb)) ORDER BY j.id) INTO jobs
+   -- Every group member needs an extra_origin row, so a job without one has no groups; asking for each of thousands of jobs took seconds.
+   'duplicateGroups',CASE WHEN EXISTS(SELECT 1 FROM app.extra_origin o WHERE o.tenant_id=t AND o.job_id=j.id)
+    THEN coalesce((SELECT jsonb_agg(jsonb_build_object('groupId',u.group_id,'extras',u.extras) ORDER BY u.group_id) FROM app.extra_duplicate_unresolved(t,j.id) u),'[]'::jsonb)
+    ELSE '[]'::jsonb END) ORDER BY j.id) INTO jobs
   FROM app.job j JOIN app.job_commercial_track c ON(c.tenant_id,c.job_id)=(j.tenant_id,j.id)
   WHERE j.tenant_id=t AND j.provenance='work_order' AND c.job_track='contractor' AND c.environment='synthetic_demo'
    AND (r IN('finance','owner') OR app.xa_covers(a,ARRAY[r],j.id,'job.read') IS NOT NULL);

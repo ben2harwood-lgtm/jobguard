@@ -36,7 +36,7 @@
         "runtimeExecute": true,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "e4ae21c0d0def7bda481bdbec633a6597af63ab9bff0b96471ad71fa2f09aa3b",
+        "definitionSha256": "d04db60acae5885cbd7715516373fa4f643eed8ae294adf005bef64a23748aab",
         "staticWrites": [],
         "staticCalls": [
           "app.contractor_job_team",
