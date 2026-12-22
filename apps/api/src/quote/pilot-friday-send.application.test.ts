@@ -120,3 +120,11 @@ describe("CW-47 pilot Friday update send", () => {
     await expect(app().app.withdraw(job, { version: "pilot-friday-withdraw.v1", linkId })).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 });
+
+it("outside review P2: a repeat on a link whose email was never confirmed says so, not 'already emailed'", async () => {
+  h.issueError = new Error("FRIDAY_LINK_ALREADY_SENT");
+  h.last = { linkId, commandId, week: "2026-12-21", delivery: "not_confirmed" };
+  await expect(app().app.send(job, command)).resolves.toMatchObject({ outcome: "already_sent", confirmed: false });
+  h.last = { linkId, commandId, week: "2026-12-21", delivery: "sent" };
+  await expect(app().app.send(job, command)).resolves.toMatchObject({ outcome: "already_sent", confirmed: true });
+});

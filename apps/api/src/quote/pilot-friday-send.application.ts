@@ -117,6 +117,7 @@ export class PilotFridaySendApplication {
     attempted: "sent" | "already_sent", to: string) {
     const lastLink = await this.repository.lastLink(auth.context, jobId, auth.digest);
     const outcome = attempted === "already_sent" ? attempted : lastLink?.delivery === "sent" ? "sent" : "not_confirmed";
-    return { version: "pilot-friday-sent.v1" as const, outcome, to, lastLink };
+    // Outside review P2: a repeat never claims an email left unless that link's own delivery was confirmed.
+    return { version: "pilot-friday-sent.v1" as const, outcome, confirmed: lastLink?.delivery === "sent", to, lastLink };
   }
 }
