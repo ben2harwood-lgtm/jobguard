@@ -39,6 +39,7 @@ export * from "./supplier-matching.js";
 export * from "./discrepancy.js";
 export * from "./readiness.js";
 export * from "./afternoon-check.js";
+export * from "./suggest-days.js";
 export * from "./inbox-relevance.js";
 export * from "./evidence-pack.js";
 export * from "./job-parties.js";
