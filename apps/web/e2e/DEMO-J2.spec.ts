@@ -174,7 +174,7 @@ test("DEMO-J2 recovery-18800 reaches all five figures through the complete fresh
   await click(page, "Run the final check (practice)");
   // Read-only wait for the real worker, as in DEMO-J1.
   await expect.poll(async () => (await (await page.request.get(`/api/jobs/${jobId}/final-check`)).json()).state, { timeout: 180_000, intervals: [3_000] }).toBe("completed");
-  await click(page, "Load the saved final check");
+  await click(page, "Check again");
   await page.goto(`/jobs/${jobId}#final-account-title`);
   await click(page, "Issue and simulate this invoice");
   await expect(page.getByTestId("invoice-gross")).toHaveText("GBP 22,560.00");

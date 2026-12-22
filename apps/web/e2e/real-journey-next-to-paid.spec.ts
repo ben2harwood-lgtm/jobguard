@@ -119,7 +119,7 @@ for (const scenario of [ordinary, fiveItems]) test(scenario === ordinary ? "walk
  await expect(complete).toBeEnabled(); await complete.click();
  await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
  // Locking records pending work; the synthetic worker requires an explicit request.
- await click(page, "Load the saved final check");
+ await click(page, "Check again");
  await expect(page.getByTestId("final-check-reveal")).toHaveAttribute("aria-busy", "false");
  const initialCheck = await saved(page, jobId, "final-check");
  expect(initialCheck.state).not.toBe("failed");

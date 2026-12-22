@@ -100,7 +100,7 @@ async function journey(page: Page, savedName: string | null) {
  await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
  const readCheck = async () => {
   const loaded = page.waitForResponse(r=>r.url().endsWith(`/api/jobs/${job}/final-check`)&&r.request().method()==="GET");
-  await click(page,"Load the saved final check");
+  await click(page,"Check again");
   const response = await loaded; expect(response.ok()).toBe(true);
   await expect(page.getByTestId("final-check-reveal")).toHaveAttribute("aria-busy","false");
   const check = await response.json(); expect(check.state).not.toBe("failed"); return check.state;

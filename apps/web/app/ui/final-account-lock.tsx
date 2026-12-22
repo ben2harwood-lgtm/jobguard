@@ -10,7 +10,7 @@ import {
 import { CustomerInvoices, invoiceGuardMessages } from "./customer-invoices";
 
 import { INVOICE_CHANGED_EVENT } from "./customer-payment-status";
-import { FINAL_CHECK_CHANGED_EVENT } from "./final-check-reveal-view";
+import { FINAL_CHECK_CHANGED_EVENT, FOUND_MONEY_LEAD, FOUND_MONEY_TITLE } from "./final-check-reveal-view";
 import { closeOutCommandPath, closeOutReadPath, useV2CloseOut, v2CloseOutMessage } from "./close-out-route";
 
 const uuid = z.string().uuid();
@@ -136,6 +136,8 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
           <label style={designed ? undefined : { display: "block" }}>Final-review extra description<input style={targetSize} value={description} onChange={event => setDescription(event.target.value)} /></label>
           <label style={designed ? undefined : { display: "block" }}>Final-review extra price (£, optional)<input style={targetSize} inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></label>
           <button className={designed ? "btn" : undefined} style={targetSize} disabled={!description.trim()} onClick={() => void addReviewExtra()}>Add final-review extra</button>
+          <h3 data-testid="found-money-title">{FOUND_MONEY_TITLE}</h3>
+          <p data-testid="found-money-lead">{FOUND_MONEY_LEAD}</p>
           <ul>{FINAL_CHECK_TERMS_STATEMENTS.map(statement => <li key={statement}>{statement}</li>)}</ul>
           {busy && <p role="status">Saving your final-account review. Wait for this to finish before continuing.</p>}
           {view.termsAccepted && <p>Final check terms accepted.</p>}

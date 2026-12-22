@@ -95,7 +95,7 @@ test("walk 2 saved facts select the no-extra account and paid end states", async
   await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
   const checkPanel = page.getByTestId("final-check-reveal");
   const readCheck = async () => {
-    await click("Load the saved final check"); await expect(checkPanel).toHaveAttribute("aria-busy", "false");
+    await click("Check again"); await expect(checkPanel).toHaveAttribute("aria-busy", "false");
     return read("/final-check", checkView);
   };
   const initialCheck = await readCheck();

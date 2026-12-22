@@ -84,6 +84,10 @@ it("unreviewed scope and missing terms each explain why completion is disabled",
  expect(find(tree, "Accept final check terms")!.props.disabled).toBe(false);
  expect(markup).toContain("Choose Done, Removed or Deferred for every accepted line");
  expect(markup).toContain("Press “Accept final check terms” before completing");
+ // CW-12: the found-money words sit above the versioned terms, which are unchanged.
+ expect(markup).toContain("Final Check: money you might be missing");
+ expect(markup).toContain("We look for work you did and didn&#x27;t bill. You pay only if it&#x27;s recovered.");
+ expect(markup).toContain("may earn the success fee on paid recoveries that qualify.");
 });
 
 it.each(["pending","failed","completed"])("saved %s status replaces unconditional running text",async state=>{

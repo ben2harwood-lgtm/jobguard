@@ -62,10 +62,10 @@ test("paid main bill still flags an approved unbilled catch on Today and overvie
   if (!(await complete.isEnabled())) await click(page, "Update with approved extras");
   await expect(complete).toBeEnabled(); await complete.click();
   await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
-  await click(page, "Load the saved final check");
+  await click(page, "Check again");
   await click(page, "Run the final check (practice)");
   await expect.poll(async () => {
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     return page.getByTestId("final-check-status").textContent();
   }, { timeout: 180_000, intervals: [1000, 3000, 5000] }).toMatch(/found [1-9]/u);
   const item = page.getByTestId("final-check-item").filter({ hasText: "kitchen ceiling" });
