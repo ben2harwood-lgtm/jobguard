@@ -12,7 +12,7 @@
 --   and firm.
 -- Main's practice paper on the credit row is unchanged (rehearsal keeps it; the pilot renders the frozen copy).
 -- Deposit and stage invoices are still not credited here (CREDIT-NOTE B, 2373). On main's databases nothing happens.
--- v2-after: 2368_v2_supplementary_invoice
+-- v2-after: 2366_v2_pilot_invoice_document, 2368_v2_supplementary_invoice
 BEGIN;
 
 DO $v2$
