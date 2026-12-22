@@ -72,11 +72,18 @@ BEGIN
   CREATE OR REPLACE FUNCTION app.v2_pilot_invoice_document_guard() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
   BEGIN
-    IF NEW.firm_key IS DISTINCT FROM app.current_firm_profile_key() OR (CASE WHEN NEW.invoice_kind IN ('final', 'supplementary')
+    -- 2366's rule (outside review), with the extras invoice beside the final one: the copy's version, kind and number
+    -- must be the invoice's, and its net, VAT and total the invoice's own.
+    IF NEW.firm_key IS DISTINCT FROM app.current_firm_profile_key()
+      OR NOT coalesce(jsonb_typeof(NEW.document) = 'object' AND NEW.document->>'version' = 'pilot-invoice.v1'
+        AND NEW.document->>'kind' = NEW.invoice_kind AND NEW.document->>'number' = NEW.invoice_number, false)
+      OR (CASE WHEN NEW.invoice_kind IN ('final', 'supplementary')
       THEN NOT EXISTS (SELECT FROM app.customer_invoice i WHERE (i.tenant_id, i.job_id, i.id, i.invoice_number)
-        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number))
+        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number) AND (NEW.document->>'netPence', NEW.document->>'taxPence',
+        NEW.document->>'totalPence') = (i.net_pence::text, i.tax_pence::text, i.total_pence::text))
       ELSE NOT EXISTS (SELECT FROM app.v2_stage_invoice s WHERE (s.tenant_id, s.job_id, s.id, s.invoice_number, s.firm_key)
-        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number, NEW.firm_key)) END) THEN
+        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number, NEW.firm_key) AND (NEW.document->>'netPence',
+        NEW.document->>'taxPence', NEW.document->>'totalPence') = (s.net_pence::text, s.tax_pence::text, s.total_pence::text)) END) THEN
       RAISE EXCEPTION 'PILOT_INVOICE_DOCUMENT_REFUSED' USING ERRCODE = '42501';
     END IF;
     RETURN NEW;
