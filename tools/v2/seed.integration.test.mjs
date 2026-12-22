@@ -3,7 +3,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { after, before, test } from "node:test";
+import { after, before, test as nodeTest } from "node:test";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
 import { SwapTellApplication, createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
@@ -40,6 +40,11 @@ import { customerLinkRoutines, expectedIssuerBody, expectedLiveBody, expectedV2B
 // V2-FL
 import { readdirSync } from "node:fs";
 import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lockProblems, pendingTables, practiceCatalogClasses, practiceCatalogProblems, runtimeReadable, runtimeUnresolvedAuditEvents, unresolvedAuditEvents } from "./firm-lock/guard.mjs";
+
+// Merge-speed (15 Dec 2026): CI runs this file once per part, each on a fresh stack (tools/v2/test/seed-parts.mjs).
+// seedPart(n) below sets the part of every test registered after it. A local run without V2_SEED_PART runs them all.
+import { EVERY_PART, seedParts } from "./test/seed-parts.mjs";
+const { test, seedPart } = seedParts(nodeTest);
 
 const { settings } = validateSettings({});
 const origin = settings.AUTH_ALLOWED_ORIGIN;
@@ -10156,6 +10161,7 @@ async function bookedPlan(crewId, date, localPart = "builder") {
   return { ...draft, task };
 }
 
+seedPart(2); // E5A to K5: blocks that build their own jobs.
 test("E5A: one crew record booked on the same day on two jobs reports the clash on both; moving a day clears it", async () => {
   const { sessionId } = await signIn("builder");
   const tiler = await crewApp(sessionId).record(crewCommand({ displayName: "Tia Fictional" }));
@@ -11991,6 +11997,7 @@ test("Q98 V2-FL-CATALOG: no practice firm reads another firm's firm-owned audit 
   assert.ok(firms.some(firm => firm.seen.length > 0), "a firm still reads its own firm-owned events");
 });
 
+seedPart(1); // reads the crew briefs part 1's D4 tests generate.
 // #1139 desktop review at 3d7ed6e2 (held for 2106): a crew brief's audit event is its firm's only. Firm A's bound
 // practice session reads every brief event on its own jobs; firm B's reads none of them.
 test("D4: a crew brief's audit event is read by its own firm and by no other", async () => {
@@ -12045,6 +12052,7 @@ const k5Command = (view, triggers) => ({ version: "payment-schedule-set.v1", com
 const k5Events = async commandId => (await admin.query(`SELECT actor_ref,payload FROM app.audit_event
   WHERE event_type='v2.billing_schedule.set' AND payload->'references'->>'commandId'=$1`, [commandId])).rows;
 
+seedPart(2);
 test("K5A saves 30/40/30, persists across reads, audits once, rejects replay changes and stale commands, sends nothing", async () => {
   const { app, draftJob, cookies, csrfToken } = await k5AcceptedJob();
   const view = await app.paymentSchedule.read(draftJob);
@@ -13365,6 +13373,7 @@ async function egExtras() {
   };
 }
 
+seedPart(2); // EXTRAS-GUARD.
 test("EXTRAS-GUARD: once site work is closed, Extras can't price, approve or withdraw, though the job is still live; final review still can", async () => {
   const x = await egExtras();
   const repriced = await x.propose("fictional skirting", 12500), approved = await x.propose("fictional trim", 4000);
@@ -13534,6 +13543,7 @@ test("EXTRAS-GUARD: 2116 runs twice and changes nothing the second time", async 
 // Reuse the full suite's first and second-firm sessions; do not request more codes.
 // The seeded job keeps the fixture merchant requirements; K6A works on its own open job.
 const k6SeededJob = () => jobId;
+seedPart(1); // K6A, LP11 and K3 use the seeded job and the first sessions.
 test("K6A forwards fixtures, holds real files, replays once and isolates both firms", async t => {
   const previousV2=process.env.JOBGUARD_LOCAL_V2;
   process.env.JOBGUARD_LOCAL_V2="1";
@@ -14097,6 +14107,7 @@ const g1 = {
   mainEvents: async snagId => (await admin.query("SELECT sequence, kind FROM app.snag_event WHERE snag_id=$1 ORDER BY sequence", [snagId])).rows,
 };
 
+seedPart(2); // G1-G3 and K10.
 test("G1 snag list on a live Ultimate job: add, revise, fixed, checked and a photo; the second firm reads and writes none of it", async () => {
   const job = await g1Job(), owner = await signIn("builder"), second = await signIn("second-builder");
   const path = `/api/jobs/${job}/snags`, snagId = await g1.add(owner, job, "Fictional loose hall skirting", { dueOn: "2026-12-04" });
@@ -15123,6 +15134,7 @@ async function q74ReadyToLock({ electrical = false, triggers = q74Triggers, plan
   return { ...fixture, account };
 }
 
+seedPart(3); // Q74 B1-B3 and Q74-D close-out.
 test("Q74 parity: the live V2 catalog holds main's bodies with only the predicate or the proof resolver changed, and main's owners and grants", async () => {
   for (const [name, pair] of Object.entries(q74Routines)) {
     const live = await q74Catalog(name);
@@ -15790,6 +15802,7 @@ const q133Bare = account => ({ version: "lock-bound-invoice.issue.v1", commandId
   issuedOn: new Date().toISOString().slice(0, 10) });
 const q133Closeout = job => `/api/jobs/${job}/close-out/account`;
 
+seedPart(4); // Q133 VAT and Q150 invoice numbers.
 test("Q133 done when: a registered builder's standard-rated answers issue the final invoice, penny-exact, and are kept with it", async () => {
   const { app, draftJob, account, cookies, csrfToken } = await q74bChecked();
   await q133Register(app);
@@ -16366,6 +16379,7 @@ test("H1 IV-01b: invoice numbers are per firm in the shared practice tenant; res
   assert.deepEqual((await json(await get(owner))).run, ownRun, "firm A's run is unchanged");
 });
 
+seedPart(3); // Q74 links and terms, Q154, DF-11, Q104A, DF-3 and Q144.
 // Ported from #1111 (AUTH-2): a revoked or expired builder link refuses close-out on read, route and command, and
 // nothing is written; restored, the same lock goes through.
 test("Q74 a revoked or expired builder link is refused on the close-out route and command, with nothing written", async () => {
@@ -17868,9 +17882,14 @@ test("Q130: 2257 is safe to run twice and both tables are firm-locked, owned and
   }
 });
 
-
+seedPart(EVERY_PART); // each part checks the catalog against the rows its own flows left.
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
 test("Q98 V2-FL-CATALOG: every relation runtime can read is job-locked, firm-ruled, or holds no practice job data", async () => {
+  // Seed parts: each part runs this on its own rows. The rate-event probe below needs one of firm A's price book rates,
+  // which part 2's Q92 writes; a part without one records one first, through the same command Q92 uses.
+  if ((await admin.query("SELECT 1 FROM app.v2_price_book_rate WHERE tenant_id = $1 LIMIT 1", [DEMO_TENANT_ID])).rowCount === 0) {
+    await bookApp((await signIn("builder")).sessionId).record(rateCommand());
+  }
   const jobBound = new Set((await firmLockCatalog(admin)).map(row => row.relation));
   const readable = await runtimeReadable(admin);
   const classes = practiceCatalogClasses();
@@ -17963,6 +17982,7 @@ async function q144Extra() {
   return { jobId, sessionId, context, variation, propose };
 }
 
+seedPart(3);
 test("Q144 a spoken extra keeps its words as an on-device source, shows them back, and leaves the extra typed and unpriced", async () => {
   const x = await q144Extra();
   const { view, id } = await x.propose({ spoken: { text: q144Words, acquisition: q144Acquisition(true) } });
@@ -18222,10 +18242,13 @@ test("FM-W1: £380 plus one approved cupboard, pending and declined outside, inv
 // The FL slices run after Q98's end-of-run practice catalog (and before the SX signout, which stays last): their
 // fixtures write contractor rows (clients, contracts, org units) into the shared practice tenant that no product flow
 // writes, and Q96 copies every table.
+// The firm-lock checks run in every part; a "had a firm A row to prove" test runs only where its flows run (FL_ROW_PARTS).
+seedPart(EVERY_PART);
 for (const file of readdirSync(new URL("./firm-lock/", import.meta.url)).filter(name => /^FL-.*\.checks\.mjs$/u.test(name)).sort()) {
   (await import(`./firm-lock/${file}`)).register(firmLockHelpers);
 }
 
+seedPart(1); // H1 FI-01 and the SX sign-out use the seeded job and sxRoutes.
 // H1 FI-01 (#1110 desktop Codex P2, 7311764452; migration 2320): practice firms share one backing tenant, so a firm
 // holding another firm's job id must not be able to tell it from an id that names nothing. Runtime can no longer run
 // the job rule (app.v2_job_hidden) or the audit rule behind it; the receipt policy reads the receipt itself, so its
