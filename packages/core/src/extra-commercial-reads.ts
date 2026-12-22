@@ -256,6 +256,12 @@ export const extraWorkListItemV1 = z.object({
   clientContractId: uuid, teamId: uuid.nullable(), raisedAt: instant,
   state: z.enum(extraWorkStatesV1), precedence: z.number().int().min(0), ownerRoles: z.array(role), nextAction: z.enum(extraWorkActionsV1),
   excludedMembershipIds: z.array(uuid), balance: exactPenceV1.nullable(),
+  /** DB-B1: the net amount approved for this extra, once it is approved or in a billing file (the file's own frozen amount). null before
+   * approval, and never a zero stand-in: null on an approved or exported item means the amount could not be read, so show it as unknown. */
+  approvedNetPence: pence.nullable(),
+  /** The client later put this work on an order line, so it is never billed as an extra (app.cb_candidates leaves it out).
+   * Leave these out of any "approved, not billed" total. */
+  onClientOrder: z.boolean(),
   /** Latest stored fact on the extra's chain; age is server now minus this. */
   stateSince: instant, ageSeconds: z.number().int().min(0),
 }).strict();

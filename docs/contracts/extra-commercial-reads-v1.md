@@ -133,12 +133,16 @@ The work list covers open extras on jobs the caller is scoped to. Each item has:
 - `state`, `precedence`, `ownerRoles`, `nextAction`;
 - `excludedMembershipIds`: the people a duplicate resolution must not be given to;
 - `balance`, for billed-not-paid and part-paid items;
+- `approvedNetPence`: the approved net amount, in whole pence, once the extra is approved or in a billing file. An exported extra shows the amount frozen in its billing file. It is `null` before approval, including while a new price waits after an earlier rejection. A `null` on an approved or exported item means the amount could not be read: show it as unknown, never as £0;
+- `onClientOrder`: true when the client later put the work on an order line. It is then never billed as an extra;
 - `stateSince`: the latest stored fact on the extra's chain;
 - `ageSeconds`: server time minus `stateSince`.
 
 The rate code, both in the item and in the `rateCode` filter, is the code the extra is priced against, resolved as `rateItem` is (the current binding's v2 rate-code basis, otherwise the captured code). The claim search (section 4a) uses the same rule, so a free-text extra later priced against a code is found by that code.
 
 Items are sorted by precedence, then oldest first.
+
+**"Approved, not billed yet"** is the sum of `approvedNetPence` over items in `approved_not_exported` (not in a billing file) and `exported_not_billed` (in a file, not invoiced) with `onClientOrder: false`. Count any `null` amount separately. Do not subtract the dashboard's billed figure from its approved figure: those count extras by the date they were logged. `duplicate_resolution_required` items can carry an amount but cannot be billed until the duplicate is resolved, so they stay out of the total.
 
 ### State machine
 
