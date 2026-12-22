@@ -23,7 +23,6 @@
         "apps/web/app/ui/pilot-invoice-facts.tsx",
         "apps/web/app/ui/v2-invoice-issue.test.tsx",
         "apps/web/app/ui/v2-invoice-issue.tsx",
-        "config/lanes/v2-pilot-invoice.json",
         "packages/core/src/index.ts",
         "packages/core/src/pilot-invoice.test.ts",
         "packages/core/src/pilot-invoice.ts",
