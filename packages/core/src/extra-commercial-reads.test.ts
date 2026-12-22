@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  askedAgainstApprovedSummary, classifyExtraWork, extraCommercialReadAllowed, extraCommercialReadsV1, extraWorkListQueryV1, extraWorkStatesV1, extraClaimSearchQueryV1, extraClaimSearchItemV1, rejectionNoteV1,
+  askedAgainstApprovedSummary, classifyExtraWork, extraCommercialReadAllowed, extraCommercialReadsV1, extraWorkListItemV1, extraWorkListQueryV1, extraWorkStatesV1, extraClaimSearchQueryV1, extraClaimSearchItemV1, rejectionNoteV1,
   ExtraCommercialReadError, claimExportCanonicalJson, extraWorkActionWritersV1, clientEntitlementInputV1, extraWorkActionsV1, type ExtraWorkAction, type ExtraWorkInput,
 } from "./extra-commercial-reads.js";
 import { contractorPermissionMatrix, type ContractorRole } from "./contractor.js";
@@ -323,6 +323,13 @@ describe("read roles and queries", () => {
     expect(boundary.length).toBe(1000);
     expect(ok(boundary)).toBe(false);
     expect(ok("\u{1F600}".repeat(499) + "x")).toBe(true);
+  });
+  it("a work-list item always states its approved amount: whole pence or null, never zero or missing", () => {
+    const item = { jobId: member, extraId: pricer, description: "Fictional", orderReference: "WO-1", rateCode: null, clientContractId: member, teamId: null, raisedAt: "2026-11-01T00:00:00.000Z",
+      state: "approved_not_exported", precedence: 10, ownerRoles: ["finance"], nextAction: "export", excludedMembershipIds: [], balance: null, stateSince: "2026-11-02T00:00:00.000Z", ageSeconds: 1, onClientOrder: false };
+    for (const approvedNetPence of [1, 24000, null]) expect(extraWorkListItemV1.safeParse({ ...item, approvedNetPence }).success, String(approvedNetPence)).toBe(true);
+    for (const approvedNetPence of [0, -1, 1.5, "24000", undefined]) expect(extraWorkListItemV1.safeParse({ ...item, approvedNetPence }).success, String(approvedNetPence)).toBe(false);
+    expect(extraWorkListItemV1.safeParse({ ...item, approvedNetPence: 1, onClientOrder: undefined }).success).toBe(false);
   });
   it("claim search accepts only the stated filters and a bounded limit, and an item is open with a state or closed with a reason", () => {
     expect(extraClaimSearchQueryV1.safeParse({ version: "extra-claim-search-query.v1", status: "closed", orderReference: "WO-1", rateCode: "R1", clientContractId: member,

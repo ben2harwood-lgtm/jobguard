@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e7-extras": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe7"
+      ],
+      "allow": [
+        "apps/web/app/office/**",
+        "apps/web/e2e/DB-E7-extras.spec.ts",
+        "apps/web/e2e/DB-E1-office-shell.spec.ts"
+      ],
+      "note": "DB-E7: the Enterprise Extras list, record and search. Builds on DB-E3."
+    }
+  }
+}

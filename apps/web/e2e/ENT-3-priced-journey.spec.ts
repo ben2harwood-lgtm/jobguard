@@ -69,7 +69,7 @@ test("ENT-3 priced capture, order coverage and close-out persist in PostgreSQL a
       await tap(visit.getByRole("button", { name: new RegExp(`^${code}:`) }));
     };
     const attach = page.getByRole("button", { name: "Attach practice photo", exact: true });
-    const log = page.getByRole("button", { name: "Log extra", exact: true });
+    const log = page.getByRole("button", { name: "Log this extra", exact: true });
     const confirmation = page.getByRole("checkbox", { name: /The resident has seen this/ });
     const capture = async () => {
       await tap(page.getByRole("button", { name: "Finished", exact: true }));
@@ -133,8 +133,9 @@ test("ENT-3 priced capture, order coverage and close-out persist in PostgreSQL a
     const extrasResponse = await page.request.get("/api/northside/extras");
     expect(extrasResponse.status()).toBe(200);
     const listed = (await extrasResponse.json()).extras.find((extra: { extraId: string }) => extra.extraId === first[0]!.variation_id);
-    expect(listed).toMatchObject({ quotedPence: null, netPence: null, state: "awaiting_approval" });
     // DB-E16: the stored price never reaches the operative, in the answer or on the screen.
+    expect(listed).toMatchObject({ quotedPence: null, netPence: null, state: "awaiting_approval" });
+    await expect(reloadedExtra).not.toContainText("£"); // DB-E10b: an operative is never shown a price
     await expect(reloadedExtra).not.toContainText("price");
     await expect(reloadedExtra.getByTestId("my-extra-state")).toHaveText("Waiting for approval");
     expect(await pricedRows()).toEqual(first);
