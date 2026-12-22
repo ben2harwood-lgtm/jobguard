@@ -37,7 +37,7 @@ export function SurveyorHomeView({ loaded, open, onOpen, onRetry }: { loaded: Lo
   const partial = !complete && <PartLoaded onRetry={onRetry}/>;
   if (needs.length === 0) {
     if (also.length === 0 && complete) return <NothingWaiting/>;
-    return <><h1 className={frame.heading}>{surveyorHeading(0)}</h1>{partial}<AlsoWaiting lines={also}/></>;
+    return <><h1 className={frame.heading}>{complete ? surveyorHeading(0) : "We couldn't check everything."}</h1>{partial}<AlsoWaiting lines={also}/></>;
   }
   return <ListAndDetail open={open} onOpen={onOpen} label="Waiting for you" back={`${needs.length} to do`}
     rows={needs.map(x => ({ id: x.extraId, title: x.orderReference, line: x.description, side: x.kind }))}
