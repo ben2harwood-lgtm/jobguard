@@ -21,7 +21,7 @@ const ACCESS_EXAMPLE = "Weekdays 08:30 to 16:00";
 /** V2-E8: a brief was saved on this job (detail: { jobId }), so cards built from the briefs read again. */
 export const BRIEF_SAVED_EVENT = "v2-brief-saved";
 
-function TradeBrief({ path, trade, brief, planned, saved }: {
+export function TradeBrief({ path, trade, brief, planned, saved }: {
   path: string; trade: string; brief: Brief | undefined; planned: boolean; saved: (brief: Brief) => void;
 }) {
   const [accessWindow, setAccessWindow] = useState(brief?.content?.accessWindow ?? "");
@@ -80,6 +80,7 @@ function TradeBrief({ path, trade, brief, planned, saved }: {
       <p><strong>Access</strong> · {content.accessWindow}</p>
       <ol>{content.tasks.map(task => <li key={`${task.scopeItemId}/${task.taskKey}`}>
         <h4>{task.title}</h4>
+        {task.needsReview && <Tag tone="amber">Review previous edits</Tag>}
         {/* D4 (#1139): a brief carries no quote wording, only a quantity in an allowed unit. */}
         {task.scope.quantity !== null && <p><strong>Quantity</strong> · {task.scope.quantity} {task.scope.unit ?? ""}</p>}
         <p><strong>Duration</strong> · {taskTime(task.durationMinutes)}</p>
