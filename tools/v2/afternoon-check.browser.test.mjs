@@ -82,6 +82,35 @@ before(async () => {
 after(async () => Promise.all([browser?.close(), runtime.end()]));
 
 for (const width of [360, 1280]) {
+  test(`AC-01 Tomorrow shows the new pack shortfall as soon as a measurement is saved at ${width}px`, { timeout: 240_000 }, async () => {
+    const { jobId, hall } = await tomorrowJob(`AC-01 hall ${width}`);
+    await workspace.materialsEnquiry.saveLine(jobId, {
+      version: "v2-material-line-command.v1", commandId: randomUUID(), scopeItemId: hall.scopeItemId,
+      lineKey: "hall-filler", expectedVersion: 0,
+      changes: { product: "Fictional filler", packSize: { quantity: "1", unit: "m²" }, wastageMultiplier: "1" },
+    });
+    const context = await v2Context(browser, storageState, width);
+    try {
+      const page = await context.newPage();
+      const main = page.getByRole("main");
+      const task = main.getByTestId("afternoon-check-task").filter({ hasText: hall.title });
+      const measurements = main.locator("#work-measurements");
+      await page.goto(`${origin}/jobs/${jobId}/work`, { timeout: 60_000 });
+      await expect(task).toContainText("Pack count not worked out yet for Fictional filler", { timeout: 30_000 });
+      await measurements.getByRole("button", { name: "Confirm measurement Decorate the hall", exact: true }).click();
+      await measurements.getByLabel("Measured quantity").fill("6");
+      await measurements.getByLabel("Unit", { exact: true }).fill("m²");
+      await measurements.getByRole("button", { name: "Confirm measurement", exact: true }).click();
+      await expect(measurements).toContainText("Measurement saved for Decorate the hall.", { timeout: 30_000 });
+      const shortage = "6 packs of Fictional filler still needed";
+      await expect(task).toContainText(shortage, { timeout: 30_000 });
+      await expect(task).toContainText("Blocked");
+      await expect(task).not.toContainText("Pack count not worked out yet");
+      await page.reload();
+      await expect(task).toContainText(shortage, { timeout: 30_000 });
+    } finally { await context.close(); }
+  });
+
   test(`E4 Tomorrow card shows waiting with its reason, and Swap moves both tasks and asks about access, at ${width}px`, { timeout: 240_000 }, async () => {
     const job = await tomorrowJob(`E4 hall ${width}`);
     const context = await v2Context(browser, storageState, width);

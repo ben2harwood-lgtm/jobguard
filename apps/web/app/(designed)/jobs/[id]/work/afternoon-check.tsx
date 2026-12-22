@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, Note, Tag, onTabReturn, shortDate } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
+import { MEASUREMENT_SAVED_EVENT } from "./measurements";
 import { PLAN_SAVED_EVENT } from "./work-plan";
 
 // V2-E4: the afternoon-check route's JSON, as this card reads it. Client code keeps server packages out.
@@ -92,14 +93,14 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
   useEffect(() => { refresh(); return () => { reads.current++; }; }, [refresh]);
   // Another job's plan (in another tab) can book or free this crew, and nothing on this page hears about it.
   useEffect(() => onTabReturn(refresh), [refresh]);
-  // A plan edit, quote save or lifecycle change elsewhere on the page changes what tomorrow looks like.
+  // Changes to the plan, measurements, quote or job state can change tomorrow's tasks or readiness.
   useEffect(() => {
     const changed = (event: Event) => {
       const detail: unknown = (event as CustomEvent).detail;
       const id = typeof detail === "string" ? detail : (detail as { jobId?: unknown } | null)?.jobId;
       if (id === jobId) refresh();
     };
-    const names = [PLAN_SAVED_EVENT, JOB_SAVED_EVENT, "job-lifecycle-changed"];
+    const names = [PLAN_SAVED_EVENT, MEASUREMENT_SAVED_EVENT, JOB_SAVED_EVENT, "job-lifecycle-changed"];
     names.forEach(name => window.addEventListener(name, changed));
     return () => names.forEach(name => window.removeEventListener(name, changed));
   }, [jobId, refresh]);
