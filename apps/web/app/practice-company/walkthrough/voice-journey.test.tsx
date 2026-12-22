@@ -440,7 +440,7 @@ describe("step 7 saved final check", () => {
   it.each([true, false])("waits for the saved read before requesting a run, already completed: %s", async completed => {
     let busy = false, status = "Running Complete Works' final check";
     const clicks: string[] = [];
-    const names = ["Build final account", "Load the saved final check", "Run the final check (practice)"];
+    const names = ["Build final account", "Check again", "Run the final check (practice)"];
     const buttons = names.map(textContent => ({
       textContent, get disabled() { return busy; }, closest: () => null,
       getClientRects: () => [{}], setAttribute: vi.fn(), scrollIntoView: vi.fn(),
@@ -468,8 +468,8 @@ describe("step 7 saved final check", () => {
     renderToStaticMarkup(<VoiceJourney />);
     await memo.steps[6]!.autoAction({} as HTMLElement, new AbortController().signal);
     expect(clicks).toEqual(completed
-      ? ["Load the saved final check"]
-      : ["Load the saved final check", "Run the final check (practice)", "Load the saved final check"]);
+      ? ["Check again"]
+      : ["Check again", "Run the final check (practice)", "Check again"]);
     expect(finalCheckDone()).toBe(true);
   }, 10_000); // Three deliberate 1.2s pointer pauses plus the 3s worker polling interval.
 });

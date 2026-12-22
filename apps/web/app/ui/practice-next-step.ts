@@ -1,4 +1,4 @@
-import { deriveJobPaymentState, type InvoicePaymentFact, type JobPaymentState } from "../lib/invoice-payment-state";
+import { deriveJobPaymentState, jobPaymentFacts, type InvoicePaymentFact, type JobPaymentState } from "../lib/invoice-payment-state";
 
 type NextStep = "confirm_scope" | "prepare_quote" | "record_acceptance" | "activate_job" | "review_quote"
   | "complete_proof" | "resolve_extras" | "review_account" | "final_check" | "issue_invoice"
@@ -21,7 +21,7 @@ type SavedFacts = {
   account: { jobId: string; account: { id: string; issueBlocked: boolean } | null } | undefined;
   lock: { jobId: string; lock: { id: string } | null } | undefined;
   check: { state: "unlocked" | "pending" | "failed" | "completed"; lockId?: string | undefined } | undefined;
-  invoices: { jobId: string; invoices: readonly InvoicePaymentFact[] } | undefined;
+  invoices: { jobId: string; invoices: readonly InvoicePaymentFact[]; stageInvoices?: readonly InvoicePaymentFact[] | undefined } | undefined;
 };
 
 /** Only session-authorized, validated saved facts enter here. No reads, writes or DOM targets. */
@@ -41,11 +41,13 @@ export function derivePracticeNextStep(facts: SavedFacts): Result {
   if (job.status === "accepted") return result("activate_job");
   if (!proof || !variations || !account || !lock || !invoices) return unavailable();
   let payment: JobPaymentState;
+  // Q149B: stage invoices are part of what the customer owes; the final invoice alone decides only "issue it".
+  const owed = jobPaymentFacts(invoices);
   try {
-    payment = deriveJobPaymentState(invoices.invoices);
+    payment = deriveJobPaymentState(owed);
     // The shared calculator preserves legacy unknown-source labels. This journey
     // cannot claim completion or payment progress without the source breakdown.
-    if (invoices.invoices.some(invoice => invoice.paidPence === undefined || invoice.creditedPence === undefined)) return unavailable();
+    if (owed.some(invoice => invoice.paidPence === undefined || invoice.creditedPence === undefined)) return unavailable();
   } catch { return unavailable(); }
   if (!proof.completion || proof.completion.reviewRequired) return result("complete_proof");
   let unresolved = false;
@@ -67,9 +69,9 @@ export function derivePracticeNextStep(facts: SavedFacts): Result {
   if (!account.account || !lock.lock || account.account.issueBlocked) return result("review_account");
   if (!check || check.lockId !== lock.lock.id || check.state === "unlocked") return unavailable();
   if (check.state !== "completed") return result("final_check");
-  if (payment.state === "not_invoiced") return result("issue_invoice", "incomplete", payment);
-  if (invoices.invoices.some(invoice => invoice.balancePence > 0)) return result("record_payment", "incomplete", payment);
-  const anyPaid = invoices.invoices.some(invoice => invoice.paidPence! > 0);
-  const anyCredit = invoices.invoices.some(invoice => invoice.creditedPence! > 0);
+  if (invoices.invoices.length === 0) return result("issue_invoice", "incomplete", payment);
+  if (owed.some(invoice => invoice.balancePence > 0)) return result("record_payment", "incomplete", payment);
+  const anyPaid = owed.some(invoice => invoice.paidPence! > 0);
+  const anyCredit = owed.some(invoice => invoice.creditedPence! > 0);
   return result("complete", anyPaid ? (anyCredit ? "credit_assisted" : "paid") : anyCredit ? "credit_only" : "zero_value", payment);
 }

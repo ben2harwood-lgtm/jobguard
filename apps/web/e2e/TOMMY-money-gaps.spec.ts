@@ -146,14 +146,14 @@ async function freshLiveJob(page: Page, target: "core" | "recovery") {
   await expect(page.locator(".quote-editor")).toHaveAttribute("data-job-id", jobId);
   const quotes = await phase(`${target}: save two quote revisions on the same job`, async () => {
     for (const name of names) await page.getByLabel("Unit rate " + name, { exact: true }).fill(name === "Clean site" ? "100.00" : "200.00");
-    await expect(page.getByTestId("quote-net")).toHaveText("GBP 900.00");
+    await expect(page.getByTestId("quote-net")).toHaveText("£900.00");
     await click(page, "Save draft revision");
     await expect(page.getByTestId("quote-revision")).toHaveText("1");
     const first = await read<QuoteWorkspaceResponse>(page, root(jobId) + "/quotes");
     await page.getByLabel("Unit rate Clean site", { exact: true }).fill(target === "core" ? "200.00" : "18000.00");
     await click(page, "Save draft revision");
     await expect(page.getByTestId("quote-revision")).toHaveText("2");
-    await expect(page.getByTestId("quote-net")).toHaveText(target === "core" ? "GBP 1,000.00" : "GBP 18,800.00");
+    await expect(page.getByTestId("quote-net")).toHaveText(target === "core" ? "£1,000.00" : "£18,800.00");
     const saved = await read<QuoteWorkspaceResponse>(page, root(jobId) + "/quotes");
     expect(saved.revisions).toHaveLength(2);
     expect(saved.revisions[0]).toEqual(first.revisions[0]);
@@ -187,7 +187,7 @@ async function addVariation(page: Page, description: string, price: string, dire
     await changeType.selectOption(direction);
     await expect(changeType).toHaveValue(direction);
     await form.getByLabel("Variation price (£, optional)", { exact: true }).fill(price);
-    await click(page, "Add proposed variation");
+    await click(page, "Add extra");
     await expect(form.getByLabel("Description", { exact: true })).toHaveValue("");
   });
 }
@@ -214,9 +214,9 @@ async function finishAndInvoice(page: Page, jobId: string, netPence: number, gro
     expect(account.issueBlocked).toBe(false);
     expect(account.totals).toEqual({ net: { pence: netPence, currency: "GBP" }, tax: { pence: grossPence - netPence, currency: "GBP" }, total: { pence: grossPence, currency: "GBP" } });
     for (const name of names) {
-      await page.getByLabel("Disposition " + name, { exact: true }).selectOption("done");
-      await expect(page.getByLabel("Disposition " + name, { exact: true })).toBeEnabled();
-      await expect(page.getByLabel("Disposition " + name, { exact: true })).toHaveValue("done");
+      await page.getByLabel("Status " + name, { exact: true }).selectOption("done");
+      await expect(page.getByLabel("Status " + name, { exact: true })).toBeEnabled();
+      await expect(page.getByLabel("Status " + name, { exact: true })).toHaveValue("done");
     }
     await expect(page.getByTestId("final-account-lock")).toHaveAttribute("aria-busy", "false");
     const terms = await read(page, root(jobId) + "/final-account/lock");
@@ -237,7 +237,7 @@ async function finishAndInvoice(page: Page, jobId: string, netPence: number, gro
     // A worker that has already completed legitimately removes the run button.
     // Do not restart failed work or infer completion from an absent control.
     await expect.poll(async () => (await read(page, root(jobId) + "/final-check")).state, { timeout: 180_000, intervals: [3_000] }).toBe("completed");
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     const { FINAL_CHECK_EMPTY_TEXT } = await (new Function("specifier", "return import(specifier)") as
       (specifier: string) => Promise<typeof import("@jobguard/core")>)(pathToFileURL(join(process.cwd(), "../../packages/core/dist/final-check.js")).href);
     await expect.poll(async () => {
@@ -308,9 +308,9 @@ test("support-v02: matched fresh jobs exclude dismissed shelves and a pending £
           await addVariation(page, "Extra preparation", "125.00", "addition");
           await addVariation(page, "Omit cabinet painting", "25.00", "omission");
           if (includePending) await addVariation(page, "Pending trim repair", "50.00", "addition");
-          await button(page, "Approve exact revision").nth(0).click();
+          await button(page, "Approve this price").nth(0).click();
           await expect(page.getByTestId("approved-additions")).toHaveText("£125.00");
-          await button(page, "Approve exact revision").nth(0).click();
+          await button(page, "Approve this price").nth(0).click();
           await expect(page.getByTestId("approved-omissions")).toHaveText("−£25.00");
           const finished = await finishAndInvoice(page, job.jobId, 110000, 132000, includePending);
           const { account } = finished;
