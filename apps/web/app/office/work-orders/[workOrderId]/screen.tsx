@@ -15,8 +15,13 @@ export type Descriptions = Readonly<Record<string, string>>;
 export const day = (iso: string) => { const date = new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso); return Number.isNaN(date.getTime()) ? iso
   : date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" }); };
 const fields: Record<string, string> = { status: "status", issuedOn: "issue date", dueOn: "due date", priority: "priority", teamId: "team", assignedMembershipIds: "who is on it" };
-const lineWords = (line: Line, names: Descriptions) => names[line.scopeItemId] ?? `Work code ${line.sorCode}`;
-const amount = (line: Line) => `${line.quantity} ${line.unit}, rate ${pounds(line.ratePence)}`;
+const lineWords = (line: Line, names: Descriptions) => names[line.scopeItemId] ?? line.sorCode;
+/** "1 each" reads as "1"; rooms are counted as rooms; other units stay as saved. */
+export const counted = (quantity: string, unit: string) => unit === "each" ? quantity : unit === "room" && Number(quantity) !== 1 ? `${quantity} rooms` : `${quantity} ${unit}`;
+const amount = (line: Line) => `${counted(line.quantity, line.unit)}, rate ${pounds(line.ratePence)}`;
+/** The database prices every line as quantity x rate x (1 + the agreement's adjustment), so a gap of more than a
+ * rounding penny can only be that adjustment. Its figure is not in this read, so none is shown. */
+export const adjusted = (lines: readonly Line[]) => lines.some(line => Math.abs(line.netPence - Number(line.quantity) * line.ratePence) > 1);
 
 const detailWords = (line: Line, names: Descriptions) => names[line.scopeItemId] ? `${amount(line)} · ${line.sorCode}` : amount(line);
 
@@ -43,11 +48,14 @@ export function lineRows(view: View, names: Descriptions) {
 
 export function changes(view: View) {
   return [...view.revisions].sort((a, b) => b.revision - a.revision).map(revision => {
-    const count = (n: number, words: string) => n ? `${n} ${n === 1 ? "line" : "lines"} ${words}` : null;
-    const parts = revision.revision === 1 ? [count(revision.diff.added.length, "on the first order")]
-      : [revision.diff.fields.length ? `changed ${revision.diff.fields.map(field => fields[field] ?? field).join(", ")}` : null,
+    const lines = (n: number) => `${n === 1 ? "one line" : `${n} lines`}`;
+    const count = (n: number, words: string) => n ? `${lines(n)} ${words}` : null;
+    const cancelled = revision.status === "cancelled" && revision.diff.fields.includes("status");
+    const parts = revision.revision === 1 ? [`the first order, ${revision.diff.added.length === 1 ? "1 line" : `${revision.diff.added.length} lines`}`]
+      : [cancelled ? "cancelled the order" : null,
+        ...revision.diff.fields.filter(field => !(cancelled && field === "status")).map(field => `${fields[field] ?? field} changed`),
         count(revision.diff.added.length, "added"), count(revision.diff.removed.length, "cancelled"), count(revision.diff.changed.length, "changed")];
-    return { revision: revision.revision, words: parts.filter(Boolean).join(", ") || "Nothing on the lines changed" };
+    return { revision: revision.revision, words: `${parts.filter(Boolean).join(", ") || "nothing on the lines changed"}.` };
   });
 }
 
@@ -55,7 +63,7 @@ export function changes(view: View) {
 const checks = (jobId: string) => [
   { title: "Possible extras", line: "Work that may be extra", href: `/contractor/jobs/${jobId}/possible-extras` },
   { title: "Materials", line: "What moved to and from this job", href: `/contractor/jobs/${jobId}/materials-issues` },
-  { title: "Order against the rules", line: "Check the evidence for one approval", href: `/contractor/jobs/${jobId}/bundle-check` },
+  { title: "Order against the rules", line: "What the agreement asks for", href: `/contractor/jobs/${jobId}/bundle-check` },
   { title: "Office notes that match", line: "Notes that look like a possible extra", href: `/contractor/jobs/${jobId}/office-signals` },
   { title: "Site photos", line: "What each photo shows", href: `/contractor/jobs/${jobId}/completion-observations` },
 ];
@@ -67,33 +75,42 @@ const Row = ({ href, title, line }: { href: string; title: string; line: string 
 export function WorkOrderView({ view, client, names }: { view: View; client: string | null; names: Descriptions }) {
   const latest = [...view.revisions].sort((a, b) => a.revision - b.revision).at(-1)!, cancelled = latest.status === "cancelled";
   return <>
-    <h1 className={`${office.heading} ${styles.lead}`}>Order <span className={styles.reference}>{view.reference}</span>{cancelled ? " is cancelled." : "."}</h1>
+    <h1 className={`${office.heading} ${styles.lead}`}>Order <span className={styles.reference}>{view.reference}</span>{cancelled ? " is cancelled." : ""}</h1>
     {client && <p className={office.under}>For {client}</p>}
     <div className={styles.columns}>
-      <div>
+      <div className={styles.side}>
+        <div className={styles.first}>
+        {adjusted(latest.lines) && <p className={styles.quiet}>Amounts include the agreement’s adjustment.</p>}
+        <p className={styles.label}>Work code</p>
         <ul className={office.card} aria-label="Order lines">{lineRows(view, names).map(row => <li key={row.id} className={`${styles.line} ${row.gone || cancelled ? styles.gone : ""}`}>
           <span><strong>{row.title}</strong><span>{row.detail}</span>{row.note && <span className={styles.note}>{row.note}</span>}</span><span className={styles.money}>{row.total}</span>
         </li>)}</ul>
+        </div>
+        <div className={styles.third}>
         <h2 className={styles.section}>Checks on this job</h2>
         <ul className={office.card}>{checks(view.jobId).map(check => <Row key={check.href} {...check}/>)}</ul>
         <p className={styles.quiet}>Residents&apos; contact details are kept separately and aren&apos;t shown here.</p>
+        </div>
       </div>
-      <div>
-        <dl className={`${office.card} ${styles.facts}`}>
-          <div><dt>Total before VAT</dt><dd data-testid="office-order-total">{pounds(latest.netTotalPence)}</dd></div>
+      <div className={styles.side}>
+        <dl className={`${office.card} ${styles.facts} ${styles.second}`}>
+          <div className={cancelled ? styles.past : undefined}><dt>{cancelled ? "Total before it was cancelled" : "Total before VAT"}</dt><dd data-testid="office-order-total">{pounds(latest.netTotalPence)}</dd></div>
           <div><dt>Version</dt><dd>{view.currentRevision}</dd></div>
           <div><dt>Issued</dt><dd>{day(latest.issuedOn)}</dd></div>
           {latest.dueOn && <div><dt>Due</dt><dd>{day(latest.dueOn)}</dd></div>}
-          <div><dt>Priority</dt><dd>{latest.priority}</dd></div>
+          <div><dt>Priority</dt><dd>{latest.priority.charAt(0).toUpperCase() + latest.priority.slice(1)}</dd></div>
           <div><dt>Team</dt><dd>{latest.team ? `${latest.team.name}, ${latest.operativeCount} ${latest.operativeCount === 1 ? "person" : "people"}` : "No team named"}</dd></div>
-          <div><dt>Job</dt><dd>{view.jobStatus === "live" ? "Live" : view.jobStatus.replace(/_/gu, " ")}</dd></div>
+          <div><dt>Job</dt><dd>{view.jobStatus === "live" ? cancelled ? "The job is still open" : "Live" : view.jobStatus.replace(/_/gu, " ")}</dd></div>
         </dl>
+        <div className={styles.fourth}>
         <h2 className={styles.section}>What changed</h2>
-        <ul className={`${office.card} ${styles.changes}`}>{changes(view).map(change => <li key={change.revision}><strong>Version {change.revision}</strong> {change.words}</li>)}</ul>
+        <ul className={`${office.card} ${styles.changes}`}>{changes(view).map(change => <li key={change.revision}><strong>Version {change.revision}:</strong> {change.words}</li>)}</ul>
         <ul className={office.card}>
           <Row href={`/contractor/jobs/${view.jobId}/billing`} title="Billing" line="What has been billed against this job"/>
-          <Row href={`/contractor/jobs/${view.jobId}/possible-extras`} title="Finish this job" line="On the possible extras screen, for those allowed to"/>
+          {cancelled ? <li className={`${office.row} ${styles.off}`}><span><strong>Finish this job</strong><span className={office.line}>This order is cancelled, so the job can’t be finished.</span></span></li>
+            : <Row href={`/contractor/jobs/${view.jobId}/possible-extras`} title="Finish this job" line="Opens with possible extras. The company owner does this."/>}
         </ul>
+        </div>
       </div>
     </div>
     <details className={styles.everything}><summary>Everything recorded</summary>

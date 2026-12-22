@@ -1,7 +1,7 @@
 .backRow { margin: 0; }
 .back { display: inline-flex; align-items: center; min-height: 44px; color: #0b6b66; font-weight: 600; text-decoration: none; }
 h1.lead { margin-top: 10px; margin-bottom: 8px; text-wrap: balance; }
-.columns { display: grid; gap: 20px; max-width: 1100px; align-items: start; margin-top: 16px; }
+.columns { display: grid; column-gap: 20px; max-width: 1100px; align-items: start; margin-top: 16px; }
 .columns ul { margin-bottom: 14px; }
 .line { display: flex; justify-content: space-between; gap: 16px; padding: 14px 20px; }
 .line strong { display: block; color: #0a1420; font-weight: 600; }
@@ -22,6 +22,17 @@ h1.lead { margin-top: 10px; margin-bottom: 8px; text-wrap: balance; }
 .everything summary::after { content: "›"; font-size: 20px; }
 .everything[open] summary::after { transform: rotate(90deg); }
 .everything code { overflow-wrap: anywhere; word-break: break-all; }
+.label { margin: 0 0 6px 20px; color: #5a6878; font-size: 13px; }
+.past dt, .past dd, .off strong { color: #5a6878; }
+/* One column: lines, then the total, then the checks and the rest. */
+@media (max-width: 1099px) {
+  .side { display: contents; }
+  .first { order: 1; }
+  .second { order: 2; }
+  .third { order: 3; }
+  .fourth { order: 4; }
+}
 @media (min-width: 1100px) { .columns { grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); } }
 .reference { white-space: nowrap; }
 @media (max-width: 400px) { h1.lead { font-size: 30px; } }
+.first > .quiet:first-child { margin-top: 0; }
