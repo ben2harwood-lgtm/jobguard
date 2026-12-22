@@ -1,4 +1,5 @@
 "use client";
+import * as React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normaliseVatNumber } from "@jobguard/core";
 import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contracts";
@@ -87,8 +88,18 @@ export function v2IssueRefusal(body: { code?: string; reason?: string } | null):
   }
 }
 
-export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, stage, onStageIssued }: { jobId: string; locked?: LockedRevision | null; blocked?: boolean;
-  onV2?: (v2: boolean) => void; stage?: StageToIssue | undefined; onStageIssued?: ((issued: boolean) => void) | undefined }) {
+type IssueProps = { jobId: string; locked?: LockedRevision | null; blocked?: boolean;
+  onV2?: (v2: boolean) => void; stage?: StageToIssue | undefined; onStageIssued?: ((issued: boolean) => void) | undefined };
+
+/**
+ * Outside review: keyed by job, so the panel starts afresh on another job. No VAT answer, issued state, pending command
+ * or saved-invoice read of one job can carry to the next.
+ */
+export function V2InvoiceIssue(props: IssueProps) {
+  return <V2InvoiceIssuePanel key={props.jobId} {...props}/>;
+}
+
+function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stage, onStageIssued }: IssueProps) {
   // The stage arrives as a new object on each render; reads key on its draft so they don't repeat every render.
   const stageRef = useRef(stage); stageRef.current = stage;
   const onStageIssuedRef = useRef(onStageIssued); onStageIssuedRef.current = onStageIssued;
@@ -101,9 +112,14 @@ export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, st
   const [billingChoice, setBillingChoice] = useState<"" | "site" | "other">(""), [billingLines, setBillingLines] = useState(""), [billingPostcode, setBillingPostcode] = useState("");
   // One command per issue, kept until its answer is read, so a retry after a lost answer replays instead of issuing twice.
   const pending = useRef<{ commandId: string; body: string } | null>(null);
+  // Only the latest read may set the panel, so a slow earlier one can't replace it. Once an issue is accepted, no second
+  // command is sent while the saved history catches up (outside review P2).
+  const reads = useRef(0), accepted = useRef(false);
   const load = useCallback(async () => {
+    const read = ++reads.current, latest = () => read === reads.current;
     try {
       const [registration, run] = await Promise.all([fetch(REGISTRATION, { cache: "no-store" }), fetch(RUN, { cache: "no-store" })]);
+      if (!latest()) return;
       if (registration.status === 404) { setState("not_v2"); onV2?.(false); return; }
       onV2?.(true);
       if (registration.status === 401 || registration.status === 403) { setState("not_owner"); return; }
@@ -114,22 +130,27 @@ export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, st
         // Pilot only: whether this draft is issued comes from the job's saved stage invoices.
         if (registered.pilot !== true) { setState("not_v2"); return; }
         const saved = await jobPageFetch(`/api/jobs/${encodeURIComponent(jobId)}/stage-invoices`, { cache: "no-store" });
+        if (!latest()) return;
         if (!saved.ok) { setState("failed"); return; }
         const { stageInvoices } = await saved.json() as { stageInvoices: { id: string; number: string; quoteRevisionId: string; stageIndex: number; draftNo: number }[] };
         const mine = stageInvoices.find(row => row.quoteRevisionId === stage.quoteRevisionId && row.stageIndex === stage.stageIndex && row.draftNo === stage.draftNo);
-        setState({ registration: registered.registration ?? null, run: (await run.json()).run ?? null, issued: mine ? { number: mine.number, id: mine.id } : null, pilot: true });
+        const next = { registration: registered.registration ?? null, run: (await run.json()).run ?? null, issued: mine ? { number: mine.number, id: mine.id } : null, pilot: true };
+        if (!latest()) return;
+        setState(next);
         onStageIssuedRef.current?.(Boolean(mine));
         return;
       }
       // The saved invoice history says whether this job's final invoice is issued. On V2 only a final invoice can be.
       const history = await jobPageFetch(`/api/jobs/${encodeURIComponent(jobId)}/customer-invoices`, { cache: "no-store" });
+      if (!latest()) return;
       if (!history.ok) { setState("failed"); return; }
       const saved = practiceInvoiceResponseV1.parse(await history.json());
       if (saved.jobId !== jobId) { setState("failed"); return; }
       const first = saved.invoices[0];
-      setState({ registration: registered.registration ?? null, run: (await run.json()).run ?? null,
-        issued: first ? { number: first.number } : null, pilot: registered.pilot === true });
-    } catch { setState("failed"); }
+      const next = { registration: registered.registration ?? null, run: (await run.json()).run ?? null,
+        issued: first ? { number: first.number } : null, pilot: registered.pilot === true };
+      if (latest()) setState(next);
+    } catch { if (latest()) setState("failed"); }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- stageKey stands for the stage
   }, [onV2, jobId, stageKey]);
   useEffect(() => {
@@ -183,28 +204,28 @@ export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, st
     await load();
   };
   const issueStage = async (target: StageToIssue) => {
-    if (!registration || !answers || issued || !pilotReady) return;
+    if (!registration || !answers || issued || !pilotReady || accepted.current) return;
     const shownNumber = registration.registered ? registration.vatNumber ?? "" : "";
     const fingerprint = JSON.stringify(v2StageIssueCommand("", target, shownNumber, answers, today(), billing, adaptationAnswer));
     const commandId = pending.current?.body === fingerprint ? pending.current.commandId : crypto.randomUUID();
     pending.current = { commandId, body: fingerprint };
     const issuedOn = (JSON.parse(fingerprint) as { issuedOn: string }).issuedOn;
     const answer = await post(`/api/jobs/${encodeURIComponent(jobId)}/stage-invoices`, v2StageIssueCommand(commandId, target, shownNumber, answers, issuedOn, billing, adaptationAnswer));
-    if (answer.ok) { pending.current = null; setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
+    if (answer.ok) { pending.current = null; accepted.current = true; setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
     if (answer.status === 0 || answer.status >= 500) { setMessage(V2_ISSUE_UNCONFIRMED); return; }
     pending.current = null;
     setMessage(v2IssueRefusal(answer.data));
   };
   const issue = async () => {
     if (stage) { await issueStage(stage); return; }
-    if (!locked || !registration || !answers || issued || !pilotReady) return;
+    if (!locked || !registration || !answers || issued || !pilotReady || accepted.current) return;
     const shownNumber = registration.registered ? registration.vatNumber ?? "" : "";
     const draft = v2IssueCommand("", locked, shownNumber, answers, today(), billing, adaptationAnswer);
     const fingerprint = JSON.stringify(draft);
     const commandId = pending.current?.body === fingerprint ? pending.current.commandId : crypto.randomUUID();
     pending.current = { commandId, body: fingerprint };
     const answer = await post(`/api/jobs/${encodeURIComponent(jobId)}/close-out/account`, v2IssueCommand(commandId, locked, shownNumber, answers, draft.issue.issuedOn, billing, adaptationAnswer));
-    if (answer.ok) { pending.current = null; setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
+    if (answer.ok) { pending.current = null; accepted.current = true; setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
     if (answer.status === 0 || answer.status >= 500) { setMessage(V2_ISSUE_UNCONFIRMED); return; }
     pending.current = null;
     setMessage(v2IssueRefusal(answer.data));

@@ -150,3 +150,31 @@ it("ignores a read body arriving after a command saves on the same invoice", asy
  fetch.mockResolvedValueOnce(response({ ...saved(0), receipts: [receipt(108000)] })); record(); await tick();
  resolveBody(saved()); await tick(); expect(input().props.value).toBe(""); expect(onChanged).toHaveBeenCalledTimes(1);
 });
+it("pilot: after an unconfirmed payment, Check again keeps recording paused until the saved payments have been read", async () => {
+ props = { ...props, pilot: true } as typeof props; await mount(50000);
+ type("200.00", "pilot-receipt-amount"); type("BANK REF", "pilot-receipt-reference");
+ fetch.mockRejectedValueOnce(new Error("lost reply")); click("Record payment"); await tick();
+ expect(button("Record payment").props.disabled).toBe(true);
+ // A failed re-read leaves it paused.
+ for (let i = 0; i < 6; i++) fetch.mockResolvedValueOnce({ ok: false, json: async () => ({}) });
+ vi.useFakeTimers(); click("Check the payments again"); for (let i = 0; i < 6; i++) await vi.advanceTimersByTimeAsync(300); vi.useRealTimers();
+ expect(button("Record payment").props.disabled).toBe(true);
+ // While the next re-read is on its way, a second press can't record the same payment again.
+ const read = deferred(); fetch.mockReturnValueOnce(read.promise); click("Check the payments again");
+ expect(button("Record payment").props.disabled).toBe(true);
+ const posts = fetch.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST").length;
+ click("Record payment"); await tick();
+ expect(fetch.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST").length).toBe(posts);
+ // The read shows the first press was saved; recording opens again and offers what is still owed.
+ read.resolve(response({ ...saved(30000), receipts: [receipt(20000)] })); await tick();
+ expect(button("Record payment").props.disabled).toBe(false);
+ expect(nodes(render()).find(n => n.props["data-testid"] === "pilot-receipt-amount")!.props.value).toBe("300.00");
+});
+it("pilot: undoing a payment offers the new balance in the amount box", async () => {
+ props = { ...props, pilot: true } as typeof props;
+ fetch.mockResolvedValueOnce(response({ ...saved(30000), receipts: [receipt(20000)] })); render(); await tick();
+ expect(nodes(render()).find(n => n.props["data-testid"] === "pilot-receipt-amount")!.props.value).toBe("300.00");
+ fetch.mockResolvedValueOnce(response({ ...saved(50000), receipts: [{ ...receipt(20000), reversal: { id: jobId, reason: "Recorded by mistake", reversedAt: "2026-11-14T10:00:00Z" } }] }));
+ click("Undo this payment"); click("Confirm undo"); await tick(); render();
+ expect(nodes(render()).find(n => n.props["data-testid"] === "pilot-receipt-amount")!.props.value).toBe("500.00");
+});

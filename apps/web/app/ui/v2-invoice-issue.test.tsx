@@ -75,3 +75,13 @@ describe("PILOT-STAGE-ISSUE: issuing a deposit or stage draft from the Money scr
     expect(v2IssueRefusal({ code: "STAGE_DRAFT_NOT_LIVE" })).toMatch(/withdrawn or replaced/u);
   });
 });
+
+describe("outside review: one job's invoice history or answers never carry to another job", () => {
+  it("the panel is keyed by job, so moving to another job starts it afresh", () => {
+    const a = "60000000-0000-4000-8000-00000000000a", b = "60000000-0000-4000-8000-00000000000b";
+    const panel = (jobId: string) => V2InvoiceIssue({ jobId, locked: null, blocked: false }) as React.ReactElement;
+    expect(panel(a).key).toBe(a);
+    expect(panel(b).key).toBe(b);
+    expect(panel(a).type).toBe(panel(b).type);
+  });
+});

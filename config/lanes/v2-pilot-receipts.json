@@ -10,6 +10,7 @@
         "packages/db/src/v2-stage-invoice-repository.ts",
         "apps/api/src/customer-invoice.contracts.ts",
         "apps/web/app/ui/customer-invoices.tsx",
+        "apps/web/app/ui/customer-receipts.test.tsx",
         "apps/web/app/ui/customer-receipts.tsx",
         "apps/web/app/ui/pilot-receipts.tsx",
         "apps/web/app/ui/pilot-receipts.test.tsx",

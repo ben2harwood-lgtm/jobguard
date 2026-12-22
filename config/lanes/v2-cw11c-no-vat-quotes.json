@@ -13,6 +13,8 @@
         "apps/web/app/ui/quote-editor.tsx",
         "apps/web/app/ui/quote-vat-mode.test.ts",
         "apps/web/app/ui/quote-vat-mode.ts",
+        "apps/web/app/ui/quote-vat-question.test.tsx",
+        "apps/web/app/ui/quote-vat-question.tsx",
         "packages/core/src/cw11c-no-vat-quote.test.ts",
         "packages/core/src/final-account.ts",
         "packages/core/src/quote-document.ts",
