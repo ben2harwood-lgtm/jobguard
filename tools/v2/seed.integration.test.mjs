@@ -8,7 +8,7 @@ import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
 import { SwapTellApplication, createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, sameCustomerProposals, statesPrice } from "../../packages/core/dist/index.js";
-import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
+import { CrewBriefRepository, DEMO_TENANT_ID, FinalCheckRepository, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
 // V2-G3
 import { HandoverReleaseRepository, authorizePracticeJob } from "../../packages/db/dist/index.js";
@@ -16386,6 +16386,42 @@ test("Q74 B2 catalog: only main's bind issues a scope, the check is a pinned run
     FROM pg_policy WHERE pg_get_expr(polqual, polrelid) ~ 'v2_observation_job'
       OR coalesce(pg_get_expr(polwithcheck, polrelid), '') ~ 'v2_observation_job'`);
   assert.deepEqual(policies, [{ relation: "app.job", policy: "v2_practice_firm", using_clause: true, check_clause: false }]);
+});
+
+// PILOT-PROOF (2363): a finished Final Check that couldn't read a proof file the builder added never says it found nothing.
+// The count comes from the saved run's frozen sources, so it can't vanish on a later read. The declaration is planted
+// with triggers off (as plantPhoto does) and removed again after, so the rest of the suite sees this job unchanged.
+test("PILOT-PROOF: the saved run counts a builder-added proof file as not read, and the found-nothing message goes", async () => {
+  const { app, draftJob } = await q74bChecked();
+  const before = await app.finalCheck.get(draftJob);
+  assert.equal(before.state, "completed");
+  assert.equal(before.notRead, undefined, "nothing was added by the builder yet");
+  const { rows: [source] } = await admin.query(`SELECT s.tenant_id, e.upload_id, b.run_id FROM app.final_check_run_binding b
+    JOIN app.final_check_processing_source s ON (s.tenant_id, s.job_id, s.manifest_id) = (b.tenant_id, b.job_id, b.manifest_id)
+    JOIN app.evidence_object e ON (e.tenant_id, e.job_id, e.id) = (s.tenant_id, s.job_id, s.source_ref)
+    WHERE b.job_id = $1 AND b.run_id = $2 AND e.upload_id IS NOT NULL ORDER BY s.id LIMIT 1`, [draftJob, before.runId]);
+  assert.ok(source, "the saved run froze at least one uploaded source");
+  const { rows: [member] } = await admin.query("SELECT id FROM app.membership WHERE tenant_id = $1 ORDER BY id LIMIT 1", [source.tenant_id]);
+  const plant = async sql => {
+    await admin.query("BEGIN");
+    try { await admin.query("SET LOCAL session_replication_role = replica"); await admin.query(sql, [source.tenant_id, source.upload_id, draftJob, member.id]); await admin.query("COMMIT"); }
+    catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  await plant(`INSERT INTO app.v2_proof_upload_declaration (tenant_id, upload_id, job_id, declared_type, editor_membership_id)
+    VALUES ($1, $2, $3, 'completion_photo', $4)`);
+  try {
+    const after = await app.finalCheck.get(draftJob);
+    assert.equal(after.notRead, 1, "the saved run's builder-added source is counted");
+    if (after.items.length === 0) assert.equal(after.message, null, "no found-nothing message when a source wasn't read");
+    // Another firm's session can't learn the count: the reader answers as for a job that doesn't exist.
+    const outsider = await signIn("second-builder");
+    const { context } = await authenticatePracticeSession(runtime, outsider.sessionId);
+    const other = await new FinalCheckRepository(runtime).notRead(context, draftJob, source.run_id).catch(error => error);
+    assert.ok(other === null || other instanceof Error, `another firm reads no count: ${other}`);
+  } finally {
+    await plant("DELETE FROM app.v2_proof_upload_declaration WHERE (tenant_id, upload_id, job_id) = ($1, $2, $3) AND editor_membership_id = $4");
+  }
+  assert.equal((await app.finalCheck.get(draftJob)).notRead, undefined);
 });
 
 // Q74 B3: a V2 final invoice is paid through main's own practice receipts, unchanged (no migration, no mount).

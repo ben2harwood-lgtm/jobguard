@@ -2,6 +2,8 @@ import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FinalCheckReveal } from "./final-check-reveal";
 import { JOB_SAVED_EVENT } from "./job-page-fetch";
+import { FINAL_CHECK_EMPTY_TEXT } from "@jobguard/core";
+import { PILOT_PROOF_NOT_READ } from "./pilot-proof-not-read";
 const hooks = vi.hoisted(() => {
   let cursor = 0;
   const slots: { value?: unknown; current?: unknown; deps?: readonly unknown[]; cleanup?: (() => void) | undefined }[] = [];
@@ -475,4 +477,11 @@ it("shows what the running check is doing and slows its reads after two minutes 
  const done = render();
  expect(text(done)).toContain("didn't spot anything missing");
  expect(nodes(done).find(node => node.props["data-testid"] === "final-check-progress")).toBeUndefined();
+});
+
+it("PILOT-PROOF shows the not-read note from the saved run, with no second read that can fail quietly",async()=>{
+ const fetch=server();fetch.mockImplementation(async(input:string)=>response(input.endsWith("/disputes")?[]:input.endsWith("/proof")?{}:{state:"completed",lockId,items:[],notRead:1},!input.endsWith("/proof"),input.endsWith("/proof")?503:200));
+ render();await tick();await tick();const tree=render();
+ expect(text(tree)).toContain(PILOT_PROOF_NOT_READ);expect(text(tree)).not.toContain(FINAL_CHECK_EMPTY_TEXT);
+ expect(fetch.mock.calls.some(call=>String(call[0]).endsWith("/proof"))).toBe(false);
 });

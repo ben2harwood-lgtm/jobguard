@@ -38,7 +38,10 @@ export async function shrinkProofPhoto(file: File): Promise<Blob> {
     if (scale === 1 && file.size <= 1024 * 1024) { bitmap.close(); return file; }
     const canvas = document.createElement("canvas");
     canvas.width = width; canvas.height = height;
-    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, width, height);
+    // No drawing surface means a blank picture, which would be sent as the proof: send the file as it is instead.
+    const context = canvas.getContext("2d");
+    if (!context) { bitmap.close(); return file; }
+    context.drawImage(bitmap, 0, 0, width, height);
     bitmap.close();
     const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, "image/jpeg", PROOF_PHOTO_SHRINK.quality));
     return blob && (scale < 1 || blob.size < file.size) ? blob : file;

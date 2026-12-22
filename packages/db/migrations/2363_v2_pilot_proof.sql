@@ -9,8 +9,10 @@
 BEGIN;
 DO $v2$
 BEGIN
-  IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
-    SELECT FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'
+  -- The database name first, on its own: a database without app.job never reaches the policy lookup.
+  IF current_database() <> 'jobguard_v2_local' THEN RETURN; END IF;
+  IF to_regclass('app.job') IS NULL OR NOT EXISTS (
+    SELECT FROM pg_policy WHERE polrelid = to_regclass('app.job') AND polname = 'v2_practice_firm'
   ) THEN RETURN; END IF;
   SET LOCAL ROLE jobguard_migration;
 
@@ -189,5 +191,29 @@ BEGIN
   ALTER FUNCTION app.v2_answer_job_proof_statement(text, uuid, jsonb) OWNER TO jobguard_migration;
   REVOKE ALL ON FUNCTION app.v2_answer_job_proof_statement(text, uuid, jsonb) FROM PUBLIC, jobguard_identity, jobguard_infrastructure;
   GRANT EXECUTE ON FUNCTION app.v2_answer_job_proof_statement(text, uuid, jsonb) TO jobguard_runtime;
+
+  -- 4. A finished Final Check never says it found nothing when it couldn't look. For one saved run (its run binding names its frozen manifest), how many of its
+  --    frozen sources are a proof file the builder added (step 2's declaration), which the Final Check does not read.
+  --    Both inputs are insert-only, so the answer for a run never changes. Only the session's own firm's job counts:
+  --    the same firm key as 2106's job policy, so another firm's job answers NULL, like a job that doesn't exist.
+  -- The reader below runs as this migration's owner, which FORCE row security holds to its own policies: it may read
+  -- the session's own tenant's declarations, read only, as 0238 lets it read the Final Check tables.
+  DROP POLICY IF EXISTS v2_proof_upload_declaration_final_check ON app.v2_proof_upload_declaration;
+  CREATE POLICY v2_proof_upload_declaration_final_check ON app.v2_proof_upload_declaration FOR SELECT TO jobguard_migration
+    USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
+  CREATE OR REPLACE FUNCTION app.v2_final_check_not_read(t uuid, j uuid, run uuid)
+  RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
+    SELECT CASE WHEN NOT EXISTS (SELECT FROM app.job job WHERE (job.tenant_id, job.id) = (t, j)
+        AND job.practice_session_digest IS NOT NULL AND app.current_firm_profile_key() = 'practice:' || job.practice_session_digest)
+      THEN NULL ELSE (
+      SELECT count(*)::integer FROM app.final_check_processing_source s
+      JOIN app.evidence_object e ON (e.tenant_id, e.job_id, e.id) = (s.tenant_id, s.job_id, s.source_ref)
+      JOIN app.v2_proof_upload_declaration d ON (d.tenant_id, d.job_id, d.upload_id) = (e.tenant_id, e.job_id, e.upload_id)
+      WHERE (s.tenant_id, s.job_id) = (t, j)
+        AND s.manifest_id = (SELECT b.manifest_id FROM app.final_check_run_binding b WHERE (b.tenant_id, b.job_id, b.run_id) = (t, j, run))) END
+  $fn$;
+  ALTER FUNCTION app.v2_final_check_not_read(uuid, uuid, uuid) OWNER TO jobguard_migration;
+  REVOKE ALL ON FUNCTION app.v2_final_check_not_read(uuid, uuid, uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_final_check_not_read(uuid, uuid, uuid) TO jobguard_runtime;
 END $v2$;
 COMMIT;

@@ -20,7 +20,17 @@
         "tools/v2/pilot-proof.integration.test.mjs",
         "packages/db/src/shadow-detection-repository.ts",
         "apps/web/app/ui/final-check-reveal.tsx",
-        "apps/web/app/ui/pilot-proof-not-read.tsx"
+        "apps/web/app/ui/pilot-proof-not-read.tsx",
+        "apps/api/src/proof/v2-proof.application.test.ts",
+        "apps/api/src/final-check.application.ts",
+        "apps/api/src/final-check.application.test.ts",
+        "apps/web/app/ui/final-check-reveal-view.ts",
+        "apps/web/app/ui/final-check-reveal-view.test.ts",
+        "apps/web/app/ui/final-check-reveal.test.tsx",
+        "packages/db/src/final-check-repository.ts",
+        "packages/db/src/v2-final-check-photo.ts",
+        "packages/db/src/v2-final-check-photo.test.ts",
+        "tools/v2/seed.integration.test.mjs"
       ]
     }
   }

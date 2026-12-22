@@ -2,7 +2,7 @@
 import { JOB_SAVED_EVENT, jobPageFetch as fetch } from "./job-page-fetch";
 import {lateSourceReceiptV1} from "@jobguard/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PilotProofNotRead } from "./pilot-proof-not-read";
+import { PILOT_PROOF_NOT_READ } from "./pilot-proof-not-read";
 import { answerLabels, catchCommand, dispositionCommand, dispositionLabels, finalCheckReadV1, referenceChoices, revealStatus, type FinalCheckRead, type RevealAnswer, type RevealItem, FINAL_CHECK_CHANGED_EVENT } from "./final-check-reveal-view";
 import { pounds } from "../lib/pounds";
 import styles from "./practice-receipts.module.css";
@@ -156,7 +156,7 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
   {error && <p role={error === pendingReadNotice ? "status" : "alert"}>{error}</p>}
   {read && <>
    <p role="status" data-testid="final-check-status">{revealStatus(read)}</p>
-   {read.state === "completed" && <PilotProofNotRead jobId={jobId}/>}
+   {read.state === "completed" && (read.notRead ?? 0) > 0 && <p className="note" data-testid="pilot-proof-not-read">{PILOT_PROOF_NOT_READ}</p>}
    {read.state === "pending" && !refreshPaused && <p data-testid="final-check-progress">{RUNNING_DETAIL} <span aria-hidden="true">Checking for {elapsed(since)}.</span></p>}
    {(read.state === "pending" || read.state === "failed") && read.lockId && <p className={designed ? "work-actions" : undefined}>
     <button className={designed ? "btn primary" : undefined} type="button" disabled={busy || uncertain.current} onClick={() => void requestRun()}>Run the final check (practice)</button>

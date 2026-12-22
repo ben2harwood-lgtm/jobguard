@@ -18,6 +18,17 @@ it("SV5-04 zero completed result gives the exact server message",async()=>{
  const f=fixture();vi.spyOn(FinalCheckRepository.prototype,"read").mockResolvedValue({state:"completed",items:[]});
  expect((await f.app.get(id)).message).toBe(FINAL_CHECK_EMPTY_TEXT);
 });
+it("PILOT-PROOF a completed run with an unread proof file never says it found nothing",async()=>{
+ const f=fixture(),run="18000000-0000-4000-8000-000000000009";vi.spyOn(FinalCheckRepository.prototype,"read").mockResolvedValue({state:"completed",lockId:id,runId:run,items:[]});
+ const notRead=vi.spyOn(FinalCheckRepository.prototype,"notRead").mockResolvedValue(1);
+ const view=await f.app.get(id);
+ expect(notRead).toHaveBeenCalledWith(expect.anything(),id,run);expect(view.message).toBeNull();expect(view).toMatchObject({notRead:1});
+});
+it("PILOT-PROOF a completed run that read every source keeps the exact zero-result message",async()=>{
+ const f=fixture();vi.spyOn(FinalCheckRepository.prototype,"read").mockResolvedValue({state:"completed",lockId:id,runId:"18000000-0000-4000-8000-000000000009",items:[]});
+ vi.spyOn(FinalCheckRepository.prototype,"notRead").mockResolvedValue(0);
+ const view=await f.app.get(id);expect(view.message).toBe(FINAL_CHECK_EMPTY_TEXT);expect(view).not.toHaveProperty("notRead");
+});
 it("SV5-30 strict disposition refuses client authority after access",async()=>{
  const f=fixture(),spy=vi.spyOn(FinalCheckRepository.prototype,"disposition");
  await expect(f.app.disposition(id,{version:"final-check.disposition.v1",tenantId:DEMO_TENANT_ID})).rejects.toMatchObject({code:"INVALID_FINAL_CHECK_INPUT"});expect(spy).not.toHaveBeenCalled();

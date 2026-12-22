@@ -75,6 +75,13 @@ const DECLARED = "LEFT JOIN app.v2_proof_upload_declaration dk ON (dk.tenant_id,
  * - "No electrical work" can't be answered here: main's statement writer runs only on the demo
  *   database, so V2 refuses it and asks for an electrical certificate photo.
  */
+/** The request hash a proof command is replayed by. Every key of the final payload is kept, jobId included, as before
+ * PILOT-PROOF; only an upload's bytes are left out (it is named by their digest), so earlier commands still replay. */
+export function v2ProofRequestHash(jobId: string, hashed: Record<string, unknown>): string {
+  const payload: Record<string, unknown> = { jobId, ...hashed };
+  return createHash("sha256").update(JSON.stringify(payload, Object.keys(payload).filter(key => payload[key] !== undefined).sort())).digest("hex");
+}
+
 export class V2ProofApplication {
   private readonly access: PracticeAccess;
   private readonly storage: DatabaseSyntheticStorage;
@@ -116,8 +123,7 @@ export class V2ProofApplication {
     // An uploaded file is named in the request hash by its digest, not its bytes.
     const hashed: Record<string, unknown> = command.action === "upload_original"
       ? { ...command, bytesBase64: undefined, sha256: createHash("sha256").update(Buffer.from(command.bytesBase64, "base64")).digest("hex") } : command;
-    const spec: Spec = { commandId: command.commandId, jobId, action: command.action,
-      requestHash: createHash("sha256").update(JSON.stringify({ jobId, ...hashed }, Object.keys({ jobId, ...hashed }).filter(key => hashed[key] !== undefined).sort())).digest("hex") };
+    const spec: Spec = { commandId: command.commandId, jobId, action: command.action, requestHash: v2ProofRequestHash(jobId, hashed) };
 
     const recorded = await this.replay(practice.context, editor, spec);
     if (recorded) return recorded.response as Awaited<ReturnType<V2ProofApplication["get"]>>;
@@ -156,6 +162,10 @@ export class V2ProofApplication {
     const digest = createHash("sha256").update(this.linkedSession()).digest("hex");
     await withTenant(this.pool, context, async db => {
       await this.bound(db, editor);
+      // The routine's own command lock, taken first: a retry that overlaps this one waits here, then sees this answer
+      // and appends no second audit event. (Advisory locks nest, so the routine taking it again is a no-op.)
+      await db.$client.query("SELECT pg_advisory_xact_lock(hashtextextended('watchdog-command-id:' || $1::text || ':' || $2::text, 0))",
+        [DEMO_TENANT_ID, command.commandId]);
       const replay = (await db.$client.query("SELECT 1 FROM app.v2_proof_statement_answer WHERE tenant_id=$1 AND command_id=$2",
         [DEMO_TENANT_ID, command.commandId])).rows[0];
       const result = (await db.$client.query<{ result: { statement: { id: string } } }>("SELECT app.v2_answer_job_proof_statement($1,$2,$3) result",

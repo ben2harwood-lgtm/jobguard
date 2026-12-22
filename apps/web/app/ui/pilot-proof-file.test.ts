@@ -1,8 +1,18 @@
-import { describe, expect, it } from "vitest";
-import { PILOT_PROOF_WORDS, pilotProofFileRefusal, proofBase64, shrunkProofSize } from "./pilot-proof-file";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { PILOT_PROOF_WORDS, pilotProofFileRefusal, proofBase64, shrinkProofPhoto, shrunkProofSize } from "./pilot-proof-file";
 import { commandKey, proofUploadControls } from "./proof-stage";
 
+afterEach(() => { vi.unstubAllGlobals(); });
+
 describe("PILOT-PROOF: a builder's own proof file", () => {
+  it("sends the file as it is, never a blank picture, when the browser gives no drawing surface", async () => {
+    const file = new File([new Uint8Array(2 * 1024 * 1024)], "big.jpg", { type: "image/jpeg" });
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ width: 4000, height: 3000, close: vi.fn() })));
+    const blank = new Blob([new Uint8Array(10)], { type: "image/jpeg" });
+    vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, getContext: () => null,
+      toBlob: (done: (blob: Blob | null) => void) => done(blank) }) });
+    expect(await shrinkProofPhoto(file)).toBe(file);
+  });
   it("refuses a PDF in plain words until the PDF change lands", () => {
     expect(pilotProofFileRefusal({ type: "application/pdf", name: "EICR.pdf", size: 1000 })).toBe(PILOT_PROOF_WORDS.pdf);
     expect(pilotProofFileRefusal({ type: "", name: "certificate.PDF", size: 1000 })).toBe(PILOT_PROOF_WORDS.pdf);
