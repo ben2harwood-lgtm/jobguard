@@ -196,6 +196,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         })()}
         {stage.drafts.map(draft => <StageDraftCard key={draft.draftNo} stageLabel={stage.label} draft={draft} busy={busy}
           issued={issuedDrafts[`${view.quoteRevisionId}/${index}/${draft.draftNo}`] === true}
+          checking={!(`${view.quoteRevisionId}/${index}/${draft.draftNo}` in issuedDrafts)}
           onWithdraw={() => void draftCommand({ version: "v2-stage-draft-withdraw-command.v1", quoteRevisionId: view.quoteRevisionId, stageIndex: index, draftNo: draft.draftNo,
             reason: "Withdrawn by the builder" }, `withdraw/${view.quoteRevisionId}/${index}/${draft.draftNo}`)}/>)}
         {/* PILOT-STAGE-ISSUE: in the pilot each live draft can be issued as an invoice here; elsewhere this shows nothing. */}
