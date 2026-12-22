@@ -63,7 +63,9 @@ test("each role opens on its own home, and nobody is offered a home that is not 
     } else {
       await expect(main.getByRole("heading", { level: 1, name: "Home", exact: true }), role).toBeVisible();
       await expect(main.getByRole("link").first(), role).toHaveAccessibleName(link);
-      await expect(page.getByRole("navigation", { name: "Office" }).getByRole("link"), role).toHaveCount(4);
+      // Extras is in the menu only for a role the server lets read the work list.
+      const mayRead = (await page.request.get("/api/contractor/extra-work-list")).status() !== 403;
+      await expect(page.getByRole("navigation", { name: "Office" }).getByRole("link"), role).toHaveText(mayRead ? ["Home", "Extras", "Reports", "Setup"] : ["Home", "Reports", "Setup"]);
     }
     await audit(page, `home-${role}`);
   }
