@@ -25,3 +25,9 @@ it("PILOT-STAGE-ISSUE round 2: an issued draft shows as issued, with no draft wo
   expect(html).not.toContain("Issuing comes next");
   expect(html).not.toContain("Withdraw draft");
 });
+
+it("outside review: while it isn't yet known whether the draft was issued, Withdraw waits and says why", () => {
+  const html = renderToStaticMarkup(<StageDraftCard stageLabel="Deposit" draft={draft} busy={false} checking onWithdraw={() => undefined}/>);
+  expect(html).toMatch(/<button type="button" disabled="">Withdraw draft<\/button>/u);
+  expect(html).toContain("Checking whether this draft has been issued");
+});
