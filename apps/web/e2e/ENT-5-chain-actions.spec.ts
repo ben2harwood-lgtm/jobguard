@@ -43,11 +43,11 @@ test("ENT-5 reject, revise, stale on screen, withdraw, replays and route race", 
   await expect(page.getByTestId("fact-orders")).toHaveText("2000", { timeout: 240_000 });
   await switchTo(page, "operative"); await page.goto("/site/extra");
   await expect(page.locator("main[data-site-extra-state]")).toHaveAttribute("data-site-extra-state", "ready", { timeout: 60_000 });
-  await page.getByLabel("What is the extra work?").fill("Fictional ENT-5 correction");
+  await page.getByLabel("What extra did they ask for?").fill("Fictional ENT-5 correction");
   await page.getByLabel("Note for the office").fill("Made-up extra for approval testing");
   await button(page, "Finished").click();
   await button(page, "Attach practice photo").click(); await expect(page.getByTestId("photo-attached")).toBeVisible();
-  await page.getByLabel(/The resident has seen this/).check(); await button(page, "Log extra").click();
+  await page.getByLabel(/The resident has seen this/).check(); await button(page, "Log this extra").click();
   await expect(page.getByTestId("extra-logged")).toBeVisible();
   await switchTo(page, "surveyor"); await page.goto("/approvals/extras");
   await expect(page.getByLabel("Rate card item", { exact: true })).toBeVisible({ timeout: 60_000 });

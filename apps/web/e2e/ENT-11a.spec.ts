@@ -61,13 +61,13 @@ test("the first contractor demo: operative logs an extra with photo and resident
   await expect(op.page.locator("main[data-site-extra-state]")).toHaveAttribute("data-site-extra-state", "ready", { timeout: 60_000 });
   await expect(op.page.getByText(banner, { exact: true })).toHaveCount(1);
   await expect(op.page.getByLabel("Job")).toContainText("NS-1-0001");
-  await op.page.getByLabel("What is the extra work?").fill(description);
+  await op.page.getByLabel("What extra did they ask for?").fill(description);
   await op.page.getByLabel("Note for the office").fill("Six more voids than the order listed; resident shown the photo.");
   await op.page.getByRole("button", { name: "Finished", exact: true }).click();
   await op.page.getByRole("button", { name: "Attach practice photo" }).click();
   await expect(op.page.getByTestId("photo-attached")).toBeVisible();
   await op.page.getByLabel(/The resident has seen this/).check();
-  await op.page.getByRole("button", { name: "Log extra" }).click();
+  await op.page.getByRole("button", { name: "Log this extra" }).click();
   await expect(op.page.getByTestId("extra-logged")).toBeVisible();
   expect(await noSideScroll(op.page)).toBe(true);
   await op.page.reload();

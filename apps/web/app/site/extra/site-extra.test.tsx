@@ -134,3 +134,7 @@ it.each(["operative", "supervisor"])("C4d: on the contractor list a %s keeps the
 it("C4d: a Northside member never asks the contractor list", async () => {
   expect((await screen("operative")).urls).not.toContain("/api/contractor/site/extras");
 });
+it("DB-E10b: an operative is never shown a price; a supervisor on the same list still is", async () => {
+  expect((await screen("operative", true, false, "list")).html).not.toContain("£");
+  expect((await screen("supervisor", true, false, "list")).html).toContain("price £123.45");
+});

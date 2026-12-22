@@ -31,13 +31,13 @@ test("ENT-11b Northside presenter path", async ({ page, browser }, info) => {
   await link(/Operative: log an extra/).click();
   await expect(page.locator("main[data-site-extra-state]")).toHaveAttribute("data-site-extra-state", "ready", { timeout: 60_000 });
   await expect(page.getByLabel("Job")).toContainText("NS-1-0001");
-  await page.getByLabel("What is the extra work?").fill(description);
+  await page.getByLabel("What extra did they ask for?").fill(description);
   await page.getByLabel("Note for the office").fill("Six more voids than the order listed; resident shown the photo.");
   await button("Finished").click();
   await button("Attach practice photo").click();
   await expect(page.getByTestId("photo-attached")).toBeVisible();
   await page.getByLabel(/The resident has seen this/).check();
-  await button("Log extra").click();
+  await button("Log this extra").click();
   await expect(page.getByTestId("extra-logged")).toBeVisible();
 
   await switchTo("surveyor");

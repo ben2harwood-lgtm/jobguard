@@ -97,14 +97,14 @@ test("priced capture binds the displayed evidence in at most four taps, with exa
   await page.getByRole("button", { name: "Attach practice photo" }).click(); // Photo excluded by the card.
   await expect(page.getByText(`Content hash: ${hash}`)).toBeVisible();
   await checkAccessibility(page, "resident-confirmation");
-  await expect(page.getByRole("button", { name: "Log extra", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Log this extra", exact: true })).toBeDisabled();
   await page.getByRole("checkbox", { name: /The resident has seen this/ }).check(); taps++;
-  await page.getByRole("button", { name: "Log extra", exact: true }).click(); taps++;
+  await page.getByRole("button", { name: "Log this extra", exact: true }).click(); taps++;
   expect(taps).toBeLessThanOrEqual(4);
   await expect(page.getByRole("main").getByRole("alert")).toContainText("SITE_PRICING_UNAVAILABLE");
   await checkAccessibility(page, "submission-retry");
   await expect(page.getByLabel("Total quantity")).toBeDisabled();
-  await page.getByRole("button", { name: "Log extra", exact: true }).click();
+  await page.getByRole("button", { name: "Log this extra", exact: true }).click();
   await expect(page.getByTestId("extra-logged")).toContainText("priced by the server");
   await checkAccessibility(page, "priced-extra-logged");
   expect(attempts).toHaveLength(2);
@@ -226,7 +226,7 @@ for (const speech of ["installed", "unavailable"] as const) {
    return route.fulfill({ status: 201, json: { version: "site-extra-logged.v4", ...head, jobId, extraId: jobId, state: "logged", evidence: { photoEvidenceId: visitId, residentConfirmationEvidenceId: visitId, contentFormat: "site-extra-content.v1", contentSha256: (attempts[0]!.residentConfirmation as { shownContentSha256: string }).shownContentSha256 } } });
   });
   await page.goto("/site/extra");
-  const description = page.getByLabel("What is the extra work?");
+  const description = page.getByLabel("What extra did they ask for?");
   if (speech === "installed") {
    await page.getByRole("button", { name: "Talk through the example", exact: true }).click();
    await expect(page.getByText("Listening on this device", { exact: true })).toBeVisible();
@@ -259,10 +259,10 @@ for (const speech of ["installed", "unavailable"] as const) {
   expect(posts.filter(post => post.body.includes("repair") || post.body.includes(spoken))).toEqual([]);
   await expect(description).toBeDisabled();
   await page.getByRole("checkbox", { name: /The resident has seen this/ }).check();
-  await page.getByRole("button", { name: "Log extra", exact: true }).click();
+  await page.getByRole("button", { name: "Log this extra", exact: true }).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("SITE_EXTRA_UNAVAILABLE");
   await checkAccessibility(page, "free-text-retry");
-  await page.getByRole("button", { name: "Log extra", exact: true }).click();
+  await page.getByRole("button", { name: "Log this extra", exact: true }).click();
   await expect(page.getByTestId("extra-logged")).toContainText("waiting for a price and approval");
   await checkAccessibility(page, "free-text-logged");
   expect(attempts).toHaveLength(2); expect(attempts[1]).toEqual(attempts[0]);
@@ -305,13 +305,13 @@ test("recent item takes one tap into the same order check and priced capture", a
   await status.click(); taps++;
   await page.getByRole("button", { name: "Attach practice photo" }).click(); // Photo excluded by the card.
   await expect(page.getByText(`Content hash: ${hash}`)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Log extra", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Log this extra", exact: true })).toBeDisabled();
   await page.getByRole("checkbox", { name: /The resident has seen this/ }).check(); taps++;
-  await page.getByRole("button", { name: "Log extra", exact: true }).click(); taps++;
+  await page.getByRole("button", { name: "Log this extra", exact: true }).click(); taps++;
   expect(taps).toBeLessThanOrEqual(4);
   await expect(page.getByRole("main").getByRole("alert")).toContainText("SITE_PRICING_UNAVAILABLE");
   await expect(page.getByLabel("Total quantity")).toBeDisabled();
-  await page.getByRole("button", { name: "Log extra", exact: true }).click();
+  await page.getByRole("button", { name: "Log this extra", exact: true }).click();
   await expect(page.getByTestId("extra-logged")).toContainText("priced by the server");
   expect(attempts).toHaveLength(2);
   expect(attempts[0]).toEqual(attempts[1]);
