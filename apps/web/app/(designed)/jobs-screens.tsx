@@ -10,7 +10,9 @@ import { jobWorkspaceResponseV1, type JobWorkspaceResponse } from "@jobguard/api
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { WalkIt } from "../ui/jobguard-app";
 import { UndoBar, useUndo } from "../ui/undo";
+import { JobProgressBar } from "./job-progress";
 import { NextStepBar } from "./next-step";
+import { WorkStages, type WorkStageContent } from "./jobs/[id]/work/work-stages";
 import { Card, Empty, Head, Icon, Legacy, Note, PHOTOS, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, onJobRefresh, type AttentionLink, catchLabel, type JobFacts, quoteLine, documentLine, known, money, readJson, shortDate, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
 const LIST_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
@@ -105,11 +107,13 @@ export function useJobDetail(jobId: string, tenantId: string, pageSession?: stri
 }
 
 /** One job, any tab: the design's job header and tabs, with the tab's content below. */
-export function DesignedJob({ jobId, tab, plan, planned, children }: { jobId: string; tab: JobTab; plan?: ReactNode; planned?: boolean | undefined; children?: ReactNode }) {
-  return <Screen title="Your job" active="jobs">{workspace => <JobFrame key={`${workspace.tenantId}:${jobId}`} workspace={workspace} jobId={jobId} tab={tab} plan={plan} planned={planned}>{children}</JobFrame>}</Screen>;
+export function DesignedJob({ jobId, tab, plan, stages, planned = false, children }: { jobId: string; tab: JobTab; plan?: ReactNode;
+  /** CW-09: the Work tab's sections, by stage. */ stages?: WorkStageContent | undefined; planned?: boolean | undefined; children?: ReactNode }) {
+  return <Screen title="Your job" active="jobs">{workspace => <JobFrame key={`${workspace.tenantId}:${jobId}`} workspace={workspace} jobId={jobId} tab={tab} plan={plan} stages={stages} planned={planned}>{children}</JobFrame>}</Screen>;
 }
 
-function JobFrame({ workspace, jobId, tab, plan, planned, children }: { workspace: Workspace; jobId: string; tab: JobTab; plan?: ReactNode; planned?: boolean | undefined; children?: ReactNode }) {
+function JobFrame({ workspace, jobId, tab, plan, stages, planned, children }: { workspace: Workspace; jobId: string; tab: JobTab; plan?: ReactNode;
+  stages?: WorkStageContent | undefined; planned: boolean; children?: ReactNode }) {
   const router = useRouter();
   const { detail: loadedDetail, failed } = useJobDetail(jobId, workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, [jobId]);
@@ -125,8 +129,9 @@ function JobFrame({ workspace, jobId, tab, plan, planned, children }: { workspac
   return <Shell workspace={workspace} title={job.title} subtitle={[site, customer].filter(Boolean).join(" · ") || "Site and customer details still needed"} active="jobs">
     <div className="job-header"><Head kicker={`JOB ${job.id.slice(0, 8).toUpperCase()}`} title={job.title} text={[site || "Site details needed", customer || "Customer details needed"].join(" · ")}/></div>
     <div className="job-caption" style={{ margin: "-12px 0 19px" }} data-testid={`designed-job-${tab}`} data-job-id={job.id}>{statusTag(job.status)} {detail.attentionReasons.length ? <Tag tone="amber">Needs attention</Tag> : detail.attentionComplete ? <Tag tone="green">No current alerts</Tag> : <Tag>{detail.attentionFailed ? "Some job checks could not be loaded. Refresh the page to try again." : "Loading job checks…"}</Tag>} <span>Updated {shortDate(job.updatedAt)}</span></div>
+    <JobProgressBar jobId={job.id} status={job.status} delivery={summary?.document.delivery}/>
     <nav className="job-tabs" aria-label="Job sections">{tabs.map(([id, label]) => <button key={id} type="button" className={id === tab ? "active" : ""} aria-current={id === tab ? "page" : undefined} onClick={() => router.push(`/jobs/${job.id}/${id}`)}>{label}</button>)}</nav>
-    {tab === "overview" ? <Overview detail={detail} site={site}/> : tab === "work" ? <WorkTab plan={plan}>{children}</WorkTab> : tab === "money" ? <MoneyTab value={detail.value} status={job.status} facts={detail.facts}>{children}</MoneyTab> : <RecordsTab jobId={job.id}>{children}</RecordsTab>}
+    {tab === "overview" ? <Overview detail={detail} site={site}/> : tab === "work" ? stages ? <WorkTab folded={<WorkStages status={job.status} planned={planned} stages={stages} chips={{ job: pendingLine(detail.value) }}/>}/> : <WorkTab plan={plan}>{children}</WorkTab> : tab === "money" ? <MoneyTab value={detail.value} status={job.status} facts={detail.facts}>{children}</MoneyTab> : <RecordsTab jobId={job.id}>{children}</RecordsTab>}
     {/* CW-04: Overview has its own "Next action" card; Work and Money get the sticky bar. */}
     {(tab === "work" || tab === "money") && <NextStepBar jobId={job.id} tab={tab} status={job.status} summary={summary} facts={detail.facts} planned={planned}/>}
   </Shell>;
@@ -242,12 +247,17 @@ export function Overview({ detail, site }: { detail: Detail; site: string }) {
   </>;
 }
 
-function WorkTab({ plan, children }: { plan?: ReactNode; children?: ReactNode }) {
+const pendingLine = (value: JobValue | null) => value?.pendingExtras.length
+  ? `${value.pendingExtras.length} priced ${value.pendingExtras.length === 1 ? "extra" : "extras"} waiting` : null;
+
+function WorkTab({ plan, folded, children }: { plan?: ReactNode; folded?: ReactNode; children?: ReactNode }) {
   return <>
     <div className="work-heading"><Head kicker="WORK / ONE CONNECTED JOB" title="Keep the work ready." text="The quote, materials, proof and extras belong to this job. A change here updates what Complete Works flags."/></div>
-    {plan}
-    {/* V2-SQ-I-1 (copied from #918): the work page wraps its own legacy panels, so its designed cards are not inside one. */}
-    <section className="job-work-tools" aria-label="Job workspace">{children}</section>
+    {folded ?? <>
+      {plan}
+      {/* V2-SQ-I-1 (copied from #918): the work page wraps its own legacy panels, so its designed cards are not inside one. */}
+      <section className="job-work-tools" aria-label="Job workspace">{children}</section>
+    </>}
   </>;
 }
 

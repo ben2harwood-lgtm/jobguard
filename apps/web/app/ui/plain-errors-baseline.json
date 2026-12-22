@@ -25,7 +25,6 @@
     "app/ui/job-value.tsx | no-next-step | Your job value could not load",
     "app/ui/job-variations.tsx | no-next-step | Variations could not load.",
     "app/ui/job-work-state.tsx | no-next-step | Site work could not load.",
-    "app/ui/job-work-state.tsx | no-next-step | The jobs-on-the-go meter could not be verified. Nothing was changed.",
     "app/ui/jobguard-app.tsx | no-next-step | We could not check this information",
     "app/ui/local-dictation.tsx | no-next-step | The speech service couldn't read this recording.",
     "app/ui/materials.tsx | no-next-step | Could not refresh",
