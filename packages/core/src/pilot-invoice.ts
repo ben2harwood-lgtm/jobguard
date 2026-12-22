@@ -31,8 +31,9 @@ export const pilotInvoiceDocumentV1 = z.strictObject({
   vatNumber: z.string().regex(/^GB([0-9]{9}|[0-9]{12})$/u).nullable(),
   // A full VAT invoice shows the customer's name and address (HMRC VATREC5010); a firm that isn't registered may leave it off.
   billTo: z.strictObject({ name: text, email: z.string().trim().email().max(320),
-    address: z.strictObject({ addressLines: z.array(text).min(1).max(5), postcode: text }).optional() }),
-  site: z.strictObject({ addressLines: z.array(text).min(1).max(5), postcode: text }),
+    // A site address prints as its unit, up to four address lines and the town: up to six lines.
+    address: z.strictObject({ addressLines: z.array(text).min(1).max(6), postcode: text }).optional() }),
+  site: z.strictObject({ addressLines: z.array(text).min(1).max(6), postcode: text }),
   lines: z.array(z.strictObject({ description: z.string().trim().min(1).max(500), netPence: z.number().int()
     .min(-1_000_000_000_000).max(1_000_000_000_000) })).min(1).max(500),
   netPence: pence,
