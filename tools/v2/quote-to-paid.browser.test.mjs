@@ -124,6 +124,9 @@ for (const width of [360, 1280]) {
       const disposal = page.getByLabel(/Answer Confirm disposal/u);
       if (await disposal.count()) await disposal.fill("Builder removes fictional waste");
       await click("Confirm scope");
+      // Under next dev the first /confirm compiles its route (about 30 s here, longer on a busy runner), so the
+      // 60 s default wait for "Price the work" was flaky (20 and 22 Dec). Wait for the saved confirmation first.
+      await expect(page.getByText("Scope confirmed. No quote, message or payment was created.", { exact: true }).first()).toBeVisible(slow);
       await click("Price the work");
       await expect(page.locator(".quote-editor")).toHaveAttribute("data-quote-ready", "true", slow);
       await expect(page.getByTestId("quote-net")).toHaveText(`£${pounds(net)}`);
@@ -153,7 +156,7 @@ for (const width of [360, 1280]) {
         await customer.getByRole("button", { name: "Sign in", exact: true }).click();
         await customer.getByRole("link", { name: "Review your quote", exact: true }).click();
         const quote = customer.getByRole("main");
-        await expect(quote.getByText(`${preview.reference} · revision 1`, { exact: true })).toBeVisible(slow);
+        await expect(quote.getByText(`${preview.reference} · revision 1`, { exact: true }).first()).toBeVisible(slow);
         for (const [description, pence] of lines) await expect(quote.getByText(`${description}: 1 item — £${pounds(pence)}`, { exact: true })).toBeVisible();
         await expect(quote.getByText(`Net £${pounds(net)} · VAT £${pounds(vat)} · Total £${pounds(gross)}`, { exact: true })).toBeVisible();
         await shot(customer, `q104b-customer-quote-${width}.png`);
@@ -161,7 +164,7 @@ for (const width of [360, 1280]) {
         await expect(customer.getByText("You accepted this quote.", { exact: true })).toBeVisible();
       } finally { await visitor.close(); }
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await expect(page.getByText("Customer accepted: authenticated customer", { exact: true })).toBeVisible(slow);
+      await expect(page.getByText("Customer accepted: authenticated customer", { exact: true }).first()).toBeVisible(slow);
       const acceptance = await page.evaluate(async path => (await fetch(path, { cache: "no-store" })).json(), `/api/jobs/${jobId}/quotes/acceptance`);
       // The acceptance binds the exact document the customer saw: its id, version, hash and pence.
       assert.deepEqual(
@@ -175,24 +178,24 @@ for (const width of [360, 1280]) {
       await page.goto(`${v2Origin()}/jobs/${jobId}/work#work-plan`);
       const plan = page.locator("#work-plan");
       await click("Make the plan");
-      await expect(plan.getByText("Accepted plan", { exact: true })).toBeVisible(slow);
+      await expect(plan.getByText("Accepted plan", { exact: true }).first()).toBeVisible(slow);
       await expect(plan.getByRole("heading", { level: 3 })).not.toHaveCount(0);
       await click("Switch live", plan);
-      await expect(plan.getByText("Live plan", { exact: true })).toBeVisible(slow);
+      await expect(plan.getByText("Live plan", { exact: true }).first()).toBeVisible(slow);
       await shot(page, `q104b-plan-${width}.png`);
       await firmBSeesNothing(other, jobId, "work plan");
 
       // 4. Deposit draft: 30% on acceptance, due at once. A draft is never an invoice and never sent.
       await page.goto(`${v2Origin()}/jobs/${jobId}/money`);
       const schedule = page.getByRole("main").getByRole("region", { name: "Payment schedule" });
-      await expect(schedule.getByText(`Accepted quote total: £${pounds(net)} ex-VAT`, { exact: true })).toBeVisible(slow);
+      await expect(schedule.getByText(`Accepted quote total: £${pounds(net)} ex-VAT`, { exact: true }).first()).toBeVisible(slow);
       const fields = schedule.locator("fieldset");
       // Stage dates one year out (never far-future dates: the app refuses dates over three years ahead).
       const stageIso = isoDaysAhead(365), completionIso = isoDaysAhead(396);
       await fields.nth(1).getByLabel("Date", { exact: true }).fill(stageIso);
       await fields.nth(2).getByLabel("Date", { exact: true }).fill(completionIso);
       await click("Set payment schedule", schedule);
-      await expect(schedule.getByText(`Deposit — £${pounds(deposit)} ex-VAT`, { exact: true })).toBeVisible(slow);
+      await expect(schedule.getByText(`Deposit — £${pounds(deposit)} ex-VAT`, { exact: true }).first()).toBeVisible(slow);
       await expect(schedule.getByText(`Stage — £${pounds(stage)} ex-VAT · due from ${shownDate(stageIso)}; amount fixed once it is due`, { exact: true })).toBeVisible();
       await expect(schedule.getByText(`Completion — £${pounds(completion)} ex-VAT · due from ${shownDate(completionIso)}; amount fixed once it is due`, { exact: true })).toBeVisible();
       await click("Make draft invoice", schedule);
