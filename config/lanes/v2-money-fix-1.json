@@ -8,8 +8,7 @@
       "note": "MONEY-FIX-1 (RED, money screen, no migration): a final account line status chosen while another save runs is queued and saved in order, never silently reverted.",
       "allow": [
         "apps/web/app/ui/final-account-lock.test.tsx",
-        "apps/web/app/ui/final-account-lock.tsx",
-        "config/lanes/v2-money-fix-1.json"
+        "apps/web/app/ui/final-account-lock.tsx"
       ]
     }
   }
