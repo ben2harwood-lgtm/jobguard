@@ -24,7 +24,7 @@ async function add(page:Page,description:string,amount:string,direction:"additio
  await form.getByLabel("Description",{exact:true}).fill(description);
  await form.getByLabel("Change type").selectOption(direction);
  await form.getByLabel("Variation price (£, optional)").fill(amount);
- await click(page,"Add proposed variation");
+ await click(page,"Add extra");
  await expect(form.getByLabel("Description",{exact:true})).toHaveValue("");
 }
 /** Real UI and API setup, backed by PostgreSQL and actual application services.
@@ -43,9 +43,9 @@ export async function issueInvoice(page:Page){
  await click(page,"Save draft revision");
  await expect(page.getByTestId("quote-revision")).toHaveText("1");
  await page.getByLabel("Unit rate Clean site").fill("200.00");
- await expect(page.getByTestId("quote-net")).toHaveText("GBP 1,000.00");
+ await expect(page.getByTestId("quote-net")).toHaveText("£1,000.00");
  await click(page,"Save draft revision");await expect(page.getByTestId("quote-revision")).toHaveText("2");
- await expect(page.getByTestId("quote-net")).toHaveText("GBP 1,000.00");
+ await expect(page.getByTestId("quote-net")).toHaveText("£1,000.00");
  await click(page,"Preview this quote");await click(page,"Simulate sending this quote");
  await expect(page.getByTestId("quote-delivery")).toHaveText(/^(Queued — not sent|Simulated delivery — nothing sent)$/u);
  if (await page.getByTestId("quote-delivery").textContent() === "Queued — not sent") await click(page,"Continue fake worker");
@@ -57,8 +57,8 @@ export async function issueInvoice(page:Page){
  await add(page,"Extra preparation","125.00","addition");
  await add(page,"Omit cabinet painting","25.00","omission");
  await add(page,"Pending trim repair","50.00","addition");
- await button(page,"Approve exact revision").nth(0).click();await expect(page.getByTestId("approved-additions")).toHaveText("£125.00");
- await button(page,"Approve exact revision").nth(0).click();await expect(page.getByTestId("approved-omissions")).toHaveText("−£25.00");
+ await button(page,"Approve this price").nth(0).click();await expect(page.getByTestId("approved-additions")).toHaveText("£125.00");
+ await button(page,"Approve this price").nth(0).click();await expect(page.getByTestId("approved-omissions")).toHaveText("−£25.00");
  await jsonResult(page.request.post("/api/decisions",{data:{version:"finding-evaluation-command.v1",commandId:crypto.randomUUID(),tenantId:tenant,jobId}}),"Evaluate findings");
  const finalPath=`/api/jobs/${jobId}/final-account`,proofPath=`/api/jobs/${jobId}/proof`;
  const blocked=await jsonResult(page.request.post(finalPath,{data:{version:"final-account.assemble.v1",commandId:crypto.randomUUID(),expectedRevision:0}}),"Initial final account");

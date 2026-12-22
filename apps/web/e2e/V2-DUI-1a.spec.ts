@@ -87,6 +87,6 @@ test("V2-DUI-1a: empty draft message, then the designed review and customer-and-
   const pricing = page.locator(".designed-quote");
   await expect(pricing).toHaveAttribute("data-quote-ready", "true");
   await expect(pricing).toHaveAttribute("data-job-id", jobId);
-  await expect(pricing.getByTestId("quote-net")).toHaveText("GBP 900.00");
+  await expect(pricing.getByTestId("quote-net")).toHaveText("£900.00");
   await expectNoSideScroll(page);
 });

@@ -250,7 +250,7 @@ test("DEMO-S stale authority: a superseded approval target cannot be replayed on
   await form.getByLabel("Description", { exact: true }).fill("Fictional extra");
   await form.getByLabel("Change type").selectOption("addition");
   await form.getByLabel("Variation price (£, optional)").fill("100.00");
-  await form.getByRole("button", { name: "Add proposed variation", exact: true }).click();
+  await form.getByRole("button", { name: "Add extra", exact: true }).click();
   await expect(form.getByLabel("Description", { exact: true })).toHaveValue("");
   const added = (await get(page, url)).variations[0], variationId = added.id as string, first = { revisionId: added.currentRevisionId as string };
   const second = { version: "variation-command.v1", action: "revise", variationId, revisionId: randomUUID(), expectedRevisionId: first.revisionId,

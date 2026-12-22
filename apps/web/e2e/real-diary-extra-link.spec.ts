@@ -28,7 +28,7 @@ ITEM: Replace shelves`);
  await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");
  await click("Confirm scope"); await click("Price the work");
  await expect(page.locator(".quote-editor")).toHaveAttribute("data-quote-ready", "true");
- await expect(page.getByTestId("quote-net")).toHaveText("GBP 900.00");
+ await expect(page.getByTestId("quote-net")).toHaveText("£900.00");
  await click("Save draft revision"); await expect(page.getByTestId("quote-revision")).toHaveText("1");
  await click("Preview this quote"); await click("Simulate sending this quote");
  await expect(page.getByTestId("quote-delivery")).toHaveText("Simulated delivery — nothing sent");
@@ -41,7 +41,8 @@ ITEM: Replace shelves`);
  ] as const) {
   await page.goto(path);
   const notice = page.getByTestId("diary-notice");
-  await expect(notice).toHaveText(JOB_DIARY_NOTICE);
+  // The stored notice keeps its wording; the screen shows the product name (CW-03).
+  await expect(notice).toHaveText(JOB_DIARY_NOTICE.replaceAll("JobGuard", "Complete Works"));
   const link = notice.getByRole("link", { name: "Log an extra", exact: true });
   await expect(link).toHaveAttribute("href", href);
   await link.click();

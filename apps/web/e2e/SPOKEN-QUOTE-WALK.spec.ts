@@ -63,7 +63,7 @@ for (const example of cases) test(`a spoken walk from the kitchen to the hall an
   await expect(page.getByLabel("Words to review")).toHaveValue(words);
   await page.getByRole("button", { name: "Use these words", exact: true }).click();
   const capture = await draftSaveAndReopen(page, {
-    words, rows: example.rows, before: example.before, after: "Total so far £380.00 · complete", net: "GBP 380.00",
+    words, rows: example.rows, before: example.before, after: "Total so far £380.00 · complete", net: "£380.00",
     shot: `SPOKEN-QUOTE-WALK-${test.info().project.name}-${example.file.replace(/\.txt$/u, "")}`,
     // Two rooms, not three: going back to the kitchen reopens it, and no room change became a row.
     beforeSave: async () => {

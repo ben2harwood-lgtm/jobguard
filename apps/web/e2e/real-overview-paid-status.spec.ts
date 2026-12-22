@@ -38,7 +38,7 @@ async function createJob(page: Page, text: string, net: number, customer: string
   // Enter exact net prices. Do not infer acceptance from this editable draft.
   const rates = quote.getByRole("textbox", { name: /^Unit rate /u });
   for (let i = 0; i < await rates.count(); i++) await rates.nth(i).fill(i === 0 ? String(net) : "0.00");
-  await expect(page.getByTestId("quote-net")).toHaveText(`GBP ${net.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  await expect(page.getByTestId("quote-net")).toHaveText(`£${net.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
   await click(page, "Save draft revision"); await expect(page.getByTestId("quote-revision")).toHaveText("1");
   await click(page, "Preview this quote");
   await expect(page.getByRole("region", { name: "Quote preview" })).toContainText(pounds(net * 120));
@@ -67,10 +67,10 @@ async function completeAccount(page: Page, jobId: string): Promise<"failed" | "c
   if (await terms.isEnabled()) await terms.click();
   await expect(panel).toHaveAttribute("aria-busy", "false");
   const complete = panel.getByRole("button", { name: "Complete final account", exact: true });
-  if (!await complete.isEnabled()) await click(page, "Rebuild from approved sources");
+  if (!await complete.isEnabled()) await click(page, "Update with approved extras");
   await expect(complete).toBeEnabled(); await complete.click();
   await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
-  await click(page, "Load the saved final check");
+  await click(page, "Check again");
   const check = page.getByTestId("final-check-reveal");
   await expect(check).toHaveAttribute("aria-busy", "false");
   let saved = "pending";
@@ -82,7 +82,7 @@ async function completeAccount(page: Page, jobId: string): Promise<"failed" | "c
   };
   if (await read() === "pending") await click(page, "Run the final check (practice)");
   await expect.poll(read, { timeout: 180_000, intervals: [1000, 3000, 5000] }).toMatch(/^(failed|completed)$/u);
-  await click(page, "Load the saved final check");
+  await click(page, "Check again");
   await expect(check).toHaveAttribute("aria-busy", "false");
   const response = await page.request.get(`/api/jobs/${jobId}/final-account/lock`);
   expect(response.ok()).toBe(true);
