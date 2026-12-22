@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw05-friday-update": {
+      "branches": [
+        "claude/cw05-friday-update-4lzypu"
+      ],
+      "note": "CW-05 (= UX-5, plan to 10, Ben approved 18 Dec): the Friday update link shows as a normal button on Overview and Records for agreed or live jobs wherever the Friday update page itself is open, and the prepared 'This week' also lists site work recorded this week (first site evidence, finished on site, tasks marked Done), read from the job's own work-state events and task progress. No migration, no new route.",
+      "allow": [
+        "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/jobs/[id]/friday-update/link.tsx",
+        "apps/web/app/(designed)/jobs/[id]/friday-update/link.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/friday-update/page.tsx",
+        "apps/web/app/(designed)/jobs/[id]/overview/page.tsx",
+        "apps/web/app/(designed)/jobs/[id]/records/page.tsx",
+        "packages/db/src/v2-friday-update-repository.ts",
+        "packages/db/src/v2-friday-update.ts",
+        "packages/db/test/v2-friday-update.test.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
