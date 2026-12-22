@@ -227,6 +227,24 @@ body:has(.jgd) .sandbox-banner{position:sticky;top:0}
 .jgd .designed-money-card :is(button,input,select,a,article):focus-visible{outline:3px solid #078592;outline-offset:2px}
 .jgd .designed-money-card .value-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
 .jgd .designed-money-card .value-card a{display:block}
+
+/* CW-10: the job's progress on every job screen, drawn like the Today stage rail. The fill reaches the finished
+   steps and half-way into the one under way, so a job that exists never shows an empty bar. */
+.jgd .job-progress:not(.jgd-legacy *){margin:-6px 0 18px;padding:12px 10px 10px;border-radius:14px;background:rgba(255,255,255,.62);border:1px solid #ffffffb0}
+.jgd .job-progress ol:not(.jgd-legacy *){list-style:none;margin:0;padding:0;display:flex;position:relative}
+.jgd .job-progress ol:not(.jgd-legacy *):before,.jgd .job-progress ol:not(.jgd-legacy *):after{content:'';position:absolute;left:0;top:10px;height:3px;border-radius:2px}
+.jgd .job-progress ol:not(.jgd-legacy *):before{right:0;background:#c6d2dc}
+.jgd .job-progress ol:not(.jgd-legacy *):after{width:var(--job-progress-fill,10%);background:#00897f}
+.jgd .job-progress li:not(.jgd-legacy *){flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;position:relative;z-index:1;margin:0;padding:0;color:#465772}
+.jgd .job-progress li>span:not(.jgd-legacy *){width:23px;height:23px;border-radius:50%;border:2px solid #96aabe;background:#fcfcf8;display:grid;place-items:center;font-size:13px;line-height:1;color:#fff}
+.jgd .job-progress li.done>span:not(.jgd-legacy *){background:#007873;border-color:#007873}
+.jgd .job-progress li.current>span:not(.jgd-legacy *){background:linear-gradient(90deg,#049ea2 50%,#fcfcf8 50%);border-color:#04717c;box-shadow:0 0 0 4px #58f1e950}
+.jgd .job-progress small:not(.jgd-legacy *){font-size:12px;margin-top:6px;line-height:1.25;text-align:center}
+.jgd .job-progress li.current small:not(.jgd-legacy *){font-weight:700;color:#162e46}
+.jgd .job-progress>p:not(.jgd-legacy *),.jgd .job-progress-note:not(.jgd-legacy *){margin:10px 2px 0;font-size:14px;color:#26405a}
+.jgd .job-progress-note:not(.jgd-legacy *){margin:-6px 0 18px}
+.jgd .job-progress .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:760px){.jgd .job-progress small:not(.jgd-legacy *){font-size:11px}}
 /* CW-04: the job's one "Next step" button. Fixed above the phone's bottom tabs (66px plus the safe area); a floating
    button at the bottom right on wider screens. The spacer keeps the end of the page clear of it. */
 .jgd .next-step-bar{position:fixed;z-index:90;right:24px;bottom:24px;display:flex;max-width:calc(100vw - 48px)}
@@ -246,3 +264,15 @@ body:has(.jgd) .sandbox-banner{position:sticky;top:0}
 .money-at-risk-today h2 { font-size: 17px; margin: 0 0 8px; }
 .money-at-risk-today h3 { font-size: 14px; margin: 8px 0 4px; }
 .money-at-risk-today .money-at-risk { margin: 0; }
+/* CW-09: the Work tab folds into stages. A closed stage is one 48px header with an optional status chip. */
+.jgd .work-stages{display:grid;gap:12px}
+.jgd details.work-stage{border-radius:14px;background:rgba(255,255,255,.62);border:1px solid #ffffffb0}
+.jgd details.work-stage>summary{list-style:none;cursor:pointer;min-height:48px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;font-weight:700;font-size:16px;color:#162e46}
+.jgd details.work-stage>summary::-webkit-details-marker{display:none}
+.jgd details.work-stage>summary:before{content:'';flex:none;width:9px;height:9px;border-right:2px solid #04717c;border-bottom:2px solid #04717c;transform:rotate(-45deg);transition:transform .15s}
+.jgd details.work-stage[open]>summary:before{transform:rotate(45deg)}
+.jgd details.work-stage>summary>span{flex:1;min-width:0}
+.jgd .work-stage-chip{font-size:13px;font-weight:600;color:#26405a;background:#e6f2f1;border-radius:999px;padding:3px 10px}
+.jgd details.work-stage>summary:focus-visible{outline:3px solid #04717c;outline-offset:2px;border-radius:14px}
+.jgd details.work-stage>.work-stage-body,.jgd details.work-stage>.job-work-tools{padding:0 10px 12px}
+.jgd details.work-stage>.work-stage-body>*+*{margin-top:12px}
