@@ -18,6 +18,7 @@
 .line {display:block;color:#5a6878;font-size:14px}
 .chevron {color:#0b6b66;font-size:22px}
 .button {display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:12px;background:#0b7d78;color:#fff;font-size:16px;font-weight:600;text-decoration:none}
+.quiet {display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border:1px solid #cfd6df;border-radius:12px;background:#fff;color:#0b6b66;font-weight:600;text-decoration:none}
 @media(max-width:759px){
   .frame {display:block}
   .side {width:auto;padding:16px 16px 0}
