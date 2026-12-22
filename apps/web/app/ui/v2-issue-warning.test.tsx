@@ -16,18 +16,30 @@ const view = (over: Record<string, unknown>) => ({ version: "final-account-lock.
 
 describe("the issue-screen line: what the final invoice leaves out", () => {
   it("says nothing when the account is still the one that was locked and nothing is waiting", () => {
-    expect(issueWarning(view({}))).toEqual({ unbilled: [], changedUnknown: false, undecided: 0 });
+    expect(issueWarning(view({}))).toEqual({ unbilled: [], changed: [], changedUnknown: false, undecided: 0 });
     expect(renderToStaticMarkup(<V2IssueWarning jobId={jobId} view={view({})}/>)).toBe("");
   });
 
   it("names an extra agreed after the lock (the demo walk: £900 locked, £150 found and approved)", () => {
     const v = view({ account: account(id(50), [baseline, extra]) });
-    expect(issueWarning(v)).toEqual({ unbilled: [{ description: "Extra socket by the back door", netPence: 15000 }], changedUnknown: false, undecided: 0 });
+    expect(issueWarning(v)).toEqual({ unbilled: [{ description: "Extra socket by the back door", netPence: 15000 }], changed: [], changedUnknown: false, undecided: 0 });
     const html = renderToStaticMarkup(<V2IssueWarning jobId={jobId} view={v}/>);
-    expect(html).toContain("This invoice won&#x27;t include £150.00 of extras agreed after you locked the final account.");
+    expect(html).toContain("This invoice won&#x27;t include £150.00 (before VAT) of extras agreed or changed after you locked the final account.");
     expect(html).toContain("Extra socket by the back door: £150.00");
     expect(html).toContain(`href="/jobs/${jobId}/work#final-account-title"`);
     expect(html).toContain("You can still issue the invoice now.");
+  });
+
+  it("outside review: a second extra added after one already billed went up in price names both, and the total counts the rise", () => {
+    const locked = lock({ lines: [{ scopeItemId: baseline.scopeItemId, netPence: 90000 }, { scopeItemId: extra.scopeItemId, netPence: 15000 }] });
+    const second = { ...extra, sourceId: id(34), scopeItemId: id(35), description: "Garden tap", netPence: 4500 };
+    const v = view({ lock: locked, account: account(id(50), [baseline, { ...extra, netPence: 20000 }, second]) });
+    expect(issueWarning(v)).toEqual({ unbilled: [{ description: "Garden tap", netPence: 4500 }],
+      changed: [{ description: "Extra socket by the back door", lockedPence: 15000, nowPence: 20000 }], changedUnknown: false, undecided: 0 });
+    const html = renderToStaticMarkup(<V2IssueWarning jobId={jobId} view={v}/>);
+    expect(html).toContain("This invoice won&#x27;t include £95.00 (before VAT) of extras agreed or changed after you locked the final account.");
+    expect(html).toContain("Garden tap: £45.00");
+    expect(html).toContain("Extra socket by the back door: £150.00 when you locked it, now £200.00");
   });
 
   it("names agreed extras still waiting to join the final account", () => {
@@ -44,7 +56,7 @@ describe("the issue-screen line: what the final invoice leaves out", () => {
 
   it("if the account changed after the lock but the locked lines can't be read, says it changed rather than guessing a figure", () => {
     const v = view({ account: account(id(50), [baseline, extra]), lock: lock(null) });
-    expect(issueWarning(v)).toEqual({ unbilled: [], changedUnknown: true, undecided: 0 });
+    expect(issueWarning(v)).toEqual({ unbilled: [], changed: [], changedUnknown: true, undecided: 0 });
     const html = renderToStaticMarkup(<V2IssueWarning jobId={jobId} view={v}/>);
     expect(html).toContain("The final account has changed since you locked it.");
     expect(html).not.toContain("£");
