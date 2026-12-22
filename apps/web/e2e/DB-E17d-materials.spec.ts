@@ -18,6 +18,9 @@ test("add a stores record, then check it against the order", async ({ page }) =>
     sent.push(route.request().postDataJSON());
     return route.fulfill({ json: route.request().url().endsWith("/evaluate") ? { promptIds: ["p"] } : {} });
   });
+  await page.goto("/admin/contractor");
+  await page.getByRole("button", { name: "Start generated contractor practice", exact: true }).click();
+  await expect(page.getByTestId("contractor-revision")).toHaveText("0");
   await page.goto("/office/jobs/j/materials");
   await expect(page.getByRole("heading", { level: 1, name: "Did stores send more than the order?" })).toBeVisible();
   await check(page, "start");
