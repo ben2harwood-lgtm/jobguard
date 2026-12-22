@@ -1,0 +1,20 @@
+.page {max-width:720px}
+.backRow {margin:0}
+.backRow + h1 {margin-top:4px}
+.back {display:inline-flex;align-items:center;min-height:44px;color:#0b6b66;font-weight:600;text-decoration:none}
+.problem {padding:12px 16px;border-radius:12px;background:#fdf3e2;color:#6d4204}
+.main,.other {justify-content:center;font:inherit;font-size:16px;font-weight:600;cursor:pointer}
+.main {border:0}
+.other {border:1px solid #cfd6df}
+.below {margin-top:16px}
+.check {display:flex;gap:14px;padding:15px 22px}
+.check strong {display:block;color:#0a1420;font-weight:600}
+.mark {flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:2px solid #cfd6df;color:#5a6878;font-size:14px;font-weight:700}
+.ok {border-color:#0b7d78;background:#0b7d78;color:#fff}
+.look {border-color:#8a5a06;color:#8a5a06}
+.recorded {margin-top:24px;color:#5a6878;font-size:14px}
+.recorded summary {min-height:44px;cursor:pointer;list-style:none}
+.recorded summary::-webkit-details-marker {display:none}
+.recorded summary::after {content:" ›";color:#0b6b66;font-size:18px}
+.recorded[open] summary::after {content:" ⌄"}
+@media(max-width:759px){ .main,.other {width:100%} }
