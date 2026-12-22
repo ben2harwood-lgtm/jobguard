@@ -31,8 +31,8 @@ test("own blank-firm job finds omitted hallway work and confirms only a draft ex
   await expect(page.getByLabel("Quantity Paint walls", { exact: true })).toHaveValue("1");
   await expect(page.getByLabel("Unit Paint walls", { exact: true })).toHaveValue("item");
   await expect(page.getByLabel("Unit rate Paint walls", { exact: true })).toHaveValue("200.00");
-  await expect(page.getByTestId("quote-net")).toHaveText("GBP 200.00");
-  const coverage = page.getByRole("region", { name: "Coverage diff" });
+  await expect(page.getByTestId("quote-net")).toHaveText("£200.00");
+  const coverage = page.getByRole("region", { name: "What’s priced" });
   await expect(coverage).toContainText("Unpriced captured scope: 0");
   await expect(coverage).toContainText("Blocking questions: 0");
   await expect(page.getByRole("button", { name: "Preview this quote", exact: true })).toBeEnabled();
@@ -72,13 +72,13 @@ test("own blank-firm job finds omitted hallway work and confirms only a draft ex
   if (await terms.isEnabled()) await terms.click();
   await expect(panel).toHaveAttribute("aria-busy", "false");
   // Known stale account state belongs to REAL-OWN-JOB-TO-PAID.
-  if (!(await complete.isEnabled())) await click(page, "Rebuild from approved sources");
+  if (!(await complete.isEnabled())) await click(page, "Update with approved extras");
   await expect(complete).toBeEnabled(); await complete.click();
   await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
-  await click(page, "Load the saved final check");
+  await click(page, "Check again");
   await click(page, "Run the final check (practice)");
   await expect.poll(async () => {
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     return page.getByTestId("final-check-status").textContent();
   }, { timeout: 180_000, intervals: [1000, 3000, 5000] }).toContain("found 1 thing");
   const item = page.getByTestId("final-check-item").filter({ hasText: "hallway ceiling" });
@@ -98,5 +98,5 @@ test("own blank-firm job finds omitted hallway work and confirms only a draft ex
   const draft = page.getByTestId(`variation-${catches[0].id}`);
   await expect(draft).toContainText("hallway ceiling");
   await expect(draft.getByRole("button", { name: "Change price", exact: true })).toBeVisible();
-  await expect(draft.getByRole("button", { name: "Approve exact revision", exact: true })).toHaveCount(0);
+  await expect(draft.getByRole("button", { name: "Approve this price", exact: true })).toHaveCount(0);
 });
