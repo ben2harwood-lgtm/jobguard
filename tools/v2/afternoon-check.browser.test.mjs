@@ -93,7 +93,7 @@ for (const width of [360, 1280]) {
       const card = page.getByRole("main").locator("#afternoon-check");
       const rows = card.getByTestId("afternoon-check-task");
 
-      await page.goto(`${origin}/jobs/${job.jobId}/work`);
+      await page.goto(`${origin}/jobs/${job.jobId}/work#afternoon-check`);
       await expect(rows).toHaveCount(1, { timeout: 30_000 });
       await expect(rows.first()).toContainText(job.hall.title);
       await expect(rows.first()).toContainText("Waiting");
