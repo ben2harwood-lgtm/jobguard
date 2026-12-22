@@ -30,6 +30,8 @@ import { FactReminderApplication } from "../../apps/api/dist/workspace/index.js"
 import { SnagRepository, practiceMaterialPool } from "../../packages/db/dist/index.js";
 // PILOT-INVOICE
 import { PilotInvoiceRepository, StageInvoiceRepository, freezePilotFinalInvoice } from "../../packages/db/dist/index.js";
+import { GuardedPracticeInvoiceRepository, DEMO_MEMBERSHIP_ID as PRC_MEMBERSHIP } from "../../packages/db/dist/index.js";
+import { pilotInvoiceList } from "../../apps/api/dist/pilot-invoice-list.js";
 import { embeddedSystemId, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { migrationUrl, validateSettings } from "./settings.mjs";
 
@@ -18989,8 +18991,9 @@ test("PILOT-RECEIPTS done when: part payments, a double tap, a mistake put right
   await assert.rejects(prcStage(sessionId, draftJob, { ...undo, commandId: randomUUID() }), { code: "STAGE_PAYMENT_ALREADY_REVERSED" });
   const right = await prcStage(sessionId, draftJob, q149Pay(stage1, Number(stage1.totalPence), { method: "cheque", reference: "CHQ 100231" }));
   // Stage 2 not paid at all yet.
-  const read = await pinvAsPilot(async () => { const { context } = await authorizePracticeJob(runtime, sessionId, draftJob);
-    return new StageInvoiceRepository(runtime).read(context, draftJob, sessionId); });
+  // Sessions are opened outside pilot mode (practice sessions refuse it on this base); each read and write runs in it.
+  const { context: owner } = await authorizePracticeJob(runtime, sessionId, draftJob);
+  const read = await pinvAsPilot(() => new StageInvoiceRepository(runtime).read(owner, draftJob, sessionId));
   const byId = new Map(read.stageInvoices.map(row => [row.id, row]));
   assert.deepEqual([deposit, stage1, stage2].map(s => [byId.get(s.id).paidPence, byId.get(s.id).balancePence]),
     [[deposit.totalPence, "0"], [stage1.totalPence, "0"], ["0", stage2.totalPence]]);
@@ -19006,9 +19009,12 @@ test("PILOT-RECEIPTS done when: part payments, a double tap, a mistake put right
   const { rows: [{ id: finalId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
   const finalPay = amountPence => ({ version: "practice-customer-receipt.record.v1", commandId: randomUUID(), invoiceId: finalId,
     paidOn: q149Today(), amountPence, method: "bank_transfer", reference: "GREEN FINAL" });
-  await pinvAsPilot(() => app.customerInvoice.recordReceipt(draftJob, finalPay(firstPart)));
-  // The Money card in the pilot: each invoice's balance, and the stage invoices' paid and owed, to the penny.
-  const money = await pinvAsPilot(() => app.customerInvoice.get(draftJob));
+  const invoices = new GuardedPracticeInvoiceRepository(runtime, sessionId);
+  await pinvAsPilot(() => invoices.recordReceipt(owner, { jobId: draftJob, ...finalPay(firstPart), actorMembershipId: PRC_MEMBERSHIP }));
+  // The Money card in the pilot, read as CustomerInvoiceApplication.get does: each invoice's balance, and the stage
+  // invoices' paid and owed, to the penny.
+  const money = await pinvAsPilot(async () => pilotInvoiceList(draftJob, await invoices.listWithStages(owner, draftJob),
+    new Map((await new PilotInvoiceRepository(runtime, sessionId).listForJob(owner, draftJob)).map(row => [row.invoiceId, row.document]))));
   assert.equal(money.pilot, true);
   assert.deepEqual(money.invoices.map(i => [i.id, i.balancePence]), [[finalId, due - firstPart]], "the final owes what is left after the stages and the part payment");
   assert.deepEqual(money.stageInvoices.map(s => [s.id, String(s.paidPence), String(s.balancePence)]),
