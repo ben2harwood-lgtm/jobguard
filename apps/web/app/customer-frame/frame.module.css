@@ -50,6 +50,10 @@ body:has(.app) :global(.sandbox-banner) { display: none; }
 
 .records { margin: 18px 0 0; }
 .records summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--muted); }
+.records summary { list-style: none; gap: 6px; }
+.records summary::-webkit-details-marker { display: none; }
+.records summary::after { content: "›"; font-size: 20px; }
+.records[open] summary::after { transform: rotate(90deg); }
 .records dl { margin: 0; }
 .records dl > div { margin: 0 0 10px; }
 .records dt { color: var(--muted); }

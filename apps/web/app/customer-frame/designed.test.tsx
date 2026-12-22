@@ -2,6 +2,8 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CustomerPackView } from "../handover/[token]/view";
+import { sectionLine } from "../handover/[token]/designed";
+import { youAnswered } from "../reply/[token]/designed";
 import { ReplyView } from "../reply/[token]/view";
 import { DesignedStages, stageName } from "../customer/stages-designed";
 
@@ -21,6 +23,7 @@ describe("the customer's pages in the new look", () => {
     expect(renderToStaticMarkup(<CustomerPackView token="t" view={{ ...pack, newerAvailable: true }} failure={null} designed/>)).not.toContain("<button");
     const dead = renderToStaticMarkup(<CustomerPackView token="" view={null} failure="refused" designed/>);
     expect(dead).toContain("This link has stopped working.");
+    expect(dead).toContain("Ask your builder for a new one.");
     expect(dead).not.toContain("<button");
   });
   it("asks the question with nothing chosen beforehand", () => {
@@ -38,6 +41,9 @@ describe("the customer's pages in the new look", () => {
     const html = renderToStaticMarkup(<DesignedStages stages={[stage]} message="" busy={false} acknowledge={() => {}}/>);
     expect(html.indexOf("The recorded statement.")).toBeLessThan(html.indexOf("I’ve seen this"));
     expect(renderToStaticMarkup(<DesignedStages stages={[{ ...stage, reviewRequired: true }]} message="" busy={false} acknowledge={() => {}}/>)).not.toContain("<button");
+    expect(renderToStaticMarkup(<DesignedStages stages={[{ ...stage, reviewRequired: true }]} message="" busy={false} acknowledge={() => {}}/>)).not.toContain("is finished.");
+    expect(youAnswered("After 8.")).toBe("You answered “After 8.”");
+    expect(sectionLine({ key: "certificates", title: "c", lines: ["Gas", "Still needed: Boiler. Later."] })).toBe("1 here, 1 still to come");
     expect(stageName("first_fix")).toBe("First fix");
   });
 });

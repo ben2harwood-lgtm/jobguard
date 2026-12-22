@@ -18,7 +18,7 @@ export function DesignedStages({ stages, message, busy, acknowledge }:
     <Heading>{heading}</Heading>
     <p role="status" className={styles.sub}>{stages.length ? "" : message}</p>
     {stages.map(stage => <article key={stage.snapshot.completionId} className={styles.card}>
-      <h2 className={styles.title}>{stageName(stage.snapshot.stage)} is finished.</h2>
+      <h2 className={styles.title}>{stageName(stage.snapshot.stage)}{stage.reviewRequired ? "" : " is finished."}</h2>
       <p className={styles.quiet}>{day(stage.snapshot.completedAt)}</p>
       {stage.acknowledgement && <p>You’ve said you’ve seen this.</p>}
       {stage.reviewRequired ? <p>Your builder needs to check this one again.</p>
@@ -29,6 +29,6 @@ export function DesignedStages({ stages, message, busy, acknowledge }:
       <>Completion {stage.snapshot.completionId}<br/>Work item {stage.snapshot.scopeItemId}<br/>Recorded {stage.snapshot.completedAt}<br/>
         Evidence link {stage.snapshot.evidenceLinkId}<br/>Evidence {stage.snapshot.evidenceId}, {stage.snapshot.evidenceType}<br/>
         Evidence fingerprint {stage.snapshot.evidenceHash}<br/>File version {stage.snapshot.objectVersionId}<br/>Snapshot fingerprint {stage.hash}</>] as const])}/>
-    <a className={styles.link} href="/customer/sign-in">‹ Sign in and sign out</a>
+    <a className={styles.link} href="/customer/sign-in">‹ Your job</a>
   </CustomerFrame>;
 }

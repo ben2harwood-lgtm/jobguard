@@ -10,6 +10,9 @@ type Props = {
   date: string; setDate: (value: string) => void; text: string; setText: (value: string) => void;
 };
 
+/** The customer's own words in quotes, with one full stop whether or not they typed one. */
+export const youAnswered = (text: string) => `You answered “${text}”${/[.!?…]$/u.test(text) ? "" : "."}`;
+
 /** Design brief 16, one question. The saved read has no firm name, so the page says "your builder". */
 export function DesignedReply({ view, failure, error, busy, submit, sent, answered, ready, pick, setPick, other, setOther, date, setDate, text, setText }: Props) {
   if (failure === "refused" || error === "refused") return <CustomerFrame testId="reply-page">
@@ -21,13 +24,13 @@ export function DesignedReply({ view, failure, error, busy, submit, sent, answer
   </CustomerFrame>;
   const heading = <Heading sub="One question from your builder">{view.question}</Heading>;
   if (sent) return <CustomerFrame testId="reply-page">{heading}
-    <div role="status" className={styles.card}><p className={styles.title}>Answer sent.</p><p>You answered “{sent.text}”.</p>
+    <div role="status" className={styles.card}><p className={styles.title}>Answer sent.</p><p>{youAnswered(sent.text)}</p>
       <p>{sent.current ? "Thank you. You can close this page."
         : "The builder changed this question after sending the link, so they will check your answer before using it."}</p></div>
   </CustomerFrame>;
   if (view.status === "answered" || error === "answered") return <CustomerFrame testId="reply-page">{heading}
     <div role="status" className={styles.card}><p className={styles.title}>Already answered.</p>
-      {answered !== null && <p>You answered “{answered}”.</p>}<p>Nothing more is needed. To change your answer, contact your builder.</p></div>
+      {answered !== null && <p>{youAnswered(answered)}</p>}<p>Nothing more is needed. To change your answer, contact your builder.</p></div>
   </CustomerFrame>;
 
   const row = (value: string, label: string) => <label key={value} className={styles.answer}>
