@@ -166,10 +166,12 @@ export function register(helpers) {
 
   test("FL-SWEEP-2: 2357 keeps owner, definer, settings and grants, adds the rule once each, and applies twice unchanged", async () => {
     const catalog = async () => (await admin.query(`SELECT p.oid::regprocedure::text AS signature, p.proowner::regrole::text AS owner,
-      p.prosecdef, p.proacl::text AS acl, p.prosrc FROM pg_proc p WHERE p.oid = ANY($1::regprocedure[]) ORDER BY 1`, [patched])).rows;
+      p.prosecdef, p.proconfig, p.proacl::text AS acl, p.prosrc FROM pg_proc p WHERE p.oid = ANY($1::regprocedure[]) ORDER BY 1`, [patched])).rows;
     const before = await catalog();
     assert.equal(before.length, patched.length);
     for (const row of before) {
+      // Outside review P2: search_path is attested too, not only owner, definer and grants.
+      assert.ok((row.proconfig ?? []).some(setting => /^search_path=pg_catalog\b/u.test(setting)), `${row.signature} pins search_path: ${row.proconfig}`);
       assert.deepEqual([row.owner, row.prosecdef, row.acl], ["jobguard_migration", true,
         "{jobguard_migration=X/jobguard_migration,jobguard_runtime=X/jobguard_migration}"], row.signature);
       assert.equal(row.prosrc.split("-- V2-FL-SWEEP-2:").length, 2, `${row.signature} carries the firm rule once`);

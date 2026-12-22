@@ -24,7 +24,7 @@ DECLARE
   marker text;
 BEGIN
   IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
-    SELECT FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'
+    SELECT FROM pg_policy WHERE polrelid = to_regclass('app.job') AND polname = 'v2_practice_firm'
   ) THEN
     RETURN;
   END IF;
@@ -66,8 +66,15 @@ BEGIN
   ) AS x(signature, anchor, replacement)
   LOOP
     definition := pg_get_functiondef(item.signature::regprocedure);
-    -- Safe to run twice: a routine that already carries the line is left alone.
-    CONTINUE WHEN strpos(definition, '-- V2-FL-SWEEP-2:') > 0;
+    -- Safe to run twice: a routine that already carries the exact replacement once is left alone. The marker without
+    -- it means the body changed since, so it fails rather than being skipped (outside review P2 on 2355's same rule).
+    IF array_length(string_to_array(definition, marker || item.replacement), 1) = 2
+       AND array_length(string_to_array(definition, '-- V2-FL-SWEEP-2:'), 1) = 2 THEN
+      CONTINUE;
+    END IF;
+    IF strpos(definition, '-- V2-FL-SWEEP-2:') > 0 THEN
+      RAISE EXCEPTION 'V2_FL_SWEEP_2_GUARD_CHANGED: %', item.signature;
+    END IF;
     IF array_length(string_to_array(definition, item.anchor), 1) <> 2 THEN
       RAISE EXCEPTION 'V2_FL_SWEEP_2_ANCHOR_CHANGED: %', item.signature;
     END IF;
