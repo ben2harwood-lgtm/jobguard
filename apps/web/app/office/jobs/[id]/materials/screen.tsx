@@ -114,13 +114,15 @@ export function Materials({ jobId }: { jobId: string }) {
   const post = useStoresSend(jobId);
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [answer, setAnswer] = useState<Answer | null>(null);
   const [order, setOrder] = useState<Order | null>(null), [added, setAdded] = useState<Added[]>([]);
+  const [checked, setChecked] = useState(false);
   useEffect(() => { void loadOrder(jobId).then(setOrder); }, [jobId]);
   async function send(action: "materials" | "evaluate", values: Record<string, string>, record?: Added) {
     setBusy(true); setAnswer(null);
     const { ok, result } = await post(action, values);
     setAnswer(answerFor(action, ok, result)); setBusy(false);
+    if (ok && action === "evaluate") setChecked(true);
     if (ok && record) {
-      setOpen(false);
+      setOpen(false); setChecked(false);
       setAdded(list => [...list.filter(item => item.reference !== record.reference || item.line !== record.line), record]);
     }
   }
@@ -130,8 +132,8 @@ export function Materials({ jobId }: { jobId: string }) {
     if (!values) { setAnswer({ kind: "problem", words: "Choose a date from 1970 onwards." }); return; }
     void send("materials", values, { kind: values.kind!, quantity: values.quantity!, unit: values.unit!, code: values.workIdentity!, reference: values.sourceId!, line: values.eventId!, date: String(form.get("date")) });
   }
-  // The teal button follows the work: add first, then check, and neither once the result row leads.
-  const lead = answer?.kind === "found" ? null : added.length ? "check" : "add";
+  // The teal button follows the work: add first, then check, and neither once a check has answered.
+  const lead = checked ? null : added.length ? "check" : "add";
   const look = (which: "add" | "check") => lead === which ? `${frame.button} ${styles.main}` : `${frame.quiet} ${styles.other}`;
   return <div className={styles.page}>
     <p className={styles.backRow}>{order
@@ -139,6 +141,7 @@ export function Materials({ jobId }: { jobId: string }) {
       : <Link className={styles.back} href="/office/setup/checks" prefetch={false}>‹ This job</Link>}</p>
     <h1 className={frame.heading}>Did stores send more than the order?</h1>
     <p className={frame.under}>Add what stores recorded, then check it.</p>
+    <p className={styles.earlier}>Records added earlier aren&apos;t listed here yet.</p>
     {answer && <AnswerCard answer={answer} jobId={jobId}/>}
     <AddedList added={added}/>
     {open ? <RecordForm lines={order?.lines ?? []} busy={busy} onSubmit={submit} onClose={() => setOpen(false)}/>

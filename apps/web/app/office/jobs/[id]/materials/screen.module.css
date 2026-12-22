@@ -26,3 +26,4 @@
 .other {border:1px solid #cfd6df}
 .main:disabled,.other:disabled {opacity:.6;cursor:not-allowed}
 @media(max-width:759px){ .actions > * {flex:1 1 100%} }
+.earlier {margin:-16px 0 24px;color:#5a6878;font-size:14px}
