@@ -8,6 +8,9 @@ const waiting = "Saved on this phone. It will send when you have signal.";
 // CW-29 / CW-45a. Reuse the journey's signed-in builder and live job. No intercepted successes.
 export async function phoneCapture(page, origin, jobId, shot) {
   const browser = page.context();
+  // Offline must reach the service worker as well as the page, as it does on a phone (see quote-to-paid.browser.test.mjs).
+  assert.ok(process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS,
+    "set PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS=1 before launching the browser, or setOffline won't reach the service worker");
   const main = page.locator("main#main");
   const work = origin + "/jobs/" + jobId + "/work#variations-title";
   await page.addInitScript(() => {

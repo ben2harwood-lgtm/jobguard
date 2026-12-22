@@ -42,6 +42,11 @@ const isoDaysAhead = days => new Date(Date.now() + days * 86_400_000).toISOStrin
 const shownDate = iso => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const pounds = pence => `${Math.floor(pence / 100).toLocaleString("en-GB")}.${String(pence % 100).padStart(2, "0")}`;
 
+// CW-29: Playwright's setOffline reaches a service worker's own fetches only with this switch (crServiceWorker.js,
+// Playwright 1.55). Without it the worker still reaches the server while the page is offline, so a reload shows the
+// app shell stuck on "Loading…" instead of the worker's "No signal." page: a state no phone with no signal can be in.
+// Set before launch: the worker reads it when it starts.
+process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS ??= "1";
 let browser, builderSession, firmB;
 before(async () => {
   browser = await launchV2Browser();
