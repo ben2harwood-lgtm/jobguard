@@ -66,6 +66,12 @@ it("a committed priced log survives submission failure; concurrent submit replay
  expect(Number(source.net_pence)).toBeGreaterThan(0);
  const supervisor = f.members.supervisor.member;
  expect((await northsideExtras(c.runtime, supervisor, "supervisor", await testActorContext(c.admin, f.ctx, supervisor))).find(extra => extra.extraId === logged.variationId)).toMatchObject({ quotedPence: Number(source.net_pence), netPence: Number(source.net_pence) });
+ for (const role of ["surveyor", "commercial_manager"] as const) {
+  const { member } = f.members[role];
+  expect((await northsideExtras(c.runtime, member, role, await testActorContext(c.admin, f.ctx, member))).find(extra => extra.extraId === logged.variationId), role).toMatchObject({ quotedPence: Number(source.net_pence), netPence: Number(source.net_pence) });
+ }
+ // The approval list travels in the same answer: an operative approves nothing, so nothing priced reaches them there either.
+ expect(await chain.queue(await testActorContext(c.admin, f.ctx, actor), actor.membershipId)).toEqual([]);
  expect(await northsideExtras(c.runtime, f.unassigned.member, "operative", await f.ctx)).toEqual([]);
 
  expect(await chain.submitExtra(await testActorContext(c.admin, f.ctx, actor), actor, submit)).toEqual(first);
