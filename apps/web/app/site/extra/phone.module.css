@@ -1,7 +1,36 @@
-/* Sizes for sun and gloves: how today's capture looks, not what it does. */
-main.capture {padding-left:18px;padding-right:18px;font-size:17px;line-height:1.5}
-main.capture a {display:inline-flex;align-items:center;min-height:44px;margin-right:16px}
-main.capture button {min-height:56px;padding:0 20px;font-size:17px}
-main.capture input:not([type="checkbox"]),main.capture select,main.capture textarea {box-sizing:border-box;width:100%;min-height:56px;padding:12px;font:inherit}
-main.capture input[type="checkbox"] {width:28px;height:28px;vertical-align:middle}
-main.capture fieldset {min-width:0}
+/* The operative's phone (design brief 04): the same frame and colours as their Home. How today's capture looks, not what it does. */
+main.capture {box-sizing:border-box;max-width:560px;min-height:100vh;margin:0 auto;padding:8px 18px 32px;background:#f3f5f8;color:#1c2733;font-size:17px;line-height:1.5}
+main.capture h1 {margin:4px 0 8px;color:#0a1420;font-size:30px;font-weight:650;line-height:1.2;letter-spacing:-.02em}
+main.capture h2 {margin:0 0 8px;color:#0a1420;font-size:17px;font-weight:650}
+main.capture h3 {margin:16px 0 6px;color:#0a1420;font-size:17px;font-weight:600}
+main.capture a {display:inline-flex;align-items:center;min-height:44px;margin-right:16px;color:#0b6b66;font-weight:600;text-decoration:none}
+main.capture a:focus-visible,main.capture button:focus-visible,main.capture input:focus-visible,main.capture select:focus-visible,main.capture textarea:focus-visible,main.capture summary:focus-visible {outline:3px solid #0e9a93;outline-offset:2px}
+main.capture section {margin:14px 0;padding:16px 18px;border:0;border-radius:16px;background:#fff;box-shadow:0 1px 2px rgba(10,20,32,.05),0 6px 24px rgba(10,20,32,.05)}
+main.capture section section {margin:0;padding:0;box-shadow:none}
+main.capture button {min-height:56px;padding:0 20px;border:1px solid #cfd6df;border-radius:14px;background:#fff;color:#0b6b66;font:inherit;font-weight:600}
+main.capture button[aria-pressed="true"] {border-color:#0b7d78;background:#eaf4f3;color:#0a1420}
+main.capture button:disabled {border-color:#cfd6df;background:#e6eaef;color:#44515f}
+main.capture input:not([type="checkbox"]),main.capture select,main.capture textarea {box-sizing:border-box;width:100%;min-height:56px;padding:12px;border:1px solid #cfd6df;border-radius:12px;background:#fff;color:#1c2733;font:inherit;font-size:17px}
+main.capture textarea#description {min-height:120px}
+main.capture input[type="checkbox"] {flex:none;width:28px;height:28px;margin:0;accent-color:#0b7d78}
+main.capture fieldset {min-width:0;margin:16px 0;padding:0;border:0}
+main.capture legend {padding:0;margin-bottom:8px;font-weight:600}
+main.capture ul {list-style:none;margin:0;padding:0}
+main.capture li {padding:10px 0;border-top:1px solid #edf0f4}
+main.capture li button {width:100%;text-align:left}
+main.capture .primary {width:100%;border:0;background:#0b7d78;color:#fff}
+main.capture .primary:disabled {background:#cfd6df;color:#1c2733}
+.back {margin:0}
+.quiet {margin:6px 0;color:#5a6878;font-size:14px;overflow-wrap:anywhere}
+.hidden {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.say h2 {font-size:15px}
+.say p {margin:4px 0 10px;color:#5a6878;font-size:14px}
+.photo button {display:flex;align-items:center;gap:12px;width:100%}
+.photo button::before {content:"+" / "";font-size:24px;line-height:1}
+.yes {display:flex;align-items:center;gap:14px;min-height:56px;margin:12px 0;font-weight:600}
+.foot {position:sticky;bottom:0;margin:12px -18px -16px;padding:12px 18px calc(12px + env(safe-area-inset-bottom));border-radius:0 0 16px 16px;background:#fff}
+.foot p {margin-bottom:0;text-align:center}
+.sent {margin:14px 0;padding:20px 18px;border-radius:16px;background:#e3f4ea;color:#14532d;text-align:center;font-weight:600}
+.sent > span {font-size:34px;line-height:1}
+.sent p {margin:8px 0}
+.wait {color:#0a1420;font-size:24px;font-weight:650;line-height:1.25}

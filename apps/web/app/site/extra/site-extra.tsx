@@ -32,6 +32,9 @@ export async function myExtras(): Promise<{ listed: boolean; extras: Extra[]; ca
   const body = siteMyExtrasV1.parse(await response.json());
   return { listed: true, extras: body.extras, canRecordProceed: body.canRecordProceed };
 }
+const noSignal = "No signal. Keep this page open and try again.";
+const words = (cause: unknown) => cause instanceof TypeError ? noSignal : (cause as Error).message;
+
 /** The operative's extra form: description, practice photo, the resident's confirmation, then log. Mobile first, plain, labelled. */
 export function SiteExtra() {
   const [jobs, setJobs] = useState<Job[] | null>(null), [extras, setExtras] = useState<Extra[]>([]), [error, setError] = useState(""), [done, setDone] = useState(""), [busy, setBusy] = useState(false);
@@ -43,6 +46,7 @@ export function SiteExtra() {
   const [operative, setOperative] = useState(false), [northside, setNorthside] = useState(true), [listed, setListed] = useState(true);
   const [supervisor, setSupervisor] = useState(false), [queries, setQueries] = useState<Array<ReturnType<typeof siteSupervisorQueryV1.parse>>>([]), [queryReadError, setQueryReadError] = useState("");
   const [workStatus, setWorkStatus] = useState<"" | keyof typeof workLabels>("");
+  const [waitForYes, setWaitForYes] = useState(false);
   const [workStatements, setWorkStatements] = useState<NonNullable<ReturnType<typeof siteSupervisorQueriesV1.parse>["workStatuses"]>>([]);
   useEffect(() => {
     setCheck(null);
@@ -109,19 +113,20 @@ export function SiteExtra() {
       // Free-text words stay on this device until Log extra. Bind the reviewed
       // field values to the returned photo hash; the log verifies it server-side.
       setPhoto(sorCode ? body : { ...body, shownContentSha256: siteExtraContentSha256V1({ jobId, description, note, photoSha256: body.photoSha256 }) });
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    } catch (e) { setError(words(e)); } finally { setBusy(false); }
   }
   async function log() {
-    if (!photo || !confirmed || !workStatus || pending.current || (sorCode && (!workStatus || !check || check.outcome === "already_on_order"))) return; pending.current = true; setBusy(true); setError(""); setDone("");
+    if (!photo || !confirmed || !workStatus || pending.current || (sorCode && (!workStatus || !check || check.outcome === "already_on_order"))) return; pending.current = true; setBusy(true); setError(""); setDone(""); setWaitForYes(false);
     try {
       attempt.current ??= JSON.stringify(sorCode ? { version: "log-sor-site-extra.v2", workStatus, commandId: commandId.current, sorCode, quantity, description, note, photoEvidenceId: photo.photoEvidenceId, residentConfirmation: { shownContentSha256: photo.shownContentSha256 }, ...(visitId ? { siteVisitId: visitId } : {}) } : { version: "log-site-extra.v4", workStatus, commandId: commandId.current, description, note, photoEvidenceId: photo.photoEvidenceId, residentConfirmation: { shownContentSha256: photo.shownContentSha256 } });
       const r = await fetch(`/api/contractor/jobs/${jobId}/site-extras${sorCode ? "/sor" : ""}`, { method: "POST", headers: { "content-type": "application/json" }, body: attempt.current });
       const body = await r.json(); if (!r.ok) throw new Error(`The extra was not logged (${body.code}).`);
       const result = sorCode ? sorSiteExtraSubmittedV2.parse(body) : siteExtraLoggedV4.parse(body);
       if (result.jobId !== jobId) throw new Error("Job response mismatch.");
+      setWaitForYes(workStatus === "not_started");
       attempt.current = null; setWorkStatus(""); setSorCode(""); setCheck(null); setQuantity("1");
       setDone(sorCode ? "Extra logged and priced by the server, and submitted for approval." : "Extra logged. It is waiting for a price and approval."); setPhoto(null); setConfirmed(false); setDescription(""); setNote(""); commandId.current = crypto.randomUUID(); await load();
-    } catch (e) { setError((e as Error).message); } finally { pending.current = false; setBusy(false); }
+    } catch (e) { setError(words(e)); } finally { pending.current = false; setBusy(false); }
   }
   async function askSupervisor() {
     if (!check || check.outcome !== "already_on_order" || !check.orderRevisionId || !check.orderLineScopeItemId || pending.current) return;
@@ -136,26 +141,36 @@ export function SiteExtra() {
       setDone("Question recorded for your supervisor. No extra was created.");
     } catch (cause) { setError((cause as Error).message); } finally { pending.current = false; setBusy(false); }
   }
+  // Said under the button while it is off, so nobody has to guess what's left to do.
+  const missing = !jobId ? "Choose the job." : !description.trim() ? "Say what they asked for." : !workStatus ? "Say where the work is up to." : !note.trim() ? "Add a note for the office."
+    : !photo ? "Add a photo to log it." : !confirmed ? "Tick that the resident has seen it." : "";
+  const reference = jobs?.find(job => job.jobId === jobId)?.reference;
   return <main className={`${styles.page} ${phone.capture}`} data-site-extra-state={loadState}>
-    <Link href="/office/phone" prefetch={false}>‹ Your jobs</Link>
-    <NorthsidePractice />
-    <h1>Log an extra</h1>
-    <p className={styles.note}>Practice data for the generated fictional contractor. The photo is a generated picture, nothing is sent.</p>
+    <Link className={phone.back} href="/office/phone" prefetch={false}>‹ {reference ?? "Your jobs"}</Link>
+    <h1>What extra did they ask for?</h1>
+    <p className={phone.quiet}>Practice. The photo is a made-up picture and nothing is sent.</p>
     {error && <p role="alert" className={styles.error}>{error}</p>}
-    {done && <p role="status" className={styles.ok} data-testid="extra-logged">{done}</p>}
+    {done && <div className={phone.sent}><span aria-hidden="true">✓</span>
+      {waitForYes && <p className={phone.wait}>Don’t start yet. Wait for a yes.</p>}
+      <p role="status" data-testid="extra-logged">{done}</p>
+      <Link href="/office/phone" prefetch={false}>Done</Link></div>}
     {loadState === "loading" ? <p role="status">Loading…</p> : loadState === "failed" ? <button onClick={() => void load()}>Reload jobs and extras</button> : jobs?.length === 0 ? <p>No jobs are assigned to you.</p> : <section className={styles.card}>
-      <div className={styles.row}><label htmlFor="job">Job</label><select id="job" value={jobId} disabled={locked} onChange={e => chooseJob(e.target.value)}>{jobs?.map(j => <option key={j.jobId} value={j.jobId}>{j.reference}</option>)}</select></div>
-      <div className={styles.row}><label htmlFor="description">What extra did they ask for?</label><input id="description" value={description} disabled={locked} maxLength={500} onChange={e => setDescription(e.target.value)} /></div>
-      {!sorCode && !locked && <div className={styles.row}><LocalDictation onUse={text => setDescription(text.slice(0, 500))} /></div>}
+      <div className={jobs?.length === 1 ? phone.hidden : styles.row}><label htmlFor="job">Which job?</label><select id="job" aria-label="Job" value={jobId} disabled={locked} onChange={e => chooseJob(e.target.value)}>{jobs?.map(j => <option key={j.jobId} value={j.jobId}>{j.reference}</option>)}</select></div>
+      <div className={styles.row}><label className={phone.hidden} htmlFor="description">What extra did they ask for?</label><textarea id="description" rows={4} value={description} disabled={locked} maxLength={500} onChange={e => setDescription(e.target.value)} /></div>
+      {!sorCode && !locked && <div className={`${styles.row} ${phone.say}`}><LocalDictation onUse={text => setDescription(text.slice(0, 500))} /></div>}
       <div className={styles.row}><label htmlFor="note">Note for the office</label><textarea id="note" rows={3} value={note} disabled={locked} maxLength={5000} onChange={e => setNote(e.target.value)} /></div>
       {sorCode && <><p>Schedule item: {sorCode}</p><label htmlFor="quantity">Total quantity</label><input className={styles.quantity} id="quantity" inputMode="decimal" value={quantity} disabled={locked} onChange={e => { setQuantity(e.target.value); setCheck(null); }} />
         <p role="status">{!check ? "Checking order…" : check.outcome === "already_on_order" ? "Already on the order. Record a question for your supervisor; this is not an extra." : check.outcome === "new" ? "New extra" : `${check.extraQuantity} ${check.unit} more than ordered`}</p>{check?.outcome === "already_on_order" && <div className={styles.actions}><button disabled={busy || !check.orderRevisionId} onClick={() => void askSupervisor()}>Ask supervisor</button></div>}</>}
       <fieldset disabled={locked}><legend>Work status — your own statement</legend><div className={styles.actions}>{(Object.keys(workLabels) as Array<keyof typeof workLabels>).map(value => <button key={value} type="button" aria-pressed={workStatus === value} onClick={() => setWorkStatus(value)}>{workLabels[value]}</button>)}</div>{workStatus && <p role="status">Your statement: {workLabels[workStatus]}</p>}<p>Work timing and any preapproval breach are not determined by this statement. Later approval does not erase a breach.</p></fieldset>
-      <p data-testid="proceed-comparison">Proceed limit comparison: {sorCode ? check?.proceedComparison === "within" ? "within the limit" : check?.proceedComparison === "above" ? "above the limit" : "unavailable" : "above the limit (unpriced)"}. This is a comparison and does not grant permission to proceed.</p>
-      {!photo ? <div className={styles.actions}><button disabled={busy || !workStatus || !jobId || !description.trim() || !note.trim() || Boolean(sorCode && (!workStatus || !check || check.outcome === "already_on_order"))} data-photo-route={northside ? "northside" : "contractor"} onClick={() => void attach()}>Attach practice photo</button></div>
-        : <><p className={styles.ok} data-testid="photo-attached">Practice photo attached. Show the resident this description and photo.</p><p>Content hash: <code>{photo.shownContentSha256}</code></p>
-          <label className={styles.confirmation}><input type="checkbox" checked={confirmed} disabled={busy || attempt.current !== null} onChange={e => setConfirmed(e.target.checked)} /> The resident has seen this and confirms it (identity not verified)</label>
-          <div className={styles.actions}><button disabled={busy || !confirmed || !workStatus} onClick={() => void log()}>Log this extra</button></div></>}
+      <p className={phone.quiet} data-testid="proceed-comparison">Proceed limit comparison: {sorCode ? check?.proceedComparison === "within" ? "within the limit" : check?.proceedComparison === "above" ? "above the limit" : "unavailable" : "above the limit (unpriced)"}. This is a comparison and does not grant permission to proceed.</p>
+      {!photo ? <div className={phone.photo}><button disabled={busy || !workStatus || !jobId || !description.trim() || !note.trim() || Boolean(sorCode && (!workStatus || !check || check.outcome === "already_on_order"))} data-photo-route={northside ? "northside" : "contractor"} onClick={() => void attach()}>Attach practice photo</button></div>
+        : <><p className={styles.ok} data-testid="photo-attached">Practice photo attached. Show the resident this description and photo.</p><p className={phone.quiet}>Content hash: <code>{photo.shownContentSha256}</code></p>
+          <label className={phone.yes}><input type="checkbox" checked={confirmed} disabled={busy || attempt.current !== null} onChange={e => setConfirmed(e.target.checked)} /> The resident has seen this and confirms it (identity not verified)</label>
+          </>}
+      <div className={phone.foot}>
+        <button className={phone.primary} disabled={busy || !photo || !confirmed || !workStatus} onClick={() => void log()}>Log this extra</button>
+        <p className={phone.quiet}>{missing || (operative ? "No prices to work out. The office does that part." : "")}</p>
+      </div>
     </section>}
     {loadState === "ready" && !!jobs?.length && <SiteVisit key={jobId} jobId={jobId} openVisitId={jobs?.find(job => job.jobId === jobId)?.openVisitId ?? null} lastCompletedVisit={jobs?.find(job => job.jobId === jobId)?.lastCompletedVisit ?? null} locked={locked} onVisitChange={setVisitId} onSelect={item => { if (item.code !== sorCode || quantity !== "1") setCheck(null); setSorCode(item.code); setDescription(item.description); setNote(item.description); setQuantity("1"); }} />}
     <section className={styles.card} aria-label="My extras"><h2>My extras</h2>
@@ -165,5 +180,6 @@ export function SiteExtra() {
       <p>These are within the order. No extra or price was created. Resolving questions is not available yet.</p>
       {queryReadError ? <p role="alert">{queryReadError}</p> : queries.length === 0 ? <p>No questions to show.</p> : <ul>{queries.map(query => <li key={query.queryId} data-testid="supervisor-query"><strong>{query.sorCode}</strong>: claimed quantity {query.quantity} · order line {query.orderLineScopeItemId} · operative {query.operativeMembershipId} · recorded {query.recordedAt}</li>)}</ul>}
     </section>}
+    <NorthsidePractice />
   </main>;
 }

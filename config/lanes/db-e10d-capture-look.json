@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e10d-capture-look": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe10d"
+      ],
+      "allow": [
+        "apps/web/app/site/extra/page.tsx",
+        "apps/web/app/site/extra/phone.module.css",
+        "apps/web/app/site/extra/site-extra.tsx",
+        "apps/web/e2e/DB-E10-operative-phone.spec.ts"
+      ],
+      "note": "DB-E10d capture page full new look, same behaviour"
+    }
+  }
+}
