@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FinalAccountLock, LOCK_LOAD_FAILED, lockRefusalCode } from "./final-account-lock";
+import { FinalAccountLock, LOCK_INPUT_REFUSED, LOCK_LOAD_FAILED, lockRefusalCode } from "./final-account-lock";
 vi.mock("@jobguard/api/final-account-contracts", () => import("../../../api/src/final-account.contracts.js"));
 vi.mock("./customer-invoices", () => ({ CustomerInvoices: () => null, invoiceGuardMessages: {
  FINAL_ACCOUNT_LOCK_REQUIRED: "Complete the final account first",
@@ -256,7 +256,8 @@ it.each([[409, "STALE_REVISION"], [400, "INVALID_FINAL_ACCOUNT_LOCK_INPUT"]])("h
  await tick();
  const tree = render();
  const markup = renderToStaticMarkup(tree);
- expect(markup).toContain(`data-error-code="${code}"`);
+ if (code === "STALE_REVISION") expect(markup).toContain(`data-error-code="${code}"`);
+ else { expect(markup).toContain("Check the extra: give it a description"); expect(markup).not.toContain(code); }
  const rebuild = find(tree, "Update the bill with approved extras");
  if (code === "STALE_REVISION") {
   expect(markup).toContain("You approved a change after this bill was built. Update the bill, check the new total, then press Complete final account again.");
@@ -267,7 +268,7 @@ it.each([[409, "STALE_REVISION"], [400, "INVALID_FINAL_ACCOUNT_LOCK_INPUT"]])("h
   expect(onRebuild).toHaveBeenCalledTimes(1);
   expect(fetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
  } else {
-  expect(markup).toContain(`>${code}<`);
+  expect(markup).toContain(`>${LOCK_INPUT_REFUSED}<`);
   expect(rebuild).toBeUndefined();
  }
 });

@@ -38,6 +38,7 @@ const targetSize = { minHeight: 44, minWidth: 44 };
 // Page check (22 Dec): a failure the screen has no words for showed its raw code ("INTERNAL", "DATABASE_UNAVAILABLE")
 // or a parser's own text. Those now show plain words; the codes the screen explains are kept as they are.
 export const LOCK_LOAD_FAILED = "The final account didn't load. Nothing was changed. Try again.";
+export const LOCK_INPUT_REFUSED = "Check the extra: give it a description, and a price in pounds like 85 or 85.50. Nothing was saved.";
 export const LOCK_SAVE_UNKNOWN = "We couldn't confirm that saved. Check the bill below before you press it again.";
 function explained(code: string) {
   return code === "STALE_REVISION" || Object.hasOwn(invoiceGuardMessages, code) || v2CloseOutMessage(code) !== null;
@@ -47,6 +48,7 @@ function explained(code: string) {
 export async function lockRefusalCode(response: Response): Promise<string | null> {
   if (response.status >= 500) return null;
   const failure = await response.json().catch(() => null) as { code?: unknown } | null;
+  if (failure?.code === "INVALID_FINAL_ACCOUNT_LOCK_INPUT") return LOCK_INPUT_REFUSED;
   return typeof failure?.code === "string" && explained(failure.code) ? failure.code : null;
 }
 const pounds = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
@@ -126,7 +128,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
   async function addReviewExtra() {
     let price: number | null = null;
     try { if (amount.trim()) price = parsePoundsToPence(amount.trim()); }
-    catch { setError("INVALID_FINAL_ACCOUNT_LOCK_INPUT"); return; }
+    catch { setError(LOCK_INPUT_REFUSED); return; }
     // The same words and price keep the same command until it is known to be saved, so a retry after a lost response
     // replays the saved extra instead of proposing a second one. New words or a new price are a new extra.
     const key = JSON.stringify([jobId, description.trim(), price]);
