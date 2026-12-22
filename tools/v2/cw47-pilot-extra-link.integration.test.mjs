@@ -54,7 +54,7 @@ test("CW-47 2365 real PostgreSQL: an extra link agrees to its own extra revision
     await t.test("catalog: runtime may call the issuer and the builder's read; only the identity role reads the customer's extra; nobody else touches the binding", async () => {
       const execute = async (fn, role) => (await client.query("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [role, fn])).rows[0].ok;
       const owner = async fn => (await client.query("SELECT pg_get_userbyid(proowner) AS o FROM pg_proc WHERE oid=$1::regprocedure", [fn])).rows[0].o;
-      const issuer = "app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer)", state = "app.v2_pilot_extra_link_state(uuid,uuid,text)";
+      const issuer = "app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint)", state = "app.v2_pilot_extra_link_state(uuid,uuid,text)";
       const read = "identity.v2_pilot_customer_extra(uuid,uuid,uuid,text)";
       assert.equal(await execute(issuer, "jobguard_runtime"), true);
       assert.equal(await execute(state, "jobguard_runtime"), true);
@@ -79,7 +79,7 @@ test("CW-47 2365 real PostgreSQL: an extra link agrees to its own extra revision
     await t.test("rehearsal and unbound requests are refused before anything is read", async () => {
       const t1 = "11111111-1111-4111-8111-111111111111", job = "5cc8d134-3b1f-41be-91f2-0f5b2a70cb6d", x = "6dd8d134-3b1f-41be-91f2-0f5b2a70cb6d";
       await rolledBack(client, {}, async () => {
-        assert.match(await refused(client, "SELECT app.v2_pilot_issue_extra_link($1,$2,$3,$4,$5,$6,$7,1)", [t1, job, job, "d".repeat(64), "e".repeat(64), "x", x]), /REQUEST_BINDING_REFUSED/u);
+        assert.match(await refused(client, "SELECT app.v2_pilot_issue_extra_link($1,$2,$3,$4,$5,$6,$7,1,0)", [t1, job, job, "d".repeat(64), "e".repeat(64), "x", x]), /REQUEST_BINDING_REFUSED/u);
         assert.match(await refused(client, "SELECT app.v2_pilot_extra_link_state($1,$2,$3)", [t1, job, "d".repeat(64)]), /REQUEST_BINDING_REFUSED/u);
         assert.match(await refused(client, "SELECT identity.v2_pilot_customer_extra($1,$2,$3,$4)", [t1, job, job, "d".repeat(64)]), /CUSTOMER_REFUSED/u);
         assert.match(await refused(client, "SELECT identity.v2_pilot_customer_extra($1,$2,$3,$4)", ["22222222-2222-4222-8222-222222222222", job, job, "d".repeat(64)]), /CUSTOMER_REFUSED/u);
@@ -118,8 +118,8 @@ test("CW-47 2365 real PostgreSQL: an extra link agrees to its own extra revision
       await client.query(`INSERT INTO app.customer_portal_grant(tenant_id,id,company_id,job_id,customer_id,party_binding_id,customer_revision_id,token_digest,
         issuer_membership_id,outbox_id,issued_at,expires_at,revoked_at) VALUES ($1,$2,$3,$4,$3,$3,$3,$5,$6,$7,now()-$8::interval,now()-$8::interval+interval '30 days',
         CASE WHEN $9 THEN now() END)`, [t1, grant, id(9), firmA.job, grant.replaceAll("-", "").repeat(2), firmA.member, outboxId, ago, withdrawn]);
-      await client.query(`INSERT INTO app.v2_pilot_extra_link(tenant_id,grant_id,job_id,variation_id,revision_id,revision,content_hash,signed_delta_pence)
-        VALUES ($1,$2,$3,$4,$5,$6,repeat('d',64),8500)`, [t1, grant, firmA.job, extra.variation, extra.revision, revision]);
+      await client.query(`INSERT INTO app.v2_pilot_extra_link(tenant_id,grant_id,job_id,variation_id,revision_id,revision,content_hash,signed_delta_pence,vat_charged,vat_pence,total_pence)
+        VALUES ($1,$2,$3,$4,$5,$6,repeat('d',64),8500,true,1700,10200)`, [t1, grant, firmA.job, extra.variation, extra.revision, revision]);
       if (opened) await client.query(`INSERT INTO app.customer_portal_session(tenant_id,id,job_id,customer_id,grant_id,token_digest,issued_at,expires_at)
         VALUES ($1,$2,$3,$4,$5,$6,now(),now()+interval '1 hour')`, [t1, session, firmA.job, id(9), grant, session.replaceAll("-", "").repeat(2)]);
       return { grant, session };
@@ -167,6 +167,45 @@ test("CW-47 2365 real PostgreSQL: an extra link agrees to its own extra revision
           VALUES ($1,$2,$3,$4,$5,repeat('f',64),now(),now()+interval '1 hour')`, [t1, quoteSession, firmA.job, id(9), quoteGrant]);
         assert.equal(await approve(quoteSession, extraTwo.revision), "admitted");
         assert.equal(await approve(null, extraTwo.revision), "admitted");
+      });
+    });
+
+    await t.test("outside review P1: VAT on an extra follows the accepted quote's VAT mark, never its tax amount, and is stored at send", async () => {
+      const vat = async (snapshot, net) => {
+        await client.query("SAVEPOINT vat");
+        try {
+          const row = (await client.query("SELECT * FROM app.v2_pilot_extra_vat($1::jsonb,$2)", [snapshot === null ? null : JSON.stringify(snapshot), net])).rows[0];
+          await client.query("RELEASE SAVEPOINT vat");
+          return [row.vat_charged, Number(row.vat_pence), Number(row.total_pence)];
+        } catch (error) { await client.query("ROLLBACK TO SAVEPOINT vat"); return error.message; }
+      };
+      await rolledBack(client, {}, async () => {
+        // A VAT-registered firm's fully discounted quote (tax 0) still charges VAT on a new extra.
+        assert.deepEqual(await vat({ taxPence: 0 }, 10000), [true, 2000, 12000]);
+        assert.deepEqual(await vat({ taxPence: 4000 }, 8500), [true, 1700, 10200]);
+        // Only CW-11c's explicit "no VAT" mark turns it off.
+        assert.deepEqual(await vat({ taxPence: 0, noVat: true }, 10000), [false, 0, 10000]);
+        // Pennies: net / 5 never lands on a half, so this matches core's half-up rule, credits included.
+        assert.deepEqual(await vat({}, 1003), [true, 201, 1204]);
+        assert.deepEqual(await vat({}, -1003), [true, -201, -1204]);
+        // No accepted quote: nothing to follow, so nothing is sent.
+        assert.match(await vat(null, 10000), /EXTRA_CHANGED/u);
+        // The stored figures must add up, and an extra without VAT stores none.
+        await stubs();
+        const grant = id(next++);
+        const insert = (vatCharged, vatPence, total) => refused(client, `INSERT INTO app.v2_pilot_extra_link(tenant_id,grant_id,job_id,variation_id,revision_id,revision,content_hash,
+          signed_delta_pence,vat_charged,vat_pence,total_pence) VALUES ($1,$2,$3,$4,$5,1,repeat('d',64),10000,$6,$7,$8)`, [t1, grant, firmA.job, extraOne.variation, extraOne.revision, vatCharged, vatPence, total]);
+        assert.match(await insert(true, 2000, 10000), /check/u);
+        assert.match(await insert(false, 2000, 12000), /check/u);
+        assert.equal(await insert(true, 2000, 12000), "admitted");
+        // The issuer takes the total the builder was shown and stores the figures; the customer reads them back.
+        const issuer = (await client.query("SELECT pg_get_functiondef('app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint)'::regprocedure) AS d")).rows[0].d;
+        assert.match(issuer, /app\.v2_pilot_extra_vat\(doc\.snapshot,r\.signed_delta_pence\)/u);
+        assert.match(issuer, /expected_total IS DISTINCT FROM price\.total_pence/u);
+        const read = (await client.query("SELECT prosrc FROM pg_proc WHERE oid='identity.v2_pilot_customer_extra(uuid,uuid,uuid,text)'::regprocedure")).rows[0].prosrc;
+        assert.match(read, /'vatCharged',l\.vat_charged/u);
+        assert.match(read, /'vatPence',l\.vat_pence,'totalPence',l\.total_pence/u);
+        assert.doesNotMatch(read, /taxPence/u);
       });
     });
 

@@ -33,7 +33,7 @@ vi.mock("../practice-access.js", () => ({ PracticeAccess: class { async job() { 
 const { PilotExtraSendApplication } = await import("./pilot-extra-send.application.js");
 const { pilotQuoteSendFailure } = await import("./pilot-quote-send.application.js");
 const job = "5cc8d134-3b1f-41be-91f2-0f5b2a70cb6d";
-const command = { version: "pilot-extra-send.v1", extraId, revision: 2 };
+const command = { version: "pilot-extra-send.v1", extraId, revision: 2, expectedRecipient: "sam@example.com", expectedTotalPence: 10200 };
 const saved = { customer: { customerId: "c1", name: "Sam Lee", email: "sam@example.com" }, firm: { name: "Lee & Sons", email: "office@lee.example.com" } };
 const tile = (vatCharged = true, state = "priced") => ({ extra: { id: extraId, revisionId: "11111111-2222-4333-8444-555555555555", revision: 2, hash: "a".repeat(64),
   description: "Replace the cracked floor tile", pence: 8500, state }, vatCharged, reference: "Q-0007" });
@@ -72,7 +72,7 @@ describe("CW-47 pilot extras send", () => {
     expect(view.extra?.price).toBe("£85.00 (no VAT charged)");
     expect(view.extra?.message?.text).not.toMatch(/£|VAT/u);
     const { app: send, mail } = app();
-    await send.send(job, command);
+    await send.send(job, { ...command, expectedTotalPence: 8500 });
     expect(JSON.stringify(mail.deliver.mock.calls[0])).not.toMatch(/£|VAT|price|tile/iu);
   });
 
@@ -130,5 +130,36 @@ describe("CW-47 pilot extras send", () => {
     h.withdrawAnswer = "already_ended";
     expect(await send.withdraw(job, { version: "pilot-extra-withdraw.v1", linkId })).toMatchObject({ outcome: "already_ended" });
     expect(h.calls).toEqual([`withdraw:${job}:${linkId}`, `withdraw:${job}:${linkId}`]);
+  });
+});
+
+describe("outside review P1 (Part 12): the extras send pins what the builder was shown", () => {
+  it("the view gives the total with VAT the panel shows", async () => {
+    await expect(app().app.view(job, extraId)).resolves.toMatchObject({ extra: { totalPence: 10200 } });
+    h.extra = tile(false);
+    await expect(app().app.view(job, extraId)).resolves.toMatchObject({ extra: { totalPence: 8500 } });
+  });
+
+  it("sends nothing when the saved customer email is not the one shown", async () => {
+    const { app: send, mail } = app();
+    await expect(send.send(job, { ...command, expectedRecipient: "old@example.com" })).rejects.toMatchObject({ code: "EXTRA_CHANGED" });
+    expect(h.calls).not.toContain("issueLink"); expect(mail.deliver).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when the total with VAT is not the one shown, and passes the shown total to the database", async () => {
+    const { app: send, mail } = app();
+    await expect(send.send(job, { ...command, expectedTotalPence: 8500 })).rejects.toMatchObject({ code: "EXTRA_CHANGED" });
+    expect(mail.deliver).not.toHaveBeenCalled();
+    await send.send(job, command);
+    expect(h.issued.at(-1)).toMatchObject({ expectedTotalPence: 10200 });
+  });
+
+  it("sends nothing without an accepted quote to take VAT from", async () => {
+    h.extra = { ...tile(), vatCharged: null };
+    await expect(app().app.send(job, command)).rejects.toMatchObject({ code: "EXTRA_CHANGED" });
+  });
+
+  it("a command without the shown address and total is refused", async () => {
+    await expect(app().app.send(job, { version: "pilot-extra-send.v1", extraId, revision: 2 })).rejects.toMatchObject({ code: "INVALID_PILOT_SEND" });
   });
 });

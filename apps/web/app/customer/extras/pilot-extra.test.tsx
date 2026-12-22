@@ -27,7 +27,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const extra = { id: "30eb625d-ce75-47ee-bbb8-9cfddc3a577a", revision: 2, hash: "a".repeat(64), description: "Replace the cracked floor tile", amount: { pence: 8500, currency: "GBP" as const } };
+const extra = { id: "30eb625d-ce75-47ee-bbb8-9cfddc3a577a", revision: 2, hash: "a".repeat(64), description: "Replace the cracked floor tile", amount: { pence: 8500, currency: "GBP" as const }, vatPence: 1700, totalPence: 10200 };
 const view = (pilot: Partial<NonNullable<PilotExtraView["pilot"]>> | null = {}): PilotExtraView => ({ version: "customer-variations.v1", jobId: "fictional-job", jobRevision: 5,
   pilot: pilot === null ? null : { jobRevision: 5, jobTitle: "Pilot bathroom", firmName: "Bramble Builders", reference: "Q-0002", vatCharged: true, extra, current: true, agreedAt: null, ...pilot } });
 const ok = (body: unknown) => ({ ok: true, json: async () => body });
@@ -52,12 +52,12 @@ it("CW-47 extras: firm first, then the job, the one extra with its price plus VA
 });
 
 it("CW-47 extras: no VAT anywhere when the accepted quote had none (a builder who isn't VAT-registered)", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => ok(view({ vatCharged: false }))));
+  vi.stubGlobal("fetch", vi.fn(async () => ok(view({ vatCharged: false, extra: { ...extra, vatPence: 0, totalPence: 8500 } }))));
   const html = renderToStaticMarkup(await mount());
   expect(html).toContain("Total (no VAT charged)"); expect(html).toContain("£85.00");
   expect(html).not.toMatch(/>VAT<|£17\.00|£102\.00|including VAT/u);
-  expect(pilotExtraRows(8500, false)).toEqual([{ label: "Total (no VAT charged)", value: "£85.00", total: true }]);
-  expect(pilotExtraRows(8500, true)).toEqual([{ label: "Price", value: "£85.00" }, { label: "VAT", value: "£17.00" }, { label: "Total including VAT", value: "£102.00", total: true }]);
+  expect(pilotExtraRows({ netPence: 8500, vatPence: 0, totalPence: 8500 }, false)).toEqual([{ label: "Total (no VAT charged)", value: "£85.00", total: true }]);
+  expect(pilotExtraRows({ netPence: 8500, vatPence: 1700, totalPence: 10200 }, true)).toEqual([{ label: "Price", value: "£85.00" }, { label: "VAT", value: "£17.00" }, { label: "Total including VAT", value: "£102.00", total: true }]);
 });
 
 it("CW-47 extras: agreeing sends that exact extra revision, hash and price, then shows the date", async () => {
@@ -84,4 +84,9 @@ it("CW-47 extras: a changed extra, another link's session or a failed read all s
   hooks.cells = []; hooks.effects = [];
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false })));
   expect(renderToStaticMarkup(await mount())).toContain(EXPIRED.replace("'", "&#x27;"));
+});
+
+it("outside review P1: the page shows the VAT and total stored when the builder sent it, not a fresh sum", () => {
+  expect(pilotExtraRows({ netPence: 8500, vatPence: 1699, totalPence: 10199 }, true))
+    .toEqual([{ label: "Price", value: "£85.00" }, { label: "VAT", value: "£16.99" }, { label: "Total including VAT", value: "£101.99", total: true }]);
 });
