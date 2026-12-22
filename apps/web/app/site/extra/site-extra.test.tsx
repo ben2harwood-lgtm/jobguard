@@ -36,7 +36,8 @@ vi.mock("react", async original => ({ ...await original<typeof React>(), ...hook
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 vi.mock("../../northside/northside-practice", () => ({ NorthsidePractice: () => null }));
 vi.mock("./site-visit", () => ({ SiteVisit: () => null }));
-vi.mock("../../ui/local-dictation", () => ({ LocalDictation: () => null }));
+vi.mock("./schedule-search", () => ({ ScheduleSearch: () => null }));
+vi.mock("../../ui/local-dictation", () => ({ LocalDictation: () => null, localDictationNotice: "" }));
 afterEach(() => { hooks.reset(); vi.unstubAllGlobals(); });
 
 const jobId = "11111111-1111-4111-8111-111111111111", extraId = "22222222-2222-4222-8222-222222222222";

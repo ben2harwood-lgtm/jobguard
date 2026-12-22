@@ -51,7 +51,7 @@ test("home, my extras and today's capture at phone sizes", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: "What extra did they ask for?" })).toBeVisible();
   const back = page.getByRole("link", { name: "‹ WO-10482" });
   await expect(back).toHaveAttribute("href", "/office/phone");
-  const attach = page.getByRole("button", { name: "Attach practice photo" });
+  const attach = page.getByRole("button", { name: "Add a photo" });
   await expect(attach).toBeVisible();
   expect((await attach.boundingBox())!.height).toBeGreaterThanOrEqual(56);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

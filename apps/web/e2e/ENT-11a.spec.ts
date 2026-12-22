@@ -64,7 +64,7 @@ test("the first contractor demo: operative logs an extra with photo and resident
   await op.page.getByLabel("What extra did they ask for?").fill(description);
   await op.page.getByLabel("Note for the office").fill("Six more voids than the order listed; resident shown the photo.");
   await op.page.getByRole("button", { name: "Finished", exact: true }).click();
-  await op.page.getByRole("button", { name: "Attach practice photo" }).click();
+  await op.page.getByRole("button", { name: "Add a photo" }).click();
   await expect(op.page.getByTestId("photo-attached")).toBeVisible();
   await op.page.getByLabel(/The resident has seen this/).check();
   await op.page.getByRole("button", { name: "Log this extra" }).click();

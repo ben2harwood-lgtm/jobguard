@@ -94,7 +94,8 @@ test("priced capture binds the displayed evidence in at most four taps, with exa
   const box = await status.boundingBox(); expect(box!.height).toBeGreaterThanOrEqual(44); expect(box!.width).toBeGreaterThanOrEqual(44);
   await status.click(); taps++;
   await checkAccessibility(page, "work-status-finished");
-  await page.getByRole("button", { name: "Attach practice photo" }).click(); // Photo excluded by the card.
+  await page.getByRole("button", { name: "Add a photo" }).click(); // Photo excluded by the card.
+  await page.getByText("What this records", { exact: true }).click();
   await expect(page.getByText(`Content hash: ${hash}`)).toBeVisible();
   await checkAccessibility(page, "resident-confirmation");
   await expect(page.getByRole("button", { name: "Log this extra", exact: true })).toBeDisabled();
@@ -139,7 +140,7 @@ test("within-order item records one supervisor question with exact retry and no 
  for (const target of [ask, page.getByLabel("Total quantity")]) {
   const box = await target.boundingBox(); expect(box!.height).toBeGreaterThanOrEqual(44); expect(box!.width).toBeGreaterThanOrEqual(44);
  }
- await expect(page.getByRole("button", { name: "Attach practice photo" })).toBeDisabled();
+ await expect(page.getByRole("button", { name: "Add a photo" })).toBeDisabled();
  await ask.click();
  await expect(page.getByRole("main").getByRole("alert")).toContainText("SITE_PRICING_UNAVAILABLE");
   await checkAccessibility(page, "submission-retry");
@@ -162,6 +163,7 @@ test("supervisor reads immutable questions on the existing job extras screen", a
  await page.route(`**/api/contractor/jobs/${jobId}/supervisor-queries`, route => route.fulfill({ json: { version: "site-supervisor-queries.v1", ...head, jobId, workStatuses: [{ extraId: visitId, workStatus: "finished", operativeMembershipId: jobId, recordedAt: "2026-11-03T10:00:00.000Z", source: "operative_statement" }], queries: [{ version: "site-supervisor-query.v1", ...head, queryId: visitId, jobId, orderLineScopeItemId: visitId, sorCode: "FIT-LOCK", quantity: "1", orderRevisionId: jobId, operativeMembershipId: visitId, recordedAt: "2026-11-03T10:00:00.000Z" }] } }));
  await page.goto("/site/extra");
  await expect(page.getByRole("heading", { name: "My extras", exact: true })).toBeVisible();
+ await page.getByRole("region", { name: "My extras" }).locator("summary").first().click(); // closed until asked
  await expect(page.getByTestId("my-extra")).toContainText("Operative statement: Finished");
  await expect(page.getByTestId("my-extra")).toContainText("later approval does not erase a breach");
  await expect(page.getByTestId("my-extra").getByRole("button")).toHaveCount(0);
@@ -228,7 +230,7 @@ for (const speech of ["installed", "unavailable"] as const) {
   await page.goto("/site/extra");
   const description = page.getByLabel("What extra did they ask for?");
   if (speech === "installed") {
-   await page.getByRole("button", { name: "Talk through the example", exact: true }).click();
+   await page.getByRole("button", { name: "Say it", exact: true }).click();
    await expect(page.getByText("Listening on this device", { exact: true })).toBeVisible();
    await checkAccessibility(page, "dictation-listening");
    await page.getByRole("button", { name: "Stop listening", exact: true }).click();
@@ -246,7 +248,7 @@ for (const speech of ["installed", "unavailable"] as const) {
   }
   await description.fill(`${reviewed} checked`);
   await page.getByLabel("Note for the office").fill("Fictional reviewed note");
-  const attach = page.getByRole("button", { name: "Attach practice photo" });
+  const attach = page.getByRole("button", { name: "Add a photo" });
   await expect(attach).toBeDisabled();
   await expect(page.getByTestId("proceed-comparison")).toContainText("above the limit (unpriced)");
   for (const name of ["Not started", "Under way", "Finished"]) {
@@ -303,7 +305,8 @@ test("recent item takes one tap into the same order check and priced capture", a
   const status = page.getByRole("button", { name: "Finished", exact: true });
   const box = await status.boundingBox(); expect(box!.height).toBeGreaterThanOrEqual(44); expect(box!.width).toBeGreaterThanOrEqual(44);
   await status.click(); taps++;
-  await page.getByRole("button", { name: "Attach practice photo" }).click(); // Photo excluded by the card.
+  await page.getByRole("button", { name: "Add a photo" }).click(); // Photo excluded by the card.
+  await page.getByText("What this records", { exact: true }).click();
   await expect(page.getByText(`Content hash: ${hash}`)).toBeVisible();
   await expect(page.getByRole("button", { name: "Log this extra", exact: true })).toBeDisabled();
   await page.getByRole("checkbox", { name: /The resident has seen this/ }).check(); taps++;
