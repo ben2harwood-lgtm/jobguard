@@ -5,6 +5,31 @@ import { Card, Head, Note, Shell, Tag } from "../../../designed-ui";
 import { FridayDiaryList, diaryCardTitle, type FridayDiaryRow } from "../../../../ui/v2-friday-diary";
 
 const notice = "Practice sandbox — synthetic data; nothing is sent or charged";
+// Page check (22 Dec): what the builder sees when the update can't load or a press can't be confirmed. Plain words,
+// what happened to their work, and the next step; never a sign-in hint for a fault that isn't one.
+export const FRIDAY_LOAD_FAILED = "This week's update didn't load. Nothing was changed.";
+export const FRIDAY_SIGNED_OUT = "You're signed out. Sign in again to see this update.";
+export const FRIDAY_OUTCOME_UNKNOWN = "We couldn't confirm that, so it may not have saved. Press the same button again: it is never done twice.";
+export function fridayLoadProblem(status: number) { return status === 401 ? FRIDAY_SIGNED_OUT : FRIDAY_LOAD_FAILED; }
+type FridayRead = { snapshot: FridaySnapshot | null; message: string; weekLabel: string; csrfToken: string };
+/** The week's update, or the plain words for why it couldn't be read. */
+export async function readFridayUpdate(url: string, week: string): Promise<{ read: FridayRead } | { problem: string }> {
+  try {
+    const response = await fetch(`${url}?week=${week}`, { cache: "no-store" });
+    if (!response.ok) return { problem: fridayLoadProblem(response.status) };
+    const data = await response.json() as FridayRead;
+    return { read: { snapshot: data.snapshot, message: data.message ?? "", weekLabel: data.weekLabel, csrfToken: data.csrfToken } };
+  } catch {
+    return { problem: FRIDAY_LOAD_FAILED };
+  }
+}
+/** Shown in place of the update while it can't be read: no "Not sent", no Prepare or Send. */
+export function FridayLoadProblem({ problem, busy, retry }: { problem: string; busy: boolean; retry: () => void }) {
+  return <div role="alert" data-testid="friday-load-problem"><Note tone="warning">{problem}</Note>
+    {problem === FRIDAY_SIGNED_OUT ? <a className="btn primary" href="/sign-in">Sign in</a>
+      : <button className="btn primary" disabled={busy} onClick={retry}>Try again</button>}
+  </div>;
+}
 const empty = { thisWeek: "No work scheduled this week.", nextWeek: "Nothing planned for next week yet." };
 function thisMonday() {
   const date = new Date();
@@ -19,6 +44,8 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
   const [csrf, setCsrf] = useState("");
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
+  const [loadProblem, setLoadProblem] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(false);
   const [preview, setPreview] = useState(false);
   const [draft, setDraft] = useState<FridayContent>({ schema: "friday-content.v1", thisWeek: [], nextWeek: [], photos: [] });
@@ -32,19 +59,20 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
   const url = `/api/jobs/${jobId}/friday-update`;
   useEffect(() => {
     let current = true;
-    setBusy(true); setError(""); setSnapshot(null); setMessage(""); setWeekLabel(""); setEditing(false); setPreview(false); pending.current = null;
-    fetch(`${url}?week=${week}`, { cache: "no-store" }).then(async response => {
-      if (!response.ok) throw new Error("Update unavailable. Check that you are signed in to the practice workspace.");
-      const data = await response.json();
-      if (current) { setSnapshot(data.snapshot); setMessage(data.message ?? ""); setWeekLabel(data.weekLabel); setCsrf(data.csrfToken); }
-    }).catch(cause => { if (current) setError(cause.message); }).finally(() => { if (current) setBusy(false); });
+    setBusy(true); setError(""); setLoadProblem(""); setSnapshot(null); setMessage(""); setWeekLabel(""); setEditing(false); setPreview(false); pending.current = null;
+    void readFridayUpdate(url, week).then(result => {
+      if (!current) return;
+      if ("problem" in result) setLoadProblem(result.problem);
+      else { setSnapshot(result.read.snapshot); setMessage(result.read.message); setWeekLabel(result.read.weekLabel); setCsrf(result.read.csrfToken); }
+      setBusy(false);
+    });
     // DV1: the week's diary notes and the builder's marks. A failed read leaves the card empty, never the update.
     setDiary([]); setMarksChanged(false);
     fetch(`${url}/diary?week=${week}`, { cache: "no-store" }).then(async response => {
       if (response.ok && current) setDiary((await response.json()).entries);
     }).catch(() => undefined);
     return () => { current = false; };
-  }, [url, week]);
+  }, [url, week, attempt]);
   async function mark(entry: FridayDiaryRow, shared: boolean) {
     setBusy(true); setError("");
     // Keep the same identity after a transport error so a retry cannot record the mark twice.
@@ -72,6 +100,8 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
     try {
       const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-csrf-token": csrf }, body: JSON.stringify(input) });
       if (!response.ok) {
+        // A server fault may still have saved: keep the same identity, so pressing again is answered, never repeated.
+        if (response.status >= 500) throw new Error(FRIDAY_OUTCOME_UNKNOWN);
         pending.current = null;
         // DV1 pre-review P1: the server refuses to send a draft prepared before a note was unticked.
         if (response.status === 409 && (await response.json().catch(() => ({}))).code === "FRIDAY_MARKS_CHANGED") {
@@ -83,7 +113,10 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
       const data = await response.json();
       setSnapshot(data.snapshot); setMessage(data.message); setWeekLabel(data.weekLabel); setEditing(false); pending.current = null;
       if (action === "prepare") setMarksChanged(false);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Update unavailable. Retry the same action."); }
+    } catch (cause) {
+      // A lost connection (fetch rejects with its own wording) is an unknown outcome too.
+      setError(cause instanceof Error && cause.name !== "TypeError" ? cause.message : FRIDAY_OUTCOME_UNKNOWN);
+    }
     finally { setBusy(false); }
   }
   function beginEdit() {
@@ -105,7 +138,8 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
       <a className="btn" href={`/jobs/${jobId}/overview`}>Back to job</a>
       <label>Week starting Monday<input type="date" value={week} disabled={busy || !!pending.current} onChange={event => setWeek(event.target.value)}/></label>
       {error && <div ref={errorRef} tabIndex={-1} role="alert"><Note tone="warning">{error}</Note></div>}
-      {preview ? <Card title="Your Friday update"><div className="card-body form">
+      {/* Nothing about the update is shown while it can't be read: no "Not sent", no Prepare or Send. */}
+      {loadProblem ? <FridayLoadProblem problem={loadProblem} busy={busy} retry={() => setAttempt(value => value + 1)}/> : preview ? <Card title="Your Friday update"><div className="card-body form">
         <pre data-testid="customer-message" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", font: "inherit", margin: 0 }}>{message}</pre>
         <button className="btn" onClick={() => setPreview(false)}>Back to editing</button>
       </div></Card> : <Card title="Friday update" sub={snapshot ? `Week of ${weekLabel} · to ${snapshot.recipient}` : weekLabel ? `Week of ${weekLabel}` : ""}
@@ -127,7 +161,7 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
           </>}
         </div>
       </Card>}
-      {!preview && <Card title={diaryCardTitle}><div className="card-body form" data-testid="friday-diary">
+      {!preview && !loadProblem && <Card title={diaryCardTitle}><div className="card-body form" data-testid="friday-diary">
         <FridayDiaryList entries={diary} busy={busy || editing} onToggle={(entry, shared) => void mark(entry, shared)}/>
         {snapshot && marksChanged && <button className="btn" disabled={busy || editing || !!pending.current} onClick={() => void run("prepare")}>Prepare again</button>}
       </div></Card>}

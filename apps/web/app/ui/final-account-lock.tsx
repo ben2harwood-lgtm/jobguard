@@ -41,6 +41,18 @@ function isWaiting(capture: LockView["captures"][number]) {
   return capture.state === "draft" || capture.state === "priced";
 }
 
+// Page check (22 Dec): a failure the screen has no words for showed its raw code ("INTERNAL", "DATABASE_UNAVAILABLE")
+// or a parser's own text. Those now show plain words; the codes the screen explains are kept as they are.
+export const LOCK_LOAD_FAILED = "The final account didn't load. Nothing was changed. Try again.";
+export const LOCK_SAVE_UNKNOWN = "We couldn't confirm that saved. Check the bill below before you press it again.";
+const KNOWN_REFUSAL = /^[A-Z][A-Z0-9_]+$/u;
+/** The refusal code a failed answer carries, or null when it carries none (a crash page, a proxy error, no body). */
+export async function lockRefusalCode(response: Response): Promise<string | null> {
+  if (response.status >= 500) return null;
+  const failure = await response.json().catch(() => null) as { code?: unknown } | null;
+  return typeof failure?.code === "string" && KNOWN_REFUSAL.test(failure.code) && failure.code !== "INTERNAL" ? failure.code : null;
+}
+
 export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designed = false }: {
   jobId: string; account: NonNullable<FinalAccountResponse["account"]>; onChanged: () => Promise<void>; onRebuild?: () => Promise<void>; designed?: boolean;
 }) {
@@ -53,20 +65,24 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
   const writing = useRef(false), active = useRef<AbortController | null>(null), lifetime = useRef(0), readGeneration = useRef(0), currentJob = useRef(jobId);
   const pendingExtra = useRef<{ key: string; commandId: string; scopeItemId: string } | null>(null);
   currentJob.current = jobId;
-  const load = useCallback(async () => {
+  const shownJob = useRef<string | null>(null);
+  const load = useCallback(async (): Promise<boolean> => {
     const request = ++readGeneration.current;
     const controller = new AbortController(); active.current = controller;
     const isCurrent = () => request === readGeneration.current && currentJob.current === jobId && !controller.signal.aborted;
     try {
       const response = await fetch(closeOutReadPath(jobId, v2, "final-account/lock"), { cache: "no-store", signal: controller.signal });
-      if (!response.ok) { const failure = await response.json(); throw new Error(String(failure.code)); }
+      if (!response.ok) { const code = await lockRefusalCode(response); if (isCurrent()) { keepOrClear(); setError(code ?? LOCK_LOAD_FAILED); } return false; }
       const next = finalAccountLockViewV1.parse(await response.json());
       if (next.jobId !== jobId) throw new Error("WRONG_JOB_RESPONSE");
-      if (isCurrent()) { setView(next); setError(""); }
-    } catch (failure) { if (isCurrent()) { setView(null); setError(failure instanceof Error ? failure.message : "DATABASE_UNAVAILABLE"); } }
+      if (isCurrent()) { setView(next); shownJob.current = next.jobId; setError(""); }
+      return true;
+    } catch { if (isCurrent()) { keepOrClear(); setError(LOCK_LOAD_FAILED); } return false; }
+    // A failed refresh keeps the bill already on screen; only another job's bill is cleared.
+    function keepOrClear() { if (shownJob.current !== jobId) { shownJob.current = null; setView(null); } }
   }, [jobId, v2]);
   useEffect(() => {
-    setView(null); setError(""); writing.current = false; setBusy(false); setDescription(""); setAmount(""); setLeftOff([]);
+    setView(null); shownJob.current = null; setError(""); writing.current = false; setBusy(false); setDescription(""); setAmount(""); setLeftOff([]);
     const changed = (event: Event) => { if ((event as CustomEvent<{jobId?: string}>).detail?.jobId === jobId) void load(); };
     window.addEventListener(FINAL_CHECK_CHANGED_EVENT, changed); window.addEventListener(JOB_SAVED_EVENT, changed); window.addEventListener(INVOICE_CHANGED_EVENT, changed);
     const focus = () => { void load(); };
@@ -87,9 +103,15 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
     try {
       const response = await fetch(closeOutCommandPath(jobId, v2, `final-account/${route}`), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (currentJob.current !== jobId || lifetime.current !== generation) return;
-      if (!response.ok) { const failure = await response.json(); throw new Error(String(failure.code)); }
+      if (!response.ok) {
+        const code = await lockRefusalCode(response);
+        if (currentJob.current !== jobId || lifetime.current !== generation) return;
+        // A known refusal changed nothing; a fault without one may have saved, so show the bill as it now stands.
+        setError(code ?? LOCK_SAVE_UNKNOWN); if (!code) void load().then(fresh => { if (fresh) setError(LOCK_SAVE_UNKNOWN); });
+        return;
+      }
       after?.(); await load();
-    } catch (failure) { if (currentJob.current === jobId && lifetime.current === generation) setError(failure instanceof Error ? failure.message : "DATABASE_UNAVAILABLE"); }
+    } catch { if (currentJob.current === jobId && lifetime.current === generation) { setError(LOCK_SAVE_UNKNOWN); void load().then(fresh => { if (fresh) setError(LOCK_SAVE_UNKNOWN); }); } }
     finally { if (currentJob.current === jobId && lifetime.current === generation) { writing.current = false; setBusy(false); } }
   }
   async function rebuild() {
@@ -120,6 +142,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
   const allDisposed = baseline.every(line => view?.dispositions.some(item => item.scopeItemId === line.scopeItemId));
   return <section className={designed ? "card card-body designed-account-lock" : undefined} data-testid="final-account-lock" aria-label="Final-account completion" aria-busy={busy}>
     {!view && !error ? <p aria-live="polite">Loading final account…</p> : null}
+    {!view && error === LOCK_LOAD_FAILED ? <button className={designed ? "btn" : undefined} style={targetSize} onClick={() => { setError(""); void load(); }}>Try again</button> : null}
     {view?.jobId === jobId ? <>
       <p data-testid="lock-state" role="status">{view.lock ? "Final account completed" : "Final account review"}</p>
       {!view.lock ? <>

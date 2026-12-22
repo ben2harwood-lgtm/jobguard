@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FinalAccountLock } from "./final-account-lock";
+import { FinalAccountLock, LOCK_LOAD_FAILED, lockRefusalCode } from "./final-account-lock";
 vi.mock("@jobguard/api/final-account-contracts", () => import("../../../api/src/final-account.contracts.js"));
 vi.mock("./customer-invoices", () => ({ CustomerInvoices: () => null, invoiceGuardMessages: {
  FINAL_ACCOUNT_LOCK_REQUIRED: "Complete the final account first",
@@ -153,6 +153,19 @@ it("still aborts the current lock read when the job changes", async () => {
  expect(signal.aborted).toBe(true);
  release({ ok: false, json: async () => ({ code: "OLD_JOB_FAILURE" }) }); await tick();
  expect(renderToStaticMarkup(render())).not.toContain("OLD_JOB_FAILURE");
+});
+it("a refresh that fails with a server fault keeps the bill on screen and says so in plain words", async () => {
+ const { render, release } = await pendingLockRead();
+ release({ ok: false, status: 500, json: async () => ({ code: "INTERNAL" }) }); await tick();
+ const html = renderToStaticMarkup(render());
+ expect(html).toContain(LOCK_LOAD_FAILED.replace("'", "&#x27;")); expect(html).not.toContain("INTERNAL");
+ expect(html).toContain("Final account review");
+});
+it("only a refusal the screen explains keeps its code; crashes, proxies and bad bodies get plain words", async () => {
+ const answer = (status: number, body: string) => lockRefusalCode(new Response(body, { status }));
+ expect(await answer(409, '{"code":"STALE_REVISION"}')).toBe("STALE_REVISION");
+ for (const [status, body] of [[500, '{"code":"DATABASE_UNAVAILABLE"}'], [503, "<html>Bad gateway</html>"], [400, "not json"], [403, '{"code":"INTERNAL"}'], [409, '{"code":"<b>x</b>"}'], [409, "{}"]] as const)
+  expect(await answer(status, body)).toBeNull();
 });
 it("ignores a superseded successful lock snapshot that arrives after the latest read", async () => {
  const { render, saved, release, signal } = await pendingLockRead();

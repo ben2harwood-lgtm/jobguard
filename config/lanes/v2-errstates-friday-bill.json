@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-errstates-friday-bill": {
+      "branches": [
+        "claude/project-thread-kzttow-errstates"
+      ],
+      "note": "Page check error states (routine, Opus build). Friday update: a failed read shows plain words with Try again (or Sign in when signed out) in place of the update, so 'Not sent' and Send never show over an update that didn't load; a server fault or lost connection on Prepare, Edit or Send keeps the same command so pressing again is answered, never repeated. Final bill: failures with no explained refusal show plain words instead of raw codes or parser text; a failed refresh keeps the bill on screen; a failed load has Try again.",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/friday-update/screen.tsx",
+        "apps/web/app/(designed)/jobs/[id]/friday-update/screen.test.tsx",
+        "apps/web/app/ui/final-account-lock.tsx",
+        "apps/web/app/ui/final-account-lock.test.tsx"
+      ]
+    }
+  }
+}
