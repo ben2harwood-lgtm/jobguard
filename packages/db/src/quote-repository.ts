@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from "node:crypto";
 import type {Pool,PoolClient} from "pg";
-import {evaluateDraftQuote,NOT_VAT_REGISTERED,quoteLineV1,quoteSectionV1,quoteSectionsProblem,type QuoteBlocker,type QuoteLine,type QuoteSection} from "@jobguard/core";
+import {evaluateDraftQuote,NOT_VAT_REGISTERED,v2FeatureMode,quoteLineV1,quoteSectionV1,quoteSectionsProblem,type QuoteBlocker,type QuoteLine,type QuoteSection} from "@jobguard/core";
 import {withTenant,type TenantTransaction,type VerifiedTenantContext} from "./tenant-context.js";
 import {appendAuditBatch} from "./audit.js";
 import { WorkPlanRepository } from "./v2-work-plan-repository.js";
@@ -71,5 +71,16 @@ export async function v2QuoteTaxTreatment(client:Pick<PoolClient,"query">,jobId:
   if(accepted)return accepted.no_vat?NOT_VAT_REGISTERED:"standard_rate_20";
   const {rows:[firm]}=await client.query<{registered:boolean}>("SELECT registered FROM app.v2_firm_vat_registration ORDER BY revision DESC LIMIT 1");
   return firm&&!firm.registered?NOT_VAT_REGISTERED:"standard_rate_20";
+}
+
+/**
+ * CW-11c outside review (pilot only): whether the job's VAT mode rests on an answer, either an accepted quote or the firm's
+ * own Q133 registration. Without one the mode above falls back to the standard rate, which a real firm may not charge, so
+ * in pilot no quote is previewed or first sent until the builder has said whether they are VAT-registered.
+ */
+export async function assertV2QuoteVatAnswered(client:Pick<PoolClient,"query">,jobId:string):Promise<void>{
+  if(v2FeatureMode(process.env)!=="pilot")return;
+  const {rows:[known]}=await client.query<{known:boolean}>(`SELECT EXISTS(SELECT 1 FROM app.quote_acceptance a WHERE a.job_id=$1) OR EXISTS(SELECT 1 FROM app.v2_firm_vat_registration) AS known`,[jobId]);
+  if(!known?.known)throw Object.assign(new Error("QUOTE_VAT_REGISTRATION_NEEDED"),{code:"QUOTE_VAT_REGISTRATION_NEEDED"});
 }
 
