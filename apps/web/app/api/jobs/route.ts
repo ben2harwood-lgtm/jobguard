@@ -1,5 +1,5 @@
 import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contracts";
-import { deriveJobPaymentState } from "../../lib/invoice-payment-state";
+import { deriveJobPaymentState, jobPaymentFacts } from "../../lib/invoice-payment-state";
 import type { JobSummary } from "../../lib/contracts";
 import { practiceFailure } from "../../lib/synthetic-server";
 import { cookies } from "next/headers";
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
             if(matches.length!==1)continue;
             try {
               const group=practiceInvoiceResponseV1.parse(matches[0]);
-              const state=deriveJobPaymentState(group.invoices).state;
+              const state=deriveJobPaymentState(jobPaymentFacts(group)).state;
               const labels={not_invoiced:"not_due",unpaid:"due",part_paid:"part_paid",paid:"settled"} as const;
               payments.set(id,state in labels?labels[state as keyof typeof labels]:"unknown");
             } catch { payments.set(id,"unknown"); }

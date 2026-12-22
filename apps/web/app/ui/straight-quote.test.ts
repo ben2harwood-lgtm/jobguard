@@ -1,0 +1,116 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EMPTY_DETAILS, emailProblem, markStraight, readDetailsNeeded, SAVING_LABELS, saveNeededDetails, STRAIGHT_LABEL, STRAIGHT_TTL_MS, takeStraight } from "./straight-quote";
+
+const jobId = "00000000-0000-4000-8000-0000000000a1";
+const request = vi.fn<typeof fetch>();
+const events: string[] = [];
+let store: Map<string, string>;
+const full = { name: "Sam Example", email: "sam@example.invalid", address: "1 Test Road", town: "Leeds", postcode: "ls1 1aa" };
+
+beforeEach(() => {
+  store = new Map(); events.length = 0; request.mockReset();
+  vi.stubGlobal("sessionStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } });
+  vi.stubGlobal("window", { dispatchEvent: (event: Event) => { events.push(event.type); return true; } });
+  vi.stubGlobal("fetch", request);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("CW-26 straight-through quote hand-off", () => {
+  it("names the one button and counts it as a saving button", () => {
+    expect(STRAIGHT_LABEL).toBe("Looks right, show me the quote");
+    expect([...SAVING_LABELS]).toEqual(["Save review", "Confirm scope", STRAIGHT_LABEL]);
+  });
+
+  it("is read once, so a reload or later visit never runs the chain again", () => {
+    markStraight(jobId, "sam@example.invalid", 1000);
+    expect(takeStraight(jobId, 2000)).toEqual({ recipient: "sam@example.invalid" });
+    expect(takeStraight(jobId, 2000)).toBeNull();
+    markStraight(jobId, null, 1000);
+    expect(takeStraight(jobId, 1000)).toEqual({ recipient: null });
+  });
+
+  it("ignores a stale, future or broken hand-off, and another job's", () => {
+    markStraight(jobId, null, 0);
+    expect(takeStraight(jobId, STRAIGHT_TTL_MS + 1)).toBeNull();
+    expect(store.size).toBe(0);
+    markStraight(jobId, null, 5000);
+    expect(takeStraight(jobId, 4000)).toBeNull();
+    store.set(`cw26.straight.v1:${jobId}`, "{not json");
+    expect(takeStraight(jobId)).toBeNull();
+    markStraight(jobId, null);
+    expect(takeStraight("00000000-0000-4000-8000-0000000000a2")).toBeNull();
+  });
+
+  it("never throws when this tab has no storage", () => {
+    vi.stubGlobal("sessionStorage", { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); }, removeItem: () => undefined });
+    expect(() => markStraight(jobId, null)).not.toThrow();
+    expect(takeStraight(jobId)).toBeNull();
+  });
+});
+
+describe("CW-26 short customer step", () => {
+  it("asks for the customer and site when none are saved, only the email when that is missing, and nothing otherwise", async () => {
+    request.mockResolvedValueOnce(Response.json({ jobRevision: 1, current: null }));
+    expect(await readDetailsNeeded(jobId)).toBe("all");
+    request.mockResolvedValueOnce(Response.json({ jobRevision: 1, current: { customer: { name: "Sam" } } }));
+    expect(await readDetailsNeeded(jobId)).toBe("email");
+    request.mockResolvedValueOnce(Response.json({ jobRevision: 1, current: { customer: { email: "sam@example.invalid" } } }));
+    expect(await readDetailsNeeded(jobId)).toBe("none");
+    request.mockResolvedValueOnce(new Response("", { status: 500 }));
+    expect(await readDetailsNeeded(jobId)).toBe("none");
+    request.mockRejectedValueOnce(new Error("offline"));
+    expect(await readDetailsNeeded(jobId)).toBe("none");
+    expect(request).toHaveBeenCalledWith(`/api/jobs/${jobId}/parties`, { cache: "no-store" });
+  });
+
+  it("keeps the practice email rule of the Customer and site form", () => {
+    expect(emailProblem(" ")).toBe("Add the customer's email.");
+    expect(emailProblem("sam")).toBe("Check the customer's email.");
+    expect(emailProblem("sam@example.com")).toBe("Use a made-up email ending .invalid. Nothing is sent from practice.");
+    expect(emailProblem(" sam@example.invalid ")).toBeNull();
+  });
+
+  it("saves nothing when nothing is needed, and only passes the email on when that is all that is missing", async () => {
+    expect(await saveNeededDetails(jobId, "none", EMPTY_DETAILS)).toEqual({ ok: true, recipient: null, saved: false });
+    expect(await saveNeededDetails(jobId, null, EMPTY_DETAILS)).toEqual({ ok: true, recipient: null, saved: false });
+    expect(await saveNeededDetails(jobId, "email", { ...EMPTY_DETAILS, email: " sam@example.invalid " })).toEqual({ ok: true, recipient: "sam@example.invalid", saved: false });
+    expect(await saveNeededDetails(jobId, "email", EMPTY_DETAILS)).toEqual({ ok: false, problem: "Add the customer's email." });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("names every missing field in plain words before saving anything", async () => {
+    expect(await saveNeededDetails(jobId, "all", { ...EMPTY_DETAILS, email: "sam@example.invalid" })).toEqual({ ok: false,
+      problem: "Add the customer's name, the first line of the site address, the town, the postcode." });
+    expect(await saveNeededDetails(jobId, "all", { ...full, email: "sam@example.com" })).toEqual({ ok: false, problem: "Use a made-up email ending .invalid. Nothing is sent from practice." });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("saves the customer and site through the job's parties route at the job's revision", async () => {
+    request.mockResolvedValueOnce(Response.json({ jobRevision: 4, current: null })).mockResolvedValueOnce(Response.json({ ok: true }));
+    expect(await saveNeededDetails(jobId, "all", full)).toEqual({ ok: true, recipient: null, saved: true });
+    const [url, init] = request.mock.calls[1]!;
+    expect(url).toBe(`/api/jobs/${jobId}/parties`);
+    expect(init?.method).toBe("POST");
+    const body = JSON.parse(String(init?.body));
+    expect(body).toMatchObject({ version: "job-parties-command.v1", action: "save_form", expectedJobRevision: 4, expectedBindingId: null,
+      customer: { version: "customer.v1", name: "Sam Example", type: "person", email: "sam@example.invalid" },
+      site: { version: "site.v1", addressLines: ["1 Test Road"], town: "Leeds", postcode: "LS1 1AA" }, correct: false });
+    expect(events).toContain("job-parties-saved");
+  });
+
+  it("uses details saved meanwhile instead of saving over them", async () => {
+    request.mockResolvedValueOnce(Response.json({ jobRevision: 4, current: { customer: { email: "other@example.invalid" } } }));
+    expect(await saveNeededDetails(jobId, "all", full)).toEqual({ ok: true, recipient: null, saved: true });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops in plain words on a refused save, a failed check or no connection, and saves nothing else", async () => {
+    request.mockResolvedValueOnce(Response.json({ jobRevision: 4, current: null })).mockResolvedValueOnce(new Response("", { status: 409 }));
+    expect(await saveNeededDetails(jobId, "all", full)).toEqual({ ok: false, problem: "The customer details were not saved. Check them and press the button again. Nothing else changed." });
+    request.mockResolvedValueOnce(new Response("", { status: 500 }));
+    expect(await saveNeededDetails(jobId, "all", full)).toEqual({ ok: false, problem: "The customer details could not be checked. Nothing was saved. Try again." });
+    request.mockRejectedValueOnce(new Error("offline"));
+    expect(await saveNeededDetails(jobId, "all", full)).toEqual({ ok: false, problem: "The customer details could not be saved. Check your connection and press the button again. Nothing else changed." });
+    expect(events).toEqual([]);
+  });
+});
