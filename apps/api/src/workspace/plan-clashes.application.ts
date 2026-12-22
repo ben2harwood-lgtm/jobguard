@@ -20,7 +20,7 @@ export class PlanClashApplication {
     return this.clashes.sameFirmClashes(context, jobId);
   }
 
-  /** DB-C12a: every double booking across the signed-in firm's jobs, from today (London) on. */
+  /** DB-C12a: every double booking across the signed-in firm's jobs in the eight weeks from today (London). */
   async readFirm(): Promise<FirmClashes> {
     if (process.env.JOBGUARD_LOCAL_V2 !== "1") throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
     const { context } = await this.access.session();

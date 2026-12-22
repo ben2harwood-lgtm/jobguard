@@ -10630,12 +10630,36 @@ test("DB-C12a: the firm read finds the double booking on both jobs, agrees with 
   // The day itself still counts; from London midnight after it, it is past. 23:30 UTC on 5 April is 00:30 on 6 April in London.
   assert.equal((await read("2027-04-05T22:30:00Z")).length, 1);
   assert.deepEqual(await read("2027-04-05T23:30:00Z"), []);
+  // Over HTTP the clock is the server's own: a booking next week shows, one past the eight weeks doesn't.
+  const dayFrom = days => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const soon = await crewApp(sessionId).record(crewCommand({ displayName: "Soon Fictional C12" })), late = await crewApp(sessionId).record(crewCommand({ displayName: "Late Fictional C12" }));
+  for (const [crew, days] of [[soon, 7], [late, 90]]) for (let n = 0; n < 2; n++) await bookedPlan(crew.crewId, dayFrom(days));
   const overHttp = await request("/api/v2-backend/crew/clashes", { cookies });
   assert.equal(overHttp.status, 200);
-  assert.ok((await overHttp.json()).clashes.some(row => row.crewId === lee.crewId));
+  const shown = await overHttp.json();
+  assert.ok(shown.clashes.some(row => row.crewId === soon.crewId) && !shown.clashes.some(row => row.crewId === late.crewId));
+  assert.ok(shown.until > dayFrom(50) && shown.until < dayFrom(60));
 
   await second.edit(planEdit(await second.read(), second.task, { scheduledDate: "2027-04-06" }));
   assert.deepEqual(await read("2027-04-04T12:00:00Z"), []);
+});
+
+test("DB-C12a: the firm read stops at its limits, soonest jobs first, and counts every job it didn't check", async () => {
+  const { sessionId } = await signIn("second-builder"), { context } = await authenticatePracticeSession(runtime, sessionId);
+  const crew = await crewApp(sessionId).record(crewCommand({ displayName: "Limit Crew C12" }));
+  const booked = [];
+  for (const day of ["2027-08-02", "2027-08-02", "2027-08-09", "2027-08-09"]) booked.push((await bookedPlan(crew.crewId, day, "second-builder")).draftJob);
+  const read = limits => new PlanClashRepository(runtime).firmClashes(context, "2027-08-01", { days: 56, jobs: 500, plans: 60, named: 20, ...limits });
+  const days = result => result.clashes.map(clash => clash.date);
+  const all = await read({});
+  assert.deepEqual([all.until, days(all), all.unchecked, all.uncheckedCount], ["2027-09-25", ["2027-08-02", "2027-08-09"], [], 0]);
+  assert.deepEqual([days(await read({ days: 8 })), days(await read({ days: 9 }))], [["2027-08-02"], ["2027-08-02", "2027-08-09"]], "the last day counts");
+  const two = await read({ plans: 2 });
+  assert.deepEqual([days(two), two.unchecked.map(job => job.id).sort(), two.uncheckedCount], [["2027-08-02"], booked.slice(2).sort(), 2]);
+  const one = await read({ plans: 2, named: 1 });
+  assert.deepEqual([one.unchecked.length, one.uncheckedCount], [1, 2], "the count is whole when the names aren't");
+  const scanned = await read({ jobs: 3 });
+  assert.deepEqual([days(scanned), scanned.uncheckedCount], [["2027-08-02"], 1], "a job past the scan is counted, not hidden");
 });
 
 test("DB-C12a: each firm reads only its own double bookings, with no name, title or id of the other's", async () => {

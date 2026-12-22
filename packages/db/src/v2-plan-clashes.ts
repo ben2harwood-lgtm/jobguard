@@ -22,8 +22,15 @@ export type BookedElsewhere = { slots: string[]; uncheckedCrew: string[] };
 
 /** DB-C12a: one crew record booked on two or more of the firm's jobs on one day. */
 export type FirmClash = { crewId: string; crewName: string; date: string; jobs: { id: string; title: string }[] };
-/** DB-C12a: unchecked names the firm's jobs that book crew but whose plan couldn't be read, so "no clashes" is never claimed for them. */
-export type FirmClashes = { version: "v2-firm-clashes.v1"; from: string; clashes: FirmClash[]; unchecked: { id: string; title: string }[] };
+/**
+ * DB-C12a: the double bookings from `from` to `until`. uncheckedCount is every job that may book crew in those days but wasn't
+ * checked, because its plan couldn't be read or the read stopped at its limit; unchecked names the first of them. While it is
+ * above 0 the screen must say so, and never "no clashes".
+ */
+export type FirmClashes = { version: "v2-firm-clashes.v1"; from: string; until: string; clashes: FirmClash[];
+  unchecked: { id: string; title: string }[]; uncheckedCount: number };
+/** What one firm read may cost, however many jobs a firm has: eight weeks of days, the soonest jobs first. */
+export const firmClashLimits = { days: 56, jobs: 500, plans: 60, named: 20 };
 
 const slot = (task: Booked) => task.assigneeRef && task.scheduledDate ? `${task.assigneeRef}/${task.scheduledDate}` : null;
 
@@ -102,15 +109,15 @@ export function withUnchecked(own: readonly Booked[], clashes: readonly TaskClas
 }
 
 /**
- * Pure. DB-C12a: every crew record booked on more than one of these jobs on the same day, from `from` on, soonest first. Several
+ * Pure. DB-C12a: every crew record booked on more than one of these jobs on the same day, from `from` to `until`, soonest first. Several
  * tasks on one job on one day are one booking. Same rule as matchPlanClashes: the crew record and the date, never a typed name.
  */
-export function matchFirmClashes(plans: readonly OtherPlan[], names: ReadonlyMap<string, string>, from: string): FirmClash[] {
+export function matchFirmClashes(plans: readonly OtherPlan[], names: ReadonlyMap<string, string>, from: string, until: string): FirmClash[] {
   const booked = new Map<string, { crewId: string; date: string; jobs: Map<string, string> }>();
   for (const plan of plans) {
     for (const task of plan.tasks) {
       const key = slot(task);
-      if (!key || task.scheduledDate! < from) continue;
+      if (!key || task.scheduledDate! < from || task.scheduledDate! > until) continue;
       const entry = booked.get(key) ?? { crewId: task.assigneeRef!, date: task.scheduledDate!, jobs: new Map<string, string>() };
       entry.jobs.set(plan.jobId, plan.jobTitle);
       booked.set(key, entry);
@@ -210,35 +217,44 @@ export class PlanClashRepository {
   }
 
   /**
-   * DB-C12a: every double booking across the signed-in firm's jobs from one day on, for Today. Read-only: it never makes a
-   * plan, writes nothing and appends no audit event. Each booking job's plan is read once. The firm limits are the per-job check's.
+   * DB-C12a: the double bookings across the signed-in firm's jobs in the eight weeks from one day, for Today. Read-only: it never
+   * makes a plan, writes nothing and appends no audit event. Each booking job's plan is read once, soonest first, up to the limits;
+   * the jobs past them are counted as unchecked. The firm limits are the per-job check's.
    */
-  async firmClashes(context: VerifiedTenantContext, from: string): Promise<FirmClashes> {
+  async firmClashes(context: VerifiedTenantContext, from: string, limits = firmClashLimits): Promise<FirmClashes> {
+    const until = new Date(Date.parse(`${from}T00:00:00Z`) + (limits.days - 1) * 86_400_000).toISOString().slice(0, 10);
     return withTenant(this.pool, context, async ({ $client: client }) => {
-      const { rows: booking } = await client.query<{ id: string; title: string; crew: string[] }>(`
-        SELECT j.id, j.title, ARRAY(SELECT DISTINCT e.changes->>'assigneeRef' FROM app.v2_work_plan_edit e
+      const { rows: booking } = await client.query<{ id: string; title: string; crew: string[]; total: number }>(`
+        SELECT j.id, j.title, count(*) OVER ()::int AS total, ARRAY(SELECT DISTINCT e.changes->>'assigneeRef' FROM app.v2_work_plan_edit e
             WHERE (e.tenant_id, e.job_id) = (j.tenant_id, j.id) AND e.changes->>'assigneeRef' IS NOT NULL
             ORDER BY 1) AS crew
           FROM app.job j
         WHERE ${bookingJobs}
           AND EXISTS (SELECT FROM app.v2_work_plan_edit e
             WHERE (e.tenant_id, e.job_id) = (j.tenant_id, j.id) AND e.changes->>'assigneeRef' IS NOT NULL)
-          -- A task's day only ever comes from an edit, so a job with no edit to a day from here on books no one from here on.
+          -- A task's day only ever comes from an edit, so a job with no edit to one of these days books no one on them.
           AND EXISTS (SELECT FROM app.v2_work_plan_edit e
-            WHERE (e.tenant_id, e.job_id) = (j.tenant_id, j.id) AND e.changes->>'scheduledDate' >= $2)
-        ORDER BY j.id
-      `, [context.tenantId, from]);
+            WHERE (e.tenant_id, e.job_id) = (j.tenant_id, j.id) AND e.changes->>'scheduledDate' BETWEEN $2 AND $3)
+        ORDER BY (SELECT min(e.changes->>'scheduledDate') FROM app.v2_work_plan_edit e
+          WHERE (e.tenant_id, e.job_id) = (j.tenant_id, j.id) AND e.changes->>'scheduledDate' BETWEEN $2 AND $3), j.id
+        LIMIT $4
+      `, [context.tenantId, from, until, limits.jobs]);
       // Only a crew record two jobs name can be double booked, so a job sharing none of its crew is not read.
       const uses = new Map<string, number>();
       for (const job of booking) for (const crew of job.crew) uses.set(crew, (uses.get(crew) ?? 0) + 1);
-      const { others: plans, unchecked } = await this.effectivePlans(client, context.tenantId,
-        booking.filter(job => job.crew.some(crew => uses.get(crew)! > 1)));
+      const shared = booking.filter(job => job.crew.some(crew => uses.get(crew)! > 1));
+      const { others: plans, unchecked } = await this.effectivePlans(client, context.tenantId, shared.slice(0, limits.plans));
+      // Any job past the scan's own limit could share a crew record, so every one of those counts as unchecked.
+      const left = shared.slice(limits.plans), past = (booking[0]?.total ?? 0) - booking.length;
+      const booked = [...new Set(plans.flatMap(plan => plan.tasks.flatMap(task => slot(task) ? [task.assigneeRef!.toLowerCase()] : [])))];
       const { rows: names } = await client.query<{ crewId: string; name: string }>(`
         SELECT DISTINCT ON (crew_id) crew_id::text AS "crewId", display_name AS name FROM app.v2_crew_contact
-        ORDER BY crew_id, revision DESC`);
-      return { version: "v2-firm-clashes.v1", from,
-        clashes: matchFirmClashes(plans, new Map(names.map(row => [row.crewId, row.name])), from),
-        unchecked: unchecked.map(plan => ({ id: plan.jobId, title: plan.jobTitle })) };
+        WHERE crew_id::text = ANY($1::text[]) ORDER BY crew_id, revision DESC`, [booked]);
+      return { version: "v2-firm-clashes.v1", from, until,
+        clashes: matchFirmClashes(plans, new Map(names.map(row => [row.crewId, row.name])), from, until),
+        unchecked: [...unchecked.map(plan => ({ id: plan.jobId, title: plan.jobTitle })), ...left.map(({ id, title }) => ({ id, title }))]
+          .slice(0, limits.named),
+        uncheckedCount: unchecked.length + left.length + past };
     });
   }
 

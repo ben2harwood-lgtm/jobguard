@@ -16,7 +16,7 @@ import { GET } from "./route";
 
 const sessionId = "11111111-1111-4111-8111-111111111111";
 const request = (headers: Record<string, string> = {}) => new Request("http://localhost/api/v2-backend/crew/clashes", { headers });
-const body = { version: "v2-firm-clashes.v1", from: "2026-12-21", unchecked: [], clashes: [{ crewId: sessionId, crewName: "Lee Fictional",
+const body = { version: "v2-firm-clashes.v1", from: "2026-12-21", until: "2027-02-14", unchecked: [], uncheckedCount: 0, clashes: [{ crewId: sessionId, crewName: "Lee Fictional",
   date: "2026-12-22", jobs: [{ id: "a", title: "Bathroom" }, { id: "b", title: "Loft" }] }] };
 
 beforeEach(() => {

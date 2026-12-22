@@ -84,19 +84,20 @@ describe("DB-C12a firm-wide double bookings", () => {
     const plans = [other("j1", "Loft", [task("a"), task("b"), task("c", { assigneeRef: crewB, scheduledDate: "2026-11-30" })]),
       other("j2", "Bathroom", [task("d"), task("e", { assigneeRef: crewB, scheduledDate: "2026-11-30" })]),
       other("j3", "Porch", [task("f")])];
-    expect(matchFirmClashes(plans, names, "2026-11-30")).toEqual([
+    expect(matchFirmClashes(plans, names, "2026-11-30", "2026-12-31")).toEqual([
       { crewId: crewB, crewName: "Ann Fictional", date: "2026-11-30", jobs: [{ id: "j2", title: "Bathroom" }, { id: "j1", title: "Loft" }] },
       { crewId: crewA, crewName: "Lee Fictional", date: day, jobs: [{ id: "j2", title: "Bathroom" }, { id: "j1", title: "Loft" }, { id: "j3", title: "Porch" }] },
     ]);
   });
-  it("leaves out past days, two tasks on one job, different days and typed names; two jobs with one title are still two", () => {
-    expect(matchFirmClashes([other("j1", "Loft", [task("a")]), other("j2", "Bathroom", [task("b")])], names, "2026-12-02")).toEqual([]);
-    expect(matchFirmClashes([other("j1", "Loft", [task("a"), task("b")])], names, day)).toEqual([]);
+  it("leaves out past days, days after the last one, two tasks on one job, different days and typed names; two jobs with one title are still two", () => {
+    expect(matchFirmClashes([other("j1", "Loft", [task("a")]), other("j2", "Bathroom", [task("b")])], names, "2026-12-02", "2026-12-31")).toEqual([]);
+    expect(matchFirmClashes([other("j1", "Loft", [task("a")]), other("j2", "Bathroom", [task("b")])], names, "2026-11-01", "2026-11-30")).toEqual([]);
+    expect(matchFirmClashes([other("j1", "Loft", [task("a"), task("b")])], names, day, "2026-12-31")).toEqual([]);
     expect(matchFirmClashes([other("j1", "Loft", [task("a")]), other("j2", "Bathroom", [task("b", { scheduledDate: "2026-12-02" }),
-      task("c", { assigneeRef: undefined, assignee: "Lee Fictional" })])], names, day)).toEqual([]);
-    expect(matchFirmClashes([other("j1", "Same", [task("a")]), other("j2", "Same", [task("b")])], names, day)[0]!.jobs.map(job => job.id)).toEqual(["j1", "j2"]);
+      task("c", { assigneeRef: undefined, assignee: "Lee Fictional" })])], names, day, "2026-12-31")).toEqual([]);
+    expect(matchFirmClashes([other("j1", "Same", [task("a")]), other("j2", "Same", [task("b")])], names, day, "2026-12-31")[0]!.jobs.map(job => job.id)).toEqual(["j1", "j2"]);
   });
   it("keeps a clash whose crew record has no readable name", () => {
-    expect(matchFirmClashes([other("j1", "Loft", [task("a")]), other("j2", "Bathroom", [task("b")])], new Map(), day)[0]!.crewName).toBe("A crew member");
+    expect(matchFirmClashes([other("j1", "Loft", [task("a")]), other("j2", "Bathroom", [task("b")])], new Map(), day, day)[0]!.crewName).toBe("A crew member");
   });
 });
