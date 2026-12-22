@@ -29,7 +29,7 @@ import { FactReminderApplication } from "../../apps/api/dist/workspace/index.js"
 // V2-G1
 import { SnagRepository, practiceMaterialPool } from "../../packages/db/dist/index.js";
 // PILOT-INVOICE
-import { PilotInvoiceRepository, StageInvoiceRepository, freezePilotFinalInvoice } from "../../packages/db/dist/index.js";
+import { PILOT_INVOICE_REFUSED, PilotInvoiceRepository, StageInvoiceRepository, freezePilotFinalInvoice } from "../../packages/db/dist/index.js";
 import { embeddedSystemId, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { migrationUrl, validateSettings } from "./settings.mjs";
 
@@ -18917,6 +18917,10 @@ test("PILOT-INVOICE: 2366's documents are insert-only, firm-locked and must name
   await admin.query(pinvSql);
   await admin.query(pinvSql);
   assert.deepEqual(await table(), before);
+  // The number is unique per firm, never across the shared pilot tenant (landing walk 22 Dec).
+  assert.deepEqual((await admin.query(`SELECT array_agg(pg_get_constraintdef(oid) ORDER BY pg_get_constraintdef(oid)) AS rules FROM pg_constraint
+    WHERE conrelid = 'app.v2_pilot_invoice_document'::regclass AND contype = 'u'`)).rows[0].rules,
+  ["UNIQUE (tenant_id, firm_key, invoice_number)", "UNIQUE (tenant_id, job_id, invoice_id)"]);
   const { app, draftJob, drafts, sessionId } = await q149Drafted();
   const deposit = (await pinvWithAddress(sessionId, () => pinvStage(sessionId, draftJob, q149Issue(drafts[0], pinvSite)))).invoice;
   const [row] = await pinvRows(draftJob);
@@ -18934,6 +18938,54 @@ test("PILOT-INVOICE: 2366's documents are insert-only, firm-locked and must name
   await assert.rejects(forge(deposit.id, "ZZ-1"), /PILOT_INVOICE_DOCUMENT_REFUSED|duplicate key/u);
   assert.equal((await pinvRows(draftJob)).length, 1);
   void app;
+});
+
+// Landing walk 22 Dec: every pilot firm shares the pilot tenant and picks its own prefix ("INV"), so the frozen copy's
+// number is unique per firm (2344's rule), and a copy the database refuses is said plainly, with nothing issued.
+test("PILOT-INVOICE: two firms with the same prefix each keep their own INV-1; a refused copy issues nothing and says so plainly", async () => {
+  const { draftJob, drafts, sessionId } = await q149Drafted();
+  await pinvWithAddress(sessionId, async () => {
+    const deposit = (await pinvStage(sessionId, draftJob, q149Issue(drafts[0], pinvSite))).invoice;
+    const { rows: [mine] } = await admin.query(`SELECT tenant_id AS tenant, firm_key AS firm, invoice_number AS number, document
+      FROM app.v2_pilot_invoice_document WHERE invoice_id = $1`, [deposit.id]);
+    assert.equal(mine.number, deposit.number);
+    // Firm B's issue of the very same number (the administrator stands in for it, with triggers off, rolled back): allowed.
+    const otherFirm = `practice:${createHash("sha256").update(randomUUID()).digest("hex")}`;
+    const copy = (firm, invoiceId) => admin.query(`INSERT INTO app.v2_pilot_invoice_document (tenant_id, firm_key, job_id,
+        invoice_kind, invoice_id, invoice_number, document, document_sha256) VALUES ($1, $2, $3, 'deposit', $4, $5, $6::jsonb, repeat('0', 64))`,
+    [mine.tenant, firm, draftJob, invoiceId, mine.number, JSON.stringify(mine.document)]);
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await copy(otherFirm, randomUUID());
+      await assert.rejects(copy(mine.firm, randomUUID()), { code: "23505" }, "one firm can't hold one number twice");
+    } finally { await admin.query("ROLLBACK"); }
+    // A copy the database refuses (here: a stray copy already holding the firm's next number) aborts the issue: no
+    // invoice, no number used, and the builder is told plainly rather than asked to press Issue again.
+    const { rows: [run] } = await admin.query("SELECT prefix, next_number::int AS next FROM app.v2_invoice_number_run WHERE firm_key = $1", [mine.firm]);
+    const stray = randomUUID(), before = await q149Rows(draftJob);
+    await admin.query("BEGIN");
+    await admin.query("SET LOCAL session_replication_role = replica");
+    await admin.query(`INSERT INTO app.v2_pilot_invoice_document (tenant_id, firm_key, job_id, invoice_kind, invoice_id, invoice_number,
+        document, document_sha256) VALUES ($1, $2, $3, 'stage', $4, $5, $6::jsonb, repeat('0', 64))`,
+    [mine.tenant, mine.firm, draftJob, stray, `${run.prefix}-${run.next}`, JSON.stringify({ ...mine.document, kind: "stage", number: `${run.prefix}-${run.next}` })]);
+    await admin.query("COMMIT");
+    try {
+      await assert.rejects(pinvStage(sessionId, draftJob, q149Issue(drafts[1], pinvSite)),
+        error => error.code === "PILOT_INVOICE_DETAILS_MISSING" && error.reason === PILOT_INVOICE_REFUSED && !/again: it won't/u.test(error.reason));
+      assert.deepEqual(await q149Rows(draftJob), before, "nothing was issued");
+      assert.equal((await admin.query("SELECT next_number::int AS n FROM app.v2_invoice_number_run WHERE firm_key = $1", [mine.firm])).rows[0].n,
+        run.next, "no number was used");
+    } finally {
+      await admin.query("BEGIN");
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("DELETE FROM app.v2_pilot_invoice_document WHERE invoice_id = $1", [stray]);
+      await admin.query("COMMIT");
+    }
+    // With the stray copy gone, the same stage issues under that number.
+    const stage = (await pinvStage(sessionId, draftJob, q149Issue(drafts[1], pinvSite))).invoice;
+    assert.equal(stage.number, `${run.prefix}-${run.next}`);
+  });
 });
 
 test("CW-11c: 2360 is safe to run twice, puts the no-VAT line just before main's total check, and keeps the routine's owner and grants", async () => {

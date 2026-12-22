@@ -33,9 +33,18 @@ BEGIN
     document_sha256 char(64) NOT NULL CHECK (document_sha256 ~ '^[0-9a-f]{64}$'),
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (tenant_id, invoice_id),
-    UNIQUE (tenant_id, invoice_number),
+    -- Every pilot firm shares the pilot tenant and picks its own prefix, so a number is unique within its firm only
+    -- (2344's rule for the number run, stage invoices and final invoices). Two firms may both issue INV-1.
+    CONSTRAINT v2_pilot_invoice_document_firm_number_key UNIQUE (tenant_id, firm_key, invoice_number),
     UNIQUE (tenant_id, job_id, invoice_id)
   );
+  -- A database that ran this file before the fix (a pilot scratch) had a tenant-wide number rule: swap it.
+  IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'app.v2_pilot_invoice_document'::regclass
+      AND conname = 'v2_pilot_invoice_document_firm_number_key') THEN
+    ALTER TABLE app.v2_pilot_invoice_document ADD CONSTRAINT v2_pilot_invoice_document_firm_number_key
+      UNIQUE (tenant_id, firm_key, invoice_number);
+  END IF;
+  ALTER TABLE app.v2_pilot_invoice_document DROP CONSTRAINT IF EXISTS v2_pilot_invoice_document_tenant_id_invoice_number_key;
 
   CREATE OR REPLACE FUNCTION app.v2_pilot_invoice_document_immutable() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
