@@ -34,7 +34,7 @@ function NotReady({ kind, retry }: { kind: "loading" | "signedOut" | "refused" |
 }
 
 export function HomeView({ state, date, retry }: { state: Loaded<PhoneJob>; date: string; retry: () => void }) {
-  return <PhoneShell tab="Home" action={state.kind === "ready" && state.items.length > 0}>
+  return <PhoneShell tab="Home" action={state.kind === "failed" || (state.kind === "ready" && state.items.length > 0)}>
     {state.kind !== "ready" ? <NotReady kind={state.kind} retry={retry}/> : <>
       <p className={styles.date}>{date}</p>
       <h1>{state.items.length === 0 ? "No jobs for you yet." : "Your jobs"}</h1>

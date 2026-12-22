@@ -47,6 +47,8 @@ describe("operative's phone words", () => {
     expect(renderToStaticMarkup(<ExtrasView state={{ kind: "ready", items: [], truncated: false }} retry={() => {}}/>)).toContain("Nothing logged yet.");
     const home = renderToStaticMarkup(<HomeView state={{ kind: "ready", items: [], truncated: false }} date="" retry={() => {}}/>);
     expect(home).not.toContain('href="/site/extra"');
+    // Capture reads its own list, so the button stays when the jobs here did not load.
+    expect(renderToStaticMarkup(<HomeView state={{ kind: "failed" }} date="" retry={() => {}}/>)).toContain('href="/site/extra"');
     expect(renderToStaticMarkup(<HomeView state={{ kind: "signedOut" }} date="" retry={() => {}}/>)).toContain('href="/sign-in/operative"');
   });
 });
