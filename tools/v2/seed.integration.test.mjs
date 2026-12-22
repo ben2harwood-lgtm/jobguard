@@ -18959,11 +18959,12 @@ test("CW-11c: 2360 is safe to run twice, puts the no-VAT line just before main's
 // PILOT-RECEIPTS: in the pilot a builder records money the customer has already paid them outside Complete Works, or undoes
 // one recorded by mistake. Nothing takes a payment or sends anything. Stage and deposit payments go through
 // StageInvoiceRepository and final-invoice payments through main's receipts, each with the process in pilot mode.
-const prcStage = async (sessionId, job, body) => {
-  const { context } = await authorizePracticeJob(runtime, sessionId, job);
+// The session is opened outside pilot mode (practice sessions refuse it on this base); the command itself runs in it.
+// pinvAsPilot swaps process.env, so two at once are wrapped in one swap, never two overlapping ones.
+const prcCommand = (owner, sessionId, job, body) => {
   const repository = new StageInvoiceRepository(runtime);
-  return pinvAsPilot(() => body.version === "v2-stage-receipt.record.v1" ? repository.recordReceipt(context, job, sessionId, body)
-    : repository.reverseReceipt(context, job, sessionId, body));
+  return body.version === "v2-stage-receipt.record.v1" ? repository.recordReceipt(owner, job, sessionId, body)
+    : repository.reverseReceipt(owner, job, sessionId, body);
 };
 // Anything queued to go out (mail, payment links) lands in the outbox; the seed runs its tests one at a time.
 const prcSent = async () => (await admin.query("SELECT count(*)::int AS outbox FROM app.action_outbox")).rows[0];
@@ -18975,24 +18976,25 @@ test("PILOT-RECEIPTS done when: part payments, a double tap, a mistake put right
   for (const draft of drafts) stages.push((await pinvStage(sessionId, draftJob, q149Issue(draft, pinvSite))).invoice);
   await q133Issue(app, draftJob, q152Final(account));
   const sentBefore = await prcSent();
+  const { context: owner } = await authorizePracticeJob(runtime, sessionId, draftJob);
+  const prcStage = (_session, job, body) => pinvAsPilot(() => prcCommand(owner, sessionId, job, body));
+  const prcTwice = body => pinvAsPilot(() => Promise.all([prcCommand(owner, sessionId, draftJob, body), prcCommand(owner, sessionId, draftJob, body)]));
   const [deposit, stage1, stage2] = stages;
   const depositTotal = Number(deposit.totalPence), third = Math.floor(depositTotal / 3);
   // Part payments: a third of the deposit, then the rest. The second is pressed twice at once and saves once.
   await prcStage(sessionId, draftJob, q149Pay(deposit, third, { reference: "GREEN DEP 1" }));
   const rest = q149Pay(deposit, depositTotal - third, { reference: "GREEN DEP 2" });
-  const [tapA, tapB] = await Promise.all([prcStage(sessionId, draftJob, rest), prcStage(sessionId, draftJob, rest)]);
+  const [tapA, tapB] = await prcTwice(rest);
   assert.equal(tapA.paymentId, tapB.paymentId, "a double tap is one payment");
   // A mistake put right: £10 too much on stage 1, undone with a reason, then the right amount.
   const wrong = await prcStage(sessionId, draftJob, q149Pay(stage1, Number(stage1.totalPence) + 1000, { reference: "Typed wrong" }));
   const undo = { version: "v2-stage-receipt.reverse.v1", commandId: randomUUID(), paymentId: wrong.paymentId, reason: "Recorded by mistake" };
   await prcStage(sessionId, draftJob, undo);
-  const [undoA, undoB] = await Promise.all([prcStage(sessionId, draftJob, undo), prcStage(sessionId, draftJob, undo)]);
+  const [undoA, undoB] = await prcTwice(undo);
   assert.deepEqual(undoA, undoB, "the undo pressed twice is one undo");
   await assert.rejects(prcStage(sessionId, draftJob, { ...undo, commandId: randomUUID() }), { code: "STAGE_PAYMENT_ALREADY_REVERSED" });
   const right = await prcStage(sessionId, draftJob, q149Pay(stage1, Number(stage1.totalPence), { method: "cheque", reference: "CHQ 100231" }));
   // Stage 2 not paid at all yet.
-  // Sessions are opened outside pilot mode (practice sessions refuse it on this base); each read and write runs in it.
-  const { context: owner } = await authorizePracticeJob(runtime, sessionId, draftJob);
   const read = await pinvAsPilot(() => new StageInvoiceRepository(runtime).read(owner, draftJob, sessionId));
   const byId = new Map(read.stageInvoices.map(row => [row.id, row]));
   assert.deepEqual([deposit, stage1, stage2].map(s => [byId.get(s.id).paidPence, byId.get(s.id).balancePence]),
