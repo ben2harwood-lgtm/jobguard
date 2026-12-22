@@ -17,7 +17,8 @@ BEGIN
     source_ref text NOT NULL CHECK (source_ref ~ '^[A-Za-z0-9:._-]{1,200}$'),
     happened_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (tenant_id,id),
-    UNIQUE (tenant_id,kind,source_ref),
+    -- Each source names its kind ("plan:", "quote:", "stage:", "friday:"), so the source alone is the retry key.
+    UNIQUE (tenant_id,source_ref),
     FOREIGN KEY (tenant_id,job_id) REFERENCES app.job(tenant_id,id),
     CHECK ((kind='prices_filled') = (item_count IS NOT NULL))
   );
