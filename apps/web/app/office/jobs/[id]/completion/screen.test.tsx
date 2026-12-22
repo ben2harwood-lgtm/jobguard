@@ -21,6 +21,10 @@ describe("what a finishing photo or note shows", () => {
     const one = { mediaKind: "completion_photo", capturedAt: null } as Evidence, two = { ...one };
     expect(nameOf([one, two], two)).toBe("Photo 2, time not recorded");
   });
+  it("shows UK time in summer as well as winter", () => {
+    const july = { mediaKind: "completion_photo", capturedAt: "2026-07-04T05:00:00Z" } as Evidence;
+    expect(nameOf([july], july)).toBe("Photo 1, 4 July at 06:00");
+  });
   it("keeps every answer plain", async () => {
     expect(await answer(201, { observationId: "00000000-0000-4000-8000-000000000001" })).toBe("Saved.");
     expect(await answer(503, {})).toContain("couldn't tell");
