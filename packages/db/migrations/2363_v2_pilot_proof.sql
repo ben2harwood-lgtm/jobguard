@@ -21,7 +21,7 @@ BEGIN
   CREATE OR REPLACE FUNCTION app.v2_proof_original_environment_guard()
   RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $guard$
   BEGIN
-    IF NEW.environment IS DISTINCT FROM CASE WHEN app.v2_is_pilot() THEN 'pilot_no_charge' ELSE 'synthetic_demo' END THEN
+    IF NEW.environment IS DISTINCT FROM (CASE WHEN app.v2_is_pilot() THEN 'pilot_no_charge' ELSE 'synthetic_demo' END) THEN
       RAISE EXCEPTION 'V2_PROOF_ENVIRONMENT_MISMATCH' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
