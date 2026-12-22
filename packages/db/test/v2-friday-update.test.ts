@@ -101,3 +101,59 @@ describe("V2-K3 safe customer content", () => {
     finally { if (previous === undefined) delete process.env.JOBGUARD_LOCAL_V2; else process.env.JOBGUARD_LOCAL_V2 = previous; }
   });
 });
+
+describe("CW-05 this week includes what happened on site", () => {
+  const scope = "33333333-3333-4333-8333-333333333333";
+  const tasks = [
+    { title: "Tile the splashback", scheduledDate: week, key: "tile", scopeItemId: scope },
+    { title: "Grout and seal", scheduledDate: "2026-12-01", key: "grout", scopeItemId: scope },
+    { title: "Unscheduled finish", key: "finish", scopeItemId: scope },
+  ];
+  const site = (events: { kind: string; factAt: string }[], progress: { taskKey: string; kind: string; recordedAt: string }[] = []) =>
+    ({ events, progress: progress.map(row => ({ scopeItemId: scope, ...row })) });
+  it("a job finished on site this week says so, even with nothing scheduled", () => {
+    const content = fridayContentFromPlan(week, [], [], site([{ kind: "first_site_evidence", factAt: "2026-11-24T09:00:00Z" },
+      { kind: "finished_on_site", factAt: "2026-11-27T16:00:00Z" }]));
+    expect(content.thisWeek).toEqual(["Work started on site", "Finished on site"]);
+    expect(fridayMessage({ week, content })).not.toContain("No work scheduled this week.");
+  });
+  it("tasks marked Done this week are listed as done, scheduled or not; a later Blocked undoes it", () => {
+    const content = fridayContentFromPlan(week, tasks, [], site([], [
+      { taskKey: "tile", kind: "done", recordedAt: "2026-11-25T10:00:00Z" },
+      { taskKey: "finish", kind: "done", recordedAt: "2026-11-26T10:00:00Z" },
+      { taskKey: "grout", kind: "done", recordedAt: "2026-11-26T11:00:00Z" },
+      { taskKey: "grout", kind: "blocked", recordedAt: "2026-11-26T12:00:00Z" },
+    ]));
+    expect(content.thisWeek).toEqual(["Tile the splashback (done)", "Unscheduled finish (done)"]);
+    expect(content.nextWeek).toEqual(["Grout and seal"]);
+  });
+  it("events and progress from other weeks, and a cancelled finish, are left out", () => {
+    const content = fridayContentFromPlan(week, tasks, [], site([
+      { kind: "first_site_evidence", factAt: "2026-11-16T09:00:00Z" },
+      { kind: "finished_on_site", factAt: "2026-11-27T16:00:00Z" }, { kind: "finished_cancelled", factAt: "2026-11-27T17:00:00Z" },
+    ], [{ taskKey: "finish", kind: "done", recordedAt: "2026-11-30T00:30:00Z" }]));
+    expect(content.thisWeek).toEqual(["Tile the splashback"]);
+  });
+  it("the London day decides the week: Sunday 23:30 in London is still this week", () => {
+    const content = fridayContentFromPlan(week, [], [], site([{ kind: "finished_on_site", factAt: "2026-11-29T23:30:00Z" }]));
+    expect(content.thisWeek).toEqual(["Finished on site"]);
+  });
+  it("a done task with a 400-character title is shortened so its done line still fits, scheduled or not", () => {
+    const long = (word: string) => `${word} ${"x".repeat(399 - word.length)}`;
+    expect(long("Tile")).toHaveLength(400);
+    const content = fridayContentFromPlan(week, [
+      { title: long("Tile"), scheduledDate: week, key: "tile", scopeItemId: scope },
+      { title: long("Finish"), key: "finish", scopeItemId: scope },
+    ], [], site([], [
+      { taskKey: "tile", kind: "done", recordedAt: "2026-11-25T10:00:00Z" },
+      { taskKey: "finish", kind: "done", recordedAt: "2026-11-26T10:00:00Z" },
+    ]));
+    expect(content.thisWeek).toHaveLength(2);
+    for (const [i, word] of ["Tile", "Finish"].entries()) {
+      expect(content.thisWeek[i]!.length).toBeLessThanOrEqual(400);
+      expect(content.thisWeek[i]).toMatch(new RegExp(`^${word} x+… \\(done\\)$`));
+    }
+    expect(fridayContentFromPlan(week, [{ title: "a".repeat(393), key: "tile", scopeItemId: scope }], [],
+      site([], [{ taskKey: "tile", kind: "done", recordedAt: "2026-11-25T10:00:00Z" }])).thisWeek[0]).toHaveLength(400);
+  });
+});

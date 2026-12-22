@@ -44,18 +44,49 @@ export function fridayWeekDates(week: string) {
   if (start.getUTCDay() !== 1) throw new Error("FRIDAY_WEEK_MUST_START_MONDAY");
   return [0, 7, 14].map(days => new Date(start.getTime() + days * 86400000).toISOString().slice(0, 10));
 }
-export function fridayContentFromPlan(week: string, tasks: readonly { title: string; scheduledDate?: string | null }[],
-  diaryLines: readonly string[] = []): FridayContent {
+/** CW-05: what happened on site, read from the job's own records: its site-work events and its task progress. */
+export type FridaySiteWork = {
+  events: readonly { kind: string; factAt: string }[];
+  progress: readonly { scopeItemId: string; taskKey: string; kind: string; recordedAt: string }[];
+};
+export const fridaySiteLines = { started: "Work started on site", finished: "Finished on site", done: (title: string) => {
+  // The emitted line carries the 400-character cap, so a long title is shortened to leave room for " (done)".
+  const text = title.trim();
+  return text.length > 393 ? `${text.slice(0, 392).trimEnd()}… (done)` : `${text} (done)`;
+} };
+export function fridayContentFromPlan(week: string, tasks: readonly { title: string; scheduledDate?: string | null; key?: string; scopeItemId?: string }[],
+  diaryLines: readonly string[] = [], site?: FridaySiteWork): FridayContent {
   const [start, next, end] = fridayWeekDates(week) as [string, string, string];
-  // Plan lines first; marked diary lines fill what is left of the 30-line cap. When a plan title was left out, the
+  const inWeek = (instant: string) => { const day = londonDay(instant); return day >= start && day < next; };
+  const safe = (title: string) => line.safeParse(title).success;
+  // A task counts as done this week when its latest progress is Done and was recorded this week.
+  const latest = new Map<string, { kind: string; recordedAt: string }>();
+  for (const row of [...site?.progress ?? []].sort((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt)))
+    latest.set(`${row.scopeItemId}/${row.taskKey}`, row);
+  const doneKeys = new Set([...latest].filter(([, row]) => row.kind === "done" && inWeek(row.recordedAt)).map(([key]) => key));
+  const isDone = (task: typeof tasks[number]) => task.key !== undefined && task.scopeItemId !== undefined && doneKeys.has(`${task.scopeItemId}/${task.key}`);
+  const scheduledAll = (from: string, until: string) => tasks.filter(task => task.scheduledDate && task.scheduledDate >= from && task.scheduledDate < until);
+  const scheduled = (from: string, until: string) => scheduledAll(from, until).filter(task => safe(task.title));
+  const thisWeekPlan = scheduled(start, next);
+  const doneElsewhere = tasks.filter(task => isDone(task) && !thisWeekPlan.includes(task) && safe(task.title));
+  // The site's own events this week: the first evidence, and a finish that hasn't been cancelled since.
+  const events = site?.events ?? [];
+  const finish = events.filter(event => event.kind === "finished_on_site" || event.kind === "finished_cancelled").at(-1);
+  const siteLines = [
+    ...events.some(event => event.kind === "first_site_evidence" && inWeek(event.factAt)) ? [fridaySiteLines.started] : [],
+    // Every emitted line is checked again, so the shortened done line can never fail the content check.
+    ...thisWeekPlan.map(task => isDone(task) && safe(fridaySiteLines.done(task.title)) ? fridaySiteLines.done(task.title) : task.title),
+    ...doneElsewhere.flatMap(task => safe(fridaySiteLines.done(task.title)) ? [fridaySiteLines.done(task.title)] : []),
+    ...finish?.kind === "finished_on_site" && inWeek(finish.factAt) ? [fridaySiteLines.finished] : [],
+  ];
+  // Plan and site lines first; marked diary lines fill what is left of the 30-line cap. When a plan title was left out, the
   // week's last line says so (one line per week), and the cap keeps room for it.
-  const forWeek = (from: string, until: string, extra: readonly string[], omitted: string) => {
-    const scheduled = tasks.filter(task => task.scheduledDate && task.scheduledDate >= from && task.scheduledDate < until);
-    const kept = [...scheduled.flatMap(task => line.safeParse(task.title).success ? [task.title] : []), ...extra];
-    return kept.length - extra.length < scheduled.length ? [...kept.slice(0, 29), omitted] : kept.slice(0, 30);
-  };
-  const thisWeek = forWeek(start, next, diaryLines.flatMap(text => line.safeParse(text).success ? [text.trim()] : []), fridayOmitted.thisWeek);
-  return fridayContentV1.parse({ schema: "friday-content.v1", thisWeek, nextWeek: forWeek(next, end, [], fridayOmitted.nextWeek), photos: [] });
+  const capped = (kept: readonly string[], leftOut: boolean, omitted: string) => leftOut ? [...kept.slice(0, 29), omitted] : kept.slice(0, 30);
+  const thisWeek = capped([...siteLines, ...diaryLines.flatMap(text => safe(text) ? [text.trim()] : [])],
+    thisWeekPlan.length < scheduledAll(start, next).length, fridayOmitted.thisWeek);
+  const nextWeekPlan = scheduled(next, end);
+  const nextWeek = capped(nextWeekPlan.map(task => task.title), nextWeekPlan.length < scheduledAll(next, end).length, fridayOmitted.nextWeek);
+  return fridayContentV1.parse({ schema: "friday-content.v1", thisWeek, nextWeek, photos: [] });
 }
 export type DiaryShareState = { diaryEntryId: string; shared: boolean };
 export type DiaryRefusal = { entryId: string; reason: "amount" | "too_long" | "empty" };
