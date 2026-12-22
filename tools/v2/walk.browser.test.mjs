@@ -96,7 +96,7 @@ for (const [width, phone] of [[360, false], [1280, false], [390, true]]) {
       storageState, isMobile: phone, hasTouch: phone });
     try {
       const page = await context.newPage();
-      await page.goto(`${origin}/jobs/${jobId}/work`);
+      await page.goto(`${origin}/jobs/${jobId}/work#walk-the-job`);
       const main = page.getByRole("main");
       await main.getByRole("link", { name: "Walk the job", exact: true }).click();
       const walk = main.getByRole("region", { name: "Walk the job", exact: true });
