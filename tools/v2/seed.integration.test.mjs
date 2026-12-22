@@ -16947,6 +16947,9 @@ test("Q150: 2308 is safe to run twice, does nothing outside the V2 database, and
     WHERE p.proname IN ('issue_lock_bound_customer_invoice', 'v2_allocate_invoice_number', 'v2_set_invoice_number_run',
       'v2_vat_gate_hold') ORDER BY p.proname`)).rows;
   const before = await catalog();
+  // SUPP-INV's 2368 changes 2308's number line in the issue routine, so 2308 reruns on 2222's body, as the bootstrap
+  // runs them: 2222 first, then 2308 and the rest in number order.
+  await admin.query(q74Sql);
   // 2344 (H1 IV-01b) replaces 2308's run setter and runs after it, as the bootstrap does.
   await admin.query(sql);
   await admin.query(iv01bSql);
@@ -17143,9 +17146,9 @@ test("Q74 terms event: the Final Check terms event is read by the firm that acce
 // that the completed check classified and records the worker's verdict as a reveal (administrator, local database
 // only), so the answer path is what is tested, not the detector. The fixture's check classifies one signal; for a
 // second item it copies that signal, its classification and its reveal proof under a new signal id, in the same run.
-async function q154Revealed(items = 1) {
-  const checked = await q74bChecked();
-  assert.equal(checked.view.checkStatus, "completed");
+async function q154Revealed(items = 1, fixture = null) {
+  const checked = fixture ?? await q74bChecked();
+  if (!fixture) assert.equal(checked.view.checkStatus, "completed");
   const proofRows = async () => (await admin.query(`SELECT run_id, signal_id, lock_id, signal_revision FROM app.final_check_reveal_proof
     WHERE job_id = $1 ORDER BY first_available_at, signal_id`, [checked.draftJob])).rows;
   let proofs = await proofRows();
@@ -19068,15 +19071,17 @@ test("PILOT-RECEIPTS done when: part payments, a double tap, a mistake put right
 // SUPP-INV (2368): extra work agreed after the final invoice (a Final Check find or a late extra), approved at an exact price
 // and added with "Update with approved extras", goes on its own invoice: main's supplementary invoice, billing only the
 // lines not yet invoiced, with its own VAT and the next number of the firm's one run. The final invoice is never reopened.
-async function suppExtra(app, draftJob, pence) {
-  const proposalId = randomUUID();
-  const proposed = await app.variation.command(draftJob, { version: "variation-command.v1", action: "propose", proposalId,
-    scopeItemId: randomUUID(), existingScopeItemId: null, lineageParentScopeItemId: null, description: "Fictional extra light found at the end",
-    captureText: "Fictional extra light agreed after the final invoice", price: { quantity: "1", unit: "item", unitRatePence: pence, direction: "addition" } });
-  await app.variation.command(draftJob, { version: "variation-command.v1", action: "approve", variationId: proposalId,
-    revisionId: proposed.variations.find(item => item.id === proposalId).currentRevisionId, approvalId: randomUUID(),
-    attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
-  // "Update with approved extras": a newer final account than the locked one.
+// After the lock a builder can't log a new extra on the job (main's ch4 guard: "Start a linked job"); extra work found
+// at the end comes from Final Check. The builder confirms a revealed item as extra work (a JobGuard catch), prices it
+// and records the customer's approval, then presses "Update with approved extras" for a newer final account.
+async function suppExtra({ app, draftJob, extra }, pence) {
+  const caught = await app.closeOut.command(draftJob, extra());
+  const revisionId = randomUUID();
+  await app.variation.command(draftJob, { version: "variation-command.v1", action: "revise", variationId: caught.variationId, revisionId,
+    expectedRevisionId: null, description: "Fictional extra light found by Final Check",
+    price: { quantity: "1", unit: "item", unitRatePence: pence, direction: "addition" } });
+  await app.variation.command(draftJob, { version: "variation-command.v1", action: "approve", variationId: caught.variationId,
+    revisionId, approvalId: randomUUID(), attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
   return q74Account(app, draftJob, (await app.closeOut.read(draftJob)).account.revision);
 }
 const suppIssue = (account, changes = {}) => ({ ...q133Bare(account), invoiceKind: "supplementary", ...changes });
@@ -19087,7 +19092,8 @@ const suppInvoices = async job => (await admin.query(`SELECT i.id, i.invoice_num
   WHERE i.job_id = $1 ORDER BY i.created_at, i.id`, [job])).rows;
 
 test("SUPP-INV done when: £150 of extra work approved after the final invoice is billed on its own invoice, £150 + £30 VAT, numbered next from the same run; a replay, a second press, firm B and the old account change nothing", async () => {
-  const { app, draftJob, account, cookies, csrfToken } = await q74bChecked();
+  const fixture = await q154Revealed();
+  const { app, draftJob, account, cookies, csrfToken } = fixture;
   await q133Register(app);
   await q133Issue(app, draftJob, q133Bare(account));
   const [final] = await suppInvoices(draftJob);
@@ -19096,7 +19102,7 @@ test("SUPP-INV done when: £150 of extra work approved after the final invoice i
   await assert.rejects(app.closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue: suppIssue(account), checklist: q133Yes() }),
     { code: "SUPPLEMENTARY_INVOICE_NO_NEW_LINES" });
   assert.equal((await suppInvoices(draftJob)).length, 1);
-  const newer = await suppExtra(app, draftJob, 15000);
+  const newer = await suppExtra(fixture, 15000);
   assert.notEqual(newer.id, account.id);
   assert.ok(newer.lines.some(line => line.kind === "variation" && line.netPence === 15000), "the extra is on the newer account");
   // Firm B can't issue it: not found, nothing written.
@@ -19132,10 +19138,27 @@ test("SUPP-INV done when: £150 of extra work approved after the final invoice i
   assert.deepEqual([paid.paidPence, paid.balancePence], [18000, 0]);
 });
 
+test("SUPP-INV: two tabs pressing \"Issue invoice for the extra work\" at once bill the extra once and take one number", async () => {
+  const fixture = await q154Revealed();
+  const { app, draftJob, account } = fixture;
+  await q133Register(app);
+  await q133Issue(app, draftJob, q133Bare(account));
+  const newer = await suppExtra(fixture, 15000);
+  const run = await app.invoiceNumberRun.read();
+  const press = () => app.closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue: suppIssue(newer), checklist: q133Yes() });
+  const results = await Promise.allSettled([press(), press()]);
+  assert.equal(results.filter(result => result.status === "fulfilled").length, 1, JSON.stringify(results.map(r => r.reason?.code ?? r.reason?.message ?? r.status)));
+  const [, extra, ...more] = await suppInvoices(draftJob);
+  assert.deepEqual(more, []);
+  assert.deepEqual([extra.kind, extra.net, extra.tax], ["supplementary", 15000, 3000]);
+  assert.equal((await app.invoiceNumberRun.read()).highestIssued, run.highestIssued + 1, "one number taken");
+});
+
 test("SUPP-INV: before the final invoice an invoice for extra work is refused in plain words and writes nothing; a no-VAT builder's extra goes out with no VAT", async () => {
-  const { app, draftJob, account } = await q152Checked({ noVat: true });
+  const fixture = await q154Revealed(1, await q152Checked({ noVat: true }));
+  const { app, draftJob, account } = fixture;
   try {
-    const newer = await suppExtra(app, draftJob, 15000);
+    const newer = await suppExtra(fixture, 15000);
     const before = await suppInvoices(draftJob);
     await assert.rejects(app.closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue: suppIssue(newer), checklist: q152None() }),
       error => error.code === "FINAL_INVOICE_FIRST" && /Issue the final invoice first/u.test(error.reason));
@@ -19154,12 +19177,13 @@ test("SUPP-INV: before the final invoice an invoice for extra work is refused in
 });
 
 test("SUPP-INV: in pilot the invoice for extra work freezes its own plain invoice: only the extra, its own VAT, no stage deductions, and its own heading", async () => {
-  const { app, draftJob, account, drafts, sessionId } = await q152Checked();
+  const fixture = await q154Revealed(1, await q152Checked());
+  const { app, draftJob, account, drafts, sessionId } = fixture;
   await pinvWithAddress(sessionId, async () => {
     const deposit = (await pinvStage(sessionId, draftJob, q149Issue(drafts[0], pinvSite))).invoice;
     await q133Issue(app, draftJob, q152Final(account));
     const finalId = await pinvFinal(sessionId, draftJob, Q133_VAT, { kind: "site" });
-    const newer = await suppExtra(app, draftJob, 15000);
+    const newer = await suppExtra(fixture, 15000);
     await q133Issue(app, draftJob, suppIssue(newer, { issuedOn: q149Today() }));
     const [, extra] = await suppInvoices(draftJob);
     const { context } = await authorizePracticeJob(runtime, sessionId, draftJob);
@@ -19197,7 +19221,7 @@ test("SUPP-INV: 2368 is safe to run twice, widens only the kinds, and numbers th
   assert.ok(!issue.prosrc.includes("v2_allocate_invoice_number(p_tenant,'final'"));
   assert.deepEqual([issue.owner, issue.acl], ["jobguard_migration", q74Authority["app.issue_lock_bound_customer_invoice"][3]]);
   assert.match(routines.find(row => row.proname === "v2_allocate_invoice_number").prosrc, /'final', 'supplementary', 'stage', 'deposit', 'credit'/u);
-  const kinds = checks.filter(row => /document_kind|invoice_kind/u.test(row.def));
+  const kinds = checks.filter(row => /'final'/u.test(row.def));
   assert.deepEqual(kinds.map(row => row.conname), ["v2_invoice_number_document_kind", "v2_pilot_invoice_document_kind"], "one kind rule each");
   assert.match(kinds[0].def, /'supplementary'/u);
   assert.match(kinds[1].def, /'supplementary'/u);
