@@ -1,7 +1,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { AnswerCard, answerFor, Materials } from "./screen";
+import { AddedList, AnswerCard, answerFor, loadOrder, Materials, orderLines, RecordForm } from "./screen";
 
 vi.stubGlobal("React", React);
 
@@ -24,5 +24,22 @@ describe("materials on one job", () => {
       expect(html).toContain("role=\"alert\"");
       expect(html).not.toMatch(/[A-Z]{3,}_/);
     }
+  });
+  it("offers the order's own lines and never adds quantities together", () => {
+    expect(orderLines([{ sorCode: "A", unit: "m", quantity: "10" }, { sorCode: "A", unit: "m", quantity: "2" }, { sorCode: "B", unit: "item", quantity: "1" }]))
+      .toEqual([{ code: "A", unit: "m", quantity: null }, { code: "B", unit: "item", quantity: "1" }]);
+    const html = renderToStaticMarkup(<RecordForm lines={[{ code: "FENCE-01", unit: "m", quantity: "10.000000" }]} busy={false} onSubmit={() => {}} onClose={() => {}}/>);
+    expect(html).toContain("FENCE-01, 10 m on the order");
+    expect(html).toContain("Something not on the order");
+  });
+  it("asks for the two boxes when the order's lines can't be read", async () => {
+    expect(await loadOrder("j", vi.fn(async () => new Response("{}", { status: 403 })) as unknown as typeof fetch)).toBeNull();
+    const html = renderToStaticMarkup(<RecordForm lines={[]} busy={false} onSubmit={() => {}} onClose={() => {}}/>);
+    expect(html).toContain("Copy the work code and unit exactly from the order.");
+  });
+  it("lists what was added in this visit", () => {
+    const html = renderToStaticMarkup(<AddedList added={[{ kind: "issue", quantity: "12", unit: "m", code: "FENCE-01", reference: "Note 7", line: "1", date: "2026-12-20" }]}/>);
+    expect(html).toContain("Sent to the job: 12 m of FENCE-01");
+    expect(html).toContain("Note 7, line 1. 20 December");
   });
 });

@@ -13,6 +13,13 @@
 .hidden {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .form label {display:grid;gap:5px;margin-bottom:14px;color:#5a6878;font-size:14px}
 .form input,.form select {box-sizing:border-box;width:100%;min-height:46px;padding:0 12px;border:1px solid #cfd6df;border-radius:12px;background:#fff;color:#1c2733;font:inherit;font-size:16px}
+.added h2 {margin:0 0 10px;color:#0a1420;font-size:17px;font-weight:650}
+.added ul {margin-bottom:20px}
+.added li {padding:15px 22px}
+.added strong {display:block;color:#0a1420;font-weight:600}
+.pair {display:grid;grid-template-columns:minmax(0,1fr);column-gap:12px}
+.form input[readonly] {background:#f3f5f8}
+@media(min-width:760px){ .pair {grid-template-columns:minmax(0,1fr) minmax(0,1fr)} }
 .actions {display:flex;flex-wrap:wrap;gap:12px;margin:8px 0}
 .main,.other {justify-content:center;font:inherit;font-size:16px;font-weight:600;cursor:pointer}
 .main {border:0}
