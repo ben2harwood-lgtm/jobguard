@@ -4,7 +4,8 @@ import { PracticeAccessError } from "./practice-session.js";
 // P4: the one gate a V2 repository or service calls before it works.
 // Rehearsal: unchanged (env only). Pilot: the site must be marked "open" AND the database must carry
 // the immutable app.v2_is_pilot() marker (2273), so pilot env pointed at a rehearsal database, or
-// any other database, refuses. The marker is read once per pool; a refused read is not cached.
+// any other database, refuses. Only a true marker is remembered per pool: a refused read or a "not pilot" answer is
+// asked again next time, so a marker row inserted after the first request (2273 allows that one INSERT) is seen.
 type MarkerQueryable = { query: (sql: string) => Promise<{ rows: Array<{ pilot?: unknown }> }> };
 const markers = new WeakMap<object, Promise<boolean>>();
 const identityMarkers = new WeakMap<object, Promise<boolean>>();
@@ -15,7 +16,8 @@ function pilotMarker(pool: MarkerQueryable, sql = APP_MARKER, cache = markers): 
   let marker = cache.get(pool);
   if (!marker) {
     marker = pool.query(sql).then(({ rows }) => rows[0]?.pilot === true);
-    marker.catch(() => cache.delete(pool));
+    const forget = () => { if (cache.get(pool) === marker) cache.delete(pool); };
+    marker.then(pilot => { if (!pilot) forget(); }, forget);
     cache.set(pool, marker);
   }
   return marker;

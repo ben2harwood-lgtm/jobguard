@@ -73,3 +73,21 @@ describe("2362 requireV2IdentityFeatures (the identity role has no USAGE on sche
     await expect(requireV2IdentityFeatures(db, "open", pilot)).resolves.toBe("pilot");
   });
 });
+
+describe("outside review (batch 15): a \"no\" answer is never remembered", () => {
+  // 2273's marker row may be inserted after a request has already read the empty table. The pool must see it next time.
+  it("the app gate asks again after a false read, and remembers only true", async () => {
+    const db = pool([false, true]);
+    await expect(requireV2Features(db, "open", pilot)).rejects.toMatchObject({ code: "SYNTHETIC_MODE_REQUIRED" });
+    await expect(requireV2Features(db, "open", pilot)).resolves.toBe("pilot");
+    await expect(requireV2Features(db, "open", pilot)).resolves.toBe("pilot");
+    expect(db.calls).toHaveLength(2);
+  });
+  it("the identity gate does the same", async () => {
+    const db = pool([false, true]);
+    await expect(requireV2IdentityFeatures(db, "open", pilot)).rejects.toMatchObject({ code: "SYNTHETIC_MODE_REQUIRED" });
+    await expect(requireV2IdentityFeatures(db, "open", pilot)).resolves.toBe("pilot");
+    await expect(requireV2IdentityFeatures(db, "open", pilot)).resolves.toBe("pilot");
+    expect(db.calls).toEqual(["SELECT identity.v2_is_pilot() AS pilot", "SELECT identity.v2_is_pilot() AS pilot"]);
+  });
+});
