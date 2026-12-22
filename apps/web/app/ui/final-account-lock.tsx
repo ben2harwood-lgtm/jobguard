@@ -74,23 +74,25 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
   const pendingExtra = useRef<{ key: string; commandId: string; scopeItemId: string } | null>(null);
   currentJob.current = jobId;
   const shownJob = useRef<string | null>(null);
+  // A save that worked but isn't on screen yet: its warning stays, and the extra form waits, until a read works.
+  const unshownSave = useRef(false);
   const load = useCallback(async (): Promise<boolean> => {
     const request = ++readGeneration.current;
     const controller = new AbortController(); active.current = controller;
     const isCurrent = () => request === readGeneration.current && currentJob.current === jobId && !controller.signal.aborted;
     try {
       const response = await fetch(closeOutReadPath(jobId, v2, "final-account/lock"), { cache: "no-store", signal: controller.signal });
-      if (!response.ok) { const code = await lockRefusalCode(response); if (isCurrent()) { keepOrClear(); setError(code ?? LOCK_LOAD_FAILED); } return false; }
+      if (!response.ok) { const code = await lockRefusalCode(response); if (isCurrent()) { keepOrClear(); setError(unshownSave.current ? LOCK_SAVED_NOT_SHOWN : code ?? LOCK_LOAD_FAILED); } return false; }
       const next = finalAccountLockViewV1.parse(await response.json());
       if (next.jobId !== jobId) throw new Error("WRONG_JOB_RESPONSE");
-      if (isCurrent()) { setView(next); shownJob.current = next.jobId; setError(""); }
+      if (isCurrent()) { setView(next); shownJob.current = next.jobId; unshownSave.current = false; setError(""); }
       return true;
-    } catch { if (isCurrent()) { keepOrClear(); setError(LOCK_LOAD_FAILED); } return false; }
+    } catch { if (isCurrent()) { keepOrClear(); setError(unshownSave.current ? LOCK_SAVED_NOT_SHOWN : LOCK_LOAD_FAILED); } return false; }
     // A failed refresh keeps the bill already on screen; only another job's bill is cleared.
     function keepOrClear() { if (shownJob.current !== jobId) { shownJob.current = null; setView(null); } }
   }, [jobId, v2]);
   useEffect(() => {
-    setView(null); shownJob.current = null; setError(""); writing.current = false; setBusy(false); setDescription(""); setAmount(""); setLeftOff([]);
+    setView(null); shownJob.current = null; unshownSave.current = false; setError(""); writing.current = false; setBusy(false); setDescription(""); setAmount(""); setLeftOff([]);
     const changed = (event: Event) => { if ((event as CustomEvent<{jobId?: string}>).detail?.jobId === jobId) void load(); };
     window.addEventListener(FINAL_CHECK_CHANGED_EVENT, changed); window.addEventListener(JOB_SAVED_EVENT, changed); window.addEventListener(INVOICE_CHANGED_EVENT, changed);
     const focus = () => { void load(); };
@@ -121,7 +123,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
         return;
       }
       after?.();
-      if (!await load() && currentJob.current === jobId && lifetime.current === generation) setError(LOCK_SAVED_NOT_SHOWN);
+      if (!await load() && currentJob.current === jobId && lifetime.current === generation) { unshownSave.current = true; setError(LOCK_SAVED_NOT_SHOWN); }
     } catch { if (currentJob.current === jobId && lifetime.current === generation) { setError(LOCK_SAVE_UNKNOWN); void load().then(fresh => { if (fresh) setError(LOCK_SAVE_UNKNOWN); }); } }
     finally { if (currentJob.current === jobId && lifetime.current === generation) { writing.current = false; setBusy(false); } }
   }
@@ -171,7 +173,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
           {/* On V2 this posts through the close-out route too, so a forgotten line can still be added after site work closes. */}
           <label style={designed ? undefined : { display: "block" }}>Final-review extra description<input style={targetSize} value={description} onChange={event => setDescription(event.target.value)} /></label>
           <label style={designed ? undefined : { display: "block" }}>Final-review extra price (£, optional)<input style={targetSize} inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></label>
-          <button className={designed ? "btn" : undefined} style={targetSize} disabled={!description.trim()} onClick={() => void addReviewExtra()}>Add final-review extra</button>
+          <button className={designed ? "btn" : undefined} style={targetSize} disabled={!description.trim() || unshownSave.current} onClick={() => void addReviewExtra()}>Add final-review extra</button>
           <h3 data-testid="found-money-title">{FOUND_MONEY_TITLE}</h3>
           <p data-testid="found-money-lead">{FOUND_MONEY_LEAD}</p>
           <ul>{FINAL_CHECK_TERMS_STATEMENTS.map(statement => <li key={statement}>{statement}</li>)}</ul>

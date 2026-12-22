@@ -354,10 +354,15 @@ describe("Q153: on a V2 job page", () => {
   expect(html).toContain(LOCK_SAVED_NOT_SHOWN.replace("'", "&#x27;"));
   expect(html).not.toContain("Nothing was changed");
   expect(find(render(), "Reload the bill")).toBeDefined();
+  expect(find(render(), "Add final-review extra")!.props.disabled, "the form waits until the bill is read").toBe(true);
+  // Delta P2: another failed read (a focus refresh) keeps the warning instead of "Nothing was changed".
+  (find(render(), "Reload the bill")!.props.onClick as () => void)(); await tick(); await tick();
+  expect(renderToStaticMarkup(<>{render()}</>)).toContain(LOCK_SAVED_NOT_SHOWN.replace("'", "&#x27;"));
   expect(posts(fetch)).toHaveLength(1);
   fetch.mockImplementation(async () => ({ ok: true, json: async () => snapshot }));
   (find(render(), "Reload the bill")!.props.onClick as () => void)(); await tick(); await tick();
   expect(renderToStaticMarkup(<>{render()}</>)).not.toContain(LOCK_SAVED_NOT_SHOWN.replace("'", "&#x27;"));
+  expect(find(render(), "Add final-review extra")).toBeDefined();
  });
  it("says a refusal without words saved nothing, rather than that it couldn't be confirmed", async () => {
   const { render, fetch } = await setupReady();
