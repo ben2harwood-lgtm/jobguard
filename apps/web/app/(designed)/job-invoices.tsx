@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { finalAccountResponseV1, type FinalAccountResponse } from "@jobguard/api/final-account-contracts";
 import { CustomerInvoices } from "../ui/customer-invoices";
 import { V2InvoiceIssue } from "../ui/v2-invoice-issue";
+import { V2IssueWarning } from "../ui/v2-issue-warning";
 import { finalAccountLockViewV1, lockBoundInvoiceProps } from "../ui/final-account-lock";
 import { FINAL_CHECK_CHANGED_EVENT } from "../ui/final-check-reveal-view";
 import { Card, onJobRefresh, readJson } from "./designed-ui";
@@ -111,6 +112,7 @@ export function JobInvoices({ jobId }: { jobId: string }) {
 export function InvoiceActions({ jobId, account, lock, v2 }: { jobId: string; account: NonNullable<FinalAccountResponse["account"]>;
   lock: NonNullable<SavedAccount["lock"]>; v2: boolean }) {
   return <>
+    {v2 && <V2IssueWarning jobId={jobId} view={lock}/>}
     <V2InvoiceIssue jobId={jobId} blocked={!!lock.invoiceGuard}
       locked={lock.lock ? { id: lock.lock.finalAccountRevisionId, sourceHash: lock.lock.sourceHash } : null}/>
     <CustomerInvoices jobId={jobId} finalAccount={account} designed issueElsewhere={v2}/>

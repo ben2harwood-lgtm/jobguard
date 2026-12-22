@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { CustomerInvoices } from "../ui/customer-invoices";
 import { V2InvoiceIssue } from "../ui/v2-invoice-issue";
+import { V2IssueWarning } from "../ui/v2-issue-warning";
 import { InvoiceActions } from "./job-invoices";
 
 vi.stubGlobal("React", React);
@@ -14,7 +15,9 @@ type Child = React.ReactElement<{ issueElsewhere?: boolean; locked?: unknown; bl
 const children = (v2: boolean) => (InvoiceActions({ jobId, account, lock, v2 }) as React.ReactElement<{ children: Child[] }>).props.children;
 
 it("on JobGuard Ultimate the VAT check panel issues the final invoice and main's issue buttons are hidden", () => {
-  const actions = children(true);
+  const [warning, ...actions] = children(true);
+  // The issue-screen line sits above the panel on V2 only.
+  expect(warning!.type).toBe(V2IssueWarning);
   expect(actions.map(child => child.type)).toEqual([V2InvoiceIssue, CustomerInvoices, CustomerInvoices]);
   expect(actions.slice(1).map(child => child.props.issueElsewhere)).toEqual([true, true]);
   expect(actions[0]!.props.locked).toBeNull();
@@ -22,7 +25,8 @@ it("on JobGuard Ultimate the VAT check panel issues the final invoice and main's
 });
 
 it("on main both invoice issuers keep their buttons", () => {
-  const actions = children(false);
+  const [warning, ...actions] = children(false);
+  expect(warning).toBe(false);
   expect(actions.map(child => child.type)).toEqual([V2InvoiceIssue, CustomerInvoices, CustomerInvoices]);
   expect(actions.slice(1).map(child => child.props.issueElsewhere)).toEqual([false, false]);
 });
