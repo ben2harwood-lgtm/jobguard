@@ -56,6 +56,28 @@ export function register(helpers) {
     assert.deepEqual({ code: crossed.code, message: crossed.message }, missing);
   });
 
+  // Outside review P2 (22 Dec): the duplicate check was tenant-wide, so a source already used on another job answered
+  // "duplicate" for a missing job, and could hide a second job's line. It is per job now.
+  test("FL-DFY1: a source used on one job neither hides another job's line nor answers for a missing job", async () => {
+    const { firmA } = await contexts();
+    const jobs = (await withTenant(runtime, firmA, db => db.$client.query(
+      "SELECT id::text FROM app.job ORDER BY created_at DESC, id LIMIT 2"))).rows.map(row => row.id);
+    assert.equal(jobs.length, 2, "firm A has two jobs to compare");
+    const source = `fl-dfy1:${randomUUID()}`, missingJob = randomUUID();
+    const result = await attempt(firmA, async client => {
+      const first = (await client.query(record, [firmA.tenantId, jobs[0], "plan_drafted", source, null])).rows[0].written;
+      const second = (await client.query(record, [firmA.tenantId, jobs[1], "plan_drafted", source, null])).rows[0].written;
+      const lines = (await client.query("SELECT count(*)::int AS n FROM app.v2_done_for_you WHERE source_ref=$1", [source])).rows[0].n;
+      await client.query("SAVEPOINT missing");
+      let missing;
+      try { await client.query(record, [firmA.tenantId, missingJob, "plan_drafted", source, null]); missing = "written"; }
+      catch (error) { missing = `${error.code} ${error.message}`; }
+      finally { await client.query("ROLLBACK TO SAVEPOINT missing"); }
+      return [first, second, lines, missing];
+    });
+    assert.deepEqual(result, { ok: [true, true, 2, "42501 DONE_FOR_YOU_JOB_NOT_FOUND"] });
+  });
+
   test("FL-DFY1: runtime can read its lines but never write the table itself", async () => {
     const { firmA } = await contexts();
     const job = await ownJob(firmA);

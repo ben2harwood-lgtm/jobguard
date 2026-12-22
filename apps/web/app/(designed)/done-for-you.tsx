@@ -29,14 +29,29 @@ export async function readDoneForYou(pageSession: string | undefined, tenantId: 
   }
 }
 
+/** Rows read for one firm and page session. */
+export type DoneForYouRead = { key: string; items: DoneForYouLine[] | null };
+export const doneForYouKey = (tenantId: string, pageSession: string | undefined) => `${tenantId}\n${pageSession ?? ""}`;
+/** Outside review P1 (22 Dec): rows show only for the firm and page session they were read under. After a switch,
+ *  the last firm's rows are gone at once, not when the new read lands (which may never happen). */
+export function doneForYouShown(read: DoneForYouRead | null, tenantId: string, pageSession: string | undefined) {
+  return read && read.key === doneForYouKey(tenantId, pageSession) ? read.items : null;
+}
+
 export function useDoneForYou(tenantId: string, pageSession?: string) {
-  const [items, setItems] = useState<DoneForYouLine[] | null>(null);
+  const [read, setRead] = useState<DoneForYouRead | null>(null);
   useEffect(() => {
-    const controller = new AbortController();
-    void readDoneForYou(pageSession, tenantId, controller.signal).then(result => { if (!controller.signal.aborted) setItems(result); });
+    const controller = new AbortController(), key = doneForYouKey(tenantId, pageSession);
+    void readDoneForYou(pageSession, tenantId, controller.signal).then(items => { if (!controller.signal.aborted) setRead({ key, items }); });
     return () => controller.abort();
   }, [tenantId, pageSession]);
-  return items;
+  return doneForYouShown(read, tenantId, pageSession);
+}
+
+/** "21 December" from the update's Monday (an ISO date). */
+function weekOf(week: string) {
+  const date = new Date(`${week}T12:00:00Z`);
+  return Number.isNaN(date.getTime()) ? week : date.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "Europe/London" });
 }
 
 /** The bold line. It says what was done, never asks the builder to do anything, and names no money. */
@@ -44,8 +59,9 @@ export function doneForYouText(item: DoneForYouLine) {
   switch (item.kind) {
     case "prices_filled": return item.count === 1 ? "Filled in 1 price from your price list" : `Filled in ${item.count ?? 0} prices from your price list`;
     case "plan_drafted": return "Made a first work plan";
-    case "stage_due": return item.stage ? `Payment stage ${item.stage} is now due` : "A payment stage is now due";
-    case "friday_drafted": return "Wrote this week's Friday update";
+    // Past tense, as it happened: the line doesn't read whether the stage has since been paid (outside review P2).
+    case "stage_due": return item.stage ? `Payment stage ${item.stage} became due` : "A payment stage became due";
+    case "friday_drafted": return item.week ? `Wrote the Friday update for the week of ${weekOf(item.week)}` : "Wrote a Friday update";
   }
 }
 

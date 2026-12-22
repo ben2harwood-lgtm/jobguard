@@ -12,7 +12,7 @@ rule from the quote), `stage_due` (a date stage moved to due on its date) and `f
 - `app.v2_record_done_for_you(t, j, k, source, n)`: the only writer. SECURITY DEFINER owned by
   `jobguard_migration`, EXECUTE granted to runtime only. It refuses a tenant other than the bound
   one, and a job the bound firm can't see (`app.v2_job_hidden`), with the same 42501 a missing job
-  would get. FORCE RLS applies to the owner, so its INSERT policy repeats both checks (the request-bound tenant and `app.v2_job_hidden`). It uses no ON CONFLICT, which would need an owner read policy; a retry is answered by the unique key.
+  would get. FORCE RLS applies to the owner, so its INSERT policy repeats both checks (the request-bound tenant and `app.v2_job_hidden`). It uses no ON CONFLICT, which would need an owner read policy; a retry is answered by the unique key on (tenant, job, source), so a source used on another job never hides a line, and a missing job fails its foreign key (the same refusal as a hidden one) rather than answering "duplicate".
 - Lines are written in the same transaction as the work, so a rollback leaves no line.
 - V2 database only (`jobguard_v2_local` with the 2142 firm policy on `app.job`); a no-op elsewhere.
   The TypeScript writer skips when the routine is absent.

@@ -2,7 +2,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { JobSummary } from "../lib/contracts";
-import { DoneForYouCard, doneForYouDetail, doneForYouHref, doneForYouText, readDoneForYou, type DoneForYouLine } from "./done-for-you";
+import { DoneForYouCard, doneForYouDetail, doneForYouHref, doneForYouKey, doneForYouShown, doneForYouText, readDoneForYou, type DoneForYouLine } from "./done-for-you";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 beforeEach(() => vi.stubGlobal("React", React));
@@ -20,9 +20,21 @@ it("says what the app did, in the design owner's words, with a singular price", 
   expect(doneForYouText(line({ kind: "prices_filled", count: 6 }))).toBe("Filled in 6 prices from your price list");
   expect(doneForYouText(line({ kind: "prices_filled", count: 1 }))).toBe("Filled in 1 price from your price list");
   expect(doneForYouText(line())).toBe("Made a first work plan");
-  expect(doneForYouText(line({ kind: "stage_due", stage: 2 }))).toBe("Payment stage 2 is now due");
-  expect(doneForYouText(line({ kind: "stage_due" }))).toBe("A payment stage is now due");
-  expect(doneForYouText(line({ kind: "friday_drafted", week: "2026-12-21", sent: false }))).toBe("Wrote this week's Friday update");
+  expect(doneForYouText(line({ kind: "stage_due", stage: 2 }))).toBe("Payment stage 2 became due");
+  expect(doneForYouText(line({ kind: "stage_due" }))).toBe("A payment stage became due");
+  expect(doneForYouText(line({ kind: "friday_drafted", week: "2026-12-21", sent: false }))).toBe("Wrote the Friday update for the week of 21 December");
+  expect(doneForYouText(line({ kind: "friday_drafted", week: null }))).toBe("Wrote a Friday update");
+});
+
+// Outside review P1: after a switch to another firm or session, the last firm's rows are not shown for a moment, even
+// while the new read is still out (or never answers).
+it("shows rows only for the firm and page session they were read under", () => {
+  const read = { key: doneForYouKey(tenantId, "page-a"), items: [line()] };
+  expect(doneForYouShown(read, tenantId, "page-a")).toEqual([line()]);
+  expect(doneForYouShown(read, tenantId, "page-b")).toBeNull();
+  expect(doneForYouShown(read, "20000000-0000-4000-8000-000000000002", "page-a")).toBeNull();
+  expect(doneForYouShown(read, tenantId, undefined)).toBeNull();
+  expect(doneForYouShown(null, tenantId, "page-a")).toBeNull();
 });
 
 it("names the customer, job and London time, and an update stays Not sent until it is sent", () => {

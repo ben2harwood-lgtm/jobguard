@@ -18,7 +18,9 @@ BEGIN
     happened_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (tenant_id,id),
     -- Each source names its kind ("plan:", "quote:", "stage:", "friday:"), so the source alone is the retry key.
-    UNIQUE (tenant_id,source_ref),
+    -- Outside review P2: one line per piece of work on one job. A source used on another job never hides this one,
+    -- and a missing job is never answered as a duplicate: it fails the job's foreign key first.
+    UNIQUE (tenant_id,job_id,source_ref),
     FOREIGN KEY (tenant_id,job_id) REFERENCES app.job(tenant_id,id),
     CHECK ((kind='prices_filled') = (item_count IS NOT NULL))
   );
