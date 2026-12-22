@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-p4-practice": {
+      "branches": [
+        "claude/project-thread-dhtmmg-p4practice"
+      ],
+      "note": "P4 (decision B): the no-charge pilot server enters linked practice. /api/auth/practice admits JOBGUARD_LOCAL_V2=1 + pilot_no_charge (main's 'pilot' 404 and every other env's 401 stay); enterLinkedPracticeCompany admits pilot only through requireV2Features (#1555: pilot env + app.v2_is_pilot() marker on the identity database). SQL (2276 as narrowed by 2343, 2275) still admits only identities that redeemed a pilot invite. Blank practice companies stay rehearsal only. No table, migration or figure change.",
+      "allow": [
+        "apps/web/app/api/auth/practice/route.ts",
+        "apps/web/app/api/auth/practice/route.test.ts",
+        "packages/db/src/blank-practice-company.ts",
+        "packages/db/src/blank-practice-company.test.ts"
+      ]
+    }
+  }
+}

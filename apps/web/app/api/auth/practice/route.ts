@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { v2FeatureMode } from "@jobguard/core";
 import { AuthError, identityStatus } from "@jobguard/api/identity";
 import { enterLinkedPracticeCompany, linkedPracticeCompanyCommandV1 } from "@jobguard/db";
 import { identityCredentials } from "../../../lib/identity-server";
@@ -8,7 +9,8 @@ import { practiceFailure } from "../../../lib/synthetic-server";
 const headers = { "Cache-Control": "no-store" };
 export async function POST(request: Request) {
   if (process.env.JOBGUARD_ENV === "pilot") return new NextResponse(null, { status: 404, headers });
-  if (process.env.JOBGUARD_ENV !== "synthetic_demo") return NextResponse.json({ code: "UNAUTHENTICATED" }, { status: 401, headers });
+  // P4: the no-charge pilot server enters linked practice too; enterLinkedPracticeCompany checks its database marker.
+  if (process.env.JOBGUARD_ENV !== "synthetic_demo" && v2FeatureMode(process.env) !== "pilot") return NextResponse.json({ code: "UNAUTHENTICATED" }, { status: 401, headers });
   const command = linkedPracticeCompanyCommandV1.safeParse(await request.json().catch(() => null));
   if (!command.success || new URL(request.url).search) return NextResponse.json({ code: "INVALID_PRACTICE_COMMAND" }, { status: 400, headers });
   try {
