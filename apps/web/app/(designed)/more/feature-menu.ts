@@ -42,6 +42,7 @@ const ENTRIES: Record<MenuStage, Entry[]> = {
     { label: "6pm crew lists", help: "Each person's list for tomorrow, sent when you say.", job: { tab: "work", anchor: "crew-lists" } },
     { label: "Questions that chase themselves", help: "Ask the customer by link and see the reply on the job.", job: { tab: "work", anchor: "fact-replies-heading" } },
     { label: "Friday update for the customer", help: "This week and next, ready for you to check and send.", job: { tab: "friday-update" } },
+    { label: "Reminders: end of day and Friday", help: "A prompt on Today when a job has nothing added, or the update isn't sent.", href: "/reminders" },
     { label: "Your words kept", help: "What you said and wrote, kept with the job.", job: { tab: "records", anchor: "job-diary-title" } },
     { label: "Forwarded merchant mail", help: "Supplier emails you forward, matched to jobs.", href: "/inbound-mail" },
   ],
