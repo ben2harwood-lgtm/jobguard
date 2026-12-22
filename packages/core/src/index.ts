@@ -13,6 +13,7 @@ export * from "./review.js";
 export * from "./bare-amount-answer.js";
 export * from "./rational.js";
 export * from "./tax.js";
+export * from "./pilot-extra-price.js";
 export * from "./quote.js";
 export * from "./quote-document.js";
 export * from "./v2-data-keeping.js";

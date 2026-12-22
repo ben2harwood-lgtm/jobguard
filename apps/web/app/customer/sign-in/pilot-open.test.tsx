@@ -49,3 +49,17 @@ it("says the link has expired when it no longer opens", async () => {
   expect(buttons(render())).toHaveLength(0);
   expect(location.replace).not.toHaveBeenCalled();
 });
+
+it("CW-47 extras: a link ending in /extra opens the one extra, with no sign-in wording", async () => {
+  location.hash = "#t1/job-1/c1/SECRET/extra";
+  try {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true })));
+    const tree = mount();
+    const html = renderToStaticMarkup(tree);
+    expect(html).toContain("An extra for your job");
+    expect(html).not.toMatch(/sign in|sign-in|signed|practice|SECRET/iu);
+    buttons(tree)[0]!.props.onClick!(); await settle();
+    expect(JSON.parse((vi.mocked(fetch).mock.calls[0]![1] as RequestInit).body as string)).toEqual({ version: "customer-signin.v1", tenantId: "t1", jobId: "job-1", customerId: "c1", token: "SECRET" });
+    expect(location.replace).toHaveBeenCalledWith("/customer/extras?job=job-1");
+  } finally { location.hash = "#t1/job-1/c1/SECRET"; }
+});

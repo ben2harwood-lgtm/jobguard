@@ -36,10 +36,17 @@ export class CustomerVariationApplication {
       // The sign-in boundary has validated this exact cookie and its current server-side scope.
       const token = customerToken(request)!;
       const [tenantId, jobId, customerId] = token.split(".");
-      return (await this.identity.provider.repository.pool.query<{ result: unknown }>(
+      const digest = this.identity.provider.digest(`customer-session:${token}`);
+      const result = (await this.identity.provider.repository.pool.query<{ result: unknown }>(
         "SELECT identity.customer_variation($1,$2,$3,$4,$5::jsonb) result",
-        [tenantId, jobId, customerId, this.identity.provider.digest(`customer-session:${token}`), action === "variations/read" ? null : JSON.stringify(input)],
+        [tenantId, jobId, customerId, digest, action === "variations/read" ? null : JSON.stringify(input)],
       )).rows[0]!.result;
+      // CW-47 extras send: in the pilot, a customer who opened an extra link also gets that one extra on its own
+      // (null for any other link), with the firm and the accepted quote's VAT. Same session checks, read only.
+      if (action !== "variations/read" || this.environment !== "pilot_no_charge" || process.env.JOBGUARD_LOCAL_V2 !== "1") return result;
+      const pilot = (await this.identity.provider.repository.pool.query<{ result: unknown }>(
+        "SELECT identity.v2_pilot_customer_extra($1,$2,$3,$4) result", [tenantId, jobId, customerId, digest])).rows[0]!.result;
+      return { ...(result as object), pilot: pilot ?? null };
     } catch (error) {
       const refusal = namedRefusal(error);
       if (refusal) throw new CustomerVariationRefused(refusal);

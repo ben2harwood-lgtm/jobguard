@@ -1,0 +1,198 @@
+// CW-47 extras send (migration 2365): one emailed link per extra revision, pilot only. Uses an isolated real PostgreSQL
+// cluster; it never touches the launcher's rehearsal database. Every probe runs in a transaction that rolls back.
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import EmbeddedPostgres from "../../packages/db/node_modules/embedded-postgres/dist/index.js";
+import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
+import { freePort } from "../../packages/db/test/pool-test-utils.ts";
+
+async function rolledBack(client, { rehearsal = false } = {}, body) {
+  await client.query("BEGIN");
+  try {
+    if (rehearsal) {
+      await client.query("ALTER TABLE app.v2_deployment DISABLE TRIGGER v2_deployment_immutable");
+      await client.query("UPDATE app.v2_deployment SET mode='rehearsal'");
+    }
+    return await body();
+  } finally { await client.query("ROLLBACK"); }
+}
+async function refused(client, sql, values = []) {
+  await client.query("SAVEPOINT probe");
+  try { await client.query(sql, values); await client.query("RELEASE SAVEPOINT probe"); return "admitted"; }
+  catch (error) { await client.query("ROLLBACK TO SAVEPOINT probe"); return error.message; }
+}
+
+test("CW-47 2365 real PostgreSQL: an extra link agrees to its own extra revision only, pilot only", { timeout: 240_000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), "jobguard-cw47x-"));
+  const port = await freePort(60700, 100);
+  const password = "cw47x-isolated-test-only";
+  const postgres = new EmbeddedPostgres({ databaseDir: directory, port, user: "postgres", password,
+    persistent: false, createPostgresUser: process.getuid?.() === 0,
+    initdbFlags: ["--lc-messages=C", "--encoding=UTF8"], onLog: () => undefined });
+  let control, admin, client;
+  const savedMode = process.env.JOBGUARD_ENV;
+  try {
+    await postgres.initialise();
+    await postgres.start();
+    const connection = { host: "127.0.0.1", port, user: "postgres", password, max: 1 };
+    control = new Pool({ ...connection, database: "postgres" });
+    await control.query("CREATE DATABASE jobguard_v2_local");
+    admin = new Pool({ ...connection, database: "jobguard_v2_local" });
+    client = await admin.connect();
+    process.env.JOBGUARD_ENV = "pilot_no_charge";
+    // As the CW-47 quote link test: the shared migrations on an isolated port, linked practice's database fence
+    // retargeted as 2001 does, then marked pilot.
+    const { provisionSyntheticSchema } = await import("../../packages/db/dist/demo-bootstrap.js");
+    await provisionSyntheticSchema(client, "jobguard_v2_local", password);
+    const parent = (await client.query("SELECT pg_get_functiondef('app.linked_practice_parent(text)'::regprocedure) AS d")).rows[0].d;
+    await client.query(parent.replace("'jobguard_synthetic_demo'", "'jobguard_v2_local'"));
+    await client.query("INSERT INTO app.v2_deployment(mode) VALUES ('pilot')");
+
+    await t.test("catalog: runtime may call the issuer and the builder's read; only the identity role reads the customer's extra; nobody else touches the binding", async () => {
+      const execute = async (fn, role) => (await client.query("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [role, fn])).rows[0].ok;
+      const owner = async fn => (await client.query("SELECT pg_get_userbyid(proowner) AS o FROM pg_proc WHERE oid=$1::regprocedure", [fn])).rows[0].o;
+      const issuer = "app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer)", state = "app.v2_pilot_extra_link_state(uuid,uuid,text)";
+      const read = "identity.v2_pilot_customer_extra(uuid,uuid,uuid,text)";
+      assert.equal(await execute(issuer, "jobguard_runtime"), true);
+      assert.equal(await execute(state, "jobguard_runtime"), true);
+      assert.equal(await execute(read, "jobguard_identity"), true);
+      for (const role of ["jobguard_runtime", "jobguard_identity"]) {
+        if (role !== "jobguard_runtime") { assert.equal(await execute(issuer, role), false); assert.equal(await execute(state, role), false); }
+        if (role !== "jobguard_identity") assert.equal(await execute(read, role), false);
+        for (const privilege of ["SELECT", "INSERT", "UPDATE", "DELETE"]) {
+          assert.equal((await client.query("SELECT has_table_privilege($1,'app.v2_pilot_extra_link',$2) AS ok", [role, privilege])).rows[0].ok, false, `${role} ${privilege}`);
+        }
+      }
+      for (const fn of [issuer, state, read]) assert.equal(await owner(fn), "jobguard_migration", fn);
+      assert.equal(await execute("app.v2_pilot_extra_link_approval_guard()", "jobguard_runtime"), false);
+      const rls = (await client.query("SELECT relrowsecurity AND relforcerowsecurity AS on FROM pg_class WHERE oid='app.v2_pilot_extra_link'::regclass")).rows[0].on;
+      assert.equal(rls, true);
+      const triggers = (await client.query(`SELECT tgname FROM pg_trigger WHERE tgname IN ('v2_pilot_extra_link_approval_guard','v2_pilot_extra_link_immutable') ORDER BY 1`)).rows.map(r => r.tgname);
+      assert.deepEqual(triggers, ["v2_pilot_extra_link_approval_guard", "v2_pilot_extra_link_immutable"]);
+      // main's customer approval routine is not replaced.
+      assert.doesNotMatch((await client.query("SELECT prosrc FROM pg_proc WHERE oid='identity.customer_variation(uuid,uuid,uuid,text,jsonb)'::regprocedure")).rows[0].prosrc, /v2_pilot/u);
+    });
+
+    await t.test("rehearsal and unbound requests are refused before anything is read", async () => {
+      const t1 = "11111111-1111-4111-8111-111111111111", job = "5cc8d134-3b1f-41be-91f2-0f5b2a70cb6d", x = "6dd8d134-3b1f-41be-91f2-0f5b2a70cb6d";
+      await rolledBack(client, {}, async () => {
+        assert.match(await refused(client, "SELECT app.v2_pilot_issue_extra_link($1,$2,$3,$4,$5,$6,$7,1)", [t1, job, job, "d".repeat(64), "e".repeat(64), "x", x]), /REQUEST_BINDING_REFUSED/u);
+        assert.match(await refused(client, "SELECT app.v2_pilot_extra_link_state($1,$2,$3)", [t1, job, "d".repeat(64)]), /REQUEST_BINDING_REFUSED/u);
+        assert.match(await refused(client, "SELECT identity.v2_pilot_customer_extra($1,$2,$3,$4)", [t1, job, job, "d".repeat(64)]), /CUSTOMER_REFUSED/u);
+        assert.match(await refused(client, "SELECT identity.v2_pilot_customer_extra($1,$2,$3,$4)", ["22222222-2222-4222-8222-222222222222", job, job, "d".repeat(64)]), /CUSTOMER_REFUSED/u);
+      });
+      await rolledBack(client, { rehearsal: true }, async () => {
+        assert.match(await refused(client, "SELECT app.v2_pilot_extra_link_state($1,$2,$3)", [t1, job, "d".repeat(64)]), /PILOT_SEND_UNAVAILABLE/u);
+        assert.match(await refused(client, "SELECT identity.v2_pilot_customer_extra($1,$2,$3,$4)", [t1, job, job, "d".repeat(64)]), /CUSTOMER_REFUSED/u);
+      });
+    });
+
+    // Rows are written with foreign keys and triggers off (replica), then the guard and reads run with them on.
+    const t1 = "11111111-1111-4111-8111-111111111111";
+    const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const firmA = { digest: "a".repeat(64), member: id(1), job: id(11) }, firmB = { digest: "b".repeat(64), member: id(2), job: id(12) };
+    const extraOne = { variation: id(21), revision: id(31) }, extraOneNewer = { variation: id(21), revision: id(32) }, extraTwo = { variation: id(22), revision: id(33) };
+    let next = 100;
+    const stubs = async () => {
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query("SET LOCAL app.tenant_id = '11111111-1111-4111-8111-111111111111'");
+      await client.query("CREATE OR REPLACE FUNCTION app.current_actor() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('probe.actor',true),'')::uuid $$");
+      await client.query("CREATE OR REPLACE FUNCTION app.current_tenant() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '11111111-1111-4111-8111-111111111111'::uuid $$");
+      await client.query("CREATE OR REPLACE FUNCTION app.lp11_policy_tenant() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '11111111-1111-4111-8111-111111111111'::uuid $$");
+      await client.query(`CREATE OR REPLACE FUNCTION app.authenticate_practice_session(digest text, requested_tenant uuid DEFAULT '11111111-1111-4111-8111-111111111111'::uuid)
+        RETURNS TABLE(tenant_id uuid, membership_id uuid, identity_user_id uuid) LANGUAGE sql STABLE AS $$
+        SELECT requested_tenant, CASE digest WHEN '${firmA.digest}' THEN '${firmA.member}'::uuid WHEN '${firmB.digest}' THEN '${firmB.member}'::uuid END, NULL::uuid $$`);
+      for (const firm of [firmA, firmB]) {
+        await client.query("INSERT INTO app.job(id,tenant_id,title,practice_session_digest,practice_scenario) VALUES ($1,$2,'Probe job',$3,'home')", [firm.job, t1, firm.digest]);
+      }
+    };
+    /** One emailed link for one extra revision on firm A's job; optionally opened (a customer session) and withdrawn. */
+    const link = async (extra, { revision = 1, ago = "1 hour", withdrawn = false, opened = false } = {}) => {
+      const grant = id(next++), outboxId = id(next++), session = id(next++);
+      await client.query(`INSERT INTO app.action_outbox(id,tenant_id,authorization_id,adapter,provider_effect_key,action_type,content_hash,immutable_content,
+        aggregate_revision,policy_version,authorization_expires_at,status) VALUES ($1,$2,$3,'brevo_customer_link',$4,'customer_portal.signin.send',repeat('c',64),'{}',1,'customer-link.pilot.v1',now()+interval '1 day','succeeded')`,
+        [outboxId, t1, id(next++), `probe-${outboxId}`]);
+      await client.query(`INSERT INTO app.customer_portal_grant(tenant_id,id,company_id,job_id,customer_id,party_binding_id,customer_revision_id,token_digest,
+        issuer_membership_id,outbox_id,issued_at,expires_at,revoked_at) VALUES ($1,$2,$3,$4,$3,$3,$3,$5,$6,$7,now()-$8::interval,now()-$8::interval+interval '30 days',
+        CASE WHEN $9 THEN now() END)`, [t1, grant, id(9), firmA.job, grant.replaceAll("-", "").repeat(2), firmA.member, outboxId, ago, withdrawn]);
+      await client.query(`INSERT INTO app.v2_pilot_extra_link(tenant_id,grant_id,job_id,variation_id,revision_id,revision,content_hash,signed_delta_pence)
+        VALUES ($1,$2,$3,$4,$5,$6,repeat('d',64),8500)`, [t1, grant, firmA.job, extra.variation, extra.revision, revision]);
+      if (opened) await client.query(`INSERT INTO app.customer_portal_session(tenant_id,id,job_id,customer_id,grant_id,token_digest,issued_at,expires_at)
+        VALUES ($1,$2,$3,$4,$5,$6,now(),now()+interval '1 hour')`, [t1, session, firmA.job, id(9), grant, session.replaceAll("-", "").repeat(2)]);
+      return { grant, session };
+    };
+    /** main's customer approval writes its provenance row (approval id + customer session) before the approval itself. */
+    const approve = async (session, revisionId, method = "customer_authenticated") => {
+      const approval = id(next++);
+      await client.query("SET LOCAL session_replication_role = replica");
+      if (session) await client.query("INSERT INTO app.customer_variation_approval(tenant_id,variation_approval_id,customer_session_id,customer_command_hash) VALUES ($1,$2,$3,repeat('e',64))", [t1, approval, session]);
+      await client.query("SET LOCAL session_replication_role = origin");
+      return refused(client, "INSERT INTO va_probe(id,tenant_id,revision_id,method) VALUES ($1,$2,$3,$4)", [approval, t1, revisionId, method]);
+    };
+
+    await t.test("a session from an extra link agrees to that exact revision only; other sessions and the builder are untouched", async () => {
+      await rolledBack(client, {}, async () => {
+        await stubs();
+        // The real guard, attached to a scratch copy of the approval's columns (main's other approval triggers stay out of it).
+        await client.query("CREATE TEMP TABLE va_probe ON COMMIT DROP AS SELECT id, tenant_id, revision_id, method FROM app.variation_approval WITH NO DATA");
+        await client.query("CREATE TRIGGER guard BEFORE INSERT ON va_probe FOR EACH ROW EXECUTE FUNCTION app.v2_pilot_extra_link_approval_guard()");
+        const one = await link(extraOne, { opened: true });
+        assert.equal(await approve(one.session, extraOne.revision), "admitted", "its own extra revision");
+        assert.match(await approve(one.session, extraTwo.revision), /CUSTOMER_REFUSED/u, "another extra on the same job");
+        assert.match(await approve(one.session, extraOneNewer.revision), /CUSTOMER_REFUSED/u, "a newer price of the same extra");
+        // A session from a link that isn't an extra link (the quote link): unchanged, as main decides.
+        const quoteSession = id(next++), quoteGrant = id(next++);
+        await client.query("SET LOCAL session_replication_role = replica");
+        await client.query(`INSERT INTO app.customer_portal_session(tenant_id,id,job_id,customer_id,grant_id,token_digest,issued_at,expires_at)
+          VALUES ($1,$2,$3,$4,$5,repeat('f',64),now(),now()+interval '1 hour')`, [t1, quoteSession, firmA.job, id(9), quoteGrant]);
+        assert.equal(await approve(quoteSession, extraTwo.revision), "admitted");
+        // The builder's own approval (no customer session) and other methods are untouched.
+        assert.equal(await approve(null, extraTwo.revision), "admitted");
+        assert.equal(await approve(null, extraTwo.revision, "builder_attestation"), "admitted");
+      });
+    });
+
+    await t.test("the builder's read: the newest link per extra on their own job, agreed only through that link; another firm can't read it", async () => {
+      const state = async (firm, job) => {
+        await client.query("SELECT set_config('probe.actor',$1,true)", [firm.member]);
+        await client.query("SAVEPOINT state");
+        try {
+          const rows = (await client.query("SELECT app.v2_pilot_extra_link_state($1,$2,$3) AS s", [t1, job, firm.digest])).rows[0].s;
+          await client.query("RELEASE SAVEPOINT state");
+          return rows;
+        } catch (error) { await client.query("ROLLBACK TO SAVEPOINT state"); return error.message; }
+      };
+      await rolledBack(client, {}, async () => {
+        await stubs();
+        assert.deepEqual(await state(firmA, firmA.job), []);
+        const old = await link(extraOne, { ago: "2 hours", withdrawn: true });
+        const newer = await link(extraOneNewer, { revision: 2, ago: "1 hour", opened: true });
+        const two = await link(extraTwo, { ago: "30 minutes" });
+        // The customer agreed to the newer price through its own link.
+        await client.query(`INSERT INTO app.variation_approval(id,tenant_id,job_id,variation_id,revision_id,revision,content_hash,signed_delta_pence,method,approved_at)
+          VALUES ($1,$2,$3,$4,$5,2,repeat('d',64),8500,'customer_authenticated',now())`, [id(900), t1, firmA.job, extraOne.variation, extraOneNewer.revision]);
+        await client.query("INSERT INTO app.customer_variation_approval(tenant_id,variation_approval_id,customer_session_id,customer_command_hash) VALUES ($1,$2,$3,repeat('e',64))", [t1, id(900), newer.session]);
+        const rows = await state(firmA, firmA.job);
+        assert.deepEqual(rows.map(r => [r.linkId, r.extraId, r.revision, r.revoked, r.agreedAt !== null]),
+          [[two.grant, extraTwo.variation, 1, false, false], [newer.grant, extraOne.variation, 2, false, true]]);
+        assert.ok(!rows.some(r => r.linkId === old.grant), "only the newest link per extra");
+        // Another firm's builder: refused on this job; their own job shows none of it.
+        assert.match(await state(firmB, firmA.job), /REQUEST_BINDING_REFUSED/u);
+        assert.deepEqual(await state(firmB, firmB.job), []);
+        // The binding can't be changed or removed afterwards.
+        await client.query("SET LOCAL session_replication_role = origin");
+        assert.match(await refused(client, "UPDATE app.v2_pilot_extra_link SET revision_id=$1 WHERE grant_id=$2", [extraTwo.revision, newer.grant]), /PILOT_EXTRA_LINK_IMMUTABLE/u);
+        assert.match(await refused(client, "DELETE FROM app.v2_pilot_extra_link WHERE grant_id=$1", [newer.grant]), /PILOT_EXTRA_LINK_IMMUTABLE/u);
+      });
+    });
+  } finally {
+    if (savedMode === undefined) delete process.env.JOBGUARD_ENV; else process.env.JOBGUARD_ENV = savedMode;
+    if (client) { await client.query("ROLLBACK").catch(() => undefined); client.release(); }
+    await Promise.all([admin?.end(), control?.end()]);
+    await postgres.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

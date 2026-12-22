@@ -322,3 +322,4 @@ export * from "./v2-task-progress-repository.js";
 // P4: one V2 feature gate (rehearsal + pilot marker).
 export * from "./v2-feature-gate.js";
 export { V2PilotQuoteSendRepository, type PilotSavedCustomer, type PilotQuoteLinkState } from "./v2-pilot-quote-send-repository.js";
+export { V2PilotExtraSendRepository, type PilotSendableExtra, type PilotExtraLinkState } from "./v2-pilot-extra-send-repository.js";

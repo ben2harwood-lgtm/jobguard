@@ -25,6 +25,26 @@ describe("CW-47 pilot customer email (Brevo)", () => {
     expect(`${senderName} ${subject} ${text}`).not.toMatch(/jobguard|pay now|payment|card/iu);
   });
 
+  it("CW-47 extras: like the quote email, no prices or work in the email; it asks only to open and agree, never to pay", () => {
+    const extra = { ...quote, category: "extra_link" } as const;
+    const { senderName, subject, text } = pilotCustomerMessage(extra);
+    expect(senderName).toBe("Lee & Sons Building via Complete Works");
+    expect(subject).toBe("An extra for your job from Lee & Sons Building (Q-0007)");
+    expect(text).toContain("Lee & Sons Building has added an extra to your job (Q-0007).");
+    expect(text).toContain(`if you're happy, agree to it: ${quote.link}`);
+    expect(text).not.toMatch(/£|VAT/u);
+    expect(text).toContain("works for 30 days, or until Lee & Sons Building changes this extra");
+    expect(`${senderName} ${subject} ${text}`).not.toMatch(/jobguard|pay now|payment|card/iu);
+  });
+
+  it("CW-47 extras: no email can carry the extra's words or price", async () => {
+    const fetch = okFetch();
+    const sender = new BrevoPilotCustomerEmail(env, fetch, approved);
+    await expect(sender.deliver({ ...quote, category: "extra_link", extra: "x", price: "£1.00" })).rejects.toThrow();
+    await expect(sender.deliver({ ...quote, category: "friday_update" })).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("sends one request with the firm as sender name and the builder as Reply-To", async () => {
     const fetch = okFetch();
     await expect(new BrevoPilotCustomerEmail(env, fetch, approved).deliver(quote)).resolves.toEqual({ kind: "succeeded", providerReference: "brevo:Q-0007" });

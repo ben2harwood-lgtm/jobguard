@@ -5,20 +5,29 @@ import { pilotCustomerEmailDecision } from "./auth/pilot-customer-email-decision
 /**
  * CW-47: the ONLY customer messages the pilot may email, each sent once on the builder's own tap. The firm is the
  * sender ("<firm> via Complete Works") and replies go to the builder's own address. No payment wording, no "JobGuard".
- * Extras and Friday updates join this union in their own PRs.
+ * Friday updates join this union in their own PR.
  */
-export const pilotCustomerEmailV1 = z.object({
-  version: z.literal("pilot-customer-email.v1"), category: z.literal("quote_link"),
-  environment: z.literal("pilot_no_charge"),
+const pilotCustomerEmailBase = {
+  version: z.literal("pilot-customer-email.v1"), environment: z.literal("pilot_no_charge"),
   to: z.email({ error: "Invalid email" }), customerName: z.string().trim().min(1).max(120),
   firmName: z.string().trim().min(1).max(80), replyTo: z.email({ error: "Invalid email" }),
   reference: z.string().trim().min(1).max(40), link: z.url({ protocol: /^https$/u }),
-}).strict();
+};
+export const pilotCustomerEmailV1 = z.discriminatedUnion("category", [
+  z.object({ ...pilotCustomerEmailBase, category: z.literal("quote_link") }).strict(),
+  // CW-47 extras send: like the quote link, the email carries no prices or work; the page behind the link shows the extra.
+  z.object({ ...pilotCustomerEmailBase, category: z.literal("extra_link") }).strict(),
+]);
 export type PilotCustomerEmail = z.infer<typeof pilotCustomerEmailV1>;
 
 /** Exactly what the customer receives. The builder's Send screen shows this same text before the tap. */
 export function pilotCustomerMessage(message: PilotCustomerEmail): { senderName: string; subject: string; text: string } {
   const senderName = `${message.firmName} via Complete Works`.slice(0, 120);
+  if (message.category === "extra_link") return { senderName, subject: `An extra for your job from ${message.firmName} (${message.reference})`,
+    text: `Hello ${message.customerName},\n\n${message.firmName} has added an extra to your job (${message.reference}).\n\n`
+      + `Open it here to see what it is and its price and, if you're happy, agree to it: ${message.link}\n\n`
+      + `The link is for you only and works for 30 days, or until ${message.firmName} changes this extra.\n\n`
+      + `Questions? Reply to this email or contact ${message.firmName} directly.` };
   return { senderName, subject: `Your quote from ${message.firmName} (${message.reference})`,
     text: `Hello ${message.customerName},\n\n${message.firmName} has sent you a quote (${message.reference}).\n\n`
       + `Open it here to read it and, if you're happy, accept it: ${message.link}\n\n`
