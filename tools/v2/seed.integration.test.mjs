@@ -18734,6 +18734,42 @@ test("CW-11c: a draft quote saved before the builder answered \"not VAT-register
   }
 });
 
+// CW-11c outside review (P1): with no VAT answer on record the job's mode falls back to the standard rate, so in pilot a
+// real firm could send a customer a price with 20% VAT it may not charge. In pilot nothing is previewed or first sent until
+// the builder has answered; once they answer "not VAT-registered" and save, the quote shows No VAT. Rehearsal is unchanged.
+test("CW-11c: in pilot a quote can't be previewed or sent until the builder has said whether they're VAT-registered", async () => {
+  const { context, jobId, ids, save } = await sqeQuote("builder", "customer@jobguard-v2.invalid");
+  await save(0, sqeLayout("itemised")(ids));
+  // The repository directly: practice sessions refuse pilot mode on this base, and the gate is the repository's.
+  const preview = () => new QuoteDeliveryRepository(runtime).preview(context, jobId, "customer@jobguard-v2.invalid");
+  const stash = (await admin.query("SELECT to_jsonb(r) AS row FROM app.v2_firm_vat_registration r")).rows.map(r => r.row);
+  const env = process.env.JOBGUARD_ENV;
+  const replica = async (sql, params = []) => {
+    await admin.query("BEGIN");
+    try { await admin.query("SET LOCAL session_replication_role = replica"); await admin.query(sql, params); await admin.query("COMMIT"); }
+    catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  const documents = async () => (await admin.query("SELECT count(*)::int AS n FROM app.quote_document_version WHERE job_id = $1", [jobId])).rows[0].n;
+  try {
+    await replica("DELETE FROM app.v2_firm_vat_registration");
+    // Rehearsal: no answer still quotes at 20% as before.
+    const rehearsal = await preview();
+    assert.ok(rehearsal.documentId);
+    const before = await documents();
+    process.env.JOBGUARD_ENV = "pilot_no_charge";
+    await assert.rejects(preview(), { code: "QUOTE_VAT_REGISTRATION_NEEDED" });
+    await assert.rejects(new QuoteDeliveryRepository(runtime).issue(context, jobId, { documentId: rehearsal.documentId,
+      contentHash: rehearsal.hash, recipient: "customer@jobguard-v2.invalid", commandId: randomUUID() }), { code: "QUOTE_VAT_REGISTRATION_NEEDED" });
+    assert.equal(await documents(), before, "nothing previewed");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.quote_send WHERE job_id = $1", [jobId])).rows[0].n, 0, "nothing sent");
+  } finally {
+    process.env.JOBGUARD_ENV = env;
+    await replica("DELETE FROM app.v2_firm_vat_registration");
+    for (const row of stash) await replica("INSERT INTO app.v2_firm_vat_registration SELECT * FROM jsonb_populate_record(NULL::app.v2_firm_vat_registration, $1)", [row]);
+  }
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_firm_vat_registration")).rows[0].n, stash.length);
+});
+
 // A test administrator skips triggers to stand in for a final account whose stored VAT doesn't match its lines.
 const cw11cAccountTax = async (accountId, delta) => {
   await admin.query("BEGIN");

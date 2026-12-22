@@ -54,3 +54,13 @@ describe("PILOT-INVOICE: the pilot's extra reduced and zero rate question", () =
       .toEqual({ version: "v2-vat-checklist.v1", vatNumberShown: "GB123456789", ...answers, adaptationOrMobilityWork: false });
   });
 });
+
+describe("outside review: one job's invoice history or answers never carry to another job", () => {
+  it("the panel is keyed by job, so moving to another job starts it afresh", () => {
+    const a = "60000000-0000-4000-8000-00000000000a", b = "60000000-0000-4000-8000-00000000000b";
+    const panel = (jobId: string) => V2InvoiceIssue({ jobId, locked: null, blocked: false }) as React.ReactElement;
+    expect(panel(a).key).toBe(a);
+    expect(panel(b).key).toBe(b);
+    expect(panel(a).type).toBe(panel(b).type);
+  });
+});
