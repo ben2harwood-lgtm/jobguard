@@ -24,6 +24,7 @@
         "packages/db/migrations/2347_v2_pilot_practice_admission_read.sql",
         "packages/db/src/practice-session-pilot.test.ts",
         "packages/db/src/practice-session.ts",
+        "packages/db/test/migration-proofs/2347_v2_pilot_practice_admission_read.proof.json",
         "tools/commercial-integrity-boundary.unresolved.json",
         "tools/commercial-integrity-current-source-guard.unresolved.json",
         "tools/v2/p4-pilot-linked-practice.integration.test.mjs"

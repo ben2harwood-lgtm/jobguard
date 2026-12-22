@@ -20,5 +20,23 @@ export const metadata = { title: "Job work" };
 // The existing job workspace (quote, proof, extras, materials, final bill), hosted in the design.
 export default async function JobWorkPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return <DesignedJob jobId={id} tab="work" planned={process.env.JOBGUARD_LOCAL_V2 === "1"} plan={process.env.JOBGUARD_LOCAL_V2 === "1" ? <><WorkPlan key={id} jobId={id}/><AfternoonCheck key={`tomorrow:${id}`} jobId={id}/><TaskProgress key={`progress:${id}`} jobId={id}/><CrewLists key={`crew-lists:${id}`} jobId={id}/><Measurements key={`measurements:${id}`} jobId={id}/><Materials key={`materials:${id}`} jobId={id}/></> : undefined}>{process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo" && <a className="btn primary" href={`/jobs/${id}/walk`}>Walk the job</a>}<WorkspaceShell designed jobId={id}/>{process.env.JOBGUARD_LOCAL_V2 === "1" && <Legacy label="Risk assessment" cards><RamsLink jobId={id}/></Legacy>}{process.env.JOBGUARD_ENV === "synthetic_demo" && <Legacy label="Merchant order" cards><MerchantOrder key={id} jobId={id}/></Legacy>}{process.env.JOBGUARD_LOCAL_V2 === "1" && <Legacy label="Calendar feed" cards><V2CalendarFeed key={`calendar-${id}`} jobId={id}/></Legacy>}{process.env.JOBGUARD_LOCAL_V2 === "1" && <Briefs key={id} jobId={id}/>}{process.env.JOBGUARD_LOCAL_V2 === "1" && <V2SpokenQuestions key={`spoken-${id}`} jobId={id}/>}{process.env.JOBGUARD_LOCAL_V2 === "1" && <V2FactReplies jobId={id}/>}{process.env.JOBGUARD_LOCAL_V2 === "1" && <Legacy label="Hire" cards><V2HireItems key={`hire-${id}`} jobId={id}/></Legacy>}{process.env.JOBGUARD_LOCAL_V2 === "1" && <V2DataKeeping key={`keeping-${id}`} jobId={id}/>}</DesignedJob>;
+  const v2 = process.env.JOBGUARD_LOCAL_V2 === "1", demo = process.env.JOBGUARD_ENV === "synthetic_demo";
+  // CW-09: the sections, grouped by the stage of the job they belong to. Only the job's current stage opens.
+  return <DesignedJob jobId={id} tab="work" planned={v2} stages={{
+    job: <>
+      {v2 && demo && <a className="btn primary" id="walk-the-job" href={`/jobs/${id}/walk`}>Walk the job</a>}
+      <WorkspaceShell designed jobId={id}/>
+      {v2 && <V2SpokenQuestions key={`spoken-${id}`} jobId={id}/>}
+      {v2 && <V2FactReplies jobId={id}/>}
+    </>,
+    plan: v2 ? <><WorkPlan key={id} jobId={id}/><AfternoonCheck key={`tomorrow:${id}`} jobId={id}/><CrewLists key={`crew-lists:${id}`} jobId={id}/><Briefs key={id} jobId={id}/></> : null,
+    site: v2 ? <><TaskProgress key={`progress:${id}`} jobId={id}/><Measurements key={`measurements:${id}`} jobId={id}/><Materials key={`materials:${id}`} jobId={id}/></> : null,
+    more: v2 || demo ? <>
+      {v2 && <Legacy label="Risk assessment" cards><RamsLink jobId={id}/></Legacy>}
+      {demo && <Legacy label="Merchant order" cards><MerchantOrder key={id} jobId={id}/></Legacy>}
+      {v2 && <div id="calendar-link"><Legacy label="Calendar feed" cards><V2CalendarFeed key={`calendar-${id}`} jobId={id}/></Legacy></div>}
+      {v2 && <div id="hire-items"><Legacy label="Hire" cards><V2HireItems key={`hire-${id}`} jobId={id}/></Legacy></div>}
+      {v2 && <V2DataKeeping key={`keeping-${id}`} jobId={id}/>}
+    </> : null,
+  }}/>;
 }
