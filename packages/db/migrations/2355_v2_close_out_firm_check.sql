@@ -16,9 +16,11 @@ DO $v2$
 DECLARE
   item record;
   definition text;
+  guard text;
 BEGIN
+  -- to_regclass, not a literal cast: a database with no app.job is skipped instead of failing (outside review P2).
   IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
-    SELECT FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'
+    SELECT FROM pg_policy WHERE polrelid = to_regclass('app.job') AND polname = 'v2_practice_firm'
   ) THEN
     RETURN;
   END IF;
@@ -42,15 +44,22 @@ BEGIN
   ) AS t(signature, anchor, refusal)
   LOOP
     definition := pg_get_functiondef(item.signature::regprocedure);
-    -- Safe to run twice: a routine that already carries the line is left alone.
-    CONTINUE WHEN strpos(definition, '-- V2-FL-SWEEP-1:') > 0;
+    guard := ' -- V2-FL-SWEEP-1: app.job''s firm rule; another firm''s job reads as missing.' || chr(10) ||
+      ' IF app.v2_job_hidden(p_tenant,p_job::text) THEN RAISE EXCEPTION ''' || item.refusal || '''; END IF;' || chr(10);
+    -- Safe to run twice: a routine that already carries the exact guard, once, right before its anchor, is left alone.
+    -- The marker without that exact guard in that place means the body changed since, so it fails rather than being
+    -- skipped (outside review P2: the comment alone used to be enough to skip).
+    IF array_length(string_to_array(definition, guard || item.anchor), 1) = 2
+       AND array_length(string_to_array(definition, '-- V2-FL-SWEEP-1:'), 1) = 2 THEN
+      CONTINUE;
+    END IF;
+    IF strpos(definition, '-- V2-FL-SWEEP-1:') > 0 THEN
+      RAISE EXCEPTION 'V2_FL_SWEEP_1_GUARD_CHANGED: %', item.signature;
+    END IF;
     IF array_length(string_to_array(definition, item.anchor), 1) <> 2 THEN
       RAISE EXCEPTION 'V2_FL_SWEEP_1_ANCHOR_CHANGED: %', item.signature;
     END IF;
-    EXECUTE replace(definition, item.anchor,
-      ' -- V2-FL-SWEEP-1: app.job''s firm rule; another firm''s job reads as missing.' || chr(10) ||
-      ' IF app.v2_job_hidden(p_tenant,p_job::text) THEN RAISE EXCEPTION ''' || item.refusal || '''; END IF;' || chr(10) ||
-      item.anchor);
+    EXECUTE replace(definition, item.anchor, guard || item.anchor);
   END LOOP;
 END
 $v2$;

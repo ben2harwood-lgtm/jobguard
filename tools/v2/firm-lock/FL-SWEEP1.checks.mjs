@@ -17,12 +17,18 @@ export function register(helpers) {
   const { test, assert, admin, runtime, withTenant, contexts, closeOut } = helpers;
   const ROLLBACK = Symbol("rollback");
   // Runs sql as the context's bound actor, always rolled back. args gets (tenant, actor) and returns the parameters.
-  const attempt = async (context, sql, args) => {
+  // observe, when given, runs in the same transaction before and after the call, so a write is seen before rollback
+  // (outside review P2: counting after the rollback could not tell a real write from none).
+  const attempt = async (context, sql, args, observe) => {
     let answer;
     try {
       await withTenant(runtime, context, async db => {
         const { rows: [{ actor }] } = await db.$client.query("SELECT app.current_actor() AS actor");
-        try { answer = { ok: (await db.$client.query(sql, args(context.tenantId, actor))).rows }; }
+        try {
+          const before = observe && await observe(db.$client);
+          const rows = (await db.$client.query(sql, args(context.tenantId, actor))).rows;
+          answer = observe ? { ok: rows, before, after: await observe(db.$client) } : { ok: rows };
+        }
         catch (error) { answer = { error: `${error.code} ${error.message}` }; }
         throw ROLLBACK;
       });
@@ -63,8 +69,15 @@ export function register(helpers) {
     const reverse = "SELECT * FROM app.reverse_practice_customer_receipt($1,$2,$3,$4,$5,$6,'Fictional probe')";
     const reverseArgs = (t, a, which) => [t, job(fixture, which), invoiceId, paymentId, a, crypto.randomUUID()];
     const before = await payments(fixture.draftJob);
-    assert.ok((await attempt(firmA, record, (t, a) => recordArgs(t, a, "real"))).ok, "firm A records a receipt");
-    assert.ok((await attempt(firmA, reverse, (t, a) => reverseArgs(t, a, "real"))).ok, "firm A reverses its receipt");
+    // Firm A's own calls really write, seen inside their transaction: one payment more, then one reversal of its receipt.
+    const seen = client => client.query(`SELECT (SELECT count(*)::int FROM app.customer_payment WHERE job_id = $1) AS payments,
+      (SELECT count(*)::int FROM app.customer_payment_reversal WHERE payment_id = $2) AS reversals`, [fixture.draftJob, paymentId]).then(r => r.rows[0]);
+    const recorded = await attempt(firmA, record, (t, a) => recordArgs(t, a, "real"), seen);
+    assert.equal(recorded.ok?.length, 1, "firm A records a receipt");
+    assert.equal(recorded.after.payments, recorded.before.payments + 1, "firm A's receipt is written");
+    const reversed = await attempt(firmA, reverse, (t, a) => reverseArgs(t, a, "real"), seen);
+    assert.equal(reversed.ok?.length, 1, "firm A reverses its receipt");
+    assert.deepEqual([reversed.before.reversals, reversed.after.reversals], [0, 1], "firm A's reversal is written");
     await alike(firmB, "record receipt", record, recordArgs, "P0001 INVOICE_NOT_FOUND");
     await alike(firmB, "reverse receipt", reverse, reverseArgs, "P0001 PAYMENT_NOT_FOUND");
     assert.deepEqual(await payments(fixture.draftJob), before, "nothing was written");
@@ -75,7 +88,11 @@ export function register(helpers) {
     const scope = fixture.account.lines.find(line => line.kind === "baseline").scopeItemId;
     const sql = "SELECT app.record_final_account_disposition($1,$2,$3,$4,$5,'removed') AS r";
     const args = (t, a, which) => [t, job(fixture, which), a, crypto.randomUUID(), scope];
-    assert.equal((await attempt(fixture.firmA, sql, (t, a) => args(t, a, "real"))).ok?.[0].r.disposition, "removed", "firm A records one");
+    const seen = client => client.query("SELECT count(*)::int AS n FROM app.final_account_scope_disposition WHERE job_id = $1 AND scope_item_id = $2",
+      [fixture.draftJob, scope]).then(r => r.rows[0].n);
+    const own = await attempt(fixture.firmA, sql, (t, a) => args(t, a, "real"), seen);
+    assert.equal(own.ok?.[0].r.disposition, "removed", "firm A records one");
+    assert.equal(own.after, own.before + 1, "firm A's disposition is written");
     await alike(fixture.firmB, "disposition", sql, args, "P0001 JOB_NOT_FOUND");
   });
 
@@ -125,5 +142,19 @@ export function register(helpers) {
       await admin.query(migration);
       assert.deepEqual(await catalog(), before);
     }
+    // Outside review P2: the marker alone no longer skips. A body that keeps the marker but lost the guard line makes
+    // 2355 fail instead of passing over it. The routine is put back exactly as it was afterwards.
+    const target = patched[2];
+    const { rows: [{ definition }] } = await admin.query("SELECT pg_get_functiondef($1::regprocedure) AS definition", [target]);
+    const guardLine = definition.split("\n").find(line => line.includes("app.v2_job_hidden(p_tenant,p_job::text)"));
+    assert.ok(guardLine, "the patched body carries the guard line");
+    try {
+      await admin.query(definition.replace(`${guardLine}\n`, ""));
+      await assert.rejects(admin.query(migration), /V2_FL_SWEEP_1_GUARD_CHANGED/u);
+    } finally {
+      await admin.query("ROLLBACK").catch(() => undefined);
+      await admin.query(definition);
+    }
+    assert.deepEqual(await catalog(), before, "put back as it was");
   });
 }
