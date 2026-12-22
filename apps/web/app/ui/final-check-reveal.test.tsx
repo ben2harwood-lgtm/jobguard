@@ -92,8 +92,8 @@ it("legacy restart refusal explains the limit and preserves explicit retry on sa
 });
 it.each([403,500])("read refusal %s clears completed revealed data, stops polling and remains unavailable rather than failed",async code=>{
  vi.useFakeTimers({toFake:["setInterval","clearInterval"]});const fetch=server();status="completed";render();await tick();render();
- fetch.mockResolvedValue(response({},false,code));click(render(),"Load the saved final check");await vi.advanceTimersByTimeAsync(2000);await tick();const tree=render();
- expect(text(tree)).toContain("unavailable");expect(text(tree)).not.toContain("could not finish");expect(button(tree,"Load the saved final check")).toBeDefined();
+ fetch.mockResolvedValue(response({},false,code));click(render(),"Check again");await vi.advanceTimersByTimeAsync(2000);await tick();const tree=render();
+ expect(text(tree)).toContain("unavailable");expect(text(tree)).not.toContain("could not finish");expect(button(tree,"Check again")).toBeDefined();
  const count=fetch.mock.calls.length;await vi.advanceTimersByTimeAsync(6000);expect(fetch).toHaveBeenCalledTimes(count);
 });
 it("page return rereads saved state, while unrelated jobs cannot trigger reads",async()=>{
@@ -109,7 +109,7 @@ it("navigation rejects obsolete replies and unmount removes listeners",async()=>
 });
 it("bounded polling pauses without declaring failure and retains manual refresh",async()=>{
  vi.useFakeTimers({toFake:["setInterval","clearInterval"]});server();status="pending";render();await tick();render();
- await vi.advanceTimersByTimeAsync(242000);await tick();const tree=render();expect(text(tree)).toContain("Automatic refresh has paused");expect(text(tree)).not.toContain("could not finish");expect(button(tree,"Load the saved final check").props.disabled).toBe(false);
+ await vi.advanceTimersByTimeAsync(1_830_000);await tick();const tree=render();expect(text(tree)).toContain("taking longer than usual");expect(text(tree)).not.toContain("could not finish");expect(button(tree,"Check again").props.disabled).toBe(false);
 });
 
 it("a lost restart reply followed by unavailable reads blocks another POST until saved failure establishes no admission",async()=>{
@@ -119,7 +119,7 @@ it("a lost restart reply followed by unavailable reads blocks another POST until
   return unavailable?response({},false,503):response(input.endsWith("/disputes")?[]:saved("failed"));
  });
  click(render(),"Try again");await tick();expect(text(render())).toContain("unknown");
- unavailable=false;click(render(),"Load the saved final check");await tick();expect(button(render(),"Try again").props.disabled).toBe(false);
+ unavailable=false;click(render(),"Check again");await tick();expect(button(render(),"Try again").props.disabled).toBe(false);
  expect(fetch.mock.calls.filter(call=>call[1]?.method==="POST")).toHaveLength(1);
 });
 it("losing access during the disputes read also clears the saved reveal",async()=>{
@@ -130,7 +130,7 @@ it("a stalled saved read is cancelled and shown as unavailable, never a failed c
  vi.useFakeTimers({toFake:["setTimeout","clearTimeout"]});const fetch=server();
  fetch.mockImplementation((_input:string,init?:RequestInit)=>new Promise((_resolve,reject)=>{init?.signal?.addEventListener("abort",()=>reject(new Error("aborted")));}));
  render();await vi.advanceTimersByTimeAsync(10000);await tick();const tree=render();
- expect(text(tree)).toContain("unavailable");expect(text(tree)).not.toContain("could not finish");expect(button(tree,"Load the saved final check").props.disabled).toBe(false);
+ expect(text(tree)).toContain("unavailable");expect(text(tree)).not.toContain("could not finish");expect(button(tree,"Check again").props.disabled).toBe(false);
 });
 it("accepts two sequential seven-second reads without losing the saved pending check", async () => {
  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
@@ -190,7 +190,7 @@ it("rejects an older pending reply after a newer completed read", async () => {
  const fetch = server(); status = "pending"; render(); await tick(); render();
  let finish!: (value: ReturnType<typeof response>) => void;
  fetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
- click(render(), "Load the saved final check");
+ click(render(), "Check again");
  status = "completed"; window.dispatchEvent(new Event("focus")); await tick(); render();
  finish(response(saved("pending"))); await tick();
  expect(text(render())).toContain("didn't spot anything missing");
@@ -216,28 +216,29 @@ it("failed polls count toward the existing refresh cap without resetting it", as
  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
  const fetch = server(); status = "pending"; render(); await tick(); render();
  fetch.mockResolvedValue(response({}, false, 503));
- for (let count = 0; count < 121; count++) {
-  await vi.advanceTimersByTimeAsync(2000); await tick(); render();
+ // CW-12: 60 reads 2 s apart, then 112 reads 15 s apart (30 minutes in all), then the cap.
+ for (let count = 0; count < 173; count++) {
+  await vi.advanceTimersByTimeAsync(count < 60 ? 2000 : 15000); await tick(); render();
  }
- expect(text(render())).toContain("Automatic refresh has paused");
+ expect(text(render())).toContain("taking longer than usual");
  expect(text(render())).toContain("Running Complete Works");
- // One initial saved read and disputes read, then exactly 120 failed polls.
- expect(fetch).toHaveBeenCalledTimes(122);
- await vi.advanceTimersByTimeAsync(6000); expect(fetch).toHaveBeenCalledTimes(122);
+ // One initial saved read and disputes read, then exactly 172 failed polls.
+ expect(fetch).toHaveBeenCalledTimes(174);
+ await vi.advanceTimersByTimeAsync(30000); expect(fetch).toHaveBeenCalledTimes(174);
 });
 
 
 it("a timed-out poll cannot restart polling after the cap has paused it", async () => {
  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
  const fetch = server(); status = "pending"; render(); await tick(); render();
- await vi.advanceTimersByTimeAsync(238000); await tick(); render();
+ for (let count = 0; count < 171; count++) { await vi.advanceTimersByTimeAsync(count < 60 ? 2000 : 15000); await tick(); render(); }
  fetch.mockImplementationOnce((_input, init) => new Promise((_resolve, reject) => {
   init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
  }));
- await vi.advanceTimersByTimeAsync(4000); await tick(); render();
- expect(text(render())).toContain("Automatic refresh has paused");
+ await vi.advanceTimersByTimeAsync(30000); await tick(); render();
+ expect(text(render())).toContain("taking longer than usual");
  await vi.advanceTimersByTimeAsync(8000); await tick(); render();
- expect(text(render())).toContain("Automatic refresh has paused");
+ expect(text(render())).toContain("taking longer than usual");
  expect(vi.getTimerCount()).toBe(0);
  const count = fetch.mock.calls.length;
  await vi.advanceTimersByTimeAsync(6000); expect(fetch).toHaveBeenCalledTimes(count);
@@ -254,7 +255,7 @@ it.each(["ok", "failed", "timeout"])("coalesces overlapping loads into one follo
   return new Promise(resolve => { finish = resolve; });
  });
  const tree = render();
- click(tree, "Load the saved final check");
+ click(tree, "Check again");
  window.dispatchEvent(new Event("focus")); changed();
  document.dispatchEvent(new Event("visibilitychange"));
  expect(fetch).toHaveBeenCalledTimes(1); expect(signal?.aborted).toBe(false);
@@ -309,7 +310,7 @@ it.each([[18000, "£180.00"], [15000, "£150.00"], [18007, "£180.07"], [0, "£0
  const view = screen(); expect(view).toContain(`Estimated extra: ${label}`);
  expect(view).toContain("Proposal only"); expect(view).toContain("price and approve");
  expect(fetch.mock.calls.every(call => !call[1]?.method)).toBe(true);
- click(render(), "Load the saved final check"); await tick(); expect(screen()).toContain(`Estimated extra: ${label}`);
+ click(render(), "Check again"); await tick(); expect(screen()).toContain(`Estimated extra: ${label}`);
 });
 it.each(["absent", "null"])("uses Needs a price only for %s estimates", async kind => {
  const body = reveal(null); if (kind === "absent") delete (body.items[0] as { estimatedValuePence?: unknown }).estimatedValuePence;
@@ -319,7 +320,7 @@ it.each(["absent", "null"])("uses Needs a price only for %s estimates", async ki
 it.each([-1, 18000.5, Number.MAX_SAFE_INTEGER + 1, 1_000_000_000_001, "18000", NaN, Infinity, -Infinity])(
  "refuses malformed estimate %s and clears the previous price", async estimate => {
  const fetch = serveReveal(reveal()); render(); await tick(); expect(screen()).toContain("Estimated extra: £180.00");
- fetch.mockResolvedValue(response(reveal(estimate))); click(render(), "Load the saved final check"); await tick();
+ fetch.mockResolvedValue(response(reveal(estimate))); click(render(), "Check again"); await tick();
  const view = screen(); expect(view).toContain("unavailable"); expect(view).not.toContain("heated towel rail");
  expect(view).not.toContain("Estimated extra"); expect(view).not.toContain("Needs a price");
 });
@@ -332,14 +333,14 @@ it.each([401, 403, 500, "disputes revoked"] as const)("removes an existing findi
  fetch.mockImplementation(async input => failure === "disputes revoked"
   ? input.endsWith("/disputes") ? response({}, false, 403) : response(reveal())
   : response({}, false, failure));
- click(render(), "Load the saved final check"); await tick();
+ click(render(), "Check again"); await tick();
  const view = screen(); expect(view).toContain("unavailable"); expect(view).not.toContain("heated towel rail"); expect(view).not.toContain("Estimated extra");
 });
 it("hides the old job immediately and discards its late priced reply after navigation", async () => {
  const fetch = serveReveal(reveal()); render(); await tick(); expect(screen()).toContain("Estimated extra: £180.00");
  let finish!: (value: ReturnType<typeof response>) => void;
  fetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
- click(render(), "Load the saved final check");
+ click(render(), "Check again");
  fetch.mockImplementation(async () => response(saved("unlocked")));
  const nextJob = "18000000-0000-4000-8000-000000000099";
  expect(screen(nextJob)).not.toContain("Estimated extra"); await tick();
@@ -353,7 +354,7 @@ it("a slow authorised unlocked read never starts the disputes phase", async () =
  render(); await vi.advanceTimersByTimeAsync(7000); await tick();
  expect(text(render())).toContain("runs after you complete");
  expect(fetch).toHaveBeenCalledTimes(1);
- expect(button(render(), "Load the saved final check").props.disabled).toBe(false);
+ expect(button(render(), "Check again").props.disabled).toBe(false);
  await vi.advanceTimersByTimeAsync(20000);
  expect(fetch).toHaveBeenCalledTimes(1); expect(vi.getTimerCount()).toBe(0);
 });
@@ -366,7 +367,7 @@ it("a first-phase deadline discards a late locked reply without reading disputes
  expect(render().props["aria-busy"]).toBe(true);
  await vi.advanceTimersByTimeAsync(1); await tick();
  expect(text(render())).toContain("unavailable");
- expect(button(render(), "Load the saved final check").props.disabled).toBe(false);
+ expect(button(render(), "Check again").props.disabled).toBe(false);
  finish(response(reveal())); await tick();
  expect(fetch).toHaveBeenCalledTimes(1);
  expect(screen()).not.toContain("heated towel rail");
@@ -387,9 +388,9 @@ it("bounds a stalled disputes body independently and discards it after a newer s
  expect(screen()).not.toContain("heated towel rail");
  await vi.advanceTimersByTimeAsync(1); await tick();
  expect(text(render())).toContain("unavailable");
- expect(button(render(), "Load the saved final check").props.disabled).toBe(false);
+ expect(button(render(), "Check again").props.disabled).toBe(false);
  fetch.mockResolvedValue(response(saved("unlocked")));
- click(render(), "Load the saved final check"); await tick();
+ click(render(), "Check again"); await tick();
  expect(text(render())).toContain("runs after you complete");
  finishBody([{}]); await tick();
  expect(screen()).not.toContain("heated towel rail");
@@ -406,14 +407,14 @@ it.each([401, 403])("a delayed disputes refusal %s still removes a previously au
  fetch.mockImplementation(input => input.endsWith("/disputes")
   ? delayedResponse(7000, {}, false, code)
   : delayedResponse(7000, reveal()));
- click(render(), "Load the saved final check");
+ click(render(), "Check again");
  await vi.advanceTimersByTimeAsync(10000); await tick();
  expect(render().props["aria-busy"]).toBe(true);
  await vi.advanceTimersByTimeAsync(4000); await tick();
  const view = screen();
  expect(view).toContain("unavailable"); expect(view).not.toContain("heated towel rail");
  expect(view).not.toContain("Estimated extra");
- expect(button(render(), "Load the saved final check").props.disabled).toBe(false);
+ expect(button(render(), "Check again").props.disabled).toBe(false);
  expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -452,4 +453,26 @@ it("Q153: on a V2 job page Try again requests the run through V2's close-out rou
   expect(JSON.parse(String((posts[0]![1] as RequestInit).body))).toEqual({version:"final-check-run.request.v1"});
   expect(fetch.mock.calls.some(call=>call[0]===`/api/jobs/${jobId}/final-check`)).toBe(true);
  }finally{closeOut.v2=false;}
+});
+
+// CW-12: while it runs the check says what it is doing and keeps reading by itself: every 2 s for 2 minutes, then every 15 s.
+it("shows what the running check is doing and slows its reads after two minutes without stopping", async () => {
+ vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+ const fetch = server(); status = "pending"; render(); await tick();
+ const tree = render();
+ expect(nodes(tree).find(node => node.props["data-testid"] === "final-check-progress")).toBeDefined();
+ expect(text(tree)).toContain("work you did and didn't bill");
+ expect(text(tree)).toContain("This updates by itself");
+ const reads = () => fetch.mock.calls.filter(([url]) => String(url).endsWith("/final-check")).length;
+ const first = reads();
+ await vi.advanceTimersByTimeAsync(120_000); await tick();
+ expect(reads() - first).toBe(60);
+ await vi.advanceTimersByTimeAsync(14_000); await tick();
+ expect(reads() - first).toBe(60);
+ await vi.advanceTimersByTimeAsync(1_000); await tick();
+ expect(reads() - first).toBe(61);
+ status = "completed"; await vi.advanceTimersByTimeAsync(15_000); await tick();
+ const done = render();
+ expect(text(done)).toContain("didn't spot anything missing");
+ expect(nodes(done).find(node => node.props["data-testid"] === "final-check-progress")).toBeUndefined();
 });
