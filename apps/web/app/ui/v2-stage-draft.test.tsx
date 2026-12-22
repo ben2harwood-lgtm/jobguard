@@ -18,3 +18,10 @@ it("shows a withdrawn draft as withdrawn, with no button", () => {
   expect(html).toContain("Deposit · draft 1 withdrawn");
   expect(html).not.toContain("<button");
 });
+
+it("PILOT-STAGE-ISSUE round 2: an issued draft shows as issued, with no draft wording and no withdraw button", () => {
+  const html = renderToStaticMarkup(<StageDraftCard stageLabel="Deposit" draft={draft} busy={false} issued onWithdraw={() => undefined}/>);
+  expect(html).toContain("Deposit · draft 1 issued as an invoice");
+  expect(html).not.toContain("Issuing comes next");
+  expect(html).not.toContain("Withdraw draft");
+});
