@@ -42,10 +42,18 @@ it("takes the secret out of the address bar, then one tap opens the quote", asyn
 });
 
 it("says the link has expired when it no longer opens", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false })));
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 401 })));
   buttons(mount())[0]!.props.onClick!(); await settle();
   const html = renderToStaticMarkup(render());
   expect(html).toContain(EXPIRED);
   expect(buttons(render())).toHaveLength(0);
   expect(location.replace).not.toHaveBeenCalled();
+});
+
+it("outside review P2: a server outage keeps the link so the customer can try again", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 503 })));
+  buttons(mount())[0]!.props.onClick!(); await settle();
+  const html = renderToStaticMarkup(render());
+  expect(html).not.toContain(EXPIRED);
+  expect(buttons(render())).toHaveLength(1);
 });
