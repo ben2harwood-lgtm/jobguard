@@ -24,6 +24,8 @@ test("ordinary words survive the authorised saved reveal with £180.00 and one f
     await click(page, "Make my draft");
     await click(page, "Check and edit my draft");
     await click(page, "Save customer and site");
+    // Wait for the saved party binding before scope confirmation advances the job revision.
+    await expect(page.getByTestId("party-customer")).toHaveText("Practice Customer");
     await click(page, "Accept Paint walls");
     await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");
     await click(page, "Confirm scope");
