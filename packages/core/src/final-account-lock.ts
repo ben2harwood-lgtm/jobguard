@@ -17,6 +17,10 @@ export const FINAL_CHECK_TERMS_STATEMENTS = Object.freeze([
     "compares them independently with the completed final account;",
     "may earn the success fee on paid recoveries that qualify.",
 ] as const);
+/** PILOT-FC-TERMS (Ben approved 22 Dec 2026): what a pilot firm reads before accepting Final Check. The database records
+ * this wording as pilot_final_check_terms.v1 (migration 2376); main's FINAL_CHECK_TERMS_VERSION is still the accepted terms id. */
+export const PILOT_FINAL_CHECK_TERMS_WORDING_VERSION = "pilot_final_check_terms.v1" as const;
+export const PILOT_FINAL_CHECK_TERMS = "Pilot: Final Check looks through this job's records for work you did but didn't bill. It compares them with your completed final account. Nothing is charged for it during the pilot." as const;
 export const scopeDispositionValues = ["done", "removed", "deferred"] as const;
 export const scopeDispositionV1 = z.enum(scopeDispositionValues);
 const uuid = z.guid({ error: "Invalid uuid" });

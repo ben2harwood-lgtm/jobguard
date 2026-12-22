@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pilot-fc-terms": {
+      "branches": [
+        "claude/project-thread-dhtmmg-fc-terms"
+      ],
+      "allow": [
+        "apps/web/app/ui/final-account-lock.test.tsx",
+        "apps/web/app/ui/final-account-lock.tsx",
+        "packages/core/src/final-account-lock.test.ts",
+        "packages/core/src/final-account-lock.ts",
+        "packages/db/migrations/2376_v2_pilot_final_check_terms_wording.sql",
+        "packages/db/test/migration-proofs/2376_v2_pilot_final_check_terms_wording.proof.json",
+        "tools/v2/pilot-fc-terms.integration.test.mjs"
+      ],
+      "note": "PILOT-FC-TERMS (RED: database change, money wording). Ben approved the pilot Final Check wording on 22 Dec 2026. In the V2 pilot the final-account panel shows it instead of the practice terms and the success-fee line; the accepted terms id stays main's synthetic_final_check_terms.v1 (every Final Check gate checks it), and migration 2376 records which wording was accepted (wording_version, set by the database from the pilot marker). The pilot charges nothing for Final Check: every success-fee route refuses outside synthetic_demo."
+    }
+  }
+}

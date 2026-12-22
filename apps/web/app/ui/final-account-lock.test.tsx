@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FinalAccountLock, LOCK_INPUT_REFUSED, LOCK_LOAD_FAILED, LOCK_SAVE_REFUSED, LOCK_SAVED_NOT_SHOWN, lockErrorCode, lockRefusalCode } from "./final-account-lock";
+import { PilotModeProvider } from "./pilot-mode";
 vi.mock("@jobguard/api/final-account-contracts", () => import("../../../api/src/final-account.contracts.js"));
 vi.mock("./customer-invoices", () => ({ CustomerInvoices: () => null, invoiceGuardMessages: {
  FINAL_ACCOUNT_LOCK_REQUIRED: "Complete the final account first",
@@ -88,6 +89,21 @@ it("unreviewed scope and missing terms each explain why completion is disabled",
  expect(markup).toContain("Final Check: money you might be missing");
  expect(markup).toContain("We look for work you did and didn&#x27;t bill. You pay only if it&#x27;s recovered.");
  expect(markup).toContain("may earn the success fee on paid recoveries that qualify.");
+});
+
+it("PILOT-FC-TERMS: a pilot firm reads the pilot wording, not the practice terms or the fee line, and still accepts the same terms", async () => {
+ const { render, fetch } = await setup(false, false);
+ renderToStaticMarkup(<PilotModeProvider pilot>{null}</PilotModeProvider>);
+ try {
+  const tree = render(), markup = renderToStaticMarkup(tree);
+  expect(markup).toContain("Pilot: Final Check looks through this job&#x27;s records for work you did but didn&#x27;t bill. It compares them with your completed final account. Nothing is charged for it during the pilot.");
+  expect(markup).not.toMatch(/practice|made-up|success fee|pay only if/iu);
+  expect(markup).toContain("Final Check: money you might be missing");
+  (find(tree, "Accept final check terms")!.props.onClick as () => void)(); await tick();
+  const sent = fetch.mock.calls.map(call => (call[1] as { body?: unknown } | undefined)?.body).filter((body): body is string => typeof body === "string")
+   .map(body => JSON.parse(body) as { version?: string; termsVersion?: string }).filter(body => body.version === "final-check-terms.accept.v1");
+  expect(sent.map(body => body.termsVersion)).toEqual(["synthetic_final_check_terms.v1"]);
+ } finally { renderToStaticMarkup(<PilotModeProvider pilot={false}>{null}</PilotModeProvider>); }
 });
 
 it.each(["pending","failed","completed"])("saved %s status replaces unconditional running text",async state=>{

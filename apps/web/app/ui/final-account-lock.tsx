@@ -5,8 +5,9 @@ import { z } from "zod";
 import { finalAccountResponseV1, type FinalAccountResponse } from "@jobguard/api/final-account-contracts";
 import {
   FINAL_ACCOUNT_DECLARATION, FINAL_ACCOUNT_DECLARATION_VERSION, FINAL_ACCOUNT_REVIEW_PROMPT,
-  FINAL_CHECK_RUNNING_TEXT, FINAL_CHECK_TERMS_STATEMENTS, FINAL_CHECK_TERMS_VERSION, parsePoundsToPence,
+  FINAL_CHECK_RUNNING_TEXT, FINAL_CHECK_TERMS_STATEMENTS, FINAL_CHECK_TERMS_VERSION, PILOT_FINAL_CHECK_TERMS, parsePoundsToPence,
 } from "@jobguard/core";
+import { pilotModeNow } from "./pilot-mode";
 import { CustomerInvoices, invoiceGuardMessages } from "./customer-invoices";
 
 import { INVOICE_CHANGED_EVENT } from "./customer-payment-status";
@@ -179,8 +180,12 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
           <label style={designed ? undefined : { display: "block" }}>Final-review extra price (£, optional)<input style={targetSize} inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></label>
           <button className={designed ? "btn" : undefined} style={targetSize} disabled={!description.trim() || unshownSave.current} onClick={() => void addReviewExtra()}>Add final-review extra</button>
           <h3 data-testid="found-money-title">{FOUND_MONEY_TITLE}</h3>
-          <p data-testid="found-money-lead">{FOUND_MONEY_LEAD}</p>
-          <ul>{FINAL_CHECK_TERMS_STATEMENTS.map(statement => <li key={statement}>{statement}</li>)}</ul>
+          {/* PILOT-FC-TERMS: the pilot charges nothing for Final Check, so its firms read Ben's pilot wording instead of the
+              practice terms and the "pay only if it's recovered" line. The database records which wording was accepted (2376). */}
+          {pilotModeNow() ? <p data-testid="pilot-final-check-terms">{PILOT_FINAL_CHECK_TERMS}</p> : <>
+            <p data-testid="found-money-lead">{FOUND_MONEY_LEAD}</p>
+            <ul>{FINAL_CHECK_TERMS_STATEMENTS.map(statement => <li key={statement}>{statement}</li>)}</ul>
+          </>}
           {busy && <p role="status">Saving your final-account review. Wait for this to finish before continuing.</p>}
           {view.termsAccepted && <p>Final check terms accepted.</p>}
           <button className={designed ? "btn" : undefined} style={targetSize} disabled={view.termsAccepted} onClick={() => void command("terms", { version: "final-check-terms.accept.v1", commandId: crypto.randomUUID(), termsVersion: FINAL_CHECK_TERMS_VERSION })}>Accept final check terms</button>
