@@ -197,10 +197,10 @@ BEGIN
   --    Both inputs are insert-only, so the answer for a run never changes. Only the session's own firm's job counts:
   --    the same firm key as 2106's job policy, so another firm's job answers NULL, like a job that doesn't exist.
   -- The reader below runs as this migration's owner, which FORCE row security holds to its own policies: it may read
-  -- the session's own tenant's declarations, read only, as 0238 lets it read the Final Check tables.
+  -- the session's own tenant's declarations for its own firm's jobs (2106's job rule), read only.
   DROP POLICY IF EXISTS v2_proof_upload_declaration_final_check ON app.v2_proof_upload_declaration;
   CREATE POLICY v2_proof_upload_declaration_final_check ON app.v2_proof_upload_declaration FOR SELECT TO jobguard_migration
-    USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
+    USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid AND NOT app.v2_job_hidden(tenant_id, job_id::text));
   CREATE OR REPLACE FUNCTION app.v2_final_check_not_read(t uuid, j uuid, run uuid)
   RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
     SELECT CASE WHEN NOT EXISTS (SELECT FROM app.job job WHERE (job.tenant_id, job.id) = (t, j)
