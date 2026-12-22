@@ -20,7 +20,8 @@ export type PilotBillingAddress = z.infer<typeof pilotBillingAddressV1>;
 
 export const pilotInvoiceDocumentV1 = z.strictObject({
   version: z.literal("pilot-invoice.v1"),
-  kind: z.enum(["deposit", "stage", "final"]),
+  // SUPP-INV: "supplementary" is the invoice for extra work agreed after the final invoice.
+  kind: z.enum(["deposit", "stage", "final", "supplementary"]),
   number: z.string().regex(/^[A-Z0-9]{1,10}-[0-9]{1,9}$/u),
   issuedOn: date,
   supplyDate: date,
@@ -80,7 +81,7 @@ export function pilotInvoiceMissingReason(missing: readonly string[]): string {
 
 const pounds = (value: number) => `${value < 0 ? "-" : ""}£${(Math.abs(value) / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const ukDate = (iso: string) => { const [y, m, d] = iso.split("-"); return `${d}/${m}/${y}`; };
-const kindLine = { deposit: "Deposit", stage: "Stage payment", final: "Final account" } as const;
+const kindLine = { deposit: "Deposit", stage: "Stage payment", final: "Final account", supplementary: "Extra work agreed after the final invoice" } as const;
 
 /** The invoice's printed rows, top to bottom. */
 export function pilotInvoiceText(document: Readonly<PilotInvoiceDocument>): string[] {

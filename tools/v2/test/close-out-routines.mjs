@@ -83,7 +83,12 @@ export const noVatInvoice = { name: "app.issue_lock_bound_customer_invoice",
   vatFrom: "'VAT GBP: '||to_char(tax::numeric/100,'FM999999999990.00')||chr(10)||",
   vatTo: "CASE WHEN tax=0 AND app.v2_invoice_no_vat(p_tenant,p_job,p_command) THEN '' ELSE 'VAT GBP: '||to_char(tax::numeric/100,'FM999999999990.00')||chr(10) END||" };
 
-/** What a V2 body must be once 2322, 2323, 2324 and 2360 have run: 2222's body, plus exactly one of the changes above. */
+/** SUPP-INV (2368): the firm's run numbers each invoice from the issue routine as its own kind, final or supplementary. */
+export const supplementaryNumber = {
+  from: "number:=app.v2_allocate_invoice_number(p_tenant,'final',invoice_id);",
+  to: "number:=app.v2_allocate_invoice_number(p_tenant,p_kind,invoice_id);" };
+
+/** What a V2 body must be once 2322, 2323, 2324, 2360 and 2368 have run: 2222's body, plus exactly one of the changes above. */
 export function expectedV2Body(name, pair) {
   const body = expectedCloseOutBody(name, pair);
   if (name === invoiceNumberRun.name) {
@@ -100,7 +105,10 @@ export function expectedV2Body(name, pair) {
     if (printed.split(vat.vatFrom).length !== 2) throw new Error(`${name}: the VAT line must appear exactly once`);
     const q152 = printed.split(vat.anchor).join(vat.anchor + vat.line).split(vat.vatFrom).join(vat.vatTo);
     // CW-11c (2360): the no-VAT line moves to just before main's total check (a no-VAT final account has tax 0).
-    return q152.split(vat.anchor + vat.line).join(vat.line.slice(1) + "\n" + vat.anchor);
+    const cw11c = q152.split(vat.anchor + vat.line).join(vat.line.slice(1) + "\n" + vat.anchor);
+    // SUPP-INV (2368): the run numbers an invoice as its own kind, so an invoice for extra work is 'supplementary'.
+    if (cw11c.split(supplementaryNumber.from).length !== 2) throw new Error(`${name}: 2308's number line must appear exactly once`);
+    return cw11c.split(supplementaryNumber.from).join(supplementaryNumber.to);
   }
   if (name === practiceInvoiceRefusal.name) {
     const { anchor, line } = practiceInvoiceRefusal;

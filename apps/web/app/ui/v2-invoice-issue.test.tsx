@@ -75,3 +75,20 @@ describe("PILOT-STAGE-ISSUE: issuing a deposit or stage draft from the Money scr
     expect(v2IssueRefusal({ code: "STAGE_DRAFT_NOT_LIVE" })).toMatch(/withdrawn or replaced/u);
   });
 });
+
+describe("SUPP-INV: an invoice for extra work agreed after the final invoice", () => {
+  it("sends the same command for the newer final account, as kind supplementary", () => {
+    const command = v2IssueCommand("cmd-2", { id: "rev-2", sourceHash: "c".repeat(64) }, "GB123456789", answers, "2026-12-23", null, null, "supplementary");
+    expect(command.issue).toEqual({ version: "lock-bound-invoice.issue.v1", commandId: "cmd-2", finalAccountRevisionId: "rev-2",
+      expectedSourceHash: "c".repeat(64), invoiceKind: "supplementary", recipient: "practice-customer@example.invalid", issuedOn: "2026-12-23" });
+    expect(command.checklist).toEqual({ version: "v2-vat-checklist.v1", vatNumberShown: "GB123456789", ...answers });
+  });
+  it("says plainly why an invoice for extra work was refused", () => {
+    expect(v2IssueRefusal({ code: "FINAL_INVOICE_FIRST" })).toMatch(/Issue the final invoice first/);
+    expect(v2IssueRefusal({ code: "SUPPLEMENTARY_INVOICE_BASE_REQUIRED" })).toMatch(/Issue the final invoice first/);
+    expect(v2IssueRefusal({ code: "SUPPLEMENTARY_INVOICE_NO_NEW_LINES" })).toMatch(/no extra work to bill yet/);
+  });
+  it("renders nothing until it knows the job is on V2 and its final invoice is issued", () => {
+    expect(renderToStaticMarkup(<V2InvoiceIssue jobId="job-1" extra={{ id: "rev-2", sourceHash: "c".repeat(64) }}/>)).toBe("");
+  });
+});

@@ -45,11 +45,11 @@ export function V2IssueWarning({ jobId, view }: { jobId: string; view: LockView 
   const total = warning.unbilled.reduce((sum, item) => sum + item.netPence, 0);
   return <div role="note" data-testid="v2-issue-warning" aria-label="Before you issue the final invoice">
     {warning.unbilled.length > 0 && <>
-      <p><strong>This invoice won&apos;t include {pounds(total)} of extras agreed after you locked the final account.</strong> It bills the account as you locked it.</p>
+      <p><strong>The final invoice doesn&apos;t include {pounds(total)} of extras agreed after you locked the final account.</strong> It bills the account as you locked it. Once the final invoice is issued, the extras go on their own invoice below.</p>
       <ul>{warning.unbilled.map((item, index) => <li key={index}>{item.description}: {pounds(item.netPence)}</li>)}</ul>
     </>}
-    {warning.changedUnknown && <p><strong>The final account has changed since you locked it.</strong> This invoice bills the account as you locked it.</p>}
-    {warning.undecided > 0 && <p><strong>Final Check found {warning.undecided === 1 ? "1 thing" : `${warning.undecided} things`} you haven&apos;t decided yet.</strong> Anything you agree later won&apos;t be on this invoice.</p>}
+    {warning.changedUnknown && <p><strong>The final account has changed since you locked it.</strong> The final invoice bills the account as you locked it.</p>}
+    {warning.undecided > 0 && <p><strong>Final Check found {warning.undecided === 1 ? "1 thing" : `${warning.undecided} things`} you haven&apos;t decided yet.</strong> Anything you agree later won&apos;t be on the final invoice.</p>}
     <p><a href={work}>Check the extras and Final Check in Work</a>. You can still issue the invoice now.</p>
   </div>;
 }

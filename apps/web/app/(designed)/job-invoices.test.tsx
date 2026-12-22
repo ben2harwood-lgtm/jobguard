@@ -15,9 +15,11 @@ type Child = React.ReactElement<{ issueElsewhere?: boolean; locked?: unknown; bl
 const children = (v2: boolean) => (InvoiceActions({ jobId, account, lock, v2 }) as React.ReactElement<{ children: Child[] }>).props.children;
 
 it("on JobGuard Ultimate the VAT check panel issues the final invoice and main's issue buttons are hidden", () => {
-  const [warning, ...actions] = children(true);
-  // The issue-screen line sits above the panel on V2 only.
+  const [warning, final, extra, ...actions] = children(true);
+  // The issue-screen line sits above the panel on V2 only; no extras here, so no second panel.
   expect(warning!.type).toBe(V2IssueWarning);
+  expect(extra).toBeFalsy();
+  actions.unshift(final!);
   expect(actions.map(child => child.type)).toEqual([V2InvoiceIssue, CustomerInvoices, CustomerInvoices]);
   expect(actions.slice(1).map(child => child.props.issueElsewhere)).toEqual([true, true]);
   expect(actions[0]!.props.locked).toBeNull();
@@ -25,8 +27,29 @@ it("on JobGuard Ultimate the VAT check panel issues the final invoice and main's
 });
 
 it("on main both invoice issuers keep their buttons", () => {
-  const [warning, ...actions] = children(false);
+  const [warning, final, extra, ...actions] = children(false);
   expect(warning).toBe(false);
+  expect(extra).toBeFalsy();
+  actions.unshift(final!);
   expect(actions.map(child => child.type)).toEqual([V2InvoiceIssue, CustomerInvoices, CustomerInvoices]);
   expect(actions.slice(1).map(child => child.props.issueElsewhere)).toEqual([false, false]);
+});
+
+it("SUPP-INV: on V2, a final account newer than the locked one with extras agreed since gets its own invoice panel", () => {
+  const scope = (n: number) => `50000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const line = (kind: string, n: number, netPence: number) => ({ kind, sourceId: scope(n), scopeItemId: scope(n + 1), commercialRevisionId: scope(n + 2),
+    approvalId: null, description: `Line ${n}`, netPence });
+  const newer = { id: "30000000-0000-4000-8000-000000000002", sourceHash: "c".repeat(64), issueBlocked: false, pending: [],
+    lines: [line("baseline", 10, 90000), line("variation", 20, 15000)] };
+  const locked = { jobId, account: newer, captures: [], lock: { id: "40000000-0000-4000-8000-000000000001", finalAccountRevisionId: "30000000-0000-4000-8000-000000000001",
+    sourceHash: "a".repeat(64), lockedAt: "2026-12-22T10:00:00Z", snapshot: { lines: [{ scopeItemId: scope(11), netPence: 90000 }] } } } as never;
+  const actions = (InvoiceActions({ jobId, account: newer as never, lock: locked, v2: true }) as React.ReactElement<{ children: Child[] }>).props.children;
+  const extra = actions[2] as React.ReactElement<{ extra?: unknown }>;
+  expect(extra.type).toBe(V2InvoiceIssue);
+  expect(extra.props.extra).toEqual({ id: newer.id, sourceHash: newer.sourceHash });
+  // Same account as locked: no extra panel.
+  const same = { ...(locked as object), account: { ...newer, id: "30000000-0000-4000-8000-000000000001" } } as never;
+  expect((InvoiceActions({ jobId, account: newer as never, lock: same, v2: true }) as React.ReactElement<{ children: Child[] }>).props.children[2]).toBeFalsy();
+  // Main never shows it.
+  expect((InvoiceActions({ jobId, account: newer as never, lock: locked, v2: false }) as React.ReactElement<{ children: Child[] }>).props.children[2]).toBeFalsy();
 });

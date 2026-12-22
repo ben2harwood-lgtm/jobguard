@@ -18,6 +18,9 @@ import { jobPageFetch } from "./job-page-fetch";
  * full VAT invoice shows the customer's address and Complete Works keeps none for the customer. Rehearsal asks nothing new.
  * PILOT-STAGE-ISSUE (pilot only): with a stage, the same panel issues that deposit or stage draft as an invoice, asking the
  * same questions, through the stage-invoices route. Outside the pilot it shows nothing there (stage invoices stay as they were).
+ * SUPP-INV: with `extra` (a final account newer than the locked one, holding extras agreed since), once the final invoice
+ * is issued the same panel issues an invoice for that extra work ('supplementary', 2368): the same questions, the next
+ * number of the same run, its own VAT. Before the final invoice is issued it shows nothing.
  */
 type Registration = { revision: number; registered: boolean; vatNumber: string | null } | null;
 type Run = { prefix: string; nextNumber: number; highestIssued: number; revision: number } | null;
@@ -52,10 +55,10 @@ export function billingFrom(choice: "" | "site" | "other", lines: string, postco
     ? { kind: "other", addressLines, postcode: postcode.trim().toUpperCase() } : null;
 }
 export function v2IssueCommand(commandId: string, locked: LockedRevision, vatNumber: string, answers: Answers, issuedOn = today(),
-  billingAddress: BillingAddress | null = null, adaptationOrMobilityWork: boolean | null = null) {
+  billingAddress: BillingAddress | null = null, adaptationOrMobilityWork: boolean | null = null, invoiceKind: "final" | "supplementary" = "final") {
   return { version: "v2-final-invoice.issue.v1", ...(billingAddress ? { billingAddress } : {}),
     issue: { version: "lock-bound-invoice.issue.v1", commandId, finalAccountRevisionId: locked.id, expectedSourceHash: locked.sourceHash,
-      invoiceKind: "final", recipient: "practice-customer@example.invalid", issuedOn },
+      invoiceKind, recipient: "practice-customer@example.invalid", issuedOn },
     checklist: { version: "v2-vat-checklist.v1", vatNumberShown: vatNumber, ...answers,
       ...(adaptationOrMobilityWork === null ? {} : { adaptationOrMobilityWork }) } };
 }
@@ -82,15 +85,20 @@ export function v2IssueRefusal(body: { code?: string; reason?: string } | null):
     case "STAGE_DRAFT_ALREADY_ISSUED": return "This draft has already been issued. Reload to see its invoice.";
     case "STAGE_INVOICE_AFTER_FINAL": return "The final invoice is already issued, so this draft can't be issued. Nothing was issued.";
     case "STAGE_DRAFT_NOT_LIVE": return "This draft was withdrawn or replaced. Nothing was issued.";
+    case "FINAL_INVOICE_FIRST": case "SUPPLEMENTARY_INVOICE_BASE_REQUIRED": return "Issue the final invoice first. Extra work agreed after it goes on its own invoice. Nothing was issued.";
+    case "SUPPLEMENTARY_INVOICE_NO_NEW_LINES":
+      return "There's no extra work to bill yet. Nothing was issued.";
     default: return "Complete Works refused this invoice. Nothing was issued. Check the saved account and try again.";
   }
 }
 
-export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, stage }: { jobId: string; locked?: LockedRevision | null; blocked?: boolean;
-  onV2?: (v2: boolean) => void; stage?: StageToIssue | undefined }) {
+export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, stage, extra }: { jobId: string; locked?: LockedRevision | null; blocked?: boolean;
+  onV2?: (v2: boolean) => void; stage?: StageToIssue | undefined; extra?: LockedRevision | undefined }) {
   // The stage arrives as a new object on each render; reads key on its draft so they don't repeat every render.
   const stageRef = useRef(stage); stageRef.current = stage;
   const stageKey = stage ? `${stage.quoteRevisionId}/${stage.stageIndex}/${stage.draftNo}` : "";
+  const extraRef = useRef(extra); extraRef.current = extra;
+  const extraKey = extra ? `${extra.id}/${extra.sourceHash}` : "";
   const [state, setState] = useState<{ registration: Registration; run: Run; issued: Issued; pilot: boolean } | "loading" | "not_v2" | "not_owner" | "failed">("loading");
   const [draft, setDraft] = useState<DraftAnswers>(UNANSWERED);
   const [vatText, setVatText] = useState(""), [prefix, setPrefix] = useState(""), [next, setNext] = useState("1");
@@ -124,11 +132,16 @@ export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, st
       const saved = practiceInvoiceResponseV1.parse(await history.json());
       if (saved.jobId !== jobId) { setState("failed"); return; }
       const first = saved.invoices[0];
+      const extra = extraRef.current;
+      // SUPP-INV: the extra work's invoice is offered only once the final invoice (the job's first) is issued; it is
+      // issued when a later invoice bills the newer final account.
+      if (extra && !first) { setState("not_v2"); return; }
+      const mine = extra ? saved.invoices.slice(1).find(invoice => invoice.finalAccountRevisionId === extra.id) : first;
       setState({ registration: registered.registration ?? null, run: (await run.json()).run ?? null,
-        issued: first ? { number: first.number } : null, pilot: registered.pilot === true });
+        issued: mine ? { number: mine.number } : null, pilot: registered.pilot === true });
     } catch { setState("failed"); }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- stageKey stands for the stage
-  }, [onV2, jobId, stageKey]);
+  }, [onV2, jobId, stageKey, extraKey]);
   useEffect(() => {
     void load();
     const changed = (event: Event) => { if ((event as CustomEvent<{ jobId?: string }>).detail?.jobId === jobId) void load(); };
@@ -194,13 +207,15 @@ export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, st
   };
   const issue = async () => {
     if (stage) { await issueStage(stage); return; }
-    if (!locked || !registration || !answers || issued || !pilotReady) return;
+    const target = extra ?? locked;
+    const kind = extra ? "supplementary" : "final";
+    if (!target || !registration || !answers || issued || !pilotReady) return;
     const shownNumber = registration.registered ? registration.vatNumber ?? "" : "";
-    const draft = v2IssueCommand("", locked, shownNumber, answers, today(), billing, adaptationAnswer);
+    const draft = v2IssueCommand("", target, shownNumber, answers, today(), billing, adaptationAnswer, kind);
     const fingerprint = JSON.stringify(draft);
     const commandId = pending.current?.body === fingerprint ? pending.current.commandId : crypto.randomUUID();
     pending.current = { commandId, body: fingerprint };
-    const answer = await post(`/api/jobs/${encodeURIComponent(jobId)}/close-out/account`, v2IssueCommand(commandId, locked, shownNumber, answers, draft.issue.issuedOn, billing, adaptationAnswer));
+    const answer = await post(`/api/jobs/${encodeURIComponent(jobId)}/close-out/account`, v2IssueCommand(commandId, target, shownNumber, answers, draft.issue.issuedOn, billing, adaptationAnswer, kind));
     if (answer.ok) { pending.current = null; setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
     if (answer.status === 0 || answer.status >= 500) { setMessage(V2_ISSUE_UNCONFIRMED); return; }
     pending.current = null;
@@ -209,9 +224,11 @@ export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, st
   const set = <K extends keyof DraftAnswers>(key: K, value: DraftAnswers[K]) => setDraft(current => ({ ...current, [key]: value }));
   const yesNo = (value: string) => value === "yes" ? true : value === "no" ? false : null;
   const shown = (value: boolean | null) => value === null ? "" : value ? "yes" : "no";
-  const what = stage ? (stage.deposit ? "deposit invoice" : "stage invoice") : "final invoice";
-  return <section data-testid={stage ? "v2-stage-issue" : "v2-invoice-issue"} aria-label={`Issue the ${what}`}>
-    {stage ? <h4>Issue this {what}: {stage.label}</h4> : <h3>Issue the final invoice</h3>}
+  const what = stage ? (stage.deposit ? "deposit invoice" : "stage invoice") : extra ? "invoice for the extra work" : "final invoice";
+  const target = extra ?? locked;
+  return <section data-testid={stage ? "v2-stage-issue" : extra ? "v2-extra-issue" : "v2-invoice-issue"} aria-label={`Issue the ${what}`}>
+    {stage ? <h4>Issue this {what}: {stage.label}</h4> : <h3>Issue the {what}</h3>}
+    {extra && !issued && <p>The extra work agreed after the final invoice goes on its own invoice, with its own number and VAT.</p>}
     {issued ? <p role="status" data-testid="v2-invoice-issued">Issued. Invoice number <strong>{issued.number}</strong>.</p>
     : !registration && !addNumber ? <div className="form" data-testid="v2-vat-registered-question">
       <p>Are you VAT-registered? Complete Works asks once. Invoices show 20% VAT only if you are.</p>
@@ -260,9 +277,9 @@ export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, st
           <label>Postcode<input style={tap} value={billingPostcode} onChange={event => setBillingPostcode(event.target.value)}/></label>
         </>}
       </>}
-      <button className="btn primary" style={tap} type="submit" disabled={busy || blocked || (!stage && !locked) || !answers || !pilotReady}>{stage ? `Issue ${what}` : "Issue final invoice"}</button>
-      {!stage && !locked && <p>Lock the final account before issuing.</p>}
-      {(stage || locked) && (!answers || !pilotReady) && <p>Answer every question above to issue.</p>}
+      <button className="btn primary" style={tap} type="submit" disabled={busy || (!extra && blocked) || (!stage && !target) || !answers || !pilotReady}>{stage ? `Issue ${what}` : extra ? "Issue invoice for the extra work" : "Issue final invoice"}</button>
+      {!stage && !target && <p>Lock the final account before issuing.</p>}
+      {(stage || target) && (!answers || !pilotReady) && <p>Answer every question above to issue.</p>}
     </form>}
     {busy && <p role="status">Saving. Wait for the result before continuing.</p>}
     {message && <p role={message === "Invoice issued." ? "status" : "alert"}>{message}</p>}
