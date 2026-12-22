@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e3-supervisor-home": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe3"
+      ],
+      "allow": [
+        "apps/web/app/office/**",
+        "apps/web/e2e/DB-E3-supervisor-home.spec.ts"
+      ],
+      "note": "DB-E3: the Enterprise supervisor home."
+    }
+  }
+}

@@ -39,7 +39,7 @@ export function OfficeFrameView({ access, path, fontClass, children }: { access:
       <p className={styles.product}><span className={styles.mark} aria-hidden="true">✓</span>Complete Works Enterprise</p>
       {access === "open" && <nav aria-label="Office">
         <ul>{officePlaces.map(place => <li key={place.href}>
-          <Link className={styles.place} href={place.href} prefetch={false} aria-current={path === place.href ? "page" : undefined}>
+          <Link className={styles.place} href={place.href} prefetch={false} aria-current={path === place.href || (place.href === "/office" && path === "/office/supervisor") ? "page" : undefined}>
             <Icon path={icons[place.label]!}/>{place.label}
           </Link>
         </li>)}</ul>
