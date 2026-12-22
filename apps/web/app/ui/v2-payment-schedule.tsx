@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { PaymentScheduleView } from "@jobguard/api/workspace";
 import { StageDraftCard } from "./v2-stage-draft";
+import { V2InvoiceIssue } from "./v2-invoice-issue";
 
 type StageDraft = { label: string; kind: "percentage" | "fixed"; value: string;
   trigger: "acceptance" | "date" | "task"; date: string; task: string };
@@ -194,6 +195,10 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         {stage.drafts.map(draft => <StageDraftCard key={draft.draftNo} stageLabel={stage.label} draft={draft} busy={busy}
           onWithdraw={() => void draftCommand({ version: "v2-stage-draft-withdraw-command.v1", quoteRevisionId: view.quoteRevisionId, stageIndex: index, draftNo: draft.draftNo,
             reason: "Withdrawn by the builder" }, `withdraw/${view.quoteRevisionId}/${index}/${draft.draftNo}`)}/>)}
+        {/* PILOT-STAGE-ISSUE: in the pilot each live draft can be issued as an invoice here; elsewhere this shows nothing. */}
+        {stage.drafts.filter(draft => !draft.withdrawnAt).map(draft => <V2InvoiceIssue key={`issue-${draft.draftNo}`} jobId={jobId}
+          stage={{ quoteRevisionId: view.quoteRevisionId, stageIndex: index, draftNo: draft.draftNo, label: stage.label,
+            deposit: index === 0 && stage.trigger.kind === "acceptance" }}/>)}
         {stage.status === "due" && stage.drafts.every(draft => draft.withdrawnAt) && <button type="button" disabled={busy}
           onClick={() => void draftCommand({ version: "v2-stage-draft-command.v1", quoteRevisionId: view.quoteRevisionId, stageIndex: index },
             `draft/${view.quoteRevisionId}/${index}/${stage.drafts.length + 1}`)}>Make draft invoice</button>}

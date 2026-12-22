@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { V2_ISSUE_UNCONFIRMED, V2InvoiceIssue, billingFrom, v2IssueCommand, v2IssueRefusal } from "./v2-invoice-issue";
+import { V2_ISSUE_UNCONFIRMED, V2InvoiceIssue, billingFrom, v2IssueCommand, v2IssueRefusal, v2StageIssueCommand } from "./v2-invoice-issue";
 
 vi.mock("./customer-payment-status", () => ({ notifyInvoiceChanged: vi.fn(), INVOICE_CHANGED_EVENT: "invoice-changed" }));
 
@@ -52,5 +52,26 @@ describe("PILOT-INVOICE: the pilot's extra reduced and zero rate question", () =
     expect(v2IssueCommand("cmd-1", locked, "GB123456789", answers, "2026-12-11").checklist).not.toHaveProperty("adaptationOrMobilityWork");
     expect(v2IssueCommand("cmd-1", locked, "GB123456789", answers, "2026-12-11", { kind: "site" }, false).checklist)
       .toEqual({ version: "v2-vat-checklist.v1", vatNumberShown: "GB123456789", ...answers, adaptationOrMobilityWork: false });
+  });
+});
+
+describe("PILOT-STAGE-ISSUE: issuing a deposit or stage draft from the Money screen in the pilot", () => {
+  const stage = { quoteRevisionId: "11111111-1111-4111-8111-111111111111", stageIndex: 0, draftNo: 2, label: "Deposit", deposit: true };
+  const answers = { customer: "private", property: "existing_home", energySavingInstall: false, retentionHeld: false } as const;
+  it("sends the exact draft with every VAT answer, the billing address and the adaptation answer", () => {
+    expect(v2StageIssueCommand("c1", stage, "GB123456789", answers, "2027-01-05", { kind: "site" }, false)).toEqual({
+      version: "v2-stage-invoice.issue.v1", commandId: "c1", quoteRevisionId: stage.quoteRevisionId, stageIndex: 0, draftNo: 2,
+      issuedOn: "2027-01-05", billingAddress: { kind: "site" },
+      checklist: { version: "v2-vat-checklist.v1", vatNumberShown: "GB123456789", ...answers, adaptationOrMobilityWork: false } });
+  });
+  it("a builder who isn't VAT-registered sends no VAT number, no address and no adaptation answer", () => {
+    const command = v2StageIssueCommand("c2", stage, "", answers, "2027-01-05");
+    expect(command).not.toHaveProperty("billingAddress");
+    expect(command.checklist).toEqual({ version: "v2-vat-checklist.v1", vatNumberShown: "", ...answers });
+  });
+  it("says plainly why a stage issue was refused", () => {
+    expect(v2IssueRefusal({ code: "STAGE_DRAFT_ALREADY_ISSUED" })).toBe("This draft has already been issued. Reload to see its invoice.");
+    expect(v2IssueRefusal({ code: "STAGE_INVOICE_AFTER_FINAL" })).toMatch(/final invoice is already issued/u);
+    expect(v2IssueRefusal({ code: "STAGE_DRAFT_NOT_LIVE" })).toMatch(/withdrawn or replaced/u);
   });
 });
