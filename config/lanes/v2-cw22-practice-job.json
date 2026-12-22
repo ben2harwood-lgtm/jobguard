@@ -45,7 +45,8 @@
         "packages/db/test/migration-proofs/2345_v2_practice_job.proof.json",
         "tools/v2/firm-lock/FL-CW22.checks.mjs",
         "tools/v2/practice-job.browser.test.mjs",
-        "tools/v2/seed.integration.test.mjs"
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/seed-parts.mjs"
       ]
     }
   }
