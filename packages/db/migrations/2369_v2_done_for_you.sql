@@ -5,7 +5,7 @@ BEGIN;
 DO $v2$
 BEGIN
   IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
-    SELECT FROM pg_policy WHERE polrelid='app.job'::regclass AND polname='v2_practice_firm'
+    SELECT FROM pg_policy WHERE polrelid=to_regclass('app.job') AND polname='v2_practice_firm'
   ) THEN RETURN; END IF;
   SET LOCAL ROLE jobguard_migration;
   CREATE TABLE IF NOT EXISTS app.v2_done_for_you (
