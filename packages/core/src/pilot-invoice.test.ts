@@ -5,7 +5,7 @@ import { PILOT_INVOICE_HEADING, pilotInvoiceDocumentV1, pilotInvoiceMissing, pil
 
 // PILOT-INVOICE: the plain invoice a pilot builder hands to their customer (deposit, stage and final).
 const supplier = { name: "Harbour Joinery Ltd", addressLines: ["4 Quay Street", "Bristol", "BS1 4XX"], email: "office@harbour.test", phone: "0117 000 0000" };
-const billTo = { name: "Sam Patel", email: "sam.patel@example.test" };
+const billTo = { name: "Sam Patel", email: "sam.patel@example.test", address: { addressLines: ["7 Elm Road", "Bristol"], postcode: "BS6 2BB" } };
 const site = { addressLines: ["Flat 2", "12 Mill Lane", "Bristol"], postcode: "BS3 1AA" };
 const vat = (net: number) => Math.floor((net * 2 + 5) / 10);
 const deposit = (overrides: Partial<PilotInvoiceDocument> = {}): PilotInvoiceDocument => ({
@@ -22,7 +22,7 @@ const final = (registered = true): PilotInvoiceDocument => {
     .map(row => ({ ...row, totalPence: row.netPence + row.taxPence }));
   const less = (key: "netPence" | "taxPence" | "totalPence") => billed.reduce((sum, row) => sum + row[key], 0);
   return { version: "pilot-invoice.v1", kind: "final", number: "INV-3", issuedOn: "2027-03-01", supplyDate: "2027-02-26", supplier,
-    vatNumber: registered ? "GB123456789" : null, billTo, site, lines, netPence: net, taxPence: tax, totalPence: net + tax, billed,
+    vatNumber: registered ? "GB123456789" : null, billTo: registered ? billTo : { name: billTo.name, email: billTo.email }, site, lines, netPence: net, taxPence: tax, totalPence: net + tax, billed,
     due: { netPence: net - less("netPence"), taxPence: tax - less("taxPence"), totalPence: net + tax - less("totalPence") } };
 };
 const pdfString = (document: PilotInvoiceDocument) => new TextDecoder().decode(renderPilotInvoicePdf(document));
@@ -33,8 +33,9 @@ describe("PILOT-INVOICE document", () => {
     expect(rows[0]).toBe(PILOT_INVOICE_HEADING);
     expect(PILOT_INVOICE_HEADING).toBe("Invoice");
     for (const row of ["Harbour Joinery Ltd", "4 Quay Street", "VAT registration number: GB123456789", "Invoice number: INV-3",
-      "Invoice date: 01/03/2027", "Date of supply: 26/02/2027", "For: Final account", "Sam Patel", "sam.patel@example.test",
-      "12 Mill Lane", "BS3 1AA", "Kitchen units fitted | £4,000.01", "Omit: tiling | -£100.00", "Total excluding VAT: £6,400.04",
+      "Invoice date: 01/03/2027", "Date of supply: 26/02/2027", "For: Final account", "Sam Patel", "7 Elm Road", "BS6 2BB",
+      "sam.patel@example.test", "12 Mill Lane", "BS3 1AA", "Description | VAT rate | Amount (excluding VAT)",
+      "Kitchen units fitted | 20% | £4,000.01", "Omit: tiling | 20% | -£100.00", "Total excluding VAT: £6,400.04",
       "VAT at 20%: £1,280.01", "Total: £7,680.05", "Invoice INV-1 of 04/01/2027: £1,234.57 + VAT £246.91 = £1,481.48",
       "Invoice INV-2 of 01/02/2027: £2,000.01 + VAT £400.00 = £2,400.01", "Now due excluding VAT: £3,165.46",
       "VAT now due: £633.10", "Amount due: £3,798.56"]) expect(rows).toContain(row);
@@ -55,6 +56,7 @@ describe("PILOT-INVOICE document", () => {
     const text = pilotInvoiceText(final(false)).join("\n");
     expect(text).not.toMatch(/VAT registration number|VAT at 20%|VAT now due|\+ VAT/u);
     expect(text).toContain("No VAT (not VAT-registered)");
+    expect(text).toContain("Description | Amount (excluding VAT)\nKitchen units fitted | £4,000.01");
     expect(text).toContain("Total: £6,400.04");
     expect(text).toContain("Amount due: £3,165.46");
     expect(() => pilotInvoiceDocumentV1.parse({ ...final(false), taxPence: 1, totalPence: 640_005,
@@ -67,6 +69,7 @@ describe("PILOT-INVOICE document", () => {
     expect(() => pilotInvoiceDocumentV1.parse({ ...good, netPence: good.netPence + 1, totalPence: good.totalPence + 1 })).toThrow(/LINES_NOT_NET/u);
     expect(() => pilotInvoiceDocumentV1.parse({ ...good, totalPence: good.totalPence + 1 })).toThrow(/TOTAL_MISMATCH/u);
     expect(() => pilotInvoiceDocumentV1.parse({ ...good, taxPence: good.taxPence + 1, totalPence: good.totalPence + 1 })).toThrow(/VAT_NOT_STANDARD/u);
+    expect(() => pilotInvoiceDocumentV1.parse({ ...good, billTo: { name: billTo.name, email: billTo.email } })).toThrow(/BILL_TO_ADDRESS_REQUIRED/u);
     expect(() => pilotInvoiceDocumentV1.parse({ ...good, due: { ...good.due, totalPence: good.due.totalPence - 1 } })).toThrow(/DUE_MISMATCH/u);
     expect(() => pilotInvoiceDocumentV1.parse({ ...good, billed: [{ ...good.billed[0]!, totalPence: 1 }, good.billed[1]!] })).toThrow(/BILLED_TOTAL_MISMATCH/u);
   });
@@ -84,9 +87,12 @@ describe("PILOT-INVOICE document", () => {
 
   it("names what is missing in plain words and issues nothing", () => {
     const complete = { supplierName: "Harbour Joinery Ltd", supplierAddressLines: ["4 Quay Street"], registered: true, vatNumber: "GB123456789",
-      payerName: "Sam Patel", payerEmail: "sam@example.test", siteAddressLines: ["12 Mill Lane"], sitePostcode: "BS3 1AA" };
+      payerName: "Sam Patel", payerEmail: "sam@example.test", siteAddressLines: ["12 Mill Lane"], sitePostcode: "BS3 1AA",
+      billingAddressConfirmed: true };
     expect(pilotInvoiceMissing(complete)).toEqual([]);
-    expect(pilotInvoiceMissing({ ...complete, registered: false, vatNumber: null })).toEqual([]);
+    expect(pilotInvoiceMissing({ ...complete, registered: false, vatNumber: null, billingAddressConfirmed: false })).toEqual([]);
+    expect(pilotInvoiceMissing({ ...complete, billingAddressConfirmed: false }))
+      .toEqual(["the billing address of the person paying (confirm the site address or enter another)"]);
     const missing = pilotInvoiceMissing({ ...complete, supplierAddressLines: [" "], vatNumber: null, payerEmail: null, sitePostcode: "" });
     expect(missing).toEqual(["your business address", "your VAT number", "the email of the person paying", "the site address"]);
     expect(pilotInvoiceMissingReason(missing)).toBe("Add your business address, your VAT number, the email of the person paying and the site address before issuing this invoice. Nothing was issued.");

@@ -10,6 +10,14 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
 
 export const PILOT_INVOICE_HEADING = "Invoice";
 
+/** The paying party's billing address, as the builder confirms it at issue: the saved site address, or another one they
+ * type. Customers carry no address of their own, so Complete Works never assumes the site is where the bill goes. */
+export const pilotBillingAddressV1 = z.union([
+  z.strictObject({ kind: z.literal("site") }),
+  z.strictObject({ kind: z.literal("other"), addressLines: z.array(text).min(1).max(4), postcode: text }),
+]);
+export type PilotBillingAddress = z.infer<typeof pilotBillingAddressV1>;
+
 export const pilotInvoiceDocumentV1 = z.strictObject({
   version: z.literal("pilot-invoice.v1"),
   kind: z.enum(["deposit", "stage", "final"]),
@@ -20,7 +28,9 @@ export const pilotInvoiceDocumentV1 = z.strictObject({
     phone: z.string().max(80).optional() }),
   // A firm that isn't VAT-registered shows no VAT number and charges no VAT (CW-11c, Q152).
   vatNumber: z.string().regex(/^GB([0-9]{9}|[0-9]{12})$/u).nullable(),
-  billTo: z.strictObject({ name: text, email: z.string().trim().email().max(320) }),
+  // A full VAT invoice shows the customer's name and address (HMRC VATREC5010); a firm that isn't registered may leave it off.
+  billTo: z.strictObject({ name: text, email: z.string().trim().email().max(320),
+    address: z.strictObject({ addressLines: z.array(text).min(1).max(5), postcode: text }).optional() }),
   site: z.strictObject({ addressLines: z.array(text).min(1).max(5), postcode: text }),
   lines: z.array(z.strictObject({ description: z.string().trim().min(1).max(500), netPence: z.number().int()
     .min(-1_000_000_000_000).max(1_000_000_000_000) })).min(1).max(500),
@@ -36,6 +46,7 @@ export const pilotInvoiceDocumentV1 = z.strictObject({
   if (d.lines.reduce((sum, line) => sum + line.netPence, 0) !== d.netPence) issue("PILOT_INVOICE_LINES_NOT_NET");
   if (d.netPence + d.taxPence !== d.totalPence) issue("PILOT_INVOICE_TOTAL_MISMATCH");
   if (d.vatNumber === null && d.taxPence !== 0) issue("PILOT_INVOICE_VAT_WITHOUT_NUMBER");
+  if (d.vatNumber !== null && !d.billTo.address) issue("PILOT_INVOICE_BILL_TO_ADDRESS_REQUIRED");
   if (d.vatNumber !== null && d.taxPence !== Math.floor((d.netPence * 2 + 5) / 10)) issue("PILOT_INVOICE_VAT_NOT_STANDARD");
   if (d.kind !== "final" && d.billed.length) issue("PILOT_INVOICE_BILLED_ON_STAGE");
   if (d.billed.some(row => row.netPence + row.taxPence !== row.totalPence)) issue("PILOT_INVOICE_BILLED_TOTAL_MISMATCH");
@@ -49,6 +60,8 @@ export type PilotInvoiceDocument = z.infer<typeof pilotInvoiceDocumentV1>;
 export type PilotInvoiceDetails = {
   supplierName: string | null; supplierAddressLines: readonly string[]; registered: boolean; vatNumber: string | null;
   payerName: string | null; payerEmail: string | null; siteAddressLines: readonly string[]; sitePostcode: string | null;
+  /** Whether the builder confirmed the billing address at issue (the site's, or another they typed). */
+  billingAddressConfirmed: boolean;
 };
 export function pilotInvoiceMissing(details: PilotInvoiceDetails): string[] {
   const missing: string[] = [];
@@ -57,6 +70,7 @@ export function pilotInvoiceMissing(details: PilotInvoiceDetails): string[] {
   if (details.registered && !details.vatNumber) missing.push("your VAT number");
   if (!details.payerName?.trim()) missing.push("the name of the person paying");
   if (!details.payerEmail?.trim()) missing.push("the email of the person paying");
+  if (details.registered && !details.billingAddressConfirmed) missing.push("the billing address of the person paying (confirm the site address or enter another)");
   if (!details.siteAddressLines.some(line => line.trim()) || !details.sitePostcode?.trim()) missing.push("the site address");
   return missing;
 }
@@ -76,9 +90,11 @@ export function pilotInvoiceText(document: Readonly<PilotInvoiceDocument>): stri
   if (d.supplier.email) rows.push(`Email: ${d.supplier.email}`);
   if (d.vatNumber) rows.push(`VAT registration number: ${d.vatNumber}`);
   rows.push("", `Invoice number: ${d.number}`, `Invoice date: ${ukDate(d.issuedOn)}`, `Date of supply: ${ukDate(d.supplyDate)}`,
-    `For: ${kindLine[d.kind]}`, "", "Bill to:", d.billTo.name, d.billTo.email, "", "Site:", ...d.site.addressLines, d.site.postcode, "",
-    "Description | Amount (excluding VAT)");
-  for (const line of d.lines) rows.push(...wrap(`${line.description} | ${pounds(line.netPence)}`));
+    `For: ${kindLine[d.kind]}`, "", "Bill to:", d.billTo.name,
+    ...(d.billTo.address ? [...d.billTo.address.addressLines, d.billTo.address.postcode] : []), d.billTo.email, "",
+    "Site:", ...d.site.addressLines, d.site.postcode, "",
+    d.vatNumber ? "Description | VAT rate | Amount (excluding VAT)" : "Description | Amount (excluding VAT)");
+  for (const line of d.lines) rows.push(...wrap(`${line.description} | ${d.vatNumber ? "20% | " : ""}${pounds(line.netPence)}`));
   rows.push("", `Total excluding VAT: ${pounds(d.netPence)}`);
   rows.push(d.vatNumber ? `VAT at 20%: ${pounds(d.taxPence)}` : "No VAT (not VAT-registered)");
   rows.push(`Total: ${pounds(d.totalPence)}`);

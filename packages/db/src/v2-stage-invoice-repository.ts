@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { V2_STANDARD_TAX_POLICY, V2_VAT_REFUSALS, v2FeatureMode, v2VatChecklistV1 } from "@jobguard/core";
+import { V2_STANDARD_TAX_POLICY, V2_VAT_REFUSALS, pilotBillingAddressV1, v2FeatureMode, v2VatChecklistV1 } from "@jobguard/core";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { appendAuditBatch } from "./audit.js";
@@ -21,6 +21,8 @@ export const stageInvoiceIssueV1 = z.strictObject({
   draftNo: z.number().int().min(1).max(1000),
   issuedOn: isoDate,
   checklist: v2VatChecklistV1,
+  /** PILOT-INVOICE, pilot only: the billing address the builder confirmed (the site's, or another). Ignored elsewhere. */
+  billingAddress: pilotBillingAddressV1.optional(),
 });
 /** Main's receipt rules (0749 record_practice_customer_receipt): attested, manual, 1p to £10bn, one of five methods. */
 export const stageReceiptRecordV1 = z.strictObject({
@@ -139,7 +141,7 @@ export class StageInvoiceRepository {
         approval!.authorizationId]).catch(mapIssueError);
       const issued = (await this.stageByCommand(client, context.tenantId, command.commandId))!;
       // PILOT-INVOICE (pilot only): the plain invoice is frozen in this transaction; a missing detail refuses the issue.
-      if (v2FeatureMode(process.env) === "pilot") await freezePilotStageInvoice(database, context.tenantId, jobId, inserted.rows[0]!.id);
+      if (v2FeatureMode(process.env) === "pilot") await freezePilotStageInvoice(database, context.tenantId, jobId, inserted.rows[0]!.id, command.billingAddress);
       await appendAuditBatch(database, [...(auditEvent ? [auditEvent] : []), { id: randomUUID(), version: "audit.v1", actorRef: `membership:${editor}`,
         eventType: "v2.stage_invoice.raised", subjectType: "job", subjectRef: jobId,
         payload: { references: { stageInvoiceId: inserted.rows[0]!.id, invoiceNumber: issued.invoiceNumber, commandId: command.commandId,

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { jobPartiesSnapshotV1, pilotInvoiceDocumentV1, pilotInvoiceMissing, pilotInvoiceMissingReason, renderPilotInvoicePdf,
-  type PilotInvoiceDocument } from "@jobguard/core";
+  type PilotBillingAddress, type PilotInvoiceDocument } from "@jobguard/core";
 import { readFirmProfile } from "./firm-profile-repository.js";
 import { practiceMaterialPool } from "./practice-session.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
@@ -31,27 +31,19 @@ async function parties(client: Client, tenantId: string, jobId: string): Promise
     siteAddressLines: [...(site.unit ? [site.unit] : []), ...site.addressLines, site.town], sitePostcode: site.postcode };
 }
 
-/** Before an issue in the pilot: every detail a VAT invoice needs is on file, or a plain refusal that names what's missing. */
-export async function requirePilotInvoiceDetails(db: TenantTransaction, tenantId: string, jobId: string,
-  vat: { registered: boolean; vatNumber: string | null }): Promise<void> {
+async function base(db: TenantTransaction, tenantId: string, jobId: string, vatNumber: string | null, billing?: PilotBillingAddress) {
   const profile = await readFirmProfile(db);
   const party = await parties(db.$client, tenantId, jobId);
   const missing = pilotInvoiceMissing({ supplierName: profile?.tradingName ?? null, supplierAddressLines: profile?.addressLines ?? [],
-    registered: vat.registered, vatNumber: vat.vatNumber, ...party });
-  if (missing.length) throw new PilotInvoiceError("PILOT_INVOICE_DETAILS_MISSING", pilotInvoiceMissingReason(missing));
-}
-
-async function base(db: TenantTransaction, tenantId: string, jobId: string, vatNumber: string | null) {
-  const profile = await readFirmProfile(db);
-  const party = await parties(db.$client, tenantId, jobId);
-  const missing = pilotInvoiceMissing({ supplierName: profile?.tradingName ?? null, supplierAddressLines: profile?.addressLines ?? [],
-    registered: vatNumber !== null, vatNumber, ...party });
+    registered: vatNumber !== null, vatNumber, ...party, billingAddressConfirmed: billing !== undefined });
   if (missing.length || !profile) throw new PilotInvoiceError("PILOT_INVOICE_DETAILS_MISSING", pilotInvoiceMissingReason(missing));
   return {
     supplier: { name: profile.tradingName, addressLines: profile.addressLines,
       ...(profile.contactEmail ? { email: profile.contactEmail } : {}), ...(profile.contactPhone ? { phone: profile.contactPhone } : {}) },
     vatNumber,
-    billTo: { name: party.payerName!, email: party.payerEmail! },
+    billTo: { name: party.payerName!, email: party.payerEmail!,
+      ...(billing ? { address: billing.kind === "site" ? { addressLines: party.siteAddressLines, postcode: party.sitePostcode! }
+        : { addressLines: billing.addressLines, postcode: billing.postcode } } : {}) },
     site: { addressLines: party.siteAddressLines, postcode: party.sitePostcode! },
   };
 }
@@ -68,7 +60,8 @@ async function store(client: Client, tenantId: string, jobId: string, invoiceId:
 }
 
 /** A deposit or stage invoice, inside the transaction that issued it. */
-export async function freezePilotStageInvoice(db: TenantTransaction, tenantId: string, jobId: string, stageInvoiceId: string) {
+export async function freezePilotStageInvoice(db: TenantTransaction, tenantId: string, jobId: string, stageInvoiceId: string,
+  billing?: PilotBillingAddress) {
   const { rows: [stage] } = await db.$client.query<{ number: string; issued_on: string; vat_number: string | null; net: string; tax: string;
     total: string; stage_index: number; label: string | null; trigger: string | null }>(`
     SELECT s.invoice_number AS number, to_char(s.issued_on, 'YYYY-MM-DD') AS issued_on, s.vat_number, s.net_pence::text AS net,
@@ -82,14 +75,14 @@ export async function freezePilotStageInvoice(db: TenantTransaction, tenantId: s
   const net = Number(stage.net), tax = Number(stage.tax), total = Number(stage.total);
   const description = `${kind === "deposit" ? "Deposit" : `Stage payment ${stage.stage_index + 1}`}${stage.label ? `: ${stage.label}` : ""}`;
   return store(db.$client, tenantId, jobId, stageInvoiceId, { version: "pilot-invoice.v1", kind, number: stage.number,
-    issuedOn: stage.issued_on, supplyDate: stage.issued_on, ...await base(db, tenantId, jobId, stage.vat_number),
+    issuedOn: stage.issued_on, supplyDate: stage.issued_on, ...await base(db, tenantId, jobId, stage.vat_number, billing),
     lines: [{ description, netPence: net }], netPence: net, taxPence: tax, totalPence: total, billed: [],
     due: { netPence: net, taxPence: tax, totalPence: total } });
 }
 
 /** The final invoice, inside the transaction that issued it: its lines, its full figures and the stage invoices it takes off. */
 export async function freezePilotFinalInvoice(db: TenantTransaction, tenantId: string, jobId: string, invoiceId: string,
-  vatNumber: string | null) {
+  vatNumber: string | null, billing?: PilotBillingAddress) {
   const { $client: client } = db;
   const { rows: [invoice] } = await client.query<{ number: string; issued_on: string; supply: string | null; net: string; tax: string;
     total: string; revision: string }>(`
@@ -113,7 +106,7 @@ export async function freezePilotFinalInvoice(db: TenantTransaction, tenantId: s
     totalPence: Number(row.net) + Number(row.tax) }));
   const less = (key: "netPence" | "taxPence" | "totalPence") => rows.reduce((sum, row) => sum + row[key], 0);
   return store(client, tenantId, jobId, invoiceId, { version: "pilot-invoice.v1", kind: "final", number: invoice.number,
-    issuedOn: invoice.issued_on, supplyDate: invoice.supply ?? invoice.issued_on, ...await base(db, tenantId, jobId, vatNumber),
+    issuedOn: invoice.issued_on, supplyDate: invoice.supply ?? invoice.issued_on, ...await base(db, tenantId, jobId, vatNumber, billing),
     lines: lines.map(line => ({ description: line.description, netPence: Number(line.net) })), netPence: net, taxPence: tax,
     totalPence: total, billed: rows, due: { netPence: net - less("netPence"), taxPence: tax - less("taxPence"),
       totalPence: total - less("totalPence") } });

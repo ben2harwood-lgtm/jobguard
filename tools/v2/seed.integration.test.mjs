@@ -18752,10 +18752,12 @@ const pinvStage = async (sessionId, job, body) => {
   const { context } = await authorizePracticeJob(runtime, sessionId, job);
   return pinvAsPilot(() => new StageInvoiceRepository(runtime).issue(context, job, sessionId, body));
 };
-const pinvFinal = async (sessionId, job, vatNumber) => {
+const pinvSite = { billingAddress: { kind: "site" } };
+const pinvOther = { kind: "other", addressLines: ["7 Fictional Road", "Bristol"], postcode: "BS6 2BB" };
+const pinvFinal = async (sessionId, job, vatNumber, billing) => {
   const { context } = await authorizePracticeJob(runtime, sessionId, job);
   const { rows: [invoice] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [job]);
-  await withTenant(runtime, context, db => freezePilotFinalInvoice(db, context.tenantId, job, invoice.id, vatNumber));
+  await withTenant(runtime, context, db => freezePilotFinalInvoice(db, context.tenantId, job, invoice.id, vatNumber, billing));
   return invoice.id;
 };
 const pinvRead = async (sessionId, job, invoiceId) => {
@@ -18785,12 +18787,17 @@ test("PILOT-INVOICE done when: in pilot the deposit, both stages and the final i
   const { app, draftJob, account, drafts, sessionId } = await q152Checked();
   await pinvWithAddress(sessionId, async () => {
   const stages = [];
-  for (const draft of drafts) stages.push((await pinvStage(sessionId, draftJob, q149Issue(draft))).invoice);
+  // A registered firm must confirm where the bill goes: with no answer the deposit is refused and nothing is written.
+  await assert.rejects(pinvStage(sessionId, draftJob, q149Issue(drafts[0])), error => error.code === "PILOT_INVOICE_DETAILS_MISSING"
+    && error.reason === "Add the billing address of the person paying (confirm the site address or enter another) before issuing this invoice. Nothing was issued.");
+  assert.deepEqual(await pinvRows(draftJob), []);
+  for (const draft of drafts) stages.push((await pinvStage(sessionId, draftJob, q149Issue(draft, pinvSite))).invoice);
   await q133Issue(app, draftJob, q152Final(account));
-  const finalId = await pinvFinal(sessionId, draftJob, Q133_VAT);
+  const finalId = await pinvFinal(sessionId, draftJob, Q133_VAT, pinvOther);
   const { rows: [party] } = await admin.query(`SELECT s.snapshot FROM app.job_party_snapshot s JOIN app.job_party_current x
     ON (x.tenant_id, x.binding_id) = (s.tenant_id, s.binding_id) WHERE s.job_id = $1`, [draftJob]);
-  const payer = party.snapshot.payingParty;
+  const payer = party.snapshot.payingParty, site = party.snapshot.site;
+  const siteAddress = { addressLines: [...(site.unit ? [site.unit] : []), ...site.addressLines, site.town], postcode: site.postcode };
   for (const [index, invoice] of stages.entries()) {
     const { document, pdf } = await pinvRead(sessionId, draftJob, invoice.id);
     assert.equal(document.kind, index === 0 ? "deposit" : "stage");
@@ -18799,7 +18806,8 @@ test("PILOT-INVOICE done when: in pilot the deposit, both stages and the final i
     assert.deepEqual(document.due, { netPence: document.netPence, taxPence: document.taxPence, totalPence: document.totalPence });
     assert.equal(document.vatNumber, Q133_VAT);
     assert.deepEqual([document.issuedOn, document.supplyDate], [invoice.issuedOn, invoice.issuedOn]);
-    assert.deepEqual(document.billTo, { name: payer.name, email: payer.email }, "the paying party's saved name and email");
+    assert.deepEqual(document.billTo, { name: payer.name, email: payer.email, address: siteAddress },
+      "the paying party's saved name and email, at the site address the builder confirmed");
     assert.match(document.lines[0].description, index === 0 ? /^Deposit/u : new RegExp(`^Stage payment ${index + 1}`, "u"));
     pinvPlain(pdf, [draftJob, invoice.id]);
     assert.ok(pdf.includes(`(For: ${index === 0 ? "Deposit" : "Stage payment"}) Tj`));
@@ -18807,6 +18815,8 @@ test("PILOT-INVOICE done when: in pilot the deposit, both stages and the final i
   const { document: final, pdf } = await pinvRead(sessionId, draftJob, finalId);
   const { finalInvoice } = await app.stageInvoices.read(draftJob);
   assert.equal(final.kind, "final");
+  assert.deepEqual(final.billTo.address, { addressLines: pinvOther.addressLines, postcode: pinvOther.postcode }, "the other address typed");
+  assert.ok(pdf.includes("(7 Fictional Road) Tj") && pdf.includes("(BS6 2BB) Tj"));
   assert.deepEqual([final.netPence, final.taxPence, final.totalPence].map(String), [finalInvoice.fullNetPence, finalInvoice.fullTaxPence, finalInvoice.fullTotalPence]);
   assert.equal(final.lines.reduce((sum, line) => sum + line.netPence, 0), final.netPence, "the lines add up to the net");
   assert.deepEqual(final.billed.map(row => [row.number, String(row.netPence), String(row.taxPence)]),
@@ -18819,8 +18829,9 @@ test("PILOT-INVOICE done when: in pilot the deposit, both stages and the final i
   assert.deepEqual((await pinvRows(draftJob)).map(row => [row.kind, row.number]),
     [["deposit", stages[0].number], ["stage", stages[1].number], ["stage", stages[2].number], ["final", final.number]]);
   // A replay of the same freeze keeps the first copy.
-  await pinvFinal(sessionId, draftJob, Q133_VAT);
+  await pinvFinal(sessionId, draftJob, Q133_VAT, { kind: "site" });
   assert.equal((await pinvRows(draftJob)).length, 4);
+  assert.deepEqual((await pinvRead(sessionId, draftJob, finalId)).document.billTo.address.postcode, "BS6 2BB", "the first copy is kept");
   });
 });
 
@@ -18831,7 +18842,8 @@ test("PILOT-INVOICE: a builder who isn't VAT-registered gets plain invoices with
     await app.closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue: q152Final(account), checklist: q152None() });
     const finalId = await pinvFinal(sessionId, draftJob, null);
     const { document: first, pdf: firstPdf } = await pinvRead(sessionId, draftJob, deposit.id);
-    assert.deepEqual([first.vatNumber, first.taxPence, first.totalPence], [null, 0, first.netPence]);
+    assert.deepEqual([first.vatNumber, first.taxPence, first.totalPence, first.billTo.address], [null, 0, first.netPence, undefined],
+      "not registered: no billing address is required");
     const { document: final, pdf } = await pinvRead(sessionId, draftJob, finalId);
     assert.deepEqual([final.vatNumber, final.taxPence, final.totalPence], [null, 0, final.netPence]);
     assert.deepEqual(final.billed.map(row => [row.number, row.taxPence]), [[deposit.number, 0]]);
@@ -18889,7 +18901,7 @@ test("PILOT-INVOICE: 2366's documents are insert-only, firm-locked and must name
   await admin.query(pinvSql);
   assert.deepEqual(await table(), before);
   const { app, draftJob, drafts, sessionId } = await q149Drafted();
-  const deposit = (await pinvWithAddress(sessionId, () => pinvStage(sessionId, draftJob, q149Issue(drafts[0])))).invoice;
+  const deposit = (await pinvWithAddress(sessionId, () => pinvStage(sessionId, draftJob, q149Issue(drafts[0], pinvSite)))).invoice;
   const [row] = await pinvRows(draftJob);
   assert.equal(row.number, deposit.number);
   await assert.rejects(admin.query("UPDATE app.v2_pilot_invoice_document SET invoice_number = invoice_number WHERE job_id = $1", [draftJob]),
