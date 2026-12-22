@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e14-owner-finance-reads": {
+      "branches": [
+        "claude/project-thread-fwjnnb-e14"
+      ],
+      "note": "DB-E14 (RED): owner and finance may read the Enterprise dashboard, and owner may read the extras work list (migration 0818 replaces only app.cr_read_scope). No permission matrix change, no write.",
+      "allow": [
+        "apps/web/e2e/ENT-9.spec.ts",
+        "docs/contracts/enterprise-dashboard-stored-v1.md",
+        "docs/contracts/enterprise-dashboard-v1.md",
+        "docs/contracts/extra-commercial-reads-v1.md",
+        "docs/operations/enterprise-real-data-route-inventory.md",
+        "packages/core/src/extra-commercial-reads.test.ts",
+        "packages/core/src/extra-commercial-reads.ts",
+        "packages/db/MIGRATIONS.md",
+        "packages/db/migrations/0818_extra_work_list_owner_read.sql",
+        "packages/db/src/enterprise-dashboard-queries.ts",
+        "packages/db/test/contractor-full-demo-package.integration.test.ts",
+        "packages/db/test/enterprise-dashboard.integration.test.ts",
+        "packages/db/test/extra-commercial-reads.integration.test.ts",
+        "packages/db/test/extra-duplicate-candidates.integration.test.ts",
+        "packages/db/test/lp6d-runtime-classification.json",
+        "packages/db/test/migfix-7-upgrade.integration.test.ts",
+        "packages/db/test/migration-proofs/0818_extra_work_list_owner_read.proof.json",
+        "packages/db/test/purchase-order-audit.integration.test.ts"
+      ]
+    }
+  }
+}

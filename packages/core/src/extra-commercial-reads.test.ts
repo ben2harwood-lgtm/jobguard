@@ -282,7 +282,9 @@ describe("asked against approved", () => {
 
 describe("read roles and queries", () => {
   it("keeps every read to contractor reader roles and never the client or operative", () => {
-    for (const read of extraCommercialReadsV1) for (const role of ["client_approver", "operative", "owner", "admin", "read_only", "anything"]) expect(extraCommercialReadAllowed(role, read)).toBe(false);
+    for (const read of extraCommercialReadsV1) for (const role of ["client_approver", "operative", "admin", "read_only", "anything"]) expect(extraCommercialReadAllowed(role, read)).toBe(false);
+    // DB-E14: the owner has the work list and no other read.
+    for (const read of extraCommercialReadsV1) expect(extraCommercialReadAllowed("owner", read), read).toBe(read === "work_list");
     expect(extraCommercialReadAllowed("finance", "entitlement_context")).toBe(false);
     for (const read of ["asked_against_approved", "work_list", "claim_record"] as const) expect(extraCommercialReadAllowed("finance", read)).toBe(true);
     for (const role of ["supervisor", "surveyor", "commercial_manager"]) for (const read of extraCommercialReadsV1) expect(extraCommercialReadAllowed(role, read)).toBe(true);
