@@ -1,0 +1,43 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-ho-send": {
+      "branches": [
+        "claude/project-thread-qd5g8m-ho-send"
+      ],
+      "note": "[RED] HO-SEND (mig 2374, Opus): in pilot, a builder emails the customer the handover link on their own tap (Ben 22 Dec 20:11), on CW-47's pattern. One claim per release, only to its own recipient; a lost provider answer is 'not confirmed', never retried. Stacked on CW-47 Friday send.",
+      "allow": [
+        "apps/api/src/pilot-customer-email.test.ts",
+        "apps/api/src/pilot-customer-email.ts",
+        "apps/api/src/workspace/handover-release.application.ts",
+        "apps/api/src/workspace/handover-release.pilot.test.ts",
+        "apps/api/src/workspace/handover.application.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/api/src/workspace/pilot-handover-send.application.test.ts",
+        "apps/api/src/workspace/pilot-handover-send.application.ts",
+        "apps/web/app/(designed)/jobs/[id]/handover/page.tsx",
+        "apps/web/app/api/jobs/[id]/handover/pilot-send/route.test.ts",
+        "apps/web/app/api/jobs/[id]/handover/pilot-send/route.ts",
+        "apps/web/app/api/jobs/[id]/handover/releases/route.test.ts",
+        "apps/web/app/api/jobs/[id]/handover/releases/route.ts",
+        "apps/web/app/api/jobs/[id]/handover/route.test.ts",
+        "apps/web/app/api/jobs/[id]/handover/route.ts",
+        "apps/web/app/api/v2/handover/route.test.ts",
+        "apps/web/app/handover/[token]/page.tsx",
+        "apps/web/app/handover/[token]/view.tsx",
+        "apps/web/app/lib/v2-handover-link-server.ts",
+        "apps/web/app/ui/v2-handover-release-label.test.tsx",
+        "apps/web/app/ui/v2-handover-release-label.tsx",
+        "apps/web/app/ui/v2-handover-release.tsx",
+        "apps/web/app/ui/v2-handover.tsx",
+        "docs/decisions/d04-providers-residency.md",
+        "packages/db/migration-notes/2374_v2_pilot_close_email.md",
+        "packages/db/migrations/2374_v2_pilot_close_email.sql",
+        "packages/db/src/v2-handover-release-repository.ts",
+        "packages/db/test/migration-proofs/2374_v2_pilot_close_email.proof.json",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/ho-send-close-email.mjs"
+      ]
+    }
+  }
+}

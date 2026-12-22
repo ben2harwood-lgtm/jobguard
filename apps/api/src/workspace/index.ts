@@ -48,6 +48,8 @@ export * from "../proof/proof.application.js";
 // V2-G2 handover pack versions and V2-G3 release.
 export * from "./handover.application.js";
 export * from "./handover-release.application.js";
+// HO-SEND: the pilot builder emails the handover link to the saved customer, once, on their own tap.
+export * from "./pilot-handover-send.application.js";
 export * from "./fee-illustration.contracts.js";
 export * from "./fee-illustration.application.js";
 

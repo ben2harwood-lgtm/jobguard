@@ -44,6 +44,7 @@ import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lo
 // Merge-speed (15 Dec 2026): CI runs this file once per part, each on a fresh stack (tools/v2/test/seed-parts.mjs).
 // seedPart(n) below sets the part of every test registered after it. A local run without V2_SEED_PART runs them all.
 import { EVERY_PART, seedParts } from "./test/seed-parts.mjs";
+import { registerHoSendCloseEmailTests } from "./test/ho-send-close-email.mjs";
 const { test, seedPart } = seedParts(nodeTest);
 
 const { settings } = validateSettings({});
@@ -14796,6 +14797,9 @@ test("G3 acknowledging twice is one row, and both tables refuse UPDATE and DELET
     WHERE oid IN ('app.v2_handover_release'::regclass, 'app.v2_handover_acknowledgement'::regclass) ORDER BY relname`);
   assert.deepEqual(rows.map(row => [row.relrowsecurity, row.relforcerowsecurity]), [[true, true], [true, true]]);
 });
+
+// HO-SEND (migration 2374): the pilot handover email claim, probed in rolled-back transactions marked "pilot".
+registerHoSendCloseEmailTests(test, admin);
 
 test("G3 acknowledgement changes nothing else: snag, variation, lock, invoice and handover rows are identical", async () => {
   const f = await g3.ready();

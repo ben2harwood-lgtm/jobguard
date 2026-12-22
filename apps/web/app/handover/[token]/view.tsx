@@ -2,12 +2,14 @@
 import { useState } from "react";
 import type { HandoverLinkView } from "@jobguard/api/workspace";
 import { Card, Head, Note } from "../../(designed)/designed-ui";
-import { CustomerPack, acknowledgedLine, linkProblem, linkRefused, newerReadOnly } from "../../ui/v2-handover-release-label";
+import { CustomerPack, acknowledgedLine, linkProblem, linkRefused, newerReadOnly, packIntro } from "../../ui/v2-handover-release-label";
+import { usePilotMode } from "../../ui/pilot-mode";
 
 export function CustomerPackView({ token, view, failure }: { token: string; view: HandoverLinkView | null; failure: "refused" | "problem" | null }) {
   const [acknowledgedAt, setAcknowledgedAt] = useState(view?.acknowledgedAt ?? null);
   const [error, setError] = useState<"refused" | "problem" | null>(null);
   const [busy, setBusy] = useState(false);
+  const pilot = usePilotMode();
 
   async function acknowledge() {
     setBusy(true); setError(null);
@@ -24,7 +26,7 @@ export function CustomerPackView({ token, view, failure }: { token: string; view
   const refused = failure === "refused" || error === "refused";
   return <div className="jgd"><div className="rr-app rr-is-inner" data-persona="link">
     <main className="content" id="main" data-testid="handover-pack-page"><div style={{ maxWidth: 720, margin: "0 auto", padding: "16px 16px 32px", overflowWrap: "anywhere" }}>
-      <Head kicker="HANDOVER · BY LINK" title="Your handover pack" text="Practice job: nothing real is sent. No amounts."/>
+      <Head kicker="HANDOVER · BY LINK" title="Your handover pack" text={packIntro(pilot)}/>
       {refused ? <div role="alert"><Note tone="warning"><strong>{linkRefused}</strong></Note></div>
         : failure === "problem" || !view ? <div role="alert"><Note tone="warning"><strong>{linkProblem}</strong></Note></div>
         : <div className="form">

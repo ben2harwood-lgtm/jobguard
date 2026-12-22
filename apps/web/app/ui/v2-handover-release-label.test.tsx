@@ -1,6 +1,7 @@
 import React from "react";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import * as labels from "./v2-handover-release-label";
 import { CustomerPack, acknowledgedLine, receiptOnly, releaseLine, releaseProblemText } from "./v2-handover-release-label";
 
 const content = { schema: "handover-content.v1" as const, sections: [{ key: "snags" as const, title: "Outstanding snags", lines: ["Refit the hall door stop."] }] };
@@ -22,5 +23,25 @@ describe("V2-G3 handover release wording", () => {
     expect(releaseProblemText("HANDOVER_SITE_NOT_COMPLETE")).toBe("Not released: press “Finished on site” on the job first.");
     expect(releaseProblemText("HANDOVER_RELEASE_STALE")).toBe("Not released: a newer version has already been released. Reload to see it.");
     expect(releaseProblemText(undefined)).toBe("Not released. Try again.");
+  });
+});
+
+describe("HO-SEND pilot wording", () => {
+  const row = { version: 2, recipient: "sam@example.com", releasedAt: "2026-12-22T20:00:00Z", acknowledgedAt: null, superseded: false };
+  it("says whether the one email went, and never calls an unanswered one sent", async () => {
+    expect(labels.releaseLine({ ...row, emailed: "sent" })).toMatch(/^Version 2 sent to sam@example\.com · .* · emailed · acknowledgement pending$/u);
+    expect(labels.releaseLine({ ...row, emailed: "claimed" })).toContain("email not confirmed");
+    expect(labels.releaseLine({ ...row, emailed: "not_confirmed" })).toContain("email not confirmed");
+    expect(labels.releaseLine({ ...row, emailed: null })).toMatch(/^Version 2 released to /u);
+    expect(labels.emailPackResult("sent", "sam@example.com")).toBe("Sent to sam@example.com.");
+    expect(labels.emailPackResult("already_sent", "x")).toContain("Nothing more was sent");
+    expect(labels.emailPackResult("not_confirmed", "x")).toContain("couldn’t confirm");
+    expect(labels.emailPackProblemText("CUSTOMER_EMAIL_REQUIRED")).toContain("no customer email");
+    expect(labels.emailPackProblemText("HANDOVER_SITE_NOT_COMPLETE")).toBe("Not sent: press “Finished on site” on the job first.");
+  });
+  it("a real pilot customer is never told the pack is practice", async () => {
+    const { packIntro } = labels;
+    expect(packIntro(true)).not.toMatch(/practice|nothing real/iu);
+    expect(packIntro(false)).toMatch(/^Practice job/u);
   });
 });

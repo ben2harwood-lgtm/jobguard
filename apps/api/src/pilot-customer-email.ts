@@ -5,7 +5,7 @@ import { pilotCustomerEmailDecision } from "./auth/pilot-customer-email-decision
 /**
  * CW-47: the ONLY customer messages the pilot may email, each sent once on the builder's own tap. The firm is the
  * sender ("<firm> via Complete Works") and replies go to the builder's own address. No payment wording, no "JobGuard".
- * Quote links, extras and Friday updates; nothing else.
+ * Quote links, extras, Friday updates and (HO-SEND) the handover pack link; nothing else.
  */
 const pilotCustomerEmailBase = {
   version: z.literal("pilot-customer-email.v1"), environment: z.literal("pilot_no_charge"),
@@ -21,12 +21,21 @@ export const pilotCustomerEmailV1 = z.discriminatedUnion("category", [
   z.object({ ...pilotCustomerEmailBase, category: z.literal("extra_link") }).strict(),
   // CW-47 Friday update send: the same, with a link to that week's update; the reference names the week.
   z.object({ ...pilotCustomerEmailBase, category: z.literal("friday_link") }).strict(),
+  // HO-SEND (Ben, 22 Dec 20:11): the handover pack link; the reference is the date the link stops working. The email
+  // carries no pack contents; the page behind the link shows them.
+  z.object({ ...pilotCustomerEmailBase, category: z.literal("handover_link") }).strict(),
 ]);
 export type PilotCustomerEmail = z.infer<typeof pilotCustomerEmailV1>;
 
 /** Exactly what the customer receives. The builder's Send screen shows this same text before the tap. */
 export function pilotCustomerMessage(message: PilotCustomerEmail): { senderName: string; subject: string; text: string } {
   const senderName = `${message.firmName} via Complete Works`.slice(0, 120);
+  if (message.category === "handover_link") return { senderName, subject: `Your handover pack from ${message.firmName}`,
+    text: `Hello ${message.customerName},\n\n${message.firmName} has put together your handover pack for the work they've finished.\n\n`
+      + `Open it here: ${message.link}\n\n`
+      + `The link is for you only and works until ${message.reference}, or until ${message.firmName} sends a newer pack. `
+      + `Please save or print anything you want to keep.\n\n`
+      + `Questions? Reply to this email or contact ${message.firmName} directly.` };
   if (message.category === "friday_link") return { senderName, subject: `Your Friday update from ${message.firmName} (${message.reference})`,
     text: `Hello ${message.customerName},\n\n${message.firmName} has sent you this week's update on your job (${message.reference}).\n\n`
       + `Read it here: ${message.link}\n\n`

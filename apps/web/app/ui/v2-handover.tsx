@@ -6,6 +6,7 @@ import { Card, Note } from "../(designed)/designed-ui";
 import { HandoverPack, handoverIntro, handoverProblem, handoverProblemText, handoverRefreshFailed, handoverRefusalText, handoverSaved,
   handoverTitle, handoverVersionLine } from "./v2-handover-label";
 import { HandoverReleases } from "./v2-handover-release";
+import { usePilotMode } from "./pilot-mode";
 
 const sections: { key: HandoverSectionKey; title: string }[] = [{ key: "done", title: "What was done" }, { key: "changes", title: "Changes" },
   { key: "photos", title: "Photos" }, { key: "certificates", title: "Manuals and certificates" }, { key: "snags", title: "Outstanding snags" },
@@ -45,6 +46,7 @@ export function HandoverScreen({ jobId }: { jobId: string }) {
     setChoice(current => reconcileChoice(current, next.sources));
   }, [endpoint]);
   useEffect(() => { void load().catch(() => setProblem(true)); }, [load]);
+  const pilot = usePilotMode();
   const change = (next: HandoverChoice) => { setChoice(next); setPreview(null); setRefused([]); setStatus(""); };
 
   async function post(body: Record<string, unknown>) {
@@ -91,7 +93,7 @@ export function HandoverScreen({ jobId }: { jobId: string }) {
     <label key={id} style={tick}><input type="checkbox" style={box} disabled={busy} checked={choice[key].includes(id)}
       onChange={event => change({ ...choice, [key]: toggle(choice[key], id, event.target.checked) })}/>{label}</label>;
   return <div className="form" data-testid="handover" style={{ overflowWrap: "anywhere" }}>
-    <Card title={handoverTitle((versions.at(-1)?.version ?? 0) + 1)} sub="Practice job · saving sends nothing">
+    <Card title={handoverTitle((versions.at(-1)?.version ?? 0) + 1)} sub={pilot ? "Saving sends nothing" : "Practice job · saving sends nothing"}>
       <div className="card-body form"><p>{handoverIntro}</p>
         {sections.map(section => <fieldset key={section.key} style={{ border: 0, padding: 0, margin: 0 }}>
           <label style={tick}><input type="checkbox" style={box} disabled={busy} checked={on(section.key)}
