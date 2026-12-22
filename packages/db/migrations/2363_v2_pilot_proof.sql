@@ -69,6 +69,11 @@ BEGIN
   CREATE POLICY v2_proof_upload_declaration_runtime ON app.v2_proof_upload_declaration TO jobguard_runtime
     USING (tenant_id = (SELECT app.lp11_policy_tenant()))
     WITH CHECK (tenant_id = (SELECT app.lp11_policy_tenant()));
+  -- The Final Check worker reads the job's sources through main's observation reader (lp11_observation_tenant), as it
+  -- does app.evidence_object; it reads this row to know a photo was added by the builder. Read only.
+  DROP POLICY IF EXISTS v2_proof_upload_declaration_observation ON app.v2_proof_upload_declaration;
+  CREATE POLICY v2_proof_upload_declaration_observation ON app.v2_proof_upload_declaration FOR SELECT TO jobguard_runtime
+    USING (tenant_id = app.lp11_observation_tenant(job_id, NULL::text));
   DROP POLICY IF EXISTS v2_practice_firm ON app.v2_proof_upload_declaration;
   CREATE POLICY v2_practice_firm ON app.v2_proof_upload_declaration AS RESTRICTIVE FOR ALL TO jobguard_runtime
     USING (EXISTS (SELECT FROM app.job j
@@ -111,8 +116,8 @@ BEGIN
   -- 0734's app.answer_job_proof_statement. Two changes, both pilot rules:
   --  - "No" -> "yes" stays possible after proof was added, until the final account is locked: the certificate is
   --    then needed again (the stage becomes the electrical one). "Yes" -> "no" only while canChange.
-  --  - The real builder is recorded in app.v2_proof_statement_answer. The caller appends the v2.proof audit event
-  --    naming them in the same transaction, as every other V2 proof write does.
+  --  - The real builder is recorded in app.v2_proof_statement_answer. Main's checked proof.statement_recorded event is sealed here; the
+  --    caller adds the v2.proof event naming the linked builder, as every other V2 proof write does.
   CREATE OR REPLACE FUNCTION app.v2_answer_job_proof_statement(credential_digest text, j uuid, c jsonb)
   RETURNS jsonb
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone = 'UTC'
@@ -135,7 +140,8 @@ BEGIN
     IF editor IS NULL OR a IS NULL THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501'; END IF;
     wanted := (c->>'includesElectricalWork')::boolean;
     cid := (c->>'commandId')::uuid; c := jsonb_set(c, '{commandId}', to_jsonb(cid::text));
-    digest := app.final_lock_hash(jsonb_build_object('jobId', j, 'actorId', a, 'editorId', editor, 'command', c));
+    -- Main's request hash, receipt and checked audit, exactly (0734/0758 validate_job_proof_receipt checks each at commit).
+    digest := app.final_lock_hash(jsonb_build_object('jobId', j, 'actorId', a, 'command', c));
     PERFORM 1 FROM app.job WHERE tenant_id = t AND id = j FOR SHARE;
     PERFORM pg_advisory_xact_lock(hashtextextended('job-proof:' || t::text || ':' || j::text, 0));
     PERFORM pg_advisory_xact_lock(hashtextextended('watchdog-command-id:' || t::text || ':' || cid::text, 0));
@@ -156,8 +162,9 @@ BEGIN
       RAISE EXCEPTION 'PROOF_STATEMENT_FROZEN' USING ERRCODE = '55000';
     END IF;
     SELECT * INTO s FROM app.job_proof_statement WHERE tenant_id = t AND job_id = j ORDER BY revision DESC LIMIT 1;
-    -- Only a change towards the certificate may follow added proof; any other change needs canChange.
-    IF NOT (view->>'canChange')::boolean AND NOT (wanted AND s.id IS NOT NULL AND NOT s.includes_electrical_work)
+    -- Only an answer towards the certificate (the requirement with no answer yet) may follow added proof; any other
+    -- change needs canChange.
+    IF NOT (view->>'canChange')::boolean AND NOT (wanted AND (s.id IS NULL OR NOT s.includes_electrical_work))
       AND (s.id IS NULL OR s.includes_electrical_work IS DISTINCT FROM wanted)
     THEN RAISE EXCEPTION 'PROOF_STATEMENT_FROZEN' USING ERRCODE = '55000'; END IF;
     IF s.id IS NULL OR s.includes_electrical_work IS DISTINCT FROM wanted THEN
@@ -170,9 +177,13 @@ BEGIN
       VALUES (t, cid, j, 'proof.statement', digest);
     response := jsonb_build_object('version', 'practice-proof-statement-result.v1', 'jobId', j,
       'statement', jsonb_build_object('id', s.id, 'includesElectricalWork', s.includes_electrical_work, 'membershipId', s.membership_id,
-        'recordedAt', to_char(s.recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')));
+        'recordedAt', s.recorded_at));
     INSERT INTO app.command_receipt (tenant_id, command_id, command_type, semantic_key, request_hash, status, result, actor_membership_id, completed_at)
       VALUES (t, cid, 'proof.statement', 'proof-statement:' || j::text || ':' || cid::text, digest, 'succeeded', response, a, clock_timestamp());
+    PERFORM app.lp4_seal_audit(jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'version', 'audit.v1',
+      'actorRef', 'membership:' || a::text, 'eventType', 'proof.statement_recorded', 'subjectType', 'job', 'subjectRef', j::text,
+      'payload', jsonb_build_object('references', jsonb_build_object('statementId', s.id, 'commandId', cid),
+        'hashes', jsonb_build_object('requestHash', digest)))), 'checked_operation');
     RETURN response;
   END $fn$;
   ALTER FUNCTION app.v2_answer_job_proof_statement(text, uuid, jsonb) OWNER TO jobguard_migration;

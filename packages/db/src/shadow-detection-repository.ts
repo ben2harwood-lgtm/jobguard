@@ -254,6 +254,14 @@ export function practiceFinalCheckPorts(shadowPool: Pool, runtimePool: Pool, pra
               SELECT 1 FROM app.authenticate_practice_session(j.practice_session_digest::text,j.tenant_id)))`),
         [context.tenantId,m.comparisons.jobId,s.evidenceId,s.sourceRef,s.sourceKind,s.objectVersionId,s.sha256,s.receivedAt,m.cutoff,JSON.stringify(s.input)])).rows[0]) : undefined;
         if (!verified) return { version: "final-check.source-result.v1", inputHash: s.inputHash, status: "unsupported", failureCode: "SOURCE_INVALID", signalIds: [] };
+        // PILOT-PROOF: a photo the builder added themselves (2363's declaration, pilot only) is proof that a stage was
+        // reached, and the Final Check can't read it. It is not read: the source is closed with no signals so the check
+        // can finish, it never creates or removes an extra, and the Final Check screen says the photo was not read.
+        if (await readSource(async db => (await db.$client.query<{ added: boolean }>(`SELECT to_regclass('app.v2_proof_upload_declaration') IS NOT NULL
+            AND EXISTS(SELECT 1 FROM app.v2_proof_upload_declaration d JOIN app.evidence_object e ON (e.tenant_id,e.job_id,e.upload_id)=(d.tenant_id,d.job_id,d.upload_id)
+              WHERE d.tenant_id=$1 AND d.job_id=$2 AND e.id=$3) AS added`,
+          [context.tenantId, m.comparisons.jobId, s.sourceRef])).rows[0]?.added === true))
+          return { version: "final-check.source-result.v1", inputHash: s.inputHash, status: "zero_result", failureCode: null, signalIds: [] };
         // H1 PR-03 (#1386 review P1): the generated practice certificate is a verified certificate with no work in it to
         // reconcile, so it is examined and yields nothing. Any other unknown certificate is still unsupported.
         if (s.sourceKind === "electrical_certificate" && certificateSha256 !== undefined && s.sha256 === certificateSha256) {

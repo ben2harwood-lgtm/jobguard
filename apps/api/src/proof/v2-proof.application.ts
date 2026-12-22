@@ -25,9 +25,10 @@ export class V2ProofError extends Error {
 
 /** PILOT-PROOF refusals, in the builder's words. */
 export class V2PilotProofError extends Error {
-  constructor(readonly code: "V2_PROOF_FILE_TOO_LARGE" | "V2_PROOF_FILE_UNREADABLE" | "V2_PROOF_STATEMENT_FROZEN") {
+  constructor(readonly code: "V2_PROOF_FILE_TOO_LARGE" | "V2_PROOF_FILE_UNREADABLE" | "V2_PROOF_STATEMENT_FROZEN" | "V2_PROOF_STATEMENT_REQUIRED") {
     super(code === "V2_PROOF_FILE_TOO_LARGE" ? "This photo is too big. Take it again, or choose a smaller one (up to 5 MB)."
       : code === "V2_PROOF_FILE_UNREADABLE" ? "This file couldn't be read as a photo. Take a photo of it instead."
+      : code === "V2_PROOF_STATEMENT_REQUIRED" ? "Answer the electrical work question first, then add the photo it asks for."
         : "This answer can't change now: the final account is locked, or the proof for this answer is already in.");
   }
 }
@@ -320,6 +321,9 @@ export class V2ProofApplication {
       // retired so it never leaves the builder stuck, and a checked file of the needed kind refuses another.
       const current = await this.get(jobId);
       if (command.scopeItemId !== current.scopeItemId) throw new ProofApplicationError("NOT_FOUND");
+      // The question comes first, and the file is filed as what this answer needs: adding a photo before answering
+      // would fix the stage to the certificate, and the answer could then no longer change (the 22 Dec walk).
+      if (!current.statement || command.declaredType !== current.requiredEvidenceType) throw new V2PilotProofError("V2_PROOF_STATEMENT_REQUIRED");
       const bytes = Buffer.from(command.bytesBase64, "base64");
       if (!bytes.length || bytes.length > V2_PILOT_PROOF_MAX_BYTES) throw new V2PilotProofError("V2_PROOF_FILE_TOO_LARGE");
       if (!await hasCompleteImage(bytes, command.contentType)) throw new V2PilotProofError("V2_PROOF_FILE_UNREADABLE");

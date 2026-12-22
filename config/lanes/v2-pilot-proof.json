@@ -17,7 +17,10 @@
         "apps/web/app/ui/proof-stage.tsx",
         "apps/web/app/ui/pilot-proof-file.ts",
         "apps/web/app/ui/pilot-proof-file.test.ts",
-        "tools/v2/pilot-proof.integration.test.mjs"
+        "tools/v2/pilot-proof.integration.test.mjs",
+        "packages/db/src/shadow-detection-repository.ts",
+        "apps/web/app/ui/final-check-reveal.tsx",
+        "apps/web/app/ui/pilot-proof-not-read.tsx"
       ]
     }
   }

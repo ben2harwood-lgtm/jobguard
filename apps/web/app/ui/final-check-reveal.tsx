@@ -2,6 +2,7 @@
 import { JOB_SAVED_EVENT, jobPageFetch as fetch } from "./job-page-fetch";
 import {lateSourceReceiptV1} from "@jobguard/core";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PilotProofNotRead } from "./pilot-proof-not-read";
 import { answerLabels, catchCommand, dispositionCommand, dispositionLabels, finalCheckReadV1, referenceChoices, revealStatus, type FinalCheckRead, type RevealAnswer, type RevealItem, FINAL_CHECK_CHANGED_EVENT } from "./final-check-reveal-view";
 import { pounds } from "../lib/pounds";
 import styles from "./practice-receipts.module.css";
@@ -162,6 +163,7 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
     {requested && <span data-testid="final-check-run-requested"> Asked for. The saved final check will update here.</span>}
    </p>}
    {read.lockId && <HistoricalEvidence key={jobId} jobId={jobId} onSaved={load} designed={designed}/>}
+   {read.state === "completed" && <PilotProofNotRead jobId={jobId}/>}
    {read.state === "completed" && read.items.map(revealed => <Item key={revealed.signalId} revealed={revealed} read={read} busy={busy} onAnswer={answer} designed={designed}/>)}
    {(read.postLockItems ?? []).length > 0 && <>
     <h3>Found after the lock</h3>
