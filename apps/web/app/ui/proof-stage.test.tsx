@@ -208,7 +208,7 @@ it("#1383: a retried press answered with its first receipt shows the saved state
   try {
     await panel.open();
     await panel.press("Attach generated practice image");
-    expect(panel.html()).toContain("JobGuard could not confirm that. The latest state is shown");
+    expect(panel.html()).toContain("Complete Works could not confirm that. The latest state is shown");
     // The recovery read showed nothing attached yet (the lost write's state is set by the retry's server answer below).
     await panel.press("Attach generated practice image");
     const [first, retry] = panel.posts();
