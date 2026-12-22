@@ -4,7 +4,7 @@ import React, { useCallback, useState } from "react";
 import { exactPounds } from "../../ui/contractor-billing";
 import { NotLoaded, useLoaded, type Loaded } from "../inbox";
 import { loadExtras, type ExtrasData } from "./load";
-import { nextStep, oldestFirst, stageCounts, stageOf, stages, type Stage } from "./model";
+import { inStage, nextStep, oldestFirst, stageCounts, stages, type Stage } from "./model";
 import frame from "../office.module.css";
 import shared from "../inbox.module.css";
 import styles from "./extras.module.css";
@@ -17,7 +17,7 @@ export function ExtrasView({ loaded, q, finished, stage, onStage, onFinished, on
   const { rows, unreadable, truncated } = loaded.data;
   const listed = q || finished;
   const counts = stageCounts(rows);
-  const shown = oldestFirst(!listed && stage ? rows.filter(row => row.open !== false && stageOf[row.state] === stage) : rows);
+  const shown = oldestFirst(!listed && stage ? rows.filter(row => inStage(row, stage)) : rows);
   const line = q ? `Open and finished extras for “${q}”.` : finished ? "Finished extras." : !stage ? "All open extras, oldest first."
     : stage === "Bill" ? `${shown.length === 1 ? "1 extra" : `${shown.length} extras`} approved and not billed.` : `Waiting at ${stage}, oldest first.`;
   return <>
@@ -48,8 +48,8 @@ export function ExtrasView({ loaded, q, finished, stage, onStage, onFinished, on
   </>;
 }
 
-export function ExtrasList({ q }: { q: string }) {
-  const [stage, setStage] = useState<Stage | null>(null), [finished, setFinished] = useState(false);
+export function ExtrasList({ q, initialStage = null }: { q: string; initialStage?: Stage | null }) {
+  const [stage, setStage] = useState<Stage | null>(initialStage), [finished, setFinished] = useState(false);
   const load = useCallback(() => loadExtras({ q, finished }), [q, finished]);
   const { loaded, retry } = useLoaded(load);
   return <ExtrasView loaded={loaded} q={q} finished={finished} stage={stage} onStage={setStage} onFinished={setFinished} onRetry={retry}/>;

@@ -25,7 +25,7 @@ export const closedWords = { withdrawn: "Withdrawn", duplicate: "Duplicate", pai
 
 export type Exact = Readonly<{ numerator: string; denominator: string }>;
 export type ExtraRow = Readonly<{ jobId: string; extraId: string; description: string; orderReference: string; raisedAt: string }> & Readonly<
-  { open?: true; state: ExtraState; nextAction: ExtraWorkAction; ownerRoles?: readonly string[]; balance?: Exact | null }
+  { open?: true; state: ExtraState; nextAction: ExtraWorkAction; ownerRoles?: readonly string[]; balance?: Exact | null; onClientOrder?: boolean }
   | { open: false; closedReason: keyof typeof closedWords }>;
 
 /** "approve_or_reject" belongs to whoever the chain names next, not always a supervisor. */
@@ -35,6 +35,10 @@ export function nextStep(row: ExtraRow): string {
     return `${row.ownerRoles[0]!.replaceAll("_", " ").replace(/^./u, c => c.toUpperCase())} to decide`;
   return nextStepWords[row.nextAction];
 }
+/** An extra already on the client's order is never billed as an extra (extra-commercial-reads-v1, #1661), so Bill leaves it out. */
+export const inStage = (row: ExtraRow, stage: Stage) => row.open !== false && stageOf[row.state] === stage && !(stage === "Bill" && row.onClientOrder === true);
 export const stageCounts = (rows: readonly ExtraRow[]) =>
-  Object.fromEntries(stages.map(stage => [stage, rows.filter(row => row.open !== false && stageOf[row.state] === stage).length])) as Record<Stage, number>;
+  Object.fromEntries(stages.map(stage => [stage, rows.filter(row => inStage(row, stage)).length])) as Record<Stage, number>;
+/** `/office/extras?stage=bill` opens one stage; anything else opens them all. */
+export const stageFrom = (value: unknown): Stage | null => stages.find(stage => stage.toLowerCase() === value) ?? null;
 export const oldestFirst = (rows: readonly ExtraRow[]) => [...rows].sort((a, b) => Date.parse(a.raisedAt) - Date.parse(b.raisedAt));

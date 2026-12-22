@@ -6,7 +6,7 @@ import { RecordView } from "./[extraId]/record";
 import { story, type ClaimRecord } from "./[extraId]/story";
 import { ExtrasView } from "./extras-list";
 import { loadExtras, type ExtrasData } from "./load";
-import { nextStepWords, stageCounts, stageOf, stages, type ExtraRow, type Stage } from "./model";
+import { inStage, nextStepWords, stageCounts, stageFrom, stageOf, stages, type ExtraRow, type Stage } from "./model";
 
 const row = (id: string, state: keyof typeof stageOf, over: object = {}) => ({ jobId: "j", extraId: id, description: `Work ${id}`, orderReference: `REF-${id}`,
   raisedAt: `2026-12-0${id}T09:00:00Z`, state, nextAction: "price", ...over }) as ExtraRow;
@@ -15,6 +15,18 @@ const view = (rows: ExtraRow[], over: Partial<{ stage: Stage; q: string; unreada
   onStage={() => {}} onFinished={() => {}} onRetry={() => {}}/>);
 
 describe("the six stages", () => {
+  it("reads a stage from the address, and shows all for anything else", () => {
+    expect(stageFrom("bill")).toBe("Bill");
+    for (const other of ["Bill", "billing", "", undefined, ["bill"]]) expect(stageFrom(other)).toBeNull();
+  });
+  it("leaves an extra already on the client's order out of Bill, in both Bill states", () => {
+    for (const state of ["approved_not_exported", "exported_not_billed"] as const) {
+      const row: ExtraRow = { jobId: "j", extraId: state, description: "d", orderReference: "r", raisedAt: "2026-12-01T00:00:00Z", state, nextAction: "export" };
+      expect(inStage(row, "Bill")).toBe(true);
+      expect(inStage({ ...row, onClientOrder: true }, "Bill")).toBe(false);
+      expect(stageCounts([{ ...row, onClientOrder: true }]).Bill).toBe(0);
+    }
+  });
   it("places every work-list state and has words for every action", () => {
     expect(Object.keys(stageOf).sort()).toEqual([...extraWorkStatesV1].sort());
     expect(Object.keys(nextStepWords).sort()).toEqual([...extraWorkActionsV1].sort());
