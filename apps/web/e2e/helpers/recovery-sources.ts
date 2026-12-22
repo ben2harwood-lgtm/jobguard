@@ -2,6 +2,7 @@ import { prepareInvoiceFinalCheck } from "./customer-invoice-journey";
 import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 import { openReview } from "./capture-journey";
+import { openLineMore } from "./line-more";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 async function click(page: Page, name: string) { await expect(button(page, name)).toBeEnabled(); await button(page, name).click(); }
@@ -24,6 +25,7 @@ export async function recordedProof(page: Page, jobId: string, complete = false)
 export async function persistedRecoverySources<T = undefined>(page: Page, beforeLock?: (context: { jobId: string; scopeItemId: string }) => Promise<T>) {
   await openReview(page);
   for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) await click(page, `Accept ${name}`);
+  await openLineMore(page, "Replace shelves");
   await click(page, "Dismiss Replace shelves");
   await page.getByLabel("Dismissal reason Replace shelves").fill("Not included in this fictional job");
   await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes waste");
