@@ -5,13 +5,17 @@
       "branches": [
         "claude/project-thread-kzttow-sweep2"
       ],
-      "note": "RED firm separation. V2-FL-SWEEP-2: migration 2357 adds app.job's firm rule (app.v2_job_hidden) to eight quote, parties and live-switch definers in the V2 database only, each keeping its current definition. Firm A/B checks in tools/v2/firm-lock/FL-SWEEP2.checks.mjs; the seed's firm-lock helpers gain the quote-stage fixtures.",
+      "note": "RED firm separation. V2-FL-SWEEP-2: migration 2357 adds app.job's firm rule (app.v2_job_hidden) to eight quote, parties and live-switch definers in the V2 database only, each keeping its current definition. Firm A/B checks in tools/v2/firm-lock/FL-SWEEP2.checks.mjs; the seed's firm-lock helpers gain the quote-stage fixtures. Also V2-CMD-CLAIM: migration 2359 adds the same rule to app.begin_command, keeping its definition, owner and grants; checks in tools/v2/firm-lock/FL-CMDCLAIM.checks.mjs.",
       "allow": [
         "packages/db/migrations/2357_v2_quote_parties_firm_check.sql",
         "packages/db/migration-notes/2357_v2_quote_parties_firm_check.md",
         "packages/db/test/migration-proofs/2357_v2_quote_parties_firm_check.proof.json",
         "tools/v2/firm-lock/FL-SWEEP2.checks.mjs",
-        "tools/v2/seed.integration.test.mjs"
+        "tools/v2/seed.integration.test.mjs",
+        "packages/db/migrations/2359_v2_command_claim_firm_check.sql",
+        "packages/db/migration-notes/2359_v2_command_claim_firm_check.md",
+        "packages/db/test/migration-proofs/2359_v2_command_claim_firm_check.proof.json",
+        "tools/v2/firm-lock/FL-CMDCLAIM.checks.mjs"
       ]
     }
   }
