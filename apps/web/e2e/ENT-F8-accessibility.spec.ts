@@ -190,7 +190,7 @@ test("H3-12.2 Sam's phone: the log-an-extra screen meets WCAG 2.2 AA, with keybo
   await keyboard(page, "phone-log-extra");
   // Filled in, ready to attach the practice photo: the enabled form is checked too.
   await page.getByRole("button", { name: "Under way", exact: true }).click();
-  await page.getByLabel("What is the extra work?").fill("Fictional extra panel");
+  await page.getByLabel("What extra did they ask for?").fill("Fictional extra panel");
   await page.getByLabel("Note for the office").fill("Fictional note");
   await expect(page.getByRole("button", { name: "Attach practice photo", exact: true })).toBeEnabled();
   await audit(page, "phone-log-extra-filled");

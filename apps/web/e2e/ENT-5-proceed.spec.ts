@@ -17,10 +17,10 @@ test("operative records proceeding as a fact, and approval leaves its history in
  await switchTo(page, "operative"); await page.goto("/site/extra");
  await expect(page.locator("main[data-site-extra-state]")).toHaveAttribute("data-site-extra-state", "ready", { timeout: 60_000 });
  await button(page, "Not started").click();
- await page.getByLabel("What is the extra work?").fill("Fictional proceed test extra");
+ await page.getByLabel("What extra did they ask for?").fill("Fictional proceed test extra");
  await page.getByLabel("Note for the office").fill("Synthetic statement history test");
  await button(page, "Attach practice photo").click(); await expect(page.getByTestId("photo-attached")).toBeVisible();
- await page.getByLabel(/The resident has seen this/).check(); await button(page, "Log extra").click();
+ await page.getByLabel(/The resident has seen this/).check(); await button(page, "Log this extra").click();
  await expect(page.getByTestId("extra-logged")).toBeVisible();
  await switchTo(page, "surveyor"); await page.goto("/approvals/extras");
  await page.getByLabel("Rate card item", { exact: true }).selectOption("CLEAR-VOID");
