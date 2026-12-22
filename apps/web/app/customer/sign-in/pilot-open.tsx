@@ -30,7 +30,9 @@ export default function PilotOpenQuote() {
     try {
       const response = await fetch("/api/customer-portal/signin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: "customer-signin.v1", tenantId, jobId, customerId, token }), cache: "no-store" });
       if (response.ok) { window.location.replace(`/customer/${words[kind].page}?job=${encodeURIComponent(jobId!)}`); return; }
-      setLink(undefined); setMessage(EXPIRED);
+      // Outside review P2: only a refusal ends the link here; a server failure keeps it so the customer can try again.
+      if (response.status >= 400 && response.status < 500) { setLink(undefined); setMessage(EXPIRED); }
+      else setMessage("We couldn't open this just now. Try again in a moment.");
     } catch { setMessage(`We couldn't open your ${words[kind].noun}. Check your connection and try again.`); }
     setBusy(false);
   }

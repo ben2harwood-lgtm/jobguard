@@ -11,6 +11,7 @@ type View = { jobId: string; jobRevision: number; status: string; quote: Quote |
 type Line = { key: string; description: string; amount: string; price?: string };
 
 export const EXPIRED = "This link has expired. Ask your builder to send a new one.";
+export const UNAVAILABLE = "We couldn’t load your quote just now. Check your connection and reload this page.";
 const gbp = (pence: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(pence / 100);
 const day = (iso: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" }).format(new Date(iso));
 
@@ -36,11 +37,16 @@ export function pilotQuoteTotals(d: Pick<CustomerQuoteDocument, "subtotalPence" 
 
 export default function PilotCustomerQuote() {
   const [view, setView] = useState<View>(), [problem, setProblem] = useState<string>(), [busy, setBusy] = useState(false), [commandId, setCommandId] = useState<string>();
-  useEffect(() => {
+  /** Outside review P2: only a refusal means the link has ended; a server or connection failure can be retried. */
+  async function read(): Promise<View | null> {
     const jobId = new URLSearchParams(window.location.search).get("job");
-    void fetch("/api/customer-portal/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: "customer-quote-read.v1", jobId }), cache: "no-store" })
-      .then(async response => { if (!response.ok) throw new Error(); setView(await response.json() as View); })
-      .catch(() => setProblem(EXPIRED));
+    const response = await fetch("/api/customer-portal/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: "customer-quote-read.v1", jobId }), cache: "no-store" });
+    if (response.ok) return await response.json() as View;
+    if (response.status >= 400 && response.status < 500) { setProblem(EXPIRED); return null; }
+    throw new Error("unavailable");
+  }
+  useEffect(() => {
+    void read().then(next => { if (next) setView(next); }).catch(() => setProblem(UNAVAILABLE));
   }, []);
   async function accept() {
     if (!view?.quote || busy) return;
@@ -48,7 +54,12 @@ export default function PilotCustomerQuote() {
     const id = commandId ?? crypto.randomUUID(); setCommandId(id);
     try {
       const response = await fetch("/api/customer-portal/quote-accept", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", body: JSON.stringify({ version: "customer-quote-acceptance.v1", commandId: id, jobId: view.jobId, expectedJobRevision: view.jobRevision, target: { kind: "quote", id: view.quote.id, revision: view.quote.revision, hash: view.quote.hash } }) });
-      if (response.ok) setView({ ...view, status: "accepted", pilot: { jobTitle: view.pilot?.jobTitle ?? "", acceptedAt: new Date().toISOString() } });
+      // Outside review P2: show the acceptance the server stored (its time, not this phone's clock).
+      if (response.ok) {
+        const fresh = await read().catch(() => null);
+        setView(fresh?.pilot?.acceptedAt && fresh.status !== "quoting" ? fresh
+          : { ...view, status: "accepted", pilot: { jobTitle: view.pilot?.jobTitle ?? "", acceptedAt: new Date().toISOString() } });
+      }
       else setProblem("We couldn't record your acceptance. Reload this page to see the latest quote, or ask your builder to send a new link.");
     } catch { setProblem("We couldn't confirm your acceptance. Check your connection and tap Accept again."); }
     finally { setBusy(false); }
