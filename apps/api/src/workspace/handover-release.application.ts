@@ -37,6 +37,7 @@ export class HandoverLinkApplication {
   private readonly releases: HandoverReleaseRepository;
   constructor(pool: Pool) { this.releases = new HandoverReleaseRepository(pool); }
   open(token: string) { v2Only(); return this.releases.open(token); }
+  photo(params: unknown) { v2Only(); return this.releases.photo(params); }
   acknowledge(raw: unknown) { v2Only(); return this.releases.acknowledge(raw); }
 }
 

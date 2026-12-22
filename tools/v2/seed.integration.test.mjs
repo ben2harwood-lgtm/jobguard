@@ -18881,3 +18881,91 @@ test("SX signed-out builder cannot reuse the old real or practice cookies", asyn
     record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
   });
 });
+
+// HO-01. Read through the actual customer route, with no builder credentials.
+test("HO-01 a link serves only its selected, verified originals and never a later version's photos", async () => {
+  const f = await g2.job();
+  const snagPhoto = body => request(`/api/jobs/${f.job}/snags/${f.snagId}/photos`, {
+    cookies: f.owner.cookies, csrf: f.owner.csrfToken, body: { version: "snag-photo.v1", commandId: randomUUID(), ...body },
+  }).then(response => json(response));
+  const begun = await snagPhoto({ action: "begin", fixture: "j3-drainage-photo" });
+  const snag = await snagPhoto({ action: "finalize", uploadId: begun.uploadId, objectVersionId: begun.objectVersionId });
+  await g3.complete(f);
+  const save = (photoIds, previous) => f.post(g2.save({ sections: ["photos"], photoIds,
+    lineIds: [], variationIds: [], snagIds: [], certificates: [] }, previous));
+  const get = (token, position, cookies) => request(`/handover/${token}/photos/${position}`, { cookies });
+  const refused = async response => assert.deepEqual(await json(response, 404), { code: "HANDOVER_LINK_REFUSED" });
+  const image = async (token, position) => {
+    const response = await get(token, position);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "image/png");
+    assert.match(response.headers.get("cache-control"), /no-store/u);
+    return Buffer.from(await response.arrayBuffer());
+  };
+
+  await save([f.photo.evidenceId], 0);
+  const command = g3.release(1);
+  const first = await g3.post(f, command);
+  assert.equal((await g3.post(f, command)).replayed, true);
+  const audit = async () => (await admin.query("SELECT event_type FROM app.audit_event WHERE subject_ref=$1 AND event_type LIKE 'v2.handover.%' ORDER BY sequence",
+    [f.job])).rows.map(row => row.event_type);
+  assert.deepEqual(await audit(), ["v2.handover.version_saved", "v2.handover.released"]);
+  const html = await (await g3.open(first.token)).text();
+  assert.ok(html.includes(`/handover/${first.token}/photos/1`));
+  for (const hidden of [snag.evidenceId, f.photo.evidenceId, f.photo.sha256, f.photo.objectKey]) assert.ok(!html.includes(hidden));
+  assert.deepEqual(await image(first.token, 1), f.photo.bytes);
+  const second = await signIn("second-builder");
+  for (const position of [0, 2, 201, "-1", "01", snag.evidenceId])
+    await refused(await get(first.token, position, second.cookies));
+  await refused(await get("x".repeat(43), 1, second.cookies));
+  assert.deepEqual(await audit(), ["v2.handover.version_saved", "v2.handover.released"], "reads and retries append nothing");
+
+  await save([f.photo.evidenceId, snag.evidenceId], 1);
+  const next = await g3.post(f, g3.release(2));
+  assert.deepEqual(await image(first.token, 1), f.photo.bytes, "old read-only link keeps its own version");
+  await refused(await get(first.token, 2));
+  const drainage = await image(next.token, 2);
+  assert.equal(drainage.subarray(1, 4).toString(), "PNG");
+  assert.doesNotMatch(drainage.toString("latin1"), /tEXt|Estimated extra|£500/u);
+  assert.deepEqual(drainage, f.photo.bytes, "the two generated fixtures have identical pixels without the private caption");
+
+  // Use the suite's administrative fixture helper to simulate revocation and expiry.
+  await auth1Fixture(`INSERT INTO app.evidence_invalidation (id, tenant_id, evidence_id, actor_membership_id, reason_code)
+    SELECT gen_random_uuid(), tenant_id, $2, id, 'object_revoked' FROM app.membership WHERE tenant_id=$1 ORDER BY id LIMIT 1`,
+  [f.context.tenantId, f.photo.evidenceId]);
+  await refused(await get(first.token, 1));
+  await refused(await get(next.token, 1));
+  assert.deepEqual(await image(next.token, 2), drainage, "no renumbering after invalidation");
+  await auth1Fixture("UPDATE app.v2_handover_release SET released_at=now()-interval '2 days', expires_at=now()-interval '1 day' WHERE id=$1",
+    [next.release.releaseId]);
+  await refused(await get(next.token, 2));
+  await verifyTenantChain(f.context.tenantId);
+});
+
+test("HO-01 the V2-only photo lookup refuses changed bytes and keeps its owner scope private on reapply", async () => {
+  const f = await g2.job();
+  await g3.complete(f);
+  await f.post(g2.save({ sections: ["photos"], photoIds: [f.photo.evidenceId], lineIds: [], variationIds: [], snagIds: [], certificates: [] }));
+  const { token } = await g3.post(f, g3.release(1));
+  const photo = () => request(`/handover/${token}/photos/1`);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2335_v2_handover_photo.sql", import.meta.url), "utf8"));
+  assert.equal((await photo()).status, 200);
+  const { rows: [acl] } = await admin.query(`SELECT
+    has_function_privilege('jobguard_runtime', 'app.v2_handover_photo_scoped(uuid,uuid)', 'EXECUTE') AS helper,
+    has_function_privilege('jobguard_runtime', 'app.v2_handover_link_photo(text,integer)', 'EXECUTE') AS lookup,
+    (SELECT count(*)::int FROM pg_policy WHERE polname='v2_handover_photo_read' AND polcmd='r'
+      AND polroles=ARRAY['jobguard_migration'::regrole::oid]) AS policies`);
+  assert.deepEqual(acl, { helper: false, lookup: true, policies: 3 });
+  // A bad reference to another job must fail even when the two originals have identical hashes.
+  const other = await pxLiveJob();
+  const foreign = await uploadPracticePhoto(runtime, f.context, other);
+  assert.equal(foreign.sha256, f.photo.sha256);
+  const substitute = id => auth1Fixture(`UPDATE app.v2_handover_version
+    SET content=jsonb_set(content, '{sections,0,photos,0,id}', to_jsonb($2::text)) WHERE job_id=$1 AND version=1`, [f.job, id]);
+  await substitute(foreign.evidenceId);
+  assert.deepEqual(await json(await photo(), 404), { code: "HANDOVER_LINK_REFUSED" });
+  await substitute(f.photo.evidenceId);
+  assert.equal((await photo()).status, 200);
+  await auth1Fixture("UPDATE app.synthetic_evidence_original SET bytes=set_byte(bytes,0,0) WHERE upload_id=$1", [f.photo.uploadId]);
+  assert.deepEqual(await json(await photo(), 404), { code: "HANDOVER_LINK_REFUSED" });
+});

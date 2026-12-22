@@ -13,6 +13,20 @@ describe("V2-G3 handover release wording", () => {
     expect(html).not.toContain("Newer version available");
     expect(renderToStaticMarkup(<CustomerPack firmName="F" version={1} content={content} newer/>)).toContain("Newer version available");
   });
+  it("HO-01 renders only selected photos, by position in this release, with their saved captions", () => {
+    const photos = [{ id: "private-id", sha256: "private-hash" }, { id: "second-id", sha256: "second-hash" }];
+    const html = renderToStaticMarkup(<CustomerPack firmName="F" version={1} newer token="release-token"
+      content={{ schema: "handover-content.v1", sections: [
+        { key: "photos", title: "Photos", lines: ["Site photo 1 · 2 Dec", "Site photo 2 · 3 Dec"], photos },
+        { key: "snags", title: "Snags", lines: ["Check door"] },
+      ] }}/>);
+    expect(html.match(/<img /gu)).toHaveLength(2);
+    expect(html).toContain('src="/handover/release-token/photos/1"');
+    expect(html).toContain('src="/handover/release-token/photos/2"');
+    expect(html).toContain("Site photo 1 · 2 Dec");
+    expect(html).toContain("Site photo 2 · 3 Dec");
+    expect(html).not.toMatch(/private-id|private-hash|second-id|second-hash|https?:/u);
+  });
   it("labels releases, receipts and refusals", () => {
     const row = { version: 1, recipient: "customer@jobguard-v2.invalid", releasedAt: "2026-12-02T18:10:00Z", acknowledgedAt: null, superseded: false };
     expect(releaseLine(row)).toBe("Version 1 released to customer@jobguard-v2.invalid · 2 Dec, 18:10 · acknowledgement pending");

@@ -24,9 +24,16 @@ export function handoverProblemText(code: string | undefined) {
 }
 
 /** The customer's view of one version, exactly as stored. */
-export function HandoverPack({ content }: { content: HandoverContent }) {
+export function HandoverPack({ content, token }: { content: HandoverContent; token?: string }) {
   return <>{content.sections.map(section => <section key={section.key} aria-label={section.title} className="card">
     <h3 className="card-title">{section.title}</h3>
-    <div className="card-body">{section.lines.map((line, index) => <p key={index}>{line}</p>)}</div>
+    <div className="card-body">{section.lines.map((line, index) =>
+      token && section.key === "photos" && section.photos?.[index]
+        ? <figure key={index} style={{ margin: "0 0 1rem" }}>
+          <img src={`/handover/${encodeURIComponent(token)}/photos/${index + 1}`} alt={`Site photo ${index + 1}`}
+            loading="lazy" referrerPolicy="no-referrer" style={{ width: "100%", height: "auto" }}/>
+          <figcaption>{line}</figcaption>
+        </figure>
+        : <p key={index}>{line}</p>)}</div>
   </section>)}</>;
 }

@@ -1,10 +1,13 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { HandoverLinkView } from "@jobguard/api/workspace";
 import { Card, Head, Note } from "../../(designed)/designed-ui";
-import { CustomerPack, acknowledgedLine, linkProblem, linkRefused, newerReadOnly } from "../../ui/v2-handover-release-label";
+import { acknowledgedLine, linkProblem, linkRefused, newerReadOnly } from "../../ui/v2-handover-release-label";
 
-export function CustomerPackView({ token, view, failure }: { token: string; view: HandoverLinkView | null; failure: "refused" | "problem" | null }) {
+export function CustomerPackView({ token, view, failure, children }: {
+  token: string; view: Pick<HandoverLinkView, "acknowledgedAt" | "newerAvailable"> | null;
+  failure: "refused" | "problem" | null; children: ReactNode;
+}) {
   const [acknowledgedAt, setAcknowledgedAt] = useState(view?.acknowledgedAt ?? null);
   const [error, setError] = useState<"refused" | "problem" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -28,7 +31,7 @@ export function CustomerPackView({ token, view, failure }: { token: string; view
       {refused ? <div role="alert"><Note tone="warning"><strong>{linkRefused}</strong></Note></div>
         : failure === "problem" || !view ? <div role="alert"><Note tone="warning"><strong>{linkProblem}</strong></Note></div>
         : <div className="form">
-          <CustomerPack firmName={view.firmName} version={view.version} content={view.content} newer={view.newerAvailable}/>
+          {children}
           <Card title="Receipt"><div className="card-body form">
             {acknowledgedAt ? <p role="status">{acknowledgedLine(acknowledgedAt)}</p>
               : view.newerAvailable ? <p role="status">{newerReadOnly}</p>
