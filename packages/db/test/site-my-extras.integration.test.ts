@@ -27,7 +27,7 @@ describe("C4d my extras on the contractor site list", () => {
     expect(list.truncated).toBe(false);
     expect(list.extras.map(x => x.extraId)).toEqual([second.variationId, first.variationId]);
     const reference = (await c.admin.query("SELECT reference FROM app.work_order WHERE tenant_id=$1 AND job_id=$2", [f.p.tenantId, f.jobId])).rows[0]!.reference;
-    expect(list.extras[0]).toEqual({ extraId: second.variationId, jobId: f.jobId, orderReference: reference, description, state: "logged", hasPhoto: false, residentConfirmed: false, quotedPence: null, outcome: null });
+    expect(list.extras[0]).toEqual({ extraId: second.variationId, jobId: f.jobId, orderReference: reference, description, state: "logged", hasPhoto: false, residentConfirmed: false, quotedPence: null, outcome: null, rejectionReason: null });
     // The supervisor's own list holds only the supervisor's extra.
     const theirList = await mine(f, supervisor);
     expect(theirList.extras.map(x => x.extraId)).toEqual([theirs.variationId]);

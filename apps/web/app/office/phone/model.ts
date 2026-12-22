@@ -1,7 +1,7 @@
 import type { z } from "zod";
-import { siteAssignedJobsV1, siteMyExtrasV1 } from "@jobguard/core";
+import { siteAssignedJobsV2, siteMyExtrasV1 } from "@jobguard/core";
 
-export type PhoneJob = z.infer<typeof siteAssignedJobsV1>["jobs"][number];
+export type PhoneJob = z.infer<typeof siteAssignedJobsV2>["jobs"][number];
 export type PhoneExtra = z.infer<typeof siteMyExtrasV1>["extras"][number];
 export type Loaded<T> =
   | { kind: "loading" } | { kind: "signedOut" } | { kind: "refused" } | { kind: "failed" }
@@ -21,7 +21,7 @@ export async function readPhone<T>(url: string, parse: (body: unknown) => { item
 }
 
 export const readJobs = (read: typeof fetch = fetch) => readPhone("/api/contractor/site/jobs", body => {
-  const parsed = siteAssignedJobsV1.parse(body);
+  const parsed = siteAssignedJobsV2.parse(body);
   return { items: parsed.jobs, truncated: parsed.truncated };
 }, read);
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
- startSiteVisitV1, completeSiteVisitV1, parseCompleteSiteVisit, siteVisitStartedV1, siteVisitCompletedV1, siteAssignedJobsV1, siteOrderLinesV1,
+ startSiteVisitV1, completeSiteVisitV1, parseCompleteSiteVisit, siteVisitStartedV1, siteVisitCompletedV1, siteAssignedJobsV1, siteAssignedJobsV2, siteMyExtrasV1, siteOrderLinesV1,
  closeoutQuestionVersion, closeoutQuestionText, siteVisitErrorCodes, siteVisitFailureV1, SiteVisitError, siteVisitHttpStatus,
 } from "./site-visit.js";
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -60,6 +60,26 @@ describe("site-visit.v1 boundaries", () => {
   expect(siteAssignedJobsV1.parse(read(null))).toEqual(read(null));
   for (const saved of [{ visitId: "invalid", closeoutAnswer: "yes" }, { visitId: id(8), closeoutAnswer: "maybe" }, { visitId: id(8) }, { closeoutAnswer: "no" }]) expect(siteAssignedJobsV1.safeParse(read(saved)).success).toBe(false);
   expect(siteAssignedJobsV1.safeParse({ ...read(null), unexpected: true }).success).toBe(false);
+ });
+ it("[DB-E16] v2 adds the place and the ordered work, and still no money, resident or contact key", () => {
+  const job = { jobId: id(5), workOrderId: id(6), reference: "WO-1", priority: "urgent", issuedOn: "2026-10-08", dueOn: null, openVisitId: null, lastCompletedVisit: null,
+   place: { lines: ["Flat 2", "1 Fictional Street"], town: "Fictional Town", postcode: "ZZ1 1ZZ" }, orderedWork: [{ description: "Repair internal door", quantity: "1", unit: "each" }], orderedWorkCount: 3 };
+  const read = (fields: object) => ({ version: "site-assigned-jobs.v2", ...head, jobs: [{ ...job, ...fields }], truncated: false });
+  expect(siteAssignedJobsV2.parse(read({}))).toEqual(read({}));
+  expect(siteAssignedJobsV2.safeParse(read({ place: null, orderedWork: [], orderedWorkCount: 0 })).success).toBe(true);
+  expect(siteAssignedJobsV2.safeParse(read({ orderedWorkCount: 0 })).success).toBe(false);
+  for (const key of ["ratePence", "netPence", "pence", "resident", "contact", "uprn"]) {
+   expect(siteAssignedJobsV2.safeParse(read({ [key]: 1 })).success).toBe(false);
+   expect(siteAssignedJobsV2.safeParse(read({ place: { ...job.place, [key]: "1" } })).success).toBe(false);
+   expect(siteAssignedJobsV2.safeParse(read({ orderedWork: [{ ...job.orderedWork[0], [key]: 1 }] })).success).toBe(false);
+  }
+  // Installed phones parse v1 strictly, so v1 must keep refusing the new fields.
+  expect(siteAssignedJobsV1.safeParse({ ...read({}), version: "site-assigned-jobs.v1" }).success).toBe(false);
+ });
+ it("[DB-E16] only a rejected extra carries a reason", () => {
+  const extra = { extraId: id(5), jobId: id(6), orderReference: "WO-1", description: "Fictional", state: "rejected", hasPhoto: true, residentConfirmed: true, quotedPence: null, outcome: "rejected", rejectionReason: "price_too_high" };
+  const read = (fields: object) => siteMyExtrasV1.safeParse({ version: "site-my-extras.v1", ...head, canRecordProceed: true, truncated: false, extras: [{ ...extra, ...fields }] }).success;
+  expect([read({}), read({ rejectionReason: null }), read({ outcome: "approved" }), read({ note: "No more than £300" })]).toEqual([true, true, false, false]);
  });
  it("[B15] the read results carry no money, resident or address key", () => {
   const job = { jobId: id(5), workOrderId: id(6), reference: "WO-1", priority: "urgent", issuedOn: "2026-10-08", dueOn: null, openVisitId: null };

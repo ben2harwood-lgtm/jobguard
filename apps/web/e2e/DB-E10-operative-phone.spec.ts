@@ -24,9 +24,10 @@ test("signed out, the phone offers the operative sign-in", async ({ page }) => {
 });
 
 test("home, my extras and today's capture at phone sizes", async ({ page }) => {
-  await page.route("**/api/contractor/site/jobs", route => route.fulfill({ json: { version: "site-assigned-jobs.v1", ...head, jobs: [
-    { jobId: id, workOrderId: id, reference: "WO-10482", priority: "urgent", issuedOn: "2026-12-18", dueOn: "2026-12-23", openVisitId: null },
-    { jobId: id.replace(/1$/u, "2"), workOrderId: id, reference: "WO-10491", priority: "routine", issuedOn: "2026-12-19", dueOn: null, openVisitId: null }] } }));
+  await page.route("**/api/contractor/site/jobs", route => route.fulfill({ json: { version: "site-assigned-jobs.v2", ...head, jobs: [
+    { jobId: id, workOrderId: id, reference: "WO-10482", priority: "urgent", issuedOn: "2026-12-18", dueOn: "2026-12-23", openVisitId: null,
+      place: { lines: ["12 Fictional Road"], town: "Practice Town", postcode: "ZZ1 1ZZ" }, orderedWork: [{ description: "Renew a window sill", quantity: "1", unit: "each" }], orderedWorkCount: 1 },
+    { jobId: id.replace(/1$/u, "2"), workOrderId: id, reference: "WO-10491", priority: "routine", issuedOn: "2026-12-19", dueOn: null, openVisitId: null, place: null, orderedWork: [], orderedWorkCount: 0 }] } }));
   await page.route("**/api/contractor/site/extras", route => route.fulfill({ json: { version: "site-my-extras.v1", ...head, canRecordProceed: true, extras: [
     { extraId: id, jobId: id, orderReference: "WO-10482", description: "Replace a cracked window sill", state: "awaiting_approval", hasPhoto: true, residentConfirmed: true, quotedPence: 8600, outcome: null },
     { extraId: id.replace(/1$/u, "3"), jobId: id, orderReference: "WO-10491", description: "Second coat to the hall ceiling", state: "approved", hasPhoto: true, residentConfirmed: true, quotedPence: 4200, outcome: "approved" },
