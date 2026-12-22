@@ -2,21 +2,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   mode: "pilot" as string, details: null as unknown, issueError: null as Error | null, executed: [] as unknown[],
-  calls: [] as string[], adapterResult: null as unknown, withdrawAnswer: "withdrawn" as string | Error,
+  calls: [] as string[], previewRevision: undefined as number | undefined, lastDelivery: null as string | null, adapterResult: null as unknown, withdrawAnswer: "withdrawn" as string | Error,
 }));
 vi.mock("@jobguard/db", () => ({
   requireV2Features: vi.fn(async () => { if (h.mode !== "pilot") throw new Error("SYNTHETIC_MODE_REQUIRED"); return "pilot"; }),
   customerSigninLink: (reference: string) => `/customer/sign-in#${reference.split(":")[1]!.split("/").slice(0, 3).join("/")}/SECRET`,
   V2PilotQuoteSendRepository: class {
     async sendDetails() { h.calls.push("details"); return h.details; }
-    async lastLink() { return { reference: "Q-0007", delivery: h.adapterResult && (h.adapterResult as { kind: string }).kind === "succeeded" ? "sent" : "not_confirmed" }; }
+    async lastLink() { return { reference: "Q-0007", delivery: h.lastDelivery ?? (h.adapterResult && (h.adapterResult as { kind: string }).kind === "succeeded" ? "sent" : "not_confirmed") }; }
     async issueLink(_context: unknown, input: unknown) { h.calls.push("issueLink"); h.executed.push(input); if (h.issueError) throw h.issueError; return { outboxId: "outbox-1" }; }
     async withdraw(_context: unknown, jobId: string, _digest: string, linkId: string) {
       h.calls.push(`withdraw:${jobId}:${linkId}`); if (h.withdrawAnswer instanceof Error) throw h.withdrawAnswer; return h.withdrawAnswer;
     }
   },
   QuoteDeliveryRepository: class {
-    async preview(_c: unknown, _j: string, recipient: string) { h.calls.push(`preview:${recipient}`); return { documentId: "doc-1", hash: "h".repeat(64), document: { issuer: { name: "Lee & Sons" }, reference: "Q-0007" } }; }
+    async preview(_c: unknown, _j: string, recipient: string, revision?: number) { h.calls.push(`preview:${recipient}`); h.previewRevision = revision; return { documentId: "doc-1", hash: "h".repeat(64), document: { issuer: { name: "Lee & Sons" }, reference: "Q-0007" } }; }
     async issue(_c: unknown, _j: string, input: { recipient: string }) { h.calls.push(`issue:${input.recipient}`); }
     async execute() { h.calls.push("execute"); }
   },
@@ -32,14 +32,14 @@ vi.mock("../practice-access.js", () => ({ PracticeAccess: class { async job() { 
 
 const { PilotQuoteSendApplication, pilotQuoteSendFailure } = await import("./pilot-quote-send.application.js");
 const job = "5cc8d134-3b1f-41be-91f2-0f5b2a70cb6d";
-const command = { version: "pilot-quote-send.v1", commandId: "8f0b2a5c-1d3e-4f6a-9b7c-0d1e2f3a4b5c", expectedRevision: 1 };
+const command = { version: "pilot-quote-send.v1", commandId: "8f0b2a5c-1d3e-4f6a-9b7c-0d1e2f3a4b5c", expectedRevision: 1, expectedRecipient: "sam@example.com" };
 const saved = { customer: { customerId: "c1", name: "Sam Lee", email: "sam@example.com" }, firm: { name: "Lee & Sons", email: "office@lee.example.com" } };
 const email = () => ({ deliver: vi.fn(async () => ({ kind: "succeeded" as const, providerReference: "brevo:Q-0007" })) });
 const app = (mail: { deliver: ReturnType<typeof vi.fn> } = email(), origin = "https://pilot.completeworkshq.co.uk") =>
   ({ mail, app: new PilotQuoteSendApplication({} as never, "session", { origin, digest: value => `digest:${value}`.padEnd(64, "0"), email: mail as never }) });
 
 const withdrawCommand = { version: "pilot-quote-withdraw.v1", linkId: "0b6f1d2e-3c4a-4b5c-8d6e-7f8091a2b3c4" };
-beforeEach(() => { Object.assign(h, { mode: "pilot", details: saved, issueError: null, executed: [], calls: [], adapterResult: null, withdrawAnswer: "withdrawn" }); });
+beforeEach(() => { Object.assign(h, { previewRevision: undefined, lastDelivery: null, mode: "pilot", details: saved, issueError: null, executed: [], calls: [], adapterResult: null, withdrawAnswer: "withdrawn" }); });
 
 describe("CW-47 pilot quote send", () => {
   it("refuses outside the V2 pilot before reading anything or sending", async () => {
@@ -118,5 +118,37 @@ describe("CW-47 pilot quote send", () => {
     h.withdrawAnswer = new Error("CUSTOMER_LINK_NOT_FOUND");
     const failure = await send.withdraw(job, withdrawCommand).catch(error => pilotQuoteSendFailure(error));
     expect(failure).toEqual({ status: 404, code: "NOT_FOUND" });
+  });
+});
+
+describe("outside review P1 (Part 10): the send pins what the builder was shown", () => {
+  it("the view names the saved quote version the Send panel describes", async () => {
+    h.details = { ...saved, quoteRevision: 4 };
+    await expect(app().app.view(job)).resolves.toMatchObject({ quoteRevision: 4 });
+  });
+
+  it("sends exactly the revision the panel showed, not whatever is newest", async () => {
+    await app().app.send(job, { ...command, expectedRevision: 3 });
+    expect(h.previewRevision).toBe(3);
+  });
+
+  it("refuses QUOTE_CHANGED, before any send, when the saved customer email is not the one the panel showed", async () => {
+    const { app: send, mail } = app();
+    await expect(send.send(job, { ...command, expectedRecipient: "old@example.com" })).rejects.toThrow("QUOTE_CHANGED");
+    expect(pilotQuoteSendFailure(new Error("QUOTE_CHANGED"))).toEqual({ status: 409, code: "QUOTE_CHANGED" });
+    expect(h.calls).toEqual(["details"]);
+    expect(mail.deliver).not.toHaveBeenCalled();
+  });
+
+  it("a command without the recipient it was shown is refused", async () => {
+    const { expectedRecipient: _dropped, ...bare } = command;
+    await expect(app().app.send(job, bare)).rejects.toMatchObject({ code: "INVALID_PILOT_SEND" });
+  });
+
+  it("P2: a repeat tap on a link whose email was never confirmed says so, not 'already sent'", async () => {
+    h.issueError = new Error("CUSTOMER_LINK_ALREADY_SENT"); h.lastDelivery = "not_confirmed";
+    await expect(app().app.send(job, command)).resolves.toMatchObject({ outcome: "already_sent", confirmed: false });
+    h.lastDelivery = "sent";
+    await expect(app().app.send(job, command)).resolves.toMatchObject({ outcome: "already_sent", confirmed: true });
   });
 });
