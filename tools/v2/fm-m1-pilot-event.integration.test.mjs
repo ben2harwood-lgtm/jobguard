@@ -280,17 +280,24 @@ test("FM-M1 2350 real PostgreSQL: pilot events are firm-locked, insert-only, ide
         return connection.query("SELECT app.v2_pilot_event_write($1,$2,$3,'job_started','builder',$4,$5,NULL) AS added",
           [PRACTICE_TENANT, `practice:${FIRM_C}`, MEMBER, jobId, session(7)]);
       };
-      await open(client, C1);
-      // The second start waits for the first to commit instead of counting alone.
-      let settled = false;
-      const second = open(operator, C2).then(result => { settled = true; return result; });
-      await new Promise(resolve => setTimeout(resolve, 500));
-      assert.equal(settled, false, "the second start waits for the first");
-      await client.query("COMMIT");
-      assert.equal((await second).rows[0].added, true);
-      await operator.query("COMMIT");
+      let settled = false, waited;
+      try {
+        await open(client, C1);
+        // The second start waits for the first to commit instead of counting alone.
+        const second = open(operator, C2).then(result => { settled = true; return result; });
+        await new Promise(resolve => setTimeout(resolve, 500));
+        waited = !settled;
+        await client.query("COMMIT");
+        assert.equal((await second).rows[0].added, true);
+        await operator.query("COMMIT");
+      } finally {
+        // A failure here must not leave either connection in a transaction for the tests after it.
+        await client.query("ROLLBACK").catch(() => {});
+        await operator.query("ROLLBACK").catch(() => {});
+      }
       assert.deepEqual((await client.query(`SELECT job_id FROM app.v2_pilot_event WHERE event = 'second_job_started' AND firm_key = $1`,
-        [`practice:${FIRM_C}`])).rows, [{ job_id: C2 }]);
+        [`practice:${FIRM_C}`])).rows, [{ job_id: C2 }], "the firm's second job is counted");
+      assert.equal(waited, true, "the second start waited for the first");
     });
 
     await t.test("insert-only: update, delete and truncate are refused, the owner included", async () => {
