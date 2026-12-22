@@ -19195,6 +19195,7 @@ test("SUPP-INV: in pilot the invoice for extra work freezes its own plain invoic
     assert.deepEqual(document.lines.map(line => line.netPence), [15000], "only the extra");
     assert.deepEqual(document.billed, [], "a deposit is taken off the final invoice only");
     assert.deepEqual(document.due, { netPence: 15000, taxPence: 3000, totalPence: 18000 });
+    assert.equal(document.supplyDate, document.issuedOn, "the extra work's supply date is the day it is invoiced, not the lock date");
     pinvPlain(pdf, [draftJob, extra.id, newer.id, newer.sourceHash]);
     assert.ok(pdf.includes("(For: Extra work agreed after the final invoice) Tj"));
     // The final invoice's own plain copy still takes off the deposit and is unchanged.

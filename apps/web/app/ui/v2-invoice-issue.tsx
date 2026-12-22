@@ -93,11 +93,13 @@ export function v2IssueRefusal(body: { code?: string; reason?: string } | null):
   }
 }
 
-export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, stage, extra, onStageIssued }: { jobId: string; locked?: LockedRevision | null; blocked?: boolean;
-  onV2?: (v2: boolean) => void; stage?: StageToIssue | undefined; extra?: LockedRevision | undefined; onStageIssued?: ((issued: boolean) => void) | undefined }) {
+export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, stage, extra, onStageIssued, onIssued }: { jobId: string; locked?: LockedRevision | null; blocked?: boolean;
+  onV2?: (v2: boolean) => void; stage?: StageToIssue | undefined; extra?: LockedRevision | undefined; onStageIssued?: ((issued: boolean) => void) | undefined;
+  onIssued?: ((issued: boolean) => void) | undefined }) {
   // The stage arrives as a new object on each render; reads key on its draft so they don't repeat every render.
   const stageRef = useRef(stage); stageRef.current = stage;
   const onStageIssuedRef = useRef(onStageIssued); onStageIssuedRef.current = onStageIssued;
+  const onIssuedRef = useRef(onIssued); onIssuedRef.current = onIssued;
   const stageKey = stage ? `${stage.quoteRevisionId}/${stage.stageIndex}/${stage.draftNo}` : "";
   const extraRef = useRef(extra); extraRef.current = extra;
   const extraKey = extra ? `${extra.id}/${extra.sourceHash}` : "";
@@ -142,6 +144,7 @@ export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, st
       const mine = extra ? saved.invoices.slice(1).find(invoice => invoice.finalAccountRevisionId === extra.id) : first;
       setState({ registration: registered.registration ?? null, run: (await run.json()).run ?? null,
         issued: mine ? { number: mine.number } : null, pilot: registered.pilot === true });
+      onIssuedRef.current?.(Boolean(mine));
     } catch { setState("failed"); }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- stageKey stands for the stage
   }, [onV2, jobId, stageKey, extraKey]);

@@ -50,6 +50,15 @@ it("SUPP-INV: on V2, a final account newer than the locked one with extras agree
   // Same account as locked: no extra panel.
   const same = { ...(locked as object), account: { ...newer, id: "30000000-0000-4000-8000-000000000001" } } as never;
   expect((InvoiceActions({ jobId, account: newer as never, lock: same, v2: true }) as React.ReactElement<{ children: Child[] }>).props.children[2]).toBeFalsy();
+  // Extras still waiting to join the account (pending) don't open it: there is nothing on the account to bill yet.
+  const waiting = { ...(locked as object), account: { ...newer, lines: [line("baseline", 10, 90000)], pending: [{ description: "Later", netPence: 5000 }] } } as never;
+  expect((InvoiceActions({ jobId, account: newer as never, lock: waiting, v2: true }) as React.ReactElement<{ children: Child[] }>).props.children[2]).toBeFalsy();
   // Main never shows it.
   expect((InvoiceActions({ jobId, account: newer as never, lock: locked, v2: false }) as React.ReactElement<{ children: Child[] }>).props.children[2]).toBeFalsy();
+});
+
+it("SUPP-INV pre-review: once the final invoice is issued the issue-screen line goes, so extras already billed aren't listed again", () => {
+  const children = (finalIssued: boolean) => (InvoiceActions({ jobId, account: account as never, lock: lock as never, v2: true, finalIssued }) as React.ReactElement<{ children: Child[] }>).props.children;
+  expect((children(false)[0] as React.ReactElement).type).toBe(V2IssueWarning);
+  expect(children(true)[0]).toBe(false);
 });

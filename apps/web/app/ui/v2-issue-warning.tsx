@@ -30,10 +30,19 @@ export function issueWarning(view: LockView): IssueWarning {
   if (account.id === view.lock.finalAccountRevisionId) return { unbilled: pending, changedUnknown: false, undecided };
   const locked = lockedLinesV1.safeParse((view.lock as { snapshot?: unknown }).snapshot);
   if (!locked.success) return { unbilled: pending, changedUnknown: true, undecided };
-  const lockedScope = new Set(locked.data.lines.map(line => line.scopeItemId));
-  const added = account.lines.filter(line => line.kind === "variation" && !lockedScope.has(line.scopeItemId) && line.netPence > 0)
-    .map(({ description, netPence }) => ({ description, netPence }));
+  const added = addedSinceLock(view);
   return { unbilled: [...added, ...pending], changedUnknown: added.length === 0, undecided };
+}
+
+/** SUPP-INV: the extras already on a final account newer than the locked one (not ones still waiting to join it). */
+export function addedSinceLock(view: LockView): Array<{ description: string; netPence: number }> {
+  const account = view.account;
+  if (!account || !view.lock || account.id === view.lock.finalAccountRevisionId) return [];
+  const locked = lockedLinesV1.safeParse((view.lock as { snapshot?: unknown }).snapshot);
+  if (!locked.success) return [];
+  const lockedScope = new Set(locked.data.lines.map(line => line.scopeItemId));
+  return account.lines.filter(line => line.kind === "variation" && !lockedScope.has(line.scopeItemId) && line.netPence > 0)
+    .map(({ description, netPence }) => ({ description, netPence }));
 }
 
 const pounds = (pence: number) => `£${(pence / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

@@ -117,7 +117,8 @@ export async function freezePilotFinalInvoice(db: TenantTransaction, tenantId: s
     totalPence: Number(row.net) + Number(row.tax) }));
   const less = (key: "netPence" | "taxPence" | "totalPence") => rows.reduce((sum, row) => sum + row[key], 0);
   return store(client, tenantId, jobId, invoiceId, { version: "pilot-invoice.v1", kind: supplementary ? "supplementary" : "final", number: invoice.number,
-    issuedOn: invoice.issued_on, supplyDate: invoice.supply ?? invoice.issued_on, ...await base(db, tenantId, jobId, vatNumber, billing),
+    issuedOn: invoice.issued_on, // SUPP-INV: the extra work was done after the final account was locked, so its supply date is the day it is invoiced.
+    supplyDate: supplementary ? invoice.issued_on : invoice.supply ?? invoice.issued_on, ...await base(db, tenantId, jobId, vatNumber, billing),
     lines: lines.map(line => ({ description: line.description, netPence: Number(line.net) })), netPence: net, taxPence: tax,
     totalPence: total, billed: rows, due: { netPence: net - less("netPence"), taxPence: tax - less("taxPence"),
       totalPence: total - less("totalPence") } });
