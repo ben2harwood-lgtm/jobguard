@@ -346,3 +346,28 @@ describe("Q153: on a V2 job page", () => {
   expect(bodies()[2]!.commandId).not.toBe(bodies()[0]!.commandId);
  });
 });
+
+it("a line status chosen while another save is running is queued and saved next, never silently lost", async () => {
+ const { render, fetch } = await setup(true, false);
+ const select = (node: React.ReactNode): React.ReactElement<Record<string, unknown>> | undefined => {
+  if (Array.isArray(node)) return node.map(select).find(Boolean);
+  if (!React.isValidElement<Record<string, unknown>>(node)) return undefined;
+  return node.type === "select" ? node : select(node.props.children as React.ReactNode);
+ };
+ const saved = await fetch.mock.results[0]!.value;
+ let release!: (response: unknown) => void;
+ fetch.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+ (select(render())!.props.onChange as (event: unknown) => void)({ target: { value: "done" } }); await tick();
+ // Saving "Done": the select stays usable and shows the choice; a change of mind now is queued, not dropped.
+ const during = render();
+ expect(select(during)!.props.disabled).toBeUndefined();
+ expect(select(during)!.props.value).toBe("done");
+ (select(during)!.props.onChange as (event: unknown) => void)({ target: { value: "deferred" } }); await tick();
+ expect(select(render())!.props.value).toBe("deferred");
+ expect(find(render(), "Complete final account")!.props.disabled).toBe(true);
+ release({ ok: true, json: async () => ({}) }); await tick(); await tick(); await tick(); await tick();
+ const statusPosts = fetch.mock.calls.filter(([, init]) => (init as { method?: string } | undefined)?.method === "POST")
+  .map(([, init]) => JSON.parse((init as { body: string }).body)).filter(body => body.version === "final-account.disposition.v1");
+ expect(statusPosts.map(body => body.disposition)).toEqual(["done", "deferred"]);
+ expect(saved).toBeTruthy();
+});
