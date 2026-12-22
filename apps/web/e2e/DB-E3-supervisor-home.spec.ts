@@ -73,6 +73,7 @@ test("part loaded never says nothing is waiting", async ({ page }) => {
   await page.route("**/api/contractor/extra-work-list?**", route => route.fulfill({ status: 503, json: {} }));
   await page.goto("/office/supervisor");
   await expect(page.getByText("Some extras couldn't be loaded, so there may be more.")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "We couldn't check everything." })).toBeVisible();
   await expect(page.getByText("Nothing is waiting on you.")).toHaveCount(0);
   await audit(page, "part"); await shot(page, "part");
 });

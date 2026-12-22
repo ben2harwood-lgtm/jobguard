@@ -33,7 +33,7 @@ export function SupervisorHomeView({ loaded, open, onOpen, onRetry }: { loaded: 
   const partial = !complete && <PartLoaded onRetry={onRetry}/>;
   if (waiting.length === 0) {
     if (also.length === 0 && complete) return <NothingWaiting/>;
-    return <><h1 className={frame.heading}>{supervisorHeading(0)}</h1>{partial}<AlsoWaiting lines={also}/></>;
+    return <><h1 className={frame.heading}>{complete ? supervisorHeading(0) : "We couldn't check everything."}</h1>{partial}<AlsoWaiting lines={also}/></>;
   }
   return <ListAndDetail open={open} onOpen={onOpen} label="Waiting for your decision" back={`${waiting.length} to decide`}
     rows={waiting.map(x => ({ id: x.extraId, title: x.orderReference, line: x.description, side: x.pence !== null ? pounds(x.pence) : null }))}
