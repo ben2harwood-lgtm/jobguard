@@ -7,7 +7,7 @@ export { styles as customerStyles };
 /** Design brief 16: the one frame for every page a customer opens. The builder's name (only when the page's
  * own saved read has it), one column, and a small line at the foot. No tabs, no search. */
 export function CustomerFrame({ firm, practice = true, testId, children }:
-  { firm?: string | null; practice?: boolean; testId?: string; children: ReactNode }) {
+  { firm?: string | null; practice?: boolean | undefined; testId?: string; children: ReactNode }) {
   return <div className={styles.app}>
     <div className={styles.column}>
       {firm && <p className={styles.firm}>{firm}</p>}
