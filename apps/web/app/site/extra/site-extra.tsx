@@ -86,6 +86,12 @@ export function SiteExtra() {
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  // The words box grows with what they say. Browsers with `field-sizing` do this themselves.
+  useEffect(() => {
+    const box = typeof document === "undefined" ? null : document.getElementById("description");
+    if (!box || CSS.supports("field-sizing", "content")) return;
+    box.style.height = "auto"; box.style.height = `${box.scrollHeight + 2}px`;
+  }, [description]);
   useEffect(() => { if (jobs && jobs.length && !jobId) { setJobId(jobs[0]!.jobId); setVisitId(jobs[0]!.openVisitId); } }, [jobs, jobId]);
   useEffect(() => {
     setQueries([]); setWorkStatements([]); setQueryReadError("");
@@ -151,9 +157,8 @@ export function SiteExtra() {
   const orderAnswer = !sorCode ? "Only if you know the item" : !check ? "Checking order…" : check.outcome === "already_on_order" ? "Already on the order" : check.outcome === "new" ? "New extra" : `${check.extraQuantity} ${check.unit} more than ordered`;
   return <main className={`${styles.page} ${phone.capture}`} data-site-extra-state={loadState}>
     <Link className={phone.back} href="/office/phone" prefetch={false}>‹ {reference ?? "Your jobs"}</Link>
-    {sent && <div className={phone.sent}><span aria-hidden="true">✓</span>
-      {waitForYes && <p className={phone.wait}>Don’t start yet. Wait for a yes.</p>}
-      <h1>Sent.</h1>
+    {sent && <div className={`${phone.sent}${waitForYes ? ` ${phone.hold}` : ""}`}>
+      {waitForYes ? <h1 className={phone.wait}><span>Don’t start yet.</span> <span>Wait for a yes.</span></h1> : <><span aria-hidden="true">✓</span><h1>Sent.</h1></>}
       <p role="status" data-testid="extra-logged">{done}</p>
       <button type="button" className={phone.primary} onClick={() => { setSent(false); setDone(""); }}>Log another</button>
       <Link href="/office/phone" prefetch={false}>Done</Link></div>}
@@ -165,7 +170,7 @@ export function SiteExtra() {
     {loadState === "loading" ? <p role="status">Loading…</p> : loadState === "failed" ? <button onClick={() => void load()}>Reload jobs and extras</button> : jobs?.length === 0 ? <p>No jobs are assigned to you.</p> : <>
       {(jobs?.length ?? 0) > 1 && <section><label htmlFor="job">Which job?</label><select id="job" aria-label="Job" value={jobId} disabled={locked} onChange={e => chooseJob(e.target.value)}>{jobs?.map(j => <option key={j.jobId} value={j.jobId}>{j.reference}</option>)}</select></section>}
       {jobs?.length === 1 && <div className={phone.hidden}><select id="job" aria-label="Job" value={jobId} disabled={locked} onChange={e => chooseJob(e.target.value)}>{jobs.map(j => <option key={j.jobId} value={j.jobId}>{j.reference}</option>)}</select></div>}
-      <section className={phone.words}><label className={phone.hidden} htmlFor="description">What extra did they ask for?</label><textarea id="description" rows={4} value={description} disabled={locked} maxLength={500} onChange={e => setDescription(e.target.value)} />
+      <section className={phone.words}><label className={phone.hidden} htmlFor="description">What extra did they ask for?</label><textarea id="description" rows={2} value={description} disabled={locked} maxLength={500} onChange={e => setDescription(e.target.value)} />
         {!sorCode && !locked && <div className={phone.say}><LocalDictation compact onUse={text => setDescription(text.slice(0, 500))} /></div>}</section>
       <section><fieldset disabled={locked}><legend>Have you started it?</legend><div className={phone.three}>{(Object.keys(workLabels) as Array<keyof typeof workLabels>).map(value => <button key={value} type="button" aria-pressed={workStatus === value} onClick={() => setWorkStatus(value)}>{workLabels[value]}</button>)}</div></fieldset>
         {(workStatus === "under_way" || workStatus === "finished") && <p className={phone.warn}>It still needs a yes. A later yes doesn’t change that it was started early.</p>}</section>
