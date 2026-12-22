@@ -35,13 +35,13 @@ export function registerHoSendCloseEmailTests(test, admin) {
     }
     await client.query("SET LOCAL session_replication_role = origin");
   };
-  const release = async (job, recipient) => {
+  const release = async (job, recipient, version = 1) => {
     const releaseId = id();
     await client.query("SET LOCAL session_replication_role = replica");
     await client.query(`INSERT INTO app.v2_handover_release (tenant_id, job_id, id, version, content_hash, recipient_email, party_binding_id,
       customer_revision_id, firm_name, token_hash, request_hash, command_id, actor_membership_id, released_at, expires_at)
-      VALUES ($1,$2,$3,1,repeat('c',64),$4,$5,$6,'Lee & Sons',$7,repeat('d',64),$8,$9,now(),now() + interval '30 days')`,
-    [t1, job, releaseId, recipient, id(), id(), sha256(releaseId), id(), id()]);
+      VALUES ($1,$2,$3,$10,repeat('c',64),$4,$5,$6,'Lee & Sons',$7,repeat('d',64),$8,$9,clock_timestamp(),clock_timestamp() + interval '30 days')`,
+    [t1, job, releaseId, recipient, id(), id(), sha256(releaseId), id(), id(), version]);
     await client.query("SET LOCAL session_replication_role = origin");
     return releaseId;
   };
@@ -81,7 +81,7 @@ export function registerHoSendCloseEmailTests(test, admin) {
       const own = await release(firmA.job, "sam@example.com");
       assert.equal(await claim(firmA.job, own, "sam@example.com"), "admitted");
       assert.match(await claim(firmA.job, own, "sam@example.com"), /duplicate key/u);
-      const other = await release(firmA.job, "sam@example.com");
+      const other = await release(firmA.job, "sam@example.com", 2);
       assert.match(await claim(firmA.job, other, "someone@else.example.com"), /V2_PILOT_CLOSE_EMAIL_REFUSED/u);
       assert.match(await claim(firmB.job, other, "sam@example.com"), /V2_PILOT_CLOSE_EMAIL_REFUSED/u);
       assert.match(await claim(firmA.job, id(), "sam@example.com"), /V2_PILOT_CLOSE_EMAIL_REFUSED/u);
@@ -110,6 +110,23 @@ export function registerHoSendCloseEmailTests(test, admin) {
         "UPDATE app.v2_pilot_close_email_outcome SET outcome='not_confirmed'", "DELETE FROM app.v2_pilot_close_email_outcome"]) {
         assert.notEqual(await refused(client, sql), "admitted", sql);
       }
+    });
+  });
+
+  test("HO-SEND 2374 one email per version: a new link for the same version waits until the first is not confirmed, expired or superseded", async () => {
+    await rolledBack({}, async () => {
+      await fixtures();
+      const first = await release(firmA.job, "sam@example.com");
+      assert.equal(await claim(firmA.job, first, "sam@example.com"), "admitted");
+      const again = await release(firmA.job, "sam@example.com");
+      // The new release is the newer one, but the first email is still live and not answered "not confirmed".
+      assert.match(await claim(firmA.job, again, "sam@example.com"), /V2_PILOT_CLOSE_EMAIL_ALREADY_SENT/u);
+      await client.query(`INSERT INTO app.v2_pilot_close_email_outcome (tenant_id, job_id, email_id, outcome, detail)
+        VALUES ($1,$2,$3,'not_confirmed','BREVO_503')`, [t1, firmA.job, await emailId(first)]);
+      assert.equal(await claim(firmA.job, again, "sam@example.com"), "admitted", "after not confirmed, a new link may go");
+      // Another version of the pack is its own email.
+      const v2 = await release(firmA.job, "sam@example.com", 2);
+      assert.equal(await claim(firmA.job, v2, "sam@example.com"), "admitted");
     });
   });
 
@@ -150,7 +167,7 @@ export function registerHoSendCloseEmailTests(test, admin) {
         await client.query("SET LOCAL ROLE jobguard_runtime");
         try { return await body(); } finally { await client.query("RESET ROLE"); }
       };
-      const bRelease = await release(firmB.job, "jo2@example.com"), aRelease = await release(firmA.job, "sam2@example.com");
+      const bRelease = await release(firmB.job, "jo2@example.com"), aRelease = await release(firmA.job, "sam2@example.com", 2);
       assert.notEqual(await asFirm(firmA, () => claim(firmB.job, bRelease, "jo2@example.com")), "admitted");
       assert.equal(await asFirm(firmA, () => claim(firmA.job, aRelease, "sam2@example.com")), "admitted");
     });

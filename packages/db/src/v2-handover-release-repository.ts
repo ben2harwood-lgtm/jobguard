@@ -104,6 +104,22 @@ export class HandoverReleaseRepository {
       const saved = (await client.query<{ contentHash: string }>(`SELECT content_hash AS "contentHash" FROM app.v2_handover_version
         WHERE (tenant_id, job_id, version) = ($1, $2, $3)`, [context.tenantId, jobId, command.handoverVersion])).rows[0];
       if (!saved) throw new HandoverReleaseError("HANDOVER_RELEASE_NOT_FOUND");
+      if (options.pilot) {
+        // HO-SEND: one email per version. While this version's latest link is live and its email went (or is going), a
+        // new tap sends nothing: it reports that link. A "not confirmed" email, an expired link or a newer pack allows
+        // a new one. Taps on one job wait for each other here, so two can't both pass this check.
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended('v2-handover-email:' || $1::text || ':' || $2::text, 0))", [context.tenantId, jobId]);
+        const live = (await client.query<{ id: string }>(`SELECT r.id FROM app.v2_handover_release r
+          JOIN app.v2_pilot_close_email e ON (e.tenant_id, e.job_id, e.kind, e.subject_id) = (r.tenant_id, r.job_id, 'handover_link', r.id)
+          LEFT JOIN app.v2_pilot_close_email_outcome o ON (o.tenant_id, o.job_id, o.email_id) = (e.tenant_id, e.job_id, e.id)
+          WHERE (r.tenant_id, r.job_id, r.version) = ($1, $2, $3) AND r.expires_at > $4 AND coalesce(o.outcome, 'claimed') <> 'not_confirmed'
+            AND NOT EXISTS (SELECT FROM app.v2_handover_release n WHERE (n.tenant_id, n.job_id) = (r.tenant_id, r.job_id)
+              AND (n.released_at, n.id) > (r.released_at, r.id))`, [context.tenantId, jobId, command.handoverVersion, new Date(this.clock())])).rows[0];
+        if (live) {
+          const release = (await this.releases(client, context.tenantId, jobId)).find(row => row.releaseId === live.id)!;
+          return { release, token: null, recipient: release.recipient, replayed: true };
+        }
+      }
       // The job's current customer contact, as E2 reads it.
       const party = (await client.query<{ email: string | null; bindingId: string; revisionId: string }>(`SELECT
         cr.payload->>'email' AS email, b.id AS "bindingId", b.customer_revision_id AS "revisionId"

@@ -58,6 +58,20 @@ BEGIN
           AND lower(btrim(r.recipient_email)) !~ '\.invalid$') THEN
       RAISE EXCEPTION 'V2_PILOT_CLOSE_EMAIL_REFUSED' USING ERRCODE = '42501';
     END IF;
+    -- One email per version: while an earlier link for the same version is live and its email went (or has no answer
+    -- yet), and no newer pack has been released since, a new one is refused. A "not confirmed" email allows a new one.
+    PERFORM pg_advisory_xact_lock(hashtextextended('v2-handover-email:' || NEW.tenant_id::text || ':' || NEW.job_id::text, 0));
+    IF EXISTS (SELECT FROM app.v2_pilot_close_email c
+        JOIN app.v2_handover_release r0 ON (r0.tenant_id, r0.job_id, r0.id) = (c.tenant_id, c.job_id, c.subject_id)
+        JOIN app.v2_handover_release r1 ON (r1.tenant_id, r1.job_id, r1.id) = (NEW.tenant_id, NEW.job_id, NEW.subject_id)
+        WHERE c.kind = 'handover_link' AND (c.tenant_id, c.job_id) = (NEW.tenant_id, NEW.job_id) AND r0.version = r1.version
+          AND r0.id <> r1.id AND r0.expires_at > clock_timestamp()
+          AND NOT EXISTS (SELECT FROM app.v2_pilot_close_email_outcome o
+            WHERE (o.tenant_id, o.job_id, o.email_id) = (c.tenant_id, c.job_id, c.id) AND o.outcome = 'not_confirmed')
+          AND NOT EXISTS (SELECT FROM app.v2_handover_release n WHERE (n.tenant_id, n.job_id) = (r0.tenant_id, r0.job_id)
+            AND n.id <> r1.id AND (n.released_at, n.id) > (r0.released_at, r0.id))) THEN
+      RAISE EXCEPTION 'V2_PILOT_CLOSE_EMAIL_ALREADY_SENT' USING ERRCODE = '23505';
+    END IF;
     RETURN NEW;
   END
   $fn$;
