@@ -16,6 +16,8 @@ import { BrevoPilotCustomerEmail, pilotCustomerMessage, type PilotSendResult } f
  */
 export const pilotQuoteSendCommandV1 = z.object({
   version: z.literal("pilot-quote-send.v1"), commandId: z.guid(), expectedRevision: z.number().int().nonnegative(),
+  /** Outside review P1: the address the Send panel showed. If the saved customer changed since, nothing is sent. */
+  expectedRecipient: z.string().trim().toLowerCase().pipe(z.email()),
 }).strict();
 /** The withdraw names the link the Send screen showed (lastLink.linkId). */
 export const pilotQuoteWithdrawCommandV1 = z.object({ version: z.literal("pilot-quote-withdraw.v1"), linkId: z.guid() }).strict();
@@ -54,7 +56,7 @@ export class PilotQuoteSendApplication {
   /** What the Send screen shows before the tap: who it goes to and exactly what they will read. */
   async view(jobId: string) {
     const auth = await this.authorize(jobId);
-    const { customer, firm } = await this.repository.sendDetails(auth.context, jobId);
+    const details = await this.repository.sendDetails(auth.context, jobId), { customer, firm } = details;
     const blocked: PilotQuoteSendCode | null = !customer || !realAddress(customer.email) ? "CUSTOMER_EMAIL_REQUIRED"
       : !realAddress(firm.email) ? "FIRM_DETAILS_REQUIRED" : null;
     const message = customer && realAddress(customer.email) ? pilotCustomerMessage({ version: "pilot-customer-email.v1",
@@ -64,7 +66,9 @@ export class PilotQuoteSendApplication {
     return { version: "pilot-quote-send-view.v1" as const, available: blocked === null, blocked,
       customer: customer ? { name: customer.name, email: customer.email } : null,
       firm: { name: firm.name, replyTo: realAddress(firm.email) ? firm.email : null },
-      message, lastLink: await this.repository.lastLink(auth.context, jobId, auth.digest) };
+      message, lastLink: await this.repository.lastLink(auth.context, jobId, auth.digest),
+      /** The saved quote version the panel describes; the send names it, so a newer save in another tab is refused. */
+      quoteRevision: details.quoteRevision ?? null, quoteTotalPence: details.quoteTotalPence ?? null };
   }
 
   async send(jobId: string, raw: unknown) {
@@ -77,6 +81,7 @@ export class PilotQuoteSendApplication {
     if (!customer || !realAddress(customer.email)) throw new PilotQuoteSendError("CUSTOMER_EMAIL_REQUIRED");
     if (!realAddress(firm.email)) throw new PilotQuoteSendError("FIRM_DETAILS_REQUIRED");
     const recipient = customer.email;
+    if (recipient !== input.data.expectedRecipient) throw new Error("QUOTE_CHANGED");
 
     // 1. Freeze the exact quote the customer will open (the saved revision the builder is looking at), addressed to
     //    the saved customer, and record its send. A repeat with the same commandId replays these, never duplicates.
@@ -140,7 +145,8 @@ export class PilotQuoteSendApplication {
     const lastLink = await this.repository.lastLink(auth.context, jobId, auth.digest);
     // "sent" only when the provider took it; a lost or refused answer is reported, never retried.
     const outcome = attempted === "already_sent" ? attempted : lastLink?.delivery === "sent" ? "sent" : "not_confirmed";
-    return { version: "pilot-quote-sent.v1" as const, outcome, to, lastLink };
+    // Outside review P2: a repeat never claims an email left unless that link's own delivery was confirmed.
+    return { version: "pilot-quote-sent.v1" as const, outcome, confirmed: lastLink?.delivery === "sent", to, lastLink };
   }
 }
 
