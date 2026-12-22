@@ -29,7 +29,9 @@
         "packages/db/src/v2-vat-gate-repository.ts",
         "packages/db/test/migration-proofs/2360_v2_no_vat_quotes.proof.json",
         "tools/v2/seed.integration.test.mjs",
-        "tools/v2/test/close-out-routines.mjs"
+        "tools/v2/test/close-out-routines.mjs",
+        "tools/commercial-integrity-boundary.unresolved.json",
+        "tools/commercial-integrity-current-source-guard.unresolved.json"
       ]
     }
   }
