@@ -506,6 +506,19 @@ describe("wrong company, contract or team is refused on every read", () => {
     expect(await code(list())).toBe("PERMISSION_DENIED");
   });
 
+  it("[DB-E14] an owner or finance member removed from the firm, or past their end date, reads nothing on the next request", async () => {
+    const x = await chainWorld(c);
+    for (const role of ["finance", "owner"] as const) {
+      const { member } = x.members[role], opened = await session(member), list = () => all(opened, "", "").list();
+      await list();
+      await c.admin.query("UPDATE app.membership SET expires_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2", [x.p.tenantId, member.membershipId]);
+      expect(await code(list()), `${role} past their end date`).toBe("PERMISSION_DENIED");
+      await c.admin.query("UPDATE app.membership SET expires_at=NULL WHERE tenant_id=$1 AND id=$2", [x.p.tenantId, member.membershipId]);
+      await list();
+      await command(c, x, { kind: "membership.revoke", membershipId: member.membershipId });
+      expect(await code(list()), `${role} removed`).toBe("PERMISSION_DENIED");
+    }
+  });
   it("refuses the operative, read-only, admin and the client approver on every read, and a revoked grant", async () => {
     for (const m of [w.members.operative.member, w.members.read_only.member, w.members.client_approver.member, w.members.admin.member]) {
       const r = all(await session(m), s.jobId, s.extraId);
