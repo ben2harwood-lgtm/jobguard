@@ -8054,6 +8054,11 @@ const firmLockHelpers = {
   test, assert, admin, runtime, withTenant,
   // An accepted, not yet live, job with its own saved parties: firm A's by default, or the second builder's.
   acceptedJob: async (localPart = "builder") => (await pxAcceptedJob(undefined, undefined, localPart)).draftJob,
+  // A live job, and its own signed-in practice session: what the app's own commands run with.
+  liveJob: async (localPart = "builder") => {
+    const { jobId, sessionId } = await pxLiveJob(undefined, undefined, localPart);
+    return { jobId, ...await authenticatePracticeSession(runtime, sessionId) };
+  },
   contexts: () => firmContexts ??= (async () => {
     await pxLiveJob(); // a fresh live job for firm A, so quote, party and activation rows exist
     const builder = await signIn("builder");

@@ -1,6 +1,7 @@
 // SUP-LOCK (migration 2356): firm A/B proof for the supplier document and fact tables.
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { SupplierDocumentRepository, practiceMaterialPool } from "../../../packages/db/dist/index.js";
 import { registerFirmChecks } from "./checks-lib.mjs";
 
 const tables = ["supplier_document", "supplier_document_version", "supplier_document_intake", "supplier_fact_proposal", "supplier_fact_revision"];
@@ -27,7 +28,7 @@ function bill(job) {
 }
 
 export function register(helpers) {
-  const { test, assert, admin, runtime, withTenant, contexts } = helpers;
+  const { test, assert, admin, runtime, withTenant, contexts, liveJob } = helpers;
   registerFirmChecks(helpers, "FL-SUP", families);
 
   const insert = (query, tenant, table, row) => {
@@ -114,6 +115,64 @@ export function register(helpers) {
           await assert.rejects(writeAs(other, table, row), error => error.code === "42501" && /row-level security/u.test(error.message),
             `${table}: another firm's write onto firm A's job is refused`);
         }
+      }
+    });
+  });
+
+  // One runtime connection whose own transactions become savepoints of one that is always rolled back, so the app's
+  // commands run unchanged, with every trigger, foreign key and policy on, and leave nothing behind.
+  async function rolledBackPool(work) {
+    const client = await runtime.connect();
+    const asSavepoint = { BEGIN: "SAVEPOINT sup_lock", COMMIT: "RELEASE SAVEPOINT sup_lock", ROLLBACK: "ROLLBACK TO SAVEPOINT sup_lock" };
+    const query = (sql, values) => client.query(asSavepoint[sql] ?? sql, values);
+    try {
+      await client.query("BEGIN");
+      return await work({ connect: async () => ({ query, release: () => undefined }), query });
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  }
+
+  test("FL-SUP: with every guard on, the app saves and confirms a bill on a firm's own job, and refuses another firm's", async () => {
+    const [own, other] = [await liveJob("builder"), await liveJob("second-builder")];
+    const intake = expectedRevision => ({ version: "supplier-document-intake.v1", commandId: randomUUID(), fixtureId: "materials-B-invoice", channel: "picker", expectedRevision });
+    const counts = async (pool, scope, job) => withTenant(pool, scope, async db => Object.fromEntries(await Promise.all(tables.map(async table =>
+      [table, (await db.$client.query(`SELECT count(*)::int AS n FROM app.${table} WHERE job_id = $1`, [job])).rows[0].n]))));
+    for (const firm of [own, other]) await rolledBackPool(async base => {
+      const pool = practiceMaterialPool(base, firm.digest), repository = new SupplierDocumentRepository(pool);
+      await repository.intake(firm.context, firm.jobId, intake(0));
+      const { rows: [document] } = await withTenant(pool, firm.context, db => db.$client.query("SELECT id FROM app.supplier_document WHERE job_id = $1", [firm.jobId]));
+      await repository.confirm(firm.context, firm.jobId, { version: "supplier-fact-correction.v1", commandId: randomUUID(), documentId: document.id,
+        documentType: "invoice", quantity: "10", unitPricePence: 2500, netPence: 25000, disposition: "source_verified", expectedRevision: 0 });
+      assert.deepEqual(await counts(pool, firm.context, firm.jobId), Object.fromEntries(tables.map(table => [table, 1])), "one row in each of the five");
+      const theirs = firm === own ? other : own;
+      await assert.rejects(repository.intake(firm.context, theirs.jobId, intake(0)), error => error.message === "JOB_NOT_FOUND" || error.code === "JOB_NOT_FOUND");
+    });
+    assert.deepEqual(await counts(runtime, own.context, own.jobId), Object.fromEntries(tables.map(table => [table, 0])), "nothing was left behind");
+  });
+
+  test("FL-SUP: with every guard on, a row can't sit on another firm's job or point at another firm's bill", async () => {
+    const other = await liveJob("second-builder");
+    await withBills(async ({ tenant, firms: [firmA] }) => {
+      const mine = bill(other.jobId), theirs = firmA.rows;
+      // Firm B's own bill goes in first, so each refusal below is about the one thing changed.
+      const add = extra => rolledBackPool(base => withTenant(practiceMaterialPool(base, other.digest), other.context, async db => {
+        for (const table of tables) await insert(db.$client.query.bind(db.$client), tenant, table, mine[table]);
+        if (extra) await insert(db.$client.query.bind(db.$client), tenant, ...extra);
+      }));
+      await add();
+      for (const table of tables) {
+        await assert.rejects(add([table, bill(firmA.rows[table].job_id)[table]]), error => error.code === "42501", `${table}: refused on firm A's job`);
+      }
+      const pointing = {
+        supplier_document_version: { document_id: theirs.supplier_document.id },
+        supplier_document_intake: { document_id: theirs.supplier_document.id },
+        supplier_fact_proposal: { document_id: theirs.supplier_document.id, document_version_id: theirs.supplier_document_version.id },
+        supplier_fact_revision: { document_id: theirs.supplier_document.id, proposal_id: theirs.supplier_fact_proposal.id },
+      };
+      for (const [table, links] of Object.entries(pointing)) {
+        await assert.rejects(add([table, { ...bill(other.jobId)[table], ...links }]), error => error.code === "23503", `${table}: own job, firm A's bill`);
       }
     });
   });
