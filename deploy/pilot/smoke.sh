@@ -104,16 +104,23 @@ echo "ok 5 nothing published on the host"
 edge=$(compose exec -T api node --input-type=module -e '
   const id = "00000000-0000-4000-8000-000000000000";
   const open = ["/", "/sign-in", "/today", "/jobs", "/jobs/new", `/jobs/${id}`, `/jobs/${id}/work`, `/jobs/${id}/handover`,
-    "/money", "/prices", "/value", `/jobs/${id}/value`, "/customer/sign-in", "/customer/quote", "/customer/extras", `/handover/${id}`, "/api/customer-portal/read"];
+    "/money", "/prices", "/value", `/jobs/${id}/value`, "/customer/sign-in", "/customer/quote", "/customer/extras", `/handover/${id}`, "/api/customer-portal/read", "/design/assets/logo-mark.png", "/local-speech/manifest.json"];
   const closed = ["/demo-s", "/demo-s/trial", "/northside", "/practice-company", "/practice-bank", "/practice/" + id, "/classic",
     "/admin/contractor", "/contractor/dashboard", "/supplier-fixtures", "/customer/extra-approvals", `/customer/jobs/${id}`,
     `/extra-approval/${id}/${id}`, `/jobs/${id}/shadow-journey`, `/jobs/${id}/direct-debit-practice`, "/v2-mock", "/meter",
     "/plans", "/reply/x", "/site/extra", "/api/customer-portal/messages", "/api/northside/x", "/a-page-added-later"];
   const byFront = async path => { const r = await fetch("http://front:8080" + path, { redirect: "manual" });
-    return r.status === 404 && !/\brsc\b/.test(r.headers.get("vary") ?? "") && !r.headers.get("x-powered-by"); };
+    return r.status === 404 && !/\brsc\b/i.test(r.headers.get("vary") ?? "") && !r.headers.get("x-powered-by"); };
   const bad = [];
   for (const path of open) if (await byFront(path)) bad.push("closed but should be open: " + path);
   for (const path of closed) if (!(await byFront(path))) bad.push("open but should be closed: " + path);
+  // fetch normalises "..", so send these raw: each must be refused by the front, never reach a closed page.
+  const { request } = await import("node:http");
+  const raw = path => new Promise(done => request({ host: "front", port: 8080, path }, r => { r.resume();
+    done(r.statusCode === 404 && !/\brsc\b/i.test(r.headers.vary ?? "") && !r.headers["x-powered-by"]); }).on("error", () => done(false)).end());
+  for (const path of ["/design/x/../../demo-s", "/handover/x/../../northside", "/local-speech/%2e%2e/classic",
+    "/design/..%2fdemo-s", "/handover/x\\..\\..\\demo-s", "/./demo-s", "/handover/%2E%2E/%2E%2E/demo-s"])
+    if (!(await raw(path))) bad.push("raw path not refused: " + path);
   console.log(bad.length ? bad.join("; ") : "ok");' || true)
 [[ "$edge" == ok ]] || fail "front door page list: $edge"
 echo "ok 5b the front door serves only the pilot pages"
