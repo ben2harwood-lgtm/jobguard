@@ -38,11 +38,11 @@ BEGIN
   REVOKE ALL ON app.v2_done_for_you FROM PUBLIC,jobguard_runtime;
   GRANT SELECT ON app.v2_done_for_you TO jobguard_runtime;
 
-  -- The writer below is owned by jobguard_migration, and FORCE RLS applies to the owner: it may add only the bound
-  -- tenant's rows, for a job the bound firm can see.
+  -- The writer below is owned by jobguard_migration, and FORCE RLS applies to the owner: it may add only rows of the
+  -- tenant the transaction is bound to, for a job the bound firm can see (the same two checks the writer makes first).
   DROP POLICY IF EXISTS v2_done_for_you_record ON app.v2_done_for_you;
   CREATE POLICY v2_done_for_you_record ON app.v2_done_for_you FOR INSERT TO jobguard_migration
-    WITH CHECK (tenant_id=(SELECT app.lp11_policy_tenant()) AND NOT app.v2_job_hidden(tenant_id,job_id::text));
+    WITH CHECK (tenant_id=nullif(current_setting('app.tenant_id',true),'')::uuid AND NOT app.v2_job_hidden(tenant_id,job_id::text));
 
   -- The only writer. The bound tenant must be the row's, and a job the caller's firm can't see is refused
   -- like a missing one. A retry of the same work (same kind and source) writes nothing.
