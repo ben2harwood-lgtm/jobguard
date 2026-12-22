@@ -17,6 +17,8 @@ export class PilotInvoiceError extends Error {
   }
 }
 
+/** A frozen copy the database refuses: issuing again would be refused the same way, so the builder isn't told to retry. */
+export const PILOT_INVOICE_REFUSED = "This invoice couldn't be issued, and nothing was issued. Issuing it again won't help: tell Complete Works what you were doing so we can fix it.";
 export const PILOT_INVOICE_UNPRINTABLE = "Some invoice details don't fit on the invoice. Check your business details and the customer's and site's addresses, then issue again. Nothing was issued.";
 
 type Client = Pick<PoolClient, "query">;
@@ -57,10 +59,22 @@ async function store(client: Client, tenantId: string, jobId: string, invoiceId:
   const document = parsed.data;
   const json = JSON.stringify(document);
   // A replay of the same issue finds its frozen copy already there and keeps it.
-  await client.query(`INSERT INTO app.v2_pilot_invoice_document (tenant_id, firm_key, job_id, invoice_kind, invoice_id, invoice_number,
-      document, document_sha256)
-    VALUES ($1, app.current_firm_profile_key(), $2, $3, $4, $5, $6::jsonb, $7) ON CONFLICT (tenant_id, invoice_id) DO NOTHING`,
-  [tenantId, jobId, document.kind, invoiceId, document.number, json, createHash("sha256").update(json).digest("hex")]);
+  // A refused copy (a number the firm already used, a rule the row breaks) aborts the issuing transaction, so nothing is
+  // issued; it would be refused again on every retry, so it is said plainly rather than as "couldn't tell, press again".
+  // Savepoint: the refusal must not leave the transaction aborted before the error reaches the caller's rollback.
+  await client.query("SAVEPOINT pilot_invoice_document");
+  try {
+    await client.query(`INSERT INTO app.v2_pilot_invoice_document (tenant_id, firm_key, job_id, invoice_kind, invoice_id, invoice_number,
+        document, document_sha256)
+      VALUES ($1, app.current_firm_profile_key(), $2, $3, $4, $5, $6::jsonb, $7) ON CONFLICT (tenant_id, invoice_id) DO NOTHING`,
+    [tenantId, jobId, document.kind, invoiceId, document.number, json, createHash("sha256").update(json).digest("hex")]);
+  } catch (error) {
+    await client.query("ROLLBACK TO SAVEPOINT pilot_invoice_document");
+    const code = (error as { code?: string }).code;
+    if (code === "23505" || code === "23514" || code === "42501") throw new PilotInvoiceError("PILOT_INVOICE_DETAILS_MISSING", PILOT_INVOICE_REFUSED);
+    throw error;
+  }
+  await client.query("RELEASE SAVEPOINT pilot_invoice_document");
   return document;
 }
 
