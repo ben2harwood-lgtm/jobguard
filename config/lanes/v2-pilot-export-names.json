@@ -7,7 +7,6 @@
       ],
       "note": "PILOT-EXPORT-NAMES (RED money, after PILOT-INVOICE, no migration): in pilot the accounts export names the customer on deposit and stage invoice rows, and their payments, from the invoice copy frozen at issue (2366), instead of \"Customer\". Rehearsal rows are unchanged.",
       "allow": [
-        "config/lanes/v2-pilot-export-names.json",
         "packages/db/src/v2-accounts-export.ts",
         "tools/v2/seed.integration.test.mjs"
       ]
