@@ -19122,7 +19122,7 @@ test("SUPP-INV done when: £150 of extra work approved after the final invoice i
   assert.ok(extra.number.startsWith(run.prefix) && extra.number !== final.number, extra.number);
   // The final invoice is unchanged, and the VAT answers are kept with the new invoice's command.
   assert.deepEqual((await suppInvoices(draftJob))[0], final);
-  assert.equal((await admin.query("SELECT count(*)::int n FROM app.v2_invoice_vat_checklist WHERE job_id = $1 AND command_id = $2",
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.v2_invoice_vat_checklist WHERE job_id = $1 AND issue_command_id = $2",
     [draftJob, body.issue.commandId])).rows[0].n, 1);
   // A replay returns the same invoice; a second press with a new command finds nothing left to bill and takes no number.
   assert.ok((await request(q133Closeout(draftJob), { cookies, csrf: csrfToken, body })).status < 300);
