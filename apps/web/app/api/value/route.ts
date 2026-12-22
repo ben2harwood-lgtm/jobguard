@@ -22,6 +22,12 @@ export async function GET(request: Request) {
   const cookies = request.headers.get("cookie")?.split(";").map(value => value.trim()) ?? [];
   const company = cookies.some(value => value.startsWith("jobguard_session="))
    && !cookies.some(value => value.startsWith("jg_session="));
+  // CW-46 (outside review): the pilot admits only linked practice sessions, which the workspace path authenticates.
+  // A company sign-in on its own reads no value there, so this branch stays rehearsal only.
+  if (company && process.env.JOBGUARD_ENV !== "synthetic_demo") {
+   const refused = businessValueFailure(Object.assign(new Error(), { code: "SYNTHETIC_MODE_REQUIRED" }));
+   return NextResponse.json(refused, { status: businessValueStatus(refused), headers });
+  }
   const result = company
    ? await new CompanyValueApplication(subscriptionAuthority(identityApplication()),new ValueBusinessReader(syntheticPool())).readBusiness({...await identityCredentials(request),origin:request.headers.get("origin")??identityApplication().allowedOrigin},query)
    : await (await workspaceApplication()).businessValue.readBusiness(query);
