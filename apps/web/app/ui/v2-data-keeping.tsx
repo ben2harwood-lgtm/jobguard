@@ -68,7 +68,7 @@ export function V2DataKeeping({ jobId }: { jobId: string }) {
             "Could not save your answer. Try again.")}/> Yes, signed as a deed (kept 12 years)</label>
         {!status.contractFormChosen && <p>Not answered yet, so the job is kept for 6 years.</p>}
       </fieldset>
-      <p><a href={`/api/jobs/${jobId}/data-export`} download>Download everything held about this job</a></p>
+      <p><a href={`/api/jobs/${jobId}/data-export`}>Download everything held about this job</a></p>
       {words && words.sources > 0 && (left === 0
         ? <p>The notes the quote was made from (spoken or typed) and the words said for extras were erased{words.erasedAt ? ` on ${longDate(words.erasedAt.slice(0, 10))}` : ""}, with the Final Check copy and the quote review's quoted excerpts. The quote, its lines and questions, walk notes, diary entries and the job's other records stay until they are deleted with the job, and they can still hold short pieces of the words.</p>
         : status.periodOver

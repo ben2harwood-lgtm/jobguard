@@ -38,7 +38,7 @@ export const unsureSpansV1 = z.array(z.object({ start: z.number().int().min(0), 
 export const captureRequestV1 = z.object({
   contractVersion: z.literal(CAPTURE_CONTRACT_VERSION), requested_tenant_id: z.guid({ error: "Invalid uuid" }),
   captureId: z.guid({ error: "Invalid uuid" }), source: z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("text"), text: z.string().min(1).max(50_000), unsureSpans: unsureSpansV1.optional() }).superRefine((source, context) => {
+    z.object({ kind: z.enum(["text", "hosted_transcript"]), text: z.string().min(1).max(50_000), unsureSpans: unsureSpansV1.optional() }).superRefine((source, context) => {
       // Q134: every span inside the words, in order, never overlapping; anything else refuses the request.
       let last = 0;
       for (const span of source.unsureSpans ?? []) {

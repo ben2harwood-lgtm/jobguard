@@ -16,15 +16,18 @@ Work tab's "Keeping this job's records" card shows it to the builder.
 no later `reopened`), taken as a London date. No answer to the deed question means an ordinary contract.
 
 The recording itself is never kept. On-phone speech never uploads audio (`audio_byte_length = 0`). Hosted speech
-(practice only, switched off by default) holds the clip in memory for one call. A V2 quote made from on-phone
-spoken notes prints: "This quote was made from the builder's spoken notes; the recording isn't kept."
+(practice only, switched off by default) holds the clip in memory for one call. Hosted transcripts use the existing
+`audio` source kind with zero stored audio bytes and `hosted_transcript_v1` metadata. The draft and export
+identify them as `hosted_transcript`. A V2 quote made from either kind of spoken notes prints "This quote was made from the builder's spoken notes; the recording isn't kept."
 
 ## What this piece does
 
 - The builder answers the deed question on the Work tab (`app.v2_job_keeping`, append-only).
 - **Export:** "Download everything held about this job" returns one JSON file. It holds the keep status, the
   saved words (or a note that they were erased), and every job-bound table the firm can read. Sign-in material
-  and link tokens are left out. Any table it could not read is listed under `notIncluded`.
+  and link tokens are filtered by field name and recognisable values, including nested records and saved words.
+  Any table it could not read is listed under `notIncluded`. The export allows up to 5,000 rows per table and
+  10 MiB of data. Larger requests return a plain message without downloading a partial file.
 - **Erase saved words:** once the keep period is over, the builder can erase the saved words
   (`app.v2_saved_words_erasure`). The database refuses before that date. The words are blanked and the hash
   stays.
@@ -33,7 +36,6 @@ spoken notes prints: "This quote was made from the builder's spoken notes; the r
 
 - Deleting the job's other records when the keep period is over, including the quote reading made from the
   saved words (`app.job_record_proposal`), and a scheduled sweep so nobody has to press.
-- Marking hosted-speech captures as spoken. They are saved as typed text today, so their quotes don't print the line.
 - A deployed backup with the 35-day expiry. There is no deployed backup yet.
 
 ## Other companies that handle job data (sub-processors)

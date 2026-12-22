@@ -89,8 +89,18 @@ describe("dark speech registration and persistence (real PostgreSQL)",()=>{
     expect(await reader.read(tenant,jobId,upload.id)).toMatchObject({state:"verified",byteLength:46,sha256:hash});
     const [a,b]=await Promise.all([repo.persistSpeechFixtureSource(context,request.captureId,{kind:request.sourceKind,text:request.text,acquisition:request.acquisition}),repo.persistSpeechFixtureSource(context,request.captureId,{kind:request.sourceKind,text:request.text,acquisition:request.acquisition})]);
     expect(a.jobId).toBe(jobId);expect(b.jobId).toBe(jobId);
-    const row=await withTenant(runtime,context,async db=>(await db.$client.query("SELECT kind AS source_kind,audio_byte_length,acquisition_metadata FROM app.capture_source WHERE id=$1",[request.captureId])).rows[0]);
-    expect(row).toMatchObject({source_kind:"deepgram_transcript",audio_byte_length:46,acquisition_metadata:{originalText:"Original typed input"}});
+    const row=await withTenant(runtime,context,async db=>(await db.$client.query("SELECT kind AS source_kind,audio_byte_length,content_text,content_bytes,sha256,acquisition_metadata FROM app.capture_source WHERE id=$1",[request.captureId])).rows[0]);
+    // DK-02: original words stay available to the caller, but only hashes enter the immutable source.
+    expect(a.source.acquisition.originalText).toBe("Original typed input");
+    expect(row).toMatchObject({source_kind:"deepgram_transcript",audio_byte_length:46,content_text:"",content_bytes:Buffer.alloc(0),
+      sha256:createHash("sha256").update(request.text).digest("hex"),
+      acquisition_metadata:{originalSha256:createHash("sha256").update("Original typed input").digest("hex"),
+        rawSha256:createHash("sha256").update("Shelf").digest("hex")}});
+    expect(JSON.stringify(row.acquisition_metadata)).not.toMatch(/originalText|rawTranscript|Original typed input|Shelf/u);
+    const events=await admin.query("SELECT payload FROM app.audit_event WHERE subject_ref=$1 AND event_type='speech_fixture.created'",[jobId]);
+    expect(events.rowCount).toBe(1);
+    expect(JSON.stringify(events.rows)).not.toMatch(/Original typed input|Shelf/u);
+    await expect(repo.persistSpeechFixtureSource(context,request.captureId,{kind:request.sourceKind,text:request.text,acquisition:{...request.acquisition,rawTranscript:"Changed"}})).rejects.toMatchObject({code:"CAPTURE_ID_REUSED"});
     await expect(repo.persistSpeechFixtureSource(context,request.captureId,{kind:request.sourceKind,text:"Changed",acquisition:request.acquisition})).rejects.toMatchObject({code:"CAPTURE_ID_REUSED"});
     await expect(repo.persistSpeechFixtureSource(context,request.captureId,{kind:request.sourceKind,text:request.text,acquisition:{...request.acquisition,originalText:"Changed"}})).rejects.toMatchObject({code:"CAPTURE_ID_REUSED"});
     await expect(repo.persistSpeechFixtureSource(foreign,request.captureId,{kind:request.sourceKind,text:request.text,acquisition:request.acquisition})).rejects.toThrow("AUDIO_NOT_VERIFIED");
