@@ -133,6 +133,15 @@ export class PilotInvoiceRepository {
     });
   }
 
+  /** Every frozen invoice of the job, for screens that show who each invoice is to (the stored copy, never the placeholder). */
+  listForJob(context: VerifiedTenantContext, jobId: string): Promise<{ invoiceId: string; document: PilotInvoiceDocument }[]> {
+    return withTenant(this.scopedPool(), context, async ({ $client: client }) => {
+      const { rows } = await client.query<{ invoice_id: string; document: unknown }>(`SELECT invoice_id, document
+        FROM app.v2_pilot_invoice_document WHERE (tenant_id, job_id) = ($1, $2) ORDER BY recorded_at, invoice_number`, [context.tenantId, jobId]);
+      return rows.map(row => ({ invoiceId: row.invoice_id, document: pilotInvoiceDocumentV1.parse(row.document) }));
+    });
+  }
+
   async pdf(context: VerifiedTenantContext, jobId: string, invoiceId: string): Promise<Uint8Array> {
     return renderPilotInvoicePdf(await this.document(context, jobId, invoiceId));
   }

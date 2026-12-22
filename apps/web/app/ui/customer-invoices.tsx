@@ -7,6 +7,7 @@ import { CustomerReceipts } from "./customer-receipts";
 import { INVOICE_CHANGED_EVENT, notifyInvoiceChanged } from "./customer-payment-status";
 import { FINAL_CHECK_CHANGED_EVENT } from "./final-check-reveal-view";
 import { CustomerInvoicePayNow } from "./pay-now-synthetic";
+import { PilotInvoiceFacts } from "./pilot-invoice-facts";
 // A saved-history refresh or account rebuild can remount an issuer. Neither
 // authorises a second command after a lost response in this page session.
 const uncertainIssues = new WeakMap<Window, Set<string>>();
@@ -92,6 +93,26 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{
  if(error&&!view)return <section role="alert"><h3>Customer invoice unavailable</h3><p>{error}</p><button className={designed ? "btn" : undefined} onClick={()=>void load()}>Try invoice history again</button></section>;
  const invoices=view?.invoices??[];
  const invoice=invoices.at(-1);
+ // PILOT-INVOICE: in the pilot the invoices are real and the app sends nothing, so the card shows who each invoice is to
+ // (from its frozen copy) and plain downloads; no practice wording, placeholder recipient, ids or hashes.
+ if(view?.pilot)return <section className="customer-invoice" data-testid="pilot-invoices"><h3>Customer invoice</h3>
+  {invoices.map(invoice=><article key={invoice.id} id={`invoice-${invoice.id}`} tabIndex={designed ? -1 : undefined}>
+   <PilotInvoiceFacts number={invoice.number} issuedOn={invoice.issuedOn} billTo={invoice.billTo}/><dl>
+    <div><dt>Invoice total</dt><dd data-testid="invoice-gross">{pounds(invoice.totalPence)}</dd></div>
+    {(invoice.deductedPence??0)>0&&<div><dt>Less deposit and stage invoices</dt><dd data-testid="invoice-deducted">{pounds(invoice.deductedPence??0)}</dd></div>}
+    <div><dt>Balance due</dt><dd data-testid="invoice-balance">{pounds(invoice.balancePence)}</dd></div>
+   </dl>
+   <a className={designed ? "btn" : undefined} href={`/api/jobs/${jobId}/customer-invoices/${invoice.id}`} download={`Invoice ${invoice.number}.pdf`}>Download invoice PDF</a>
+   <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} onChanged={()=>void load(true)}/>
+  </article>)}
+  {(view.stageInvoices??[]).filter(stage=>stage.kind).map(stage=><article key={stage.id} data-testid="pilot-stage-invoice">
+   <PilotInvoiceFacts number={stage.number} kind={stage.kind} billTo={stage.billTo}/><dl>
+    <div><dt>Invoice total</dt><dd>{pounds(stage.totalPence)}</dd></div><div><dt>Balance due</dt><dd>{pounds(stage.balancePence)}</dd></div></dl>
+   <a className={designed ? "btn" : undefined} href={`/api/jobs/${jobId}/stage-invoices/${stage.id}/pdf`} download={`Invoice ${stage.number}.pdf`}>Download invoice PDF</a>
+  </article>)}
+  {error&&<p role="alert" data-error-code={errorCode}>{error}</p>}
+  {error&&<button className={designed ? "btn" : undefined} type="button" disabled={busy} onClick={()=>void load(true)}>Refresh saved invoice history</button>}
+ </section>;
  return <section className="customer-invoice"><h3>Customer invoice</h3><p>Reference VAT is illustrative. This is not a real tax invoice.</p>
   {!invoice?(issueElsewhere?null:<button className={designed ? "btn primary" : "primary"} disabled={busy||uncertain.current||finalAccount.issueBlocked} onClick={()=>void issue()}>Issue and simulate this invoice</button>):invoices.map(invoice=><article key={invoice.id} id={`invoice-${invoice.id}`} tabIndex={designed ? -1 : undefined}>
    <p>Issued separately from delivery.</p><dl>

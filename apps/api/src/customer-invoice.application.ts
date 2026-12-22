@@ -1,7 +1,10 @@
 import { PracticeAccess } from "./practice-access.js";
-import type{Pool}from"pg";import{DEMO_MEMBERSHIP_ID,DEMO_TENANT_ID,GuardedPracticeInvoiceRepository,PilotInvoiceRepository,withTenant}from"@jobguard/db";import{v2FeatureMode}from"@jobguard/core";import{practiceCreditIssueV1,practiceCreditPreviewV1,practiceInvoiceIssueV1,practiceReceiptRecordV1,practiceReceiptReverseV1}from"./customer-invoice.contracts.js";
+import type{Pool}from"pg";import{DEMO_MEMBERSHIP_ID,DEMO_TENANT_ID,GuardedPracticeInvoiceRepository,PilotInvoiceRepository,withTenant}from"@jobguard/db";import{v2FeatureMode}from"@jobguard/core";import{pilotInvoiceList}from"./pilot-invoice-list.js";import{practiceCreditIssueV1,practiceCreditPreviewV1,practiceInvoiceIssueV1,practiceReceiptRecordV1,practiceReceiptReverseV1}from"./customer-invoice.contracts.js";
 
-export class CustomerInvoiceApplication{ private readonly access: PracticeAccess; private repo;private pilot;constructor(private pool:Pool, sessionId?: string){this.access = new PracticeAccess(pool, sessionId);this.repo=new GuardedPracticeInvoiceRepository(pool,sessionId);this.pilot=new PilotInvoiceRepository(pool,sessionId)}async get(jobId:string){const practice = await this.access.job(jobId);return{version:1 as const,environment:"synthetic_demo" as const,jobId,...await this.repo.listWithStages(practice.context,jobId)}}async listForJobs(jobIds:readonly string[]){
+export class CustomerInvoiceApplication{ private readonly access: PracticeAccess; private repo;private pilot;constructor(private pool:Pool, sessionId?: string){this.access = new PracticeAccess(pool, sessionId);this.repo=new GuardedPracticeInvoiceRepository(pool,sessionId);this.pilot=new PilotInvoiceRepository(pool,sessionId)}async get(jobId:string){const practice = await this.access.job(jobId);const listed=await this.repo.listWithStages(practice.context,jobId);
+// PILOT-INVOICE: in the pilot each invoice is to the customer on its frozen copy (pilotInvoiceList). Rehearsal is unchanged.
+if(v2FeatureMode(process.env)==="pilot")return pilotInvoiceList(jobId,listed,new Map((await this.pilot.listForJob(practice.context,jobId)).map(row=>[row.invoiceId,row.document])));
+return{version:1 as const,environment:"synthetic_demo" as const,jobId,...listed}}async listForJobs(jobIds:readonly string[]){
  const practice=await this.access.session();
  const groups=await this.repo.listForJobs(practice.context,jobIds,practice.digest);
  return groups.map(group=>({version:1 as const,environment:"synthetic_demo" as const,...group}));
