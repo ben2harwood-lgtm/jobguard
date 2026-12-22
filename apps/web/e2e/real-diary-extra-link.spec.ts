@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openLineMore } from "./helpers/line-more";
 
 test("REAL-DIARY-EXTRA-LINK: own job diary opens reachable extra-work controls", async ({ page }, testInfo) => {
  test.setTimeout(360_000);
@@ -21,6 +22,7 @@ ITEM: Replace shelves`);
  await click("Save customer and site");
  await expect(page.getByTestId("party-customer")).toHaveText("Practice Customer");
  for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) await click(`Accept ${name}`);
+ await openLineMore(page, "Replace shelves");
  await click("Dismiss Replace shelves");
  await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this fictional job");
  await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");

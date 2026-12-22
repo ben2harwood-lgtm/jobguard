@@ -7,7 +7,7 @@ import { ReviewProposal } from "../ui/review-proposal";
 import { RecoveryJourney } from "../ui/recovery-journey";
 import type { CaptureWorkspaceResponse } from "@jobguard/api/capture-contracts";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => "/" }));
 vi.mock("./designed-ui", async original => ({
   ...await original<typeof import("./designed-ui")>(),
   Screen: ({ children }: { children: (workspace: unknown) => React.ReactNode }) => children({ tenantId: "practice", pending: 0, session: { principal: { displayName: "Builder" }, tenants: [{ id: "practice", name: "Practice firm" }] } }),
