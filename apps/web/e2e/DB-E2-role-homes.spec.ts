@@ -48,10 +48,10 @@ const signIn = (page: Page, session: string) => page.context().addCookies([{ nam
 
 test("each role opens on its own home, and nobody is offered a home that is not theirs", async ({ page }) => {
   const first: Record<string, RegExp | null> = {
-    owner: /^Portfolio/, admin: /^Branches, teams and people/, commercial_manager: /^Price, check and approve extras/, supervisor: /^Price, check and approve extras/,
+    owner: /^Portfolio/, admin: /^Branches, teams and people/,
     surveyor: /^Price, check and approve extras/, finance: /^Monthly statements?/, read_only: /^Portfolio/, client_approver: null,
   };
-  const sessions = await firm([...Object.keys(first), "operative"]);
+  const sessions = await firm([...Object.keys(first), "commercial_manager", "supervisor", "operative"]);
   const main = page.getByRole("main");
   for (const [role, link] of Object.entries(first)) {
     await signIn(page, sessions[role]!);
@@ -67,7 +67,13 @@ test("each role opens on its own home, and nobody is offered a home that is not 
     }
     await audit(page, `home-${role}`);
   }
-  await signIn(page, sessions.operative!);
-  await page.goto("/office");
-  await expect(page).toHaveURL(/\/site\/extra$/u);
+  // A role with a built home goes straight to it, and that home lets it in.
+  for (const [role, home] of [["commercial_manager", "/office/supervisor"], ["supervisor", "/office/supervisor"], ["operative", "/office/phone"]] as const) {
+    await signIn(page, sessions[role]!);
+    await page.goto("/office");
+    await expect(page, role).toHaveURL(new RegExp(`${home}$`, "u"));
+    await expect(page.getByRole("heading", { level: 1 }), role).toBeVisible();
+    await expect(page.getByText(/You don.t have access/u), role).toHaveCount(0);
+    await audit(page, `home-${role}`);
+  }
 });

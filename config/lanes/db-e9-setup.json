@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e9-setup": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe9"
+      ],
+      "allow": [
+        "apps/web/app/office/**",
+        "apps/web/e2e/DB-E9-setup.spec.ts"
+      ],
+      "note": "DB-E9: the Enterprise Setup page."
+    }
+  }
+}

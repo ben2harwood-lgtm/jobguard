@@ -15,7 +15,8 @@ export default async function Page() {
     <p className={styles.under}>Nothing has changed or been lost.</p>
     <p><a className={styles.button} href="/office">Try again</a></p>
   </>;
-  if (answer.home === "site") redirect("/site/extra");
+  if (answer.home === "site") redirect("/office/phone");
+  if (answer.home === "supervisor") redirect("/office/supervisor");
   if (answer.home === "client") return <>
     <h1 className={styles.heading}>Your approvals come by email.</h1>
     <p className={styles.under}>Open the link in the email to see the extra and answer it.</p>

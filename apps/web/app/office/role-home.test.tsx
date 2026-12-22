@@ -24,7 +24,7 @@ describe("DB-E2 the home each role opens on", () => {
     for (const role of ["", "director", "Owner", "toString", "__proto__"]) expect(homeForRole(role), role).toBeNull();
   });
 
-  it.each([["owner", "director"], ["admin", "admin"], ["commercial_manager", "supervisor"], ["supervisor", "supervisor"], ["surveyor", "surveyor"], ["finance", "finance"], ["read_only", "reader"]] as const)(
+  it.each([["owner", "director"], ["admin", "admin"], ["surveyor", "surveyor"], ["finance", "finance"], ["read_only", "reader"]] as const)(
     "%s opens the %s home with that home's own screens", async (role, home) => {
       state.actor.mockResolvedValue({ role });
       expect(homeForRole(role)).toBe(home);
@@ -36,9 +36,9 @@ describe("DB-E2 the home each role opens on", () => {
     for (const links of Object.values(homeLinks)) for (const link of links) expect(known.has(link)).toBe(true);
   });
 
-  it("sends an operative to the phone screen they use today", async () => {
-    state.actor.mockResolvedValue({ role: "operative" });
-    await expect(page()).rejects.toThrow("REDIRECT /site/extra");
+  it.each([["operative", "/office/phone"], ["supervisor", "/office/supervisor"], ["commercial_manager", "/office/supervisor"]] as const)("sends %s straight to %s", async (role, home) => {
+    state.actor.mockResolvedValue({ role });
+    await expect(page()).rejects.toThrow(`REDIRECT ${home}`);
   });
 
   it("offers a client approver and an unknown role no office screen", async () => {
