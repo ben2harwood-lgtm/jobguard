@@ -31,14 +31,24 @@ describe("PILOT-RECEIPTS: recording a payment the builder has already received",
     expect(html).toContain("06/01/2027 · £50.00 · Cash · Typed twice");
     expect(html).toContain("Undone: Recorded by mistake. This payment no longer counts.");
     expect(html.match(/Undo this payment/gu)?.length).toBe(1);
+    // The reason box only opens for the payment being undone, after its Undo is pressed.
+    expect(html).not.toContain("pilot-receipt-undo-reason");
     expect(html).not.toContain(id1);
     expect(html).not.toContain(id2);
+  });
+
+  it("says when it is saving or re-reading the list, so a tap is never silently lost", () => {
+    const html = renderToStaticMarkup(<PilotReceiptPanel balancePence={100} receipts={[]} busy={false} refreshing paused={false} error=""
+      onRecord={noop} onUndo={noop} onCheckAgain={noop}/>);
+    expect(html).toContain("Updating the payments list…");
+    expect(html).not.toMatch(/<fieldset disabled=""/u);
   });
 
   it("after an unconfirmed save, recording is paused until the builder checks the saved payments", () => {
     const html = panel([], 100, { paused: true, error: "We couldn't confirm whether that was saved. Check the payments below before you record it again." });
     expect(html).toMatch(/<fieldset disabled=""/u);
     expect(html).toContain("Check the payments again");
+    expect(html).not.toContain("Saving…");
     expect(html).toContain("We couldn&#x27;t confirm whether that was saved.");
   });
 });

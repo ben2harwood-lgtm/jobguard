@@ -19,6 +19,8 @@ function issueIsUncertain(jobId:string,mark=false):boolean {
  return jobs?.has(jobId)??false;
 }
 const INVOICE_ISSUE_UNCERTAIN_EVENT="jobguard:invoice-issue-uncertain";
+// PILOT-RECEIPTS: the pilot card shows money as £, the same as the payment form.
+const plainPounds=(p:number|string)=>`£${(Number(p)/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 const pounds=(p:number)=>`GBP ${(p/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 export const invoiceGuardMessages = {
  FINAL_ACCOUNT_LOCK_REQUIRED: "Complete the final account first",
@@ -99,16 +101,16 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{
  if(view?.pilot)return <section className="customer-invoice" data-testid="pilot-invoices"><h3>Customer invoice</h3>
   {invoices.map(invoice=><article key={invoice.id} id={`invoice-${invoice.id}`} tabIndex={designed ? -1 : undefined}>
    <PilotInvoiceFacts number={invoice.number} issuedOn={invoice.issuedOn} billTo={invoice.billTo}/><dl>
-    <div><dt>Invoice total</dt><dd data-testid="invoice-gross">{pounds(invoice.totalPence)}</dd></div>
-    {(invoice.deductedPence??0)>0&&<div><dt>Less deposit and stage invoices</dt><dd data-testid="invoice-deducted">{pounds(invoice.deductedPence??0)}</dd></div>}
-    <div><dt>Balance due</dt><dd data-testid="invoice-balance">{pounds(invoice.balancePence)}</dd></div>
+    <div><dt>Invoice total</dt><dd data-testid="invoice-gross">{plainPounds(invoice.totalPence)}</dd></div>
+    {(invoice.deductedPence??0)>0&&<div><dt>Less deposit and stage invoices</dt><dd data-testid="invoice-deducted">{plainPounds(invoice.deductedPence??0)}</dd></div>}
+    <div><dt>Balance due</dt><dd data-testid="invoice-balance">{plainPounds(invoice.balancePence)}</dd></div>
    </dl>
    <a className={designed ? "btn" : undefined} href={`/api/jobs/${jobId}/customer-invoices/${invoice.id}`} download={`Invoice ${invoice.number}.pdf`}>Download invoice PDF</a>
    <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} pilot onChanged={()=>void load(true)}/>
   </article>)}
   {(view.stageInvoices??[]).filter(stage=>stage.kind).map(stage=><article key={stage.id} data-testid="pilot-stage-invoice">
    <PilotInvoiceFacts number={stage.number} kind={stage.kind} billTo={stage.billTo}/><dl>
-    <div><dt>Invoice total</dt><dd>{pounds(stage.totalPence)}</dd></div><div><dt>Balance due</dt><dd>{pounds(stage.balancePence)}</dd></div></dl>
+    <div><dt>Invoice total</dt><dd>{plainPounds(stage.totalPence)}</dd></div><div><dt>Balance due</dt><dd>{plainPounds(stage.balancePence)}</dd></div></dl>
    <a className={designed ? "btn" : undefined} href={`/api/jobs/${jobId}/stage-invoices/${stage.id}/pdf`} download={`Invoice ${stage.number}.pdf`}>Download invoice PDF</a>
    <PilotStageReceipts key={stage.id} jobId={jobId} stageInvoiceId={stage.id} designed={designed} onChanged={()=>void load(true)}/>
   </article>)}

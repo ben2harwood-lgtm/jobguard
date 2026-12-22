@@ -51,7 +51,8 @@ function ReceiptForm({jobId,invoiceId,onChanged,designed,pilot}:ReceiptProps) {
   return ()=>{active.current=false;sequence.current++;};
  },[load]);
  async function submit(path:string,body:unknown){
-  if(!active.current||writing.current||uncertain.current||loading)return;
+  // In pilot a tap during a background re-read goes ahead (the command supersedes the read) rather than being dropped.
+  if(!active.current||writing.current||uncertain.current||(loading&&!pilot))return;
   // A command supersedes any earlier read. Reads cannot start during a write.
   const current=++sequence.current;
   const isCurrent=()=>active.current&&current===sequence.current;
@@ -86,7 +87,7 @@ function ReceiptForm({jobId,invoiceId,onChanged,designed,pilot}:ReceiptProps) {
  const heading=pilot?PILOT_RECEIPT_WORDS.heading:"Record a customer receipt";
  if(loading&&!view)return <section aria-live="polite"><h4>{heading}</h4><p>{pilot?"Loading payments…":"Loading customer receipts…"}</p></section>;
  if(!view)return <section role="alert"><h4>{heading}</h4><p>{pilot?PILOT_RECEIPT_WORDS.loadFailed:error}</p><button className={designed ? "btn" : undefined} onClick={()=>void load()}>Try receipt history again</button></section>;
- if(pilot)return <PilotReceiptPanel balancePence={view.invoice.balancePence} designed={designed} busy={busy||loading} paused={unconfirmed} error={error}
+ if(pilot)return <PilotReceiptPanel balancePence={view.invoice.balancePence} designed={designed} busy={busy} refreshing={loading} paused={unconfirmed} error={error}
   receipts={view.receipts.map(p=>({id:p.id,paidOn:p.paidOn,amountPence:p.amountPence,method:p.method,reference:p.reference,reversed:p.reversal!==null,reversalReason:p.reversal?.reason}))}
   onRecord={entry=>void submit(base,{version:"practice-customer-receipt.record.v1",commandId:crypto.randomUUID(),...entry})}
   onUndo={(paymentId,why)=>void submit(`${base}/reversals`,{version:"practice-customer-receipt.reverse.v1",commandId:crypto.randomUUID(),paymentId,reason:why})}

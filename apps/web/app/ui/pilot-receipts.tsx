@@ -26,8 +26,8 @@ export const PILOT_RECEIPT_WORDS = {
   loadFailed: "Payments could not load. Nothing has been changed.",
 } as const;
 
-export function PilotReceiptPanel({ balancePence, receipts, busy, paused, error, designed, onRecord, onUndo, onCheckAgain, testId }: {
-  balancePence: number; receipts: PilotReceipt[]; busy: boolean; paused: boolean; error: string; designed?: boolean | undefined;
+export function PilotReceiptPanel({ balancePence, receipts, busy, paused, error, designed, onRecord, onUndo, onCheckAgain, testId, refreshing = false }: {
+  balancePence: number; receipts: PilotReceipt[]; busy: boolean; paused: boolean; error: string; designed?: boolean | undefined; refreshing?: boolean | undefined;
   onRecord: (entry: PilotReceiptEntry) => void; onUndo: (paymentId: string, reason: string) => void; onCheckAgain: () => void; testId?: string | undefined;
 }) {
   const [amount, setAmount] = React.useState(() => amountText(balancePence));
@@ -36,6 +36,8 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, paused, error,
   const [reference, setReference] = React.useState("");
   const [reason, setReason] = React.useState("Recorded by mistake");
   const [problem, setProblem] = React.useState("");
+  // The reason box shows only for the payment being undone, after its Undo is pressed.
+  const [undoing, setUndoing] = React.useState<string | null>(null);
   const recorded = React.useRef(receipts.length);
   // After a payment is saved, the amount box offers what is still owed.
   React.useEffect(() => { if (receipts.length !== recorded.current) { recorded.current = receipts.length; setAmount(amountText(balancePence)); } }, [receipts.length, balancePence]);
@@ -47,9 +49,8 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, paused, error,
   }
   function undo(id: string) {
     if (reason.trim().length < 3 || reason.trim().length > 240) { setProblem(PILOT_RECEIPT_WORDS.reasonInvalid); return; }
-    setProblem(""); onUndo(id, reason.trim());
+    setProblem(""); setUndoing(null); onUndo(id, reason.trim());
   }
-  const live = receipts.filter(r => !r.reversed);
   return <section className="customer-receipts" data-testid={testId ?? "pilot-receipts"} aria-busy={busy}>
     <h4>{PILOT_RECEIPT_WORDS.heading}</h4>
     <p>{PILOT_RECEIPT_WORDS.explain}</p>
@@ -64,12 +65,16 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, paused, error,
     </fieldset>
     <h5>Payments recorded</h5>
     {receipts.length === 0 && <p>No payments recorded yet.</p>}
-    {live.length > 0 && <label>Why you're undoing a payment<input data-testid="pilot-receipt-undo-reason" maxLength={240} disabled={disabled} value={reason} onChange={e => setReason(e.target.value)} /></label>}
     {receipts.map(r => <article key={r.id} data-testid="pilot-receipt-row">
       <p>{ukDate(r.paidOn)} · {pounds(r.amountPence)} · {METHODS[r.method] ?? "Other"} · {r.reference}</p>
       {r.reversed ? <p>Undone: {r.reversalReason ?? ""}. This payment no longer counts.</p>
-        : <button className={designed ? "btn" : undefined} type="button" disabled={disabled} onClick={() => undo(r.id)}>Undo this payment</button>}
+        : undoing === r.id ? <>
+          <label>Why you're undoing it<input data-testid="pilot-receipt-undo-reason" maxLength={240} disabled={disabled} value={reason} onChange={e => setReason(e.target.value)} /></label>
+          <button className={designed ? "btn" : undefined} type="button" disabled={disabled} onClick={() => undo(r.id)}>Confirm undo</button>
+          <button className={designed ? "btn" : undefined} type="button" disabled={disabled} onClick={() => setUndoing(null)}>Keep it</button></>
+        : <button className={designed ? "btn" : undefined} type="button" disabled={disabled} onClick={() => setUndoing(r.id)}>Undo this payment</button>}
     </article>)}
+    {(busy || refreshing) && !paused && <p aria-live="polite" data-testid="pilot-receipt-wait">{busy ? "Saving…" : "Updating the payments list…"}</p>}
     {paused && <button className={designed ? "btn" : undefined} type="button" disabled={busy} onClick={onCheckAgain}>Check the payments again</button>}
     {(problem || error) && <p role="alert">{problem || error}</p>}
   </section>;
