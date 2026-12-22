@@ -9,6 +9,7 @@
       "allow": [
         "packages/core/src/work-order.ts",
         "packages/db/src/work-order-repository.ts",
+        "packages/db/test/extra-origin.integration.test.ts",
         "packages/db/test/work-order-import.integration.test.ts",
         "apps/api/src/contractor/work-order.application.ts",
         "apps/api/src/contractor/work-order.application.test.ts",
