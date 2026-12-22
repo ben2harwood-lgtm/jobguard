@@ -345,11 +345,47 @@ function bareAmountsOf(text: string): ReadonlySet<string> {
     (ok ? yes : no).add(key);
   }
   for (const key of no) yes.delete(key);
+  // CW-01: the same figure said anywhere else in the note, not as a trailing price, leaves it open everywhere.
+  const figures = bareFigures(text);
+  for (const figure of figures) {
+    const said = [...text.matchAll(new RegExp(`(?<![\\d.,£])${figure.said}(?![\\d.,]\\d)`, "gu"))].length;
+    if (said === figures.filter(other => other.said === figure.said).length) yes.add(figure.said);
+  }
   return yes;
+}
+// CW-01 (UX-1, Ben 18 Dec): "Fit new units 1800." A plain whole figure (2 to 6 digits, no £, unit, rate word or
+// decimal) ending a work sentence is the same bare price as Q137's spoken one: pre-filled, never saved without the
+// builder's confirm. One fixed rule, under the same guards; the figure must follow a word, not a sign or a number.
+// Matched at the figure, never at a run of spaces before it (a scan from every space is quadratic, RT-FIX-21 item 6).
+const bareTrailingFigure = /(?<![\d£.,])\d{2,6}(?=[ \t]*(?:[.;!?\n]|$))/gu;
+// Anything else that is a number in its sentence (counts, sizes, other figures, "each", "per") leaves it open. Unlike
+// the spoken rule, plural work ("Fit new units 1800") is not by itself a count: the figure is asked as the row's price.
+const bareFigureCountOrFigure = new RegExp(`\\d|£|(?<![\\p{L}])(?:${numberWord}|hundred|thousand|dozen|pair|couple|each|per|every|several|few|some|all|both)(?![\\p{L}])`, "iu");
+// A figure that labels, places or dates something ("unit 12", "flat 40", "at 1800", "fitted in 2010") is not a price.
+// "for 240" and words run into "for" or "at" ("atfor 200") are left as today: the figure stays in the line and is asked.
+const bareFigureLabel = /(?<![\p{L}])(?:\p{L}*(?:at|for)|by|from|to|until|till|on|in|of|since|room|flat|plot|house|number|no|unit|size|height|width|length|depth|code|ref|model|type|year|mm|cm|m|kw|litres?|inch(?:es)?)[,\s]*$/iu;
+function bareFigures(text: string): { said: string; at: number; end: number; work: string; pounds: number }[] {
+  const out: { said: string; at: number; end: number; work: string; pounds: number }[] = [];
+  for (const match of text.matchAll(bareTrailingFigure)) {
+    const said = match[0], at = match.index, end = at + said.length;
+    // Only a word, or a word and a comma, then spaces before the figure: "units 1800", "splashback, 350".
+    let back = at;
+    while (back > 0 && (text[back - 1] === " " || text[back - 1] === "\t")) back--;
+    if (back === at && text[back - 1] !== ",") continue;
+    if (text[back - 1] === ",") back--;
+    if (!/\p{L}/u.test(text[back - 1] ?? "")) continue;
+    const before = text.slice(bareSentenceStart(text, at), at);
+    const work = before.replace(/,\s*$/u, "").trim();
+    const pounds = Number(said);
+    if (!work || bareFigureCountOrFigure.test(work) || bareFigureLabel.test(before) || !captureWorkClause(work)) continue;
+    if (pounds >= 1950 && pounds <= 2035 || !barePoundsFit(work, pounds, said)) continue;
+    out.push({ said, at, end, work, pounds });
+  }
+  return out;
 }
 /** True when a saved price cites a bare spoken amount (no "pounds") that this note's reading accepted. */
 export function bareAmountPrice(said: string): boolean {
-  return !!bareSaid?.size && /^[\p{L}\s'’-]+$/u.test(said) && bareSaid.has(bareKey(said));
+  return !!bareSaid?.size && (/^[\p{L}\s'’-]+$/u.test(said) || /^\d{2,6}$/u.test(said)) && bareSaid.has(bareKey(said));
 }
 /** Q137 pre-review round 3: a bare amount is pre-filled as pounds but never saved silently; the builder confirms it. */
 export const bareAmountQuestion = (said: string, pence: number, description: string) =>
@@ -397,6 +433,11 @@ export function amounts(said: string): Amount[] {
     const pounds = spokenPounds(said);
     if (!work || bareCountOrFigure.test(work) || pounds === null || !barePoundsFit(work, pounds, said)) continue;
     found.push({ text: said, index: at, pence: pounds * 100 });
+  }
+  // CW-01: a plain trailing figure the whole note marks as a price, still ending a work sentence here.
+  if (bareSaid?.size) for (const figure of bareFigures(value)) {
+    if (!bareSaid.has(figure.said) || found.some(amount => amount.index < figure.end && figure.at < amount.index + amount.text.length)) continue;
+    found.push({ text: figure.said, index: figure.at, pence: figure.pounds * 100 });
   }
   // "half a thousand pounds", "between 400 and 500 pounds", "four to five hundred pounds": only part of what was said is an amount.
   // Unread number guard: "one thousand and a hundred pounds", "fifty pounds and five": a number said next to the amount
