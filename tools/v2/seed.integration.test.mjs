@@ -17868,6 +17868,14 @@ test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid a
   const stageCredit = 100; // stage 2's overpayment: the customer's credit on that invoice, never less owed on another
   const { rows: [{ id: finalInvoiceId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
   const receiptsPath = `/api/jobs/${draftJob}/customer-invoices/${finalInvoiceId}/receipts`;
+  // Q149B-PAYNOW (2361): the same job's customer, signed in by their own link, is asked for that amount and no other.
+  const { rows: [sent] } = await admin.query(`SELECT b.customer_id AS "customerId", s.document_id AS "documentId"
+    FROM app.job_party_current pc JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id)
+    JOIN app.quote_send s ON (s.tenant_id, s.job_id) = (pc.tenant_id, pc.job_id) WHERE pc.job_id = $1`, [draftJob]);
+  const link = await json(await q99Issue({ job: draftJob, cookies, ...sent }));
+  const customer = await q99SignIn(q99Credential(link.path));
+  assert.equal(customer.status, 200);
+  const payNow = async () => json(await fetch(`${origin}/api/customer-portal/practice-pay-now`, { headers: { origin, cookie: customer.cookie } }));
   const owedNow = async () => {
     const read = await json(await request(`/api/jobs/${draftJob}/customer-invoices`, { cookies }));
     const listed = read.invoices;
@@ -17878,6 +17886,10 @@ test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid a
     assert.deepEqual([listed[0].totalPence, listed[0].deductedPence], [74400, deducted], "full gross and the deduction");
     assert.deepEqual([viewed.invoice.balancePence, viewed.invoice.customerCreditPence], [listed[0].balancePence, listed[0].customerCreditPence],
       "the receipt screen and the list agree");
+    const asked = await payNow();
+    assert.deepEqual([asked.invoiceNumber, asked.amountDue.pence], [finalInvoice.number, listed[0].balancePence], "the customer is asked for what the receipt screen says is due");
+    assert.equal(asked.options.length > 0, listed[0].balancePence > 0);
+    for (const option of asked.options) assert.equal(option.customerTotal.pence, listed[0].balancePence, option.rail);
     assert.deepEqual(read.stageInvoices.map(invoice => invoice.id), stages.map(invoice => invoice.id), "the job's stage invoices travel with it");
     const stageOwed = read.stageInvoices.reduce((sum, invoice) => sum + invoice.balancePence, 0);
     const stagePaid = read.stageInvoices.reduce((sum, invoice) => sum + invoice.paidPence, 0);
