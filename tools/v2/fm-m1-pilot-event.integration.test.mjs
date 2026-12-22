@@ -260,6 +260,39 @@ test("FM-M1 2350 real PostgreSQL: pilot events are firm-locked, insert-only, ide
       assert.match(text, /All 2 firms: 2 started, 1 reopened unaided, 2 came back for job two, 1 needed help\./u);
     });
 
+    // Outside review P2: two first jobs started at once could each count only their own start, so neither saw two and
+    // the firm's second job was never counted. Starts for one firm now take turns.
+    await t.test("two starts at the same moment: the firm's second job is still counted", async () => {
+      const FIRM_C = "c".repeat(64), C1 = job(31), C2 = job(32);
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      for (const id of [C1, C2]) await client.query(`INSERT INTO app.job (id, tenant_id, title, practice_session_digest, practice_scenario)
+        VALUES ($1, $2, 'Pilot job', $3, 'capture')`, [id, PRACTICE_TENANT, FIRM_C]);
+      await client.query("COMMIT");
+      const open = async (connection, jobId) => {
+        await connection.query("BEGIN");
+        await connection.query(`INSERT INTO control_plane.request_binding
+            (environment_id, transaction_id, credential_kind, session_ref, tenant_id, actor_id, expires_at)
+          SELECT extract(epoch FROM pg_postmaster_start_time())::text || ':' || d.oid::text, pg_current_xact_id(), 'practice',
+            $1, $2, $3, clock_timestamp() + interval '1 minute'
+          FROM pg_database d WHERE d.datname = current_database()`, ["d".repeat(64), PRACTICE_TENANT, MEMBER]);
+        await connection.query("SET LOCAL ROLE jobguard_migration");
+        return connection.query("SELECT app.v2_pilot_event_write($1,$2,$3,'job_started','builder',$4,$5,NULL) AS added",
+          [PRACTICE_TENANT, `practice:${FIRM_C}`, MEMBER, jobId, session(7)]);
+      };
+      await open(client, C1);
+      // The second start waits for the first to commit instead of counting alone.
+      let settled = false;
+      const second = open(operator, C2).then(result => { settled = true; return result; });
+      await new Promise(resolve => setTimeout(resolve, 500));
+      assert.equal(settled, false, "the second start waits for the first");
+      await client.query("COMMIT");
+      assert.equal((await second).rows[0].added, true);
+      await operator.query("COMMIT");
+      assert.deepEqual((await client.query(`SELECT job_id FROM app.v2_pilot_event WHERE event = 'second_job_started' AND firm_key = $1`,
+        [`practice:${FIRM_C}`])).rows, [{ job_id: C2 }]);
+    });
+
     await t.test("insert-only: update, delete and truncate are refused, the owner included", async () => {
       for (const sql of ["UPDATE app.v2_pilot_event SET event = 'job_started'", "DELETE FROM app.v2_pilot_event",
         "TRUNCATE app.v2_pilot_event"]) {

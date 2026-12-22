@@ -33,9 +33,14 @@ export async function recordPilotEvent(pool: Pool, context: VerifiedTenantContex
   const key = event === "job_opened" ? `${pilotSessionRef(sessionId)}:${jobId}` : null;
   if (key && opened.has(key)) return false;
   try {
-    const added = await withTenant(pool, context, async ({ $client: client }) =>
-      (await client.query<{ added: boolean }>("SELECT app.v2_pilot_record_event($1, $2, $3) AS added",
-        [event, jobId, pilotSessionRef(sessionId)])).rows[0]?.added === true);
+    const added = await withTenant(pool, context, async ({ $client: client }) => {
+      // Outside review P2: the count is awaited after the builder's own work, so it may never hold the reply for long.
+      // A slow statement or a held lock gives up in two seconds and the count is skipped, as on any other failure.
+      await client.query("SET LOCAL statement_timeout = 2000");
+      await client.query("SET LOCAL lock_timeout = 2000");
+      return (await client.query<{ added: boolean }>("SELECT app.v2_pilot_record_event($1, $2, $3) AS added",
+        [event, jobId, pilotSessionRef(sessionId)])).rows[0]?.added === true;
+    });
     if (key) {
       if (opened.size >= OPENED_LIMIT) opened.clear();
       opened.add(key);

@@ -19,9 +19,16 @@ Safety:
   actor from the bound request, never from the caller.
 - A BEFORE INSERT trigger refuses a job from another firm (`V2_PILOT_EVENT_OTHER_FIRM`); a BEFORE
   UPDATE/DELETE/TRUNCATE trigger refuses any change (`V2_PILOT_EVENT_IMMUTABLE`).
-- The nightly job sees draft jobs and reviews only through two narrow policies that open while
-  `app.v2_pilot_nightly` equals the current transaction id, set and cleared inside
-  `app.v2_pilot_mark_abandoned_quotes()`.
+- The nightly job sees draft jobs and reviews through two narrow policies, `FOR SELECT TO jobguard_migration` only,
+  that open while `app.v2_pilot_nightly` equals the current transaction id. `app.v2_pilot_mark_abandoned_quotes()` sets
+  and clears it. This is not a private call marker: a session that already holds the migration role could set the same
+  value itself and read those rows, so it gives no extra power to that role and none to the runtime or any service role
+  (outside review, 22 Dec).
+- Two starts for one firm take turns (a per-firm advisory lock in the writer), so the firm's second job is always
+  counted. The app's count has a two-second statement and lock limit, and an exact retry of a capture counts too.
+- The writer's successful two-firm tests run as the migration role with a stated firm. The runtime door
+  (`app.v2_pilot_record_event`) is tested for its refusals (bad input, unbound request); a successful count through it
+  under a real bound request is on the later list (owner: the plan-to-10 guards builder).
 - The app write is caught and logged by event and error code only; it never blocks or rolls back
   starting or opening a job.
 

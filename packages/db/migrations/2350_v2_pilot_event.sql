@@ -154,6 +154,11 @@ BEGIN
       END IF;
       kind := 'job_reopened';
     END IF;
+    -- Outside review P2: two first jobs started at once could each count only their own start and both miss the second
+    -- job. Starts for one firm take turns, so the second always sees the first once it has committed.
+    IF kind = 'job_started' THEN
+      PERFORM pg_advisory_xact_lock(hashtextextended('v2_pilot_event:' || t::text || ':' || firm, 0));
+    END IF;
     INSERT INTO app.v2_pilot_event (tenant_id, firm_key, event, recorded_by, actor_membership_id, job_id, session_ref,
       draft_revision)
     VALUES (t, firm, kind, recorder, actor, j, session, draft)
@@ -194,7 +199,8 @@ BEGIN
 
   -- The nightly count runs with no bound request, so LP-11's tenant policies show it no job. It reads captured jobs and
   -- their review drafts only inside its own transaction, which it marks itself (as LP-11's purpose scopes do). Outside
-  -- that transaction the two policies below show nothing.
+  -- such a marked transaction the two policies below show nothing. The mark is not private: a session already holding
+  -- the migration role could set it itself, so it adds nothing for that role and nothing for any other.
   CREATE OR REPLACE FUNCTION app.v2_pilot_nightly_open() RETURNS boolean
     LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $fn$
     SELECT coalesce(current_setting('app.v2_pilot_nightly', true), '') = pg_current_xact_id_if_assigned()::text
