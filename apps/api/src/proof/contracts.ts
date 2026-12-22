@@ -10,4 +10,11 @@ const proofCommand=<F extends readonly [string,...string[]]>(fixtures:F)=>z.disc
 // Main files an upload under the stage's required type, so it keeps its two photo fixtures only (#1386 review).
 export const proofCommandV1=proofCommand(["completion-photo","j3-drainage-photo"] as const);
 // H1 PR-03: V2 files each upload under what its original really is, so it can also offer the generated certificate.
-export const v2ProofCommandV1=proofCommand(["completion-photo","j3-drainage-photo","electrical-certificate"] as const);
+const v2ProofCommands=proofCommand(["completion-photo","j3-drainage-photo","electrical-certificate"] as const);
+/** PILOT-PROOF: the most bytes a pilot builder's own proof photo may have (the screen shrinks photos well below it). */
+export const V2_PILOT_PROOF_MAX_BYTES=5*1024*1024;
+// PILOT-PROOF (pilot only): a builder's own photo, with what they say it is. Base64 of at most 5 MB.
+export const v2UploadOriginalV1=z.object({version:z.literal("practice-proof-command.v1"),action:z.literal("upload_original"),commandId:uuid,scopeItemId:uuid,
+ declaredType:z.enum(["electrical_certificate","completion_photo"]),contentType:z.enum(["image/jpeg","image/png","image/webp"]),
+ bytesBase64:z.string().min(4).max(Math.ceil(V2_PILOT_PROOF_MAX_BYTES/3)*4).regex(/^[A-Za-z0-9+/]+={0,2}$/u)}).strict();
+export const v2ProofCommandV1=z.discriminatedUnion("action",[...v2ProofCommands.options,v2UploadOriginalV1]);

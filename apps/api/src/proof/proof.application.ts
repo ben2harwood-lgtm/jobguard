@@ -18,6 +18,12 @@ export class DatabaseSyntheticStorage {
     return this.filesystem ? this.filesystem.put(key, "image/png", bytes) : `synthetic-${digest.slice(0,16)}`;
   }
 
+  /** PILOT-PROOF: a builder's own photo, kept as the generated originals are (the database row is what the proof
+   * guards read; the V2 disk store keeps a copy when it is configured). */
+  async putOriginal(key: string, contentType: string, bytes: Uint8Array, digest: string) {
+    return this.filesystem ? this.filesystem.put(key, contentType, bytes) : `pilot-${digest.slice(0,16)}`;
+  }
+
   async createUploadUrl(input: { key: string }) {
     return this.filesystem?.createUploadUrl(input) ?? `synthetic-db.invalid/${encodeURIComponent(input.key)}`;
   }

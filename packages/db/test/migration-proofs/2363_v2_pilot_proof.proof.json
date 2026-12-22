@@ -1,0 +1,6 @@
+{
+  "migration": "2363_v2_pilot_proof.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
