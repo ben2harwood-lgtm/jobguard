@@ -107,7 +107,9 @@ export function register(helpers) {
     await withTenant(runtime, firmA, db => db.$client.query(record, [firmA.tenantId, job, "plan_drafted", `fl-dfy1:proof:${job}`, null]));
   });
   const unproven = registerFirmChecks(helpers, "FL-DFY1", families);
-  test("FL-DFY1 firm check: the record had a firm A row to prove", async () => {
+  // Not named "... had a firm A row to prove": that name needs an FL_ROW_PARTS entry, and the line above is written in
+  // every part, so this check runs in every part.
+  test("FL-DFY1 firm check: firm A's own line is in the read proof", async () => {
     await contexts();
     assert.deepEqual(unproven, []);
   });
