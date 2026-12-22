@@ -24,12 +24,19 @@ describe("DB-E2 the home each role opens on", () => {
     for (const role of ["", "director", "Owner", "toString", "__proto__"]) expect(homeForRole(role), role).toBeNull();
   });
 
-  it.each([["owner", "director"], ["admin", "admin"], ["surveyor", "surveyor"], ["finance", "finance"], ["read_only", "reader"]] as const)(
+  it.each([["owner", "director"], ["admin", "admin"], ["surveyor", "surveyor"], ["read_only", "reader"]] as const)(
     "%s opens the %s home with that home's own screens", async (role, home) => {
       state.actor.mockResolvedValue({ role });
       expect(homeForRole(role)).toBe(home);
       expect(hrefs(await page())).toEqual(homeLinks[home].map(link => link.href));
     });
+
+  it("opens finance on its own home, which reads its work before saying anything", async () => {
+    state.actor.mockResolvedValue({ role: "finance" });
+    const html = await page();
+    expect(html).toContain("Getting your work…");
+    expect(html).not.toContain("Nothing is waiting");
+  });
 
   it("only offers screens the menu already offers", () => {
     const known = new Set(officePlaces.flatMap(place => place.links));

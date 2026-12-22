@@ -6,7 +6,7 @@ import { Pool } from "pg";
 import { seedActiveContractorAgreement } from "../../../packages/db/test/contractor-agreement-test-fixture";
 import { E2E_ADMIN_DATABASE_URL, E2E_RUNTIME_URL } from "./global-setup";
 
-// DB-E2 against the real server and database.
+// DB-E2 and DB-E5 against the real server and database. Only the finance figures below use a transport fixture.
 test.setTimeout(240_000);
 const nativeImport = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<typeof import("@jobguard/db")>;
 const shots = process.env.DB_E_SHOTS;
@@ -49,9 +49,9 @@ const signIn = (page: Page, session: string) => page.context().addCookies([{ nam
 test("each role opens on its own home, and nobody is offered a home that is not theirs", async ({ page }) => {
   const first: Record<string, RegExp | null> = {
     owner: /^Portfolio/, admin: /^Branches, teams and people/,
-    surveyor: /^Price, check and approve extras/, finance: /^Monthly statements?/, read_only: /^Portfolio/, client_approver: null,
+    surveyor: /^Price, check and approve extras/, read_only: /^Portfolio/, client_approver: null,
   };
-  const sessions = await firm([...Object.keys(first), "commercial_manager", "supervisor", "operative"]);
+  const sessions = await firm([...Object.keys(first), "commercial_manager", "supervisor", "operative", "finance"]);
   const main = page.getByRole("main");
   for (const [role, link] of Object.entries(first)) {
     await signIn(page, sessions[role]!);
@@ -78,4 +78,44 @@ test("each role opens on its own home, and nobody is offered a home that is not 
     await expect(page.getByText(/You don.t have access/u), role).toHaveCount(0);
     await audit(page, `home-${role}`);
   }
+  // A new firm has nothing to bill, and both real reads answered, so finance is told so.
+  await signIn(page, sessions.finance!);
+  await page.goto("/office");
+  await expect(main.getByRole("heading", { level: 1, name: "Nothing is waiting on you." })).toBeVisible();
+  await audit(page, "home-finance-nothing");
+});
+
+test("the finance home lists its work, opens a job and never hides a failed read", async ({ page }) => {
+  await signIn(page, (await firm(["finance"])).finance!);
+  const item = (state: string, job: number, approvedNetPence: number | null, balance: string | null = null) => ({ jobId: `00000000-0000-4000-8000-00000000000${job}`, orderReference: `WO-DEMO-00${job}`, state,
+    approvedNetPence, onClientOrder: false, balance: balance && { numerator: balance, denominator: "1" } });
+  const items = [item("approved_not_exported", 1, 8640), item("approved_not_exported", 1, 12000), item("approved_not_exported", 2, 32200), item("approved_not_exported", 3, null),
+    item("exported_not_billed", 1, 9500), item("billed_not_paid", 2, 24000, "24000"), item("part_paid", 3, 18000, "9000")];
+  const part = (count: number) => ({ count, more: false, rows: [] });
+  let failing = true;
+  await page.route("**/api/contractor/extra-work-list", route => route.fulfill({ json: { version: "extra-work-list.v1", items, unreadable: [] } }));
+  await page.route("**/api/contractor/connector-exceptions", route => failing ? route.fulfill({ status: 503, json: { code: "DATABASE_UNAVAILABLE" } })
+    : route.fulfill({ json: { version: "connector-exceptions.v2", billingHeld: part(1), quarantine: part(1), deliveries: part(0), inboundRejected: part(0) } }));
+  await page.goto("/office");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { level: 1, name: "3 things to finish." })).toBeVisible();
+  await expect(main.getByRole("status")).toContainText("Some of your work couldn't be loaded, so there may be more.");
+  await audit(page, "home-finance-part-failed");
+  failing = false;
+  await main.getByRole("button", { name: "Try again" }).click();
+  await expect(main.getByRole("heading", { level: 1, name: "4 things to finish." })).toBeVisible();
+  await expect(main.getByText("4 approved extras, at least £528.40.")).toBeVisible();
+  await expect(main.getByText("1 extra couldn't be counted.")).toBeVisible();
+  await expect(main.getByText("2 billed extras worth £330.00 are waiting for a payment.")).toBeVisible();
+  await audit(page, "home-finance");
+  // Keyboard only, from the page to a job.
+  await main.getByRole("button", { name: "Choose a job: Send approved extras to billing" }).focus();
+  await page.keyboard.press("Enter");
+  const jobs = main.getByRole("list", { name: "Jobs: Send approved extras to billing" });
+  await expect(jobs.getByRole("link")).toHaveText([/^WO-DEMO-0021 extra, £322\.00/u, /^WO-DEMO-0012 extras, £206\.40/u, /^WO-DEMO-0031 extra/u]);
+  await expect(jobs.getByRole("link").first()).toHaveAttribute("href", "/contractor/jobs/00000000-0000-4000-8000-000000000002/billing");
+  await page.keyboard.press("Tab");
+  await expect(jobs.getByRole("link").first()).toBeFocused();
+  await audit(page, "home-finance-jobs");
+  await expect(main.getByRole("link", { name: "See why" })).toHaveAttribute("href", "/contractor/connector-exceptions");
 });
