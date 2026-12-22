@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-enterprise-d6-tests": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe1261"
+      ],
+      "allow": [
+        "apps/web/app/api/contractor/connector-exceptions/route.test.ts"
+      ],
+      "note": "Redo of #1261: ENT-D6 route test cases"
+    }
+  }
+}
