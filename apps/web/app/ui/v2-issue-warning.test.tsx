@@ -55,3 +55,9 @@ describe("the issue-screen line: what the final invoice leaves out", () => {
     expect(issueWarning(view({ lock: null })).unbilled).toEqual([]);
   });
 });
+
+it("shows an extra typed in lower case in the diary with a capital first letter", () => {
+  const lower = { ...extra, description: "bedroom ceiling" };
+  const html = renderToStaticMarkup(<V2IssueWarning jobId={jobId} view={view({ account: account(id(50), [baseline, lower]) })}/>);
+  expect(html).toContain("Bedroom ceiling: £150.00");
+});
