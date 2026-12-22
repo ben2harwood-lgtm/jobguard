@@ -35,12 +35,6 @@ export function lockBoundInvoiceProps(view: LockView, account: NonNullable<Final
   };
 }
 const targetSize = { minHeight: 44, minWidth: 44 };
-const pounds = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
-
-function isWaiting(capture: LockView["captures"][number]) {
-  return capture.state === "draft" || capture.state === "priced";
-}
-
 // Page check (22 Dec): a failure the screen has no words for showed its raw code ("INTERNAL", "DATABASE_UNAVAILABLE")
 // or a parser's own text. Those now show plain words; the codes the screen explains are kept as they are.
 export const LOCK_LOAD_FAILED = "The final account didn't load. Nothing was changed. Try again.";
@@ -51,6 +45,11 @@ export async function lockRefusalCode(response: Response): Promise<string | null
   if (response.status >= 500) return null;
   const failure = await response.json().catch(() => null) as { code?: unknown } | null;
   return typeof failure?.code === "string" && KNOWN_REFUSAL.test(failure.code) && failure.code !== "INTERNAL" ? failure.code : null;
+}
+const pounds = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
+
+function isWaiting(capture: LockView["captures"][number]) {
+  return capture.state === "draft" || capture.state === "priced";
 }
 
 export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designed = false }: {
