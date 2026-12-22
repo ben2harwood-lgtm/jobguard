@@ -10,7 +10,8 @@
         "apps/web/app/ui/local-dictation.tsx",
         "apps/web/app/ui/hosted-dictation.test.tsx",
         "apps/web/app/ui/review-proposal.tsx",
-        "apps/web/app/ui/review-proposal.test.tsx"
+        "apps/web/app/ui/review-proposal.test.tsx",
+        "apps/web/app/ui/designed-screens-v2.test.tsx"
       ]
     }
   }
