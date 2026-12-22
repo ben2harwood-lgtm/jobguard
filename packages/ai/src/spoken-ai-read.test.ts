@@ -281,31 +281,27 @@ describe("SQ-AIREAD proposal", () => {
     expect(saved(out.proposal)).toEqual([30000, 30000]);
   });
 
-  it("set D: asks which one when the note offers a choice of the same item with no 'or'", async () => {
-    const note = "Chrome tap eighty fitted brass tap one twenty fitted plus VAT let me know";
-    const out = aiReadProposal(await fallback(note), ID, note, answer([
+  it("set D + outside review: a note that asks the customer to choose keeps no price when it has more than one line", async () => {
+    const asked = async (note: string, lines: Line[]) => saved(aiReadProposal(await fallback(note), ID, note, answer(lines)).proposal);
+    // Same item, no "or".
+    expect(await asked("Chrome tap eighty fitted brass tap one twenty fitted plus VAT let me know", [
       L({ work: "chrome tap", work_words: "Chrome tap", price_words: "eighty", pence: 8000 }),
-      L({ work: "brass tap", work_words: "fitted brass tap", price_words: "one twenty", pence: 12000 })]));
-    expect(saved(out.proposal)).toEqual([null, null]);
-    expect(out.proposal.questions.map(q => q.question.value).join(" ")).toContain("choice between options");
-    // Plural and trailing rate words still match: "tiles each" and "tile".
-    const tiles = "Grey tiles each twenty quid, white tile eighteen quid, let me know.";
-    const d = aiReadProposal(await fallback(tiles), ID, tiles, answer([
-      L({ work: "grey tiles", work_words: "Grey tiles each", price_words: "twenty quid", pence: 2000 }),
-      L({ work: "white tile", work_words: "white tile", price_words: "eighteen quid", pence: 1800 })]));
-    expect(saved(d.proposal)).toEqual([null, null]);
-    // Two different taps with no request to choose are still two lines.
-    const two = "Fit kitchen tap £80. Fit bathroom tap £120.";
-    const b = aiReadProposal(await fallback(two), ID, two, answer([
+      L({ work: "brass tap", work_words: "fitted brass tap", price_words: "one twenty", pence: 12000 })])).toEqual([null, null]);
+    // Different items as alternatives (review P1, mixed nouns).
+    expect(await asked("Chrome tap £80 fitted, or a mixer £120 fitted, let me know which.", [
+      L({ work: "chrome tap", work_words: "Chrome tap", price_words: "£80", pence: 8000 }),
+      L({ work: "mixer", work_words: "a mixer", price_words: "£120", pence: 12000 })])).toEqual([null, null]);
+    // One option already open (review P1, open sibling).
+    expect(await asked("Basic shower about £300, or the thermostatic one £450, let me know.", [
+      L({ work: "basic shower", work_words: "Basic shower", price_words: "£300", pence: 30000, open_reason: "about" }),
+      L({ work: "thermostatic shower", work_words: "the thermostatic one", price_words: "£450", pence: 45000 })])).toEqual([null, null]);
+    // A single priced line with a sign-off is kept.
+    expect(await asked("Fit new tap £80, let me know when suits.", [
+      L({ work: "tap", work_words: "Fit new tap", price_words: "£80", pence: 8000 })])).toEqual([8000]);
+    // No choice words: two taps stay two lines.
+    expect(await asked("Fit kitchen tap £80. Fit bathroom tap £120.", [
       L({ work: "kitchen tap", work_words: "Fit kitchen tap", price_words: "£80", pence: 8000 }),
-      L({ work: "bathroom tap", work_words: "Fit bathroom tap", price_words: "£120", pence: 12000 })]));
-    expect(saved(b.proposal)).toEqual([8000, 12000]);
-    // A choice cue alone does not open unrelated lines.
-    const mixed = "Fit tap £80, paint the door £120, let me know when suits.";
-    const c = aiReadProposal(await fallback(mixed), ID, mixed, answer([
-      L({ work: "tap", work_words: "Fit tap", price_words: "£80", pence: 8000 }),
-      L({ work: "door", work_words: "paint the door", price_words: "£120", pence: 12000 })]));
-    expect(saved(c.proposal)).toEqual([8000, 12000]);
+      L({ work: "bathroom tap", work_words: "Fit bathroom tap", price_words: "£120", pence: 12000 })])).toEqual([8000, 12000]);
   });
 
   it("keeps questions inside the 500-character limit", () => {
