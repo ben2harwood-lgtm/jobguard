@@ -75,12 +75,12 @@ export function Completion({ jobId }: { jobId: string }) {
     <p className={styles.backRow}>{order
       ? <Link className={styles.back} href={`/contractor/work-orders/${order.id}`} prefetch={false}>‹ {order.reference}</Link>
       : <Link className={styles.back} href="/office/setup/checks" prefetch={false}>‹ This job</Link>}</p>
-    <h1 className={frame.heading}>{note ? "What does this note say?" : "What does this photo show?"}</h1>
-    <p className={frame.under}>This records what the {note ? "note says" : "photo shows"}. It doesn&apos;t sign the work off.</p>
+    <h1 className={frame.heading}>{items && !items.length ? "No finishing photos yet." : note ? "What does this note say?" : "What does this photo show?"}</h1>
+    {!(items && !items.length) && <p className={frame.under}>This records what the {note ? "note says" : "photo shows"}. It doesn&apos;t sign the work off.</p>}
     {!sent?.saved && !note && !!items?.length && <p>The photo can&apos;t be shown here yet. Ask the site team which photo this is.</p>}
     {items === undefined && <p role="status">Getting the photos and notes…</p>}
     {items === null && <p role="alert" className={styles.problem}>You can&apos;t see the photos and notes on this job.</p>}
-    {items?.length === 0 && <p>No finishing photos or notes on this job yet.</p>}
+    {items?.length === 0 && <p>No finishing notes on this job either.</p>}
     {sent?.saved && source && <>
       <p role="status" className={styles.done}>Saved. {shortName} {note ? `says “${pick?.quote}”` : `shows ${tag}`}, for {work}.</p>
       <button type="button" className={`${frame.quiet} ${styles.other}`} onClick={() => { choose(""); setWork(""); }}>Record another</button>
