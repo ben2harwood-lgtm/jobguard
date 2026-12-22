@@ -83,6 +83,15 @@ async function acceptedSavedSample() {
 }
 const activations = async (jobId: string) =>
   Number((await admin.query("SELECT count(*) n FROM app.job_activation WHERE tenant_id=$1 AND job_id=$2", [T,jobId])).rows[0].n);
+const storedActivation = async (jobId: string) =>
+  (await admin.query<{ id: string }>("SELECT id FROM app.job_activation WHERE tenant_id=$1 AND job_id=$2", [T,jobId])).rows.map(row => row.id);
+/** Both starts name the one stored activation: a real id, not two missing ones. */
+async function sameStoredActivation(jobId: string, ...ids: unknown[]) {
+  const stored = await storedActivation(jobId);
+  expect(stored).toHaveLength(1);
+  expect(stored[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
+  for (const id of ids) expect(id).toBe(stored[0]);
+}
 const start = (pool: Pool, context: any, jobId: string) =>
   new PracticeActivationRepository(pool).start(context, jobId, { commandId: randomUUID(), scenario: "no_charge" });
 
@@ -99,7 +108,7 @@ it("a second start that reads the job after the first start committed returns th
     gate.release();
     const late = await second;
     expect(late).not.toHaveProperty("error");
-    expect((late as any).value.activation?.id).toBe(first.activation?.id);
+    await sameStoredActivation(jobId, first.activation?.id, (late as any).value.activation?.id);
     expect(await activations(jobId)).toBe(1);
   } finally { gate.release(); await gate.pool.end(); }
 }, 60000);
@@ -119,7 +128,7 @@ it("a second start made while the first start is still committing waits for it a
     gate.release();
     const [a, b] = await Promise.all([first, second]);
     expect(a).not.toHaveProperty("error"); expect(b).not.toHaveProperty("error");
-    expect((b as any).value.activation?.id).toBe((a as any).value.activation?.id);
+    await sameStoredActivation(jobId, (a as any).value.activation?.id, (b as any).value.activation?.id);
     expect(await activations(jobId)).toBe(1);
   } finally { gate.release(); await gate.pool.end(); }
 }, 60000);
