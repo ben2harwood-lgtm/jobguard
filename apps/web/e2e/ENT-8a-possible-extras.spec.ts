@@ -145,3 +145,37 @@ test("completion observations save real stored photo citations through the check
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
  } finally {await c.close();}
 });
+
+test("the office screen records an extra with one confirmation and fits 360, 390 and 1280", async ({ page, context }, testInfo) => {
+ const { c, f, prompt } = await fixture();
+ const shots = process.env.DB_E17A_SCREENSHOTS;
+ const shoot = async (name: string) => {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  if (shots && testInfo.project.name) await page.screenshot({ path: `${shots}/${name}-${page.viewportSize()!.width}.png`, fullPage: true });
+ };
+ try {
+  await context.addCookies([{ name: "jg_session", value: f.sessions.supervisor!, url: origin }]);
+  await page.goto(`/office/jobs/${f.jobId}/possible-extras`);
+  await expect(page.getByRole("heading", { name: "1 possible extra to look at." })).toBeVisible();
+  await shoot("list");
+  await page.getByRole("button", { name: /Materials above the order/ }).click();
+  const detail = page.getByRole("region", { name: "Possible extra detail" });
+  await expect(detail).toContainText("It doesn’t approve the work.");
+  await shoot("open");
+  await detail.getByRole("button", { name: "It isn’t" }).click();
+  await expect(detail.getByRole("button", { name: "Save" })).toBeDisabled();
+  await shoot("why-not");
+  await detail.getByRole("button", { name: "It’s an extra" }).click();
+  await shoot("yes");
+  await detail.getByRole("button", { name: "Yes, record it as an extra" }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Check what was recorded" }).click();
+  await expect(detail).toContainText("Recorded as an extra, with no price yet.");
+  await shoot("recorded");
+  expect((await c.admin.query("SELECT count(*)::int n FROM app.prompt_resolution WHERE tenant_id=$1 AND prompt_id=$2", [f.p.tenantId, prompt.id])).rows[0].n).toBe(1);
+  await context.addCookies([{ name: "jg_session", value: f.sessions.operative!, url: origin }]);
+  await page.goto(`/office/jobs/${f.jobId}/possible-extras`);
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Only a supervisor can see this list.");
+  await shoot("no-access");
+ } finally { await c.close(); }
+});

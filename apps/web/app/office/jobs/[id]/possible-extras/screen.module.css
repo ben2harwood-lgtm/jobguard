@@ -1,0 +1,36 @@
+.back, .all { display: inline-flex; align-items: center; min-height: 44px; border: 0; background: none; padding: 0; color: #0b6b66; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.columns { display: grid; gap: 20px; max-width: 1100px; align-items: start; }
+.row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 16px; min-height: 62px; padding: 14px 20px; border: 0; background: none; color: #1c2733; font: inherit; text-align: left; cursor: pointer; }
+.row strong { display: block; color: #0a1420; font-weight: 600; }
+.row span span { display: block; color: #5a6878; font-size: 14px; }
+.row[aria-current="true"] { background: #eaf4f3; }
+.detail { background: #fff; border-radius: 16px; box-shadow: 0 1px 2px rgba(10,20,32,.05), 0 6px 24px rgba(10,20,32,.05); padding: 20px; margin-bottom: 14px; }
+.detail h2 { margin: 0 0 4px; color: #0a1420; font-size: 22px; line-height: 1.2; }
+.quiet { margin-top: 0; color: #5a6878; }
+.done { font-weight: 600; }
+.answers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+/* The two answers are the same size and colour: neither is nudged. */
+.answer, .confirm, .small { min-height: 46px; padding: 0 18px; border: 1px solid #cfd6df; border-radius: 12px; background: #fff; color: #0a1420; font: inherit; font-weight: 600; cursor: pointer; }
+.answer[aria-pressed="true"] { border: 2px solid #0a1420; }
+.confirm { width: 100%; border-color: #0a1420; }
+.answer:disabled, .confirm:disabled, .small:disabled { opacity: .5; cursor: default; }
+.step { display: grid; gap: 12px; }
+.step fieldset { display: grid; gap: 10px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.step legend { font-weight: 600; margin-bottom: 8px; }
+.step label { display: grid; gap: 6px; font-weight: 600; }
+.step input, .step select, .step textarea { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #cfd6df; border-radius: 10px; background: #fff; color: #1c2733; font: inherit; font-weight: 400; box-sizing: border-box; }
+.step textarea { min-height: 92px; }
+.everything { margin-top: 18px; color: #5a6878; font-size: 14px; }
+.everything summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+.everything ul { padding-left: 0; list-style: none; }
+.everything code, .everything pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; }
+.columns button:focus-visible, .columns summary:focus-visible, .columns input:focus-visible, .columns select:focus-visible, .columns textarea:focus-visible { outline: 3px solid #0e9a93; outline-offset: 2px; }
+.all { display: none; }
+@media (max-width: 1099px) {
+  .all { display: inline-flex; }
+  .opened .list { display: none; }
+}
+@media (min-width: 1100px) {
+  .opened .columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+}
+.lead { text-wrap: balance; }
