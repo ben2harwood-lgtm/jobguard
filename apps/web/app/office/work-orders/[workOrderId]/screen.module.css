@@ -35,4 +35,4 @@ h1.lead { margin-top: 10px; margin-bottom: 8px; text-wrap: balance; }
 @media (min-width: 1100px) { .columns { grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); } }
 .reference { white-space: nowrap; }
 @media (max-width: 400px) { h1.lead { font-size: 30px; } }
-.first > .quiet:first-child { margin-top: 0; }
+.under { margin: -6px 0 14px 20px; color: #5a6878; font-size: 13px; }

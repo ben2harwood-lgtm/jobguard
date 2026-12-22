@@ -80,11 +80,11 @@ export function WorkOrderView({ view, client, names }: { view: View; client: str
     <div className={styles.columns}>
       <div className={styles.side}>
         <div className={styles.first}>
-        {adjusted(latest.lines) && <p className={styles.quiet}>Amounts include the agreement’s adjustment.</p>}
         <p className={styles.label}>Work code</p>
         <ul className={office.card} aria-label="Order lines">{lineRows(view, names).map(row => <li key={row.id} className={`${styles.line} ${row.gone || cancelled ? styles.gone : ""}`}>
           <span><strong>{row.title}</strong><span>{row.detail}</span>{row.note && <span className={styles.note}>{row.note}</span>}</span><span className={styles.money}>{row.total}</span>
         </li>)}</ul>
+        {adjusted(latest.lines) && <p className={styles.under}>Amounts include the agreement’s adjustment.</p>}
         </div>
         <div className={styles.third}>
         <h2 className={styles.section}>Checks on this job</h2>
