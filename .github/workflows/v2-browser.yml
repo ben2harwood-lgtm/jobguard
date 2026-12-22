@@ -68,7 +68,8 @@ jobs:
             curl -s -o /dev/null --max-time 600 "http://127.0.0.1:3400$path" || true
           done
           status=0
-          "${clean[@]}" "GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 \
+          # JOBGUARD_ENV as the seed suite: some tests set up their firm through the database package, which refuses otherwise.
+          "${clean[@]}" "GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY" JOBGUARD_ENV=synthetic_demo V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 \
             node tools/v2/browser-shards.mjs run "$SHARD" || status=$?
           if [ "$status" -ne 0 ]; then tail -n 200 "$log"; fi
           exit "$status"
