@@ -26,7 +26,7 @@ const meaning: Record<Detail["rule"], string> = {
 /** Where the read carries none of the underlying values, the page says which are missing rather than sending people to codes. */
 const notShown: Record<Detail["rule"], string> = {
   a: "The words from the photo or note aren’t shown here yet. Check them before you answer.",
-  b: "The quantities aren’t shown here yet. Check the stores records before you answer.",
+  b: "The quantities aren’t shown here yet. Ask the stores team for the numbers before you answer.",
   c: "The visit times aren’t shown here yet. Check them before you answer.",
   d: "The answer’s words aren’t shown here yet. Check them before you answer.",
 };
