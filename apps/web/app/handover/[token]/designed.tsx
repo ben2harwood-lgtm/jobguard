@@ -1,0 +1,37 @@
+import * as React from "react";
+import type { HandoverLinkView } from "@jobguard/api/workspace";
+import { Alert, CustomerFrame, Heading, Records, customerStyles as styles } from "../../customer-frame/frame";
+import { linkProblem, newerAvailable, newerReadOnly } from "../../ui/v2-handover-release-label";
+
+export const stoppedLink = "This link has stopped working. Ask your builder for a new one.";
+export const receiptLine = "This says you received it. It doesn’t agree any money or say you’re happy with every part of the work.";
+
+const day = (iso: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "Europe/London" }).format(new Date(iso));
+const dayAndTime = (iso: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
+  timeZone: "Europe/London" }).format(new Date(iso));
+
+/** Design brief 16, handover. The pack is the released version exactly as saved; only the frame around it changes. */
+export function DesignedPack({ view, failure, refused, acknowledgedAt, error, busy, acknowledge }: {
+  view: HandoverLinkView | null; failure: "refused" | "problem" | null; refused: boolean; acknowledgedAt: string | null;
+  error: "refused" | "problem" | null; busy: boolean; acknowledge: () => void;
+}) {
+  if (refused || failure === "problem" || !view) return <CustomerFrame testId="handover-pack-page">
+    <Heading>Your handover pack</Heading><Alert>{refused ? stoppedLink : linkProblem}</Alert>
+  </CustomerFrame>;
+  return <CustomerFrame firm={view.firmName} testId="handover-pack-page">
+    <Heading sub={`Sent ${day(view.releasedAt)}`}>Your handover pack</Heading>
+    {view.newerAvailable && <Alert role="status">{newerAvailable}</Alert>}
+    <div className={`${styles.card} ${styles.rows}`}>
+      {view.content.sections.map(section => <details key={section.key} className={styles.row}>
+        <summary><span><strong>{section.title}</strong><small>{section.lines.length === 1 ? "1 line" : `${section.lines.length} lines`}</small></span></summary>
+        <div className={styles.rowBody}>{section.lines.map((line, index) => <p key={index}>{line}</p>)}</div>
+      </details>)}
+    </div>
+    {acknowledgedAt ? <p role="status" className={styles.card}>You told {view.firmName} you’ve got your pack, {dayAndTime(acknowledgedAt)}.</p>
+      : view.newerAvailable ? <p role="status" className={styles.card}>{newerReadOnly}</p>
+      : <><button type="button" className={styles.press} disabled={busy} onClick={acknowledge}>I’ve got my pack</button>
+        <p className={styles.under}>{receiptLine}</p></>}
+    {error === "problem" && <Alert>{linkProblem}</Alert>}
+    <Records rows={[["Pack version", view.version], ["Sent", dayAndTime(view.releasedAt)]]}/>
+  </CustomerFrame>;
+}
