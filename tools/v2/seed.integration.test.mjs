@@ -18747,6 +18747,42 @@ test("CW-11c: a draft quote saved before the builder answered \"not VAT-register
   }
 });
 
+// CW-11c outside review (P1): with no VAT answer on record the job's mode falls back to the standard rate, so in pilot a
+// real firm could send a customer a price with 20% VAT it may not charge. In pilot nothing is previewed or first sent until
+// the builder has answered; once they answer "not VAT-registered" and save, the quote shows No VAT. Rehearsal is unchanged.
+test("CW-11c: in pilot a quote can't be previewed or sent until the builder has said whether they're VAT-registered", async () => {
+  const { context, jobId, ids, save } = await sqeQuote("builder", "customer@jobguard-v2.invalid");
+  await save(0, sqeLayout("itemised")(ids));
+  // The repository directly: practice sessions refuse pilot mode on this base, and the gate is the repository's.
+  const preview = () => new QuoteDeliveryRepository(runtime).preview(context, jobId, "customer@jobguard-v2.invalid");
+  const stash = (await admin.query("SELECT to_jsonb(r) AS row FROM app.v2_firm_vat_registration r")).rows.map(r => r.row);
+  const env = process.env.JOBGUARD_ENV;
+  const replica = async (sql, params = []) => {
+    await admin.query("BEGIN");
+    try { await admin.query("SET LOCAL session_replication_role = replica"); await admin.query(sql, params); await admin.query("COMMIT"); }
+    catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  const documents = async () => (await admin.query("SELECT count(*)::int AS n FROM app.quote_document_version WHERE job_id = $1", [jobId])).rows[0].n;
+  try {
+    await replica("DELETE FROM app.v2_firm_vat_registration");
+    // Rehearsal: no answer still quotes at 20% as before.
+    const rehearsal = await preview();
+    assert.ok(rehearsal.documentId);
+    const before = await documents();
+    process.env.JOBGUARD_ENV = "pilot_no_charge";
+    await assert.rejects(preview(), { code: "QUOTE_VAT_REGISTRATION_NEEDED" });
+    await assert.rejects(new QuoteDeliveryRepository(runtime).issue(context, jobId, { documentId: rehearsal.documentId,
+      contentHash: rehearsal.hash, recipient: "customer@jobguard-v2.invalid", commandId: randomUUID() }), { code: "QUOTE_VAT_REGISTRATION_NEEDED" });
+    assert.equal(await documents(), before, "nothing previewed");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.quote_send WHERE job_id = $1", [jobId])).rows[0].n, 0, "nothing sent");
+  } finally {
+    process.env.JOBGUARD_ENV = env;
+    await replica("DELETE FROM app.v2_firm_vat_registration");
+    for (const row of stash) await replica("INSERT INTO app.v2_firm_vat_registration SELECT * FROM jsonb_populate_record(NULL::app.v2_firm_vat_registration, $1)", [row]);
+  }
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_firm_vat_registration")).rows[0].n, stash.length);
+});
+
 // A test administrator skips triggers to stand in for a final account whose stored VAT doesn't match its lines.
 const cw11cAccountTax = async (accountId, delta) => {
   await admin.query("BEGIN");
@@ -18985,6 +19021,37 @@ test("PILOT-INVOICE: 2366's documents are insert-only, firm-locked and must name
   await assert.rejects(forge(deposit.id, "ZZ-1"), /PILOT_INVOICE_DOCUMENT_REFUSED|duplicate key/u);
   assert.equal((await pinvRows(draftJob)).length, 1);
   void app;
+});
+
+// Outside review (Part 5): the copy's money must be the invoice's own, and a copy missing a field is refused rather than
+// let through as SQL NULL. Each try runs in a transaction that is rolled back, so nothing is stored.
+test("PILOT-INVOICE: 2366 refuses a copy whose net, VAT or total isn't the invoice's, or that is missing a field", async () => {
+  const { draftJob, drafts, sessionId } = await q149Drafted();
+  const deposit = (await pinvWithAddress(sessionId, () => pinvStage(sessionId, draftJob, q149Issue(drafts[0], pinvSite)))).invoice;
+  const [row] = await pinvRows(draftJob);
+  // A second stage issued outside the pilot has no copy: the guard decides what may be stored for it.
+  const { context } = await authorizePracticeJob(runtime, sessionId, draftJob);
+  const stage = (await new StageInvoiceRepository(runtime).issue(context, draftJob, sessionId, q149Issue(drafts[1], pinvAnswered))).invoice;
+  const { rows: [money] } = await admin.query("SELECT net_pence::text AS net, tax_pence::text AS tax, total_pence::text AS total FROM app.v2_stage_invoice WHERE id = $1", [stage.id]);
+  const rolledBack = new Error("rolled back");
+  const store = document => withTenant(runtime, context, async db => {
+    await db.$client.query(`INSERT INTO app.v2_pilot_invoice_document (tenant_id, firm_key, job_id, invoice_kind, invoice_id, invoice_number,
+        document, document_sha256) VALUES ($1, app.current_firm_profile_key(), $2, 'stage', $3, $4, $5::jsonb, repeat('0', 64))`,
+    [context.tenantId, draftJob, stage.id, stage.number, JSON.stringify(document)]);
+    throw rolledBack;
+  });
+  const own = { ...row.document, kind: "stage", number: stage.number, netPence: Number(money.net), taxPence: Number(money.tax),
+    totalPence: Number(money.total), lines: [{ description: "Stage", netPence: Number(money.net) }],
+    due: { netPence: Number(money.net), taxPence: Number(money.tax), totalPence: Number(money.total) } };
+  await assert.rejects(store(own), error => error === rolledBack, "the invoice's own figures are accepted");
+  for (const [why, document] of [
+    ["a different total", { ...own, netPence: own.netPence + 100, totalPence: own.totalPence + 100 }],
+    ["a different VAT", { ...own, taxPence: own.taxPence + 1, totalPence: own.totalPence + 1 }],
+    ["no net", (({ netPence, ...rest }) => rest)(own)],
+    ["no kind", (({ kind, ...rest }) => rest)(own)],
+  ]) await assert.rejects(store(document), /PILOT_INVOICE_DOCUMENT_REFUSED/u, why);
+  assert.equal((await pinvRows(draftJob)).length, 1, "only the deposit's copy");
+  void deposit;
 });
 
 // Landing walk 22 Dec: every pilot firm shares the pilot tenant and picks its own prefix ("INV"), so the frozen copy's

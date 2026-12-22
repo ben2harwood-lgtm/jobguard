@@ -28,4 +28,14 @@ describe("PILOT-INVOICE: the invoice list a pilot builder sees", () => {
     expect(view.invoices[0]).not.toHaveProperty("billTo");
     expect(JSON.stringify(view)).not.toMatch(/example\.invalid|simulated/u);
   });
+
+  it("outside review: an invoice issued before copies were kept is still listed with its money, marked as having no PDF", () => {
+    const view = pilotInvoiceList(id(9), { invoices: [final], stageInvoices: [stage, { ...stage, id: id(4), number: "GLE-2" }] }, new Map([[id(4), doc("stage")]]));
+    expect(practiceInvoiceResponseV1.parse(view)).toEqual(view);
+    expect(view.invoices[0]).toMatchObject({ copy: false, totalPence: 72000, balancePence: 54000 });
+    expect(view.stageInvoices).toHaveLength(2);
+    expect(view.stageInvoices![0]).toMatchObject({ number: "GLE-3", copy: false, totalPence: 18000, balancePence: 18000 });
+    expect(view.stageInvoices![0]).not.toHaveProperty("kind");
+    expect(view.stageInvoices![1]).toMatchObject({ number: "GLE-2", copy: true, kind: "stage" });
+  });
 });

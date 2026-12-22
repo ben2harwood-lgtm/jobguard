@@ -12,10 +12,11 @@ export function pilotInvoiceList(jobId: string, listed: Listed, frozen: Readonly
   return { version: 1, environment: "synthetic_demo", jobId, pilot: true,
     invoices: listed.invoices.map(invoice => {
       const billTo = to(invoice.id);
-      return { ...invoice, recipient: billTo?.email ?? "", delivery: "not_sent" as const, ...(billTo ? { billTo } : {}) };
+      return { ...invoice, recipient: billTo?.email ?? "", delivery: "not_sent" as const, copy: frozen.has(invoice.id), ...(billTo ? { billTo } : {}) };
     }),
     ...(listed.stageInvoices ? { stageInvoices: listed.stageInvoices.map(stage => {
       const document = frozen.get(stage.id);
-      return { ...stage, ...(document && (document.kind === "deposit" || document.kind === "stage") ? { kind: document.kind, billTo: to(stage.id)! } : {}) };
+      // Outside review: an invoice issued before its copy was kept is still listed, with its money, marked as having no PDF.
+      return { ...stage, copy: Boolean(document), ...(document && (document.kind === "deposit" || document.kind === "stage") ? { kind: document.kind, billTo: to(stage.id)! } : {}) };
     }) } : {}) };
 }
