@@ -132,6 +132,22 @@ describe("ENT-2 DW1 idempotent import", () => {
     const after = await counts(p.tenantId);
     expect(after).toMatchObject({ work_order: N, work_order_revision: N, work_order_line: 2 * N, work_order_current: N, import_row_receipt: N, import_batch: 1, job_assignment: 2 * N, contractor_party_binding: N, contractor_resident_contact: N, job_commercial_track: N });
     expect((await admin.query("SELECT count(*)::int n FROM app.job WHERE tenant_id=$1 AND provenance='work_order' AND status='live'", [p.tenantId])).rows[0].n).toBe(N);
+    // DB-E15: the plain register still shows 200, but paging reaches every one of the 2,000 orders once, the oldest included.
+    expect((await orders.overview(p)).orders).toHaveLength(200); expect((await orders.overview(p)).register).toBeUndefined();
+    const paged: string[] = [];
+    for (let page = 1; page <= N / 50; page++) {
+      const { orders: found, register } = await orders.overview(p, { q: "", page });
+      expect([found.length, register]).toEqual([50, { q: "", page, more: page < N / 50 }]);
+      paged.push(...found.map(o => o.id));
+    }
+    expect(new Set(paged).size).toBe(N);
+    const oldest = (await admin.query("SELECT id,reference FROM app.work_order WHERE tenant_id=$1 ORDER BY created_at,reference DESC,id DESC LIMIT 1", [p.tenantId])).rows[0] as { id: string; reference: string };
+    expect(paged.at(-1)).toBe(oldest.id);
+    expect((await orders.overview(p)).orders.map(o => o.id)).not.toContain(oldest.id);
+    const past = await orders.overview(p, { q: "", page: N / 50 + 1 });
+    expect([past.orders, past.register!.more]).toEqual([[], false]);
+    const found = await orders.overview(p, { q: oldest.reference.toLowerCase(), page: 1 });
+    expect(found.orders.map(o => o.id)).toContain(oldest.id);
     // Same file again (a new command, as a second click would be): replayed, nothing written anywhere.
     const replay = await importOf(p, csv, "synthetic-2000-orders.csv");
     expect(replay).toMatchObject({ replayed: true, batchId: first.batchId, counts: first.counts });
@@ -521,6 +537,15 @@ describe("ENT-2 per-order authority: a manager scoped to one branch has no reach
     // Register: each branch admin lists exactly the orders of the clients in their own branch.
     expect((await orders.overview(adminA)).orders.map(o => o.reference).sort()).toEqual((await referencesOf(demo.clientId)).sort());
     expect((await orders.overview(adminB)).orders.map(o => o.reference).sort()).toEqual((await referencesOf(demoB.clientId)).sort());
+    // DB-E15: a search or a page covers the same orders and no others, by reference and by client name.
+    const everyPage = async (actor: typeof adminA, q: string) => (await orders.overview(actor, { q, page: 1 })).orders.map(o => o.reference).sort();
+    expect(await everyPage(adminA, "")).toEqual((await referencesOf(demo.clientId)).sort());
+    expect(await everyPage(adminA, s.a.reference)).toEqual([s.a.reference]); expect(await everyPage(adminA, s.b.reference)).toEqual([]);
+    const clientName = async (clientId: string) => (await admin.query("SELECT name FROM app.client_organisation WHERE id=$1", [clientId])).rows[0].name as string;
+    expect(await everyPage(adminB, (await clientName(demoB.clientId)).toUpperCase())).toEqual((await referencesOf(demoB.clientId)).sort());
+    expect(await everyPage(adminA, await clientName(demoB.clientId))).toEqual((await clientName(demo.clientId)).toLowerCase().includes((await clientName(demoB.clientId)).toLowerCase()) ? await everyPage(adminA, "") : []);
+    // The search is plain text: % and _ match only themselves.
+    for (const pattern of ["%", "WO_DEMO", "\\", "' OR 1=1 --"]) expect(await everyPage(p, pattern), pattern).toEqual([]);
     // Batches: a batch holding only the other branch's rows is not listed; a mixed batch is listed with only this branch's rows counted.
     const batchesA = (await orders.overview(adminA)).batches, batchesB = (await orders.overview(adminB)).batches;
     expect(batchesA.map(b => b.sourceName)).toContain("seed-10.csv"); expect(batchesA.map(b => b.sourceName)).not.toContain("branch-b-only.csv");
@@ -804,6 +829,14 @@ describe("ENT-2 tenant boundary", () => {
       const hidden = await probes[i]!().catch(e => e) as Error & { code?: string }, absent = await unknown[i]!().catch(e => e) as Error & { code?: string };
       expect(hidden, `probe ${i}`).toMatchObject({ code: "NOT_FOUND" }); expect({ ...hidden }).toEqual({ ...absent }); expect(hidden.message).toBe(absent.message);
     }
+    // DB-E15: two firms with the same order reference each find only their own, whatever they search for.
+    await importOf(a.p, demoFile([row1(a.demo, 1)]));
+    const aOrder = (await admin.query("SELECT id FROM app.work_order WHERE tenant_id=$1", [a.p.tenantId])).rows.map(r => r.id as string);
+    for (const q of ["", "WO-DEMO-0001", "wo-demo"]) {
+      expect((await orders.overview(a.p, { q, page: 1 })).orders.map(o => o.id), q).toEqual(aOrder);
+      expect((await orders.overview(b.p, { q, page: 1 })).orders.map(o => o.id), q).toEqual([bOrder]);
+    }
+    await expect(orders.overview({ ...b.p, membershipId: a.p.membershipId }, { q: "", page: 1 })).rejects.toMatchObject({ code: "NOT_FOUND" });
     // A principal naming tenant B with tenant A's membership, or tenant A's with an unrelated membership, is a non-member everywhere.
     await expect(importOf({ ...a.p, tenantId: b.p.tenantId }, demoFile([row1(b.demo, 2)]))).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(orders.overview({ ...b.p, membershipId: a.p.membershipId })).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -815,7 +848,7 @@ describe("ENT-2 tenant boundary", () => {
     expect(await counts(a.p.tenantId)).toEqual(beforeUnbound);
     await expect(withTenant(runtime, { tenantId: a.p.tenantId } as never, db => db.$client.query("SELECT 1"))).rejects.toMatchObject({ code: "INVALID_TENANT_CONTEXT" });
     await expect(importOf({ ...a.p, tenantId: "not-a-uuid" }, demoFile([row1(a.demo, 3)]))).rejects.toMatchObject({ code: "NOT_FOUND" });
-    expect((await counts(a.p.tenantId)).work_order).toBe(0);
+    expect((await counts(a.p.tenantId)).work_order).toBe(1);
   });
 });
 
