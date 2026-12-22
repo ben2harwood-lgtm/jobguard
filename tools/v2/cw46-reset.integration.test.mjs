@@ -128,6 +128,30 @@ test("CW-46 reset 2351 real PostgreSQL: one owner digest per pilot firm across s
           [parentDigest(session), randomBytes(32).toString("hex"), reset, current]), error => error.message === "UNAUTHENTICATED");
       } finally { await client.query("ROLLBACK"); }
     });
+
+    // Outside review (batch 15): a rehearsal reset with valid rehearsal credentials still succeeds end to end on the
+    // GUARDED routine. Same database, rehearsal marker, and this owner's sign-in as a rehearsal (synthetic_demo) one;
+    // all inside one rolled-back transaction, so the pilot steps above are untouched.
+    await t.test("rehearsal (no pilot marker) with a rehearsal sign-in: reset succeeds on the guarded routine", async () => {
+      const session = await pilot.signIn("owner@reset.example", "signin");
+      const current = await entry(session, enter);
+      const before = await company(firmKey);
+      await client.query("BEGIN");
+      try {
+        await client.query("ALTER TABLE app.v2_deployment DISABLE TRIGGER v2_deployment_immutable");
+        await client.query("UPDATE app.v2_deployment SET mode='rehearsal'");
+        await client.query("UPDATE identity.session SET environment='synthetic_demo' WHERE token_digest=$1", [parentDigest(session)]);
+        assert.equal((await client.query("SELECT app.v2_is_pilot() AS pilot")).rows[0].pilot, false);
+        const next = randomBytes(32).toString("hex");
+        await client.query("SELECT identity.enter_linked_practice($1,$2,$3,$4)", [parentDigest(session), next, reset, current]);
+        const firm = (await client.query("SELECT owner_digest FROM control_plane.identity_practice_company WHERE identity_tenant_id=$1", [firmKey])).rows[0].owner_digest;
+        assert.notEqual(firm, before, "the firm has a new owner digest");
+        assert.equal((await client.query("SELECT owner_digest FROM control_plane.identity_practice_credential WHERE token_digest=$1", [next])).rows[0].owner_digest, firm);
+        assert.notEqual((await client.query("SELECT revoked_at FROM control_plane.practice_session WHERE token_digest=$1", [before])).rows[0].revoked_at, null,
+          "the old owner digest is revoked");
+      } finally { await client.query("ROLLBACK"); }
+      assert.equal(await company(firmKey), before, "rolled back: the pilot firm keeps its owner digest");
+    });
   } finally {
     operator?.release();
     if (client) { await client.query("ROLLBACK").catch(() => undefined); client.release(); }
