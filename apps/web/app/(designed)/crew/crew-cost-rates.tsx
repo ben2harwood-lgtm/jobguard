@@ -28,7 +28,7 @@ const refusals: Record<string, string> = {
 
 /** The price book's session header: a save is refused unless it comes from the session that loaded the panel. */
 const BINDING_HEADER = "x-price-book-session";
-const UNCONFIRMED = "JobGuard couldn't tell whether this rate was saved. Press Save rate again: it won't save it twice.";
+const UNCONFIRMED = "Complete Works couldn't tell whether this rate was saved. Press Save rate again: it won't save it twice.";
 
 /** A save's answer, only if it is this person's rate at the figure sent. Anything else leaves the outcome unknown. */
 export function rateReceipt(data: unknown, crewId: string, pence: number): CrewCostRate | null {
@@ -176,7 +176,7 @@ export function CrewCostRates() {
   const lost = () => { bound.current = ""; setRates(null); setPanel("switched"); };
   if (panel === "switched") return <div className="card-body crew-panel" role="alert"><Note tone="warning">You signed out or signed in as someone else in another window, so day rates are hidden. Reload the page to see your own.</Note></div>;
   if (panel === "failed" || panel === "unchecked") return <div className="card-body crew-panel" role="alert">
-    <Note tone="warning">{panel === "failed" ? "Day rates could not load." : "JobGuard couldn't check you're still signed in, so day rates are hidden."}</Note>
+    <Note tone="warning">{panel === "failed" ? "Day rates could not load." : "Complete Works couldn't check you're still signed in, so day rates are hidden."}</Note>
     <button type="button" className="btn small" onClick={() => reload.current()}>Try again</button>
   </div>;
   if (panel !== "ready" || !complete || !crew?.length || !rates) return null;

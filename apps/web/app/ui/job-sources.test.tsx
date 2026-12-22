@@ -93,7 +93,7 @@ describe("SV-7A diary on-site screen", () => {
   });
   it.each([
     ["METER_UPGRADE_REQUIRED", "Your plan has no room"],
-    ["METER_PROJECTION_MISMATCH", "record needs checking"],
+    ["METER_PROJECTION_MISMATCH", "This job needs checking"],
     ["JOB_WORK_CLOSED", "Work on this job is closed"],
     ["POST_LOCK_WORK_REQUIRES_LINKED_JOB", "final account is locked"],
   ])("explains %s while retaining the draft and flag", async (code, message) => {
@@ -107,6 +107,9 @@ describe("SV-7A diary on-site screen", () => {
   });
 });
 
+// CW-03: the screen shows the stored notice with the current brand name in place of the old one; nothing else changes.
+const SHOWN_NOTICE = JOB_DIARY_NOTICE.replaceAll("JobGuard", "Complete Works");
+
 describe("REAL-DIARY-EXTRA-LINK standing notice", () => {
   it.each(["#variations-title", `/jobs/${jobId}/work#variations-title`])("links the exact phrase to %s without changing the notice text", async extrasHref => {
     const p = await panel(async () => ({ ok: true }), extrasHref);
@@ -114,14 +117,14 @@ describe("REAL-DIARY-EXTRA-LINK standing notice", () => {
     const link = find(notice, n => n.type === "a")!;
     expect(link.props).toMatchObject({ href: extrasHref, children: "Log an extra" });
     const markup = renderToStaticMarkup(notice);
-    expect(markup.replace(/<[^>]*>/gu, "")).toBe(JOB_DIARY_NOTICE);
+    expect(markup.replace(/<[^>]*>/gu, "")).toBe(SHOWN_NOTICE);
     expect(markup.match(/<a /gu)).toHaveLength(1);
   });
 
   it("keeps the identical plain-text notice when no target is supplied", async () => {
     const p = await panel(async () => ({ ok: true }));
     const notice = find(p.render(), n => n.props["data-testid"] === "diary-notice")!;
-    expect(notice.props.children).toBe(JOB_DIARY_NOTICE);
+    expect(notice.props.children).toBe(SHOWN_NOTICE);
     expect(find(notice, n => n.type === "a")).toBeUndefined();
   });
 

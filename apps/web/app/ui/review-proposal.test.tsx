@@ -780,6 +780,21 @@ describe("CW-02 confirm all the prices I said", () => {
     expect(all(block, n => n.type === "li").map(n => text(n.props.children))).toEqual(["Strip the wallpaper, £300.00 each, 2 item", "Paint the walls, £450.00", "Gloss the skirting, £120.00"]);
     expect(text(block.props.children)).not.toMatch(/Total/u);
   });
+  it("Ben's re-review (LATER): a button drawn before an unreadable price edit doesn't confirm that row either", () => {
+    const result = quote(), p = panel(result);
+    const press = p.button(p.render(), "Yes, all these prices are right").props.onClick;
+    all(p.render(), n => n.type === "input" && n.props["aria-label"] === "Price Paint the walls")[0]!.props.onChange({ target: { value: "4,50" } });
+    press();
+    expect(answers(p, result)).toEqual(["Yes, £300 is right", "", "Yes, £120 is right", "", ""]);
+  });
+  it("Ben's re-review (LATER): the stale button sees an unreadable edit even before the screen redraws", () => {
+    const result = quote(), p = panel(result);
+    const tree = p.render();
+    const press = p.button(tree, "Yes, all these prices are right").props.onClick;
+    all(tree, n => n.type === "input" && n.props["aria-label"] === "Price Paint the walls")[0]!.props.onChange({ target: { value: "4,50" } });
+    press();
+    expect(answers(p, result)).toEqual(["Yes, £300 is right", "", "Yes, £120 is right", "", ""]);
+  });
   it("Ben's review P2: a row with an unreadable price edit is not listed and the one yes doesn't confirm it", () => {
     const result = quote(), p = panel(result);
     all(p.render(), n => n.type === "input" && n.props["aria-label"] === "Price Paint the walls")[0]!.props.onChange({ target: { value: "4,50" } });

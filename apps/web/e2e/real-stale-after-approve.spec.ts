@@ -20,7 +20,7 @@ test("updates the stale bill explicitly and keeps saved dispositions", async ({ 
   await page.goto(`/jobs/${jobId}#variation-${capture.id}`);
   await page.reload();
   const card = page.getByTestId(`variation-${capture.id}`);
-  await card.getByRole("button", { name: "Approve exact revision" }).click();
+  await card.getByRole("button", { name: "Approve this price" }).click();
   await expect(card.getByText("Approved and saved", { exact: true })).toBeVisible();
   await page.goto(`/jobs/${jobId}#final-account-title`);
   await finishDispositionsAndTerms(page);
