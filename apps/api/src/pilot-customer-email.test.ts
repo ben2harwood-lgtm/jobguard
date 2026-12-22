@@ -40,8 +40,9 @@ describe("CW-47 pilot customer email (Brevo)", () => {
   it("CW-47 extras: no email can carry the extra's words or price", async () => {
     const fetch = okFetch();
     const sender = new BrevoPilotCustomerEmail(env, fetch, approved);
-    await expect(sender.deliver({ ...quote, category: "extra_link", extra: "x", price: "£1.00" })).rejects.toThrow();
-    await expect(sender.deliver({ ...quote, category: "friday_update" })).rejects.toThrow();
+    const refused = { kind: "outcome_unknown", code: "PILOT_MESSAGE_INVALID" };
+    await expect(sender.deliver({ ...quote, category: "extra_link", extra: "x", price: "£1.00" })).resolves.toEqual(refused);
+    await expect(sender.deliver({ ...quote, category: "friday_update" })).resolves.toEqual(refused);
     expect(fetch).not.toHaveBeenCalled();
   });
 
