@@ -10,8 +10,7 @@
         "apps/web/app/(designed)/job-invoices.test.tsx",
         "apps/web/app/(designed)/job-invoices.tsx",
         "apps/web/app/ui/v2-issue-warning.test.tsx",
-        "apps/web/app/ui/v2-issue-warning.tsx",
-        "config/lanes/v2-issue-warning.json"
+        "apps/web/app/ui/v2-issue-warning.tsx"
       ]
     }
   }
