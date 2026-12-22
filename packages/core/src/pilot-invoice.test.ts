@@ -56,7 +56,8 @@ describe("PILOT-INVOICE document", () => {
     const text = pilotInvoiceText(final(false)).join("\n");
     expect(text).not.toMatch(/VAT registration number|VAT at 20%|VAT now due|\+ VAT/u);
     expect(text).toContain("No VAT (not VAT-registered)");
-    expect(text).toContain("Description | Amount (excluding VAT)\nKitchen units fitted | £4,000.01");
+    expect(text).toContain("Description | Amount\nKitchen units fitted | £4,000.01");
+    expect(text).not.toMatch(/excluding VAT/u);
     expect(text).toContain("Total: £6,400.04");
     expect(text).toContain("Amount due: £3,165.46");
     expect(() => pilotInvoiceDocumentV1.parse({ ...final(false), taxPence: 1, totalPence: 640_005,

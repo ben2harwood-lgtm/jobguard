@@ -73,7 +73,10 @@ export async function freezePilotStageInvoice(db: TenantTransaction, tenantId: s
   if (!stage) throw new PilotInvoiceError("PILOT_INVOICE_NOT_FOUND");
   const kind = stage.stage_index === 0 && stage.trigger === "acceptance" ? "deposit" : "stage";
   const net = Number(stage.net), tax = Number(stage.tax), total = Number(stage.total);
-  const description = `${kind === "deposit" ? "Deposit" : `Stage payment ${stage.stage_index + 1}`}${stage.label ? `: ${stage.label}` : ""}`;
+  const head = kind === "deposit" ? "Deposit" : `Stage payment ${stage.stage_index + 1}`;
+  // The builder's own label, unless it only repeats the heading ("Deposit: Deposit").
+  const label = stage.label?.trim();
+  const description = label && label.toLowerCase() !== "deposit" && label.toLowerCase() !== head.toLowerCase() ? `${head}: ${label}` : head;
   return store(db.$client, tenantId, jobId, stageInvoiceId, { version: "pilot-invoice.v1", kind, number: stage.number,
     issuedOn: stage.issued_on, supplyDate: stage.issued_on, ...await base(db, tenantId, jobId, stage.vat_number, billing),
     lines: [{ description, netPence: net }], netPence: net, taxPence: tax, totalPence: total, billed: [],

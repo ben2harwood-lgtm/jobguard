@@ -93,17 +93,18 @@ export function pilotInvoiceText(document: Readonly<PilotInvoiceDocument>): stri
     `For: ${kindLine[d.kind]}`, "", "Bill to:", d.billTo.name,
     ...(d.billTo.address ? [...d.billTo.address.addressLines, d.billTo.address.postcode] : []), d.billTo.email, "",
     "Site:", ...d.site.addressLines, d.site.postcode, "",
-    d.vatNumber ? "Description | VAT rate | Amount (excluding VAT)" : "Description | Amount (excluding VAT)");
+    d.vatNumber ? "Description | VAT rate | Amount (excluding VAT)" : "Description | Amount");
   for (const line of d.lines) rows.push(...wrap(`${line.description} | ${d.vatNumber ? "20% | " : ""}${pounds(line.netPence)}`));
-  rows.push("", `Total excluding VAT: ${pounds(d.netPence)}`);
-  rows.push(d.vatNumber ? `VAT at 20%: ${pounds(d.taxPence)}` : "No VAT (not VAT-registered)");
+  // A firm that isn't registered charges no VAT, so its totals don't mention "excluding VAT".
+  if (d.vatNumber) rows.push("", `Total excluding VAT: ${pounds(d.netPence)}`, `VAT at 20%: ${pounds(d.taxPence)}`);
+  else rows.push("", "No VAT (not VAT-registered)");
   rows.push(`Total: ${pounds(d.totalPence)}`);
   if (d.billed.length) {
     rows.push("", "Already invoiced on this job:");
     for (const row of d.billed) rows.push(`Invoice ${row.number} of ${ukDate(row.issuedOn)}: ${pounds(row.netPence)}`
       + (d.vatNumber ? ` + VAT ${pounds(row.taxPence)} = ${pounds(row.totalPence)}` : ""));
-    rows.push("", `Now due excluding VAT: ${pounds(d.due.netPence)}`);
-    if (d.vatNumber) rows.push(`VAT now due: ${pounds(d.due.taxPence)}`);
+    if (d.vatNumber) rows.push("", `Now due excluding VAT: ${pounds(d.due.netPence)}`, `VAT now due: ${pounds(d.due.taxPence)}`);
+    else rows.push("");
   }
   rows.push(`Amount due: ${pounds(d.due.totalPence)}`);
   return rows;
