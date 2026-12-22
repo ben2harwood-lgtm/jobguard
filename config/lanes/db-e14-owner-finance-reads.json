@@ -7,6 +7,7 @@
       ],
       "note": "DB-E14 (RED): owner and finance may read the Enterprise dashboard, and owner may read the extras work list (migration 0818 replaces only app.cr_read_scope). No permission matrix change, no write.",
       "allow": [
+        "apps/web/e2e/ENT-9.spec.ts",
         "docs/contracts/enterprise-dashboard-stored-v1.md",
         "docs/contracts/enterprise-dashboard-v1.md",
         "docs/contracts/extra-commercial-reads-v1.md",
