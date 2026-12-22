@@ -6,13 +6,14 @@ import { ExtrasView, HomeView } from "./phone";
 
 const id = "00000000-0000-4000-8000-000000000001";
 const head = { environment: "synthetic_demo", realExternalActions: 0, truncated: false };
-const job: PhoneJob = { jobId: id, workOrderId: id, reference: "WO-100", priority: "urgent", issuedOn: "2026-12-01", dueOn: "2026-12-24", openVisitId: null };
+const job: PhoneJob = { jobId: id, workOrderId: id, reference: "WO-100", priority: "urgent", issuedOn: "2026-12-01", dueOn: "2026-12-24", openVisitId: null,
+  place: { lines: ["12 Fictional Road"], town: "Practice Town", postcode: "ZZ1 1ZZ" }, orderedWork: [{ description: "Renew a window sill", quantity: "1", unit: "each" }], orderedWorkCount: 1 };
 const extra: PhoneExtra = { extraId: id, jobId: id, orderReference: "WO-100", description: "Replace a cracked sill", state: "awaiting_approval", hasPhoto: true, residentConfirmed: true, quotedPence: 12345, outcome: null };
 const answer = (status: number, body: unknown = {}) => vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 
 describe("operative's phone reads", () => {
   it("reads the two site lists", async () => {
-    expect(await readJobs(answer(200, { version: "site-assigned-jobs.v1", ...head, jobs: [job] }))).toMatchObject({ kind: "ready", items: [job] });
+    expect(await readJobs(answer(200, { version: "site-assigned-jobs.v2", ...head, jobs: [job] }))).toMatchObject({ kind: "ready", items: [job] });
     expect(await readExtras(answer(200, { version: "site-my-extras.v1", ...head, canRecordProceed: true, extras: [extra] }))).toMatchObject({ kind: "ready", items: [extra] });
   });
   it("keeps signed out, refused and failed apart", async () => {
