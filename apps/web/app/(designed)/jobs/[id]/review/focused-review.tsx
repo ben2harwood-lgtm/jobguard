@@ -10,8 +10,10 @@ import { Card, Empty, Screen, Shell, type Workspace } from "../../../designed-ui
 import { ReviewProposal } from "../../../../ui/review-proposal";
 import { draftTotal, reviewRows } from "../../../../ui/draft-rooms";
 import { pounds, priceFromText } from "../../../../ui/review-pricing";
-import { assertReviewConfirmable, proposalReviewV1, unconfirmedBareRows } from "@jobguard/core";
+import { assertReviewConfirmable, proposalReviewV1, suggestCapturePartyClause, unconfirmedBareRows } from "@jobguard/core";
 import { z } from "zod";
+import { EMPTY_DETAILS, SAVING_LABELS, STRAIGHT_LABEL, markStraight, readDetailsNeeded, saveNeededDetails, type DetailsForm, type DetailsNeeded } from "../../../../ui/straight-quote";
+import { DetailsStep } from "./details-step";
 
 /** The part of the job read this screen needs: whose job it is. */
 const jobOwnerV1 = z.object({ job: z.object({ id: z.string(), tenantId: z.string() }).passthrough() }).passthrough();
@@ -155,7 +157,9 @@ export function liveChecks(root: ParentNode): Checks {
 export function editorState(root: ParentNode) {
   const editor = root.querySelector("[data-focused-review-editor]") ?? root;
   const fields = [...editor.querySelectorAll<HTMLInputElement>("input, select, textarea")]
-    .filter(field => !(field.getAttribute("aria-label") ?? "").startsWith("Select ") && field.getAttribute("aria-label") !== "New room name")
+    .filter(field => !(field.getAttribute("aria-label") ?? "").startsWith("Select ") && field.getAttribute("aria-label") !== "New room name"
+      // CW-26: the short customer step is saved by its own route, not by Save review.
+      && !field.closest?.("[data-straight-details]"))
     .map(field => `${field.getAttribute("aria-label") ?? field.name}=${field.type === "checkbox" || field.type === "radio" ? String(field.checked) : field.value}`);
   const rows = [...editor.querySelectorAll(".review-line .review-line-head > strong")].map(node => node.textContent?.trim() ?? "");
   const rooms = [...editor.querySelectorAll(".room-head h2")].map(node => node.textContent?.trim() ?? "");
@@ -192,9 +196,21 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   // unsaved edits never saves for the builder; the screen stays and says to save first.
   const [nav] = useState(() => ({ base: null as string | null, pending: null as string | null, dirty: false,
     onCopy: false, applied: new Map<string, string>(), covered: new Map<string, string | null>(), recover: new Set<string>(),
-    renamed: new Set<string>() }));
+    renamed: new Set<string>(),
+    // CW-26: customer details typed in the short step and not saved yet (Save review doesn't save them).
+    details: false }));
   const [unsaved, setUnsaved] = useState(false);
   const [leaveProblem, setLeaveProblem] = useState("");
+  // CW-26: whether the one bottom button was pressed, and the email typed in the short step when only that was missing.
+  const [straight] = useState(() => ({ pressed: false, recipient: null as string | null }));
+  const [details, setDetails] = useState<DetailsNeeded | null>(null);
+  const [detailsForm, setDetailsForm] = useState<DetailsForm>(EMPTY_DETAILS);
+  const [detailsProblem, setDetailsProblem] = useState("");
+  /** Typed customer details are held like unsaved edits until the one button saves them (or they are cleared). */
+  const typedDetails = (form: DetailsForm) => {
+    nav.details = Object.values(form).some(value => typeof value === "string" && value.trim() !== "");
+    if (nav.details && !nav.onCopy) { pushReviewCopy(); nav.onCopy = true; }
+  };
   const tenantId = workspace?.tenantId ?? null;
   const load = useCallback(async () => {
     setFailed(null);
@@ -211,6 +227,12 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       const parsed = captureWorkspaceResponseV1.parse(await response.json());
       if (parsed.jobId !== jobId) throw new Error("WRONG_JOB_RESPONSE");
       setCapture(parsed);
+      void readDetailsNeeded(jobId).then(needed => {
+        setDetails(needed);
+        // CW-26: as the Customer and site form does, start from the name and address heard in the words (to check, never saved unasked).
+        const heard = needed === "all" ? suggestCapturePartyClause(parsed.source.text) : null;
+        if (heard) setDetailsForm(form => form.name || form.address ? form : { ...form, name: heard.customer.text, address: heard.site.text });
+      });
     } catch { setFailed("unavailable"); }
   }, [jobId, tenantId]);
   useEffect(() => { void load(); }, [load]);
@@ -239,11 +261,18 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
   /** Open the full job, unless the review has unsaved edits: then stay, keep them, and say to save first. */
   const leave = () => {
     const at = root();
+    if (nav.details) { stay("You have typed customer details that aren't saved. Press the button at the bottom to save them, or clear them, then open the full job."); return; }
     if (at && ((nav.base !== null && editorState(at) !== nav.base) || pendingRoomChange(at, nav.applied) || staleRoomPrice(at, nav.covered, nav.renamed))) { stay(); return; }
     location.assign(full);
   };
   // replace, so browser Back does not return to a confirmed review that would only redirect again.
-  useEffect(() => { if (handOff) location.replace(`${full}#quote`); }, [handOff, full]);
+  useEffect(() => {
+    if (!handOff) return;
+    nav.details = false; // the scope is confirmed and the job opens; the Work page has its own customer form
+    // CW-26: the one bottom button carries on to the quote's own Save draft revision and Preview on the Work page.
+    if (straight.pressed) markStraight(jobId, straight.recipient);
+    location.replace(`${full}#quote`);
+  }, [handOff, full, jobId, straight, nav]);
   useEffect(() => {
     if (!capture || typeof document === "undefined") return;
     const root = document.querySelector(`[data-testid=focused-review][data-job-id="${CSS.escape(jobId)}"]`);
@@ -253,7 +282,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     nav.base ??= editorState(root);
     const read = () => {
       const busy = [...root.querySelectorAll<HTMLButtonElement>("[data-focused-review-editor] button")]
-        .some(button => ["Save review", "Confirm scope"].includes(button.textContent?.trim() ?? "") && button.disabled);
+        .some(button => [...SAVING_LABELS].includes(button.textContent?.trim() ?? "") && button.disabled);
       if (!busy && editor?.hasAttribute("inert")) { editor.removeAttribute("inert"); editor.removeAttribute("aria-busy"); }
       setLive(root.querySelector("[data-testid=running-total]")?.textContent ?? null);
       setChecks(liveChecks(root));
@@ -266,7 +295,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       // Nothing is stepped over when the edits are saved (that would race a reload); Back does it, below.
       if (nav.dirty && !nav.onCopy) { pushReviewCopy(); nav.onCopy = true; }
       setUnsaved(nav.dirty);
-      if (!nav.dirty) setLeaveProblem("");
+      if (!nav.dirty && !nav.details) setLeaveProblem("");
     };
     read();
     const watch = new MutationObserver(read);
@@ -324,7 +353,9 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
         later();
         return;
       }
-      if (label !== "Save review" && label !== "Confirm scope") return;
+      if (!label || !SAVING_LABELS.has(label)) return;
+      // CW-26: only the one bottom button carries on to the quote; the separate buttons under More stop part-way.
+      if (label !== STRAIGHT_LABEL) straight.pressed = false;
       if ([...root.querySelectorAll('[role="alert"]')].some(node => node.textContent?.startsWith("Check the price for"))) {
         event.preventDefault(); event.stopPropagation();
         stay("A price above is not a number Complete Works can read. Fix it, or clear it to leave that row without a price, then save.");
@@ -356,15 +387,15 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
     // header and search results are buttons that change route in the app, not links), a reload or closing the tab.
     const elsewhere = (event: MouseEvent) => {
       const control = (event.target as Element | null)?.closest?.("a[href], button");
-      if (!control || !nav.dirty || root.contains(control) || !leavesReview(control, location.href)) return;
+      if (!control || !(nav.dirty || nav.details) || root.contains(control) || !leavesReview(control, location.href)) return;
       event.preventDefault(); event.stopPropagation(); stay();
     };
-    const unload = (event: BeforeUnloadEvent) => { if (nav.dirty) event.preventDefault(); };
+    const unload = (event: BeforeUnloadEvent) => { if (nav.dirty || nav.details) event.preventDefault(); };
     // Back off the pushed copy lands on this page's own entry. With unsaved edits, push the copy again and say to
     // save first. With nothing unsaved, carry on back, so one press of Back still leaves the page.
     const back = () => {
       if (!nav.onCopy || !location.pathname.endsWith("/review")) return;
-      if (nav.dirty) { pushReviewCopy(); stay(); return; }
+      if (nav.dirty || nav.details) { pushReviewCopy(); stay(); return; }
       nav.onCopy = false;
       history.back();
     };
@@ -410,6 +441,20 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
       window.removeEventListener("beforeunload", unload); window.removeEventListener("popstate", back);
     };
   }, [capture, jobId]);
+  /** CW-26: before Confirm scope, save the customer and site the quote needs when they are missing, or keep the email
+   * typed when only that is missing. Any problem stops here, says what to do, and keeps what was typed. */
+  const before = async () => {
+    straight.pressed = false;
+    setDetailsProblem("");
+    const result = await saveNeededDetails(jobId, details, detailsForm);
+    if (!result.ok) { setDetailsProblem(result.problem); setTimeout(() => document.getElementById(`straight-details-${jobId}`)?.scrollIntoView({ block: "center" }), 0); return false; }
+    straight.recipient = result.recipient;
+    // Only details saved to the job are safe to leave; an email kept for the quote stays held until the hand-off.
+    if (result.saved) nav.details = false;
+    if (result.saved) setDetails(await readDetailsNeeded(jobId));
+    straight.pressed = true;
+    return true;
+  };
   const price = !capture || live === null ? null : (live ? summaryFromLabel(live) : null) ?? totalSummary(capture);
   const summary = price && capture ? withChecks(price, checks ?? savedChecks(capture), savedConfirmable(capture), unsaved) : null;
   const links = <p className="focused-review-links" data-testid="focused-review-links" style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px" }}>
@@ -434,7 +479,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
         {summary && <Summary summary={summary} where="top"/>}
         {leaveProblem && <p role="alert" data-focused-review-problem="">{leaveProblem}</p>}
         {/* The designed review, as on the Work page (V2-SQ-I-1): designed cards, 44 px controls and the fixed Move to… sheet. */}
-        <div data-focused-review-editor=""><ReviewProposal designed key={jobId} result={capture} back={leave} proofStage={null} beforeProof={null} beforeInvoices={null} finalAccount={null} practiceTools={null} onSnapshot={snapshot} onScope={snapshot}/></div>
+        <div data-focused-review-editor=""><ReviewProposal designed key={jobId} result={capture} back={leave} straight={{ before, step: details && details !== "none" ? <DetailsStep jobId={jobId} needed={details} form={detailsForm} onChange={form => { typedDetails(form); setDetailsForm(form); }} problem={detailsProblem}/> : null }} proofStage={null} beforeProof={null} beforeInvoices={null} finalAccount={null} practiceTools={null} onSnapshot={snapshot} onScope={snapshot}/></div>
         {summary && <Summary summary={summary} where="bottom"/>}
         <details id="focused-review-words"><summary style={{ minHeight: 44, display: "flex", alignItems: "center" }}>The original words saved with this draft</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{capture.source.text}</pre></details>
         {leaveProblem && <p>{leaveProblem}</p>}
