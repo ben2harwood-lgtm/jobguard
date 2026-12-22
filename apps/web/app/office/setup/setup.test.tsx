@@ -23,6 +23,8 @@ it("asks which job first, and says so when the jobs can't be read", async () => 
   expect(view(orders)).toContain("Which job?");
   expect(view(orders)).not.toContain("/contractor/jobs/");
   expect(view(orders, "j")).toContain('href="/contractor/jobs/j/office-signals"');
+  expect(view(orders)).not.toContain("latest 200");
+  expect(view(Array.from({ length: 200 }, (_, i) => ({ ...orders[0]!, id: `o${i}` })))).toContain("Showing the latest 200 orders.");
   expect(view(null)).toContain("Your jobs didn&#x27;t load.");
   expect(await loadOrders(vi.fn(async () => new Response("{}", { status: 403 })) as unknown as typeof fetch)).toBeNull();
 });

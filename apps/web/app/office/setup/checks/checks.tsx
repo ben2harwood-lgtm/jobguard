@@ -28,7 +28,7 @@ export async function loadOrders(read: typeof fetch = fetch): Promise<readonly O
 
 export function ChecksView({ orders, chosen, onChoose, onRetry }: { orders: readonly Order[] | null | undefined; chosen: string; onChoose: (jobId: string) => void; onRetry: () => void }) {
   return <>
-    <p><Link className={styles.back} href="/office/setup" prefetch={false}>‹ Setup</Link></p>
+    <p className={styles.backRow}><Link className={styles.back} href="/office/setup" prefetch={false}>‹ Setup</Link></p>
     <h1 className={frame.heading}>Checks on one job</h1>
     {orders === undefined && <p role="status">Getting your jobs…</p>}
     {orders === null && <><p>Your jobs didn&apos;t load. You may not have access to work orders.</p>
@@ -41,6 +41,7 @@ export function ChecksView({ orders, chosen, onChoose, onRetry }: { orders: read
           {orders.map(order => <option key={order.id} value={order.jobId}>{order.reference} · {order.clientName}</option>)}
         </select>
       </label>
+      {orders.length >= 200 && <p>Showing the latest 200 orders.</p>}
       {chosen && <Groups groups={[{ title: "Checks", rows: jobChecks(chosen) }]}/>}
     </>}
   </>;

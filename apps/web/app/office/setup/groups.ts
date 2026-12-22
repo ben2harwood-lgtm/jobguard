@@ -20,7 +20,7 @@ export const setupGroups: readonly Group[] = [
     { name: "Audit trail", line: "Download the record of what happened.", href: "/admin/contractor/audit-exports" },
   ] },
   { title: "On site", rows: [
-    { name: "Phone sign-in", line: "Where someone on site types their code.", href: "/sign-in/operative" },
+    { name: "Phone sign-in", line: "Open this on their phone.", href: "/sign-in/operative" },
     { name: "Fully offline phone app", line: "Log extras with no signal at all." },
   ] },
   { title: "Checks on one job", rows: [
