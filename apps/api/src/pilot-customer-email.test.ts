@@ -61,8 +61,19 @@ describe("CW-47 pilot customer email (Brevo)", () => {
   it("refuses a made-up (.invalid) address and anything but an https link", async () => {
     const fetch = okFetch(), email = new BrevoPilotCustomerEmail(env, fetch, approved);
     await expect(email.deliver({ ...quote, to: "customer@jobguard-v2.invalid" })).rejects.toThrow(PilotCustomerEmailUnavailable);
-    await expect(email.deliver({ ...quote, link: "http://pilot.completeworkshq.co.uk/x" })).rejects.toThrow();
-    await expect(email.deliver({ ...quote, category: "payment_request" })).rejects.toThrow();
+    const refused = { kind: "outcome_unknown", code: "PILOT_MESSAGE_INVALID" };
+    await expect(email.deliver({ ...quote, link: "http://pilot.completeworkshq.co.uk/x" })).resolves.toEqual(refused);
+    await expect(email.deliver({ ...quote, category: "payment_request" })).resolves.toEqual(refused);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("sends for the longest names a builder can save (firm 120, customer 160), and a message that still doesn't fit is 'not confirmed', never a throw", async () => {
+    const fetchImpl = okFetch();
+    const adapter = new BrevoPilotCustomerEmail(env, fetchImpl);
+    await expect(adapter.deliver({ ...quote, firmName: "F".repeat(120), customerName: "C".repeat(160) }))
+      .resolves.toEqual({ kind: "succeeded", providerReference: "brevo:Q-0007" });
+    await expect(adapter.deliver({ ...quote, customerName: "C".repeat(161) })).resolves.toEqual({ kind: "outcome_unknown", code: "PILOT_MESSAGE_INVALID" });
+    await expect(adapter.deliver({ ...quote, link: "http://pilot.completeworkshq.co.uk/x" })).resolves.toEqual({ kind: "outcome_unknown", code: "PILOT_MESSAGE_INVALID" });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
