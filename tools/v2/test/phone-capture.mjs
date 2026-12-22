@@ -61,7 +61,7 @@ export async function phoneCapture(page, origin, jobId, shot) {
     await expect(note).toHaveValue("Fictional door hung");
     await tap("Save note");
     await expect(note).toHaveValue("");
-    await tap("Add proposed variation");
+    await tap("Add extra");
     await expect(description).toHaveValue("");
     const chooser = page.waitForEvent("filechooser");
     await tap("Add a photo");
