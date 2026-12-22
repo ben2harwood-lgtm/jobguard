@@ -79,6 +79,8 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   const formRevision = useRef<string | null>(null);
   const shownRevisions = useRef<Record<string, string>>({});
   const [changedTasks, setChangedTasks] = useState<string[]>([]);
+  // Pilot: drafts the stage panel below reports as issued (from the job's saved stage invoices).
+  const [issuedDrafts, setIssuedDrafts] = useState<Record<string, boolean>>({});
   const showTasks = (data: PaymentScheduleView) => {
     const shown = reconcileShownRevisions(shownRevisions.current, data.tasks);
     shownRevisions.current = shown.seen;
@@ -193,12 +195,17 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
             }}/>;
         })()}
         {stage.drafts.map(draft => <StageDraftCard key={draft.draftNo} stageLabel={stage.label} draft={draft} busy={busy}
+          issued={issuedDrafts[`${view.quoteRevisionId}/${index}/${draft.draftNo}`] === true}
           onWithdraw={() => void draftCommand({ version: "v2-stage-draft-withdraw-command.v1", quoteRevisionId: view.quoteRevisionId, stageIndex: index, draftNo: draft.draftNo,
             reason: "Withdrawn by the builder" }, `withdraw/${view.quoteRevisionId}/${index}/${draft.draftNo}`)}/>)}
         {/* PILOT-STAGE-ISSUE: in the pilot each live draft can be issued as an invoice here; elsewhere this shows nothing. */}
         {stage.drafts.filter(draft => !draft.withdrawnAt).map(draft => <V2InvoiceIssue key={`issue-${draft.draftNo}`} jobId={jobId}
           stage={{ quoteRevisionId: view.quoteRevisionId, stageIndex: index, draftNo: draft.draftNo, label: stage.label,
-            deposit: index === 0 && stage.trigger.kind === "acceptance" }}/>)}
+            deposit: index === 0 && stage.trigger.kind === "acceptance" }}
+          onStageIssued={issued => setIssuedDrafts(current => {
+            const key = `${view.quoteRevisionId}/${index}/${draft.draftNo}`;
+            return current[key] === issued ? current : { ...current, [key]: issued };
+          })}/>)}
         {stage.status === "due" && stage.drafts.every(draft => draft.withdrawnAt) && <button type="button" disabled={busy}
           onClick={() => void draftCommand({ version: "v2-stage-draft-command.v1", quoteRevisionId: view.quoteRevisionId, stageIndex: index },
             `draft/${view.quoteRevisionId}/${index}/${stage.drafts.length + 1}`)}>Make draft invoice</button>}

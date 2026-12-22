@@ -4,6 +4,7 @@ import { normaliseVatNumber } from "@jobguard/core";
 import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contracts";
 import { INVOICE_CHANGED_EVENT, notifyInvoiceChanged } from "./customer-payment-status";
 import { jobPageFetch } from "./job-page-fetch";
+import { PilotStageReceipts } from "./pilot-receipts";
 
 /**
  * Q133/Q150, V2 only: the Money screen's way to issue the final invoice. On V2 an invoice is issued only through the
@@ -32,7 +33,7 @@ export function answered(draft: DraftAnswers): Answers | null {
   return customer === null || property === null || energySavingInstall === null || retentionHeld === null ? null
     : { customer, property, energySavingInstall, retentionHeld };
 }
-type Issued = { number: string } | null;
+type Issued = { number: string; id?: string } | null;
 export type LockedRevision = { id: string; sourceHash: string };
 
 const REGISTRATION = "/api/v2-backend/firm/vat-registration";
@@ -86,10 +87,11 @@ export function v2IssueRefusal(body: { code?: string; reason?: string } | null):
   }
 }
 
-export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, stage }: { jobId: string; locked?: LockedRevision | null; blocked?: boolean;
-  onV2?: (v2: boolean) => void; stage?: StageToIssue | undefined }) {
+export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, stage, onStageIssued }: { jobId: string; locked?: LockedRevision | null; blocked?: boolean;
+  onV2?: (v2: boolean) => void; stage?: StageToIssue | undefined; onStageIssued?: ((issued: boolean) => void) | undefined }) {
   // The stage arrives as a new object on each render; reads key on its draft so they don't repeat every render.
   const stageRef = useRef(stage); stageRef.current = stage;
+  const onStageIssuedRef = useRef(onStageIssued); onStageIssuedRef.current = onStageIssued;
   const stageKey = stage ? `${stage.quoteRevisionId}/${stage.stageIndex}/${stage.draftNo}` : "";
   const [state, setState] = useState<{ registration: Registration; run: Run; issued: Issued; pilot: boolean } | "loading" | "not_v2" | "not_owner" | "failed">("loading");
   const [draft, setDraft] = useState<DraftAnswers>(UNANSWERED);
@@ -113,9 +115,10 @@ export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, st
         if (registered.pilot !== true) { setState("not_v2"); return; }
         const saved = await jobPageFetch(`/api/jobs/${encodeURIComponent(jobId)}/stage-invoices`, { cache: "no-store" });
         if (!saved.ok) { setState("failed"); return; }
-        const { stageInvoices } = await saved.json() as { stageInvoices: { number: string; quoteRevisionId: string; stageIndex: number; draftNo: number }[] };
+        const { stageInvoices } = await saved.json() as { stageInvoices: { id: string; number: string; quoteRevisionId: string; stageIndex: number; draftNo: number }[] };
         const mine = stageInvoices.find(row => row.quoteRevisionId === stage.quoteRevisionId && row.stageIndex === stage.stageIndex && row.draftNo === stage.draftNo);
-        setState({ registration: registered.registration ?? null, run: (await run.json()).run ?? null, issued: mine ? { number: mine.number } : null, pilot: true });
+        setState({ registration: registered.registration ?? null, run: (await run.json()).run ?? null, issued: mine ? { number: mine.number, id: mine.id } : null, pilot: true });
+        onStageIssuedRef.current?.(Boolean(mine));
         return;
       }
       // The saved invoice history says whether this job's final invoice is issued. On V2 only a final invoice can be.
@@ -212,7 +215,9 @@ export function V2InvoiceIssue({ jobId, locked = null, blocked = false, onV2, st
   const what = stage ? (stage.deposit ? "deposit invoice" : "stage invoice") : "final invoice";
   return <section data-testid={stage ? "v2-stage-issue" : "v2-invoice-issue"} aria-label={`Issue the ${what}`}>
     {stage ? <h4>Issue this {what}: {stage.label}</h4> : <h3>Issue the final invoice</h3>}
-    {issued ? <p role="status" data-testid="v2-invoice-issued">Issued. Invoice number <strong>{issued.number}</strong>.</p>
+    {issued ? <><p role="status" data-testid="v2-invoice-issued">Issued. Invoice number <strong>{issued.number}</strong>.</p>
+      {/* Round 2 walk: a deposit is usually paid long before the final account exists, so its payments are recorded here. */}
+      {stage && issued.id && <PilotStageReceipts jobId={jobId} stageInvoiceId={issued.id} designed onChanged={() => undefined}/>}</>
     : !registration && !addNumber ? <div className="form" data-testid="v2-vat-registered-question">
       <p>Are you VAT-registered? Complete Works asks once. Invoices show 20% VAT only if you are.</p>
       <button className="btn" style={tap} type="button" disabled={busy} onClick={() => setAddNumber(true)}>Yes, add my VAT number</button>
