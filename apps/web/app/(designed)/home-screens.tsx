@@ -34,8 +34,8 @@ function extrasThisYear(jobs: JobSummary[], facts: Record<string, JobFacts>) {
   const paid: Record<string, JobValue | null> = {};
   for (const job of jobs) {
     const fact = facts[job.id];
-    // Don't present a partial total when a settled job or its receipt history failed to load.
-    if (job.customerPayment === "settled" && !fact?.checksAvailable) return null;
+    // Don't present a partial total when any job that may be paid (settled, or payment state unknown) failed to load.
+    if (mayHavePaidExtras(job) && !fact?.checksAvailable) return null;
     if (!fact?.paidExtras) continue;
     if (!fact.paidExtras.paidOn) return null;
     if (fact.paidExtras.paidOn.startsWith(year)) paid[job.id] = fact.value;

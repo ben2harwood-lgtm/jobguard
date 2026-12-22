@@ -390,6 +390,19 @@ it("CW-34 counts the job once on the last unreversed payment day and leaves out 
   state.facts[second.id] = await readJobFacts(job.id, job.tenantId, undefined, true, true);
   expect(today()).not.toContain("Extras kept this year");
 });
+it("CW-34 hides the yearly figure when a job whose payment state is unknown failed to load", async () => {
+  const year = new Date().getUTCFullYear();
+  vi.stubGlobal("fetch", paidReads({ paidOn: `${year}-01-01` }));
+  const paid = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  const second = { ...job, id: "10000000-0000-4000-8000-000000000003" };
+  state.jobs = [{ ...job, customerPayment: "settled" }, { ...second, customerPayment: "unknown" }];
+  state.facts = { [job.id]: paid, [second.id]: { ...paid, paidExtras: { invoiceIds: [second.id], paidOn: `${year}-01-02` } } };
+  const today = () => renderToStaticMarkup(<Today workspace={workspace}/>);
+  expect(today()).toContain("Extras kept this year: £2.02");
+  const { paidExtras: _unread, ...failed } = paid;
+  state.facts[second.id] = { ...failed, checksAvailable: false };
+  expect(today()).not.toContain("Extras kept this year");
+});
 it("CW-34 Today reads payment days only for paid jobs (or jobs whose payment state is unknown), and those first", () => {
   const ids = ["10000000-0000-4000-8000-000000000011", "10000000-0000-4000-8000-000000000012", "10000000-0000-4000-8000-000000000013"];
   state.jobs = (["settled", "due", "unknown"] as const).map((customerPayment, index) => ({ ...job, id: ids[index]!, customerPayment }));
