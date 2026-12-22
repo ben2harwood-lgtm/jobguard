@@ -19,6 +19,8 @@ import { PilotQuoteSendError, type PilotQuoteSendDeps } from "./pilot-quote-send
  */
 export const pilotExtraSendCommandV1 = z.object({
   version: z.literal("pilot-extra-send.v1"), extraId: z.guid(), revision: z.number().int().positive(),
+  /** Outside review P1: the address and total (with VAT as the accepted quote sets it) the Send panel showed. */
+  expectedRecipient: z.string().trim().toLowerCase().pipe(z.email()), expectedTotalPence: z.number().int(),
 }).strict();
 /** The withdraw names the one link the extra's status showed. */
 export const pilotExtraWithdrawCommandV1 = z.object({ version: z.literal("pilot-extra-withdraw.v1"), linkId: z.guid() }).strict();
@@ -49,12 +51,13 @@ export class PilotExtraSendApplication {
     const links = await this.repository.links(auth.context, jobId, auth.digest);
     const blocked = !customer || !realAddress(customer.email) ? "CUSTOMER_EMAIL_REQUIRED" as const
       : !realAddress(firm.email) ? "FIRM_DETAILS_REQUIRED" as const : null;
-    let extra: { id: string; revision: number; state: string; price: string; message: ReturnType<typeof pilotCustomerMessage> | null } | null = null;
+    let extra: { id: string; revision: number; state: string; price: string; totalPence: number | null; message: ReturnType<typeof pilotCustomerMessage> | null } | null = null;
     if (extraId && z.guid().safeParse(extraId).success) {
       const found = await this.repository.extra(auth.context, jobId, extraId);
       if (found) {
-        const price = pilotExtraPrice(found.extra.pence, found.vatCharged).words;
-        extra = { id: found.extra.id, revision: found.extra.revision, state: found.extra.state, price,
+        const figures = found.vatCharged === null ? null : pilotExtraPrice(found.extra.pence, found.vatCharged);
+        extra = { id: found.extra.id, revision: found.extra.revision, state: found.extra.state,
+          price: figures?.words ?? "its price once your quote is accepted", totalPence: figures?.totalPence ?? null,
           message: customer && realAddress(customer.email) ? pilotCustomerMessage({ version: "pilot-customer-email.v1", category: "extra_link",
             environment: "pilot_no_charge", to: customer.email, customerName: customer.name || "there", firmName: firm.name,
             replyTo: realAddress(firm.email) ? firm.email : "reply@example.com", reference: found.reference ?? "your quote",
@@ -75,10 +78,12 @@ export class PilotExtraSendApplication {
     if (!customer || !realAddress(customer.email)) throw new PilotQuoteSendError("CUSTOMER_EMAIL_REQUIRED");
     if (!realAddress(firm.email)) throw new PilotQuoteSendError("FIRM_DETAILS_REQUIRED");
     const recipient = customer.email;
+    if (recipient !== input.data.expectedRecipient) throw new PilotQuoteSendError("EXTRA_CHANGED");
     const found = await this.repository.extra(auth.context, jobId, input.data.extraId);
     if (!found) throw new PilotQuoteSendError("NOT_FOUND");
     // The builder sends the revision they were looking at; a changed or already-answered extra sends nothing.
-    if (found.extra.state !== "priced" || found.extra.revision !== input.data.revision) throw new PilotQuoteSendError("EXTRA_CHANGED");
+    if (found.extra.state !== "priced" || found.extra.revision !== input.data.revision || found.vatCharged === null
+      || pilotExtraPrice(found.extra.pence, found.vatCharged).totalPence !== input.data.expectedTotalPence) throw new PilotQuoteSendError("EXTRA_CHANGED");
 
     const prefix = `${auth.context.tenantId}/${jobId}/${customer.customerId}`;
     const nonce = randomBytes(32).toString("base64url");
@@ -88,7 +93,8 @@ export class PilotExtraSendApplication {
     try {
       issued = await this.repository.issueLink(auth.context, { jobId, customerId: customer.customerId, sessionDigest: auth.digest,
         linkDigest: this.deps.digest(`customer-link:${secret}`), reference: `customer-extra-signin-reference.v1:${prefix}/${found.extra.revisionId}/${nonce}`,
-        issuerCredential: createHash("sha256").update(this.sessionId!).digest("hex"), extraId: found.extra.id, revision: found.extra.revision });
+        issuerCredential: createHash("sha256").update(this.sessionId!).digest("hex"), extraId: found.extra.id, revision: found.extra.revision,
+        expectedTotalPence: input.data.expectedTotalPence });
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       if (message === "EXTRA_LINK_ALREADY_SENT") return this.result(auth, jobId, found.extra.id, "already_sent", recipient);
@@ -135,6 +141,7 @@ export class PilotExtraSendApplication {
     attempted: "sent" | "already_sent", to: string) {
     const link = (await this.repository.links(auth.context, jobId, auth.digest)).find(item => item.extraId === extraId) ?? null;
     const outcome = attempted === "already_sent" ? attempted : link?.delivery === "sent" ? "sent" : "not_confirmed";
-    return { version: "pilot-extra-sent.v1" as const, outcome, to, link };
+    // Outside review P2: a repeat never claims an email left unless that link's own delivery was confirmed.
+    return { version: "pilot-extra-sent.v1" as const, outcome, confirmed: link?.delivery === "sent", to, link };
   }
 }

@@ -25,6 +25,9 @@ BEGIN
     tenant_id uuid NOT NULL, grant_id uuid NOT NULL, job_id uuid NOT NULL, variation_id uuid NOT NULL,
     revision_id uuid NOT NULL, revision integer NOT NULL CHECK (revision > 0),
     content_hash char(64) NOT NULL CHECK (content_hash ~ '^[0-9a-f]{64}$'), signed_delta_pence bigint NOT NULL,
+    -- Outside review P1: the VAT the customer is asked to agree to, fixed when the builder sends (never worked out again).
+    vat_charged boolean NOT NULL, vat_pence bigint NOT NULL, total_pence bigint NOT NULL,
+    CHECK (total_pence = signed_delta_pence + vat_pence), CHECK (vat_charged OR vat_pence = 0),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (tenant_id, grant_id),
     FOREIGN KEY (tenant_id, grant_id) REFERENCES app.customer_portal_grant (tenant_id, id),
@@ -46,8 +49,24 @@ BEGIN
     FOR EACH ROW EXECUTE FUNCTION app.v2_pilot_extra_link_immutable();
 
   -- 2. The issuer: 2348's request binding and owner checks, for a priced extra on the builder's own live job.
+  -- Outside review P1: an extra's VAT follows the accepted quote's explicit VAT mark (CW-11c's noVat), never the
+  -- amount of tax that quote happened to carry (a fully discounted quote has none). Standard rate otherwise, as the
+  -- final account charges it (core candidateM1TaxPolicy: net / 5 half up; net / 5 never ends in a half, so round()
+  -- agrees for credits too). No accepted quote: nothing to follow, so nothing is sent.
+  CREATE OR REPLACE FUNCTION app.v2_pilot_extra_vat(snapshot jsonb, net bigint,
+    OUT vat_charged boolean, OUT vat_pence bigint, OUT total_pence bigint)
+   LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $vat$
+  BEGIN
+   IF snapshot IS NULL OR net IS NULL THEN RAISE EXCEPTION 'EXTRA_CHANGED' USING ERRCODE='P0001'; END IF;
+   vat_charged:=coalesce(snapshot->>'noVat','false')<>'true';
+   vat_pence:=CASE WHEN vat_charged THEN round(net::numeric/5)::bigint ELSE 0 END;
+   total_pence:=net+vat_pence;
+  END $vat$;
+  REVOKE ALL ON FUNCTION app.v2_pilot_extra_vat(jsonb,bigint) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_pilot_extra_vat(jsonb,bigint) TO jobguard_runtime;
+  DROP FUNCTION IF EXISTS app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer);
   CREATE OR REPLACE FUNCTION app.v2_pilot_issue_extra_link(t uuid, j uuid, c uuid, session_digest text, link_digest text, content text,
-    extra uuid, extra_revision integer) RETURNS uuid
+    extra uuid, extra_revision integer, expected_total bigint) RETURNS uuid
    LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $issue$
 BEGIN
  PERFORM app.current_actor();
@@ -57,6 +76,7 @@ BEGIN
   RAISE EXCEPTION 'REQUEST_BINDING_REFUSED' USING ERRCODE='42501';
  END IF;
 DECLARE actor record; m app.membership; b app.job_party_binding; recipient text; v app.variation; r app.variation_revision;
+ doc app.quote_document_version; price record;
  g uuid:=gen_random_uuid(); o uuid:=gen_random_uuid(); d uuid:=gen_random_uuid(); res uuid:=gen_random_uuid(); a uuid:=gen_random_uuid();
  ts timestamptz; hash text;
 BEGIN
@@ -86,6 +106,11 @@ BEGIN
   OR EXISTS(SELECT 1 FROM app.variation_approval WHERE tenant_id=t AND revision_id=r.id)
   OR EXISTS(SELECT 1 FROM app.variation_rejection WHERE tenant_id=t AND revision_id=r.id)
   THEN RAISE EXCEPTION 'EXTRA_CHANGED' USING ERRCODE='P0001'; END IF;
+ -- The price the customer will agree to, with VAT as the accepted quote set it, must be the total the builder saw.
+ SELECT d.* INTO doc FROM app.job jb JOIN app.quote_document_version d ON (d.tenant_id,d.job_id,d.id)=(jb.tenant_id,jb.id,jb.accepted_quote_version_id)
+  WHERE jb.tenant_id=t AND jb.id=j;
+ SELECT * INTO price FROM app.v2_pilot_extra_vat(doc.snapshot,r.signed_delta_pence);
+ IF expected_total IS DISTINCT FROM price.total_pence THEN RAISE EXCEPTION 'EXTRA_CHANGED' USING ERRCODE='P0001'; END IF;
  -- The job's saved customer, a real address.
  SELECT bnd.* INTO b FROM app.job_party_current pc JOIN app.job_party_binding bnd ON(bnd.tenant_id,bnd.job_id,bnd.id)=(pc.tenant_id,pc.job_id,pc.binding_id)
  WHERE pc.tenant_id=t AND pc.job_id=j AND bnd.customer_id=c FOR SHARE OF pc;
@@ -117,16 +142,16 @@ BEGIN
  VALUES(o,t,a,'brevo_customer_link','customer-signin:'||g::text,'customer_portal.signin.send',recipient,hash,content,b.revision,'customer-link.pilot.v1',ts+interval '30 days');
  INSERT INTO app.customer_portal_grant(tenant_id,id,company_id,job_id,customer_id,party_binding_id,customer_revision_id,token_digest,issuer_membership_id,outbox_id,issued_at,expires_at)
  VALUES(t,g,m.account_id,j,c,b.id,b.customer_revision_id,link_digest,m.id,o,ts,ts+interval '30 days');
- INSERT INTO app.v2_pilot_extra_link(tenant_id,grant_id,job_id,variation_id,revision_id,revision,content_hash,signed_delta_pence)
- VALUES(t,g,j,v.id,r.id,r.revision,r.content_hash,r.signed_delta_pence);
+ INSERT INTO app.v2_pilot_extra_link(tenant_id,grant_id,job_id,variation_id,revision_id,revision,content_hash,signed_delta_pence,vat_charged,vat_pence,total_pence)
+ VALUES(t,g,j,v.id,r.id,r.revision,r.content_hash,r.signed_delta_pence,price.vat_charged,price.vat_pence,price.total_pence);
  IF NOT app.customer_portal_current((SELECT x FROM app.customer_portal_grant x WHERE tenant_id=t AND id=g)) THEN RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501'; END IF;
  PERFORM app.customer_portal_audit(t,g,'issued');
  RETURN o;
 END;
 END
 $issue$;
-  REVOKE ALL ON FUNCTION app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer) FROM PUBLIC;
-  GRANT EXECUTE ON FUNCTION app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer) TO jobguard_runtime;
+  REVOKE ALL ON FUNCTION app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint) TO jobguard_runtime;
 
   -- 3. The builder's read: the newest link for each extra on their own job, and whether the customer agreed to it.
   CREATE OR REPLACE FUNCTION app.v2_pilot_extra_link_state(t uuid, j uuid, session_digest text) RETURNS jsonb
@@ -181,10 +206,11 @@ $issue$;
    SELECT va.approved_at INTO agreed FROM app.variation_approval va WHERE va.tenant_id=t AND va.revision_id=l.revision_id;
    result:=jsonb_build_object('version','pilot-customer-extra.v1','jobId',j,'jobRevision',job.revision,'jobTitle',job.title,
     'firmName',doc.snapshot->'issuer'->>'name','reference',doc.snapshot->>'reference',
-    -- The accepted quote's own VAT: charged when it carried VAT and didn't say "no VAT" (CW-11c).
-    'vatCharged',coalesce((doc.snapshot->>'taxPence')::bigint,0)>0 AND coalesce(doc.snapshot->>'noVat','false')<>'true',
+    -- Outside review P1: the VAT and total stored when the builder sent it, exactly what the customer agrees to.
+    'vatCharged',l.vat_charged,
     'extra',jsonb_build_object('id',l.variation_id,'revision',l.revision,'hash',l.content_hash,'description',r.description,
-      'amount',jsonb_build_object('pence',l.signed_delta_pence,'currency','GBP')),
+      'amount',jsonb_build_object('pence',l.signed_delta_pence,'currency','GBP'),
+      'vatPence',l.vat_pence,'totalPence',l.total_pence),
     -- Still the extra's current revision and open for an answer; otherwise the page asks for a new link.
     'current',v.current_revision_id=l.revision_id AND v.state IN('priced','approved')
       AND NOT EXISTS(SELECT 1 FROM app.variation_rejection x WHERE x.tenant_id=t AND x.revision_id=l.revision_id),

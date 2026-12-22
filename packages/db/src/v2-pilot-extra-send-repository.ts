@@ -23,9 +23,9 @@ export class V2PilotExtraSendRepository {
   async extra(context: VerifiedTenantContext, jobId: string, extraId: string) {
     return withTenant(this.pool, context, async db => {
       const row = (await db.$client.query<{ id: string; revision_id: string; revision: number; hash: string; description: string; pence: string; state: string;
-        tax: string | null; no_vat: string | null; reference: string | null }>(
+        doc: string | null; no_vat: string | null; reference: string | null }>(
         `SELECT v.id, r.id AS revision_id, r.revision, r.content_hash AS hash, r.description, r.signed_delta_pence::text AS pence, v.state,
-                d.snapshot->>'taxPence' AS tax, d.snapshot->>'noVat' AS no_vat, d.reference
+                d.id AS doc, d.snapshot->>'noVat' AS no_vat, d.reference
            FROM app.variation v
            JOIN app.variation_revision r ON (r.tenant_id,r.job_id,r.variation_id,r.id)=(v.tenant_id,v.job_id,v.id,v.current_revision_id)
            JOIN app.job j ON (j.tenant_id,j.id)=(v.tenant_id,v.job_id)
@@ -34,7 +34,9 @@ export class V2PilotExtraSendRepository {
       if (!row) return null;
       return {
         extra: { id: row.id, revisionId: row.revision_id, revision: row.revision, hash: row.hash, description: row.description, pence: Number(row.pence), state: row.state } satisfies PilotSendableExtra,
-        vatCharged: Number(row.tax ?? 0) > 0 && row.no_vat !== "true",
+        // Outside review P1: VAT follows the accepted quote's explicit "no VAT" mark (CW-11c), never its tax amount,
+        // as 2365's app.v2_pilot_extra_vat does when the link is sent. Null without an accepted quote (nothing to send).
+        vatCharged: row.doc === null ? null : row.no_vat !== "true",
         /** The accepted quote's reference; null before a quote is accepted (no extra can be sent then). */
         reference: row.reference,
       };
@@ -60,11 +62,11 @@ export class V2PilotExtraSendRepository {
    * is the digest of the builder's own practice session, as 2103 checks). Returns the one outbox action to deliver.
    */
   async issueLink(context: VerifiedTenantContext, input: { jobId: string; customerId: string; sessionDigest: string; linkDigest: string;
-    reference: string; issuerCredential: string; extraId: string; revision: number }) {
+    reference: string; issuerCredential: string; extraId: string; revision: number; expectedTotalPence: number }) {
     return withTenant(this.pool, context, async db => {
       await db.$client.query("SELECT set_config('app.v2_link_issuer_credential',$1,true)", [input.issuerCredential]);
-      const outboxId = (await db.$client.query<{ id: string }>("SELECT app.v2_pilot_issue_extra_link($1,$2,$3,$4,$5,$6,$7,$8) AS id",
-        [context.tenantId, input.jobId, input.customerId, input.sessionDigest, input.linkDigest, input.reference, input.extraId, input.revision])).rows[0]!.id;
+      const outboxId = (await db.$client.query<{ id: string }>("SELECT app.v2_pilot_issue_extra_link($1,$2,$3,$4,$5,$6,$7,$8,$9) AS id",
+        [context.tenantId, input.jobId, input.customerId, input.sessionDigest, input.linkDigest, input.reference, input.extraId, input.revision, input.expectedTotalPence])).rows[0]!.id;
       return { outboxId };
     });
   }

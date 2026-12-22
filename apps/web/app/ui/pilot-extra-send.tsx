@@ -9,7 +9,7 @@ type Link = { linkId: string; extraId: string; revision: number; sentAt: string;
   delivery: "sending" | "sent" | "not_confirmed" | "cancelled"; agreedAt: string | null };
 type View = { available: boolean; blocked: "CUSTOMER_EMAIL_REQUIRED" | "FIRM_DETAILS_REQUIRED" | null;
   customer: { name: string; email: string | null } | null;
-  extra: { id: string; revision: number; state: string; price: string; message: { senderName: string; subject: string; text: string } | null } | null;
+  extra: { id: string; revision: number; state: string; price: string; totalPence: number | null; message: { senderName: string; subject: string; text: string } | null } | null;
   links: Link[] };
 
 const LINK_PLACEHOLDER = "https://link-made-when-you-tap-send";
@@ -41,30 +41,44 @@ export function PilotExtraSend(props: { jobId: string; extraId: string; revision
 
 export function PilotExtraSendPanel({ jobId, extraId, revision, onChanged }: { jobId: string; extraId: string; revision: number; onChanged?: () => void }) {
   const [view, setView] = useState<View | null>(null), [open, setOpen] = useState(false), [working, setWorking] = useState<"send" | "withdraw" | null>(null);
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState(""), [shown, setShown] = useState<{ recipient: string; totalPence: number } | null>(null);
   const busy = working !== null;
   const load = useCallback(async () => {
     const response = await fetch(`/api/jobs/${jobId}/variations/pilot-send?extra=${encodeURIComponent(extraId)}`, { cache: "no-store" });
-    setView(response.ok ? await response.json() as View : null);
+    const next = response.ok ? await response.json() as View : null;
+    setView(next);
+    return next;
   }, [jobId, extraId]);
   useEffect(() => { void load().catch(() => setView(null)); }, [load, revision]);
   if (!view) return null;
 
   async function send() {
-    if (busy) return;
+    if (busy || !shown) return;
     setWorking("send"); setStatus("Sending…");
     try {
+      // Outside review P1: the address and total the panel showed; if either changed, the server sends nothing.
       const response = await fetch(`/api/jobs/${jobId}/variations/pilot-send`, { method: "POST", cache: "no-store",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: "pilot-extra-send.v1", extraId, revision }) });
-      const body = await response.json().catch(() => ({})) as { outcome?: string; to?: string; code?: string };
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: "pilot-extra-send.v1", extraId, revision,
+          expectedRecipient: shown.recipient, expectedTotalPence: shown.totalPence }) });
+      const body = await response.json().catch(() => ({})) as { outcome?: string; to?: string; code?: string; confirmed?: boolean };
       if (response.ok) {
-        setOpen(false);
-        setStatus(body.outcome === "already_sent" ? `Already sent to ${body.to}. Nothing was sent again.`
+        setOpen(false); setShown(null);
+        setStatus(body.outcome === "already_sent" ? body.confirmed ? `Already sent to ${body.to}. Nothing was sent again.`
+            : `A link already went to ${body.to}, but we couldn't confirm its email left. Nothing was sent again.`
           : body.outcome === "sent" ? `Sent to ${body.to}.` : `We couldn't confirm the email to ${body.to} left. It won't be sent again by itself.`);
-      } else setStatus(failures[body.code ?? ""] ?? "The send couldn't be confirmed. Check below before trying again.");
+      } else {
+        if (body.code === "EXTRA_CHANGED") { setOpen(false); setShown(null); }
+        setStatus(failures[body.code ?? ""] ?? "The send couldn't be confirmed. Check below before trying again.");
+      }
       await load(); onChanged?.();
     } catch { setStatus("The send couldn't be confirmed. Check below before trying again."); await load().catch(() => undefined); }
     finally { setWorking(null); }
+  }
+  /** Reads the extra and the customer afresh, and pins the address and total the panel then shows. */
+  async function openPanel() {
+    const fresh = await load().catch(() => null);
+    if (!fresh?.available || !fresh.customer?.email || fresh.extra?.totalPence == null) return;
+    setShown({ recipient: fresh.customer.email, totalPence: fresh.extra.totalPence }); setOpen(true);
   }
   async function withdraw(linkId: string) {
     if (busy) return;
@@ -90,9 +104,9 @@ export function PilotExtraSendPanel({ jobId, extraId, revision, onChanged }: { j
     {view.blocked === "CUSTOMER_EMAIL_REQUIRED" && <p>Add your customer's email in Customer and site to send this extra.</p>}
     {view.blocked === "FIRM_DETAILS_REQUIRED" && <p>Add your firm's email in <a href="/firm-details">Your firm's details</a>, so your customer can reply to you.</p>}
     {words && <p role="note">{words}</p>}
-    {sendable && !open && <button type="button" disabled={busy} onClick={() => setOpen(true)}>Send to {view.customer!.name || view.customer!.email}</button>}
-    {sendable && open && <div aria-label="What your customer gets">
-      <p>To: <strong>{view.customer!.name}</strong> · {view.customer!.email}</p>
+    {sendable && !open && <button type="button" disabled={busy} onClick={() => void openPanel()}>Send to {view.customer!.name || view.customer!.email}</button>}
+    {sendable && open && shown && <div aria-label="What your customer gets">
+      <p>To: <strong>{view.customer!.name}</strong> · {shown?.recipient}</p>
       <p>From: {view.extra!.message!.senderName}</p>
       <p>Subject: {view.extra!.message!.subject}</p>
       <pre style={{ whiteSpace: "pre-wrap", font: "inherit" }}>{view.extra!.message!.text.replace(LINK_PLACEHOLDER, "[link to this extra]")}</pre>
