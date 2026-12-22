@@ -63,7 +63,7 @@ function setup(){
 }
 async function sayAndSave(words:string){
  let tree=render();(dictation(tree).props.onUse as (t:string,r:string)=>void)(words,words);
- tree=render();(button(tree,"Add proposed variation").props.onClick as ()=>void)();await tick();await tick();return render();
+ tree=render();(button(tree,"Add extra").props.onClick as ()=>void)();await tick();await tick();return render();
 }
 
 it("each saved spoken extra gets a fresh dictation, so the next extra carries only its own words",async()=>{
@@ -103,12 +103,12 @@ it("round 2 P1: clearing and retyping the description keeps the said words; Don'
  tree=render();(descriptionInput(tree).props.onChange as (e:unknown)=>void)({target:{value:""}});
  tree=render();(descriptionInput(tree).props.onChange as (e:unknown)=>void)({target:{value:"Towel rail"}});
  tree=render();expect(JSON.stringify(tree)).toContain("We fitted a heated towel rail in the en-suite");
- (button(tree,"Add proposed variation").props.onClick as ()=>void)();await tick();await tick();
+ (button(tree,"Add extra").props.onClick as ()=>void)();await tick();await tick();
  expect(posts.at(-1)).toMatchObject({description:"Towel rail",spoken:{text:"We fitted a heated towel rail in the en-suite"}});
  tree=render();(dictation(tree).props.onUse as (t:string,r:string)=>void)("Paint the door","Paint the door");
  tree=render();(button(tree,"Don't keep these words").props.onClick as ()=>void)();
  tree=render();expect(nodes(tree).some(n=>n.props["data-testid"]==="variation-said-pending")).toBe(false);
- (button(tree,"Add proposed variation").props.onClick as ()=>void)();await tick();await tick();
+ (button(tree,"Add extra").props.onClick as ()=>void)();await tick();await tick();
  expect(posts.at(-1)).not.toHaveProperty("spoken");
 });
 it("round 2 P2: a refused replacement leaves no earlier words pending",async()=>{
@@ -125,9 +125,9 @@ it.each([["empty","   "],["too long","a ".repeat(30_000)]])("DK-06: a refused %s
  tree=render();expect(descriptionInput(tree).props.value).toBe("Fit a heated towel rail");
  (dictation(tree).props.onUse as (t:string,r:string)=>void)(words,words);
  tree=render();expect(descriptionInput(tree).props.value).toBe("");
- expect(button(tree,"Add proposed variation").props.disabled).toBe(true);
+ expect(button(tree,"Add extra").props.disabled).toBe(true);
  (descriptionInput(tree).props.onChange as (e:unknown)=>void)({target:{value:"Towel rail"}});
- tree=render();(button(tree,"Add proposed variation").props.onClick as ()=>void)();await tick();await tick();
+ tree=render();(button(tree,"Add extra").props.onClick as ()=>void)();await tick();await tick();
  expect(posts.at(-1)).toMatchObject({description:"Towel rail",captureText:"Towel rail"});
  expect(posts.at(-1)).not.toHaveProperty("spoken");
 });
@@ -145,9 +145,9 @@ it("round 2 P3: the dictation names the real save button, and is told to hold wh
   return{ok:true,json:async()=>url.endsWith("/final-check")?{state:"completed",items:[]}:workspace()};
  });
  vi.stubGlobal("fetch",fetch);render();await tick();let tree=render();
- expect(dictation(tree).props.submitLabel).toBe("Add proposed variation");
+ expect(dictation(tree).props.submitLabel).toBe("Add extra");
  (dictation(tree).props.onUse as (t:string,r:string)=>void)("Fit a rail","Fit a rail");
- tree=render();(button(tree,"Add proposed variation").props.onClick as ()=>void)();await tick();
+ tree=render();(button(tree,"Add extra").props.onClick as ()=>void)();await tick();
  tree=render();expect(dictation(tree).props.applyDisabled).toBe(true);
  expect(nodes(fieldset(tree)).some(n=>n.type===LocalDictation)).toBe(false);
  release();await tick();await tick();tree=render();expect(dictation(tree).props.applyDisabled).toBe(false);
@@ -176,22 +176,22 @@ it("DK-07: hiding the panel keeps the dictation and its unused words; it is told
  expect(dictation(tree).props.hidden).toBe(false);
  expect(dictation(tree).key).toBe(key);
  // Words still waiting in the dictation hold Add until they are used or dropped.
- expect(button(tree,"Add proposed variation").props.disabled).toBe(true);
+ expect(button(tree,"Add extra").props.disabled).toBe(true);
  (dictation(tree).props.onPending as (p:boolean)=>void)(false);
- tree=render();expect(button(tree,"Add proposed variation").props.disabled).toBe(false);
- (button(tree,"Add proposed variation").props.onClick as ()=>void)();await tick();await tick();
+ tree=render();expect(button(tree,"Add extra").props.disabled).toBe(false);
+ (button(tree,"Add extra").props.onClick as ()=>void)();await tick();await tick();
  expect(posts.at(-1)).toMatchObject({spoken:{text:"Fit a rail"}});
 });
 it("round 3 P2: words being heard or waiting unused hold Add until they are used or dropped",async()=>{
  const posts=setup();render();await tick();let tree=render();
  (descriptionInput(tree).props.onChange as (e:unknown)=>void)({target:{value:"Typed extra"}});
  tree=render();(dictation(tree).props.onPending as (p:boolean)=>void)(true);
- tree=render();expect(button(tree,"Add proposed variation").props.disabled).toBe(true);
+ tree=render();expect(button(tree,"Add extra").props.disabled).toBe(true);
  expect(JSON.stringify(tree)).toContain("Press Use these words, or Don't keep these words, before adding this extra.");
- (button(tree,"Add proposed variation").props.onClick as ()=>void)();await tick();
+ (button(tree,"Add extra").props.onClick as ()=>void)();await tick();
  expect(posts).toHaveLength(0);
  (button(render(),"Don't keep these words").props.onClick as ()=>void)();
- tree=render();expect(button(tree,"Add proposed variation").props.disabled).toBe(false);
+ tree=render();expect(button(tree,"Add extra").props.disabled).toBe(false);
  expect(descriptionInput(tree).props.value).toBe("Typed extra"); // a typed description is the builder's own
 });
 it("round 3 P2: dropping the words clears an untouched description filled from them, and saves neither",async()=>{
@@ -201,14 +201,14 @@ it("round 3 P2: dropping the words clears an untouched description filled from t
  (button(tree,"Don't keep these words").props.onClick as ()=>void)();
  tree=render();expect(descriptionInput(tree).props.value).toBe("");
  (descriptionInput(tree).props.onChange as (e:unknown)=>void)({target:{value:"Towel rail"}});
- tree=render();(button(tree,"Add proposed variation").props.onClick as ()=>void)();await tick();await tick();
+ tree=render();(button(tree,"Add extra").props.onClick as ()=>void)();await tick();await tick();
  expect(posts.at(-1)).toMatchObject({description:"Towel rail",captureText:"Towel rail"});
  expect(posts.at(-1)).not.toHaveProperty("spoken");
 });
 it("tells the builder the said words are kept only when the extra is added",async()=>{
  setup();render();await tick();let tree=render();
  (dictation(tree).props.onUse as (t:string,r:string)=>void)("Fit a rail","Fit a rail");tree=render();
- expect(JSON.stringify(tree)).toContain("kept with this extra when you press Add proposed variation");
+ expect(JSON.stringify(tree)).toContain("kept with this extra when you press Add extra");
 });
 
 // H1 VR-02 (#1375 desktop Codex P2 7637775191): a lost answer after a committed propose must not let a resubmit add a
@@ -228,7 +228,7 @@ function respond(outcomes:("lost"|"ok"|"refused"|"server"|"readFailed")[]){
 }
 async function typeAndAdd(text:string){
  let tree=render();(descriptionInput(tree).props.onChange as (e:unknown)=>void)({target:{value:text}});
- tree=render();(button(tree,"Add proposed variation").props.onClick as ()=>void)();await tick();await tick();return render();
+ tree=render();(button(tree,"Add extra").props.onClick as ()=>void)();await tick();await tick();return render();
 }
 const ids=(post:Record<string,unknown>|undefined)=>[post?.proposalId,post?.scopeItemId];
 it("VR-02: after a lost answer, pressing Add again for the same extra sends the same ids, so it is never added twice",async()=>{
