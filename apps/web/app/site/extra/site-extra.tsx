@@ -8,6 +8,7 @@ import { SiteVisit } from "./site-visit";
 import { NorthsidePractice } from "../../northside/northside-practice";
 import { pounds } from "../../lib/pounds";
 import styles from "../../northside/northside.module.css";
+import phone from "./phone.module.css";
 
 type Job = { jobId: string; reference: string; openVisitId: string | null; lastCompletedVisit?: { visitId: string; closeoutAnswer: CloseoutAnswer } | null };
 type Photo = { photoEvidenceId: string; photoSha256: string; shownContentSha256: string };
@@ -133,7 +134,8 @@ export function SiteExtra() {
       setDone("Question recorded for your supervisor. No extra was created.");
     } catch (cause) { setError((cause as Error).message); } finally { pending.current = false; setBusy(false); }
   }
-  return <main className={styles.page} data-site-extra-state={loadState}>
+  return <main className={`${styles.page} ${phone.capture}`} data-site-extra-state={loadState}>
+    <Link href="/office/phone" prefetch={false}>‹ Your jobs</Link>
     <NorthsidePractice />
     <Link href="/northside">Practice hub</Link>
     <h1>Log an extra</h1>
