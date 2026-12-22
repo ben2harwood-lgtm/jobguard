@@ -17,6 +17,8 @@ export class PilotInvoiceError extends Error {
   }
 }
 
+export const PILOT_INVOICE_UNPRINTABLE = "Some invoice details don't fit on the invoice. Check your business details and the customer's and site's addresses, then issue again. Nothing was issued.";
+
 type Client = Pick<PoolClient, "query">;
 type Parties = { payerName: string | null; payerEmail: string | null; siteAddressLines: string[]; sitePostcode: string | null };
 
@@ -49,7 +51,10 @@ async function base(db: TenantTransaction, tenantId: string, jobId: string, vatN
 }
 
 async function store(client: Client, tenantId: string, jobId: string, invoiceId: string, raw: unknown): Promise<PilotInvoiceDocument> {
-  const document = pilotInvoiceDocumentV1.parse(raw);
+  // A detail the paper can't hold refuses the issue in plain words (inside the issuing transaction, so nothing is written).
+  const parsed = pilotInvoiceDocumentV1.safeParse(raw);
+  if (!parsed.success) throw new PilotInvoiceError("PILOT_INVOICE_DETAILS_MISSING", PILOT_INVOICE_UNPRINTABLE);
+  const document = parsed.data;
   const json = JSON.stringify(document);
   // A replay of the same issue finds its frozen copy already there and keeps it.
   await client.query(`INSERT INTO app.v2_pilot_invoice_document (tenant_id, firm_key, job_id, invoice_kind, invoice_id, invoice_number,

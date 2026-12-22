@@ -100,3 +100,14 @@ describe("PILOT-INVOICE document", () => {
     expect(pilotInvoiceMissingReason(["your business name"])).toBe("Add your business name before issuing this invoice. Nothing was issued.");
   });
 });
+
+describe("PILOT-INVOICE pre-review: a long site address", () => {
+  it("holds a site with a unit, four address lines and the town (six lines), and prints every line", () => {
+    const long = { addressLines: ["Flat 2", "Mill House", "12 Mill Lane", "Bedminster", "South Bristol", "Bristol"], postcode: "BS3 1AA" };
+    const document = deposit({ site: long, billTo: { ...billTo, address: long } });
+    expect(pilotInvoiceDocumentV1.parse(document)).toEqual(document);
+    const rows = pilotInvoiceText(document);
+    for (const line of long.addressLines) expect(rows).toContain(line);
+    expect(pilotInvoiceDocumentV1.safeParse(deposit({ site: { ...long, addressLines: [...long.addressLines, "Extra"] } })).success).toBe(false);
+  });
+});
