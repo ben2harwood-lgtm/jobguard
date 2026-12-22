@@ -40,16 +40,17 @@ const signInGapMs = Number(process.env.V2_BROWSER_SIGN_IN_GAP_MS ?? 61_000);
 const fileLimitMs = Number(process.env.V2_BROWSER_FILE_LIMIT_MS ?? 20 * 60_000);
 
 function command(file) {
+  // Playwright's own CLI from apps/web, not through pnpm, so a cleared environment needs no package manager.
   return file === fridaySpec
-    ? ["pnpm", ["--filter", "@jobguard/web", "exec", "playwright", "test", "--config", "playwright.v2-k3.config.ts", "--trace", "off"]]
+    ? [process.execPath, ["node_modules/@playwright/test/cli.js", "test", "--config", "playwright.v2-k3.config.ts", "--trace", "off"], "apps/web"]
     : [process.execPath, ["--test", `tools/v2/${file}`]];
 }
 
 function runOne(file) {
-  const [bin, args] = command(file);
+  const [bin, args, directory = "."] = command(file);
   return new Promise(resolve => {
     const started = Date.now();
-    const child = spawn(bin, args, { cwd: root, stdio: "inherit", detached: true, env: process.env });
+    const child = spawn(bin, args, { cwd: new URL(`${directory}/`, `file://${root}`), stdio: "inherit", detached: true, env: process.env });
     const timer = setTimeout(() => { try { process.kill(-child.pid, "SIGKILL"); } catch { /* already gone */ } }, fileLimitMs);
     child.on("exit", (code, signal) => {
       clearTimeout(timer);
