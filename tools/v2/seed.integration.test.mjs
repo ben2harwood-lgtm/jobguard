@@ -12454,7 +12454,14 @@ test("D4: a crew brief's audit event is read by its own firm and by no other", a
 
 // K5 blocks sit after K4: job-heavy tests placed earlier slow every later job read and push K4 past its limit.
 // V2-K5A: payment schedules only. Reuse suite sessions and existing quote helpers.
-async function k5AcceptedJob(plan = []) {
+async function k5CustomerSignIn(job, cookies, documentId) {
+  const { rows: [{ customerId }] } = await admin.query(`SELECT b.customer_id AS "customerId" FROM app.job_party_current pc
+    JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id) WHERE pc.job_id = $1`, [job]);
+  const signedIn = await q99SignIn(q99Credential((await json(await q99Issue({ job, cookies, customerId, documentId }))).path));
+  assert.equal(signedIn.status, 200);
+  return signedIn;
+}
+async function k5AcceptedJob(plan = [], { customerSignsIn = false } = {}) {
   const fixture = await draftForPlan(...plan);
   const { cookies, csrfToken } = await signIn("builder");
   const app = createWorkspaceApplication({ pool: runtime, sessionId: fixture.sessionId });
@@ -12473,11 +12480,13 @@ async function k5AcceptedJob(plan = []) {
     documentId: view.documentId, contentHash: view.contentHash, recipient: "customer@jobguard-v2.invalid" });
   await json(await request(`/api/jobs/${fixture.draftJob}/quotes/delivery/execute`, { cookies,
     body: { version: "quote-execute-command.v1", documentId: view.documentId, mode: "success" } }));
+  // A customer link can only be issued before the quote is accepted; the sign-in it opens stays good afterwards.
+  const customer = customerSignsIn ? await k5CustomerSignIn(fixture.draftJob, cookies, view.documentId) : undefined;
   await app.quote.accept(fixture.draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
     documentId: view.documentId, documentVersion: view.documentVersion, documentHash: view.contentHash,
     statedCustomerName: "Fictional Schedule Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
   await fixture.read();
-  return { ...fixture, app, cookies, csrfToken };
+  return { ...fixture, app, cookies, csrfToken, customer };
 }
 const k5Command = (view, triggers) => ({ version: "payment-schedule-set.v1", commandId: randomUUID(),
   jobId: view.jobId, quoteRevisionId: view.quoteRevisionId, expectedVersion: 0,
@@ -13368,8 +13377,8 @@ test("BL-03: 2261 is safe to run twice and leaves one insert trigger on the sche
   assert.equal(grants.runtime, false, "trigger only, no direct call");
 });
 
-async function k5bSchedule(triggers, plan = []) {
-  const fixture = await k5AcceptedJob(plan);
+async function k5bSchedule(triggers, plan = [], options) {
+  const fixture = await k5AcceptedJob(plan, options);
   await fixture.app.quote.activate(fixture.draftJob, switchLive());
   const view = await fixture.app.paymentSchedule.read(fixture.draftJob);
   await fixture.app.paymentSchedule.set(fixture.draftJob, k5Command(view, triggers));
@@ -15858,8 +15867,8 @@ const q74LockCommand = account => ({ version: "final-account.lock.v1", commandId
 
 // Accepted 4 x £95 quote, one extra approved for £240, the deposit's stage draft drafted then withdrawn, and the
 // account built through V2's close-out with the proof statement and the completion photo in place.
-async function q74ReadyToLock({ electrical = false, triggers = q74Triggers, plan = [] } = {}) {
-  const fixture = await k5bSchedule(triggers, plan);
+async function q74ReadyToLock({ electrical = false, triggers = q74Triggers, plan = [], ...options } = {}) {
+  const fixture = await k5bSchedule(triggers, plan, options);
   const { app, draftJob, cookies } = fixture;
   const proposalId = randomUUID();
   const proposed = await app.variation.command(draftJob, { version: "variation-command.v1", action: "propose", proposalId,
@@ -17750,8 +17759,8 @@ const q149Rows = async job => (await admin.query(`SELECT
     (SELECT count(*)::int FROM app.v2_invoice_vat_checklist WHERE job_id = $1) AS checklists,
     (SELECT count(*)::int FROM app.v2_stage_invoice_payment WHERE job_id = $1) AS payments`, [job])).rows[0];
 // Deposit (stage 0, redrafted after q74's withdrawn draft 1) and the two date stages, all due, each with a live draft.
-async function q149Drafted() {
-  const ready = await q74ReadyToLock({ triggers: q149Triggers });
+async function q149Drafted(options) {
+  const ready = await q74ReadyToLock({ triggers: q149Triggers, ...options });
   const { app, draftJob } = ready;
   for (const stageIndex of [0, 1, 2]) await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, stageIndex));
   await q133Register(app);
@@ -17761,7 +17770,7 @@ async function q149Drafted() {
 }
 
 test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid and paid, and the final invoice and its paper deduct all three to the penny", async () => {
-  const { app, draftJob, account, drafts, cookies, csrfToken, sessionId } = await q149Drafted();
+  const { app, draftJob, account, drafts, cookies, csrfToken, sessionId, customer } = await q149Drafted({ customerSignsIn: true });
   // Final Check first (its source read is settled before any stage invoice is written), then the stage invoices.
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
   assert.ok(locked);
@@ -17869,12 +17878,6 @@ test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid a
   const { rows: [{ id: finalInvoiceId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
   const receiptsPath = `/api/jobs/${draftJob}/customer-invoices/${finalInvoiceId}/receipts`;
   // Q149B-PAYNOW (2361): the same job's customer, signed in by their own link, is asked for that amount and no other.
-  const { rows: [sent] } = await admin.query(`SELECT b.customer_id AS "customerId", s.document_id AS "documentId"
-    FROM app.job_party_current pc JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id)
-    JOIN app.quote_send s ON (s.tenant_id, s.job_id) = (pc.tenant_id, pc.job_id) WHERE pc.job_id = $1`, [draftJob]);
-  const link = await json(await q99Issue({ job: draftJob, cookies, ...sent }));
-  const customer = await q99SignIn(q99Credential(link.path));
-  assert.equal(customer.status, 200);
   const payNow = async () => json(await fetch(`${origin}/api/customer-portal/practice-pay-now`, { headers: { origin, cookie: customer.cookie } }));
   const owedNow = async () => {
     const read = await json(await request(`/api/jobs/${draftJob}/customer-invoices`, { cookies }));
