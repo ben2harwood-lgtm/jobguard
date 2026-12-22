@@ -9,6 +9,7 @@
       "allow": [
         "apps/web/app/ui/v2-invoice-issue.tsx",
         "apps/web/app/ui/v2-invoice-issue-c13.test.tsx",
+        "apps/web/app/ui/v2-invoice-issue.test.tsx",
         "apps/web/app/ui/customer-invoices.tsx",
         "apps/web/app/ui/customer-invoices.test.tsx"
       ]
