@@ -1,0 +1,6 @@
+{
+  "migration": "2360_v2_no_vat_quotes.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
