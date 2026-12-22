@@ -18961,6 +18961,37 @@ test("PILOT-INVOICE: 2366's documents are insert-only, firm-locked and must name
   void app;
 });
 
+// Outside review (Part 5): the copy's money must be the invoice's own, and a copy missing a field is refused rather than
+// let through as SQL NULL. Each try runs in a transaction that is rolled back, so nothing is stored.
+test("PILOT-INVOICE: 2366 refuses a copy whose net, VAT or total isn't the invoice's, or that is missing a field", async () => {
+  const { draftJob, drafts, sessionId } = await q149Drafted();
+  const deposit = (await pinvWithAddress(sessionId, () => pinvStage(sessionId, draftJob, q149Issue(drafts[0], pinvSite)))).invoice;
+  const [row] = await pinvRows(draftJob);
+  // A second stage issued outside the pilot has no copy: the guard decides what may be stored for it.
+  const { context } = await authorizePracticeJob(runtime, sessionId, draftJob);
+  const stage = (await new StageInvoiceRepository(runtime).issue(context, draftJob, sessionId, q149Issue(drafts[1], pinvAnswered))).invoice;
+  const { rows: [money] } = await admin.query("SELECT net_pence::text AS net, tax_pence::text AS tax, total_pence::text AS total FROM app.v2_stage_invoice WHERE id = $1", [stage.id]);
+  const rolledBack = new Error("rolled back");
+  const store = document => withTenant(runtime, context, async db => {
+    await db.$client.query(`INSERT INTO app.v2_pilot_invoice_document (tenant_id, firm_key, job_id, invoice_kind, invoice_id, invoice_number,
+        document, document_sha256) VALUES ($1, app.current_firm_profile_key(), $2, 'stage', $3, $4, $5::jsonb, repeat('0', 64))`,
+    [context.tenantId, draftJob, stage.id, stage.number, JSON.stringify(document)]);
+    throw rolledBack;
+  });
+  const own = { ...row.document, kind: "stage", number: stage.number, netPence: Number(money.net), taxPence: Number(money.tax),
+    totalPence: Number(money.total), lines: [{ description: "Stage", netPence: Number(money.net) }],
+    due: { netPence: Number(money.net), taxPence: Number(money.tax), totalPence: Number(money.total) } };
+  await assert.rejects(store(own), error => error === rolledBack, "the invoice's own figures are accepted");
+  for (const [why, document] of [
+    ["a different total", { ...own, netPence: own.netPence + 100, totalPence: own.totalPence + 100 }],
+    ["a different VAT", { ...own, taxPence: own.taxPence + 1, totalPence: own.totalPence + 1 }],
+    ["no net", (({ netPence, ...rest }) => rest)(own)],
+    ["no kind", (({ kind, ...rest }) => rest)(own)],
+  ]) await assert.rejects(store(document), /PILOT_INVOICE_DOCUMENT_REFUSED/u, why);
+  assert.equal((await pinvRows(draftJob)).length, 1, "only the deposit's copy");
+  void deposit;
+});
+
 // Landing walk 22 Dec: every pilot firm shares the pilot tenant and picks its own prefix ("INV"), so the frozen copy's
 // number is unique per firm (2344's rule), and a copy the database refuses is said plainly, with nothing issued.
 test("PILOT-INVOICE: two firms with the same prefix each keep their own INV-1; a refused copy issues nothing and says so plainly", async () => {

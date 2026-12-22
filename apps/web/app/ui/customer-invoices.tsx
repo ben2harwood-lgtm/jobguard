@@ -7,7 +7,7 @@ import { CustomerReceipts } from "./customer-receipts";
 import { INVOICE_CHANGED_EVENT, notifyInvoiceChanged } from "./customer-payment-status";
 import { FINAL_CHECK_CHANGED_EVENT } from "./final-check-reveal-view";
 import { CustomerInvoicePayNow } from "./pay-now-synthetic";
-import { PilotInvoiceFacts } from "./pilot-invoice-facts";
+import { PilotInvoiceDownload, PilotInvoiceFacts } from "./pilot-invoice-facts";
 // A saved-history refresh or account rebuild can remount an issuer. Neither
 // authorises a second command after a lost response in this page session.
 const uncertainIssues = new WeakMap<Window, Set<string>>();
@@ -97,18 +97,18 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{
  // (from its frozen copy) and plain downloads; no practice wording, placeholder recipient, ids or hashes.
  if(view?.pilot)return <section className="customer-invoice" data-testid="pilot-invoices"><h3>Customer invoice</h3>
   {invoices.map(invoice=><article key={invoice.id} id={`invoice-${invoice.id}`} tabIndex={designed ? -1 : undefined}>
-   <PilotInvoiceFacts number={invoice.number} issuedOn={invoice.issuedOn} billTo={invoice.billTo}/><dl>
+   <PilotInvoiceFacts number={invoice.number} issuedOn={invoice.issuedOn} billTo={invoice.billTo} copy={invoice.copy}/><dl>
     <div><dt>Invoice total</dt><dd data-testid="invoice-gross">{pounds(invoice.totalPence)}</dd></div>
     {(invoice.deductedPence??0)>0&&<div><dt>Less deposit and stage invoices</dt><dd data-testid="invoice-deducted">{pounds(invoice.deductedPence??0)}</dd></div>}
     <div><dt>Balance due</dt><dd data-testid="invoice-balance">{pounds(invoice.balancePence)}</dd></div>
    </dl>
-   <a className={designed ? "btn" : undefined} href={`/api/jobs/${jobId}/customer-invoices/${invoice.id}`} download={`Invoice ${invoice.number}.pdf`}>Download invoice PDF</a>
+   <PilotInvoiceDownload href={`/api/jobs/${jobId}/customer-invoices/${invoice.id}`} number={invoice.number} copy={invoice.copy} designed={designed}/>
    <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} onChanged={()=>void load(true)}/>
   </article>)}
-  {(view.stageInvoices??[]).filter(stage=>stage.kind).map(stage=><article key={stage.id} data-testid="pilot-stage-invoice">
-   <PilotInvoiceFacts number={stage.number} kind={stage.kind} billTo={stage.billTo}/><dl>
+  {(view.stageInvoices??[]).map(stage=><article key={stage.id} data-testid="pilot-stage-invoice">
+   <PilotInvoiceFacts number={stage.number} kind={stage.kind} billTo={stage.billTo} copy={stage.copy}/><dl>
     <div><dt>Invoice total</dt><dd>{pounds(stage.totalPence)}</dd></div><div><dt>Balance due</dt><dd>{pounds(stage.balancePence)}</dd></div></dl>
-   <a className={designed ? "btn" : undefined} href={`/api/jobs/${jobId}/stage-invoices/${stage.id}/pdf`} download={`Invoice ${stage.number}.pdf`}>Download invoice PDF</a>
+   <PilotInvoiceDownload href={`/api/jobs/${jobId}/stage-invoices/${stage.id}/pdf`} number={stage.number} copy={stage.copy} designed={designed}/>
   </article>)}
   {error&&<p role="alert" data-error-code={errorCode}>{error}</p>}
   {error&&<button className={designed ? "btn" : undefined} type="button" disabled={busy} onClick={()=>void load(true)}>Refresh saved invoice history</button>}
