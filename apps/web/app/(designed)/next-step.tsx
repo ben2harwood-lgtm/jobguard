@@ -77,7 +77,8 @@ function scrollWhenReady(anchor: string) {
 const isTyping = (element: Element | null) => element instanceof HTMLElement
   && (element.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(element.tagName));
 
-function useLiveWork(jobId: string, live: boolean) {
+/** The saved site-work state of a live job (null while it loads, or for any other job). CW-10's progress bar reads it too. */
+export function useLiveWork(jobId: string, live: boolean) {
   const [work, setWork] = useState<NextStepInput["work"]>(null);
   const read = useCallback(async (signal: AbortSignal) => {
     try {
