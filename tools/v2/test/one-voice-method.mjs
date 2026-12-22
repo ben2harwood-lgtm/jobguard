@@ -36,9 +36,9 @@ export function registerVoiceMethodProof(getSession) {
     async function checkLayout() {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no horizontal page overflow");
     }
-    async function capture(scope, words, flow) {
+    async function capture(scope, words, flow, label = "Say the work") {
       await page.evaluate(value => { window.__CW19_WORDS__ = value; }, words);
-      const say = scope.getByRole("button", { name: "Say the work", exact: true });
+      const say = scope.getByRole("button", { name: label, exact: true });
       await expect(say).toBeEnabled();
       assert.ok((await say.boundingBox()).height >= 48);
       await say.click(); // tap 1
@@ -88,11 +88,11 @@ export function registerVoiceMethodProof(getSession) {
       await expect(extraVoice).toBeVisible();
       await extraVoice.getByRole("button", { name: "Type it instead", exact: true }).click();
       await expect(extras.getByLabel("Description", { exact: true })).toBeFocused();
-      await capture(extraVoice, extraWords, "extra");
+      await capture(extraVoice, extraWords, "extra", "Say the extra");
       await expect(extras.getByLabel("Description", { exact: true })).toHaveValue(extraWords);
       await checkLayout(); await screenshot("extra-readback");
       const proposed = page.waitForResponse(response => response.url().endsWith(`/api/jobs/${session.jobId}/variations`) && response.request().method() === "POST");
-      await extras.getByRole("button", { name: "Add proposed variation", exact: true }).click(); // tap 4 saves
+      await extras.getByRole("button", { name: "Add extra", exact: true }).click(); // tap 4 saves
       assert.ok((await proposed).ok());
       await expect(extras.locator(".variation-said").filter({ hasText: extraWords })).toBeVisible();
       await page.reload();
