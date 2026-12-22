@@ -53,7 +53,9 @@ export function Completion({ jobId }: { jobId: string }) {
     })();
   }, [base, jobId]);
   const source = items?.find(item => item.evidenceId === chosen);
-  const locked = busy || !!sent?.uncertain || !!sent?.saved;
+  const locked = busy || !!sent?.uncertain;
+  const note = source?.mediaKind === "completion_note";
+  const shortName = source && items ? nameOf(items, source).split(",")[0]! : "";
   const choose = (id: string) => { setChosen(id); setTag(""); setText(""); setPick(null); setSent(null); setProblem(""); };
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -73,12 +75,18 @@ export function Completion({ jobId }: { jobId: string }) {
     <p className={styles.backRow}>{order
       ? <Link className={styles.back} href={`/contractor/work-orders/${order.id}`} prefetch={false}>‹ {order.reference}</Link>
       : <Link className={styles.back} href="/office/setup/checks" prefetch={false}>‹ This job</Link>}</p>
-    <h1 className={frame.heading}>What does this photo show?</h1>
-    <p className={frame.under}>This records what the photo shows. It doesn&apos;t sign the work off.</p>
+    <h1 className={frame.heading}>{note ? "What does this note say?" : "What does this photo show?"}</h1>
+    <p className={frame.under}>This records what the {note ? "note says" : "photo shows"}. It doesn&apos;t sign the work off.</p>
+    {!sent?.saved && !note && !!items?.length && <p>The photo can&apos;t be shown here yet. Ask the site team which photo this is.</p>}
     {items === undefined && <p role="status">Getting the photos and notes…</p>}
     {items === null && <p role="alert" className={styles.problem}>You can&apos;t see the photos and notes on this job.</p>}
     {items?.length === 0 && <p>No finishing photos or notes on this job yet.</p>}
-    {!!items?.length && <form onSubmit={event => void save(event)}>
+    {sent?.saved && source && <>
+      <p role="status" className={styles.done}>Saved. {shortName} {note ? `says “${pick?.quote}”` : `shows ${tag}`}, for {work}.</p>
+      <button type="button" className={`${frame.quiet} ${styles.other}`} onClick={() => { choose(""); setWork(""); }}>Record another</button>
+      <details className={styles.recorded}><summary>Everything recorded</summary><p>{sent.message}</p></details>
+    </>}
+    {!sent?.saved && !!items?.length && <form onSubmit={event => void save(event)}>
       <fieldset disabled={locked} className={styles.plain}><legend className={styles.hidden}>What it shows</legend>
         <fieldset className={styles.choices}><legend>Which one?</legend>
           <div className={frame.card}>{items.map(item => <label key={item.evidenceId}><input type="radio" name="evidence" checked={chosen === item.evidenceId} onChange={() => choose(item.evidenceId)}/><span>{nameOf(items, item)}</span></label>)}</div>
@@ -95,18 +103,16 @@ export function Completion({ jobId }: { jobId: string }) {
           <p className={styles.quiet} aria-live="polite">{pick ? `You picked: “${pick.quote}”` : "No words picked yet."}</p>
         </>}
         {source && (order?.works.length
-          ? <label className={styles.field}>Which work is it about?<select value={work} onChange={event => setWork(event.target.value)}>
+          ? <label className={styles.field}>Which work?<select value={work} onChange={event => setWork(event.target.value)}>
             <option value="">Choose the work</option>
-            {order.works.map(item => <option key={item.code} value={item.code}>{item.code}</option>)}
+            {order.works.map(item => <option key={item.code} value={item.code}>{item.code}{item.quantity ? `, ${item.quantity} ${item.unit} on the order` : ""}</option>)}
           </select></label>
           : <label className={styles.field}>Work code, copied from the order<input value={work} maxLength={200} onChange={event => setWork(event.target.value)}/></label>)}
       </fieldset>
       {problem && <p role="alert" className={styles.problem}>{problem}</p>}
-      {sent && <p role={sent.saved ? "status" : "alert"} className={sent.saved ? styles.done : styles.problem}>{words(sent)}</p>}
-      {!sent?.saved && source && !(source.mediaKind === "completion_photo" && !source.photoTags.length) &&
+      {sent && <p role="alert" className={styles.problem}>{words(sent)}</p>}
+      {source && !(source.mediaKind === "completion_photo" && !source.photoTags.length) &&
         <button type="submit" className={`${frame.button} ${styles.main}`} disabled={busy}>{busy ? "Saving…" : sent?.uncertain ? "Save again" : "Save"}</button>}
-      {sent?.saved && <button type="button" className={`${frame.quiet} ${styles.other}`} onClick={() => { choose(""); setWork(""); }}>Record another</button>}
-      {sent?.saved && <details className={styles.recorded}><summary>Everything recorded</summary><p>{sent.message}</p></details>}
     </form>}
   </div>;
 }

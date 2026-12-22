@@ -29,7 +29,7 @@ test("say what a photo shows, then pick words from a note", async ({ page }) => 
   await page.getByLabel("Work code, copied from the order").fill("FIT-VENT");
   await check(page, "photo");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("status")).toHaveText("Saved.");
+  await expect(page.getByRole("status")).toHaveText("Saved. Photo 1 shows Fictional new vent, for FIT-VENT.");
   expect(sent[0]).toMatchObject({ evidenceId: photo, workIdentity: "FIT-VENT", locator: { kind: "photo_tag", tag: "Fictional new vent" } });
   await check(page, "saved");
   await page.getByRole("button", { name: "Record another" }).click();
@@ -42,6 +42,7 @@ test("say what a photo shows, then pick words from a note", async ({ page }) => 
   await page.getByLabel("Work code, copied from the order").fill("FIT-VENT");
   await check(page, "note");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("status")).toHaveText("Saved.");
+  await expect(page.getByRole("status")).toHaveText("Saved. Note 1 says “vent”, for FIT-VENT.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("What does this note say?");
   expect(sent[1]).toMatchObject({ sourceText: "new vent", locator: { kind: "text_span", quote: "vent", start: 4, end: 8 } });
 });

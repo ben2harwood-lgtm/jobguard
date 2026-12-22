@@ -9,7 +9,7 @@
 .choices label {display:flex;gap:14px;align-items:center;min-height:56px;padding:8px 22px;cursor:pointer}
 .choices label + label {border-top:1px solid #edf0f4}
 .choices input {flex:none;width:22px;height:22px;accent-color:#0b7d78}
-.tags label {display:inline-flex;align-items:center;gap:10px;min-height:46px;margin:0 8px 8px 0;padding:0 18px;border:1px solid #cfd6df;border-radius:12px;background:#fff;cursor:pointer}
+.tags label {display:flex;align-items:center;gap:10px;min-height:46px;margin:0 0 8px;padding:0 18px;border:1px solid #cfd6df;border-radius:12px;background:#fff;cursor:pointer}
 .tags label:has(input:checked) {border-color:#0b7d78;background:#eaf4f3;font-weight:600}
 .tags input {width:20px;height:20px;accent-color:#0b7d78}
 .field {display:grid;gap:5px;margin-bottom:14px;color:#5a6878;font-size:14px}
