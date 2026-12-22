@@ -7,6 +7,7 @@
       ],
       "note": "SUPP-INV (RED money, migration 2368, after ISSUE-WARNING): extra work agreed after the final invoice (approved at an exact price and added with 'Update with approved extras') goes on its own invoice, main's supplementary invoice, through the same VAT check, numbered next from the firm's one run, with its own VAT and no stage deductions. The Money screen shows 'Issue the invoice for the extra work' once the final invoice is issued; in pilot it freezes its own plain invoice headed 'Extra work agreed after the final invoice'. Pressed too early it is refused in plain words and writes nothing.",
       "allow": [
+        "apps/api/src/pilot-invoice-list.ts",
         "apps/api/src/workspace/v2-close-out.application.ts",
         "apps/web/app/(designed)/job-invoices.test.tsx",
         "apps/web/app/(designed)/job-invoices.tsx",

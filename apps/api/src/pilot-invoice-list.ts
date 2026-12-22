@@ -16,6 +16,6 @@ export function pilotInvoiceList(jobId: string, listed: Listed, frozen: Readonly
     }),
     ...(listed.stageInvoices ? { stageInvoices: listed.stageInvoices.map(stage => {
       const document = frozen.get(stage.id);
-      return { ...stage, ...(document && document.kind !== "final" ? { kind: document.kind, billTo: to(stage.id)! } : {}) };
+      return { ...stage, ...(document && (document.kind === "deposit" || document.kind === "stage") ? { kind: document.kind, billTo: to(stage.id)! } : {}) };
     }) } : {}) };
 }
