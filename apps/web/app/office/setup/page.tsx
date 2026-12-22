@@ -1,3 +1,8 @@
 import React from "react";
-import { PlaceScreen } from "../place-screen";
-export default function Page() { return <PlaceScreen label="Setup"/>; }
+import { Groups } from "../groups";
+import frame from "../office.module.css";
+import { setupGroups } from "./groups";
+
+export default function Page() {
+  return <><h1 className={frame.heading}>Setup</h1><Groups groups={setupGroups}/></>;
+}
