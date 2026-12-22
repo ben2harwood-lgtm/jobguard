@@ -39,6 +39,7 @@ export * from "./supplier-matching.js";
 export * from "./discrepancy.js";
 export * from "./readiness.js";
 export * from "./afternoon-check.js";
+export * from "./suggest-days.js";
 export * from "./inbox-relevance.js";
 export * from "./evidence-pack.js";
 export * from "./job-parties.js";
@@ -206,8 +207,10 @@ export * from "./snag.js";
 
 // V2-K10: builder-only recorded job profit.
 export * from "./v2-job-profit.js";
+export * from "./v2-job-changes.js";
 // V2-DF-11: the formula-safe CSV cell (main's billing rule, space-aware), for the accounts export.
 export { csvCell } from "./csv-cell.js";
 // V2-G2: the handover pack contents and versions.
 export * from "./v2-handover-pack.js";
 export * from "./v2-vat-gate.js";
+export * from "./v2-feature-mode.js";

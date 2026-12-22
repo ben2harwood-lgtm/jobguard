@@ -143,3 +143,91 @@ it("Q153: on a V2 job page the statement saves through close-out, and attach, ch
     ]);
   } finally { proofRoute.v2 = false; proofHooks.active = false; proofHooks.reset(); }
 });
+
+// #1383 desktop Codex P2/P3 (7707691418): failure sequences through the real handler.
+function proofPanel(post: (body: Record<string, unknown>, view: Record<string, unknown>) => Promise<unknown>, read?: () => Promise<unknown>) {
+  const jobId = "11111111-1111-4111-8111-111111111111", scopeItemId = "11111111-1111-4111-8111-111111111112";
+  const view: Record<string, unknown> = { scopeItemId, mandatoryDecisionCount: 1, canChange: true, requiredEvidenceType: "electrical_certificate",
+    realExternalActions: 0, statement: null, upload: null, completion: null };
+  const fetch = vi.fn(async (_path: string, init?: { method?: string; body?: string }) => {
+    if (init?.method !== "POST") return read ? read() : { ok: true, json: async () => structuredClone(view) };
+    return post(JSON.parse(init.body!), view);
+  });
+  vi.stubGlobal("fetch", fetch);
+  vi.stubGlobal("React", React);
+  proofHooks.active = true;
+  const tick = async () => { for (let i = 0; i < 5; i++) await new Promise<void>(resolve => setImmediate(resolve)); };
+  const render = () => { proofHooks.render(); const tree = ProofStage({ jobId }); proofHooks.effects(); return tree; };
+  const find = (node: React.ReactNode, label: string): React.ReactElement<Record<string, unknown>> | undefined => {
+    if (Array.isArray(node)) return node.map(child => find(child, label)).find(Boolean);
+    if (!React.isValidElement<Record<string, unknown>>(node)) return undefined;
+    if (node.type === "button" && node.props.children === label) return node;
+    return find(node.props.children as React.ReactNode, label);
+  };
+  const press = async (label: string) => { (find(render(), label)!.props.onClick as () => void)(); await tick(); };
+  const posts = () => fetch.mock.calls.filter(([, init]) => init?.method === "POST").map(([, init]) => JSON.parse(init!.body!));
+  // The first render starts the panel's own read.
+  const open = async () => { render(); await tick(); };
+  return { view, open, press, posts, tick, html: () => renderToStaticMarkup(render()), done: () => { proofHooks.active = false; proofHooks.reset(); } };
+}
+const ok = (value: unknown) => ({ ok: true, status: 200, json: async () => structuredClone(value) });
+
+it("#1383: a lost Yes, then a saved No, then Yes again records Yes under a new command id", async () => {
+  let lose = true;
+  const panel = proofPanel(async (body, view) => {
+    if (body.action === "answer_statement" && lose) { lose = false; throw new TypeError("network"); }
+    view.statement = { id: "s", includesElectricalWork: body.includesElectricalWork, membershipId: "m", recordedAt: "t" };
+    return ok(view);
+  });
+  try {
+    await panel.open();
+    await panel.press("Yes");
+    expect(panel.html()).toContain("Your answer was not saved");
+    await panel.press("No");
+    expect(panel.html()).toContain("Builder’s statement: No.");
+    await panel.press("Yes");
+    const [lostYes, no, yes] = panel.posts();
+    expect([lostYes.includesElectricalWork, no.includesElectricalWork, yes.includesElectricalWork]).toEqual([true, false, true]);
+    expect(yes.commandId).not.toBe(lostYes.commandId);
+    expect(new Set([lostYes.commandId, no.commandId, yes.commandId]).size).toBe(3);
+  } finally { panel.done(); }
+});
+
+it("#1383: a retried press answered with its first receipt shows the saved state read afterwards", async () => {
+  let lose = true;
+  const historical = { scopeItemId: "x", mandatoryDecisionCount: 0, canChange: true, realExternalActions: 0, statement: null,
+    upload: { id: "u", state: "verified", objectVersionId: "o", evidenceId: "e" }, completion: { id: "c", reviewRequired: false } };
+  const panel = proofPanel(async (body, view) => {
+    if (body.action === "select_generated" && lose) { lose = false; throw new TypeError("network"); }
+    // Since the first answer was lost, the stage was completed and its proof invalidated elsewhere: the replayed
+    // receipt is history; the read shows the review.
+    view.upload = { id: "u", state: "verified", objectVersionId: "o", evidenceId: "e" };
+    view.completion = { id: "c", reviewRequired: true };
+    return ok(historical);
+  });
+  try {
+    await panel.open();
+    await panel.press("Attach generated practice image");
+    expect(panel.html()).toContain("Complete Works could not confirm that. The latest state is shown");
+    // The recovery read showed nothing attached yet (the lost write's state is set by the retry's server answer below).
+    await panel.press("Attach generated practice image");
+    const [first, retry] = panel.posts();
+    expect(retry.commandId).toBe(first.commandId);
+    expect(panel.html()).toContain('data-testid="stage-review">Proof needs review<');
+  } finally { panel.done(); }
+});
+
+it("#1383: when the answer is lost and the recovery read fails too, the panel says the state is unknown", async () => {
+  let reads = 0;
+  const panel = proofPanel(async () => { throw new TypeError("network"); },
+    async () => { reads++; if (reads === 1) return ok({ scopeItemId: "s", mandatoryDecisionCount: 1, canChange: true, realExternalActions: 0,
+      statement: null, upload: null, completion: null }); throw new TypeError("network"); });
+  try {
+    await panel.open();
+    await panel.press("Attach generated practice image");
+    await new Promise(resolve => setTimeout(resolve, 600));
+    const html = panel.html();
+    expect(html).toContain("could not read the saved state either");
+    expect(html).not.toContain("The latest state is shown");
+  } finally { panel.done(); }
+});

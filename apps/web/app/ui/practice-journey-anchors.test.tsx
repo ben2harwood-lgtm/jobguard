@@ -115,7 +115,7 @@ function navigationDom(targetId:string, actionName:string) {
  vi.stubGlobal("window",{dispatchEvent:vi.fn(),clearTimeout:vi.fn()});vi.stubGlobal("HashChangeEvent",class {});
  return {action,placeholder,details,root};
 }
-it.each(["Approve exact revision","Change price"])("opens ancestors and repeatedly focuses the exact pending extra's %s",name=>{
+it.each(["Approve this price","Change price"])("opens ancestors and repeatedly focuses the exact pending extra's %s",name=>{
  const dom=navigationDom(`variation-${invoiceId}`,name);
  const onClick=continueAction("live",{invoices:{jobId,invoices:[]},variations:{jobId,variations:[{id:invoiceId,state:"draft",currentRevisionId:name==="Change price"?null:jobId,revisions:name==="Change price"?[]:[{id:jobId,approved:false,rejected:false}]}]}});
  for(let i=0;i<2;i++){dom.details.open=false;onClick({preventDefault:vi.fn()});expect(dom.details.open).toBe(true);}

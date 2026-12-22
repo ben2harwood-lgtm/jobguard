@@ -1,0 +1,6 @@
+{
+  "migration": "2346_v2_pilot_linked_practice_contract.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

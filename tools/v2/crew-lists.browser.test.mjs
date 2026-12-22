@@ -70,7 +70,7 @@ for (const width of [360, 1280]) {
         if (request.url().endsWith("/crew-lists") && request.method() === "POST") posts.push(request.url());
       });
       const card = page.getByRole("main").locator("#crew-lists");
-      await page.goto(`${origin}/jobs/${jobId}/work`);
+      await page.goto(`${origin}/jobs/${jobId}/work#crew-lists`);
       await expect(card).toContainText("sent to the practice inbox only", { timeout: 30_000 });
       await expect(card).toContainText("No crew has a briefed task tomorrow");
       await expect(card.getByRole("alert")).toHaveCount(0);
@@ -85,3 +85,43 @@ for (const width of [360, 1280]) {
     } finally { await context.close(); }
   });
 }
+
+// CW-16: where Crew lists says crew is missing, the builder adds a crew member in place and stays on the job.
+test("CW-16 Add a crew member from Crew lists without leaving the job, then tap them On site today, at 360px", { timeout: 240_000 }, async () => {
+  const jobId = await draftJob("CW-16 hall 360");
+  const context = await v2Context(browser, storageState, 360);
+  try {
+    const foreign = [];
+    const page = await context.newPage();
+    page.setDefaultNavigationTimeout(60_000);
+    page.on("request", request => { if (new URL(request.url()).origin !== origin) foreign.push(request.url()); });
+    await page.goto(`${origin}/jobs/${jobId}/work#crew-lists`);
+    const card = page.getByRole("main").locator("#crew-lists");
+    await expect(card).toContainText("No crew has a briefed task tomorrow", { timeout: 30_000 });
+    const add = card.getByRole("button", { name: "Add a crew member" });
+    assert.ok((await add.boundingBox()).height >= 48, "the button is at least 48 px tall");
+    await add.click();
+    const form = card.getByRole("group", { name: "Add a crew member" });
+    const name = `Cara Fictional ${randomUUID().slice(0, 6)}`;
+    await form.getByLabel("Name").fill(name);
+    await form.getByLabel("Trade").fill("Plasterer");
+    await form.getByLabel("Phone (made-up practice number)").fill(`07700 900${String(Math.floor(Math.random() * 1000)).padStart(3, "0")}`);
+    await form.getByRole("button", { name: "Add to crew" }).click();
+    // next dev compiles the crew route on its first save, so allow for that.
+    await expect(card.getByRole("status")).toContainText(`${name} added to your crew. Give them a task on the plan.`, { timeout: 60_000 });
+    await expect(add).toBeFocused();
+    assert.equal(new URL(page.url()).pathname, `/jobs/${jobId}/work`, "the builder stays where they were");
+    if (process.env.V2_TEST_SCREENSHOTS) {
+      await mkdir(process.env.V2_TEST_SCREENSHOTS, { recursive: true });
+      await card.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(process.env.V2_TEST_SCREENSHOTS, "cw16-crew-lists-added-360.png") });
+    }
+    // The saved crew member is on the firm's crew, so On site today can tap them.
+    await page.goto(`${origin}/jobs/${jobId}/records`);
+    const attendance = page.getByTestId("site-attendance");
+    await expect(attendance.getByTestId("site-attendance-person").filter({ hasText: name })).toBeVisible({ timeout: 30_000 });
+    await expect(attendance.getByRole("button", { name: "Add a crew member" })).toHaveCount(0);
+    assert.ok(await page.locator("#main").evaluate(element => element.scrollWidth <= element.clientWidth));
+    assert.deepEqual(foreign, []);
+  } finally { await context.close(); }
+});

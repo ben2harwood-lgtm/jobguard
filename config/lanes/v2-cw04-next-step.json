@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw04-next-step": {
+      "branches": [
+        "claude/cw04-next-step-4lzypu"
+      ],
+      "note": "CW-04 (= UX-2, plan to 10, Ben approved 18 Dec): one sticky 'Next step' button on a job's Work and Money tabs, chosen from the job state the Overview card already reads plus the saved site-work state of a live job. Link or scroll only; display only, no API or data change.",
+      "allow": [
+        "apps/web/app/(designed)/next-step.tsx",
+        "apps/web/app/(designed)/next-step.test.tsx",
+        "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/design-fit.css",
+        "apps/web/e2e/CW-04-next-step.spec.ts"
+      ]
+    }
+  }
+}

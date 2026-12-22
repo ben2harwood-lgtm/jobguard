@@ -7,10 +7,11 @@ import { WorkPlanRepository } from "./v2-work-plan-repository.js";
 import { JobSourceRepository } from "./job-source-repository.js";
 import { DiaryShareRepository } from "./v2-diary-share-repository.js";
 import { diaryLinesForWeek, fridayCommandV1, fridayContentFromPlan, fridayContentV1, fridayMessage, fridayWeekDates,
-  type DiaryShareState, type FridayCommand, type FridaySnapshot } from "./v2-friday-update.js";
+  type DiaryShareState, type FridayCommand, type FridaySiteWork, type FridaySnapshot } from "./v2-friday-update.js";
 
-/** What Prepare reads before its transaction: the plan's tasks, and the week's diary notes when any note is marked. */
-type PlanInputs = { tasks: readonly { title: string; scheduledDate?: string | null }[];
+/** What Prepare reads before its transaction: the plan's tasks, the week's site work (CW-05), and the week's diary
+ *  notes when any note is marked. */
+type PlanInputs = { tasks: Parameters<typeof fridayContentFromPlan>[1]; site: FridaySiteWork;
   entries: readonly { id: string; text: string; evidence: { serverReceivedAt: string } }[] | null };
 export class FridayUpdateError extends Error {
   constructor(readonly code: "NOT_FOUND" | "FRIDAY_CONFLICT" | "FRIDAY_STALE" | "FRIDAY_MARKS_CHANGED" | "FRIDAY_CONTACT_REQUIRED" | "FRIDAY_PREPARE_REQUIRED" | "SYNTHETIC_MODE_REQUIRED") { super(code); }
@@ -113,23 +114,35 @@ export class FridayUpdateRepository {
     return { entries: diary.entries, shares, ...diaryLinesForWeek(week, diary.entries, shares) };
   }
   private async preparedContent(client: TenantTransaction["$client"], tenantId: string, jobId: string, week: string,
-    { tasks, entries }: PlanInputs) {
-    if (!entries) return fridayContentFromPlan(week, tasks, []);
+    { tasks, site, entries }: PlanInputs) {
+    if (!entries) return fridayContentFromPlan(week, tasks, [], site);
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`diary_share:${jobId}`]);
     const shares = (await client.query<DiaryShareState>(`SELECT DISTINCT ON (diary_entry_id) diary_entry_id AS "diaryEntryId", shared
       FROM app.v2_diary_share WHERE (tenant_id,job_id)=($1,$2) ORDER BY diary_entry_id, sequence DESC`, [tenantId, jobId])).rows;
-    return fridayContentFromPlan(week, tasks, diaryLinesForWeek(week, entries, shares).lines);
+    return fridayContentFromPlan(week, tasks, diaryLinesForWeek(week, entries, shares).lines, site);
   }
   private async planContent(context: VerifiedTenantContext, jobId: string, week: string, digest?: string): Promise<PlanInputs> {
     // K3 review P2 (#1242): the job's effective plan (the accepted revision's once accepted), not the newest stored
     // one. A later unissued draft refreshes its own plan, which is not the work being done and which read() refuses
     // as a version conflict, so preparing would fail.
-    const plan = await withTenant(this.pool, context, db =>
-      new WorkPlanRepository(this.pool).readCurrentIn(db.$client, context.tenantId, jobId));
+    // CW-05: also what happened on site this week (first evidence, finished on site, tasks marked Done), from the
+    // job's own work-state events and task progress, read in the same transaction as the plan.
+    const { plan, site } = await withTenant(this.pool, context, async db => {
+      const client = db.$client, key = [context.tenantId, jobId];
+      const plan = await new WorkPlanRepository(this.pool).readCurrentIn(client, context.tenantId, jobId);
+      const events = (await client.query<{ kind: string; factAt: Date }>(`SELECT kind, fact_at AS "factAt" FROM app.job_work_state_event
+        WHERE (tenant_id, job_id) = ($1, $2) AND kind IN ('first_site_evidence', 'finished_on_site', 'finished_cancelled')
+        ORDER BY sequence`, key)).rows;
+      const progress = (await client.query<{ scopeItemId: string; taskKey: string; kind: string; recordedAt: Date }>(`SELECT
+          scope_item_id::text AS "scopeItemId", task_key AS "taskKey", kind, recorded_at AS "recordedAt" FROM app.v2_task_progress
+        WHERE (tenant_id, job_id) = ($1, $2) ORDER BY scope_item_id, task_key, expected_version`, key)).rows;
+      return { plan, site: { events: events.map(event => ({ kind: event.kind, factAt: new Date(event.factAt).toISOString() })),
+        progress: progress.map(row => ({ ...row, recordedAt: new Date(row.recordedAt).toISOString() })) } };
+    });
     // Diary text is offered only through a builder's "Customer can see this" mark, so a job with no marked note
     // (a draft job, whose diary is not readable yet) reads no diary at all.
     const marked = digest && (await new DiaryShareRepository(this.pool).read(context, jobId)).some(share => share.shared);
     const diary = marked ? await this.diaryLines(context, jobId, week, digest) : null;
-    return { tasks: plan?.tasks ?? [], entries: diary?.entries ?? null };
+    return { tasks: plan?.tasks ?? [], site, entries: diary?.entries ?? null };
   }
 }

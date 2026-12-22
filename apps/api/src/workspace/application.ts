@@ -1,6 +1,8 @@
+import { CrewBriefTranslationApplication } from "./crew-brief-translation.application.js";
 // V2-K5A: builder-only working payment schedule.
 import { PaymentScheduleApplication } from "./payment-schedule.application.js";
 import { V2CloseOutApplication } from "./v2-close-out.application.js";
+import { V2JobChangesApplication } from "./v2-job-changes.application.js";
 export type { PaymentScheduleView } from "@jobguard/db";
 // V2-K2A
 import { CalendarFeedApplication } from "./calendar-feed.application.js";
@@ -51,7 +53,9 @@ import { MaterialsApplication } from "./materials.application.js";
 // V2 b1a walk session record
 import { WalkApplication } from "./walk.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
+import { CrewCostRateApplication } from "./crew-cost-rate.application.js";
 import { VatRegistrationApplication } from "./vat-registration.application.js";
+import { StageInvoiceApplication } from "./stage-invoice.application.js";
 import { InvoiceNumberRunApplication } from "./invoice-number-run.application.js";
 import { AccountsExportApplication } from "./accounts-export.application.js";
 import { CrewBriefApplication } from "./crew-brief.application.js";
@@ -158,8 +162,11 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
   const quoteLines = new QuoteAddLineApplication(dependencies.pool, dependencies.sessionId);
   const afternoonCheck = new AfternoonCheckApplication(dependencies.pool, dependencies.sessionId);
   return Object.freeze({ crewBriefs: new CrewBriefApplication(dependencies.pool, dependencies.sessionId), planClashes,
+    jobChanges: new V2JobChangesApplication(dependencies.pool, dependencies.sessionId),
     // V2-DF-11: read-only accounts CSV export.
     accountsExport: new AccountsExportApplication(dependencies.pool, dependencies.sessionId),
+    // V2-D4B: request-scoped practice translation.
+    crewBriefTranslations: new CrewBriefTranslationApplication(dependencies.pool, dependencies.sessionId),
     // V2-K5A
     paymentSchedule: new PaymentScheduleApplication(dependencies.pool, dependencies.sessionId),
     closeOut: new V2CloseOutApplication(dependencies.pool, dependencies.sessionId),
@@ -183,7 +190,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     taskProgress: new TaskProgressApplication(dependencies.pool, dependencies.sessionId),
     // V2-E2 replies by link.
     factReplies: new FactReplyApplication(dependencies.pool, dependencies.sessionId),
-    workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, priceBook, vatRegistration: new VatRegistrationApplication(dependencies.pool, dependencies.sessionId),
+    workPlan: new WorkPlanApplication(dependencies.pool, dependencies.sessionId), crewContacts, crewCostRates: new CrewCostRateApplication(dependencies.pool, dependencies.sessionId), priceBook, vatRegistration: new VatRegistrationApplication(dependencies.pool, dependencies.sessionId),
+    stageInvoices: new StageInvoiceApplication(dependencies.pool, dependencies.sessionId),
     invoiceNumberRun: new InvoiceNumberRunApplication(dependencies.pool, dependencies.sessionId), siteAttendance, quoteLines,
     // Q151 V2-DF-6a: bring your customers in from a pasted list.
     customerImport: new CustomerImportApplication(dependencies.pool, dependencies.sessionId),

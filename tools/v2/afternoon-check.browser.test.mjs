@@ -93,12 +93,13 @@ for (const width of [360, 1280]) {
       const card = page.getByRole("main").locator("#afternoon-check");
       const rows = card.getByTestId("afternoon-check-task");
 
-      await page.goto(`${origin}/jobs/${job.jobId}/work`);
+      await page.goto(`${origin}/jobs/${job.jobId}/work#afternoon-check`);
       await expect(rows).toHaveCount(1, { timeout: 30_000 });
       await expect(rows.first()).toContainText(job.hall.title);
       await expect(rows.first()).toContainText("Waiting");
       await expect(rows.first()).toContainText("Waiting for a delivery date: Fictional hall paint");
       await expect(card).toContainText("England and Wales calendar");
+      await expect(rows.first()).toContainText("No crew clash"); // V2-E5: the crew isn't booked on another job tomorrow
       await expect(rows.first()).toContainText(`Proposed: not changed until you tap Swap. Bring forward ${job.shelf.title}`);
       assert.doesNotMatch(await card.innerText(), /Tia|07700|£|pence/u, "the card names tasks, never crew details or money");
       // Nothing moved just by looking.
