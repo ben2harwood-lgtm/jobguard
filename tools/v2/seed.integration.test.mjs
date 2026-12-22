@@ -10645,6 +10645,7 @@ test("DB-C12a: the firm read finds the double booking on both jobs, agrees with 
 });
 
 test("DB-C12a: the firm read stops at its limits, soonest jobs first, and counts every job it didn't check", async () => {
+  const { PlanClashRepository } = await import("../../packages/db/dist/index.js");
   const { sessionId } = await signIn("second-builder"), { context } = await authenticatePracticeSession(runtime, sessionId);
   const crew = await crewApp(sessionId).record(crewCommand({ displayName: "Limit Crew C12" }));
   const booked = [];
