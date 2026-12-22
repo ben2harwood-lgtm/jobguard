@@ -63,9 +63,9 @@ export function changes(view: View) {
 const checks = (jobId: string) => [
   { title: "Possible extras", line: "Work that may be extra", href: `/contractor/jobs/${jobId}/possible-extras` },
   { title: "Materials", line: "What moved to and from this job", href: `/contractor/jobs/${jobId}/materials-issues` },
-  { title: "Order against the rules", line: "What the agreement asks for", href: `/contractor/jobs/${jobId}/bundle-check` },
+  { title: "Is the pack complete?", line: "What the agreement asks for", href: `/contractor/jobs/${jobId}/bundle-check` },
   { title: "Office notes that match", line: "Notes that look like a possible extra", href: `/contractor/jobs/${jobId}/office-signals` },
-  { title: "Site photos", line: "What each photo shows", href: `/contractor/jobs/${jobId}/completion-observations` },
+  { title: "Finishing photos", line: "What each photo shows", href: `/contractor/jobs/${jobId}/completion-observations` },
 ];
 
 const Row = ({ href, title, line }: { href: string; title: string; line: string }) => <li>
