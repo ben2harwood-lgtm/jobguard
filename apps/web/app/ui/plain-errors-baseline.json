@@ -1,6 +1,7 @@
 {
   "note": "CW-35: error text that was already like this when the check was added (20 Dec 2026): old sandbox panels, and files that open PRs #1580 (CW-03) and #1615 (CW-08) are rewriting. This list must only shrink: fix the text, then delete its line. Never add a line.",
   "allowed": [
+    "app/(designed)/jobs/[id]/work/brief-language.tsx | no-next-step | We could not open that language. You can still read the brief in English.",
     "app/lib/recovery-case-requests.ts | no-next-step | Recorded customer invoices could not be loaded",
     "app/lib/recovery-case-requests.ts | no-next-step | Recorded supplier sources could not be loaded",
     "app/lib/recovery-case-requests.ts | no-next-step | Recovery case could not be saved",

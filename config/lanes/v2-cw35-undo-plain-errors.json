@@ -35,6 +35,7 @@
         "apps/web/app/ui/v2-quote-prompts-panel.tsx",
         "apps/web/app/ui/v2-handover.tsx",
         "apps/web/app/ui/v2-payment-schedule.tsx",
+        "apps/web/app/ui/v2-payment-schedule-poll.test.tsx",
         "apps/web/e2e/real-discard-draft.spec.ts",
         "apps/web/e2e/v2-c5.spec.mts",
         "tools/v2/inbound-mail.browser.test.mjs",
