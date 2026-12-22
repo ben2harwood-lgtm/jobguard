@@ -24,8 +24,13 @@ test("office notes that match, then whether an extra's records are all there", a
   await page.goto(`/office/jobs/${job}/office-matches`);
   await expect(page.getByRole("heading", { level: 1, name: "One office note matches a possible extra." })).toBeVisible();
   await check(page, "matches");
-  await page.goto(`/office/jobs/${job}/order-check?extraId=${id}&requestId=${id}`);
+  await page.route("**/api/contractor/extra-work-list", route => route.fulfill({ json: { items: [{ jobId: job, extraId: id, description: "Fictional rotten sill", orderReference: "WO-DEMO-1" }, { jobId: job, extraId: job, description: "Fictional extra socket", orderReference: "WO-DEMO-1" }], unreadable: [] } }));
+  await page.route(`**/api/contractor/jobs/${job}/site-extras/${id}/evidence`, route => route.fulfill({ json: { requests: [{ requestId: id, requestRevision: 1 }] } }));
+  await page.goto(`/office/jobs/${job}/order-check`);
+  await expect(page.getByRole("heading", { name: "Which extra?" })).toBeVisible();
+  await check(page, "which");
+  await page.getByRole("button", { name: /Fictional rotten sill/ }).click();
   await page.getByRole("button", { name: "Check now" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Look at this: the pack isn't complete." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "One thing missing from the pack." })).toBeVisible();
   await check(page, "records");
 });

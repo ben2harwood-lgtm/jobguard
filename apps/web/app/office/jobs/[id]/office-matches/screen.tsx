@@ -19,10 +19,14 @@ export async function loadMatches(jobId: string, after: string | null, read: typ
 /** The count is only stated outright when every page has been read. */
 export function heading(shown: number, more: boolean) {
   if (more) return `More than ${shown} office notes match a possible extra.`;
-  if (!shown) return "No office notes match a possible extra.";
+  if (!shown) return "No office notes match.";
   return shown === 1 ? "One office note matches a possible extra." : `${shown} office notes match a possible extra.`;
 }
-const day = (at: string) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" });
+export function day(at: string, now = new Date()) {
+  const year = (date: Date) => date.toLocaleDateString("en-GB", { year: "numeric", timeZone: "Europe/London" });
+  const when = new Date(at);
+  return when.toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(year(when) === year(now) ? {} : { year: "numeric" as const }), timeZone: "Europe/London" });
+}
 
 export function MatchesView({ jobId, found, onMore, onRetry }: { jobId: string; found: Matches | undefined; onMore: () => void; onRetry: () => void }) {
   const list = typeof found === "object" ? found : null;
@@ -36,7 +40,7 @@ export function MatchesView({ jobId, found, onMore, onRetry }: { jobId: string; 
       <button type="button" className={`${frame.quiet} ${styles.other}`} onClick={onRetry}>Try again</button></>}
     {!!list?.items.length && <ul className={frame.card}>{list.items.map(item => <li key={`${item.promptId}:${item.variationId}`}>
       <Link className={frame.row} href={`/contractor/jobs/${jobId}/possible-extras`} prefetch={false}>
-        <span><strong>Office note recorded {day(item.recordedAt)}</strong><span className={frame.line}>See the possible extra</span></span>
+        <span><strong>Office note, {day(item.recordedAt)}</strong><span className={frame.line}>See the possible extra</span></span>
         <span aria-hidden="true" className={frame.chevron}>›</span></Link>
     </li>)}</ul>}
     {list?.nextCursor && <button type="button" className={`${frame.quiet} ${styles.other} ${styles.below}`} onClick={onMore}>Show more</button>}
