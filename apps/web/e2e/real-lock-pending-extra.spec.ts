@@ -39,7 +39,7 @@ test("both waiting extras must be intentionally left off before completing", asy
   await link.click();
   const card = page.getByTestId(`variation-${capture.id}`);
   await expect(card).toContainText(priced);
-  await expect(card.getByRole("button", { name: "Approve exact revision" })).toBeInViewport();
+  await expect(card.getByRole("button", { name: "Approve this price" })).toBeInViewport();
 
   await page.goto(`/jobs/${jobId}#final-account-title`);
   await waiting.getByRole("checkbox", { name: `Leave "${priced}" off this bill on purpose` }).check();
@@ -64,10 +64,10 @@ test("after approval and rebuilding only the unpriced extra still waits", async 
   await expect(link).toBeVisible();
   await link.click();
   const card = page.getByTestId(`variation-${capture.id}`);
-  await card.getByRole("button", { name: "Approve exact revision" }).click();
+  await card.getByRole("button", { name: "Approve this price" }).click();
   await expect(card.getByText("Approved and saved", { exact: true })).toBeVisible();
   await page.goto(`/jobs/${jobId}#final-account-title`);
-  await page.getByRole("button", { name: "Rebuild from approved sources", exact: true }).click();
+  await page.getByRole("button", { name: "Update with approved extras", exact: true }).click();
   await expect.poll(async () => (await readLock()).account.totals.net.pence).toBe(account.totals.net.pence + 22000);
   const dispositions = panel.getByRole("combobox");
   await expect(dispositions.first()).toBeVisible();
