@@ -61,7 +61,11 @@ it("a committed priced log survives submission failure; concurrent submit replay
  expect(second).toEqual(first);
  const source = (await c.admin.query("SELECT net_pence FROM app.extra_sor_revision WHERE tenant_id=$1 AND job_id=$2 AND variation_id=$3", [f.p.tenantId, f.jobId, logged.variationId])).rows[0]!;
  const extras = await northsideExtras(c.runtime, actor, "operative", await f.ctx);
- expect(extras.find(extra => extra.extraId === logged.variationId)).toMatchObject({ quotedPence: Number(source.net_pence), state: "awaiting_approval" });
+ expect(extras.find(extra => extra.extraId === logged.variationId)).toMatchObject({ quotedPence: null, netPence: null, state: "awaiting_approval" });
+ // DB-E16: the price is there for the office, never for the operative who logged it.
+ expect(Number(source.net_pence)).toBeGreaterThan(0);
+ const supervisor = f.members.supervisor.member;
+ expect((await northsideExtras(c.runtime, supervisor, "supervisor", await testActorContext(c.admin, f.ctx, supervisor))).find(extra => extra.extraId === logged.variationId)).toMatchObject({ quotedPence: Number(source.net_pence), netPence: Number(source.net_pence) });
  expect(await northsideExtras(c.runtime, f.unassigned.member, "operative", await f.ctx)).toEqual([]);
 
  expect(await chain.submitExtra(await testActorContext(c.admin, f.ctx, actor), actor, submit)).toEqual(first);

@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e16-operative-reads": {
+      "branches": [
+        "claude/project-thread-fwjnnb-e16"
+      ],
+      "note": "DB-E16 (RED): an operative's own jobs read gains the site address and ordered work, their extras read gains the rejection reason, and no price reaches an operative. No migration, no write.",
+      "allow": [
+        "apps/api/src/contractor/site-extra.application.ts",
+        "apps/api/src/contractor/site-visit.application.test.ts",
+        "apps/api/src/workspace/application.ts",
+        "apps/web/e2e/ENT-3-priced-journey.spec.ts",
+        "packages/core/src/site-visit.test.ts",
+        "packages/core/src/site-visit.ts",
+        "packages/db/src/northside-demo.ts",
+        "packages/db/src/site-visit-repository.ts",
+        "packages/db/test/site-extra-priced-evidence.integration.test.ts",
+        "packages/db/test/site-my-extras.integration.test.ts",
+        "packages/db/test/site-operative-reads.integration.test.ts"
+      ]
+    }
+  }
+}
