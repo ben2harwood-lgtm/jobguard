@@ -15560,14 +15560,15 @@ const hoPhotos = {
   // A finished job whose version 1 has the first photo in its Photos section, and a second photo of the same job left out.
   async ready() {
     const f = await g2.job();
-    await g3.complete(f);
     const { rows: [{ scope_item_id: scopeItemId }] } = await admin.query("SELECT scope_item_id FROM app.evidence_object WHERE id=$1", [f.photo.evidenceId]);
     const unlisted = await uploadPracticePhoto(runtime, f.context, { jobId: f.job, scopeItemId, fixture: "j3-drainage-photo" });
+    await g3.complete(f);
     const view = await json(await request(f.path, { cookies: f.owner.cookies }));
     const line = view.sources.lines[0].id;
     const v1 = (await f.post(g2.save({ sections: ["done", "photos"], lineIds: [line], variationIds: [], photoIds: [f.photo.evidenceId],
       snagIds: [], certificates: [] }))).saved;
     const { result } = await g3.direct(f, g3.release(v1.version));
+    assert.ok(result.token, result.message);
     return { ...f, line, unlisted, token: result.token, release: result.release };
   },
 };
