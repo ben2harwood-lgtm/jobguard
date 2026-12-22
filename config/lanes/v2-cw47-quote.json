@@ -37,6 +37,7 @@
         "apps/web/app/ui/quote-editor.tsx",
         "docs/decisions/d04-providers-residency.md",
         "packages/db/migrations/2348_v2_pilot_customer_quote_link.sql",
+        "packages/db/test/migration-proofs/2348_v2_pilot_customer_quote_link.proof.json",
         "packages/db/src/index.ts",
         "packages/db/src/outbox.ts",
         "packages/db/src/quote-delivery-repository.ts",
