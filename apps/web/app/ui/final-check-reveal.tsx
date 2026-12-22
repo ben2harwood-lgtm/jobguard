@@ -156,6 +156,7 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
   {error && <p role={error === pendingReadNotice ? "status" : "alert"}>{error}</p>}
   {read && <>
    <p role="status" data-testid="final-check-status">{revealStatus(read)}</p>
+   {read.state === "completed" && <PilotProofNotRead jobId={jobId}/>}
    {read.state === "pending" && !refreshPaused && <p data-testid="final-check-progress">{RUNNING_DETAIL} <span aria-hidden="true">Checking for {elapsed(since)}.</span></p>}
    {(read.state === "pending" || read.state === "failed") && read.lockId && <p className={designed ? "work-actions" : undefined}>
     <button className={designed ? "btn primary" : undefined} type="button" disabled={busy || uncertain.current} onClick={() => void requestRun()}>Run the final check (practice)</button>
@@ -163,7 +164,6 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
     {requested && <span data-testid="final-check-run-requested"> Asked for. The saved final check will update here.</span>}
    </p>}
    {read.lockId && <HistoricalEvidence key={jobId} jobId={jobId} onSaved={load} designed={designed}/>}
-   {read.state === "completed" && <PilotProofNotRead jobId={jobId}/>}
    {read.state === "completed" && read.items.map(revealed => <Item key={revealed.signalId} revealed={revealed} read={read} busy={busy} onAnswer={answer} designed={designed}/>)}
    {(read.postLockItems ?? []).length > 0 && <>
     <h3>Found after the lock</h3>
