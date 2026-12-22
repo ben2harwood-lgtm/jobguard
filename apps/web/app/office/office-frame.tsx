@@ -39,7 +39,7 @@ export function OfficeFrameView({ access, path, fontClass, children }: { access:
       <p className={styles.product}><span className={styles.mark} aria-hidden="true">✓</span>Complete Works Enterprise</p>
       {access === "open" && <nav aria-label="Office">
         <ul>{officePlaces.map(place => <li key={place.href}>
-          <Link className={styles.place} href={place.href} prefetch={false} aria-current={path === place.href ? "page" : undefined}>
+          <Link className={styles.place} href={place.href} prefetch={false} aria-current={path === place.href || (place.href === "/office" && path === "/office/supervisor") ? "page" : undefined}>
             <Icon path={icons[place.label]!}/>{place.label}
           </Link>
         </li>)}</ul>
@@ -64,6 +64,9 @@ export function OfficeFrameView({ access, path, fontClass, children }: { access:
 export function OfficeFrame({ children, fontClass }: { children: ReactNode; fontClass: string }) {
   const path = usePathname();
   const [access, setAccess] = useState<Access>("checking");
-  useEffect(() => { void officeAccess().then(setAccess); }, []);
+  // The operative's phone is one job, one button: no office menu. Its screens read their own access.
+  const phone = path === "/office/phone" || path.startsWith("/office/phone/");
+  useEffect(() => { if (!phone) void officeAccess().then(setAccess); }, [phone]);
+  if (phone) return <div className={fontClass}>{children}</div>;
   return <OfficeFrameView access={access} path={path} fontClass={fontClass}>{children}</OfficeFrameView>;
 }
