@@ -87,11 +87,11 @@ export function WhichExtra({ extras, onChoose }: { extras: readonly Extra[]; onC
 
 export function OrderCheck({ jobId, extraId, requestId }: { jobId: string; extraId: string; requestId: string }) {
   const [chosen, setChosen] = useState({ extraId, requestId }), [extras, setExtras] = useState<Extra[] | null | undefined>(), [note, setNote] = useState("");
-  const [result, setResult] = useState<BundleCheckResult | null>(null), [failed, setFailed] = useState(false), [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<BundleCheckResult | null>(null), [failed, setFailed] = useState(0), [busy, setBusy] = useState(false);
   const ready = !!chosen.extraId && !!chosen.requestId;
   const extra = extras?.find(item => item.extraId === chosen.extraId);
   async function choose(id: string) {
-    setNote(""); setResult(null); setFailed(false);
+    setNote(""); setResult(null); setFailed(0);
     const found = await latestRequest(jobId, id);
     if (found === "problem") setNote("That extra didn't load. Try again.");
     else if (found === null) setNote("This extra hasn't been sent for approval yet, so there's nothing to check.");
@@ -105,12 +105,14 @@ export function OrderCheck({ jobId, extraId, requestId }: { jobId: string; extra
     // Read once for this address; the page is remounted when it changes.
   }, [jobId]);
   async function check() {
-    setResult(null); setFailed(false); setBusy(true);
+    setResult(null); setFailed(0); setBusy(true);
+    let status = 503;
     try {
       const response = await fetch(`/api/contractor/jobs/${encodeURIComponent(jobId)}/bundle-check?${new URLSearchParams(chosen)}`, { cache: "no-store" });
+      status = response.status;
       if (!response.ok) throw new Error("unavailable");
       setResult(bundleCheckResultV1.parse(await response.json()));
-    } catch { setFailed(true); } finally { setBusy(false); }
+    } catch { setFailed(status === 200 ? 503 : status); } finally { setBusy(false); }
   }
   return <div className={styles.page}>
     <p className={styles.backRow}><Link className={styles.back} href="/office/setup/checks" prefetch={false}>‹ This job</Link></p>
@@ -121,7 +123,7 @@ export function OrderCheck({ jobId, extraId, requestId }: { jobId: string; extra
       : extras ? <WhichExtra extras={extras} onChoose={id => void choose(id)}/> : <p>This check is for one approved extra. Open it from that extra.</p>)}
     {note && <p role="status">{note}</p>}
     {!ready && !!chosen.extraId && (extras?.length ?? 0) > 1 && <p><button type="button" className={`${frame.quiet} ${styles.other}`} onClick={() => { setNote(""); setChosen({ extraId: "", requestId: "" }); }}>Choose another extra</button></p>}
-    {failed && <p role="alert" className={styles.problem}>The check didn&apos;t run. You may not have access to this job.</p>}
+    {!!failed && <p role="alert" className={styles.problem}>{failed === 401 ? "You’re signed out. Sign in and try again." : failed === 403 || failed === 404 ? "You can’t run this check on this job. The office can." : "The check didn’t run. Try again."}</p>}
     {result && <ResultList result={result}/>}
     {ready && <p><button type="button" className={`${result ? frame.quiet : frame.button} ${result ? styles.other : styles.main}`} disabled={busy} onClick={() => void check()}>{busy ? "Checking…" : result ? "Check again" : "Check now"}</button></p>}
   </div>;
