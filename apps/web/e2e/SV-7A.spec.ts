@@ -5,7 +5,7 @@ import { openLiveWatchdogJob } from "./helpers/capture-journey";
 import { seedManySignals } from "./helpers/final-account-lock-journey";
 import { E2E_ADMIN_DATABASE_URL } from "./global-setup";
 
-const NOTICE = "Notes are for your records. To bill for extra work, use Log an extra. JobGuard checks your records against your final bill after you complete it.";
+const NOTICE = "Notes are for your records. To bill for extra work, use Log an extra. Complete Works checks your records against your final bill after you complete it.";
 const tenantId = "11111111-1111-4111-8111-111111111111";
 
 test("a diary note and a fictional customer message persist; the diary shows only the standing notice", async ({ page }) => {
