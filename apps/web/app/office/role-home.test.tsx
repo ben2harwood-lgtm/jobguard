@@ -3,12 +3,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { homeForRole, homeLinks, officeHomes } from "./role-home";
 import Page from "./page";
+import OfficeLayout from "./layout";
 import { officePlaces } from "./places";
 
 vi.stubGlobal("React", React);
 const state = vi.hoisted(() => ({ actor: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("../lib/northside-server", () => ({ demoActor: state.actor }));
+vi.mock("next/font/local", () => ({ default: () => ({ className: "font" }) }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`REDIRECT ${to}`); } }));
 const page = async () => renderToStaticMarkup(await Page());
 const hrefs = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map(match => match[1]);
@@ -46,6 +48,16 @@ describe("DB-E2 the home each role opens on", () => {
     const html = await page();
     expect(html).toContain("You don&#x27;t have access to this.");
     expect(hrefs(html)).toEqual([]);
+  });
+
+  it("takes the menu away only from a client approver and a role with no office work", async () => {
+    const menu = async () => ((await OfficeLayout({ children: null })).props as { menu: boolean }).menu;
+    for (const role of [...Object.keys(officeHomes), "something_new"]) {
+      state.actor.mockResolvedValue({ role });
+      expect(await menu(), role).toBe(!["client_approver", "something_new"].includes(role));
+    }
+    state.actor.mockRejectedValue(new Error("DATABASE_UNAVAILABLE"));
+    expect(await menu()).toBe(true);
   });
 
   it("never guesses a role when the check refuses or fails", async () => {

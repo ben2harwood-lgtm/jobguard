@@ -1,16 +1,11 @@
 import React from "react";
 import { redirect } from "next/navigation";
-import { demoActor } from "../lib/northside-server";
+import { currentHome } from "./current-home";
 import { LinkCard } from "./place-screen";
-import { homeForRole, homeLinks, type OfficeHome } from "./role-home";
+import { homeLinks } from "./role-home";
 import styles from "./office.module.css";
 
 export const dynamic = "force-dynamic";
-
-/** The role of the signed-in member, through the check the approvals screen already uses. Null when it can't be read. */
-async function currentHome(): Promise<{ home: OfficeHome | null } | null> {
-  try { return { home: homeForRole((await demoActor()).role) }; } catch { return null; }
-}
 
 export default async function Page() {
   const answer = await currentHome();

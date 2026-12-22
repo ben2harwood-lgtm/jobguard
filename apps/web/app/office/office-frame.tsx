@@ -33,11 +33,11 @@ const Icon = ({ path }: { path: string }) => <svg width="19" height="19" viewBox
 
 type Access = "checking" | Awaited<ReturnType<typeof officeAccess>>;
 
-export function OfficeFrameView({ access, path, fontClass, children }: { access: Access; path: string; fontClass?: string; children: ReactNode }) {
+export function OfficeFrameView({ access, path, menu, fontClass, children }: { access: Access; path: string; menu: boolean; fontClass?: string; children: ReactNode }) {
   return <div className={`${styles.frame} ${fontClass ?? ""}`}>
     <div className={styles.side}>
       <p className={styles.product}><span className={styles.mark} aria-hidden="true">✓</span>Complete Works Enterprise</p>
-      {access === "open" && <nav aria-label="Office">
+      {access === "open" && menu && <nav aria-label="Office">
         <ul>{officePlaces.map(place => <li key={place.href}>
           <Link className={styles.place} href={place.href} prefetch={false} aria-current={path === place.href ? "page" : undefined}>
             <Icon path={icons[place.label]!}/>{place.label}
@@ -61,9 +61,9 @@ export function OfficeFrameView({ access, path, fontClass, children }: { access:
   </div>;
 }
 
-export function OfficeFrame({ children, fontClass }: { children: ReactNode; fontClass: string }) {
+export function OfficeFrame({ children, menu, fontClass }: { children: ReactNode; menu: boolean; fontClass: string }) {
   const path = usePathname();
   const [access, setAccess] = useState<Access>("checking");
   useEffect(() => { void officeAccess().then(setAccess); }, []);
-  return <OfficeFrameView access={access} path={path} fontClass={fontClass}>{children}</OfficeFrameView>;
+  return <OfficeFrameView access={access} path={path} menu={menu} fontClass={fontClass}>{children}</OfficeFrameView>;
 }

@@ -58,10 +58,12 @@ test("each role opens on its own home, and nobody is offered a home that is not 
     await page.goto("/office");
     if (link === null) {
       await expect(main.getByRole("heading", { level: 1, name: "Your approvals come by email." }), role).toBeVisible();
-      await expect(main.getByRole("link")).toHaveCount(0);
+      await expect(page.getByRole("link")).toHaveCount(0);
+      await expect(page.getByRole("navigation", { name: "Office" })).toHaveCount(0);
     } else {
       await expect(main.getByRole("heading", { level: 1, name: "Home", exact: true }), role).toBeVisible();
       await expect(main.getByRole("link").first(), role).toHaveAccessibleName(link);
+      await expect(page.getByRole("navigation", { name: "Office" }).getByRole("link"), role).toHaveCount(4);
     }
     await audit(page, `home-${role}`);
   }
