@@ -11,6 +11,7 @@ import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { WalkIt } from "../ui/jobguard-app";
 import { PracticeJobContext } from "../ui/practice-job-context";
 import { SAMPLE_NOTE, addSampleParties, guideScope, readGuide, writeGuide } from "./guide-state";
+import { FridayUpdateLink } from "./jobs/[id]/friday-update/link";
 import { JobProgressBar } from "./job-progress";
 import { NextStepBar } from "./next-step";
 import { WorkStages, type WorkStageContent } from "./jobs/[id]/work/work-stages";
@@ -123,13 +124,13 @@ export function useJobDetail(jobId: string, tenantId: string, pageSession?: stri
 }
 
 /** One job, any tab: the design's job header and tabs, with the tab's content below. */
-export function DesignedJob({ jobId, tab, plan, stages, planned = false, children }: { jobId: string; tab: JobTab; plan?: ReactNode;
-  /** CW-09: the Work tab's sections, by stage. */ stages?: WorkStageContent | undefined; planned?: boolean | undefined; children?: ReactNode }) {
-  return <Screen title="Your job" active="jobs">{workspace => <JobFrame key={`${workspace.tenantId}:${jobId}`} workspace={workspace} jobId={jobId} tab={tab} plan={plan} stages={stages} planned={planned}>{children}</JobFrame>}</Screen>;
+export function DesignedJob({ jobId, tab, plan, stages, planned = false, fridayUpdate = false, children }: { jobId: string; tab: JobTab; plan?: ReactNode;
+  /** CW-09: the Work tab's sections, by stage. */ stages?: WorkStageContent | undefined; planned?: boolean | undefined; fridayUpdate?: boolean; children?: ReactNode }) {
+  return <Screen title="Your job" active="jobs">{workspace => <JobFrame key={`${workspace.tenantId}:${jobId}`} workspace={workspace} jobId={jobId} tab={tab} plan={plan} stages={stages} planned={planned} fridayUpdate={fridayUpdate}>{children}</JobFrame>}</Screen>;
 }
 
-function JobFrame({ workspace, jobId, tab, plan, stages, planned, children }: { workspace: Workspace; jobId: string; tab: JobTab; plan?: ReactNode;
-  stages?: WorkStageContent | undefined; planned: boolean; children?: ReactNode }) {
+function JobFrame({ workspace, jobId, tab, plan, stages, planned, fridayUpdate, children }: { workspace: Workspace; jobId: string; tab: JobTab; plan?: ReactNode;
+  stages?: WorkStageContent | undefined; planned: boolean; fridayUpdate: boolean; children?: ReactNode }) {
   const router = useRouter();
   const { detail: loadedDetail, failed } = useJobDetail(jobId, workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, [jobId]);
@@ -149,6 +150,8 @@ function JobFrame({ workspace, jobId, tab, plan, stages, planned, children }: { 
     <div className="job-caption" style={{ margin: "-12px 0 19px" }} data-testid={`designed-job-${tab}`} data-job-id={job.id}>{statusTag(job.status)} {detail.attentionReasons.length ? <Tag tone="amber">Needs attention</Tag> : detail.attentionComplete ? <Tag tone="green">No current alerts</Tag> : <Tag>{detail.attentionFailed ? "Some job checks could not be loaded" : "Loading job checks…"}</Tag>} <span>Updated {shortDate(job.updatedAt)}</span></div>
     <JobProgressBar jobId={job.id} status={job.status} delivery={summary?.document.delivery}/>
     <nav className="job-tabs" aria-label="Job sections">{tabs.map(([id, label]) => <button key={id} type="button" className={id === tab ? "active" : ""} aria-current={id === tab ? "page" : undefined} onClick={() => router.push(`/jobs/${job.id}/${id}`)}>{label}</button>)}</nav>
+    {/* CW-05: the Friday update, for an agreed job or one under way, where its page is open. */}
+    {fridayUpdate && (tab === "overview" || tab === "records") && (job.status === "accepted" || job.status === "live") && <FridayUpdateLink jobId={job.id}/>}
     {tab === "overview" ? <Overview detail={detail} site={site}/> : tab === "work" ? stages ? <WorkTab folded={<WorkStages status={job.status} planned={planned} stages={stages} chips={{ job: pendingLine(detail.value) }}/>}/> : <WorkTab plan={plan}>{children}</WorkTab> : tab === "money" ? <MoneyTab value={detail.value} status={job.status} facts={detail.facts}>{children}</MoneyTab> : <RecordsTab jobId={job.id}>{children}</RecordsTab>}
     {/* CW-04: Overview has its own "Next action" card; Work and Money get the sticky bar. CW-22: not on the practice
         job, which is never sent or started; the practice guide's own bar is its next step. */}

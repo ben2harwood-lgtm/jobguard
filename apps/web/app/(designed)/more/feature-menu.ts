@@ -35,6 +35,7 @@ const ENTRIES: Record<MenuStage, Entry[]> = {
     { label: "Risk assessment (RAMS)", help: "A draft from the job, for you to check and sign.", job: { tab: "rams" } },
     { label: "Materials without waste", help: "Measure, order and track what is used.", job: { tab: "work", anchor: "work-materials" } },
     { label: "Your crew, day rates and days off", help: "Who works with you and when.", href: "/crew" },
+    { label: "Crew briefs", help: "See each trade’s tasks and try the language picker.", job: { tab: "work", anchor: "work-briefs" } },
     { label: "Certificates checklist", help: "The certificates and product records this job needs.", job: { tab: "records", anchor: "v2-certificates-title" } },
   ],
   run: [
