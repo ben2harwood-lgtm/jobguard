@@ -37,6 +37,13 @@ describe("materials on one job", () => {
     const html = renderToStaticMarkup(<RecordForm lines={[]} busy={false} onSubmit={() => {}} onClose={() => {}}/>);
     expect(html).toContain("Copy the work code and unit exactly from the order.");
   });
+  it("offers the site team's order lines to someone who may not open the whole order", async () => {
+    const id = "01960000-0000-7000-8000-000000000001";
+    const lines = { version: "site-order-lines.v1", environment: "synthetic_demo", realExternalActions: 0, jobId: id, workOrderId: id, revision: 1,
+      lines: [{ position: 0, scopeItemId: id, clientLineReference: null, sorCode: "FENCE-01", description: "Fencing", unit: "m", quantity: "12" }] };
+    const read = vi.fn(async (url: string) => url.endsWith("/order-lines") ? Response.json(lines) : new Response("{}", { status: 403 }));
+    expect(await loadOrder(id, read as unknown as typeof fetch)).toEqual({ id: "", reference: "", lines: [{ code: "FENCE-01", unit: "m", quantity: "12" }] });
+  });
   it("lists what was added in this visit", () => {
     const html = renderToStaticMarkup(<AddedList added={[{ kind: "issue", quantity: "12", unit: "m", code: "FENCE-01", reference: "Note 7", line: "1", date: "2026-12-20" }]}/>);
     expect(html).toContain("Sent to the job: 12 m of FENCE-01");

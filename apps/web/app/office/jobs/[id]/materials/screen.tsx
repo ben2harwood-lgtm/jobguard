@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import React, { useEffect, useState, type FormEvent } from "react";
-import { workOrderOverviewV1, workOrderRevisionsV1 } from "@jobguard/core";
+import { siteOrderLinesV1, workOrderOverviewV1, workOrderRevisionsV1 } from "@jobguard/core";
 import { storesFields, useStoresSend } from "../../../../contractor/jobs/[id]/materials-issues/materials-issues";
 import frame from "../../../office.module.css";
 import styles from "./screen.module.css";
@@ -55,18 +55,31 @@ export function orderLines(lines: readonly { sorCode: string; unit: string; quan
   return [...found.values()];
 }
 
+/** The job's own order lines, as the site team reads them: for people who may not open the whole order. */
+async function siteLines(jobId: string, read: typeof fetch): Promise<Line[]> {
+  try {
+    const response = await read(`/api/contractor/jobs/${encodeURIComponent(jobId)}/order-lines`, { cache: "no-store" });
+    const parsed = response.ok ? siteOrderLinesV1.safeParse(await response.json()) : null;
+    return parsed?.success && parsed.data.jobId === jobId ? orderLines(parsed.data.lines) : [];
+  } catch { return []; }
+}
+
 /** The job's order and its current lines, when this person may read them; otherwise the two boxes are typed by hand. */
 export async function loadOrder(jobId: string, read: typeof fetch = fetch): Promise<Order | null> {
+  const fallback = async (order?: { id: string; reference: string }) => {
+    const lines = await siteLines(jobId, read);
+    return order || lines.length ? { id: order?.id ?? "", reference: order?.reference ?? "", lines } : null;
+  };
   try {
     const list = await read("/api/contractor/work-order-imports", { cache: "no-store" });
-    if (!list.ok) return null;
+    if (!list.ok) return fallback();
     const order = workOrderOverviewV1.parse(await list.json()).orders.find(item => item.jobId === jobId);
-    if (!order) return null;
+    if (!order) return fallback();
     const detail = await read(`/api/contractor/work-orders/${order.id}/revisions`, { cache: "no-store" });
-    if (!detail.ok) return { id: order.id, reference: order.reference, lines: [] };
+    if (!detail.ok) return fallback(order);
     const found = workOrderRevisionsV1.parse(await detail.json());
     return { id: order.id, reference: order.reference, lines: orderLines(found.revisions.find(item => item.revision === found.currentRevision)?.lines ?? []) };
-  } catch { return null; }
+  } catch { return fallback(); }
 }
 
 const happened: Record<string, string> = { issue: "Sent to the job", return: "Brought back", correction: "Record put right" };
@@ -136,7 +149,7 @@ export function Materials({ jobId }: { jobId: string }) {
   const lead = checked ? null : added.length ? "check" : "add";
   const look = (which: "add" | "check") => lead === which ? `${frame.button} ${styles.main}` : `${frame.quiet} ${styles.other}`;
   return <div className={styles.page}>
-    <p className={styles.backRow}>{order
+    <p className={styles.backRow}>{order?.id
       ? <Link className={styles.back} href={`/contractor/work-orders/${order.id}`} prefetch={false}>‹ {order.reference}</Link>
       : <Link className={styles.back} href="/office/setup/checks" prefetch={false}>‹ This job</Link>}</p>
     <h1 className={frame.heading}>Did stores send more than the order?</h1>
