@@ -371,3 +371,35 @@ it("a line status chosen while another save is running is queued and saved next,
  expect(statusPosts.map(body => body.disposition)).toEqual(["done", "deferred"]);
  expect(saved).toBeTruthy();
 });
+
+const statusSelect = (node: React.ReactNode): React.ReactElement<Record<string, unknown>> | undefined => {
+ if (Array.isArray(node)) return node.map(statusSelect).find(Boolean);
+ if (!React.isValidElement<Record<string, unknown>>(node)) return undefined;
+ return node.type === "select" ? node : statusSelect(node.props.children as React.ReactNode);
+};
+const statusPosts = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls.filter(([, init]) => (init as { method?: string } | undefined)?.method === "POST")
+ .map(([, init]) => JSON.parse((init as { body: string }).body)).filter(body => body.version === "final-account.disposition.v1");
+
+it("outside review: a status chosen while the bill is being updated is saved when the update finishes, not left waiting", async () => {
+ let finish!: () => void;
+ const { render, fetch } = await setupReady([], vi.fn(() => new Promise<void>(resolve => { finish = resolve; })));
+ fetch.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ code: "STALE_REVISION" }) });
+ (find(render(), "Complete final account")!.props.onClick as () => void)(); await tick();
+ (find(render(), "Update the bill with approved extras")!.props.onClick as () => void)(); await tick();
+ (statusSelect(render())!.props.onChange as (event: unknown) => void)({ target: { value: "deferred" } }); await tick();
+ expect(statusPosts(fetch)).toEqual([]);
+ finish(); await tick(); await tick(); await tick(); await tick();
+ expect(statusPosts(fetch).map(body => body.disposition)).toEqual(["deferred"]);
+});
+
+it("outside review: while Complete final account is on its way, a line's status can't be changed", async () => {
+ const { render, fetch } = await setupReady();
+ let release!: (response: unknown) => void;
+ fetch.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+ (find(render(), "Complete final account")!.props.onClick as () => void)(); await tick();
+ const during = statusSelect(render())!;
+ expect(during.props.disabled).toBe(true);
+ (during.props.onChange as (event: unknown) => void)({ target: { value: "removed" } }); await tick();
+ release({ ok: true, json: async () => ({}) }); await tick(); await tick(); await tick(); await tick();
+ expect(statusPosts(fetch)).toEqual([]);
+});

@@ -56,6 +56,8 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
   // select shows the builder's choice; a refused one goes back to the saved value with the error shown.
   const queuedStatuses = useRef(new Map<string, string>()), savingStatus = useRef<{ scopeItemId: string; disposition: string } | null>(null);
   const statusTicks = useRef(0), [, setStatusTick] = useState(0);
+  // Outside review: while Complete final account is on its way, line statuses can't change (nothing posts after a lock).
+  const locking = useRef(false);
   const redrawStatuses = () => setStatusTick(++statusTicks.current);
   const chosenStatus = (scopeItemId: string) => queuedStatuses.current.get(scopeItemId)
     ?? (savingStatus.current?.scopeItemId === scopeItemId ? savingStatus.current.disposition : undefined);
@@ -75,7 +77,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
   }, [jobId, v2]);
   useEffect(() => {
     setView(null); setError(""); writing.current = false; setBusy(false); setDescription(""); setAmount(""); setLeftOff([]);
-    queuedStatuses.current.clear(); savingStatus.current = null;
+    queuedStatuses.current.clear(); savingStatus.current = null; locking.current = false;
     const changed = (event: Event) => { if ((event as CustomEvent<{jobId?: string}>).detail?.jobId === jobId) void load(); };
     window.addEventListener(FINAL_CHECK_CHANGED_EVENT, changed); window.addEventListener(JOB_SAVED_EVENT, changed); window.addEventListener(INVOICE_CHANGED_EVENT, changed);
     const focus = () => { void load(); };
@@ -103,11 +105,22 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
     finally {
       if (currentJob.current === jobId && lifetime.current === generation) {
         writing.current = false; setBusy(false);
-        if (queuedStatuses.current.size) void Promise.resolve().then(saveQueuedStatus);
+        drainStatuses();
       }
     }
   }
+  /** After any write (a save, the bill update), the next waiting status is saved; never after a lock is sent. */
+  function drainStatuses() {
+    if (!locking.current && queuedStatuses.current.size) void Promise.resolve().then(saveQueuedStatus);
+  }
+  async function lock() {
+    if (writing.current || locking.current) return;
+    locking.current = true; redrawStatuses();
+    try { await command("lock", { version: "final-account.lock.v1", commandId: crypto.randomUUID(), finalAccountRevisionId: account.id, expectedRevision: account.revision, declarationVersion: FINAL_ACCOUNT_DECLARATION_VERSION }); }
+    finally { locking.current = false; redrawStatuses(); }
+  }
   function chooseStatus(scopeItemId: string, disposition: string) {
+    if (locking.current) return;
     queuedStatuses.current.set(scopeItemId, disposition);
     redrawStatuses();
     void saveQueuedStatus();
@@ -129,7 +142,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
     const generation = lifetime.current;
     writing.current = true; setBusy(true);
     try { await onRebuild(); }
-    finally { if (lifetime.current === generation) { writing.current = false; setBusy(false); } }
+    finally { if (lifetime.current === generation) { writing.current = false; setBusy(false); drainStatuses(); } }
   }
   async function addReviewExtra() {
     let price: number | null = null;
@@ -159,7 +172,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
         <section aria-label="Captured variations">{view.captures.map(capture => <p key={capture.id}>{capture.description} · {capture.state} · {capture.netPence === null ? "Unpriced" : `£${(capture.netPence / 100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`}</p>)}</section>
         {/* The status selects stay usable while saving: a choice made then is queued and saved next, not lost. */}
         {baseline.map(line => <label key={line.scopeItemId} style={designed ? undefined : { display: "block" }}>Status {line.description}
-          <select style={targetSize} aria-label={`Status ${line.description}`}
+          <select style={targetSize} aria-label={`Status ${line.description}`} disabled={locking.current || undefined}
             value={chosenStatus(line.scopeItemId) ?? view.dispositions.find(item => item.scopeItemId === line.scopeItemId)?.disposition ?? ""}
             onChange={event => { if (event.target.value) chooseStatus(line.scopeItemId, event.target.value); }}>
             <option value="">Choose</option><option value="done">Done</option><option value="removed">Removed</option><option value="deferred">Deferred</option>
@@ -197,7 +210,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
           </section>}
           {hasUntickedExtra && <p>Approve or price each extra above, or tick to leave it off this bill on purpose, before completing the final account.</p>}
           <button className={designed ? "btn primary" : "primary"} style={targetSize} disabled={!allDisposed || statusesWaiting || !view.termsAccepted || account.issueBlocked || hasUntickedExtra}
-            onClick={() => void command("lock", { version: "final-account.lock.v1", commandId: crypto.randomUUID(), finalAccountRevisionId: account.id, expectedRevision: account.revision, declarationVersion: FINAL_ACCOUNT_DECLARATION_VERSION })}>Complete final account</button>
+            onClick={() => void lock()}>Complete final account</button>
         </fieldset>
       </> : <>
         {/* Lock-check rows certify reconciliation, not the current run state. The
