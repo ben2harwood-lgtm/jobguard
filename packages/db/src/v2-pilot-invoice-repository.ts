@@ -157,7 +157,9 @@ export class PilotInvoiceRepository {
     return withTenant(this.scopedPool(), context, async ({ $client: client }) => {
       const { rows } = await client.query<{ invoice_id: string; document: unknown }>(`SELECT invoice_id, document
         FROM app.v2_pilot_invoice_document WHERE (tenant_id, job_id) = ($1, $2) ORDER BY recorded_at, invoice_number`, [context.tenantId, jobId]);
-      return rows.map(row => ({ invoiceId: row.invoice_id, document: pilotInvoiceDocumentV1.parse(row.document) }));
+      // Outside review: one unreadable copy never hides the job's other invoices; it is listed as having no copy.
+      return rows.flatMap(row => { const parsed = pilotInvoiceDocumentV1.safeParse(row.document);
+        return parsed.success ? [{ invoiceId: row.invoice_id, document: parsed.data }] : []; });
     });
   }
 

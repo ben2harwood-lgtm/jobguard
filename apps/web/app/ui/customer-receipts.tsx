@@ -16,7 +16,7 @@ const balanceAmount=(p:number)=>p>0?`${Math.trunc(p/100)}.${String(p%100).padSta
 function ReceiptForm({jobId,invoiceId,onChanged,designed,pilot}:ReceiptProps) {
  const [view,setView]=useState<PracticeReceiptView|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[busy,setBusy]=useState(false),[unconfirmed,setUnconfirmed]=useState(false);
  const [amount,setAmount]=useState(""),[paidOn,setPaidOn]=useState(()=>new Date().toISOString().slice(0,10)),[method,setMethod]=useState("bank_transfer"),[reference,setReference]=useState("Practice customer receipt"),[reason,setReason]=useState("Practice receipt correction");
- const writing=useRef(false),active=useRef(false),sequence=useRef(0),initialised=useRef(false),uncertain=useRef(false);
+ const writing=useRef(false),active=useRef(false),sequence=useRef(0),initialised=useRef(false),uncertain=useRef(false),checking=useRef(false);
  const base=`/api/jobs/${jobId}/customer-invoices/${invoiceId}/receipts`;
  const parse=useCallback((raw:unknown)=>{
   const value=practiceReceiptViewV1.parse(raw);
@@ -36,7 +36,10 @@ function ReceiptForm({jobId,invoiceId,onChanged,designed,pilot}:ReceiptProps) {
      const next=parse(await r.json());
      if(!isCurrent())return;
      setView(next);
-     if(!initialised.current){setAmount(balanceAmount(next.invoice.balancePence));initialised.current=true;}
+     // pilot: a successful read the builder asked for (Check again) settles an unconfirmed payment; recording opens again
+     // only now, offering what is still owed. A failed read leaves it paused.
+     if(uncertain.current&&checking.current){checking.current=false;uncertain.current=false;setUnconfirmed(false);setError("");setAmount(balanceAmount(next.invoice.balancePence));initialised.current=true;}
+     else if(!initialised.current){setAmount(balanceAmount(next.invoice.balancePence));initialised.current=true;}
      setLoading(false);notifyInvoiceChanged(jobId);return;
     }
    }catch{}
@@ -91,7 +94,7 @@ function ReceiptForm({jobId,invoiceId,onChanged,designed,pilot}:ReceiptProps) {
   receipts={view.receipts.map(p=>({id:p.id,paidOn:p.paidOn,amountPence:p.amountPence,method:p.method,reference:p.reference,reversed:p.reversal!==null,reversalReason:p.reversal?.reason}))}
   onRecord={entry=>void submit(base,{version:"practice-customer-receipt.record.v1",commandId:crypto.randomUUID(),...entry})}
   onUndo={(paymentId,why)=>void submit(`${base}/reversals`,{version:"practice-customer-receipt.reverse.v1",commandId:crypto.randomUUID(),paymentId,reason:why})}
-  onCheckAgain={()=>{uncertain.current=false;setUnconfirmed(false);void load();}}/>;
+  onCheckAgain={()=>{checking.current=true;void load();}}/>;
  const status=deriveJobPaymentState([view.invoice]);
  const disabled=busy||loading||unconfirmed;
  return <section className="customer-receipts" aria-label="Customer receipts and balance history" aria-busy={busy||loading}>
