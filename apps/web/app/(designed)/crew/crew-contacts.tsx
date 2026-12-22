@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Note } from "../designed-ui";
+import { usePageSession } from "../page-session-context";
 import "./crew.css";
 
 // V2-C3C-UI: the signed-in firm's crew records, shared by the "Your crew" screen and the work plan's
@@ -50,7 +51,12 @@ export class CrewStore {
     this.savedSince = [];
     this.availabilitySince = [];
     this.publish({ failed: false, complete: false });
-    this.loading = this.request(CREW_PATH, { cache: "no-store", ...(this.pageSession ? { headers: { [PAGE_SESSION]: this.pageSession } } : {}) })
+    // Outside review P1: a screen that doesn't know its page's session reads nothing; the route refuses it anyway.
+    if (!this.pageSession) {
+      this.publish({ failed: true, complete: false });
+      return Promise.resolve();
+    }
+    this.loading = this.request(CREW_PATH, { cache: "no-store", headers: { [PAGE_SESSION]: this.pageSession } })
       .then(async response => {
         if (!response.ok) throw new Error(String(response.status));
         const { crew, availability } = await response.json() as { crew: CrewContact[]; availability?: CrewAvailability[] };
@@ -106,7 +112,9 @@ export const crewSavedHandler = (store: CrewStore) => (event: Event) => {
 
 /** One crew list for one screen, read when the screen first needs it. */
 export function CrewProvider({ children, pageSession }: { children: ReactNode; pageSession?: string | undefined }) {
-  const [store] = useState(() => new CrewStore(undefined, pageSession));
+  // The job plan's picker and "Add a crew member" take the page's own session from the Shell they sit in.
+  const fromPage = usePageSession();
+  const [store] = useState(() => new CrewStore(undefined, pageSession ?? fromPage));
   useEffect(() => () => store.invalidate(), [store]);
   useEffect(() => {
     const added = crewSavedHandler(store);
@@ -176,10 +184,12 @@ export class CrewSaveError extends Error {}
 /** Posts one new crew record. A retry of the same details keeps its commandId, so it replays, not duplicates. */
 export async function saveCrew(draft: CrewDraft, pending: { current: { payload: string; commandId: string; crewId: string } | null },
   pageSession?: string) {
+  // Outside review P1: never save without the page's session; the route refuses that too.
+  if (!pageSession) throw new CrewSaveError("SESSION_CHANGED");
   const payload = JSON.stringify(draft);
   if (pending.current?.payload !== payload) pending.current = { payload, commandId: crypto.randomUUID(), crewId: crypto.randomUUID() };
   const response = await fetch(CREW_PATH, { method: "POST", cache: "no-store",
-    headers: { "content-type": "application/json", ...(pageSession ? { [PAGE_SESSION]: pageSession } : {}) },
+    headers: { "content-type": "application/json", [PAGE_SESSION]: pageSession },
     body: JSON.stringify(crewCommand(draft, pending.current)) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new CrewSaveError(data.code);

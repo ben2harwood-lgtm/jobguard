@@ -18,7 +18,7 @@ describe("CW-16 add crew where crew is missing", () => {
     expect(html).not.toContain("Add to crew");
   });
   it("a crew member saved anywhere on the screen joins every crew list on it, and junk on the event is ignored", async () => {
-    const store = new CrewStore(request);
+    const store = new CrewStore(request, "page-1");
     request.mockResolvedValueOnce(Response.json({ crew: [] }));
     await store.load();
     const handle = crewSavedHandler(store);
