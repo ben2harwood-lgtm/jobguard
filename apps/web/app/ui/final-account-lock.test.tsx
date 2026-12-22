@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FinalAccountLock, LOCK_INPUT_REFUSED, LOCK_LOAD_FAILED, lockRefusalCode } from "./final-account-lock";
+import { FinalAccountLock, LOCK_INPUT_REFUSED, LOCK_LOAD_FAILED, LOCK_SAVE_REFUSED, LOCK_SAVED_NOT_SHOWN, lockRefusalCode } from "./final-account-lock";
 vi.mock("@jobguard/api/final-account-contracts", () => import("../../../api/src/final-account.contracts.js"));
 vi.mock("./customer-invoices", () => ({ CustomerInvoices: () => null, invoiceGuardMessages: {
  FINAL_ACCOUNT_LOCK_REQUIRED: "Complete the final account first",
@@ -336,6 +336,41 @@ describe("Q153: on a V2 job page", () => {
   expect(path).toBe(`/api/jobs/${jobId}/close-out/account`);
   expect(JSON.parse(init.body)).toMatchObject({ version: "final-review-extra.v1", description: "Forgotten skirting",
    captureText: "Forgotten skirting", price: { quantity: "1", unit: "item", unitRatePence: 3000, direction: "addition" } });
+ });
+ it("says a saved extra was saved when only the refresh after it failed, and offers a re-read, never a second add", async () => {
+  const { render, fetch, snapshot } = await setupReady();
+  const inputs = (node: React.ReactNode): React.ReactElement<Record<string, unknown>>[] => {
+   if (Array.isArray(node)) return node.flatMap(inputs);
+   if (!React.isValidElement<Record<string, unknown>>(node)) return [];
+   return node.type === "input" ? [node] : inputs(node.props.children as React.ReactNode);
+  };
+  const type = (index: number, value: string) => (inputs(render())[index]!.props.onChange as (event: unknown) => void)({ target: { value } });
+  type(0, "Forgotten skirting"); type(1, "30");
+  // The save works; every read after it fails until the builder reloads.
+  fetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}) });
+  fetch.mockImplementation(async () => new Response(JSON.stringify({ code: "DATABASE_UNAVAILABLE" }), { status: 503 }));
+  (find(render(), "Add final-review extra")!.props.onClick as () => void)(); await tick(); await tick();
+  const html = renderToStaticMarkup(<>{render()}</>);
+  expect(html).toContain(LOCK_SAVED_NOT_SHOWN.replace("'", "&#x27;"));
+  expect(html).not.toContain("Nothing was changed");
+  expect(find(render(), "Reload the bill")).toBeDefined();
+  expect(posts(fetch)).toHaveLength(1);
+  fetch.mockImplementation(async () => ({ ok: true, json: async () => snapshot }));
+  (find(render(), "Reload the bill")!.props.onClick as () => void)(); await tick(); await tick();
+  expect(renderToStaticMarkup(<>{render()}</>)).not.toContain(LOCK_SAVED_NOT_SHOWN.replace("'", "&#x27;"));
+ });
+ it("says a refusal without words saved nothing, rather than that it couldn't be confirmed", async () => {
+  const { render, fetch } = await setupReady();
+  const inputs = (node: React.ReactNode): React.ReactElement<Record<string, unknown>>[] => {
+   if (Array.isArray(node)) return node.flatMap(inputs);
+   if (!React.isValidElement<Record<string, unknown>>(node)) return [];
+   return node.type === "input" ? [node] : inputs(node.props.children as React.ReactNode);
+  };
+  const type = (index: number, value: string) => (inputs(render())[index]!.props.onChange as (event: unknown) => void)({ target: { value } });
+  type(0, "Forgotten skirting"); type(1, "30");
+  fetch.mockResolvedValueOnce(new Response(JSON.stringify({ code: "SOMETHING_NEW" }), { status: 422 }));
+  (find(render(), "Add final-review extra")!.props.onClick as () => void)(); await tick(); await tick();
+  expect(renderToStaticMarkup(<>{render()}</>)).toContain(LOCK_SAVE_REFUSED.replace("'", "&#x27;"));
  });
  it("retries a forgotten line whose response was lost with the same command, so the saved extra replays instead of a second one", async () => {
   const { render, fetch } = await setupReady();

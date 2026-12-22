@@ -40,6 +40,10 @@ const targetSize = { minHeight: 44, minWidth: 44 };
 export const LOCK_LOAD_FAILED = "The final account didn't load. Nothing was changed. Try again.";
 export const LOCK_INPUT_REFUSED = "Check the extra: give it a description, and a price in pounds like 85 or 85.50. Nothing was saved.";
 export const LOCK_SAVE_UNKNOWN = "We couldn't confirm that saved. Check the bill below before you press it again.";
+export const LOCK_SAVE_REFUSED = "That wasn't saved. Reload the bill, then try again.";
+// Sonnet review P1: a save that worked, then a refresh that failed, must not say "Nothing was changed": the form is
+// already cleared, and typing the extra again would add it twice. Only a re-read is offered.
+export const LOCK_SAVED_NOT_SHOWN = "Saved, but the bill didn't refresh. Reload it before you add anything else.";
 function explained(code: string) {
   return code === "STALE_REVISION" || Object.hasOwn(invoiceGuardMessages, code) || v2CloseOutMessage(code) !== null;
 }
@@ -111,10 +115,13 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
         const code = await lockRefusalCode(response);
         if (currentJob.current !== jobId || lifetime.current !== generation) return;
         // A known refusal changed nothing; a fault without one may have saved, so show the bill as it now stands.
-        setError(code ?? LOCK_SAVE_UNKNOWN); if (!code) void load().then(fresh => { if (fresh) setError(LOCK_SAVE_UNKNOWN); });
+        // A 4xx without words was still a refusal (nothing saved); only a fault may have saved.
+        if (response.status < 500) { setError(code ?? LOCK_SAVE_REFUSED); return; }
+        setError(LOCK_SAVE_UNKNOWN); void load().then(fresh => { if (fresh) setError(LOCK_SAVE_UNKNOWN); });
         return;
       }
-      after?.(); await load();
+      after?.();
+      if (!await load() && currentJob.current === jobId && lifetime.current === generation) setError(LOCK_SAVED_NOT_SHOWN);
     } catch { if (currentJob.current === jobId && lifetime.current === generation) { setError(LOCK_SAVE_UNKNOWN); void load().then(fresh => { if (fresh) setError(LOCK_SAVE_UNKNOWN); }); } }
     finally { if (currentJob.current === jobId && lifetime.current === generation) { writing.current = false; setBusy(false); } }
   }
@@ -147,6 +154,8 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
   return <section className={designed ? "card card-body designed-account-lock" : undefined} data-testid="final-account-lock" aria-label="Final-account completion" aria-busy={busy}>
     {!view && !error ? <p aria-live="polite">Loading final account…</p> : null}
     {!view && error === LOCK_LOAD_FAILED ? <button className={designed ? "btn" : undefined} style={targetSize} onClick={() => { setError(""); void load(); }}>Try again</button> : null}
+    {view && (error === LOCK_SAVED_NOT_SHOWN || error === LOCK_LOAD_FAILED || error === LOCK_SAVE_REFUSED) ? <button className={designed ? "btn" : undefined} style={targetSize}
+      onClick={() => { const shown = error; void load().then(fresh => { if (fresh) setError(""); else setError(shown); }); }}>Reload the bill</button> : null}
     {view?.jobId === jobId ? <>
       <p data-testid="lock-state" role="status">{view.lock ? "Final account completed" : "Final account review"}</p>
       {!view.lock ? <>

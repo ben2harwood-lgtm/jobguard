@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { FRIDAY_LOAD_FAILED, FRIDAY_OUTCOME_UNKNOWN, FRIDAY_SIGNED_OUT, FridayLoadProblem, fridayLoadProblem, readFridayUpdate } from "./screen";
+import { FRIDAY_LOAD_FAILED, FRIDAY_OUTCOME_UNKNOWN, FRIDAY_SIGNED_OUT, FridayLoadProblem, fridayActionWaits, fridayCommandToSend, fridayLoadProblem, readFridayUpdate } from "./screen";
 
 beforeEach(() => vi.stubGlobal("React", React));
 afterEach(() => vi.unstubAllGlobals());
@@ -34,4 +34,14 @@ it("in place of the update: Try again for a fault, Sign in when signed out, and 
   const out = renderToStaticMarkup(<FridayLoadProblem problem={FRIDAY_SIGNED_OUT} busy={false} retry={() => undefined}/>);
   expect(out).toContain('href="/sign-in"'); expect(out).not.toContain("Try again");
   for (const html of [failed, out]) expect(html).not.toMatch(/Not sent|Prepare|Send/u);
+});
+
+it("after an unknown outcome only that action's button stays open, and it replays the same command", () => {
+  const prepare = { action: "prepare", commandId: "a" }, freshPrepare = { action: "prepare", commandId: "b" }, send = { action: "send", commandId: "c" };
+  expect(fridayActionWaits(prepare, "prepare")).toBe(false);
+  for (const other of ["send", "edit"]) expect(fridayActionWaits(prepare, other)).toBe(true);
+  expect(fridayActionWaits(null, "send")).toBe(false);
+  expect(fridayCommandToSend(prepare, freshPrepare)).toBe(prepare);
+  expect(fridayCommandToSend(prepare, send)).toBe(send);
+  expect(fridayCommandToSend(null, send)).toBe(send);
 });
