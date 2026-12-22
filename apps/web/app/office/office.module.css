@@ -31,5 +31,6 @@
   .side li {flex:1 1 0;min-width:max-content}
   .place {flex-direction:column;justify-content:center;gap:2px;min-height:52px;padding:6px 4px;font-size:14px}
   .main {padding-top:0}
+  .search {margin-top:12px}
   .heading {margin-top:24px}
 }
