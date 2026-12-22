@@ -15621,6 +15621,26 @@ test("HO-PHOTOS refusals: another job's link, an expired link, a changed origina
   await hoPhotos.refused(f.token, f.photo.evidenceId);
 });
 
+// Outside review (22 Dec): the saved Photos list itself is wrong. Written with the triggers off, as no writer can do it.
+test("HO-PHOTOS a version that lists another job's photo with its true digest, or this job's photo with a wrong digest, shows neither", async () => {
+  const f = await hoPhotos.ready(), other = await hoPhotos.ready();
+  const list = (job, photos) => hoPhotos.replica(`UPDATE app.v2_handover_version
+    SET content = jsonb_set(content, ARRAY['sections', (SELECT (i - 1)::text FROM jsonb_array_elements(content->'sections') WITH ORDINALITY AS s(row, i)
+      WHERE s.row->>'key' = 'photos')], (SELECT s.row FROM jsonb_array_elements(content->'sections') AS s(row) WHERE s.row->>'key' = 'photos') || jsonb_build_object('photos', $2::jsonb))
+    WHERE job_id = $1 AND version = 1`, [job, JSON.stringify(photos)]);
+  // The other job's version names this job's photo by its id and its real digest: still another job's photo.
+  await list(other.job, [{ id: other.photo.evidenceId, sha256: other.photo.sha256 }, { id: f.photo.evidenceId, sha256: f.photo.sha256 }]);
+  await hoPhotos.photo(other.token, other.photo.evidenceId);
+  await hoPhotos.refused(other.token, f.photo.evidenceId);
+  // This job's version lists its own photo with a digest the unchanged bytes don't have.
+  await hoPhotos.photo(f.token, f.photo.evidenceId);
+  await list(f.job, [{ id: f.photo.evidenceId, sha256: "0".repeat(64) }]);
+  const { rows: [{ same }] } = await admin.query(`SELECT encode(sha256(o.bytes), 'hex') = $2 AS same FROM app.synthetic_evidence_original o
+    JOIN app.evidence_object e ON (e.tenant_id, e.upload_id) = (o.tenant_id, o.upload_id) WHERE e.id = $1`, [f.photo.evidenceId, f.photo.sha256]);
+  assert.equal(same, true, "the stored bytes are unchanged");
+  await hoPhotos.refused(f.token, f.photo.evidenceId);
+});
+
 test("HO-PHOTOS a superseded link still shows its own version's photo; the newer version without photos shows none", async () => {
   const f = await hoPhotos.ready();
   const v2 = (await f.post(g2.save({ sections: ["done"], lineIds: [f.line], variationIds: [], photoIds: [], snagIds: [], certificates: [] }, 1))).saved;

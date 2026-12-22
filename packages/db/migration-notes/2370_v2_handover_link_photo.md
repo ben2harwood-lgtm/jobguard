@@ -8,3 +8,7 @@ V2 only (gated on `jobguard_v2_local`, 2106's `v2_practice_firm` policy and 2296
 
 An unknown, expired or another job's link, a photo not in that version, a changed original and an invalidated photo all give no row, which the app turns into one refusal. A superseded link still shows its own version's photos, as it still shows its own text.
 Rehearsal, practice and pilot: the link itself is still LOCAL_V2 + synthetic_demo only (2296's route); this adds no pilot admission.
+
+Outside review (22 Dec): the module guard returns on the database name first and looks up `app.job` with `to_regclass`, so
+a database without it never reaches the policy lookup. Refusals share one answer (404 `HANDOVER_LINK_REFUSED`); their
+timing is not made equal (a listed photo's bytes are hashed, other refusals return earlier), and nothing here claims it is.

@@ -8,8 +8,10 @@ BEGIN;
 
 DO $v2$
 BEGIN
-  IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
-    SELECT FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'
+  -- The database name first, on its own: a database without app.job never reaches the policy lookup.
+  IF current_database() <> 'jobguard_v2_local' THEN RETURN; END IF;
+  IF to_regclass('app.job') IS NULL OR NOT EXISTS (
+    SELECT FROM pg_policy WHERE polrelid = to_regclass('app.job') AND polname = 'v2_practice_firm'
   ) OR to_regclass('app.v2_handover_release') IS NULL THEN
     RETURN;
   END IF;
