@@ -10,6 +10,7 @@ export const setupGroups: readonly Group[] = [
   ] },
   { title: "What comes in", rows: [
     { name: "Work orders", line: "Import orders and see what changed.", href: "/contractor/work-orders" },
+    { name: "Bring in a file", line: "Add work orders from a file.", href: "/office/work-orders/bring-in" },
     { name: "Rate lists", line: "The prices your contracts use." },
     { name: "Records that didn't come through", line: "Each one says why.", href: "/contractor/connector-exceptions" },
     { name: "Records from other systems", line: "Check them, then bring them in.", href: "/contractor/connector-promotions" },
