@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -14,7 +15,7 @@ const result = (replayed: boolean) => ({ replayed, source: { name: "orders.csv" 
 
 describe("bring in a file", () => {
   it("has words for every reason the old screen explains", () => {
-    const old = readFileSync(new URL("../../../ui/work-order-imports.tsx", import.meta.url), "utf8");
+    const old = readFileSync(resolve(process.cwd(), "app/ui/work-order-imports.tsx"), "utf8");
     const codes = old.slice(old.indexOf("const reasons"), old.indexOf("const fileErrors")).match(/[A-Z_]{5,}(?=:)/g) ?? [];
     expect(codes.length).toBeGreaterThan(15);
     expect(codes.filter(code => !rowWords[code])).toEqual([]);
