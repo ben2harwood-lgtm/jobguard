@@ -36,8 +36,8 @@ test("say what a photo shows, then pick words from a note", async ({ page }) => 
   await page.getByLabel(/^Note 1/).check();
   const box = page.getByLabel(/Paste the note exactly/);
   await box.fill("new vent");
-  await box.evaluate(element => (element as HTMLTextAreaElement).setSelectionRange(4, 8));
-  await box.dispatchEvent("select");
+  await box.press("End");
+  for (let letter = 0; letter < 4; letter++) await box.press("Shift+ArrowLeft");
   await expect(page.getByText("You picked: “vent”")).toBeVisible();
   await page.getByLabel("Work code, copied from the order").fill("FIT-VENT");
   await check(page, "note");
