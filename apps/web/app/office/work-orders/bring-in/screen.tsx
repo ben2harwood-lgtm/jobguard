@@ -4,11 +4,12 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { workOrderImportResultV1, workOrderOverviewV1, type WorkOrderImportResult } from "@jobguard/core";
 import frame from "../../office.module.css";
 import styles from "./screen.module.css";
-import { fileWords, headline, rowWords, unknownAnswer, whoCan } from "./words";
+import { fileWords, headline, rowWords, sampleWords, unknownAnswer, whoCan } from "./words";
 
 type Overview = ReturnType<typeof workOrderOverviewV1.parse>;
 export type Read = { samples: Overview["samples"] } | { refused: string } | null;
 const list = "/contractor/work-orders";
+const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
 export function BringInView({ read, chosen, busy, problem, result, onChoose, onSend, onRetry, onAnother, heading }: {
   read: Read | undefined; chosen: string; busy: boolean; problem: string; result: WorkOrderImportResult | null;
@@ -18,11 +19,14 @@ export function BringInView({ read, chosen, busy, problem, result, onChoose, onS
   return <div className={styles.page}>
     <p className={styles.backRow}><Link className={styles.back} href={list} prefetch={false}>‹ Work orders</Link></p>
     <h1 className={frame.heading} tabIndex={-1} ref={heading}>{result ? result.replayed ? "This file was already brought in." : headline(result.counts) : "Bring in a file"}</h1>
+    {!result && read && "samples" in read && <p className={styles.lead}>Good rows are added straight away. Rows with a problem are listed for you to fix.</p>}
+    {result && !result.replayed && refused.length > 0 && <p className={styles.lead}>These rows weren&apos;t added. Fix them in your file and bring it in again.</p>}
     {problem && <p role="alert" className={styles.problem}>{problem}</p>}
     {result ? <>
       {result.replayed && <p>Nothing new was added.</p>}
       {!result.replayed && refused.length > 0 && <ul className={`${frame.card} ${styles.rows}`}>{refused.map(row => <li key={row.rowNumber}>
-        Row {row.rowNumber}{row.reference ? ` (${row.reference})` : ""}: {rowWords[row.errorCode ?? ""] ?? "it was refused."}
+        <strong>Row {row.rowNumber}{row.reference ? `, ${row.reference}` : ""}</strong>
+        <span className={frame.line}>{sentence(rowWords[row.errorCode ?? ""] ?? "it was refused.")}</span>
       </li>)}</ul>}
       <p className={styles.actions}><Link className={frame.button} href={list} prefetch={false}>See work orders</Link>
         <button type="button" className={`${frame.quiet} ${styles.plain}`} onClick={onAnother}>Bring in another</button></p>
@@ -38,8 +42,9 @@ export function BringInView({ read, chosen, busy, problem, result, onChoose, onS
         <fieldset className={`${frame.card} ${styles.files}`}><legend className={styles.legend}>Choose the file</legend>
           {read.samples.map(sample => <label key={sample.id}>
             <input type="radio" name="file" value={sample.id} checked={chosen === sample.id} onChange={() => onChoose(sample.id)}/>
-            <span><strong>{sample.label}</strong><small>{sample.description}</small></span>
+            <span><strong>{sample.label}</strong><small>{sampleWords[sample.id] ?? sample.description}</small></span>
           </label>)}
+          <p className={styles.own}><strong>Your own file</strong><span>Coming</span></p>
         </fieldset>
         <p className={styles.actions}><button type="button" className={`${frame.button} ${styles.send}`} disabled={busy || !chosen} onClick={onSend}>{busy ? "Bringing it in…" : "Bring it in"}</button></p>
       </>}

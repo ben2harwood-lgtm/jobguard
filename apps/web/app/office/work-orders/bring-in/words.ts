@@ -41,3 +41,10 @@ export function headline(counts: { created: number; revised: number; unchanged: 
   if (counts.rejected) parts.push(`${counts.rejected} ${counts.rejected === 1 ? "row" : "rows"} to look at`);
   return parts.length ? `${parts.join(", ")}.` : "Nothing was in that file.";
 }
+
+/** Plainer words for the three practice files. Any other file keeps the server's own description. */
+export const sampleWords: Record<string, string> = {
+  starter_orders: "Five good orders. Bring this one in first.",
+  orders_with_errors: "Two good orders and five with a problem, so you can see what happens.",
+  revised_orders: "Changes to the first file: two changed, one cancelled, one the same. Bring in the first file before this.",
+};

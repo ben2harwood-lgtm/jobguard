@@ -30,7 +30,8 @@ describe("bring in a file", () => {
   });
   it("says each refused row's number and reason, with the code only in the record", () => {
     const html = view({ result: result(false) }), [face, record] = html.split("<details");
-    expect(face).toContain("Row 4 (FICTIONAL-4): the client, contract or site isn&#x27;t set up yet.");
+    expect(face).toContain("Row 4, FICTIONAL-4");
+    expect(face).toContain("The client, contract or site isn&#x27;t set up yet.");
     expect(face).not.toContain("PARTY_NOT_FOUND");
     expect(record).toContain("PARTY_NOT_FOUND");
   });
