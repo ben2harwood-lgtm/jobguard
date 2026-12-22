@@ -79,7 +79,9 @@ export class PilotHandoverSendApplication {
       commandId: input.data.commandId, handoverVersion: input.data.handoverVersion, expiresInDays: LINK_DAYS }, { pilot: true });
     // A repeat of the same tap: nothing more is sent. It reports what happened to the first one's email.
     if (!released.token) return { version: "pilot-handover-sent.v1" as const,
-      outcome: released.release.emailed === "sent" ? "already_sent" as const : "not_confirmed" as const, to: released.release.recipient,
+      outcome: released.release.emailed === "sent" ? "already_sent" as const
+        // A claim with no recorded answer (the process stopped mid-send): we can't tell if it went, and a new tap won't send.
+        : released.release.emailed === "claimed" ? "unknown" as const : "not_confirmed" as const, to: released.release.recipient,
       release: released.release };
 
     // 2. Email it once. The release read the job's saved customer itself; anything else is never emailed.

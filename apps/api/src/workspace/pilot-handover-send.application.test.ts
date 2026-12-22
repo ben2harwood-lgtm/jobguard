@@ -80,7 +80,7 @@ describe("HO-SEND pilot handover email", () => {
     h.replay = true; h.emailed = "sent";
     await expect(send.send(job, command)).resolves.toMatchObject({ outcome: "already_sent" });
     h.emailed = "claimed";
-    await expect(send.send(job, command)).resolves.toMatchObject({ outcome: "not_confirmed" });
+    await expect(send.send(job, command)).resolves.toMatchObject({ outcome: "unknown" });
     expect(mail.deliver).not.toHaveBeenCalled();
     expect(h.outcomes).toEqual([]);
   });

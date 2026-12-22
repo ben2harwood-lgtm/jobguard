@@ -30,7 +30,8 @@ describe("HO-SEND pilot wording", () => {
   const row = { version: 2, recipient: "sam@example.com", releasedAt: "2026-12-22T20:00:00Z", acknowledgedAt: null, superseded: false };
   it("says whether the one email went, and never calls an unanswered one sent", async () => {
     expect(labels.releaseLine({ ...row, emailed: "sent" })).toMatch(/^Version 2 sent to sam@example\.com · .* · emailed · acknowledgement pending$/u);
-    expect(labels.releaseLine({ ...row, emailed: "claimed" })).toContain("email not confirmed");
+    expect(labels.releaseLine({ ...row, emailed: "claimed" })).toContain("can’t tell if the email went");
+    expect(labels.emailPackResult("unknown", "x")).toContain("Try again in 10 minutes");
     expect(labels.releaseLine({ ...row, emailed: "not_confirmed" })).toContain("email not confirmed");
     expect(labels.releaseLine({ ...row, emailed: null })).toMatch(/^Version 2 released to /u);
     expect(labels.emailPackResult("sent", "sam@example.com")).toBe("Sent to sam@example.com.");

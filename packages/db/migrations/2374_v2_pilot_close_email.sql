@@ -2,7 +2,9 @@
 -- aftercare offer themselves." Each email goes only on the builder's own tap, once.
 -- app.v2_pilot_close_email is the claim: one row per handover release (and, after 2375, per aftercare offer), written in
 -- the SAME transaction as the release, BEFORE anything is emailed. So a retry, a double tap or a crash can never email
--- twice: a second email needs a new release. app.v2_pilot_close_email_outcome records what the provider said, once.
+-- twice: a second email needs a new release, and while one version's email went (or is going) its new releases claim
+-- nothing. app.v2_pilot_close_email_outcome records what the provider said, once. The claim guard runs as the writer;
+-- the outcome guard is a definer that only reads the deployment marker.
 -- Both are insert-only, job-bound like 2296 (app.job carries the practice-firm policy) and refused outside the pilot
 -- database. No email address is stored here, only its sha256; the release row already holds the address.
 -- v2-after: 2296_v2_handover_release
@@ -10,8 +12,10 @@ BEGIN;
 
 DO $v2$
 BEGIN
-  IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
-    SELECT FROM pg_policy WHERE polrelid = 'app.job'::regclass AND polname = 'v2_practice_firm'
+  -- The database name first, on its own: a database without app.job never reaches the policy lookup.
+  IF current_database() <> 'jobguard_v2_local' THEN RETURN; END IF;
+  IF to_regclass('app.job') IS NULL OR NOT EXISTS (
+    SELECT FROM pg_policy WHERE polrelid = to_regclass('app.job') AND polname = 'v2_practice_firm'
   ) OR to_regclass('app.v2_handover_release') IS NULL OR to_regprocedure('app.v2_is_pilot()') IS NULL THEN
     RETURN;
   END IF;
@@ -58,16 +62,19 @@ BEGIN
           AND lower(btrim(r.recipient_email)) !~ '\.invalid$') THEN
       RAISE EXCEPTION 'V2_PILOT_CLOSE_EMAIL_REFUSED' USING ERRCODE = '42501';
     END IF;
-    -- One email per version: while an earlier link for the same version is live and its email went (or has no answer
-    -- yet), and no newer pack has been released since, a new one is refused. A "not confirmed" email allows a new one.
+    -- One email per version: while an earlier link for the same version is live and its email went (or was claimed under
+    -- 10 minutes ago with no answer yet), and no newer pack has been released since, a new one is refused. A "not
+    -- confirmed" email, or a claim left with no answer for 10 minutes (the sender stopped mid-send), allows a new one.
     PERFORM pg_advisory_xact_lock(hashtextextended('v2-handover-email:' || NEW.tenant_id::text || ':' || NEW.job_id::text, 0));
     IF EXISTS (SELECT FROM app.v2_pilot_close_email c
         JOIN app.v2_handover_release r0 ON (r0.tenant_id, r0.job_id, r0.id) = (c.tenant_id, c.job_id, c.subject_id)
         JOIN app.v2_handover_release r1 ON (r1.tenant_id, r1.job_id, r1.id) = (NEW.tenant_id, NEW.job_id, NEW.subject_id)
         WHERE c.kind = 'handover_link' AND (c.tenant_id, c.job_id) = (NEW.tenant_id, NEW.job_id) AND r0.version = r1.version
           AND r0.id <> r1.id AND r0.expires_at > clock_timestamp()
-          AND NOT EXISTS (SELECT FROM app.v2_pilot_close_email_outcome o
-            WHERE (o.tenant_id, o.job_id, o.email_id) = (c.tenant_id, c.job_id, c.id) AND o.outcome = 'not_confirmed')
+          AND (EXISTS (SELECT FROM app.v2_pilot_close_email_outcome o
+              WHERE (o.tenant_id, o.job_id, o.email_id) = (c.tenant_id, c.job_id, c.id) AND o.outcome = 'sent')
+            OR (NOT EXISTS (SELECT FROM app.v2_pilot_close_email_outcome o WHERE (o.tenant_id, o.job_id, o.email_id) = (c.tenant_id, c.job_id, c.id))
+              AND c.claimed_at > clock_timestamp() - interval '10 minutes'))
           AND NOT EXISTS (SELECT FROM app.v2_handover_release n WHERE (n.tenant_id, n.job_id) = (r0.tenant_id, r0.job_id)
             AND n.id <> r1.id AND (n.released_at, n.id) > (r0.released_at, r0.id))) THEN
       RAISE EXCEPTION 'V2_PILOT_CLOSE_EMAIL_ALREADY_SENT' USING ERRCODE = '23505';

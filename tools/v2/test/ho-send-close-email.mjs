@@ -113,7 +113,7 @@ export function registerHoSendCloseEmailTests(test, admin) {
     });
   });
 
-  test("HO-SEND 2374 one email per version: a new link for the same version waits until the first is not confirmed, expired or superseded", async () => {
+  test("HO-SEND 2374 one email per version: a new link for the same version waits until the first is not confirmed, stuck 10 minutes, expired or superseded", async () => {
     await rolledBack({}, async () => {
       await fixtures();
       const first = await release(firmA.job, "sam@example.com");
@@ -124,6 +124,15 @@ export function registerHoSendCloseEmailTests(test, admin) {
       await client.query(`INSERT INTO app.v2_pilot_close_email_outcome (tenant_id, job_id, email_id, outcome, detail)
         VALUES ($1,$2,$3,'not_confirmed','BREVO_503')`, [t1, firmA.job, await emailId(first)]);
       assert.equal(await claim(firmA.job, again, "sam@example.com"), "admitted", "after not confirmed, a new link may go");
+      // A claim left with no answer for 10 minutes (the sender stopped mid-send) no longer holds the version.
+      const stuck = await release(firmA.job, "sam@example.com", 3);
+      assert.equal(await claim(firmA.job, stuck, "sam@example.com"), "admitted");
+      const retry = await release(firmA.job, "sam@example.com", 3);
+      assert.match(await claim(firmA.job, retry, "sam@example.com"), /V2_PILOT_CLOSE_EMAIL_ALREADY_SENT/u, "a fresh claim with no answer still holds");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query("UPDATE app.v2_pilot_close_email SET claimed_at = claimed_at - interval '11 minutes' WHERE subject_id = $1", [stuck]);
+      await client.query("SET LOCAL session_replication_role = origin");
+      assert.equal(await claim(firmA.job, retry, "sam@example.com"), "admitted", "after 10 minutes with no answer, a new link may go");
       // Another version of the pack is its own email.
       const v2 = await release(firmA.job, "sam@example.com", 2);
       assert.equal(await claim(firmA.job, v2, "sam@example.com"), "admitted");

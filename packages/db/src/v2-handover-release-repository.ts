@@ -112,7 +112,7 @@ export class HandoverReleaseRepository {
         const live = (await client.query<{ id: string }>(`SELECT r.id FROM app.v2_handover_release r
           JOIN app.v2_pilot_close_email e ON (e.tenant_id, e.job_id, e.kind, e.subject_id) = (r.tenant_id, r.job_id, 'handover_link', r.id)
           LEFT JOIN app.v2_pilot_close_email_outcome o ON (o.tenant_id, o.job_id, o.email_id) = (e.tenant_id, e.job_id, e.id)
-          WHERE (r.tenant_id, r.job_id, r.version) = ($1, $2, $3) AND r.expires_at > $4 AND coalesce(o.outcome, 'claimed') <> 'not_confirmed'
+          WHERE (r.tenant_id, r.job_id, r.version) = ($1, $2, $3) AND r.expires_at > $4 AND (o.outcome = 'sent' OR (o.outcome IS NULL AND e.claimed_at > $4::timestamptz - interval '10 minutes'))
             AND NOT EXISTS (SELECT FROM app.v2_handover_release n WHERE (n.tenant_id, n.job_id) = (r.tenant_id, r.job_id)
               AND (n.released_at, n.id) > (r.released_at, r.id))`, [context.tenantId, jobId, command.handoverVersion, new Date(this.clock())])).rows[0];
         if (live) {

@@ -20,8 +20,8 @@ const when = (iso: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric",
 
 export function releaseLine(row: { version: number; recipient: string; releasedAt: string; acknowledgedAt: string | null; superseded: boolean;
   emailed?: "sent" | "not_confirmed" | "claimed" | null }) {
-  // HO-SEND (pilot): whether the one email went. "claimed" (no answer recorded) reads as not confirmed.
-  const emailed = row.emailed === "sent" ? ["emailed"] : row.emailed ? ["email not confirmed"] : [];
+  // HO-SEND (pilot): whether the one email went. "claimed" (no answer recorded): we can't tell.
+  const emailed = row.emailed === "sent" ? ["emailed"] : row.emailed === "claimed" ? ["can’t tell if the email went"] : row.emailed ? ["email not confirmed"] : [];
   return [`Version ${row.version} ${row.emailed ? "sent" : "released"} to ${row.recipient} · ${when(row.releasedAt)}`, ...emailed,
     row.acknowledgedAt ? `acknowledged ${when(row.acknowledgedAt)}` : "acknowledgement pending",
     ...(row.superseded ? ["a newer version was released"] : [])].join(" · ");
@@ -35,6 +35,7 @@ export const emailPackTo = (email: string) => `To: ${email}. They get one email 
 export function emailPackResult(outcome: string | undefined, to: string | undefined) {
   if (outcome === "sent") return `Sent to ${to}.`;
   if (outcome === "already_sent") return "Already sent by your earlier tap. Nothing more was sent.";
+  if (outcome === "unknown") return "We can’t tell yet if the earlier email went, so nothing more was sent. Try again in 10 minutes, or check with your customer.";
   return "We couldn’t confirm the email went. To try again, send it again: that makes a new link.";
 }
 export function emailPackProblemText(code: string | undefined) {
