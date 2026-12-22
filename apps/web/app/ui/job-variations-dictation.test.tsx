@@ -278,7 +278,7 @@ it("CW-06: says an extra has no price only while one is being written without a 
 
 it("CW-19: extras use the common capture control and focus their existing description field", async()=>{
  setup();render();await tick();const tree=render(),voice=dictation(tree);
- expect(voice.props.startLabel).toBeUndefined();
+ expect(voice.props.startLabel).toBe("Say the extra");
  expect(voice.props.hostedSpeech).toBeUndefined();
  expect(voice.props.typedInputId).toBe("variation-description");
  expect(nodes(tree).find(n=>n.type==="input"&&n.props.id===voice.props.typedInputId)).toBeDefined();
