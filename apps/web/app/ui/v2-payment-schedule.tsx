@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { PaymentScheduleView } from "@jobguard/api/workspace";
 import { StageDraftCard } from "./v2-stage-draft";
+import { UndoBar, useUndo } from "./undo";
 import { V2InvoiceIssue } from "./v2-invoice-issue";
 
 type StageDraft = { label: string; kind: "percentage" | "fixed"; value: string;
@@ -107,8 +108,17 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
     return () => { active = false; clearInterval(timer); };
   }, [path]);
   const change = (index: number, patch: Partial<StageDraft>) => setStages(current => current.map((stage, i) => i === index ? { ...stage, ...patch } : stage));
+  const undo = useUndo();
+  /** CW-35: removing the last stage offers Undo, which puts the same stage back where it was. */
+  const removeLastStage = () => {
+    const index = stages.length - 1, stage = stages[index];
+    if (index < 1 || !stage) return;
+    setStages(current => current.slice(0, -1));
+    undo.offer({ message: `Stage ${index + 1} removed.`, restore: () => setStages(current => [...current.slice(0, index), stage, ...current.slice(index)]) });
+  };
   const save = async () => {
     if (!view) return;
+    undo.close();
     if (stages.some(stage => stage.trigger === "date" && stageDateTooFar(stage.date))) { setError(STAGE_DATE_TOO_FAR); return; }
     const fingerprint = JSON.stringify(stages);
     if (pending.current?.fingerprint !== fingerprint) pending.current = { fingerprint, commandId: crypto.randomUUID() };
@@ -235,8 +245,9 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         </select></label>}
       </fieldset>)}
       <button type="button" disabled={stages.length >= 20 || busy} onClick={() => setStages(current => [...current, blank(current.length)])}>Add stage</button>{" "}
-      <button type="button" disabled={stages.length <= 1 || busy} onClick={() => setStages(current => current.slice(0, -1))}>Remove last stage</button>{" "}
+      <button type="button" disabled={stages.length <= 1 || busy} onClick={removeLastStage}>Remove last stage</button>{" "}
       <button type="submit" disabled={busy}>{busy ? "Saving…" : "Set payment schedule"}</button>
+      <UndoBar undo={undo}/>
     </form>}
   </section>;
 }
