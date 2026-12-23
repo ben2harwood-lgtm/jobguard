@@ -92,7 +92,7 @@ function ReceiptForm({jobId,invoiceId,onChanged,designed,pilot}:ReceiptProps) {
  if(!view)return <section role="alert"><h4>{heading}</h4><p>{pilot?PILOT_RECEIPT_WORDS.loadFailed:error}</p><button className={designed ? "btn" : undefined} onClick={()=>void load()}>Try receipt history again</button></section>;
  if(pilot)return <PilotReceiptPanel balancePence={view.invoice.balancePence} designed={designed} busy={busy} refreshing={loading} paused={unconfirmed} error={error}
   receipts={view.receipts.map(p=>({id:p.id,paidOn:p.paidOn,amountPence:p.amountPence,method:p.method,reference:p.reference,reversed:p.reversal!==null,reversalReason:p.reversal?.reason}))}
-  onRecord={entry=>void submit(base,{version:"practice-customer-receipt.record.v1",commandId:crypto.randomUUID(),...entry})}
+  onRecord={entry=>void submit(base,{version:"practice-customer-receipt.record.v1",...entry})}
   onUndo={(paymentId,why)=>void submit(`${base}/reversals`,{version:"practice-customer-receipt.reverse.v1",commandId:crypto.randomUUID(),paymentId,reason:why})}
   onCheckAgain={()=>{checking.current=true;void load();}}/>;
  const status=deriveJobPaymentState([view.invoice]);
