@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { openFullJobIfFocused } from "./focused-review";
+import { openAllLineMores } from "./line-more";
 
 // V2-SQ3: the spoken quote's ordinary journey, from words in Work details to a saved quote that reopens unchanged.
 export type Row = { description: string; quantity: string; unit: string; price: string; fill?: string; fillQuantity?: string };
@@ -37,6 +38,7 @@ export function speechRequests(page: Page) {
 export async function pounds(page: Page, selector: string) { return (await page.getByTestId(selector).textContent())?.trim(); }
 
 async function reviewRows(page: Page) {
+  await openAllLineMores(page);
   const lines = page.locator(".review-line");
   const rows: Omit<Row, "fill">[] = [];
   for (let i = 0; i < await lines.count(); i++) {
