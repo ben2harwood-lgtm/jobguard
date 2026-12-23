@@ -24,6 +24,8 @@ const ENTRIES: Record<MenuStage, Entry[]> = {
     { label: "Don't forget prompts", help: "Things jobs like this usually need.", job: { tab: "work", anchor: "quote-prompts-title" } },
     { label: "Send the quote for a yes by link", help: "The customer accepts on their phone.", job: { tab: "work", anchor: "quote" } },
     { label: "Bring your customers in", help: "Add your customer list in one go.", href: "/customers/import" },
+    // CW-22: the guided practice job, reopened from here as well as from Today's offer.
+    { label: "Try it with a practice job (2 minutes)", help: "A sample job from note to final account. Nothing is sent.", href: "/practice-job" },
     { label: "Getting started checklist", help: "What to set up first.", href: "/start" },
     { label: "Your firm details", help: "Name, address and VAT on your paperwork.", href: "/firm-details" },
   ],

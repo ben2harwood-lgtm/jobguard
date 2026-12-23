@@ -40,6 +40,7 @@ export class HandoverLinkApplication {
   constructor(pool: Pool) { this.releases = new HandoverReleaseRepository(pool); }
   open(token: string) { v2Only(); return this.releases.open(token); }
   acknowledge(raw: unknown) { v2Only(); return this.releases.acknowledge(raw); }
+  photo(raw: unknown) { v2Only(); return this.releases.photo(raw); }
 }
 
 const statuses: Record<HandoverReleaseError["code"], number> = { HANDOVER_RELEASE_INVALID_COMMAND: 400, HANDOVER_RELEASE_NOT_FOUND: 404,

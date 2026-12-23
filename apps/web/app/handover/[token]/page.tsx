@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { HandoverLinkView } from "@jobguard/api/workspace";
 import { handoverLinkMode, linkHandover } from "../../lib/v2-handover-link-server";
+import { newCustomerPages, showPracticeLine } from "../../customer-frame/switch";
 import { CustomerPackView } from "./view";
 
 export const dynamic = "force-dynamic";
@@ -20,5 +21,5 @@ export default async function HandoverLinkPage({ params }: { params: Promise<{ t
   try { view = await linkHandover().open(token); }
   catch (error) { failure = error instanceof Error && error.message === "HANDOVER_LINK_REFUSED" ? "refused" : "problem"; }
   // A refused page carries no token.
-  return <CustomerPackView token={view ? token : ""} view={view} failure={failure}/>;
+  return <CustomerPackView token={view ? token : ""} view={view} failure={failure} designed={newCustomerPages()} practice={showPracticeLine()}/>;
 }

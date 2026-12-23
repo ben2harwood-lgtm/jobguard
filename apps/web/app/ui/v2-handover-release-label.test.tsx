@@ -1,7 +1,7 @@
 import React from "react";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CustomerPack, acknowledgedLine, earlierContact, linkStoppable, receiptOnly, releaseLine, releaseProblemText, stopProblemText } from "./v2-handover-release-label";
+import { CustomerPack, acknowledgedLine, earlierContact, linkStoppable, photoProblem, receiptOnly, releaseLine, releaseProblemText, stopProblemText } from "./v2-handover-release-label";
 
 const content = { schema: "handover-content.v1" as const, sections: [{ key: "snags" as const, title: "Outstanding snags", lines: ["Refit the hall door stop."] }] };
 describe("V2-G3 handover release wording", () => {
@@ -38,5 +38,20 @@ describe("V2-G3 handover release wording", () => {
     expect(stopProblemText("HANDOVER_LINK_ALREADY_STOPPED")).toBe("This link was already stopped.");
     expect(stopProblemText("HANDOVER_RELEASE_INVALID_COMMAND")).toBe("Not stopped: add a reason of up to 200 characters.");
     expect(stopProblemText(undefined)).toBe("Not stopped. Try again.");
+  });
+  it("HO-PHOTOS: draws each listed photo beside its own line, only in the Photos section and only when the page gives a photo", () => {
+    const sha = "a".repeat(64), id = "00000000-0000-4000-8000-000000000005";
+    const withPhotos = { schema: "handover-content.v1" as const, sections: [
+      { key: "photos" as const, title: "Photos", lines: ["Site photo 1 · 1 Dec"], photos: [{ id, sha256: sha }] },
+      { key: "done" as const, title: "Work done", lines: ["Tiled the splashback"] }] };
+    const seen: string[] = [];
+    const html = renderToStaticMarkup(<CustomerPack firmName="F" version={1} content={withPhotos} newer={false}
+      photo={(ref, line) => { seen.push(`${ref.id}:${ref.sha256}:${line}`); return <img alt={line} src="blob:x"/>; }}/>);
+    expect(seen).toEqual([`${id}:${sha}:Site photo 1 · 1 Dec`]);
+    expect(html).toContain('<figure style="margin:0 0 12px"><img alt="Site photo 1 · 1 Dec" src="blob:x"/><figcaption>Site photo 1 · 1 Dec</figcaption></figure>');
+    expect(html).toContain("<p>Tiled the splashback</p>");
+    // Without a photo drawer (the builder's preview), the lines stay text exactly as before.
+    expect(renderToStaticMarkup(<CustomerPack firmName="F" version={1} content={withPhotos} newer={false}/>)).toContain("<p>Site photo 1 · 1 Dec</p>");
+    expect(photoProblem).toBe("This photo could not load. Reload the page to try again.");
   });
 });
