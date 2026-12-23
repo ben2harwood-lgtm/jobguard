@@ -8,5 +8,5 @@ export const metadata = { title: "Snags" };
 export default async function JobSnagsPage({ params }: { params: Promise<{ id: string }> }) {
   if (v2FeatureMode(process.env) === null) notFound();
   const { id } = await params;
-  return <DesignedJob jobId={id} tab="records"><SnagRegisterScreen jobId={id}/></DesignedJob>;
+  return <DesignedJob jobId={id} tab="records"><SnagRegisterScreen jobId={id} practicePhotos={v2FeatureMode(process.env) === "rehearsal"}/></DesignedJob>;
 }

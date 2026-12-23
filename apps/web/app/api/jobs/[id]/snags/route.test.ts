@@ -44,6 +44,13 @@ describe("QW-4 snag routes",()=>{
   expect((await events.POST(post({action:"mark_fixed"}),snagParams)).status).toBe(200);
   expect(constructed).toHaveBeenCalledWith("pool","session");
  });
+ // CW-46 close area: practice photos are generated pictures, so the pilot refuses them before constructing anything.
+ it("refuses a practice photo in the V2 pilot before constructing anything",async()=>{
+  vi.stubEnv("JOBGUARD_LOCAL_V2","1");vi.stubEnv("JOBGUARD_ENV","pilot_no_charge");failure.mockReturnValue({status:403,body:{code:"SYNTHETIC_MODE_REQUIRED"}});
+  expect((await photos.POST(post({action:"begin"}),snagParams)).status).toBe(403);
+  expect(failure).toHaveBeenCalledWith(expect.objectContaining({code:"SYNTHETIC_MODE_REQUIRED"}));
+  expect(constructed).not.toHaveBeenCalled();expect(photo).not.toHaveBeenCalled();
+ });
  it("maps snag refusals first, then falls back to the job-source mapping",async()=>{
   const refused=new Error("SNAG_TRANSITION_REFUSED");event.mockRejectedValueOnce(refused);snagFailure.mockReturnValueOnce({status:409,body:{code:"SNAG_TRANSITION_REFUSED"}});
   const answer=await events.POST(post({}),snagParams);

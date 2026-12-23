@@ -40,6 +40,8 @@ export class SnagApplication {
   }
   /** Begin answers the upload to finalize; finalize answers the verified evidence id. */
   async photo(jobId: string, snag: string, raw: unknown) {
+    // CW-46 close area: snag photos are generated practice pictures, so they stay in the rehearsal; refused before any read or write.
+    if (v2FeatureMode(process.env) !== "rehearsal") throw new JobSourceError("SYNTHETIC_MODE_REQUIRED");
     const { auth, repository } = await this.open(jobId), command = parseSnag(snagPhotoCommandV1, raw), id = parseSnag(snagId, snag);
     return { version: "snag-photo-result.v1" as const, environment: "synthetic_demo" as const, jobId, snagId: id,
       ...await repository.photo(auth.context, jobId, id, command), realExternalActions: 0 as const };

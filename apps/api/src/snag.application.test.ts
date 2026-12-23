@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SnagError } from "@jobguard/core";
+import { JobSourceError, SnagError } from "@jobguard/core";
 import { PracticeAccessError, WatchdogError } from "@jobguard/db";
 
 const job = "11111111-1111-4111-8111-111111111111", snag = "22222222-2222-4222-8222-222222222222", command = "33333333-3333-4333-8333-333333333333";
@@ -64,6 +64,13 @@ describe("QW-4 snag application", () => {
   it("opens in the V2 pilot", async () => {
     vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
     expect(() => new SnagApplication({} as never, "session")).not.toThrow();
+  });
+  // CW-46 close area: snag photos are generated practice pictures, so the pilot refuses them before the firm check or any write.
+  it("refuses a practice photo in the V2 pilot before any read or write", async () => {
+    vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+    await expect(app().photo(job, snag, { version: "snag-photo.v1", action: "begin", commandId: command, fixture: "completion-photo" }))
+      .rejects.toEqual(new JobSourceError("SYNTHETIC_MODE_REQUIRED"));
+    expect(access).not.toHaveBeenCalled(); expect(photo).not.toHaveBeenCalled();
   });
   it("maps refusals to statuses, and leaves others to the job-source mapping", () => {
     expect(snagFailure(new SnagError("SNAG_NOT_FOUND"))).toMatchObject({ status: 404, body: { code: "SNAG_NOT_FOUND" } });
