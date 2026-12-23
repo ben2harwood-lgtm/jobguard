@@ -17,7 +17,10 @@ import { PurchaseOrder } from "./purchase-order";
 
 const fetches = vi.fn(async () => new Response(JSON.stringify({ materials: [], order: null }), { status: 200 }));
 const page = { hidden: false };
-const box = (rects: number) => ({ getClientRects: () => ({ length: rects }) });
+// A real panel: checkVisibility() is false inside a closed fold even though it still has a layout box.
+const box = (seen: number) => ({ checkVisibility: () => seen > 0, closest: () => null });
+// An older browser with no checkVisibility: a closed fold around the panel is enough to stop.
+const oldBox = (folded: boolean) => ({ closest: (selector: string) => selector === "details:not([open])" && folded ? {} : null });
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal("React", React); vi.stubGlobal("fetch", fetches); vi.stubGlobal("document", page);
   state.effects = []; fetches.mockClear(); page.hidden = false;
@@ -44,9 +47,12 @@ it("polls only while the panel is on screen in a visible page", async () => {
   for (const stop of stops) if (typeof stop === "function") stop();
 });
 
-it("orderPollShown needs a layout box and a visible page", () => {
+it("orderPollShown needs a panel the browser can see in a visible page", () => {
   expect(orderPollShown(box(1), { hidden: false })).toBe(true);
   expect(orderPollShown(box(0), { hidden: false })).toBe(false);
   expect(orderPollShown(box(1), { hidden: true })).toBe(false);
   expect(orderPollShown(null, { hidden: false })).toBe(false);
+  expect(orderPollShown(oldBox(true), { hidden: false })).toBe(false);
+  expect(orderPollShown(oldBox(false), { hidden: false })).toBe(true);
+  expect(orderPollShown(oldBox(false), { hidden: true })).toBe(false);
 });
