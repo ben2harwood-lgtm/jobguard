@@ -1,4 +1,5 @@
 import "server-only";
+import { v2FeatureMode } from "@jobguard/core";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { DataKeepingApplication } from "@jobguard/api/workspace";
@@ -10,7 +11,7 @@ export const keepingHeaders = { "Cache-Control": "no-store", "Referrer-Policy": 
   "X-Robots-Tag": "noindex, nofollow", "X-Content-Type-Options": "nosniff" };
 
 export function keepingMode() {
-  return process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo";
+  return v2FeatureMode(process.env) !== null;
 }
 
 export async function builderDataKeeping() {

@@ -1,4 +1,4 @@
-import {JobSourceError} from "@jobguard/core";
+import {JobSourceError,v2FeatureMode} from "@jobguard/core";
 import {PracticeAccessError} from "@jobguard/db";
 import {cookies} from "next/headers";
 import {NextResponse} from "next/server";
@@ -9,7 +9,7 @@ const headers={"Cache-Control":"no-store"};
 const refuse=(error:unknown)=>{const failure=snagFailure(error)??jobSourceFailure(error);return NextResponse.json(failure.body,{status:failure.status,headers})};
 /** QW-4: a photo on a snag, through the verified begin/finalize upload (generated practice photos). Local JobGuard Ultimate practice only. */
 export async function POST(request:Request,{params}:{params:Promise<{id:string;snagId:string}>}){
- if(process.env.JOBGUARD_ENV!=="synthetic_demo"||process.env.JOBGUARD_LOCAL_V2!=="1")return refuse(new JobSourceError("SYNTHETIC_MODE_REQUIRED"));
+ if(v2FeatureMode(process.env)===null)return refuse(new JobSourceError("SYNTHETIC_MODE_REQUIRED"));
  const session=(await cookies()).get("jg_session")?.value;
  if(!hasSyntheticSession(session))return refuse(new PracticeAccessError("UNAUTHENTICATED"));
  const raw=await request.json().catch(()=>null),{id,snagId}=await params;

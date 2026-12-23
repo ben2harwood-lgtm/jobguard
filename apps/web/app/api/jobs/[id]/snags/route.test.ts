@@ -27,15 +27,22 @@ describe("QW-4 snag routes",()=>{
   expect(await (await photos.POST(post({action:"begin"}),snagParams)).json()).toEqual({version:"snag-photo-result.v1"});
   expect(photo).toHaveBeenCalledWith("job","snag",{action:"begin"});
  });
- it("refuses without a session, outside local JobGuard Ultimate and in pilot mode, before constructing anything",async()=>{
+ it("refuses without a session, outside local JobGuard Ultimate and in main's pilot or production, before constructing anything",async()=>{
   cookie.mockReturnValue(undefined);failure.mockReturnValue({status:401,body:{code:"UNAUTHENTICATED"}});
   for(const response of [await snags.GET(new Request("https://fictional.invalid/"),params),await snags.POST(post({}),params),await events.POST(post({}),snagParams),await photos.POST(post({}),snagParams)])expect(response.status).toBe(401);
   cookie.mockReturnValue({value:"session"});failure.mockReturnValue({status:403,body:{code:"SYNTHETIC_MODE_REQUIRED"}});
-  for(const [env,value] of [["JOBGUARD_LOCAL_V2","0"],["JOBGUARD_ENV","pilot_no_charge"]] as const){
+  for(const [env,value] of [["JOBGUARD_LOCAL_V2","0"],["JOBGUARD_ENV","production"]] as const){
    vi.stubEnv("JOBGUARD_LOCAL_V2","1");vi.stubEnv(env,value);
    for(const response of [await snags.GET(new Request("https://fictional.invalid/"),params),await snags.POST(post({}),params),await events.POST(post({}),snagParams),await photos.POST(post({}),snagParams)])expect(response.status).toBe(403);
   }
   expect(constructed).not.toHaveBeenCalled();
+ });
+ // CW-46 close area: the V2 pilot reaches the application, which checks the firm (PracticeAccess.job) on every call.
+ it("opens in the V2 pilot with the caller's session",async()=>{
+  vi.stubEnv("JOBGUARD_LOCAL_V2","1");vi.stubEnv("JOBGUARD_ENV","pilot_no_charge");list.mockResolvedValue({version:"snag-list.v1"});event.mockResolvedValue({version:"snag-list.v1"});
+  expect((await snags.GET(new Request("https://fictional.invalid/"),params)).status).toBe(200);
+  expect((await events.POST(post({action:"mark_fixed"}),snagParams)).status).toBe(200);
+  expect(constructed).toHaveBeenCalledWith("pool","session");
  });
  it("maps snag refusals first, then falls back to the job-source mapping",async()=>{
   const refused=new Error("SNAG_TRANSITION_REFUSED");event.mockRejectedValueOnce(refused);snagFailure.mockReturnValueOnce({status:409,body:{code:"SNAG_TRANSITION_REFUSED"}});

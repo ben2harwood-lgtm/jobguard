@@ -13,7 +13,7 @@ export interface FinalCheckExecutionPorts {
 export async function executeFinalCheckTask(context: VerifiedTenantContext, raw: unknown, ports: FinalCheckExecutionPorts, environment: string): Promise<void> {
   const task = parseFinalCheckTask(raw);
   if (context.tenantId !== task.tenantId) throw new FinalCheckTaskError("FINAL_CHECK_TASK_TENANT_MISMATCH");
-  if (environment !== "synthetic_demo") throw new FinalCheckError("FINAL_CHECK_FORBIDDEN");
+  if (environment !== "synthetic_demo" && !(environment === "pilot_no_charge" && process.env.JOBGUARD_LOCAL_V2 === "1")) throw new FinalCheckError("FINAL_CHECK_FORBIDDEN");
   const manifest = await ports.read(context, task.jobId, task.manifestId);
   if (manifest.comparisons.tenantId !== context.tenantId || manifest.comparisons.jobId !== task.jobId ||
       manifest.id !== task.manifestId || manifest.lockId !== task.lockId) throw new FinalCheckError("FINAL_CHECK_FORBIDDEN");

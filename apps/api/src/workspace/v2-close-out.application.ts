@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { PracticeAccessError, VatGateRepository, v2CloseOutPool, withTenant } from "@jobguard/db";
-import { V2_VAT_REFUSALS, v2VatChecklistV1 } from "@jobguard/core";
+import { V2_VAT_REFUSALS, v2FeatureMode, v2VatChecklistV1 } from "@jobguard/core";
 import { z } from "zod";
 import { FinalAccountApplication } from "../final-account.application.js";
 import { FinalAccountLockApplication } from "../final-account-lock.application.js";
@@ -10,7 +10,8 @@ import { FinalCheckApplication } from "../final-check.application.js";
 import { PracticeAccess } from "../practice-access.js";
 import { ProofApplication } from "../proof/proof.application.js";
 
-const localV2 = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo";
+// CW-46 close area: the local V2 stack in rehearsal or the pilot.
+const localV2 = () => v2FeatureMode(process.env) !== null;
 
 export class V2CloseOutError extends Error {
   constructor(readonly code: "WORK_PLAN_EDITOR_REQUIRED" | "CLOSE_OUT_COMMAND_INVALID" | "VAT_CHECKLIST_REQUIRED" |

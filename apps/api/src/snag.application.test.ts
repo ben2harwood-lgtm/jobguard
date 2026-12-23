@@ -54,13 +54,16 @@ describe("QW-4 snag application", () => {
     expect(await app().photo(job, snag, { version: "snag-photo.v1", action: "begin", commandId: command, fixture: "completion-photo" }))
       .toEqual({ version: "snag-photo-result.v1", environment: "synthetic_demo", jobId: job, snagId: snag, uploadId: command, objectVersionId: "synthetic-snag-completion-photo", realExternalActions: 0 });
   });
-  it("refuses pilot mode and anything but local JobGuard Ultimate", async () => {
-    vi.stubEnv("JOBGUARD_LOCAL_V2", "0");
+  it("refuses anything but local JobGuard Ultimate in rehearsal or its pilot", async () => {
+    vi.stubEnv("JOBGUARD_LOCAL_V2", "0"); vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
     expect(() => new SnagApplication({} as never, "session")).toThrow();
+    vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ENV", "production");
+    expect(() => new SnagApplication({} as never, "session")).toThrow();
+  });
+  // CW-46 close area: the V2 pilot opens the snag list; who gets in is still PracticeAccess.job per call.
+  it("opens in the V2 pilot", async () => {
     vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
-    expect(() => new SnagApplication({} as never, "session")).toThrow();
-    vi.stubEnv("JOBGUARD_ENV", "production");
-    expect(() => new SnagApplication({} as never, "session")).toThrow();
+    expect(() => new SnagApplication({} as never, "session")).not.toThrow();
   });
   it("maps refusals to statuses, and leaves others to the job-source mapping", () => {
     expect(snagFailure(new SnagError("SNAG_NOT_FOUND"))).toMatchObject({ status: 404, body: { code: "SNAG_NOT_FOUND" } });

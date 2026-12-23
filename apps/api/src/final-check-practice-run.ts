@@ -56,7 +56,7 @@ export async function discoverFinalCheckRequests(client: PoolClient): Promise<vo
 export async function executePracticeFinalCheck(context: VerifiedTenantContext, raw: unknown, shadowPool: Pool,
   portsFor: (pinned: Pool) => FinalCheckExecutionPorts, environment: string): Promise<void> {
   const task = taskV1.parse(raw);
-  if (environment !== "synthetic_demo") throw new FinalCheckError("FINAL_CHECK_FORBIDDEN");
+  if (environment !== "synthetic_demo" && !(environment === "pilot_no_charge" && process.env.JOBGUARD_LOCAL_V2 === "1")) throw new FinalCheckError("FINAL_CHECK_FORBIDDEN");
   if (context.tenantId !== task.tenantId) throw new FinalCheckTaskError("FINAL_CHECK_TASK_TENANT_MISMATCH");
   // Pre-upgrade deliveries have no admitted cycle. Upgrade rests them durably.
   if (!task.cycleId || !task.manifestId || !task.attempt) return;
