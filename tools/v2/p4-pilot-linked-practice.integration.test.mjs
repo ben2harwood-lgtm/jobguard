@@ -122,14 +122,16 @@ test("P4 2343 real PostgreSQL: pilot linked practice only for an admitted member
       assert.equal(await withCredential(client, { allowed: false, rehearsal: true }, () => lp6(client)), "past guard");
     });
 
-    await t.test("grants: session lookup reads the credential check; runtime reaches neither", async () => {
+    // CW-46 2347: the runtime may also ask the credential check (the web's practice gate refuses an un-admitted
+    // pilot credential up front); the contract itself stays unreachable to both.
+    await t.test("grants: session lookup and runtime read the credential check; neither reaches the contract", async () => {
       const rows = (await client.query(`SELECT p.proname, pg_get_userbyid(p.proowner) AS owner, p.prosecdef, p.proconfig,
           has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime,
           has_function_privilege('jobguard_session_lookup', p.oid, 'EXECUTE') AS lookup
         FROM pg_proc p WHERE p.pronamespace='app'::regnamespace
           AND p.proname IN ('v2_pilot_linked_practice_allowed','v2_pilot_linked_credential_allowed') ORDER BY p.proname`)).rows;
       assert.deepEqual(rows, [
-        { proname: "v2_pilot_linked_credential_allowed", owner: "jobguard_migration", prosecdef: true, proconfig: ["search_path=pg_catalog, pg_temp"], runtime: false, lookup: true },
+        { proname: "v2_pilot_linked_credential_allowed", owner: "jobguard_migration", prosecdef: true, proconfig: ["search_path=pg_catalog, pg_temp"], runtime: true, lookup: true },
         { proname: "v2_pilot_linked_practice_allowed", owner: "jobguard_migration", prosecdef: true, proconfig: ["search_path=pg_catalog, pg_temp"], runtime: false, lookup: false },
       ]);
     });
