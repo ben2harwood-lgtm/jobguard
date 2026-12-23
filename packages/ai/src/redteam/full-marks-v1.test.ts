@@ -167,4 +167,38 @@ it.each([
   expect(job.questions.length).toBeGreaterThan(0);
   expect(job.lines.some(line => line.correctedByVoice)).toBe(false);
   expect(job.lines.slice(1).every(line => line.unitPricePence.value === null)).toBe(true);
+
+});
+
+describe("FV-01 Reader A corrected lines", () => {
+  // FV-01: the #1435 review 2 repair (findings 1-3 and 6), before any switch lets these corrected lines save.
+  it("FV-01 an opened corrected line asks about the correction", () => {
+    const { timeline: _, ...saved } = structuredClone(read(D.text));
+    saved.lines[0]!.unitPricePence.value = 99999;
+    const checked = checkSpokenNumbers(saved, D.text);
+    expect([checked.lines[0]!.quantity.value, checked.lines[0]!.unitPricePence.value]).toEqual([null, null]);
+    expect(checked.questions).toContainEqual({ lineIndex: 0,
+      text: expect.stringContaining("Back in the kitchen, make that four handles, thirty each") });
+    expect(checked.lines.map(line => line.unitPricePence.value)).toEqual([null, 20000, 6000]);
+  });
+
+  it.each(["handles", "Back in the kitchen"])("FV-01 an unsure %s in the correction is asked, never corrected silently", words => {
+    const start = D.text.indexOf(words, D.text.indexOf("make that") - 25);
+    const job = readSpokenJob("walk", D.text, { unsure: [{ start, end: start + words.length }] });
+    expect(job.lines.some(line => line.correctedByVoice || line.correctionSpans)).toBe(false);
+    expect(job.lines.some(line => line.quantity.value === "4" && line.unitPricePence.value === 3000)).toBe(false);
+    expect(job.questions.some(q => q.text.includes("make that four handles"))).toBe(true);
+  });
+
+  it("FV-01 checking a corrected reading twice gives the same result, with its timeline or an added question", () => {
+    const job = read(D.text);
+    const asked = { ...job, questions: [{ text: "Is the hall door the front door?" }] };
+    for (const given of [job, asked]) {
+      const once = checkSpokenNumbers(structuredClone(given), D.text);
+      expect(checkSpokenNumbers(structuredClone(once), D.text)).toEqual(once);
+      expect(total({ ...once, timeline: [] })).toBe(BigInt(D.pence));
+      expect(once.lines[0]).toMatchObject({ quantity: { value: "4" }, unitPricePence: { value: 3000 }, correctedByVoice: true });
+      expect(once.questions).toEqual(given.questions);
+    }
+  });
 });
