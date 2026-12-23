@@ -20,6 +20,8 @@ import { AccountsExportRepository } from "../../packages/db/dist/index.js";
 import { SiteAttendanceRepository } from "../../packages/db/dist/index.js";
 // V2-SQ-E
 import { FirmProfileRepository, QuoteDeliveryRepository, QuoteDocumentRepository, operateOutbox } from "../../packages/db/dist/index.js";
+import { CaptureRepository, PracticeJobRepository } from "../../packages/db/dist/index.js";
+import { extractCaptureFixture } from "../../packages/ai/dist/index.js";
 // V2-DF-12
 import { SPOKEN_NOTES_LINE, quotePdfText } from "../../packages/core/dist/index.js";
 // V2-E7 reminders.
@@ -419,12 +421,12 @@ const uuidPattern = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const customTaskKey = "custom-scope-item";
 
 async function draftForPlan(categories = ["Tiling", "Decorating", "Joinery", "Metalwork"],
-  descriptions = ["Tile the kitchen", "Decorate the hall", "Fit a shelf", "Repair a rail"], localPart = "builder", spoken = false) {
+  descriptions = ["Tile the kitchen", "Decorate the hall", "Fit a shelf", "Repair a rail"], localPart = "builder", spoken = false, practiceJob = false) {
   const { sessionId, realContext } = await signIn(localPart);
   const { capture, quote, workPlan } = createWorkspaceApplication({ pool: runtime, sessionId });
   const saved = await capture.create({
     contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(),
-    fixtureId: "v2-c2-draft-editing",
+    fixtureId: "v2-c2-draft-editing", ...(practiceJob ? { practiceJob: true } : {}),
     // V2-DF-12: spoken, the same words arrive as an on-device transcript.
     source: { kind: spoken ? "browser_local_transcript" : "text", text: ["JOB: Plan a fictional renovation",
       ...descriptions.map(description => `ITEM: ${description} | QTY: 1 | UNIT: item | RATE: £95.00`)].join("\n"),
@@ -10522,6 +10524,8 @@ test("P1b rehearsal refuses real addresses, pilot sessions and the first-owner o
 
 // P1b uses its own empty PostgreSQL cluster.
 await import("./p1b-pilot-first-owner.integration.test.mjs");
+// 2362: a real pilot first owner enters their firm on the identity role (own isolated cluster).
+await import("./identity-marker.integration.test.mjs");
 
 // must stay the last test: it signs the cached builder out
 // V2-E5A (Q02 part 1): same-firm double-booking check. Read-only: matches on the crew record only.
@@ -15773,6 +15777,7 @@ async function q133Issue(app, jobId, issue, checklist = q133Yes()) {
   return app.closeOut.command(jobId, { version: "v2-final-invoice.issue.v1", issue, checklist });
 }
 const q74Sql = readFileSync(new URL("../../packages/db/migrations/2222_v2_close_out_authority.sql", import.meta.url), "utf8");
+const q149bSql = readFileSync(new URL("../../packages/db/migrations/2323_v2_final_invoice_deductions_pdf.sql", import.meta.url), "utf8");
 // Main's owner, SECURITY DEFINER, config and grants for the seven, read from the live catalog before 2222 (7 Dec).
 const q74Authority = {
   "app.answer_job_proof_statement": ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp", "TimeZone=UTC"],
@@ -15863,8 +15868,10 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   // Q150's 2308 changes 2222's final invoice routine (its number run), so a rerun of 2222 alone takes that back out;
   // rerun 2308 after it, as the bootstrap does, and nothing has changed.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2308_v2_invoice_number_run.sql", import.meta.url), "utf8"));
-  // Q149's 2322 adds the final invoice's deduction line on top of 2308's, so it reruns next.
+  // Q149's 2322 adds the final invoice's deduction line on top of 2308's, and Q149B's 2323 its paper's lines,
+  // so they rerun next, in number order.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2322_v2_stage_invoice.sql", import.meta.url), "utf8"));
+  await admin.query(q149bSql);
   // H1 IV-01b: 2344 replaces 2308's run setter and makes 2322's stage numbers per firm; it runs last every time.
   await admin.query(iv01bSql);
   assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
@@ -17700,8 +17707,8 @@ async function q149Drafted() {
   return { ...ready, drafts };
 }
 
-test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid and paid, each once in the accounts files; the final invoice is held until Q149B", async () => {
-  const { app, draftJob, account, drafts, cookies, csrfToken } = await q149Drafted();
+test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid and paid, and the final invoice and its paper deduct all three to the penny", async () => {
+  const { app, draftJob, account, drafts, cookies, csrfToken, sessionId } = await q149Drafted();
   // Final Check first (its source read is settled before any stage invoice is written), then the stage invoices.
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
   assert.ok(locked);
@@ -17745,11 +17752,34 @@ test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid a
     [String(half), String(BigInt(deposit.totalPence) - BigInt(half)), "0"],
     [stage1.totalPence, "0", "0"],
     [String(BigInt(stage2.totalPence) + 100n), "0", "100"]]);
-  // Each stage invoice is one line in both accounts files, carrying its own VAT, to the penny.
+  // The final invoice: full value £620 + £124 = £744, less each stage invoice as issued, and the difference due.
+  const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
+    expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid", issuedOn: q149Today() };
+  await q133Issue(app, draftJob, issue);
+  const { finalInvoice } = (await json(await request(q149Path(draftJob), { cookies })));
+  assert.deepEqual([finalInvoice.fullNetPence, finalInvoice.fullTaxPence, finalInvoice.fullTotalPence], ["62000", "12400", "74400"]);
+  assert.deepEqual(finalInvoice.less.map(row => [row.number, row.netPence, row.taxPence]),
+    stages.map(invoice => [invoice.number, invoice.netPence, invoice.taxPence]), "copied from each stage invoice");
+  const lessNet = stages.reduce((sum, invoice) => sum + BigInt(invoice.netPence), 0n);
+  const lessTax = stages.reduce((sum, invoice) => sum + BigInt(invoice.taxPence), 0n);
+  assert.deepEqual([finalInvoice.netDuePence, finalInvoice.taxDuePence, finalInvoice.totalDuePence],
+    [String(62000n - lessNet), String(12400n - lessTax), String(74400n - lessNet - lessTax)]);
+  // Main's invoice row keeps its full figures; the accounts export carries the stage invoices and the final invoice's
+  // due figures, so the VAT across them is the VAT on the full final value, to the penny.
+  const [mainRow] = await q150Invoice(draftJob);
+  assert.ok(mainRow);
   const owner = await signIn("builder");
   const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
-  const numbers = stages.map(invoice => invoice.number);
-  const stageTax = stages.reduce((sum, invoice) => sum + BigInt(invoice.taxPence), 0n);
+  const rows = (await new AccountsExportRepository(runtime).rows(context, owner.sessionId, { version: "accounts-export-query.v1",
+    kind: "invoices", format: "xero", from: q149Today(), to: q149Today() }))
+    .filter(row => [...stages.map(invoice => invoice.number), finalInvoice.number].includes(row.number));
+  assert.equal(rows.length, 4);
+  assert.equal(rows.reduce((sum, row) => sum + BigInt(row.taxPence), 0n), 12400n, "no VAT counted twice");
+  assert.equal(rows.reduce((sum, row) => sum + BigInt(row.netPence), 0n), 62000n);
+  assert.equal(rows.find(row => row.number === finalInvoice.number).taxPence, finalInvoice.taxDuePence);
+  // The files themselves: in each format every stage invoice and the final invoice is one line, and the VAT column across
+  // them adds up to the VAT on the full final value, to the penny.
+  const numbers = [...stages.map(invoice => invoice.number), finalInvoice.number];
   for (const [format, numberAt, taxAt] of [["xero", 1, 10], ["quickbooks", 0, 9]]) {
     const { csv } = await new AccountsExportRepository(runtime).export(context, owner.sessionId, { version: "accounts-export-query.v1",
       kind: "invoices", format, from: q149Today(), to: q149Today() });
@@ -17757,26 +17787,121 @@ test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid a
       .map(line => [...line.matchAll(/"((?:[^"]|"")*)"/gu)].map(match => match[1].replaceAll('""', '"')));
     const ours = lines.filter(cells => numbers.includes(cells[numberAt]));
     for (const number of numbers) assert.equal(ours.filter(cells => cells[numberAt] === number).length, 1, `${format} ${number} once`);
-    assert.equal(ours.reduce((sum, cells) => sum + BigInt(cells[taxAt].replace(".", "")), 0n), stageTax, `${format} VAT to the penny`);
+    assert.equal(ours.reduce((sum, cells) => sum + BigInt(cells[taxAt].replace(".", "")), 0n), 12400n, `${format} VAT to the penny`);
   }
-  // HOLD until Q149B: main's final-invoice PDF can't show the deductions yet, so with stage invoices issued the final
-  // invoice is refused with a plain reason, through the application and the route, and nothing is written.
-  const issue = { version: "lock-bound-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
-    expectedSourceHash: account.sourceHash, invoiceKind: "final", recipient: "fictional@example.invalid", issuedOn: q149Today() };
-  const runBefore = await app.invoiceNumberRun.read();
-  await assert.rejects(q133Issue(app, draftJob, issue), { code: "V2_FINAL_DEDUCTIONS_PDF_PENDING" });
-  const held = await request(`/api/jobs/${draftJob}/close-out/account`, { cookies, csrf: csrfToken,
-    body: { version: "v2-final-invoice.issue.v1", issue: { ...issue, commandId: randomUUID() }, checklist: q133Yes() } });
-  const heldBody = await held.json();
-  assert.equal(heldBody.code, "V2_FINAL_DEDUCTIONS_PDF_PENDING");
-  assert.match(heldBody.reason, /stage invoices/u);
-  assert.deepEqual(await q150Invoice(draftJob), [], "no final invoice row");
-  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_final_invoice_deduction WHERE job_id = $1", [draftJob])).rows[0].n, 0);
-  assert.deepEqual(await app.invoiceNumberRun.read(), runBefore, "no number taken");
-  assert.equal((await app.stageInvoices.read(draftJob)).finalInvoice, null);
-  // An issued draft can't be withdrawn.
+  // Q149B (2323): the paper the customer gets. Its full VAT is main's row's VAT to the penny; under it, each stage
+  // invoice it takes off, copied from that stage invoice, and the net, VAT and total now due.
+  const pdf = mainRow.pdf;
+  const gbp = pence => `${BigInt(pence) / 100n}.${String(BigInt(pence) % 100n).padStart(2, "0")}`;
+  const { rows: [finalRow] } = await admin.query("SELECT tax_pence::text AS tax FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  assert.match(pdf, new RegExp(`VAT GBP: ${gbp(finalRow.tax).replace(".", "\\.")}\\)`, "u"), "the full VAT is the row's VAT");
+  for (const invoice of stages) {
+    assert.ok(pdf.includes(`Less stage invoice ${invoice.number}: Net GBP: ${gbp(invoice.netPence)} | VAT GBP: ${gbp(invoice.taxPence)}`), invoice.number);
+  }
+  assert.ok(pdf.includes(`Now due Net GBP: ${gbp(finalInvoice.netDuePence)}`));
+  assert.ok(pdf.includes(`Now due VAT GBP: ${gbp(finalInvoice.taxDuePence)}`));
+  assert.ok(pdf.includes(`Now due Total GBP: ${gbp(finalInvoice.totalDuePence)}`));
+  assert.equal(BigInt(finalInvoice.taxDuePence) + lessTax, BigInt(finalRow.tax), "VAT due plus VAT already invoiced is the full VAT");
+  // Codex P1 on 4e27b5fd: what is owed on the final invoice is the amount now due everywhere main's receipts and lists
+  // read it (the invoice list, the receipt screen, the jobs list's payment label and the job value), through the routes.
+  // Codex P1 on 27dc9f9e: the job's money is that final balance PLUS its stage invoices. The deposit is still half-paid
+  // here, so paying the final invoice in full never makes the job "settled"; paying the deposit later does, and a
+  // reversal of that stage receipt after the final is settled puts the job back to owing exactly that amount.
+  // Pay part, pay the remainder, overpay, and reverse, each to the penny.
+  const due = Number(finalInvoice.totalDuePence), deducted = 74400 - due;
+  assert.ok(due > 0 && deducted > 0, "the stage invoices leave part of the final invoice due");
+  const depositLeft = Number(deposit.totalPence) - half;
+  assert.ok(depositLeft > 0, "the deposit stage invoice is still partly unpaid");
+  const stageCredit = 100; // stage 2's overpayment: the customer's credit on that invoice, never less owed on another
+  const { rows: [{ id: finalInvoiceId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  const receiptsPath = `/api/jobs/${draftJob}/customer-invoices/${finalInvoiceId}/receipts`;
+  const owedNow = async () => {
+    const read = await json(await request(`/api/jobs/${draftJob}/customer-invoices`, { cookies }));
+    const listed = read.invoices;
+    assert.equal(listed.length, 1);
+    const viewed = await json(await request(receiptsPath, { cookies }));
+    const value = await json(await request(`/api/jobs/${draftJob}/value`, { cookies }));
+    const job = (await json(await request(jobsPath, { cookies }))).jobs.find(row => row.id === draftJob);
+    assert.deepEqual([listed[0].totalPence, listed[0].deductedPence], [74400, deducted], "full gross and the deduction");
+    assert.deepEqual([viewed.invoice.balancePence, viewed.invoice.customerCreditPence], [listed[0].balancePence, listed[0].customerCreditPence],
+      "the receipt screen and the list agree");
+    assert.deepEqual(read.stageInvoices.map(invoice => invoice.id), stages.map(invoice => invoice.id), "the job's stage invoices travel with it");
+    const stageOwed = read.stageInvoices.reduce((sum, invoice) => sum + invoice.balancePence, 0);
+    const stagePaid = read.stageInvoices.reduce((sum, invoice) => sum + invoice.paidPence, 0);
+    const finalPaid = listed[0].paidPence;
+    assert.equal(value.invoicedGross.pence, 74400, "the final's amount now due plus the stage invoices is the job's full gross");
+    assert.equal(value.recordedGross.pence, finalPaid + stagePaid, "receipts on the final and on every stage invoice");
+    return { balance: listed[0].balancePence, credit: listed[0].customerCreditPence, stageOwed, owed: value.outstandingGross.pence,
+      label: job?.customerPayment, receipts: viewed.receipts };
+  };
+  const check = async (expected, message) => {
+    const now = await owedNow();
+    assert.deepEqual([now.balance, now.credit, now.stageOwed, now.owed, now.label], expected, message);
+    return now;
+  };
+  const payFinal = async amountPence => {
+    const response = await request(receiptsPath, { cookies, csrf: csrfToken, body: q74bReceipt(finalInvoiceId, amountPence) });
+    assert.equal(response.status, 200, `receipt of ${amountPence}`);
+  };
+  const reverseFinal = async paymentId => {
+    const response = await request(`${receiptsPath}/reversals`, { cookies, csrf: csrfToken, body: { version: "practice-customer-receipt.reverse.v1",
+      commandId: randomUUID(), invoiceId: finalInvoiceId, paymentId, reason: "Fictional bank return" } });
+    assert.equal(response.status, 200, "reversal");
+  };
+  assert.equal(stageCredit, Number(paid[2].creditPence));
+  await check([due, 0, depositLeft, due + depositLeft, "part_paid"], "issued: the amount now due plus the deposit still owed");
+  await payFinal(1000);
+  await check([due - 1000, 0, depositLeft, due - 1000 + depositLeft, "part_paid"], "part paid");
+  await payFinal(due - 1000);
+  await check([0, 0, depositLeft, depositLeft, "part_paid"], "the final paid in full while the deposit is still unpaid is never settled");
+  // The deposit's remainder, paid later: now nothing is owed anywhere on the job.
+  const depositPaid = await app.stageInvoices.command(draftJob, q149Pay(deposit, depositLeft));
+  await check([0, 0, 0, 0, "settled"], "the deposit paid later settles the job");
+  await payFinal(500);
+  const over = await check([0, 500, 0, 0, "settled"], "an overpayment is the customer's credit, never more owed");
+  const live = over.receipts.filter(receipt => !receipt.reversal);
+  await reverseFinal(live.find(receipt => receipt.amountPence === 500).id);
+  await check([0, 0, 0, 0, "settled"], "reversing the overpayment");
+  // A stage receipt reversed after the final invoice is settled: the job owes exactly that stage amount again.
+  await app.stageInvoices.command(draftJob, { version: "v2-stage-receipt.reverse.v1", commandId: randomUUID(),
+    paymentId: depositPaid.paymentId, reason: "Fictional bank return" });
+  await check([0, 0, depositLeft, depositLeft, "part_paid"], "a stage receipt reversed after the final is settled");
+  await reverseFinal(live.find(receipt => receipt.amountPence === due - 1000).id);
+  await check([due - 1000, 0, depositLeft, due - 1000 + depositLeft, "part_paid"], "reversing the remainder puts exactly that back");
+  // Firm B can't fetch the paper or read the deductions.
+  const outsider = await signIn("second-builder");
+  const { rows: [{ id: finalId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  assert.equal((await request(`/api/jobs/${draftJob}/customer-invoices/${finalId}`, { cookies: outsider.cookies })).status, 404);
+  assert.equal((await request(q149Path(draftJob), { cookies: outsider.cookies })).status, 404);
+  const outsiderContext = (await authenticatePracticeSession(runtime, outsider.sessionId)).context;
+  assert.equal(await withTenant(runtime, outsiderContext, async ({ $client: client }) => (await client.query(
+    "SELECT count(*)::int AS n FROM app.v2_final_invoice_deduction WHERE job_id = $1", [draftJob])).rows[0].n), 0, "firm B");
+  // The withdrawn deposit draft was never issued and is not deducted; no stage invoice can follow the final invoice.
+  assert.equal(finalInvoice.less.length, 3);
   await app.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 1, 1)).then(
     () => assert.fail("an issued draft was withdrawn"), error => assert.match(String(error?.message ?? error), /STAGE_DRAFT_ISSUED/u));
+  // IN-02: the over-deduction check runs against this job's real stage invoice rows, as the builder's own firm. A final
+  // invoice whose net or VAT is below what the stage invoices already charged is refused, never printed as a negative
+  // amount due. The paper routine is called directly here (execute granted to runtime for this check only), because
+  // no final account on this fixture can come out below its own accepted schedule.
+  assert.ok(sessionId, "the fixture's builder session");
+  const builder = (await authenticatePracticeSession(runtime, sessionId)).context;
+  const signature = "app.v2_final_deduction_text(uuid, uuid, text, bigint, bigint)";
+  await admin.query(`GRANT EXECUTE ON FUNCTION ${signature} TO jobguard_runtime`);
+  try {
+    const paper = (net, tax) => withTenant(runtime, builder, async ({ $client: client }) => (await client.query(
+      "SELECT app.v2_final_deduction_text($1, $2, 'final', $3, $4) AS text", [DEMO_TENANT_ID, draftJob, String(net), String(tax)])).rows[0].text);
+    await assert.rejects(paper(lessNet - 1n, lessTax + 1000n), /STAGE_INVOICES_EXCEED_FINAL/u, "a final net a penny below the stages' net");
+    await assert.rejects(paper(lessNet + 1000n, lessTax - 1n), /STAGE_INVOICES_EXCEED_FINAL/u, "a final VAT a penny below the stages' VAT");
+    const exact = await paper(lessNet, lessTax);
+    assert.match(exact, /Now due Total GBP: 0\.00/u, "exactly what was already invoiced leaves nothing due");
+    assert.equal((exact.match(/Less stage invoice /gu) ?? []).length, 3, "the job's own three stage invoices");
+    // Firm B, with the same grant, gets nothing of firm A's job.
+    assert.equal(await withTenant(runtime, outsiderContext, async ({ $client: client }) => (await client.query(
+      "SELECT app.v2_final_deduction_text($1, $2, 'final', 1, 1) AS text", [DEMO_TENANT_ID, draftJob])).rows[0].text), "", "firm B");
+  } finally {
+    await admin.query(`REVOKE EXECUTE ON FUNCTION ${signature} FROM jobguard_runtime`);
+  }
 });
 
 test("Q149: a draft is issued once; replay, conflict, withdrawn drafts, the VAT gate, credit and firm B are refused and write nothing", async () => {
@@ -17787,6 +17912,17 @@ test("Q149: a draft is issued once; replay, conflict, withdrawn drafts, the VAT 
   assert.equal(refused.status, 409);
   assert.equal((await refused.json()).code, "VAT_BUSINESS_CUSTOMER");
   assert.deepEqual(await q149Rows(draftJob), before);
+  // Q133 round 3: a "private" answer on a job whose saved customer or paying party is a business is refused too, and
+  // writes nothing.
+  const { binding, set } = await q133PartyTypes(draftJob);
+  assert.ok(binding?.customer && binding?.payer, "the job has saved parties");
+  for (const revision of [binding.customer, binding.payer]) {
+    await set(revision, "business");
+    try {
+      await assert.rejects(app.stageInvoices.command(draftJob, q149Issue(drafts[0])), { code: "VAT_BUSINESS_CUSTOMER" });
+      assert.deepEqual(await q149Rows(draftJob), before);
+    } finally { await set(revision, "person"); }
+  }
   // The withdrawn deposit draft (q74's draft 1) can't be issued.
   const withdrawn = { ...drafts[0], draftNo: 1 };
   await assert.rejects(app.stageInvoices.command(draftJob, q149Issue(withdrawn)), { code: "STAGE_DRAFT_NOT_LIVE" });
@@ -17933,6 +18069,8 @@ test("Q149: 2322 is safe to run twice, adds one line to the final invoice routin
   const before = await catalog();
   await admin.query(sql);
   await admin.query(sql);
+  // 2322 alone puts its pre-Q149B hold back on the recorder; 2323 reruns after it, as the bootstrap does.
+  await admin.query(q149bSql);
   assert.deepEqual(await catalog(), before);
   const body = before.find(row => row.proname === "issue_lock_bound_customer_invoice").prosrc;
   assert.equal(body.split("PERFORM app.v2_record_final_deductions(p_tenant,p_job,invoice_id,p_kind);").length, 2);
@@ -18662,6 +18800,133 @@ test("FM-W1: £380 plus one approved cupboard, pending and declined outside, inv
   await fmInvoice(other.jobId, await q74Account(otherApp, other.jobId, 0), 1);
   assert.deepEqual(await json(await request(own, { cookies: second.cookies })),
     { version: "job-changes.v1", jobId: other.jobId, state: "held" });
+});
+
+// CW-22 guided first job (2345): the practice walk's draft is made and marked as the firm's practice job in one
+// transaction. The mark is firm-locked and insert-only, and the database refuses anything that would send, link, accept
+// or start the job, or approve an extra.
+const cw22Sql = readFileSync(new URL("../../packages/db/migrations/2345_v2_practice_job.sql", import.meta.url), "utf8");
+const CW22_GUARDED = ["acceptance_event", "customer_portal_grant", "job_activation", "quote_acceptance", "quote_send", "variation_approval"];
+const cw22Draft = descriptions => draftForPlan(descriptions.map(() => "Decorating"), descriptions, "builder", false, true);
+const cw22Marked = async jobId => (await admin.query("SELECT firm_key FROM app.v2_practice_job WHERE job_id = $1", [jobId])).rows;
+const cw22Capture = (captureId, text) => ({ contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId,
+  fixtureId: "v2-c2-draft-editing", practiceJob: true, source: { kind: "text", text } });
+const cw22Kept = async captureId => (await admin.query(`SELECT (SELECT count(*)::int FROM app.capture_source WHERE id = $1) AS sources,
+  (SELECT count(*)::int FROM app.job_record_proposal WHERE capture_id = $1) AS proposals`, [captureId])).rows[0];
+
+test("CW-22 the practice draft is made and marked in one step; a refused mark leaves no draft; it is listed as practice", async () => {
+  const { draftJob } = await cw22Draft(["Tile the practice wall", "Paint the practice ceiling"]);
+  const marked = await cw22Marked(draftJob);
+  assert.equal(marked.length, 1);
+  assert.match(marked[0].firm_key, /^practice:[a-f0-9]{64}$/u);
+  const owner = await signIn("builder");
+  const listed = (await json(await request(jobsPath, { cookies: owner.cookies }))).jobs;
+  assert.equal(listed.find(job => job.id === draftJob)?.practice, true);
+  assert.ok(listed.some(job => job.id !== draftJob && job.practice === false));
+  // The screen's own request: signed out is refused and keeps nothing; signed in, the draft it makes is marked.
+  const text = "JOB: Practice bathroom\nITEM: Fit a basin | QTY: 1 | UNIT: item | RATE: £95.00";
+  const signedOut = randomUUID();
+  assert.equal((await request("/api/jobs/capture", { body: cw22Capture(signedOut, text) })).status, 401);
+  assert.deepEqual(await cw22Kept(signedOut), { sources: 0, proposals: 0 });
+  // It must come from a page loaded under this same sign-in: none, or another sign-in's page (an older tab), is refused
+  // before anything is saved.
+  const page = async who => (await json(await request("/api/session", { cookies: who.cookies }))).pageSession;
+  const ownerPage = await page(owner), otherPage = await page(await signIn("second-builder"));
+  for (const pageSession of [undefined, otherPage]) {
+    const unbound = randomUUID();
+    assert.equal((await json(await request("/api/jobs/capture", { cookies: owner.cookies, pageSession, body: cw22Capture(unbound, text) }), 409)).code, "SESSION_CHANGED");
+    assert.deepEqual(await cw22Kept(unbound), { sources: 0, proposals: 0 });
+  }
+  const made = await json(await request("/api/jobs/capture", { cookies: owner.cookies, pageSession: ownerPage, body: cw22Capture(randomUUID(), text) }), 201);
+  assert.equal((await cw22Marked(made.jobId)).length, 1);
+  // A mark the database refuses rolls the whole draft back: no source, proposal or job is left as an ordinary draft.
+  const { context, digest } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const refused = randomUUID();
+  const proposal = await extractCaptureFixture(refused, text, "v2-c2-draft-editing");
+  await assert.rejects(new CaptureRepository(runtime).persist(context, { practiceSessionDigest: digest,
+    practiceJobCredentialDigest: "0".repeat(64), captureId: refused, text, sourceKind: "text", proposal,
+    promptVersion: "cw22-refusal", schemaVersion: "cw22-refusal", model: "cw22-refusal" }), { code: "PRACTICE_JOB_EDITOR_REQUIRED" });
+  assert.deepEqual(await cw22Kept(refused), { sources: 0, proposals: 0 });
+  // An ordinary draft is never passed off as the practice draft on a retry with the same capture id.
+  const ordinary = randomUUID();
+  const app = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId });
+  const plain = await app.capture.create({ ...cw22Capture(ordinary, text), practiceJob: undefined });
+  await assert.rejects(app.capture.create(cw22Capture(ordinary, text)), { code: "PRACTICE_JOB_REFUSED" });
+  assert.equal((await cw22Marked(plain.jobId)).length, 0);
+  // The second firm can't see the first firm's practice job.
+  const second = await signIn("second-builder");
+  assert.equal((await json(await request(jobsPath, { cookies: second.cookies }))).jobs.some(job => job.id === draftJob), false);
+});
+
+test("CW-22 a practice job is never sent, linked, accepted, started or given an approved extra; a used job can't be marked", async () => {
+  const { draftJob, lines, save } = await cw22Draft(["Tile the practice hall", "Paint the practice door"]);
+  const owner = await signIn("builder");
+  const app = createWorkspaceApplication({ pool: runtime, sessionId: owner.sessionId });
+  // The practice walk's own steps still work: a saved revision, a made-up customer and site, and a preview.
+  await save(1, lines);
+  const party = await app.parties.view({ sessionId: owner.sessionId }, draftJob);
+  await app.parties.command({ sessionId: owner.sessionId }, draftJob, {
+    version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+    expectedJobRevision: party.jobRevision, expectedBindingId: null,
+    customer: { version: "customer.v1", type: "person", name: "Sample customer", email: "sample.customer@practice.invalid" }, customerRef: null,
+    site: { version: "site.v1", addressLines: ["12 Elm Road"], town: "Sampletown", postcode: "AB1 2DE" },
+    savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
+    payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
+  });
+  // The preview goes to a local catcher address, so a send would pass the app's own recipient check and reach the
+  // database, where the practice guard must refuse it.
+  const { view: { documentId, documentVersion, contentHash } } = await app.quote.preview(draftJob, {
+    version: "quote-preview-command.v1", recipient: "customer@jobguard-v2.invalid",
+  });
+  assert.equal((await app.quote.deliveryView(draftJob)).status, "previewed");
+  // Sending is refused by the practice guard itself, and nothing reaches the outbox.
+  const outbox = async () => (await admin.query("SELECT count(*)::int AS n FROM app.action_outbox")).rows[0].n;
+  const before = await outbox();
+  const practiceRefusal = error => /PRACTICE_JOB_NOT_SENT/u.test(`${error?.message} ${error?.cause?.message ?? ""} ${error?.code ?? ""}`);
+  await assert.rejects(app.quote.issue(draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
+    documentId, contentHash, recipient: "customer@jobguard-v2.invalid" }), practiceRefusal);
+  // Recording an acceptance needs an issued quote, and a practice quote is never issued, so it is refused on that
+  // ground first; the guard on quote_acceptance and acceptance_event (checked below) stands behind it.
+  await assert.rejects(app.quote.accept(draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
+    documentId, documentVersion, documentHash: contentHash, statedCustomerName: "Sample customer", statedMethod: "verbal",
+    acceptedAt: new Date().toISOString() }), /stale or unissued exact quote/u);
+  assert.equal(await outbox(), before, "nothing queued to send");
+  for (const table of CW22_GUARDED)
+    assert.equal((await admin.query(`SELECT 1 FROM app.${table} WHERE job_id = $1`, [draftJob])).rowCount, 0, table);
+  assert.equal((await admin.query("SELECT status FROM app.job WHERE id = $1", [draftJob])).rows[0].status, "quoting");
+  // The guard is on every table a send, link, acceptance, start or extra approval writes, before the row lands.
+  const { rows: triggers } = await admin.query(`SELECT c.relname, t.tgenabled FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+    WHERE t.tgname = 'v2_practice_job_guard' AND NOT t.tgisinternal ORDER BY c.relname`);
+  assert.deepEqual(triggers, CW22_GUARDED.map(relname => ({ relname, tgenabled: "O" })));
+  const { rows: [definer] } = await admin.query(`SELECT p.prosecdef, pg_get_userbyid(p.proowner) AS owner FROM pg_proc p
+    WHERE p.oid = 'app.v2_practice_job_guard()'::regprocedure`);
+  assert.deepEqual(definer, { prosecdef: true, owner: "jobguard_migration" });
+  // A job that has already been sent can never become a practice job.
+  const used = await pxAcceptedJob();
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  await assert.rejects(new PracticeJobRepository(runtime).mark(context, owner.sessionId, used.draftJob), { code: "PRACTICE_JOB_ALREADY_USED" });
+  assert.equal((await cw22Marked(used.draftJob)).length, 0);
+});
+
+test("CW-22 the mark is firm-locked and insert-only, runtime can't write it directly, and 2345 is safe to run twice", async () => {
+  const { draftJob } = await cw22Draft(["Tile the practice porch"]);
+  const owner = await signIn("builder");
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  await withTenant(runtime, context, async db =>
+    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_practice_job WHERE job_id = $1", [draftJob])).rowCount, 1));
+  const second = await signIn("second-builder");
+  const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const scope of [second.realContext, secondContext]) await withTenant(runtime, scope, async db =>
+    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_practice_job WHERE job_id = $1", [draftJob])).rowCount, 0));
+  for (const sql of ["UPDATE app.v2_practice_job SET marked_at = marked_at WHERE job_id = $1", "DELETE FROM app.v2_practice_job WHERE job_id = $1",
+    "INSERT INTO app.v2_practice_job(tenant_id, job_id, firm_key, actor_membership_id) SELECT tenant_id, id, 'practice:' || repeat('a', 64), gen_random_uuid() FROM app.job WHERE id = $1"])
+    await assert.rejects(withTenant(runtime, context, db => db.$client.query(sql, [draftJob])), { code: "42501" });
+  const { rows: [catalog] } = await admin.query(`SELECT c.relrowsecurity, c.relforcerowsecurity FROM pg_class c WHERE c.oid = 'app.v2_practice_job'::regclass`);
+  assert.deepEqual(catalog, { relrowsecurity: true, relforcerowsecurity: true });
+  const before = (await admin.query("SELECT count(*)::int AS n FROM app.v2_practice_job")).rows[0].n;
+  await admin.query(cw22Sql);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_practice_job")).rows[0].n, before);
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'v2_practice_job_guard' AND NOT tgisinternal`)).rows[0].n, CW22_GUARDED.length);
 });
 
 // The FL slices run after Q98's end-of-run practice catalog (and before the SX signout, which stays last): their

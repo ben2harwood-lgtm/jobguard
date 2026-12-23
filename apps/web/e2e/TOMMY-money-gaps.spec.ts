@@ -10,6 +10,7 @@ import { bindPracticeRequest } from "./helpers/bind-practice-request";
 import { openCapture } from "./helpers/capture-journey";
 import { click, enterQuote, jsonResult } from "./helpers/customer-invoice-journey";
 import { allocationPanel, allocationPath, parseAllocationView, readAllocations, readyAllocations, splitRecoveryValueReceipt } from "./helpers/recovery-allocation-journey";
+import { openLineMore, openAllLineMores } from "./helpers/line-more";
 
 // New bounded journeys only. Existing test timeouts/assertions and product behavior are unchanged.
 test.setTimeout(600_000);
@@ -123,9 +124,11 @@ async function freshLiveJob(page: Page, target: "core" | "recovery") {
       const line = page.locator(".review-line").filter({ has: page.getByLabel("Description " + name, { exact: true }) });
       await expect(line.locator("blockquote")).toContainText(name);
       await page.getByLabel("Quantity " + name, { exact: true }).fill("1");
+      await openAllLineMores(page);
       await page.getByLabel("Unit " + name, { exact: true }).fill("item");
       await click(page, "Accept " + name);
     }
+    await openLineMore(page, "Replace shelves");
     await click(page, "Dismiss Replace shelves");
     await page.getByLabel("Dismissal reason Replace shelves", { exact: true }).fill(dismissalReason);
     for (const answer of await page.getByRole("textbox", { name: /^Answer /u }).all()) await answer.fill("Builder removes fictional waste");

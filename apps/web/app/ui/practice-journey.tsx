@@ -10,6 +10,7 @@ import { quoteWorkspaceResponseV1 } from "@jobguard/api/quote-contracts";
 import { finalAccountResponseV1 } from "@jobguard/api/final-account-contracts";
 import { finalCheckReadV1 } from "./final-check-reveal-view";
 import { derivePracticeNextStep } from "./practice-next-step";
+import { jobPaymentFacts } from "../lib/invoice-payment-state";
 import { variationWorkspaceResponseV1 } from "@jobguard/api/variation-contracts";
 import { closeOutReadPath, finalAccountFromCloseOut, useV2CloseOut } from "./close-out-route";
 
@@ -196,7 +197,11 @@ export function PracticeJourney({ jobId, status, onSavedLabel, onNavigate }: { j
   timer = window.setTimeout(() => observer?.disconnect(), 15000);
  };
  const completed = step === "complete";
- const invoices = snapshot.facts.invoices?.invoices ?? [];
+ // Q149B (Codex P1 at 27c0bb62): the balance and receipts include the job's stage invoices, as the next step does.
+ // When only a stage invoice is still owed, the payment step points at Money's payment schedule, never at a final
+ // invoice that owes nothing.
+ const invoices = snapshot.facts.invoices ? jobPaymentFacts(snapshot.facts.invoices) : [];
+ const stageDue = step === "record_payment" && !invoice ? snapshot.facts.invoices?.stageInvoices?.find(item => item.balancePence > 0) : undefined;
  const balancePence = invoices.reduce((sum, item) => sum + BigInt(item.balancePence), 0n);
  const paidPence = invoices.reduce((sum, item) => sum + BigInt(item.paidPence ?? 0), 0n);
  const money = (pence: bigint) => `GBP ${(pence / 100n).toLocaleString("en-GB")}.${(pence % 100n).toString().padStart(2, "0")}`;
@@ -204,6 +209,7 @@ export function PracticeJourney({ jobId, status, onSavedLabel, onNavigate }: { j
   <p className="eyebrow">One persisted practice job</p>
   {/* On JobGuard Ultimate the final invoice is issued from Money's invoice panel (V2InvoiceIssue), not on this page. */}
   {v2 && step === "issue_invoice" ? <><h2>Continue this job</h2><a className="primary" data-testid="journey-issue-invoice" href={`/jobs/${encodeURIComponent(jobId)}/money#customer-invoices`}>Issue the final invoice in Money</a></>
+  : stageDue ? <><h2>Continue this job</h2><p data-testid="journey-stage-owed">A stage invoice still has {money(BigInt(stageDue.balancePence))} to pay.</p><a className="primary" data-testid="journey-stage-payment" href={`/jobs/${encodeURIComponent(jobId)}/money#payment-schedule-heading`}>Open the payment schedule in Money</a></>
   : completed ? <><h2>You finished this practice job</h2><p>{result.completion === "paid" ? "Customer paid. The saved receipts settle every invoice." : result.completion === "credit_assisted" ? "Customer payments and credits settle every invoice." : result.completion === "credit_only" ? "Settled by credit; no customer cash payment recorded." : "Zero-value job complete; no customer payment due."}</p><a className="primary" href={`/jobs/${jobId}/value`}>How {BRAND_NAME} helps protect your money</a></> : <><h2>Continue this job</h2><a className="primary" data-testid="uiwire15-continue" href={target} onClick={navigate}>{label}</a></>}
   <dl><div><dt>Customer balance</dt><dd data-testid="journey-customer-balance">{money(balancePence)}</dd></div><div><dt>Recorded customer payments</dt><dd data-testid="journey-customer-paid">{money(paidPence)}</dd></div><div><dt>Real external actions</dt><dd data-testid="journey-real-external-actions">{snapshot.realExternalActions}</dd></div></dl>{retry}
  </section>;
