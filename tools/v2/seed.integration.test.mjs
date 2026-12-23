@@ -15796,6 +15796,140 @@ test("G3 firm A/B read check, and migration 2296 reruns without changing policie
   assert.deepEqual(await catalog(), before);
 });
 
+// HO-PHOTOS (migration 2370): the photos the builder chose for a handover version reach the customer by the same link.
+const hoPhotos = {
+  photo: (token, photoId, status = 200) => request("/api/v2/handover/photo", { body: { version: "v2-handover-photo.v1", token, photoId } })
+    .then(async response => { assert.equal(response.status, status); return response; }),
+  refused: async (token, photoId) => assert.deepEqual(await (await hoPhotos.photo(token, photoId, 404)).json(), { code: "HANDOVER_LINK_REFUSED" }),
+  // Admin-only fixture writes, with the site-work triggers off, as G3's invalidate helper does.
+  async replica(sql, params) {
+    await admin.query("BEGIN");
+    try { await admin.query("SET LOCAL session_replication_role = replica"); const result = await admin.query(sql, params); await admin.query("COMMIT"); return result; }
+    catch (error) { await admin.query("ROLLBACK"); throw error; }
+  },
+  // A finished job whose version 1 has the first photo in its Photos section, and a second photo of the same job left out.
+  async ready() {
+    const f = await g2.job();
+    const { rows: [{ scope_item_id: scopeItemId }] } = await admin.query("SELECT scope_item_id FROM app.evidence_object WHERE id=$1", [f.photo.evidenceId]);
+    const unlisted = await uploadPracticePhoto(runtime, f.context, { jobId: f.job, scopeItemId, fixture: "j3-drainage-photo" });
+    await g3.complete(f);
+    const view = await json(await request(f.path, { cookies: f.owner.cookies }));
+    const line = view.sources.lines[0].id;
+    const v1 = (await f.post(g2.save({ sections: ["done", "photos"], lineIds: [line], variationIds: [], photoIds: [f.photo.evidenceId],
+      snagIds: [], certificates: [] }))).saved;
+    const { result } = await g3.direct(f, g3.release(v1.version));
+    assert.ok(result.token, result.message);
+    return { ...f, line, unlisted, token: result.token, release: result.release };
+  },
+};
+
+test("HO-PHOTOS done when: the customer's link shows the chosen photo, byte for byte, and nothing it wasn't given", async () => {
+  const f = await hoPhotos.ready();
+  const stored = (await admin.query("SELECT content FROM app.v2_handover_version WHERE job_id=$1 AND version=1", [f.job])).rows[0].content;
+  const section = stored.sections.find(row => row.key === "photos");
+  assert.deepEqual(section.photos, [{ id: f.photo.evidenceId, sha256: f.photo.sha256 }]);
+  const page = await (await g3.open(f.token)).text();
+  assert.match(page, /Site photo 1/u);
+  const response = await hoPhotos.photo(f.token, f.photo.evidenceId);
+  assert.equal(response.headers.get("content-type"), "image/png");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+  const bytes = Buffer.from(await response.arrayBuffer());
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), f.photo.sha256, "the exact stored original");
+  // The second photo of the same job wasn't chosen; a made-up id and a made-up token are the same one refusal.
+  await hoPhotos.refused(f.token, f.unlisted.evidenceId);
+  await hoPhotos.refused(f.token, randomUUID());
+  await hoPhotos.refused("x".repeat(43), f.photo.evidenceId);
+  // Reading a photo writes nothing: no receipt, no audit, and the one-transaction link scope is gone.
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_acknowledgement WHERE job_id=$1", [f.job])).rows[0].n, 0);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM control_plane.v2_handover_link_scope")).rows[0].n, 0);
+  // The token travels only in the body: a GET or a path token is not a route.
+  assert.notEqual((await request(`/api/v2/handover/photo?token=${f.token}`)).status, 200);
+  await json(await request("/api/v2/handover/photo", { body: { version: "v2-handover-photo.v1", token: f.token, photoId: "nope" } }), 400);
+  const foreign = await fetch(`${origin}/api/v2/handover/photo`, { method: "POST", headers: { origin: "https://foreign.invalid", "content-type": "application/json" },
+    body: JSON.stringify({ version: "v2-handover-photo.v1", token: f.token, photoId: f.photo.evidenceId }) });
+  assert.equal(foreign.status, 403);
+});
+
+test("HO-PHOTOS refusals: another job's link, an expired link, a changed original and a withdrawn photo all give one refusal", async () => {
+  const f = await hoPhotos.ready(), other = await hoPhotos.ready();
+  // Another job's valid link can't reach this job's photo, though both are the same firm's.
+  await hoPhotos.refused(other.token, f.photo.evidenceId);
+  await hoPhotos.photo(other.token, other.photo.evidenceId);
+  // An expired link.
+  const expired = await g3.direct(f, { ...g3.release(1), expiresInDays: 1 }, () => Date.now() - 2 * 86_400_000);
+  await hoPhotos.refused(expired.result.token, f.photo.evidenceId);
+  // A stored original that no longer hashes to what the version listed.
+  await hoPhotos.replica("UPDATE app.synthetic_evidence_original SET bytes = bytes || '\\x00'::bytea WHERE (tenant_id, upload_id) = (SELECT tenant_id, upload_id FROM app.evidence_object WHERE id=$1)",
+    [other.photo.evidenceId]);
+  await hoPhotos.refused(other.token, other.photo.evidenceId);
+  // A photo withdrawn after the release (invalidated) stops showing.
+  await hoPhotos.photo(f.token, f.photo.evidenceId);
+  await hoPhotos.replica(`INSERT INTO app.evidence_invalidation (id, tenant_id, evidence_id, actor_membership_id, reason_code)
+    SELECT $1, o.tenant_id, o.id, (SELECT m.id FROM app.membership m WHERE m.tenant_id = o.tenant_id ORDER BY m.id LIMIT 1), 'wrong_subject'
+    FROM app.evidence_object o WHERE o.id = $2`, [randomUUID(), f.photo.evidenceId]);
+  await hoPhotos.refused(f.token, f.photo.evidenceId);
+});
+
+// Outside review (22 Dec): the saved Photos list itself is wrong. Written with the triggers off, as no writer can do it.
+test("HO-PHOTOS a version that lists another job's photo with its true digest, or this job's photo with a wrong digest, shows neither", async () => {
+  const f = await hoPhotos.ready(), other = await hoPhotos.ready();
+  const list = (job, photos) => hoPhotos.replica(`UPDATE app.v2_handover_version
+    SET content = jsonb_set(content, ARRAY['sections', (SELECT (i - 1)::text FROM jsonb_array_elements(content->'sections') WITH ORDINALITY AS s(row, i)
+      WHERE s.row->>'key' = 'photos')], (SELECT s.row FROM jsonb_array_elements(content->'sections') AS s(row) WHERE s.row->>'key' = 'photos') || jsonb_build_object('photos', $2::jsonb))
+    WHERE job_id = $1 AND version = 1`, [job, JSON.stringify(photos)]);
+  // The other job's version names this job's photo by its id and its real digest: still another job's photo.
+  await list(other.job, [{ id: other.photo.evidenceId, sha256: other.photo.sha256 }, { id: f.photo.evidenceId, sha256: f.photo.sha256 }]);
+  await hoPhotos.photo(other.token, other.photo.evidenceId);
+  await hoPhotos.refused(other.token, f.photo.evidenceId);
+  // This job's version lists its own photo with a digest the unchanged bytes don't have.
+  await hoPhotos.photo(f.token, f.photo.evidenceId);
+  await list(f.job, [{ id: f.photo.evidenceId, sha256: "0".repeat(64) }]);
+  const { rows: [{ same }] } = await admin.query(`SELECT encode(sha256(o.bytes), 'hex') = $2 AS same FROM app.synthetic_evidence_original o
+    JOIN app.evidence_object e ON (e.tenant_id, e.upload_id) = (o.tenant_id, o.upload_id) WHERE e.id = $1`, [f.photo.evidenceId, f.photo.sha256]);
+  assert.equal(same, true, "the stored bytes are unchanged");
+  await hoPhotos.refused(f.token, f.photo.evidenceId);
+});
+
+test("HO-PHOTOS a superseded link still shows its own version's photo; the newer version without photos shows none", async () => {
+  const f = await hoPhotos.ready();
+  const v2 = (await f.post(g2.save({ sections: ["done"], lineIds: [f.line], variationIds: [], photoIds: [], snagIds: [], certificates: [] }, 1))).saved;
+  const second = await g3.direct(f, g3.release(v2.version));
+  await hoPhotos.photo(f.token, f.photo.evidenceId);
+  await hoPhotos.refused(second.result.token, f.photo.evidenceId);
+});
+
+test("HO-PHOTOS firm separation: the link reader sees no photo row without a scope, and the second firm's sign-in changes nothing", async () => {
+  const f = await hoPhotos.ready();
+  const second = await signIn("second-builder");
+  // A valid link is the capability, whoever is signed in (as G3's page); the second firm still can't list the first firm's photos.
+  const withCookies = await fetch(`${origin}/api/v2/handover/photo`, { method: "POST", headers: { origin, "content-type": "application/json", cookie: second.cookies },
+    body: JSON.stringify({ version: "v2-handover-photo.v1", token: f.token, photoId: f.photo.evidenceId }) });
+  assert.equal(withCookies.status, 200);
+  const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const scope of [second.realContext, secondContext]) await withTenant(runtime, scope, async db => {
+    for (const table of ["app.evidence_object", "app.synthetic_evidence_original"])
+      assert.equal((await db.$client.query(`SELECT 1 FROM ${table} WHERE job_id=$1`, [f.job])).rowCount, 0, `${table} hidden`);
+  });
+  // The runtime role can't call the scope-only policies' owner path directly, and an unknown hash returns no row.
+  const client = await runtime.connect();
+  try {
+    await client.query("BEGIN");
+    assert.equal((await client.query("SELECT * FROM app.v2_handover_link_photo($1, $2)", ["0".repeat(64), f.photo.evidenceId])).rowCount, 0);
+    await client.query("ROLLBACK");
+  } finally { client.release(); }
+  const { rows: [{ policies, prosecdef, owner }] } = await admin.query(`SELECT
+    (SELECT string_agg(polrelid::regclass::text || ':' || polroles::regrole[]::text, ',' ORDER BY polrelid::regclass::text) FROM pg_policy
+      WHERE polname = 'v2_handover_link_photo_read') AS policies,
+    p.prosecdef, pg_get_userbyid(p.proowner) AS owner FROM pg_proc p WHERE p.oid = 'app.v2_handover_link_photo(text, uuid)'::regprocedure`);
+  assert.equal(policies, "app.evidence_invalidation:{jobguard_migration},app.evidence_object:{jobguard_migration},app.synthetic_evidence_original:{jobguard_migration}");
+  assert.deepEqual([prosecdef, owner], [true, "jobguard_migration"]);
+  const before = policies;
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2370_v2_handover_link_photo.sql", import.meta.url), "utf8"));
+  assert.equal((await admin.query(`SELECT string_agg(polrelid::regclass::text || ':' || polroles::regrole[]::text, ',' ORDER BY polrelid::regclass::text) AS p
+    FROM pg_policy WHERE polname = 'v2_handover_link_photo_read'`)).rows[0].p, before, "2370 reruns unchanged");
+});
+
 
 
 // V2-K10: read-only profit, leak pair and access boundaries. Reuse suite sign-in.
