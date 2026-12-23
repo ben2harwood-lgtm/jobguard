@@ -19846,15 +19846,6 @@ test("H1 FI-01: another firm can't add a revision to a firm's crew contact or pr
   assert.equal(await firms("v2_crew_contact", "crew_id"), 1, "every crew id has one firm");
 });
 
-// must stay the last test: it signs the cached builder out
-// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
-test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
-  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
-  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
-    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
-  });
-});
-
 // CREDIT-NOTE A (2372): in the pilot a mistake on an issued final invoice (or invoice for extra work) is put right with a
 // credit note: numbered next from the firm's one run, frozen as a plain document naming the invoice it corrects, with the
 // invoice's own VAT (none for a firm that isn't registered). Main's credit routine does the money and the replay.
@@ -20059,4 +20050,13 @@ test("CREDIT-NOTE A: 2372 is safe to run twice, keeps the credit routine's owner
   assert.deepEqual([credit.owner, credit.definer], ["jobguard_migration", true]);
   assert.match(before[0].find(row => row.proname === "v2_pilot_invoice_document_guard").prosrc, /'credit'/u);
   assert.match(before[1].find(row => row.conname === "v2_pilot_invoice_document_kind").def, /'credit'/u);
+});
+
+// must stay the last test: it signs the cached builder out
+// Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
+test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
+  assert.ok(sxRoutes?.length >= 9, "all mandatory positive controls must have passed");
+  await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
+    record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
+  });
 });
