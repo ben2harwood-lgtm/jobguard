@@ -1,17 +1,20 @@
 {
-  "version": 2,
-  "lanes": {
-    "v2-issue-warning": {
-      "branches": [
-        "claude/project-thread-trp08u-issue-warning"
-      ],
-      "note": "ISSUE-WARNING (RED, money screen, no migration): above the V2 final-invoice panel, say plainly what the invoice leaves out: extras agreed after the final account was locked (named, with their prices) and Final Check findings still to decide, with a link to them in Work. It warns and never blocks issuing.",
-      "allow": [
-        "apps/web/app/(designed)/job-invoices.test.tsx",
-        "apps/web/app/(designed)/job-invoices.tsx",
-        "apps/web/app/ui/v2-issue-warning.test.tsx",
-        "apps/web/app/ui/v2-issue-warning.tsx"
-      ]
+    "version": 2,
+    "lanes": {
+        "v2-issue-warning": {
+            "branches": [
+                "claude/project-thread-trp08u-issue-warning"
+            ],
+            "note": "ISSUE-WARNING (RED, money screen, no migration): above the V2 final-invoice panel, say plainly what the invoice leaves out: extras agreed after the final account was locked (named, with their prices) and Final Check findings still to decide, with a link to them in Work. It warns and never blocks issuing. Also: after the final invoice is issued the job header reads the saved invoices (record the payment / every step done) instead of saying to issue the invoice (close-area walk 23 Dec).",
+            "allow": [
+                "apps/web/app/(designed)/job-invoices.test.tsx",
+                "apps/web/app/(designed)/job-invoices.tsx",
+                "apps/web/app/(designed)/job-progress.test.tsx",
+                "apps/web/app/(designed)/job-progress.tsx",
+                "apps/web/app/(designed)/jobs-screens.tsx",
+                "apps/web/app/ui/v2-issue-warning.test.tsx",
+                "apps/web/app/ui/v2-issue-warning.tsx"
+            ]
+        }
     }
-  }
 }
