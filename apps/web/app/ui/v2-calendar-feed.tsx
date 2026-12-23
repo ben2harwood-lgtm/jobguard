@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { CalendarFeed } from "@jobguard/api/workspace";
 import { jobPageFetch as fetch } from "./job-page-fetch";
-import { PracticeOnly } from "./pilot-mode";
+import { PracticeOnly, usePilotMode } from "./pilot-mode";
 
 type View = { feeds: CalendarFeed[]; stale: boolean };
 const control = { minHeight: 44, maxWidth: "100%" };
@@ -14,6 +14,8 @@ export function V2CalendarFeed({ jobId }: { jobId: string }) {
   const [link, setLink] = useState<string | null>(null);
   const pending = useRef<{ key: string; commandId: string; feedId: string } | null>(null);
   const url = `/api/jobs/${encodeURIComponent(jobId)}/calendar-feeds`;
+  // CW-46 change area: calendar links stay off in the pilot (the server refuses them), so say so instead of a load error.
+  const pilot = usePilotMode();
   const live = view?.feeds.find(feed => !feed.revoked) ?? null;
 
   async function load(): Promise<View> {
@@ -52,12 +54,18 @@ export function V2CalendarFeed({ jobId }: { jobId: string }) {
   }
   useEffect(() => {
     // Opening the Work tab brings an out-of-date saved copy up to date.
+    if (pilot) return;
     void run(async () => {
       const first = await load();
       const feed = first.feeds.find(entry => !entry.revoked);
       if (feed && first.stale) { await change("refresh", feed); setStatus("Calendar updated from the work plan."); }
     });
-  }, [jobId]); // request-scoped endpoint
+  }, [jobId, pilot]); // request-scoped endpoint
+
+  if (pilot) return <section data-testid="v2-calendar-feed" aria-label="Calendar link" className="materials-panel">
+    <h2>Calendar link</h2>
+    <p>Calendar links aren't switched on yet. Your plan's dates are on this page.</p>
+  </section>;
 
   return <section data-testid="v2-calendar-feed" aria-label="Calendar link" className="materials-panel" aria-busy={busy} style={{ overflowWrap: "anywhere" }}>
     <h2>Calendar link</h2>

@@ -31,9 +31,10 @@ it("CW-46: in the pilot, hire items and replies use the builder's own words, nev
   expect(practice).toContain("Practice sandbox: fictional contacts only.");
 });
 
-it("CW-46: in the pilot, the calendar link panel has no practice line", () => {
+it("CW-46: in the pilot, the calendar link panel has no practice line and says plainly the links are off", () => {
   const pilot = renderToStaticMarkup(<PilotModeProvider pilot><V2CalendarFeed jobId={job}/></PilotModeProvider>);
-  expect(pilot).toContain("A private link for your own calendar app.");
+  expect(pilot).toContain("Calendar links aren&#x27;t switched on yet.");
+  expect(pilot).not.toContain("Make calendar link");
   expect(pilot).not.toMatch(/practice|sandbox|synthetic|fictional/iu);
   const practice = renderToStaticMarkup(<PilotModeProvider pilot={false}><V2CalendarFeed jobId={job}/></PilotModeProvider>);
   expect(practice).toContain("Practice sandbox — synthetic data; nothing is sent or charged. Builder only.");
