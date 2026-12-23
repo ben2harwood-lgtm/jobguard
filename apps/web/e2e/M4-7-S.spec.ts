@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
 import { openReview } from "./helpers/capture-journey";
 import { issueInvoice, recordThroughUi } from "./helpers/customer-invoice-journey";
+import { openLineMore } from "./helpers/line-more";
 
 // M4-7-S synthetic settled movement facts. The browser tests run the production Next build against the real PostgreSQL
 // database through the same application services as the deployment. Fault injection below only aborts transport.
@@ -19,6 +20,7 @@ const STEPS = { pending: "Pending event", settled: "Settlement event", replay: "
 async function createJob(page: Page) {
   await openReview(page);
   for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) await page.getByRole("button", { name: `Accept ${name}`, exact: true }).click();
+  await openLineMore(page, "Replace shelves");
   await page.getByRole("button", { name: "Dismiss Replace shelves", exact: true }).click();
   await page.getByLabel("Dismissal reason Replace shelves").fill("Not needed");
   await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes waste");
