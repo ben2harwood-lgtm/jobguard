@@ -25,7 +25,7 @@ export const openReasons: Record<string, string> = {
 };
 export const importRefusals: Record<string, string> = {
   CREW_IMPORT_TOO_MANY_ROWS: "That's more than 200 people. Split the list and add it in parts. Nothing was added.",
-  CREW_IMPORT_INVALID: "The list couldn't be read. Nothing was added.",
+  CREW_IMPORT_INVALID: "The list couldn't be read. Nothing was added. Check the list and paste it again.",
   CREW_IMPORT_COMMAND_CONFLICT: "Your crew changed in another window. Check the list again. Nothing was added.",
   CREW_IMPORT_SESSION_CHANGED: "You signed in as someone else in another tab. Nothing was added. Reload this page to add crew to the "
     + "account you are signed in as now, and paste the list again.",

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h2-sequence-bounds": {
+      "branches": [
+        "claude/h2-sequence-bounds-4lzypu"
+      ],
+      "note": "H2 flake fix, test only: the worker's queue counters move while pg_dump runs (sequences don't follow the snapshot), so they are checked against the values just before and just after the dump; every other sequence stays exact.",
+      "allow": [
+        "tools/v2/backup-restore.test.mjs"
+      ]
+    }
+  }
+}
