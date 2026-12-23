@@ -80,6 +80,8 @@ BEGIN
   BEGIN
     SELECT coalesce(sum(x.net_pence), 0), coalesce(sum(x.tax_pence), 0) INTO d_net, d_tax FROM app.v2_final_invoice_deduction x
     WHERE (x.tenant_id, x.final_invoice_id) = (NEW.tenant_id, NEW.invoice_id);
+    -- The deduction rows are visible only under the invoice's own firm binding (2322's forced RLS). Main's credit routine
+    -- always runs under it (the session's practice pool), so an empty sum here means the final has no deductions.
     IF d_net = 0 AND d_tax = 0 THEN RETURN NEW; END IF;
     SELECT i.net_pence, i.tax_pence, i.total_pence INTO inv FROM app.customer_invoice i
     WHERE (i.tenant_id, i.job_id, i.id) = (NEW.tenant_id, NEW.job_id, NEW.invoice_id);
