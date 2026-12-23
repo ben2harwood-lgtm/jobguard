@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-hs-04-06-speech-ui": {
+      "branches": [
+        "ag/hs-04-06-speech-ui"
+      ],
+      "note": "HS-04 + HS-06: hosted speech UI keeps edits, labels and pending clips right; Try again never resends NO_RETRY clips and reports the kept clip's real error. UI only; no Worker, gate, migration, money, auth or isolation change.",
+      "allow": [
+        "apps/web/app/ui/local-dictation.tsx",
+        "apps/web/app/ui/hosted-dictation.test.tsx",
+        "apps/web/app/ui/review-proposal.tsx",
+        "apps/web/app/ui/review-proposal.test.tsx",
+        "apps/web/app/ui/designed-screens-v2.test.tsx"
+      ]
+    }
+  }
+}

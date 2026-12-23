@@ -740,6 +740,15 @@ it("SQ-29 narrowed: a bare-amount question has a confirm button, and only its an
   expect(answer.props.value).toBe("Yes, £600 is right");
   expect(p.button(p.render(), "Yes, £600 is right").props["aria-pressed"]).toBe(true);
 });
+it.each(["draft", "quoting"] as const)("HS-04: a %s quote saved as text (including hosted speech) is not labelled Typed notes", status => {
+  const base = { ...validFixture(), status };
+  const label = (result: ReviewCaptureResult) => { hooks.reset(); return text(all(panel(result).render(), n => n.props["data-testid"] === "capture-method")[0]); };
+  const notes = label({ ...base, source: { kind: "text", text: base.source.text, version: 1, acquisition: null, audioByteLength: 0 } });
+  expect(notes).toBe("Notes · checked by you");
+  expect(notes).not.toContain("Typed notes");
+  expect(label({ ...base, source: { kind: "browser_local_transcript", text: base.source.text, version: 1, acquisition: null, audioByteLength: 0 } })).toBe("On-device dictation · checked by you");
+  expect(label({ ...base, source: { ...base.source, kind: "deepgram_transcript" } as ReviewCaptureResult["source"] })).toBe("Deepgram fixture transcript · checked by you");
+});
 describe("CW-02 confirm all the prices I said", () => {
   const said = [["Strip the wallpaper", 30000, "three hundred"], ["Paint the walls", 45000, "four hundred and fifty"], ["Gloss the skirting", 12000, "one hundred and twenty"], ["Replace the rotten joists", 50000, "five hundred"]] as const;
   function quote() {
