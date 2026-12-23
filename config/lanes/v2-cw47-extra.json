@@ -21,6 +21,7 @@
         "apps/web/app/customer/extras/pilot-extra.tsx",
         "apps/web/app/customer/sign-in/pilot-open.test.tsx",
         "apps/web/app/customer/sign-in/pilot-open.tsx",
+        "apps/web/app/ui/job-variations-pilot.test.ts",
         "apps/web/app/ui/job-variations.tsx",
         "apps/web/app/ui/pilot-extra-send.test.tsx",
         "apps/web/app/ui/pilot-extra-send.tsx",
