@@ -49,7 +49,9 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, paused, error,
   const [done, setDone] = React.useState<number | null>(null);
   const [over, setOver] = React.useState<PilotReceiptEntry | null>(null);
   const closed = React.useRef(false), attempt = React.useRef<string | null>(null);
-  const sent = React.useRef<{ count: number; amountPence: number } | null>(null);
+  // The payment this attempt sent, and the receipts already saved when it was sent. Only a NEW receipt that matches it
+  // (amount, date, method, reference) counts as this attempt saved: another sign-in's payment never does.
+  const sent = React.useRef<{ entry: PilotReceiptEntry; known: Set<string> } | null>(null);
   // Any edit makes it a new payment with a new command id.
   const edit = (set: (value: string) => void) => (event: { target: { value: string } }) => { attempt.current = null; setOver(null); set(event.target.value); };
   // After a payment is saved or undone, the amount box offers what is still owed.
@@ -59,15 +61,19 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, paused, error,
     if (settled === recorded.current) return;
     recorded.current = settled; setAmount(amountText(balancePence));
     // The saved payments now hold the one just sent (its reply, or a re-read after an unconfirmed save).
-    if (sent.current && receipts.length > sent.current.count) {
-      closed.current = true; setDone(sent.current.amountPence); sent.current = null; attempt.current = null;
+    const mine = sent.current;
+    if (mine && receipts.some(r => !mine.known.has(r.id) && !r.reversed && r.amountPence === mine.entry.amountPence
+      && r.paidOn === mine.entry.paidOn && r.method === mine.entry.method && r.reference === mine.entry.reference)) {
+      closed.current = true; setDone(mine.entry.amountPence); sent.current = null; attempt.current = null;
     }
-  }, [settled, balancePence, receipts.length]);
+  }, [settled, balancePence, receipts]);
+  // A refusal is an answer: that press wasn't saved, so a later re-read can't turn it into "Recorded".
+  React.useEffect(() => { if (error && !paused) sent.current = null; }, [error, paused]);
   const disabled = busy || paused;
   function send(entry: PilotReceiptEntry) {
     if (closed.current) return;
     setOver(null); setProblem("");
-    sent.current = { count: receipts.length, amountPence: entry.amountPence };
+    sent.current = { entry, known: new Set(receipts.map(r => r.id)) };
     onRecord(entry);
   }
   function record() {
