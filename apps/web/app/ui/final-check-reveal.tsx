@@ -29,6 +29,9 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
  const currentJob = useRef(jobId), epoch = useRef(0), active = useRef<AbortController | null>(null);
  const reread = useRef(false), controllers = useRef(new Set<AbortController>()), timers = useRef(new Set<ReturnType<typeof setTimeout>>());
  const writing = useRef(false), uncertain = useRef(false), state = useRef<FinalCheckRead["state"] | null>(null);
+ // Work page reads: the first saved state this panel reads after it opens is not a change. Every panel beside it read
+ // the same saved state as it opened, so announcing it only made each of them read again.
+ const opened = useRef(false);
  currentJob.current = jobId;
  const load = useCallback(async () => {
   if (currentJob.current !== jobId) return;
@@ -69,9 +72,10 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
    if (currentJob.current === jobId && epoch.current === requestEpoch && !controller.signal.aborted) {
     savedJob.current = jobId; setRead(saved); setDisputes(open); setError("");
     if (saved.state === "failed" || saved.state === "unlocked" || saved.state === "completed") uncertain.current = false;
+    const first = !opened.current; opened.current = true;
     if (state.current !== saved.state) {
      state.current = saved.state;
-     window.dispatchEvent(new CustomEvent(FINAL_CHECK_CHANGED_EVENT, { detail: { jobId } }));
+     if (!first) window.dispatchEvent(new CustomEvent(FINAL_CHECK_CHANGED_EVENT, { detail: { jobId } }));
     }
    }
   } catch {
@@ -90,7 +94,7 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
   }
  }, [jobId]);
  useEffect(() => {
-  setRead(null); setError(""); setRequested(false); state.current = null; uncertain.current = false; writing.current = false;
+  setRead(null); setError(""); setRequested(false); state.current = null; opened.current = false; uncertain.current = false; writing.current = false;
   const changed = (event: Event) => { if ((event as CustomEvent<{jobId?: string}>).detail?.jobId === jobId && !writing.current) void load(); };
   const focus = () => { void load(); };
   const visible = () => { if (document.visibilityState === "visible") void load(); };
