@@ -84,5 +84,5 @@ test("a file with no test, or with a skipped or todo group, is a failure (real n
 });
 
 test("the warm-up opens the pages the handover, records and money tests meet first", () => {
-  for (const path of ["/records", "/handover", "/practice-company", " /money;"]) assert.ok(workflow.includes(path), `${path} is warmed up`);
+  for (const path of ["/records", "/handover", "/practice-company", " /money ", "/review", " /today;"]) assert.ok(workflow.includes(path), `${path} is warmed up`);
 });
