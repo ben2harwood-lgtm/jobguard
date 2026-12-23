@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { openCapture } from "./helpers/capture-journey";
+import { openAllLineMores } from "./helpers/line-more";
 
 // V2-SQ-E: three rooms from the review reach the saved quote, the preview and the customer's quote page, with the
 // bathroom shown as one room total. Runs in the desktop (1280) and mobile-360 projects. Totals never change.
@@ -49,6 +50,7 @@ test("rooms: the bathroom as one room total in the editor, the preview and the c
   const lines = page.locator(".review-line");
   for (let i = 0; i < await lines.count(); i++) await lines.nth(i).getByRole("button", { name: /^Accept /u }).click();
   // #1132 review: the bathroom is quoted as one figure, so its wording must not say a line price. Reword the sockets row.
+  await openAllLineMores(page);
   await page.getByRole("textbox", { name: /^Description move two sockets/u }).fill("Move two sockets");
   const answers = page.getByRole("textbox", { name: /^Answer /u });
   for (let i = 0; i < await answers.count(); i++) await answers.nth(i).fill("Builder removes the waste in this practice job.");
