@@ -15,6 +15,8 @@
         "apps/api/src/quote/pilot-friday-send.application.ts",
         "apps/api/src/quote/pilot-quote-send.application.ts",
         "apps/api/src/workspace/index.ts",
+        "apps/web/app/(designed)/jobs/[id]/friday-update/link.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/friday-update/link.tsx",
         "apps/web/app/(designed)/jobs/[id]/friday-update/page.tsx",
         "apps/web/app/(designed)/jobs/[id]/friday-update/screen.tsx",
         "apps/web/app/api/customer-portal/friday/route.ts",

@@ -119,18 +119,38 @@ const heldAmountsIn = (text: string, placed: readonly { pence: number; provenanc
   return [...rateBasisHolds(text, read), ...supplierPriceHolds(text, read), ...optionPriceHolds(text, read)];
 };
 /** Reader B (SQ-G) passes its output through the same check. */
-export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: string) => {
+export const checkSpokenNumbers = (understanding: JobUnderstanding, sourceText: string, options?: { unsure?: readonly UnsureSpan[] }) => {
   // The review flag is never authority. Only the exact reading reconstructed from the source can
-  // bind numbers across sentences. Otherwise open the changed line before the normal checks.
+  // bind numbers across sentences. Otherwise open the changed line, and ask about it, before the normal checks.
   const flagged = understanding.lines.find((line: VoiceLine) => line.correctedByVoice || line.correctionSpans);
   if (flagged) {
     const words = flagged.unitPricePence.provenance;
     if (words.kind === "extracted") {
-      const { timeline: _, ...fresh } = readSpokenJob(words.span.sourceId, sourceText);
-      if (sameValue(understanding, fresh)) return fresh;
+      // FV-01 (#1435 review 2, finding 3): the money, quantities, bases and citations decide, as for the structured
+      // reading below. The reader's own timeline and an added review question never change them, so a second check of
+      // a checked reading gives the same result.
+      const { timeline: _, questions: own, ...record } = readSpokenJob(words.span.sourceId, sourceText, options);
+      const { timeline: _given, questions: asked, ...money } = understanding as JobUnderstanding & { timeline?: unknown };
+      if (sameValue(money, record)) {
+        const merged = [...own, ...asked.filter(question => !own.some(item => sameValue(item, question)))];
+        if (merged.length <= 200) return { ...record, questions: merged };
+      }
     }
-    understanding = { ...understanding, lines: understanding.lines.map(({ correctedByVoice, correctionSpans, ...line }: VoiceLine) =>
-      correctedByVoice || correctionSpans ? openNumbers(line) : line) };
+    // FV-01 (finding 1): an opened line always asks. Its description is inferred once the count was corrected, so no
+    // later lookup by its words would ask for it.
+    const questions = [...understanding.questions];
+    const lines = understanding.lines.map(({ correctedByVoice, correctionSpans, ...line }: VoiceLine, lineIndex) => {
+      if (!correctedByVoice && !correctionSpans) return line;
+      const said = correctionSpans?.[1];
+      const text = correctionQuestion(said ? sourceText.slice(said.start, said.end) : line.description.value);
+      if (!questions.some(question => question.lineIndex === lineIndex && question.text === text)) {
+        const question = { text, lineIndex };
+        if (questions.length < 200) questions.push(question);
+        else questions[questions.length - 1] = question;
+      }
+      return openNumbers(line);
+    });
+    understanding = { ...understanding, lines, questions };
   }
   // Only an exact re-parse of the entire structured result can bypass the speech checker.
   // A mutated draft (including its questions/citations) still takes the normal fail-closed check.
@@ -753,8 +773,15 @@ function structuredTitleTotal(sourceId: string, text: string): JobUnderstanding 
 }
 
 export function readSpokenJob(sourceId: string, text: string, options?: { unsure?: readonly UnsureSpan[] }): VoiceReading {
-  const understanding = withBareAmounts(text, () => correctedReading(sourceId, text, spokenNumbers, readSpokenNote)
-    ?? readSpokenNote(sourceId, text));
+  const unsure = options?.unsure ?? [];
+  // FV-01 (#1435 review 2, finding 2): a correction whose own words (its item, room, count or price) were heard unsure
+  // is never applied silently. The ordinary reading keeps it as a spoken correction, which asks.
+  const corrected = () => {
+    const reading = correctedReading(sourceId, text, spokenNumbers, readSpokenNote);
+    const said = reading?.lines.find(line => line.correctionSpans)?.correctionSpans?.[1];
+    return said && unsure.some(span => span.start < said.end && said.start < span.end) ? null : reading;
+  };
+  const understanding = withBareAmounts(text, () => corrected() ?? readSpokenNote(sourceId, text));
   return options?.unsure?.length ? openUnsureUnderstanding(text, understanding, options.unsure) : understanding;
 }
 

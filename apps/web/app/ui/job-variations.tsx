@@ -6,11 +6,14 @@ import { catchPriceProposals, finalCheckReadV1 } from "./final-check-reveal-view
 import { LocalDictation } from "./local-dictation";
 import { PilotExtraSend } from "./pilot-extra-send";
 import { LINKED_JOB_COPY } from "@jobguard/core";
+import { pilotModeNow } from "./pilot-mode";
 /** Q144 DF-13: the most words one said extra keeps (the API's cap); longer is refused on screen, never cut. */
 export const SAID_WORDS_LIMIT=50_000;
 /** The description box holds 500 characters; longer words fill it with their opening and say so. */
 export function saidDescription(text:string):{description:string;shortened:boolean}{const words=text.trim().replace(/\s+/gu," ");if(words.length<=500)return{description:words,shortened:false};const cut=words.slice(0,500),space=cut.lastIndexOf(" ");return{description:(space>300?cut.slice(0,space):cut).trimEnd(),shortened:true};}
 const ATT="Builder-recorded practice acceptance — not an authenticated customer signature";
+// CW-46 pilot wording: shown instead of ATT in the pilot. ATT itself stays the attestation an approval records.
+export const PILOT_EXTRAS_NOTE="When your customer agrees to an extra through the link you sent, it shows here as agreed. If they agree another way, such as by text or in person, press Approve this price to record it yourself.";
 const pounds=(p:number)=>`${p<0?"−":""}£${(Math.abs(p)/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 const toPence=(value:string)=>{const m=/^(\d{1,11})(?:\.(\d{0,2}))?$/u.exec(value.trim());if(!m)return null;const result=BigInt(m[1]!)*100n+BigInt((m[2]??"").padEnd(2,"0"));return result<=1_000_000_000_000n?Number(result):null;};
 export function JobVariations({jobId,legacyPricing=true,designed=false,hidden=false}:{jobId:string;legacyPricing?:boolean;designed?:boolean;/** H1 DK-07: while the panel is hidden the dictation stops its microphone but stays mounted, so unused words aren't lost. */hidden?:boolean}) {
@@ -119,7 +122,7 @@ export function JobVariations({jobId,legacyPricing=true,designed=false,hidden=fa
  const primaryClass = designed ? "btn primary" : "primary";
  if(!view||view.jobId!==jobId)return <section className={workspaceClass}><h2>Extra work and omissions</h2>{loadFailed?<><p role="alert">Variations could not load.</p><button className={buttonClass} onClick={()=>void load()}>Try variations again</button></>:<p>Loading variations…</p>}</section>;
  return <section className={workspaceClass} aria-labelledby="variations-title" aria-busy={busy}>
-  <h2 id="variations-title">Extra work and omissions</h2><p>{ATT}</p><p>After approving an exact price revision, press “Update with approved extras” in Final account to include it in a new bill. The completed account stays locked.</p>
+  <h2 id="variations-title">Extra work and omissions</h2><p>{pilotModeNow()?PILOT_EXTRAS_NOTE:ATT}</p><p>After approving an exact price revision, press “Update with approved extras” in Final account to include it in a new bill. The completed account stays locked.</p>
   <div className="variation-summary"><div><span>Approved additions</span><strong data-testid="approved-additions">{pounds(view.approvedAdditionsPence)}</strong></div><div><span>Approved omissions</span><strong data-testid="approved-omissions">{pounds(view.approvedOmissionsPence)}</strong></div><div><span>Pending extras</span><strong data-testid="pending-extras">{pounds(view.pendingExtrasPence)}</strong></div><div><span>Agreed price (before VAT)</span><strong data-testid="variation-baseline">{pounds(view.baselinePence)}</strong></div>{legacyPricing&&<div><span>Recovery cap</span><strong data-testid="variation-cap">{pounds(view.capPence)}</strong></div>}</div>
   <h3>Record changed work</h3>
   {/* Q144 review P2-3: outside the disabled fieldset, so Stop and Cancel still work while a save is in flight; applyDisabled blocks new starts and Use. */}

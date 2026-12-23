@@ -104,6 +104,8 @@ describe("CW-47 pilot quote send", () => {
     expect(pilotQuoteSendFailure(Object.assign(new Error("Pilot email is not configured"), { code: "PILOT_SEND_UNAVAILABLE" }))).toEqual({ status: 403, code: "PILOT_SEND_UNAVAILABLE" });
     expect(pilotQuoteSendFailure(Object.assign(new Error("permission denied"), { code: "42501" }))).toEqual({ status: 503, code: "PILOT_SEND_FAILED" });
     expect(pilotQuoteSendFailure(new Error("QUOTE_CHANGED"))).toEqual({ status: 409, code: "QUOTE_CHANGED" });
+    expect(pilotQuoteSendFailure(Object.assign(new Error("QUOTE_VAT_REGISTRATION_NEEDED"), { code: "QUOTE_VAT_REGISTRATION_NEEDED" }))).toEqual({ status: 409, code: "QUOTE_VAT_REGISTRATION_NEEDED" });
+    expect(pilotQuoteSendFailure(new Error("QUOTE_VAT_MODE_CHANGED"))).toEqual({ status: 409, code: "QUOTE_VAT_MODE_CHANGED" });
   });
 
   it("withdraws only the link it names; a late retry on an ended link changes nothing and says so", async () => {

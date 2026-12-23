@@ -209,6 +209,41 @@ test("CW-47 2365 real PostgreSQL: an extra link agrees to its own extra revision
       });
     });
 
+    await t.test("firm separation: another firm's owner issuing a link on this firm's job is refused like a missing job, and writes nothing", async () => {
+      const issue = async (firm, job) => {
+        await client.query("SELECT set_config('probe.actor',$1,true)", [firm.member]);
+        await client.query("SAVEPOINT issue");
+        try {
+          await client.query("SELECT app.v2_pilot_issue_extra_link($1,$2,$3,$4,$5,$6,$7,1,10200)",
+            [t1, job, id(9), firm.digest, "f".repeat(64), "x", extraOne.variation]);
+          await client.query("RELEASE SAVEPOINT issue");
+          return "issued";
+        } catch (error) { await client.query("ROLLBACK TO SAVEPOINT issue"); return error.message; }
+      };
+      const written = async () => (await client.query(`SELECT (SELECT count(*) FROM app.customer_portal_grant)::int AS grants,
+        (SELECT count(*) FROM app.action_outbox)::int AS outbox, (SELECT count(*) FROM app.v2_pilot_extra_link)::int AS links`)).rows[0];
+      await rolledBack(client, {}, async () => {
+        await stubs();
+        // Both firms' owners are real, current memberships whose session names their own identity user, so the only
+        // thing left to refuse firm B is that the job isn't theirs.
+        const user = { [firmA.member]: id(41), [firmB.member]: id(42) };
+        await client.query(`CREATE OR REPLACE FUNCTION app.authenticate_practice_session(digest text, requested_tenant uuid DEFAULT '11111111-1111-4111-8111-111111111111'::uuid)
+          RETURNS TABLE(tenant_id uuid, membership_id uuid, identity_user_id uuid) LANGUAGE sql STABLE AS $$
+          SELECT requested_tenant, m, u FROM (SELECT CASE digest WHEN '${firmA.digest}' THEN '${firmA.member}'::uuid WHEN '${firmB.digest}' THEN '${firmB.member}'::uuid END AS m,
+            CASE digest WHEN '${firmA.digest}' THEN '${user[firmA.member]}'::uuid WHEN '${firmB.digest}' THEN '${user[firmB.member]}'::uuid END AS u) x $$`);
+        for (const firm of [firmA, firmB]) {
+          await client.query("INSERT INTO app.membership(tenant_id,id,account_id,identity_user_id,role) VALUES ($1,$2,$3,$4,'owner')", [t1, firm.member, id(43), user[firm.member]]);
+          await client.query("UPDATE app.job SET status='live', provenance='system_generated_quote' WHERE tenant_id=$1 AND id=$2", [t1, firm.job]);
+        }
+        const before = await written();
+        // Positive control: firm A's owner on firm A's job gets past every firm check to the extra itself.
+        assert.match(await issue(firmA, firmA.job), /EXTRA_CHANGED/u);
+        assert.match(await issue(firmB, firmA.job), /CUSTOMER_REFUSED/u, "firm B on firm A's job");
+        assert.match(await issue(firmB, id(99)), /CUSTOMER_REFUSED/u, "a job that doesn't exist");
+        assert.deepEqual(await written(), before, "no grant, outbox row or link was written");
+      });
+    });
+
     await t.test("the builder's read: the newest link per extra on their own job, agreed only through that link; another firm can't read it", async () => {
       const state = async (firm, job) => {
         await client.query("SELECT set_config('probe.actor',$1,true)", [firm.member]);

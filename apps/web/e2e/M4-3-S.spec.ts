@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 const loadVerifier = () => (new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<typeof import("@jobguard/core")>)(pathToFileURL(join(process.cwd(), "../../packages/core/dist/index.js")).href);
 import { openReview } from "./helpers/capture-journey";
+import { openLineMore } from "./helpers/line-more";
 
 test.setTimeout(360_000);
 const banner = "Practice sandbox — synthetic data; nothing is sent or charged";
@@ -26,6 +27,7 @@ async function recordedProof(page: Page, jobId: string, complete = false) {
 async function persistedSources<T = undefined>(page: Page, beforeLock?: (context: { jobId: string; scopeItemId: string }) => Promise<T>) {
   await openReview(page);
   for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) await click(page, `Accept ${name}`);
+  await openLineMore(page, "Replace shelves");
   await click(page, "Dismiss Replace shelves");
   await page.getByLabel("Dismissal reason Replace shelves").fill("Not included in this fictional job");
   await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes waste");

@@ -1,12 +1,14 @@
 import { test, expect } from "@playwright/test";
 import { openReview } from "./helpers/capture-journey";
 import { issueInvoice, recordThroughUi } from "./helpers/customer-invoice-journey";
+import { openLineMore } from "./helpers/line-more";
 test.setTimeout(360_000);
 // First journey written before implementation; matching journey added during self-review. Database/browser execution belongs to CI and the integrator.
 const amounts = [["receipt-12000","£12,000.00"],["receipt-14640","£14,640.00"],["supplier-payment-600","£600.00"],["supplier-payment-840","£840.00"],["receipt-interest-120","£120.00"],["receipt-compensation-70","£70.00"]] as const;
 test("six extra facts persist, keep the merged panel separate, and show supplier invoice fully paid",async({page,browser,context},info)=>{
   await openReview(page);
   for(const name of ["Protect room","Prepare walls","Paint walls","Finish trim","Clean site"])await page.getByRole("button",{name:`Accept ${name}`,exact:true}).click();
+  await openLineMore(page, "Replace shelves");
   await page.getByRole("button",{name:"Dismiss Replace shelves",exact:true}).click();await page.getByLabel("Dismissal reason Replace shelves").fill("Not needed");
   await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes waste");await page.getByRole("button",{name:"Confirm scope",exact:true}).click();
   await expect(page.locator("#captured-job-workspace")).toBeVisible();const jobId=(await page.locator("#captured-job-workspace").getAttribute("data-job-id"))!;
