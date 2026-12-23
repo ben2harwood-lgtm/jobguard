@@ -23,10 +23,16 @@ export function handoverProblemText(code: string | undefined) {
   return "Not saved. Try again.";
 }
 
-/** The customer's view of one version, exactly as stored. */
-export function HandoverPack({ content }: { content: HandoverContent }) {
+export type HandoverPhotoRef = { id: string; sha256: string };
+/** The customer's view of one version, exactly as stored. HO-PHOTOS: `photo` draws each listed photo beside its own line. */
+export function HandoverPack({ content, photo }: { content: HandoverContent;
+  photo?: ((ref: HandoverPhotoRef, line: string) => React.ReactNode) | undefined }) {
   return <>{content.sections.map(section => <section key={section.key} aria-label={section.title} className="card">
     <h3 className="card-title">{section.title}</h3>
-    <div className="card-body">{section.lines.map((line, index) => <p key={index}>{line}</p>)}</div>
+    <div className="card-body">{section.lines.map((line, index) => {
+      const ref = photo && section.key === "photos" ? section.photos?.[index] : undefined;
+      return ref ? <figure key={index} style={{ margin: "0 0 12px" }}>{photo!(ref, line)}<figcaption>{line}</figcaption></figure>
+        : <p key={index}>{line}</p>;
+    })}</div>
   </section>)}</>;
 }
