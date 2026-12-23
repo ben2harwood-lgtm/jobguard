@@ -23,7 +23,7 @@ export function PilotCreditNotes({jobId,invoiceId,invoiceNumber,designed=false,o
   if(reason.trim().length<3){setError("Say why the invoice is being corrected, so the credit note can show it.");return}
   setBusy(true);setError("");setPreview(null);
   const r=await fetch(`${base}/preview`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({version:"practice-credit-note.preview.v1",netPence,reason:reason.trim()})});
-  if(r.ok)setPreview(await r.json());else setError(await said(r,"The credit note preview couldn't be worked out. Nothing was issued."));setBusy(false)}
+  if(r.ok)setPreview(await r.json());else setError(await said(r,"The credit note preview couldn't be worked out. Nothing was issued. Check the amount and try again."));setBusy(false)}
  async function issue(){if(!preview)return;setBusy(true);setError("");
   const r=await fetch(base,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({version:"practice-credit-note.issue.v1",commandId:crypto.randomUUID(),netPence:-preview.netPence,reason:reason.trim(),previewHash:preview.previewHash})});
   if(r.ok){setView(practiceCreditViewV1.parse(await r.json()));setPreview(null);setAmount("");setReason("");setOpen(false);onChanged()}
