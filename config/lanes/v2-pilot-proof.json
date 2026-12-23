@@ -30,7 +30,10 @@
         "packages/db/src/final-check-repository.ts",
         "packages/db/src/v2-final-check-photo.ts",
         "packages/db/src/v2-final-check-photo.test.ts",
-        "tools/v2/seed.integration.test.mjs"
+        "tools/v2/seed.integration.test.mjs",
+        "apps/web/app/ui/proof-stage.test.tsx",
+        "apps/web/app/ui/job-final-account.tsx",
+        "apps/web/app/ui/job-final-account.test.tsx"
       ]
     }
   }

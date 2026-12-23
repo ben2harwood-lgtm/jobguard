@@ -176,3 +176,22 @@ it("Q153: a V2 owner-only refusal is named in plain words", async () => {
     expect(text(render())).toContain("Only the firm's owner can build, review or complete the final account.");
   } finally { closeOut.v2 = false; }
 });
+
+// Invite-to-paid walk, 23 Dec: a real firm saw "Membership d150… Server time 2026-…" under Builder's statement.
+it("shows the builder's statement in plain words, with the membership and server time behind Technical details", async () => {
+  vi.stubGlobal("React", React);
+  const account = { id: "11111111-1111-4111-8111-111111111112", revision: 1, sourceHash: "a".repeat(64), taxPolicyVersion: "reference",
+    totals: { net: { pence: 100, currency: "GBP" }, tax: { pence: 20, currency: "GBP" }, total: { pence: 120, currency: "GBP" } },
+    issueBlocked: false, findings: [], lines: [], proof: [], pending: [],
+    proofStatement: { id: "11111111-1111-4111-8111-111111111113", includesElectricalWork: false, membershipId: "d1500000-0000-4000-8000-000000000003", recordedAt: "2026-12-23T13:01:30.699Z" } };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ...view, account }) }));
+  const render = () => { hooks.render(); const tree = JobFinalAccount({ jobId }); hooks.effects(); return tree; };
+  render(); for (let i = 0; i < 5; i++) { await tick(); render(); }
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const html = renderToStaticMarkup(render() as React.ReactElement);
+  const statement = html.slice(html.indexOf("Builder’s statement"), html.indexOf("Proof sources"));
+  expect(statement).toMatch(/Does this job include electrical work\? No<br\/>Recorded 23 Dec 2026, \d\d:01<\/p>/u);
+  const shown = statement.slice(0, statement.indexOf("<details>"));
+  expect(shown).not.toContain("Membership"); expect(shown).not.toContain("Server time"); expect(shown).not.toContain("d1500000");
+  expect(statement.slice(statement.indexOf("<summary>Technical details</summary>"))).toContain("Server time 2026-12-23T13:01:30.699Z");
+});
