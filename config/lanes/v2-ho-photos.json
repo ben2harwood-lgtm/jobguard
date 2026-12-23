@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-ho-photos": {
+      "branches": [
+        "claude/project-thread-qd5g8m-ho-photos"
+      ],
+      "note": "[RED] HO-PHOTOS (mig 2370): the photos a builder chooses for a handover version reach the customer by the same link. Reads only; one token-scoped definer; Opus.",
+      "allow": [
+        "packages/db/migrations/2370_v2_handover_link_photo.sql",
+        "packages/db/migration-notes/2370_v2_handover_link_photo.md",
+        "packages/db/test/migration-proofs/2370_v2_handover_link_photo.proof.json",
+        "packages/db/src/v2-handover-release-repository.ts",
+        "apps/api/src/workspace/handover-release.application.ts",
+        "apps/web/app/api/v2/handover/photo/route.ts",
+        "apps/web/app/api/v2/handover/photo/route.test.ts",
+        "apps/web/app/handover/[token]/view.tsx",
+        "apps/web/app/ui/v2-handover-label.tsx",
+        "apps/web/app/ui/v2-handover-release-label.tsx",
+        "apps/web/app/ui/v2-handover-release-label.test.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
