@@ -30,7 +30,7 @@ export function RamsScreen({ jobId }: { jobId: string }) {
   const path = `/api/jobs/${jobId}/rams`;
   const load = useCallback(async () => {
     const response = await fetch(path, { cache: "no-store" });
-    if (!response.ok) throw new Error("The safety draft could not be loaded. Your saved versions are unchanged.");
+    if (!response.ok) throw new Error("The safety draft could not be loaded. Your saved versions are unchanged. Reload the page to try again.");
     const data: Screen = await response.json();
     const session = await fetch("/api/auth/session", { cache: "no-store" });
     if (!session.ok) throw new Error("Sign in again to edit this safety draft.");
