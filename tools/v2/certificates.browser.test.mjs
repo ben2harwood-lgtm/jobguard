@@ -3,9 +3,12 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { loopbackContext, loopbackState } from "./test/browser-session.mjs";
 
 const origin = process.env.V2_TEST_ORIGIN;
-assert.ok(origin && new URL(origin).protocol === "https:", "V2_TEST_ORIGIN must be the launcher's HTTPS phone origin");
+// Plain HTTP only on loopback with V2_TEST_LOOPBACK=1 (the CI browser jobs), as browser-session.mjs allows.
+const loopbackOrigin = origin && process.env.V2_TEST_LOOPBACK === "1" && new URL(origin).protocol === "http:" && ["127.0.0.1", "localhost"].includes(new URL(origin).hostname);
+assert.ok(origin && (new URL(origin).protocol === "https:" || loopbackOrigin), "V2_TEST_ORIGIN must be the launcher's HTTPS phone origin, or plain HTTP on loopback");
 let browser, storageState, jobId;
 
 // K5A #929 sign-in pattern, with the navigation wait required by rule 22.
@@ -31,6 +34,7 @@ before(async () => {
     assert.ok(csrfToken);
     await page.waitForURL(url => !url.pathname.startsWith("/sign-in"));
     await page.waitForLoadState("networkidle");
+    await loopbackContext(context);
     const practice = await context.request.post(`${origin}/api/auth/practice`, {
       headers: { "x-csrf-token": csrfToken, origin },
       data: { version: "linked-practice-company.v1", action: "enter" },
@@ -42,7 +46,7 @@ before(async () => {
     const { jobs } = await response.json();
     jobId = jobs.find(job => job.title.includes("Occupied-home kitchen splashback and hall decorating"))?.id;
     assert.ok(jobId, "The seeded job must appear in Jobs");
-    storageState = await context.storageState();
+    storageState = loopbackState(await context.storageState());
     if (process.env.V2_TEST_SCREENSHOTS) await mkdir(process.env.V2_TEST_SCREENSHOTS, { recursive: true });
   } finally { await context.close(); }
 });
