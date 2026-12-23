@@ -39,6 +39,8 @@ test("CW-26: the 18 Dec sentence goes from Today to Send in one check-screen but
     for (const [row, price] of [["Rip out the old units", "400"], ["Fit new units 1800", "1800"], ["Tile the splashback 350", "350"], ["Skip hire 280", "280"], ["clean up 150", "150"]]) {
       await type(page.getByLabel(`Price ${row}`, { exact: true }), price, `price ${row}`);
     }
+    // CW-08 put Dismiss under the row's own More (layout only), so the builder opens it first: one more tap.
+    await tap(page.getByText("More for Make good", { exact: true }), "More for Make good");
     await tap(page.getByRole("button", { name: "Dismiss Make good", exact: true }), "Dismiss Make good");
     for (const answer of await page.getByLabel(/^Answer /u).all()) await type(answer, "Yes, included", `answer ${await answer.getAttribute("aria-label")}`);
 
@@ -71,8 +73,9 @@ test("CW-26: the 18 Dec sentence goes from Today to Send in one check-screen but
 
     const taps = actions.filter(action => action.startsWith("tap")).length, typed = actions.length - taps;
     console.log(`CW-26 count without CW-01: ${taps} taps + ${typed} typed fields = ${actions.length}\n${actions.join("\n")}`);
-    // 20 without CW-01 (measured 20 Dec; 25 before CW-26b's accept). With CW-01 and CW-02 the four said prices are
-    // pre-filled behind one "Yes, all these prices are right" tap and "Make good and clean up 150" stays one row: about 12.
-    assert.equal(actions.length, 20, actions.join("\n"));
+    // 21 without CW-01: 20 measured 20 Dec (25 before CW-26b's accept), plus CW-08's tap to open the row's More before
+    // Dismiss. With CW-01 and CW-02 the four said prices are pre-filled behind one "Yes, all these prices are right" tap
+    // and "Make good and clean up 150" stays one row: about 12.
+    assert.equal(actions.length, 21, actions.join("\n"));
   } finally { await context.close(); }
 });
