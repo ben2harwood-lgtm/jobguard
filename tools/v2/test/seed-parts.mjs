@@ -20,6 +20,7 @@ export const FL_ROW_PARTS = Object.freeze({
   "FL-E7": 1, "FL-E8": 1, "FL-F1": 1,
   "FL-DF6A": 2, // the Q151 customer import tests
   "FL-Q144": 3, // the Q144 spoken extra tests
+  "FL-CW22": 3, // the CW-22 practice job tests
 });
 
 /** Reads V2_SEED_PART: undefined (run everything) or a part number 1..SEED_PARTS. Anything else is refused. */

@@ -110,12 +110,24 @@ export class FridayUpdateRepository {
     // K3 review P2 (#1242): the job's effective plan (the accepted revision's once accepted), not the newest stored
     // one. A later unissued draft refreshes its own plan, which is not the work being done and which read() refuses
     // as a version conflict, so preparing would fail.
-    const plan = await withTenant(this.pool, context, db =>
-      new WorkPlanRepository(this.pool).readCurrentIn(db.$client, context.tenantId, jobId));
+    // CW-05: also what happened on site this week (first evidence, finished on site, tasks marked Done), from the
+    // job's own work-state events and task progress, read in the same transaction as the plan.
+    const { plan, site } = await withTenant(this.pool, context, async db => {
+      const client = db.$client, key = [context.tenantId, jobId];
+      const plan = await new WorkPlanRepository(this.pool).readCurrentIn(client, context.tenantId, jobId);
+      const events = (await client.query<{ kind: string; factAt: Date }>(`SELECT kind, fact_at AS "factAt" FROM app.job_work_state_event
+        WHERE (tenant_id, job_id) = ($1, $2) AND kind IN ('first_site_evidence', 'finished_on_site', 'finished_cancelled')
+        ORDER BY sequence`, key)).rows;
+      const progress = (await client.query<{ scopeItemId: string; taskKey: string; kind: string; recordedAt: Date }>(`SELECT
+          scope_item_id::text AS "scopeItemId", task_key AS "taskKey", kind, recorded_at AS "recordedAt" FROM app.v2_task_progress
+        WHERE (tenant_id, job_id) = ($1, $2) ORDER BY scope_item_id, task_key, expected_version`, key)).rows;
+      return { plan, site: { events: events.map(event => ({ kind: event.kind, factAt: new Date(event.factAt).toISOString() })),
+        progress: progress.map(row => ({ ...row, recordedAt: new Date(row.recordedAt).toISOString() })) } };
+    });
     // Diary text is offered only through a builder's "Customer can see this" mark, so a job with no marked note
     // (a draft job, whose diary is not readable yet) reads no diary at all.
     const marked = digest && (await new DiaryShareRepository(this.pool).read(context, jobId)).some(share => share.shared);
     const diary = marked ? await this.diaryLines(context, jobId, week, digest) : null;
-    return fridayContentFromPlan(week, plan?.tasks ?? [], diary?.lines ?? []);
+    return fridayContentFromPlan(week, plan?.tasks ?? [], diary?.lines ?? [], site);
   }
 }

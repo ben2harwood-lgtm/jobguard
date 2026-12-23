@@ -15,6 +15,7 @@ import { Briefs } from "./briefs";
 import { V2FactReplies } from "../../../../ui/v2-fact-replies";
 import { V2SpokenQuestions } from "../../../../ui/v2-spoken-questions";
 import { V2DataKeeping } from "../../../../ui/v2-data-keeping";
+import { v2FeatureMode } from "@jobguard/core";
 
 export const metadata = { title: "Job work" };
 // The existing job workspace (quote, proof, extras, materials, final bill), hosted in the design.
@@ -25,7 +26,8 @@ export default async function JobWorkPage({ params }: { params: Promise<{ id: st
   return <DesignedJob jobId={id} tab="work" planned={v2} stages={{
     job: <>
       {v2 && demo && <a className="btn primary" id="walk-the-job" href={`/jobs/${id}/walk`}>Walk the job</a>}
-      <WorkspaceShell designed jobId={id}/>
+      {/* CW-46 quote area: pilot builders see their own real job, without the practice examples. */}
+      <WorkspaceShell designed pilot={v2FeatureMode(process.env) === "pilot"} jobId={id}/>
       {v2 && <V2SpokenQuestions key={`spoken-${id}`} jobId={id}/>}
       {v2 && <V2FactReplies jobId={id}/>}
     </>,

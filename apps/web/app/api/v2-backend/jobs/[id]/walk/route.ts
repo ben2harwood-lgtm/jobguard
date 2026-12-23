@@ -4,9 +4,11 @@ import { z } from "zod";
 import { isTrustedBrowserOrigin } from "../../../../contractor/origin";
 import { practiceFailure } from "../../../../../lib/synthetic-server";
 import { workspaceApplication } from "../../../../../lib/workspace-server";
+import { v2FeatureMode } from "@jobguard/core";
 
 type Route = { params: Promise<{ id: string }> };
-const enabled = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo";
+// CW-46: rehearsal and the V2 pilot (the practice session check then needs a pilot-marked database).
+const enabled = () => v2FeatureMode(process.env) !== null;
 const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const start = walkSessionCommandV1.extend({ action: z.literal("start") });
 const record = walkEntryCommandV1.extend({ action: z.literal("record") });
