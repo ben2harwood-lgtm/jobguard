@@ -24,7 +24,7 @@ export const PILOT_RECEIPT_WORDS = {
   unknown: "We couldn't confirm whether that was saved. Check the payments below before you record it again.",
   conflict: "This payment changed since you opened it. Check the payments below.",
   refused: "That wasn't saved. Check the amount, date and reference.",
-  loadFailed: "Payments could not load. Nothing has been changed.",
+  loadFailed: "Payments could not load. Nothing has been changed. Reload the page to try again.",
   another: "Record another payment",
 } as const;
 /** Demo walk 23 Dec: more than is owed is confirmed, never refused; the rest is kept as the customer's credit. */
