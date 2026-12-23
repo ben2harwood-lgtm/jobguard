@@ -22,6 +22,19 @@ export async function finalInvoiceDeductedColumn(client: Querier, alias = "i"): 
   : "0::bigint deducted_pence";
 }
 /**
+ * Pilot invoice recipient (Builder C's invite-to-paid walk, 23 Dec): main's issue routines store the placeholder
+ * practice-customer@example.invalid as the invoice recipient, because its delivery and chasing paths must never hold a
+ * real address. In the pilot, the address on the frozen paper (2366) is the customer's real one, so views show that.
+ * Main's databases have no frozen paper, so there it stays the placeholder.
+ */
+export async function pilotRecipientColumn(client: Querier, alias = "i"): Promise<string> {
+ const present = (await client.query<{ present: boolean }>("SELECT to_regclass('app.v2_pilot_invoice_document') IS NOT NULL AS present")).rows[0]?.present;
+ return present
+  ? `(SELECT nullif(d.document->'billTo'->>'email','') FROM app.v2_pilot_invoice_document d WHERE (d.tenant_id,d.job_id,d.invoice_id)=(${alias}.tenant_id,${alias}.job_id,${alias}.id)) pilot_recipient`
+  : "NULL::text pilot_recipient";
+}
+export const PLACEHOLDER_RECIPIENT = "practice-customer@example.invalid";
+/**
  * Codex P1 at 27dc9f9e (Q149B): a job's money is its final invoice's reduced balance PLUS its stage invoices.
  * Stage invoices live in their own V2 tables (2322), so every job-level total and payment label adds them here:
  * each stage invoice with its unreversed receipts. Main's databases have no such table, so there it is empty.
@@ -58,15 +71,15 @@ export class PracticeInvoiceRepository {
  constructor(readonly pool: Pool) {}
  private map(row: any) {
   const total=checkedPence(row.total_pence), credited=checkedPence(row.credited_pence??0), paid=checkedPence(row.paid_pence??0), deducted=checkedPence(row.deducted_pence??0), debt=Math.max(0,total-credited-deducted);
-  return {id:row.id,number:row.invoice_number,issuedOn:calendarDate(row.issued_date??row.issued_on),recipient:"practice-customer@example.invalid",pdfSha256:row.pdf_sha256.trim(),finalAccountRevisionId:row.final_account_revision_id,sourceHash:row.source_hash.trim(),netPence:checkedPence(row.net_pence),taxPence:checkedPence(row.tax_pence),totalPence:total,balancePence:Math.max(0,debt-paid),customerCreditPence:Math.max(0,paid-debt),paidPence:paid,creditedPence:credited,deductedPence:deducted,delivery:"simulated_delivery" as const};
+  return {id:row.id,number:row.invoice_number,issuedOn:calendarDate(row.issued_date??row.issued_on),recipient:row.pilot_recipient??PLACEHOLDER_RECIPIENT,pdfSha256:row.pdf_sha256.trim(),finalAccountRevisionId:row.final_account_revision_id,sourceHash:row.source_hash.trim(),netPence:checkedPence(row.net_pence),taxPence:checkedPence(row.tax_pence),totalPence:total,balancePence:Math.max(0,debt-paid),customerCreditPence:Math.max(0,paid-debt),paidPence:paid,creditedPence:credited,deductedPence:deducted,delivery:"simulated_delivery" as const};
  }
  async list(context:VerifiedTenantContext,jobId:string) {
-  return withTenant(this.pool,context,async db=>(await db.$client.query<any>(`SELECT i.*,${amounts},${await finalInvoiceDeductedColumn(db.$client)} FROM app.customer_invoice i WHERE i.tenant_id=$1 AND i.job_id=$2 ORDER BY i.created_at,i.id`,[context.tenantId,jobId])).rows.map(row=>this.map(row)));
+  return withTenant(this.pool,context,async db=>(await db.$client.query<any>(`SELECT i.*,${amounts},${await finalInvoiceDeductedColumn(db.$client)},${await pilotRecipientColumn(db.$client)} FROM app.customer_invoice i WHERE i.tenant_id=$1 AND i.job_id=$2 ORDER BY i.created_at,i.id`,[context.tenantId,jobId])).rows.map(row=>this.map(row)));
  }
  /** The job's final invoices and its stage invoices, read in one transaction so the job-level payment label sees one moment. */
  async listWithStages(context:VerifiedTenantContext,jobId:string) {
   return withTenant(this.pool,context,async db=>{
-   const invoices=(await db.$client.query<any>(`SELECT i.*,${amounts},${await finalInvoiceDeductedColumn(db.$client)} FROM app.customer_invoice i WHERE i.tenant_id=$1 AND i.job_id=$2 ORDER BY i.created_at,i.id`,[context.tenantId,jobId])).rows.map(row=>this.map(row));
+   const invoices=(await db.$client.query<any>(`SELECT i.*,${amounts},${await finalInvoiceDeductedColumn(db.$client)},${await pilotRecipientColumn(db.$client)} FROM app.customer_invoice i WHERE i.tenant_id=$1 AND i.job_id=$2 ORDER BY i.created_at,i.id`,[context.tenantId,jobId])).rows.map(row=>this.map(row));
    return {invoices,stageInvoices:(await stageInvoiceFacts(db.$client,context.tenantId,[jobId])).get(jobId)??[]};
   });
  }
@@ -108,7 +121,7 @@ export class PracticeInvoiceRepository {
    const r=(await db.$client.query<any>(`SELECT * FROM app.issue_practice_customer_invoice($1,$2,$3,$4,$5,$6,$7::date)`,[context.tenantId,input.jobId,input.finalAccountRevisionId,input.actorMembershipId,input.commandId,input.recipient,input.issuedOn])).rows[0];
    const seen=(await db.$client.query(`SELECT 1 FROM app.audit_event WHERE tenant_id=$1 AND event_type='customer_invoice.synthetic_issued' AND payload->'references'->>'invoiceId'=$2`,[context.tenantId,r.invoice_id])).rowCount;
    if(!seen)await appendAuditBatch(db,[{id:randomUUID(),version:"audit.v1",actorRef:`membership:${input.actorMembershipId}`,eventType:"customer_invoice.synthetic_issued",subjectType:"job",subjectRef:input.jobId,payload:{references:{invoiceId:r.invoice_id,finalAccountRevisionId:input.finalAccountRevisionId},hashes:{pdfSha256:r.pdf_sha256,sourceHash:r.source_hash},classifications:{action:"commercial",delivery:"operational"}}}]);
-   return this.map((await db.$client.query<any>(`SELECT i.*,${amounts},${await finalInvoiceDeductedColumn(db.$client)} FROM app.customer_invoice i WHERE i.tenant_id=$1 AND i.id=$2`,[context.tenantId,r.invoice_id])).rows[0]);
+   return this.map((await db.$client.query<any>(`SELECT i.*,${amounts},${await finalInvoiceDeductedColumn(db.$client)},${await pilotRecipientColumn(db.$client)} FROM app.customer_invoice i WHERE i.tenant_id=$1 AND i.id=$2`,[context.tenantId,r.invoice_id])).rows[0]);
   });
  }
  async artifact(context:VerifiedTenantContext,jobId:string,invoiceId:string) {
