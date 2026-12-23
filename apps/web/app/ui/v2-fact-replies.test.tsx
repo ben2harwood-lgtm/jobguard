@@ -1,7 +1,7 @@
 import React from "react";
 import { expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FactAsk, REPLAYED_LINK, RunReminders, V2FactReplies, pastedAnswer } from "./v2-fact-replies";
+import { ASKING_OFF, FactAsk, REPLAYED_LINK, RunReminders, V2FactReplies, pastedAnswer } from "./v2-fact-replies";
 it("shows the practice boundary and a loading state", () => {
   const html = renderToStaticMarkup(<V2FactReplies jobId="11111111-1111-4111-8111-111111111111"/>);
   expect(html).toContain("Replies received: apply?");
@@ -49,5 +49,21 @@ it("offers the practice reminder run only outside the pilot", () => {
   expect(renderToStaticMarkup(<RunReminders pilot={false} busy={false} run={run}/>)).toContain("Run reminders now (practice)");
   const pilot = renderToStaticMarkup(<RunReminders pilot busy={false} run={run}/>);
   expect(pilot).not.toContain("<button");
-  expect(pilot).toContain("Reminders are switched off in the pilot for now.");
+  expect(pilot).toContain("Reminders aren&#x27;t switched on yet.");
+});
+// CW-46 run area: the pilot panel says plainly that asking by link isn't switched on yet.
+it("says in the pilot that asking for replies isn't switched on yet", () => {
+  const html = renderToStaticMarkup(<V2FactReplies jobId="11111111-1111-4111-8111-111111111111" pilot/>);
+  expect(html).toContain(ASKING_OFF.replace("'", "&#x27;"));
+  expect(html).not.toContain("local catcher");
+});
+it("offers only the typed-in answer in the pilot, with no link, contact or options", () => {
+  const fact = { id: "f", kind: "customer_choice", owner: { kind: "customer" }, neededBy: "2026-12-03",
+    detail: { kind: "customer_choice", question: "Which tiles?" }, status: "open", version: 1 } as never;
+  const view = { facts: [fact], customer: { email: "c@example.com" }, recipients: [], replies: [], requests: [] } as never;
+  const props = { fact, view, busy: false, link: null, send: async () => null, shown: () => undefined, reminders: [] };
+  expect(renderToStaticMarkup(<FactAsk {...props}/>)).toContain("Send link to c@example.com");
+  const pilot = renderToStaticMarkup(<FactAsk {...props} pilot/>);
+  expect(pilot).not.toContain("Send link");
+  expect(pilot).not.toContain("Answer options");
 });
