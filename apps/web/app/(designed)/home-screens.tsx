@@ -11,10 +11,17 @@ import { VariationFlow } from "../ui/variation-flow";
 import { ProofCapture } from "../ui/proof-capture";
 import { FinalAccount } from "../ui/final-account";
 import { FeeStatement } from "../ui/fee-statement";
+import { PracticeOffer } from "./practice-job-screens";
+import { guideScope } from "./guide-state";
 import { FeatureMenu } from "./more/feature-menu-screen";
 import { Card, Empty, Head, Legacy, Note, PHOTOS, RailIcon, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, quoteLine, documentLine, known, money, statusTag, useJobs, type JobFacts, type JobValue, type Workspace } from "./designed-ui";
 
 const INNER_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
+
+/** CW-22: the firm's jobs without its practice job, which is never counted in the firm's figures. */
+export function withoutPractice(jobs: JobSummary[] | null): JobSummary[] | null {
+  return jobs ? jobs.filter(job => !job.practice) : null;
+}
 
 function total(values: Record<string, JobValue | null> | null, pick: (value: JobValue) => number | null) {
   if (!values) return undefined;
@@ -44,16 +51,18 @@ function extrasThisYear(jobs: JobSummary[], facts: Record<string, JobFacts>) {
 }
 
 // ---------- Today ----------
-export function DesignedToday() {
-  return <Screen title="Your jobs, under control." active="today">{workspace => <Today workspace={workspace}/>}</Screen>;
+export function DesignedToday({ practice = false }: { practice?: boolean } = {}) {
+  return <Screen title="Your jobs, under control." active="today">{workspace => <Today workspace={workspace} practice={practice}/>}</Screen>;
 }
 
 const STAGES: [string, JobSummary["status"][]][] = [["Draft", ["draft"]], ["Quote", ["quoting"]], ["Accepted", ["accepted"]], ["Work", ["live"]], ["Invoiced", ["invoiced"]], ["Paid", ["paid"]]];
 const ATTENTION_PHOTOS = ["crew", "boards", "invoice"];
 
-export function Today({ workspace }: { workspace: Workspace }) {
+export function Today({ workspace, practice = false }: { workspace: Workspace; practice?: boolean }) {
   const router = useRouter();
-  const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
+  const { jobs: listed, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
+  // CW-22: the practice job is never counted in the firm's figures.
+  const jobs = withoutPractice(listed);
   const paidJobs = (jobs ?? []).filter(mayHavePaidExtras);
   const paidFacts = useJobFacts(workspace.tenantId, paidJobs.map(job => job.id), true);
   // The browser sends a handful of requests to the app at a time, in order. Every job's checks (five reads each) wait
@@ -70,6 +79,7 @@ export function Today({ workspace }: { workspace: Workspace }) {
   const stage = featured ? STAGES.findIndex(([, statuses]) => statuses.includes(featured.status)) : -1;
   return <Shell workspace={{ ...workspace, pending: attention.items.length }} today title="Your jobs, under control." subtitle="Complete Works watches your jobs, flags problems early and helps you get paid for everything you’re entitled to." active="today">
     <section className="rr-dashboard" aria-label="Today dashboard" data-testid="designed-today">
+      {practice && jobs && !jobs.length && <PracticeOffer scope={guideScope(workspace)}/>}
       {/* CW-07: starting a job by voice is the first thing on Today, one tap from the new-job voice screen. */}
       <button type="button" className="rr-button rr-say-new-job" data-testid="say-new-job" style={{ width: "100%", minHeight: 56, fontSize: 18, justifyContent: "center" }} onClick={() => router.push("/jobs/new")}><RailIcon name="mic"/> Say a new job</button>
       <div className="rr-metrics">
@@ -130,7 +140,9 @@ export function DesignedMoney() {
 }
 function MoneyHome({ workspace }: { workspace: Workspace }) {
   const router = useRouter();
-  const { jobs, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
+  const { jobs: listed, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
+  // CW-22: the practice job is never counted in the firm's figures.
+  const jobs = withoutPractice(listed);
   const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
   const values = facts ? Object.fromEntries(Object.entries(facts).map(([id, fact]) => [id, fact.value])) : null;
   const outstanding = total(values, value => value.outstandingGross.pence), invoiced = total(values, value => value.invoicedGross.pence);
