@@ -7,10 +7,11 @@
       ],
       "note": "DB-C12a (RED, reads across one firm's jobs, no migration): one read of every crew double booking across the signed-in firm's jobs from today on, sharing the per-job clash rule, plus its web route.",
       "allow": [
-        "packages/db/src/v2-plan-clashes.ts",
-        "packages/db/src/v2-plan-clashes.test.ts",
         "apps/api/src/workspace/plan-clashes.application.ts",
         "apps/web/app/api/v2-backend/crew/clashes/**",
+        "deploy/pilot/next-routes.caddy",
+        "packages/db/src/v2-plan-clashes.test.ts",
+        "packages/db/src/v2-plan-clashes.ts",
         "tools/v2/seed.integration.test.mjs"
       ]
     }
