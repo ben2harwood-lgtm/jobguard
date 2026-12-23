@@ -97,7 +97,9 @@ export async function saveNeededDetails(jobId: string, needed: DetailsNeeded | n
 }
 
 /** CW-26b: the rows the one button also accepts, and what stops it first. */
-type StraightRow = { id: string; description: string; quantity: string | null; unit: string | null; unitPricePence: number | null; disposition: string; priceBasis?: unknown };
+type StraightRow = { id: string; description: string; quantity: string | null; unit: string | null; unitPricePence: number | null; disposition: string; priceBasis?: unknown; scopeItemId?: string; parentScopeItemIds?: readonly string[] };
+/** A row as the reader first proposed it: the words an allowance question quotes. */
+type ProposedName = { scopeItemId: string; description: string };
 type StraightQuestion = { question: string; blocking?: boolean; disposition: string; answer: string | null };
 export type StraightAccept = { accept: string[]; open: string[]; held: string[] };
 /** The words that mark a price the builder has to own row by row: never accepted by the one button. */
@@ -111,11 +113,15 @@ export const straightRowKey = (line: StraightRow) => JSON.stringify([line.id, li
  * builder answers those first), and no proposed row without a price, with a provisional sum or allowance in its words,
  * or named by an allowance, estimate or range question. Anything else lists what to do first and accepts nothing.
  */
-export function straightAccepts(lines: readonly StraightRow[], questions: readonly StraightQuestion[]): StraightAccept {
+export function straightAccepts(lines: readonly StraightRow[], questions: readonly StraightQuestion[], proposedNames: readonly ProposedName[] = []): StraightAccept {
   const open = questions.filter(q => (q.blocking !== false && q.disposition !== "answered") || (q.blocking === false && q.disposition === "unresolved") || (q.disposition === "answered" && !q.answer?.trim()))
     .map(q => q.question);
   const proposed = lines.filter(line => line.disposition === "proposed");
-  const named = (line: StraightRow) => questions.some(q => q.question.includes("That is an allowance, estimate or range") && line.description.trim() && q.question.includes(`“${line.description.trim().slice(0, 160)}`));
+  // #1700 review note: the question quotes the row's words as first proposed, so a row the builder has renamed (or a
+  // part split from it) is still found through its own or its parent's proposed words, not only its words now.
+  const names = (line: StraightRow) => [line.description, ...proposedNames.filter(p => p.scopeItemId === line.scopeItemId || line.parentScopeItemIds?.includes(p.scopeItemId)).map(p => p.description)]
+    .map(name => name.trim()).filter(Boolean);
+  const named = (line: StraightRow) => questions.some(q => q.question.includes("That is an allowance, estimate or range") && names(line).some(name => q.question.includes(`“${name.slice(0, 160)}`)));
   const held = proposed.filter(line => line.unitPricePence === null || OWN_CHOICE.test(line.description) || named(line))
     .map(line => line.unitPricePence === null ? `Add a price to ‘${line.description.trim() || "Untitled line"}’, or dismiss it.` : `Accept or dismiss ‘${line.description.trim() || "Untitled line"}’ yourself: its price is an allowance or estimate.`);
   return { accept: open.length || held.length ? [] : proposed.map(line => line.id), open, held };

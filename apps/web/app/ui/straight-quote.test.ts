@@ -131,6 +131,16 @@ describe("CW-26b the one button also accepts rows still proposed", () => {
       [answered("You said “about 400”. That is an allowance, estimate or range, not a fixed price. Confirm the price for “Rip out”, or keep it as a provisional sum.")]))
       .toEqual({ accept: [], open: [], held: ["Add a price to ‘Make good’, or dismiss it.", "Accept or dismiss ‘Provisional sum for electrics’ yourself: its price is an allowance or estimate.", "Accept or dismiss ‘Rip out’ yourself: its price is an allowance or estimate."] });
   });
+  it("still holds an allowance row after the builder renames it, or splits a part from it", () => {
+    const allowance = answered("You said “about 400”. That is an allowance, estimate or range, not a fixed price. Confirm the price for “Rip out”, or keep it as a provisional sum.");
+    const proposed = [{ scopeItemId: "s-a", description: "Fit new units" }, { scopeItemId: "s-d", description: "Rip out" }];
+    const renamed = { ...row("d", "Strip out old kitchen", 40000), scopeItemId: "s-d", parentScopeItemIds: [] };
+    expect(straightAccepts([{ ...row("a", "Fit new units", 180000), scopeItemId: "s-a" }, renamed], [allowance], proposed))
+      .toEqual({ accept: [], open: [], held: ["Accept or dismiss ‘Strip out old kitchen’ yourself: its price is an allowance or estimate."] });
+    const part = { ...row("p", "Strip wall units", 20000), scopeItemId: "s-p", parentScopeItemIds: ["s-d"] };
+    expect(straightAccepts([part], [allowance], proposed).held).toEqual(["Accept or dismiss ‘Strip wall units’ yourself: its price is an allowance or estimate."]);
+    expect(straightAccepts([{ ...row("a", "Fit units", 180000), scopeItemId: "s-a" }], [allowance], proposed)).toEqual({ accept: ["a"], open: [], held: [] });
+  });
   it("keys a row by everything the builder can see, so an edit since drawing changes its key", () => {
     const a = row("a", "Fit new units", 180000);
     expect(straightRowKey(a)).toBe(straightRowKey({ ...a }));
