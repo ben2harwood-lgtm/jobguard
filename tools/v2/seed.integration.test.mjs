@@ -19872,6 +19872,38 @@ const cnCredit = async (sessionId, job, invoiceId, netPence, reason, commandId =
 const cnRows = async job => (await admin.query(`SELECT c.id, c.credit_number AS number, c.v2_firm_key AS firm, -c.net_pence AS net,
   -c.tax_pence AS tax, -c.total_pence AS total FROM app.customer_credit_note c WHERE c.job_id = $1 ORDER BY c.created_at, c.id`, [job])).rows;
 
+// LINKED-SIGNIN (coordinator 23 Dec): a pilot firm signs in again on another day or device. The new sign-in has a new
+// practice token but the firm owner's digest, which is the digest the job was made under. Through the app's own paths it
+// issues the deposit and stage invoices, records their payments, issues the final invoice, records a payment on it and
+// credits it. Any write that keyed on the token hash instead of the owner digest would be refused here.
+test("LINKED-SIGNIN: a second sign-in of the same firm issues stage and final invoices, records payments and credits through the app", async () => {
+  const { draftJob, account, drafts, sessionId } = await q152Checked();
+  const owner = await signIn("builder");
+  const again = await enterPractice(owner.signedIn, owner.csrfToken);
+  assert.notEqual(again.sessionId, sessionId, "a new sign-in, a new practice token");
+  const first = await authenticatePracticeSession(runtime, sessionId), second = await authenticatePracticeSession(runtime, again.sessionId);
+  assert.equal(second.digest, first.digest, "the same firm owner's digest");
+  assert.notEqual(second.digest, createHash("sha256").update(again.sessionId).digest("hex"), "which isn't the new token's hash");
+  const app = createWorkspaceApplication({ pool: runtime, sessionId: again.sessionId });
+  const stages = [];
+  for (const draft of drafts) stages.push((await app.stageInvoices.command(draftJob, q149Issue(draft))).invoice);
+  await app.stageInvoices.command(draftJob, q149Pay(stages[0], Number(stages[0].totalPence)));
+  await q133Issue(app, draftJob, q152Final(account));
+  const { rows: [{ id: invoiceId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  await app.customerInvoice.recordReceipt(draftJob, { version: "practice-customer-receipt.record.v1", commandId: randomUUID(), invoiceId,
+    paidOn: q149Today(), amountPence: 1000, method: "bank_transfer", reference: "SECOND SIGN-IN" });
+  const preview = await app.customerInvoice.previewCredit(draftJob, { version: "practice-credit-note.preview.v1", invoiceId, netPence: 1000,
+    reason: "Wrong tile count" });
+  await app.customerInvoice.issueCredit(draftJob, { version: "practice-credit-note.issue.v1", commandId: randomUUID(), invoiceId,
+    netPence: 1000, reason: "Wrong tile count", previewHash: preview.previewHash });
+  const { rows: [made] } = await admin.query(`SELECT (SELECT count(*)::int FROM app.v2_stage_invoice WHERE job_id = $1) AS stages,
+    (SELECT count(*)::int FROM app.v2_stage_invoice_payment p JOIN app.v2_stage_invoice s ON s.id = p.stage_invoice_id WHERE s.job_id = $1) AS stage_paid,
+    (SELECT count(*)::int FROM app.customer_invoice WHERE job_id = $1) AS finals,
+    (SELECT count(*)::int FROM app.customer_payment p JOIN app.customer_invoice i ON i.id = p.invoice_id WHERE i.job_id = $1) AS receipts,
+    (SELECT count(*)::int FROM app.customer_credit_note WHERE job_id = $1) AS credits`, [draftJob]);
+  assert.deepEqual(made, { stages: drafts.length, stage_paid: 1, finals: 1, receipts: 1, credits: 1 });
+});
+
 // CREDIT-NOTE A: the app's own credit path (the route the Money card calls) must carry the session's authenticated
 // digest, which for a linked sign-in is the firm owner's, into main's 0659 credit guard. Hashing the session token
 // instead names a digest no job carries, so every credit was refused FORBIDDEN. Rehearsal, through the app.
