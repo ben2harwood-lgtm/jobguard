@@ -6,6 +6,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { closeOutboundWorkerPool, authenticatePracticeSession, isBlankPracticeCompanyForContext, PracticeAccessError, RequestBindingRefusedError, withTenant } from "@jobguard/db";
 import { readSyntheticDemo } from "@jobguard/db";
+import { practiceModeOpen } from "./practice-mode";
 import { SYNTHETIC_SESSION as WORKSPACE_SYNTHETIC_SESSION } from "@jobguard/api/workspace";
 import { Pool } from "pg";
 import type { JobSummary } from "./contracts";
@@ -23,7 +24,7 @@ export function syntheticUnavailable() {
 
 const poolRegistry = globalThis as typeof globalThis & { __jobguardSyntheticPool?: Pool };
 export function syntheticPool() {
-  if (process.env.JOBGUARD_ENV !== "synthetic_demo") throw syntheticUnavailable();
+  if (!practiceModeOpen()) throw syntheticUnavailable();
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw Object.assign(new Error("Database configuration is unavailable"), { code: "DATABASE_UNAVAILABLE" });
   // Workers cannot share sockets across requests. maxUses closes on release,
@@ -41,7 +42,7 @@ export async function closeSyntheticPool() {
 
 /** There is deliberately no static/no-database success path. */
 export async function syntheticWorkspace() {
-  if (process.env.JOBGUARD_ENV !== "synthetic_demo") throw Object.assign(new Error("Synthetic session is unavailable"), {code:"UNAUTHENTICATED"});
+  if (!practiceModeOpen()) throw Object.assign(new Error("Synthetic session is unavailable"), {code:"UNAUTHENTICATED"});
   const token=(await cookies()).get("jg_session")?.value;
   const auth=await authenticatePracticeSession(syntheticPool(),token);
   const linked = await enforcePracticePair(syntheticPool(), token);
