@@ -85,6 +85,8 @@ export const coreLoopJobSummaryV1 = z.object({
   document: z.object({ kind: z.enum(["none", "quote", "invoice", "unknown"]), reference: z.string().nullable(),
     delivery: z.enum(["not_sent", "queued", "outcome_unknown", "delivered", "unknown"]) }),
   customerPayment: z.enum(["not_due", "due", "part_paid", "settled", "unknown"]), pilotNoCharge: z.boolean(), updatedLabel: z.string(),
+  // CW-22: the firm's practice job from the guided first job (migration 2345). Never counted in the firm's figures.
+  practice: z.boolean().default(false),
 });
 export const coreLoopJobsResponseV1 = z.object({ version: z.literal(1), tenantId: z.guid(), jobs: z.array(coreLoopJobSummaryV1) });
 export function jobListViewV1(raw: unknown, verifiedTenantId: string) {
