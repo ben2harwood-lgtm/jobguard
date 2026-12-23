@@ -1,4 +1,5 @@
-import { PracticeAccessError, StageInvoiceRepository } from "@jobguard/db";
+import { v2FeatureMode } from "@jobguard/core";
+import { PracticeAccessError, StageInvoiceError, StageInvoiceRepository } from "@jobguard/db";
 import type { Pool } from "pg";
 import { PracticeAccess } from "../practice-access.js";
 
@@ -23,11 +24,17 @@ export class StageInvoiceApplication {
   async command(jobId: string, raw: unknown) {
     const { context, sessionId } = await this.authorize(jobId);
     switch ((raw as { version?: unknown } | null)?.version) {
-      case "v2-stage-invoice.issue.v1": return this.repo.issue(context, jobId, sessionId, raw);
+      case "v2-stage-invoice.issue.v1":
+        // Opened by PILOT-INVOICE (#1717) with the real invoice paper.
+        if (v2FeatureMode(process.env) === "pilot") throw new StageInvoiceError("PILOT_INVOICE_NOT_YET");
+        return this.repo.issue(context, jobId, sessionId, raw);
       case "v2-stage-receipt.record.v1": return this.repo.recordReceipt(context, jobId, sessionId, raw);
       case "v2-stage-receipt.reverse.v1": return this.repo.reverseReceipt(context, jobId, sessionId, raw);
       case "v2-stage-invoice.credit.v1": return this.repo.credit();
-      default: return this.repo.issue(context, jobId, sessionId, raw);
+      default:
+        // Opened by PILOT-INVOICE (#1717) with the real invoice paper.
+        if (v2FeatureMode(process.env) === "pilot") throw new StageInvoiceError("PILOT_INVOICE_NOT_YET");
+        return this.repo.issue(context, jobId, sessionId, raw);
     }
   }
 

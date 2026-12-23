@@ -109,3 +109,10 @@ it.each([GET, POST])("PRE-Q4 Next authentication precedes invoice access in %s",
  expect(response.headers.get("cache-control")).toBe("no-store");
  expect(mocks.get).not.toHaveBeenCalled(); expect(mocks.issue).not.toHaveBeenCalled();
 });
+// CW-46: the pilot's "no invoice paper yet" refusal is a conflict the builder can read, not a bad request.
+it("maps the pilot's PILOT_INVOICE_NOT_YET refusal to 409", async () => {
+ mocks.issue.mockRejectedValue(new Error("PILOT_INVOICE_NOT_YET"));
+ const response = await POST(request(), params());
+ expect(response.status).toBe(409);
+ expect(await response.json()).toEqual({ code: "PILOT_INVOICE_NOT_YET" });
+});
