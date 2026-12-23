@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
 import { authenticatePracticeSession, PracticeAccessError } from "./practice-session.js";
-import { requireV2Features } from "./v2-feature-gate.js";
+import { requireV2IdentityFeatures } from "./v2-feature-gate.js";
 
 export const blankPracticeCompanyCommandV1 = z.object({
   version: z.literal("blank-practice-company.v1"),
@@ -70,7 +70,8 @@ export async function enterLinkedPracticeCompany(
 ): Promise<string> {
   // P4 (decision B): the pilot server also enters linked practice, through the shared gate (pilot env + the
   // app.v2_is_pilot() marker on this database). SQL then admits only identities that redeemed a pilot invite (2343).
-  if (process.env.JOBGUARD_ENV !== "synthetic_demo") await requireV2Features(identityPool, "open");
+  // 2362: read through identity.v2_is_pilot(), because this pool is jobguard_identity (no USAGE on schema app).
+  if (process.env.JOBGUARD_ENV !== "synthetic_demo") await requireV2IdentityFeatures(identityPool, "open");
   const command = linkedPracticeCompanyCommandV1.parse(raw);
   if (!identityToken || identitySecret.length < 32 ||
     (command.action === "reset" ? !z.string().uuid().safeParse(currentPracticeToken).success : currentPracticeToken !== undefined)) {

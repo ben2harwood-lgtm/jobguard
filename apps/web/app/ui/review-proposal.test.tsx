@@ -818,3 +818,65 @@ describe("CW-02 confirm all the prices I said", () => {
     expect(all(panel(result).render(), n => n.props["data-testid"] === "confirm-all-prices")).toHaveLength(0);
   });
 });
+describe("CW-08 slim price check (designed)", () => {
+  const rows = [["Strip the wallpaper", 30000], ["Paint the walls", 45000], ["Gloss the skirting", 12000]] as const;
+  function quote() {
+    const result = validFixture();
+    const lines = rows.map(([description, pence]) => ({ ...result.review!.lines[0]!, id: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), description, unitPricePence: pence, disposition: "proposed" as const }));
+    result.review!.lines = lines;
+    result.proposal.lines = lines.map(row => ({ ...result.proposal.lines[0]!, id: row.id, scopeItemId: row.scopeItemId, description: { value: row.description }, unitPricePence: { value: row.unitPricePence } })) as typeof result.proposal.lines;
+    result.review!.questions = [
+      { id: crypto.randomUUID(), question: "You said “four hundred and fifty” with no pounds. Is that £450 for “Paint the walls”?", blocking: true, disposition: "unresolved" as const, answer: null },
+      { id: crypto.randomUUID(), question: "Confirm disposal and waste allowance", blocking: true, disposition: "unresolved" as const, answer: null },
+    ];
+    return result;
+  }
+  const label = (node: Node) => node.props["aria-label"] as string | undefined;
+  const more = (article: Node) => all(article, n => n.type === "details" && n.props.className === "line-more")[0]!;
+  const outsideMore = (article: Node) => all({ ...article, props: { ...article.props, children: React.Children.toArray(article.props.children).filter(child => !(React.isValidElement<Record<string, any>>(child) && child.type === "details")) } } as Node, n => typeof label(n) === "string").map(label);
+  it("shows what, how many, price and a tick on each row; everything else is under the row's More", () => {
+    const p = panel(quote()), tree = p.render({ designed: true });
+    const articles = all(tree, n => n.type === "article");
+    expect(articles).toHaveLength(3);
+    for (const [index, [description]] of rows.entries()) {
+      const article = articles[index]!;
+      expect(text(all(article, n => n.type === "h3")[0])).toBe(description);
+      expect(outsideMore(article).filter(name => !name!.startsWith("Answer "))).toEqual([`Quantity ${description}`, `Price ${description}`]);
+      expect(text(all(article, n => n.type === "button" && n.props["aria-pressed"] !== undefined && !text(n.props.children).startsWith("Yes"))[0]!.props.children)).toBe(`Accept ${description}`);
+      const inMore = all(more(article), n => typeof label(n) === "string").map(label);
+      // Nothing is removed: every old action and field is still on the row.
+      for (const name of [`Description ${description}`, `Unit ${description}`, `Trade ${description}`, `Move ${description}`, `Split ${description}`, `Dismiss ${description}`, `Select ${description} for merge`]) expect(inMore).toContain(name);
+      expect(more(article).props.open).toBeUndefined();
+    }
+  });
+  it("shows a question that names a row first on that row, not in the list", () => {
+    const result = quote(), p = panel(result), tree = p.render({ designed: true });
+    const paint = all(tree, n => n.type === "article")[1]!;
+    const asked = all(paint, n => n.props["data-testid"] === "line-question")[0]!;
+    expect(text(asked)).toContain("Is that £450 for “Paint the walls”?");
+    expect((React.Children.toArray(paint.props.children)[0] as Node).props["data-testid"]).toBe("line-question");
+    const listed = all(tree, n => typeof label(n) === "string" && label(n)!.startsWith("Answer ")).map(label);
+    expect(listed).toEqual([`Answer ${result.review!.questions[0]!.question}`, "Answer Confirm disposal and waste allowance"]);
+    // Answering keeps it on the row (the screen does not jump while the builder types).
+    p.button(p.render({ designed: true }), "Yes, £450 is right").props.onClick();
+    const again = all(p.render({ designed: true }), n => n.type === "article")[1]!;
+    expect(all(again, n => n.props["data-testid"] === "line-question")).toHaveLength(1);
+  });
+  it("opens More on a new row, and keeps the classic review as it was", () => {
+    const p = panel(quote());
+    p.button(p.render({ designed: true }), "Add omitted line").props.onClick();
+    const articles = all(p.render({ designed: true }), n => n.type === "article");
+    expect(more(articles.at(-1)!).props.open).toBe(true);
+    const classic = all(p.render(), n => n.type === "details" && n.props.className === "line-more");
+    expect(classic).toHaveLength(0);
+  });
+  it("puts Add a room, Merge selected and Add omitted line under one More that opens while rows are ticked", () => {
+    const p = panel(quote());
+    const list = () => all(p.render({ designed: true }), n => n.type === "details" && n.props.className === "list-more")[0]!;
+    expect(list().props.open).toBeUndefined();
+    expect(text(all(list(), n => n.type === "summary")[0])).toBe("Add or combine rows");
+    for (const name of ["Add omitted line", "Merge selected (0)", "Add room"]) expect(all(list(), n => n.type === "button" && text(n.props.children) === name)).toHaveLength(1);
+    all(p.render({ designed: true }), n => label(n) === "Select Paint the walls for merge")[0]!.props.onChange({ target: { checked: true } });
+    expect(list().props.open).toBe(true);
+  });
+});
