@@ -19273,6 +19273,11 @@ test("PILOT-INVOICE done when: in pilot the deposit, both stages and the final i
   const { finalInvoice } = await app.stageInvoices.read(draftJob);
   assert.equal(final.kind, "final");
   assert.deepEqual(final.billTo.address, { addressLines: pinvOther.addressLines, postcode: pinvOther.postcode }, "the other address typed");
+  // Builder C's walk (23 Dec): main stores its delivery placeholder as the invoice's recipient; the builder's own views of
+  // a pilot invoice name the customer's real address from the frozen paper, and never the placeholder.
+  const listed = await app.customerInvoice.get(draftJob);
+  assert.equal(listed.invoices.find(row => row.id === finalId)?.recipient, final.billTo.email, "the paper's customer email");
+  assert.doesNotMatch(JSON.stringify(listed), /example\.invalid/u);
   assert.ok(pdf.includes("(7 Fictional Road) Tj") && pdf.includes("(BS6 2BB) Tj"));
   assert.deepEqual([final.netPence, final.taxPence, final.totalPence].map(String), [finalInvoice.fullNetPence, finalInvoice.fullTaxPence, finalInvoice.fullTotalPence]);
   assert.equal(final.lines.reduce((sum, line) => sum + line.netPence, 0), final.netPence, "the lines add up to the net");
