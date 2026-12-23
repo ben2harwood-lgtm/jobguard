@@ -15,6 +15,7 @@
         "packages/db/src/v2-pilot-event-repository.ts",
         "packages/db/src/v2-pilot-event-repository.test.ts",
         "apps/api/src/capture/capture.application.ts",
+        "apps/api/src/capture/pilot-job-started.test.ts",
         "apps/api/src/workspace/workspace.service.ts",
         "tools/v2/pilot-report.mjs",
         "tools/v2/fm-m1-pilot-event.integration.test.mjs"
