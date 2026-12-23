@@ -94,9 +94,9 @@ describe("ENT-6 independent contracts (persisted writers held)", () => {
       const artifact = renderBillingExport({ version: "billing-export.v1", clientContractId: billingId(1),
         lines: [{ ...exportLine(), description: text, unit: text }] });
       const escapedCell = `"'${text.replace(/"/gu, '""')}"`;
-      // RT-FIX-12 option (a): the DB only protects position 0. Space-prefixed
-      // billing formulas remain F008 open until migration 2089 is authorised.
-      const billingCell = prefix.startsWith(" ") ? `"${text.replace(/"/gu, '""')}"` : escapedCell;
+      // Migration 2353 (Ben approved as 2089): the DB protects a formula after leading spaces too, so every
+      // prefix here, space-led included, is exported inert.
+      const billingCell = escapedCell;
       expect(artifact.csv.split(billingCell)).toHaveLength(3);
       expect(JSON.parse(artifact.json).lines[0].description).toBe(text);
       expect(JSON.parse(artifact.json).lines[0].unit).toBe(text);
