@@ -1,0 +1,6 @@
+{
+  "migration": "2355_v2_close_out_firm_check.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
