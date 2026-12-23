@@ -68,3 +68,13 @@ it("a practice cookie selects practice authority even alongside a company cookie
  expect(company).not.toHaveBeenCalled();
  expect(f.authenticate).toHaveBeenCalledWith({},"current-cookie");expect(response.headers.get("cache-control")).toBe("private, no-store");
 });
+
+it("outside review (#1643): in the pilot a company sign-in alone never reads value; only a linked practice session does", async () => {
+ vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge"); vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+ const { CompanyValueApplication } = await import("@jobguard/api/workspace");
+ const company = vi.spyOn(CompanyValueApplication.prototype, "readBusiness");
+ const response = await route.GET(new Request("https://fictional.invalid/api/value", { headers: { cookie: "jobguard_session=company-cookie" } }));
+ expect(response.status).toBe(403);
+ expect((await response.json()).code).toBe("SYNTHETIC_MODE_REQUIRED");
+ expect(company).not.toHaveBeenCalled(); expect(f.pool).not.toHaveBeenCalled();
+});

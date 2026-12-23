@@ -55,6 +55,12 @@ export function toldText({ workday, outcome }: Told) {
   ].filter(Boolean).join(" ");
 }
 
+/** CW-06: a job with no quote to plan from answers 404 QUOTE_REVISION_NOT_FOUND; that is an empty state, not a failure. */
+export function noQuoteToPlan(status: number, body: unknown): boolean {
+  return status === 404 && (body as { code?: unknown } | null)?.code === "QUOTE_REVISION_NOT_FOUND";
+}
+export const PLAN_FIRST = "Plan the work first. Once the job has a plan, tomorrow\u2019s tasks and crew lists show here.";
+
 const BADGE = { ready: ["green", "Ready"], blocked: ["amber", "Blocked"], waiting: ["blue", "Waiting"], done: ["", "Done"] } as const;
 const day = (value: string) => shortDate(value) || value;
 
@@ -62,6 +68,7 @@ const day = (value: string) => shortDate(value) || value;
 export function AfternoonCheck({ jobId }: { jobId: string }) {
   const [view, setView] = useState<CheckView | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [planFirst, setPlanFirst] = useState(false);
   const [busy, setBusy] = useState(false);
   const [told, setTold] = useState<{ text: string; link: string | null } | null>(null);
   const reads = useRef(0);
@@ -72,13 +79,14 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
   const refresh = useCallback(() => {
     const read = ++reads.current;
     void fetch(path, { cache: "no-store" }).then(async response => {
-      const body: unknown = response.ok ? await response.json() : null;
+      const body: unknown = await response.json().catch(() => null);
       if (read !== reads.current) return;
-      if (isCheckView(body, jobId)) { setView(body); setProblem(null); }
+      if (response.ok && isCheckView(body, jobId)) { setView(body); setProblem(null); setPlanFirst(false); }
+      else if (noQuoteToPlan(response.status, body)) { setView(null); setProblem(null); setPlanFirst(true); }
       else failed();
     }).catch(() => { if (read === reads.current) failed(); });
     // A result that could not be re-checked is no longer shown: a stale Ready or No crew clash would mislead.
-    function failed() { setView(null); setProblem("Tomorrow's check could not open. Nothing was changed."); }
+    function failed() { setView(null); setPlanFirst(false); setProblem("Tomorrow's check could not open. Nothing was changed. Reload the page to try again."); }
   }, [jobId, path]);
 
   useEffect(() => { refresh(); return () => { reads.current++; }; }, [refresh]);
@@ -119,17 +127,17 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
         // A refusal is final for this command; a server failure keeps it so the retry is the same command.
         if (response.status < 500) pending.current = null;
         setProblem(response.status === 409 ? "The plan changed since this check. Nothing was moved; the check has been read again."
-          : "The swap could not be saved. Nothing was moved.");
+          : "The swap could not be saved. Nothing was moved. Try the swap again.");
       }
     } catch {
-      setProblem("The swap could not be saved. Nothing was moved.");
+      setProblem("The swap could not be saved. Nothing was moved. Try the swap again.");
     } finally {
       setBusy(false);
       refresh();
     }
   }
 
-  if (!view && !problem) return null;
+  if (!view && !problem && !planFirst) return null;
   const sub = view ? `${day(view.workday)} · ${view.calendar === "known" ? view.calendarName ?? "" : "Workday calendar unknown"}` : undefined;
   return <Card title="Tomorrow" {...sub !== undefined && { sub }} id="afternoon-check">
     <div className="card-body" data-testid="afternoon-check">
@@ -137,6 +145,7 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
       {told && <div role="status" data-testid="swap-told"><Note>{told.text}</Note>
         {told.link && <p>Practice only: <a href={told.link} target="_blank" rel="noreferrer" data-testid="swap-told-link">open the
           customer&apos;s reply page</a>.</p>}</div>}
+      {planFirst && <p data-testid="afternoon-check-plan-first">{PLAN_FIRST}</p>}
       {view && !view.planMade && <p>Make the plan first, then tomorrow&apos;s tasks show here.</p>}
       {view?.planMade && view.tasks.length === 0 && <p>No tasks are planned for {day(view.workday)}.</p>}
       {view && view.tasks.length > 0 && <ul className="list">

@@ -151,6 +151,32 @@ async function dataOf(client) {
   return { rows, sequences: Object.fromEntries(sequences.map(({ name, last_value }) => [name, last_value])) };
 }
 
+// Sequences are not transactional: pg_dump reads each one's position while it runs, not as of the snapshot, so a
+// counter the running worker moves meanwhile (graphile_worker's jobs, tasks and the seed's enqueue log, from its
+// per-minute cron and queued effects) can legitimately come back anywhere between its value just before and just after
+// the dump (#1633 at 0396d67e7: 1518 restored, 1611 read after). Only these, by schema, get that range; every other
+// sequence must come back exactly. Rows still come from the one snapshot, so the queue's rows are compared exactly.
+const MOVING_SEQUENCE_SCHEMA = "graphile_worker";
+const moving = name => name.startsWith(MOVING_SEQUENCE_SCHEMA + ".");
+// Every sequence that owns a column must sit at or above the largest value in that column, or the restored copy would
+// hand out an id it already holds (a second queue job with a live job's id).
+async function sequencesBehindTheirColumns(client) {
+  const { rows: owned } = await client.query(`SELECT sn.nspname AS seq_schema, s.relname AS seq_name, tn.nspname AS table_schema,
+    t.relname AS table_name, a.attname AS column_name
+    FROM pg_depend d JOIN pg_class s ON s.oid=d.objid AND s.relkind='S' JOIN pg_namespace sn ON sn.oid=s.relnamespace
+    JOIN pg_class t ON t.oid=d.refobjid JOIN pg_namespace tn ON tn.oid=t.relnamespace
+    JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=d.refobjsubid
+    WHERE d.classid='pg_class'::regclass AND d.refclassid='pg_class'::regclass AND d.deptype IN ('a','i') ORDER BY 1, 2`);
+  const behind = [];
+  for (const { seq_schema, seq_name, table_schema, table_name, column_name } of owned) {
+    const sequence = `${quoteName(seq_schema)}.${quoteName(seq_name)}`, table = `${quoteName(table_schema)}.${quoteName(table_name)}`;
+    const { rows: [row] } = await client.query(`SELECT (SELECT max(${quoteName(column_name)})::numeric FROM ${table}) AS top,
+      (SELECT CASE WHEN is_called THEN last_value ELSE last_value - 1 END FROM ${sequence})::numeric AS at`);
+    if (row.top !== null && BigInt(row.at) < BigInt(row.top)) behind.push(`${sequence} at ${row.at} < ${table}.${column_name} max ${row.top}`);
+  }
+  return behind;
+}
+
 // Pence per job: every *_pence column of every table keyed by job_id, summed per job. The same money must come back.
 async function penceByJob(client) {
   const { rows: columns } = await client.query(`SELECT format('%I.%I', c.table_schema, c.table_name) AS name,
@@ -323,8 +349,10 @@ before(async () => {
     await snapshotClient.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const { rows: [{ snapshot }] } = await snapshotClient.query("SELECT pg_export_snapshot() AS snapshot");
     const dump = join(work, "jobguard_v2_local.dump");
+    const movingBefore = (await dataOf(admin)).sequences;
     timings.dumpSeconds = run(pg16Tool("pg_dump"), ["--format=custom", `--snapshot=${snapshot}`, `--file=${dump}`, `--dbname=${migrationUrl}`],
       "pg_dump").seconds;
+    const movingAfter = (await dataOf(admin)).sequences;
     timings.dumpBytes = statSync(dump).size;
     const roles = run(pg16Tool("pg_dumpall"), ["--roles-only", `--dbname=${withPort(migrationUrl, adminUrl.port, "postgres")}`], "pg_dumpall");
     writeFileSync(join(work, "roles.sql"), roles.stdout);
@@ -335,6 +363,7 @@ before(async () => {
       NOT EXISTS (SELECT 1 FROM identity.user_email WHERE email NOT LIKE '%@jobguard-v2.invalid') AS fictional_people`);
     syntheticSeed = process.env.JOBGUARD_ENV === "synthetic_demo" && marker.v2_database && seededBootstrap && marker.fictional_people;
     original = { keys: await brokenForeignKeys(snapshotClient), catalog: await catalogOf(snapshotClient), data: await dataOf(snapshotClient), pence: await penceByJob(snapshotClient) };
+    original.movingBefore = movingBefore; original.movingAfter = movingAfter;
   } finally {
     await snapshotClient.query("ROLLBACK").catch(() => {});
     snapshotClient.release();
@@ -439,7 +468,18 @@ test("H2 every row, sequence and pence total per job comes back the same", async
   const differs = Object.keys({ ...original.data.rows, ...after.rows })
     .filter(name => JSON.stringify(original.data.rows[name]) !== JSON.stringify(after.rows[name]));
   assert.deepEqual(differs, [], "tables whose rows differ after restore");
-  assert.deepEqual(after.sequences, original.data.sequences);
+  const exact = sequences => Object.fromEntries(Object.entries(sequences).filter(([name]) => !moving(name)));
+  assert.deepEqual(exact(after.sequences), exact(original.data.sequences), "sequences other than the worker queue's");
+  const movingNames = Object.keys({ ...original.data.sequences, ...after.sequences }).filter(moving);
+  assert.ok(movingNames.length > 0, "the worker queue's sequences were found");
+  for (const name of movingNames) {
+    const [low, high, got] = [original.movingBefore[name], original.movingAfter[name], after.sequences[name]];
+    assert.ok(name in after.sequences, `${name} came back`);
+    if (low === null && high === null) { assert.equal(got, null, `${name} was never used, so it comes back unused`); continue; }
+    assert.ok(got !== null && BigInt(got) >= BigInt(low ?? 0) && BigInt(got) <= BigInt(high),
+      `${name} came back at ${got}, outside ${low} (before pg_dump) to ${high} (after)`);
+  }
+  assert.deepEqual(await sequencesBehindTheirColumns(restoredAdmin), [], "sequences that would hand out an id already used");
   assert.deepEqual(await penceByJob(restoredAdmin), original.pence);
   assert.ok(Object.keys(original.pence).length >= 2, "pence totals were read for the seeded jobs");
   assert.ok(original.data.rows["app.job"].n >= 2);

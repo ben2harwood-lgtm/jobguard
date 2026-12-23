@@ -20,15 +20,17 @@ export const bareAmountConfirmation = (pence: number) =>
   `Yes, £${(pence / 100).toFixed(pence % 100 ? 2 : 0).replace(/\B(?=(\d{3})+(?!\d))/gu, ",")} is right`;
 /**
  * Codex rounds 1-5, narrowed (coordinator, 12 Dec): no free-text reply counts as a yes. A pre-filled bare amount is
- * confirmed only by the explicit confirm button's exact answer; otherwise the row stays blocked until its price is
- * typed again. Whatever else the builder writes ("yes", "£600", "please correct £600") leaves the block in place.
+ * confirmed only by the explicit confirm button; otherwise the row stays blocked until its price is typed again.
+ * Whatever the builder writes ("yes", "£600", "please correct £600") leaves the block in place. CW-02 LATER (b),
+ * Ben's review 19 Dec: typing the button's exact words ("Yes, £600 is right") is not a press either, so the answer
+ * must carry the button's own mark (confirmedBy "button") as well as its words.
  */
-export function confirmsBareAmount(answer: string | null | undefined, asked: number): boolean {
-  return answer === bareAmountConfirmation(asked);
+export function confirmsBareAmount(answer: string | null | undefined, asked: number, confirmedBy?: string | null): boolean {
+  return confirmedBy === "button" && answer === bareAmountConfirmation(asked);
 }
 
 type Row = { scopeItemId?: string; description: string; unitPricePence: number | null; disposition: string; parentScopeItemIds?: readonly string[]; quantity?: string | null };
-type Question = { question: string; answer: string | null; disposition: string };
+type Question = { question: string; answer: string | null; disposition: string; confirmedBy?: string | null | undefined };
 /** The rows the readers first proposed, as captured: the server-held identity each question was asked about. */
 export type ProposedRow = { scopeItemId: string; description: string; unitPricePence: number | null };
 const live = (line: Row) => line.disposition !== "dismissed" && line.disposition !== "split" && line.disposition !== "merged";
@@ -46,7 +48,7 @@ export function unconfirmedBareRows<T extends Row>(lines: readonly T[], question
     const asked = bareAmountAsk(question.question);
     // An unanswered question already blocks the review; a confirmed one clears the row. A question carried to the
     // quote is not a yes, so the pre-filled £ stays blocked.
-    if (!asked || question.disposition === "unresolved" || (question.disposition === "answered" && confirmsBareAmount(question.answer, asked.pence))) continue;
+    if (!asked || question.disposition === "unresolved" || (question.disposition === "answered" && confirmsBareAmount(question.answer, asked.pence, question.confirmedBy))) continue;
     let found: T[];
     if (proposed) {
       const atPrice = proposed.filter(row => row.unitPricePence === asked.pence);
@@ -81,3 +83,39 @@ export function unconfirmedBareRows<T extends Row>(lines: readonly T[], question
 export const bareAmountRefusal = (line: { description: string; parentScopeItemIds?: readonly string[] }) => (line.parentScopeItemIds?.length ?? 0) > 1
   ? `Dismiss ‘${line.description.trim() || "Untitled line"}’, accept the rows inside it again and price them: a £ figure in it was not confirmed`
   : `Enter the price for ‘${line.description.trim() || "Untitled line"}’: the £ figure was not confirmed`;
+
+/** The lengths the readers cut a row's name to when they quote it in a question. */
+const QUESTION_NAME_CUTS = [160, 200] as const;
+export type BareAmountBatchItem<T> = { questionId: string; pence: number; line: T };
+/**
+ * CW-02 (Ben 18 Dec): the rows one "Yes, all these prices are right" may confirm. Each is a live row still at the
+ * £ figure the reader pre-filled from the builder's own words, tied to exactly one bare-amount question still waiting
+ * with no reply, and with no other open or carried question naming it (an allowance question keeps it out whatever its
+ * answer). The button
+ * writes the same answer as each row's own confirm, so the server checks every row exactly as before.
+ */
+export function bareAmountBatch<T extends Row, Q extends Question & { id: string }>(lines: readonly T[], questions: readonly Q[], proposed?: readonly ProposedRow[]): BareAmountBatchItem<T>[] {
+  const items: BareAmountBatchItem<T>[] = [];
+  for (const question of questions) {
+    const asked = bareAmountAsk(question.question);
+    // Only a question still waiting with no reply: a typed answer ("No, it's £350") or one carried to the quote is the
+    // builder's own choice and is never overwritten by the one yes.
+    if (!asked || question.disposition !== "unresolved" || question.answer?.trim()) continue;
+    // The row this question is tied to, as the block itself finds it. Exactly one, still at the pre-filled figure and
+    // not combined: anything else stays with its own confirm.
+    const tied = unconfirmedBareRows(lines, [{ question: question.question, answer: null, disposition: "answered" }], proposed);
+    if (tied.length !== 1) continue;
+    const line = tied[0]!;
+    if (line.unitPricePence !== asked.pence || (line.parentScopeItemIds?.length ?? 0) > 1) continue;
+    // The row's names as questions quote them, including the cuts the readers use: 160 characters for the allowance
+    // question, 200 for the quantity and each-or-all questions (Ben's review 19 Dec).
+    const names = [...new Set([line.description.trim(), asked.description.trim()].filter(Boolean).flatMap(name => [name, ...QUESTION_NAME_CUTS.map(cut => name.slice(0, cut))]))].map(name => `“${name}”`);
+    // Another question naming the row keeps it out while it is open or carried; an allowance, estimate or range
+    // question keeps it out whatever its answer.
+    const otherOpen = questions.some(other => other !== question && names.some(name => other.question.includes(name))
+      && (other.disposition !== "answered" || other.question.includes("That is an allowance, estimate or range")));
+    if (otherOpen || items.some(item => item.line === line)) continue;
+    items.push({ questionId: question.id, pence: asked.pence, line });
+  }
+  return items;
+}
