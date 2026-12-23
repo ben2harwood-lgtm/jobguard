@@ -165,7 +165,19 @@ for (const width of [360, 1280]) test(`ENT-11b full Northside through billing, s
 
   // Fictional terms were provisioned by normal server-verified Northside startup.
   await switchTo("finance");
+  // DB-E5: the finance home counts the same stored extra as the billing screen at each step.
+  const financeHome = async (line: string, jobId: string) => {
+    await page.goto("/office");
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading", { level: 1, name: "One thing to finish.", exact: true })).toBeVisible();
+    await expect(main.getByText(line, { exact: true })).toBeVisible();
+    await main.getByRole("button", { name: /^Choose a job/ }).click();
+    await expect(main.getByRole("link", { name: /^NS-1-0001/ })).toHaveAttribute("href", `/contractor/jobs/${jobId}/billing`);
+    await main.getByRole("link", { name: /^NS-1-0001/ }).click();
+    await expect(page.getByTestId("approved-not-exported")).toBeVisible();
+  };
   const order = (await db.query("SELECT id,job_id FROM app.work_order WHERE tenant_id=$1 AND reference='NS-1-0001'", [tenant])).rows[0];
+  await financeHome(`One approved extra, ${pounds(extraNet)}.`, order.job_id);
   await page.goto(`/contractor/work-orders/${order.id}`);
   await page.getByRole("link", { name: "Billing and reconciliation", exact: true }).click();
   await expect(page.getByTestId("approved-not-exported")).toContainText(pounds(extraNet));
@@ -219,7 +231,9 @@ for (const width of [360, 1280]) test(`ENT-11b full Northside through billing, s
   await expect(page.getByTestId("unbilled-exports").locator("summary")).toContainText(`${pounds(extraNet)} (1)`);
   await page.getByTestId("unbilled-exports").locator("summary").click();
   await expect(page.getByTestId("unbilled-exports")).toContainText(line.exportLineId.slice(0, 8));
+  await financeHome(`1 extra, ${pounds(extraNet)}, in a billing file but not on an invoice yet.`, order.job_id);
   await importStatus(invoice); await traceBilling(0);
+  await financeHome(`1 billed extra worth ${pounds(extraNet)} is waiting for a payment.`, order.job_id);
   await expect(page.getByTestId("invoice-NS-INVOICE-1").getByRole("cell", { name: "Billed", exact: true })).toHaveCount(2);
   const invoiceView = page.getByTestId("invoice-NS-INVOICE-1");
   await expect(invoiceView.locator("tbody tr").last()).toContainText(pounds(total));
@@ -228,6 +242,7 @@ for (const width of [360, 1280]) test(`ENT-11b full Northside through billing, s
   await expect(invoiceView.locator("tbody tr").last()).toContainText(pounds(total / 2));
   await page.reload(); await expect(invoiceView.locator("tbody tr").last()).toContainText(pounds(total / 2));
   await traceBilling(2);
+  await financeHome(`1 billed extra worth ${pounds(extraNet / 2)} is waiting for a payment.`, order.job_id);
   const paid = event("paid", total / 2, { effectiveAt: "2026-10-04T12:00:00Z", reconciliationId: "northside-balance" });
   await importStatus(paid); await traceBilling(1);
   await expect(invoiceView.getByRole("cell", { name: "Paid", exact: true })).toHaveCount(2);
