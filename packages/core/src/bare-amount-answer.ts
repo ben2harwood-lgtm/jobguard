@@ -5,7 +5,9 @@
 import { parsePoundsToPence } from "./money.js";
 
 // Review round 2 P1-3: the description runs to the final ”? ("for “Fit the “Heritage” vanity unit”?").
-const ask = /^You said “[^”]*” with no pounds\. Is that £((?:\d{1,3}(?:,\d{3})+|\d+)) for “(.*)”\?$/su;
+// ONE-ITEM (Ben 23 Dec): a recording that is one item and one £ figure is pre-filled the same way and asks
+// "You said “£280” for one item. Is that £280 for “Skip hire”?"; it is blocked and confirmed exactly like a bare amount.
+const ask = /^You said “[^”]*” (?:with no pounds|for one item)\. Is that £((?:\d{1,3}(?:,\d{3})+|\d+)) for “(.*)”\?$/su;
 
 const pence = (figure: string): number | null => { try { return parsePoundsToPence(figure.replace(/,/gu, "")); } catch { return null; } };
 
