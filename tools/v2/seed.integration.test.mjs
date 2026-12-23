@@ -3,13 +3,14 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { after, before, test as nodeTest } from "node:test";
+import { after, before, describe, test as nodeTest } from "node:test";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
 import { SwapTellApplication, createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, sameCustomerProposals, statesPrice } from "../../packages/core/dist/index.js";
 import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
+import { readV2WalkPhoto, saveV2WalkPhoto, WALK_PHOTO_LIMITS, WALK_PHOTO_PILOT_LIMITS, walkPhotoLimits } from "../../packages/db/dist/index.js";
 // V2-G3
 import { HandoverReleaseRepository, authorizePracticeJob } from "../../packages/db/dist/index.js";
 // V2-C3C
@@ -10498,6 +10499,246 @@ test("B1B start and record append once, exact replays append nothing, and rows a
   assert.equal(events[0].actorRef, `membership:${owner.membershipId}`);
   assert.ok(!JSON.stringify(events).includes(note.entry.text));
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_walk_entry WHERE session_id = $1", [sessionId])).rows[0].n, 1);
+});
+
+// ---- WALK-PHOTO (replaces #973, migration 2354): append-only photo filing proofs ----
+describe("WALK-PHOTO walk photo filing", () => {
+  async function fixture() {
+    const setup = await walkSetup();
+    const sessionId = walkId();
+    const now = new Date();
+    await setup.walk.start(jobId, { version: "v2-walk-session-command.v1", sessionId, deviceStartedAt: now.toISOString() });
+    await setup.walk.record(jobId, entryCommand(sessionId, 1, { kind: "photo", photoId: walkId() }, now));
+    await setup.walk.record(jobId, entryCommand(sessionId, 2, { kind: "room", room: "Hall" }, now));
+    await setup.walk.record(jobId, entryCommand(sessionId, 3, { kind: "room", room: "Kitchen" }, now));
+    const command = { version: "v2-walk-photo-filing-command.v1", sessionId, commandId: walkId(),
+      captureOrder: 1, roomCaptureOrder: 2, expectedVersion: 0, reason: "no_room" };
+    const original = (await admin.query("SELECT * FROM app.v2_walk_entry WHERE session_id = $1 ORDER BY capture_order", [sessionId])).rows;
+    return { ...setup, sessionId, command, original };
+  }
+  const stored = sessionId => admin.query("SELECT * FROM app.v2_walk_photo_filing WHERE session_id = $1 ORDER BY expected_version", [sessionId]);
+
+  test("files and re-files a no-room photo, retaining originals, both versions and once-only audit events", async () => {
+    const { walk, owner, sessionId, command, original } = await fixture();
+    const first = await walk.fileWalkPhoto(jobId, command);
+    assert.deepEqual(await walk.fileWalkPhoto(jobId, command), first);
+    assert.equal((await stored(sessionId)).rowCount, 1);
+    let [read] = await walk.read(jobId, { ...walkQuery, sessionId });
+    assert.equal(read.entries[0].link, "filed");
+    assert.equal(read.entries[0].linkedRoom, "Hall");
+    assert.equal(read.entries[0].originalRoomCaptureOrder, null);
+    const next = { ...command, commandId: walkId(), roomCaptureOrder: 3, expectedVersion: 1, reason: "misfiled" };
+    const second = await walk.fileWalkPhoto(jobId, next);
+    assert.equal(second.version, 2);
+    assert.deepEqual(await walk.fileWalkPhoto(jobId, command), first, "old exact replay returns its original receipt");
+    [read] = await walk.read(jobId, { ...walkQuery, sessionId });
+    assert.equal(read.entries[0].linkedRoom, "Kitchen");
+    assert.equal(read.entries[0].originalLinkedRoom, null);
+    assert.deepEqual((await stored(sessionId)).rows.map(row => [row.expected_version, row.room_capture_order]), [[0, 2], [1, 3]]);
+    assert.deepEqual((await admin.query("SELECT * FROM app.v2_walk_entry WHERE session_id = $1 ORDER BY capture_order", [sessionId])).rows, original);
+    const events = await walkAudit("v2.walk.photo_filed", sessionId);
+    assert.equal(events.length, 2);
+    assert.ok(events.every(event => event.actorRef === `membership:${owner.membershipId}`));
+    assert.deepEqual(events.map(event => event.payload.references.commandId).sort(), [command.commandId, next.commandId].sort());
+    assert.ok(!JSON.stringify(events).includes("Hall"));
+    assert.ok(!JSON.stringify(events).includes('"version"'));
+  });
+
+  test("refuses stale versions, changed retries, non-photos and another session's room", async () => {
+    const { walk, sessionId, command } = await fixture();
+    await walk.fileWalkPhoto(jobId, command);
+    await assert.rejects(walk.fileWalkPhoto(jobId, { ...command, roomCaptureOrder: 3 }), { code: "WALK_COMMAND_CONFLICT" });
+    await assert.rejects(walk.fileWalkPhoto(jobId, { ...command, commandId: walkId() }), { code: "WALK_VERSION_CONFLICT" });
+    await assert.rejects(walk.fileWalkPhoto(jobId, { ...command, commandId: walkId(), captureOrder: 2 }), { code: "WALK_PHOTO_REFUSED" });
+    const otherSession = walkId();
+    await walk.start(jobId, { version: "v2-walk-session-command.v1", sessionId: otherSession, deviceStartedAt: new Date().toISOString() });
+    await walk.record(jobId, entryCommand(otherSession, 9, { kind: "room", room: "Other session" }, new Date()));
+    await assert.rejects(walk.fileWalkPhoto(jobId, { ...command, commandId: walkId(), roomCaptureOrder: 9, expectedVersion: 1 }), { code: "WALK_PHOTO_REFUSED" });
+    assert.equal((await stored(sessionId)).rowCount, 1);
+    assert.equal((await walkAudit("v2.walk.photo_filed", sessionId)).length, 1);
+  });
+
+  test("serializes concurrent exact retries and conflicting next versions", async () => {
+    const { walk, sessionId, command } = await fixture();
+    const receipts = await Promise.all([walk.fileWalkPhoto(jobId, command), walk.fileWalkPhoto(jobId, command)]);
+    assert.deepEqual(receipts[0], receipts[1]);
+    const race = await Promise.allSettled([2, 3].map(roomCaptureOrder => walk.fileWalkPhoto(jobId,
+      { ...command, commandId: walkId(), expectedVersion: 1, roomCaptureOrder })));
+    assert.equal(race.filter(result => result.status === "fulfilled").length, 1);
+    assert.equal(race.find(result => result.status === "rejected").reason.code, "WALK_VERSION_CONFLICT");
+    assert.equal((await stored(sessionId)).rowCount, 2);
+    assert.equal((await walkAudit("v2.walk.photo_filed", sessionId)).length, 2);
+  });
+
+  test("forced failure after the row and audit append rolls back both; retry then appends once", async () => {
+    const { walk, owner, sessionId, command } = await fixture();
+    const failing = walkWorkspace({ pool: b1bRollbackPool(runtime), sessionId: owner.sessionId }).walk;
+    await assert.rejects(failing.fileWalkPhoto(jobId, command), { code: "B1B_FORCED" });
+    assert.equal((await stored(sessionId)).rowCount, 0);
+    assert.equal((await walkAudit("v2.walk.photo_filed", sessionId)).length, 0);
+    const saved = await walk.fileWalkPhoto(jobId, command);
+    assert.deepEqual(await walk.fileWalkPhoto(jobId, command), saved);
+    assert.equal((await stored(sessionId)).rowCount, 1);
+    assert.equal((await walkAudit("v2.walk.photo_filed", sessionId)).length, 1);
+  });
+
+  test("forced RLS and the firm lock hide filings and refuse second-firm writes; originals stay immutable", async () => {
+    const { walk, outsiderWalk, outsiderContext, ownerContext, sessionId, command, original } = await fixture();
+    await walk.fileWalkPhoto(jobId, command);
+    const query = (scope, sql, values = []) => withTenant(runtime, scope, db => db.$client.query(sql, values));
+    assert.equal((await query(ownerContext, "SELECT * FROM app.v2_walk_photo_filing WHERE session_id = $1", [sessionId])).rowCount, 1);
+    assert.equal((await query(outsiderContext, "SELECT * FROM app.v2_walk_photo_filing WHERE session_id = $1", [sessionId])).rowCount, 0);
+    await assert.rejects(outsiderWalk.fileWalkPhoto(jobId, { ...command, commandId: walkId(), expectedVersion: 1 }), { code: "NOT_FOUND" });
+    await assert.rejects(query(outsiderContext, `INSERT INTO app.v2_walk_photo_filing
+      (tenant_id,job_id,session_id,capture_order,expected_version,command_id,room_capture_order,reason,actor_membership_id)
+      VALUES ($1,$2,$3,1,1,$4,2,'misfiled',$5)`, [DEMO_TENANT_ID, jobId, sessionId, walkId(), original[0].actor_membership_id]), { code: "42501" });
+    for (const scope of [ownerContext, outsiderContext]) {
+      await assert.rejects(query(scope, "UPDATE app.v2_walk_photo_filing SET reason = 'waiting' WHERE session_id = $1", [sessionId]), { code: "42501" });
+      await assert.rejects(query(scope, "DELETE FROM app.v2_walk_photo_filing WHERE session_id = $1", [sessionId]), { code: "42501" });
+    }
+    const { rows: [acl] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced,
+      relowner::regrole::text AS owner, has_table_privilege('jobguard_runtime',oid,'SELECT') AS can_read,
+      has_table_privilege('jobguard_runtime',oid,'INSERT') AS can_insert,
+      has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate
+      FROM pg_class WHERE oid = 'app.v2_walk_photo_filing'::regclass`);
+    assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false });
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM pg_policy WHERE polrelid = 'app.v2_walk_photo_filing'::regclass AND polname = 'v2_practice_firm' AND NOT polpermissive")).rows[0].n, 1);
+  });
+
+  test("the database guard refuses version gaps and wrong entry kinds", async () => {
+    const { ownerContext, sessionId, original } = await fixture();
+    const insert = (captureOrder, roomCaptureOrder, expectedVersion) => withTenant(runtime, ownerContext, db => db.$client.query(`
+      INSERT INTO app.v2_walk_photo_filing
+      (tenant_id,job_id,session_id,capture_order,expected_version,command_id,room_capture_order,reason,actor_membership_id)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,'misfiled',$8)`,
+    [DEMO_TENANT_ID, jobId, sessionId, captureOrder, expectedVersion, walkId(), roomCaptureOrder, original[0].actor_membership_id]));
+    await assert.rejects(insert(1, 2, 2), { code: "23514", message: "V2_WALK_VERSION_GAP" });
+    await assert.rejects(insert(2, 3, 0), { code: "23514", message: "V2_WALK_PHOTO_FILING_TARGET_REFUSED" });
+    await assert.rejects(insert(1, 1, 0), { code: "23514", message: "V2_WALK_PHOTO_FILING_TARGET_REFUSED" });
+    assert.equal((await stored(sessionId)).rowCount, 0);
+  });
+});
+
+// ---- WALK-PHOTO: the bytes of a walk photo, saved before the job is live, on that job only ----
+describe("WALK-PHOTO walk photo bytes", () => {
+  // The smallest complete PNG (1x1), so the image check passes on real bytes.
+  const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
+  const body = (job, photoId, extra = {}) => ({ version: "walk-photo.v1", jobId: job, photoId,
+    capturedAt: new Date().toISOString(), contentType: "image/png", bytes: png, ...extra });
+  async function named(app, walkJob) {
+    const sessionId = walkId(), photoId = walkId(), now = new Date();
+    await app.start(walkJob, { version: "v2-walk-session-command.v1", sessionId, deviceStartedAt: now.toISOString() });
+    await app.record(walkJob, entryCommand(sessionId, 1, { kind: "room", room: "Kitchen" }, now));
+    await app.record(walkJob, entryCommand(sessionId, 2, { kind: "photo", photoId }, now));
+    return { sessionId, photoId };
+  }
+  const photoEvents = async photoId => (await admin.query(`SELECT payload FROM app.audit_event
+    WHERE event_type = 'v2.walk_photo.saved' AND payload->'references'->>'photoId' = $1`, [photoId])).rows;
+
+  test("saves a named photo on a job that is not live, once; the walk reads it verified and the image reads back", async () => {
+    const { walk, owner } = await walkSetup();
+    const { otherJob } = await walkSetup();
+    assert.notEqual((await admin.query("SELECT status FROM app.job WHERE id = $1", [otherJob])).rows[0].status, "live");
+    const { sessionId, photoId } = await named(walk, otherJob);
+    const saved = await saveV2WalkPhoto(runtime, owner.sessionId, body(otherJob, photoId));
+    assert.deepEqual(await saveV2WalkPhoto(runtime, owner.sessionId, body(otherJob, photoId)), saved, "an exact retry replays");
+    const [read] = await walk.read(otherJob, { ...walkQuery, sessionId });
+    const photo = read.entries.find(entry => entry.photoId === photoId);
+    assert.equal(photo.photo.state, "verified");
+    assert.equal(photo.linkedRoom, "Kitchen");
+    const back = await readV2WalkPhoto(runtime, owner.sessionId, otherJob, photoId);
+    assert.equal(back.contentType, "image/png");
+    assert.deepEqual(Uint8Array.from(back.bytes), png);
+    assert.equal((await photoEvents(photoId)).length, 1);
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_walk_photo_original WHERE photo_id = $1", [photoId])).rows[0].n, 1);
+    // Different bytes under the same photo are refused; the first original stays.
+    await assert.rejects(saveV2WalkPhoto(runtime, owner.sessionId, body(otherJob, photoId, { bytes: Uint8Array.from([...png.slice(0, -12), ...png.slice(-12)].map((b, i) => i === 40 ? b ^ 1 : b)) })),
+      { code: "OBJECT_INVALID" });
+    assert.equal((await photoEvents(photoId)).length, 1);
+  });
+
+  test("pilot limits: photo size, photos and bytes per job, and the firm's space refuse, audited, with nothing stored", async () => {
+    const MB = 1024 * 1024;
+    assert.deepEqual({ ...WALK_PHOTO_LIMITS }, { photoBytes: 20 * MB, photosPerJob: 100, jobBytes: 100 * MB, firmBytes: 500 * MB });
+    assert.deepEqual({ ...WALK_PHOTO_PILOT_LIMITS }, { ...WALK_PHOTO_LIMITS, photoBytes: 5 * MB });
+    assert.equal(walkPhotoLimits({ JOBGUARD_ENV: "synthetic_demo" }), WALK_PHOTO_LIMITS);
+    assert.equal(walkPhotoLimits({ JOBGUARD_ENV: "pilot_no_charge" }), WALK_PHOTO_PILOT_LIMITS);
+    const { walk, ownerContext, otherJob, owner } = await walkSetup();
+    const { sessionId, photoId: first } = await named(walk, otherJob);
+    const second = walkId();
+    await walk.record(otherJob, entryCommand(sessionId, 3, { kind: "photo", photoId: second }, new Date()));
+    const space = async () => (await withTenant(runtime, ownerContext, db => db.$client.query(`SELECT
+      count(*) FILTER (WHERE job_id = $1)::int AS "onJob", coalesce(sum(octet_length(bytes)) FILTER (WHERE job_id = $1), 0)::int AS "jobBytes",
+      coalesce(sum(octet_length(bytes)), 0)::int AS "firmBytes" FROM app.v2_walk_photo_original`, [otherJob]))).rows[0];
+    const stored = async id => (await admin.query("SELECT count(*)::int AS n FROM app.v2_walk_photo_original WHERE photo_id = $1", [id])).rows[0].n;
+    const refusals = async id => (await admin.query(`SELECT payload FROM app.audit_event WHERE event_type = 'v2.walk_photo.refused'
+      AND payload->'references'->>'photoId' = $1 ORDER BY sequence`, [id])).rows.map(row => row.payload.references.reason);
+    const roomy = { ...WALK_PHOTO_LIMITS };
+    const refuses = async (limits, code) => {
+      await assert.rejects(saveV2WalkPhoto(runtime, owner.sessionId, body(otherJob, second), limits), { name: "WalkPhotoLimitError", code });
+      assert.equal(await stored(second), 0);
+      assert.equal((await photoEvents(second)).length, 0);
+    };
+    await refuses({ ...roomy, photoBytes: png.length - 1 }, "PHOTO_TOO_LARGE");
+    const before = await space();
+    await saveV2WalkPhoto(runtime, owner.sessionId, body(otherJob, first), { ...roomy, photosPerJob: before.onJob + 1 });
+    const used = await space();
+    assert.equal(used.onJob, before.onJob + 1);
+    // A retry of a photo already kept still replays at the limit.
+    await saveV2WalkPhoto(runtime, owner.sessionId, body(otherJob, first), { ...roomy, photosPerJob: used.onJob });
+    await refuses({ ...roomy, photosPerJob: used.onJob }, "JOB_PHOTO_LIMIT");
+    await refuses({ ...roomy, jobBytes: used.jobBytes + png.length - 1 }, "JOB_PHOTO_LIMIT");
+    // The firm's space counts only this firm's originals (forced RLS), to the exact byte.
+    await refuses({ ...roomy, firmBytes: used.firmBytes + png.length - 1 }, "FIRM_PHOTO_SPACE_FULL");
+    assert.deepEqual(await refusals(second), ["photo_too_large", "job_photo_limit", "job_photo_limit", "firm_photo_space_full"]);
+    await saveV2WalkPhoto(runtime, owner.sessionId, body(otherJob, second),
+      { ...roomy, jobBytes: used.jobBytes + png.length, firmBytes: used.firmBytes + png.length, photosPerJob: used.onJob + 1 });
+    assert.equal(await stored(second), 1);
+    assert.equal((await photoEvents(second)).length, 1);
+  });
+
+  test("the photo table is firm-locked, insert only, and refuses a photo the walk never named", async () => {
+    const { walk, ownerContext, outsiderContext, otherJob, owner } = await walkSetup();
+    const { photoId } = await named(walk, otherJob);
+    await saveV2WalkPhoto(runtime, owner.sessionId, body(otherJob, photoId));
+    const query = (scope, sql, values = []) => withTenant(runtime, scope, db => db.$client.query(sql, values));
+    assert.equal((await query(ownerContext, "SELECT 1 FROM app.v2_walk_photo_original WHERE photo_id = $1", [photoId])).rowCount, 1);
+    assert.equal((await query(outsiderContext, "SELECT 1 FROM app.v2_walk_photo_original WHERE photo_id = $1", [photoId])).rowCount, 0);
+    const insert = (scope, job, id) => query(scope, `INSERT INTO app.v2_walk_photo_original
+      (tenant_id, job_id, photo_id, content_type, sha256, bytes, device_captured_at, actor_membership_id)
+      VALUES ($1,$2,$3,'image/png',repeat('a',64),'\\x00',now(),$4)`, [DEMO_TENANT_ID, job, id, owner.membershipId]);
+    await assert.rejects(insert(ownerContext, otherJob, walkId()), { code: "23514", message: "V2_WALK_PHOTO_NOT_NAMED" });
+    await assert.rejects(insert(outsiderContext, otherJob, walkId()), { code: "42501" });
+    for (const scope of [ownerContext, outsiderContext]) {
+      await assert.rejects(query(scope, "UPDATE app.v2_walk_photo_original SET content_type = 'image/jpeg' WHERE photo_id = $1", [photoId]), { code: "42501" });
+      await assert.rejects(query(scope, "DELETE FROM app.v2_walk_photo_original WHERE photo_id = $1", [photoId]), { code: "42501" });
+    }
+    const { rows: [acl] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced,
+      has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate
+      FROM pg_class WHERE oid = 'app.v2_walk_photo_original'::regclass`);
+    assert.deepEqual(acl, { forced: true, can_mutate: false });
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM pg_policy WHERE polrelid = 'app.v2_walk_photo_original'::regclass AND polname = 'v2_practice_firm' AND NOT polpermissive")).rows[0].n, 1);
+  });
+
+  test("refuses a photo the walk never named, one named on another job, a broken image and the second firm", async () => {
+    const { walk, owner, outsider, otherJob, outsiderJob, outsiderWalk } = await walkSetup();
+    await assert.rejects(saveV2WalkPhoto(runtime, owner.sessionId, body(otherJob, walkId())), { code: "NOT_FOUND" });
+    const { photoId } = await named(walk, otherJob);
+    // Named on otherJob, sent for jobId: not this job's photo.
+    await assert.rejects(saveV2WalkPhoto(runtime, owner.sessionId, body(jobId, photoId)), { code: "NOT_FOUND" });
+    await assert.rejects(saveV2WalkPhoto(runtime, owner.sessionId, body(otherJob, photoId, { bytes: png.slice(0, 20) })),
+      { code: "OBJECT_INVALID" });
+    // The second firm can neither save the owner's photo nor read it, even on its own job.
+    await assert.rejects(saveV2WalkPhoto(runtime, outsider.sessionId, body(otherJob, photoId)), { code: "NOT_FOUND" });
+    await assert.rejects(saveV2WalkPhoto(runtime, outsider.sessionId, body(outsiderJob, photoId)), { code: "NOT_FOUND" });
+    await assert.rejects(readV2WalkPhoto(runtime, outsider.sessionId, otherJob, photoId), { code: "NOT_FOUND" });
+    assert.equal(await readV2WalkPhoto(runtime, owner.sessionId, otherJob, photoId), null, "nothing saved yet");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_walk_photo_original WHERE photo_id = $1", [photoId])).rows[0].n, 0);
+    assert.equal((await photoEvents(photoId)).length, 0);
+    // The second firm's own walk photo saves on its own job.
+    const own = await named(outsiderWalk, outsiderJob);
+    assert.equal((await saveV2WalkPhoto(runtime, outsider.sessionId, body(outsiderJob, own.photoId))).photoId, own.photoId);
+  });
 });
 
 // P1a uses its own empty PostgreSQL cluster; the rehearsal guard probe rolls back.
