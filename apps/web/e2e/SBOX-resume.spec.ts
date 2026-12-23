@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { jobWorkspaceResponseV1 } from "../../api/src/workspace/contracts";
 import { openReview } from "./helpers/capture-journey";
+import { openLineMore } from "./helpers/line-more";
 
 test.setTimeout(180_000);
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -20,6 +21,7 @@ async function noOverflow(page: Page) {
 async function confirmed(page: Page) {
   await openReview(page);
   for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) await click(page, `Accept ${name}`);
+  await openLineMore(page, "Replace shelves");
   await click(page, "Dismiss Replace shelves");
   await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this practice quote");
   await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes waste");
