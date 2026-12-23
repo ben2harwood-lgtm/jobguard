@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FinalAccountLock, LOCK_INPUT_REFUSED, LOCK_LOAD_FAILED, LOCK_SAVE_REFUSED, LOCK_SAVED_NOT_SHOWN, lockRefusalCode } from "./final-account-lock";
+import { FinalAccountLock, LOCK_INPUT_REFUSED, LOCK_LOAD_FAILED, LOCK_SAVE_REFUSED, LOCK_SAVED_NOT_SHOWN, lockErrorCode, lockRefusalCode } from "./final-account-lock";
 vi.mock("@jobguard/api/final-account-contracts", () => import("../../../api/src/final-account.contracts.js"));
 vi.mock("./customer-invoices", () => ({ CustomerInvoices: () => null, invoiceGuardMessages: {
  FINAL_ACCOUNT_LOCK_REQUIRED: "Complete the final account first",
@@ -257,7 +257,11 @@ it.each([[409, "STALE_REVISION"], [400, "INVALID_FINAL_ACCOUNT_LOCK_INPUT"]])("h
  const tree = render();
  const markup = renderToStaticMarkup(tree);
  if (code === "STALE_REVISION") expect(markup).toContain(`data-error-code="${code}"`);
- else { expect(markup).toContain("Check the extra: give it a description"); expect(markup).not.toContain(code); }
+ else {
+  // The builder reads the sentence; the code stays only in data-error-code, never in the text they see.
+  expect(markup).toContain("Check the extra: give it a description"); expect(markup).toContain(`data-error-code="${code}"`);
+  expect(markup.replace(/ data-error-code="[^"]*"/gu, "")).not.toContain(code);
+ }
  const rebuild = find(tree, "Update the bill with approved extras");
  if (code === "STALE_REVISION") {
   expect(markup).toContain("You approved a change after this bill was built. Update the bill, check the new total, then press Complete final account again.");
@@ -401,4 +405,12 @@ describe("Q153: on a V2 job page", () => {
   expect(bodies()[2]!.description).toBe("Forgotten threshold strip");
   expect(bodies()[2]!.commandId).not.toBe(bodies()[0]!.commandId);
  });
+});
+
+it("keeps a stable code on the error for tests and support while the builder reads the plain sentence", () => {
+  expect(lockErrorCode(LOCK_INPUT_REFUSED)).toBe("INVALID_FINAL_ACCOUNT_LOCK_INPUT");
+  expect(lockErrorCode(LOCK_LOAD_FAILED)).toBe("FINAL_ACCOUNT_LOAD_FAILED");
+  expect(lockErrorCode(LOCK_SAVE_REFUSED)).toBe("FINAL_ACCOUNT_SAVE_REFUSED");
+  expect(lockErrorCode(LOCK_SAVED_NOT_SHOWN)).toBe("FINAL_ACCOUNT_SAVED_NOT_SHOWN");
+  expect(lockErrorCode("STALE_REVISION")).toBe("STALE_REVISION");
 });

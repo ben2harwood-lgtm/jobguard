@@ -10,7 +10,8 @@ test("DW2/DW4/DW9: persisted completion survives reload, Jobs and a second brows
   await panel.getByLabel("Final-review extra description", { exact: true }).fill("Fictional unpriced draft");
   await panel.getByLabel("Final-review extra price (£, optional)", { exact: true }).fill("invalid");
   await panel.getByRole("button", { name: "Add final-review extra", exact: true }).click();
-  await expect(panel.getByTestId("final-account-lock-error")).toHaveText("INVALID_FINAL_ACCOUNT_LOCK_INPUT");
+  await expect(panel.getByTestId("final-account-lock-error")).toHaveText("Check the extra: give it a description, and a price in pounds like 85 or 85.50. Nothing was saved.");
+  await expect(panel.getByTestId("final-account-lock-error")).toHaveAttribute("data-error-code", "INVALID_FINAL_ACCOUNT_LOCK_INPUT");
   await expect(panel.getByTestId("final-account-lock-error")).toBeFocused();
   await panel.getByLabel("Final-review extra price (£, optional)", { exact: true }).fill("");
   const data = { version: "final-account.lock.v1", commandId: randomUUID(), finalAccountRevisionId: fixture.account.id, expectedRevision: fixture.account.revision, declarationVersion: "final_account_declaration.v1" };

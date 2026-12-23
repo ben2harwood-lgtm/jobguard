@@ -44,6 +44,10 @@ export const LOCK_SAVE_REFUSED = "That wasn't saved. Reload the bill, then try a
 // Sonnet review P1: a save that worked, then a refresh that failed, must not say "Nothing was changed": the form is
 // already cleared, and typing the extra again would add it twice. Only a re-read is offered.
 export const LOCK_SAVED_NOT_SHOWN = "Saved, but the bill didn't refresh. Reload it before you add anything else.";
+// The plain sentences above are what the builder reads; data-error-code keeps a stable code for tests and support.
+const LOCK_MESSAGE_CODES: Record<string, string> = { [LOCK_LOAD_FAILED]: "FINAL_ACCOUNT_LOAD_FAILED", [LOCK_INPUT_REFUSED]: "INVALID_FINAL_ACCOUNT_LOCK_INPUT",
+  [LOCK_SAVE_UNKNOWN]: "FINAL_ACCOUNT_SAVE_UNCONFIRMED", [LOCK_SAVE_REFUSED]: "FINAL_ACCOUNT_SAVE_REFUSED", [LOCK_SAVED_NOT_SHOWN]: "FINAL_ACCOUNT_SAVED_NOT_SHOWN" };
+export function lockErrorCode(error: string): string { return Object.hasOwn(LOCK_MESSAGE_CODES, error) ? LOCK_MESSAGE_CODES[error]! : error; }
 function explained(code: string) {
   return code === "STALE_REVISION" || Object.hasOwn(invoiceGuardMessages, code) || v2CloseOutMessage(code) !== null;
 }
@@ -210,7 +214,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
       </>}
       {!designed && <CustomerInvoices jobId={jobId} {...lockBoundInvoiceProps(view, account)}/>}
     </> : null}
-    {error && <p ref={errorTarget} tabIndex={-1} data-testid="final-account-lock-error" role="alert" data-error-code={error}>{
+    {error && <p ref={errorTarget} tabIndex={-1} data-testid="final-account-lock-error" role="alert" data-error-code={lockErrorCode(error)}>{
       error === "STALE_REVISION"
         ? "You approved a change after this bill was built. Update the bill, check the new total, then press Complete final account again."
         : Object.hasOwn(invoiceGuardMessages, error) ? invoiceGuardMessages[error as keyof typeof invoiceGuardMessages] : (v2 && v2CloseOutMessage(error)) || error
