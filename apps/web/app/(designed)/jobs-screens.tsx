@@ -176,7 +176,7 @@ function nextAction(job: Detail["job"], summary: JobSummary | null, facts?: JobF
 function MoneyBlocks({ value, wide = false }: { value: JobValue | null; wide?: boolean }) {
   return <div className="detail-grid">
     <div className="detail-block"><small>Approved extras</small><strong>{money(value?.approvedExtras.pence)}</strong><p>Not automatically invoiced.</p></div>
-    <div className="detail-block"><small>Invoiced</small><strong>{money(value?.invoicedGross.pence)}</strong><p>Including VAT.</p></div>
+    <div className="detail-block"><small>Invoiced</small><strong>{money(value?.invoicedGross.pence)}</strong><p>Including any VAT.</p></div>
     <div className="detail-block"><small>Recorded as paid</small><strong>{money(value?.recordedGross.pence)}</strong><p>Entered by hand, not bank-confirmed.</p></div>
     <div className="detail-block"><small>Still owed</small><strong>{money(value?.outstandingGross.pence)}</strong><p>Invoiced but not yet recorded as paid.</p></div>
     <div className={`detail-block ${wide ? "" : "wide"}`}><small>Priced extras waiting for a customer decision</small><strong>{value ? value.pendingExtras.length : "Not recorded yet"}</strong><p>Not included in the approved amounts above.</p></div>
