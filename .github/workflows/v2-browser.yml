@@ -39,6 +39,8 @@ jobs:
         run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
       - name: Install the browser
         run: pnpm --filter @jobguard/web exec playwright install --with-deps chromium
+      - name: Install pdftotext (the RAMS test reads its printed PDF; without it that check would skip, which fails)
+        run: sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Run this shard's browser tests against the embedded local stack
         # As v2-seed: the launcher refuses inherited endpoints and proxies, so it and the tests get a cleared
         # environment, over plain-HTTP loopback (a secure context for Chromium).

@@ -43,18 +43,40 @@ function command(file) {
   // Playwright's own CLI from apps/web, not through pnpm, so a cleared environment needs no package manager.
   return file === fridaySpec
     ? [process.execPath, ["node_modules/@playwright/test/cli.js", "test", "--config", "playwright.v2-k3.config.ts", "--trace", "off"], "apps/web"]
-    : [process.execPath, ["--test", `tools/v2/${file}`]];
+    : [process.execPath, ["--test", "--test-reporter=spec", `tools/v2/${file}`]];
+}
+
+// A skipped test counts as failed (build rules): a file can exit 0 with a skip, a todo or no test at all, so its own
+// report decides too. node:test's spec reporter ends with "ℹ tests N", "ℹ skipped N", "ℹ todo N"; Playwright's list
+// reporter prints "N skipped" / "N passed". Returns why the file can't count as passed, or null.
+export function reportProblem(file, output) {
+  const plain = output.replace(/\u001b\[[0-9;]*m/gu, "");
+  if (file === fridaySpec) {
+    if (/\b[1-9][0-9]* skipped\b/u.test(plain)) return "a test was skipped";
+    if (!/\b[1-9][0-9]* passed\b/u.test(plain)) return "no test ran";
+    return null;
+  }
+  const count = name => [...plain.matchAll(new RegExp(`^ℹ ${name} ([0-9]+)$`, "gmu"))].reduce((sum, match) => sum + Number(match[1]), 0);
+  if (!/^ℹ tests [0-9]+$/mu.test(plain) || count("tests") === 0) return "no test ran";
+  if (count("skipped") > 0) return "a test was skipped";
+  if (count("todo") > 0) return "a test is only a todo";
+  return null;
 }
 
 function runOne(file) {
   const [bin, args, directory = "."] = command(file);
   return new Promise(resolve => {
     const started = Date.now();
-    const child = spawn(bin, args, { cwd: new URL(`${directory}/`, `file://${root}`), stdio: "inherit", detached: true, env: process.env });
+    const child = spawn(bin, args, { cwd: new URL(`${directory}/`, `file://${root}`), stdio: ["ignore", "pipe", "pipe"], detached: true, env: process.env });
+    let output = "";
+    child.stdout.on("data", chunk => { output += chunk; process.stdout.write(chunk); });
+    child.stderr.on("data", chunk => { process.stderr.write(chunk); });
     const timer = setTimeout(() => { try { process.kill(-child.pid, "SIGKILL"); } catch { /* already gone */ } }, fileLimitMs);
-    child.on("exit", (code, signal) => {
+    child.on("close", (code, signal) => {
       clearTimeout(timer);
-      resolve({ file, ok: code === 0, outcome: code === 0 ? "passed" : signal ? `stopped after ${Math.round(fileLimitMs / 60_000)} min` : "failed",
+      const problem = code === 0 ? reportProblem(file, output) : null;
+      const ok = code === 0 && problem === null;
+      resolve({ file, ok, outcome: ok ? "passed" : problem ? `failed: ${problem}` : signal ? `stopped after ${Math.round(fileLimitMs / 60_000)} min` : "failed",
         minutes: (Date.now() - started) / 60_000 });
     });
   });

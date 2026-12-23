@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { browserTestFiles, fridaySpec, gatedElsewhere, shards } from "./v2/browser-shards.mjs";
+import { browserTestFiles, fridaySpec, gatedElsewhere, reportProblem, shards } from "./v2/browser-shards.mjs";
 
 const workflow = readFileSync(new URL("../.github/workflows/v2-browser.yml", import.meta.url), "utf8");
 const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
@@ -39,4 +40,35 @@ test("it reports and never gates: no pull request trigger, not in CI's checks ga
   // Only the shard number reaches the script, through env, never as an expression inside it.
   const script = workflow.slice(workflow.indexOf("        run: |"));
   assert.doesNotMatch(script, /\$\{\{/u);
+});
+
+// A skipped test counts as failed: a file that exits 0 still fails if its report shows a skip, a todo or no test.
+function specReport(fixture) {
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const run = spawnSync(process.execPath, ["--test", "--test-reporter=spec", `tools/v2/test/fixtures/${fixture}`],
+    { cwd: new URL("../", import.meta.url), encoding: "utf8", env });
+  return { status: run.status, output: run.stdout };
+}
+
+test("a file that exits 0 with a skipped test is a failure; one whose tests all pass is not", () => {
+  const skipped = specReport("browser-shard-skip.mjs");
+  assert.equal(skipped.status, 0, "node exits 0 for a skip, which is why the report is read");
+  assert.equal(reportProblem("x.browser.test.mjs", skipped.output), "a test was skipped");
+  const passed = specReport("browser-shard-pass.mjs");
+  assert.equal(passed.status, 0);
+  assert.equal(reportProblem("x.browser.test.mjs", passed.output), null);
+});
+
+test("no test, a todo, or a Playwright skip also fail", () => {
+  assert.equal(reportProblem("x.browser.test.mjs", ""), "no test ran");
+  assert.equal(reportProblem("x.browser.test.mjs", "ℹ tests 0\nℹ skipped 0\nℹ todo 0\n"), "no test ran");
+  assert.equal(reportProblem("x.browser.test.mjs", "ℹ tests 2\nℹ skipped 0\nℹ todo 1\n"), "a test is only a todo");
+  assert.equal(reportProblem(fridaySpec, "  2 passed (1.2m)\n"), null);
+  assert.equal(reportProblem(fridaySpec, "  1 skipped\n  1 passed (1.0m)\n"), "a test was skipped");
+  assert.equal(reportProblem(fridaySpec, "Error: no tests found\n"), "no test ran");
+});
+
+test("the RAMS printed-PDF check can run: the workflow installs pdftotext", () => {
+  assert.match(workflow, /apt-get install -y --no-install-recommends poppler-utils/u);
 });
