@@ -100,7 +100,7 @@ export function Measurements({ jobId }: { jobId: string }) {
     request<{ items: Row[] }>(path).then(view => {
       if (current) setRows(view.items);
     }).catch(() => {
-      if (current) setProblem({ message: "Measurements could not open. Your job is unchanged.", reload: true });
+      if (current) setProblem({ message: "Measurements could not open. Your job is unchanged. Reload the page to try again.", reload: true });
     });
     return () => { current = false; };
   }, [path]);
@@ -123,7 +123,7 @@ export function Measurements({ jobId }: { jobId: string }) {
       try {
         setRows((await request<{ items: Row[] }>(path)).items);
       } catch {
-        setProblem({ message: "The measurement was saved, but the list could not refresh.", reload: true });
+        setProblem({ message: "The measurement was saved, but the list could not refresh. Reload the page to see it.", reload: true });
       }
     } catch (error) {
       const stale = error instanceof MeasurementRequestError && error.message === "MEASUREMENT_VERSION_CONFLICT";
