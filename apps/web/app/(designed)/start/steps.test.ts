@@ -28,4 +28,11 @@ describe("V2-DF-17 getting-started steps", () => {
     expect(steps.map(step => step.state)).toEqual(["unknown", "unknown", "unknown"]);
     expect(stepsLeft(steps)).toBe(0);
   });
+  it("CW-46 pilot: the crew step waits for the crew pages, links nowhere and isn't counted as to do", () => {
+    const open = { ok: true as const, value: [], canEdit: true };
+    const steps = gettingStartedSteps({ profile: { ok: true, value: null, canEdit: true }, rates: open, crew: open, crewOpen: false });
+    expect(steps.map(step => [step.key, step.state, step.href])).toEqual([["firm", "missing", "/firm-details"], ["prices", "missing", "/prices"], ["crew", "later", null]]);
+    expect(steps[2]!.detail).toBe("Adding your crew comes with the crew pages. There's nothing to do here yet.");
+    expect(stepsLeft(steps)).toBe(2);
+  });
 });
