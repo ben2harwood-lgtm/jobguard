@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { PracticeAccessError, VatGateRepository, v2CloseOutPool, withTenant } from "@jobguard/db";
-import { V2_VAT_REFUSALS, v2VatChecklistV1 } from "@jobguard/core";
+import { V2_VAT_REFUSALS, v2FeatureMode, v2VatChecklistV1 } from "@jobguard/core";
 import { z } from "zod";
 import { FinalAccountApplication } from "../final-account.application.js";
 import { FinalAccountLockApplication } from "../final-account-lock.application.js";
@@ -11,6 +11,9 @@ import { PracticeAccess } from "../practice-access.js";
 import { ProofApplication } from "../proof/proof.application.js";
 
 const localV2 = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo";
+// CW-46 run area: the job page's saved-progress read (the final account and its lock) also answers in the V2 pilot, so a
+// pilot job page can say where the job is. Every close-out command stays rehearsal-only until the close area opens them.
+const readOpen = () => v2FeatureMode(process.env) !== null;
 
 export class V2CloseOutError extends Error {
   constructor(readonly code: "WORK_PLAN_EDITOR_REQUIRED" | "CLOSE_OUT_COMMAND_INVALID" | "VAT_CHECKLIST_REQUIRED" |
@@ -25,11 +28,11 @@ export class V2CloseOutError extends Error {
  */
 // Main's access object with only its job() replaced, not a subclass: the watchdog route scanner refuses class
 // inheritance it can't classify. Main's subject() and command() call this.job(), so they get V2's check too.
-function v2CloseOutAccess(v2Pool: Pool, v2SessionId?: string): PracticeAccess {
+function v2CloseOutAccess(v2Pool: Pool, v2SessionId?: string, open: () => boolean = localV2): PracticeAccess {
   const access = new PracticeAccess(v2Pool, v2SessionId);
   const mainJob = access.job.bind(access);
   access.job = async (id: unknown) => {
-    if (!localV2() || !v2SessionId) throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
+    if (!open() || !v2SessionId) throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
     const auth = await mainJob(id);
     const credential = createHash("sha256").update(v2SessionId).digest("hex");
     const editor = await withTenant(v2Pool, auth.context, async ({ $client: client }) =>
@@ -49,6 +52,7 @@ function v2CloseOutAccess(v2Pool: Pool, v2SessionId?: string): PracticeAccess {
 export class V2CloseOutApplication {
   private readonly account: FinalAccountApplication;
   private readonly lock: FinalAccountLockApplication;
+  private readonly readLock: FinalAccountLockApplication;
   private readonly check: FinalCheckApplication;
   private readonly proof: ProofApplication;
   private readonly access: PracticeAccess;
@@ -63,11 +67,12 @@ export class V2CloseOutApplication {
     const pool = sessionId ? v2CloseOutPool(basePool, createHash("sha256").update(sessionId).digest("hex")) : basePool;
     this.account = new FinalAccountApplication(pool, sessionId, access);
     this.lock = new FinalAccountLockApplication(pool, sessionId, access);
+    this.readLock = new FinalAccountLockApplication(pool, sessionId, v2CloseOutAccess(basePool, sessionId, readOpen));
     this.check = new FinalCheckApplication(pool, sessionId, access);
     this.proof = new ProofApplication(pool, sessionId, access);
   }
 
-  read(jobId: string) { return this.lock.get(jobId); }
+  read(jobId: string) { return this.readLock.get(jobId); }
   finalCheck(jobId: string) { return this.check.get(jobId); }
 
   async command(jobId: string, raw: unknown): Promise<unknown> {

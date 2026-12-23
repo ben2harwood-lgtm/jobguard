@@ -1,3 +1,4 @@
+import { v2FeatureMode } from "@jobguard/core";
 import { V2CalendarFeed } from "../../../../ui/v2-calendar-feed";
 import { RamsLink } from "../rams/rams-link";
 import { V2HireItems } from "../../../../ui/v2-hire-items";
@@ -27,7 +28,7 @@ export default async function JobWorkPage({ params }: { params: Promise<{ id: st
       {v2 && demo && <a className="btn primary" id="walk-the-job" href={`/jobs/${id}/walk`}>Walk the job</a>}
       <WorkspaceShell designed jobId={id}/>
       {v2 && <V2SpokenQuestions key={`spoken-${id}`} jobId={id}/>}
-      {v2 && <V2FactReplies jobId={id}/>}
+      {v2 && <V2FactReplies jobId={id} pilot={v2FeatureMode(process.env) === "pilot"}/>}
     </>,
     plan: v2 ? <><WorkPlan key={id} jobId={id}/><AfternoonCheck key={`tomorrow:${id}`} jobId={id}/><CrewLists key={`crew-lists:${id}`} jobId={id}/><Briefs key={id} jobId={id}/></> : null,
     site: v2 ? <><TaskProgress key={`progress:${id}`} jobId={id}/><Measurements key={`measurements:${id}`} jobId={id}/><Materials key={`materials:${id}`} jobId={id}/></> : null,
