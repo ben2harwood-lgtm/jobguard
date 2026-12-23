@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-party-speed": {
+      "branches": [
+        "claude/party-speed-local",
+        "claude/project-thread-fwjnnb-party-speed"
+      ],
+      "note": "Pilot speed (RED: migration 2378 on the rule that hides another firm's customers and sites). The customer page, the jobs list's invoices, what was sent and the inbound mail job list start from the firm's own jobs. Same answers.",
+      "allow": [
+        "packages/db/src/practice-session.ts",
+        "packages/db/src/job-parties-repository.ts",
+        "packages/db/src/practice-invoice-repository.ts",
+        "packages/db/src/practice-sent-repository.ts",
+        "packages/db/src/v2-inbound-mail.ts",
+        "packages/db/migrations/2378_v2_party_speed.sql",
+        "packages/db/migration-notes/2378_v2_party_speed.md",
+        "packages/db/test/migration-proofs/2378_v2_party_speed.proof.json",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

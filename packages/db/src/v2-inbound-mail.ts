@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { supplierFixtureIds } from "@jobguard/core";
 import { appendAuditBatch } from "./audit.js";
-import { practiceMaterialPool, type authenticatePracticeSession } from "./practice-session.js";
+import { practiceMaterialPool, practiceOwnedJobsSql, type authenticatePracticeSession } from "./practice-session.js";
 import { SupplierDocumentRepository } from "./supplier-document-repository.js";
 import { withTenant, type TenantTransaction } from "./tenant-context.js";
 
@@ -97,7 +97,10 @@ export class V2InboundMailRepository {
     return this.transaction(principal, async db => ({
       address: (await db.$client.query("SELECT address FROM app.v2_inbound_address")).rows[0]?.address ?? null,
       items: (await db.$client.query(`SELECT id,sender,subject,received_at,state,fixture_id,job_id,document_id,revision,filed_by FROM app.v2_inbound_item ORDER BY received_at,id`)).rows,
-      jobs: (await db.$client.query("SELECT id,title FROM app.job WHERE status='live' ORDER BY title,id")).rows,
+      // The firm's own jobs, each looked up once (OFFSET 0): a scan runs the firm lock on every firm's live jobs.
+      jobs: (await db.$client.query(`${practiceOwnedJobsSql("$2")} SELECT j.id,j.title FROM practice_owned_job own_job
+        CROSS JOIN LATERAL (SELECT * FROM app.job one WHERE one.tenant_id=$1 AND one.id=own_job.id OFFSET 0) j
+        WHERE j.status='live' ORDER BY j.title,j.id`, [principal.context.tenantId, principal.digest])).rows,
     }));
   }
   async address(principal: Principal, raw: unknown) {

@@ -1,0 +1,6 @@
+{
+  "migration": "2378_v2_party_speed.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

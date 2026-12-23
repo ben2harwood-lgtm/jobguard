@@ -76,10 +76,12 @@ export class PracticeInvoiceRepository {
   return withTenant(this.pool,context,async db=>{
    // The owned job anchors the LEFT JOIN: an authorized empty group is a fact,
    // whereas absent ownership never manufactures an empty invoice list.
+   // OFFSET 0 keeps it one lookup per owned job, whatever other firms hold.
    const rows=(await db.$client.query<any>(`${practiceOwnedJobsSql("$2")}
-    SELECT j.id group_job_id,i.*,${amounts},${await finalInvoiceDeductedColumn(db.$client)} FROM app.job j
+    SELECT j.id group_job_id,i.*,${amounts},${await finalInvoiceDeductedColumn(db.$client)} FROM practice_owned_job own_job
+    CROSS JOIN LATERAL(SELECT * FROM app.job one WHERE one.tenant_id=$1 AND one.id=own_job.id OFFSET 0) j
     LEFT JOIN app.customer_invoice i ON(i.tenant_id,i.job_id)=(j.tenant_id,j.id)
-    WHERE j.tenant_id=$1 AND j.id=ANY($3::uuid[]) AND j.id IN(SELECT id FROM practice_owned_job)
+    WHERE own_job.id=ANY($3::uuid[])
     AND NOT EXISTS(SELECT 1 FROM app.sandbox_run r WHERE(r.tenant_id,r.job_id)=(j.tenant_id,j.id))
     ORDER BY j.id,i.created_at,i.id`,[context.tenantId,digest,jobIds])).rows;
    const groups=new Map<string,ReturnType<PracticeInvoiceRepository["map"]>[]>();

@@ -20,11 +20,13 @@ export class PracticeSentRepository {
         d.document_version AS "documentVersion", s.content_hash AS "contentHash",
         ARRAY(SELECT coalesce(r->>'email', r #>> '{}') FROM jsonb_array_elements(s.recipients) r) AS recipients,
         to_char(s.issued_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "sentAt", o.status AS outbox
-      FROM app.quote_send s
-      JOIN app.job j ON (j.tenant_id, j.id) = (s.tenant_id, s.job_id)
+      FROM practice_owned_job own_job
+      -- OFFSET 0: one lookup per owned job, whatever other firms in the shared practice tenant hold.
+      CROSS JOIN LATERAL (SELECT * FROM app.job one WHERE one.tenant_id = $1 AND one.id = own_job.id OFFSET 0) j
+      JOIN app.quote_send s ON (s.tenant_id, s.job_id) = (j.tenant_id, j.id)
       JOIN app.quote_document_version d ON (d.tenant_id, d.id, d.content_hash) = (s.tenant_id, s.document_id, s.content_hash)
       LEFT JOIN app.action_outbox o ON (o.tenant_id, o.id) = (s.tenant_id, s.outbox_action_id)
-      WHERE s.tenant_id = $1 AND s.job_id IN (SELECT id FROM practice_owned_job)
+      WHERE s.tenant_id = $1
       ORDER BY s.issued_at DESC, s.id DESC LIMIT $3`, [context.tenantId, ownerDigest, limit])).rows
       .map(({ outbox, ...row }) => ({ kind: "quote" as const, ...row, practice: true as const,
         status: outbox === "succeeded" ? "simulated_delivery" as const : outbox === "outcome_unknown" ? "outcome_unknown" as const
