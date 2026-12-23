@@ -10,6 +10,8 @@ vi.mock("../home-screens", () => ({
   DesignedToday: (props: unknown) => { seen.today.push(props); return null; },
   DesignedMore: (props: unknown) => { seen.more.push(props); return null; },
 }));
+vi.mock("../jobs-screens", () => ({ DesignedNewJob: () => null }));
+vi.mock("../../lib/hosted-speech-server", () => ({ hostedSpeechEnabled: () => false }));
 vi.mock("../practice-job-screens", () => ({
   DesignedPracticeJob: () => null, DesignedPracticeExtra: () => null, DesignedPracticeFinalAccount: () => null,
 }));
@@ -18,6 +20,7 @@ import MorePage from "../more/page";
 import PracticeJobPage from "./page";
 import PracticeExtraPage from "./extra/page";
 import PracticeFinalAccountPage from "./final-account/page";
+import NewJobPage from "../jobs/new/page";
 import { featureMenu } from "../more/feature-menu";
 
 const modes = {
@@ -43,6 +46,13 @@ describe("practice job in the pilot", () => {
     expect(render(MorePage)).toEqual({ v2: true });
     set(modes.pilot);
     expect(render(MorePage)).toEqual({ v2: true, practice: false });
+  });
+
+  it("a new job's ?practice=1 is not a practice start in the pilot", () => {
+    set(modes.rehearsal);
+    expect(render(NewJobPage)).toEqual({ hostedSpeech: false });
+    set(modes.pilot);
+    expect(render(NewJobPage)).toEqual({ hostedSpeech: false, practice: false });
   });
 
   it("the menu drops only the practice entry when it is off", () => {

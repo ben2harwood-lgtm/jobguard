@@ -8,14 +8,19 @@
       ],
       "allow": [
         "apps/web/app/(designed)/home-screens.tsx",
+        "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/jobs/new/page.tsx",
         "apps/web/app/(designed)/more/feature-menu-screen.tsx",
         "apps/web/app/(designed)/more/feature-menu.ts",
         "apps/web/app/(designed)/more/page.tsx",
+        "apps/web/app/(designed)/more/practice-pilot-more.test.tsx",
         "apps/web/app/(designed)/practice-job/extra/page.tsx",
         "apps/web/app/(designed)/practice-job/final-account/page.tsx",
         "apps/web/app/(designed)/practice-job/page.tsx",
         "apps/web/app/(designed)/practice-job/practice-pilot-off.test.tsx",
-        "apps/web/app/(designed)/today/page.tsx"
+        "apps/web/app/(designed)/today/page.tsx",
+        "apps/web/app/api/jobs/capture/route.test.ts",
+        "apps/web/app/api/jobs/capture/route.ts"
       ]
     }
   }
