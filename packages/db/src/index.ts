@@ -255,6 +255,9 @@ export { assertV2Recipient, captureV2Delivery, v2CatcherAddress } from "./v2-loc
 
 export { V2FilesystemStorage, isV2FileVersion } from "@jobguard/storage";
 
+// V2-D4B: practice-only brief translation.
+export * from "./v2-brief-translator.js";
+export * from "./v2-crew-brief-translation-repository.js";
 // V2-K5A: working payment schedules, with no invoice or payment authority.
 export { PaymentScheduleRepository, type PaymentScheduleView } from "./v2-payment-schedule-repository.js";
 export { PaymentScheduleError, paymentScheduleSetV1, paymentScheduleTaskDoneV1, stageDraftCommandV1, stageDraftWithdrawCommandV1 } from "./v2-payment-schedule.js";
@@ -279,6 +282,7 @@ export * from "./v2-crew-import.js";
 // V2-Q92 price book.
 export * from "./v2-price-book-repository.js";
 export * from "./v2-customer-import-repository.js";
+export * from "./v2-practice-job-repository.js";
 // V2-K10: read-only builder budget.
 export { V2JobProfitRepository } from "./v2-job-profit-repository.js";
 export { readJobChanges } from "./v2-job-changes-repository.js";

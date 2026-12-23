@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { openLineMore } from "./line-more";
 
 export async function openCapture(page: Page) {
   await page.addInitScript(() => {
@@ -66,6 +67,7 @@ export async function startWatchdogJob(page: Page) {
 export async function openQuotingWatchdogJob(page: Page) {
   await openReview(page);
   for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) await page.getByRole("button", { name: `Accept ${name}`, exact: true }).click();
+  await openLineMore(page, "Replace shelves");
   await page.getByRole("button", { name: "Dismiss Replace shelves", exact: true }).click();
   await page.getByLabel("Dismissal reason Replace shelves").fill("Outside the fictional watchdog baseline");
   await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");
