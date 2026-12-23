@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-ci-01": {
+      "branches": ["codex/sandbox/cdx-ci-01"],
+      "note": "CI-01 stabilises the pending capture unit test. No web workflow changes.",
+      "allow": ["apps/web/app/ui/walk-it-retry.test.tsx"]
+    }
+  }
+}
