@@ -55,7 +55,10 @@ export async function phoneCapture(page, origin, jobId, shot) {
   }
   await browser.setOffline(true);
   try {
-    await expect(main.getByLabel("Variation price (£, optional)")).toBeDisabled();
+    // The page has seen the signal drop; the price box stays usable so a typed price can be cleared.
+    await expect(main.getByText("You can save a draft now. Leave the price blank: prices need signal.")).toBeVisible();
+    await expect(main.getByLabel("Variation price (£, optional)")).toBeEnabled();
+    await expect(main.getByLabel("Variation price (£, optional)")).toHaveValue("");
     await description.fill(extra);
     await tap("Save note");
     await expect(note).toHaveValue("");
