@@ -15,6 +15,7 @@ vi.mock("../../../lib/synthetic-server", async original => {
 });
 vi.mock("../../../lib/workspace-server", () => ({ workspaceApplication: async () => ({ capture: { create: stub.create } }) }));
 import { POST } from "./route";
+import { pageSessionBinding } from "../../../lib/page-session";
 
 const body = { contractVersion: "job_capture_v1", captureId: "capture", source: { kind: "text", text: "Fictional work" } };
 const request = () => new Request("http://capture.test/api/jobs/capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -95,4 +96,20 @@ it("does not read the body of a request without a session", async () => {
   const sent = request();
   expect((await POST(sent)).status).toBe(401);
   expect(sent.bodyUsed).toBe(false);
+});
+// CW-22 re-check: a guided practice draft must carry the binding of the page's own sign-in, or nothing is saved.
+it("refuses a practice draft from a page loaded under another sign-in, or with no binding, before calling capture", async () => {
+  const practice = (binding?: string) => new Request("http://capture.test/api/jobs/capture", { method: "POST",
+    headers: { "content-type": "application/json", ...(binding ? { "x-jobguard-page-session": binding } : {}) }, body: JSON.stringify({ ...body, practiceJob: true }) });
+  for (const binding of [undefined, pageSessionBinding("another-session")]) {
+    const response = await POST(practice(binding));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ code: "SESSION_CHANGED", originalInputRetained: true });
+  }
+  expect(stub.create).not.toHaveBeenCalled();
+  stub.create.mockResolvedValueOnce({ jobId: "job" });
+  expect((await POST(practice(pageSessionBinding("synthetic-session")))).status).toBe(201);
+  // An ordinary draft is unchanged: no binding needed.
+  stub.create.mockResolvedValueOnce({ jobId: "job" });
+  expect((await POST(request())).status).toBe(201);
 });
