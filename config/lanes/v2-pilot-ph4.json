@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pilot-ph4": {
+      "branches": [
+        "claude/pilot-ph4-ci"
+      ],
+      "note": "T2 PH-4 (pilot-server packets 21 Dec 2026): CI job pilot-stack builds the pilot image, starts deploy/pilot/compose.yml with throwaway secrets and checks it from inside the compose network (deploy/pilot/smoke.sh): sign-in page and API through the front, 401 without a session, practice gate loaded, pilot feature mode in api/web/worker, no published port, every service running, committed next-routes.caddy current. Push to v2/main and full-ci pull requests only. Fails on v2/main until PH-1 lands.",
+      "test": "bash deploy/pilot/smoke.sh (Docker); tools/ci-workflow.test.mjs",
+      "allow": [
+        "deploy/pilot/smoke.sh",
+        "deploy/pilot/next-routes.caddy",
+        ".github/workflows/ci.yml",
+        "tools/ci-workflow.test.mjs"
+      ]
+    }
+  }
+}
