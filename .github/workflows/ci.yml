@@ -321,11 +321,25 @@ jobs:
             # the suite above, so they skip there. Stop the launcher and run them on their own; here a busy port fails.
             if [ "$status" -eq 0 ]; then
               stop; trap - EXIT
-              "${clean[@]}" V2_PILOT_ISOLATED=1 node --test --test-concurrency=1 tools/v2/pilot.integration.test.mjs tools/v2/p4-pilot-linked-practice.integration.test.mjs || status=$?
+              "${clean[@]}" V2_PILOT_ISOLATED=1 node --test --test-concurrency=1 tools/v2/pilot.integration.test.mjs tools/v2/p4-pilot-linked-practice.integration.test.mjs tools/v2/fm-m1-pilot-event.integration.test.mjs || status=$?
             fi
           fi
           if [ "$status" -ne 0 ]; then tail -n 200 "$log"; fi
           exit "$status"
+  pilot-stack:
+    # PH-4 (21 Dec 2026): build the pilot images and start deploy/pilot/compose.yml with throwaway secrets, then check
+    # it from inside the compose network (deploy/pilot/smoke.sh). Never touches the pilot host. Image build plus start
+    # is longer than the 10 minutes a pull request should wait, so it runs on pushes to v2/main and full-ci pull requests.
+    # Not a checks input: a red run shows on the pull request and the merge thread waits for every job to be green.
+    needs: [plan]
+    if: ${{ needs.plan.outputs.run_seed == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/v2/main' || contains(github.event.pull_request.labels.*.name, 'full-ci')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with: { persist-credentials: false }
+      - name: Build, start and check the pilot compose stack
+        run: bash deploy/pilot/smoke.sh
   checks:
     needs: [plan, core, web, secrets, dependency-review, v2-seed]
     if: ${{ always() }}

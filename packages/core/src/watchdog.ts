@@ -232,6 +232,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/things-to-check/[action]": "watchdog_live_only",
   "/api/jobs/[id]/variations": "post_live_billing",
   "/api/jobs/capture": "pre_live_allowed",
+  // WALK-PHOTO: the walk photo bytes are stored on a draft job before the quote, like capture; nothing here is a watchdog input.
+  "PUT /api/jobs/[id]/walk-photos/[photoId]": "pre_live_allowed",
   // ENT-2: the work-order import creates each job, binds its parties and enters live in one transaction; tenant administration and SoR imports are outside this registry.
   "/api/contractor/work-order-imports": "pre_live_allowed",
   "/api/contractor/work-order-imports/connector-promotions": "pre_live_allowed",
