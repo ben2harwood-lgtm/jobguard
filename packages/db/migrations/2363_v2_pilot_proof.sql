@@ -106,6 +106,13 @@ BEGIN
   CREATE POLICY v2_proof_statement_answer_runtime ON app.v2_proof_statement_answer FOR SELECT TO jobguard_runtime
     USING (tenant_id = (SELECT app.lp11_policy_tenant()) AND EXISTS (SELECT FROM app.job j
       WHERE (j.tenant_id, j.id) = (v2_proof_statement_answer.tenant_id, v2_proof_statement_answer.job_id)));
+  -- Every Ultimate table carries the firm lock (2106), so the answer is read only through the firm's own job.
+  DROP POLICY IF EXISTS v2_practice_firm ON app.v2_proof_statement_answer;
+  CREATE POLICY v2_practice_firm ON app.v2_proof_statement_answer AS RESTRICTIVE FOR ALL TO jobguard_runtime
+    USING (EXISTS (SELECT FROM app.job j
+      WHERE (j.tenant_id, j.id) = (v2_proof_statement_answer.tenant_id, v2_proof_statement_answer.job_id)))
+    WITH CHECK (EXISTS (SELECT FROM app.job j
+      WHERE (j.tenant_id, j.id) = (v2_proof_statement_answer.tenant_id, v2_proof_statement_answer.job_id)));
   DROP POLICY IF EXISTS v2_proof_statement_answer_owner ON app.v2_proof_statement_answer;
   CREATE POLICY v2_proof_statement_answer_owner ON app.v2_proof_statement_answer TO jobguard_migration
     USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)
