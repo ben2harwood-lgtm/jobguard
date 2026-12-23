@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pay-now-deductions": {
+      "branches": ["claude/project-thread-fwjnnb-paynow"],
+      "note": "RED money. Q149B-PAYNOW: the customer's practice pay-now amount takes off the stage invoices a V2 final invoice deducts (mig 2361, V2 only). No file of #1572 except the shared seed test, in a different test.",
+      "test": "node --test tools/v2/seed.integration.test.mjs",
+      "allow": [
+        "packages/db/migrations/2361_v2_pay_now_stage_deductions.sql",
+        "packages/db/migration-notes/2361_v2_pay_now_stage_deductions.md",
+        "packages/db/test/migration-proofs/2361_v2_pay_now_stage_deductions.proof.json",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
