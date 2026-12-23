@@ -84,7 +84,7 @@ it.each(["draft", "accepted", "live"] as const)("adds the agreed line without ch
   expect(html).toContain("Agreed with the customer");
   expect(html).toContain("Agreed total unavailable");
   expect(html).not.toContain("£");
-  for (const text of ["Approved extras", "Not automatically invoiced.", "Invoiced", "Including VAT.", "Recorded as paid", "Entered by hand, not bank-confirmed.", "Still owed", "Invoiced but not yet recorded as paid.", "Priced extras waiting for a customer decision", "Not included in the approved amounts above.", "An extra being approved does not mean it has been invoiced. An invoice being issued does not mean the customer has paid. A manually entered receipt does not prove bank settlement."]) expect(html).toContain(text);
+  for (const text of ["Approved extras", "Not automatically invoiced.", "Invoiced", "Including any VAT.", "Recorded as paid", "Entered by hand, not bank-confirmed.", "Still owed", "Invoiced but not yet recorded as paid.", "Priced extras waiting for a customer decision", "Not included in the approved amounts above.", "An extra being approved does not mean it has been invoiced. An invoice being issued does not mean the customer has paid. A manually entered receipt does not prove bank settlement."]) expect(html).toContain(text);
 });
 it("offers the blank practice firm first and keeps example sign-in as the secondary action", () => {
   const html = renderToStaticMarkup(<StateScreen load={{ state: "signed-out" }} retry={() => {}} title="Today"/>);
