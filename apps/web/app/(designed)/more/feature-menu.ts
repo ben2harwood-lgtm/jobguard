@@ -55,6 +55,7 @@ const ENTRIES: Record<MenuStage, Entry[]> = {
   ],
   close: [
     { label: "Snag list", help: "Snags found, fixed and checked.", job: { tab: "snags" } },
+    { label: "Aftercare visits", help: "Offer a check-up 6 and 12 months after handover.", job: { tab: "handover", anchor: "aftercare" } },
     { label: "Handover pack", help: "Everything the customer needs at the end.", job: { tab: "handover" } },
     { label: "Final account and lock", help: "The agreed quote plus approved extras, then locked.", job: { tab: "work", anchor: "final-account-title" } },
     { label: "Final Check", help: "We look for work you did and didn't bill.", job: { tab: "work", anchor: "final-check" } },

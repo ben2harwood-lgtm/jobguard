@@ -1,0 +1,59 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw43-aftercare": {
+      "branches": [
+        "claude/project-thread-kzttow-cw43"
+      ],
+      "note": "CW-43 aftercare: refresh of #1036 (V2-G4 handover link stop, G8 review request, G9 aftercare offers; migrations 2084-2086 ordered by v2-after headers), carried from Codex's codex/sandbox/cdx-cw43. Practice and the local catcher only: nothing goes to a customer. Inherited tables, RLS and customer-link changes get RED review.",
+      "test": "tools/v2/handover-release.browser.test.mjs",
+      "allow": [
+        "apps/api/src/workspace/aftercare.application.test.ts",
+        "apps/api/src/workspace/aftercare.application.ts",
+        "apps/api/src/workspace/handover-release.application.test.ts",
+        "apps/api/src/workspace/handover-release.application.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/api/src/workspace/review-request.application.test.ts",
+        "apps/api/src/workspace/review-request.application.ts",
+        "apps/api/src/workspace/snag-register.application.ts",
+        "apps/web/app/(designed)/jobs/[id]/records/page.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
+        "apps/web/app/(designed)/more/feature-menu.test.tsx",
+        "apps/web/app/(designed)/more/feature-menu.ts",
+        "apps/web/app/api/jobs/[id]/handover/aftercare/route.test.ts",
+        "apps/web/app/api/jobs/[id]/handover/aftercare/route.ts",
+        "apps/web/app/api/jobs/[id]/handover/review-request/route.test.ts",
+        "apps/web/app/api/jobs/[id]/handover/review-request/route.ts",
+        "apps/web/app/ui/v2-aftercare-label.test.ts",
+        "apps/web/app/ui/v2-aftercare-label.ts",
+        "apps/web/app/ui/v2-aftercare.tsx",
+        "apps/web/app/ui/v2-handover-release-label.test.tsx",
+        "apps/web/app/ui/v2-handover-release-label.tsx",
+        "apps/web/app/ui/v2-handover-release.tsx",
+        "apps/web/app/ui/v2-handover.tsx",
+        "apps/web/app/ui/v2-review-request-label.test.ts",
+        "apps/web/app/ui/v2-review-request-label.ts",
+        "apps/web/app/ui/v2-review-request.tsx",
+        "packages/core/src/watchdog.ts",
+        "packages/db/migration-notes/2084_v2_handover_release_stop.md",
+        "packages/db/migration-notes/2085_v2_review_request.md",
+        "packages/db/migration-notes/2086_v2_aftercare_offer.md",
+        "packages/db/migrations/2084_v2_handover_release_stop.sql",
+        "packages/db/migrations/2085_v2_review_request.sql",
+        "packages/db/migrations/2086_v2_aftercare_offer.sql",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-aftercare-repository.ts",
+        "packages/db/src/v2-handover-release-repository.ts",
+        "packages/db/src/v2-local-catcher.ts",
+        "packages/db/src/v2-review-request-repository.ts",
+        "packages/db/test/command-replay-contract.integration.test.ts",
+        "packages/db/test/migration-proofs/2084_v2_handover_release_stop.proof.json",
+        "packages/db/test/migration-proofs/2085_v2_review_request.proof.json",
+        "packages/db/test/migration-proofs/2086_v2_aftercare_offer.proof.json",
+        "packages/db/test/purchase-order-audit.integration.test.ts",
+        "tools/v2/handover-release.browser.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
