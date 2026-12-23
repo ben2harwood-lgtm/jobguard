@@ -23,16 +23,16 @@
   {
     "code": "UNRESOLVED_COVERED_EDGE",
     "file": "packages/db/src/practice-session.ts",
-    "line": 72,
-    "fingerprint": "1ea4ea16ab6f51f8084908cce319d68c15b69108c6b084ded676a0a4c9b66937",
-    "reason": "v1 adoption receipt read inside the recursive ownership CTE; non-advisory, definer-written command receipt required by the ACCEPT-V1-RECEIPT ruling; Ben approved 7 Nov (re-pointed 15 Nov 2026 with Ben's yes: line reshaped, no behaviour change)"
+    "line": 96,
+    "fingerprint": "655b31f4b629d1c3c1770211760b74291b1b0b3a1acb76eea1b1ba3f83ab842c",
+    "reason": "v1 adoption receipt read inside the recursive ownership CTE; non-advisory, definer-written command receipt required by the ACCEPT-V1-RECEIPT ruling; Ben approved 7 Nov (re-pointed 15 Nov 2026 with Ben's yes: line reshaped, no behaviour change) (re-keyed 18 Dec, line move only; re-keyed 23 Dec, #1741: the read starts from the firm's own jobs, same receipt and same checks)"
   },
   {
     "code": "UNRESOLVED_COVERED_EDGE",
     "file": "packages/db/src/practice-session.ts",
-    "line": 73,
-    "fingerprint": "a52add41726877212b3d0441a7351647222c7aa760b4e2be0f07d3ea2fd00c04",
-    "reason": "Generic local query helper receives runtime sql/values parameters; callers are not specialized by runtime data flow."
+    "line": 117,
+    "fingerprint": "7c3e716a875119fa35112a3c7e2f261439850783b41ec1eae99f784379a2b41c",
+    "reason": "Generic local query helper receives runtime sql/values parameters; callers are not specialized by runtime data flow. (re-keyed 18 Dec, line move only)"
   },
   {
     "code": "UNRESOLVED_COVERED_EDGE",

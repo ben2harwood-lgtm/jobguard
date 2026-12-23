@@ -91,7 +91,13 @@ const APPROVED_PRACTICE_FILES = [
 const REVIEWED_PRACTICE_SOURCES: Readonly<Record<string, string>> = {
   // Renewed caller source review 6 Nov 2026, later-safety-108 repair 4: v1 ownership now requires the succeeded import receipt.
   // Persisted-session authentication, synthetic-only gate and the sole context constructor are unchanged; RED review remains required.
-  "packages/db/src/practice-session.ts": "ca87026313b99e833e4145ba853c021bb0ffbebcd76279510155cfc62a64de56",
+  // Renewed caller review 21 Dec 2026 (CW-46 #1643; Ben approved the re-pin on decision card cmsg_017sAKPbdvcrmzH55hP5zkSLRkBxBVsCWjb65GfBXWTXpb):
+  // the sole context constructor is unchanged (one call); the synthetic-only gate becomes practiceMode(pool), which in the
+  // V2 pilot also requires app.is_linked_practice_session AND app.v2_pilot_linked_credential_allowed to be true.
+  // 2 RED pre-reviews + desktop Codex.
+  // Renewed caller review 23 Dec 2026 (page speed #1741, on top of #1643): only practiceOwnedJobsSql changed, which lists the
+  // jobs a firm owns. Session authentication, practiceMode and the one context constructor are #1643's, unchanged.
+  "packages/db/src/practice-session.ts": "c3626a2a772bb5f73810ef2a4358275eaf0ee52645bac9ed7f8f0cd30eb33040",
   // LP-6d repair 10 re-pin (checker accepted on source: prechecks/lp-6d-r10-403be3a6-s9-and-oracle.md): the contractor request context
   // is created once, by sessionPrincipal(), for a persisted contractor practice session, and kept in a
   // module-private WeakMap; requireContractorRequestContext returns it. One constructor call (was 2).
@@ -1334,7 +1340,7 @@ describe("M0-6L round 8: exact stamped definition and reviewed practice callers"
       expect(rogueAt(path, source.replace("verifiedTenantContextFromMembership(", "verifiedTenantContextFromMembership(requestTenant || ")), path).not.toEqual([]);
     }
     const path = "packages/db/src/practice-session.ts", source = readFileSync(join(repository, path), "utf8");
-    for (const changed of [source.replace("syntheticOnly(); const parsed", "const parsed"), source.replace("principalV1.parse(row)", "requestPrincipal"), source.replace("return {context,digest", "return {copy:context,context,digest")]) expect(rogueAt(path, changed)).not.toEqual([]);
+    for (const changed of [source.replace("const mode=await practiceMode(pool); const parsed", "const mode=\"rehearsal\" as const; const parsed"), source.replace("principalV1.parse(row)", "requestPrincipal"), source.replace("return {context,digest", "return {copy:context,context,digest")]) expect(rogueAt(path, changed)).not.toEqual([]);
   });
 
   it("revokes the superseded fixed-fixture constructor grants after request-scoped practice integration", () => {
