@@ -60,8 +60,8 @@ export function CrewLists({ jobId }: { jobId: string }) {
       if (response.ok && isCrewListView(body, jobId)) { setView(body); setProblem(null); setPlanFirst(false); }
       // CW-06: no quote to plan from yet is an empty state, not a failure.
       else if (noQuoteToPlan(response.status, body)) { setView(null); setProblem(null); setPlanFirst(true); }
-      else { setPlanFirst(false); setProblem("Crew lists could not open. Nothing was sent."); }
-    }).catch(() => { if (read === reads.current) { setPlanFirst(false); setProblem("Crew lists could not open. Nothing was sent."); } });
+      else { setPlanFirst(false); setProblem("Crew lists could not open. Nothing was sent. Reload the page to try again."); }
+    }).catch(() => { if (read === reads.current) { setPlanFirst(false); setProblem("Crew lists could not open. Nothing was sent. Reload the page to try again."); } });
   }, [jobId, path]);
 
   useEffect(() => { refresh(); return () => { reads.current++; }; }, [refresh]);
