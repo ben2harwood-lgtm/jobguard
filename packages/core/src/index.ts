@@ -215,3 +215,4 @@ export * from "./v2-handover-pack.js";
 export * from "./v2-vat-gate.js";
 export * from "./v2-feature-mode.js";
 export * from "./v2-quote-material-cost.js";
+export * from "./brand.js";

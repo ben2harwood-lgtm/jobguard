@@ -39,6 +39,7 @@ export * from "./v2-spoken-question.js";
 export * from "./v2-spoken-question-repository.js";
 // V2 b1a walk session record
 export * from "./v2-walk-repository.js";
+export * from "./v2-walk-photo.js";
 export * from "./v2-swap-tell-repository.js";
 export * from "./quote-document-repository.js";
 export * from "./acceptance-repository.js";
@@ -277,6 +278,7 @@ export * from "./v2-crew-contact-repository.js";
 export * from "./snag-repository.js";
 export * from "./v2-snag-register-repository.js";
 export * from "./v2-crew-cost-rate-repository.js";
+export * from "./v2-pilot-event-repository.js";
 // V2-DF-3: crew working days, days off and the crew import.
 export * from "./v2-crew-availability-repository.js";
 export * from "./v2-crew-import.js";
