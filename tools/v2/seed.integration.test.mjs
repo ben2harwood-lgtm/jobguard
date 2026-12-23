@@ -46,8 +46,8 @@ import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lo
 
 // Merge-speed (15 Dec 2026): CI runs this file once per part, each on a fresh stack (tools/v2/test/seed-parts.mjs).
 // seedPart(n) below sets the part of every test registered after it. A local run without V2_SEED_PART runs them all.
-import { EVERY_PART, seedParts } from "./test/seed-parts.mjs";
-const { test, seedPart } = seedParts(nodeTest);
+import { EVERY_PART, seedFloor, seedParts } from "./test/seed-parts.mjs";
+const { test, seedPart, registration } = seedParts(nodeTest);
 
 const { settings } = validateSettings({});
 const origin = settings.AUTH_ALLOWED_ORIGIN;
@@ -137,6 +137,12 @@ before(async () => {
   await installEnqueueLog();
 });
 after(async () => Promise.all([admin.end(), runtime.end(), identity.provider.repository.pool.end()]));
+// SEED-REG: print what this run registered and ran, and fail a run whose registration stopped early or fell below the
+// floor (tools/v2/test/seed-parts.mjs explains why node alone can miss it).
+after(() => {
+  console.log(registration.summary());
+  registration.check({ floor: seedFloor(), file: "tools/v2/seed.integration.test.mjs" });
+});
 
 // V2-SX revision 5: fixed GET boundaries, using this suite's existing cache.
 // Pilot gate: these tests do not prove main's MON-5/MON-8 real-role refusals.
@@ -19466,3 +19472,6 @@ test("SX signed-out builder cannot reuse the old real or practice cookies", asyn
     record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
   });
 });
+
+// SEED-REG: must stay the file's last line. Reaching it means every test above was registered.
+registration.finish();
