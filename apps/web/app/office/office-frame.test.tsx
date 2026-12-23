@@ -21,7 +21,7 @@ describe("office access follows the existing contractor read", () => {
 });
 
 describe("office frame", () => {
-  const html = (access: "checking" | "open" | "signedOut" | "refused") => renderToStaticMarkup(createElement(OfficeFrameView, { access, path: "/office/reports", children: "PLACE" }));
+  const html = (access: "checking" | "open" | "signedOut" | "refused", menu = true) => renderToStaticMarkup(createElement(OfficeFrameView, { access, menu, path: "/office/reports", children: "PLACE" }));
   it("shows no menu and no page until the answer is in, or once refused", () => {
     for (const access of ["checking", "signedOut", "refused"] as const) {
       expect(html(access)).not.toContain("<nav");
@@ -30,6 +30,12 @@ describe("office frame", () => {
     expect(html("refused")).toContain("Your office admin can change that.");
     expect(html("refused")).not.toContain("href=");
     expect(html("signedOut")).toMatch(/href="\/admin\/contractor"[^>]*>Sign in</);
+  });
+  it("keeps the name and the page but no menu for someone with no office work", () => {
+    expect(html("open", false)).not.toContain("<nav");
+    expect(html("open", false)).not.toContain("href=");
+    expect(html("open", false)).toContain("Complete Works Enterprise");
+    expect(html("open", false)).toContain("PLACE");
   });
   it("marks only the current place", () => {
     expect(html("open").match(/aria-current="page"/g)).toHaveLength(1);

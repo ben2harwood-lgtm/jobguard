@@ -5,7 +5,7 @@
 export type OfficeLink = Readonly<{ href: string; title: string; line: string }>;
 export type OfficePlace = Readonly<{ href: string; label: "Home" | "Extras" | "Reports" | "Setup"; coming: string; links: readonly OfficeLink[] }>;
 
-const workOrders: OfficeLink = { href: "/contractor/work-orders", title: "Work orders", line: "Import orders. Open one for its billing and possible extras." };
+const workOrders: OfficeLink = { href: "/contractor/work-orders", title: "Work orders", line: "Every order, with its billing and possible extras." };
 const approvals: OfficeLink = { href: "/approvals/extras", title: "Price, check and approve extras", line: "Every extra waiting on a price, a check or a decision." };
 const dashboard: OfficeLink = { href: "/contractor/dashboard", title: "Portfolio", line: "Extras captured, approved, billed and paid." };
 const promotions: OfficeLink = { href: "/contractor/connector-promotions", title: "Records from other systems", line: "Check them, then bring them in." };
