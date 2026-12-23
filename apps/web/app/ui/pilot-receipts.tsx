@@ -60,6 +60,8 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, paused, error,
   React.useEffect(() => {
     if (settled === recorded.current) return;
     recorded.current = settled; setAmount(amountText(balancePence));
+    // The amount box now holds a different payment, so a press after this is a new attempt.
+    if (!sent.current) attempt.current = null;
     // The saved payments now hold the one just sent (its reply, or a re-read after an unconfirmed save).
     const mine = sent.current;
     if (mine && receipts.some(r => !mine.known.has(r.id) && !r.reversed && r.amountPence === mine.entry.amountPence

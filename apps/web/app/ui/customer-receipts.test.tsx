@@ -256,3 +256,17 @@ it("pilot: while a press is unconfirmed, a different payment from another sign-i
  fetch.mockResolvedValueOnce(response({ ...saved(53000), receipts: [{ ...receipt(5000), reference: "Someone else" }] })); click("Check the payments again"); await tick();
  expect(text()).not.toContain("Recorded £");
 });
+it("pilot: when the amount box is refilled after the saved payments change, the next press is a new attempt", async () => {
+ props = { ...props, pilot: true } as typeof props;
+ const old = { ...receipt(5000), id: invoiceId, reference: "Old" };
+ fetch.mockResolvedValueOnce(response({ ...saved(53000), receipts: [old] })); render(); await tick(); render();
+ type("Fictional receipt", "pilot-receipt-reference");
+ fetch.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({}) }); click("Record payment"); await tick();
+ fetch.mockResolvedValueOnce(response({ ...saved(58000), receipts: [{ ...old, reversal: { id: jobId, reason: "Recorded by mistake", reversedAt: "2026-11-14T10:00:00Z" } }] }));
+ click("Undo this payment"); click("Confirm undo"); await tick(); render();
+ expect(nodes(render()).find(n => n.props["data-testid"] === "pilot-receipt-amount")!.props.value).toBe("580.00");
+ fetch.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({}) }); click("Record payment"); await tick();
+ const records = posts().filter(body => String(body.version).includes("receipt.record"));
+ expect(records).toHaveLength(2);
+ expect(records[1].commandId).not.toBe(records[0].commandId);
+});
