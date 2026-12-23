@@ -1,0 +1,6 @@
+{
+  "migration": "2361_v2_pay_now_stage_deductions.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
