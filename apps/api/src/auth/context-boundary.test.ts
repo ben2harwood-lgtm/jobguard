@@ -95,7 +95,9 @@ const REVIEWED_PRACTICE_SOURCES: Readonly<Record<string, string>> = {
   // the sole context constructor is unchanged (one call); the synthetic-only gate becomes practiceMode(pool), which in the
   // V2 pilot also requires app.is_linked_practice_session AND app.v2_pilot_linked_credential_allowed to be true.
   // 2 RED pre-reviews + desktop Codex.
-  "packages/db/src/practice-session.ts": "ee7eb4c495a23d7a70b53d9984a66b02750580b5d24e15233eaa9616ab0df1d4",
+  // Renewed caller review 23 Dec 2026 (page speed #1741, on top of #1643): only practiceOwnedJobsSql changed, which lists the
+  // jobs a firm owns. Session authentication, practiceMode and the one context constructor are #1643's, unchanged.
+  "packages/db/src/practice-session.ts": "c3626a2a772bb5f73810ef2a4358275eaf0ee52645bac9ed7f8f0cd30eb33040",
   // LP-6d repair 10 re-pin (checker accepted on source: prechecks/lp-6d-r10-403be3a6-s9-and-oracle.md): the contractor request context
   // is created once, by sessionPrincipal(), for a persisted contractor practice session, and kept in a
   // module-private WeakMap; requireContractorRequestContext returns it. One constructor call (was 2).
