@@ -154,7 +154,8 @@ export function register(helpers) {
   });
 
   test("FL-SUP: with every guard on, a row can't sit on another firm's job or point at another firm's bill", async () => {
-    const other = await liveJob("second-builder");
+    // Both jobs are live: the live-job guard fires before the policy, so a draft or closed job would be refused for that instead.
+    const [own, other] = [await liveJob("builder"), await liveJob("second-builder")];
     await withBills(async ({ tenant, firms: [firmA] }) => {
       const mine = bill(other.jobId), theirs = firmA.rows;
       // Firm B's own bill goes in first, so each refusal below is about the one thing changed.
@@ -164,7 +165,7 @@ export function register(helpers) {
       }));
       await add();
       for (const table of tables) {
-        await assert.rejects(add([table, bill(firmA.rows[table].job_id)[table]]), error => error.code === "42501", `${table}: refused on firm A's job`);
+        await assert.rejects(add([table, bill(own.jobId)[table]]), error => error.code === "42501", `${table}: refused on firm A's job`);
       }
       // A second version or revision, so the only thing wrong with each row is the bill it points at.
       const pointing = {
