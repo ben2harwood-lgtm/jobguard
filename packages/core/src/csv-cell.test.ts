@@ -26,7 +26,7 @@ describe("spreadsheet text boundary", () => {
   });
 });
 
-// Faithful evaluation of 2353_cb_csv_cell_space_formula.sql's SQL expression:
+// Faithful evaluation of 2382_cb_csv_cell_space_formula.sql's SQL expression:
 // '"' || replace(CASE WHEN left(v,1)=ANY(ARRAY['=','+','-','@',chr(39)]) OR ascii(left(v,1)) BETWEEN 1 AND 31
 // OR ascii(left(v,1))=127 OR v ~ '^[chr(1)-chr(32)chr(127)]+[=+@-]' THEN chr(39)||v ELSE v END, '"', '""') || '"'.
 // No trimming occurs. PostgreSQL text never holds chr(0), so it is not a parity case.
@@ -34,7 +34,7 @@ describe("DB-checked billing CSV parity", () => {
   it.each(["=SUM(1)", " =SUM(1)", "\t=SUM(1)", "\r=SUM(1)", "-5", "'x", "Paint walls", 'Paint "walls"',
     "+SUM(1)", "@SUM(1)", " +SUM(1)", " -SUM(1)", " @SUM(1)", " \t =SUM(1)", "  plain", " - list item",
     "\n=SUM(1)", " \n=SUM(1)", "\r\n+SUM(1)", "\u000b@SUM(1)", "\f-1", "\u0001=1", "\u001f =1", "\u007f=1", " \u007f=1",
-    "\nlabel", "\u0001", "label\n=1", "\u00a0=SUM(1)", "", " "])('matches the 2353 SQL expression for %j', value => {
+    "\nlabel", "\u0001", "label\n=1", "\u00a0=SUM(1)", "", " "])('matches the 2382 SQL expression for %j', value => {
     const sqlLeft = Array.from(value).slice(0, 1).join("");
     const ascii = sqlLeft ? sqlLeft.codePointAt(0)! : 0;
     const sqlCase = ["=", "+", "-", "@", String.fromCharCode(39)].includes(sqlLeft) || (ascii >= 1 && ascii <= 31) || ascii === 127
@@ -43,7 +43,7 @@ describe("DB-checked billing CSV parity", () => {
     const sqlResult = '"' + sqlCase.split('"').join('""') + '"';
     expect(billingCsvCell(value)).toBe(sqlResult);
   });
-  it("2353: a space-prefixed formula is protected in billing exports, the same as every other CSV", () => {
+  it("2382: a space-prefixed formula is protected in billing exports, the same as every other CSV", () => {
     expect(billingCsvCell(" =SUM(1)")).toBe('"\' =SUM(1)"');
     expect(csvCell(" =SUM(1)")).toBe('"\' =SUM(1)"');
     expect(billingCsvCell(-5)).toBe('"\'-5"');

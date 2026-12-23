@@ -77,7 +77,7 @@ describe("RT-07 document and spreadsheet boundaries", () => {
     expect(artifact.csv).toContain(csvCell(`'${description}`));
     // Byte-level protection; not proof that a spreadsheet was opened or a formula executed.
   });
-  // Migration 2353 (Ben approved as 2089, 30 Nov 2026; first numbered 2104): SQL cb_csv_cell protects a formula after leading spaces too.
+  // Migration 2382 (Ben approved as 2089, 30 Nov 2026; first numbered 2104, then 2353): SQL cb_csv_cell protects a formula after leading spaces too.
   it.each([" =", " +", " -", " @"])('RT-07-F008: exports space plus "%s" as inert billing CSV', prefix => {
     const description = `${prefix}SUM(1,2)`;
     const artifact = exportFor(description);

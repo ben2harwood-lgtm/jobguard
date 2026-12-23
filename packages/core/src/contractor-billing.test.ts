@@ -94,7 +94,7 @@ describe("ENT-6 independent contracts (persisted writers held)", () => {
       const artifact = renderBillingExport({ version: "billing-export.v1", clientContractId: billingId(1),
         lines: [{ ...exportLine(), description: text, unit: text }] });
       const escapedCell = `"'${text.replace(/"/gu, '""')}"`;
-      // Migration 2353 (Ben approved as 2089): the DB protects a formula after leading spaces too, so every
+      // Migration 2382 (Ben approved as 2089): the DB protects a formula after leading spaces too, so every
       // prefix here, space-led included, is exported inert.
       const billingCell = escapedCell;
       expect(artifact.csv.split(billingCell)).toHaveLength(3);

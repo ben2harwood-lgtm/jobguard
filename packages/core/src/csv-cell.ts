@@ -17,7 +17,7 @@ export function csvCell(value: string | number): string {
   return encodeCsvCell(value, false);
 }
 
-// Exact app.cb_csv_cell rule from 2353 (Ben approved as 2089): position 0, or a formula starter after leading
+// Exact app.cb_csv_cell rule from 2382 (Ben approved as 2089): position 0, or a formula starter after leading
 // spaces or control characters. Every cell is text in SQL, so numbers are checked as text too.
 export function billingCsvCell(value: string | number): string {
   return encodeCsvCell(value, true);
