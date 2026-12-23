@@ -17,6 +17,7 @@
         "apps/web/app/ui/job-variations.tsx",
         "apps/web/app/ui/mapped-value-receipt.tsx",
         "apps/web/app/ui/variation-flow.tsx",
+        "apps/web/e2e/CH-9-business.spec.ts",
         "apps/web/e2e/UIWIRE-8.spec.ts",
         "apps/web/e2e/WALK-stress.spec.ts",
         "apps/web/e2e/real-journey-money-status.spec.ts",

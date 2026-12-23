@@ -177,7 +177,7 @@ test("walk 2: two locked bills need attention and accepted money stays separate"
   await test.info().attach("saved-final-check-states", { contentType: "application/json", body: JSON.stringify({ first, firstCheck, second, secondCheck }) });
   for (const [id, gross] of [[first, "£4,800.00"], [second, "£1,080.00"]]) {
     await page.goto(`/jobs/${id}/overview`);
-    await expect(page.getByText(`Agreed ${gross}`, { exact: true })).toBeVisible();
+    await expect(page.getByText(`Agreed ${gross} including any VAT`, { exact: true })).toBeVisible();
     if (firstCheck === "failed") {
       await expect(page.getByText(/Final Check failed/u).first()).toBeVisible();
       await expect(page.getByRole("link", { name: "Open Work / Final Check →", exact: true }).first()).toHaveAttribute("href", `/jobs/${id}/work#final-account-title`);
