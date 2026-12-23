@@ -89,7 +89,9 @@ export function v2IssueRefusal(body: { code?: string; reason?: string } | null):
 }
 
 type IssueProps = { jobId: string; locked?: LockedRevision | null; blocked?: boolean;
-  onV2?: (v2: boolean) => void; stage?: StageToIssue | undefined; onStageIssued?: ((issued: boolean) => void) | undefined };
+  onV2?: (v2: boolean) => void; stage?: StageToIssue | undefined; onStageIssued?: ((issued: boolean) => void) | undefined;
+  /** NOT-INVOICED: whether the job's saved invoices hold its final invoice, once read. */
+  onFinalIssued?: ((issued: boolean) => void) | undefined };
 
 /**
  * Outside review: keyed by job, so the panel starts afresh on another job. No VAT answer, issued state, pending command
@@ -99,10 +101,11 @@ export function V2InvoiceIssue(props: IssueProps) {
   return <V2InvoiceIssuePanel key={props.jobId} {...props}/>;
 }
 
-function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stage, onStageIssued }: IssueProps) {
+function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stage, onStageIssued, onFinalIssued }: IssueProps) {
   // The stage arrives as a new object on each render; reads key on its draft so they don't repeat every render.
   const stageRef = useRef(stage); stageRef.current = stage;
   const onStageIssuedRef = useRef(onStageIssued); onStageIssuedRef.current = onStageIssued;
+  const onFinalIssuedRef = useRef(onFinalIssued); onFinalIssuedRef.current = onFinalIssued;
   const stageKey = stage ? `${stage.quoteRevisionId}/${stage.stageIndex}/${stage.draftNo}` : "";
   const [state, setState] = useState<{ registration: Registration; run: Run; issued: Issued; pilot: boolean } | "loading" | "not_v2" | "not_owner" | "failed">("loading");
   const [draft, setDraft] = useState<DraftAnswers>(UNANSWERED);
@@ -150,7 +153,7 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
       const first = saved.invoices[0];
       const next = { registration: registered.registration ?? null, run: (await run.json()).run ?? null,
         issued: first ? { number: first.number } : null, pilot: registered.pilot === true };
-      if (latest()) setState(next);
+      if (latest()) { setState(next); onFinalIssuedRef.current?.(Boolean(first)); }
     } catch { if (latest()) setState("failed"); }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- stageKey stands for the stage
   }, [onV2, jobId, stageKey]);

@@ -53,10 +53,10 @@ function children(node: React.ReactNode): Element[] {
   return [node, ...children(node.props.children as React.ReactNode)];
 }
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
-function render() {
+function render(extra: { onFinalIssued?: (issued: boolean) => void } = {}) {
   hooks.render();
   // V2InvoiceIssue is a keyed wrapper (outside review): render the panel inside it.
-  let tree: React.ReactNode = V2InvoiceIssue({ jobId, locked, blocked: false });
+  let tree: React.ReactNode = V2InvoiceIssue({ jobId, locked, blocked: false, ...extra });
   while (React.isValidElement(tree) && typeof tree.type === "function") tree = (tree.type as (props: unknown) => React.ReactNode)(tree.props);
   hooks.effects(); return tree;
 }
@@ -214,5 +214,19 @@ describe("CW-11b: a builder who isn't VAT-registered can issue a final invoice",
     expect(markup).toContain("GB123456789");
     expect(markup).not.toContain("Are you VAT-registered?");
     expect(markup).not.toContain("shows no VAT");
+  });
+});
+
+describe("NOT-INVOICED: the panel says whether the saved invoices hold the final invoice", () => {
+  it("reports issued once the history holds the final invoice, and not issued when it is empty", async () => {
+    const seen: boolean[] = [];
+    vi.stubGlobal("fetch", server({ invoices: [invoice] }));
+    render({ onFinalIssued: issued => seen.push(issued) }); await tick();
+    expect(seen).toEqual([true]);
+    hooks.reset();
+    const none: boolean[] = [];
+    vi.stubGlobal("fetch", server({ invoices: [] }));
+    render({ onFinalIssued: issued => none.push(issued) }); await tick();
+    expect(none).toEqual([false]);
   });
 });

@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-not-invoiced": {
+      "branches": [
+        "claude/project-thread-trp08u-not-invoiced"
+      ],
+      "note": "NOT-INVOICED (RED, money screen, no migration; coordinator 23 Dec, rides after ISSUE-WARNING): once the job's saved invoices hold its final invoice, the note above the V2 invoice panel says which approved extras, or price rises, after the lock are on no issued invoice, each with its amount and VAT basis, plus Final Check findings still to decide. It reads only: totals are unchanged and it offers no button, because extra work can't be invoiced after the final invoice until the extra-work invoice lands. The issue panel reports whether the final invoice is issued (onFinalIssued).",
+      "allow": [
+        "apps/web/app/(designed)/job-invoices.test.tsx",
+        "apps/web/app/(designed)/job-invoices.tsx",
+        "apps/web/app/ui/v2-invoice-issue-c13.test.tsx",
+        "apps/web/app/ui/v2-invoice-issue.tsx",
+        "apps/web/app/ui/v2-issue-warning.test.tsx",
+        "apps/web/app/ui/v2-issue-warning.tsx"
+      ]
+    }
+  }
+}

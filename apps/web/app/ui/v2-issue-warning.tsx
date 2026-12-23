@@ -46,10 +46,15 @@ export function issueWarning(view: LockView): IssueWarning {
 
 const pounds = (pence: number) => `£${(pence / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export function V2IssueWarning({ jobId, view }: { jobId: string; view: LockView }) {
+/**
+ * finalIssued: whether the job's saved invoices hold its final invoice (the issue panel reads them). Until that is
+ * known (null) the before-issue wording stays.
+ */
+export function V2IssueWarning({ jobId, view, finalIssued = null }: { jobId: string; view: LockView; finalIssued?: boolean | null }) {
   const warning = issueWarning(view);
   if (!warning.unbilled.length && !warning.changed.length && !warning.changedUnknown && !warning.undecided) return null;
   const work = `/jobs/${encodeURIComponent(jobId)}/work#final-account-title`;
+  if (finalIssued === true) return <NotInvoiced work={work} warning={warning} noVat={noVatOn(view)}/>;
   const rises = warning.changed.reduce((sum, item) => sum + Math.max(0, item.nowPence - item.lockedPence), 0);
   const total = warning.unbilled.reduce((sum, item) => sum + item.netPence, 0) + rises;
   return <div role="note" data-testid="v2-issue-warning" aria-label="Before you issue the final invoice">
@@ -62,6 +67,36 @@ export function V2IssueWarning({ jobId, view }: { jobId: string; view: LockView 
     {warning.changedUnknown && <p><strong>The final account has changed since you locked it.</strong> This invoice bills the account as you locked it.</p>}
     {warning.undecided > 0 && <p><strong>Final Check found {warning.undecided === 1 ? "1 thing" : `${warning.undecided} things`} you haven&apos;t decided yet.</strong> Anything you agree later won&apos;t be on this invoice.</p>}
     <p><a href={work}>Check the extras and Final Check in Work</a>. You can still issue the invoice now.</p>
+  </div>;
+}
+
+/** The account's own VAT: a final account that charges no VAT on a positive net amount is a no-VAT job (CW-11c). */
+function noVatOn(view: LockView) {
+  const totals = view.account?.totals;
+  return !!totals && totals.net.pence > 0 && totals.tax.pence === 0;
+}
+
+/**
+ * NOT-INVOICED (coordinator 23 Dec, found-money gap): once the final invoice is issued, an extra agreed after the lock
+ * (or a price that went up) is on no issued invoice. A pilot builder must not lose track of money they're owed, so the
+ * Money card names each one with its amount and VAT basis. It only reads: no totals change and there is no button,
+ * because extra work can't be invoiced after the final invoice until the extra-work invoice lands.
+ */
+function NotInvoiced({ work, warning, noVat }: { work: string; warning: IssueWarning; noVat: boolean }) {
+  const basis = (pence: number) => noVat ? `${pounds(pence)}, no VAT` : `${pounds(pence)} before VAT`;
+  const rises = warning.changed.filter(item => item.nowPence > item.lockedPence);
+  const count = warning.unbilled.length + rises.length;
+  const total = warning.unbilled.reduce((sum, item) => sum + item.netPence, 0) + rises.reduce((sum, item) => sum + item.nowPence - item.lockedPence, 0);
+  return <div role="note" data-testid="v2-not-invoiced" aria-label="Not invoiced yet">
+    {count > 0 && <>
+      <p><strong>{count === 1 ? <>This extra isn&apos;t invoiced yet.</> : <>These extras aren&apos;t invoiced yet: {basis(total)}.</>}</strong></p>
+      <ul>{warning.unbilled.map((item, index) => <li key={`a${index}`}>{sentence(item.description)}: {basis(item.netPence)}</li>)}
+        {rises.map((item, index) => <li key={`c${index}`}>{sentence(item.description)}: {pounds(item.lockedPence)} on the final invoice, now {pounds(item.nowPence)}, so {basis(item.nowPence - item.lockedPence)} isn&apos;t invoiced</li>)}</ul>
+      <p>The final invoice bills the account as you locked it, so {count === 1 ? "this isn't" : "these aren't"} on it. It&apos;s still money you&apos;re owed.</p>
+    </>}
+    {warning.changedUnknown && count === 0 && <p><strong>The final account has changed since the final invoice.</strong> Check what changed in Work: it isn&apos;t on the final invoice.</p>}
+    {warning.undecided > 0 && <p><strong>Final Check found {warning.undecided === 1 ? "1 thing" : `${warning.undecided} things`} you haven&apos;t decided yet.</strong> Anything you agree now won&apos;t be on the final invoice.</p>}
+    <p><a href={work}>See them in Work</a>.</p>
   </div>;
 }
 

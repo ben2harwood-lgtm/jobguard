@@ -111,9 +111,11 @@ export function JobInvoices({ jobId }: { jobId: string }) {
  */
 export function InvoiceActions({ jobId, account, lock, v2 }: { jobId: string; account: NonNullable<FinalAccountResponse["account"]>;
   lock: NonNullable<SavedAccount["lock"]>; v2: boolean }) {
+  // NOT-INVOICED: the issue panel reads the saved invoices; once they hold the final invoice, the note names what isn't on it.
+  const [finalIssued, setFinalIssued] = useState<boolean | null>(null);
   return <>
-    {v2 && <V2IssueWarning jobId={jobId} view={lock}/>}
-    <V2InvoiceIssue jobId={jobId} blocked={!!lock.invoiceGuard}
+    {v2 && <V2IssueWarning jobId={jobId} view={lock} finalIssued={finalIssued}/>}
+    <V2InvoiceIssue jobId={jobId} blocked={!!lock.invoiceGuard} onFinalIssued={setFinalIssued}
       locked={lock.lock ? { id: lock.lock.finalAccountRevisionId, sourceHash: lock.lock.sourceHash } : null}/>
     <CustomerInvoices jobId={jobId} finalAccount={account} designed issueElsewhere={v2}/>
     <CustomerInvoices jobId={jobId} {...lockBoundInvoiceProps(lock, account)} designed issueElsewhere={v2}/>
