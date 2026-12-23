@@ -1,0 +1,79 @@
+name: V2 browser tests
+# Run the Commercial browser tests automatically (Ben's go, 22 Dec 2026). Every V2 browser test that CI's v2-seed job
+# doesn't already run, in four shards, each on its own runner and fresh embedded stack (tools/v2/browser-shards.mjs).
+# It runs after a train lands on v2/main, and by hand. It never runs on a pull request, so it can't hold up a train or
+# a merge: for its first week it only reports. Once it has been green for that week, a later change can make it gate.
+# GitHub-hosted runners only: jobguard is public, so hosted minutes are free.
+on:
+  push:
+    branches: [v2/main]
+  workflow_dispatch:
+permissions:
+  contents: read
+# One run at a time on v2/main: a newer landing waits for the current run rather than cancelling it, and a third
+# replaces the one waiting, so the latest landing is always tested without piling up runs.
+concurrency:
+  group: v2-browser-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  shard:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1", "2", "3", "4"]
+    # ubuntu-24.04, like v2-seed: Playwright has no Chromium build for newer hosted images yet.
+    runs-on: ubuntu-24.04
+    # About 5 minutes to start, up to seven files of up to 20 minutes each and a minute's sign-in gap between files: the
+    # worst case is about 152 minutes, so the job limit sits above it and the summary table is always written.
+    timeout-minutes: 160
+    env:
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with: { fetch-depth: 1, persist-credentials: false }
+      - uses: pnpm/action-setup@v4.1.0
+        with: { version: 10.28.1, run_install: false }
+      - uses: actions/setup-node@v4.0.3
+        with: { node-version: 24.15.0, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Drop the hosted runner's Microsoft apt source (it returns 403 and fails apt update)
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+      - name: Install the browser
+        run: pnpm --filter @jobguard/web exec playwright install --with-deps chromium
+      - name: Install pdftotext (the RAMS test reads its printed PDF; without it that check would skip, which fails)
+        run: sudo apt-get install -y --no-install-recommends poppler-utils
+      - name: Run this shard's browser tests against the embedded local stack
+        # As v2-seed: the launcher refuses inherited endpoints and proxies, so it and the tests get a cleared
+        # environment, over plain-HTTP loopback (a secure context for Chromium).
+        run: |
+          store_dir=$(pnpm store path --silent)
+          clean=(env -i "PATH=$PATH" "HOME=$HOME" "LANG=C.UTF-8" "npm_config_store_dir=$store_dir"
+            "COREPACK_ENABLE_DOWNLOAD_PROMPT=0" "JOBGUARD_V2_BACKEND=embedded")
+          log="$RUNNER_TEMP/v2-launcher.log"
+          "${clean[@]}" setsid node tools/v2/start.mjs >"$log" 2>&1 &
+          launcher=$!
+          stop() { kill -TERM -- "-$launcher" 2>/dev/null || true; wait "$launcher" 2>/dev/null || true; }
+          trap stop EXIT
+          deadline=$((SECONDS + 1200))
+          until grep -q '^JobGuard V2 API: ' "$log"; do
+            if ! kill -0 "$launcher" 2>/dev/null; then
+              cat "$log"; echo "The V2 launcher refused to start or exited early." >&2; exit 1
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              cat "$log"; echo "The V2 launcher did not become ready in 20 minutes." >&2; exit 1
+            fi
+            sleep 5
+          done
+          tail -n 20 "$log"
+          # next dev compiles each page on first use; open the common pages once so the first test meets built pages.
+          for path in /sign-in /jobs/new /jobs/00000000-0000-4000-8000-000000000000/work \
+            /jobs/00000000-0000-4000-8000-000000000000/money /jobs/00000000-0000-4000-8000-000000000000/overview; do
+            curl -s -o /dev/null --max-time 600 "http://127.0.0.1:3400$path" || true
+          done
+          status=0
+          # JOBGUARD_ENV and JOBGUARD_LOCAL_V2 as the seed suite and the launcher's own processes: some tests set up their
+          # job through the database package, which refuses otherwise.
+          "${clean[@]}" "GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY" JOBGUARD_ENV=synthetic_demo JOBGUARD_LOCAL_V2=1 V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 \
+            node tools/v2/browser-shards.mjs run "$SHARD" || status=$?
+          if [ "$status" -ne 0 ]; then tail -n 200 "$log"; fi
+          exit "$status"

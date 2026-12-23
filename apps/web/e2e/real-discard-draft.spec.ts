@@ -26,13 +26,20 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
     const draftTitle = "Fictional spare room";
     const draftId = await makeDraft(draftTitle);
     await page.goto(`/jobs/${draftId}/overview`);
+    // CW-35: no "Are you sure?". Discarding offers Undo for 10 seconds and sends nothing until Undo closes.
+    const discards: string[] = [];
+    page.on("request", request => { if (request.method() === "POST" && request.url().endsWith(`/api/jobs/${draftId}/discard`)) discards.push(request.url()); });
     await click("Discard this draft");
-    await expect(page.getByText("Discarding hides this draft. Nothing was sent to a customer.")).toBeVisible();
-    await click("Keep it");
+    await expect(page.getByTestId("undo-bar")).toContainText("Draft discarded. Nothing was sent to a customer.");
     await expect(page.getByRole("button", { name: "Yes, discard it" })).toHaveCount(0);
+    await click("Undo");
+    await expect(page.getByRole("button", { name: "Discard this draft", exact: true })).toBeEnabled();
+    await page.waitForTimeout(11_000);
+    expect(discards).toEqual([]);
+    expect((await (await page.request.get(`/api/jobs/${draftId}`)).json()).job.status).toBe("draft");
     await click("Discard this draft");
-    await click("Yes, discard it");
-    await expect(page).toHaveURL(/\/jobs$/);
+    await expect(page).toHaveURL(/\/jobs$/, { timeout: 20_000 });
+    expect(discards).toHaveLength(1);
 
     await page.getByRole("button", { name: "New job +", exact: true }).first().click();
     const quoteTitle = "Fictional blue room";
