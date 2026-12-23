@@ -488,3 +488,14 @@ it("does not announce the saved state it reads on open, but announces a later ch
  fetch.mockImplementation(async()=>response({},false,503));window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT,{detail:{jobId}}));await tick();await tick();render();
  expect(heard).toEqual([jobId,jobId]);
 });
+
+it("after a failed first read, the next good read is announced", async () => {
+ const fetch=server();status="completed";const heard:string[]=[];
+ window.addEventListener("jobguard:final-check-changed",event=>heard.push((event as CustomEvent<{jobId:string}>).detail.jobId));
+ fetch.mockImplementation(async()=>response({},false,503));
+ render();await tick();await tick();render();
+ expect(heard).toEqual([jobId]);
+ fetch.mockImplementation(async(input:string)=>response(input.endsWith("/disputes")?[]:saved("completed")));
+ window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT,{detail:{jobId}}));await tick();await tick();render();
+ expect(heard).toEqual([jobId,jobId]);
+});

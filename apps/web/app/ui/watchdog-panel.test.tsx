@@ -6,14 +6,16 @@ const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], 
 vi.mock("react", async original => ({ ...await original<typeof import("react")>(),
   useState: (initial: unknown) => [initial, () => undefined],
   useEffect: (fn: () => void | (() => void)) => { hooks.effects.push(fn); } }));
+// The job snapshot's own shape is tested with its contract; here any good answer reads as a live job.
+vi.mock("@jobguard/api/workspace-contracts", () => ({ jobWorkspaceResponseV1: { parse: () => ({ job: { status: "live" } }) } }));
 import { WATCHDOG_STATUS_POLL_MS, WatchdogStatusProvider } from "./watchdog-panel";
 
 const jobId = "11111111-1111-4111-8111-111111111111";
 afterEach(() => { for (const cleanup of hooks.cleanups.splice(0)) cleanup(); hooks.effects.length = 0; vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-function open() {
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-  const fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
+function open(fetchImpl?: () => Promise<unknown>) {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+  const fetch = vi.fn(fetchImpl ?? (async () => ({ ok: true, json: async () => ({}) })));
   const win = new EventTarget(), doc = Object.assign(new EventTarget(), { visibilityState: "visible" as DocumentVisibilityState });
   vi.stubGlobal("fetch", fetch); vi.stubGlobal("window", win); vi.stubGlobal("document", doc); vi.stubGlobal("React", React);
   WatchdogStatusProvider({ jobId, initialStatus: "live", children: null });
@@ -57,4 +59,26 @@ it("stops reading when the page closes", async () => {
   for (const cleanup of hooks.cleanups.splice(0)) cleanup();
   page.win.dispatchEvent(new Event("focus")); await vi.advanceTimersByTimeAsync(60_000);
   expect(page.reads()).toBe(1);
+});
+
+// #1751 review: a save during a read must not be dropped, or the old status could show for 15 s.
+it("a save during a read gets one more read after it", async () => {
+  let finish!: () => void; let calls = 0;
+  const page = open(() => { calls++; return calls === 1 ? new Promise(resolve => { finish = () => resolve({ ok: true, json: async () => ({}) }); }) : Promise.resolve({ ok: true, json: async () => ({}) }); });
+  await vi.advanceTimersByTimeAsync(0); expect(page.reads()).toBe(1);
+  page.win.dispatchEvent(new CustomEvent("job-lifecycle-changed", { detail: jobId }));
+  page.win.dispatchEvent(new CustomEvent("job-saved", { detail: { jobId } }));
+  await vi.advanceTimersByTimeAsync(0); expect(page.reads()).toBe(1);
+  finish(); await vi.advanceTimersByTimeAsync(0);
+  expect(page.reads()).toBe(2);
+  await vi.advanceTimersByTimeAsync(0); expect(page.reads()).toBe(2);
+});
+
+it("a failed read is tried once more after 2 s, not left until the next poll", async () => {
+  let calls = 0;
+  const page = open(async () => { calls++; return calls === 1 ? { ok: false, json: async () => ({}) } : { ok: true, json: async () => ({}) }; });
+  await vi.advanceTimersByTimeAsync(0); expect(page.reads()).toBe(1);
+  await vi.advanceTimersByTimeAsync(1999); expect(page.reads()).toBe(1);
+  await vi.advanceTimersByTimeAsync(1); expect(page.reads()).toBe(2);
+  await vi.advanceTimersByTimeAsync(12_000); expect(page.reads()).toBe(2);
 });

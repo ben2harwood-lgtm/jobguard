@@ -82,6 +82,8 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
    if (currentJob.current === jobId && epoch.current === requestEpoch) {
     if (savedJob.current === jobId && state.current === "pending") { setError(current => current === SLOW_TEXT ? current : pendingReadNotice); return; }
     setRead(null); setDisputes(0);
+    // #1751 review: a failed first read is announced, so the next good read counts as a change and is announced too.
+    opened.current = true;
     state.current = null; window.dispatchEvent(new CustomEvent(FINAL_CHECK_CHANGED_EVENT, { detail: { jobId } }));
     setError(UNAVAILABLE_TEXT);
    }
