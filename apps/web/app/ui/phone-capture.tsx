@@ -39,6 +39,9 @@ export const extraDraft = z.strictObject({ description: z.string(), link: z.enum
 export function usePhoneDraft<T>(store: PhoneStore | null, name: string, schema: z.ZodType<T>, value: T | null,
   restore: (draft: T) => void) {
   const [ready, setReady] = useState("");
+  // Outside review (Neon, fa34a1dc): a draft that can't be read must not hold the form disabled. The form opens as it
+  // was, and nothing is written over the unread draft.
+  const [unreadable, setUnreadable] = useState("");
   const [notice, setNotice] = useState("");
   const edits = useRef(0);
   const previous = useRef<string | null>(null);
@@ -51,7 +54,7 @@ export function usePhoneDraft<T>(store: PhoneStore | null, name: string, schema:
       previous.current = saved ? JSON.stringify(schema.parse(saved)) : null;
       if (saved) restore(schema.parse(saved));
       setReady(name);
-    }).catch(() => { if (current) setNotice(failed); });
+    }).catch(() => { if (current) { setNotice(failed); setUnreadable(name); } });
     return () => { current = false; };
   }, [store, name, schema]);
   useEffect(() => {
@@ -63,7 +66,7 @@ export function usePhoneDraft<T>(store: PhoneStore | null, name: string, schema:
       if (edit === edits.current && text) setNotice("Draft saved on this phone.");
     }).catch(() => { if (edit === edits.current) setNotice(failed); });
   }, [store, name, ready, text]);
-  return { notice, loading: !!store && name !== ready, name };
+  return { notice, loading: !!store && name !== ready && name !== unreadable, name };
 }
 
 export function SitePhoto({ jobId }: { jobId: string }) {

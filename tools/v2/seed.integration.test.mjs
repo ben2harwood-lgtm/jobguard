@@ -10549,6 +10549,16 @@ test("CW-29: diary, unpriced extra and site photo append once, and a failed phot
   await assert.rejects(saveV2SitePhoto(failingPool(auditFails), sessionId, failed), { code: "FORCED" });
   assert.equal((await admin.query("SELECT 1 FROM app.evidence_upload WHERE id=$1", [failed.commandId])).rowCount, 0, "audit-chain: rollback");
   assert.deepEqual(await events(type, failed.commandId), []);
+  // Outside review (Neon, fa34a1dc): the image check must run. Bytes that aren't a whole image are refused before
+  // anything is written, however they are labelled.
+  const whole = Buffer.from(photo.bytes);
+  for (const [bytes, contentType] of [[Buffer.from("not a photo at all"), "image/png"], [whole.subarray(0, whole.length - 12), "image/png"],
+    [Buffer.from([0xff, 0xd8, 1, 2, 3]), "image/jpeg"]]) {
+    const bad = { ...photo, commandId: randomUUID(), bytes, contentType };
+    await assert.rejects(saveV2SitePhoto(runtime, sessionId, bad), { code: "OBJECT_INVALID" });
+    assert.equal((await admin.query("SELECT 1 FROM app.evidence_upload WHERE id=$1", [bad.commandId])).rowCount, 0, "a corrupt photo writes nothing");
+    assert.deepEqual(await events(type, bad.commandId), []);
+  }
 });
 
 // P1b: the seeded rehearsal keeps 0111's fictional-only identity rules and refuses the pilot operator.

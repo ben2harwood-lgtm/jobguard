@@ -393,6 +393,8 @@ export function useAttention(workspace: Workspace, jobs: JobSummary[] | null, fa
 const ROUTES: Record<string, string> = { today: "/today", jobs: "/jobs", check: "/check", money: "/money", more: "/more" };
 
 export function Shell({ workspace, title, subtitle, active, onSearch, today = false, staticChrome = false, children }: { workspace: Workspace | null; title: string; subtitle: string; active: string; onSearch?: () => void; today?: boolean; staticChrome?: boolean; children: ReactNode }) {
+  // Phone drafts and the offline queue belong to V2 pages only, like PhoneInstall in the layout.
+  const phone = useV2CloseOut();
   const router = useRouter();
   const [panel, setPanel] = useState<"messages" | "settings" | "search" | null>(null);
   // V2-SQ-A: "See it in Sent" links here with ?panel=sent&document=<id>, which opens Messages on that row.
@@ -421,7 +423,7 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
         <div className="rr-header-tools" inert={staticChrome}><button type="button" className="rr-search" onClick={search}><RailIcon name="search"/><span>Search jobs, suppliers, invoices...</span></button><button className="rr-round rr-notify" type="button" aria-label="Things needing attention" onClick={() => go("check")}><RailIcon name="bell"/>{(workspace?.pending ?? 0) > 0 && <i></i>}</button><button className="rr-round" type="button" aria-label={`${firstName || "Your"} profile`} onClick={() => setPanel("settings")}>{initials(name)}</button></div>
         <div className="rr-date"><span>{date}</span><span>{greeting}</span></div>
       </header>
-      <div id="reference-content" className={today ? "" : "rr-inner-content"}>{workspace?.session.linkedCompany && workspace.session.pageSession
+      <div id="reference-content" className={today ? "" : "rr-inner-content"}>{phone && workspace?.session.linkedCompany && workspace.session.pageSession
         ? <PhoneProvider key={workspace.session.pageSession + workspace.tenantId} session={workspace.session.pageSession} tenant={workspace.tenantId}>{children}</PhoneProvider>
         : children}{workspace && <GuideBar scope={guideScope(workspace)}/>}</div>
       <footer className="rr-footer"><span>Practice workspace · fictional records · no real messages, invoices or payments sent</span></footer>

@@ -25,7 +25,7 @@ export async function saveV2SitePhoto(pool: Pool, session: string, raw: unknown)
   const { jobId, commandId, contentType, capturedAt, bytes: input } = sitePhoto.parse(raw);
   const bytes = Buffer.from(input);
   const { context } = await authorizePracticeJob(pool, session, jobId);
-  if (!hasCompleteImage(bytes, contentType)) throw new EvidenceError("OBJECT_INVALID");
+  if (!await hasCompleteImage(bytes, contentType)) throw new EvidenceError("OBJECT_INVALID");
   const digest = createHash("sha256").update(bytes).digest("hex");
   const { tenantId } = context;
   const objectKey = `tenants/${tenantId}/uploads/${commandId}/original`;

@@ -1,0 +1,76 @@
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+// Outside review (Neon, fa34a1dc): a phone draft that can't be read must not keep the form disabled, and phone drafts
+// belong to V2 pages only.
+const hooks = vi.hoisted(() => ({
+  cursor: 0, cells: [] as unknown[], effects: [] as (() => void | (() => void))[],
+  useState(initial: unknown) {
+    const index = hooks.cursor++;
+    if (!(index in hooks.cells)) hooks.cells[index] = initial;
+    return [hooks.cells[index], (value: unknown) => { hooks.cells[index] = value; }];
+  },
+  useRef(initial: unknown) {
+    const index = hooks.cursor++;
+    if (!(index in hooks.cells)) hooks.cells[index] = { current: initial };
+    return hooks.cells[index];
+  },
+  useEffect(effect: () => void | (() => void)) {
+    const index = hooks.cursor++;
+    if (!(index in hooks.cells)) { hooks.cells[index] = true; hooks.effects.push(effect); }
+  },
+}));
+vi.mock("react", async original => ({ ...await original<typeof React>(), ...hooks }));
+import { usePhoneDraft } from "./phone-capture";
+import type { PhoneStore } from "./phone-store";
+
+beforeEach(() => { hooks.cursor = 0; hooks.cells = []; hooks.effects = []; });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+const schema = z.strictObject({ text: z.string() });
+function run(store: PhoneStore, value: { text: string } | null) {
+  hooks.cursor = 0;
+  const result = usePhoneDraft(store, "note", schema, value, () => undefined);
+  const effects = hooks.effects.splice(0); for (const effect of effects) effect();
+  return result;
+}
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+it("opens the form when the saved draft can't be read, and never writes over it", async () => {
+  const edit = vi.fn(async () => undefined);
+  const store = { read: vi.fn(async () => { throw new Error("storage refused"); }), edit } as unknown as PhoneStore;
+  expect(run(store, null).loading).toBe(true);
+  await flush();
+  const after = run(store, { text: "typed after the failure" });
+  expect(after.loading).toBe(false);
+  expect(after.notice).not.toBe("");
+  await flush(); run(store, { text: "typed after the failure" });
+  expect(edit).not.toHaveBeenCalled();
+});
+
+it("still holds the form while the draft is being read, then opens it", async () => {
+  let finish: (saved: unknown) => void = () => undefined;
+  const store = { read: vi.fn(() => new Promise(resolve => { finish = resolve; })), edit: vi.fn(async () => undefined) } as unknown as PhoneStore;
+  expect(run(store, null).loading).toBe(true);
+  await flush(); expect(run(store, null).loading).toBe(true);
+  finish(null); await flush();
+  expect(run(store, null).loading).toBe(false);
+});
+
+it("only wraps V2 pages in the phone store", async () => {
+  vi.resetModules(); vi.stubGlobal("React", await vi.importActual<typeof React>("react"));
+  vi.doMock("react", async () => ({ ...await vi.importActual<typeof React>("react") }));
+  vi.doMock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined }) }));
+  vi.doMock("../(designed)/guide-bar", () => ({ GuideBar: () => null }));
+  vi.doMock("./phone-capture", () => ({ PhoneProvider: ({ children }: { children: React.ReactNode }) =>
+    React.createElement("div", { "data-phone": "on" }, children) }));
+  const { V2CloseOutRoute } = await import("./close-out-route.js");
+  const { Shell } = await import("../(designed)/designed-ui.js");
+  const workspace = { tenantId: "firm", pending: 0, session: { linkedCompany: true, pageSession: "page",
+    principal: { displayName: "Fictional Builder" }, tenants: [{ id: "firm", name: "Fictional Firm" }] } };
+  const shell = () => React.createElement(Shell as React.FC<Record<string, unknown>>,
+    { workspace, title: "Today", subtitle: "", active: "today", children: React.createElement("p", null, "page") });
+  expect(renderToStaticMarkup(shell())).not.toContain('data-phone="on"');
+  expect(renderToStaticMarkup(React.createElement(V2CloseOutRoute, null, shell()))).toContain('data-phone="on"');
+});
