@@ -16353,6 +16353,8 @@ async function q74bIssued() {
 const q74bReceipt = (invoiceId, amountPence) => ({ version: "practice-customer-receipt.record.v1", commandId: randomUUID(), invoiceId,
   paidOn: new Date().toISOString().slice(0, 10), amountPence, method: "bank_transfer", reference: "Fictional bank ref" });
 
+// CW-34's browser check opens Chromium, which CI installs only for part 1 and the journey (Neon at c4716885).
+seedPart(1);
 test("CW-34: the last penny shows Job paid once at 360px, persists on desktop and counts once on Today", async () => {
   const { launchV2Browser, v2Context, v2Origin } = await import("./test/browser-session.mjs");
   const { expect: baseExpect } = await import("../../apps/web/node_modules/@playwright/test/index.mjs");
@@ -16418,6 +16420,7 @@ test("CW-34: the last penny shows Job paid once at 360px, persists on desktop an
     assert.equal((await request(`/api/jobs/${draftJob}/value`, { cookies: outsider.cookies })).status, 404);
   } finally { await browser.close(); }
 });
+seedPart(3); // back to Q74 B1-B3 and Q74-D close-out.
 
 test("Q74 B3: a V2 final invoice reaches Paid through main's receipts, penny-exact, and the money tab shows it; replay, conflict, part payment, overpayment and reversal", async () => {
   const { draftJob, cookies, csrfToken, invoiceId, receipts } = await q74bIssued();

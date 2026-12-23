@@ -247,9 +247,16 @@ function paidWithExtras(value: JobValue, invoices: PracticeInvoiceResponse["invo
     && extras.sources.every(source => account.lines.some(line => line.kind === "variation" && line.commercialRevisionId === source.id));
 }
 
-// Today uses the latest payment day across the job, excluding reversed receipts.
-async function lastPaymentDay(invoices: PracticeInvoiceResponse["invoices"], read: (path: string) => Promise<unknown>) {
+// Today uses the latest payment day across the job, excluding reversed receipts: the final invoices' receipts and, on V2,
+// its stage invoices' (Neon at c4716885: stages can pay the whole job, leaving the final invoice at 0 paid).
+async function lastPaymentDay(invoices: PracticeInvoiceResponse["invoices"], stages: NonNullable<PracticeInvoiceResponse["stageInvoices"]>,
+  read: (path: string) => Promise<unknown>) {
   let latest = "";
+  for (const stage of stages) {
+    if (!stage.paidPence) continue;
+    if (!stage.lastPaidOn) throw new Error("RECEIPTS_UNAVAILABLE");
+    if (stage.lastPaidOn > latest) latest = stage.lastPaidOn;
+  }
   for (const invoice of invoices) {
     if (!invoice.paidPence) continue;
     const saved = practiceReceiptViewV1.parse(await read(`/customer-invoices/${invoice.id}/receipts`));
@@ -287,7 +294,7 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
     optional(async () => {
       const response = practiceInvoiceResponseV1.parse(await readBound("/customer-invoices"));
       // Q149B: the job's payment state counts its stage invoices; CW-34's paid-extras check reads the final invoices.
-      return { invoices: response.invoices, payment: deriveJobPaymentState(jobPaymentFacts(response)) };
+      return { invoices: response.invoices, stageInvoices: response.stageInvoices ?? [], payment: deriveJobPaymentState(jobPaymentFacts(response)) };
     }),
     optional(async () => {
       const value = jobValueV1.parse(await readBound("/value"));
@@ -309,7 +316,7 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
   let paidExtras: JobFacts["paidExtras"];
   if (v2 && acceptance && value && bill && !blocker && payments?.payment.state === "paid" &&
       paidWithExtras(value, payments.invoices, bill.raw)) {
-    const paidOn = includePaymentDay ? await optional(() => lastPaymentDay(payments.invoices, readBound)) : undefined;
+    const paidOn = includePaymentDay ? await optional(() => lastPaymentDay(payments.invoices, payments.stageInvoices, readBound)) : undefined;
     paidExtras = { invoiceIds: payments.invoices.map(i => i.id), ...(paidOn && { paidOn }) };
   }
   signal?.throwIfAborted();
