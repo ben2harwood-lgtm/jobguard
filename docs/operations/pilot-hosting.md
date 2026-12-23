@@ -50,6 +50,7 @@ The `age` private key is made once, stored only in Ben's password manager, and n
 
 1. `apt install docker.io docker-compose-v2 age rclone ufw`; `ufw default deny incoming; ufw allow OpenSSH; ufw enable`; SSH keys only.
 2. `git clone` jobguard at the release tag, `cp deploy/pilot/env.example deploy/pilot/.env`, fill it (`chmod 600`).
+   - Sign-in email (PH-2): copy the Brevo transactional key and the verified sender (`no-reply@<pilot domain>`) from the Mac's secrets file into `JOBGUARD_PILOT_BREVO_KEY` and `JOBGUARD_PILOT_SENDER`. Compose refuses to start api and web without them. Emails say Complete Works (the brand constant); D04 allows only sign-in codes and owner invites. Behind the tunnel each client gets its own sign-in code allowance (`JOBGUARD_CLIENT_IP_HEADER=cf-connecting-ip`, set in compose).
 3. `deploy/pilot/next-api-routes.sh`, then `docker compose -f deploy/pilot/compose.yml --env-file deploy/pilot/.env build`, then `... up -d postgres` and read the server identity: `... exec -T postgres psql -U jobguard_v2_admin -d jobguard_v2_local -tAc "SELECT system_identifier FROM pg_control_system()"`. Then, once per server, `... run --rm bootstrap node tools/v2/pilot-bootstrap.mjs <that identifier>` (section 6), then `... up -d`.
 4. Check `https://pilot.<domain>/sign-in` loads and a request under `/api/v2-backend/` reaches the API.
 5. Cron: `30 2 * * * /srv/jobguard/deploy/pilot/backup.sh >> /var/log/jobguard-backup.log 2>&1`.
