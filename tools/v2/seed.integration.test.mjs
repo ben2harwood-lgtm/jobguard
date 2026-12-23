@@ -11922,7 +11922,8 @@ for (const action of ["switch", "send"]) {
     const events = async id => (await admin.query(`SELECT payload FROM app.audit_event
       WHERE event_type=$1 AND payload->'references'->>'commandId'=$2`, [eventType, id])).rows;
     const auth = await authorizePracticeJob(runtime, f.sessionId, f.job);
-    const failing = new AftercareRepository(failingAuditPool(practiceMaterialPool(runtime, auth.digest)));
+    // Fail the audit on the raw connection, under the practice proxy: patching query on the proxied client loops forever.
+    const failing = new AftercareRepository(practiceMaterialPool(failingAuditPool(runtime), auth.digest));
     await assert.rejects(failing.command(auth.context, f.job, f.sessionId, command), { code: "FORCED" });
     assert.equal((await admin.query(`SELECT 1 FROM ${table} WHERE command_id=$1`, [command.commandId])).rowCount, 0);
     assert.deepEqual(await events(command.commandId), []);
