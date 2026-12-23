@@ -12117,8 +12117,8 @@ const q99Effects = async () => (await admin.query(`SELECT
 test("Q99 parity: the live V2 catalog holds main's six bodies with only the predicate changed, and main's owners and grants", async () => {
   for (const name of q99Routines) {
     const live = await q99Catalog(name);
-    // CL-04 (2262) adds one sign-out block and CW-47 (2348) changes one condition in customer_portal_use; every
-    // other body is 2103's exactly.
+    // CL-04 (2262) adds one sign-out block and CW-47 (2348) changes one condition in customer_portal_use and the same
+    // condition in lp11_open_customer_scope; every other body is 2103's exactly.
     assert.equal(live.prosrc, expectedLiveBody(name), name);
     assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], q99Authority[name], name);
   }
