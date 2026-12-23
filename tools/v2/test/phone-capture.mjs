@@ -27,8 +27,13 @@ export async function phoneCapture(page, origin, jobId, shot) {
   const diary = main.getByTestId("job-diary");
   const note = diary.getByLabel("Note", { exact: true });
   const description = main.locator(".variation-entry").getByLabel("Description", { exact: true });
-  await expect(note).toBeEditable();
-  await expect(description).toBeEditable();
+  // The work page's first open sends about 35 reads (twice under next dev) while the demo-only purchase-order panel
+  // polls materials and orders every 1.5 s, and the diary's own read queues behind them in the browser's six
+  // connections: on CI at 360px it took over 90 s (#1628 at 6da8f87c; locally about 130 s). The diary unlocks once its
+  // own read and the phone draft have loaded, so wait for that, not for the page.
+  const settled = { timeout: 300_000 };
+  await expect(note).toBeEditable(settled);
+  await expect(description).toBeEditable(settled);
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
 
