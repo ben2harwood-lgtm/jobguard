@@ -14,7 +14,7 @@ export type FactReminderCommand = z.input<typeof factReminderCommandV1>;
 
 export class FactReminderError extends Error {
   constructor(readonly code: "REMINDER_INVALID_COMMAND" | "REMINDER_EDITOR_REQUIRED" | "REMINDER_COMMAND_CONFLICT" |
-    "REMINDER_NOT_V2") {
+    "REMINDER_NOT_V2" | "REMINDER_SENDING_OFF") {
     super(code);
   }
 }

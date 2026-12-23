@@ -3,6 +3,9 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { FactReplyView } from "@jobguard/api/workspace";
 import { reminderLabel, type ReminderRow } from "./v2-fact-reminder-label";
 
+// CW-46 run area: in the pilot nothing is emailed from here; the builder asks and types the answer themselves.
+export const SENDING_OFF = "Sending is switched off in the pilot for now. Ask the customer yourself, then type their answer here.";
+
 type Fact = FactReplyView["facts"][number];
 type Answer = { other: string } | { deliveryDate: string } | { available: boolean } | { arrangement: string };
 const version = "v2-fact-reply-command.v1";
@@ -71,7 +74,8 @@ export function V2FactReplies({ jobId }: { jobId: string }) {
         body: JSON.stringify({ version, ...("replyId" in body ? {} : { commandId: pending.current.commandId }), ...body }) });
       const result = await response.json() as { code?: string; replyPath?: string; replayed?: boolean };
       if (!response.ok) {
-        setError(result.code === "REPLY_OUT_OF_DATE" ? "That reply is out of date: the question or recipient changed. It was not applied."
+        setError(result.code === "REPLY_SENDING_OFF" ? SENDING_OFF
+          : result.code === "REPLY_OUT_OF_DATE" ? "That reply is out of date: the question or recipient changed. It was not applied."
           : result.code?.includes("VERSION_CONFLICT") ? "This question changed in the meantime. Check it and try again." : failure);
         await load();
         return null;
@@ -91,7 +95,9 @@ export function V2FactReplies({ jobId }: { jobId: string }) {
       const response = await fetch(`/api/jobs/${jobId}/fact-reminders`, { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ version: "v2-fact-reminder-command.v1", commandId: run.current }) });
       run.current = null;
-      if (!response.ok) setError("Could not run the reminders. Reload and try again.");
+      if (!response.ok) setError(response.status === 409 && (await response.json().catch(() => null) as { code?: unknown } | null)?.code
+        === "REMINDER_SENDING_OFF" ? "Sending is switched off in the pilot for now, so no reminders were sent."
+        : "Could not run the reminders. Reload and try again.");
       await load();
     } catch { setError("Could not run the reminders. Press again to retry."); }
     finally { setBusy(false); }

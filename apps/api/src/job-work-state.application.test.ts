@@ -19,6 +19,14 @@ describe("CH-4 shared read application mapping (scripted boundary tests)",()=>{
  it("CH4-A01 CH4-A27 production and pilot initialization fail closed; no body mode can override it",()=>{
   for(const mode of ["production","pilot_no_charge",undefined]){if(mode)process.env.JOBGUARD_ENV=mode;else delete process.env.JOBGUARD_ENV;expect(()=>new JobWorkStateApplication({} as Pool)).toThrow("SYNTHETIC_MODE_REQUIRED");}
  });
+ // CW-46 run area: only the local V2 stack's pilot opens work state; main's pilot and production stay closed.
+ it("opens for the V2 pilot (JOBGUARD_LOCAL_V2=1) and nowhere else outside synthetic_demo",()=>{
+  vi.stubEnv("JOBGUARD_LOCAL_V2","1");
+  try{
+   process.env.JOBGUARD_ENV="pilot_no_charge";expect(()=>new JobWorkStateApplication({} as Pool)).not.toThrow();
+   process.env.JOBGUARD_ENV="production";expect(()=>new JobWorkStateApplication({} as Pool)).toThrow("SYNTHETIC_MODE_REQUIRED");
+  }finally{vi.unstubAllEnvs();}
+ });
 });
 
 it("CH4-A01 query authority fields are rejected after access and before persisted reads",async()=>{
