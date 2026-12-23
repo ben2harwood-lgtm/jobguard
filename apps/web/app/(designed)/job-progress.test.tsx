@@ -81,8 +81,8 @@ it("a live job whose final invoice is issued says to record the payment, and pai
   expect(jobProgress("live", undefined, locked, pay("part_paid"))).toEqual({ done: 4, next: "record the customer’s payment" });
   expect(jobProgress("live", undefined, locked, pay("outstanding"))).toEqual({ done: 4, next: "record the customer’s payment" });
   expect(jobProgress("live", undefined, locked, pay("paid"))).toEqual({ done: 5, next: "" });
-  expect(jobProgress("live", undefined, locked, pay("settled"))).toEqual({ done: 5, next: "" });
-  // Settled without cash: every step is done, but it doesn't say paid.
+  // Settled without a known cash payment (payment source unavailable, credited, zero): every step is done, but it doesn't say paid.
+  expect(jobProgress("live", undefined, locked, pay("settled"))).toEqual({ done: 5, next: "", finished: "Nothing is owed on the invoice. Every step is done." });
   expect(jobProgress("live", undefined, locked, pay("credited"))).toEqual({ done: 5, next: "", finished: "Nothing is owed on the invoice. Every step is done." });
   expect(jobProgress("live", undefined, locked, pay("zero_balance"))).toEqual({ done: 5, next: "", finished: "Nothing is owed on the invoice. Every step is done." });
   // No invoice yet, or the invoices can't be read: the work-state step stays.
