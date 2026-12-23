@@ -82,3 +82,30 @@ it("a failed read is tried once more after 2 s, not left until the next poll", a
   await vi.advanceTimersByTimeAsync(1); expect(page.reads()).toBe(2);
   await vi.advanceTimersByTimeAsync(12_000); expect(page.reads()).toBe(2);
 });
+
+// #1751 review round 2: a lasting failure must not read every 2 s.
+it("a lasting failure is retried once, then waits for the 15 s poll", async () => {
+  const page = open(async () => ({ ok: false, json: async () => ({}) }));
+  await vi.advanceTimersByTimeAsync(0); expect(page.reads()).toBe(1);
+  await vi.advanceTimersByTimeAsync(2000); expect(page.reads()).toBe(2);
+  await vi.advanceTimersByTimeAsync(12_999); expect(page.reads()).toBe(2);
+  await vi.advanceTimersByTimeAsync(1); expect(page.reads()).toBe(3);
+  await vi.advanceTimersByTimeAsync(14_999); expect(page.reads()).toBe(3);
+  await vi.advanceTimersByTimeAsync(1); expect(page.reads()).toBe(4);
+});
+
+it("a failed read while the page is hidden is not retried until the page is seen", async () => {
+  const page = open(async () => ({ ok: false, json: async () => ({}) }));
+  page.doc.visibilityState = "hidden";
+  await vi.advanceTimersByTimeAsync(0); expect(page.reads()).toBe(1);
+  await vi.advanceTimersByTimeAsync(60_000); expect(page.reads()).toBe(1);
+});
+
+it("a good read resets the retry, so the next run of failures is retried once again", async () => {
+  let calls = 0;
+  const page = open(async () => { calls++; return calls === 3 ? { ok: true, json: async () => ({}) } : { ok: false, json: async () => ({}) }; });
+  await vi.advanceTimersByTimeAsync(0); await vi.advanceTimersByTimeAsync(2000); expect(page.reads()).toBe(2);
+  await vi.advanceTimersByTimeAsync(13_000); expect(page.reads()).toBe(3);
+  await vi.advanceTimersByTimeAsync(15_000); expect(page.reads()).toBe(4);
+  await vi.advanceTimersByTimeAsync(2000); expect(page.reads()).toBe(5);
+});

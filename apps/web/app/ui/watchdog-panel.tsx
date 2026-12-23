@@ -12,7 +12,7 @@ export function WatchdogStatusProvider({ jobId, initialStatus, children }: { job
   const [status, setStatus] = useState<string | null>(initialStatus);
   useEffect(() => { setStatus(initialStatus); }, [initialStatus]);
   useEffect(() => {
-    const controller = new AbortController(); let reading = false, again = false, retry: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController(); let reading = false, again = false, retried = false, retry: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       // #1751 review: a save or stage change during a read gets one more read after it, so a read that began before the
       // save committed can't leave the old status showing until the next 15 s poll.
@@ -22,10 +22,14 @@ export function WatchdogStatusProvider({ jobId, initialStatus, children }: { job
         const response = await fetch(`/api/jobs/${jobId}`, { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error("Job status unavailable");
         const snapshot = jobWorkspaceResponseV1.parse(await response.json());
-        if (!controller.signal.aborted) setStatus(snapshot.job.status);
+        if (!controller.signal.aborted) { setStatus(snapshot.job.status); retried = false; }
       } catch {
-        // A failed read disables the panels, so try once more soon rather than waiting for the next poll.
-        if (!controller.signal.aborted) { setStatus(null); retry = setTimeout(() => void load(), WATCHDOG_STATUS_RETRY_MS); }
+        // A failed read disables the panels, so try once more soon rather than waiting for the next poll. Only once per
+        // run of failures (a lasting failure falls back to the 15 s poll), and not while the page is hidden.
+        if (!controller.signal.aborted) {
+          setStatus(null);
+          if (!retried) { retried = true; retry = setTimeout(() => { if (document.visibilityState !== "hidden") void load(); }, WATCHDOG_STATUS_RETRY_MS); }
+        }
       }
       finally { reading = false; if (again && !controller.signal.aborted) { again = false; void load(); } }
     };
