@@ -1,0 +1,6 @@
+{
+  "migration": "2356_v2_supplier_document_firm_lock.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
