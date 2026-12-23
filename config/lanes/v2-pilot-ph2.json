@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pilot-ph2": {
+      "branches": [
+        "claude/pilot-ph2-brevo-brand"
+      ],
+      "note": "RED PH-2 (pilot-server packets 21 Dec 2026, outward email): compose passes JOBGUARD_PILOT_BREVO_KEY and JOBGUARD_PILOT_SENDER (required, no values in env.example) to api and web; the sign-in and invite emails' subject, body and sender name come from the one brand constant (moved to packages/core/src/brand.ts; web re-exports it). No change to who can be emailed, the D04 entry or the dark-until-approved route. Also (#1648 review 2 P2-2): on the pilot stack the sign-in code allowance is per client via CF-Connecting-IP (JOBGUARD_CLIENT_IP_HEADER=cf-connecting-ip, pilot mode only), shared by the web route and the Nest controller.",
+      "test": "apps/api/src/auth/pilot-identity-email.test.ts; apps/api/src/auth/client-address.test.ts; apps/web/app/api/auth/request/route.test.ts",
+      "allow": [
+        "packages/core/src/brand.ts",
+        "packages/core/src/index.ts",
+        "apps/web/app/brand.ts",
+        "apps/api/src/auth/pilot-identity-email.ts",
+        "apps/api/src/auth/pilot-identity-email.test.ts",
+        "apps/api/src/auth/client-address.ts",
+        "apps/api/src/auth/client-address.test.ts",
+        "apps/api/src/auth/index.ts",
+        "apps/api/src/auth/identity.controller.ts",
+        "apps/web/app/lib/identity-server.ts",
+        "apps/web/app/api/auth/request/route.test.ts",
+        "deploy/pilot/compose.yml",
+        "deploy/pilot/env.example",
+        "docs/operations/pilot-hosting.md"
+      ]
+    }
+  }
+}
