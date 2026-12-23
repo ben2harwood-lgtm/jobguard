@@ -139,6 +139,9 @@ describe("CW-26b the one button also accepts rows still proposed", () => {
       .toEqual({ accept: [], open: [], held: ["Accept or dismiss ‘Strip out old kitchen’ yourself: its price is an allowance or estimate."] });
     const part = { ...row("p", "Strip wall units", 20000), scopeItemId: "s-p", parentScopeItemIds: ["s-d"] };
     expect(straightAccepts([part], [allowance], proposed).held).toEqual(["Accept or dismiss ‘Strip wall units’ yourself: its price is an allowance or estimate."]);
+    const parent = { ...row("p", "Strip wall units", 0, "split"), scopeItemId: "s-p", parentScopeItemIds: ["s-d"] };
+    const grandchild = { ...row("g", "Take down shelves", 8000), scopeItemId: "s-g", parentScopeItemIds: ["s-p"] };
+    expect(straightAccepts([parent, grandchild], [allowance], proposed).held).toEqual(["Accept or dismiss ‘Take down shelves’ yourself: its price is an allowance or estimate."]);
     expect(straightAccepts([{ ...row("a", "Fit units", 180000), scopeItemId: "s-a" }], [allowance], proposed)).toEqual({ accept: ["a"], open: [], held: [] });
   });
   it("keys a row by everything the builder can see, so an edit since drawing changes its key", () => {

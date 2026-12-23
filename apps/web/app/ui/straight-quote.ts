@@ -119,8 +119,15 @@ export function straightAccepts(lines: readonly StraightRow[], questions: readon
   const proposed = lines.filter(line => line.disposition === "proposed");
   // #1700 review note: the question quotes the row's words as first proposed, so a row the builder has renamed (or a
   // part split from it) is still found through its own or its parent's proposed words, not only its words now.
-  const names = (line: StraightRow) => [line.description, ...proposedNames.filter(p => p.scopeItemId === line.scopeItemId || line.parentScopeItemIds?.includes(p.scopeItemId)).map(p => p.description)]
-    .map(name => name.trim()).filter(Boolean);
+  // Every ancestor counts, through the review's own rows: a part split again from a part is still that allowance's.
+  const parentsOf = new Map(lines.filter(l => l.scopeItemId).map(l => [l.scopeItemId!, l.parentScopeItemIds ?? []]));
+  const lineage = (line: StraightRow) => {
+    const seen = new Set<string>(), todo = [...(line.scopeItemId ? [line.scopeItemId] : []), ...(line.parentScopeItemIds ?? [])];
+    while (todo.length) { const id = todo.pop()!; if (seen.has(id)) continue; seen.add(id); todo.push(...(parentsOf.get(id) ?? [])); }
+    return seen;
+  };
+  const names = (line: StraightRow) => { const ids = lineage(line); return [line.description, ...proposedNames.filter(p => ids.has(p.scopeItemId)).map(p => p.description)]
+    .map(name => name.trim()).filter(Boolean); };
   const named = (line: StraightRow) => questions.some(q => q.question.includes("That is an allowance, estimate or range") && names(line).some(name => q.question.includes(`“${name.slice(0, 160)}`)));
   const held = proposed.filter(line => line.unitPricePence === null || OWN_CHOICE.test(line.description) || named(line))
     .map(line => line.unitPricePence === null ? `Add a price to ‘${line.description.trim() || "Untitled line"}’, or dismiss it.` : `Accept or dismiss ‘${line.description.trim() || "Untitled line"}’ yourself: its price is an allowance or estimate.`);
