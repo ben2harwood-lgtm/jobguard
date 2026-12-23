@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { CaptureWorkspaceResponse } from "@jobguard/api/capture-contracts";
+import { openLineMore } from "./helpers/line-more";
 
 test.setTimeout(120_000);
 const decorating = "Paint the hall, stairs and landing for Mr Example at 9 Notreal Road, two coats, woodwork in gloss, should be about 900 quid, four days.";
@@ -83,5 +84,6 @@ test("unsupported wording retains one editable unpriced line and the honest Spli
   const text = "Please inspect the fictional shed. The customer mentioned £200 but has not confirmed the scope or quantities.";
   await draft(page, text);
   await savedReview(page, text, [text], [fallback]);
+  await openLineMore(page, text);
   await expect(page.getByRole("button", { name: `Split ${text}`, exact: true })).toBeVisible();
 });

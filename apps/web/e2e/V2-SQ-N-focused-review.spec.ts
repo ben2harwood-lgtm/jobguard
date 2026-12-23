@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openLineMore, openAllLineMores } from "./helpers/line-more";
 
 // V2-SQ-N: from the designed New job screen, "Check and edit my draft" opens the itemised quote on its own:
 // room headings and priced rows on the first screen, no other job sections, a price edit kept after save and
@@ -34,6 +35,7 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await expect(page.getByTestId("focused-review-total-top")).toContainText(/\d+ rows to check/u);
 
   // "Move to…" on an early row opens the app's bottom sheet in view (the review keeps its own styles here).
+  await openLineMore(page, "tile the floor");
   await page.getByRole("button", { name: "Move tile the floor", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Move tile the floor" });
   await expect(sheet).toBeInViewport();
@@ -103,6 +105,7 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
     await expect(page.getByTestId(`focused-review-total-${where}`)).not.toContainText(/to check|to answer|unsaved/u);
   }
   // An accepted row with no unit fails Confirm scope's rule, so once saved the summaries say incomplete.
+  await openAllLineMores(page);
   const unit = lines.first().getByRole("textbox", { name: /^Unit /u });
   const kept = await unit.inputValue();
   await unit.fill("");
@@ -266,7 +269,9 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await page.getByRole("button", { name: "Save review", exact: true }).click();
   expect((await hallwaySaved).status()).toBe(200);
   await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
+  await openLineMore(page, "tile the floor");
   await page.getByRole("button", { name: "Move tile the floor", exact: true }).click();
+  await openLineMore(page, "tile the floor");
   await page.getByRole("dialog", { name: "Move tile the floor" }).getByRole("button", { name: "Hallway", exact: true }).click();
   page.on("request", countRoomPost);
   await page.getByRole("button", { name: "Confirm scope", exact: true }).click();
@@ -274,9 +279,12 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await expect(page).toHaveURL(/\/review$/u);
   expect(roomPosts).toBe(0);
   page.off("request", countRoomPost);
+  await openLineMore(page, "tile the floor");
   await page.getByRole("button", { name: "Move tile the floor", exact: true }).click();
   // Bathroom emptied, so the row goes back as a new room of that name.
+  await openLineMore(page, "tile the floor");
   await page.getByRole("dialog", { name: "Move tile the floor" }).getByLabel("New room name").fill("Bathroom");
+  await openLineMore(page, "tile the floor");
   await page.getByRole("dialog", { name: "Move tile the floor" }).getByRole("button", { name: "Move to new room", exact: true }).click();
   await expect(stalePrice).toHaveCount(0);
   await expect(page.getByTestId("focused-review-total-top")).not.toContainText("unsaved changes");
@@ -285,6 +293,7 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   // again after Apply one price, changes what the price covers too.
   const hallway = page.getByRole("region", { name: "Hallway", exact: true });
   const moveTile = async (to: string) => {
+    await openLineMore(page, "tile the floor");
     await page.getByRole("button", { name: "Move tile the floor", exact: true }).click();
     const sheet = page.getByRole("dialog", { name: "Move tile the floor" });
     if (to === "Hallway") await sheet.getByRole("button", { name: to, exact: true }).click();
@@ -331,6 +340,7 @@ test("the draft opens the itemised quote by room, with nothing else on the scree
   await hallway.getByRole("button", { name: /^Set one price/u }).click();
   await page.getByRole("dialog", { name: "One price for Hallway" }).getByRole("button", { name: "Apply one price", exact: true }).click();
   await saveNow();
+  await openLineMore(page, "paint the walls");
   await page.getByRole("button", { name: "Dismiss paint the walls", exact: true }).click();
   await expect(hallway.locator("fieldset.room-quote")).toHaveCount(0);
   await saveNow();

@@ -95,13 +95,28 @@ it("batch invoice projection uses one owned snapshot, explicit empty groups and 
     { id: null, group_job_id: empty },
   ] : sql.startsWith("SELECT i.*") ? [{ ...invoice, paid_pence: "2000", credited_pence: "1000" }] : []);
   const batch = await repo.listForJobs(context, [jobId, empty], digest);
-  expect(batch).toEqual([{ jobId, invoices: await repo.list(context, jobId) }, { jobId: empty, invoices: [] }]);
+  // Q149B: each group also carries its stage invoices; a database with no stage invoice table has none.
+  expect(batch).toEqual([{ jobId, invoices: await repo.list(context, jobId), stageInvoices: [] }, { jobId: empty, invoices: [], stageInvoices: [] }]);
   const statements = query.mock.calls.filter(([sql]) => sql.includes("group_job_id"));
   expect(statements).toHaveLength(1);
   expect(statements[0]?.[1]).toEqual([tenantId, digest, [jobId, empty]]);
   expect(statements[0]?.[0]).toContain("practice_owned_job");
   expect(statements[0]?.[0]).toContain("app.sandbox_run");
   expect(statements[0]?.[0]).toContain("app.customer_payment_reversal");
+});
+it("Q149B: each job's stage invoices carry their unreversed receipts, balance and credit, by job", async () => {
+  const stage = randomUUID(), other = randomUUID();
+  const { repo, query } = scriptedPool(sql => sql.includes("group_job_id") ? [{ id: null, group_job_id: jobId }]
+    : sql.includes("to_regclass('app.v2_stage_invoice')") ? [{ present: true }]
+    : sql.includes("FROM app.v2_stage_invoice s") ? [
+      { job_id: jobId, id: stage, invoice_number: "INV-7", total_pence: "13680", paid_pence: "6840" },
+      { job_id: jobId, id: other, invoice_number: "INV-8", total_pence: "18240", paid_pence: "18340" }] : []);
+  expect(await repo.listForJobs(context, [jobId], "d".repeat(64))).toEqual([{ jobId, invoices: [], stageInvoices: [
+    { id: stage, number: "INV-7", totalPence: 13680, paidPence: 6840, creditedPence: 0, balancePence: 6840, customerCreditPence: 0 },
+    { id: other, number: "INV-8", totalPence: 18240, paidPence: 18340, creditedPence: 0, balancePence: 0, customerCreditPence: 100 }] }]);
+  const read = query.mock.calls.find(([sql]) => sql.includes("FROM app.v2_stage_invoice s"));
+  expect(read?.[0]).toContain("app.v2_stage_invoice_payment_reversal");
+  expect(read?.[1]).toEqual([tenantId, [jobId]]);
 });
 it("batch refuses missing owned groups and never reads all invoices for an empty list or invalid digest", async () => {
   const { repo, query } = scriptedPool(() => []);
@@ -119,7 +134,7 @@ it("guarded batch retains the practice material digest binding", async () => {
   vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
   try {
     const guarded = new GuardedPracticeInvoiceRepository(repo.pool, session);
-    expect(await guarded.listForJobs(context, [jobId], digest)).toEqual([{ jobId, invoices: [] }]);
+    expect(await guarded.listForJobs(context, [jobId], digest)).toEqual([{ jobId, invoices: [], stageInvoices: [] }]);
     expect(query.mock.calls).toContainEqual(["SELECT set_config('app.practice_material_digest', $1, true)", [digest]]);
   } finally { vi.unstubAllEnvs(); }
 });
