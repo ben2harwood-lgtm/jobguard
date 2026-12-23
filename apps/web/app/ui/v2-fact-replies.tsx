@@ -186,7 +186,7 @@ export function FactAsk({ fact, view, reminders, busy, link, send, shown, pilot 
       ? <p>Contact: {recipient.contactEmail} · Recorded by you</p>
       : <form onSubmit={event => { event.preventDefault(); void send({ action: "record_recipient", role, merchantId: null,
           displayName: "name" in fact.owner ? fact.owner.name : null, contactEmail: email.trim().toLowerCase(), correctsId: null },
-        "Could not record the contact. Practice uses invented .invalid addresses only.").then(saved => { if (saved) setEmail(""); }); }}>
+        "Could not record the contact. Practice uses invented .invalid addresses only. Check the address and try again.").then(saved => { if (saved) setEmail(""); }); }}>
         <label>Practice email for {ownerLabel(fact)} <input type="email" required value={email} onChange={event => setEmail(event.target.value)}
           placeholder="name@jobguard-v2.invalid"/></label> <button type="submit" disabled={busy}>Record contact</button>
       </form>)}
