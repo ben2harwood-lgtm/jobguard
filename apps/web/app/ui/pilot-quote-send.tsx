@@ -25,6 +25,8 @@ const failures: Record<string, string> = {
   QUOTE_NOT_ISSUABLE: "This quote isn't ready to send yet. Check every line has a price.",
   JOB_PARTIES_REQUIRED: "Add the customer and site first.",
   PILOT_SEND_UNAVAILABLE: "Sending is switched off in the pilot for now.",
+  QUOTE_VAT_REGISTRATION_NEEDED: "Tell us whether you're VAT-registered on the quote, then save and preview it before you send. Nothing was sent.",
+  QUOTE_VAT_MODE_CHANGED: "Your VAT answer changed after this quote was saved. Save and preview the quote again, then send. Nothing was sent.",
 };
 
 /** Renders nothing outside the V2 pilot (no request is made there). */
@@ -62,7 +64,7 @@ export function PilotQuoteSendPanel({ jobId, disabled = false }: { jobId: string
             : `A link already went to ${body.to}, but we couldn't confirm its email left. Nothing was sent again.`
           : body.outcome === "sent" ? `Sent to ${body.to}.` : `We couldn't confirm the email to ${body.to} left. It won't be sent again by itself.`);
       } else {
-        if (body.code === "QUOTE_CHANGED") { setOpen(false); setShown(null); commandId.current = null; }
+        if (body.code === "QUOTE_CHANGED" || body.code === "QUOTE_VAT_REGISTRATION_NEEDED" || body.code === "QUOTE_VAT_MODE_CHANGED") { setOpen(false); setShown(null); commandId.current = null; }
         setStatus(failures[body.code ?? ""] ?? "The send couldn't be confirmed. Check below before trying again.");
       }
       await load();
