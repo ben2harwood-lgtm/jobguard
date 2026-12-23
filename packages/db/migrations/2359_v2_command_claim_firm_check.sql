@@ -34,9 +34,14 @@ BEGIN
     ' IF (p_resource->>''subjectType'')=''job'' AND app.v2_job_hidden(t,p_resource->>''subjectRef'') THEN' || chr(10) ||
     '  RAISE EXCEPTION ''FORBIDDEN'' USING ERRCODE=''42501''; END IF;' || chr(10);
   definition := pg_get_functiondef('app.begin_command(text,uuid,text,text,jsonb,jsonb,jsonb)'::regprocedure);
-  -- Safe to run twice: the routine is left alone once it carries the line.
-  IF strpos(definition, '-- V2-CMD-CLAIM:') > 0 THEN
+  -- Safe to run twice: the routine is left alone once it carries the exact line, once, before its anchor. The marker
+  -- without that line means the body changed since, so it fails rather than being skipped (as 2355 and 2357 do).
+  IF array_length(string_to_array(definition, line || anchor), 1) = 2
+     AND array_length(string_to_array(definition, '-- V2-CMD-CLAIM:'), 1) = 2 THEN
     RETURN;
+  END IF;
+  IF strpos(definition, '-- V2-CMD-CLAIM:') > 0 THEN
+    RAISE EXCEPTION 'V2_CMD_CLAIM_GUARD_CHANGED';
   END IF;
   IF array_length(string_to_array(definition, anchor), 1) <> 2 THEN
     RAISE EXCEPTION 'V2_CMD_CLAIM_ANCHOR_CHANGED';

@@ -54,5 +54,20 @@ export function register(helpers) {
     await admin.query(sql);
     await admin.query(sql);
     assert.deepEqual(await shape(), before);
+    // Second review P3: the marker alone no longer skips. A body that keeps the marker but lost the rule makes 2359 fail
+    // instead of passing it over; the routine is then put back.
+    const { rows: [{ definition }] } = await admin.query("SELECT pg_get_functiondef($1::regprocedure) AS definition", [SIGNATURE]);
+    const lines = definition.split("\n");
+    const at = lines.findIndex(line => line.includes("app.v2_job_hidden(t,p_resource->>'subjectRef')"));
+    assert.ok(at > 0 && /RAISE EXCEPTION 'FORBIDDEN'/u.test(lines[at + 1]), "the patched body carries the rule");
+    const rule = lines.slice(at, at + 2);
+    try {
+      await admin.query(definition.replace(`${rule.slice(0, 2).join("\n")}\n`, ""));
+      await assert.rejects(admin.query(sql), /V2_CMD_CLAIM_GUARD_CHANGED/u);
+    } finally {
+      await admin.query("ROLLBACK").catch(() => undefined);
+      await admin.query(definition);
+    }
+    assert.deepEqual(await shape(), before, "put back as it was");
   });
 }
