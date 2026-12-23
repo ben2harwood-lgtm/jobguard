@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { openReview, startWatchdogJob } from "./helpers/capture-journey";
+import { openLineMore } from "./helpers/line-more";
 test.setTimeout(180_000);
 // Use the browser cookie jar for secure session cookies on localhost.
 async function sessionRequest(page: Page, url: string, data?: unknown) {
@@ -16,6 +17,7 @@ test("reviews a cited above-rate order and confirms exactly one practice effect"
   await openReview(page);
   for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"])
     await page.getByRole("button", { name: `Accept ${name}`, exact: true }).click();
+  await openLineMore(page, "Replace shelves");
   await page.getByRole("button", { name: "Dismiss Replace shelves", exact: true }).click();
   await page.getByLabel("Dismissal reason Replace shelves").fill("Not needed");
   await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes waste");
@@ -83,6 +85,7 @@ test("records and replays a practice manual placement attestation through the sc
   await openReview(page);
   for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"])
     await page.getByRole("button", { name: `Accept ${name}`, exact: true }).click();
+  await openLineMore(page, "Replace shelves");
   await page.getByRole("button", { name: "Dismiss Replace shelves", exact: true }).click();
   await page.getByLabel("Dismissal reason Replace shelves").fill("Not needed");
   await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes waste");
