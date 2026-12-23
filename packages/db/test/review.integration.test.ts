@@ -120,7 +120,7 @@ it("#1132 P1-5 (migration 2108): a single row saved as the room's one price relo
     await expect(db.$client.query("UPDATE app.proposal_review_line SET price_basis='per_unit' WHERE tenant_id=$1 AND review_id=$2", [TENANT, review.reviewId])).rejects.toThrow(/check constraint/u);
   });
 });
-it("CW-02 LATER (b) (migration 2349): an answer the confirm button wrote reloads with its mark, a typed one carries none, and it confirms", async () => {
+it("CW-02 LATER (b) (migration 2380): an answer the confirm button wrote reloads with its mark, a typed one carries none, and it confirms", async () => {
   const repository = new ProposalReviewRepository(runtime);
   const { review } = await fixture();
   const answer = (q: ProposalReview["questions"][number], pressed: boolean) => ({ ...q, disposition: "answered" as const, answer: "Yes, £100 is right", ...(pressed ? { confirmedBy: "button" as const } : {}) });

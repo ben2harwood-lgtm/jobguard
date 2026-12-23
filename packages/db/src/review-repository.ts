@@ -104,7 +104,7 @@ export class DiscardDraftJob implements CommandMutation<{ jobId: string; revisio
 // #1165 e2e (V2-SQ-N): app.start_quote_from_review (0521) rebuilds the saved review without price_basis and refuses
 // any difference, so a room priced as one could never be confirmed. The confirmed content and its hash leave the
 // marker out; the review revision, checked on both sides, still refuses any save made after the authorisation.
-// CW-02 LATER (b): the same for a question's confirmedBy button mark (2349), which 0521 doesn't rebuild either.
+// CW-02 LATER (b): the same for a question's confirmedBy button mark (2380), which 0521 doesn't rebuild either.
 export function confirmedReviewContent(review:ProposalReview){return JSON.stringify({...review,lines:review.lines.map(({priceBasis:_,...line})=>line),questions:review.questions.map(({confirmedBy:_,...question})=>question)});}
 export function reviewContentHash(review:ProposalReview){return createHash("sha256").update(confirmedReviewContent(review)).digest("hex");}
 
