@@ -21,7 +21,7 @@ export function jobProgress(status: JobSummary["status"], delivery?: JobSummary[
       // invoices hold it, their payment decides the step, as the Next step button does. Unknown keeps the work step.
       if (payment && payment.state !== "not_invoiced") {
         if (["unpaid", "part_paid", "outstanding"].includes(payment.state)) return { done: 4, next: "record the customer’s payment" };
-        if (payment.state === "credited" || payment.state === "zero_balance") return { done: 5, next: "", finished: "Nothing is owed on the invoice. Every step is done." };
+        if (payment.state !== "paid") return { done: 5, next: "", finished: "Nothing is owed on the invoice. Every step is done." };
         return { done: 5, next: "" };
       }
       // Finishing on site or locking the final account moves it to the final account.
