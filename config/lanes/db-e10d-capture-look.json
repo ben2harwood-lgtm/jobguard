@@ -1,0 +1,30 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e10d-capture-look": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe10d"
+      ],
+      "allow": [
+        "apps/web/app/site/extra/page.tsx",
+        "apps/web/app/site/extra/phone.module.css",
+        "apps/web/app/site/extra/site-extra.tsx",
+        "apps/web/app/site/extra/site-extra.test.tsx",
+        "apps/web/app/site/extra/site-visit.tsx",
+        "apps/web/app/site/extra/site-visit.test.tsx",
+        "apps/web/app/site/extra/schedule-search.tsx",
+        "apps/web/app/ui/local-dictation.tsx",
+        "apps/web/e2e/DB-E10-operative-phone.spec.ts",
+        "apps/web/e2e/ENT-11a.spec.ts",
+        "apps/web/e2e/ENT-11b.spec.ts",
+        "apps/web/e2e/ENT-11b-presenter.spec.ts",
+        "apps/web/e2e/ENT-3-priced-journey.spec.ts",
+        "apps/web/e2e/ENT-3.spec.ts",
+        "apps/web/e2e/ENT-5-chain-actions.spec.ts",
+        "apps/web/e2e/ENT-5-proceed.spec.ts",
+        "apps/web/e2e/ENT-F8-accessibility.spec.ts"
+      ],
+      "note": "DB-E10d capture page: full new look and corrected order; what is sent, saved and refused is unchanged"
+    }
+  }
+}

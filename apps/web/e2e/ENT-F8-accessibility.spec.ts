@@ -186,13 +186,16 @@ test("H3-12.2 Sam's phone: the log-an-extra screen meets WCAG 2.2 AA, with keybo
   await page.goto("/site/extra");
   await expect(page.locator("[data-site-extra-state='ready']")).toBeVisible();
   await expect(page.getByTestId("my-extra")).toHaveCount(1);
+  // The closed rows are opened by keyboard, so the sweep reaches what is inside them too.
+  for (const summary of await page.locator("main summary").all()) { await summary.focus(); await page.keyboard.press("Enter"); }
+  await expect(page.locator("main details:not([open])")).toHaveCount(0);
   await audit(page, "phone-log-extra");
   await keyboard(page, "phone-log-extra");
   // Filled in, ready to attach the practice photo: the enabled form is checked too.
   await page.getByRole("button", { name: "Under way", exact: true }).click();
   await page.getByLabel("What extra did they ask for?").fill("Fictional extra panel");
   await page.getByLabel("Note for the office").fill("Fictional note");
-  await expect(page.getByRole("button", { name: "Attach practice photo", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Add a photo", exact: true })).toBeEnabled();
   await audit(page, "phone-log-extra-filled");
   await keyboard(page, "phone-log-extra-filled");
 });

@@ -46,7 +46,7 @@ test("ENT-5 reject, revise, stale on screen, withdraw, replays and route race", 
   await page.getByLabel("What extra did they ask for?").fill("Fictional ENT-5 correction");
   await page.getByLabel("Note for the office").fill("Made-up extra for approval testing");
   await button(page, "Finished").click();
-  await button(page, "Attach practice photo").click(); await expect(page.getByTestId("photo-attached")).toBeVisible();
+  await button(page, "Add a photo").click(); await expect(page.getByTestId("photo-attached")).toBeVisible();
   await page.getByLabel(/The resident has seen this/).check(); await button(page, "Log this extra").click();
   await expect(page.getByTestId("extra-logged")).toBeVisible();
   await switchTo(page, "surveyor"); await page.goto("/approvals/extras");
