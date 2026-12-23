@@ -154,7 +154,6 @@ export function SiteExtra() {
   const missing = beforePhoto || (!photo ? "Add a photo to log it." : !confirmed ? "Ask the resident, then tick their yes." : "");
   const reference = jobs?.find(job => job.jobId === jobId)?.reference;
   const form = loadState === "ready" && !!jobs?.length;
-  const orderAnswer = !sorCode ? "Only if you know the item" : !check ? "Checking order…" : check.outcome === "already_on_order" ? "Already on the order" : check.outcome === "new" ? "New extra" : `${check.extraQuantity} ${check.unit} more than ordered`;
   return <main className={`${styles.page} ${phone.capture}`} data-site-extra-state={loadState}>
     <Link className={phone.back} href="/office/phone" prefetch={false}>‹ {reference ?? "Your jobs"}</Link>
     {sent && <div className={`${phone.sent}${waitForYes ? ` ${phone.hold}` : ""}`}>
@@ -175,7 +174,7 @@ export function SiteExtra() {
       <section><fieldset disabled={locked}><legend>Have you started it?</legend><div className={phone.three}>{(Object.keys(workLabels) as Array<keyof typeof workLabels>).map(value => <button key={value} type="button" aria-pressed={workStatus === value} onClick={() => setWorkStatus(value)}>{workLabels[value]}</button>)}</div></fieldset>
         {(workStatus === "under_way" || workStatus === "finished") && <p className={phone.warn}>It still needs a yes. A later yes doesn’t change that it was started early.</p>}</section>
       <section><label htmlFor="note">Note for the office</label><textarea id="note" rows={2} value={note} disabled={locked} maxLength={5000} onChange={e => setNote(e.target.value)} /></section>
-      <section><h2>Find it in the schedule</h2><p className={phone.quiet}>{orderAnswer}</p>
+      <section><h2>Find it in the schedule</h2>{!sorCode && <p className={phone.quiet}>Only if you know the item</p>}
         {form && <ScheduleSearch key={jobId} jobId={jobId} locked={locked} onSelect={item => { if (item.code !== sorCode || quantity !== "1") setCheck(null); setSorCode(item.code); setDescription(item.description); setNote(item.description); setQuantity("1"); }} />}
         {sorCode && <><p>Schedule item: {sorCode}</p><label htmlFor="quantity">Total quantity</label><input className={styles.quantity} id="quantity" inputMode="decimal" value={quantity} disabled={locked} onChange={e => { setQuantity(e.target.value); setCheck(null); }} />
           <p role="status">{!check ? "Checking order…" : check.outcome === "already_on_order" ? "Already on the order. Record a question for your supervisor; this is not an extra." : check.outcome === "new" ? "New extra" : `${check.extraQuantity} ${check.unit} more than ordered`}</p>{check?.outcome === "already_on_order" && <div className={styles.actions}><button disabled={busy || !check.orderRevisionId} onClick={() => void askSupervisor()}>Ask supervisor</button></div>}</>}

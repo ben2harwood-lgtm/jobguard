@@ -67,7 +67,7 @@ test("ENT-3 priced capture, order coverage and close-out persist in PostgreSQL a
     const tap = async (control: Locator) => { await touchTarget(control); await control.click(); taps++; };
     const selectItem = async (code: string) => {
       await search.fill(code); // Typed search is excluded from the budget.
-      await tap(visit.getByRole("button", { name: new RegExp(`^${code}:`) }));
+      await tap(page.getByRole("button", { name: new RegExp(`^${code}:`) }));
     };
     const attach = page.getByRole("button", { name: "Add a photo", exact: true });
     const log = page.getByRole("button", { name: "Log this extra", exact: true });
@@ -170,6 +170,7 @@ test("ENT-3 priced capture, order coverage and close-out persist in PostgreSQL a
     expect(excess).toMatchObject({ coverage: "excess", instructed_quantity: "1", claimed_quantity: "2", quantity: "1", excess_of_scope_item_id: line[0]!.scope_item_id });
 
     // Refusal is visible as a disabled completion control; no API bypass to submit an answer.
+    await visit.locator("summary").click(); // The list reloads after each capture, with the row closed again.
     await expect(complete).toBeDisabled();
     await touchTarget(answer); await answer.selectOption("yes");
     await tap(complete);

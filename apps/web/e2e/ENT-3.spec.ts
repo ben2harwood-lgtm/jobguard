@@ -47,6 +47,7 @@ test("visit completion requires an answer and retries the exact command", async 
   });
   await page.goto("/site/extra");
   await expect(page.getByRole("note", { name: "Practice sandbox notice", exact: true })).toHaveText("Practice sandbox — synthetic data; nothing is sent or charged");
+  await page.getByRole("region", { name: "Site visit" }).locator("summary").click(); // closed until asked
   const complete = page.getByRole("button", { name: "Complete visit", exact: true });
   await expect(complete).toBeDisabled();
   await checkAccessibility(page, "visit-and-unanswered-closeout");
