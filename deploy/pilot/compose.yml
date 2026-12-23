@@ -80,6 +80,12 @@ services:
       IDENTITY_DATABASE_URL: ${IDENTITY_DATABASE_URL:?}
       AUTH_CODE_SECRET: ${AUTH_CODE_SECRET:?}
       AUTH_ALLOWED_ORIGIN: ${AUTH_ALLOWED_ORIGIN:?}
+      # PH-2: sign-in and invite emails through Brevo (D04 d04_pilot_identity_email_brevo_v1: those two kinds only).
+      # The key lives only in the server's .env; the sender name is the brand (packages/core/src/brand.ts).
+      JOBGUARD_PILOT_BREVO_KEY: ${JOBGUARD_PILOT_BREVO_KEY:?}
+      JOBGUARD_PILOT_SENDER: ${JOBGUARD_PILOT_SENDER:?}
+      # Every request arrives through the Cloudflare Tunnel, so each builder gets their own sign-in code allowance.
+      JOBGUARD_CLIENT_IP_HEADER: cf-connecting-ip
   worker:
     <<: *app
     command: ["node", "apps/api/dist/worker.js"]
@@ -108,6 +114,12 @@ services:
       AUTH_CODE_SECRET: ${AUTH_CODE_SECRET:?}
       AUTH_ALLOWED_ORIGIN: ${AUTH_ALLOWED_ORIGIN:?}
       JOBGUARD_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGIN:?}
+      # PH-2: sign-in and invite emails through Brevo (D04 d04_pilot_identity_email_brevo_v1: those two kinds only).
+      # The key lives only in the server's .env; the sender name is the brand (packages/core/src/brand.ts).
+      JOBGUARD_PILOT_BREVO_KEY: ${JOBGUARD_PILOT_BREVO_KEY:?}
+      JOBGUARD_PILOT_SENDER: ${JOBGUARD_PILOT_SENDER:?}
+      # Every request arrives through the Cloudflare Tunnel, so each builder gets their own sign-in code allowance.
+      JOBGUARD_CLIENT_IP_HEADER: cf-connecting-ip
   front:
     image: caddy:2.10.2-alpine
     restart: unless-stopped
