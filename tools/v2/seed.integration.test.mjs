@@ -10526,6 +10526,8 @@ test("P1b rehearsal refuses real addresses, pilot sessions and the first-owner o
 await import("./p1b-pilot-first-owner.integration.test.mjs");
 // 2362: a real pilot first owner enters their firm on the identity role (own isolated cluster).
 await import("./identity-marker.integration.test.mjs");
+// CW-46 reset (2351) uses its own empty PostgreSQL cluster, with P1b's real pilot first owner.
+await import("./cw46-reset.integration.test.mjs");
 
 // must stay the last test: it signs the cached builder out
 // V2-E5A (Q02 part 1): same-firm double-booking check. Read-only: matches on the crew record only.
