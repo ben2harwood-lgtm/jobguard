@@ -72,3 +72,17 @@ test("no test, a todo, or a Playwright skip also fail", () => {
 test("the RAMS printed-PDF check can run: the workflow installs pdftotext", () => {
   assert.match(workflow, /apt-get install -y --no-install-recommends poppler-utils/u);
 });
+
+test("a file with no test, or with a skipped or todo group, is a failure (real node:test reports)", () => {
+  const empty = specReport("browser-shard-empty.mjs");
+  assert.equal(empty.status, 0, "node reports the empty file as one passing test");
+  assert.equal(reportProblem("browser-shard-empty.mjs", empty.output), "no test ran");
+  const group = specReport("browser-shard-describe-skip.mjs");
+  assert.equal(group.status, 0);
+  assert.equal(reportProblem("browser-shard-describe-skip.mjs", group.output), "a test was skipped");
+  assert.equal(reportProblem("x.browser.test.mjs", "✔ passes (1ms)\n﹣ later (0.1ms) # TODO\nℹ tests 1\nℹ skipped 0\nℹ todo 0\n"), "a test is only a todo");
+});
+
+test("the warm-up opens the pages the handover, records and money tests meet first", () => {
+  for (const path of ["/records", "/handover", "/practice-company", " /money;"]) assert.ok(workflow.includes(path), `${path} is warmed up`);
+});
