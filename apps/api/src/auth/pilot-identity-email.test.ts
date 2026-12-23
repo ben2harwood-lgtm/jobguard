@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { FixtureIdentityEmail } from "./identity-email.js";
 import { pilotIdentityEmailDecision } from "./pilot-email-decision.js";
-import { BrevoPilotIdentityEmail, PilotEmailUnavailable, identityEmailFor, pilotMessageText } from "./pilot-identity-email.js";
+import { BrevoPilotIdentityEmail, PilotEmailUnavailable, identityEmailFor, pilotMessageText, pilotSenderName } from "./pilot-identity-email.js";
+import { BRAND_NAME } from "@jobguard/core";
 
 const approvedD04 = Object.freeze({ id: "D04", policyVersion: "d04_pilot_identity_email_brevo_v1", status: "approved" } as const);
 
@@ -98,5 +99,34 @@ describe("P3 identity email routes", () => {
     const { text } = pilotMessageText(invite);
     expect(text).toContain(invite.link);
     expect(text).not.toContain(invite.invitationId);
+  });
+});
+
+describe("PH-2 the sign-in emails say Complete Works", () => {
+  const invite = { version: "identity-email.v1", category: "pilot_owner_invite", invitationId: "0b8d6f7a-1c2e-4f3a-9b4c-5d6e7f8a9b0c",
+    email: "builder@example.co.uk", link: "https://example.co.uk/invite/abc", environment: "pilot_no_charge" } as const;
+
+  it("renders both emails from the brand constant, with no JobGuard anywhere", () => {
+    expect(BRAND_NAME).toBe("Complete Works");
+    for (const message of [challenge, invite]) {
+      const { subject, text } = pilotMessageText(message);
+      expect(subject).toContain("Complete Works");
+      expect(text).toContain("Complete Works");
+      expect(`${subject}\n${text}`).not.toMatch(/job\s*guard/iu);
+    }
+  });
+
+  it("sends through a fake provider as Complete Works; a setting can't rename the sender or leak the key", async () => {
+    const fetch = okFetch();
+    const route = new BrevoPilotIdentityEmail({ ...settings, JOBGUARD_PILOT_SENDER_NAME: "JobGuard" }, fetch, approvedD04);
+    for (const message of [challenge, invite]) await route.deliver(message);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    for (const call of fetch.mock.calls as unknown as [string, { body: string }][]) {
+      const body = JSON.parse(call[1].body);
+      expect(body.sender).toEqual({ email: "no-reply@example.co.uk", name: "Complete Works" });
+      expect(call[1].body).not.toMatch(/job\s*guard/iu);
+      expect(call[1].body).not.toContain(key);
+    }
+    expect(pilotSenderName).toBe(BRAND_NAME);
   });
 });
