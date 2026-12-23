@@ -16651,7 +16651,8 @@ test("Q133: firm B gets 404 issuing on firm A's job and reads none of firm A's V
   void cookies;
 });
 
-test("Q133: V2 can preview but not issue main's credit note on a V2 final invoice, so no credit goes out past the gate", async () => {
+// CREDIT-NOTE A opened main's credit note for V2 jobs (it was refused FORBIDDEN before): the preview's figures are the ones issued, once.
+test("Q133: V2 previews and then issues main's credit note on a V2 final invoice through the API, with the previewed figures", async () => {
   const { draftJob, cookies, csrfToken, invoiceId } = await q74bIssued();
   const base = `/api/jobs/${draftJob}/customer-invoices/${invoiceId}/credit-notes`;
   const preview = await request(`${base}/preview`, { cookies, csrf: csrfToken,
@@ -16662,8 +16663,11 @@ test("Q133: V2 can preview but not issue main's credit note on a V2 final invoic
   assert.deepEqual([previewBody.netPence, previewBody.taxPence, previewBody.totalPence], [-1000, -200, -1200]);
   const issued = await request(base, { cookies, csrf: csrfToken, body: { version: "practice-credit-note.issue.v1", commandId: randomUUID(),
     netPence: 1000, reason: "Fictional agreed reduction", previewHash: previewBody.previewHash } });
-  assert.deepEqual([issued.status, (await issued.json()).code], [400, "FORBIDDEN"]);
-  assert.equal((await admin.query("SELECT count(*)::int n FROM app.customer_credit_note WHERE invoice_id = $1", [invoiceId])).rows[0].n, 0);
+  assert.equal(issued.status, 200, "the credit note issues");
+  const rows = await cnRows(draftJob);
+  assert.equal(rows.length, 1, "one credit note");
+  assert.deepEqual([String(rows[0].net), String(rows[0].tax), String(rows[0].total)], ["1000", "200", "1200"]);
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.customer_credit_note WHERE invoice_id = $1", [invoiceId])).rows[0].n, 1);
 });
 
 test("Q133: 2307 is safe to run twice and both tables are firm-locked, owned and insert-only", async () => {
