@@ -108,7 +108,7 @@ it("refuses a practice draft from a page loaded under another sign-in, or with n
   }
   expect(stub.create).not.toHaveBeenCalled();
   stub.create.mockResolvedValueOnce({ jobId: "job" });
-  expect((await POST(practice(pageSessionBinding("synthetic-session")))).status).toBe(201);
+  expect((await POST(practice(pageSessionBinding(token)))).status).toBe(201);
   // An ordinary draft is unchanged: no binding needed.
   stub.create.mockResolvedValueOnce({ jobId: "job" });
   expect((await POST(request())).status).toBe(201);
