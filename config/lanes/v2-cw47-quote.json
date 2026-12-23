@@ -36,6 +36,7 @@
         "apps/web/app/ui/pilot-mode.test.tsx",
         "apps/web/app/ui/pilot-mode.tsx",
         "apps/web/app/ui/pilot-quote-send.tsx",
+        "apps/web/app/ui/quote-editor-pilot-wording.test.ts",
         "apps/web/app/ui/quote-editor-reference.test.tsx",
         "apps/web/app/ui/quote-editor.tsx",
         "docs/decisions/d04-providers-residency.md",
