@@ -22,6 +22,13 @@ export function loopbackState(state) {
   return { ...state, cookies: state.cookies.map(cookie => cookie.domain === url.hostname ? { ...cookie, secure: false } : cookie) };
 }
 
+// The same, for a context that signed in on its own page: re-add its cookies without the Secure flag (loopback only).
+export async function loopbackContext(context) {
+  const state = await context.storageState();
+  const fixed = loopbackState(state);
+  if (fixed !== state) await context.addCookies(fixed.cookies);
+}
+
 export async function launchV2Browser() {
   return chromium.launch({ executablePath: process.env.V2_TEST_CHROMIUM });
 }

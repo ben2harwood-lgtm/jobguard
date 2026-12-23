@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
-import { loopbackState } from "./test/browser-session.mjs";
+import { loopbackContext, loopbackState } from "./test/browser-session.mjs";
 
 const origin = process.env.V2_TEST_ORIGIN;
 // Plain HTTP only on loopback with V2_TEST_LOOPBACK=1 (the CI browser jobs), as browser-session.mjs allows.
@@ -34,6 +34,7 @@ before(async () => {
     assert.ok(csrfToken);
     await page.waitForURL(url => !url.pathname.startsWith("/sign-in"));
     await page.waitForLoadState("networkidle");
+    await loopbackContext(context);
     const practice = await context.request.post(`${origin}/api/auth/practice`, {
       headers: { "x-csrf-token": csrfToken, origin },
       data: { version: "linked-practice-company.v1", action: "enter" },
