@@ -40,7 +40,8 @@
         "apps/web/app/api/jobs/[id]/site-photo/route.test.ts",
         "apps/web/app/ui/phone-capture.test.tsx",
         "packages/db/src/v2-site-photo.test.ts",
-        "apps/web/app/ui/job-variations-dictation.test.tsx"
+        "apps/web/app/ui/job-variations-dictation.test.tsx",
+        "packages/db/test/command-replay-contract.integration.test.ts"
       ]
     }
   }

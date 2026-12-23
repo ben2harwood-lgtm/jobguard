@@ -71,6 +71,10 @@ const proofStatementReplayCase = { key: "proof.statement", registry: ["/api/jobs
 // Both live only in the V2 database: exact replay and a changed-request conflict execute in tools/v2/seed.integration.test.mjs.
 const snagReplayCase = { key: "/api/jobs/[id]/snags", registry: ["/api/jobs/[id]/snags", "/api/jobs/[id]/snags/[snagId]/events", "/api/jobs/[id]/snags/[snagId]/photos",
   "/api/jobs/[id]/snag-register"] };
+// CW-29 site photos (saveV2SitePhoto) claim their command id through claimCommandIdentity and exist only in the V2
+// database: exact replay returning the first receipt, a changed-request conflict and no second write execute in
+// tools/v2/seed.integration.test.mjs ("CW-29: diary, unpriced extra and site photo append once ...").
+const sitePhotoReplayCase = { key: "/api/jobs/[id]/site-photo", registry: ["/api/jobs/[id]/site-photo"] };
 beforeAll(async () => { vi.stubEnv("JOBGUARD_ENV", "synthetic_demo"); await h.boot();
 }, 120000);
 afterAll(async () => { await h.stop(); vi.unstubAllEnvs(); });
@@ -89,7 +93,7 @@ describe("every watchdog_live_only command is covered by this contract", () => {
   });
   it("covers every watchdog_live_only registry key (web routes, dynamic actions, commands and Nest routes), and no stale key", () => {
     const liveOnly = Object.entries(jobMutationRegistry).filter(([, phase]) => phase === "watchdog_live_only").map(([key]) => key).sort();
-    const covered = new Set([...cases, clientReplayCase, supplierLineReplayCase, proofStatementReplayCase, snagReplayCase].flatMap(c => c.registry));
+    const covered = new Set([...cases, clientReplayCase, supplierLineReplayCase, proofStatementReplayCase, snagReplayCase, sitePhotoReplayCase].flatMap(c => c.registry));
     expect(liveOnly.filter(key => !covered.has(key))).toEqual([]);
     expect([...covered].filter(key => !liveOnly.includes(key)).sort()).toEqual([]);
   });

@@ -10537,6 +10537,8 @@ test("CW-29: diary, unpriced extra and site photo append once, and a failed phot
   const type = "v2.site_photo.saved";
   const receipt = await once(type, photo.commandId, () => saveV2SitePhoto(runtime, sessionId, photo));
   assert.equal(receipt.sha256, createHash("sha256").update(photo.bytes).digest("hex"));
+  // CH-2 replay contract (command-replay-contract.integration.test.ts names this test): the same id answers the first receipt.
+  assert.deepEqual(await saveV2SitePhoto(runtime, sessionId, photo), receipt);
   const stored = await admin.query(`SELECT o.bytes FROM app.evidence_object e JOIN app.synthetic_evidence_original o
     ON (e.tenant_id,e.upload_id,e.object_version_id)=(o.tenant_id,o.upload_id,o.object_version_id)
     WHERE e.job_id=$1 AND e.id=$2 AND e.evidence_type='site_photo' AND e.server_verified_at IS NOT NULL`, [jobId, photo.commandId]);
