@@ -19939,15 +19939,15 @@ test("CREDIT-NOTE A done when: in pilot a builder credits £100 off the final in
     const over = Number(left.net) - Number(left.dnet) - 10000 + 1;
     assert.ok(over < Number(invoice.netPence) - 10000, "below main's ceiling, so only the deduction cap refuses it");
     await assert.rejects(cnCredit(sessionId, draftJob, finalId, over, "Too much"), /CREDIT_EXCEEDS_AVAILABLE_AMOUNT/u);
-    await admin.query("BEGIN");
-    try {
-      await admin.query("SELECT set_config('app.practice_material_digest', $1, true)", [left.digest]);
-      const vat = Math.floor((over + 2) / 5);
-      await assert.rejects(admin.query(`INSERT INTO app.customer_credit_note SELECT (x.r).* FROM (SELECT jsonb_populate_record(c,
-        jsonb_build_object('id', gen_random_uuid(), 'credit_number', 'CN-P1-TEST', 'net_pence', -$2::bigint, 'tax_pence', -$3::bigint,
-        'total_pence', -($2::bigint + $3::bigint), 'amount_pence', $2::bigint + $3::bigint)) AS r FROM app.customer_credit_note c WHERE c.id = $1) x`,
-        [row.id, over, vat]), /CREDIT_EXCEEDS_AVAILABLE_AMOUNT/u);
-    } finally { await admin.query("ROLLBACK"); }
+    // The database refuses it too: main's credit routine called straight, under the session's binding, with a preview
+    // hash made the routine's way, so the repository's own check never runs (2372's v2_credit_within_charged).
+    const { rows: [src] } = await admin.query(`SELECT btrim(i.pdf_sha256) AS pdf, COALESCE((SELECT sum(c.amount_pence) FROM app.customer_credit_note c
+      WHERE c.invoice_id = i.id), 0)::text AS credited FROM app.customer_invoice i WHERE i.id = $1`, [finalId]);
+    const forged = createHash("sha256").update(`${draftJob}${finalId}${over}${src.credited}${src.pdf}`).digest("hex");
+    const bound = await authorizePracticeJob(runtime, sessionId, draftJob);
+    await assert.rejects(withTenant(practiceMaterialPool(runtime, bound.digest), bound.context, db => db.$client.query(
+      "SELECT * FROM app.issue_practice_customer_credit_note($1,$2,$3,$4,$5,$6,$7,$8)",
+      [bound.context.tenantId, draftJob, finalId, CN_ACTOR, randomUUID(), over, "Too much", forged])), /CREDIT_EXCEEDS_AVAILABLE_AMOUNT/u);
     assert.equal((await cnRows(draftJob)).length, 1);
   });
 });
