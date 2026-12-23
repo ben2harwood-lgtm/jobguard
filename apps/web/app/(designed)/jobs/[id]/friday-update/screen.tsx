@@ -38,14 +38,18 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
     let current = true;
     setBusy(true); setError(""); setSnapshot(null); setMessage(""); setWeekLabel(""); setEditing(false); setPreview(false); pending.current = null;
     fetch(`${url}?week=${week}`, { cache: "no-store" }).then(async response => {
-      if (!response.ok) throw new Error(pilot ? "Update unavailable. Add your customer's email in Customer and site, then reload." : "Update unavailable. Check that you are signed in to the practice workspace.");
+      // A refused read still has a body: cancel it, so the browser doesn't hold the request open.
+      if (!response.ok) { void response.body?.cancel(); throw new Error(pilot ? "Update unavailable. Add your customer's email in Customer and site, then reload." : "Update unavailable. Check that you are signed in to the practice workspace."); }
       const data = await response.json();
       if (current) { setSnapshot(data.snapshot); setMessage(data.message ?? ""); setWeekLabel(data.weekLabel); setCsrf(data.csrfToken); }
     }).catch(cause => { if (current) setError(cause.message); }).finally(() => { if (current) setBusy(false); });
     // DV1: the week's diary notes and the builder's marks. A failed read leaves the card empty, never the update.
     setDiary([]); setMarksChanged(false);
     fetch(`${url}/diary?week=${week}`, { cache: "no-store" }).then(async response => {
-      if (response.ok && current) setDiary((await response.json()).entries);
+      // Always finish the body (a refused read is cancelled), even after the week changed: an unread body keeps the request open.
+      if (!response.ok) { void response.body?.cancel(); return; }
+      const entries = (await response.json()).entries;
+      if (current) setDiary(entries);
     }).catch(() => undefined);
     return () => { current = false; };
   }, [url, week]);
@@ -58,7 +62,7 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
     try {
       const response = await fetch(`${url}/diary`, { method: "POST", headers: { "content-type": "application/json", "x-csrf-token": csrf },
         body: JSON.stringify({ version: "v2-diary-share-command.v1", ...input }) });
-      if (!response.ok) { pendingShare.current = null; throw new Error("Mark refused. Reload to see the current notes."); }
+      if (!response.ok) { pendingShare.current = null; void response.body?.cancel(); throw new Error("Mark refused. Reload to see the current notes."); }
       pendingShare.current = null;
       setDiary(rows => rows.map(row => row.id === entry.id ? { ...row, shared } : row)); setMarksChanged(true);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Mark unavailable. Retry the same switch."); }

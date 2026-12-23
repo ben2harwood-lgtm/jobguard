@@ -164,9 +164,11 @@ test("DV1 marks a diary note and sees it in the prepared draft at 360", async ({
     await expect(row.getByLabel("Customer can see this")).toBeEnabled();
     const [marked] = await Promise.all([
       page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === `/api/jobs/${jobId}/friday-update/diary`),
-      row.getByLabel("Customer can see this").check(),
+      // The box is controlled: it shows the mark the server confirmed, so it turns on after the 200, not at the click.
+      row.getByLabel("Customer can see this").click(),
     ]);
     expect(marked.status()).toBe(200);
+    await expect(row.getByLabel("Customer can see this")).toBeChecked();
     const prepare = main.getByRole("button", { name: /^Prepare (update|again)$/u });
     await expect(prepare).toBeEnabled(); await prepare.click();
     await expect(main.getByRole("heading", { name: "This week", exact: true })).toBeVisible();

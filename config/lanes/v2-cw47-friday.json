@@ -43,7 +43,8 @@
         "packages/db/test/v2-diary-share.test.ts",
         "tools/v2/cw47-pilot-friday-link.integration.test.mjs",
         "tools/v2/firm-lock/FL-K3.checks.mjs",
-        "tools/v2/seed.integration.test.mjs"
+        "tools/v2/seed.integration.test.mjs",
+        "apps/web/v2-browser/friday-update.browser.ts"
       ],
       "note": "CW-47 Friday update send (RED: a real customer email, database change). V2 pilot only: the builder's own tap sends this week's update and emails the job's saved customer one Brevo link to it (migration 2364: the recipient may only be the job's saved customer email, rehearsal keeps the catcher address, one emailed link bound to one sent update, the builder's read and the customer's read). Withdraw names one link (2348's routine). Opens after the CW-47 extras send lands."
     }
