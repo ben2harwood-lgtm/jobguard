@@ -5,6 +5,7 @@ import { PilotModeProvider } from "./pilot-mode";
 import { CustomerMessages } from "./job-sources";
 import { V2HireItems } from "./v2-hire-items";
 import { V2FactReplies } from "./v2-fact-replies";
+import { V2CalendarFeed } from "./v2-calendar-feed";
 
 (globalThis as { React?: typeof React }).React = React;
 const job = "00000000-0000-4000-8000-000000000002";
@@ -28,4 +29,12 @@ it("CW-46: in the pilot, hire items and replies use the builder's own words, nev
   const practice = renderToStaticMarkup(<PilotModeProvider pilot={false}><V2HireItems jobId={job}/><V2FactReplies jobId={job}/></PilotModeProvider>);
   expect(practice).toContain("Fictional hire supplier");
   expect(practice).toContain("Practice sandbox: fictional contacts only.");
+});
+
+it("CW-46: in the pilot, the calendar link panel has no practice line", () => {
+  const pilot = renderToStaticMarkup(<PilotModeProvider pilot><V2CalendarFeed jobId={job}/></PilotModeProvider>);
+  expect(pilot).toContain("A private link for your own calendar app.");
+  expect(pilot).not.toMatch(/practice|sandbox|synthetic|fictional/iu);
+  const practice = renderToStaticMarkup(<PilotModeProvider pilot={false}><V2CalendarFeed jobId={job}/></PilotModeProvider>);
+  expect(practice).toContain("Practice sandbox — synthetic data; nothing is sent or charged. Builder only.");
 });

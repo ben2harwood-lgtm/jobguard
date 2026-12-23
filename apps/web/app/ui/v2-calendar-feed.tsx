@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { CalendarFeed } from "@jobguard/api/workspace";
 import { jobPageFetch as fetch } from "./job-page-fetch";
+import { PracticeOnly } from "./pilot-mode";
 
 type View = { feeds: CalendarFeed[]; stale: boolean };
 const control = { minHeight: 44, maxWidth: "100%" };
@@ -60,7 +61,8 @@ export function V2CalendarFeed({ jobId }: { jobId: string }) {
 
   return <section data-testid="v2-calendar-feed" aria-label="Calendar link" className="materials-panel" aria-busy={busy} style={{ overflowWrap: "anywhere" }}>
     <h2>Calendar link</h2>
-    <p>Practice sandbox — synthetic data; nothing is sent or charged. Builder only.</p>
+    {/* CW-46 change area: the pilot builder's calendar lists their own real plan, so the practice line stays out there. */}
+    <PracticeOnly><p>Practice sandbox — synthetic data; nothing is sent or charged. Builder only.</p></PracticeOnly>
     <p>A private link for your own calendar app. It lists every plan task that has a date, with its trade and who it's assigned to. No prices.</p>
     {error && <p role="alert" tabIndex={-1} ref={element => { element?.focus(); }}>{error}</p>}
     {status && <p role="status">{status}</p>}
