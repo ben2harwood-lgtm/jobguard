@@ -19,13 +19,13 @@ export function V2HireItems({ jobId }: { jobId: string }) {
   const url = `/api/jobs/${encodeURIComponent(jobId)}/hires`;
   async function load() {
     const response = await fetch(url, { cache: "no-store" });
-    if (!response.ok) throw new Error("Could not load hire items");
+    if (!response.ok) throw new Error("Could not load hire items. Reload the page to try again.");
     setView(await response.json()); setLoaded(true);
   }
   useEffect(() => { void load().catch(cause => setError(cause.message)); }, [jobId]); // request-scoped endpoint
   async function run(work: () => Promise<void>) {
     setBusy(true); setError("");
-    try { await work(); } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save hire item"); }
+    try { await work(); } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save hire item. Check the details and try again."); }
     finally { setBusy(false); }
   }
   async function change(action: string, item?: HireItem, extra: object = {}) {
