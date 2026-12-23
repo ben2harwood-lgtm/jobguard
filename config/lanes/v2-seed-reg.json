@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-seed-reg": {
+      "branches": [
+        "claude/project-thread-kzttow-seedreg"
+      ],
+      "note": "SEED-REG (test setup only, no product code): a throw while the V2 seed suite registers its tests now fails the run instead of dropping every later test and reporting 0 failures. Each run prints how many tests it registered per part and how many it runs, and fails below a floor kept in tools/v2/test/seed-floor.json, which may only be raised.",
+      "allow": [
+        "tools/v2/test/seed-parts.mjs",
+        "tools/v2/test/seed-floor.json",
+        "tools/v2/test/fixtures/seed-reg-throw.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2-seed-parts.test.mjs"
+      ]
+    }
+  }
+}
