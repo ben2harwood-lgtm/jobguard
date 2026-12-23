@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { FridayCommand, FridayContent, FridaySnapshot } from "@jobguard/api/workspace";
-import { Card, Head, Note, Shell, Tag } from "../../../designed-ui";
+import { Card, Head, Note, Shell, Tag, useWorkspace } from "../../../designed-ui";
 import { FridayDiaryList, diaryCardTitle, type FridayDiaryRow } from "../../../../ui/v2-friday-diary";
 
 const notice = "Practice sandbox — synthetic data; nothing is sent or charged";
@@ -12,6 +12,8 @@ function thisMonday() {
   return date.toISOString().slice(0, 10);
 }
 export function FridayUpdateScreen({ jobId }: { jobId: string }) {
+  // CW-14: the same header as every other screen, with the firm's initials once the session is read.
+  const [load] = useWorkspace();
   const [week, setWeek] = useState(thisMonday);
   const [snapshot, setSnapshot] = useState<FridaySnapshot | null>(null);
   const [message, setMessage] = useState("");
@@ -95,7 +97,7 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
     setLines(value => ({ ...value, [key]: text }));
     setDraft(value => ({ ...value, [key]: text.split("\n").map(row => row.trim()).filter(Boolean) }));
   }
-  return <Shell workspace={null} title="Friday update" subtitle="Customer update" active="jobs">
+  return <Shell workspace={load.state === "ready" ? load.workspace : null} title="Friday update" subtitle="Customer update" active="jobs">
     <Head kicker="Customer update" title="Friday update" text="Review the scheduled work and edit the wording to say what actually happened."/>
     <div className="form" data-testid="friday-update">
       <style jsx>{`
