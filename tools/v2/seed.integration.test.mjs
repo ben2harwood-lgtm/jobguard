@@ -19928,8 +19928,26 @@ test("CREDIT-NOTE A done when: in pilot a builder credits £100 off the final in
     assert.equal((await cnRows(draftJob)).length, 1);
     assert.deepEqual((await pinvRows(draftJob)).filter(r => r.kind === "credit").map(r => r.number), [issued.creditNumber]);
     assert.equal((await admin.query("SELECT next_number::int AS n FROM app.v2_invoice_number_run WHERE firm_key = $1", [run.firm])).rows[0].n, run.next + 1);
-    // More than is left to credit is refused before anything is written.
-    await assert.rejects(cnCredit(sessionId, draftJob, finalId, Number(invoice.netPence) - 10000 + 1, "Too much"), /CREDIT_EXCEEDS_AVAILABLE_AMOUNT/u);
+    // Review P1: the final invoice charged only what is left after its stage deductions, so that is all it can credit.
+    // One penny more is refused at preview, and the database refuses it too when the preview is skipped.
+    const { rows: [left] } = await admin.query(`SELECT i.net_pence::bigint AS net, i.tax_pence::bigint AS tax, j.practice_session_digest AS digest,
+      coalesce(sum(x.net_pence), 0)::bigint AS dnet, coalesce(sum(x.tax_pence), 0)::bigint AS dtax FROM app.customer_invoice i
+      JOIN app.job j ON (j.tenant_id, j.id) = (i.tenant_id, i.job_id)
+      LEFT JOIN app.v2_final_invoice_deduction x ON (x.tenant_id, x.final_invoice_id) = (i.tenant_id, i.id)
+      WHERE i.id = $1 GROUP BY i.net_pence, i.tax_pence, j.practice_session_digest`, [finalId]);
+    assert.ok(Number(left.dnet) > 0, "this final invoice deducts its stage invoices");
+    const over = Number(left.net) - Number(left.dnet) - 10000 + 1;
+    assert.ok(over < Number(invoice.netPence) - 10000, "below main's ceiling, so only the deduction cap refuses it");
+    await assert.rejects(cnCredit(sessionId, draftJob, finalId, over, "Too much"), /CREDIT_EXCEEDS_AVAILABLE_AMOUNT/u);
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SELECT set_config('app.practice_material_digest', $1, true)", [left.digest]);
+      const vat = Math.floor((over + 2) / 5);
+      await assert.rejects(admin.query(`INSERT INTO app.customer_credit_note SELECT (x.r).* FROM (SELECT jsonb_populate_record(c,
+        jsonb_build_object('id', gen_random_uuid(), 'credit_number', 'CN-P1-TEST', 'net_pence', -$2::bigint, 'tax_pence', -$3::bigint,
+        'total_pence', -($2::bigint + $3::bigint), 'amount_pence', $2::bigint + $3::bigint)) AS r FROM app.customer_credit_note c WHERE c.id = $1) x`,
+        [row.id, over, vat]), /CREDIT_EXCEEDS_AVAILABLE_AMOUNT/u);
+    } finally { await admin.query("ROLLBACK"); }
     assert.equal((await cnRows(draftJob)).length, 1);
   });
 });

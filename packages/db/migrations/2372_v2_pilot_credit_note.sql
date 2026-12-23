@@ -69,6 +69,35 @@ BEGIN
     EXECUTE replace(body, old_lines, new_line);
   END IF;
 
+  -- Review P1 (both Claude reviews): a V2 final invoice's own row holds the whole account before its stage deductions
+  -- (2322/2323 record those in app.v2_final_invoice_deduction). Main's routine caps a credit at the row's amounts, so
+  -- it would credit VAT and money the final invoice never charged. A credit may take at most the invoice's net, VAT and
+  -- total less its deductions and earlier credits. An invoice with no deductions is unchanged.
+  CREATE OR REPLACE FUNCTION app.v2_credit_within_charged() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
+  DECLARE
+    inv record; d_net bigint; d_tax bigint; c_net bigint; c_tax bigint; c_total bigint;
+  BEGIN
+    SELECT coalesce(sum(x.net_pence), 0), coalesce(sum(x.tax_pence), 0) INTO d_net, d_tax FROM app.v2_final_invoice_deduction x
+    WHERE (x.tenant_id, x.final_invoice_id) = (NEW.tenant_id, NEW.invoice_id);
+    IF d_net = 0 AND d_tax = 0 THEN RETURN NEW; END IF;
+    SELECT i.net_pence, i.tax_pence, i.total_pence INTO inv FROM app.customer_invoice i
+    WHERE (i.tenant_id, i.job_id, i.id) = (NEW.tenant_id, NEW.job_id, NEW.invoice_id);
+    SELECT coalesce(-sum(c.net_pence), 0), coalesce(-sum(c.tax_pence), 0), coalesce(-sum(c.total_pence), 0)
+      INTO c_net, c_tax, c_total FROM app.customer_credit_note c WHERE (c.tenant_id, c.invoice_id) = (NEW.tenant_id, NEW.invoice_id);
+    IF c_net - NEW.net_pence > inv.net_pence - d_net OR c_tax - NEW.tax_pence > inv.tax_pence - d_tax
+      OR c_total - NEW.total_pence > inv.total_pence - d_net - d_tax THEN
+      RAISE EXCEPTION 'CREDIT_EXCEEDS_AVAILABLE_AMOUNT';
+    END IF;
+    RETURN NEW;
+  END
+  $fn$;
+  ALTER FUNCTION app.v2_credit_within_charged() OWNER TO jobguard_migration;
+  REVOKE ALL ON FUNCTION app.v2_credit_within_charged() FROM PUBLIC;
+  DROP TRIGGER IF EXISTS v2_credit_within_charged ON app.customer_credit_note;
+  CREATE TRIGGER v2_credit_within_charged BEFORE INSERT ON app.customer_credit_note
+    FOR EACH ROW EXECUTE FUNCTION app.v2_credit_within_charged();
+
   -- The pilot's frozen plain document may be a credit note of the job: same number, same firm. The kinds rule keeps
   -- 2368's name, so a rerun of 2368 (which keeps a rule of that name) never narrows it again.
   IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'app.v2_pilot_invoice_document'::regclass

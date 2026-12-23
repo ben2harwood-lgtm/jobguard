@@ -18,6 +18,9 @@ credit never passing the invoice, the command replay.
   the firm's one run, under the run's lock, inside the issuing transaction (a refused credit uses no number).
 - 2366's kinds rule (`v2_pilot_invoice_document_kind`, 2368's name) also allows `credit`, and its insert guard accepts
   a credit row only for a credit note of the same job with the same number and firm.
+- Trigger `v2_credit_within_charged` (review P1): a V2 final invoice's row holds the whole account before its stage
+  deductions (`app.v2_final_invoice_deduction`). A credit may take at most the invoice's net, VAT and total less those
+  deductions and earlier credits; otherwise `CREDIT_EXCEEDS_AVAILABLE_AMOUNT`. An invoice with no deductions is unchanged.
 
 Deposit and stage invoices are not credited here (CREDIT-NOTE B, 2373). Rollback: drop the trigger and the two indexes
 and restore main's constraint, which fails once two firms share a credit number; restore from backup instead (local V2 only).
