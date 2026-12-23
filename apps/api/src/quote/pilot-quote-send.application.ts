@@ -160,5 +160,7 @@ export function pilotQuoteSendFailure(error: unknown): { status: number; code: s
   if (code === "INVALID_PILOT_SEND") return { status: 400, code };
   if (["CUSTOMER_EMAIL_REQUIRED", "FIRM_DETAILS_REQUIRED", "CUSTOMER_LINK_RATE_LIMITED", "QUOTE_CHANGED", "QUOTE_NOT_ISSUABLE",
     "JOB_PARTIES_REQUIRED", "CUSTOMER_REFUSED", "COMMAND_CONFLICT", "EXTRA_CHANGED"].includes(code)) return { status: 409, code };
+  // CW-11c: the quote's VAT answer is missing, or changed since it was saved. The builder answers it on the quote, so say so.
+  if (code === "QUOTE_VAT_REGISTRATION_NEEDED" || code === "QUOTE_VAT_MODE_CHANGED") return { status: 409, code };
   return { status: 503, code: "PILOT_SEND_FAILED" };
 }
