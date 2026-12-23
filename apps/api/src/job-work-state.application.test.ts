@@ -27,6 +27,15 @@ describe("CH-4 shared read application mapping (scripted boundary tests)",()=>{
    process.env.JOBGUARD_ENV="production";expect(()=>new JobWorkStateApplication({} as Pool)).toThrow("SYNTHETIC_MODE_REQUIRED");
   }finally{vi.unstubAllEnvs();}
  });
+ it("in the V2 pilot a press never takes the normal-session path: it is refused before any identity or repository call",async()=>{
+  vi.stubEnv("JOBGUARD_LOCAL_V2","1");
+  try{
+   process.env.JOBGUARD_ENV="pilot_no_charge";
+   const identity={context:vi.fn(),principal:vi.fn(),provider:{findMembership:vi.fn()}};
+   await expect(new JobWorkStateApplication({} as Pool).command(randomUUID(),{},identity as never,{sessionToken:"x"} as never)).rejects.toThrow("WORK_STATE_FORBIDDEN");
+   expect(identity.context).not.toHaveBeenCalled();expect(command).not.toHaveBeenCalled();expect(job).not.toHaveBeenCalled();
+  }finally{vi.unstubAllEnvs();}
+ });
 });
 
 it("CH4-A01 query authority fields are rejected after access and before persisted reads",async()=>{

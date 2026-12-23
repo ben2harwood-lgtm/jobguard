@@ -23,6 +23,8 @@ export class JobWorkStateApplication {
  async command(jobId:string,raw:unknown,identity?:IdentityApplication,credentials?:TenantRequestCredentials) {
   if(v2FeatureMode(process.env)===null&&process.env.JOBGUARD_ENV!=="synthetic_demo")throw new JobWorkStateError("SYNTHETIC_MODE_REQUIRED");
   if(identity && credentials){
+   // CW-46 run area: in the V2 pilot every press goes through PracticeAccess.job, which keeps each firm to its own jobs.
+   if(v2FeatureMode(process.env)==="pilot")throw new JobWorkStateError("WORK_STATE_FORBIDDEN");
    const context=await identity.context(credentials);
    const principal=await identity.principal(credentials.sessionToken);
    const membership=await identity.provider.findMembership(principal,context.tenantId);
