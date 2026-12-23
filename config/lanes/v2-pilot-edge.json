@@ -7,6 +7,7 @@
       ],
       "note": "PILOT-EDGE-1/2: signed-out callers get 401 before any mode, origin or input check; no change for signed-in callers; no migration.",
       "allow": [
+        "apps/api/src/auth/identity.test.ts",
         "apps/web/app/api/accounting-exports/[sourceId]/route.test.ts",
         "apps/web/app/api/accounting-exports/[sourceId]/route.ts",
         "apps/web/app/api/contractor/statements/[action]/route.test.ts",
