@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Locator } from "@playwright/test";
 import { openFullJobIfFocused } from "./helpers/focused-review";
+import { openLineMore, openAllLineMores } from "./helpers/line-more";
 
 // Real own-job setup only: no seeded jobs, successful mocked reads, live AI or providers.
 // Both configured projects run; phone is explicitly the walk's 390 × 844.
@@ -44,13 +45,16 @@ async function createJob(page: Page, text: string, net: number, customer: string
     // The natural-items parser already separates this walk into two work items; older output was one line to Split.
     const lines = page.locator(".review-line");
     const separated = await lines.count() > 1;
+    await openAllLineMores(page);
     if (!separated) await lines.first().getByRole("button", { name: /^Split /u }).click();
     const parts = separated ? lines : lines.filter({ has: page.getByText("accepted", { exact: true }) });
     await expect(parts).toHaveCount(2);
     for (let i = 0; i < 2; i++) {
       const part = parts.nth(i);
+      await openAllLineMores(page);
       await part.getByRole("textbox", { name: /^Description /u }).fill(i === 0 ? "Paint hall stairs and landing" : "Gloss woodwork");
       await part.getByRole("textbox", { name: /^Quantity /u }).fill("1");
+      await openAllLineMores(page);
       await part.getByRole("textbox", { name: /^Unit /u }).fill("item");
       if (separated) await part.getByRole("button", { name: /^Accept /u }).click();
     }
@@ -58,8 +62,10 @@ async function createJob(page: Page, text: string, net: number, customer: string
     const lines = page.locator(".review-line");
     for (let i = 0; i < await lines.count(); i++) {
       const line = lines.nth(i);
+      await openAllLineMores(page);
       const description = await line.getByRole("textbox", { name: /^Description /u }).inputValue();
       if (description === "Replace shelves") {
+        await openLineMore(page, "Replace shelves");
         await line.getByRole("button", { name: "Dismiss Replace shelves", exact: true }).click();
         await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this fictional job");
       } else await line.getByRole("button", { name: /^Accept /u }).click();
@@ -75,7 +81,7 @@ async function createJob(page: Page, text: string, net: number, customer: string
   if (text !== paidExample) {
     for (let i = 0; i < await rates.count(); i++) await rates.nth(i).fill(i === 0 ? String(net) : "0.00");
   }
-  await expect(page.getByTestId("quote-net")).toHaveText(`GBP ${net.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  await expect(page.getByTestId("quote-net")).toHaveText(`£${net.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
   await click(page, "Save draft revision"); await expect(page.getByTestId("quote-revision")).toHaveText("1");
   await click(page, "Preview this quote");
   await expect(page.getByRole("region", { name: "Quote preview" })).toContainText(pounds(net * 120));
@@ -118,10 +124,10 @@ async function completeAccount(page: Page, jobId: string): Promise<"failed" | "c
   if (await terms.isEnabled()) await terms.click();
   await expect(panel).toHaveAttribute("aria-busy", "false");
   const complete = panel.getByRole("button", { name: "Complete final account", exact: true });
-  if (!await complete.isEnabled()) await click(page, "Rebuild from approved sources");
+  if (!await complete.isEnabled()) await click(page, "Update with approved extras");
   await expect(complete).toBeEnabled(); await complete.click();
   await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
-  await click(page, "Load the saved final check");
+  await click(page, "Check again");
   const check = page.getByTestId("final-check-reveal");
   await expect(check).toHaveAttribute("aria-busy", "false");
   let saved = "pending";
@@ -133,7 +139,7 @@ async function completeAccount(page: Page, jobId: string): Promise<"failed" | "c
   };
   if (await read() === "pending") await click(page, "Run the final check (practice)");
   await expect.poll(read, { timeout: 180_000, intervals: [1000, 3000, 5000] }).toMatch(/^(failed|completed)$/u);
-  await click(page, "Load the saved final check");
+  await click(page, "Check again");
   await expect(check).toHaveAttribute("aria-busy", "false");
   const response = await page.request.get(`/api/jobs/${jobId}/final-account/lock`);
   expect(response.ok()).toBe(true);

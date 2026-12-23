@@ -9,7 +9,12 @@ import { jobsResponseV1, type JobSummary } from "../lib/contracts";
 import { jobWorkspaceResponseV1, type JobWorkspaceResponse } from "@jobguard/api/workspace-contracts";
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { WalkIt } from "../ui/jobguard-app";
+import { PracticeJobContext } from "../ui/practice-job-context";
+import { SAMPLE_NOTE, addSampleParties, guideScope, readGuide, writeGuide } from "./guide-state";
+import { FridayUpdateLink } from "./jobs/[id]/friday-update/link";
+import { JobProgressBar } from "./job-progress";
 import { NextStepBar } from "./next-step";
+import { WorkStages, type WorkStageContent } from "./jobs/[id]/work/work-stages";
 import { Card, Empty, Head, Icon, Legacy, Note, PHOTOS, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, onJobRefresh, type AttentionLink, catchLabel, type JobFacts, quoteLine, documentLine, known, money, readJson, shortDate, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
 const LIST_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
@@ -42,7 +47,7 @@ export function JobsList({ workspace }: { workspace: Workspace }) {
           : visible.length === 0 ? <Empty title={jobs.length ? "No matching jobs" : "No jobs yet"} text={jobs.length ? "Try a shorter search or clear the search box." : "Start a new job to see it here."}>{!jobs.length && <button type="button" className="btn primary" onClick={() => router.push("/jobs/new")}>Start a new job</button>}</Empty>
           : visible.map(job => <article className="job-row" key={job.id}>
             <img className="job-photo" src={jobPhoto(job.id)} alt="Illustrative building"/>
-            <div className="job-name"><strong>{job.title}</strong><small>{[known(job.siteLabel) || "Site details needed", known(job.customerLabel) || "Customer details needed", job.updatedLabel].filter(Boolean).join(" · ")}</small><p>{quoteLine(job)} · {agreedLine(facts?.[job.id])} · {facts?.[job.id]?.payment?.paymentStatus ?? "Payment status unavailable"} · recorded by you, not bank-confirmed</p></div>
+            <div className="job-name"><strong>{job.title}</strong>{job.practice && <> <Tag>Practice job</Tag></>}<small>{[known(job.siteLabel) || "Site details needed", known(job.customerLabel) || "Customer details needed", job.updatedLabel].filter(Boolean).join(" · ")}</small><p>{quoteLine(job)} · {agreedLine(facts?.[job.id])} · {facts?.[job.id]?.payment?.paymentStatus ?? "Payment status unavailable"} · recorded by you, not bank-confirmed</p></div>
             <div className="job-side"><strong>{jobStatusLabels[job.status]}</strong>{attention.items.some(item => item.id === job.id) ? <Tag tone="amber">1 to check</Tag> : statusTag(job.status)}<button type="button" className="btn small" onClick={() => router.push(`/jobs/${job.id}/overview`)}>Open job →</button></div>
           </article>)}
       </div>
@@ -55,8 +60,23 @@ export function DesignedNewJob({ hostedSpeech = false }: { hostedSpeech?: boolea
 }
 function NewJob({ workspace, hostedSpeech }: { workspace: Workspace; hostedSpeech: boolean }) {
   const router = useRouter();
+  // CW-22: /jobs/new?practice=1 is the guided first job's first step. It starts from the sample note, and the server
+  // makes the draft and marks it as the firm's practice job in one transaction, so a refusal leaves no ordinary draft.
+  // Server markup is the ordinary new-job page; the practice start swaps in once the address has been read.
+  const [practice, setPractice] = useState(false);
+  useEffect(() => setPractice(new URLSearchParams(window.location.search).get("practice") === "1"), []);
+  const captured = (result: { jobId: string }) => {
+    if (!practice) return;
+    const scope = guideScope(workspace);
+    writeGuide(scope, { ...readGuide(scope), active: true, step: 1, jobId: result.jobId, offered: true });
+    // Made-up customer and site, so the practice quote can be previewed without typing. If this fails, the Work
+    // page asks for them as on any job.
+    void addSampleParties(result.jobId);
+  };
   return <Shell workspace={workspace} title="Start a new job." subtitle="Describe the work in your own words. Complete Works makes a draft for you to check — nothing is sent yet." active="jobs">
-    <WalkIt designed mode="own" hostedSpeech={hostedSpeech} tenantId={workspace.tenantId} close={() => router.push("/jobs")} reviewHref={id => `/jobs/${id}/review`}/>
+    {practice && <Note><strong>Practice job.</strong> Nothing on it is sent, and it isn't counted in your figures.</Note>}
+    <WalkIt key={practice ? "practice" : "own"} designed mode="own" hostedSpeech={hostedSpeech} tenantId={workspace.tenantId} close={() => router.push("/jobs")} reviewHref={id => `/jobs/${id}/review`}
+      {...(practice ? { initialText: SAMPLE_NOTE, onCaptured: captured, practiceJob: true, pageSession: workspace.session.pageSession } : {})}/>
   </Shell>;
 }
 
@@ -104,11 +124,13 @@ export function useJobDetail(jobId: string, tenantId: string, pageSession?: stri
 }
 
 /** One job, any tab: the design's job header and tabs, with the tab's content below. */
-export function DesignedJob({ jobId, tab, plan, planned, children }: { jobId: string; tab: JobTab; plan?: ReactNode; planned?: boolean | undefined; children?: ReactNode }) {
-  return <Screen title="Your job" active="jobs">{workspace => <JobFrame key={`${workspace.tenantId}:${jobId}`} workspace={workspace} jobId={jobId} tab={tab} plan={plan} planned={planned}>{children}</JobFrame>}</Screen>;
+export function DesignedJob({ jobId, tab, plan, stages, planned = false, fridayUpdate = false, children }: { jobId: string; tab: JobTab; plan?: ReactNode;
+  /** CW-09: the Work tab's sections, by stage. */ stages?: WorkStageContent | undefined; planned?: boolean | undefined; fridayUpdate?: boolean; children?: ReactNode }) {
+  return <Screen title="Your job" active="jobs">{workspace => <JobFrame key={`${workspace.tenantId}:${jobId}`} workspace={workspace} jobId={jobId} tab={tab} plan={plan} stages={stages} planned={planned} fridayUpdate={fridayUpdate}>{children}</JobFrame>}</Screen>;
 }
 
-function JobFrame({ workspace, jobId, tab, plan, planned, children }: { workspace: Workspace; jobId: string; tab: JobTab; plan?: ReactNode; planned?: boolean | undefined; children?: ReactNode }) {
+function JobFrame({ workspace, jobId, tab, plan, stages, planned, fridayUpdate, children }: { workspace: Workspace; jobId: string; tab: JobTab; plan?: ReactNode;
+  stages?: WorkStageContent | undefined; planned: boolean; fridayUpdate: boolean; children?: ReactNode }) {
   const router = useRouter();
   const { detail: loadedDetail, failed } = useJobDetail(jobId, workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, [jobId]);
@@ -121,14 +143,20 @@ function JobFrame({ workspace, jobId, tab, plan, planned, children }: { workspac
   const { job, summary } = detail;
   const site = summary ? known(summary.siteLabel) : "", customer = summary ? known(summary.customerLabel) : "";
   const tabs: [JobTab, string][] = [["overview", "Overview"], ["work", "Work"], ["money", "Money"], ["records", "Records"]];
-  return <Shell workspace={workspace} title={job.title} subtitle={[site, customer].filter(Boolean).join(" · ") || "Site and customer details still needed"} active="jobs">
+  // CW-22: the practice job's screens say so, and leave out sending, the customer link and approving extras.
+  return <PracticeJobContext.Provider value={summary?.practice === true}><Shell workspace={workspace} title={job.title} subtitle={[site, customer].filter(Boolean).join(" · ") || "Site and customer details still needed"} active="jobs">
+    {summary?.practice && <Note><strong>Practice job.</strong> Nothing on it is sent, and it isn't counted in your figures.</Note>}
     <div className="job-header"><Head kicker={`JOB ${job.id.slice(0, 8).toUpperCase()}`} title={job.title} text={[site || "Site details needed", customer || "Customer details needed"].join(" · ")}/></div>
     <div className="job-caption" style={{ margin: "-12px 0 19px" }} data-testid={`designed-job-${tab}`} data-job-id={job.id}>{statusTag(job.status)} {detail.attentionReasons.length ? <Tag tone="amber">Needs attention</Tag> : detail.attentionComplete ? <Tag tone="green">No current alerts</Tag> : <Tag>{detail.attentionFailed ? "Some job checks could not be loaded" : "Loading job checks…"}</Tag>} <span>Updated {shortDate(job.updatedAt)}</span></div>
+    <JobProgressBar jobId={job.id} status={job.status} delivery={summary?.document.delivery}/>
     <nav className="job-tabs" aria-label="Job sections">{tabs.map(([id, label]) => <button key={id} type="button" className={id === tab ? "active" : ""} aria-current={id === tab ? "page" : undefined} onClick={() => router.push(`/jobs/${job.id}/${id}`)}>{label}</button>)}</nav>
-    {tab === "overview" ? <Overview detail={detail} site={site}/> : tab === "work" ? <WorkTab plan={plan}>{children}</WorkTab> : tab === "money" ? <MoneyTab value={detail.value} status={job.status} facts={detail.facts}>{children}</MoneyTab> : <RecordsTab jobId={job.id}>{children}</RecordsTab>}
-    {/* CW-04: Overview has its own "Next action" card; Work and Money get the sticky bar. */}
-    {(tab === "work" || tab === "money") && <NextStepBar jobId={job.id} tab={tab} status={job.status} summary={summary} facts={detail.facts} planned={planned}/>}
-  </Shell>;
+    {/* CW-05: the Friday update, for an agreed job or one under way, where its page is open. */}
+    {fridayUpdate && (tab === "overview" || tab === "records") && (job.status === "accepted" || job.status === "live") && <FridayUpdateLink jobId={job.id}/>}
+    {tab === "overview" ? <Overview detail={detail} site={site}/> : tab === "work" ? stages ? <WorkTab folded={<WorkStages status={job.status} planned={planned} stages={stages} chips={{ job: pendingLine(detail.value) }}/>}/> : <WorkTab plan={plan}>{children}</WorkTab> : tab === "money" ? <MoneyTab value={detail.value} status={job.status} facts={detail.facts}>{children}</MoneyTab> : <RecordsTab jobId={job.id}>{children}</RecordsTab>}
+    {/* CW-04: Overview has its own "Next action" card; Work and Money get the sticky bar. CW-22: not on the practice
+        job, which is never sent or started; the practice guide's own bar is its next step. */}
+    {(tab === "work" || tab === "money") && !summary?.practice && <NextStepBar jobId={job.id} tab={tab} status={job.status} summary={summary} facts={detail.facts} planned={planned}/>}
+  </Shell></PracticeJobContext.Provider>;
 }
 
 function nextAction(job: Detail["job"], summary: JobSummary | null, facts?: JobFacts): { title: string; body: string; label: string; tab: JobTab } {
@@ -231,12 +259,17 @@ export function Overview({ detail, site }: { detail: Detail; site: string }) {
   </>;
 }
 
-function WorkTab({ plan, children }: { plan?: ReactNode; children?: ReactNode }) {
+const pendingLine = (value: JobValue | null) => value?.pendingExtras.length
+  ? `${value.pendingExtras.length} priced ${value.pendingExtras.length === 1 ? "extra" : "extras"} waiting` : null;
+
+function WorkTab({ plan, folded, children }: { plan?: ReactNode; folded?: ReactNode; children?: ReactNode }) {
   return <>
     <div className="work-heading"><Head kicker="WORK / ONE CONNECTED JOB" title="Keep the work ready." text="The quote, materials, proof and extras belong to this job. A change here updates what Complete Works flags."/></div>
-    {plan}
-    {/* V2-SQ-I-1 (copied from #918): the work page wraps its own legacy panels, so its designed cards are not inside one. */}
-    <section className="job-work-tools" aria-label="Job workspace">{children}</section>
+    {folded ?? <>
+      {plan}
+      {/* V2-SQ-I-1 (copied from #918): the work page wraps its own legacy panels, so its designed cards are not inside one. */}
+      <section className="job-work-tools" aria-label="Job workspace">{children}</section>
+    </>}
   </>;
 }
 

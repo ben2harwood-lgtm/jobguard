@@ -42,18 +42,18 @@ vi.mock("react", async original => {
     useContext: (context: React.Context<unknown>) => hooks.active ? (context as unknown as { _currentValue: unknown })._currentValue : actual.useContext(context),
   };
 });
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => "/" }));
 vi.mock("./designed-ui", async original => {
   const actual = await original<typeof import("./designed-ui")>();
   return { ...actual, Screen: ({ children }: { children: (workspace: Workspace) => React.ReactNode }) => children(workspace),
     useJobs: () => ({ jobs: state.jobs, failed: false }), useJobFacts: () => state.facts,
-    useAttention: () => ({ items: actual.attentionJobs(state.jobs, state.decisions, state.facts), complete: state.decisions !== null && state.facts !== null && state.jobs.every(job => state.facts?.[job.id]?.checksAvailable), loading: state.facts === null && state.decisions === null, failed: state.facts !== null && (state.decisions === null || state.jobs.some(job => !state.facts?.[job.id]?.checksAvailable)) }) };
+    useAttention: () => ({ items: actual.attentionJobs(state.jobs, state.decisions, state.facts), complete: state.decisions !== null && state.facts !== null && state.jobs.every(job => actual.jobChecked(state.facts?.[job.id])), loading: state.facts === null && state.decisions === null, failed: state.facts !== null && (state.decisions === null || state.jobs.some(job => !actual.jobChecked(state.facts?.[job.id]))) }) };
 });
 import { StateScreen, shortDate, quoteLine, agreedLine, attentionJobs, projectBillCheck, readJobFacts, unavailableFacts, jobValueV1, catchLabel, type JobFacts, type Decisions, type Workspace } from "./designed-ui";
 import { DesignedNewJob, DesignedJob, JobsList, Overview, MoneyTab, useJobDetail } from "./jobs-screens";
 import { Today } from "./home-screens";
 vi.stubGlobal("React", React);
-const job: JobSummary = { id: "10000000-0000-4000-8000-000000000001", tenantId: "20000000-0000-4000-8000-000000000001", title: "Practice extension", status: "draft", customerLabel: "Customer", siteLabel: "Site", updatedLabel: "", document: { kind: "none", reference: null, delivery: "not_sent" }, customerPayment: "unknown", pilotNoCharge: true };
+const job: JobSummary = { id: "10000000-0000-4000-8000-000000000001", tenantId: "20000000-0000-4000-8000-000000000001", title: "Practice extension", status: "draft", customerLabel: "Customer", siteLabel: "Site", updatedLabel: "", document: { kind: "none", reference: null, delivery: "not_sent" }, customerPayment: "unknown", pilotNoCharge: true, practice: false };
 const workspace = { tenantId: job.tenantId, pending: 0, decisions: null, session: { principal: { displayName: "Builder" }, tenants: [{ id: job.tenantId, name: "Firm A" }] } } as Workspace;
 it("formats the saved date in London without a revision or weekday, and omits an invalid date", () => {
   expect(shortDate("2026-11-09T12:00:00Z")).toBe("9 Nov");
@@ -356,6 +356,83 @@ it("on JobGuard Ultimate reads the bill check from V2's close-out read, never ma
   const paths = fetch.mock.calls.map(([url]) => String(url));
   expect(paths).toContain(`/api/jobs/${job.id}/close-out/account`);
   expect(paths.some(path => path.includes("/final-account"))).toBe(false);
+});
+// CW-12: a finished Final Check's unanswered items show on Today, by count only, and a failed read changes nothing else.
+const found = (disposition: string | null, n: number) => ({ signalId: `30000000-0000-4000-8000-00000000000${n}`, signalRevision: 0, description: `Found ${n}`, evidence: [],
+  comparisons: { lockedLineIds: [], baselineItemIds: [] }, estimatedValuePence: null, disposition, answer: disposition });
+it("counts a finished Final Check's unanswered items for Today and links them to the check", async () => {
+  const fetch = reads({ "/final-check": response({ state: "completed", lockId: job.id, runId: job.id, items: [found(null, 1), found("not_chargeable", 2), found(null, 3)] }) });
+  vi.stubGlobal("fetch", fetch);
+  const result = await readJobFacts(job.id, job.tenantId);
+  expect(result.found).toBe(2); expect(result.checksAvailable).toBe(true); expect(result.blocker).toBeNull();
+  const [item] = attentionJobs([job], emptyDecisions, { [job.id]: result });
+  expect(item!.links).toContainEqual({ label: "Final Check found 2 things that may be missing from your bill. Answer them before you send the bill.", href: `/jobs/${job.id}/work#final-check` });
+  expect(item!.reasons.join(" ")).not.toMatch(/Found [0-9]|£/u);
+  const answered = reads({ "/final-check": response({ state: "completed", lockId: job.id, runId: job.id, items: [found("already_included", 1)] }) });
+  vi.stubGlobal("fetch", answered);
+  expect(attentionJobs([job], emptyDecisions, { [job.id]: await readJobFacts(job.id, job.tenantId) })).toEqual([]);
+});
+it.each([["pending", "FINAL_CHECK_NOT_COMPLETE"], ["failed", "FINAL_CHECK_FAILED"]] as const)("never reads the check's items while it is %s", async (status, guard) => {
+  const fetch = reads({ "/final-account/lock": response(lock(status, guard)) });
+  vi.stubGlobal("fetch", fetch);
+  const result = await readJobFacts(job.id, job.tenantId);
+  expect(result.found).toBeNull();
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/final-check"))).toBe(false);
+});
+it("never shows an all-clear when the finished check can't be read, and keeps the other facts", async () => {
+  vi.stubGlobal("fetch", reads({ "/final-check": response({ code: "UNAVAILABLE" }, 500) }));
+  const result = await readJobFacts(job.id, job.tenantId);
+  expect(result.found).toBeNull(); expect(result.foundAvailable).toBe(false);
+  expect(result.checksAvailable).toBe(true); expect(result.blocker).toBeNull(); expect(result.agreed).toBe(108000);
+  state.jobs = [job]; state.facts = { [job.id]: result }; state.decisions = emptyDecisions;
+  const html = renderToStaticMarkup(<Today workspace={workspace}/>);
+  expect(html).not.toContain("No immediate action");
+  expect(html).toContain("Some job checks could not be loaded");
+  state.facts = { [job.id]: { ...result, found: 0, foundAvailable: true } };
+  expect(renderToStaticMarkup(<Today workspace={workspace}/>)).toContain("No immediate action");
+});
+it("marks a locked bill whose check is still running, and only that, as checking", async () => {
+  vi.stubGlobal("fetch", reads({ "/final-account/lock": response(lock("pending", "FINAL_CHECK_NOT_COMPLETE")) }));
+  expect((await readJobFacts(job.id, job.tenantId)).checking).toBe(true);
+  vi.stubGlobal("fetch", reads({ "/final-account/lock": response(lock("failed", "FINAL_CHECK_FAILED")) }));
+  expect((await readJobFacts(job.id, job.tenantId)).checking).toBe(false);
+  vi.stubGlobal("fetch", reads());
+  expect((await readJobFacts(job.id, job.tenantId)).checking).toBe(false);
+});
+it("reads a running check again quietly every 15 s, through a failed read, until it finishes, then stops", async () => {
+  const actual = await vi.importActual<typeof import("./designed-ui")>("./designed-ui");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    vi.stubGlobal("window", new EventTarget());
+    let status: "pending" | "completed" = "pending", failNext = false;
+    const fetch = vi.fn((url: string) => reads({
+      "/final-account/lock": url.endsWith("/final-account/lock") && failNext ? (failNext = false, response({ code: "UNAVAILABLE" }, 503))
+        : response(status === "pending" ? lock("pending", "FINAL_CHECK_NOT_COMPLETE") : lock("completed", null)),
+      "/final-check": response({ state: "completed", lockId: job.id, runId: job.id, items: [found(null, 1)] }),
+    })(url));
+    vi.stubGlobal("fetch", fetch); hooks.active = true;
+    const render = () => { hooks.render(); const result = actual.useJobFacts(job.tenantId, [job.id]); hooks.flush(); return result; };
+    render();
+    await vi.waitFor(() => expect(render()?.[job.id]?.checking).toBe(true));
+    const lockReads = () => fetch.mock.calls.filter(([url]) => String(url).endsWith("/final-account/lock")).length;
+    expect(lockReads()).toBe(1);
+    await vi.advanceTimersByTimeAsync(actual.CHECKING_MS);
+    await vi.waitFor(() => expect(lockReads()).toBe(2));
+    expect(render()?.[job.id]?.checking).toBe(true); // a quiet read keeps the facts on screen
+    // One failed read (503) while polling doesn't stop the polling.
+    failNext = true;
+    await vi.advanceTimersByTimeAsync(actual.CHECKING_MS);
+    await vi.waitFor(() => expect(lockReads()).toBe(3));
+    await vi.waitFor(() => expect(render()?.[job.id]?.checksAvailable).toBe(false));
+    status = "completed";
+    await vi.advanceTimersByTimeAsync(actual.CHECKING_MS);
+    await vi.waitFor(() => expect(render()?.[job.id]?.found).toBe(1));
+    expect(render()?.[job.id]?.checking).toBe(false);
+    const after = lockReads();
+    await vi.advanceTimersByTimeAsync(actual.CHECKING_MS * 3);
+    expect(lockReads()).toBe(after);
+    hooks.reset();
+  } finally { vi.useRealTimers(); }
 });
 it("uses every saved invoice, including an older outstanding balance", async () => {
   vi.stubGlobal("fetch", reads({ "/customer-invoices": response({ version: 1, environment: "synthetic_demo", jobId: job.id, invoices: [{ ...invoice, id: "10000000-0000-4000-8000-000000000002", balancePence: 108000, paidPence: 0 }, invoice] }) }));

@@ -4,6 +4,8 @@
 // implementation, 19 Oct 2026). Screens read only the app's existing routes and show only facts
 // those routes return; anything else says it is not recorded yet. Existing working tools are
 // hosted inside <Legacy>, which keeps the app's own styles (see tools/scope-reference-css.mjs).
+import { GuideBar } from "./guide-bar";
+import { guideScope } from "./guide-state";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
@@ -11,9 +13,10 @@ import { jobsResponseV1, sessionResponseV1, type JobSummary, type SessionView } 
 import { jobWorkspaceResponseV1 } from "@jobguard/api/workspace-contracts";
 import { jobValueResponseV1, catchAttentionV1 } from "@jobguard/api/value-contracts";
 import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contracts";
-import { deriveJobPaymentState, type JobPaymentState } from "../lib/invoice-payment-state";
+import { deriveJobPaymentState, jobPaymentFacts, type JobPaymentState } from "../lib/invoice-payment-state";
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { useV2CloseOut } from "../ui/close-out-route";
+import { finalCheckReadV1, foundOnToday } from "../ui/final-check-reveal-view";
 
 const RAIL_ICONS: Record<string, string> = {
   home: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z", jobs: "M4 6h16v15H4ZM8 6V3h8v3M4 11h16", bell: "M5 17h14l-2-3V9c0-7-10-7-10 0v5ZM10 21h4",
@@ -206,7 +209,13 @@ const lockReadV1 = z.object({ version: z.literal("final-account-lock.view.v1"), 
   invoiceGuard: z.enum(["FINAL_ACCOUNT_LOCK_REQUIRED", "FINAL_CHECK_NOT_COMPLETE", "FINAL_CHECK_FAILED"]).nullable(),
 });
 export type JobFacts = { agreed: number | null | undefined; payment: JobPaymentState | null; value: JobValue | null;
-  blocker: string | null; checksAvailable: boolean };
+  blocker: string | null; checksAvailable: boolean;
+  /** CW-12: unanswered items of a finished Final Check; null when unknown. Never counts towards checksAvailable. */
+  found?: number | null;
+  /** CW-12: false when a finished check's items could not be read, so Today never shows an all-clear over them. */
+  foundAvailable?: boolean;
+  /** CW-12: the bill is locked and its Final Check is still running, so Today reads again until it finishes. */
+  checking?: boolean };
 export const unavailableFacts: JobFacts = { agreed: undefined, payment: null, value: null, blocker: null, checksAvailable: false };
 export const agreedLine = (facts?: JobFacts) => facts?.agreed === undefined ? "Agreed total unavailable" : facts.agreed === null ? "Nothing currently agreed" : `Agreed ${money(facts.agreed)}`;
 
@@ -226,7 +235,7 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
   const { job } = jobWorkspaceResponseV1.parse(await readJson(path, signal));
   if (job.id !== jobId || job.tenantId !== tenantId) throw new Error("WRONG_JOB_RESPONSE");
   signal?.throwIfAborted();
-  let revoked = false;
+  let revoked = false, finished = false, checking = false;
   async function optional<T>(read: () => Promise<T>): Promise<T | undefined> {
     try { return await read(); } catch (error) {
       if (error instanceof Error && ["UNAUTHENTICATED", "FORBIDDEN"].includes(error.message)) revoked = true;
@@ -241,7 +250,7 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
   }
   const [acceptance, payment, value, blocker] = await Promise.all([
     optional(async () => acceptanceReadV1.parse(await readBound("/quotes/acceptance")).activeAcceptance),
-    optional(async () => deriveJobPaymentState(practiceInvoiceResponseV1.parse(await readBound("/customer-invoices")).invoices)),
+    optional(async () => deriveJobPaymentState(jobPaymentFacts(practiceInvoiceResponseV1.parse(await readBound("/customer-invoices"))))),
     optional(async () => {
       const value = jobValueV1.parse(await readBound("/value"));
       for (const row of [...value.foundAfterLock, ...value.catchAttention]) {
@@ -250,12 +259,28 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
       }
       return value;
     }),
-    optional(async () => projectBillCheck(await readBound(v2 ? "/close-out/account" : "/final-account/lock"), jobId, tenantId)),
+    optional(async () => {
+      const raw = await readBound(v2 ? "/close-out/account" : "/final-account/lock");
+      const blocker = projectBillCheck(raw, jobId, tenantId), view = lockReadV1.parse(raw);
+      finished = Boolean(view.lock) && blocker === null && view.checkStatus === "completed";
+      checking = Boolean(view.lock) && view.checkStatus !== "completed" && view.checkStatus !== "failed" && view.invoiceGuard !== "FINAL_CHECK_FAILED";
+      return blocker;
+    }),
   ]);
   signal?.throwIfAborted();
   if (revoked) return unavailableFacts;
+  // A finished check's unanswered items go on Today. A failed read leaves the count unknown and marks it unavailable,
+  // so Today says some checks could not be loaded rather than "No immediate action"; the other facts stand.
+  let found: number | null = null, foundAvailable = true;
+  if (finished) {
+    try {
+      const check = finalCheckReadV1.parse(await readJson(`${path}/final-check`, signal));
+      if (check.state === "completed") found = check.items.filter(item => !item.disposition).length;
+      else foundAvailable = false;
+    } catch { signal?.throwIfAborted(); foundAvailable = false; }
+  }
   return { agreed: acceptance === undefined ? undefined : acceptance?.totalPence ?? null, payment: payment ?? null,
-    value: value ?? null, blocker: blocker ?? null, checksAvailable: blocker !== undefined && acceptance !== undefined && payment !== undefined && value !== undefined };
+    value: value ?? null, blocker: blocker ?? null, checksAvailable: blocker !== undefined && acceptance !== undefined && payment !== undefined && value !== undefined, found, foundAvailable, checking };
 }
 const JOB_EVENTS = ["job-lifecycle-changed", "job-saved", "jobguard:invoice-changed"];
 /**
@@ -278,6 +303,8 @@ export function onJobRefresh(jobIds: readonly string[], refresh: () => void) {
   for (const name of JOB_EVENTS) window.addEventListener(name, changed);
   return () => { returned(); for (const name of JOB_EVENTS) window.removeEventListener(name, changed); };
 }
+/** Today reads a running Final Check again every 15 s, for up to 30 minutes. */
+export const CHECKING_MS = 15_000, CHECKING_READS = 120;
 /** Identity is part of the render key as well as the effect: old-company data is never rendered for one frame. */
 export function useJobFacts(tenantId: string, jobIds: readonly string[]) {
   const ids = JSON.stringify(jobIds);
@@ -288,16 +315,26 @@ export function useJobFacts(tenantId: string, jobIds: readonly string[]) {
     let current = true, generation = 0;
     let controller: AbortController | undefined;
     const requested = JSON.parse(ids) as string[];
-    const load = () => {
+    // CW-12: while a locked bill's Final Check runs, read again quietly (no loading flash) until it finishes.
+    let timer: ReturnType<typeof setTimeout> | undefined, quietReads = 0;
+    const load = (quiet = false) => {
       const run = ++generation;
+      clearTimeout(timer); if (!quiet) quietReads = 0;
       controller?.abort(); controller = new AbortController();
       const signal = controller.signal;
-      setSaved(null);
+      if (!quiet) setSaved(null);
       void Promise.all(requested.map(async id => [id, await readJobFacts(id, tenantId, signal, v2).catch(() => unavailableFacts)] as const))
-        .then(entries => { if (current && run === generation) setSaved({ key, facts: Object.fromEntries(entries) }); });
+        .then(entries => {
+          if (!current || run !== generation) return;
+          setSaved({ key, facts: Object.fromEntries(entries) });
+          // Keep reading while a check runs, and through a failed read once polling has started, so one 503 never
+          // stops Today from showing the result. Bounded either way.
+          const waiting = entries.some(([, facts]) => facts.checking) || (quietReads > 0 && entries.some(([, facts]) => !jobChecked(facts)));
+          if (waiting && quietReads < CHECKING_READS) { quietReads++; timer = setTimeout(() => load(true), CHECKING_MS); }
+        });
     };
-    load(); const cleanup = onJobRefresh(requested, load);
-    return () => { current = false; controller?.abort(); cleanup(); };
+    load(); const cleanup = onJobRefresh(requested, () => load());
+    return () => { current = false; clearTimeout(timer); controller?.abort(); cleanup(); };
   }, [key, ids, tenantId, v2]);
   return saved?.key === key ? saved.facts : null;
 }
@@ -316,9 +353,13 @@ export function attentionJobs(jobs: readonly JobSummary[], decisions: Decisions 
     }
     const blocker = facts?.[job.id]?.blocker;
     if (blocker) links.push({ label: blocker, href: `/jobs/${job.id}/work#final-account-title` });
+    const found = facts?.[job.id]?.found;
+    if (found) links.push({ label: foundOnToday(found), href: `/jobs/${job.id}/work#final-check` });
     return links.length ? [{ id: job.id, title: job.title, reasons: links.map(link => link.label), links, href: links[0]!.href }] : [];
   });
 }
+/** Every check Today needs for this job loaded, including a finished Final Check's items (CW-12). */
+export const jobChecked = (facts: JobFacts | undefined) => Boolean(facts?.checksAvailable) && facts?.foundAvailable !== false;
 export function useAttention(workspace: Workspace, jobs: JobSummary[] | null, facts: Record<string, JobFacts> | null, refreshKey = 0, jobsFailed = false) {
   const [saved, setSaved] = useState<{ key: string; decisions: Decisions | null } | null>(null);
   const ids = JSON.stringify((jobs ?? []).map(job => job.id));
@@ -342,9 +383,9 @@ export function useAttention(workspace: Workspace, jobs: JobSummary[] | null, fa
   }, [workspace.tenantId, workspace.session.pageSession, ids, refreshKey, key]);
   const decisions = saved?.key === key ? saved.decisions : null;
   const items = attentionJobs(jobs ?? [], decisions, facts);
-  const complete = jobs !== null && decisions !== null && facts !== null && jobs.every(job => facts[job.id]?.checksAvailable);
+  const complete = jobs !== null && decisions !== null && facts !== null && jobs.every(job => jobChecked(facts[job.id]));
   const loading = !jobsFailed && (jobs === null || facts === null || saved?.key !== key);
-  const failed = jobsFailed || (saved?.key === key && saved.decisions === null) || (facts !== null && (jobs ?? []).some(job => !facts[job.id]?.checksAvailable));
+  const failed = jobsFailed || (saved?.key === key && saved.decisions === null) || (facts !== null && (jobs ?? []).some(job => !jobChecked(facts[job.id])));
   return { items, complete, loading, failed };
 }
 
@@ -379,7 +420,7 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
         <div className="rr-header-tools" inert={staticChrome}><button type="button" className="rr-search" onClick={search}><RailIcon name="search"/><span>Search jobs, suppliers, invoices...</span></button><button className="rr-round rr-notify" type="button" aria-label="Things needing attention" onClick={() => go("check")}><RailIcon name="bell"/>{(workspace?.pending ?? 0) > 0 && <i></i>}</button><button className="rr-round" type="button" aria-label={`${firstName || "Your"} profile`} onClick={() => setPanel("settings")}>{initials(name)}</button></div>
         <div className="rr-date"><span>{date}</span><span>{greeting}</span></div>
       </header>
-      <div id="reference-content" className={today ? "" : "rr-inner-content"}>{children}</div>
+      <div id="reference-content" className={today ? "" : "rr-inner-content"}>{children}{workspace && <GuideBar scope={guideScope(workspace)}/>}</div>
       <footer className="rr-footer"><span>Practice workspace · fictional records · no real messages, invoices or payments sent</span></footer>
     </main>
     <nav className="rr-mobile-nav" inert={staticChrome} aria-label="Mobile navigation">{TABS.map(([id, label, icon]) => <button key={id} type="button" className={active === id ? "active" : ""} aria-current={active === id ? "page" : undefined} onClick={() => go(id)}><RailIcon name={icon}/><span>{label}</span></button>)}</nav>
