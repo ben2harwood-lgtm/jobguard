@@ -7,6 +7,7 @@
       ],
       "note": "CREDIT-NOTE A (RED money, migration 2372, after SUPP-INV): in the pilot a builder corrects an issued final invoice or invoice for extra work with a credit note. Main's credit routine does the money (the invoice's own VAT, conservation, replay); 2372 numbers it next from the firm's one run, makes credit numbers unique per firm, and lets 2366 freeze a plain credit note naming the invoice it corrects, the reason and the amounts credited (no VAT for a firm that isn't registered). The pilot Money card offers 'Correct this invoice with a credit note'. Deposit and stage invoices: CREDIT-NOTE B.",
       "allow": [
+        "apps/api/src/customer-invoice.application.ts",
         "apps/web/app/api/jobs/[id]/customer-invoices/[invoiceId]/credit-notes/route.ts",
         "apps/web/app/ui/customer-credit-notes.test.tsx",
         "apps/web/app/ui/customer-credit-notes.tsx",

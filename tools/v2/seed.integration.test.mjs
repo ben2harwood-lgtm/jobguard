@@ -19856,12 +19856,12 @@ test("SX signed-out builder cannot reuse the old real or practice cookies", asyn
 // invoice's own VAT (none for a firm that isn't registered). Main's credit routine does the money and the replay.
 // Practice sessions refuse pilot mode on this base (#1643), so, as PILOT-RECEIPTS does, the credit is issued with the
 // session's own authorised context through the repository the pilot calls, in pilot mode. As the app does
-// (GuardedPracticeInvoiceRepository), the repository runs on the session's practice pool, so main's 0659 credit guard
-// sees the session's digest. The pool is made outside pilot mode: on this base it refuses pilot until #1643.
-const cnRepository = sessionId => new PracticeInvoiceRepository(practiceMaterialPool(runtime, createHash("sha256").update(sessionId).digest("hex")));
+// (CustomerInvoiceApplication's credits), the repository runs on the session's authenticated digest, so main's 0659
+// credit guard admits it. The pool is made outside pilot mode: on this base it refuses pilot until #1643.
+const cnRepository = digest => new PracticeInvoiceRepository(practiceMaterialPool(runtime, digest));
 const cnCredit = async (sessionId, job, invoiceId, netPence, reason, commandId = randomUUID()) => {
-  const { context } = await authorizePracticeJob(runtime, sessionId, job);
-  const repository = cnRepository(sessionId);
+  const { context, digest } = await authorizePracticeJob(runtime, sessionId, job);
+  const repository = cnRepository(digest);
   return pinvAsPilot(async () => {
     const preview = await repository.previewCredit(context, { jobId: job, invoiceId, netPence, reason });
     const issued = await repository.issueCredit(context, { jobId: job, invoiceId, actorMembershipId: CN_ACTOR, commandId, netPence, reason,
@@ -19871,6 +19871,22 @@ const cnCredit = async (sessionId, job, invoiceId, netPence, reason, commandId =
 };
 const cnRows = async job => (await admin.query(`SELECT c.id, c.credit_number AS number, c.v2_firm_key AS firm, -c.net_pence AS net,
   -c.tax_pence AS tax, -c.total_pence AS total FROM app.customer_credit_note c WHERE c.job_id = $1 ORDER BY c.created_at, c.id`, [job])).rows;
+
+// CREDIT-NOTE A: the app's own credit path (the route the Money card calls) must carry the session's authenticated
+// digest, which for a linked sign-in is the firm owner's, into main's 0659 credit guard. Hashing the session token
+// instead names a digest no job carries, so every credit was refused FORBIDDEN. Rehearsal, through the app.
+test("CREDIT-NOTE A: the app's credit path credits a V2 job's final invoice for the signed-in builder", async () => {
+  const { app, draftJob, account, drafts } = await q152Checked();
+  for (const draft of drafts) await app.stageInvoices.command(draftJob, q149Issue(draft));
+  await q133Issue(app, draftJob, q152Final(account));
+  const { rows: [{ id: invoiceId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  const preview = await app.customerInvoice.previewCredit(draftJob, { version: "practice-credit-note.preview.v1", invoiceId, netPence: 1000,
+    reason: "Wrong tile count" });
+  const view = await app.customerInvoice.issueCredit(draftJob, { version: "practice-credit-note.issue.v1", commandId: randomUUID(), invoiceId,
+    netPence: 1000, reason: "Wrong tile count", previewHash: preview.previewHash });
+  assert.equal(view.invoiceId ?? invoiceId, invoiceId);
+  assert.equal((await cnRows(draftJob)).length, 1, "one credit note on the job");
+});
 
 test("CREDIT-NOTE A done when: in pilot a builder credits £100 off the final invoice: next number from the firm's run, the invoice's VAT, a plain credit note naming the invoice, the balance down to the penny; a replay changes nothing", async () => {
   const { app, draftJob, account, drafts, sessionId } = await q152Checked();
@@ -19904,8 +19920,8 @@ test("CREDIT-NOTE A done when: in pilot a builder credits £100 off the final in
       "(Reason: Two radiators were priced twice) Tj", `(VAT registration number: ${Q133_VAT}) Tj`, "(Total credited excluding VAT: \\243100.00) Tj",
       "(VAT credited at 20%: \\24320.00) Tj", "(Total credited: \\243120.00) Tj"]) assert.ok(pdf.includes(line), line);
     // A replay of the same press (a double tap, a retry) returns the same credit note: one row, one frozen copy, one number.
-    const { context } = await authorizePracticeJob(runtime, sessionId, draftJob);
-    const repository = cnRepository(sessionId);
+    const { context, digest } = await authorizePracticeJob(runtime, sessionId, draftJob);
+    const repository = cnRepository(digest);
     const again = await pinvAsPilot(() => repository.issueCredit(context, { jobId: draftJob, invoiceId: finalId,
       actorMembershipId: CN_ACTOR, commandId, netPence: 10000, reason: "Two radiators were priced twice", previewHash: preview.previewHash }));
     assert.deepEqual(again, issued);
