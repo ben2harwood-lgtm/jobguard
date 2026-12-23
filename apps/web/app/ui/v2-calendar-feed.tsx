@@ -17,7 +17,7 @@ export function V2CalendarFeed({ jobId }: { jobId: string }) {
 
   async function load(): Promise<View> {
     const response = await fetch(url, { cache: "no-store" });
-    if (!response.ok) throw new Error("Could not load the calendar link");
+    if (!response.ok) throw new Error("Could not load the calendar link. Reload the page to try again.");
     const next = await response.json() as View;
     setView(next);
     return next;
@@ -46,7 +46,7 @@ export function V2CalendarFeed({ jobId }: { jobId: string }) {
   }
   async function run(work: () => Promise<void>) {
     setBusy(true); setError("");
-    try { await work(); } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not change the calendar link"); }
+    try { await work(); } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not change the calendar link. Try again."); }
     finally { setBusy(false); }
   }
   useEffect(() => {
