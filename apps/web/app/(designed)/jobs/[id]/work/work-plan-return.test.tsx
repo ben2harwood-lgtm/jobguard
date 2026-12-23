@@ -116,13 +116,13 @@ describe("V2-E5A-3 Plan card on return", () => {
     expect(form()?.key).toBe(opened!.key);
     expect(form()?.props.task).toBe(opened!.props.task);
     expect(alerts()).toEqual([]);
-    expect(statuses()).toContain("The plan could not be refreshed and may be out of date.");
+    expect(statuses()).toContain("The plan could not be refreshed and may be out of date. Reload the page to see the latest.");
     expect(warnings()).toBe(0); // the old answer is for days that may have changed
 
     request.mockImplementation(async url => Response.json(url === clashPath ? clashes : { ...plan, version: 2 }));
     await returnToPage();
     expect(form()).toBeDefined();
-    expect(statuses()).not.toContain("The plan could not be refreshed and may be out of date.");
+    expect(statuses()).not.toContain("The plan could not be refreshed and may be out of date. Reload the page to see the latest.");
     expect(warnings()).toBe(2);
 
     // Saving still sends the version the form opened on.
@@ -163,7 +163,7 @@ describe("V2-E5A-3 Plan card on return", () => {
       expect(titles(), code).toEqual([]);
       expect(warnings(), code).toBe(0);
       expect(alerts().map(node => text(node.props.children as React.ReactNode)).join(""), code).toContain("The plan could not open.");
-      expect(statuses(), code).not.toContain("The plan could not be refreshed and may be out of date.");
+      expect(statuses(), code).not.toContain("The plan could not be refreshed and may be out of date. Reload the page to see the latest.");
       rt.slots.forEach(slot => typeof slot.cleanup === "function" && slot.cleanup());
     }
   });

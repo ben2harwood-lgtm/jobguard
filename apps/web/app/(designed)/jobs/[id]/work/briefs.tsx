@@ -143,7 +143,7 @@ export function Briefs({ jobId }: { jobId: string }) {
   const trades = [...new Set([...(view?.trades ?? []), ...(view?.briefs.map(brief => brief.trade) ?? [])])];
   return <section aria-label="Crew briefs" id="work-briefs">
     <Card title="Briefs" sub="One brief per trade" action={<Tag tone="blue">Internal · Unsent</Tag>}>
-      {problem ? <div className="card-body" role="alert"><Note tone="warning"><strong>Briefs could not open.</strong> The job is unchanged.</Note>
+      {problem ? <div className="card-body" role="alert"><Note tone="warning"><strong>Briefs could not open.</strong> The job is unchanged. Reload the page to try again.</Note>
         <button type="button" className="btn" onClick={() => setReload(value => value + 1)}>Try again</button></div>
         : !view ? <p className="card-body" role="status">Loading briefs…</p>
         : view.code === "PILOT_OFF" ? <Empty title="Not switched on yet" text="Crew briefs come to the pilot with the crew pages."/>
