@@ -66,7 +66,8 @@ export function usePhoneDraft<T>(store: PhoneStore | null, name: string, schema:
       if (edit === edits.current && text) setNotice("Draft saved on this phone.");
     }).catch(() => { if (edit === edits.current) setNotice(failed); });
   }, [store, name, ready, text]);
-  return { notice, loading: !!store && name !== ready && name !== unreadable, name };
+  // A Save queues with the draft's name, which clears it; an unread draft keeps its place instead.
+  return { notice, loading: !!store && name !== ready && name !== unreadable, name: name === unreadable ? undefined : name };
 }
 
 export function SitePhoto({ jobId }: { jobId: string }) {

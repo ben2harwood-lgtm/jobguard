@@ -45,6 +45,7 @@ it("opens the form when the saved draft can't be read, and never writes over it"
   const after = run(store, { text: "typed after the failure" });
   expect(after.loading).toBe(false);
   expect(after.notice).not.toBe("");
+  expect(after.name).toBeUndefined(); // so a Save queues without clearing the unread draft
   await flush(); run(store, { text: "typed after the failure" });
   expect(edit).not.toHaveBeenCalled();
 });
@@ -55,7 +56,8 @@ it("still holds the form while the draft is being read, then opens it", async ()
   expect(run(store, null).loading).toBe(true);
   await flush(); expect(run(store, null).loading).toBe(true);
   finish(null); await flush();
-  expect(run(store, null).loading).toBe(false);
+  const opened = run(store, null);
+  expect(opened.loading).toBe(false); expect(opened.name).toBe("note");
 });
 
 it("only wraps V2 pages in the phone store", async () => {
