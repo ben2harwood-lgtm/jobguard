@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { openFullJobIfFocused } from "./helpers/focused-review";
 import { Pool } from "pg";
 import { E2E_ADMIN_DATABASE_URL } from "./global-setup";
+import { openLineMore } from "./helpers/line-more";
 
 // Both configured projects run this UI-only setup. The database connection below
 // only records diagnostics: it never creates jobs, signals or completion facts.
@@ -29,7 +30,7 @@ test("REAL-OWN-JOB-TO-PAID: a blank firm's own £900 job reaches its paid end re
   });
   const rebuild = async () => {
     const response = page.waitForResponse(r => r.url().endsWith(`/api/jobs/${jobId}/final-account`) && r.request().method() === "POST");
-    await click("Rebuild from approved sources");
+    await click("Update with approved extras");
     const saved = await response; expect(saved.ok(), await saved.text()).toBe(true);
     await expect(page.getByTestId("final-account-lock")).toBeVisible();
   };
@@ -62,12 +63,13 @@ ITEM: Replace shelves`);
     await click("Save customer and site");
     await expect(page.getByTestId("party-customer")).toHaveText("Practice Customer");
     for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) await click(`Accept ${name}`);
+    await openLineMore(page, "Replace shelves");
     await click("Dismiss Replace shelves");
     await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this fictional job");
     await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");
     await click("Confirm scope"); await click("Price the work");
     await expect(page.locator(".quote-editor")).toHaveAttribute("data-quote-ready", "true");
-    await expect(page.getByTestId("quote-net")).toHaveText("GBP 900.00");
+    await expect(page.getByTestId("quote-net")).toHaveText("£900.00");
     await click("Save draft revision"); await expect(page.getByTestId("quote-revision")).toHaveText("1");
     await click("Preview this quote"); await click("Simulate sending this quote");
     await expect(page.getByTestId("quote-delivery")).toHaveText(/^(Queued — not sent|Simulated delivery — nothing sent)$/u);
@@ -98,7 +100,7 @@ ITEM: Replace shelves`);
     await expect(panel.getByText("Final check terms accepted.", { exact: true })).toBeVisible();
     await expect(panel.getByRole("button", { name: "Complete final account", exact: true })).toBeDisabled();
     // Regression: the old screen silently left this button grey after proof.
-    await expect(panel.getByText(/press “Rebuild from approved sources” to include the saved proof/u)).toBeVisible();
+    await expect(panel.getByText(/press “Update with approved extras” to include the saved proof/u)).toBeVisible();
     await rebuild();
     const current = await account(); expect(current.issueBlocked).toBe(false);
     const command = issueBody(current);
@@ -110,14 +112,14 @@ ITEM: Replace shelves`);
     // A second identical rebuild must reuse the head, never replace the locked bill.
     await rebuild();
     expect(await account()).toEqual(current);
-    await click("Load the saved final check");
+    await click("Check again");
     const checkPanel = page.getByTestId("final-check-reveal");
     await expect(checkPanel).toHaveAttribute("aria-busy", "false");
     const readCheck = async () => {
       // Poll the snapshot loaded by the screen. A second API read can observe
       // worker completion after the screen has already loaded a pending result.
       const loaded = page.waitForResponse(response => response.url().endsWith(`/api/jobs/${jobId}/final-check`) && response.request().method() === "GET");
-      await click("Load the saved final check");
+      await click("Check again");
       const response = await loaded;
       expect(response.ok()).toBe(true);
       const saved = await response.json();

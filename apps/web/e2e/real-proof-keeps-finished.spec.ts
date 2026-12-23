@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openLineMore } from "./helpers/line-more";
 
 test("REAL-PROOF-KEEPS-FINISHED: own practice job retains finished after proof, then diary restarts it", async ({ page }) => {
  test.setTimeout(360_000);
@@ -21,12 +22,13 @@ ITEM: Replace shelves`);
     await click("Save customer and site");
     await expect(page.getByTestId("party-customer")).toHaveText("Practice Customer");
     for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) await click(`Accept ${name}`);
+    await openLineMore(page, "Replace shelves");
     await click("Dismiss Replace shelves");
     await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this fictional job");
     await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");
     await click("Confirm scope"); await click("Price the work");
     await expect(page.locator(".quote-editor")).toHaveAttribute("data-quote-ready", "true");
-    await expect(page.getByTestId("quote-net")).toHaveText("GBP 900.00");
+    await expect(page.getByTestId("quote-net")).toHaveText("£900.00");
     await click("Save draft revision"); await expect(page.getByTestId("quote-revision")).toHaveText("1");
     await click("Preview this quote"); await click("Simulate sending this quote");
     await expect(page.getByTestId("quote-delivery")).toHaveText(/^(Queued — not sent|Simulated delivery — nothing sent)$/u);

@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openNewJob } from "./helpers/spoken-quote-journey";
 import { openFullJobIfFocused } from "./helpers/focused-review";
 import { expectNoSideScroll } from "./helpers/designed-v2";
+import { openLineMore } from "./helpers/line-more";
 
 // V2-SQ-I-2 / V2-DUI-2 (ported from #918's DUI-2, read only): on V2, a typed job is accepted, started, given proof and
 // an exact extra through designed controls outside the legacy block. Money and behaviour are the base's; only the look
@@ -49,6 +50,7 @@ test("V2-DUI-2: accept, start, record proof and approve an exact extra through d
   await expect(page.getByTestId("party-customer")).toHaveText("DUI Practice Customer");
   await expect(page.getByRole("form", { name: "Customer and site details" }).locator("fieldset")).toBeEnabled();
   for (const item of Object.keys(prices)) await click(`Accept ${item}`);
+  await openLineMore(page, "Replace shelves");
   await click("Dismiss Replace shelves");
   await page.getByLabel("Dismissal reason Replace shelves").fill("Outside this fictional job");
   await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");
@@ -58,7 +60,7 @@ test("V2-DUI-2: accept, start, record proof and approve an exact extra through d
   await expect(editor).toHaveAttribute("data-quote-ready", "true");
   await click("Save draft revision");
   await expect(editor.getByTestId("quote-revision")).toHaveText("1");
-  await expect(editor.getByTestId("quote-gross")).toHaveText("GBP 1,080.00");
+  await expect(editor.getByTestId("quote-gross")).toHaveText("£1,080.00");
   await click("Preview this quote");
   await click("Simulate sending this quote");
   const delivery = editor.getByTestId("quote-delivery");
@@ -114,15 +116,15 @@ test("V2-DUI-2: accept, start, record proof and approve an exact extra through d
 
   // An exact extra: propose, a genuinely stale approval is refused, the current revision is approved.
   const extras = page.getByRole("region", { name: "Extra work and omissions" });
-  await checkDesigned(button("Add proposed variation", extras));
+  await checkDesigned(button("Add extra", extras));
   const description = "Fit an extra shelf";
   await extras.getByLabel("Description", { exact: true }).fill(description);
   await extras.getByLabel("Variation price (£, optional)").fill("125.00");
-  await button("Add proposed variation", extras).click();
+  await button("Add extra", extras).click();
   await expect(extras.getByRole("heading", { name: description, exact: true })).toBeVisible();
   const original = (await read("/variations")).variations.find((item: { description: string }) => item.description === description);
   const card = extras.getByTestId(`variation-${original.id}`);
-  const approve = button("Approve exact revision", card);
+  const approve = button("Approve this price", card);
   await checkDesigned(approve);
   await expect(extras.getByTestId("pending-extras")).toHaveText("£125.00");
   const revisionId = crypto.randomUUID();

@@ -90,3 +90,15 @@ it("lets an eligible practice owner save firm details while remaining a practice
  expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual(profile);
  expect(hooks.sets.join(" ")).toContain("Firm details saved.");
 });
+// CW-40e: the designed screen keeps the same fields and save, with one full-width main button and a way back to More.
+it("renders the designed firm details card with a 48px bottom button and a way back", () => {
+ vi.stubGlobal("React", React);
+ const html = renderToStaticMarkup(FirmDetailsForm({ initial: { profile, canSave: true }, designed: true }));
+ for (const label of ["Your firm details", "Trading name", "Address line 1", "Contact email", "Contact phone", "Save firm details"]) expect(html).toContain(label);
+ expect(html).toContain('class="card"'); expect(html).toContain('class="card-body form"');
+ expect(html).toMatch(/<button type="submit" class="btn primary" style="width:100%;min-height:48px">Save firm details<\/button>/u);
+ expect(html).toContain('href="/more"');
+ expect(html).not.toContain("Back to your jobs");
+ // The button is the last control of the form, below every field.
+ expect(html.indexOf("Contact phone")).toBeLessThan(html.indexOf("Save firm details"));
+});

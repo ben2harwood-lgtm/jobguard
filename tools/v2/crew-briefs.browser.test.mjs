@@ -81,7 +81,7 @@ async function makePlanOnce(browser, storageState, jobId) {
   const context = await v2Context(browser, storageState, 1280);
   try {
     const page = await context.newPage();
-    await page.goto(`${v2Origin()}/jobs/${jobId}/work`);
+    await page.goto(`${v2Origin()}/jobs/${jobId}/work#work-briefs`);
     const status = await page.evaluate(async path => (await fetch(path, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ version: "work-plan-make-command.v1" }),
@@ -127,7 +127,7 @@ for (const width of [360, 1280]) {
         }
         return route.continue();
       });
-      await page.goto(`${origin}/jobs/${jobId}/work`);
+      await page.goto(`${origin}/jobs/${jobId}/work#work-briefs`);
       const section = page.getByRole("main").getByRole("region", { name: "Crew briefs", exact: true });
       const tiler = section.getByRole("article", { name: "tiler brief", exact: true });
       const access = tiler.getByLabel("Access window");
@@ -197,7 +197,7 @@ for (const width of [360, 1280]) {
       await page.route(`**/api/v2-backend/jobs/${jobId}/crew-briefs`, route => route.fulfill({
         status, contentType: "application/json", body: JSON.stringify(body),
       }));
-      await page.goto(`${origin}/jobs/${jobId}/work`);
+      await page.goto(`${origin}/jobs/${jobId}/work#work-briefs`);
       const section = page.getByRole("main").getByRole("region", { name: "Crew briefs", exact: true });
       await expect(section).toContainText("Accept a quote to plan the work first");
       body = { trades: ["tiler", "decorator"], briefs: [] };

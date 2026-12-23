@@ -10,7 +10,8 @@ import { applyWorkPlanEdits, type WorkPlanEditRow, type WorkPlanScopeRow, type W
 import type { WorkPlanTemplate } from "./v2-work-plan-repository.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
-const trade = z.string().trim().min(1).max(100).refine(text => !text.includes("\0"));
+export const crewBriefTrade = z.string().trim().min(1).max(100).refine(text => !text.includes("\0"));
+const trade = crewBriefTrade;
 
 // The brief carries structured fields only: the template's own task names, the trade, a quantity with a known unit,
 // dates, an access window in a fixed form, crew names and picked photos. No quote-line or scope wording reaches it,
@@ -153,26 +154,41 @@ const publicBrief = ({ accessWindow: _a, photoIds: _p, expectedVersion: _e, ...b
 const LEFT_FOR_BUILDER = new Set<CrewBriefError["code"]>(["CREW_BRIEF_ACCEPTED_PLAN_REQUIRED", "CREW_BRIEF_TEMPLATE_UNAVAILABLE",
   "CREW_BRIEF_TRADE_NOT_FOUND", "CREW_BRIEF_PHOTO_NOT_FOUND", "CREW_BRIEF_OUT_OF_DATE", "CREW_BRIEF_VERSION_CONFLICT"]);
 
+/**
+ * The customer quote page's per-job advisory lock (2103, key 387), taken only once the job is visible to the bound firm,
+ * so another firm can never queue behind it. Anything that later locks the job row and then its quote draft takes this
+ * first, in the page's own order: advisory lock, job, draft.
+ */
+export async function lockCustomerPage(client: PoolClient, tenantId: string, jobId: string) {
+  const { rowCount } = await client.query("SELECT 1 FROM app.job WHERE (tenant_id, id) = ($1, $2)", [tenantId, jobId]);
+  if (!rowCount) throw new PracticeAccessError("NOT_FOUND");
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || ':' || $2::uuid::text, 387))", [tenantId, jobId]);
+}
+
 export class CrewBriefRepository {
   constructor(private readonly pool: Pool, private readonly template: WorkPlanTemplate = splashbackDecoratingTemplate) {}
 
   // Latest brief per trade, marked current when the plan would still produce the same brief.
   read(context: VerifiedTenantContext, jobId: string, query: CrewBriefQuery) {
-    return withTenant(this.pool, context, async ({ $client }) => {
-      await this.requireJob($client, context.tenantId, jobId);
-      const { rows } = await $client.query<BriefRow>(`
-        SELECT DISTINCT ON (trade) ${briefColumns} FROM app.v2_crew_brief b
-        WHERE (tenant_id, job_id) = ($1, $2) AND ($3::text IS NULL OR trade = $3)
-        ORDER BY trade, expected_version DESC
-      `, [context.tenantId, jobId, query.trade ?? null]);
-      const tasks = rows.length ? await this.planTasks($client, context.tenantId, jobId).catch(staleOnly) : null;
-      return Promise.all(rows.map(async row => {
-        const rebuilt = tasks && await this.compose($client, tasks, row.trade, row.accessWindow, row.photoIds)
-          .catch(staleOnly);
-        const shown = publicBrief(row);
-        return { ...shown, current: shown.content !== null && rebuilt !== null && canonical(rebuilt) === canonical(row.content) };
-      }));
-    });
+    return withTenant(this.pool, context, ({ $client }) => this.readOn($client, context.tenantId, jobId, query.trade ?? null));
+  }
+
+  // The same read on a caller's open transaction, so a command holding the job lock can check freshness on its own
+  // connection (D4B translation, desktop Codex P1 at e73d5b9).
+  async readOn($client: PoolClient, tenantId: string, jobId: string, trade: string | null) {
+    await this.requireJob($client, tenantId, jobId);
+    const { rows } = await $client.query<BriefRow>(`
+      SELECT DISTINCT ON (trade) ${briefColumns} FROM app.v2_crew_brief b
+      WHERE (tenant_id, job_id) = ($1, $2) AND ($3::text IS NULL OR trade = $3)
+      ORDER BY trade, expected_version DESC
+    `, [tenantId, jobId, trade]);
+    const tasks = rows.length ? await this.planTasks($client, tenantId, jobId).catch(staleOnly) : null;
+    return Promise.all(rows.map(async row => {
+      const rebuilt = tasks && await this.compose($client, tasks, row.trade, row.accessWindow, row.photoIds)
+        .catch(staleOnly);
+      const shown = publicBrief(row);
+      return { ...shown, current: shown.content !== null && rebuilt !== null && canonical(rebuilt) === canonical(row.content) };
+    }));
   }
 
   /** H1 B-02: whether D4 would brief this job now, so the briefs card offers Make brief only when it can succeed. */
@@ -298,7 +314,21 @@ export class CrewBriefRepository {
   }
 
   private async requireJob(client: PoolClient, tenantId: string, jobId: string, lock = false) {
-    if (lock) await client.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE", [tenantId, jobId]);
+    if (lock) {
+      // D4 (2251): hold the job row FOR SHARE until commit. A cancelled acceptance or a closure takes it FOR UPDATE,
+      // so it either waits for this brief, or commits first and every read below sees it. The job comes first; quote
+      // saves lock the draft and then only take KEY SHARE on the job, which FOR SHARE does not block.
+      // Desktop Codex P2 at c60d7796: the customer's quote page (2103) takes job and draft FOR SHARE and later upgrades
+      // the job to FOR UPDATE, all under its per-job advisory lock. Taking that lock first queues this brief behind the
+      // whole page transaction, so neither can hold a lock the other waits for.
+      await lockCustomerPage(client, tenantId, jobId);
+      try { await client.query("SELECT app.v2_job_share_lock($1, $2)", [tenantId, jobId]); }
+      catch (error) {
+        if ((error as { code?: string }).code === "42501") throw new PracticeAccessError("NOT_FOUND");
+        throw error;
+      }
+      await client.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE", [tenantId, jobId]);
+    }
     const { rowCount } = await client.query("SELECT 1 FROM app.job WHERE (tenant_id, id) = ($1, $2)", [tenantId, jobId]);
     if (!rowCount) throw new PracticeAccessError("NOT_FOUND");
   }

@@ -586,12 +586,12 @@ describe("M3-5 native synthetic transfers on PostgreSQL", () => {
  });
 });
 
-it("F5 B2B pre-review P1: a PNG that inflates past the cap is refused, not decompressed", () => {
+it("F5 B2B pre-review P1: a PNG that inflates past the cap is refused, not decompressed", async () => {
  const chunk = (type: string, data: Buffer) => { const out = Buffer.alloc(data.length + 12); out.writeUInt32BE(data.length); out.write(type, 4); data.copy(out, 8);
   out.writeUInt32BE(crc32(out.subarray(4, -4)), out.length - 4); return out; };
  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(1, 0); ihdr.writeUInt32BE(1, 4); ihdr[8] = 8; ihdr[9] = 6;
  const png = (inflated: number) => Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr),
   chunk("IDAT", deflateSync(Buffer.alloc(inflated))), chunk("IEND", Buffer.alloc(0))]);
- expect(hasCompleteImage(png(1024), "image/png")).toBe(true);
- expect(hasCompleteImage(png(65 * 1024 * 1024), "image/png")).toBe(false);
+ expect(await hasCompleteImage(png(1024), "image/png")).toBe(true);
+ expect(await hasCompleteImage(png(65 * 1024 * 1024), "image/png")).toBe(false);
 });

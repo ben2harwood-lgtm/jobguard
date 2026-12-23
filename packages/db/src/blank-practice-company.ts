@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
 import { authenticatePracticeSession, PracticeAccessError } from "./practice-session.js";
+import { requireV2IdentityFeatures } from "./v2-feature-gate.js";
 
 export const blankPracticeCompanyCommandV1 = z.object({
   version: z.literal("blank-practice-company.v1"),
@@ -51,6 +52,15 @@ export async function startBlankPracticeCompany(pool: Pool, raw: unknown, token?
 }
 
 
+/**
+ * CW-46 reset: in the V2 pilot a firm's jobs are stamped with its one owner digest, and "reset" would replace it,
+ * orphaning every job. So the pilot refuses reset (here, and again in SQL by 2351).
+ */
+export class PracticeResetUnavailableError extends Error {
+  readonly code = "PRACTICE_RESET_UNAVAILABLE" as const;
+  constructor() { super("PRACTICE_RESET_UNAVAILABLE"); }
+}
+
 export const linkedPracticeCompanyCommandV1 = z.object({
   version: z.literal("linked-practice-company.v1"),
   action: z.enum(["enter", "reset"]),
@@ -67,8 +77,12 @@ export async function enterLinkedPracticeCompany(
   raw: unknown,
   currentPracticeToken?: string,
 ): Promise<string> {
-  if (process.env.JOBGUARD_ENV !== "synthetic_demo") throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
+  // P4 (decision B): the pilot server also enters linked practice, through the shared gate (pilot env + the
+  // app.v2_is_pilot() marker on this database). SQL then admits only identities that redeemed a pilot invite (2343).
+  // 2362: read through identity.v2_is_pilot(), because this pool is jobguard_identity (no USAGE on schema app).
+  const mode = process.env.JOBGUARD_ENV === "synthetic_demo" ? "rehearsal" : await requireV2IdentityFeatures(identityPool, "open");
   const command = linkedPracticeCompanyCommandV1.parse(raw);
+  if (mode === "pilot" && command.action === "reset") throw new PracticeResetUnavailableError();
   if (!identityToken || identitySecret.length < 32 ||
     (command.action === "reset" ? !z.string().uuid().safeParse(currentPracticeToken).success : currentPracticeToken !== undefined)) {
     throw new PracticeAccessError("UNAUTHENTICATED");
