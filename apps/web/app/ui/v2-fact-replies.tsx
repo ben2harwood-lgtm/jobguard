@@ -34,7 +34,13 @@ function ownerLabel(fact: Fact) {
 
 // V2 practice: ask the customer, merchant or crew one open question by link, paste a reply
 // heard by phone, and apply a reply to the fact. Links go only to the local catcher.
-export function V2FactReplies({ jobId }: { jobId: string }) {
+/** CW-46 run area: the practice reminder run; in the pilot reminders are switched off, so it says so instead of offering a button that always refuses. */
+export function RunReminders({ pilot, busy, run }: { pilot: boolean; busy: boolean; run: () => void }) {
+  return pilot ? <p>Reminders are switched off in the pilot for now.</p>
+    : <p><button type="button" disabled={busy} onClick={run}>Run reminders now (practice)</button></p>;
+}
+
+export function V2FactReplies({ jobId, pilot = false }: { jobId: string; pilot?: boolean }) {
   const [view, setView] = useState<FactReplyView | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -125,7 +131,7 @@ export function V2FactReplies({ jobId }: { jobId: string }) {
         </li>;
       })}</ul>}
       <h3>Ask by link</h3>
-      <p><button type="button" disabled={busy} onClick={() => void runReminders()}>Run reminders now (practice)</button></p>
+      <RunReminders pilot={pilot} busy={busy} run={() => void runReminders()}/>
       {open.length === 0 ? <p>No open questions waiting on someone else.</p> : open.map(fact =>
         <FactAsk key={fact.id} fact={fact} view={view} reminders={reminders} busy={busy} link={link?.factId === fact.id ? link.path : null}
           send={send} shown={path => setLink(path ? { factId: fact.id, path } : null)}/>)}

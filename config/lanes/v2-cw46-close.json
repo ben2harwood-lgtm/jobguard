@@ -15,6 +15,7 @@
         "apps/api/src/snag.application.test.ts",
         "apps/api/src/snag.application.ts",
         "apps/api/src/workspace/close-area-pilot.application.test.ts",
+        "apps/api/src/workspace/close-out-read-pilot.application.test.ts",
         "apps/api/src/workspace/data-keeping.application.ts",
         "apps/api/src/workspace/snag-register.application.ts",
         "apps/api/src/workspace/v2-close-out.application.ts",

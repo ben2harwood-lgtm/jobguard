@@ -1,7 +1,7 @@
 import React from "react";
 import { expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FactAsk, REPLAYED_LINK, V2FactReplies, pastedAnswer } from "./v2-fact-replies";
+import { FactAsk, REPLAYED_LINK, RunReminders, V2FactReplies, pastedAnswer } from "./v2-fact-replies";
 it("shows the practice boundary and a loading state", () => {
   const html = renderToStaticMarkup(<V2FactReplies jobId="11111111-1111-4111-8111-111111111111"/>);
   expect(html).toContain("Replies received: apply?");
@@ -42,4 +42,12 @@ it("says a replayed link can't be shown again and how to send a new one", () => 
   expect(html).toContain("This link was already made, but it can&#x27;t be shown again");
   expect(html).toContain("press Cancel link and send a new one");
   expect(html).not.toContain("open the reply page");
+});
+// CW-46 run area: the pilot never offers a reminder run that always refuses; it says reminders are off instead.
+it("offers the practice reminder run only outside the pilot", () => {
+  const run = () => undefined;
+  expect(renderToStaticMarkup(<RunReminders pilot={false} busy={false} run={run}/>)).toContain("Run reminders now (practice)");
+  const pilot = renderToStaticMarkup(<RunReminders pilot busy={false} run={run}/>);
+  expect(pilot).not.toContain("<button");
+  expect(pilot).toContain("Reminders are switched off in the pilot for now.");
 });
