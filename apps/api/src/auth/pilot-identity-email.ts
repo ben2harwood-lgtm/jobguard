@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BRAND_NAME } from "@jobguard/core";
 import type { DecisionRecord } from "@jobguard/config";
 import { pilotIdentityEmailDecision } from "./pilot-email-decision.js";
 import { FixtureIdentityEmail, IdentityRouteBlocked } from "./identity-email.js";
@@ -30,8 +31,9 @@ export type PilotIdentityEmail = z.infer<typeof pilotIdentityEmailV1>;
 const pilotSettingsV1 = z.object({
   JOBGUARD_PILOT_BREVO_KEY: z.string().min(20),
   JOBGUARD_PILOT_SENDER: z.email(),
-  JOBGUARD_PILOT_SENDER_NAME: z.string().min(1).max(60).default("JobGuard"),
 });
+/** PH-2: the sender name is the brand, never a setting. */
+export const pilotSenderName = BRAND_NAME;
 
 export class PilotEmailUnavailable extends Error { readonly code = "PILOT_EMAIL_UNAVAILABLE"; }
 
@@ -40,11 +42,11 @@ type Fetch = (url: string, init: { method: "POST"; headers: Record<string, strin
 /** Builds the subject and plain-text body. Only the code or link leaves the server; never ids, digests or keys. */
 export function pilotMessageText(message: PilotIdentityEmail): { subject: string; text: string } {
   if (message.category === "identity_challenge") {
-    return { subject: `Your JobGuard sign-in code: ${message.code}`,
-      text: `Your JobGuard sign-in code is ${message.code}.\n\nIt works once and expires in 10 minutes. If you didn't ask for it, ignore this email.` };
+    return { subject: `Your ${BRAND_NAME} sign-in code: ${message.code}`,
+      text: `Your ${BRAND_NAME} sign-in code is ${message.code}.\n\nIt works once and expires in 10 minutes. If you didn't ask for it, ignore this email.` };
   }
-  return { subject: "You're invited to set up your business on JobGuard",
-    text: `You've been invited to set up your business on JobGuard.\n\nOpen this link to start: ${message.link}\n\nIt works once and expires in 72 hours.` };
+  return { subject: `You're invited to set up your business on ${BRAND_NAME}`,
+    text: `You've been invited to set up your business on ${BRAND_NAME}.\n\nOpen this link to start: ${message.link}\n\nIt works once and expires in 72 hours.` };
 }
 
 /**
@@ -74,7 +76,7 @@ export class BrevoPilotIdentityEmail implements IdentityEmailSender {
     const response = await this.fetchImpl("https://api.brevo.com/v3/smtp/email", {
       method: "POST",
       headers: { "api-key": this.settings.JOBGUARD_PILOT_BREVO_KEY, "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ sender: { email: this.settings.JOBGUARD_PILOT_SENDER, name: this.settings.JOBGUARD_PILOT_SENDER_NAME },
+      body: JSON.stringify({ sender: { email: this.settings.JOBGUARD_PILOT_SENDER, name: pilotSenderName },
         to: [{ email: message.email.toLowerCase() }], subject, textContent: text }),
       signal: AbortSignal.timeout(10_000),
     });
