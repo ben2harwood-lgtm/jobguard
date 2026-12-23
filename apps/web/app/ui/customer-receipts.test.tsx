@@ -165,8 +165,11 @@ it("pilot: after an unconfirmed payment, Check again keeps recording paused unti
  const posts = fetch.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST").length;
  click("Record payment"); await tick();
  expect(fetch.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST").length).toBe(posts);
- // The read shows the first press was saved; recording opens again and offers what is still owed.
- read.resolve(response({ ...saved(30000), receipts: [receipt(20000)] })); await tick();
+ // The read shows the first press was saved: the screen says it's recorded (demo walk 23 Dec), and Record another
+ // payment opens a new one offering what is still owed.
+ read.resolve(response({ ...saved(30000), receipts: [receipt(20000)] })); await tick(); render();
+ expect(JSON.stringify(render())).toContain("Recorded £200.00.");
+ click("Record another payment");
  expect(button("Record payment").props.disabled).toBe(false);
  expect(nodes(render()).find(n => n.props["data-testid"] === "pilot-receipt-amount")!.props.value).toBe("300.00");
 });
@@ -177,4 +180,61 @@ it("pilot: undoing a payment offers the new balance in the amount box", async ()
  fetch.mockResolvedValueOnce(response({ ...saved(50000), receipts: [{ ...receipt(20000), reversal: { id: jobId, reason: "Recorded by mistake", reversedAt: "2026-11-14T10:00:00Z" } }] }));
  click("Undo this payment"); click("Confirm undo"); await tick(); render();
  expect(nodes(render()).find(n => n.props["data-testid"] === "pilot-receipt-amount")!.props.value).toBe("500.00");
+});
+
+// Demo walk 23 Dec (coordinator): a second tap after a saved payment must never record it twice, and an overpayment is
+// confirmed, not taken silently.
+const posts = () => fetch.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST").map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+// The hook stand-in runs effects after each render, so a state an effect sets shows on the next one.
+const text = () => { render(); return JSON.stringify(render()); };
+it("pilot: after a part payment, a second tap can't record the rest as another payment; Record another payment opens a fresh one", async () => {
+ props = { ...props, pilot: true } as typeof props; await mount(58000);
+ type("200.00", "pilot-receipt-amount"); type("BANK REF", "pilot-receipt-reference");
+ const stale = button("Record payment").props.onClick as () => void;
+ fetch.mockResolvedValueOnce(response({ ...saved(38000), receipts: [receipt(20000)] })); stale(); stale(); await tick();
+ expect(posts()).toHaveLength(1);
+ expect(text()).toContain("Recorded £200.00.");
+ // The live form is gone, so nothing offers the £380.00 left as a second payment.
+ expect(button("Record payment")).toBeUndefined();
+ expect(nodes(render()).some(n => n.props["data-testid"] === "pilot-receipt-amount")).toBe(false);
+ // The double tap: the handler from before the save does nothing now.
+ stale(); await tick(); expect(posts()).toHaveLength(1);
+ click("Record another payment");
+ expect(nodes(render()).find(n => n.props["data-testid"] === "pilot-receipt-amount")!.props.value).toBe("380.00");
+ type("REF 2", "pilot-receipt-reference");
+ fetch.mockResolvedValueOnce(response({ ...saved(0), receipts: [receipt(20000), { ...receipt(38000), id: invoiceId }] })); click("Record payment"); await tick();
+ expect(posts()).toHaveLength(2);
+ expect(posts()[1].commandId).not.toBe(posts()[0].commandId);
+ expect(text()).toContain("Recorded £380.00.");
+});
+it("pilot: after a full payment, the screen says it's recorded and shows no false error", async () => {
+ props = { ...props, pilot: true } as typeof props; await mount(58000);
+ type("BANK REF", "pilot-receipt-reference");
+ fetch.mockResolvedValueOnce(response({ ...saved(0), receipts: [receipt(58000)] })); click("Record payment"); await tick();
+ expect(text()).toContain("Recorded £580.00.");
+ expect(nodes(render()).some(n => n.props.role === "alert")).toBe(false);
+ expect(button("Record payment")).toBeUndefined();
+ expect(button("Record another payment")).toBeDefined();
+});
+it("pilot: one attempt carries one command id, so a retry the server already saved is replayed, not recorded twice", async () => {
+ props = { ...props, pilot: true } as typeof props; await mount(58000);
+ type("100.00", "pilot-receipt-amount"); type("BANK REF", "pilot-receipt-reference");
+ fetch.mockResolvedValueOnce({ ok: false, status: 409 }); click("Record payment"); await tick();
+ fetch.mockResolvedValueOnce({ ok: false, status: 409 }); click("Record payment"); await tick();
+ expect(posts()[1].commandId).toBe(posts()[0].commandId);
+ // A changed payment is a new attempt.
+ type("101.00", "pilot-receipt-amount"); fetch.mockResolvedValueOnce({ ok: false, status: 409 }); click("Record payment"); await tick();
+ expect(posts()[2].commandId).not.toBe(posts()[0].commandId);
+});
+it("pilot: more than is owed asks the builder to confirm, showing what's owed and the credit it leaves; it isn't refused", async () => {
+ props = { ...props, pilot: true } as typeof props; await mount(58000);
+ type("999999.00", "pilot-receipt-amount"); type("BANK REF", "pilot-receipt-reference");
+ click("Record payment"); await tick();
+ expect(posts()).toHaveLength(0);
+ expect(text()).toContain("£999,999.00 is more than the £580.00 still owed on this invoice. If you record it, £999,419.00 is kept as credit for your customer.");
+ click("Change the amount"); expect(posts()).toHaveLength(0); expect(text()).not.toContain("is more than");
+ click("Record payment"); await tick();
+ fetch.mockResolvedValueOnce(response({ ...saved(0), receipts: [receipt(99999900)] })); click("Yes, record £999,999.00"); await tick();
+ expect(posts()).toHaveLength(1); expect(posts()[0]).toMatchObject({ amountPence: 99999900 });
+ expect(text()).toContain("Recorded £999,999.00.");
 });
