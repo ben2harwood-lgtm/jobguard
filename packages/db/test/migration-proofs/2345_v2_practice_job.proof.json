@@ -1,0 +1,6 @@
+{
+  "migration": "2345_v2_practice_job.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

@@ -13,6 +13,14 @@ x-app: &app
   depends_on:
     postgres: { condition: service_healthy }
     objects: { condition: service_healthy }
+# PH-1: api, worker and web run in V2 pilot feature mode (JOBGUARD_LOCAL_V2=1 with JOBGUARD_ENV=pilot_no_charge; see
+# packages/core/src/v2-feature-mode.ts). The API listens on 0.0.0.0 inside its container only so the front proxy can
+# reach api:3401 over this compose network: no service below has a "ports:" entry, so nothing opens on the host.
+# JOBGUARD_ENV is written here, not read from .env: a .env saying synthetic_demo would turn the public pilot into the
+# rehearsal (anonymous practice sessions for anyone).
+x-v2-pilot: &v2pilot
+  JOBGUARD_LOCAL_V2: "1"
+  JOBGUARD_ENV: pilot_no_charge
 x-storage: &storage
   S3_ENDPOINT: http://objects:9000
   S3_BUCKET: ${S3_BUCKET:?}
@@ -61,8 +69,8 @@ services:
       args: { NEXT_PUBLIC_API_URL: /api/v2-backend }
     command: ["node", "apps/api/dist/main.js"]
     environment:
-      <<: *storage
-      JOBGUARD_ENV: ${JOBGUARD_ENV:?}
+      <<: [*storage, *v2pilot]
+      JOBGUARD_API_HOST: 0.0.0.0
       API_PORT: "3401"
       DATABASE_URL: ${RUNTIME_DATABASE_URL:?}
       RUNTIME_DATABASE_URL: ${RUNTIME_DATABASE_URL:?}
@@ -74,8 +82,7 @@ services:
     command: ["node", "apps/api/dist/worker.js"]
     depends_on: [api]
     environment:
-      <<: *storage
-      JOBGUARD_ENV: ${JOBGUARD_ENV:?}
+      <<: [*storage, *v2pilot]
       RUNTIME_DATABASE_URL: ${RUNTIME_DATABASE_URL:?}
       WORKER_DATABASE_URL: ${WORKER_DATABASE_URL:?}
       GRAPHILE_DATABASE_URL: ${GRAPHILE_DATABASE_URL:?}
@@ -86,9 +93,11 @@ services:
     working_dir: /app/apps/web
     command: ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0", "--port", "3400"]
     environment:
-      <<: *storage
-      JOBGUARD_ENV: ${JOBGUARD_ENV:?}
+      <<: [*storage, *v2pilot]
       NEXT_PUBLIC_API_URL: /api/v2-backend
+      # The web proxy checks every signed-in /api request with the API's linked-practice gate, which the V2 launcher
+      # preloads the same way (tools/v2/start.mjs). Without it, signed-in requests get 503 PRACTICE_GATE_UNAVAILABLE.
+      NODE_OPTIONS: --import=/app/tools/v2/practice-gate.mjs
       DATABASE_URL: ${RUNTIME_DATABASE_URL:?}
       RUNTIME_DATABASE_URL: ${RUNTIME_DATABASE_URL:?}
       IDENTITY_DATABASE_URL: ${IDENTITY_DATABASE_URL:?}
@@ -120,7 +129,7 @@ services:
       postgres: { condition: service_healthy }
     command: ["node", "tools/v2/pilot-bootstrap.mjs"]
     environment:
-      JOBGUARD_ENV: ${JOBGUARD_ENV:?}
+      JOBGUARD_ENV: pilot_no_charge
       MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?}
       DATABASE_URL: ${RUNTIME_DATABASE_URL:?}
       RUNTIME_DATABASE_URL: ${RUNTIME_DATABASE_URL:?}

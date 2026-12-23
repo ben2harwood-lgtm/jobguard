@@ -1,10 +1,11 @@
 "use client";
 import { useState } from "react";
 import type { HandoverLinkView } from "@jobguard/api/workspace";
+import { DesignedPack } from "./designed";
 import { Card, Head, Note } from "../../(designed)/designed-ui";
 import { CustomerPack, acknowledgedLine, linkProblem, linkRefused, newerReadOnly } from "../../ui/v2-handover-release-label";
 
-export function CustomerPackView({ token, view, failure }: { token: string; view: HandoverLinkView | null; failure: "refused" | "problem" | null }) {
+export function CustomerPackView({ token, view, failure, designed = false, practice = true }: { token: string; view: HandoverLinkView | null; failure: "refused" | "problem" | null; designed?: boolean; practice?: boolean }) {
   const [acknowledgedAt, setAcknowledgedAt] = useState(view?.acknowledgedAt ?? null);
   const [error, setError] = useState<"refused" | "problem" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -22,6 +23,8 @@ export function CustomerPackView({ token, view, failure }: { token: string; view
   }
 
   const refused = failure === "refused" || error === "refused";
+  if (designed) return <DesignedPack practice={practice} view={view} failure={failure} refused={refused} acknowledgedAt={acknowledgedAt}
+    error={error} busy={busy} acknowledge={() => void acknowledge()}/>;
   return <div className="jgd"><div className="rr-app rr-is-inner" data-persona="link">
     <main className="content" id="main" data-testid="handover-pack-page"><div style={{ maxWidth: 720, margin: "0 auto", padding: "16px 16px 32px", overflowWrap: "anywhere" }}>
       <Head kicker="HANDOVER · BY LINK" title="Your handover pack" text="Practice job: nothing real is sent. No amounts."/>

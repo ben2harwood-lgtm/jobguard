@@ -93,7 +93,7 @@ it("keeps anonymous upgrade fallback narrow and refuses legacy start for a linke
     .rejects.toMatchObject({ code: "UNAUTHENTICATED" });
   expect(query).toHaveBeenCalledTimes(1);
 });
-it("P4: pilot enters linked practice only on a database carrying the pilot marker; other modes stay refused", async () => {
+it("P4 (2362: read through identity.v2_is_pilot()): pilot enters linked practice only on a database carrying the pilot marker; other modes stay refused", async () => {
   const { enterLinkedPracticeCompany } = await import("./blank-practice-company.js");
   const secret = "fictional-identity-key-longer-than-32-characters", command = { version: "linked-practice-company.v1", action: "enter" };
   const marked = (pilot: boolean) => {
@@ -104,7 +104,7 @@ it("P4: pilot enters linked practice only on a database carrying the pilot marke
   vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
   const pilot = marked(true);
   await expect(enterLinkedPracticeCompany(pilot.pool, randomUUID(), secret, command)).resolves.toEqual(expect.any(String));
-  expect(pilot.query.mock.calls.map(([sql]) => sql)).toEqual(["SELECT app.v2_is_pilot() AS pilot", "SELECT identity.enter_linked_practice($1,$2,$3,$4)"]);
+  expect(pilot.query.mock.calls.map(([sql]) => sql)).toEqual(["SELECT identity.v2_is_pilot() AS pilot", "SELECT identity.enter_linked_practice($1,$2,$3,$4)"]);
   const unmarked = marked(false);
   await expect(enterLinkedPracticeCompany(unmarked.pool, randomUUID(), secret, command)).rejects.toThrow("SYNTHETIC_MODE_REQUIRED");
   expect(unmarked.query.mock.calls.some(([sql]) => sql.includes("enter_linked_practice"))).toBe(false);
