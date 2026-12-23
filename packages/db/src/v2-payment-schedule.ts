@@ -24,6 +24,9 @@ export const paymentScheduleTaskDoneV1 = z.strictObject({
   version: z.literal("payment-schedule-task-done.v1"), commandId: z.uuid(), jobId: z.uuid(),
   quoteRevisionId: z.uuid(), expectedVersion: z.number().int().min(1).max(2_147_483_647),
   scopeItemId: z.uuid(), taskKey: z.string().min(1).max(40),
+  // PS-04: an approved extra's task names the approved revision the builder was shown. A later approval (an extra
+  // that grew) makes it stale, so the confirmation is refused rather than freezing money for work never confirmed.
+  variationRevisionId: z.uuid().optional(),
 });
 // V2-K5B-1: a draft of a deposit or stage invoice, made from the stage's frozen row. Never issued or sent.
 export const stageDraftCommandV1 = z.strictObject({
@@ -40,7 +43,7 @@ export type PaymentScheduleSet = z.infer<typeof paymentScheduleSetV1>;
 export class PaymentScheduleError extends Error {
   constructor(readonly code: "SCHEDULE_INVALID" | "SCHEDULE_STALE" | "SCHEDULE_REPLAY_CONFLICT" |
     "SCHEDULE_ACCEPTANCE_REQUIRED" | "SCHEDULE_BUILDER_REQUIRED" | "STAGE_NOT_DUE" | "STAGE_DRAFT_LIVE" |
-    "STAGE_DRAFT_NOT_FOUND" | "STAGE_DRAFT_COMMAND_CONFLICT") { super(code); }
+    "STAGE_DRAFT_NOT_FOUND" | "STAGE_DRAFT_COMMAND_CONFLICT" | "SCHEDULE_RECONCILE_CONFLICT") { super(code); }
 }
 export const pounds = (pence: number) => {
   const exact = BigInt(money(pence).pence);
@@ -155,6 +158,10 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
     // The rounding remainder goes to the last stage with a share, so an agreed 0% stage never receives money.
     const last = planned.reduce((found, index, position) => weights[index]! > 0 ? position : found, planned.length - 1);
     const change = money(unallocated + delta).pence;
+    // PS-06 (desktop Codex P2 at 45f4d78c): a change of no money (a description-only revision, or an addition that
+    // only clears a carried shortfall) leaves every planned stage exactly as it is. Re-sharing the same total over the
+    // stages still planned would move rounding pennies from one stage to another.
+    if (change === 0) { unallocated = 0; return; }
     const target = money(current + change).pence;
     // Desktop Codex P1 at 297ca189: when every planned stage was agreed at nothing (a 0% completion after a 100%
     // deposit), a change has no agreed share to follow, so it is carried as unscheduled, never put on a 0% stage.
