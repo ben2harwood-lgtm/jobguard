@@ -43,7 +43,7 @@ export function OfficeFrameView({ access, path, menu, fontClass, children }: { a
       <p className={styles.product}><span className={styles.mark} aria-hidden="true">✓</span>Complete Works Enterprise</p>
       {(access === "open" || access === "noList") && menu && <nav aria-label="Office">
         <ul>{officePlaces.filter(place => access === "open" || place.label !== "Extras").map(place => <li key={place.href}>
-          <Link className={styles.place} href={place.href} prefetch={false} aria-current={path === place.href || (place.label === "Extras" && path.startsWith("/office/extras/")) || (place.href === "/office" && path === "/office/supervisor") ? "page" : undefined}>
+          <Link className={styles.place} href={place.href} prefetch={false} aria-current={path === place.href || (place.label === "Extras" && path.startsWith("/office/extras/")) || (place.href === "/office" && ["/office/supervisor", "/office/surveyor"].includes(path)) ? "page" : undefined}>
             <Icon path={icons[place.label]!}/>{place.label}
           </Link>
         </li>)}</ul>

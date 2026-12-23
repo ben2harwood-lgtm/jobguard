@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e4-surveyor-home": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe4"
+      ],
+      "allow": [
+        "apps/web/app/office/**",
+        "apps/web/e2e/DB-E4-surveyor-home.spec.ts"
+      ],
+      "note": "DB-E4: the Enterprise surveyor home. Builds on DB-E3."
+    }
+  }
+}

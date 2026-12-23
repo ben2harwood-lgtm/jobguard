@@ -20,9 +20,8 @@ const pick = (...hrefs: string[]): readonly OfficeLink[] => hrefs.map(href => li
 const approvals = "/approvals/extras", dashboard = "/contractor/dashboard", orders = "/contractor/work-orders", statements = "/contractor/statements";
 
 /** Until a role's own home is built, it opens on today's screens for that job, most used first. */
-export const homeLinks: Readonly<Record<Exclude<OfficeHome, "site" | "client" | "supervisor" | "finance">, readonly OfficeLink[]>> = {
+export const homeLinks: Readonly<Record<Exclude<OfficeHome, "site" | "client" | "supervisor" | "finance" | "surveyor">, readonly OfficeLink[]>> = {
   director: pick(dashboard, statements, approvals, orders),
   admin: pick("/admin/contractor", "/admin/contractor/operatives", orders, approvals),
-  surveyor: pick(approvals, orders),
   reader: pick(dashboard, orders),
 };
