@@ -29,7 +29,8 @@
         "apps/web/app/ui/purchase-order-state.ts",
         "apps/web/app/ui/purchase-order.tsx",
         "apps/web/app/ui/workspace-shell-pilot-tools.test.tsx",
-        "apps/web/app/ui/workspace-shell.tsx"
+        "apps/web/app/ui/workspace-shell.tsx",
+        "apps/web/app/ui/workspace-shell-statements.test.tsx"
       ]
     }
   }
