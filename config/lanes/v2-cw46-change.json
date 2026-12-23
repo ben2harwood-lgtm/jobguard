@@ -17,7 +17,10 @@
         "apps/web/app/layout.tsx",
         "apps/web/app/ui/job-sources-pilot.test.tsx",
         "apps/web/app/ui/job-sources.tsx",
-        "apps/web/app/ui/pilot-mode.tsx"
+        "apps/web/app/ui/pilot-mode.tsx",
+        "apps/web/app/ui/v2-fact-replies.test.tsx",
+        "apps/web/app/ui/v2-fact-replies.tsx",
+        "apps/web/app/ui/v2-hire-items.tsx"
       ],
       "note": "CW-46 change area: in the V2 pilot the builder's extras (already open), agreed against billed, job profit so far, hires and the builder's own job diary open (each still behind the linked practice session check, which needs a pilot-marked database). Customer messages (made-up customers) and late sources stay rehearsal only; the panel says recording them isn't switched on. The Friday update stays closed: 2142 pins its recipient to the catcher address, so a real update needs its own migration with CW-47's Friday send."
     }

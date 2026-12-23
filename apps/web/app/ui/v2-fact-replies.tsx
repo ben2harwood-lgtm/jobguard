@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { FactReplyView } from "@jobguard/api/workspace";
 import { reminderLabel, type ReminderRow } from "./v2-fact-reminder-label";
+import { PracticeOnly } from "./pilot-mode";
 
 type Fact = FactReplyView["facts"][number];
 type Answer = { other: string } | { deliveryDate: string } | { available: boolean } | { arrangement: string };
@@ -101,7 +102,10 @@ export function V2FactReplies({ jobId }: { jobId: string }) {
   const replies = view?.replies ?? [];
   return <section aria-labelledby="fact-replies-heading" className="card" data-testid="v2-fact-replies">
     <h2 id="fact-replies-heading">Replies received: apply?</h2>
+    {/* CW-46 change area: fact reminders send nothing in the pilot yet, so say that instead of the practice catcher. */}
+    <PracticeOnly pilot={<p>In the pilot, nothing is sent to anyone from here yet.</p>}>
     <p>Practice sandbox: fictional contacts only. Links go to the local catcher; nothing real is sent.</p>
+    </PracticeOnly>
     {error && <p role="alert">{error}</p>}
     {!view && !error && <p>Loading replies…</p>}
     {view && <>
