@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-job-lookups": {
+      "branches": [
+        "claude/job-index-local",
+        "claude/project-thread-fwjnnb-job-lookups"
+      ],
+      "note": "Pilot speed (RED: migration 2379, 50 indexes on the job, nothing else). Stacked on party speed (2378).",
+      "allow": [
+        "packages/db/migrations/2379_v2_job_lookup_indexes.sql",
+        "packages/db/migration-notes/2379_v2_job_lookup_indexes.md",
+        "packages/db/test/migration-proofs/2379_v2_job_lookup_indexes.proof.json",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

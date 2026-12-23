@@ -19184,6 +19184,41 @@ test("Jobs list: other firms' jobs neither show in it nor slow it down", async (
     AND indexname IN ('v2_job_practice_owner', 'v2_job_imported') ORDER BY 1`)).rows.map(row => row.name), ["v2_job_imported", "v2_job_practice_owner"]);
 });
 
+// Job lookups (2379): a job's rows in these tables had no index on the job, so each page read every firm's rows to find them.
+test("Job lookups: each table finds one job's rows by the job, and the same rows as before", async () => {
+  const sql = readFileSync(new URL("../../packages/db/migrations/2379_v2_job_lookup_indexes.sql", import.meta.url), "utf8");
+  const tables = [...sql.slice(sql.indexOf("ARRAY["), sql.indexOf("] LOOP")).matchAll(/'(\w+)'/gu)].map(match => match[1]);
+  assert.equal(new Set(tables).size, 50);
+  const indexes = async () => (await admin.query(`SELECT c.relname AS name, pg_get_indexdef(i.indexrelid) AS definition FROM pg_index i
+    JOIN pg_class c ON c.oid = i.indexrelid WHERE starts_with(c.relname, 'v2_job_of_') AND i.indisvalid`)).rows
+    .sort((a, b) => (a.name < b.name ? -1 : 1));
+  const made = await indexes();
+  assert.deepEqual(made.map(row => row.name), tables.map(name => `v2_job_of_${name}`).sort());
+  for (const row of made) assert.match(row.definition, /\(tenant_id, job_id\)$/u);
+  await admin.query(sql);
+  assert.deepEqual(await indexes(), made, "safe to run again");
+
+  // Every job this firm can see, by the index and by reading the whole table: the same rows.
+  const { context, digest } = await authenticatePracticeSession(runtime, (await signIn("builder")).sessionId);
+  await withTenant(practiceMaterialPool(runtime, digest), context, async db => {
+    const jobs = (await db.$client.query("SELECT id FROM app.job ORDER BY id")).rows.map(row => row.id);
+    const rows = async (table, byIndex) => {
+      for (const [way, on] of [["seqscan", !byIndex], ["indexscan", byIndex], ["bitmapscan", byIndex]]) {
+        await db.$client.query(`SET LOCAL enable_${way} = ${on ? "on" : "off"}`);
+      }
+      return (await db.$client.query(`SELECT md5(t::text) AS row FROM app.${table} t WHERE t.tenant_id = $1 AND t.job_id = ANY($2::uuid[]) ORDER BY 1`,
+        [DEMO_TENANT_ID, jobs])).rows;
+    };
+    let found = 0;
+    for (const table of ["quote_line", "quote_send", "scope_progress", "variation_approval", "closeout_answer"]) {
+      const byIndex = await rows(table, true);
+      found += byIndex.length;
+      assert.deepEqual(byIndex, await rows(table, false), table);
+    }
+    assert.ok(found > 0);
+  });
+});
+
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {

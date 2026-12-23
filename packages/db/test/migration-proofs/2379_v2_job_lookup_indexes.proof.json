@@ -1,0 +1,6 @@
+{
+  "migration": "2379_v2_job_lookup_indexes.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
