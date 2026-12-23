@@ -37,6 +37,12 @@ export async function identityReply(work:()=>Promise<unknown>) {
   try {return NextResponse.json(await work(),{headers:{"Cache-Control":"no-store"}});}
   catch(error) {const {code,status}=identityStatus(error);return NextResponse.json({code},{status,headers:{"Cache-Control":"no-store"}});}
 }
+/** PILOT-EDGE-1: true when the caller sent no identity session cookie at all. Routes check it before reading their input,
+ *  so a signed-out caller is refused as signed out instead of being told about the input. A caller who sends a session
+ *  (valid or not) goes on exactly as before; the session itself is still checked where it was. */
+export async function noIdentitySession() {
+  return !(await cookies()).get("jobguard_session")?.value;
+}
 export async function identityCredentials(request:Request) {
   return {sessionToken:(await cookies()).get("jobguard_session")?.value,origin:request.headers.get("origin")??undefined,csrfToken:request.headers.get("x-csrf-token")??undefined,tenantHeader:request.headers.get("x-tenant-id")??undefined};
 }

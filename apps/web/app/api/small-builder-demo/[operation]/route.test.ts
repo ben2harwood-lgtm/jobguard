@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SmallBuilderDemoError } from "@jobguard/db";
 const state = vi.hoisted(() => ({ execute: vi.fn(), credentials: { sessionToken: "real-session", csrfToken: "csrf", tenantHeader: "company", origin: undefined as string | undefined } }));
-vi.mock("../../../lib/identity-server", () => ({ identityCredentials: async () => state.credentials, identityApplication: () => ({ context:async()=>({}), allowedOrigin: "https://practice.invalid" }) }));
+vi.mock("../../../lib/identity-server", () => ({ noIdentitySession: async () => false, identityCredentials: async () => state.credentials, identityApplication: () => ({ context:async()=>({}), allowedOrigin: "https://practice.invalid" }) }));
 vi.mock("../../../lib/small-builder-demo-server", () => ({ smallBuilderDemoApplication: () => ({ execute: state.execute }), smallBuilderTrialDemoApplication: () => ({ execute: state.execute }) }));
 import { GET, POST } from "./route";
 const id = "d1500000-0000-4000-8000-000000000001";
