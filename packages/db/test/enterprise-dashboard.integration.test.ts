@@ -160,12 +160,50 @@ describe("ENT-9B scoped persisted reads", () => {
     expect(JSON.stringify(ar)).toContain(ae.variationId);
     expect(JSON.stringify(ar)).not.toContain(be.variationId);
     expect(JSON.stringify(br)).not.toContain(ae.variationId);
-    for (const role of ["owner", "admin", "operative", "finance", "client_approver"] as const) {
-      const s = await session(a, role === "owner" ? a.p : a.members[role].member);
+    for (const role of ["admin", "operative", "client_approver"] as const) {
+      const s = await session(a, a.members[role].member);
       await expect(read(s)).rejects.toMatchObject({ code: "NOT_FOUND" });
     }
     for (const operative of [b.members.operative.member.membershipId, randomUUID()])
       await expect(read(sa, { ...query, filters: { operative } })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+  it("[DB-E14] owner and finance read their own firm's whole dashboard, and gain no write and no other read", async () => {
+    const a = await chainWorld(c), b = await chainWorld(c);
+    const ae = await new ExtraRepository(c.runtime).raiseExtra(await testActorContext(c.admin, a.ctx, a.members.operative.member), direct(a, a.members.operative));
+    const be = await new ExtraRepository(c.runtime).raiseExtra(await testActorContext(c.admin, b.ctx, b.members.operative.member), direct(b, b.members.operative));
+    const contributions = async (s: string) => { const r = (await read(s)).report; return { totals: r.totals, contributions: r.contributions }; };
+    const reference = await contributions(await session(a, a.members.commercial_manager.member));
+    // The owner comes last: revoking a grant needs a current owner, and the loop ends by revoking the reader's own.
+    for (const role of ["finance", "owner"] as const) {
+      const actor = a.members[role], s = await session(a, actor.member), context = await contractorSessionContext(c.runtime, s);
+      expect(await contributions(s), role).toEqual(reference);
+      expect(JSON.stringify(await read(s))).toContain(ae.variationId);
+      expect(JSON.stringify(await read(s))).not.toContain(be.variationId);
+      // The other firm's session context, and the other firm's team as a filter, are both refused.
+      const foreign = await contractorSessionContext(c.runtime, await session(b, b.members[role].member));
+      await expect(new EnterpriseDashboardRepository(c.runtime).read(foreign, s, query)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(read(s, { ...query, filters: { team: b.demo.teamId } })).rejects.toMatchObject({ code: "NOT_FOUND" });
+      // The permission itself is not granted, so the baseline (keyed on dashboard.read) and every write stay closed.
+      for (const permission of ["dashboard.read", "extra.log", "extra.price", "extra.approve"])
+        expect((await withTenant(c.runtime, context, db => db.$client.query("SELECT app.contractor_job_allowed($1,$2,$3) ok", [actor.member.membershipId, permission, a.jobId]))).rows[0].ok, `${role} ${permission}`).toBe(false);
+      await expect(withTenant(c.runtime, context, db => db.$client.query("UPDATE app.extra_origin SET kind='office_entry' WHERE tenant_id=$1", [a.p.tenantId]))).rejects.toMatchObject({ code: "42501" });
+      await command(c, a, { kind: "grant.revoke", grantId: actor.grant });
+      await expect(read(s), role).rejects.toMatchObject({ code: "NOT_FOUND" });
+    }
+  });
+  it("[DB-E14] a finance or owner grant opens the firm only to a member whose own role it is, and only firm-wide", async () => {
+    const w = await chainWorld(c), s = await session(w);
+    await new ExtraRepository(c.runtime).raiseExtra(await testActorContext(c.admin, w.ctx, w.members.operative.member), direct(w, w.members.operative));
+    await read(s);
+    await command(c, w, { kind: "grant.revoke", grantId: w.members.supervisor.grant });
+    await command(c, w, { kind: "grant.create", membershipId: w.members.supervisor.member.membershipId, role: "finance", scope: { kind: "tenant", id: w.p.tenantId }, contractId: null });
+    await expect(read(s)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    // No command creates a team-wide owner grant, so the row is copied in by the test administrator.
+    const own = await session(w, w.members.owner.member);
+    await read(own);
+    await command(c, w, { kind: "grant.revoke", grantId: w.members.owner.grant });
+    await c.admin.query("INSERT INTO app.role_grant(tenant_id,id,membership_id,role,scope_kind,scope_id) VALUES($1,$2,$3,'owner','team',$4)", [w.p.tenantId, randomUUID(), w.members.owner.member.membershipId, w.demo.teamId]);
+    await expect(read(own)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
   it("[E9-12 E9-15] revocation takes effect on the next request and a session cannot choose a foreign context", async () => {
     const w = await chainWorld(c), other = await chainWorld(c), s = await session(w);

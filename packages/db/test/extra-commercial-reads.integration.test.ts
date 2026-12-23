@@ -510,8 +510,50 @@ describe("wrong company, contract or team is refused on every read", () => {
     for (const read of [wrong.entitlement, wrong.asked, wrong.claim, wrong.export]) expect(await code(read())).toBe("NOT_FOUND");
   });
 
-  it("refuses the operative, read-only, owner and the client approver on every read, and a revoked grant", async () => {
-    for (const m of [w.members.operative.member, w.members.read_only.member, w.members.client_approver.member, w.members.owner.member]) {
+  it("[DB-E14] the owner reads their own firm's work list, whole, and nothing else", async () => {
+    const own = await session(w.members.owner.member), r = all(own, s.jobId, s.extraId), other = await chainWorld(c), foreign = await submitted(c, other, 42000);
+    const list = await r.list();
+    // The same rows finance reads; only the clock fields can differ between the two calls.
+    const rows = (l: typeof list) => l.items.map(({ ageSeconds: _age, ...item }) => item);
+    expect(rows(list)).toEqual(rows(await all(await session(w.members.finance.member), s.jobId, s.extraId).list()));
+    expect(list.items.some(i => i.extraId === s.extraId)).toBe(true);
+    // Another firm: absent from the list, and the owner's session cannot be used under that firm's context.
+    expect(JSON.stringify(list)).not.toContain(foreign.extraId);
+    const theirs = await session(other.members.owner.member), theirList = await all(theirs, "", "").list();
+    expect(theirList.items.some(i => i.extraId === foreign.extraId)).toBe(true);
+    expect(JSON.stringify(theirList)).not.toContain(s.extraId);
+    expect(await code(reads().workList(theirs.ctx, own.id, { version: "extra-work-list-query.v1" }))).toBe("PERMISSION_DENIED");
+    // Every other caller of app.cr_read_scope refuses the owner; the claim export is the only one that writes (its audit row).
+    for (const read of [r.entitlement, r.asked, r.claim, r.export, () => r.search()]) expect(await code(read())).toBe("PERMISSION_DENIED");
+    // No new write: the owner still cannot price or approve.
+    await expect(approvals().approveExtraStep(await act(w, w.members.owner.member), w.members.owner.member, approveInput(s, 0))).rejects.toMatchObject({ code: expect.stringMatching(/DENIED|FORBIDDEN|NOT_FOUND/u) });
+  });
+
+  it("[DB-E14] an owner without a current firm-wide owner grant is refused", async () => {
+    const x = await chainWorld(c), own = await session(x.members.owner.member), list = () => all(own, "", "").list();
+    expect(await code(list())).toBe("ok");
+    await command(c, x, { kind: "grant.revoke", grantId: x.members.owner.grant });
+    expect(await code(list())).toBe("PERMISSION_DENIED");
+    // No command creates a team-wide owner grant, so the row is copied in by the test administrator.
+    await c.admin.query("INSERT INTO app.role_grant(tenant_id,id,membership_id,role,scope_kind,scope_id) VALUES($1,$2,$3,'owner','team',$4)", [x.p.tenantId, randomUUID(), x.members.owner.member.membershipId, x.demo.teamId]);
+    expect(await code(list())).toBe("PERMISSION_DENIED");
+  });
+
+  it("[DB-E14] an owner or finance member removed from the firm, or past their end date, reads nothing on the next request", async () => {
+    const x = await chainWorld(c);
+    for (const role of ["finance", "owner"] as const) {
+      const { member } = x.members[role], opened = await session(member), list = () => all(opened, "", "").list();
+      await list();
+      await c.admin.query("UPDATE app.membership SET expires_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2", [x.p.tenantId, member.membershipId]);
+      expect(await code(list()), `${role} past their end date`).toBe("PERMISSION_DENIED");
+      await c.admin.query("UPDATE app.membership SET expires_at=NULL WHERE tenant_id=$1 AND id=$2", [x.p.tenantId, member.membershipId]);
+      await list();
+      await command(c, x, { kind: "membership.revoke", membershipId: member.membershipId });
+      expect(await code(list()), `${role} removed`).toBe("PERMISSION_DENIED");
+    }
+  });
+  it("refuses the operative, read-only, admin and the client approver on every read, and a revoked grant", async () => {
+    for (const m of [w.members.operative.member, w.members.read_only.member, w.members.client_approver.member, w.members.admin.member]) {
       const r = all(await session(m), s.jobId, s.extraId);
       for (const read of [r.entitlement, r.asked, r.claim, r.export, () => r.list(), () => r.search()]) expect(await code(read()), m.membershipId).toBe("PERMISSION_DENIED");
     }
