@@ -15,3 +15,9 @@ export function orderMatchesForm(order: Preview, form: OrderForm): boolean {
 export function canApproveOrder(order: Preview | null, form: OrderForm, busy: boolean): boolean {
   return !busy && order !== null && order.differencePence === 0 && orderMatchesForm(order, form);
 }
+
+/** Whether the waiting-for-materials poll should read now: only while the panel is on screen (not inside a closed fold,
+ * which leaves it with no layout box) and the page is not hidden in a background tab. */
+export function orderPollShown(panel: { getClientRects(): { length: number } } | null, page: { hidden: boolean }): boolean {
+  return !page.hidden && panel !== null && panel.getClientRects().length > 0;
+}
