@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-uiwire5-start-race": {
+      "branches": [
+        "claude/project-thread-qd5g8m-uiwire5"
+      ],
+      "note": "[UIWIRE-5] A second first-start of a saved practice job returns the first start's activation instead of ACCEPTED_PRICED_QUOTE_REQUIRED (re-read before throwing, as start() does for v3); the fixed 20 x 25 ms retry becomes one read, because app.switch_job_live already holds the loser on the job row until the winner commits. startLegacy only.",
+      "allow": [
+        "packages/db/src/activation-repository.ts",
+        "packages/db/test/practice-start-legacy-race.integration.test.ts"
+      ]
+    }
+  }
+}
