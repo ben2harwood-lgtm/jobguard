@@ -1,0 +1,27 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-demo-walk-fixes": {
+      "branches": [
+        "claude/demo-walk-local",
+        "claude/project-thread-fwjnnb-demo-walk"
+      ],
+      "note": "Faults from the 23 Dec demo walk (RED: approving and rejecting an extra's price; screens only).",
+      "allow": [
+        "apps/web/app/(designed)/designed-ui.tsx",
+        "apps/web/app/(designed)/home-screens.tsx",
+        "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/real-designed-screens.test.tsx",
+        "apps/web/app/ui/business-value-v3.tsx",
+        "apps/web/app/ui/job-variations-settle.test.tsx",
+        "apps/web/app/ui/job-variations.tsx",
+        "apps/web/app/ui/mapped-value-receipt.tsx",
+        "apps/web/app/ui/variation-flow.tsx",
+        "apps/web/e2e/UIWIRE-8.spec.ts",
+        "apps/web/e2e/WALK-stress.spec.ts",
+        "apps/web/e2e/real-journey-money-status.spec.ts",
+        "apps/web/e2e/real-journey-next-to-paid.spec.ts"
+      ]
+    }
+  }
+}

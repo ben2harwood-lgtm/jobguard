@@ -74,7 +74,7 @@ export function Today({ workspace, practice = false }: { workspace: Workspace; p
           </div>
           <div className="rr-feature-bottom">
             <div className="rr-stage-rail" data-stage={stage} aria-label="Job stages">{STAGES.map(([label], index) => <button key={label} type="button" className={index < stage ? "done" : index === stage ? "current" : ""} onClick={() => router.push(`/jobs/${featured.id}/${index >= 4 ? "money" : "work"}`)}><span>{index < stage && <RailIcon name="check"/>}</span><small>{label}</small></button>)}</div>
-            <p>{agreedLine(featured ? facts?.[featured.id] : undefined)}</p><p>Payments recorded by you, not bank-confirmed.</p><div className="rr-financials">{([["Approved extras", featuredValue?.approvedExtras.pence], ["Invoiced", featuredValue?.invoicedGross.pence], ["Paid", featuredValue?.recordedGross.pence], ["Still owed", featuredValue?.outstandingGross.pence]] as const).map(([label, pence]) => <div key={label}><span>{label}{label === "Paid" && <> <small title="Manually entered, not verified bank settlement">ⓘ</small></>}</span><strong title={pence === null || pence === undefined ? "Not recorded yet" : undefined}>{pence === null || pence === undefined ? "—" : money(pence).replace(/\.00$/u, "")}</strong></div>)}</div>
+            <p>{agreedLine(featured ? facts?.[featured.id] : undefined)}</p><p>Payments recorded by you, not bank-confirmed.</p><div className="rr-financials">{([["Approved extras, before VAT", featuredValue?.approvedExtras.pence], ["Invoiced", featuredValue?.invoicedGross.pence], ["Paid", featuredValue?.recordedGross.pence], ["Still owed", featuredValue?.outstandingGross.pence]] as const).map(([label, pence]) => <div key={label}><span>{label}{label === "Paid" && <> <small title="Manually entered, not verified bank settlement">ⓘ</small></>}</span><strong title={pence === null || pence === undefined ? "Not recorded yet" : undefined}>{pence === null || pence === undefined ? "—" : money(pence).replace(/\.00$/u, "")}</strong></div>)}</div>
           </div>
         </section> : <section className="rr-feature rr-glass"><Empty title={failed ? "Your jobs did not load" : jobs ? "No jobs yet" : "Loading your jobs…"} text={jobs && !jobs.length ? "Start a new job to see it here." : "This takes a moment."}/></section>}
       </div>
@@ -123,7 +123,7 @@ function MoneyHome({ workspace }: { workspace: Workspace }) {
   return <Shell workspace={workspace} title="Know where every pound stands." subtitle={INNER_SUBTITLE} active="money">
     <Head kicker="YOUR MONEY" title="Know where the money stands." text="Approved work, invoices and recorded payments have different meanings. Complete Works keeps them distinct."/>
     <div className="metric-grid" data-testid="designed-money">
-      <div className="metric"><span>Approved extras</span><strong>{show(approved)}</strong><small>Not automatically invoiced</small></div>
+      <div className="metric"><span>Approved extras</span><strong>{show(approved)}</strong><small>Before VAT, not automatically invoiced</small></div>
       <div className="metric"><span>Invoiced, still outstanding</span><strong>{show(outstanding)}</strong><small>No bank verification</small></div>
       <div className="metric"><span>Payments recorded by hand</span><strong>{show(paid)}</strong><small>Of {show(invoiced)} invoiced</small></div>
     </div>

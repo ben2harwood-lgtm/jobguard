@@ -46,7 +46,7 @@ export function JobMappedValue({jobId}:{jobId:string}){
   const raw=await response.json();const parsed=mappedValueReceipt.safeParse(raw.receipt);
   if(!response.ok||raw.jobId!==jobId||raw.status!=="mapped"||!parsed.success)throw new Error();
   if(!abort.signal.aborted)setReceipt(parsed.data);
- }catch{if(!abort.signal.aborted)setState("Value sources are unavailable until the bill is locked and its check is complete.");}})();return()=>abort.abort();},[jobId,revision]);
+ }catch{if(!abort.signal.aborted)setState("No value receipt for this job yet. Your saved amounts are on the job’s Money page.");}})();return()=>abort.abort();},[jobId,revision]);
  return <section><h1>Value receipt</h1>{receipt&&(receipt.version==="mapped-value-receipt.v2"?receipt.sources.base.jobId:receipt.sources.jobId)===jobId?<MappedReceipt receipt={receipt}/>:<p role="status">{state}</p>}<button type="button" onClick={()=>refresh(n=>n+1)}>Refresh receipt</button><p>Subscription is shown per billing period on <a href="/value">Business value</a>.</p></section>;
 }
 

@@ -217,7 +217,7 @@ export type JobFacts = { agreed: number | null | undefined; payment: JobPaymentS
   /** CW-12: the bill is locked and its Final Check is still running, so Today reads again until it finishes. */
   checking?: boolean };
 export const unavailableFacts: JobFacts = { agreed: undefined, payment: null, value: null, blocker: null, checksAvailable: false };
-export const agreedLine = (facts?: JobFacts) => facts?.agreed === undefined ? "Agreed total unavailable" : facts.agreed === null ? "Nothing currently agreed" : `Agreed ${money(facts.agreed)}`;
+export const agreedLine = (facts?: JobFacts) => facts?.agreed === undefined ? "Agreed total unavailable" : facts.agreed === null ? "Nothing currently agreed" : `Agreed ${money(facts.agreed)} including any VAT`;
 
 /** Only builder-visible lock metadata is read here. No reveal items or hidden signals. */
 export function projectBillCheck(raw: unknown, jobId: string, tenantId: string) {
