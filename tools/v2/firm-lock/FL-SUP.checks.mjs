@@ -147,8 +147,9 @@ export function register(helpers) {
         documentType: "invoice", quantity: "10", unitPricePence: 2500, netPence: 25000, disposition: "source_verified", expectedRevision: 0 });
       assert.deepEqual(await counts(pool, firm.context, firm.jobId), Object.fromEntries(tables.map(table => [table, 1])), "one row in each of the five");
       const theirs = firm === own ? other : own;
-      // The command's own claim on the job is refused by its firm lock, before any supplier row is reached.
-      await assert.rejects(repository.intake(firm.context, theirs.jobId, intake(0)), error => error.code === "42501");
+      // Refused before any supplier row is reached. With 2352 in place the live-job check doesn't find the other firm's job at all;
+      // without it, the firm lock on the command's own claim refuses (42501). The next test proves that lock on the supplier rows directly.
+      await assert.rejects(repository.intake(firm.context, theirs.jobId, intake(0)), error => error.code === "JOB_NOT_FOUND" || error.code === "42501");
     });
     assert.deepEqual(await counts(runtime, own.context, own.jobId), Object.fromEntries(tables.map(table => [table, 0])), "nothing was left behind");
   });
