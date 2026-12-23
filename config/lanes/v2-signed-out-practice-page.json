@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-signed-out-practice-page": {
+      "branches": [
+        "claude/project-thread-trp08u-signedout"
+      ],
+      "note": "UI only: on V2, /practice-company with no sign-in or practice cookie (for example after Sign out) says the browser is signed out and offers sign-in, instead of a failed blank-firm start that read \"Your jobs did not load\".",
+      "allow": [
+        "apps/web/app/practice-company/page.tsx",
+        "apps/web/app/practice-company/page.test.tsx"
+      ]
+    }
+  }
+}

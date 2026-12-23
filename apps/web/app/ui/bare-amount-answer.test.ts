@@ -15,8 +15,10 @@ describe("Q137 bare-amount answers", () => {
   });
   // Narrowed after Codex round 5: only the confirm button's exact answer confirms; typed replies never do.
   it("the confirm button's answer clears the block", () => {
-    expect(confirmsBareAmount(bareAmountConfirmation(60000), 60000)).toBe(true);
-    expect(unconfirmedBareRows([row(60000)], answered(bareAmountConfirmation(60000)))).toEqual([]);
+    expect(confirmsBareAmount(bareAmountConfirmation(60000), 60000, "button")).toBe(true);
+    expect(unconfirmedBareRows([row(60000)], [{ question, answer: bareAmountConfirmation(60000), disposition: "answered", confirmedBy: "button" }])).toEqual([]);
+    // CW-02 LATER (b): the same words typed are not a press.
+    expect(unconfirmedBareRows([row(60000)], answered(bareAmountConfirmation(60000)))).toEqual([row(60000)]);
   });
   it.each(["yes", "Yes, that's right", "correct", "ok", "£600", "it's £600"])("typed %s no longer confirms", answer => {
     expect(confirmsBareAmount(answer, 60000)).toBe(false);

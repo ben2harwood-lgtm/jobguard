@@ -12,6 +12,23 @@ export function v2Origin() {
   return url.origin;
 }
 
+// Browser tests job (22 Dec): on plain-HTTP loopback the identity cookie is still set Secure. A page sends it (Chromium
+// treats loopback as secure), but Playwright's context.request does not, so a test's own API reads came back 401. On
+// loopback only, the saved sign-in drops the Secure flag so pages and context.request send the same cookies.
+export function loopbackState(state) {
+  const url = new URL(process.env.V2_TEST_ORIGIN ?? "https://invalid");
+  const loopback = process.env.V2_TEST_LOOPBACK === "1" && url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname);
+  if (!loopback) return state;
+  return { ...state, cookies: state.cookies.map(cookie => cookie.domain === url.hostname ? { ...cookie, secure: false } : cookie) };
+}
+
+// The same, for a context that signed in on its own page: re-add its cookies without the Secure flag (loopback only).
+export async function loopbackContext(context) {
+  const state = await context.storageState();
+  const fixed = loopbackState(state);
+  if (fixed !== state) await context.addCookies(fixed.cookies);
+}
+
 export async function launchV2Browser() {
   return chromium.launch({ executablePath: process.env.V2_TEST_CHROMIUM });
 }
@@ -78,7 +95,7 @@ export async function signInOnce(browser, { jobTitle = "Occupied-home kitchen sp
     const jobId = jobTitle === null ? null : jobs.find(job => job.title.includes(jobTitle))?.id;
     if (jobTitle !== null) assert.ok(jobId, `The seeded job must appear in Jobs: ${jobTitle}`);
     step = "save session";
-    return { origin, storageState: await context.storageState(), csrfToken, jobId };
+    return { origin, storageState: loopbackState(await context.storageState()), csrfToken, jobId };
   } catch (cause) {
     const error = new Error(`V2 browser session failed at ${step}`, { cause });
     error.name = "V2BrowserSessionError";
