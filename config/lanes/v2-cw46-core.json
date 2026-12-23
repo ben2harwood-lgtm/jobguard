@@ -1,0 +1,37 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw46-core": {
+      "branches": [
+        "claude/project-thread-dhtmmg-cw46"
+      ],
+      "allow": [
+        "apps/api/src/auth/context-boundary.test.ts",
+        "apps/api/src/auth/identity.test.ts",
+        "apps/api/src/practice-transports.test.ts",
+        "apps/api/src/recovery-follow-up.controller.test.ts",
+        "apps/api/src/recovery-message.controller.test.ts",
+        "apps/api/src/watchdog-registry.test.ts",
+        "apps/web/app/(designed)/start/page.tsx",
+        "apps/web/app/api/session/route.ts",
+        "apps/web/app/api/value/route.test.ts",
+        "apps/web/app/api/value/route.ts",
+        "apps/web/app/layout.test.tsx",
+        "apps/web/app/layout.tsx",
+        "apps/web/app/lib/practice-mode.test.ts",
+        "apps/web/app/lib/practice-mode.ts",
+        "apps/web/app/lib/synthetic-server.ts",
+        "apps/web/app/lib/workspace-server.ts",
+        "packages/db/migrations/2347_v2_pilot_practice_admission_read.sql",
+        "packages/db/src/practice-session-pilot.test.ts",
+        "packages/db/src/practice-session.ts",
+        "packages/db/test/extra-origin.integration.test.ts",
+        "packages/db/test/migration-proofs/2347_v2_pilot_practice_admission_read.proof.json",
+        "tools/commercial-integrity-boundary.unresolved.json",
+        "tools/commercial-integrity-current-source-guard.unresolved.json",
+        "tools/v2/p4-pilot-linked-practice.integration.test.mjs"
+      ],
+      "note": "CW-46 core (RED identity): shared practice gates open in the V2 pilot (LOCAL_V2=1 + pilot_no_charge + DB marker) for linked practice sessions only; anonymous practice sessions stay rehearsal only. Migration 2347 (V2-gated grant: runtime may read 2343's app.v2_pilot_linked_credential_allowed). Needs #1571 (practice entry) on v2/main first."
+    }
+  }
+}
