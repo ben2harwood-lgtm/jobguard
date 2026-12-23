@@ -98,9 +98,9 @@ export class V2CloseOutApplication {
   }
 
   private async supplementaryReady(jobId: string, revisionId: string) {
-    const { context } = await this.access.job(jobId);
+    const practice = await this.access.job(jobId);
     const view = await this.lock.get(jobId);
-    const refusal = await supplementaryRefusal(this.pool, context, jobId, revisionId, view.lock?.finalAccountRevisionId ?? null);
+    const refusal = await supplementaryRefusal(this.pool, practice.context, jobId, revisionId, view.lock?.finalAccountRevisionId ?? null);
     if (refusal) throw refusal;
   }
 
@@ -122,7 +122,7 @@ export class V2CloseOutApplication {
     // Checked before the VAT answers are saved, so a press too early writes nothing: the final invoice comes first, and
     // the extras must already be in a newer final account than the locked one. The issue routine checks both again.
     if (issue.invoiceKind === "supplementary") await this.supplementaryReady(jobId, issue.finalAccountRevisionId);
-    const { context } = await this.access.job(jobId);
+    const context = (await this.access.job(jobId)).context;
     const gate = await this.vat.check(context, this.sessionId!, jobId, issue.commandId, issue.finalAccountRevisionId, checklist, issue);
     // Q150: the number comes from the firm's own run (2308); with no run set, the builder is asked to set one first.
     // Q152: no VAT number on the checklist (the builder isn't VAT-registered) means the invoice is net only, and the
