@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cust-pages-frame": {
+      "branches": [
+        "claude/project-thread-x5sk4c-cust1"
+      ],
+      "allow": [
+        "apps/web/app/customer-frame/designed.test.tsx",
+        "apps/web/app/customer-frame/fonts/archivo.woff2",
+        "apps/web/app/customer-frame/fonts/inter.woff2",
+        "apps/web/app/customer-frame/frame.module.css",
+        "apps/web/app/customer-frame/frame.tsx",
+        "apps/web/app/customer-frame/switch.ts",
+        "apps/web/app/customer/jobs/[jobId]/page.tsx",
+        "apps/web/app/customer/stages-designed.tsx",
+        "apps/web/app/customer/stages.tsx",
+        "apps/web/app/handover/[token]/designed.tsx",
+        "apps/web/app/handover/[token]/page.tsx",
+        "apps/web/app/handover/[token]/view.tsx",
+        "apps/web/app/reply/[token]/designed.tsx",
+        "apps/web/app/reply/[token]/page.tsx",
+        "apps/web/app/reply/[token]/view.tsx"
+      ],
+      "note": "Design brief 16 (Ben 22 Dec): the shared frame for customer pages, plus handover, question and stage pages, shown only with JOBGUARD_NEW_DASHBOARD=1. Words and look only; no command, check or recorded value changes."
+    }
+  }
+}
