@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q104b-confirm-wait": {
+      "branches": [
+        "claude/q104b-confirm-wait-4lzypu"
+      ],
+      "note": "Q104B flake fix, test only: wait for the saved scope confirmation (next dev compiles /confirm on first use) before pressing Price the work.",
+      "allow": [
+        "tools/v2/quote-to-paid.browser.test.mjs"
+      ]
+    }
+  }
+}

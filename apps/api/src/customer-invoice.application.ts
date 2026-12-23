@@ -1,7 +1,7 @@
 import { PracticeAccess } from "./practice-access.js";
 import type{Pool}from"pg";import{DEMO_MEMBERSHIP_ID,DEMO_TENANT_ID,GuardedPracticeInvoiceRepository,withTenant}from"@jobguard/db";import{practiceCreditIssueV1,practiceCreditPreviewV1,practiceInvoiceIssueV1,practiceReceiptRecordV1,practiceReceiptReverseV1}from"./customer-invoice.contracts.js";
 
-export class CustomerInvoiceApplication{ private readonly access: PracticeAccess; private repo;constructor(private pool:Pool, sessionId?: string){this.access = new PracticeAccess(pool, sessionId);this.repo=new GuardedPracticeInvoiceRepository(pool,sessionId)}async get(jobId:string){const practice = await this.access.job(jobId);return{version:1 as const,environment:"synthetic_demo" as const,jobId,invoices:await this.repo.list(practice.context,jobId)}}async listForJobs(jobIds:readonly string[]){
+export class CustomerInvoiceApplication{ private readonly access: PracticeAccess; private repo;constructor(private pool:Pool, sessionId?: string){this.access = new PracticeAccess(pool, sessionId);this.repo=new GuardedPracticeInvoiceRepository(pool,sessionId)}async get(jobId:string){const practice = await this.access.job(jobId);return{version:1 as const,environment:"synthetic_demo" as const,jobId,...await this.repo.listWithStages(practice.context,jobId)}}async listForJobs(jobIds:readonly string[]){
  const practice=await this.access.session();
  const groups=await this.repo.listForJobs(practice.context,jobIds,practice.digest);
  return groups.map(group=>({version:1 as const,environment:"synthetic_demo" as const,...group}));

@@ -18,7 +18,7 @@ describe("CW-46 reset: enterLinkedPracticeCompany", () => {
     vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge"); vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
     const db = pool(true);
     await expect(enterLinkedPracticeCompany(db as never, "identity", secret, reset, practice)).rejects.toBeInstanceOf(PracticeResetUnavailableError);
-    expect(db.calls).toEqual(["SELECT app.v2_is_pilot() AS pilot"]);
+    expect(db.calls).toEqual(["SELECT identity.v2_is_pilot() AS pilot"]); // 2362: the identity pool reads the marker through identity.v2_is_pilot()
   });
 
   it("still enters in the pilot, and rehearsal still resets", async () => {
