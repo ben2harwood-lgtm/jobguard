@@ -23,7 +23,7 @@ const before = new RegExp(String.raw`^(?<price>${FIGURE})\s+for\s+(?<words>[^\d�
 // Words that make the figure something other than one firm line price, or the recording more than one item.
 const notOnePrice = new RegExp([
   // payments, discounts, totals
-  String.raw`deposit|paid|pay|paying|payment|upfront|up front|balance|owed|owing|outstanding|refund|credit|cash|discount|off|less|reduced?|knock|deducted?|total|totals|altogether|overall|all in|all-in|in total|whole job|whole lot|the lot|everything|quote|quoted|price|priced|cost|costs|costing|comes to|come to|works out|budget|deal|free`,
+  String.raw`or|either|vs|versus|option|options|alternative|no|without|except|omit|omitted|exclude|excluded|due|advance|remaining|rest|left|rebate|voucher|goodwill|subtotal|sub-total|contingency|contingencies|retention|retain|retained|minus|saving|savings|back|tax|taxes|invoice|invoiced|bill|billed|stage|interim|final|instalment|installment|day|days|week|weeks|hour|hours|month|months|deposit|paid|pay|paying|payment|upfront|up front|balance|owed|owing|outstanding|refund|credit|cash|discount|off|less|reduced?|knock|deducted?|total|totals|altogether|overall|all in|all-in|in total|whole job|whole lot|the lot|everything|quote|quoted|price|priced|cost|costs|costing|comes to|come to|works out|budget|deal|free`,
   // rates
   String.raw`per|each|every|apiece|daily|weekly|monthly|hourly|rate|a (?:day|week|month|hour|metre|meter|m|sqm|square|linear|room|visit|door|window|item|unit|roll|sheet|bag|tonne|ton|load|go|time|piece|panel|socket|light|radiator|tile|course|run)`,
   // VAT
@@ -58,6 +58,8 @@ export function oneItemPrice(text: string): { words: { start: number; end: numbe
   // A short name for one thing: at most four words, each starting with a letter, none a work verb or a sentence word.
   const each = words.trim().split(/\s+/u);
   if (each.length > 4 || each.some(word => !/^\p{L}[\p{L}'’-]*$/u.test(word))) return null;
+  // A plural item ("Radiators £90") could be a price each or for all of them: it keeps asking.
+  if (/(?<![suai])s$/iu.test(each[each.length - 1]!) || /ies$/iu.test(each[each.length - 1]!)) return null;
   if (workClause(words.trim()) || each.some(word => workClause(word) || spokenVerb.test(word) || sentenceWord.test(word.toLowerCase()))) return null;
   const content = words.toLowerCase().split(/[\s-]+/u).filter(word => word && !filler.has(word));
   // "Labour £500." is a line; "The job £500." is not.
