@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { ReplyLinkView } from "@jobguard/api/workspace";
 import { factReplyMode, linkFactReplies } from "../../lib/v2-fact-reply-server";
+import { newCustomerPages, showPracticeLine } from "../../customer-frame/switch";
 import { ReplyView } from "./view";
 
 export const dynamic = "force-dynamic";
@@ -19,5 +20,5 @@ export default async function ReplyPage({ params }: { params: Promise<{ token: s
   let failure: "refused" | "problem" | null = null;
   try { view = await linkFactReplies().open(token); }
   catch (error) { failure = error instanceof Error && error.message === "REPLY_LINK_REFUSED" ? "refused" : "problem"; }
-  return <ReplyView token={token} view={view} failure={failure}/>;
+  return <ReplyView token={token} view={view} failure={failure} designed={newCustomerPages()} practice={showPracticeLine()}/>;
 }

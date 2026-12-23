@@ -4,11 +4,14 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { DEMO_TENANT_ID } from "../../packages/db/dist/index.js";
 import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { loopbackState } from "./test/browser-session.mjs";
 
 // Run on a fresh HTTPS V2 stack, before the seed suite, with devIndicators:false
 // (or a production build). One sign-in is reused at both widths; no new OTP per test.
 const origin = process.env.V2_TEST_ORIGIN;
-assert.ok(origin && new URL(origin).protocol === "https:", "V2_TEST_ORIGIN must be the phone-mode HTTPS origin");
+// Plain HTTP only on loopback with V2_TEST_LOOPBACK=1 (the CI browser jobs), as browser-session.mjs allows.
+const loopbackOrigin = origin && process.env.V2_TEST_LOOPBACK === "1" && new URL(origin).protocol === "http:" && ["127.0.0.1", "localhost"].includes(new URL(origin).hostname);
+assert.ok(origin && (new URL(origin).protocol === "https:" || loopbackOrigin), "V2_TEST_ORIGIN must be the phone-mode HTTPS origin, or plain HTTP on loopback");
 // signInOnce copied from V2-BH1 at 3e9fad3b (not merged yet; 01-RULES rule 22).
 // Uses this file's HTTPS origin and DEMO_TENANT_ID import; waits for navigation
 // after verification before any page.evaluate.
@@ -55,7 +58,7 @@ async function signInOnce(browser, { jobTitle = "Occupied-home kitchen splashbac
     const jobId = jobs.find(job => job.title.includes(jobTitle))?.id;
     assert.ok(jobId, `The seeded job must appear in Jobs: ${jobTitle}`);
     step = "save session";
-    return { origin, storageState: await context.storageState(), csrfToken, jobId };
+    return { origin, storageState: loopbackState(await context.storageState()), csrfToken, jobId };
   } catch (cause) {
     const error = new Error(`V2 browser session failed at ${step}`, { cause });
     error.name = "V2BrowserSessionError";
@@ -83,7 +86,7 @@ test("V2-K8: off-hire journey persists at 360 and 1280px on the phone origin", {
       const page = await context.newPage();
       const external = [];
       page.on("request", request => { if (new URL(request.url()).origin !== origin) external.push(request.url()); });
-      await page.goto(`${origin}/jobs/${jobId}/work`);
+      await page.goto(`${origin}/jobs/${jobId}/work#hire-items`);
       // The work page loads ~25 panels and reflows for several seconds; act only once it is quiet.
       await page.waitForLoadState("networkidle", { timeout: 120_000 });
       const hires = page.getByRole("main").getByTestId("v2-hire-items");
