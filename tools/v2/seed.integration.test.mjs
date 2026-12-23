@@ -19855,10 +19855,13 @@ test("SX signed-out builder cannot reuse the old real or practice cookies", asyn
 // credit note: numbered next from the firm's one run, frozen as a plain document naming the invoice it corrects, with the
 // invoice's own VAT (none for a firm that isn't registered). Main's credit routine does the money and the replay.
 // Practice sessions refuse pilot mode on this base (#1643), so, as PILOT-RECEIPTS does, the credit is issued with the
-// session's own authorised context through the repository the pilot calls, in pilot mode.
+// session's own authorised context through the repository the pilot calls, in pilot mode. As the app does
+// (GuardedPracticeInvoiceRepository), the repository runs on the session's practice pool, so main's 0659 credit guard
+// sees the session's digest. The pool is made outside pilot mode: on this base it refuses pilot until #1643.
+const cnRepository = sessionId => new PracticeInvoiceRepository(practiceMaterialPool(runtime, createHash("sha256").update(sessionId).digest("hex")));
 const cnCredit = async (sessionId, job, invoiceId, netPence, reason, commandId = randomUUID()) => {
   const { context } = await authorizePracticeJob(runtime, sessionId, job);
-  const repository = new PracticeInvoiceRepository(runtime);
+  const repository = cnRepository(sessionId);
   return pinvAsPilot(async () => {
     const preview = await repository.previewCredit(context, { jobId: job, invoiceId, netPence, reason });
     const issued = await repository.issueCredit(context, { jobId: job, invoiceId, actorMembershipId: CN_ACTOR, commandId, netPence, reason,
@@ -19902,7 +19905,8 @@ test("CREDIT-NOTE A done when: in pilot a builder credits £100 off the final in
       "(VAT credited at 20%: \\24320.00) Tj", "(Total credited: \\243120.00) Tj"]) assert.ok(pdf.includes(line), line);
     // A replay of the same press (a double tap, a retry) returns the same credit note: one row, one frozen copy, one number.
     const { context } = await authorizePracticeJob(runtime, sessionId, draftJob);
-    const again = await pinvAsPilot(() => new PracticeInvoiceRepository(runtime).issueCredit(context, { jobId: draftJob, invoiceId: finalId,
+    const repository = cnRepository(sessionId);
+    const again = await pinvAsPilot(() => repository.issueCredit(context, { jobId: draftJob, invoiceId: finalId,
       actorMembershipId: CN_ACTOR, commandId, netPence: 10000, reason: "Two radiators were priced twice", previewHash: preview.previewHash }));
     assert.deepEqual(again, issued);
     assert.equal((await cnRows(draftJob)).length, 1);
