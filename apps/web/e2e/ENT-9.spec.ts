@@ -70,11 +70,19 @@ test("stored baseline import/replay, scoped dashboard and baseline downloads use
   expect(foreign.status()).toBe(404); expect(await foreign.json()).toEqual({ version: "enterprise-dashboard-error.v1", code: "NOT_FOUND" });
   await page.getByRole("button", { name: "Load dashboard", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Billed and paid", exact: true })).toBeVisible();
-  const revoked = await page.request.post("/api/contractor", { headers: { origin }, data: {
+  const revoke = async (grantId: string) => expect((await page.request.post("/api/contractor", { headers: { origin }, data: {
     version: "contractor-command.v1", environment: "synthetic_demo", commandId: crypto.randomUUID(), id: crypto.randomUUID(),
-    expectedRevision: revision, kind: "grant.revoke", grantId: dashboardGrant,
-  } });
-  expect(revoked.status()).toBe(200);
+    expectedRevision: revision++, kind: "grant.revoke", grantId,
+  } })).status()).toBe(200);
+  // DB-E14: this member is the firm's owner, so the dashboard stays open without the commercial manager grant.
+  await revoke(dashboardGrant);
+  const stillOpen = page.waitForResponse(response => new URL(response.url()).pathname === "/api/contractor/dashboard");
+  await page.getByRole("button", { name: "Load dashboard", exact: true }).click();
+  expect((await stillOpen).status()).toBe(200);
+  await expect(page.getByRole("heading", { name: "Billed and paid", exact: true })).toBeVisible();
+  // Losing the owner grant too closes it on the next request.
+  const ownerGrant = organisation.grants.find((grant: { membership_id: string; role: string }) => grant.membership_id === organisation.membershipId && grant.role === "owner");
+  await revoke(ownerGrant.id);
   await page.getByRole("button", { name: "Load dashboard", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("NOT_FOUND");
   await expect(page.getByRole("heading", { name: "Billed and paid", exact: true })).toHaveCount(0);
