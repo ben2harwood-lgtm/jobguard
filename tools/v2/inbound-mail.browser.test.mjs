@@ -130,8 +130,15 @@ for(const width of [360,1280])test(`K6A tray and manual dismissal at ${width}px`
   const held=main.getByRole("article").filter({has:page.getByRole("heading",{name:attachmentSubject,exact:true})});
   await expect(held.getByText("Needs K6B — real files are not supported yet",{exact:true})).toBeVisible();
   await expect(held.getByRole("button",{name:"File to job",exact:true})).toHaveCount(0);
+  // CW-35: Dismiss hides the mail and offers Undo for 10 seconds; Undo brings it back unchanged, and the dismiss is
+  // only saved once Undo closes.
   await held.getByRole("button",{name:"Dismiss",exact:true}).click();
-  await expect(held.getByText("Dismissed",{exact:true})).toBeVisible();
+  await expect(held).toHaveCount(0);
+  await expect(main.getByTestId("undo-bar")).toContainText("dismissed.");
+  await main.getByTestId("undo-bar").getByRole("button",{name:"Undo",exact:true}).click();
+  await expect(held.getByText("Needs K6B — real files are not supported yet",{exact:true})).toBeVisible();
+  await held.getByRole("button",{name:"Dismiss",exact:true}).click();
+  await expect(held.getByText("Dismissed",{exact:true})).toBeVisible({timeout:30000});
   assert.equal(await main.evaluate(element=>element.scrollWidth<=element.clientWidth && element.getBoundingClientRect().right<=innerWidth),true);
  }finally{await context.close();}
 });
