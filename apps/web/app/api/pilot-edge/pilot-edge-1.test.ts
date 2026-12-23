@@ -24,12 +24,18 @@ const routes: [string, () => Promise<Response>][] = [
   ["GET small builder demo, unknown operation", async () => (await import("../small-builder-demo/[operation]/route.js")).GET(get(), ctx({ operation: id }))],
   ["POST small builder demo, unknown operation", async () => (await import("../small-builder-demo/[operation]/route.js")).POST(post(), ctx({ operation: id }))],
   ["POST subscription command, bad body", async () => (await import("../subscriptions/commands/route.js")).POST(post())],
-  ["POST measurements, bad body", async () => (await import("../v2-backend/jobs/[id]/measurements/route.js")).POST(post(), ctx({ id }))],
   ["POST contractor statement", async () => (await import("../contractor/statements/[action]/route.js")).POST(post(), ctx({ action: id }))],
 ];
 
 it.each(routes)("%s with no session is refused as signed out, before the input is looked at", async (_name, call) => {
   let response: Response;
   try { response = await call(); } catch (error) { throw new Error(`threw instead of answering: ${String(error)}`); }
+  expect(response.status, await response.clone().text()).toBe(401);
+}, 30_000);
+
+// Not a PILOT-EDGE fix: this route already refuses on v2/main (404 outside the local V2 stack, before it reads the
+// session or the body). Kept as a guard so it stays a refusal and never reads input for a signed-out caller.
+it("POST measurements with no session stays refused before the input is looked at (guard; already passes on v2/main)", async () => {
+  const response = await (await import("../v2-backend/jobs/[id]/measurements/route.js")).POST(post(), ctx({ id }));
   expect([401, 404], `status ${response.status}: ${await response.clone().text()}`).toContain(response.status);
 }, 30_000);
