@@ -310,6 +310,53 @@ describe("V2-SQ-N focused review screen", () => {
       expect(assign).toHaveBeenCalledWith(`/jobs/${jobId}/work`);
     });
 
+    it("CW-26 (Codex P2): holds a reload, Back and leaving while customer details are typed but not saved", async () => {
+      // A fresh reply per read: the draft is read again when the screen's effects run, and the customer read follows.
+      request.mockImplementation(async input => String(input).endsWith("/parties") ? Response.json({ jobRevision: 1, current: null }) : Response.json(capture));
+      await ready();
+      const step = () => {
+        const proposal = nodes(render()).find(node => node.type === ReviewProposal)!;
+        return (proposal.props.straight as { step: React.ReactElement<{ onChange: (form: unknown) => void }> | null }).step;
+      };
+      await vi.waitFor(() => expect(step()).not.toBeNull());
+      const empty = { name: "", email: "", address: "", town: "", postcode: "" };
+      step()!.props.onChange({ ...empty, name: "Mrs Example" });
+      openFull();
+      expect(assign).not.toHaveBeenCalled();
+      expect(alert()).toBe("You have typed customer details that aren't saved. Press the button at the bottom to save them, or clear them, then open the full job.");
+      const reload = { preventDefault: vi.fn() };
+      windowListeners.beforeunload?.forEach(fn => fn(reload));
+      expect(reload.preventDefault).toHaveBeenCalled();
+      expect(pushState).toHaveBeenCalledTimes(1);
+      windowListeners.popstate?.forEach(fn => fn({}));
+      expect(pushState).toHaveBeenCalledTimes(2);
+      expect(back).not.toHaveBeenCalled();
+      // Cleared again: nothing to lose, so leaving and reloading go ahead.
+      step()!.props.onChange(empty);
+      const clean = { preventDefault: vi.fn() };
+      windowListeners.beforeunload?.forEach(fn => fn(clean));
+      expect(clean.preventDefault).not.toHaveBeenCalled();
+      openFull();
+      expect(assign).toHaveBeenCalledWith(`/jobs/${jobId}/work`);
+    });
+    it("CW-26 (Codex P2): keeps holding an email typed for the quote after the button checks it, until the hand-off", async () => {
+      request.mockImplementation(async input => String(input).endsWith("/parties")
+        ? Response.json({ jobRevision: 1, current: { customer: { name: "Mrs Example", email: null } } }) : Response.json(capture));
+      await ready();
+      const proposal = () => nodes(render()).find(node => node.type === ReviewProposal)!;
+      const straight = () => proposal().props.straight as { before: () => Promise<boolean>; step: React.ReactElement<{ onChange: (form: unknown) => void }> | null };
+      await vi.waitFor(() => expect(straight().step).not.toBeNull());
+      const empty = { name: "", email: "", address: "", town: "", postcode: "" };
+      straight().step!.props.onChange({ ...empty, email: "mrs.example@fictional.invalid" });
+      render();
+      // The button checks the email and keeps it for the quote (nothing saved to the job), then confirm stops.
+      expect(await straight().before()).toBe(true);
+      openFull();
+      expect(assign).not.toHaveBeenCalled();
+      const reload = { preventDefault: vi.fn() };
+      windowListeners.beforeunload?.forEach(fn => fn(reload));
+      expect(reload.preventDefault).toHaveBeenCalled();
+    });
     it("holds the app's own navigation while edits are unsaved", async () => {
       await ready();
       // The app's rail and bottom bar are buttons that change route, outside this screen.

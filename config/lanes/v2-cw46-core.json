@@ -25,6 +25,7 @@
         "packages/db/migrations/2347_v2_pilot_practice_admission_read.sql",
         "packages/db/src/practice-session-pilot.test.ts",
         "packages/db/src/practice-session.ts",
+        "packages/db/src/v2-feature-gate.ts",
         "packages/db/test/extra-origin.integration.test.ts",
         "packages/db/test/migration-proofs/2347_v2_pilot_practice_admission_read.proof.json",
         "tools/commercial-integrity-boundary.unresolved.json",
