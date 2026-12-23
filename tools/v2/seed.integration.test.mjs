@@ -6614,6 +6614,8 @@ async function caught(run) {
 // Fails the first query that matches, inside whatever transaction is open.
 function failingPool(match) {
   return {
+    // One-statement reads (session authentication) run on the real pool; only the transaction's client can fail.
+    query: (...args) => runtime.query(...args),
     async connect() {
       const client = await runtime.connect();
       const query = client.query.bind(client);
