@@ -137,7 +137,7 @@ export function Materials({ jobId }: { jobId: string }) {
   useEffect(() => {
     let current = true;
     request<View>(path).then(data => { if (current) setView(data); }).catch(() => {
-      if (current) setProblem({ message: "Materials could not open. Your job is unchanged.", reload: true });
+      if (current) setProblem({ message: "Materials could not open. Your job is unchanged. Reload the page to try again.", reload: true });
     });
     return () => { current = false; };
   }, [path]);
@@ -152,7 +152,7 @@ export function Materials({ jobId }: { jobId: string }) {
       replay.current = null;
       setEditing(null); setNotice(generated ? "Enquiry saved. Nothing was sent." : "Material saved.");
       try { setView(await request<View>(path)); setOpened(generated); }
-      catch { setProblem({ message: "Saved, but the materials list could not refresh.", reload: true }); }
+      catch { setProblem({ message: "Saved, but the materials list could not refresh. Reload the page to see it.", reload: true }); }
     } catch (error) {
       const stale = error instanceof Error && /MATERIALS_(VERSION|COMMAND)_CONFLICT/u.test(error.message);
       setProblem(stale ? { message: "Materials changed since you opened them. Your change was not saved. Reload before editing again.", reload: true }

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { after, before, describe, test as nodeTest } from "node:test";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
-import { SwapTellApplication, createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
+import { PlanClashApplication, SwapTellApplication, createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, sameCustomerProposals, statesPrice } from "../../packages/core/dist/index.js";
 import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
@@ -46,8 +46,8 @@ import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lo
 
 // Merge-speed (15 Dec 2026): CI runs this file once per part, each on a fresh stack (tools/v2/test/seed-parts.mjs).
 // seedPart(n) below sets the part of every test registered after it. A local run without V2_SEED_PART runs them all.
-import { EVERY_PART, seedParts } from "./test/seed-parts.mjs";
-const { test, seedPart } = seedParts(nodeTest);
+import { EVERY_PART, seedFloor, seedParts } from "./test/seed-parts.mjs";
+const { test, seedPart, registration } = seedParts(nodeTest);
 
 const { settings } = validateSettings({});
 const origin = settings.AUTH_ALLOWED_ORIGIN;
@@ -137,6 +137,12 @@ before(async () => {
   await installEnqueueLog();
 });
 after(async () => Promise.all([admin.end(), runtime.end(), identity.provider.repository.pool.end()]));
+// SEED-REG: print what this run registered and ran, and fail a run whose registration stopped early or fell below the
+// floor (tools/v2/test/seed-parts.mjs explains why node alone can miss it).
+after(() => {
+  console.log(registration.summary());
+  registration.check({ floor: seedFloor(), file: "tools/v2/seed.integration.test.mjs" });
+});
 
 // V2-SX revision 5: fixed GET boundaries, using this suite's existing cache.
 // Pilot gate: these tests do not prove main's MON-5/MON-8 real-role refusals.
@@ -8439,6 +8445,11 @@ const firmLockHelpers = {
   test, assert, admin, runtime, withTenant,
   // An accepted, not yet live, job with its own saved parties: firm A's by default, or the second builder's.
   acceptedJob: async (localPart = "builder") => (await pxAcceptedJob(undefined, undefined, localPart)).draftJob,
+  // A live job, and its own signed-in practice session: what the app's own commands run with.
+  liveJob: async (localPart = "builder") => {
+    const { jobId, sessionId } = await pxLiveJob(undefined, undefined, localPart);
+    return { jobId, ...await authenticatePracticeSession(runtime, sessionId) };
+  },
   contexts: () => firmContexts ??= (async () => {
     await pxLiveJob(); // a fresh live job for firm A, so quote, party and activation rows exist
     const builder = await signIn("builder");
@@ -10854,6 +10865,79 @@ test("E5A: the second firm's same-named crew on the same day gives no clash and 
     [{ jobTitle: await jobTitle(again.draftJob), scheduledDate: "2027-03-10" }]);
 });
 
+// DB-C12a: the same bookings read once for the whole firm, for Today. The tests share a database, so each looks only at its own crew.
+const firmClashApp = (sessionId, now) => new PlanClashApplication(runtime, sessionId, () => new Date(now));
+
+test("DB-C12a: the firm read finds the double booking on both jobs, agrees with the per-job check, writes nothing, and clears when a day moves", async () => {
+  const { sessionId, cookies } = await signIn("builder");
+  const lee = await crewApp(sessionId).record(crewCommand({ displayName: "Lee Fictional C12" }));
+  const alone = await crewApp(sessionId).record(crewCommand({ displayName: "Kim Fictional C12" }));
+  const first = await bookedPlan(lee.crewId, "2027-04-05");
+  const second = await bookedPlan(lee.crewId, "2027-04-05");
+  await bookedPlan(alone.crewId, "2027-04-05");
+  const read = async now => { const result = await firmClashApp(sessionId, now).readFirm();
+    return result.clashes.filter(clash => [lee.crewId, alone.crewId].includes(clash.crewId)); };
+  const before = await writeCounts();
+  const [clash, ...rest] = await read("2027-04-04T12:00:00Z");
+  assert.deepEqual(await writeCounts(), before, "the read makes no plan and appends no audit event");
+  assert.deepEqual(rest, []);
+  assert.deepEqual({ ...clash, jobs: undefined }, { crewId: lee.crewId, crewName: "Lee Fictional C12", date: "2027-04-05", jobs: undefined });
+  assert.deepEqual(clash.jobs.map(job => job.id).sort(), [first.draftJob, second.draftJob].sort());
+  for (const job of clash.jobs) assert.equal(job.title, await jobTitle(job.id));
+  assert.equal((await clashApp(sessionId).read(first.draftJob)).tasks[0].clashes.length, 1);
+  // The day itself still counts; from London midnight after it, it is past. 23:30 UTC on 5 April is 00:30 on 6 April in London.
+  assert.equal((await read("2027-04-05T22:30:00Z")).length, 1);
+  assert.deepEqual(await read("2027-04-05T23:30:00Z"), []);
+  // Over HTTP the clock is the server's own: a booking next week shows, one past the eight weeks doesn't.
+  const dayFrom = days => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const soon = await crewApp(sessionId).record(crewCommand({ displayName: "Soon Fictional C12" })), late = await crewApp(sessionId).record(crewCommand({ displayName: "Late Fictional C12" }));
+  for (const [crew, days] of [[soon, 7], [late, 90]]) for (let n = 0; n < 2; n++) await bookedPlan(crew.crewId, dayFrom(days));
+  const overHttp = await request("/api/v2-backend/crew/clashes", { cookies });
+  assert.equal(overHttp.status, 200);
+  const shown = await overHttp.json();
+  assert.ok(shown.clashes.some(row => row.crewId === soon.crewId) && !shown.clashes.some(row => row.crewId === late.crewId));
+  assert.ok(shown.until > dayFrom(50) && shown.until < dayFrom(60));
+
+  await second.edit(planEdit(await second.read(), second.task, { scheduledDate: "2027-04-06" }));
+  assert.deepEqual(await read("2027-04-04T12:00:00Z"), []);
+});
+
+test("DB-C12a: the firm read stops at its limits, soonest jobs first, and counts every job it didn't check", async () => {
+  const { PlanClashRepository } = await import("../../packages/db/dist/index.js");
+  const { sessionId } = await signIn("second-builder"), { context } = await authenticatePracticeSession(runtime, sessionId);
+  const crew = await crewApp(sessionId).record(crewCommand({ displayName: "Limit Crew C12" }));
+  const booked = [];
+  for (const day of ["2027-08-02", "2027-08-02", "2027-08-09", "2027-08-09"]) booked.push((await bookedPlan(crew.crewId, day, "second-builder")).draftJob);
+  const read = limits => new PlanClashRepository(runtime).firmClashes(context, "2027-08-01", { days: 56, jobs: 500, plans: 60, named: 20, ...limits });
+  const days = result => result.clashes.map(clash => clash.date);
+  const all = await read({});
+  assert.deepEqual([all.until, days(all), all.unchecked, all.uncheckedCount], ["2027-09-25", ["2027-08-02", "2027-08-09"], [], 0]);
+  assert.deepEqual([days(await read({ days: 8 })), days(await read({ days: 9 }))], [["2027-08-02"], ["2027-08-02", "2027-08-09"]], "the last day counts");
+  const two = await read({ plans: 2 });
+  assert.deepEqual([days(two), two.unchecked.map(job => job.id).sort(), two.uncheckedCount], [["2027-08-02"], booked.slice(2).sort(), 2]);
+  const one = await read({ plans: 2, named: 1 });
+  assert.deepEqual([one.unchecked.length, one.uncheckedCount], [1, 2], "the count is whole when the names aren't");
+  const scanned = await read({ jobs: 3 });
+  assert.deepEqual([days(scanned), scanned.uncheckedCount], [["2027-08-02"], 1], "a job past the scan is counted, not hidden");
+});
+
+test("DB-C12a: each firm reads only its own double bookings, with no name, title or id of the other's", async () => {
+  const owner = await signIn("builder"), outsider = await signIn("second-builder");
+  const mine = await crewApp(owner.sessionId).record(crewCommand({ displayName: "Owner Crew C12" }));
+  const theirs = await crewApp(outsider.sessionId).record(crewCommand({ displayName: "Outsider Crew C12" }));
+  const ours = [await bookedPlan(mine.crewId, "2027-04-12"), await bookedPlan(mine.crewId, "2027-04-12")];
+  const others = [await bookedPlan(theirs.crewId, "2027-04-12", "second-builder"), await bookedPlan(theirs.crewId, "2027-04-12", "second-builder")];
+  const now = "2027-04-11T12:00:00Z";
+  const seenByOwner = await firmClashApp(owner.sessionId, now).readFirm(), seenByOutsider = await firmClashApp(outsider.sessionId, now).readFirm();
+  assert.ok(seenByOwner.clashes.some(clash => clash.crewId === mine.crewId && clash.jobs.length === 2));
+  assert.ok(seenByOutsider.clashes.some(clash => clash.crewId === theirs.crewId && clash.jobs.length === 2));
+  assert.doesNotMatch(JSON.stringify(seenByOwner), new RegExp([theirs.crewId, "Outsider Crew", ...others.map(plan => plan.draftJob)].join("|"), "u"));
+  assert.doesNotMatch(JSON.stringify(seenByOutsider), new RegExp([mine.crewId, "Owner Crew", ...ours.map(plan => plan.draftJob)].join("|"), "u"));
+  const signedOut = await request("/api/v2-backend/crew/clashes");
+  assert.equal(signedOut.status, 401);
+  await assert.rejects(firmClashApp(randomUUID(), now).readFirm());
+});
+
 // V2-E4: the afternoon check. Fixed at 3pm London on Thursday 10 Dec 2026, so tomorrow is Friday 11 Dec.
 const e4Now = new Date("2026-12-10T15:00:00Z");
 async function e4Fixture(localPart = "builder") {
@@ -12592,6 +12676,63 @@ test("Q99 knock-on: practice pay-now in V2 reads a real practice invoice, and wr
   assert.ok(shown.options.length > 0, "the practice payment choices are shown");
   await settleQueue();
   assert.deepEqual(await durable(), before);
+
+  // Q149B-PAYNOW (2361): a V2 final invoice takes off the stage invoices already issued for its job (2322), so the
+  // customer's page must not ask for that money again. An administrative fixture stands in for the stage invoice.
+  const pay = who => q99Identity("SELECT identity.customer_practice_pay_now($1,$2,$3,$4) result", [who.tenantId, who.job, who.customerId, who.digest]);
+  const page = async () => json(await fetch(origin + "/api/customer-portal/practice-pay-now", { headers: { origin, cookie: a.cookie } }));
+  const deduct = async (net, tax, job = a.job, finalInvoice = invoice) => {
+    const client = await admin.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica"); // no real stage invoice row behind it
+      await client.query(`INSERT INTO app.v2_final_invoice_deduction(tenant_id,firm_key,final_invoice_id,job_id,stage_invoice_id,
+        stage_invoice_number,net_pence,tax_pence) SELECT $1, 'practice:' || practice_session_digest, $2, $3, $4, 'Q99-STAGE', $5, $6
+        FROM app.job WHERE id = $7`, [a.tenantId, finalInvoice, job, randomUUID(), net, tax, a.job]);
+      await client.query("COMMIT");
+    } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  };
+  const other = await q99Linked("second-builder");
+  await deduct(3001, 600);
+  assert.deepEqual(await pay(a), { invoiceNumber: number, balancePence: 8399 }, "£120.00 less £30.01 and its £6.00 VAT");
+  const less = await page();
+  assert.equal(less.amountDue.pence, 8399, "the customer's page shows the amount now due");
+  assert.ok(less.options.length > 0);
+  for (const option of less.options) assert.equal(option.customerTotal.pence, 8399, option.rail);
+  await deduct(1000, 200);
+  assert.equal((await pay(a)).balancePence, 7199, "every stage invoice comes off, not only one");
+  // Rows for another invoice or another job never come off this one.
+  await deduct(500, 100, a.job, randomUUID());
+  await deduct(500, 100, other.job);
+  assert.equal((await pay(a)).balancePence, 7199);
+  // The reader's owner sees the rows only inside this customer's own billing read.
+  const seen = async (who, purpose) => {
+    const client = await admin.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL ROLE jobguard_migration");
+      if (who) await client.query("SELECT app.lp11_open_customer_scope($1,$2,$3,$4,'resolve')", [who.tenantId, who.job, who.customerId, who.digest]);
+      if (purpose) await client.query("SELECT app.lp11_customer_operation($1)", [purpose]);
+      return (await client.query("SELECT count(*)::int AS n FROM app.v2_final_invoice_deduction WHERE job_id = $1", [a.job])).rows[0].n;
+    } finally { await client.query("ROLLBACK"); client.release(); }
+  };
+  assert.equal(await seen(a, "billing"), 3);
+  assert.equal(await seen(a, "stage"), 0, "not in the customer's other reads");
+  assert.equal(await seen(a, null), 0, "not before the billing read starts");
+  assert.equal(await seen(other, "billing"), 0, "another firm's customer reads none");
+  assert.equal(await seen(null, null), 0, "no customer signed in");
+  await assert.rejects(pay({ ...other, job: a.job }), { code: "42501" }, "another firm's customer can't read this job's amount");
+  // Everything already invoiced leaves nothing to pay, never a negative amount.
+  await deduct(6000, 1200);
+  assert.equal((await pay(a)).balancePence, 0);
+  const nothing = await page();
+  assert.deepEqual([nothing.amountDue.pence, nothing.options], [0, []]);
+  // 2361 is safe to run twice and keeps the routine's owner, config and grants.
+  const pay2361 = await q99Catalog("identity.customer_practice_pay_now");
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2361_v2_pay_now_stage_deductions.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await q99Catalog("identity.customer_practice_pay_now"), pay2361);
+  assert.equal(pay2361.prosrc.split("app.v2_final_invoice_deduction").length, 2);
+  assert.deepEqual([pay2361.owner, pay2361.prosecdef, pay2361.proconfig], ["jobguard_migration", true, ["search_path=pg_catalog"]]);
 });
 
 // Desktop P1 on 652ab1c0: a firm profile, crew contact, price book rate or audit export event is its owning firm's only.
@@ -12644,7 +12785,14 @@ test("D4: a crew brief's audit event is read by its own firm and by no other", a
 
 // K5 blocks sit after K4: job-heavy tests placed earlier slow every later job read and push K4 past its limit.
 // V2-K5A: payment schedules only. Reuse suite sessions and existing quote helpers.
-async function k5AcceptedJob(plan = []) {
+async function k5CustomerSignIn(job, cookies, documentId) {
+  const { rows: [{ customerId }] } = await admin.query(`SELECT b.customer_id AS "customerId" FROM app.job_party_current pc
+    JOIN app.job_party_binding b ON (b.tenant_id, b.job_id, b.id) = (pc.tenant_id, pc.job_id, pc.binding_id) WHERE pc.job_id = $1`, [job]);
+  const signedIn = await q99SignIn(q99Credential((await json(await q99Issue({ job, cookies, customerId, documentId }))).path));
+  assert.equal(signedIn.status, 200);
+  return signedIn;
+}
+async function k5AcceptedJob(plan = [], { customerSignsIn = false } = {}) {
   const fixture = await draftForPlan(...plan);
   const { cookies, csrfToken } = await signIn("builder");
   const app = createWorkspaceApplication({ pool: runtime, sessionId: fixture.sessionId });
@@ -12663,11 +12811,13 @@ async function k5AcceptedJob(plan = []) {
     documentId: view.documentId, contentHash: view.contentHash, recipient: "customer@jobguard-v2.invalid" });
   await json(await request(`/api/jobs/${fixture.draftJob}/quotes/delivery/execute`, { cookies,
     body: { version: "quote-execute-command.v1", documentId: view.documentId, mode: "success" } }));
+  // A customer link can only be issued before the quote is accepted; the sign-in it opens stays good afterwards.
+  const customer = customerSignsIn ? await k5CustomerSignIn(fixture.draftJob, cookies, view.documentId) : undefined;
   await app.quote.accept(fixture.draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
     documentId: view.documentId, documentVersion: view.documentVersion, documentHash: view.contentHash,
     statedCustomerName: "Fictional Schedule Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
   await fixture.read();
-  return { ...fixture, app, cookies, csrfToken };
+  return { ...fixture, app, cookies, csrfToken, customer };
 }
 const k5Command = (view, triggers) => ({ version: "payment-schedule-set.v1", commandId: randomUUID(),
   jobId: view.jobId, quoteRevisionId: view.quoteRevisionId, expectedVersion: 0,
@@ -13558,8 +13708,8 @@ test("BL-03: 2261 is safe to run twice and leaves one insert trigger on the sche
   assert.equal(grants.runtime, false, "trigger only, no direct call");
 });
 
-async function k5bSchedule(triggers, plan = []) {
-  const fixture = await k5AcceptedJob(plan);
+async function k5bSchedule(triggers, plan = [], options) {
+  const fixture = await k5AcceptedJob(plan, options);
   await fixture.app.quote.activate(fixture.draftJob, switchLive());
   const view = await fixture.app.paymentSchedule.read(fixture.draftJob);
   await fixture.app.paymentSchedule.set(fixture.draftJob, k5Command(view, triggers));
@@ -16182,8 +16332,8 @@ const q74LockCommand = account => ({ version: "final-account.lock.v1", commandId
 
 // Accepted 4 x £95 quote, one extra approved for £240, the deposit's stage draft drafted then withdrawn, and the
 // account built through V2's close-out with the proof statement and the completion photo in place.
-async function q74ReadyToLock({ electrical = false, triggers = q74Triggers, plan = [] } = {}) {
-  const fixture = await k5bSchedule(triggers, plan);
+async function q74ReadyToLock({ electrical = false, triggers = q74Triggers, plan = [], ...options } = {}) {
+  const fixture = await k5bSchedule(triggers, plan, options);
   const { app, draftJob, cookies } = fixture;
   const proposalId = randomUUID();
   const proposed = await app.variation.command(draftJob, { version: "variation-command.v1", action: "propose", proposalId,
@@ -18074,8 +18224,8 @@ const q149Rows = async job => (await admin.query(`SELECT
     (SELECT count(*)::int FROM app.v2_invoice_vat_checklist WHERE job_id = $1) AS checklists,
     (SELECT count(*)::int FROM app.v2_stage_invoice_payment WHERE job_id = $1) AS payments`, [job])).rows[0];
 // Deposit (stage 0, redrafted after q74's withdrawn draft 1) and the two date stages, all due, each with a live draft.
-async function q149Drafted() {
-  const ready = await q74ReadyToLock({ triggers: q149Triggers });
+async function q149Drafted(options) {
+  const ready = await q74ReadyToLock({ triggers: q149Triggers, ...options });
   const { app, draftJob } = ready;
   for (const stageIndex of [0, 1, 2]) await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, stageIndex));
   await q133Register(app);
@@ -18085,7 +18235,7 @@ async function q149Drafted() {
 }
 
 test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid and paid, and the final invoice and its paper deduct all three to the penny", async () => {
-  const { app, draftJob, account, drafts, cookies, csrfToken, sessionId } = await q149Drafted();
+  const { app, draftJob, account, drafts, cookies, csrfToken, sessionId, customer } = await q149Drafted({ customerSignsIn: true });
   // Final Check first (its source read is settled before any stage invoice is written), then the stage invoices.
   const locked = await app.closeOut.command(draftJob, q74LockCommand(account));
   assert.ok(locked);
@@ -18192,6 +18342,8 @@ test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid a
   const stageCredit = 100; // stage 2's overpayment: the customer's credit on that invoice, never less owed on another
   const { rows: [{ id: finalInvoiceId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
   const receiptsPath = `/api/jobs/${draftJob}/customer-invoices/${finalInvoiceId}/receipts`;
+  // Q149B-PAYNOW (2361): the same job's customer, signed in by their own link, is asked for that amount and no other.
+  const payNow = async () => json(await fetch(`${origin}/api/customer-portal/practice-pay-now`, { headers: { origin, cookie: customer.cookie } }));
   const owedNow = async () => {
     const read = await json(await request(`/api/jobs/${draftJob}/customer-invoices`, { cookies }));
     const listed = read.invoices;
@@ -18202,6 +18354,10 @@ test("Q149 done when: deposit and two stages issued as VAT invoices, part-paid a
     assert.deepEqual([listed[0].totalPence, listed[0].deductedPence], [74400, deducted], "full gross and the deduction");
     assert.deepEqual([viewed.invoice.balancePence, viewed.invoice.customerCreditPence], [listed[0].balancePence, listed[0].customerCreditPence],
       "the receipt screen and the list agree");
+    const asked = await payNow();
+    assert.deepEqual([asked.invoiceNumber, asked.amountDue.pence], [finalInvoice.number, listed[0].balancePence], "the customer is asked for what the receipt screen says is due");
+    assert.equal(asked.options.length > 0, listed[0].balancePence > 0);
+    for (const option of asked.options) assert.equal(option.customerTotal.pence, listed[0].balancePence, option.rail);
     assert.deepEqual(read.stageInvoices.map(invoice => invoice.id), stages.map(invoice => invoice.id), "the job's stage invoices travel with it");
     const stageOwed = read.stageInvoices.reduce((sum, invoice) => sum + invoice.balancePence, 0);
     const stagePaid = read.stageInvoices.reduce((sum, invoice) => sum + invoice.paidPence, 0);
@@ -19665,3 +19821,6 @@ test("SX signed-out builder cannot reuse the old real or practice cookies", asyn
     record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
   });
 });
+
+// SEED-REG: must stay the file's last line. Reaching it means every test above was registered.
+registration.finish();
