@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { PaymentScheduleView } from "@jobguard/api/workspace";
 import { StageDraftCard } from "./v2-stage-draft";
+import { UndoBar, useUndo } from "./undo";
 
 type StageDraft = { label: string; kind: "percentage" | "fixed"; value: string;
   trigger: "acceptance" | "date" | "task"; date: string; task: string };
@@ -35,6 +36,8 @@ export function formForRevision(shownRevision: string | null, loadedRevision: st
 }
 /** PS-05: a schedule an older draft left half-frozen can't freeze anything more; reloading won't change that. */
 export const RECONCILE_MESSAGE = "This payment schedule needs reconciling before any more stages can fall due. Reloading won't fix it: contact support.";
+/** Before the customer says yes there is nothing to schedule: the next step, shown as a plain note and never as an alert. */
+export const ACCEPT_FIRST_MESSAGE = "You can set a payment schedule once your customer accepts the quote.";
 const failure = (code: unknown, fallback: string) => code === "SCHEDULE_RECONCILE_CONFLICT" ? RECONCILE_MESSAGE : fallback;
 export const QUOTE_CHANGED_MESSAGE = "The accepted quote changed, so the form was cleared. Check the new total and enter the stages again.";
 
@@ -91,7 +94,8 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         const response = await fetch(path, { cache: "no-store" });
         const data = await response.json();
         if (!active) return;
-        if (!response.ok) { setError(data.code === "SCHEDULE_ACCEPTANCE_REQUIRED" ? "Accept the quote before setting a payment schedule." : failure(data.code, "Payment schedule unavailable. Try again.")); return; }
+        if (data.code === "SCHEDULE_ACCEPTANCE_REQUIRED") { setError(ACCEPT_FIRST_MESSAGE); return; }
+        if (!response.ok) { setError(failure(data.code, "Payment schedule unavailable. Try again.")); return; }
         const form = formForRevision(formRevision.current, data.quoteRevisionId, []);
         formRevision.current = data.quoteRevisionId;
         if (form.changed) { setStages(form.stages); pending.current = null; }
@@ -104,8 +108,17 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
     return () => { active = false; clearInterval(timer); };
   }, [path]);
   const change = (index: number, patch: Partial<StageDraft>) => setStages(current => current.map((stage, i) => i === index ? { ...stage, ...patch } : stage));
+  const undo = useUndo();
+  /** CW-35: removing the last stage offers Undo, which puts the same stage back where it was. */
+  const removeLastStage = () => {
+    const index = stages.length - 1, stage = stages[index];
+    if (index < 1 || !stage) return;
+    setStages(current => current.slice(0, -1));
+    undo.offer({ message: `Stage ${index + 1} removed.`, restore: () => setStages(current => [...current.slice(0, index), stage, ...current.slice(index)]) });
+  };
   const save = async () => {
     if (!view) return;
+    undo.close();
     if (stages.some(stage => stage.trigger === "date" && stageDateTooFar(stage.date))) { setError(STAGE_DATE_TOO_FAR); return; }
     const fingerprint = JSON.stringify(stages);
     if (pending.current?.fingerprint !== fingerprint) pending.current = { fingerprint, commandId: crypto.randomUUID() };
@@ -169,7 +182,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
     <h2 id="payment-schedule-heading">Payment schedule</h2>
     <p>Practice sandbox — synthetic data; nothing is sent or charged.</p>
     <p>Plan only. No invoice is issued or sent. A due stage can have a draft to check. Every amount here is ex-VAT; VAT is added only on an invoice.</p>
-    {error && <p role="alert">{error}</p>}
+    {error && <p role={error === ACCEPT_FIRST_MESSAGE ? "status" : "alert"}>{error}</p>}
     {!view && !error && <p>Loading payment schedule…</p>}
     {view && <p>Accepted quote total: £{view.acceptedTotal} ex-VAT</p>}
     {view?.schedule ? <>
@@ -222,8 +235,9 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         </select></label>}
       </fieldset>)}
       <button type="button" disabled={stages.length >= 20 || busy} onClick={() => setStages(current => [...current, blank(current.length)])}>Add stage</button>{" "}
-      <button type="button" disabled={stages.length <= 1 || busy} onClick={() => setStages(current => current.slice(0, -1))}>Remove last stage</button>{" "}
+      <button type="button" disabled={stages.length <= 1 || busy} onClick={removeLastStage}>Remove last stage</button>{" "}
       <button type="submit" disabled={busy}>{busy ? "Saving…" : "Set payment schedule"}</button>
+      <UndoBar undo={undo}/>
     </form>}
   </section>;
 }
