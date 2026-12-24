@@ -242,7 +242,9 @@ it("does not loop when NOT_FOUND also rejects the one fresh retry", async () => 
   expect(requests[1]!.captureId).not.toBe(requests[0]!.captureId);
   expect(p.captured).not.toHaveBeenCalled();
   expect(p.source(p.render()).props.value).toBe(firstSource);
-  expect(text(p.render())).toContain("NOT_FOUND");
+  // CW-35: the refusal is said in plain words; the server code is never shown.
+  expect(text(p.render())).toContain("We could not make the draft. Your original text is still here; change it or try again.");
+  expect(text(p.render())).not.toContain("NOT_FOUND");
 });
 
 it("does not retry NOT_FOUND for a newly minted capture ID", async () => {

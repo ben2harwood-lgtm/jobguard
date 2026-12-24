@@ -190,7 +190,10 @@ test("V2-DUI-3: zero and many held signals have identical unlocked and incomplet
       // Read the view only once the reveal has finished loading; a mid-load read is just the heading.
       await expect(reveal(contextPage)).toHaveAttribute("aria-busy", "false");
       await expect(reveal(contextPage).getByRole("button", { name: "Run the final check (practice)", exact: true })).toBeVisible();
-      const after = await reveal(contextPage).innerText();
+      // CW-12's running line counts the seconds since the check started ("Checking for 0:01."), which depends only on
+      // how long this run took to read it; it must be there, and the rest of the view must match exactly.
+      const after = (await reveal(contextPage).innerText()).replace(/Checking for \d+:\d{2}\./u, "Checking for <time>.");
+      expect(after).toContain("Checking for <time>.");
       snapshots.push({ before, after });
       if (!hasSignals) {
         await screenshot(info, "processing", reveal(contextPage));
