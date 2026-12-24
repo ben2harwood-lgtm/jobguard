@@ -2,6 +2,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { WorkspaceShell } from "./workspace-shell";
+import { FinalCheckReveal } from "./final-check-reveal";
 import type { CaptureWorkspaceResponse } from "@jobguard/api/capture-contracts";
 
 const state = vi.hoisted(() => ({ values: [] as unknown[], effects: [] as (() => unknown)[], setters: [] as ReturnType<typeof vi.fn>[], live: false, editor: null as React.ReactNode }));
@@ -59,8 +60,7 @@ it.each(["draft", "quoting", "live"] as const)("mounts no practice tools in the 
 });
 
 // Review note (24 Dec): Final Check is told it's a pilot job, so it never mounts the fictional old-evidence import.
-it("tells Final Check whether practice tools are on", async () => {
- const { FinalCheckReveal } = await import("./final-check-reveal");
+it("tells Final Check whether practice tools are on", () => {
  const find = (node: React.ReactNode): React.ReactElement<Record<string, unknown>>[] => Array.isArray(node) ? node.flatMap(find)
   : React.isValidElement<Record<string, unknown>>(node) ? [node, ...Object.values(node.props).flatMap(value => find(value as React.ReactNode))] : [];
  const practice = (tools: boolean) => find(workspace("live", "", false, jobId, tools)).filter(n => n.type === FinalCheckReveal).map(n => n.props.practice);
