@@ -95,3 +95,41 @@ export async function saveNeededDetails(jobId: string, needed: DetailsNeeded | n
     return { ok: true, recipient: null, saved: true };
   } catch { return { ok: false, problem: "The customer details could not be saved. Check your connection and press the button again. Nothing else changed." }; }
 }
+
+/** CW-26b: the rows the one button also accepts, and what stops it first. */
+type StraightRow = { id: string; description: string; quantity: string | null; unit: string | null; unitPricePence: number | null; disposition: string; priceBasis?: unknown; scopeItemId?: string; parentScopeItemIds?: readonly string[] };
+/** A row as the reader first proposed it: the words an allowance question quotes. */
+type ProposedName = { scopeItemId: string; description: string };
+type StraightQuestion = { question: string; blocking?: boolean; disposition: string; answer: string | null };
+export type StraightAccept = { accept: string[]; open: string[]; held: string[] };
+/** The words that mark a price the builder has to own row by row: never accepted by the one button. */
+const OWN_CHOICE = /\b(?:provisional|allowance|prime cost|pc sum|estimate)\b/iu;
+/** What a row looked like when the screen was drawn: an edit since then takes it out of the one button's accept. */
+export const straightRowKey = (line: StraightRow) => JSON.stringify([line.id, line.description, line.quantity, line.unit, line.unitPricePence, line.priceBasis ?? null]);
+
+/**
+ * CW-26b (planner 20 Dec, after Ben's answer): "Looks right, show me the quote" also accepts the rows still marked
+ * proposed, as each row's own Accept does, but only when every one of them can be: no open question anywhere (the
+ * builder answers those first), and no proposed row without a price, with a provisional sum or allowance in its words,
+ * or named by an allowance, estimate or range question. Anything else lists what to do first and accepts nothing.
+ */
+export function straightAccepts(lines: readonly StraightRow[], questions: readonly StraightQuestion[], proposedNames: readonly ProposedName[] = []): StraightAccept {
+  const open = questions.filter(q => (q.blocking !== false && q.disposition !== "answered") || (q.blocking === false && q.disposition === "unresolved") || (q.disposition === "answered" && !q.answer?.trim()))
+    .map(q => q.question);
+  const proposed = lines.filter(line => line.disposition === "proposed");
+  // #1700 review note: the question quotes the row's words as first proposed, so a row the builder has renamed (or a
+  // part split from it) is still found through its own or its parent's proposed words, not only its words now.
+  // Every ancestor counts, through the review's own rows: a part split again from a part is still that allowance's.
+  const parentsOf = new Map(lines.filter(l => l.scopeItemId).map(l => [l.scopeItemId!, l.parentScopeItemIds ?? []]));
+  const lineage = (line: StraightRow) => {
+    const seen = new Set<string>(), todo = [...(line.scopeItemId ? [line.scopeItemId] : []), ...(line.parentScopeItemIds ?? [])];
+    while (todo.length) { const id = todo.pop()!; if (seen.has(id)) continue; seen.add(id); todo.push(...(parentsOf.get(id) ?? [])); }
+    return seen;
+  };
+  const names = (line: StraightRow) => { const ids = lineage(line); return [line.description, ...proposedNames.filter(p => ids.has(p.scopeItemId)).map(p => p.description)]
+    .map(name => name.trim()).filter(Boolean); };
+  const named = (line: StraightRow) => questions.some(q => q.question.includes("That is an allowance, estimate or range") && names(line).some(name => q.question.includes(`“${name.slice(0, 160)}`)));
+  const held = proposed.filter(line => line.unitPricePence === null || OWN_CHOICE.test(line.description) || named(line))
+    .map(line => line.unitPricePence === null ? `Add a price to ‘${line.description.trim() || "Untitled line"}’, or dismiss it.` : `Accept or dismiss ‘${line.description.trim() || "Untitled line"}’ yourself: its price is an allowance or estimate.`);
+  return { accept: open.length || held.length ? [] : proposed.map(line => line.id), open, held };
+}
