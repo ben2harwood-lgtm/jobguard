@@ -89,7 +89,7 @@ export function TaskProgress({ jobId }: { jobId: string }) {
         const planBody: unknown = planResponse.ok ? await planResponse.json() : null;
         const progressBody: unknown = progressResponse.ok ? await progressResponse.json() : null;
         if (read !== reads.current) return;
-        if (!isProgressView(progressBody, jobId)) { setProblem("Progress could not open. Nothing was changed."); return; }
+        if (!isProgressView(progressBody, jobId)) { setProblem("Progress could not open. Nothing was changed. Reload the page to try again."); return; }
         setPlan(isPlan(planBody) ? planBody : null);
         setProgress(progressBody.progress);
         // A save whose reply was lost shows up here: it landed, so the next press is a new command.
@@ -98,7 +98,7 @@ export function TaskProgress({ jobId }: { jobId: string }) {
           setOpen(null);
           setProblem(null);
         }
-      }).catch(() => { if (read === reads.current) setProblem("Progress could not open. Nothing was changed."); });
+      }).catch(() => { if (read === reads.current) setProblem("Progress could not open. Nothing was changed. Reload the page to try again."); });
   }, [jobId, jobPath]);
 
   useEffect(() => { refresh(); return () => { reads.current++; }; }, [refresh]);
@@ -131,7 +131,7 @@ export function TaskProgress({ jobId }: { jobId: string }) {
       } else {
         // Refused: nothing was saved. The form closes, so the next press opens on the list as read again.
         if (response.status === 409) { pending.current = null; setOpen(null); }
-        setProblem(MESSAGES[body?.code ?? ""] ?? "Progress could not be saved. Nothing was recorded.");
+        setProblem(MESSAGES[body?.code ?? ""] ?? "Progress could not be saved. Nothing was recorded. Try again.");
       }
     } catch {
       setProblem("Progress could not be saved. Try again: a retry won't record it twice.");

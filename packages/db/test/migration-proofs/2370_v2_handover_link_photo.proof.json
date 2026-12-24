@@ -1,0 +1,6 @@
+{
+  "migration": "2370_v2_handover_link_photo.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

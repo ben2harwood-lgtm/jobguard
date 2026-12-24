@@ -25,14 +25,14 @@ function step<T>(base: Base, read: Read<T>, describe: (value: T) => { done: bool
 export function gettingStartedSteps(input: { profile: Read<Profile>; rates: Read<Rate[]>; crew: Read<CrewContact[]> }): Step[] {
   return [
     step({ key: "firm", title: "Your firm's details", href: "/firm-details", add: "Add your details", check: "See your details",
-      unlocks: "Your trading name on the quotes and invoices you issue from now on.", unread: "Could not check your firm's details." },
+      unlocks: "Your trading name on the quotes and invoices you issue from now on.", unread: "Could not check your firm's details. Reload the page to try again." },
     input.profile, profile => {
       const name = profile?.tradingName.trim();
       return name ? { done: true, detail: `Saved as ${name}${profile!.addressLines.length ? "" : ", with no address yet"}.` }
         : { done: false, detail: "No trading name saved yet." };
     }),
     step({ key: "prices", title: "Your prices", href: "/prices", add: "Add or paste your prices", check: "See your prices",
-      unlocks: "Price suggestions when you speak or type a quote, from your own rates.", unread: "Could not check your prices." },
+      unlocks: "Price suggestions when you speak or type a quote, from your own rates.", unread: "Could not check your prices. Reload the page to try again." },
     input.rates, rates => {
       if (!rates.length) return { done: false, detail: "No prices saved yet. You can paste a price list from a spreadsheet." };
       const labour = rates.filter(rate => rate.kind === "labour").length, materials = rates.filter(rate => rate.kind === "material").length;
@@ -40,7 +40,7 @@ export function gettingStartedSteps(input: { profile: Read<Profile>; rates: Read
       return { done: true, detail: `${plural(rates.length, "price")} saved: ${plural(labour, "labour rate")}, ${plural(materials, "material")}${other ? `, ${plural(other, "other item")}` : ""}.` };
     }),
     step({ key: "crew", title: "Your crew", href: "/crew", add: "Add your crew", check: "See your crew",
-      unlocks: "Named people on a job's work plan, crew briefs and the day list.", unread: "Could not check your crew." },
+      unlocks: "Named people on a job's work plan, crew briefs and the day list.", unread: "Could not check your crew. Reload the page to try again." },
     input.crew, crew => crew.length ? { done: true, detail: `${plural(crew.length, "person", "people")} added.` } : { done: false, detail: "Nobody added yet." }),
   ];
 }

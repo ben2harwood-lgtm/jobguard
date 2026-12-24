@@ -1,0 +1,6 @@
+{
+  "migration": "2347_v2_pilot_practice_admission_read.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

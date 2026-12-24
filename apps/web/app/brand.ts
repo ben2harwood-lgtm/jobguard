@@ -1,4 +1,3 @@
-// Customer-facing product names. Change the brand here, not in each page.
-// Code identifiers, packages and database names keep "jobguard" on purpose.
-export const BRAND_NAME = "Complete Works" as const;
-export const PRODUCT_NAME = "Complete Works Commercial" as const;
+// Customer-facing product names. Change the brand in packages/core/src/brand.ts, not here or in each page:
+// the sign-in emails read the same constant (PH-2).
+export { BRAND_NAME, PRODUCT_NAME } from "@jobguard/core";

@@ -1,0 +1,6 @@
+{
+  "migration": "2350_v2_pilot_event.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

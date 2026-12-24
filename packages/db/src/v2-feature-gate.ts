@@ -10,12 +10,13 @@ type MarkerQueryable = { query: (sql: string) => Promise<{ rows: Array<{ pilot?:
 const markers = new WeakMap<object, Promise<boolean>>();
 const identityMarkers = new WeakMap<object, Promise<boolean>>();
 // 2362: the identity role has no USAGE on schema app, so its pool reads the marker through identity.v2_is_pilot().
-const APP_MARKER = "SELECT app.v2_is_pilot() AS pilot", IDENTITY_MARKER = "SELECT identity.v2_is_pilot() AS pilot";
+// Each caller passes its own literal query, so the commercial-integrity boundary can read the SQL text.
+type MarkerRead = () => Promise<{ rows: Array<{ pilot?: unknown }> }>;
 
-function pilotMarker(pool: MarkerQueryable, sql = APP_MARKER, cache = markers): Promise<boolean> {
+function pilotMarker(pool: MarkerQueryable, read: MarkerRead, cache: WeakMap<object, Promise<boolean>>): Promise<boolean> {
   let marker = cache.get(pool);
   if (!marker) {
-    marker = pool.query(sql).then(({ rows }) => rows[0]?.pilot === true);
+    marker = read().then(({ rows }) => rows[0]?.pilot === true);
     const forget = () => { if (cache.get(pool) === marker) cache.delete(pool); };
     marker.then(pilot => { if (!pilot) forget(); }, forget);
     cache.set(pool, marker);
@@ -27,7 +28,7 @@ export async function requireV2Features(pool: MarkerQueryable, pilot: V2PilotSit
   env: Readonly<Record<string, string | undefined>> = process.env): Promise<"rehearsal" | "pilot"> {
   const mode = v2FeatureMode(env);
   if (mode === "rehearsal") return mode;
-  if (mode === "pilot" && pilot === "open" && await pilotMarker(pool)) return mode;
+  if (mode === "pilot" && pilot === "open" && await pilotMarker(pool, () => pool.query("SELECT app.v2_is_pilot() AS pilot"), markers)) return mode;
   throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
 }
 
@@ -36,6 +37,7 @@ export async function requireV2IdentityFeatures(identityPool: MarkerQueryable, p
   env: Readonly<Record<string, string | undefined>> = process.env): Promise<"rehearsal" | "pilot"> {
   const mode = v2FeatureMode(env);
   if (mode === "rehearsal") return mode;
-  if (mode === "pilot" && pilot === "open" && await pilotMarker(identityPool, IDENTITY_MARKER, identityMarkers)) return mode;
+  if (mode === "pilot" && pilot === "open" && await pilotMarker(identityPool,
+    () => identityPool.query("SELECT identity.v2_is_pilot() AS pilot"), identityMarkers)) return mode;
   throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
 }

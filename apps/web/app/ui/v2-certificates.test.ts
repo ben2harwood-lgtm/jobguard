@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
+import { workPlanTemplates } from "../../../../packages/db/src/v2-work-plan-templates";
 import JobRecordsPage from "../(designed)/jobs/[id]/records/page";
 import { V2CertificatesPanel } from "./v2-certificates-panel";
-import { certificateStorageKey, clearCertificateDrafts, isCertificateTickValid, parseCertificateTicks, saveCertificateEdit,
-  serialiseCertificateTicks, v2Certificates, V2_CERTIFICATES_TEMPLATE_KEY, writeCertificateTicks } from "./v2-certificates";
+import { certificatesForTemplate, certificateStorageKey, clearCertificateDrafts, isCertificateTickValid, parseCertificateTicks,
+  saveCertificateEdit, serialiseCertificateTicks, v2Certificates, V2_CERTIFICATES_TEMPLATE_KEY, writeCertificateTicks } from "./v2-certificates";
 
 vi.mock("../(designed)/jobs-screens", () => ({ DesignedJob: () => null }));
 vi.mock("./job-sources", () => ({ JobDiary: () => null, CustomerMessages: () => null }));
@@ -27,6 +28,42 @@ describe("Q30 V2-G0 certificate drafts", () => {
       .toEqual(["tile-data", "paint-data"]);
     expect(certificates[0]!.label).toBe("Minor Electrical Installation Works Certificate (BS 7671)");
     expect(certificates.some(certificate => certificate.label.includes("Part P"))).toBe(false);
+  });
+
+  it("CE-01: covers every registered work-plan template and keeps trades.v1 generic", () => {
+    for (const templateKey of workPlanTemplates.keys()) {
+      const certificates = certificatesForTemplate(templateKey);
+      expect(certificates.length).toBeGreaterThan(0);
+      expect(new Set(certificates.map(certificate => certificate.key)).size).toBe(certificates.length);
+      for (const certificate of certificates) {
+        for (const field of [certificate.key, certificate.label, certificate.when, certificate.whoIssues]) {
+          expect(field.trim()).not.toBe("");
+        }
+        expect(["always", "if"]).toContain(certificate.needed);
+        if (certificate.needed === "if") expect(certificate.when).toMatch(/^If /);
+        expect(certificate.label).not.toContain("Part P");
+      }
+    }
+    const trades = certificatesForTemplate("trades.v1");
+    expect(trades.map(certificate => certificate.key)).toContain("building-control");
+    expect(trades.map(certificate => certificate.key)).toContain("product-data");
+    const tradesText = trades.map(certificate => `${certificate.label} ${certificate.when} ${certificate.whoIssues}`).join(" ");
+    expect(tradesText).not.toMatch(/splashback|\bhall\b/iu);
+    expect(certificatesForTemplate("unknown-template")).toEqual([]);
+    expect(certificatesForTemplate("toString")).toEqual([]);
+  });
+
+  it("CE-01: serialises and parses trades.v1 ticks separately from splashback-decorating.v1", () => {
+    const saved = serialiseCertificateTicks({
+      "building-control": { status: "not_needed", reason: "  Not notifiable work.  " },
+      "product-data": { status: "got_it", reason: "" },
+      "tile-data": { status: "got_it", reason: "" },
+    }, "trades.v1");
+    expect(parseCertificateTicks(saved, "trades.v1")).toEqual({
+      "building-control": { status: "not_needed", reason: "Not notifiable work." },
+      "product-data": { status: "got_it", reason: "" },
+    });
+    expect(parseCertificateTicks(saved, V2_CERTIFICATES_TEMPLATE_KEY)).toEqual({});
   });
 
   it("requires a nonblank reason of at most 200 characters for Not needed", () => {

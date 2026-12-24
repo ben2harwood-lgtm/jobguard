@@ -8,10 +8,10 @@ import { CaptureApplication } from "./capture.application.js";
 // to the captured row the question was asked about (desktop Codex review 7635972984).
 const id = (n: number) => `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
 const ask = "You said “six hundred” with no pounds. Is that £600 for “Fit the vanity unit”?";
-const review = (answer: string, unitPricePence: number | null = 60000, disposition = "answered") => ({ version: "proposal_review_v1", reviewId: id(1), proposalId: id(2), jobId: id(3), revision: 2,
+const review = (answer: string, unitPricePence: number | null = 60000, disposition = "answered", confirmedBy?: "button") => ({ version: "proposal_review_v1", reviewId: id(1), proposalId: id(2), jobId: id(3), revision: 2,
   lines: [{ id: id(101), scopeItemId: id(201), origin: "proposal", description: "Fit the vanity unit", room: "Bathroom", category: "Work", quantity: "1", unit: "item",
     unitPricePence, disposition: "accepted", dismissalReason: null, parentScopeItemIds: [], sourceExcerpt: null }],
-  questions: [{ id: id(301), question: ask, blocking: disposition === "answered", disposition, answer: disposition === "answered" ? answer : null }] });
+  questions: [{ id: id(301), question: ask, blocking: disposition === "answered", disposition, answer: disposition === "answered" ? answer : null, ...(confirmedBy ? { confirmedBy } : {}) }] });
 const captured = { lines: [{ scope_item_id: id(201), proposed_data: { description: { value: "Fit the vanity unit" }, unitPricePence: { value: 60000 } } }] };
 function app(saved: ReturnType<typeof review>) {
   const capture = new CaptureApplication({} as never);
@@ -45,8 +45,14 @@ describe("SQ-29 server confirm keeps the bare-amount block", () => {
     await expect(capture.confirm(id(3), command())).rejects.toMatchObject({ code: "REVIEW_INCOMPLETE" });
     expect(dispatch).not.toHaveBeenCalled();
   });
-  it.each([["Yes, £600 is right", 60000], ["no", 45000], ["no", null]] as const)("confirms after %s with the price at %s", async (answer, price) => {
-    const { capture, dispatch } = app(review(answer, price));
+  // CW-02 LATER (b): the button's words typed by hand are not a press; the saved press mark is.
+  it("refuses the button's exact words typed while the £600 stays", async () => {
+    const { capture, dispatch } = app(review("Yes, £600 is right"));
+    await expect(capture.confirm(id(3), command())).rejects.toMatchObject({ code: "REVIEW_INCOMPLETE" });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+  it.each([["Yes, £600 is right", 60000, "button"], ["no", 45000, undefined], ["no", null, undefined]] as const)("confirms after %s with the price at %s (%s)", async (answer, price, confirmedBy) => {
+    const { capture, dispatch } = app(review(answer, price, "answered", confirmedBy));
     await expect(capture.confirm(id(3), command())).resolves.toMatchObject({ status: "quoting" });
     expect(dispatch).toHaveBeenCalledTimes(1);
   });
