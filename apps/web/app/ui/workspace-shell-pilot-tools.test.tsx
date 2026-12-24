@@ -49,10 +49,11 @@ function workspace(status: CaptureWorkspaceResponse["status"], fragment = "", in
 // part of a pilot firm's job, so none of them is mounted, folded or not.
 it.each(["draft", "quoting", "live"] as const)("mounts no practice tools in the %s pilot job, and keeps them everywhere else", status => {
  const off = renderToStaticMarkup(workspace(status, "", false, jobId, false));
- for (const gone of ["Practice tools — demo only", 'id="purchase-orders"', 'id="practice-tools"', "First job trial and card", "Recovery practice guide"])
+ for (const gone of ["Practice tools — demo only", 'id="purchase-orders"', 'id="practice-tools"', "First job trial and card", "Recovery practice guide", "Practice journey progress"])
   expect(off).not.toContain(gone);
  expect(off).toContain("Fictional decorating job");
  const on = renderToStaticMarkup(workspace(status));
  expect(on).toContain("Practice tools — demo only");
  expect(on).toContain('id="purchase-orders"');
+ expect(on).toContain("Practice journey progress");
 });

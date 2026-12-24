@@ -118,7 +118,7 @@ export function WorkspaceShell({jobId,initialPricing=false,designed=false,practi
    {legacy(<>
    {/* Put stable section links before panels that load asynchronously. */}
    <nav className="workspace-stages" aria-label="Saved job sections"><a href="#scope" onClick={event=>{event.preventDefault();navigateSection("#scope");}}>Scope</a>{mayOpenSavedQuote(capture.status)&&<a href="#quote" onClick={event=>{event.preventDefault();navigateSection("#quote");}}>Quote</a>}{hasStartedWork(capture.status)&&<><a href="#work-proof" onClick={event=>{event.preventDefault();navigateSection("#work-proof");}}>Work and proof</a><a href="#final-account-title" onClick={event=>{event.preventDefault();navigateSection("#final-account-title");}}>Final account and invoices</a></>}</nav>
-   <PracticeJourney jobId={jobId} status={capture.status} onSavedLabel={setCompletionLabel} onNavigate={navigateSection}/>
+   {/* Rehearsal 24 Dec: the practice journey reads practice-only routes (fee illustration, Final Check run), so a pilot job never mounts it. */}{practiceTools&&<PracticeJourney jobId={jobId} status={capture.status} onSavedLabel={setCompletionLabel} onNavigate={navigateSection}/>}
    </>)}
    <JobParties designed={designed} jobId={jobId}/>
    <V2JobProfit key={`profit:${jobId}`} jobId={jobId}/>
