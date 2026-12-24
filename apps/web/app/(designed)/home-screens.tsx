@@ -14,6 +14,7 @@ import { FeeStatement } from "../ui/fee-statement";
 import { PracticeOffer } from "./practice-job-screens";
 import { guideScope } from "./guide-state";
 import { FeatureMenu } from "./more/feature-menu-screen";
+import { MoneyAtRiskList, useMoneyAtRisk } from "./money-at-risk";
 import { Card, Empty, Head, Legacy, Note, PHOTOS, RailIcon, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, quoteLine, documentLine, known, money, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
 const INNER_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
@@ -45,6 +46,8 @@ export function Today({ workspace, practice = false }: { workspace: Workspace; p
   const jobs = withoutPractice(listed);
   const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
   const attention = useAttention(workspace, jobs, facts, 0, failed);
+  const risk = useMoneyAtRisk(jobs, facts);
+  const atRisk = (jobs ?? []).filter(job => risk?.[job.id]?.length);
   const shown = attention.items;
   const active = (jobs ?? []).filter(job => job.status !== "lost" && job.status !== "paid");
   const featured = (jobs ?? []).find(job => job.status === "live") ?? jobs?.[0];
@@ -60,6 +63,11 @@ export function Today({ workspace, practice = false }: { workspace: Workspace; p
         <button type="button" className="rr-metric rr-glass" onClick={() => router.push("/check")}><span className="rr-medallion orange"><RailIcon name="alert"/></span><span><strong>{attention.complete || attention.items.length ? attention.items.length : "…"}</strong><small style={{ whiteSpace: "normal" }}>jobs need attention</small></span><RailIcon name="chevron"/></button>
         <button type="button" className="rr-metric rr-glass rr-cost-metric" onClick={() => router.push("/money")}><span className="rr-medallion mint"><RailIcon name="database"/></span><span><b>Money by job</b><small>Invoices and payments are kept separate</small></span><RailIcon name="chevron"/></button>
       </div>
+      {/* CW-13: money at risk, one quiet line each, only when something applies. */}
+      {atRisk.length > 0 && <section className="rr-glass money-at-risk-today" aria-labelledby="money-at-risk-title" data-testid="money-at-risk-today">
+        <h2 id="money-at-risk-title">Money to sort out</h2>
+        {atRisk.map(job => <div key={job.id}><h3><a href={`/jobs/${job.id}/money`}>{job.title}</a></h3><MoneyAtRiskList lines={risk?.[job.id]} testId={`money-at-risk-${job.id}`}/></div>)}
+      </section>}
       <div className="rr-main-grid">
         <section className="rr-attention rr-glass" style={{ height: "auto" }}><div className="rr-section-head"><h2>What needs you today</h2><button type="button" className="rr-text-button" onClick={() => router.push("/check")}>View all ({attention.items.length} jobs)</button></div>
           <div className="rr-attention-list" style={{ height: "auto", gridTemplateRows: "none" }}>{shown.length ? shown.map((item, index) => <article className="rr-attention-row" key={item.id}>
@@ -150,8 +158,8 @@ function MoneyHome({ workspace }: { workspace: Workspace }) {
 }
 
 // ---------- More ----------
-export function DesignedMore({ v2 = false }: { v2?: boolean } = {}) {
-  return <Screen title={v2 ? "Everything it does" : "Built to protect your profit."} active="more">{workspace => v2 ? <FeatureMenu workspace={workspace}/> : <More workspace={workspace}/>}</Screen>;
+export function DesignedMore({ v2 = false, practice = true }: { v2?: boolean; practice?: boolean } = {}) {
+  return <Screen title={v2 ? "Everything it does" : "Built to protect your profit."} active="more">{workspace => v2 ? <FeatureMenu workspace={workspace} practice={practice}/> : <More workspace={workspace}/>}</Screen>;
 }
 const BENEFITS: [string, string, string][] = [
   ["01", "Never miss work at the quote", "Type or paste the job, confirm the list and price it from your own numbers."],
