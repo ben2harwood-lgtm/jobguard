@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { commandKey, newestOnly, ProofStage, proofUploadControls, wrongProofFile } from "./proof-stage";
+import { commandKey, newestOnly, PROOF_CHANGED, ProofStage, proofUploadControls, wrongProofFile } from "./proof-stage";
 vi.mock("./watchdog-panel", () => ({ useWatchdogActive: () => true }));
 afterEach(() => vi.unstubAllGlobals());
 it("names the work proof honestly as a practice certificate and preserves the journey controls and identities", () => {
@@ -277,5 +277,36 @@ it("a pilot builder sees whether proof is done, not the practice bookkeeping lis
     const html = panel.html();
     expect(html).toContain('data-testid="stage-status">Proof still needed.<');
     for (const word of ["External actions", "Required decisions", "Proof state", "Practice", "practice"]) expect(html).not.toContain(word);
+  } finally { panel.done(); }
+});
+
+// v2/main web-shards (5): after "Start this job" the pre-start panel gives way to the editor's panel. A press made in the
+// panel that is going away can still be saving when the new panel takes its first read; the new panel then said
+// "Not attached" until a reload. A saved command now tells the job's other proof panels to read again.
+it("a saved attach makes the job's other proof panels read again, and a panel ignores its own and other jobs' news", async () => {
+  const events = new EventTarget();
+  vi.stubGlobal("window", events);
+  const heard: unknown[] = [];
+  events.addEventListener(PROOF_CHANGED, event => heard.push((event as CustomEvent).detail));
+  const panel = proofPanel(async (body, view) => {
+    view.upload = { id: "u", state: "pending", objectVersionId: "o", evidenceId: null };
+    return ok(view);
+  });
+  try {
+    await panel.open();
+    const reads = () => (globalThis.fetch as unknown as { mock: { calls: [string, { method?: string }?][] } }).mock.calls.filter(([, init]) => init?.method !== "POST").length;
+    const before = reads();
+    await panel.press("Attach generated practice image");
+    expect(panel.html()).toContain('data-testid="proof-state">Uploading<');
+    // It told the others, and did not read again because of its own news.
+    expect(heard).toEqual([{ jobId: "11111111-1111-4111-8111-111111111111", source: expect.any(Object) }]);
+    expect(reads()).toBe(before);
+    // News of another job is ignored; news of this job from another panel makes it read again.
+    events.dispatchEvent(new CustomEvent(PROOF_CHANGED, { detail: { jobId: "22222222-2222-4222-8222-222222222222", source: {} } }));
+    await panel.tick();
+    expect(reads()).toBe(before);
+    events.dispatchEvent(new CustomEvent(PROOF_CHANGED, { detail: { jobId: "11111111-1111-4111-8111-111111111111", source: {} } }));
+    await panel.tick();
+    expect(reads()).toBe(before + 1);
   } finally { panel.done(); }
 });
