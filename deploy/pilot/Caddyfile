@@ -20,7 +20,7 @@
 	@unsafe_path vars_regexp unsafe {http.request.uri} (?i)^[^?#]*(?:/\.{1,2}(?:[/?#]|$)|\\|%2e|%2f|%5c)
 	@closed_page {
 		not path /api/* /_next/*
-		not path_regexp open_page ^/(?:|sign-in|today|check|money|more|prices|crew|customers/import|accounts|firm-details|inbound-mail|start|value|jobs|jobs/[^/]+(?:/(?:overview|work|money|records|review|rams|snags|walk|friday-update|handover|value))?|customer/(?:sign-in|quote|extras|friday)|handover/[^/]+|design/assets/[^/]+|local-speech/[^/]+|favicon\.ico|robots\.txt)/?$
+		not path_regexp open_page ^/(?:|sign-in|today|check|money|more|prices|crew|customers/import|accounts|firm-details|inbound-mail|start|value|jobs|jobs/[^/]+(?:/(?:overview|work|money|records|review|rams|snags|walk|finish|friday-update|handover|value))?|customer/(?:sign-in|quote|extras|friday)|handover/[^/]+|design/assets/[^/]+|local-speech/[^/]+|favicon\.ico|robots\.txt)/?$
 	}
 	@closed_api path_regexp closed_api ^/api/(?:customer-portal/(?:extra-approvals|messages|issue|revoke|stages|stage-acknowledge|practice-pay-now)|northside(?:/.*)?)/?$
 	route {

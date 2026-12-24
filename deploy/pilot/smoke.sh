@@ -103,7 +103,7 @@ echo "ok 5 nothing published on the host"
 # anything Next answers (even its own 404, e.g. a bad handover token) does. Ask from the api container with fetch.
 edge=$(compose exec -T api node --input-type=module -e '
   const id = "00000000-0000-4000-8000-000000000000";
-  const open = ["/", "/sign-in", "/today", "/jobs", "/jobs/new", `/jobs/${id}`, `/jobs/${id}/work`, `/jobs/${id}/handover`,
+  const open = ["/", "/sign-in", "/today", "/jobs", "/jobs/new", `/jobs/${id}`, `/jobs/${id}/work`, `/jobs/${id}/finish`, `/jobs/${id}/handover`,
     "/money", "/prices", "/value", `/jobs/${id}/value`, "/customer/sign-in", "/customer/quote", "/customer/extras", `/handover/${id}`, "/api/customer-portal/read", "/design/assets/logo-mark.png", "/local-speech/manifest.json"];
   const closed = ["/demo-s", "/demo-s/trial", "/northside", "/practice-company", "/practice-bank", "/practice/" + id, "/classic",
     "/admin/contractor", "/contractor/dashboard", "/supplier-fixtures", "/customer/extra-approvals", `/customer/jobs/${id}`,
