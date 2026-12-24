@@ -6,6 +6,7 @@
 #   SMOKE_SKIP_BUILD=1 bash deploy/pilot/smoke.sh  # reuse an already built jobguard-pilot:current image
 # Checks:
 #   1. the sign-in page loads through the front proxy;
+#   1c. it shows the pilot notice, not the practice banner, and the web image was built with the V2 flags;
 #   2. the Nest API answers through the front (/api/v2-backend/healthz);
 #   3. a request without a session gets 401 from a Nest API route (not one the front sends to Next), and a made-up
 #      session cookie on a Next-owned API route is refused by the linked-practice gate (401, not 503 "gate unavailable");
@@ -76,6 +77,15 @@ done
 [[ "$(status_of /sign-in)" == 200 ]] || fail "the sign-in page did not load through the front"
 fetch /sign-in | grep -q "Complete Works" || fail "the sign-in page did not show the product name"
 echo "ok 1 sign-in page through the front"
+# The image is built in pilot mode too (Dockerfile JOBGUARD_LOCAL_V2 + JOBGUARD_ENV): a page rendered at build time
+# must show the pilot notice, never the practice banner, and the V2 screen flags must be in the built web config.
+signin=$(fetch /sign-in)
+grep -q 'aria-label="Pilot notice"' <<<"$signin" || fail "the sign-in page does not show the pilot notice"
+! grep -q 'aria-label="Practice sandbox notice"' <<<"$signin" || fail "the sign-in page shows the practice banner"
+flags=$(compose exec -T web node -e \
+  'const c=require("/app/apps/web/.next/required-server-files.json").config; console.log(c.env?.NEXT_PUBLIC_JOBGUARD_V2_PROFIT ?? "missing")' || true)
+[[ "$flags" == 1 ]] || fail "the web image was built without the V2 screen flags (JOBGUARD_LOCAL_V2 did not reach next build)"
+echo "ok 1c sign-in shows the pilot notice; the web image was built in V2 pilot mode"
 [[ "$(status_of /api/v2-backend/healthz)" == 200 ]] || fail "the API did not answer through the front (/api/v2-backend/healthz)"
 echo "ok 2 API through the front"
 unauth=$(status_of /api/v2-backend/jobs/00000000-0000-4000-8000-000000000000/readiness)

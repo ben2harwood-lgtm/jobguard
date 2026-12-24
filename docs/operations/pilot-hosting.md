@@ -44,7 +44,7 @@ The `age` private key is made once, stored only in Ben's password manager, and n
 1. **OVH** (done 12 Dec): VPS-2, United Kingdom, Ubuntu 24.04, no commitment. First login and hardening: Mac-side script, Ben only saves the emailed login in a local file.
 2. **Cloudflare R2**: Dashboard, R2, enable (free tier), create bucket `jobguard-pilot-backups` (location hint Western Europe), then *Manage API tokens*, Object Read and Write, this bucket only. Paste the token to Claude.
 3. **Cloudflare Tunnel**: Zero Trust, Networks, Tunnels, *Create a tunnel*, Cloudflared, name `jobguard-pilot`, copy the token; public hostname e.g. `pilot.<domain>` to service `http://front:8080`.
-4. Save the age private key in the password manager when Claude shows it once.
+4. Save the backup key in the password manager. The Mac session runs `deploy/pilot/mac/make-backup-key.sh`: the key opens in a TextEdit window for Ben to copy, a hidden box asks him to paste it back from the password manager (proving the saved copy), then the window closes and the file is deleted. The script prints only the public key and saves it to secrets.txt as `BACKUP_AGE_RECIPIENT`. The private key is never shown in, or pasted into, a Claude session or a terminal.
 
 ## 5. Claude's setup steps (on the server, through the Mac or an SSH-capable session)
 
@@ -81,13 +81,28 @@ The settings each process parses at start-up: API and web need `IDENTITY_DATABAS
 
 ## 7. Restore (drill before go-live, then monthly)
 
-Run on the server against a scratch copy, never over the live volumes, with outbound mail/text/payment off (no `front` or `tunnel` for the scratch stack).
+Run on the server against a scratch copy, never over the live volumes, with outbound mail/text/payment off (no `front` or `tunnel` for the scratch stack). The drill has a second person (Tommy) who checks step 5 and step 7.
 
-1. Fetch the pair: `rclone copy r2:jobguard-pilot-backups/nightly/ /root/restore/ --include "*-<stamp>.*"` (same `RCLONE_CONFIG_R2_*` settings as `backup.sh`).
-2. Decrypt with the age key from Ben's password manager, typed into the terminal only: `age -d -i - db-<stamp>.dump.age > db.dump`, same for `objects-<stamp>.tar.age > objects.tar`. Delete the key from the shell history afterwards.
-3. Start a scratch project: `docker compose -p jobguard-restore -f deploy/pilot/compose.yml --env-file deploy/pilot/.env up -d postgres`. Run the pilot bootstrap on it (section 5 step 3, with the scratch server's identifier). Roles are cluster-wide and not in the dump, and the bootstrap creates them with the same passwords. Then, inside that container, drop the database and restore with `--create`, which also brings back the database-level grants: `dropdb -U jobguard_v2_admin jobguard_v2_local && pg_restore --create --exit-on-error -U jobguard_v2_admin -d postgres db.dump`.
-4. Objects: `docker compose -p jobguard-restore ... run --rm --no-deps -T --entrypoint tar objects -C /bitnami/minio/data -xf - < objects.tar`, then start `objects` and check with `mc ls --versions` that object versions match the source.
-5. Check: every foreign key is VALID (`SELECT conname FROM pg_constraint WHERE NOT convalidated` returns nothing), row counts for jobs, quotes and invoices match the live database at the backup time, and a sample of photo/proof hashes match their database records.
-6. `docker compose -p jobguard-restore ... down -v`, delete `/root/restore`, and note the date and result in this file's history.
+1. Fetch the pair: `sudo rclone copy r2:jobguard-pilot-backups/nightly/ /srv/restore/ --include "*-<stamp>.*"` (same `RCLONE_CONFIG_R2_*` settings as `backup.sh`).
+2. Decrypt: the Mac session runs `deploy/pilot/mac/restore-decrypt.sh <stamp>`. Ben pastes the key from his password manager into a hidden box on the Mac; the script checks it against `BACKUP_AGE_RECIPIENT` and passes it over SSH stdin to `age -d -i -` on the server for both files. The key never goes into a terminal, a file, a log or a Claude session.
+3. Start a scratch project with **only** `postgres`: `docker compose -p jobguard-restore -f deploy/pilot/compose.yml --env-file deploy/pilot/.env up -d postgres`. Run the pilot bootstrap on it (section 5 step 3, with the scratch server's identifier). Roles are cluster-wide and not in the dump, and the bootstrap creates them with the same passwords. Then, inside that container, drop the database and restore with `--create`, which also brings back the database-level grants and keeps the name `jobguard_v2_local`: `dropdb -U jobguard_v2_admin jobguard_v2_local && pg_restore --create --exit-on-error -U jobguard_v2_admin -d postgres db.dump`.
+4. Objects: `docker compose -p jobguard-restore ... run --rm --no-deps -T --entrypoint tar objects -C /bitnami/minio/data --no-overwrite-dir -xf - < objects.tar` (MinIO runs as uid 1001 and the volume root is root's, so without `--no-overwrite-dir` tar fails on `.` although the files restore), then start `objects` and check with `mc ls --versions` that object versions match the source.
+5. Hold the worker until the queue is checked. Anything the worker did after the backup comes back queued. As `jobguard_v2_admin`:
+   ```sql
+   SELECT j.id, t.identifier, j.key, j.run_at, j.attempts, j.locked_at, j.locked_by
+   FROM graphile_worker._private_jobs j JOIN graphile_worker._private_tasks t ON t.id = j.task_id ORDER BY j.run_at;
+   SELECT adapter, action_type, status, count(*) FROM app.action_outbox
+   WHERE status IN ('pending', 'retryable', 'executing') GROUP BY 1, 2, 3;
+   ```
+   Unlock jobs left locked: `SELECT graphile_worker.force_unlock_workers(ARRAY['<locked_by>', ...]);`. Any job whose task reaches outside the server, and any outbox row whose adapter is not `fake_*`, is not run: `SELECT graphile_worker.permanently_fail_jobs(ARRAY[<id>, ...], 'held after restore <stamp>');`, then ask the builder whether the customer already has it. Today no worker task reaches outside: the worker's only outbox adapter is `fake_capture`, and Brevo sends (sign-in, invite, customer links) run inside the API request with a claim token and are never retried. Re-check this list whenever a send moves to the worker. Save both query outputs with the drill result.
+6. Check:
+   - every foreign key is VALID (`SELECT conname FROM pg_constraint WHERE NOT convalidated` returns nothing);
+   - row counts for jobs, quotes and invoices, money totals and invoice numbers match the live database at the backup time;
+   - stored files match: proof photos are in `app.synthetic_evidence_original.bytes` and invoice PDFs in `app.customer_invoice.pdf_bytes` today, so compare `sha256` of those columns; add MinIO objects once file storage holds app files;
+   - the pilot sign-in grant is there: `SELECT has_function_privilege('jobguard_runtime', 'app.v2_pilot_linked_credential_allowed(text)', 'EXECUTE')` returns `t` (migration 2347 grants it only in a database named `jobguard_v2_local`).
+7. Find emails sent after the backup. The deploy session lists Brevo's transactional sends since the backup stamp from the server (`GET https://api.brevo.com/v3/smtp/statistics/events?startDate=<day>&event=requests` with the key from `.env`, never printed). Every quote, invite, extra or Friday link sent after the stamp is dead after a restore: the builder sends those again by hand. Record the list.
+8. Then start `api` and `web`, then `worker` (front never starts in the drill). Then `docker compose -p jobguard-restore ... down -v`, delete `/srv/restore`, and note the date and result in this file's history.
 
-For a real recovery, do steps 1-4 into the `jobguard-pilot` project after `down -v`, then `up -d`. Once jobguard #1407 lands, its H2 backup-restore test covers the same dump/restore path on the synthetic seed; real data must bring every FK back VALID with no hold-outs.
+The nightly backup stops the apps for about 20 s at 02:30 UK; a page open then stops responding until they are back.
+
+For a real recovery, do steps 1-7 into the `jobguard-pilot` project after `down -v`, then start the services in step 8's order, `front` and `tunnel` last. Once jobguard #1407 lands, its H2 backup-restore test covers the same dump/restore path on the synthetic seed; real data must bring every FK back VALID with no hold-outs.
