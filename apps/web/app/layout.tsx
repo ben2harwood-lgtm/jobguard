@@ -4,6 +4,10 @@ import { v2FeatureMode } from "@jobguard/core";
 import { BRAND_NAME, PRODUCT_NAME } from "./brand";
 import { PilotModeProvider, PilotNotice } from "./ui/pilot-mode";
 
+// CW-46: the notice depends on JOBGUARD_ENV, which the pilot image only gets when its containers run, so every page
+// is rendered when served; a page prerendered at build time would show the practice notice in the pilot.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = { title: { default: PRODUCT_NAME, template: `%s · ${BRAND_NAME}` }, description: "Know where every job stands" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
