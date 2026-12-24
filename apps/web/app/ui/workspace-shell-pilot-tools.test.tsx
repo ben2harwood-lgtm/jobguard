@@ -57,3 +57,13 @@ it.each(["draft", "quoting", "live"] as const)("mounts no practice tools in the 
  expect(on).toContain('id="purchase-orders"');
  expect(on).toContain("Practice journey progress");
 });
+
+// Review note (24 Dec): Final Check is told it's a pilot job, so it never mounts the fictional old-evidence import.
+it("tells Final Check whether practice tools are on", async () => {
+ const { FinalCheckReveal } = await import("./final-check-reveal");
+ const find = (node: React.ReactNode): React.ReactElement<Record<string, unknown>>[] => Array.isArray(node) ? node.flatMap(find)
+  : React.isValidElement<Record<string, unknown>>(node) ? [node, ...Object.values(node.props).flatMap(value => find(value as React.ReactNode))] : [];
+ const practice = (tools: boolean) => find(workspace("live", "", false, jobId, tools)).filter(n => n.type === FinalCheckReveal).map(n => n.props.practice);
+ expect(practice(false)).toEqual([false]);
+ expect(practice(true)).toEqual([true]);
+});
