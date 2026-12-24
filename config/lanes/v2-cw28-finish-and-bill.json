@@ -16,7 +16,8 @@
         "apps/web/app/ui/job-work-state.tsx",
         "apps/web/app/ui/job-work-state.test.tsx",
         "apps/web/app/(designed)/design-fit.css",
-        "tools/v2/finish-and-bill.browser.test.mjs"
+        "tools/v2/finish-and-bill.browser.test.mjs",
+        "tools/v2/browser-shards.mjs"
       ]
     }
   }
