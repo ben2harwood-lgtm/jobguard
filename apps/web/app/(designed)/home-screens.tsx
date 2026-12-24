@@ -107,10 +107,11 @@ function Check({ workspace }: { workspace: Workspace }) {
 }
 
 // ---------- Money ----------
-export function DesignedMoney() {
-  return <Screen title="Know where every pound stands." active="money">{workspace => <MoneyHome workspace={workspace}/>}</Screen>;
+/** businessValue false (the pilot): Business value isn't connected for a pilot firm yet, so its button would open a dead end. */
+export function DesignedMoney({ businessValue = true }: { businessValue?: boolean } = {}) {
+  return <Screen title="Know where every pound stands." active="money">{workspace => <MoneyHome workspace={workspace} businessValue={businessValue}/>}</Screen>;
 }
-function MoneyHome({ workspace }: { workspace: Workspace }) {
+function MoneyHome({ workspace, businessValue = true }: { workspace: Workspace; businessValue?: boolean }) {
   const router = useRouter();
   const { jobs: listed, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   // CW-22: the practice job is never counted in the firm's figures.
@@ -142,8 +143,8 @@ function MoneyHome({ workspace }: { workspace: Workspace }) {
         <div className="ledger-step"><div><strong>Extra approved</strong><span>Customer agreed</span></div><small>Not yet billed</small></div>
         <div className="ledger-step"><div><strong>Invoice issued</strong><span>Recorded</span></div><small>Not proof of payment</small></div>
         <div className="ledger-step"><div><strong>Payment recorded</strong><span>Entered by hand</span></div><small>Not bank verified</small></div>
-        <div className="divider"></div>
-        <div className="head-buttons"><a className="btn small" href="/value">Business value →</a></div>
+        {businessValue && <><div className="divider"></div>
+        <div className="head-buttons"><a className="btn small" href="/value">Business value →</a></div></>}
       </div></Card></div>
     </div>
   </Shell>;
