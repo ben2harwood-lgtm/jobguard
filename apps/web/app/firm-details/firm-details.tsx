@@ -57,7 +57,7 @@ export function FirmDetailsScreen({ designed = false }: { designed?: boolean } =
  const [refusal, setRefusal] = useState("Loading firm details…");
  useEffect(() => { void fetch("/api/firm-profile", { cache: "no-store" }).then(async response => {
   if (response.ok) { setView(await response.json()); setRefusal(""); }
-  else setRefusal(response.status === 401 ? "Sign in to your company to see firm details." : "Firm details could not be loaded.");
- }).catch(() => setRefusal("Firm details could not be loaded.")); }, []);
+  else setRefusal(response.status === 401 ? "Sign in to your company to see firm details." : "Firm details could not be loaded. Reload the page to try again.");
+ }).catch(() => setRefusal("Firm details could not be loaded. Reload the page to try again.")); }, []);
  return <FirmDetailsForm key={view ? "loaded" : "loading"} initial={view} refusal={refusal} designed={designed}/>;
 }

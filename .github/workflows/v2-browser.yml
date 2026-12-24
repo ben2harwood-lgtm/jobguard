@@ -23,9 +23,9 @@ jobs:
         shard: ["1", "2", "3", "4"]
     # ubuntu-24.04, like v2-seed: Playwright has no Chromium build for newer hosted images yet.
     runs-on: ubuntu-24.04
-    # About 5 minutes to start, six files of up to 20 minutes each and a minute's sign-in gap between files: the worst
-    # case is about 131 minutes, so the job limit sits above it and the summary table is always written.
-    timeout-minutes: 140
+    # About 5 minutes to start, up to seven files of up to 20 minutes each and a minute's sign-in gap between files: the
+    # worst case is about 152 minutes, so the job limit sits above it and the summary table is always written.
+    timeout-minutes: 160
     env:
       SHARD: ${{ matrix.shard }}
     steps:
