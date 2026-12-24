@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { loopbackState } from "./test/browser-session.mjs";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { validateSettings } from "./settings.mjs";
@@ -11,7 +12,9 @@ function v2Origin() {
   const origin = process.env.V2_TEST_ORIGIN;
   assert.ok(origin, "V2_TEST_ORIGIN must name the launcher's HTTPS phone origin");
   const url = new URL(origin);
-  assert.equal(url.protocol, "https:", "V2_TEST_ORIGIN must use HTTPS for Secure session cookies");
+  // As browser-session.mjs: plain HTTP only on loopback with V2_TEST_LOOPBACK=1 (the CI browser jobs).
+  const loopback = process.env.V2_TEST_LOOPBACK === "1" && url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname);
+  assert.ok(url.protocol === "https:" || loopback, "V2_TEST_ORIGIN must use HTTPS for Secure session cookies, or plain HTTP on loopback");
   return url.origin;
 }
 
@@ -61,7 +64,7 @@ async function signInOnce(browser, { jobTitle = "Occupied-home kitchen splashbac
     const jobId = jobs.find(job => job.title.includes(jobTitle))?.id;
     assert.ok(jobId, `The seeded job must appear in Jobs: ${jobTitle}`);
     step = "save session";
-    return { origin, storageState: await context.storageState(), csrfToken, jobId };
+    return { origin, storageState: loopbackState(await context.storageState()), csrfToken, jobId };
   } catch (cause) {
     const error = new Error(`V2 browser session failed at ${step}`, { cause });
     error.name = "V2BrowserSessionError";
