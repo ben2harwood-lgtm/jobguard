@@ -2,13 +2,15 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CaptureApplicationError } from "@jobguard/api/workspace";
 import { CaptureConflictError, PracticeAccessError } from "@jobguard/db";
 
-const stub = vi.hoisted(() => ({ create: vi.fn(), authenticated: true, denied: null as Response | null }));
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "synthetic-session" }) }) }));
+const stub = vi.hoisted(() => ({ create: vi.fn(), session: vi.fn(), authenticated: true, denied: null as Response | null }));
+const token = "10000000-0000-4000-8000-000000000001";
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => stub.authenticated ? { value: token } : undefined }) }));
+vi.mock("@jobguard/db", async original => ({ ...await original<typeof import("@jobguard/db")>(), authenticatePracticeSession: stub.session }));
 vi.mock("server-only", () => ({}));
 vi.mock("../../../lib/linked-practice-entry", () => ({ enforcePracticePair: vi.fn() }));
 vi.mock("../../../lib/synthetic-server", async original => {
   const actual = await original<typeof import("../../../lib/synthetic-server")>();
-  return { ...actual, hasSyntheticSession: () => stub.authenticated,
+  return { ...actual, syntheticPool: () => ({}),
     practiceFailure: (error: unknown) => stub.denied ?? actual.practiceFailure(error) };
 });
 vi.mock("../../../lib/workspace-server", () => ({ workspaceApplication: async () => ({ capture: { create: stub.create } }) }));
@@ -56,16 +58,31 @@ it("preserves practice access refusals ahead of generic error handling", async (
   expect(await POST(request())).toBe(stub.denied);
 });
 // H1 PL-03: the session is checked before the body is read, and a body past 1 MiB is refused without calling capture.
+it.each(["declared", "streamed"])("refuses an expired session before checking a %s oversized body", async kind => {
+  stub.session.mockRejectedValueOnce(new PracticeAccessError("UNAUTHENTICATED"));
+  const sent = new Request("http://capture.test/api/jobs/capture", { method: "POST", body: "x".repeat(1_048_577) });
+  if (kind === "declared") sent.headers.set("content-length", "1048577");
+  const response = await POST(sent);
+  expect(response.status).toBe(401);
+  expect(await response.json()).toEqual({ code: "UNAUTHENTICATED" });
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(stub.session).toHaveBeenCalledWith({}, token);
+  expect(sent.bodyUsed).toBe(false);
+  expect(stub.create).not.toHaveBeenCalled();
+});
 it("refuses a body past 1 MiB, declared or streamed, and never calls capture", async () => {
   const huge = JSON.stringify({ ...body, source: { kind: "text", text: "x".repeat(1_048_577) } });
   const declared = new Request("http://capture.test/api/jobs/capture", { method: "POST", headers: { "content-type": "application/json", "content-length": String(huge.length) }, body: huge });
-  const streamed = new Request("http://capture.test/api/jobs/capture", { method: "POST", headers: { "content-type": "application/json" }, body: new ReadableStream({ start(controller) { for (let i = 0; i < 20; i++) controller.enqueue(new TextEncoder().encode("x".repeat(60_000))); controller.close(); } }), duplex: "half" } as RequestInit);
+  const cancel = vi.fn();
+  const streamed = new Request("http://capture.test/api/jobs/capture", { method: "POST", headers: { "content-type": "application/json" }, body: new ReadableStream({ cancel, start(controller) { for (let i = 0; i < 20; i++) controller.enqueue(new TextEncoder().encode("x".repeat(60_000))); controller.close(); } }), duplex: "half" } as RequestInit);
   for (const sent of [declared, streamed]) {
     const response = await POST(sent);
     expect(response.status).toBe(413);
     expect(await response.json()).toEqual({ code: "INVALID_CAPTURE", originalInputRetained: true });
   }
   expect(stub.create).not.toHaveBeenCalled();
+  expect(declared.bodyUsed).toBe(false);
+  expect(cancel).toHaveBeenCalledTimes(1);
 });
 it("reads a capture at the 50,000-character cap and passes it on unchanged", async () => {
   stub.create.mockResolvedValueOnce({ jobId: "job" });
@@ -91,7 +108,7 @@ it("refuses a practice draft from a page loaded under another sign-in, or with n
   }
   expect(stub.create).not.toHaveBeenCalled();
   stub.create.mockResolvedValueOnce({ jobId: "job" });
-  expect((await POST(practice(pageSessionBinding("synthetic-session")))).status).toBe(201);
+  expect((await POST(practice(pageSessionBinding(token)))).status).toBe(201);
   // An ordinary draft is unchanged: no binding needed.
   stub.create.mockResolvedValueOnce({ jobId: "job" });
   expect((await POST(request())).status).toBe(201);
