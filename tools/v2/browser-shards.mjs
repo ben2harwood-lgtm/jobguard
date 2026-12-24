@@ -24,11 +24,12 @@ export const shards = {
   1: ["work-stages.browser.test.mjs", "crew-briefs.browser.test.mjs", "afternoon-check.browser.test.mjs",
     "customer-link.browser.test.mjs", "handover.browser.test.mjs", "handover-release.browser.test.mjs"],
   2: ["walk.browser.test.mjs", "straight-quote.browser.test.mjs", "today-say-new-job.browser.test.mjs",
-    "feature-menu.browser.test.mjs", "calendar-feed.browser.test.mjs", "suggest-days.browser.test.mjs"],
+    "feature-menu.browser.test.mjs", "calendar-feed.browser.test.mjs", "suggest-days.browser.test.mjs",
+    "money-at-risk.browser.test.mjs"],
   3: ["payment-schedule.browser.test.mjs", "plan-clashes.browser.test.mjs", "task-progress.browser.test.mjs",
     "snag-register.browser.test.mjs", "certificates.browser.test.mjs", "rams.browser.test.mjs", "price-check.browser.test.mjs"],
   4: ["crew-lists.browser.test.mjs", "crew-brief-translation.browser.test.mjs", "fact-replies.browser.test.mjs",
-    "hire.browser.test.mjs", "inbound-mail.browser.test.mjs", fridaySpec, "practice-job.browser.test.mjs"],
+    "hire.browser.test.mjs", "inbound-mail.browser.test.mjs", fridaySpec, "practice-job.browser.test.mjs", "finish-and-bill.browser.test.mjs"],
 };
 /** Every browser test file in tools/v2, so a new one can't be left out of every shard. */
 export function browserTestFiles() {
