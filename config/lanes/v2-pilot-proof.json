@@ -33,7 +33,8 @@
         "tools/v2/seed.integration.test.mjs",
         "apps/web/app/ui/proof-stage.test.tsx",
         "apps/web/app/ui/job-final-account.tsx",
-        "apps/web/app/ui/job-final-account.test.tsx"
+        "apps/web/app/ui/job-final-account.test.tsx",
+        "apps/web/e2e/CH-2.spec.ts"
       ]
     }
   }
