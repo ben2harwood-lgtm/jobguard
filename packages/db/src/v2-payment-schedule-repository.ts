@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { recordDoneForYou } from "./v2-done-for-you.js";
+import { recordDoneForYou } from "./v2-done-for-you-record.js";
 import type { Pool, PoolClient } from "pg";
 import { appendAuditBatch } from "./audit.js";
 import { PracticeAccessError } from "./practice-session.js";

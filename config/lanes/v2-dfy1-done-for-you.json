@@ -11,6 +11,7 @@
         "packages/db/migration-notes/2369_v2_done_for_you.md",
         "packages/db/test/migration-proofs/2369_v2_done_for_you.proof.json",
         "packages/db/src/v2-done-for-you.ts",
+        "packages/db/src/v2-done-for-you-record.ts",
         "packages/db/src/index.ts",
         "packages/db/src/quote-repository.ts",
         "packages/db/src/v2-work-plan-repository.ts",

@@ -6,7 +6,7 @@ import { assertV2Recipient, captureV2Delivery } from "./v2-local-catcher.js";
 import { WorkPlanRepository } from "./v2-work-plan-repository.js";
 import { JobSourceRepository } from "./job-source-repository.js";
 import { DiaryShareRepository } from "./v2-diary-share-repository.js";
-import { recordDoneForYou } from "./v2-done-for-you.js";
+import { recordDoneForYou } from "./v2-done-for-you-record.js";
 import { diaryLinesForWeek, fridayCommandV1, fridayContentFromPlan, fridayContentV1, fridayMessage, fridayWeekDates,
   type FridayCommand, type FridaySnapshot } from "./v2-friday-update.js";
 

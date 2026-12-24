@@ -4,7 +4,7 @@ import {evaluateDraftQuote,quoteLineV1,quoteSectionV1,quoteSectionsProblem,type 
 import {withTenant,type TenantTransaction,type VerifiedTenantContext} from "./tenant-context.js";
 import {appendAuditBatch} from "./audit.js";
 import { WorkPlanRepository } from "./v2-work-plan-repository.js";
-import { recordDoneForYou } from "./v2-done-for-you.js";
+import { recordDoneForYou } from "./v2-done-for-you-record.js";
 // Persisted issuable flags predate coverage validation and cannot authorize a new document/send.
 // V2-C6: one lock per job, shared by line adds and by every quote preview, document and send. Each takes it
 // first in its transaction, before any job row lock, so the coverage check below sees every line confirmed before
