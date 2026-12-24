@@ -757,6 +757,43 @@ it("#1570 review: the Scope confirmed shortcuts use section navigation, so the m
   plain.props.onClick({ preventDefault });
   expect(preventDefault).not.toHaveBeenCalled();
 });
+describe("CW-02 LATER (b): only a press marks the answer; the button's words typed by hand are not a press", () => {
+  const question = "You said “six hundred” with no pounds. Is that £600 for “Fit the vanity unit”?";
+  function quote() {
+    const result = validFixture();
+    result.review!.lines[0] = { ...result.review!.lines[0]!, description: "Fit the vanity unit", unitPricePence: 60000 };
+    result.proposal.lines[0] = { ...result.proposal.lines[0]!, description: { value: "Fit the vanity unit" }, unitPricePence: { value: 60000 } } as typeof result.proposal.lines[0];
+    result.review!.questions = [{ id: crypto.randomUUID(), question, blocking: true, disposition: "unresolved", answer: null }];
+    return result;
+  }
+  const type = (p: ReturnType<typeof panel>) => all(p.render(), n => n.props["aria-label"] === `Answer ${question}`)[0]!.props.onChange({ target: { value: "Yes, £600 is right" } });
+  const saved = async (result: ReviewCaptureResult, p: ReturnType<typeof panel>) => {
+    const fetch = server(result); vi.stubGlobal("fetch", fetch);
+    await p.button(p.render(), "Save review").props.onClick();
+    return JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).review.questions[0];
+  };
+  it("typed: not shown as pressed, and saved without the mark (so the server keeps the £600 blocked)", async () => {
+    const result = quote(), p = panel(result);
+    type(p);
+    expect(p.button(p.render(), "Yes, £600 is right").props["aria-pressed"]).toBe(false);
+    const question = await saved(result, p);
+    expect(question).toMatchObject({ answer: "Yes, £600 is right", disposition: "answered" });
+    expect(question).not.toHaveProperty("confirmedBy");
+  });
+  it("pressed: the same words carry the button's own mark", async () => {
+    const result = quote(), p = panel(result);
+    p.button(p.render(), "Yes, £600 is right").props.onClick();
+    expect(p.button(p.render(), "Yes, £600 is right").props["aria-pressed"]).toBe(true);
+    expect(await saved(result, p)).toMatchObject({ answer: "Yes, £600 is right", disposition: "answered", confirmedBy: "button" });
+  });
+  it("typing after the press takes the mark away again", async () => {
+    const result = quote(), p = panel(result);
+    p.button(p.render(), "Yes, £600 is right").props.onClick();
+    type(p);
+    expect(p.button(p.render(), "Yes, £600 is right").props["aria-pressed"]).toBe(false);
+    expect(await saved(result, p)).not.toHaveProperty("confirmedBy");
+  });
+});
 describe("CW-02 confirm all the prices I said", () => {
   const said = [["Strip the wallpaper", 30000, "three hundred"], ["Paint the walls", 45000, "four hundred and fifty"], ["Gloss the skirting", 12000, "one hundred and twenty"], ["Replace the rotten joists", 50000, "five hundred"]] as const;
   function quote() {
@@ -797,6 +834,21 @@ describe("CW-02 confirm all the prices I said", () => {
     expect(all(block, n => n.type === "li").map(n => text(n.props.children))).toEqual(["Strip the wallpaper, £300.00 each, 2 item", "Paint the walls, £450.00", "Gloss the skirting, £120.00"]);
     expect(text(block.props.children)).not.toMatch(/Total/u);
   });
+  it("Ben's re-review (LATER): a button drawn before an unreadable price edit doesn't confirm that row either", () => {
+    const result = quote(), p = panel(result);
+    const press = p.button(p.render(), "Yes, all these prices are right").props.onClick;
+    all(p.render(), n => n.type === "input" && n.props["aria-label"] === "Price Paint the walls")[0]!.props.onChange({ target: { value: "4,50" } });
+    press();
+    expect(answers(p, result)).toEqual(["Yes, £300 is right", "", "Yes, £120 is right", "", ""]);
+  });
+  it("Ben's re-review (LATER): the stale button sees an unreadable edit even before the screen redraws", () => {
+    const result = quote(), p = panel(result);
+    const tree = p.render();
+    const press = p.button(tree, "Yes, all these prices are right").props.onClick;
+    all(tree, n => n.type === "input" && n.props["aria-label"] === "Price Paint the walls")[0]!.props.onChange({ target: { value: "4,50" } });
+    press();
+    expect(answers(p, result)).toEqual(["Yes, £300 is right", "", "Yes, £120 is right", "", ""]);
+  });
   it("Ben's review P2: a row with an unreadable price edit is not listed and the one yes doesn't confirm it", () => {
     const result = quote(), p = panel(result);
     all(p.render(), n => n.type === "input" && n.props["aria-label"] === "Price Paint the walls")[0]!.props.onChange({ target: { value: "4,50" } });
@@ -809,5 +861,67 @@ describe("CW-02 confirm all the prices I said", () => {
     const result = quote();
     result.review!.questions = [result.review!.questions[0]!];
     expect(all(panel(result).render(), n => n.props["data-testid"] === "confirm-all-prices")).toHaveLength(0);
+  });
+});
+describe("CW-08 slim price check (designed)", () => {
+  const rows = [["Strip the wallpaper", 30000], ["Paint the walls", 45000], ["Gloss the skirting", 12000]] as const;
+  function quote() {
+    const result = validFixture();
+    const lines = rows.map(([description, pence]) => ({ ...result.review!.lines[0]!, id: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), description, unitPricePence: pence, disposition: "proposed" as const }));
+    result.review!.lines = lines;
+    result.proposal.lines = lines.map(row => ({ ...result.proposal.lines[0]!, id: row.id, scopeItemId: row.scopeItemId, description: { value: row.description }, unitPricePence: { value: row.unitPricePence } })) as typeof result.proposal.lines;
+    result.review!.questions = [
+      { id: crypto.randomUUID(), question: "You said “four hundred and fifty” with no pounds. Is that £450 for “Paint the walls”?", blocking: true, disposition: "unresolved" as const, answer: null },
+      { id: crypto.randomUUID(), question: "Confirm disposal and waste allowance", blocking: true, disposition: "unresolved" as const, answer: null },
+    ];
+    return result;
+  }
+  const label = (node: Node) => node.props["aria-label"] as string | undefined;
+  const more = (article: Node) => all(article, n => n.type === "details" && n.props.className === "line-more")[0]!;
+  const outsideMore = (article: Node) => all({ ...article, props: { ...article.props, children: React.Children.toArray(article.props.children).filter(child => !(React.isValidElement<Record<string, any>>(child) && child.type === "details")) } } as Node, n => typeof label(n) === "string").map(label);
+  it("shows what, how many, price and a tick on each row; everything else is under the row's More", () => {
+    const p = panel(quote()), tree = p.render({ designed: true });
+    const articles = all(tree, n => n.type === "article");
+    expect(articles).toHaveLength(3);
+    for (const [index, [description]] of rows.entries()) {
+      const article = articles[index]!;
+      expect(text(all(article, n => n.type === "h3")[0])).toBe(description);
+      expect(outsideMore(article).filter(name => !name!.startsWith("Answer "))).toEqual([`Quantity ${description}`, `Price ${description}`]);
+      expect(text(all(article, n => n.type === "button" && n.props["aria-pressed"] !== undefined && !text(n.props.children).startsWith("Yes"))[0]!.props.children)).toBe(`Accept ${description}`);
+      const inMore = all(more(article), n => typeof label(n) === "string").map(label);
+      // Nothing is removed: every old action and field is still on the row.
+      for (const name of [`Description ${description}`, `Unit ${description}`, `Trade ${description}`, `Move ${description}`, `Split ${description}`, `Dismiss ${description}`, `Select ${description} for merge`]) expect(inMore).toContain(name);
+      expect(more(article).props.open).toBeUndefined();
+    }
+  });
+  it("shows a question that names a row first on that row, not in the list", () => {
+    const result = quote(), p = panel(result), tree = p.render({ designed: true });
+    const paint = all(tree, n => n.type === "article")[1]!;
+    const asked = all(paint, n => n.props["data-testid"] === "line-question")[0]!;
+    expect(text(asked)).toContain("Is that £450 for “Paint the walls”?");
+    expect((React.Children.toArray(paint.props.children)[0] as Node).props["data-testid"]).toBe("line-question");
+    const listed = all(tree, n => typeof label(n) === "string" && label(n)!.startsWith("Answer ")).map(label);
+    expect(listed).toEqual([`Answer ${result.review!.questions[0]!.question}`, "Answer Confirm disposal and waste allowance"]);
+    // Answering keeps it on the row (the screen does not jump while the builder types).
+    p.button(p.render({ designed: true }), "Yes, £450 is right").props.onClick();
+    const again = all(p.render({ designed: true }), n => n.type === "article")[1]!;
+    expect(all(again, n => n.props["data-testid"] === "line-question")).toHaveLength(1);
+  });
+  it("opens More on a new row, and keeps the classic review as it was", () => {
+    const p = panel(quote());
+    p.button(p.render({ designed: true }), "Add omitted line").props.onClick();
+    const articles = all(p.render({ designed: true }), n => n.type === "article");
+    expect(more(articles.at(-1)!).props.open).toBe(true);
+    const classic = all(p.render(), n => n.type === "details" && n.props.className === "line-more");
+    expect(classic).toHaveLength(0);
+  });
+  it("puts Add a room, Merge selected and Add omitted line under one More that opens while rows are ticked", () => {
+    const p = panel(quote());
+    const list = () => all(p.render({ designed: true }), n => n.type === "details" && n.props.className === "list-more")[0]!;
+    expect(list().props.open).toBeUndefined();
+    expect(text(all(list(), n => n.type === "summary")[0])).toBe("Add or combine rows");
+    for (const name of ["Add omitted line", "Merge selected (0)", "Add room"]) expect(all(list(), n => n.type === "button" && text(n.props.children) === name)).toHaveLength(1);
+    all(p.render({ designed: true }), n => label(n) === "Select Paint the walls for merge")[0]!.props.onChange({ target: { checked: true } });
+    expect(list().props.open).toBe(true);
   });
 });

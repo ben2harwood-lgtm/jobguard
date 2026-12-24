@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-iv01b-invoice-namespace": {
+      "branches": ["claude/iv01b-invoice-namespace-4lzypu"],
+      "note": "H1 IV-01b (RED money/firm, MUST before sales): per-firm invoice number namespace in the shared practice tenant (mig 2344). Replaces #1464's 2327 setter (reserved prefixes kept, PREFIX_UNAVAILABLE).",
+      "test": "node --test tools/v2/seed.integration.test.mjs",
+      "allow": [
+        "packages/db/migrations/2344_v2_invoice_number_firm_namespace.sql",
+        "packages/db/migration-notes/2344_v2_invoice_number_firm_namespace.md",
+        "packages/db/test/migration-proofs/2344_v2_invoice_number_firm_namespace.proof.json",
+        "packages/db/src/v2-invoice-number-repository.ts",
+        "apps/web/app/api/v2-backend/firm/invoice-number-run/route.ts",
+        "apps/web/app/ui/v2-invoice-issue.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

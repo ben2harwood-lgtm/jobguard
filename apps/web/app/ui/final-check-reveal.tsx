@@ -10,6 +10,14 @@ import { closeOutCommandPath, useV2CloseOut, v2CloseOutMessage } from "./close-o
 const when = (value: string) => new Date(value).toLocaleString("en-GB", { timeZone: "Europe/London", dateStyle: "medium", timeStyle: "short" });
 const answers = Object.keys(answerLabels) as RevealAnswer[];
 const pendingReadNotice = "The saved final check is temporarily unavailable. We’ll keep checking for its result.";
+/** CW-12: the check refreshes itself, so the manual read is only a fallback with a plain name. */
+export const CHECK_AGAIN = "Check again";
+const UNAVAILABLE_TEXT = "Final Check is unavailable right now. Press Check again to try again.";
+export const SLOW_TEXT = "This is taking longer than usual. Press Check again to look for the result.";
+/** Fast reads every 2 s for the first 2 minutes, then every 15 s until 30 minutes have passed. */
+export const FAST_POLLS = 60, SLOW_POLLS = 112, FAST_MS = 2000, SLOW_MS = 15000;
+export const RUNNING_DETAIL = "We're looking through this job's notes, messages, photos and bills for work you did and didn't bill. This updates by itself, and Today shows the result when it's done.";
+const elapsed = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 /** Reveal and non-confirming answers after the lock. "Yes, extra work" waits on SV-5 Q2. */
 export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; designed?: boolean }) {
@@ -21,6 +29,9 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
  const currentJob = useRef(jobId), epoch = useRef(0), active = useRef<AbortController | null>(null);
  const reread = useRef(false), controllers = useRef(new Set<AbortController>()), timers = useRef(new Set<ReturnType<typeof setTimeout>>());
  const writing = useRef(false), uncertain = useRef(false), state = useRef<FinalCheckRead["state"] | null>(null);
+ // Work page reads: the first saved state this panel reads after it opens is not a change. Every panel beside it read
+ // the same saved state as it opened, so announcing it only made each of them read again.
+ const opened = useRef(false);
  currentJob.current = jobId;
  const load = useCallback(async () => {
   if (currentJob.current !== jobId) return;
@@ -43,7 +54,7 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
     try {
      const saved = await readPhase(async () => {
       const response = await fetch(`/api/jobs/${jobId}/final-check`, { cache: "no-store", signal: controller.signal });
-      if (!response.ok) throw new Error("The saved final check is unavailable. Load the saved final check to try again.");
+      if (!response.ok) throw new Error(UNAVAILABLE_TEXT);
       return finalCheckReadV1.parse(await response.json());
      });
      if (timedOut || controller.signal.aborted || currentJob.current !== jobId || epoch.current !== requestEpoch) throw new Error("READ_EXPIRED");
@@ -61,17 +72,20 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
    if (currentJob.current === jobId && epoch.current === requestEpoch && !controller.signal.aborted) {
     savedJob.current = jobId; setRead(saved); setDisputes(open); setError("");
     if (saved.state === "failed" || saved.state === "unlocked" || saved.state === "completed") uncertain.current = false;
+    const first = !opened.current; opened.current = true;
     if (state.current !== saved.state) {
      state.current = saved.state;
-     window.dispatchEvent(new CustomEvent(FINAL_CHECK_CHANGED_EVENT, { detail: { jobId } }));
+     if (!first) window.dispatchEvent(new CustomEvent(FINAL_CHECK_CHANGED_EVENT, { detail: { jobId } }));
     }
    }
   } catch {
    if (currentJob.current === jobId && epoch.current === requestEpoch) {
-    if (savedJob.current === jobId && state.current === "pending") { setError(current => current.startsWith("Automatic refresh") ? current : pendingReadNotice); return; }
+    if (savedJob.current === jobId && state.current === "pending") { setError(current => current === SLOW_TEXT ? current : pendingReadNotice); return; }
     setRead(null); setDisputes(0);
+    // #1751 review: a failed first read is announced, so the next good read counts as a change and is announced too.
+    opened.current = true;
     state.current = null; window.dispatchEvent(new CustomEvent(FINAL_CHECK_CHANGED_EVENT, { detail: { jobId } }));
-    setError("The saved final check is unavailable. Load the saved final check to try again.");
+    setError(UNAVAILABLE_TEXT);
    }
   } finally {
    if (active.current === controller) active.current = null;
@@ -82,7 +96,7 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
   }
  }, [jobId]);
  useEffect(() => {
-  setRead(null); setError(""); setRequested(false); state.current = null; uncertain.current = false; writing.current = false;
+  setRead(null); setError(""); setRequested(false); state.current = null; opened.current = false; uncertain.current = false; writing.current = false;
   const changed = (event: Event) => { if ((event as CustomEvent<{jobId?: string}>).detail?.jobId === jobId && !writing.current) void load(); };
   const focus = () => { void load(); };
   const visible = () => { if (document.visibilityState === "visible") void load(); };
@@ -90,15 +104,21 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
   void load();
   return () => { lifetime.current++; epoch.current++; reread.current = false; active.current = null; for (const timer of timers.current) clearTimeout(timer); timers.current.clear(); window.removeEventListener(JOB_SAVED_EVENT, changed); window.removeEventListener("focus", focus); document.removeEventListener("visibilitychange", visible); };
  }, [jobId, load]);
- const refreshPaused = error.startsWith("Automatic refresh");
+ const refreshPaused = error === SLOW_TEXT;
+ const [since, setSince] = useState(0);
  useEffect(() => {
   if (read?.state !== "pending" || refreshPaused) return;
-  let count = 0;
-  const timer = setInterval(() => {
-   if (++count > 120) { clearInterval(timer); setError("Automatic refresh has paused. Load the saved final check to check its progress."); return; }
+  let count = 0, timer: ReturnType<typeof setInterval> | undefined;
+  const started = Date.now();
+  setSince(0);
+  const tick = setInterval(() => setSince(Math.floor((Date.now() - started) / 1000)), 1000);
+  const poll = () => {
+   if (++count > FAST_POLLS + SLOW_POLLS) { clearInterval(timer); clearInterval(tick); setError(SLOW_TEXT); return; }
+   if (count === FAST_POLLS) { clearInterval(timer); timer = setInterval(poll, SLOW_MS); }
    if (!writing.current && !active.current) void load();
-  }, 2000);
-  return () => clearInterval(timer);
+  };
+  timer = setInterval(poll, FAST_MS);
+  return () => { clearInterval(timer); clearInterval(tick); };
  }, [read?.state, refreshPaused, load]);
  // A lost reply cannot permit another POST until a saved read establishes no admission.
  const requestRun = async () => {
@@ -141,6 +161,7 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
   {error && <p role={error === pendingReadNotice ? "status" : "alert"}>{error}</p>}
   {read && <>
    <p role="status" data-testid="final-check-status">{revealStatus(read)}</p>
+   {read.state === "pending" && !refreshPaused && <p data-testid="final-check-progress">{RUNNING_DETAIL} <span aria-hidden="true">Checking for {elapsed(since)}.</span></p>}
    {(read.state === "pending" || read.state === "failed") && read.lockId && <p className={designed ? "work-actions" : undefined}>
     <button className={designed ? "btn primary" : undefined} type="button" disabled={busy || uncertain.current} onClick={() => void requestRun()}>Run the final check (practice)</button>
     {read.state === "failed" && <button className={designed ? "btn" : undefined} type="button" disabled={busy || uncertain.current} onClick={() => void requestRun()}>Try again</button>}
@@ -156,7 +177,7 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
    </>}
    {disputes > 0 && <p data-testid="final-check-disputes">{disputes === 1 ? "1 answer is" : `${disputes} answers are`} disputed: paused with no fee until an independent review exists.</p>}
   </>}
-  <button className={designed ? "btn" : undefined} type="button" disabled={busy} onClick={() => void load()}>Load the saved final check</button>
+  <button className={designed ? "btn" : undefined} type="button" disabled={busy} onClick={() => void load()}>{CHECK_AGAIN}</button>
  </section>;
 }
 
@@ -209,7 +230,7 @@ function HistoricalEvidence({jobId,onSaved,designed=false}:{jobId:string;onSaved
     version:"late-source-import.v1",commandId:pending.current.commandId,fictionalCustomer:{kind:"named_fictional_customer",name},text,statedSentAt})});
    if(!response.ok){setMessage("Import refused. Use an old message dated before the final-account lock.");return;}
    lateSourceReceiptV1.parse(await response.json());
-   setMessage("Evidence saved. The practice worker will examine it; load the saved final check in about a minute. It can never earn Complete Works a fee.");
+   setMessage("Evidence saved. The practice worker will examine it; press Check again in about a minute. It can never earn Complete Works a fee.");
    setText("");pending.current=null;await loadHistory();await onSaved();
   } catch {setMessage("The result is unknown. Retry the same import to check its saved receipt.");}
   finally {setBusy(false);}
