@@ -23,6 +23,7 @@
         "apps/web/app/(designed)/today/page.tsx",
         "apps/web/app/api/jobs/capture/route.test.ts",
         "apps/web/app/api/jobs/capture/route.ts",
+        "apps/web/app/lib/merchant-order-server.test.mts",
         "apps/web/app/jobs/[id]/page-pilot-tools.test.tsx",
         "apps/web/app/jobs/[id]/page.tsx",
         "apps/web/app/ui/final-check-reveal.test.tsx",
