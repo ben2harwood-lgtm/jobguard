@@ -503,7 +503,7 @@ function MessagesPanel({ pageSession, tenantId, focus, close }: { pageSession: s
     <div className="rr-sent-tabs" role="tablist" aria-label="Messages views">{(["sent", "messages"] as const).map(id => <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => { if (id === "sent") setReads(n => n + 1); setView(id); }}>{id === "sent" ? "Sent" : "Messages"}</button>)}</div>
     {view === "messages" ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>No messages connected.</h3><p>Each job’s customer messages and diary are in its Records tab.</p></div>
       : items === null ? <p role="status">Loading…</p>
-      : items === "failed" ? <p role="alert">The Sent list could not be loaded. Nothing was changed.</p>
+      : items === "failed" ? <p role="alert">The Sent list could not be loaded. Nothing was changed. Reload the page to try again.</p>
       : items === "changed" ? <p role="alert">Your practice session changed. Reload this page to see Sent.</p>
       : items === "signed-out" ? <p role="alert">You are signed out. Sign in again to see what you’ve sent.</p>
       : items.length === 0 ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>Nothing sent yet.</h3><p>When you send a practice quote it appears here.</p></div>
