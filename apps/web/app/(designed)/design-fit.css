@@ -283,3 +283,12 @@ body:has(.jgd) .sandbox-banner{position:sticky;top:0}
 .jgd details.work-stage>summary:focus-visible{outline:3px solid #04717c;outline-offset:2px;border-radius:14px}
 .jgd details.work-stage>.work-stage-body,.jgd details.work-stage>.job-work-tools{padding:0 10px 12px}
 .jgd details.work-stage>.work-stage-body>*+*{margin-top:12px}
+/* CW-28: the Finish and bill walk reuses the Work stage folds. */
+.finish-walk { display: grid; gap: 12px; }
+.finish-walk > h2 { margin: 0; }
+.finish-walk > details { border-radius: 14px; background: rgba(255, 255, 255, 0.72); padding: 0 12px; }
+.finish-walk > details > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 48px; cursor: pointer; font-weight: 600; }
+.finish-walk > details[open] > summary { border-bottom: 1px solid rgba(0, 0, 0, 0.08); margin-bottom: 8px; }
+/* Every button and link the walk shows (site work, the final account, its completion, Final Check) is thumb-sized. */
+.jgd .finish-walk :is(button, select, .btn):not(.jgd-legacy *) { min-height: 48px; }
