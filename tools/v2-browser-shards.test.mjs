@@ -83,6 +83,6 @@ test("a file with no test, or with a skipped or todo group, is a failure (real n
   assert.equal(reportProblem("x.browser.test.mjs", "✔ passes (1ms)\n﹣ later (0.1ms) # TODO\nℹ tests 1\nℹ skipped 0\nℹ todo 0\n"), "a test is only a todo");
 });
 
-test("the warm-up opens the pages the handover, records and money tests meet first", () => {
-  for (const path of ["/records", "/handover", "/practice-company", " /money ", "/review", " /today;"]) assert.ok(workflow.includes(path), `${path} is warmed up`);
+test("the warm-up opens the pages the walk, handover, records and money tests meet first", () => {
+  for (const path of ["/records", "/handover", "/practice-company", " /money ", "/review", "/walk ", " /today;"]) assert.ok(workflow.includes(path), `${path} is warmed up`);
 });
