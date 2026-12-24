@@ -198,7 +198,7 @@ export function Materials({ jobId }: { jobId: string }) {
     {!view && !problem && <p className="card-body" role="status">Loading materials…</p>}
     {/* Q130 (DF-5): the accepted quote's book materials join the list in one press; builder-only costs. */}
     <MaterialCosts jobId={jobId} onSeeded={() => {
-      request<View>(path).then(setView).catch(() => setProblem({ message: "Added, but the materials list could not refresh.", reload: true }));
+      request<View>(path).then(setView).catch(() => setProblem({ message: "Added, but the materials list could not refresh. Reload the page to see it.", reload: true }));
     }}/>
     {enquiry && !enquiry.current && <div className="card-body" role="status"><Note tone="warning"><strong>Out of date</strong> · Inputs changed. Review the quantities and regenerate the enquiry.
       <ul>{enquiry.outOfDate.map(change => <li key={identity(change)}>{title(change.scopeItemId)}: {change.changed.join(", ").replaceAll("_", " ")}</li>)}</ul></Note></div>}
