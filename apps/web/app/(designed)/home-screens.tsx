@@ -14,6 +14,7 @@ import { FeeStatement } from "../ui/fee-statement";
 import { PracticeOffer } from "./practice-job-screens";
 import { guideScope } from "./guide-state";
 import { FeatureMenu } from "./more/feature-menu-screen";
+import { NudgeCard } from "./nudge-card";
 import { Card, Empty, Head, Legacy, Note, PHOTOS, RailIcon, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, quoteLine, documentLine, known, money, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
 const INNER_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
@@ -55,6 +56,8 @@ export function Today({ workspace, practice = false }: { workspace: Workspace; p
       {practice && jobs && !jobs.length && <PracticeOffer scope={guideScope(workspace)}/>}
       {/* CW-07: starting a job by voice is the first thing on Today, one tap from the new-job voice screen. */}
       <button type="button" className="rr-button rr-say-new-job" data-testid="say-new-job" style={{ width: "100%", minHeight: 56, fontSize: 18, justifyContent: "center" }} onClick={() => router.push("/jobs/new")}><RailIcon name="mic"/> Say a new job</button>
+      {/* CW-33: one prompt a day at most, for the builder only (end of day, or Friday afternoon). */}
+      <NudgeCard scope={workspace.tenantId} jobs={(jobs ?? []).filter(job => job.status === "live").map(job => ({ id: job.id, title: job.title }))}/>
       <div className="rr-metrics">
         <button type="button" className="rr-metric rr-glass" onClick={() => router.push("/jobs")}><span className="rr-medallion mint"><RailIcon name="helmet"/></span><span><strong>{jobs ? active.length : "…"}</strong><small>jobs in progress</small></span><RailIcon name="chevron"/></button>
         <button type="button" className="rr-metric rr-glass" onClick={() => router.push("/check")}><span className="rr-medallion orange"><RailIcon name="alert"/></span><span><strong>{attention.complete || attention.items.length ? attention.items.length : "…"}</strong><small style={{ whiteSpace: "normal" }}>jobs need attention</small></span><RailIcon name="chevron"/></button>

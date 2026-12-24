@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw33-nudges": {
+      "branches": [
+        "codex/sandbox/cdx-cw33"
+      ],
+      "note": "CW-33 T2: daily and Friday prompts in app only; logged means a diary note; switches are per phone. No builder email reminders exist. No migrations or new server commands.",
+      "test": "tools/v2/nudges.browser.test.mjs",
+      "allow": [
+        "apps/web/app/(designed)/home-screens.tsx",
+        "apps/web/app/(designed)/more/feature-menu.ts",
+        "apps/web/app/(designed)/nudge-card.tsx",
+        "apps/web/app/(designed)/nudges.test.ts",
+        "apps/web/app/(designed)/nudges.ts",
+        "apps/web/app/(designed)/reminders-screen.tsx",
+        "apps/web/app/(designed)/reminders/page.tsx",
+        "tools/v2/nudges.browser.test.mjs"
+      ]
+    }
+  }
+}
