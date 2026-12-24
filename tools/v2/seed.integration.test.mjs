@@ -14963,15 +14963,26 @@ test("LP11-SCOPE-DEADLOCK: an expired row nobody holds goes on the next scope op
   await admin.query(`INSERT INTO control_plane.lp11_worker_scope VALUES ('2'::xid8, $1, $2, 'jobguard_v2_actions',
     clock_timestamp() - interval '1 minute') ON CONFLICT (transaction_id) DO NOTHING`, [signal.action_id, signal.tenant_id]);
   const worker = new Pool({ connectionString: settings.WORKER_DATABASE_URL, max: 1 });
+  const left = async () => (await admin.query("SELECT count(*)::int AS n FROM control_plane.lp11_worker_scope WHERE transaction_id = '2'::xid8")).rows[0].n;
+  // The suite's live worker opens a scope on every claim. If one of its claims is mid-transaction, its own clean-up
+  // holds the expired row and this open skips it, as 2145 intends; the row goes on a later open once that claim ends.
+  // So open again for up to 5 s. A row that never goes (a broken clean-up, or a lock nobody lets go) still fails.
+  let remaining;
   try {
-    const client = await worker.connect();
-    try {
-      await client.query("BEGIN");
-      await client.query("SELECT app.lp11_worker_action_matches($1, $2)", [signal.action_id, signal.tenant_id]);
-      await client.query("COMMIT");
-    } finally { client.release(); }
+    const deadline = Date.now() + 5_000;
+    for (;;) {
+      const client = await worker.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SELECT app.lp11_worker_action_matches($1, $2)", [signal.action_id, signal.tenant_id]);
+        await client.query("COMMIT");
+      } finally { client.release(); }
+      remaining = await left();
+      if (remaining === 0 || Date.now() >= deadline) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
   } finally { await worker.end(); }
-  assert.equal((await admin.query("SELECT count(*)::int AS n FROM control_plane.lp11_worker_scope WHERE transaction_id = '2'::xid8")).rows[0].n, 0);
+  assert.equal(remaining, 0, "the expired row goes on a scope open within 5 s");
   const before = await q99Catalog(scopeRoutine);
   await admin.query(scopeSql);
   assert.deepEqual(await q99Catalog(scopeRoutine), before);
