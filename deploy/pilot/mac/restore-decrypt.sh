@@ -9,7 +9,9 @@ set +x
 stamp=${1:?stamp}
 case "$stamp" in *[!0-9TZ]*) echo "bad stamp"; exit 1;; esac
 proj="$HOME/Claude/Projects/jobguard-pilot"
-host=ubuntu@57.129.203.38
+# The server's SSH login (user@address) is kept only in the Mac's secrets.txt, never in the repo.
+host=$(grep '^PILOT_SSH_HOST=' "$proj/secrets.txt" | tail -1 | cut -d= -f2)
+[[ "$host" =~ ^[a-z_][a-z0-9_-]*@[A-Za-z0-9.:-]+$ ]] || { echo "no valid PILOT_SSH_HOST=user@address in secrets.txt"; exit 1; }
 sshkey="$proj/id_ed25519_jobguard_pilot"
 want=$(grep '^BACKUP_AGE_RECIPIENT=' "$proj/secrets.txt" | tail -1 | cut -d= -f2)
 [ -n "$want" ] || { echo "no BACKUP_AGE_RECIPIENT in secrets.txt"; exit 1; }
