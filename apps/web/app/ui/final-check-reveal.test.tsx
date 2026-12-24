@@ -486,3 +486,26 @@ it("mounts the practice evidence import only outside the pilot",async()=>{
  pilot();await tick();
  expect(nodes(pilot()).some(isImport)).toBe(false);
 });
+
+// Work page reads (23 Dec): announcing the first saved state made every panel beside it read again on open.
+it("does not announce the saved state it reads on open, but announces a later change and a failed read", async () => {
+ const fetch=server();status="completed";const heard:string[]=[];
+ window.addEventListener("jobguard:final-check-changed",event=>heard.push((event as CustomEvent<{jobId:string}>).detail.jobId));
+ render();await tick();await tick();
+ expect(fetch).toHaveBeenCalled();expect(heard).toEqual([]);
+ status="failed";window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT,{detail:{jobId}}));await tick();await tick();render();
+ expect(heard).toEqual([jobId]);
+ fetch.mockImplementation(async()=>response({},false,503));window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT,{detail:{jobId}}));await tick();await tick();render();
+ expect(heard).toEqual([jobId,jobId]);
+});
+
+it("after a failed first read, the next good read is announced", async () => {
+ const fetch=server();status="completed";const heard:string[]=[];
+ window.addEventListener("jobguard:final-check-changed",event=>heard.push((event as CustomEvent<{jobId:string}>).detail.jobId));
+ fetch.mockImplementation(async()=>response({},false,503));
+ render();await tick();await tick();render();
+ expect(heard).toEqual([jobId]);
+ fetch.mockImplementation(async(input:string)=>response(input.endsWith("/disputes")?[]:saved("completed")));
+ window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT,{detail:{jobId}}));await tick();await tick();render();
+ expect(heard).toEqual([jobId,jobId]);
+});

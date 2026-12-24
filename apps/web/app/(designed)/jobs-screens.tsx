@@ -9,6 +9,7 @@ import { jobsResponseV1, type JobSummary } from "../lib/contracts";
 import { jobWorkspaceResponseV1, type JobWorkspaceResponse } from "@jobguard/api/workspace-contracts";
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { WalkIt } from "../ui/jobguard-app";
+import { UndoBar, useUndo } from "../ui/undo";
 import { PracticeJobContext } from "../ui/practice-job-context";
 import { SAMPLE_NOTE, addSampleParties, guideScope, readGuide, writeGuide } from "./guide-state";
 import { FridayUpdateLink } from "./jobs/[id]/friday-update/link";
@@ -148,7 +149,7 @@ function JobFrame({ workspace, jobId, tab, plan, stages, planned, fridayUpdate, 
   return <PracticeJobContext.Provider value={summary?.practice === true}><Shell workspace={workspace} title={job.title} subtitle={[site, customer].filter(Boolean).join(" · ") || "Site and customer details still needed"} active="jobs">
     {summary?.practice && <Note><strong>Practice job.</strong> Nothing on it is sent, and it isn't counted in your figures.</Note>}
     <div className="job-header"><Head kicker={`JOB ${job.id.slice(0, 8).toUpperCase()}`} title={job.title} text={[site || "Site details needed", customer || "Customer details needed"].join(" · ")}/></div>
-    <div className="job-caption" style={{ margin: "-12px 0 19px" }} data-testid={`designed-job-${tab}`} data-job-id={job.id}>{statusTag(job.status)} {detail.attentionReasons.length ? <Tag tone="amber">Needs attention</Tag> : detail.attentionComplete ? <Tag tone="green">No current alerts</Tag> : <Tag>{detail.attentionFailed ? "Some job checks could not be loaded" : "Loading job checks…"}</Tag>} <span>Updated {shortDate(job.updatedAt)}</span></div>
+    <div className="job-caption" style={{ margin: "-12px 0 19px" }} data-testid={`designed-job-${tab}`} data-job-id={job.id}>{statusTag(job.status)} {detail.attentionReasons.length ? <Tag tone="amber">Needs attention</Tag> : detail.attentionComplete ? <Tag tone="green">No current alerts</Tag> : <Tag>{detail.attentionFailed ? "Some job checks could not be loaded. Refresh the page to try again." : "Loading job checks…"}</Tag>} <span>Updated {shortDate(job.updatedAt)}</span></div>
     <JobProgressBar jobId={job.id} status={job.status} delivery={summary?.document.delivery}/>
     <nav className="job-tabs" aria-label="Job sections">{tabs.map(([id, label]) => <button key={id} type="button" className={id === tab ? "active" : ""} aria-current={id === tab ? "page" : undefined} onClick={() => router.push(`/jobs/${job.id}/${id}`)}>{label}</button>)}</nav>
     {/* CW-05: the Friday update, for an agreed job or one under way, where its page is open. */}
@@ -187,52 +188,62 @@ function MoneyBlocks({ value, wide = false }: { value: JobValue | null; wide?: b
 export function Overview({ detail, site }: { detail: Detail; site: string }) {
   const router = useRouter();
   const { job, summary, value, checks, photo } = detail;
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // CW-35: discarding offers Undo for 10 seconds instead of asking "Are you sure?". The discard is only sent when Undo
+  // closes, or straight away (kept alive) if the builder leaves the page first, so Undo restores the draft exactly.
+  const [discarded, setDiscarded] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [discardError, setDiscardError] = useState("");
+  const undo = useUndo();
   const open = (tab: JobTab) => router.push(`/jobs/${job.id}/${tab}`);
-  async function discardDraft() {
-    setDiscarding(true);
-    setDiscardError("");
+  async function sendDiscard(leaving: boolean) {
+    if (!leaving) setDiscarding(true);
     try {
       const response = await fetch(`/api/jobs/${job.id}/discard`, {
         method: "POST",
         headers: { "content-type": "application/json" },
+        keepalive: leaving,
         body: JSON.stringify({
           contractVersion: "draft_discard_v1",
           commandId: crypto.randomUUID(),
           expectedRevision: job.revision,
         }),
       });
+      if (leaving) return;
       if (!response.ok) {
+        setDiscarded(false);
         setDiscardError(response.status === 409
-          ? "This draft changed. Refresh the page before trying again."
-          : "We couldn’t discard this draft. Refresh the page and try again.");
+          ? "This draft changed in another window, so it was kept. Refresh the page, then discard it again if you still want to."
+          : "We couldn’t discard this draft, so it is still here. Refresh the page and try again.");
         return;
       }
       router.push("/jobs");
     } catch {
-      setDiscardError("We couldn’t check whether the draft was discarded. Refresh the page and try again.");
+      if (leaving) return;
+      setDiscarded(false);
+      setDiscardError("We couldn’t check whether the draft was discarded. Refresh the page to see it, then try again if it is still there.");
     } finally {
-      setDiscarding(false);
+      if (!leaving) setDiscarding(false);
     }
+  }
+  function discardDraft() {
+    setDiscardError("");
+    setDiscarded(true);
+    undo.offer({ message: "Draft discarded. Nothing was sent to a customer.", restore: () => setDiscarded(false), commit: sendDiscard });
   }
   const catchAction = detail.facts?.value?.catchAttention[0];
   const action = catchAction ? { title: "Review the saved extra", body: catchLabel(catchAction), label: "Open the extra", tab: "work" as const } : detail.facts?.blocker ? { title: "This bill stays locked", body: detail.facts.blocker, label: "Open Work / Final Check", tab: "work" as const } : nextAction(job, summary, detail.facts);
   return <>
     {(detail.attentionLinks ?? detail.attentionReasons?.map(label => ({ label, href: `/jobs/${job.id}/work#final-account-title` })) ?? []).map((link, i) => <Note key={i} tone="warning">{link.label} <a href={link.href}>{link.href.includes("#variation-") ? "Open saved extra →" : "Open Work / Final Check →"}</a></Note>)}
-    {detail.attentionFailed && <p role="status">Some job checks could not be loaded</p>}
+    {detail.attentionFailed && <p role="status">Some job checks could not be loaded. Refresh the page to try again.</p>}
     {!detail.attentionComplete && !detail.attentionFailed && <p role="status">Loading job checks…</p>}
     <div className="job-spot">
       <Card title="The job at a glance"><div className="photo-card"><img src={photo} alt="Illustrative photograph of a property"/><div className="photo-copy"><p className="photo-disclosure">Illustrative photograph of a property</p><div className="kicker">AGREED WORK</div><h3>{job.title}</h3><p style={{ fontSize: 12, lineHeight: 1.8 }}>{job.scopeIdentityIds.length ? `${job.scopeIdentityIds.length} confirmed ${job.scopeIdentityIds.length === 1 ? "item" : "items"} of work.` : "The agreed work has not been confirmed yet."}</p><div className="job-caption"><Tag tone="blue">{quoteLine(summary ?? { status: job.status, document: { kind: "unknown", reference: null, delivery: "unknown" } })}</Tag></div><button type="button" className="btn small" onClick={() => open("work")}>Open the work plan →</button></div></div></Card>
       <Card title="Next action"><div className="card-body"><div className="kicker">COMPLETE WORKS SUGGESTS</div><h3 style={{ fontSize: 17, margin: "8px 0" }}>{action.title}</h3><p>{action.body}</p><div style={{ marginTop: 20 }}><button type="button" className="btn primary wide" onClick={() => catchAction ? router.push(`/jobs/${job.id}/work#variation-${catchAction.id}`) : detail.facts?.blocker ? router.push(`/jobs/${job.id}/work#final-account-title`) : open(action.tab)}>{action.label} →</button></div>
         {job.status === "draft" && <div style={{ marginTop: 12, display: "grid", gap: 8 }}>
-          {confirmDiscard ? <>
-            <p>Discarding hides this draft. Nothing was sent to a customer.</p>
-            <button type="button" className="btn wide" style={{ minHeight: 44 }} disabled={discarding} onClick={() => void discardDraft()}>{discarding ? "Discarding…" : "Yes, discard it"}</button>
-            <button type="button" className="btn wide" style={{ minHeight: 44 }} disabled={discarding} onClick={() => { setConfirmDiscard(false); setDiscardError(""); }}>Keep it</button>
-            {discardError && <p role="alert">{discardError}</p>}
-          </> : <button type="button" className="btn wide" style={{ minHeight: 44 }} onClick={() => setConfirmDiscard(true)}>Discard this draft</button>}
+          {discarded || discarding
+            ? <>{discarding && <p role="status">Discarding…</p>}<UndoBar undo={undo}/></>
+            : <button type="button" className="btn wide" style={{ minHeight: 44 }} onClick={discardDraft}>Discard this draft</button>}
+          {discardError && <p role="alert">{discardError}</p>}
         </div>}
       </div></Card>
     </div>
