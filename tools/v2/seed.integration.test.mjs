@@ -16880,6 +16880,75 @@ async function q74bIssued() {
 const q74bReceipt = (invoiceId, amountPence) => ({ version: "practice-customer-receipt.record.v1", commandId: randomUUID(), invoiceId,
   paidOn: new Date().toISOString().slice(0, 10), amountPence, method: "bank_transfer", reference: "Fictional bank ref" });
 
+// CW-34's browser check opens Chromium, which CI installs only for part 1 and the journey (Neon at c4716885).
+seedPart(1);
+test("CW-34: the last penny shows Job paid once at 360px, persists on desktop and counts once on Today", async () => {
+  const { launchV2Browser, v2Context, v2Origin } = await import("./test/browser-session.mjs");
+  const { expect: baseExpect } = await import("../../apps/web/node_modules/@playwright/test/index.mjs");
+  const expect = baseExpect.configure({ timeout: 120_000 });
+  // CI's seed step supplies only the validated loopback settings. Reuse its exact paired sign-in.
+  const target = process.env.V2_TEST_ORIGIN ? v2Origin() : origin;
+  assert.equal(target, origin);
+  const { draftJob, cookies, csrfToken, invoiceId, receipts } = await q74bIssued();
+  const browser = await launchV2Browser();
+  try {
+    const context = await v2Context(browser, undefined, 360);
+    await context.addCookies(cookies.split("; ").map(pair => ({
+      name: pair.slice(0, pair.indexOf("=")), value: pair.slice(pair.indexOf("=") + 1), url: target, httpOnly: true, secure: true,
+    })));
+    const page = await context.newPage();
+    page.setDefaultTimeout(120_000);
+    await page.goto(`${target}/jobs/${draftJob}/money`);
+    const main = page.getByRole("main");
+    const amount = main.getByTestId("uiwire12-receipt-amount");
+    const record = main.getByRole("button", { name: "Record practice receipt" });
+    const moment = main.getByRole("dialog", { name: "Job paid." });
+    await expect(amount).toHaveValue("744.00");
+    await amount.fill("743.99");
+    await record.click();
+    await expect(main.getByTestId("customer-payment-status")).toHaveText("Part paid");
+    await expect(amount).toHaveValue("0.01");
+    await expect(moment).toHaveCount(0);
+    const posted = page.waitForRequest(r => r.method() === "POST" && r.url() === target + receipts);
+    await record.click(); // One tap with the remaining balance filled in. No tap to reveal the result.
+    await expect(moment).toBeVisible();
+    await expect(moment).toContainText("Quoted £456.00, extras kept £240.00, paid £744.00.");
+    assert.ok(await moment.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
+    const done = moment.getByRole("button", { name: "Done" });
+    assert.ok((await done.boundingBox()).height >= 48);
+    await done.click();
+    await expect(moment).toHaveCount(0);
+    const body = (await posted).postDataJSON();
+    const events = async () => (await q74dEvents(draftJob)).filter(event =>
+      event.type === "v2.close_out.receipt_recorded" && event.refs.commandId === body.commandId);
+    const saved = await events();
+    assert.equal(saved.length, 1);
+    const replay = await json(await request(receipts, { cookies, csrf: csrfToken, body: { ...body, invoiceId } }));
+    assert.equal(replay.receipts.length, 2);
+    assert.deepEqual(await events(), saved);
+    await page.reload();
+    await expect(main.getByTestId("customer-payment-status")).toHaveText("Paid");
+    await expect(moment).toHaveCount(0);
+    const desktop = await v2Context(browser, await context.storageState(), 1280);
+    const other = await desktop.newPage();
+    await other.goto(page.url(), { timeout: 120_000 });
+    const money = other.getByRole("main");
+    await expect(money.getByTestId("customer-payment-status")).toHaveText("Paid");
+    await expect(money.getByRole("dialog", { name: "Job paid." })).toHaveCount(0);
+    await money.getByTestId("uiwire12-receipt-history").filter({ hasText: "GBP 0.01" })
+      .getByRole("button", { name: "Reverse this receipt" }).click();
+    await expect(money.getByTestId("uiwire12-receipt-amount")).toHaveValue("0.01");
+    await money.getByRole("button", { name: "Record practice receipt" }).click();
+    await expect(money.getByRole("dialog", { name: "Job paid." })).toContainText("Quoted £456.00, extras kept £240.00, paid £744.00.");
+    await desktop.close();
+    await page.goto(`${target}/today`);
+    await expect(main.getByText("Extras kept this year: £240.00", { exact: true })).toBeVisible();
+    const outsider = await signIn("second-builder");
+    assert.equal((await request(`/api/jobs/${draftJob}/value`, { cookies: outsider.cookies })).status, 404);
+  } finally { await browser.close(); }
+});
+seedPart(3); // back to Q74 B1-B3 and Q74-D close-out.
+
 test("Q74 B3: a V2 final invoice reaches Paid through main's receipts, penny-exact, and the money tab shows it; replay, conflict, part payment, overpayment and reversal", async () => {
   const { draftJob, cookies, csrfToken, invoiceId, receipts } = await q74bIssued();
   const post = async (path, body) => { const response = await request(path, { cookies, csrf: csrfToken, body }); return [response.status, await response.json()]; };

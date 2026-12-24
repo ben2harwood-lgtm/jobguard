@@ -15,6 +15,7 @@ import { SAMPLE_NOTE, addSampleParties, guideScope, readGuide, writeGuide } from
 import { FridayUpdateLink } from "./jobs/[id]/friday-update/link";
 import { JobProgressBar } from "./job-progress";
 import { NextStepBar } from "./next-step";
+import { INVOICE_CHANGED_EVENT } from "../ui/customer-payment-status";
 import { WorkStages, type WorkStageContent } from "./jobs/[id]/work/work-stages";
 import { Card, Empty, Head, Icon, Legacy, Note, PHOTOS, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, onJobRefresh, type AttentionLink, catchLabel, type JobFacts, quoteLine, documentLine, known, money, readJson, shortDate, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
@@ -154,6 +155,7 @@ function JobFrame({ workspace, jobId, tab, plan, stages, planned, fridayUpdate, 
     {/* CW-05: the Friday update, for an agreed job or one under way, where its page is open. */}
     {fridayUpdate && (tab === "overview" || tab === "records") && (job.status === "accepted" || job.status === "live") && <FridayUpdateLink jobId={job.id}/>}
     {tab === "overview" ? <Overview detail={detail} site={site}/> : tab === "work" ? stages ? <WorkTab folded={<WorkStages status={job.status} planned={planned} stages={stages} chips={{ job: pendingLine(detail.value) }}/>}/> : <WorkTab plan={plan}>{children}</WorkTab> : tab === "money" ? <MoneyTab value={detail.value} status={job.status} facts={detail.facts}>{children}</MoneyTab> : <RecordsTab jobId={job.id}>{children}</RecordsTab>}
+    {tab === "money" && planned && <JobPaidMoment jobId={job.id} facts={detail.facts}/>}
     {/* CW-04: Overview has its own "Next action" card; Work and Money get the sticky bar. CW-22: not on the practice
         job, which is never sent or started; the practice guide's own bar is its next step. */}
     {(tab === "work" || tab === "money") && !summary?.practice && <NextStepBar jobId={job.id} tab={tab} status={job.status} summary={summary} facts={detail.facts} planned={planned}/>}
@@ -282,6 +284,34 @@ function WorkTab({ plan, folded, children }: { plan?: ReactNode; folded?: ReactN
       <section className="job-work-tools" aria-label="Job workspace">{children}</section>
     </>}
   </>;
+}
+
+// The event only asks to show the screen. The refreshed job-wide facts decide
+// whether anything is owed and supply every figure. A reload never asks again.
+function JobPaidMoment({ jobId, facts }: { jobId: string; facts: JobFacts | undefined }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [invoiceId, setInvoiceId] = useState<string>();
+  useEffect(() => {
+    const changed = (event: Event) => {
+      const detail = (event as CustomEvent<{ jobId: string; paidInvoiceId?: string }>).detail;
+      if (detail?.jobId === jobId) setInvoiceId(detail.paidInvoiceId);
+    };
+    window.addEventListener(INVOICE_CHANGED_EVENT, changed);
+    return () => window.removeEventListener(INVOICE_CHANGED_EVENT, changed);
+  }, [jobId]);
+  useEffect(() => {
+    if (!invoiceId || !facts) return;
+    if (facts.paidExtras?.invoiceIds.includes(invoiceId)) dialog.current?.showModal();
+    else setInvoiceId(undefined);
+  }, [facts, invoiceId]);
+  if (!invoiceId || !facts?.paidExtras?.invoiceIds.includes(invoiceId)) return null;
+  return <dialog ref={dialog} className="rr-assist" aria-labelledby="job-paid-title" onClose={() => setInvoiceId(undefined)}>
+    <h2 id="job-paid-title">Job paid.</h2>
+    <p style={{ fontSize: 20, lineHeight: 1.6 }}>Quoted {money(facts.agreed)}, extras kept {money(facts.value?.approvedExtras.pence)}, paid {money(facts.value?.recordedGross.pence)}.</p>
+    <p>The quote and payment include VAT. Extras are before VAT.</p>
+    <p>You recorded this practice payment. We haven’t checked it with the bank.</p>
+    <button type="button" className="btn primary" style={{ width: "100%", minHeight: 48 }} onClick={() => dialog.current?.close()}>Done</button>
+  </dialog>;
 }
 
 export function MoneyTab({ value, facts, children }: { value: JobValue | null; status: JobSummary["status"]; facts?: JobFacts | undefined; children?: ReactNode }) {

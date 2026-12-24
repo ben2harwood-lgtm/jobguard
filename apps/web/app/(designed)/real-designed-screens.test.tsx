@@ -2,7 +2,8 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { JobSummary } from "../lib/contracts";
-const state = vi.hoisted(() => ({ jobs: [] as JobSummary[], facts: null as Record<string, JobFacts> | null, decisions: null as Decisions | null }));
+const state = vi.hoisted(() => ({ jobs: [] as JobSummary[], facts: null as Record<string, JobFacts> | null, decisions: null as Decisions | null,
+  factReads: [] as Array<{ ids: readonly string[]; paymentDay: boolean }> }));
 const hooks = vi.hoisted(() => {
   let cursor = 0;
   const slots: unknown[] = [], effects: (() => void)[] = [];
@@ -49,7 +50,7 @@ vi.mock("./guide-bar", () => ({ GuideBar: () => null }));
 vi.mock("./designed-ui", async original => {
   const actual = await original<typeof import("./designed-ui")>();
   return { ...actual, Screen: ({ children }: { children: (workspace: Workspace) => React.ReactNode }) => children(workspace),
-    useJobs: () => ({ jobs: state.jobs, failed: false }), useJobFacts: () => state.facts,
+    useJobs: () => ({ jobs: state.jobs, failed: false }), useJobFacts: (_tenant: string, ids: readonly string[], paymentDay = false) => { state.factReads.push({ ids, paymentDay }); return state.facts; },
     useAttention: () => ({ items: actual.attentionJobs(state.jobs, state.decisions, state.facts), complete: state.decisions !== null && state.facts !== null && state.jobs.every(job => actual.jobChecked(state.facts?.[job.id])), loading: state.facts === null && state.decisions === null, failed: state.facts !== null && (state.decisions === null || state.jobs.some(job => !actual.jobChecked(state.facts?.[job.id]))) }) };
 });
 import { StateScreen, shortDate, quoteLine, agreedLine, attentionJobs, projectBillCheck, readJobFacts, unavailableFacts, jobValueV1, catchLabel, type JobFacts, type Decisions, type Workspace } from "./designed-ui";
@@ -359,6 +360,89 @@ it("on JobGuard Ultimate reads the bill check from V2's close-out read, never ma
   const paths = fetch.mock.calls.map(([url]) => String(url));
   expect(paths).toContain(`/api/jobs/${job.id}/close-out/account`);
   expect(paths.some(path => path.includes("/final-account"))).toBe(false);
+});
+function paidReads({ extras = 101, paidOn = "2026-12-20", source = job.id, invoices = [invoice], receiptId = invoice.id,
+  stageInvoices = undefined as unknown[] | undefined } = {}) {
+  const check = lock("completed", null);
+  const receipt = { id: job.id, paidOn, amountPence: 108000, method: "cash", reference: "Practice", recordedAt: "2026-12-20", reversal: null };
+  return reads({
+    "/close-out/account": response({ ...check, lock: { ...check.lock, finalAccountRevisionId: job.id },
+      account: { id: job.id, lines: [{ kind: "variation", commercialRevisionId: job.id }] } }),
+    "/customer-invoices": response({ version: 1, environment: "synthetic_demo", jobId: job.id, invoices, ...(stageInvoices && { stageInvoices }) }),
+    "/value": response({ version: "job-value.v1", environment: "synthetic_demo", jobId: job.id,
+      approvedExtras: { pence: extras, sources: [{ id: source }] }, invoicedGross: { pence: 108000 },
+      recordedGross: { pence: 108000 }, outstandingGross: { pence: 0 }, pendingExtras: [] }),
+    [`/customer-invoices/${invoice.id}/receipts`]: response({ version: 1, jobId: job.id, environment: "synthetic_demo",
+      invoice: { ...invoice, id: receiptId }, eligibleRecoveryPrincipalPence: 0, baseCreditPence: 0,
+      receipts: [receipt, { ...receipt, id: job.tenantId, paidOn: "2099-01-01",
+        reversal: { id: job.id, reason: "Wrong date", reversedAt: "2099-01-01" } }] }),
+  });
+}
+it("CW-34 counts the job once on the last unreversed payment day and leaves out last year's jobs", async () => {
+  const year = new Date().getUTCFullYear();
+  vi.stubGlobal("fetch", paidReads({ paidOn: `${year}-01-01` }));
+  const paid = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  expect(paid.paidExtras).toEqual({ invoiceIds: [invoice.id], paidOn: `${year}-01-01` });
+  const second = { ...job, id: "10000000-0000-4000-8000-000000000002" };
+  state.jobs = [job, second].map(item => ({ ...item, customerPayment: "settled" }));
+  state.facts = { [job.id]: paid, [second.id]: { ...paid, paidExtras: { invoiceIds: [second.id], paidOn: `${year - 1}-12-31` } } };
+  const today = () => renderToStaticMarkup(<Today workspace={workspace}/>);
+  expect(today()).toContain("Extras kept this year: £1.01");
+  state.facts[second.id] = { ...paid, paidExtras: { invoiceIds: [second.id], paidOn: `${year}-01-02` } };
+  expect(today()).toContain("Extras kept this year: £2.02");
+  vi.stubGlobal("fetch", paidReads({ receiptId: second.id }));
+  state.facts[second.id] = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  expect(today()).not.toContain("Extras kept this year");
+});
+it("CW-34 takes the payment day from stage invoice receipts too, so a stage paid this year counts this year", async () => {
+  // Neon at c4716885: V2 stage invoices can be paid after (or instead of) the final invoice's receipts.
+  const year = new Date().getUTCFullYear();
+  const stage = { id: "10000000-0000-4000-8000-000000000021", number: "S-1", totalPence: 0, paidPence: 5000, creditedPence: 0,
+    balancePence: 0, customerCreditPence: 5000, lastPaidOn: `${year}-01-05` };
+  vi.stubGlobal("fetch", paidReads({ paidOn: `${year - 1}-12-31`, stageInvoices: [stage] }));
+  expect((await readJobFacts(job.id, job.tenantId, undefined, true, true)).paidExtras)
+    .toEqual({ invoiceIds: [invoice.id], paidOn: `${year}-01-05` });
+  // A paid stage whose receipt day is unknown leaves the day unknown, so Today never files the job under the wrong year.
+  const { lastPaidOn: _day, ...undated } = stage;
+  vi.stubGlobal("fetch", paidReads({ paidOn: `${year - 1}-12-31`, stageInvoices: [undated] }));
+  expect((await readJobFacts(job.id, job.tenantId, undefined, true, true)).paidExtras).toEqual({ invoiceIds: [invoice.id] });
+});
+it("CW-34 hides the yearly figure when a job whose payment state is unknown failed to load", async () => {
+  const year = new Date().getUTCFullYear();
+  vi.stubGlobal("fetch", paidReads({ paidOn: `${year}-01-01` }));
+  const paid = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  const second = { ...job, id: "10000000-0000-4000-8000-000000000003" };
+  state.jobs = [{ ...job, customerPayment: "settled" }, { ...second, customerPayment: "unknown" }];
+  state.facts = { [job.id]: paid, [second.id]: { ...paid, paidExtras: { invoiceIds: [second.id], paidOn: `${year}-01-02` } } };
+  const today = () => renderToStaticMarkup(<Today workspace={workspace}/>);
+  expect(today()).toContain("Extras kept this year: £2.02");
+  const { paidExtras: _unread, ...failed } = paid;
+  state.facts[second.id] = { ...failed, checksAvailable: false };
+  expect(today()).not.toContain("Extras kept this year");
+});
+it("CW-34 Today reads payment days only for paid jobs (or jobs whose payment state is unknown), and those first", () => {
+  const ids = ["10000000-0000-4000-8000-000000000011", "10000000-0000-4000-8000-000000000012", "10000000-0000-4000-8000-000000000013"];
+  state.jobs = (["settled", "due", "unknown"] as const).map((customerPayment, index) => ({ ...job, id: ids[index]!, customerPayment }));
+  state.facts = {}; state.factReads = [];
+  renderToStaticMarkup(<Today workspace={workspace}/>);
+  // The paid jobs are read first; every job's checks are asked for once those are in.
+  expect(state.factReads.map(read => [read.paymentDay, read.ids])).toEqual([[true, [ids[0], ids[2]]], [false, ids]]);
+  state.factReads = []; state.facts = null;
+  renderToStaticMarkup(<Today workspace={workspace}/>);
+  expect(state.factReads.map(read => [read.paymentDay, read.ids])).toEqual([[true, [ids[0], ids[2]]], [false, []]]);
+});
+it.each([
+  { extras: 0 }, { source: job.tenantId },
+  { invoices: [{ ...invoice, creditedPence: 108000, paidPence: 0 }] },
+  { invoices: [{ ...invoice, paidPence: 107999, balancePence: 1 }] },
+  { invoices: [{ ...invoice, paidPence: 0, balancePence: 108000 }] },
+  { invoices: [invoice, { ...invoice, id: job.tenantId, paidPence: 0, balancePence: 108000 }] },
+])("CW-34 hides unbilled, absent, credited or still owed extras %#", async input => {
+  const fetch = paidReads(input);
+  vi.stubGlobal("fetch", fetch);
+  const result = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  expect(result.paidExtras).toBeUndefined();
+  expect(fetch.mock.calls.some(([url]) => url.endsWith("/receipts"))).toBe(false);
 });
 // CW-12: a finished Final Check's unanswered items show on Today, by count only, and a failed read changes nothing else.
 const found = (disposition: string | null, n: number) => ({ signalId: `30000000-0000-4000-8000-00000000000${n}`, signalRevision: 0, description: `Found ${n}`, evidence: [],

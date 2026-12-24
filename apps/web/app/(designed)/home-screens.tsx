@@ -14,7 +14,7 @@ import { FeeStatement } from "../ui/fee-statement";
 import { PracticeOffer } from "./practice-job-screens";
 import { guideScope } from "./guide-state";
 import { FeatureMenu } from "./more/feature-menu-screen";
-import { Card, Empty, Head, Legacy, Note, PHOTOS, RailIcon, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, quoteLine, documentLine, known, money, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
+import { Card, Empty, Head, Legacy, Note, PHOTOS, RailIcon, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, quoteLine, documentLine, known, money, statusTag, useJobs, type JobFacts, type JobValue, type Workspace } from "./designed-ui";
 
 const INNER_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
 
@@ -30,6 +30,26 @@ function total(values: Record<string, JobValue | null> | null, pick: (value: Job
   return amounts.length ? amounts.reduce((sum, pence) => sum + pence, 0) : null;
 }
 
+/**
+ * Only a paid job can have extras kept, so the yearly figure reads just those jobs (and any whose payment state could
+ * not be read), never every job on the books: with hundreds of jobs, waiting for all of them kept the figure off Today.
+ */
+export const mayHavePaidExtras = (job: JobSummary) => job.customerPayment === "settled" || job.customerPayment === "unknown";
+
+function extrasThisYear(jobs: JobSummary[], facts: Record<string, JobFacts>) {
+  const year = new Date().getUTCFullYear().toString();
+  const paid: Record<string, JobValue | null> = {};
+  for (const job of jobs) {
+    const fact = facts[job.id];
+    // Don't present a partial total when any job that may be paid (settled, or payment state unknown) failed to load.
+    if (mayHavePaidExtras(job) && !fact?.checksAvailable) return null;
+    if (!fact?.paidExtras) continue;
+    if (!fact.paidExtras.paidOn) return null;
+    if (fact.paidExtras.paidOn.startsWith(year)) paid[job.id] = fact.value;
+  }
+  return total(paid, value => value.approvedExtras.pence);
+}
+
 // ---------- Today ----------
 export function DesignedToday({ practice = false }: { practice?: boolean } = {}) {
   return <Screen title="Your jobs, under control." active="today">{workspace => <Today workspace={workspace} practice={practice}/>}</Screen>;
@@ -43,7 +63,14 @@ export function Today({ workspace, practice = false }: { workspace: Workspace; p
   const { jobs: listed, failed } = useJobs(workspace.tenantId, workspace.session.pageSession);
   // CW-22: the practice job is never counted in the firm's figures.
   const jobs = withoutPractice(listed);
-  const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
+  const paidJobs = (jobs ?? []).filter(mayHavePaidExtras);
+  const paidFacts = useJobFacts(workspace.tenantId, paidJobs.map(job => job.id), true);
+  // The browser sends a handful of requests to the app at a time, in order. Every job's checks (five reads each) wait
+  // until the paid jobs' are in, so a firm with hundreds of jobs doesn't queue the yearly figure behind all of them.
+  const paidRead = paidFacts !== null;
+  const allFacts = useJobFacts(workspace.tenantId, paidRead ? (jobs ?? []).map(job => job.id) : []);
+  const facts = paidRead ? allFacts : null;
+  const kept = jobs && paidFacts ? extrasThisYear(paidJobs, paidFacts) : null;
   const attention = useAttention(workspace, jobs, facts, 0, failed);
   const shown = attention.items;
   const active = (jobs ?? []).filter(job => job.status !== "lost" && job.status !== "paid");
@@ -60,6 +87,7 @@ export function Today({ workspace, practice = false }: { workspace: Workspace; p
         <button type="button" className="rr-metric rr-glass" onClick={() => router.push("/check")}><span className="rr-medallion orange"><RailIcon name="alert"/></span><span><strong>{attention.complete || attention.items.length ? attention.items.length : "…"}</strong><small style={{ whiteSpace: "normal" }}>jobs need attention</small></span><RailIcon name="chevron"/></button>
         <button type="button" className="rr-metric rr-glass rr-cost-metric" onClick={() => router.push("/money")}><span className="rr-medallion mint"><RailIcon name="database"/></span><span><b>Money by job</b><small>Invoices and payments are kept separate</small></span><RailIcon name="chevron"/></button>
       </div>
+      {kept && kept > 0 && kept <= 1_000_000_000_000 ? <p style={{ margin: 0 }}>Extras kept this year: {money(kept)}</p> : null}
       <div className="rr-main-grid">
         <section className="rr-attention rr-glass" style={{ height: "auto" }}><div className="rr-section-head"><h2>What needs you today</h2><button type="button" className="rr-text-button" onClick={() => router.push("/check")}>View all ({attention.items.length} jobs)</button></div>
           <div className="rr-attention-list" style={{ height: "auto", gridTemplateRows: "none" }}>{shown.length ? shown.map((item, index) => <article className="rr-attention-row" key={item.id}>
