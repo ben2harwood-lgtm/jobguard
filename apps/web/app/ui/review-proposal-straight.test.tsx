@@ -128,4 +128,59 @@ describe("CW-26 one bottom button on the check screen", () => {
     await vi.waitFor(() => expect(fetch.mock.calls.map(call => call[0].split("/").at(-1))).toEqual(["review", "confirm"]));
     expect(before).toHaveBeenCalledTimes(1);
   });
+  it("CW-26b: accepts the rows still proposed, saves them accepted and confirms; an open question stops it first", async () => {
+    const jobId = crypto.randomUUID(), proposalId = crypto.randomUUID(), reviewId = crypto.randomUUID();
+    const proposed = { ...line, id: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), disposition: "proposed" as const, unitPricePence: 18000 };
+    const question = { id: crypto.randomUUID(), question: "Confirm disposal", blocking: true, disposition: "unresolved" as const, answer: null };
+    const result = { version: 1, environment: "synthetic_demo", captureId: crypto.randomUUID(), jobId, proposalId, reviewId, status: "draft",
+      source: { kind: "text", text: line.sourceExcerpt, version: 1, acquisition: null, audioByteLength: 0 },
+      proposal: { title: "Fictional job", lines: [{ ...proposed, description: { value: proposed.description }, quantity: { value: "1" }, unit: { value: "item" }, unitPricePence: { value: 18000 } }], questions: [] },
+      review: { version: "proposal_review_v1", reviewId, proposalId, jobId, revision: 3, lines: [proposed], questions: [question] } } as unknown as ReviewCaptureResult;
+    const bodies: unknown[] = [];
+    const fetch = vi.fn(async (url: string, options: RequestInit) => { bodies.push(JSON.parse(options.body as string)); return url.endsWith("/review")
+      ? { ok: true, status: 200, json: async () => ({ ...result, review: { ...JSON.parse(options.body as string).review, revision: 4 } }) }
+      : { ok: true, status: 200, json: async () => ({ ...result, status: "quoting" }) }; });
+    vi.stubGlobal("fetch", fetch);
+    const before = vi.fn(async () => true);
+    const p = panel(result);
+    let tree = p.render({ designed: true, straight: { before } });
+    // Nothing would be accepted while a question is open, so the line saying so waits too.
+    expect(all(tree, n => n.props["data-testid"] === "straight-accepts")).toHaveLength(0);
+    all(tree, n => n.props["data-testid"] === "straight-quote")[0]!.props.onClick();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(before).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    tree = p.render({ designed: true, straight: { before } });
+    expect(text(all(tree, n => n.props.role === "alert"))).toContain("Answer these first: Answer: “Confirm disposal”");
+    // Answer it, then press again: the row is accepted and the review saved with it accepted, then confirmed.
+    all(tree, n => n.props["aria-label"] === "Answer Confirm disposal")[0]!.props.onChange({ target: { value: "Included" } });
+    tree = p.render({ designed: true, straight: { before } });
+    expect(text(all(tree, n => n.props["data-testid"] === "straight-accepts")[0])).toBe("This also accepts the 1 row above that you haven't accepted yet.");
+    all(tree, n => n.props["data-testid"] === "straight-quote")[0]!.props.onClick();
+    await vi.waitFor(() => expect(fetch.mock.calls.map(call => call[0].split("/").at(-1))).toEqual(["review", "confirm"]));
+    expect((bodies[0] as { review: { lines: { disposition: string }[] } }).review.lines.map(l => l.disposition)).toEqual(["accepted"]);
+  });
+  it("CW-26b: a row edited after the screen was drawn is not accepted by that press", async () => {
+    const jobId = crypto.randomUUID(), proposalId = crypto.randomUUID(), reviewId = crypto.randomUUID();
+    const proposed = { ...line, id: crypto.randomUUID(), scopeItemId: crypto.randomUUID(), disposition: "proposed" as const, unitPricePence: 18000 };
+    const result = { version: 1, environment: "synthetic_demo", captureId: crypto.randomUUID(), jobId, proposalId, reviewId, status: "draft",
+      source: { kind: "text", text: line.sourceExcerpt, version: 1, acquisition: null, audioByteLength: 0 },
+      proposal: { title: "Fictional job", lines: [{ ...proposed, description: { value: proposed.description }, quantity: { value: "1" }, unit: { value: "item" }, unitPricePence: { value: 18000 } }], questions: [] },
+      review: { version: "proposal_review_v1", reviewId, proposalId, jobId, revision: 3, lines: [proposed], questions: [] } } as unknown as ReviewCaptureResult;
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options: RequestInit) => { bodies.push(JSON.parse(options.body as string)); return { ok: true, status: 200, json: async () => ({ ...result, review: { ...JSON.parse(options.body as string).review, revision: 4 } }) }; }));
+    let release!: () => void;
+    const before = vi.fn(() => new Promise<boolean>(resolve => { release = () => resolve(true); }));
+    const p = panel(result);
+    let tree = p.render({ designed: true, straight: { before } });
+    all(tree, n => n.props["data-testid"] === "straight-quote")[0]!.props.onClick();
+    await vi.waitFor(() => expect(before).toHaveBeenCalled());
+    // The description changes while the customer step is saving.
+    tree = p.render({ designed: true, straight: { before } });
+    all(tree, n => n.props["aria-label"] === `Description ${proposed.description}`)[0]!.props.onChange({ target: { value: "Protect the room twice" } });
+    p.render({ designed: true, straight: { before } });
+    release();
+    await new Promise(resolve => setImmediate(resolve)); await new Promise(resolve => setImmediate(resolve));
+    for (const body of bodies) expect((body as { review?: { lines: { disposition: string }[] } }).review?.lines.map(l => l.disposition) ?? ["proposed"]).toEqual(["proposed"]);
+  });
 });
