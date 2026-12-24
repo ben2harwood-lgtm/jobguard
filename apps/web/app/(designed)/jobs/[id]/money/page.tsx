@@ -2,6 +2,7 @@ import { V2PaymentSchedule } from "../../../../ui/v2-payment-schedule";
 import { cookies } from "next/headers";
 import { DesignedJob } from "../../../jobs-screens";
 import { JobInvoices } from "../../../job-invoices";
+import { JobProfitCard } from "../../../job-profit-card";
 import { Legacy } from "../../../designed-ui";
 import { ValuePage } from "../../../../ui/job-value";
 import { JobMappedValue } from "../../../../ui/mapped-value-receipt";
@@ -15,7 +16,7 @@ export default async function JobMoneyPage({ params }: { params: Promise<{ id: s
   const jar = await cookies();
   const companyOnly = Boolean(jar.get("jobguard_session") && !jar.get("jg_session"));
   return <DesignedJob jobId={id} tab="money" planned={process.env.JOBGUARD_LOCAL_V2 === "1"}>
-    {process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo" && !companyOnly && <V2PaymentSchedule jobId={id}/>}
+    {process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo" && !companyOnly && <><JobProfitCard jobId={id}/><V2PaymentSchedule jobId={id}/></>}
     {!companyOnly && <><JobInvoices jobId={id}/><ValuePage jobId={id} designed/></>}
     <Legacy label="Value receipt" cards><JobMappedValue jobId={id}/></Legacy>
   </DesignedJob>;
