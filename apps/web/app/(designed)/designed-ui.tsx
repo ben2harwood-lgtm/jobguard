@@ -4,6 +4,8 @@
 // implementation, 19 Oct 2026). Screens read only the app's existing routes and show only facts
 // those routes return; anything else says it is not recorded yet. Existing working tools are
 // hosted inside <Legacy>, which keeps the app's own styles (see tools/scope-reference-css.mjs).
+import { GuideBar } from "./guide-bar";
+import { guideScope } from "./guide-state";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
@@ -418,7 +420,7 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
         <div className="rr-header-tools" inert={staticChrome}><button type="button" className="rr-search" onClick={search}><RailIcon name="search"/><span>Search jobs, suppliers, invoices...</span></button><button className="rr-round rr-notify" type="button" aria-label="Things needing attention" onClick={() => go("check")}><RailIcon name="bell"/>{(workspace?.pending ?? 0) > 0 && <i></i>}</button><button className="rr-round" type="button" aria-label={`${firstName || "Your"} profile`} onClick={() => setPanel("settings")}>{initials(name)}</button></div>
         <div className="rr-date"><span>{date}</span><span>{greeting}</span></div>
       </header>
-      <div id="reference-content" className={today ? "" : "rr-inner-content"}>{children}</div>
+      <div id="reference-content" className={today ? "" : "rr-inner-content"}>{children}{workspace && <GuideBar scope={guideScope(workspace)}/>}</div>
       <footer className="rr-footer"><span>Practice workspace · fictional records · no real messages, invoices or payments sent</span></footer>
     </main>
     <nav className="rr-mobile-nav" inert={staticChrome} aria-label="Mobile navigation">{TABS.map(([id, label, icon]) => <button key={id} type="button" className={active === id ? "active" : ""} aria-current={active === id ? "page" : undefined} onClick={() => go(id)}><RailIcon name={icon}/><span>{label}</span></button>)}</nav>
@@ -501,7 +503,7 @@ function MessagesPanel({ pageSession, tenantId, focus, close }: { pageSession: s
     <div className="rr-sent-tabs" role="tablist" aria-label="Messages views">{(["sent", "messages"] as const).map(id => <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => { if (id === "sent") setReads(n => n + 1); setView(id); }}>{id === "sent" ? "Sent" : "Messages"}</button>)}</div>
     {view === "messages" ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>No messages connected.</h3><p>Each job’s customer messages and diary are in its Records tab.</p></div>
       : items === null ? <p role="status">Loading…</p>
-      : items === "failed" ? <p role="alert">The Sent list could not be loaded. Nothing was changed.</p>
+      : items === "failed" ? <p role="alert">The Sent list could not be loaded. Nothing was changed. Reload the page to try again.</p>
       : items === "changed" ? <p role="alert">Your practice session changed. Reload this page to see Sent.</p>
       : items === "signed-out" ? <p role="alert">You are signed out. Sign in again to see what you’ve sent.</p>
       : items.length === 0 ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>Nothing sent yet.</h3><p>When you send a practice quote it appears here.</p></div>

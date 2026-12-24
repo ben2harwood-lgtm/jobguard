@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
+import { openLineMore } from "./helpers/line-more";
 
 type Preview = { view: { documentId: string; reference: string; documentVersion: number; contentHash: string }; document: { reference: string; cancellationKit?: { reference: string } } };
 const click = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
@@ -13,6 +14,7 @@ async function createQuote(page: Page, title: string) {
  await click(page, "Save customer and site");
  await expect(page.getByTestId("party-customer")).toHaveText("Practice Customer");
  for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) await click(page, `Accept ${name}`);
+ await openLineMore(page, "Replace shelves");
  await click(page, "Dismiss Replace shelves");
  await page.getByLabel("Dismissal reason Replace shelves").fill("Outside this fictional quote");
  await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");
