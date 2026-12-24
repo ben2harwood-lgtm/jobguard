@@ -1,10 +1,10 @@
 "use client";
 import { jobPageFetch as fetch } from "./job-page-fetch";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { parsePoundsToPence } from "@jobguard/core";
 import { materialsCommandFor, useMaterialsCommand } from "./materials-command";
-import { canApproveOrder, orderMatchesForm, pollWithoutPileUp } from "./purchase-order-state";
+import { canApproveOrder, orderMatchesForm, orderPollShown, pollWithoutPileUp } from "./purchase-order-state";
 
 type Order = {
   draftId: string;
@@ -33,6 +33,7 @@ const pounds = (pence: number) =>
 export function PurchaseOrder({ jobId }: { jobId: string }) {
   const [order, setOrder] = useState<Order | null>(null);
   const [requirementId, setRequirementId] = useState("");
+  const panel = useRef<HTMLElement | null>(null);
   const [error, setError] = useState("");
   const flow = materialsCommandFor(jobId);
   const [quantity, setQuantity] = useState("10");
@@ -59,7 +60,10 @@ export function PurchaseOrder({ jobId }: { jobId: string }) {
   }, [load]);
   useEffect(() => {
     if (requirementId) return;
-    const timer = setInterval(pollWithoutPileUp(() => load().catch(() => setError("Could not refresh purchase order")), flow.isBusy), 1_500);
+    // Folded away or in a background tab, it waits: nothing is read until the panel is on screen again.
+    // A tick also waits while the previous read is still out (QD-08), so a slow server never piles reads up.
+    const timer = setInterval(pollWithoutPileUp(() => load().catch(() => setError("Could not refresh purchase order")),
+      () => flow.isBusy() || !orderPollShown(panel.current, document)), 1_500);
     return () => clearInterval(timer);
   }, [requirementId, load, flow]);
   async function revise() {
@@ -128,7 +132,7 @@ export function PurchaseOrder({ jobId }: { jobId: string }) {
     }
   }
 
-  return <section aria-busy={busy} id="purchase-orders" className="materials-panel">
+  return <section ref={panel} aria-busy={busy} id="purchase-orders" className="materials-panel">
     <h2>Check a purchase order</h2>
     <p>Use the supplied fictional order only. No supplier is contacted and no order is placed.</p>
     {!requirementId ? <p>Save a material and agreed price before drafting an order.</p> : <form action={revise}>

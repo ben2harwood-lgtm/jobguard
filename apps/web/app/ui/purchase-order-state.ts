@@ -29,3 +29,13 @@ export function pollWithoutPileUp(read: () => Promise<unknown>, busy: () => bool
     void read().finally(() => { reading = false; });
   };
 }
+
+type PollPanel = { checkVisibility?: () => boolean; closest(selector: string): unknown };
+
+/** Whether the waiting-for-materials poll should read now: only while the panel can be seen and the page is not hidden in
+ * a background tab. A closed fold keeps its content's layout box (Chromium hides it with content-visibility), so layout
+ * alone can't tell: ask the browser, or failing that look for a closed fold around the panel. */
+export function orderPollShown(panel: PollPanel | null, page: { hidden: boolean }): boolean {
+  if (page.hidden || panel === null) return false;
+  return typeof panel.checkVisibility === "function" ? panel.checkVisibility() : panel.closest("details:not([open])") === null;
+}
