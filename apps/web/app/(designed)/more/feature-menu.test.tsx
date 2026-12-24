@@ -80,6 +80,15 @@ describe("CW-27 everything on, in job order", () => {
       expect(item.href!.startsWith(`/jobs/${jobId}/`)).toBe(item.onJob);
     }
   });
+  it("opens What changed under Change on the chosen job", () => {
+    const change = featureMenu(jobId).find(stage => stage.stage === "change")!;
+    expect(change.items.find(item => item.label === "What changed?")).toEqual({
+      label: "What changed?", help: "See the quote, bill and each change.",
+      href: `/jobs/${jobId}/money#what-changed`, onJob: true,
+    });
+    expect(featureMenu(null).find(stage => stage.stage === "change")!.items
+      .find(item => item.label === "What changed?")?.href).toBeNull();
+  });
   it("with no job yet, the job features say so instead of linking nowhere", () => {
     const items = featureMenu(null).flatMap(stage => stage.items);
     expect(items.filter(item => item.onJob).every(item => item.href === null)).toBe(true);

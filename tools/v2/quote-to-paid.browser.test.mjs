@@ -233,3 +233,9 @@ for (const width of [360, 1280]) {
     assert.deepEqual(offOrigin, [], "every request stays on the practice origin");
   });
 }
+
+// Reuse this CI journey's two signed-in firms without requesting another practice code.
+test("FM-W2: £380 plus £95, cupboard approval and evidence in three taps at 360 and 1280 px", async () => {
+  const { checkJobChanges } = await import("./test/job-changes.mjs");
+  await checkJobChanges(browser, builderSession, firmB);
+});

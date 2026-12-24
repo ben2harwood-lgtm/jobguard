@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-fm-w2": {
+      "branches": [
+        "codex/sandbox/cdx-fm-w2"
+      ],
+      "note": "CX-3 T2 FM-W2. Read-only job changes on the V2 Money tab, summary view and browser journey.",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/money/page.tsx",
+        "apps/web/app/(designed)/jobs/[id]/money/what-changed.tsx",
+        "apps/web/app/(designed)/jobs/[id]/money/what-changed.test.tsx",
+        "apps/web/app/lib/job-changes-summary.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/changes/route.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/changes/route.test.ts",
+        "tools/v2/quote-to-paid.browser.test.mjs",
+        "tools/v2/test/job-changes.mjs",
+        "apps/web/app/(designed)/more/feature-menu.ts",
+        "apps/web/app/(designed)/more/feature-menu.test.tsx"
+      ]
+    }
+  }
+}
