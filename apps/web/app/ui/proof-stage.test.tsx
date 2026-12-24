@@ -241,6 +241,8 @@ it("a job with no proof record yet says so calmly, with no alert, while a real f
     expect(html).toContain("You’ll add proof of the work once the job has started.");
     expect(html).not.toContain('role="alert"');
     expect(html).not.toContain("could not load");
+    // Opening-day rehearsal, 24 Dec: with no record there is nothing to attach, so the practice buttons don't show either.
+    for (const label of ["Attach generated practice image", "Check file integrity", "Complete this stage"]) expect(html).not.toContain(label);
   } finally { notYet.done(); }
   const failed = proofPanel(async () => ok({}), async () => ({ ok: false, status: 503, json: async () => ({ code: "PROOF_UNAVAILABLE" }) }));
   try {
