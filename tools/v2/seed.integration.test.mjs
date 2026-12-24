@@ -30,7 +30,7 @@ import { FactReminderRepository } from "../../packages/db/dist/index.js";
 import { daysBefore, londonEight } from "../../packages/db/dist/v2-fact-reminder-policy.js";
 import { FactReminderApplication } from "../../apps/api/dist/workspace/index.js";
 // V2-G1
-import { SnagRepository, practiceMaterialPool } from "../../packages/db/dist/index.js";
+import { SnagRepository, practiceMaterialPool, practiceOwnedJobsSql } from "../../packages/db/dist/index.js";
 import { embeddedSystemId, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { migrationUrl, validateSettings } from "./settings.mjs";
 
@@ -5533,6 +5533,7 @@ test("2135 review: a firm's job read that outlives its session's expiry returns 
   }
 });
 
+const partySpeedSql = readFileSync(new URL("../../packages/db/migrations/2378_v2_party_speed.sql", import.meta.url), "utf8");
 const q74bSql = readFileSync(new URL("../../packages/db/migrations/2229_v2_final_check_photo_namespace.sql", import.meta.url), "utf8");
 test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   const policy = async () => (await admin.query(`SELECT pg_get_expr(polqual, polrelid) AS q, pg_get_expr(polwithcheck, polrelid) AS c
@@ -5570,6 +5571,8 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8"));
   // H1 IP-01's 2321 takes back the runtime INSERT that 2303 grants, so it runs after 2303 here too.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2321_v2_imported_party_record.sql", import.meta.url), "utf8"));
+  // 2378 reads the party events' jobs from its own relation, in 2303's party rule, so it runs after 2303 here too.
+  await admin.query(partySpeedSql);
   assert.equal(await firmResolver(), resolver);
   // Q74 B1's 2223 adds the terms-acceptance arm to 2106's v2_audit_event_hidden, so a rerun of 2106 alone takes it
   // back out (every firm then loses its own Final Check terms events); rerun it as the bootstrap would.
@@ -12005,6 +12008,8 @@ test("Q151: migration 2303 is safe to run twice", async () => {
   for (let run = 0; run < 2; run += 1) {
     await admin.query(readFileSync(new URL("../../packages/db/migrations/2321_v2_imported_party_record.sql", import.meta.url), "utf8"));
   }
+  // 2378 replaces the party rule's audit arm, and the bootstrap runs it after 2303 too.
+  await admin.query(partySpeedSql);
   assert.deepEqual(await shape(), before);
   assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', 'app.v2_imported_party', 'INSERT') AS can")).rows[0].can, false);
 });
@@ -12023,8 +12028,12 @@ test("Q151 upgrade: 2303 keeps 2106's party rule and 2184's audit firm arms word
   const party = plain(await live("app.v2_party_hidden(uuid, text, uuid)"));
   const importArm = /IF EXISTS \(SELECT 1 FROM app\.v2_imported_party i .*?THEN RETURN false; END IF; /u;
   assert.match(party, importArm, "the import arm comes first");
-  assert.equal(party.replace(importArm, ""), plain(source("packages/db/migrations/2106_v2_job_firm_owned_import.sql", "v2_party_hidden")),
-    "the rest is 2106's party rule unchanged");
+  // 2378 asks the party events' jobs of its own relation instead of the events' payloads: that one arm, nothing else.
+  const eventArm = /UNION SELECT e\.subject_ref::uuid FROM app\.audit_event e .*?\) j;/u;
+  const relationArm = "UNION SELECT p.job_id FROM app.v2_party_job p WHERE p.tenant_id = t AND p.party_kind = kind AND p.party_id = party) j;";
+  const original = plain(source("packages/db/migrations/2106_v2_job_firm_owned_import.sql", "v2_party_hidden"));
+  assert.match(original, eventArm);
+  assert.equal(party.replace(importArm, ""), original.replace(eventArm, relationArm), "the rest is 2106's party rule unchanged");
   const arms = text => plain(text).split(/(?=WHEN ')/u).filter(arm => arm.startsWith("WHEN '")).map(arm => arm.replace(/ END; END$/u, "").trim());
   const now = arms(await live("app.v2_audit_event_firm(uuid, text, text)"));
   const earlier = arms(source("tools/v2/migrations/2184_v2_inbound_mail.sql", "v2_audit_event_firm"));
@@ -19546,6 +19555,230 @@ test("H1 FI-01: another firm can't add a revision to a firm's crew contact or pr
     ORDER BY n DESC LIMIT 1`)).rows[0]?.n ?? 1;
   assert.equal(await firms("v2_price_book_rate", "rate_id"), 1, "every rate id has one firm");
   assert.equal(await firms("v2_crew_contact", "crew_id"), 1, "every crew id has one firm");
+});
+
+// Party speed (2378): a customer or site belongs to the firm whose job it was made on. The rule read that from every firm's
+// audit events, for each customer on screen; it now reads a relation the events fill. The answers must not change.
+test("Party speed: the same customers and places for each firm, without reading another firm's", async () => {
+  const owner = await signIn("builder"), outsider = await signIn("second-builder");
+  const word = `Speed${randomUUID().slice(0, 8)}`;
+  const { draftJob } = await draftForPlan();
+  const { rows: [{ digest: draftOwner }] } = await admin.query("SELECT practice_session_digest AS digest FROM app.job WHERE id = $1", [draftJob]);
+  const { context: firmA, digest: mine } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const { context: firmB, digest: theirs } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  assert.equal(draftOwner, mine);
+  assert.notEqual(mine, theirs);
+  const parties = partiesFor(owner.sessionId);
+  const details = name => ({ customer: { version: "customer.v1", type: "person", name },
+    site: { version: "site.v1", addressLines: ["6 Pretend Close"], town: "Sampleford", postcode: "ZY3 0QG" } });
+  await saveParties(parties, draftJob, details(`Fictional ${word} First`));
+  const first = (await parties.view(draftJob)).currentIds;
+  // A second customer on the same job unbinds the first, which is then the firm's only by its own event.
+  await saveParties(parties, draftJob, details(`Fictional ${word} Second`));
+
+  // The rule before 2378, word for word, beside the new one: every customer and place there is, for both firms.
+  const before = readFileSync(new URL("../../packages/db/migrations/2303_v2_imported_party.sql", import.meta.url), "utf8");
+  const start = before.indexOf("$fn$", before.indexOf("FUNCTION app.v2_party_hidden(")) + 4;
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL ROLE jobguard_migration");
+    await client.query(`CREATE FUNCTION app.v2_party_hidden_before(t uuid, kind text, party uuid) RETURNS boolean
+      LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $body$${before.slice(start, before.indexOf("$fn$", start))}$body$`);
+    await client.query("GRANT EXECUTE ON FUNCTION app.v2_party_hidden_before(uuid, text, uuid) TO jobguard_runtime");
+    await client.query("COMMIT");
+    const every = (await client.query(`SELECT 'customer' AS kind, id FROM app.customer WHERE tenant_id = $1
+      UNION ALL SELECT 'site', id FROM app.site WHERE tenant_id = $1`, [DEMO_TENANT_ID])).rows;
+    assert.ok(every.some(row => row.id === first.customerId) && every.some(row => row.id === first.siteId));
+    const answers = async context => (await withTenant(runtime, context, db => db.$client.query(`SELECT p.kind, p.id,
+        app.v2_party_hidden($1, p.kind, p.id) AS now, app.v2_party_hidden_before($1, p.kind, p.id) AS before
+      FROM unnest($2::text[], $3::uuid[]) p(kind, id)`, [DEMO_TENANT_ID, every.map(row => row.kind), every.map(row => row.id)]))).rows;
+    // The rule reads the firm from the session, so each firm asks on its own practice pool.
+    for (const [context, digest, hidden] of [[firmA, mine, false], [firmB, theirs, true]]) {
+      const rows = (await withTenant(practiceMaterialPool(runtime, digest), context, db => db.$client.query(`SELECT p.kind, p.id,
+          app.v2_party_hidden($1, p.kind, p.id) AS now, app.v2_party_hidden_before($1, p.kind, p.id) AS before
+        FROM unnest($2::text[], $3::uuid[]) p(kind, id)`, [DEMO_TENANT_ID, every.map(row => row.kind), every.map(row => row.id)]))).rows;
+      assert.equal(rows.length, every.length);
+      assert.deepEqual(rows.filter(row => row.now !== row.before), [], "the same answer for every customer and place");
+      for (const id of [first.customerId, first.siteId]) assert.equal(rows.find(row => row.id === id).now, hidden);
+    }
+    assert.deepEqual((await answers(firmA)).filter(row => row.now !== row.before), [], "and with no firm set");
+  } finally {
+    await client.query("ROLLBACK");
+    await client.query("DROP FUNCTION IF EXISTS app.v2_party_hidden_before(uuid, text, uuid)");
+    client.release();
+  }
+
+  // Every party event has its row, written with it, and only the rule's owner reaches the relation.
+  const missing = async () => (await admin.query(`SELECT count(*)::int AS n FROM app.audit_event e
+    WHERE e.event_type IN ('job.parties.create_customer', 'job.parties.revise_customer', 'job.parties.create_site') AND e.subject_type = 'job'
+      AND NOT EXISTS (SELECT 1 FROM app.v2_party_job p WHERE p.tenant_id = e.tenant_id AND p.job_id::text = e.subject_ref
+        AND p.party_id::text = e.payload -> 'references' ->> 'identityId'
+        AND p.party_kind = CASE e.event_type WHEN 'job.parties.create_site' THEN 'site' ELSE 'customer' END)`)).rows[0].n;
+  assert.equal(await missing(), 0);
+  for (const sql of ["SELECT 1 FROM app.v2_party_job", "INSERT INTO app.v2_party_job VALUES ($1, 'customer', $1, $1)"]) {
+    await assert.rejects(withTenant(runtime, firmB, db => db.$client.query(sql, sql.includes("$1") ? [randomUUID()] : [])), { code: "42501" });
+  }
+
+  // The customer's own page: the same answer with thousands of another firm's customers beside it, and none of them read.
+  const plans = [];
+  const watched = Object.create(runtime, { connect: { value: async callback => {
+    if (callback) return runtime.connect(callback);
+    const connection = await runtime.connect();
+    const { query, release } = connection;
+    connection.query = async (sql, values, ...rest) => {
+      if (typeof sql === "string" && sql.includes("DISTINCT ON(")) {
+        plans.push((await query.call(connection, `EXPLAIN (ANALYZE, FORMAT JSON) ${sql}`, values)).rows[0]["QUERY PLAN"][0].Plan);
+      }
+      return query.call(connection, sql, values, ...rest);
+    };
+    connection.release = (...args) => { connection.query = query; connection.release = release; return release.apply(connection, args); };
+    return connection;
+  } } });
+  const page = () => createWorkspaceApplication({ pool: watched, sessionId: owner.sessionId }).parties.view({ sessionId: owner.sessionId }, draftJob);
+  const rowsRead = plan => (["customer_revision", "site_revision"].includes(plan["Relation Name"])
+    ? plan["Actual Loops"] * (plan["Actual Rows"] + (plan["Rows Removed by Filter"] ?? 0) + (plan["Rows Removed by Index Recheck"] ?? 0)) : 0)
+    + (plan.Plans ?? []).reduce((sum, child) => sum + rowsRead(child), 0);
+  const answer = await page();
+  assert.ok(answer.customers.some(row => row.id === first.customerId), "the unbound customer is still offered");
+  const others = 3_000;
+  const planted = Array.from({ length: others }, () => randomUUID());
+  const asReplica = async work => {
+    const connection = await admin.connect();
+    try {
+      await connection.query("BEGIN");
+      await connection.query("SET LOCAL session_replication_role = replica");
+      await work(connection);
+      await connection.query("COMMIT");
+    } catch (error) {
+      await connection.query("ROLLBACK");
+      throw error;
+    } finally {
+      connection.release();
+    }
+  };
+  try {
+    await asReplica(async connection => {
+      for (const [kind, id] of [["customer", first.customerId], ["site", first.siteId]]) {
+        await connection.query(`INSERT INTO app.${kind} (tenant_id, id) SELECT $1, unnest($2::uuid[])`, [DEMO_TENANT_ID, planted]);
+        const { rows: [{ columns, values }] } = await connection.query(`SELECT string_agg(quote_ident(attname), ',') AS columns,
+          string_agg('r.' || quote_ident(attname), ',') AS values FROM pg_attribute WHERE attrelid = 'app.${kind}_revision'::regclass
+          AND attnum > 0 AND NOT attisdropped AND attgenerated = '' AND attidentity <> 'a'`);
+        await connection.query(`INSERT INTO app.${kind}_revision (${columns}) SELECT ${values} FROM unnest($1::uuid[]) AS planted(id),
+          (SELECT * FROM app.${kind}_revision WHERE ${kind}_id = $2 ORDER BY revision LIMIT 1) j,
+          LATERAL jsonb_populate_record(j::app.${kind}_revision, jsonb_build_object('id', planted.id, '${kind}_id', planted.id)) r`, [planted, id]);
+      }
+    });
+    await admin.query("ANALYZE app.customer_revision");
+    await admin.query("ANALYZE app.site_revision");
+    plans.length = 0;
+    assert.deepEqual(await page(), answer, "the same customers, places and pairs");
+    assert.equal(plans.length, 2);
+    for (const plan of plans) {
+      const read = rowsRead(plan);
+      assert.ok(read > 0 && read < others, `read ${read} revisions with ${others} more belonging to another firm`);
+    }
+  } finally {
+    await asReplica(async connection => {
+      for (const kind of ["customer", "site"]) {
+        await connection.query(`DELETE FROM app.${kind}_revision WHERE id = ANY($1::uuid[])`, [planted]);
+        await connection.query(`DELETE FROM app.${kind} WHERE id = ANY($1::uuid[])`, [planted]);
+      }
+    });
+    await admin.query("ANALYZE app.customer_revision");
+    await admin.query("ANALYZE app.site_revision");
+  }
+
+  // Safe to run again, and it fills in any event whose row is missing.
+  await admin.query("DELETE FROM app.v2_party_job WHERE party_id = $1", [first.customerId]);
+  assert.ok(await missing() > 0);
+  await admin.query(partySpeedSql);
+  assert.equal(await missing(), 0);
+});
+
+// Every page of a job first lists the jobs its firm owns, imported ones through the job each came from. That went back from
+// every firm's imports, a firm lock each; it goes forward from the firm's own jobs now. The jobs it finds must not change.
+test("Owned jobs: a firm's own and imported jobs are found without reading another firm's imports", async () => {
+  const { sourceJob, importedJob, orphanJob, sessionId } = await flJobFixture();
+  const { context, digest } = await authenticatePracticeSession(runtime, sessionId);
+  const outsider = await authenticatePracticeSession(runtime, (await signIn("second-builder")).sessionId);
+  // The rule as it was, word for word.
+  const before = `WITH RECURSIVE practice_owned_job AS (
+  SELECT id FROM app.job WHERE tenant_id=$1 AND practice_session_digest=$3
+  UNION
+  SELECT j.id FROM practice_owned_job source
+  JOIN app.job j ON j.tenant_id=$1
+   AND j.provenance='imported' AND j.practice_session_digest IS NULL
+  WHERE EXISTS (SELECT 1 FROM app.job_import_v3 iv
+   WHERE iv.tenant_id=$1 AND iv.job_id=j.id AND iv.source_job_id=source.id)
+  OR EXISTS (SELECT 1 FROM app.imported_job_baseline b
+   JOIN app.job_party_binding imported ON (imported.tenant_id,imported.job_id,imported.id)=(b.tenant_id,b.job_id,b.party_binding_id)
+   JOIN app.job_party_binding origin ON origin.tenant_id=b.tenant_id AND origin.job_id=source.id
+    AND origin.customer_revision_id=imported.customer_revision_id
+    AND origin.site_revision_id=imported.site_revision_id AND origin.paying_party_revision_id=imported.paying_party_revision_id
+   WHERE b.tenant_id=$1 AND b.job_id=j.id
+    AND NOT EXISTS (SELECT 1 FROM app.job_import_v3 iv WHERE iv.tenant_id=b.tenant_id AND iv.job_id=b.job_id)
+    AND EXISTS (SELECT 1 FROM app.command_receipt rv
+     WHERE rv.tenant_id=$1 AND rv.command_type='job.adopt_in_flight' AND rv.status='succeeded'
+      AND rv.semantic_key='import:'||j.id::text AND rv.result->>'jobId'=j.id::text
+      AND rv.result->>'sourceJobId'=source.id::text))
+ )`;
+  const owned = async (rule, who) => (await withTenant(practiceMaterialPool(runtime, who.digest), who.context, db => db.$client.query(
+    `${rule} SELECT id FROM practice_owned_job WHERE $2::uuid IS NULL ORDER BY id`, [DEMO_TENANT_ID, null, who.digest]))).rows.map(row => row.id);
+  const firm = { context, digest }, mine = await owned(practiceOwnedJobsSql(), firm);
+  assert.ok(mine.includes(sourceJob) && mine.includes(importedJob), "its own job and the one brought in from it");
+  assert.ok(!mine.includes(orphanJob));
+  assert.deepEqual(mine, await owned(before, firm));
+  const theirs = await owned(practiceOwnedJobsSql(), outsider);
+  assert.deepEqual(theirs, await owned(before, outsider));
+  assert.ok(!theirs.some(id => mine.includes(id)));
+
+  // The receipt of an import is hidden as before: 2106's rule is that a firm sees it when it sees the job the receipt names.
+  const { rows: receipts } = await admin.query(`SELECT command_id AS id, semantic_key LIKE 'import-v3:%' AND result IS NULL AS unnamed,
+      coalesce(result->>'jobId', CASE WHEN semantic_key LIKE 'import:%' THEN substr(semantic_key, 8) END) AS job
+    FROM app.command_receipt WHERE tenant_id = $1 AND (semantic_key LIKE 'import:%' OR semantic_key LIKE 'import-v3:%') ORDER BY 1`, [DEMO_TENANT_ID]);
+  const seen = await Promise.all([firm, outsider].map(who => withTenant(practiceMaterialPool(runtime, who.digest), who.context, async db => {
+    const jobs = new Set((await db.$client.query("SELECT id FROM app.job")).rows.map(row => row.id));
+    const ids = (await db.$client.query(`SELECT command_id AS id FROM app.command_receipt
+      WHERE semantic_key LIKE 'import:%' OR semantic_key LIKE 'import-v3:%' ORDER BY 1`)).rows.map(row => row.id);
+    assert.deepEqual(ids, receipts.filter(row => row.unnamed || jobs.has(row.job)).map(row => row.id));
+    return ids;
+  })));
+  const own = receipts.find(row => row.job === importedJob).id;
+  assert.ok(seen[0].includes(own) && !seen[1].includes(own), "the firm's own import, and not another firm's");
+
+  // 500 more imports nobody here owns: the same answer, and none of them looked at.
+  const others = 500, planted = Array.from({ length: others }, () => randomUUID());
+  const client = await admin.connect();
+  const asReplica = async (sql, values) => {
+    await client.query("BEGIN");
+    try {
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(sql, values);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    }
+  };
+  try {
+    const { rows: [{ columns, values }] } = await client.query(`SELECT string_agg(quote_ident(attname), ',') AS columns,
+      string_agg('r.' || quote_ident(attname), ',') AS values FROM pg_attribute WHERE attrelid = 'app.job'::regclass
+      AND attnum > 0 AND NOT attisdropped AND attgenerated = '' AND attidentity <> 'a'`);
+    await asReplica(`INSERT INTO app.job (${columns}) SELECT ${values} FROM unnest($1::uuid[]) AS planted(id), app.job j,
+      LATERAL jsonb_populate_record(j, jsonb_build_object('id', planted.id)) r WHERE j.id = $2`, [planted, orphanJob]);
+    await client.query("ANALYZE app.job");
+    assert.deepEqual(await owned(practiceOwnedJobsSql(), firm), mine);
+    const { rows: [{ "QUERY PLAN": [{ Plan }] }] } = await withTenant(practiceMaterialPool(runtime, digest), context, db => db.$client.query(
+      `EXPLAIN (ANALYZE, FORMAT JSON) ${practiceOwnedJobsSql()} SELECT id FROM practice_owned_job WHERE $2::uuid IS NULL`, [DEMO_TENANT_ID, null, digest]));
+    const thrownAway = plan => (plan["Relation Name"] === "job" ? plan["Actual Loops"] * (plan["Rows Removed by Filter"] ?? 0) : 0)
+      + (plan.Plans ?? []).reduce((sum, child) => sum + thrownAway(child), 0);
+    assert.ok(thrownAway(Plan) < others, `it looked at ${thrownAway(Plan)} jobs the firm can't see`);
+  } finally {
+    await asReplica("DELETE FROM app.job WHERE id = ANY($1::uuid[])", [planted]);
+    await client.query("ANALYZE app.job");
+    client.release();
+  }
 });
 
 // Jobs list speed (2371): the practice firms share one tenant, and the list used to run the firm lock on every firm's

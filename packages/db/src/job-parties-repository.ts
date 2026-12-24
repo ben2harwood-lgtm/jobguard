@@ -38,6 +38,21 @@ function identityScope(kind: "customer" | "site", identity: string, suggestions 
     SELECT 1 FROM app.v2_imported_party ip WHERE ip.tenant_id=$1 AND ip.firm_key='practice:'||$3::text AND ip.${kind}_id=${identity}
   )` : ""})`;
 }
+// The same rule read the other way for a practice firm: the parties its own jobs reach, then only those parties' revisions.
+// Asking the rule of every revision in the shared practice tenant made the wait grow with every other firm's customers.
+// OFFSET 0 keeps each step one lookup: left to choose, the planner scans every firm's rows and runs the firm lock on each.
+function ownRevisions(kind: "customer" | "site", imported: boolean) {
+  const bound = (column: string) => `SELECT b.${column} AS party FROM practice_owned_job own_job
+    CROSS JOIN LATERAL (SELECT * FROM app.job_party_binding one WHERE one.tenant_id=$1 AND one.job_id=own_job.id OFFSET 0) b
+    WHERE b.provenance<>'backfilled_synthetic_fixture' OR b.job_id=$2`;
+  return `(${kind === "customer" ? `${bound("customer_id")} UNION ${bound("paying_party_id")}` : bound("site_id")}
+    UNION SELECT (e.payload->'references'->>'identityId')::uuid FROM practice_owned_job own_job
+    CROSS JOIN LATERAL (SELECT * FROM app.audit_event one WHERE one.tenant_id=$1 AND one.subject_ref=own_job.id::text
+      AND one.event_type='job.parties.create_${kind}' AND one.subject_type='job' OFFSET 0) e
+    WHERE pg_input_is_valid(e.payload->'references'->>'identityId','uuid')${imported ? `
+    UNION SELECT ip.${kind}_id FROM app.v2_imported_party ip WHERE ip.tenant_id=$1 AND ip.firm_key='practice:'||$3::text` : ""}
+  ) mine CROSS JOIN LATERAL (SELECT * FROM app.${kind}_revision one WHERE one.tenant_id=$1 AND one.${kind}_id=mine.party OFFSET 0)`;
+}
 export class JobPartiesRepository {
   constructor(private readonly pool: Pool) {}
   private async authorize(db: TenantTransaction, tenantId: string, actor: string) {
@@ -70,17 +85,22 @@ export class JobPartiesRepository {
       const current = j.snapshot ?? null;
       // Latest registry revisions are choices/stale-edit observations only; `current` is the job's immutable saved snapshot.
       // Editors must preserve its customer/payer revision IDs until an explicit selection or explained conflict chooses a newer one.
-      const imported = await importedScope(db);
-      const customers = (await db.$client.query(`${practiceOwnedJobsSql()} SELECT DISTINCT ON(customer_id) customer_id AS id,id AS "revisionId",revision,payload AS customer FROM app.customer_revision cr WHERE tenant_id=$1 AND $2::uuid IS NOT NULL AND ${identityScope("customer","cr.customer_id",true,imported)} ORDER BY customer_id,revision DESC`, [context.tenantId, jobId, practiceDigest??null])).rows;
-      const sites = (await db.$client.query(`${practiceOwnedJobsSql()} SELECT DISTINCT ON(site_id) site_id AS id,id AS "revisionId",payload AS site,match_key::text AS "matchKey" FROM app.site_revision sr WHERE tenant_id=$1 AND $2::uuid IS NOT NULL AND ${identityScope("site","sr.site_id",true,imported)} ORDER BY site_id,revision DESC`, [context.tenantId, jobId, practiceDigest??null])).rows;
-      const recognition = (await db.$client.query(`${practiceOwnedJobsSql()} SELECT r.job_id AS "jobId",r.status,r.started_at::text AS "startedAt",r.ended_at::text AS "endedAt" FROM app.job_party_recognition r JOIN app.job_party_recognition own ON(own.tenant_id,own.customer_id,own.site_id)=(r.tenant_id,r.customer_id,r.site_id) WHERE own.tenant_id=$1 AND own.job_id=$2 AND ($3::text IS NULL OR r.job_id IN (SELECT id FROM practice_owned_job)) ORDER BY r.job_id`, [context.tenantId, jobId, practiceDigest??null])).rows;
+      const imported = await importedScope(db), own = practiceDigest != null;
+      const customers = (await db.$client.query(`${practiceOwnedJobsSql()} SELECT DISTINCT ON(customer_id) customer_id AS id,id AS "revisionId",revision,payload AS customer FROM ${own ? ownRevisions("customer", imported) : "app.customer_revision"} cr WHERE tenant_id=$1 AND $2::uuid IS NOT NULL AND ${own ? "$3::text IS NOT NULL" : identityScope("customer","cr.customer_id",true,imported)} ORDER BY customer_id,revision DESC`, [context.tenantId, jobId, practiceDigest??null])).rows;
+      const sites = (await db.$client.query(`${practiceOwnedJobsSql()} SELECT DISTINCT ON(site_id) site_id AS id,id AS "revisionId",payload AS site,match_key::text AS "matchKey" FROM ${own ? ownRevisions("site", imported) : "app.site_revision"} sr WHERE tenant_id=$1 AND $2::uuid IS NOT NULL AND ${own ? "$3::text IS NOT NULL" : identityScope("site","sr.site_id",true,imported)} ORDER BY site_id,revision DESC`, [context.tenantId, jobId, practiceDigest??null])).rows;
+      const recognition = (await db.$client.query(`${practiceOwnedJobsSql()} SELECT r.job_id AS "jobId",r.status,r.started_at::text AS "startedAt",r.ended_at::text AS "endedAt" FROM ${own
+        ? `(SELECT * FROM app.job_party_recognition one WHERE one.tenant_id=$1 AND one.job_id=$2 OFFSET 0) this_job CROSS JOIN practice_owned_job own_job
+          CROSS JOIN LATERAL (SELECT * FROM app.job_party_recognition one WHERE one.tenant_id=$1 AND one.job_id=own_job.id OFFSET 0) r
+          WHERE $3::text IS NOT NULL AND (r.customer_id,r.site_id)=(this_job.customer_id,this_job.site_id)`
+        : `app.job_party_recognition r JOIN app.job_party_recognition this_job ON(this_job.tenant_id,this_job.customer_id,this_job.site_id)=(r.tenant_id,r.customer_id,r.site_id)
+          WHERE this_job.tenant_id=$1 AND this_job.job_id=$2 AND $3::text IS NULL`} ORDER BY r.job_id`, [context.tenantId, jobId, practiceDigest??null])).rows;
       // DF-9: which customer is saved with which site on the firm's other jobs (current bindings only), so the form can ask
       // "same customer?". Only pairs of a customer and a site already listed above are kept: nothing new is revealed.
       const listedCustomers = new Set(customers.map(c => c.id as string)), listedSites = new Set(sites.map(s => s.id as string));
       const pairs = (await db.$client.query<{ customerId: string; siteId: string }>(`${practiceOwnedJobsSql()} SELECT DISTINCT b.customer_id AS "customerId",b.site_id AS "siteId"
-        FROM app.job_party_current x JOIN app.job_party_binding b ON(b.tenant_id,b.job_id,b.id)=(x.tenant_id,x.job_id,x.binding_id)
-        WHERE x.tenant_id=$1 AND x.job_id<>$2 AND b.provenance<>'backfilled_synthetic_fixture'
-          AND ($3::text IS NULL OR x.job_id IN (SELECT id FROM practice_owned_job))${imported ? `
+        FROM ${own ? "practice_owned_job own_job CROSS JOIN LATERAL (SELECT * FROM app.job_party_current one WHERE one.tenant_id=$1 AND one.job_id=own_job.id OFFSET 0) x CROSS JOIN LATERAL (SELECT * FROM app.job_party_binding one WHERE(one.tenant_id,one.job_id,one.id)=(x.tenant_id,x.job_id,x.binding_id) OFFSET 0) b"
+          : "app.job_party_current x JOIN app.job_party_binding b ON(b.tenant_id,b.job_id,b.id)=(x.tenant_id,x.job_id,x.binding_id)"}
+        WHERE x.tenant_id=$1 AND x.job_id<>$2 AND b.provenance<>'backfilled_synthetic_fixture'${imported ? `
         UNION SELECT ip.customer_id,ip.site_id FROM app.v2_imported_party ip
         WHERE ip.tenant_id=$1 AND ip.site_id IS NOT NULL AND ip.firm_key='practice:'||$3::text` : ""} ORDER BY 1,2`, [context.tenantId, jobId, practiceDigest??null])).rows
         .filter(pair => listedCustomers.has(pair.customerId) && listedSites.has(pair.siteId));

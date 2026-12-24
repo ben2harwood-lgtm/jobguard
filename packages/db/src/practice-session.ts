@@ -61,27 +61,29 @@ export async function authenticatePracticeSession(pool: Pool, token: string | un
  * the immutable v3 import record, or v1's succeeded command receipt and frozen parties.
  * No first-touch claim or mutation of job ownership is permitted. UNION handles
  * repeated imports without duplicating identities or following cycles forever.
+ * Each step goes forward from a job the firm owns to what was imported from it. Going back from every imported job in the
+ * shared practice tenant ran the firm lock on every firm's imports, on every page. OFFSET 0 keeps each step one lookup.
  */
 export function practiceOwnedJobsSql(digestParameter: "$2" | "$3" = "$3") {
  return `WITH RECURSIVE practice_owned_job AS (
   SELECT id FROM app.job WHERE tenant_id=$1 AND practice_session_digest=${digestParameter}
   UNION
   SELECT j.id FROM practice_owned_job source
-  JOIN app.job j ON j.tenant_id=$1
-   AND j.provenance='imported' AND j.practice_session_digest IS NULL
-  WHERE EXISTS (SELECT 1 FROM app.job_import_v3 iv
-   WHERE iv.tenant_id=$1 AND iv.job_id=j.id AND iv.source_job_id=source.id)
-  OR EXISTS (SELECT 1 FROM app.imported_job_baseline b
-   JOIN app.job_party_binding imported ON (imported.tenant_id,imported.job_id,imported.id)=(b.tenant_id,b.job_id,b.party_binding_id)
-   JOIN app.job_party_binding origin ON origin.tenant_id=b.tenant_id AND origin.job_id=source.id
-    AND origin.customer_revision_id=imported.customer_revision_id
-    AND origin.site_revision_id=imported.site_revision_id AND origin.paying_party_revision_id=imported.paying_party_revision_id
-   WHERE b.tenant_id=$1 AND b.job_id=j.id
-    AND NOT EXISTS (SELECT 1 FROM app.job_import_v3 iv WHERE iv.tenant_id=b.tenant_id AND iv.job_id=b.job_id)
+  CROSS JOIN LATERAL (
+   SELECT iv.job_id AS id FROM (SELECT * FROM app.job_import_v3 one WHERE one.tenant_id=$1 AND one.source_job_id=source.id OFFSET 0) iv
+   UNION ALL
+   SELECT b.job_id FROM (SELECT * FROM app.job_party_binding one WHERE one.tenant_id=$1 AND one.job_id=source.id OFFSET 0) origin
+   CROSS JOIN LATERAL (SELECT * FROM app.job_party_binding one WHERE one.tenant_id=$1 AND one.customer_id=origin.customer_id AND one.customer_revision_id=origin.customer_revision_id
+    AND one.site_revision_id=origin.site_revision_id AND one.paying_party_revision_id=origin.paying_party_revision_id OFFSET 0) imported
+   CROSS JOIN LATERAL (SELECT * FROM app.imported_job_baseline one WHERE one.tenant_id=$1 AND one.job_id=imported.job_id AND one.party_binding_id=imported.id OFFSET 0) b
+   WHERE NOT EXISTS (SELECT 1 FROM app.job_import_v3 iv WHERE iv.tenant_id=b.tenant_id AND iv.job_id=b.job_id OFFSET 0)
     AND EXISTS (SELECT 1 FROM app.command_receipt rv
      WHERE rv.tenant_id=$1 AND rv.command_type='job.adopt_in_flight' AND rv.status='succeeded'
-      AND rv.semantic_key='import:'||j.id::text AND rv.result->>'jobId'=j.id::text
-      AND rv.result->>'sourceJobId'=source.id::text))
+      AND rv.semantic_key='import:'||b.job_id::text AND rv.result->>'jobId'=b.job_id::text
+      AND rv.result->>'sourceJobId'=source.id::text OFFSET 0)
+  ) found
+  CROSS JOIN LATERAL (SELECT * FROM app.job one WHERE one.tenant_id=$1 AND one.id=found.id OFFSET 0) j
+  WHERE j.provenance='imported' AND j.practice_session_digest IS NULL
  )`;
 }
 /** Immutable job ownership is checked before any projection, command or replay. */
