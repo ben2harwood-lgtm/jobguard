@@ -243,7 +243,7 @@ test("each DB and browser shard builds its workspace prerequisites before testin
 });
 
 test("no job uses a self-hosted runner, and the plan job only reads event data through env", () => {
-  for (const file of ["ci.yml", "cloudflare-build.yml"]) {
+  for (const file of ["ci.yml", "cloudflare-build.yml", "v2-browser.yml"]) {
     const text = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(text, /CI_MAC_RUNNER|self-hosted/, file);
   }

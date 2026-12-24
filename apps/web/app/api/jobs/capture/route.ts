@@ -5,6 +5,7 @@ import { CaptureApplicationError, PracticeJobError } from "@jobguard/api/workspa
 import { authenticatePracticeSession, CaptureConflictError } from "@jobguard/db";
 import { workspaceApplication } from "../../../lib/workspace-server";
 import { samePageSession } from "../../../lib/page-session";
+import { v2FeatureMode } from "@jobguard/core";
 // H1 PL-03: the words are capped at 50,000 characters by the capture contract, but the body was read whole before the
 // session check. Check the session first and read at most 1 MiB (50,000 escaped characters fit with room to spare).
 const MAX_CAPTURE_BYTES=1_048_576;
@@ -28,6 +29,10 @@ export async function POST(request: Request) {
     await authenticatePracticeSession(syntheticPool(), sessionId);
     const body = await boundedJson(request).catch(() => null);
     if (body === TOO_LARGE) return tooLarge();
+    // The guided practice job is off in the V2 pilot for now: its job screens still show the send buttons there.
+    if (body !== null && typeof body === "object" && (body as { practiceJob?: unknown }).practiceJob === true && v2FeatureMode(process.env) === "pilot") {
+      return NextResponse.json({ code: "PRACTICE_JOB_REFUSED", originalInputRetained: true }, { status: 409 });
+    }
     // CW-22 re-check: a guided practice draft must come from a page loaded under this same sign-in, so an older tab
     // can't save into the firm another tab has since signed in to.
     if (body !== null && typeof body === "object" && (body as { practiceJob?: unknown }).practiceJob === true && !samePageSession(request, sessionId)) {

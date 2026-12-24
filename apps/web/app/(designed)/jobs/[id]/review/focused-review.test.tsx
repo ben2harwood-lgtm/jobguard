@@ -144,17 +144,19 @@ describe("V2-SQ-N focused review screen", () => {
   });
 
   it("SQ-29 review round 2: a saved review with a refused bare amount still on its row is not complete", () => {
-    const question = (answer: string) => ({ id: "00000000-0000-4000-8000-0000000000f1", blocking: true, disposition: "answered", answer,
-      question: "You said “one hundred” with no pounds. Is that £100 for “Item 1”?" });
-    const saved = (answer: string, pence: number) => ({ ...capture, review: { version: "proposal_review_v1", reviewId: capture.reviewId, proposalId: capture.proposalId, jobId, revision: 1,
+    const question = (answer: string, pressed = false) => ({ id: "00000000-0000-4000-8000-0000000000f1", blocking: true, disposition: "answered", answer,
+      question: "You said “one hundred” with no pounds. Is that £100 for “Item 1”?", ...(pressed ? { confirmedBy: "button" } : {}) });
+    const saved = (answer: string, pence: number, pressed = false) => ({ ...capture, review: { version: "proposal_review_v1", reviewId: capture.reviewId, proposalId: capture.proposalId, jobId, revision: 1,
       lines: [{ id: "00000000-0000-4000-8000-000000000101", scopeItemId: "00000000-0000-4000-8000-000000000201", origin: "proposal", description: "Item 1", room: "Kitchen",
         category: "Other", quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted", dismissalReason: null, parentScopeItemIds: [], sourceExcerpt: "Item 1" }],
-      questions: [question(answer)] } }) as never;
+      questions: [question(answer, pressed)] } }) as never;
     expect(savedConfirmable(saved("Correct it to £45", 10000))).toBe(false);
     expect(savedConfirmable(saved("Correct it to £45", 4500))).toBe(true);
     // Narrowed after Codex round 5: a typed "yes" is not a confirmation; the confirm button's answer is.
     expect(savedConfirmable(saved("yes", 10000))).toBe(false);
-    expect(savedConfirmable(saved("Yes, £100 is right", 10000))).toBe(true);
+    expect(savedConfirmable(saved("Yes, £100 is right", 10000, true))).toBe(true);
+    // CW-02 LATER (b): the button's words typed by hand are not a press.
+    expect(savedConfirmable(saved("Yes, £100 is right", 10000))).toBe(false);
   });
 
   it("reads rows still proposed and empty answers from the review on screen", () => {

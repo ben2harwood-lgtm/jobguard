@@ -14,6 +14,7 @@ import { FeeStatement } from "../ui/fee-statement";
 import { PracticeOffer } from "./practice-job-screens";
 import { guideScope } from "./guide-state";
 import { FeatureMenu } from "./more/feature-menu-screen";
+import { MoneyAtRiskList, useMoneyAtRisk } from "./money-at-risk";
 import { Card, Empty, Head, Legacy, Note, PHOTOS, RailIcon, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, quoteLine, documentLine, known, money, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
 const INNER_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
@@ -45,6 +46,8 @@ export function Today({ workspace, practice = false }: { workspace: Workspace; p
   const jobs = withoutPractice(listed);
   const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
   const attention = useAttention(workspace, jobs, facts, 0, failed);
+  const risk = useMoneyAtRisk(jobs, facts);
+  const atRisk = (jobs ?? []).filter(job => risk?.[job.id]?.length);
   const shown = attention.items;
   const active = (jobs ?? []).filter(job => job.status !== "lost" && job.status !== "paid");
   const featured = (jobs ?? []).find(job => job.status === "live") ?? jobs?.[0];
@@ -60,13 +63,18 @@ export function Today({ workspace, practice = false }: { workspace: Workspace; p
         <button type="button" className="rr-metric rr-glass" onClick={() => router.push("/check")}><span className="rr-medallion orange"><RailIcon name="alert"/></span><span><strong>{attention.complete || attention.items.length ? attention.items.length : "…"}</strong><small style={{ whiteSpace: "normal" }}>jobs need attention</small></span><RailIcon name="chevron"/></button>
         <button type="button" className="rr-metric rr-glass rr-cost-metric" onClick={() => router.push("/money")}><span className="rr-medallion mint"><RailIcon name="database"/></span><span><b>Money by job</b><small>Invoices and payments are kept separate</small></span><RailIcon name="chevron"/></button>
       </div>
+      {/* CW-13: money at risk, one quiet line each, only when something applies. */}
+      {atRisk.length > 0 && <section className="rr-glass money-at-risk-today" aria-labelledby="money-at-risk-title" data-testid="money-at-risk-today">
+        <h2 id="money-at-risk-title">Money to sort out</h2>
+        {atRisk.map(job => <div key={job.id}><h3><a href={`/jobs/${job.id}/money`}>{job.title}</a></h3><MoneyAtRiskList lines={risk?.[job.id]} testId={`money-at-risk-${job.id}`}/></div>)}
+      </section>}
       <div className="rr-main-grid">
         <section className="rr-attention rr-glass" style={{ height: "auto" }}><div className="rr-section-head"><h2>What needs you today</h2><button type="button" className="rr-text-button" onClick={() => router.push("/check")}>View all ({attention.items.length} jobs)</button></div>
           <div className="rr-attention-list" style={{ height: "auto", gridTemplateRows: "none" }}>{shown.length ? shown.map((item, index) => <article className="rr-attention-row" key={item.id}>
             <span className={`rr-photo rr-photo-${ATTENTION_PHOTOS[index % 3]}`} role="img" aria-label="Illustrative image"></span>
             <span className="rr-medallion orange"><RailIcon name={"alert"}/></span>
             <div className="rr-attention-copy"><h3>{item.title}</h3>{item.links.map((link, i) => <p key={i} style={{ fontSize: 13, lineHeight: 1.5 }}><a href={link.href}>{link.label}</a></p>)}<div className="rr-attention-bottom"><div className="rr-pills"><span>Job needing attention</span></div><button type="button" className="rr-button" style={{ minWidth: 0, whiteSpace: "normal" }} onClick={() => router.push(item.href)}>{item.href.includes("#variation-") ? "Open saved extra" : "Work / Final Check"} <RailIcon name="arrow"/></button></div></div>
-          </article>) : attention.complete ? <div className="rr-clear"><h3>No immediate action</h3><p>Nothing needs a decision right now. Your job records are below.</p></div> : null}{attention.failed && <p role="status">Some job checks could not be loaded</p>}{attention.loading && <p role="status">Loading job checks…</p>}</div>
+          </article>) : attention.complete ? <div className="rr-clear"><h3>No immediate action</h3><p>Nothing needs a decision right now. Your job records are below.</p></div> : null}{attention.failed && <p role="status">Some job checks could not be loaded. Refresh the page to try again.</p>}{attention.loading && <p role="status">Loading job checks…</p>}</div>
         </section>
         {featured ? <section className="rr-feature rr-glass" style={{ height: "auto" }} aria-label={`Featured job: ${featured.title}`}>
           <div className="rr-feature-art"><div className="rr-feature-heading"><span className="rr-status green"><i></i>{jobStatusLabels[featured.status].toUpperCase()}</span><h2>{featured.title}</h2><p>{known(featured.customerLabel) || "Customer details needed"}</p><div className="rr-location"><RailIcon name="pin"/><span>{known(featured.siteLabel) || "Site details needed"}</span><b></b><RailIcon name="calendar"/><span>{featured.updatedLabel}</span><button type="button" className="rr-icon-button" aria-label={`Open ${featured.title}`} onClick={() => router.push(`/jobs/${featured.id}/overview`)}><RailIcon name="chevron"/></button></div></div>
@@ -102,7 +110,7 @@ function Check({ workspace }: { workspace: Workspace }) {
   const attention = useAttention(workspace, jobs, facts, counts?.pending, failed);
   return <Shell workspace={{ ...workspace, pending: attention.items.length }} title="The things that need you." subtitle={INNER_SUBTITLE} active="check">
     <Head kicker="THE COMPLETE WORKS WATCHDOG" title="Only what needs attention." text="Every item says what we noticed, why it matters and what to do. No AI makes approvals, sends claims or spends money in this practice." action={<Tag tone={attention.items.length || !attention.complete ? "amber" : "green"}>{attention.items.length} jobs need attention</Tag>}/>
-    <div data-testid="designed-check">{attention.failed && <p role="status">Some job checks could not be loaded</p>}{attention.loading && <p role="status">Loading job checks…</p>}{attention.items.map(item => <Card key={item.id} title={item.title}><div className="card-body">{item.links.map((link, i) => <p key={i}><a href={link.href}>{link.label}</a></p>)}<a className="btn small" href={item.href}>Open Work / Final Check →</a></div></Card>)}<Legacy label="Decision inbox" cards><DecisionInbox tenantId={workspace.tenantId} pageSession={workspace.session.pageSession} close={() => router.push("/today")} onCounts={setCounts}/></Legacy></div>
+    <div data-testid="designed-check">{attention.failed && <p role="status">Some job checks could not be loaded. Refresh the page to try again.</p>}{attention.loading && <p role="status">Loading job checks…</p>}{attention.items.map(item => <Card key={item.id} title={item.title}><div className="card-body">{item.links.map((link, i) => <p key={i}><a href={link.href}>{link.label}</a></p>)}<a className="btn small" href={item.href}>Open Work / Final Check →</a></div></Card>)}<Legacy label="Decision inbox" cards><DecisionInbox tenantId={workspace.tenantId} pageSession={workspace.session.pageSession} close={() => router.push("/today")} onCounts={setCounts}/></Legacy></div>
   </Shell>;
 }
 
@@ -150,8 +158,8 @@ function MoneyHome({ workspace }: { workspace: Workspace }) {
 }
 
 // ---------- More ----------
-export function DesignedMore({ v2 = false }: { v2?: boolean } = {}) {
-  return <Screen title={v2 ? "Everything it does" : "Built to protect your profit."} active="more">{workspace => v2 ? <FeatureMenu workspace={workspace}/> : <More workspace={workspace}/>}</Screen>;
+export function DesignedMore({ v2 = false, practice = true }: { v2?: boolean; practice?: boolean } = {}) {
+  return <Screen title={v2 ? "Everything it does" : "Built to protect your profit."} active="more">{workspace => v2 ? <FeatureMenu workspace={workspace} practice={practice}/> : <More workspace={workspace}/>}</Screen>;
 }
 const BENEFITS: [string, string, string][] = [
   ["01", "Never miss work at the quote", "Type or paste the job, confirm the list and price it from your own numbers."],
