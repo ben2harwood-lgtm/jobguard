@@ -476,3 +476,36 @@ it("shows what the running check is doing and slows its reads after two minutes 
  expect(text(done)).toContain("didn't spot anything missing");
  expect(nodes(done).find(node => node.props["data-testid"] === "final-check-progress")).toBeUndefined();
 });
+// The V2 pilot: the fictional old-evidence import is a practice tool, so a pilot job's Final Check never mounts it.
+it("mounts the practice evidence import only outside the pilot",async()=>{
+ const isImport=(n:Element)=>typeof n.type==="function"&&n.type.name==="HistoricalEvidence";
+ server();status="completed";render();await tick();
+ expect(nodes(render()).some(isImport)).toBe(true);
+ hooks.reset();server();status="completed";
+ const pilot=()=>{hooks.render();const tree=FinalCheckReveal({jobId,practice:false});hooks.effects();return tree;};
+ pilot();await tick();
+ expect(nodes(pilot()).some(isImport)).toBe(false);
+});
+
+// Work page reads (23 Dec): announcing the first saved state made every panel beside it read again on open.
+it("does not announce the saved state it reads on open, but announces a later change and a failed read", async () => {
+ const fetch=server();status="completed";const heard:string[]=[];
+ window.addEventListener("jobguard:final-check-changed",event=>heard.push((event as CustomEvent<{jobId:string}>).detail.jobId));
+ render();await tick();await tick();
+ expect(fetch).toHaveBeenCalled();expect(heard).toEqual([]);
+ status="failed";window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT,{detail:{jobId}}));await tick();await tick();render();
+ expect(heard).toEqual([jobId]);
+ fetch.mockImplementation(async()=>response({},false,503));window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT,{detail:{jobId}}));await tick();await tick();render();
+ expect(heard).toEqual([jobId,jobId]);
+});
+
+it("after a failed first read, the next good read is announced", async () => {
+ const fetch=server();status="completed";const heard:string[]=[];
+ window.addEventListener("jobguard:final-check-changed",event=>heard.push((event as CustomEvent<{jobId:string}>).detail.jobId));
+ fetch.mockImplementation(async()=>response({},false,503));
+ render();await tick();await tick();render();
+ expect(heard).toEqual([jobId]);
+ fetch.mockImplementation(async(input:string)=>response(input.endsWith("/disputes")?[]:saved("completed")));
+ window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT,{detail:{jobId}}));await tick();await tick();render();
+ expect(heard).toEqual([jobId,jobId]);
+});

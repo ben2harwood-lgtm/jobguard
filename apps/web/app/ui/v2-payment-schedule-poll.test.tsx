@@ -16,6 +16,8 @@ vi.mock("react", async original => ({ ...(await original<typeof import("react")>
     return [slot.value, (next: unknown) => { slot.value = typeof next === "function" ? next(slot.value) : next; }];
   },
   useRef: (initial: unknown) => { const at = rt.at++; return rt.slots[at] ??= { current: initial }; },
+  // CW-35: the schedule's Undo hook uses useCallback; a plain call keeps this hook-free render working.
+  useCallback: <T,>(callback: T) => callback,
   useEffect: (effect: () => void | (() => void), deps: readonly unknown[]) => {
     const at = rt.at++;
     const slot = rt.slots[at];
@@ -73,6 +75,8 @@ const poll = async (revision: string, frozen = false) => { current = view(revisi
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("fetch", request);
+  // CW-35: the Undo hook listens for pagehide; this node render has no window of its own.
+  vi.stubGlobal("window", new EventTarget());
   rt.slots = []; rt.effects = []; posts.length = 0; current = view("rev-a"); refuse = null;
 });
 afterEach(() => {
