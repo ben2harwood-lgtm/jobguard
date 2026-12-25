@@ -22,11 +22,13 @@ export const metadata = { title: "Job work" };
 export default async function JobWorkPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const v2 = process.env.JOBGUARD_LOCAL_V2 === "1", demo = process.env.JOBGUARD_ENV === "synthetic_demo";
+  const pilot = v2FeatureMode(process.env) === "pilot";
   // CW-09: the sections, grouped by the stage of the job they belong to. Only the job's current stage opens.
   return <DesignedJob jobId={id} tab="work" planned={v2} stages={{
     job: <>
       {v2 && demo && <a className="btn primary" id="walk-the-job" href={`/jobs/${id}/walk`}>Walk the job</a>}
-      <WorkspaceShell designed jobId={id}/>
+      {/* The demo-only practice tools are not part of a pilot firm's job. */}
+      {pilot ? <WorkspaceShell designed jobId={id} practiceTools={false}/> : <WorkspaceShell designed jobId={id}/>}
       {v2 && <V2SpokenQuestions key={`spoken-${id}`} jobId={id}/>}
       {v2 && <V2FactReplies jobId={id} pilot={v2FeatureMode(process.env) === "pilot"}/>}
     </>,

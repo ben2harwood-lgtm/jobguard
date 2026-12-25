@@ -21,7 +21,8 @@ export const RUNNING_DETAIL = "We're looking through this job's notes, messages,
 const elapsed = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 /** Reveal and non-confirming answers after the lock. "Yes, extra work" waits on SV-5 Q2. */
-export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; designed?: boolean }) {
+/** `practice` false (the V2 pilot): the fictional old-evidence import is a practice tool, so it is not mounted at all. */
+export function FinalCheckReveal({ jobId, designed = false, practice = true }: { jobId: string; designed?: boolean; practice?: boolean }) {
  const [savedRead, setRead] = useState<FinalCheckRead | null>(null), [disputes, setDisputes] = useState(0), [busy, setBusy] = useState(true), [error, setError] = useState(""), [requested, setRequested] = useState(false);
  const v2 = useV2CloseOut();
  const savedJob = useRef(jobId);
@@ -169,7 +170,7 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
     {read.state === "failed" && <button className={designed ? "btn" : undefined} type="button" disabled={busy || uncertain.current} onClick={() => void requestRun()}>Try again</button>}
     {requested && <span data-testid="final-check-run-requested"> Asked for. The saved final check will update here.</span>}
    </p>}
-   {read.lockId && <HistoricalEvidence key={jobId} jobId={jobId} onSaved={load} designed={designed}/>}
+   {practice && read.lockId && <HistoricalEvidence key={jobId} jobId={jobId} onSaved={load} designed={designed}/>}
    {read.state === "completed" && read.items.map(revealed => <Item key={revealed.signalId} revealed={revealed} read={read} busy={busy} onAnswer={answer} designed={designed}/>)}
    {(read.postLockItems ?? []).length > 0 && <>
     <h3>Found after the lock</h3>

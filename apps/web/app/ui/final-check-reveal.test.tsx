@@ -478,6 +478,16 @@ it("shows what the running check is doing and slows its reads after two minutes 
  expect(text(done)).toContain("didn't spot anything missing");
  expect(nodes(done).find(node => node.props["data-testid"] === "final-check-progress")).toBeUndefined();
 });
+// The V2 pilot: the fictional old-evidence import is a practice tool, so a pilot job's Final Check never mounts it.
+it("mounts the practice evidence import only outside the pilot",async()=>{
+ const isImport=(n:Element)=>typeof n.type==="function"&&n.type.name==="HistoricalEvidence";
+ server();status="completed";render();await tick();
+ expect(nodes(render()).some(isImport)).toBe(true);
+ hooks.reset();server();status="completed";
+ const pilot=()=>{hooks.render();const tree=FinalCheckReveal({jobId,practice:false});hooks.effects();return tree;};
+ pilot();await tick();
+ expect(nodes(pilot()).some(isImport)).toBe(false);
+});
 
 it("PILOT-PROOF shows the not-read note from the saved run, with no second read that can fail quietly",async()=>{
  const fetch=server();fetch.mockImplementation(async(input:string)=>response(input.endsWith("/disputes")?[]:input.endsWith("/proof")?{}:{state:"completed",lockId,items:[],notRead:1},!input.endsWith("/proof"),input.endsWith("/proof")?503:200));
