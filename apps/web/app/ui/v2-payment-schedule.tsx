@@ -37,6 +37,8 @@ export function formForRevision(shownRevision: string | null, loadedRevision: st
 }
 /** PS-05: a schedule an older draft left half-frozen can't freeze anything more; reloading won't change that. */
 export const RECONCILE_MESSAGE = "This payment schedule needs reconciling before any more stages can fall due. Reloading won't fix it: contact support.";
+/** Before the customer says yes there is nothing to schedule: the next step, shown as a plain note and never as an alert. */
+export const ACCEPT_FIRST_MESSAGE = "You can set a payment schedule once your customer accepts the quote.";
 const failure = (code: unknown, fallback: string) => code === "SCHEDULE_RECONCILE_CONFLICT" ? RECONCILE_MESSAGE : fallback;
 export const QUOTE_CHANGED_MESSAGE = "The accepted quote changed, so the form was cleared. Check the new total and enter the stages again.";
 
@@ -95,7 +97,8 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         const response = await fetch(path, { cache: "no-store" });
         const data = await response.json();
         if (!active) return;
-        if (!response.ok) { setError(data.code === "SCHEDULE_ACCEPTANCE_REQUIRED" ? "Accept the quote before setting a payment schedule." : failure(data.code, "Payment schedule unavailable. Try again.")); return; }
+        if (data.code === "SCHEDULE_ACCEPTANCE_REQUIRED") { setError(ACCEPT_FIRST_MESSAGE); return; }
+        if (!response.ok) { setError(failure(data.code, "Payment schedule unavailable. Try again.")); return; }
         const form = formForRevision(formRevision.current, data.quoteRevisionId, []);
         formRevision.current = data.quoteRevisionId;
         if (form.changed) { setStages(form.stages); pending.current = null; }
@@ -182,7 +185,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
     <h2 id="payment-schedule-heading">Payment schedule</h2>
     <p>Practice sandbox — synthetic data; nothing is sent or charged.</p>
     <p>Plan only. No invoice is issued or sent. A due stage can have a draft to check. Every amount here is ex-VAT; VAT is added only on an invoice.</p>
-    {error && <p role="alert">{error}</p>}
+    {error && <p role={error === ACCEPT_FIRST_MESSAGE ? "status" : "alert"}>{error}</p>}
     {!view && !error && <p>Loading payment schedule…</p>}
     {view && <p>Accepted quote total: £{view.acceptedTotal} ex-VAT</p>}
     {view?.schedule ? <>
