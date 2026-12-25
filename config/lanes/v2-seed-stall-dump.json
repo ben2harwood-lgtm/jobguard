@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-seed-stall-dump": {
+      "note": "Opus: test setup only. A seed HTTP request with no answer after 60 s prints pg_stat_activity and waiting pg_locks once, naming the route, so a hang (the CW-22 300 s headers timeout) shows its lock or route. Read-only, own connection, never changes the request.",
+      "branches": [
+        "claude/project-thread-trp08u-seed-stall"
+      ],
+      "allow": [
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/stall-dump.mjs",
+        "tools/v2/test/stall-dump.test.mjs"
+      ]
+    }
+  }
+}
