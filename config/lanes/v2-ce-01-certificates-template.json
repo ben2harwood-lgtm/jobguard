@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-ce-01-certificates-template": {
+      "branches": [
+        "nb/ce-01"
+      ],
+      "note": "CE-01 (PR #1272 desktop P2-1): V2CertificatesPanel reads the job's work plan templateKey and uses that template's checklist and device storage key instead of always using splashback-decorating.v1. Adds trades.v1 certificates checklist and focused unit/panel tests; no migration, route, money or isolation change.",
+      "allow": [
+        "apps/web/app/ui/v2-certificates.ts",
+        "apps/web/app/ui/v2-certificates-panel.tsx",
+        "apps/web/app/ui/v2-certificates.test.ts",
+        "apps/web/app/ui/v2-certificates-panel.test.tsx",
+        "tools/v2/certificates.browser.test.mjs"
+      ]
+    }
+  }
+}
