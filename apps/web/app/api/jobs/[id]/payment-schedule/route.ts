@@ -21,7 +21,17 @@ async function invoke(run: () => Promise<unknown>) {
   }
 }
 export async function GET(_request: Request, { params }: RouteContext) {
-  return invoke(async () => (await workspaceApplication()).paymentSchedule.read((await params).id));
+  return invoke(async () => {
+    const schedules = (await workspaceApplication()).paymentSchedule;
+    try { return await schedules.read((await params).id); }
+    catch (error) {
+      // A job whose quote isn't accepted yet is a normal answer to this read, not a failed request. Only the read: a save
+      // against it is still refused.
+      const code = routeErrorCode(error, "DATABASE_UNAVAILABLE");
+      if (code === "SCHEDULE_ACCEPTANCE_REQUIRED") return { code };
+      throw error;
+    }
+  });
 }
 export async function POST(request: Request, { params }: RouteContext) {
   let raw: unknown;
