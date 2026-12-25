@@ -60,6 +60,10 @@ it("tries again only after a lost connection, sign-in, timeout, busy server or s
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ code }, { status })));
     expect(await deliver("bound", jobId, command)).toEqual({ refused: code });
   }
+  for (const code of ["DATABASE_UNAVAILABLE", "PHOTO_UNAVAILABLE"]) {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ code }, { status: 400 })));
+    expect(await deliver("bound", jobId, command)).toBe(false);
+  }
   vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response("<html>", { status: 409 })));
   expect(await deliver("bound", jobId, command)).toEqual({ refused: "HTTP_409" });
   vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ code: "<b>not a code</b>" }, { status: 409 })));

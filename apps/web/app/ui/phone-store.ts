@@ -62,6 +62,9 @@ async function refusal(response: Response): Promise<false | Refused> {
   if (sendAgain(response.status)) return false;
   const body: unknown = await response.json().catch(() => null);
   const code = body !== null && typeof body === "object" ? (body as { code?: unknown }).code : undefined;
+  // Outside review (Neon, e64ceb7c): the variations route answers a database outage with 400 DATABASE_UNAVAILABLE.
+  // An "unavailable" code can pass on a later try, whatever its status.
+  if (typeof code === "string" && code.endsWith("_UNAVAILABLE")) return false;
   return { refused: typeof code === "string" && /^[A-Z0-9_]{1,80}$/u.test(code) ? code : "HTTP_" + response.status };
 }
 
