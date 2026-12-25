@@ -19476,9 +19476,11 @@ test("PILOT-INVOICE done when: in pilot the deposit, both stages and the final i
   const { context: exporter } = await authenticatePracticeSession(runtime, sessionId);
   const exported = (await new AccountsExportRepository(runtime).rows(exporter, sessionId, { version: "accounts-export-query.v1",
     kind: "invoices", format: "xero", from: q149Today(), to: q149Today() })).filter(row => stages.some(stage => stage.number === row.number));
-  // The export lists rows in its own order (by number as text, so "-100" comes before "-99"); compare the rows, not the order.
-  const byNumber = (a, b) => a[0].localeCompare(b[0]);
-  assert.deepEqual(exported.map(row => [row.number, row.contact]).sort(byNumber), stages.map(stage => [stage.number, payer.name]).sort(byNumber));
+  // The export lists rows by invoice number as text (number COLLATE "C"), so "-100" comes before "-99" once a firm's
+  // run passes 99; compare by number, not by position.
+  const byNumber = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  assert.deepEqual(exported.map(row => [row.number, row.contact]).sort(byNumber),
+    stages.map(stage => [stage.number, payer.name]).sort(byNumber));
   // A replay of the same freeze keeps the first copy.
   await pinvFinal(sessionId, draftJob, Q133_VAT, { kind: "site" });
   assert.equal((await pinvRows(draftJob)).length, 4);
