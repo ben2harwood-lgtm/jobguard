@@ -9,7 +9,7 @@ import { FINAL_CHECK_LOOK_LABEL, readFinalCheckTypedText } from "./final-check-t
 import { readPracticeStructuredSource } from "./final-check-practice-readers.js";
 import { ShadowObservationReadError, withObservationRead } from "./shadow-observation-reader.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
-import { v2PhotoSourceSql } from "./v2-final-check-photo.js";
+import { proofAddedByBuilder, v2PhotoSourceSql } from "./v2-final-check-photo.js";
 import { finalCheckPersistenceErrorCodes, FinalCheckPersistenceError, type FinalCheckPersistenceErrorCode, type FinalCheckManifestView } from "./final-check-completion-repository.js";
 const batchV1 = z.object({ version: z.literal("shadow-detection-batch.v1"), jobId: z.guid({ error: "Invalid uuid" }),
   proposals: z.array(z.unknown()).max(1000), observations: z.array(z.unknown()).max(500), captures: z.array(z.unknown()).max(1000) }).strict();
@@ -254,6 +254,11 @@ export function practiceFinalCheckPorts(shadowPool: Pool, runtimePool: Pool, pra
               SELECT 1 FROM app.authenticate_practice_session(j.practice_session_digest::text,j.tenant_id)))`),
         [context.tenantId,m.comparisons.jobId,s.evidenceId,s.sourceRef,s.sourceKind,s.objectVersionId,s.sha256,s.receivedAt,m.cutoff,JSON.stringify(s.input)])).rows[0]) : undefined;
         if (!verified) return { version: "final-check.source-result.v1", inputHash: s.inputHash, status: "unsupported", failureCode: "SOURCE_INVALID", signalIds: [] };
+        // PILOT-PROOF: a photo the builder added themselves (2363's declaration, pilot only) is proof that a stage was
+        // reached, and the Final Check can't read it. It is not read: the source is closed with no signals so the check
+        // can finish, it never creates or removes an extra, and the Final Check screen says the photo was not read.
+        if (await readSource(db => proofAddedByBuilder(db.$client, context.tenantId, m.comparisons.jobId, s.sourceRef)))
+          return { version: "final-check.source-result.v1", inputHash: s.inputHash, status: "zero_result", failureCode: null, signalIds: [] };
         // H1 PR-03 (#1386 review P1): the generated practice certificate is a verified certificate with no work in it to
         // reconcile, so it is examined and yields nothing. Any other unknown certificate is still unsupported.
         if (s.sourceKind === "electrical_certificate" && certificateSha256 !== undefined && s.sha256 === certificateSha256) {

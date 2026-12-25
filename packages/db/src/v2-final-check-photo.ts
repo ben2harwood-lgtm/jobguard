@@ -28,3 +28,18 @@ export async function v2PhotoSourceSql(client: Client, sql: string): Promise<str
   if (sql.split(MAIN_PHOTO_SOURCE_GATE).length !== 2) throw new Error("FINAL_CHECK_PHOTO_SOURCE_DRIFT");
   return sql.replace(MAIN_PHOTO_SOURCE_GATE, V2_PHOTO_SOURCE_GATE);
 }
+
+type ProofClient = { query: (text: string, values?: readonly unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }> };
+
+/**
+ * PILOT-PROOF (2363, jobguard_v2_local only): is this source a proof file the builder added themselves? The table is
+ * probed on its own first. Postgres checks every table a statement names before it runs, so one statement that both
+ * probes and reads the table fails on a database without 2363, and every photo source there would fail the check.
+ */
+export async function proofAddedByBuilder(client: ProofClient, tenantId: string, jobId: string, sourceRef: string): Promise<boolean> {
+  const present = (await client.query("SELECT to_regclass('app.v2_proof_upload_declaration') IS NOT NULL AS present")).rows[0]?.present === true;
+  if (!present) return false;
+  return (await client.query(`SELECT EXISTS(SELECT 1 FROM app.v2_proof_upload_declaration d
+      JOIN app.evidence_object e ON (e.tenant_id,e.job_id,e.upload_id)=(d.tenant_id,d.job_id,d.upload_id)
+      WHERE d.tenant_id=$1 AND d.job_id=$2 AND e.id=$3) AS added`, [tenantId, jobId, sourceRef])).rows[0]?.added === true;
+}

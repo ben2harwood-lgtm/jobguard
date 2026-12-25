@@ -232,6 +232,54 @@ it("#1383: when the answer is lost and the recovery read fails too, the panel sa
   } finally { panel.done(); }
 });
 
+// Invite-to-paid walk, 23 Dec: before the scope is confirmed there is no proof record (404 NOT_FOUND). That is not a failed read.
+it("a job with no proof record yet says so calmly, with no alert, while a real failed read still alerts", async () => {
+  const notYet = proofPanel(async () => ok({}), async () => ({ ok: false, status: 404, json: async () => ({ code: "NOT_FOUND" }) }));
+  try {
+    await notYet.open();
+    const html = notYet.html();
+    expect(html).toContain("You’ll add proof of the work once the job has started.");
+    expect(html).not.toContain('role="alert"');
+    expect(html).not.toContain("could not load");
+    // Opening-day rehearsal, 24 Dec: with no record there is nothing to attach, so the practice buttons don't show either.
+    for (const label of ["Attach generated practice image", "Check file integrity", "Complete this stage"]) expect(html).not.toContain(label);
+  } finally { notYet.done(); }
+  const failed = proofPanel(async () => ok({}), async () => ({ ok: false, status: 503, json: async () => ({ code: "PROOF_UNAVAILABLE" }) }));
+  try {
+    await failed.open();
+    await new Promise(resolve => setTimeout(resolve, 600)); await failed.tick();
+    const html = failed.html();
+    expect(html).toContain("This proof record could not load. Try again.");
+    expect(html).not.toContain("once the job has started");
+  } finally { failed.done(); }
+});
+
+// Invite-to-paid walk, 23 Dec: a builder's statement reads in plain words; the membership and server time sit behind Technical details.
+it("shows the builder's statement with a readable date, and keeps the membership and server time behind Technical details", async () => {
+  const panel = proofPanel(async () => ok({}));
+  panel.view.statement = { includesElectricalWork: false, membershipId: "d1500000-0000-4000-8000-000000000003", recordedAt: "2026-12-23T13:01:30.699Z" };
+  try {
+    await panel.open();
+    const html = panel.html();
+    expect(html).toMatch(/Builder’s statement: No\. Recorded 23 Dec 2026, \d\d:01\.<\/p>/u);
+    const details = html.slice(html.indexOf("<details>"));
+    expect(html.indexOf("Membership")).toBeGreaterThan(html.indexOf("<details><summary>Technical details</summary>"));
+    expect(details).toContain("d1500000-0000-4000-8000-000000000003");
+    expect(details).toContain("Server time 2026-12-23T13:01:30.699Z");
+  } finally { panel.done(); }
+});
+
+it("a pilot builder sees whether proof is done, not the practice bookkeeping list", async () => {
+  const panel = proofPanel(async () => ok({}));
+  panel.view.pilotProof = true;
+  try {
+    await panel.open();
+    const html = panel.html();
+    expect(html).toContain('data-testid="stage-status">Proof still needed.<');
+    for (const word of ["External actions", "Required decisions", "Proof state", "Practice", "practice"]) expect(html).not.toContain(word);
+  } finally { panel.done(); }
+});
+
 // v2/main web-shards (5): after "Start this job" the pre-start panel gives way to the editor's panel. A press made in the
 // panel that is going away can still be saving when the new panel takes its first read; the new panel then said
 // "Not attached" until a reload. A saved command now tells the job's other proof panels to read again.

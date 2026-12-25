@@ -2,6 +2,8 @@ import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FinalCheckReveal } from "./final-check-reveal";
 import { JOB_SAVED_EVENT } from "./job-page-fetch";
+import { FINAL_CHECK_EMPTY_TEXT } from "@jobguard/core";
+import { PILOT_PROOF_NOT_READ } from "./pilot-proof-not-read";
 const hooks = vi.hoisted(() => {
   let cursor = 0;
   const slots: { value?: unknown; current?: unknown; deps?: readonly unknown[]; cleanup?: (() => void) | undefined }[] = [];
@@ -485,6 +487,13 @@ it("mounts the practice evidence import only outside the pilot",async()=>{
  const pilot=()=>{hooks.render();const tree=FinalCheckReveal({jobId,practice:false});hooks.effects();return tree;};
  pilot();await tick();
  expect(nodes(pilot()).some(isImport)).toBe(false);
+});
+
+it("PILOT-PROOF shows the not-read note from the saved run, with no second read that can fail quietly",async()=>{
+ const fetch=server();fetch.mockImplementation(async(input:string)=>response(input.endsWith("/disputes")?[]:input.endsWith("/proof")?{}:{state:"completed",lockId,items:[],notRead:1},!input.endsWith("/proof"),input.endsWith("/proof")?503:200));
+ render();await tick();await tick();const tree=render();
+ expect(text(tree)).toContain(PILOT_PROOF_NOT_READ);expect(text(tree)).not.toContain(FINAL_CHECK_EMPTY_TEXT);
+ expect(fetch.mock.calls.some(call=>String(call[0]).endsWith("/proof"))).toBe(false);
 });
 
 // Work page reads (23 Dec): announcing the first saved state made every panel beside it read again on open.

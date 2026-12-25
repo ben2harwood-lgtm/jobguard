@@ -12,6 +12,12 @@ const revealed = { signalId: id(5), signalRevision: 1, description: "Outside tap
 const completed = finalCheckReadV1.parse({ state: "completed", lockId: id(7), runId: id(8), items: [revealed], lockedLines: lines });
 
 describe("final check reveal view", () => {
+ it("PILOT-PROOF never gives the found-nothing sentence when the saved run couldn't read a proof file", () => {
+  const unread = finalCheckReadV1.parse({ state: "completed", lockId: id(7), runId: id(8), items: [], notRead: 1 });
+  expect(revealStatus(unread)).not.toBe(FINAL_CHECK_EMPTY_TEXT);
+  expect(revealStatus(unread)).toMatch(/couldn't read/u);
+  expect(revealStatus(finalCheckReadV1.parse({ state: "completed", lockId: id(7), runId: id(8), items: [], notRead: 0 }))).toBe(FINAL_CHECK_EMPTY_TEXT);
+ });
  it("states each phase, including the exact zero-result sentence", () => {
   expect(revealStatus(finalCheckReadV1.parse({ state: "pending", items: [] }))).toBe(FINAL_CHECK_RUNNING_TEXT);
   expect(revealStatus(finalCheckReadV1.parse({ state: "completed", lockId: id(7), runId: id(8), items: [] }))).toBe(FINAL_CHECK_EMPTY_TEXT);

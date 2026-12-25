@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { MAIN_PHOTO_SOURCE_GATE, V2_PHOTO_SOURCE_GATE, v2PhotoSourceSql } from "./v2-final-check-photo.js";
+import { MAIN_PHOTO_SOURCE_GATE, V2_PHOTO_SOURCE_GATE, proofAddedByBuilder, v2PhotoSourceSql } from "./v2-final-check-photo.js";
 
 // Main's worker query text, exactly as shadow-detection-repository.ts passes it.
 const worker = readFileSync(new URL("./shadow-detection-repository.ts", import.meta.url), "utf8");
@@ -27,5 +27,26 @@ describe("Q74 B2 V2 Final Check photo source", () => {
   });
   it("refuses to run if main's text drifts from the gate it replaces", async () => {
     await expect(v2PhotoSourceSql(client(true), mainSql.replace("j.provenance<>'imported'", "true"))).rejects.toThrow("FINAL_CHECK_PHOTO_SOURCE_DRIFT");
+  });
+});
+
+describe("PILOT-PROOF builder-added proof probe", () => {
+  // Like Postgres: a statement naming a table that doesn't exist fails before it runs, whatever its WHERE says.
+  const database = (applied: boolean, added = false) => ({ query: vi.fn(async (text: string) => {
+    if (!applied && /FROM app\.v2_proof_upload_declaration/u.test(text)) throw Object.assign(new Error('relation "app.v2_proof_upload_declaration" does not exist'), { code: "42P01" });
+    return { rows: [text.includes("to_regclass") && !text.includes("EXISTS") ? { present: applied } : { added }] };
+  }) });
+  it("on a database without 2363 answers no and never names the table", async () => {
+    const db = database(false);
+    await expect(proofAddedByBuilder(db, "t", "j", "s")).resolves.toBe(false);
+    expect(db.query).toHaveBeenCalledOnce();
+  });
+  it("with 2363 reads the declaration", async () => {
+    await expect(proofAddedByBuilder(database(true, true), "t", "j", "s")).resolves.toBe(true);
+    await expect(proofAddedByBuilder(database(true, false), "t", "j", "s")).resolves.toBe(false);
+  });
+  it("the worker no longer probes and reads the table in one statement", () => {
+    expect(worker).not.toMatch(/to_regclass\('app\.v2_proof_upload_declaration'\) IS NOT NULL\s+AND EXISTS/u);
+    expect(worker).toContain("proofAddedByBuilder(db.$client, context.tenantId, m.comparisons.jobId, s.sourceRef)");
   });
 });

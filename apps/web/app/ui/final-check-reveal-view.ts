@@ -15,6 +15,8 @@ const lockedLine = z.object({ id: uuid, kind: z.enum(["baseline", "variation"]),
 export const finalCheckReadV1 = z.object({
  state: z.enum(["unlocked", "pending", "failed", "completed"]), lockId: uuid.optional(), runId: uuid.optional(),
  items: z.array(item), postLockItems: z.array(postLockItem).optional(), lockedLines: z.array(lockedLine).optional(), message: z.string().nullable().optional(),
+ // PILOT-PROOF: saved with the run; how many proof files the builder added that the check could not read.
+ notRead: z.number().int().nonnegative().optional(),
 }).passthrough();
 export type FinalCheckRead = z.infer<typeof finalCheckReadV1>;
 export type RevealItem = z.infer<typeof item>;
@@ -32,11 +34,15 @@ export const dispositionLabels: Readonly<Record<string, string>> = {
  confirmed_extra: "Yes, extra work: added to your extras as a draft. Price and approve it there; nothing is charged until your customer approves",
 };
 
+/** PILOT-PROOF: a finished check that couldn't read a proof file the builder added never says it found nothing. */
+export const FINAL_CHECK_NOT_READ_TEXT = "Complete Works' final check didn't find anything missing in what it could read, but it couldn't read the proof photo you added. Check your notes, messages and that photo before you send the bill.";
+
 /** Screen state only; every answer is checked again by the server. */
 export function revealStatus(read: FinalCheckRead): string {
  if (read.state === "unlocked") return "Complete Works' final check runs after you complete the final account.";
  if (read.state === "pending") return FINAL_CHECK_RUNNING_TEXT;
  if (read.state === "failed") return "The final check could not finish, so nothing is shown and this job's bill stays locked.";
+ if (read.items.length === 0 && (read.notRead ?? 0) > 0) return FINAL_CHECK_NOT_READ_TEXT;
  return read.items.length === 0 ? FINAL_CHECK_EMPTY_TEXT : `Complete Works' final check found ${read.items.length === 1 ? "1 thing" : `${read.items.length} things`} that may be missing from your bill.`;
 }
 

@@ -1,0 +1,41 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pilot-proof": {
+      "branches": [
+        "claude/project-thread-qd5g8m-pilot-proof"
+      ],
+      "note": "[RED] PILOT-PROOF (mig 2363): in pilot, a builder answers 'electrical work?' and adds their own certificate or completion photo, so a real job can be billed. Rehearsal and practice unchanged. PDF is a separate change.",
+      "allow": [
+        "packages/db/migrations/2363_v2_pilot_proof.sql",
+        "packages/db/migration-notes/2363_v2_pilot_proof.md",
+        "packages/db/test/migration-proofs/2363_v2_pilot_proof.proof.json",
+        "apps/api/src/proof/contracts.ts",
+        "apps/api/src/proof/proof.application.ts",
+        "apps/api/src/proof/v2-proof.application.ts",
+        "apps/web/app/api/jobs/[id]/proof/route.ts",
+        "apps/web/app/ui/proof-stage.tsx",
+        "apps/web/app/ui/pilot-proof-file.ts",
+        "apps/web/app/ui/pilot-proof-file.test.ts",
+        "tools/v2/pilot-proof.integration.test.mjs",
+        "packages/db/src/shadow-detection-repository.ts",
+        "apps/web/app/ui/final-check-reveal.tsx",
+        "apps/web/app/ui/pilot-proof-not-read.tsx",
+        "apps/api/src/proof/v2-proof.application.test.ts",
+        "apps/api/src/final-check.application.ts",
+        "apps/api/src/final-check.application.test.ts",
+        "apps/web/app/ui/final-check-reveal-view.ts",
+        "apps/web/app/ui/final-check-reveal-view.test.ts",
+        "apps/web/app/ui/final-check-reveal.test.tsx",
+        "packages/db/src/final-check-repository.ts",
+        "packages/db/src/v2-final-check-photo.ts",
+        "packages/db/src/v2-final-check-photo.test.ts",
+        "tools/v2/seed.integration.test.mjs",
+        "apps/web/app/ui/proof-stage.test.tsx",
+        "apps/web/app/ui/job-final-account.tsx",
+        "apps/web/app/ui/job-final-account.test.tsx",
+        "apps/web/e2e/CH-2.spec.ts"
+      ]
+    }
+  }
+}
