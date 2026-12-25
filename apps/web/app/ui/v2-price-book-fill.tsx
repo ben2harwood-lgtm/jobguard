@@ -25,7 +25,7 @@ export function V2PriceBookFill({ lines, onFill, disabled = false, onBusy }: { l
       onFill(result);
       setNotice(fillNotice(result));
     } catch {
-      setNotice("Your price book could not be read. Nothing was changed.");
+      setNotice("Your price book could not be read. Nothing was changed. Try again.");
     } finally {
       setBusy(false);
       onBusy?.(false);

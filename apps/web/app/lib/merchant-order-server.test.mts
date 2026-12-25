@@ -3,6 +3,7 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind, JsxEmit } from "typescript";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
+import { v2FeatureMode } from "@jobguard/core";
 import { isRouteValidationError, routeErrorCode } from "./route-error-code.js";
 import { isTrustedBrowserOrigin } from "../api/contractor/origin.js";
 async function fixture(env: Record<string, string | undefined> = { JOBGUARD_ALLOWED_ORIGINS: "https://practice.invalid" }) {
@@ -96,6 +97,7 @@ it.each([undefined, "production", "pilot_no_charge", "synthetic_demo"])("gates t
   runInNewContext(js, { exports, process: { env: { JOBGUARD_ENV: mode } }, require: (name: string) => {
     if (name === "react/jsx-runtime") return { Fragment: "fragment", jsx: (type: unknown, props: unknown) => ({ type, props }), jsxs: (type: unknown, props: unknown) => ({ type, props }) };
     if (name === "../../ui/merchant-order") return { MerchantOrder: merchant };
+    if (name === "@jobguard/core") return { v2FeatureMode };
     return {};
   } });
   const result = await exports.default({ params: Promise.resolve({ id: "practice" }), searchParams: Promise.resolve({}) });

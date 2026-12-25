@@ -134,4 +134,15 @@ describe("site work after saves in this page", () => {
     expect(request.mock.calls[3]![0]).toBe(endpoint);
     expect(request.mock.calls[3]![1]?.method).toBeUndefined();
   });
+  it("tells the rest of the page the job changed after a saved command, and not after a refusal", async () => {
+    request.mockResolvedValueOnce(Response.json(snapshot(0))); await mount();
+    const told: unknown[] = [];
+    window.addEventListener("job-lifecycle-changed", event => told.push((event as CustomEvent).detail));
+    request.mockResolvedValueOnce(Response.json({ code: "STALE" }, { status: 409 })).mockResolvedValueOnce(Response.json(snapshot(0)));
+    button("Finished on site").onClick(); await settle();
+    expect(told).toEqual([]);
+    request.mockResolvedValueOnce(Response.json(snapshot(1, "finished_on_site")));
+    button("Finished on site").onClick(); await settle();
+    expect(told).toEqual([jobId]);
+  });
 });

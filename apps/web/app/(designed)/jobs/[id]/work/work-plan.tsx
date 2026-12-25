@@ -185,7 +185,7 @@ export function suggestedNotice(count: number, holidays: { checked: boolean; thr
   if (!count) return "Every task already has a day. Nothing was changed.";
   const unchecked = holidays.checked ? ""
     : holidays.through ? ` Bank holidays are only known up to ${shortDate(holidays.through)}, so check any day after that.`
-    : " Bank holidays could not be checked, so check the days.";
+    : " Bank holidays could not be checked, so check the days. Change any that fall on a bank holiday.";
   return `${count === 1 ? "1 task has" : `${count} tasks have`} a suggested day. Change any day with Edit task. Nothing was sent.${unchecked}`;
 }
 
@@ -246,7 +246,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
       if (onReturn && loaded.current && !refused(error)) setOutOfDate(true);
       else {
         if (refused(error)) { loaded.current = false; setEditing(null); setPlan(undefined); setOutOfDate(false); }
-        setProblem({ message: "The plan could not open. Your job is unchanged.", reload: true, read: true });
+        setProblem({ message: "The plan could not open. Your job is unchanged. Reload the page to try again.", reload: true, read: true });
       }
       return false;
     });
@@ -300,7 +300,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
         const { view, current } = await readPlan();
         if (current) show(view);
       } catch {
-        setProblem({ message: "The task was saved, but the updated plan could not open.", reload: true, read: true });
+        setProblem({ message: "The task was saved, but the updated plan could not open. Reload the page to see it.", reload: true, read: true });
       }
     } catch (error) {
       const stale = error instanceof PlanRequestError && error.message === "WORK_PLAN_VERSION_CONFLICT";
@@ -399,7 +399,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
       {problem.reload && <div className="form-actions"><button type="button" className="btn small" onClick={reload}>Reload plan</button></div>}
     </Note></div>}
     {notice && <p className="card-body" role="status">{notice}</p>}
-    {outOfDate && <p className="card-body" role="status">The plan could not be refreshed and may be out of date.</p>}
+    {outOfDate && <p className="card-body" role="status">The plan could not be refreshed and may be out of date. Reload the page to see the latest.</p>}
     {plan === undefined && !problem && <p className="card-body" role="status">Loading plan…</p>}
     {plan && <div className="card-body form">
       <div role="status"><Note><strong>{stages[plan.state]}</strong>{plan.acceptanceCancelled && " · Acceptance cancelled"}</Note></div>

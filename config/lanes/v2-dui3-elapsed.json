@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-dui3-elapsed": {
+      "branches": [
+        "claude/project-thread-qd5g8m-dui3-elapsed"
+      ],
+      "note": "V2-DUI-3 e2e: the running Final Check line's elapsed seconds (CW-12) are masked before the zero-vs-many signals views are compared, so a one-second difference in read time no longer fails the comparison. Test only.",
+      "allow": [
+        "apps/web/e2e/V2-DUI-3.spec.ts"
+      ]
+    }
+  }
+}

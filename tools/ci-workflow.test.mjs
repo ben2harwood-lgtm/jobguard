@@ -21,7 +21,7 @@ function runScript(block) {
 }
 
 test("CI has concurrent core/web jobs behind an always-running checks gate", () => {
-  assert.deepEqual(Object.keys(jobs).sort(), ["checks", "core", "core-checks", "core-db", "dependency-review", "plan", "secrets", "v2-seed", "web", "web-shards"]);
+  assert.deepEqual(Object.keys(jobs).sort(), ["checks", "core", "core-checks", "core-db", "dependency-review", "pilot-stack", "plan", "secrets", "v2-seed", "web", "web-shards"]);
   const needs = jobs.checks.match(/^    needs: \[([^\]]+)\]$/m)?.[1].split(",").map((name) => name.trim());
   assert.deepEqual(needs?.sort(), ["core", "dependency-review", "plan", "secrets", "v2-seed", "web"]);
   assert.match(jobs.checks, /^    if: \$\{\{ always\(\) \}\}$/m);
@@ -243,7 +243,7 @@ test("each DB and browser shard builds its workspace prerequisites before testin
 });
 
 test("no job uses a self-hosted runner, and the plan job only reads event data through env", () => {
-  for (const file of ["ci.yml", "cloudflare-build.yml"]) {
+  for (const file of ["ci.yml", "cloudflare-build.yml", "v2-browser.yml"]) {
     const text = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(text, /CI_MAC_RUNNER|self-hosted/, file);
   }
@@ -280,4 +280,14 @@ test("every gate fails a draft (quick) run and any unknown plan, even when every
   for (const value of ["success", "failure", "cancelled", ""]) assert.equal(run({ ...ok, RUN_DB: "false", CORE_DB: value }), 1, value);
   assert.equal(run({ ...ok, RUN_DB: "true", CORE_DB: "skipped" }), 1);
   assert.equal(run({ ...ok, RUN_DB: "", CORE_DB: "skipped" }), 1);
+});
+
+test("pilot-stack builds and checks the pilot compose stack, never the pilot host", () => {
+  const body = jobs["pilot-stack"];
+  assert.match(body, /^    needs: \[plan\]$/m);
+  assert.ok(body.includes("      - name: Build, start and check the pilot compose stack\n        run: bash deploy/pilot/smoke.sh\n"));
+  assert.doesNotMatch(body, /\$\{\{\s*secrets\./);
+  const smoke = readFileSync(new URL("../deploy/pilot/smoke.sh", import.meta.url), "utf8");
+  assert.doesNotMatch(smoke, /completeworkshq|frmsystems|tunnel run/i);
+  assert.match(smoke, /down -v/);
 });
