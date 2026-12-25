@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 import { isTrustedBrowserOrigin } from "../../../contractor/origin";
 import { samePageSession } from "../../../../lib/page-session";
+import { phoneCaptureOpen } from "../../../../lib/phone-capture-open";
 import { enforcePracticePair, syntheticPool } from "../../../../lib/synthetic-server";
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -29,7 +30,7 @@ async function readLimited(request: Request, maxBytes: number): Promise<Uint8Arr
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const refuse = (code: string, status: number) => Response.json({ code }, { status, headers: { "Cache-Control": "no-store" } });
-  if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") return refuse("NOT_FOUND", 404);
+  if (!phoneCaptureOpen(process.env)) return refuse("NOT_FOUND", 404);
   // AGENTS.md 5.17: a browser POST must come from a configured origin; request headers never define what counts.
   if (!isTrustedBrowserOrigin(request)) return refuse("ORIGIN_FORBIDDEN", 403);
   const session = (await cookies()).get("jg_session")?.value;

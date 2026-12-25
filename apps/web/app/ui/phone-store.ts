@@ -53,7 +53,20 @@ async function transact<T>(mode: IDBTransactionMode, work: (store: IDBObjectStor
   } finally { db.close(); }
 }
 
-export async function deliver(session: string, jobId: string, command: Capture, bytes?: ArrayBuffer) {
+/** A capture the job refused for good. It stays on the phone, unsent, until the builder removes it. */
+export type Refused = { refused: string };
+// Outside review (Neon, 35ed304b): only a lost connection, a sign-in to renew, a timeout, a busy server or a server
+// fault can pass on a later try. Any other refusal is final, so the same send is never repeated.
+export const sendAgain = (status: number) => status === 401 || status === 408 || status === 429 || status >= 500;
+async function refusal(response: Response): Promise<false | Refused> {
+  if (sendAgain(response.status)) return false;
+  const body: unknown = await response.json().catch(() => null);
+  const code = body !== null && typeof body === "object" ? (body as { code?: unknown }).code : undefined;
+  return { refused: typeof code === "string" && /^[A-Z0-9_]{1,80}$/u.test(code) ? code : "HTTP_" + response.status };
+}
+
+/** true: saved to the job. false: try again later. Refused: the job will not take it. */
+export async function deliver(session: string, jobId: string, command: Capture, bytes?: ArrayBuffer): Promise<boolean | Refused> {
   const headers = { "x-jobguard-page-session": session };
   const path = "/api/jobs/" + z.uuid().parse(jobId);
   const input = capture.parse(command);
@@ -63,7 +76,7 @@ export async function deliver(session: string, jobId: string, command: Capture, 
     const response = await fetch(path + "/site-photo", { method: "POST", signal, body: bytes,
       headers: { ...headers, "content-type": input.contentType, "x-command-id": input.commandId,
         "x-captured-at": input.capturedAt, "x-photo-version": input.version } });
-    if (!response.ok) return false;
+    if (!response.ok) return refusal(response);
     const result = await response.json();
     return result?.version === "site-photo-saved.v1" && result.jobId === jobId &&
       result.commandId === input.commandId && result.sha256 === hex(await digest(bytes));
@@ -71,7 +84,7 @@ export async function deliver(session: string, jobId: string, command: Capture, 
   const diary = input.version === "job-diary-input.v1";
   const response = await fetch(path + (diary ? "/diary" : "/variations"), { method: "POST", signal,
     headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(input) });
-  if (!response.ok) return false;
+  if (!response.ok) return refusal(response);
   if (diary) {
     const receipt = jobSourceIntakeReceiptV1.parse(await response.json());
     return receipt.jobId === jobId && receipt.sourceKind === "diary" && receipt.record.commandId === input.commandId;
@@ -81,10 +94,13 @@ export async function deliver(session: string, jobId: string, command: Capture, 
 }
 
 export type PhoneStore = ReturnType<typeof phoneStore>;
+/** A refused capture, opened so the builder can keep the photo or the words before removing it. */
+export type HeldCapture = { name: string; jobId: string; code: string; kind: "photo" | "note" | "extra"; text?: string; photo?: Blob };
+export const heldMessage = "The job did not take something kept on this phone. It is listed below.";
 export const waiting = "Saved on this phone. It will send when you have signal.";
 export const failed = "Could not save on this phone. Keep this page open and try again.";
 
-export function phoneStore(session: string, tenant: string, report: (message: string) => void) {
+export function phoneStore(session: string, tenant: string, report: (message: string) => void, heldChanged: () => void = () => undefined) {
   const keys = phoneKey(session, tenant);
   // Serialize edits and the final draft-to-queue transaction, including asynchronous encryption.
   let tail = Promise.resolve();
@@ -98,17 +114,24 @@ export function phoneStore(session: string, tenant: string, report: (message: st
     const { prefix, key } = await keys;
     const start = prefix + ":send:";
     const names = await transact("readonly", store => store.getAllKeys(IDBKeyRange.bound(start, start + "\uffff")));
-    let problem = "", sent = false;
+    let problem = "", sent = false, held = false;
     for (const id of names) {
       if (!navigator.onLine) { problem ||= waiting; break; }
       const name = String(id);
       try {
         const row = await transact("readonly", store => store.get(name));
-        if (!row) continue;
+        if (!row || row.refused) continue;
         const data = await unseal(key, name, row.body);
         const { jobId, command } = envelope.parse(JSON.parse(new TextDecoder().decode(data)));
         const bytes = row.photo ? await unseal(key, name + ":photo", row.photo) : undefined;
-        if (!await deliver(session, jobId, command, bytes)) {
+        const outcome = await deliver(session, jobId, command, bytes);
+        if (typeof outcome === "object") {
+          // Never deleted here: the phone may hold the only copy. The builder saves it, then removes it.
+          await transact("readwrite", store => store.put({ ...row, refused: { code: outcome.refused, at: new Date().toISOString() } }, name));
+          held = true;
+          continue;
+        }
+        if (!outcome) {
           problem = "Still on this phone. Check your sign-in and the job before you try again.";
           continue;
         }
@@ -117,7 +140,8 @@ export function phoneStore(session: string, tenant: string, report: (message: st
         window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT, { detail: { jobId, phoneCapture: command.version } }));
       } catch { problem ||= waiting; }
     }
-    if (problem || sent) report(problem || "Saved to the job.");
+    if (problem || sent || held) report(problem || (held ? heldMessage : "Saved to the job."));
+    if (held) heldChanged();
   }
   let running: Promise<void> | undefined;
   let again = false;
@@ -130,6 +154,36 @@ export function phoneStore(session: string, tenant: string, report: (message: st
   }
   return {
     send,
+    async refused(): Promise<HeldCapture[]> {
+      const { prefix, key } = await keys;
+      const start = prefix + ":send:";
+      const names = await transact("readonly", store => store.getAllKeys(IDBKeyRange.bound(start, start + "\uffff")));
+      const items: HeldCapture[] = [];
+      for (const id of names) {
+        const name = String(id);
+        const row = await transact("readonly", store => store.get(name));
+        if (!row?.refused) continue;
+        const { jobId, command } = envelope.parse(JSON.parse(new TextDecoder().decode(await unseal(key, name, row.body))));
+        const code = String(row.refused.code);
+        if (command.version === "site-photo.v1") {
+          if (!row.photo) continue;
+          items.push({ name, jobId, code, kind: "photo", photo: new Blob([await unseal(key, name + ":photo", row.photo)], { type: command.contentType }) });
+        } else if (command.version === "job-diary-input.v1") items.push({ name, jobId, code, kind: "note", text: command.text });
+        else items.push({ name, jobId, code, kind: "extra", text: command.description });
+      }
+      return items;
+    },
+    /** Only a refused capture can be removed, and only by the builder. */
+    discard(name: string) {
+      return ordered(async () => {
+        const { prefix } = await keys;
+        if (!name.startsWith(prefix + ":send:")) throw new Error("Not a capture on this phone");
+        const row = await transact("readwrite", store => store.get(name));
+        if (!row?.refused) throw new Error("Only a refused capture can be removed");
+        await remove(name);
+        heldChanged();
+      });
+    },
     async read(draft: string): Promise<unknown> {
       await tail;
       const { prefix, key } = await keys;

@@ -60,19 +60,40 @@ it("still holds the form while the draft is being read, then opens it", async ()
   expect(opened.loading).toBe(false); expect(opened.name).toBe("note");
 });
 
-it("only wraps V2 pages in the phone store", async () => {
+// Outside review (Neon, 35ed304b): the V2 pilot's routes refuse phone captures, so only a page whose server takes them
+// (the layout's PhoneCaptureRoute) gets the phone store. V2 alone is not enough.
+it("only wraps pages whose server takes phone captures in the phone store", async () => {
   vi.resetModules(); vi.stubGlobal("React", await vi.importActual<typeof React>("react"));
   vi.doMock("react", async () => ({ ...await vi.importActual<typeof React>("react") }));
   vi.doMock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined }) }));
   vi.doMock("../(designed)/guide-bar", () => ({ GuideBar: () => null }));
-  vi.doMock("./phone-capture", () => ({ PhoneProvider: ({ children }: { children: React.ReactNode }) =>
-    React.createElement("div", { "data-phone": "on" }, children) }));
+  vi.doMock("./phone-capture", async () => ({ ...await vi.importActual<object>("./phone-capture"),
+    PhoneProvider: ({ children }: { children: React.ReactNode }) => React.createElement("div", { "data-phone": "on" }, children) }));
   const { V2CloseOutRoute } = await import("./close-out-route.js");
+  const { PhoneCaptureRoute } = await import("./phone-capture.js");
   const { Shell } = await import("../(designed)/designed-ui.js");
   const workspace = { tenantId: "firm", pending: 0, session: { linkedCompany: true, pageSession: "page",
     principal: { displayName: "Fictional Builder" }, tenants: [{ id: "firm", name: "Fictional Firm" }] } };
   const shell = () => React.createElement(Shell as React.FC<Record<string, unknown>>,
     { workspace, title: "Today", subtitle: "", active: "today", children: React.createElement("p", null, "page") });
   expect(renderToStaticMarkup(shell())).not.toContain('data-phone="on"');
-  expect(renderToStaticMarkup(React.createElement(V2CloseOutRoute, null, shell()))).toContain('data-phone="on"');
+  expect(renderToStaticMarkup(React.createElement(V2CloseOutRoute, null, shell()))).not.toContain('data-phone="on"');
+  expect(renderToStaticMarkup(React.createElement(V2CloseOutRoute, null, React.createElement(PhoneCaptureRoute, null, shell()))))
+    .toContain('data-phone="on"');
+});
+
+it("a V2 pilot job page gets no phone capture, and a practice page does", async () => {
+  vi.resetModules(); vi.stubGlobal("React", await vi.importActual<typeof React>("react"));
+  vi.doMock("react", async () => ({ ...await vi.importActual<typeof React>("react") }));
+  vi.doMock("./phone-capture", async () => ({ ...await vi.importActual<object>("./phone-capture"),
+    PhoneCaptureRoute: ({ children }: { children: React.ReactNode }) => React.createElement("div", { "data-capture": "on" }, children) }));
+  vi.doMock("./phone-install", () => ({ PhoneInstall: ({ children }: { children: React.ReactNode }) => children }));
+  const DesignedLayout = (await import("../(designed)/layout.js")).default as unknown as React.FC<{ children: React.ReactNode }>;
+  const page = () => renderToStaticMarkup(React.createElement(DesignedLayout, null, React.createElement("p", null, "job")));
+  try {
+    vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+    expect(page()).not.toContain('data-capture="on"');
+    vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
+    expect(page()).toContain('data-capture="on"');
+  } finally { vi.unstubAllEnvs(); }
 });

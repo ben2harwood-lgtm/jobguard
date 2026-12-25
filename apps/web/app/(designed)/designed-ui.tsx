@@ -4,7 +4,7 @@
 // implementation, 19 Oct 2026). Screens read only the app's existing routes and show only facts
 // those routes return; anything else says it is not recorded yet. Existing working tools are
 // hosted inside <Legacy>, which keeps the app's own styles (see tools/scope-reference-css.mjs).
-import { PhoneProvider } from "../ui/phone-capture";
+import { PhoneProvider, usePhoneCaptureOpen } from "../ui/phone-capture";
 import { GuideBar } from "./guide-bar";
 import { guideScope } from "./guide-state";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -393,8 +393,9 @@ export function useAttention(workspace: Workspace, jobs: JobSummary[] | null, fa
 const ROUTES: Record<string, string> = { today: "/today", jobs: "/jobs", check: "/check", money: "/money", more: "/more" };
 
 export function Shell({ workspace, title, subtitle, active, onSearch, today = false, staticChrome = false, children }: { workspace: Workspace | null; title: string; subtitle: string; active: string; onSearch?: () => void; today?: boolean; staticChrome?: boolean; children: ReactNode }) {
-  // Phone drafts and the offline queue belong to V2 pages only, like PhoneInstall in the layout.
-  const phone = useV2CloseOut();
+  // Phone drafts and the offline queue belong only to V2 pages whose server takes them (the layout decides, with
+  // phoneCaptureOpen). In the V2 pilot the forms send straight away.
+  const phone = usePhoneCaptureOpen();
   const router = useRouter();
   const [panel, setPanel] = useState<"messages" | "settings" | "search" | null>(null);
   // V2-SQ-A: "See it in Sent" links here with ?panel=sent&document=<id>, which opens Messages on that row.

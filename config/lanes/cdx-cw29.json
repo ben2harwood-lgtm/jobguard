@@ -41,7 +41,9 @@
         "apps/web/app/ui/phone-capture.test.tsx",
         "packages/db/src/v2-site-photo.test.ts",
         "apps/web/app/ui/job-variations-dictation.test.tsx",
-        "packages/db/test/command-replay-contract.integration.test.ts"
+        "packages/db/test/command-replay-contract.integration.test.ts",
+        "apps/web/app/lib/phone-capture-open.ts",
+        "apps/web/app/lib/phone-capture-open.test.ts"
       ]
     }
   }

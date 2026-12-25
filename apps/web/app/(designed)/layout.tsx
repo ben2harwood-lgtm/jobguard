@@ -4,6 +4,8 @@ import "./design-tools.css";
 import { V2CloseOutRoute } from "../ui/close-out-route";
 
 import { PhoneInstall } from "../ui/phone-install";
+import { PhoneCaptureRoute } from "../ui/phone-capture";
+import { phoneCaptureOpen } from "../lib/phone-capture-open";
 
 export const metadata = process.env.JOBGUARD_LOCAL_V2 === "1" ? {
   manifest: "/complete-works.webmanifest", icons: { apple: "/cw-192.png" },
@@ -20,5 +22,5 @@ export const metadata = process.env.JOBGUARD_LOCAL_V2 === "1" ? {
 // loaded" showed on healthy jobs.
 export const dynamic = "force-dynamic";
 export default function DesignedLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <div className="jgd">{process.env.JOBGUARD_LOCAL_V2 === "1" ? <V2CloseOutRoute><PhoneInstall>{children}</PhoneInstall></V2CloseOutRoute> : children}</div>;
+  return <div className="jgd">{process.env.JOBGUARD_LOCAL_V2 === "1" ? <V2CloseOutRoute><PhoneInstall>{phoneCaptureOpen(process.env) ? <PhoneCaptureRoute>{children}</PhoneCaptureRoute> : children}</PhoneInstall></V2CloseOutRoute> : children}</div>;
 }
