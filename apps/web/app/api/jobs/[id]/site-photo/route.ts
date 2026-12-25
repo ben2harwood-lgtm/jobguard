@@ -1,4 +1,5 @@
 import { EvidenceError, PracticeAccessError, saveV2SitePhoto, WatchdogError } from "@jobguard/db";
+import { JobWorkStateError } from "@jobguard/core";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { isTrustedBrowserOrigin } from "../../../contractor/origin";
@@ -54,6 +55,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (error instanceof PracticeAccessError) return refuse("NOT_FOUND", 404);
     if (error instanceof z.ZodError || error instanceof EvidenceError) return refuse("INVALID_PHOTO", 422);
     if (error instanceof WatchdogError) return refuse(error.code, 409);
+    // Outside review (Neon, cc8b5056): a locked final account or closed work is final, never a 503 the phone retries.
+    if (error instanceof JobWorkStateError) return refuse(error.code, 409);
     return refuse("PHOTO_UNAVAILABLE", 503);
   }
 }

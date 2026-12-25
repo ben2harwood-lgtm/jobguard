@@ -8,6 +8,7 @@ vi.mock("@jobguard/db", () => {
   class WatchdogError extends Error { constructor(public code: string) { super(code); } }
   return { saveV2SitePhoto: db.save, EvidenceError, PracticeAccessError, WatchdogError };
 });
+import { JobWorkStateError } from "@jobguard/core";
 import { pageSessionBinding } from "../../../../lib/page-session";
 import { POST } from "./route";
 
@@ -64,6 +65,18 @@ describe("site photo route", () => {
     const response = await POST(request(new Uint8Array(0)), context);
     expect(response.status).toBe(413); expect(db.save).not.toHaveBeenCalled();
   });
+  // Outside review (Neon, cc8b5056): the phone retries only 401, 408, 429 and 5xx, so a final refusal must not be a 503.
+  it("refuses a locked or closed job with its typed 409, not a 503 the phone would retry", async () => {
+    for (const code of ["POST_LOCK_WORK_REQUIRES_LINKED_JOB", "JOB_WORK_CLOSED", "JOB_NOT_LIVE"] as const) {
+      db.save.mockRejectedValueOnce(new JobWorkStateError(code));
+      const response = await POST(request(), context);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ code });
+    }
+    db.save.mockRejectedValueOnce(new Error("database down"));
+    expect((await POST(request(), context)).status).toBe(503);
+  });
+
   it("refuses another page's session", async () => {
     const response = await POST(request(png, origin, { "x-jobguard-page-session": "other" }), context);
     expect(response.status).toBe(409); expect(db.save).not.toHaveBeenCalled();

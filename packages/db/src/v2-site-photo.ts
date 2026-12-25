@@ -4,7 +4,7 @@ import { z } from "zod";
 import { appendAuditBatch } from "./audit.js";
 import { hasCompleteImage, EvidenceError } from "./evidence.js";
 import { lockJobProofAuthority } from "./job-proof-statement.js";
-import { refuseLockedNewSource } from "./job-work-state-sources.js";
+import { refuseLockedNewSource, rethrowJobWorkState } from "./job-work-state-sources.js";
 import { authorizePracticeJob, PracticeAccessError } from "./practice-session.js";
 import { withTenant } from "./tenant-context.js";
 import { v2ProofEditor } from "./v2-proof-requirement.js";
@@ -65,5 +65,7 @@ export async function saveV2SitePhoto(pool: Pool, session: string, raw: unknown)
       eventType: "v2.site_photo.saved", subjectType: "job", subjectRef: jobId,
       payload: { references: { jobId, commandId }, hashes: { photo: digest } } }]);
     return result;
-  });
+  // Outside review (Neon, cc8b5056): a locked or closed job refuses with its typed code, like EvidenceService, so the
+  // phone marks the photo refused instead of sending it again.
+  }).catch(rethrowJobWorkState);
 }
