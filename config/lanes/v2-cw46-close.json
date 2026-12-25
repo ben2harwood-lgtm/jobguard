@@ -1,0 +1,39 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw46-close": {
+      "branches": [
+        "claude/project-thread-qd5g8m-cw46-close"
+      ],
+      "allow": [
+        "apps/api/src/final-check-practice-run.test.ts",
+        "apps/api/src/final-check-practice-run.ts",
+        "apps/api/src/final-check-task-executor.test.ts",
+        "apps/api/src/final-check-task-executor.ts",
+        "apps/api/src/final-check.worker.test.ts",
+        "apps/api/src/final-check.worker.ts",
+        "apps/api/src/snag.application.test.ts",
+        "apps/api/src/snag.application.ts",
+        "apps/api/src/workspace/close-area-pilot.application.test.ts",
+        "apps/api/src/workspace/close-out-invoice-pilot.application.test.ts",
+        "apps/api/src/workspace/close-out-read-pilot.application.test.ts",
+        "apps/api/src/workspace/data-keeping.application.ts",
+        "apps/api/src/workspace/snag-register.application.ts",
+        "apps/api/src/workspace/v2-close-out.application.ts",
+        "apps/web/app/(designed)/accounts/page.tsx",
+        "apps/web/app/(designed)/jobs/[id]/snags/page.tsx",
+        "apps/web/app/api/jobs/[id]/close-out/account/route.ts",
+        "apps/web/app/api/jobs/[id]/snag-register/route.test.ts",
+        "apps/web/app/api/jobs/[id]/snag-register/route.ts",
+        "apps/web/app/api/jobs/[id]/snags/[snagId]/events/route.ts",
+        "apps/web/app/api/jobs/[id]/snags/[snagId]/photos/route.ts",
+        "apps/web/app/api/jobs/[id]/snags/route.test.ts",
+        "apps/web/app/api/jobs/[id]/snags/route.ts",
+        "apps/web/app/lib/v2-data-keeping-server.ts",
+        "apps/web/app/ui/v2-snag-register-photo.test.tsx",
+        "apps/web/app/ui/v2-snag-register.tsx"
+      ],
+      "note": "CW-46 close area (RED, Opus, Builder D): final account and lock, Final Check (read + worker), snag list and register, records keeping and the accounts export page open in the V2 pilot (LOCAL_V2=1 + pilot_no_charge); every job call meets PracticeAccess.job first. Snag photos (generated practice pictures) stay rehearsal-only. Handover stays with HO-SEND. No migration. Stacked on the CW-46 run area #1744; merges only after FL-SWEEP-1 (2355) and FL-SWEEP-2 (2357)."
+    }
+  }
+}

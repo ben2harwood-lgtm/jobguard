@@ -1,6 +1,6 @@
 // V2-G1 (Q53): the snag register. Same mode and access checks as SnagApplication; answers with the whole register.
 import type { Pool } from "pg";
-import { JobSourceError, SnagError, buildSnagListV1, type SnagListItem } from "@jobguard/core";
+import { JobSourceError, SnagError, buildSnagListV1, type SnagListItem, v2FeatureMode } from "@jobguard/core";
 import { SnagRegisterError, SnagRegisterRepository, SnagRepository, WatchdogError, practiceMaterialPool,
   type SnagRegisterEntry } from "@jobguard/db";
 import { PracticeAccess } from "../practice-access.js";
@@ -21,7 +21,7 @@ export class SnagRegisterApplication {
   }
   /** JobGuard Ultimate local practice only (the V2 database is the only one whose snag routines answer). */
   private assertMode() {
-    if (process.env.JOBGUARD_ENV !== "synthetic_demo" || process.env.JOBGUARD_LOCAL_V2 !== "1") throw new JobSourceError("SYNTHETIC_MODE_REQUIRED");
+    if (v2FeatureMode(process.env) === null) throw new JobSourceError("SYNTHETIC_MODE_REQUIRED");
   }
   private async open(jobId: string) {
     this.assertMode();

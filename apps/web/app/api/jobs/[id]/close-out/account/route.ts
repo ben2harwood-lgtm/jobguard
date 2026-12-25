@@ -9,7 +9,7 @@ import { routeErrorCode } from "../../../../../lib/route-error-code";
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
 type RouteContext = { params: Promise<{ id: string }> };
-const conflict = /ALREADY_LOCKED|IDEMPOTENCY|STALE|SOURCE_CHANGED|UPLOADS_IN_PROGRESS|COMMAND_CONFLICT|V2_STAGE_DRAFT_OPEN|FINAL_CHECK_NOT_COMPLETE|FINAL_ACCOUNT_LOCK_REQUIRED|^VAT_(?!CHECKLIST_INVALID|CHECKLIST_REQUIRED|REGISTRATION_INVALID)/u;
+const conflict = /PILOT_INVOICE_NOT_YET|ALREADY_LOCKED|IDEMPOTENCY|STALE|SOURCE_CHANGED|UPLOADS_IN_PROGRESS|COMMAND_CONFLICT|V2_STAGE_DRAFT_OPEN|FINAL_CHECK_NOT_COMPLETE|FINAL_ACCOUNT_LOCK_REQUIRED|^VAT_(?!CHECKLIST_INVALID|CHECKLIST_REQUIRED|REGISTRATION_INVALID)/u;
 const authenticated = async () => hasSyntheticSession((await cookies()).get("jg_session")?.value);
 async function invoke(run: () => Promise<unknown>) {
   if (!await authenticated()) return NextResponse.json({ code: "UNAUTHENTICATED" }, { status: 401, headers });

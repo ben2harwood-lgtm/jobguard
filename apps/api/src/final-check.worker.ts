@@ -11,7 +11,7 @@ export interface FinalCheckWorkerPorts{
 export class FinalCheckWorker{
  constructor(private readonly ports:FinalCheckWorkerPorts,private readonly environment:string){}
  async execute(context:VerifiedTenantContext,raw:unknown){
-  if(this.environment!=="synthetic_demo")throw new FinalCheckError("FINAL_CHECK_FORBIDDEN");
+  if(this.environment!=="synthetic_demo"&&!(this.environment==="pilot_no_charge"&&process.env.JOBGUARD_LOCAL_V2==="1"))throw new FinalCheckError("FINAL_CHECK_FORBIDDEN");
   const p=finalCheckTaskV1.safeParse(raw);if(!p.success)throw new FinalCheckError("INVALID_FINAL_CHECK_INPUT");
   const manifest=await this.ports.read(context,p.data);
   if(manifest.comparisons.tenantId!==context.tenantId||manifest.comparisons.jobId!==p.data.jobId||manifest.id!==p.data.manifestId)throw new FinalCheckError("FINAL_CHECK_FORBIDDEN");

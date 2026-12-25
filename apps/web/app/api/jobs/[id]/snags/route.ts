@@ -1,4 +1,4 @@
-import {JobSourceError} from "@jobguard/core";
+import {JobSourceError,v2FeatureMode} from "@jobguard/core";
 import {PracticeAccessError} from "@jobguard/db";
 import {cookies} from "next/headers";
 import {NextResponse} from "next/server";
@@ -8,7 +8,7 @@ export const dynamic="force-dynamic";
 const headers={"Cache-Control":"no-store"};
 const refuse=(error:unknown)=>{const failure=snagFailure(error)??jobSourceFailure(error);return NextResponse.json(failure.body,{status:failure.status,headers})};
 async function session(){
- if(process.env.JOBGUARD_ENV!=="synthetic_demo"||process.env.JOBGUARD_LOCAL_V2!=="1")return {refused:refuse(new JobSourceError("SYNTHETIC_MODE_REQUIRED"))};
+ if(v2FeatureMode(process.env)===null)return {refused:refuse(new JobSourceError("SYNTHETIC_MODE_REQUIRED"))};
  const value=(await cookies()).get("jg_session")?.value;
  return hasSyntheticSession(value)?{value}:{refused:refuse(new PracticeAccessError("UNAUTHENTICATED"))};
 }

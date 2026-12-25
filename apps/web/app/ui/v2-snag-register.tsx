@@ -16,8 +16,8 @@ const toPerson = (value: string, crew: Crew[]): RegisterPerson | null => {
 };
 const wire = (person: RegisterPerson) => person.kind === "crew" ? { kind: "crew", crewId: person.crewId } : { kind: "builder" };
 
-function SnagCard({ snag, crew, busy, send, photo }: { snag: Snag; crew: Crew[]; busy: boolean;
-  send: (body: Record<string, unknown>) => Promise<boolean>; photo: (snagId: string) => Promise<void> }) {
+export function SnagCard({ snag, crew, busy, send, photo }: { snag: Snag; crew: Crew[]; busy: boolean;
+  send: (body: Record<string, unknown>) => Promise<boolean>; photo?: ((snagId: string) => Promise<void>) | undefined }) {
   const [fixedBy, setFixedBy] = useState(""), [checkedBy, setCheckedBy] = useState(""), [note, setNote] = useState("");
   const { fixer, checker } = snagPeople(snag);
   const chosenChecker = toPerson(checkedBy, crew), isFixer = checkerRefused(fixer, chosenChecker);
@@ -27,8 +27,9 @@ function SnagCard({ snag, crew, busy, send, photo }: { snag: Snag; crew: Crew[];
   return <article aria-label={snag.title}><Card title={snag.title} sub={snagOwnerLine(snag)}
     {...(snag.overdue ? { action: <Tag tone="red">Overdue</Tag> } : {})}>
     <div className="card-body form">
-      <p>{snag.photos.length ? `Photos: ${snag.photos.length}` : "No photo yet"}{" "}
+      {photo ? <p>{snag.photos.length ? `Photos: ${snag.photos.length}` : "No photo yet"}{" "}
         <button type="button" className="btn" disabled={busy || snag.photos.length >= 6} onClick={() => void photo(snag.id)}>Add a practice photo</button></p>
+        : snag.photos.length > 0 && <p>{`Photos: ${snag.photos.length}`}</p>}
       <p><Tag tone={fixer ? "green" : "amber"}>{fixedTag(fixer)}</Tag> <Tag tone={checker ? "green" : "amber"}>{checkedTag(checker)}</Tag></p>
       {snag.agreed && snag.state !== "checked" && <p data-testid="snag-agreed">{agreedLine(snag.agreed.note)}</p>}
       <label>Owner<select value={snag.owner?.crewId ?? ""} disabled={busy} onChange={event => void send({ version: "v2-snag-owner-command.v1",
@@ -66,7 +67,8 @@ function SnagCard({ snag, crew, busy, send, photo }: { snag: Snag; crew: Crew[];
   </Card></article>;
 }
 
-export function SnagRegisterScreen({ jobId }: { jobId: string }) {
+/** CW-46 close area: practice photos are generated pictures, so only the rehearsal offers them (`practicePhotos`). */
+export function SnagRegisterScreen({ jobId, practicePhotos = true }: { jobId: string; practicePhotos?: boolean }) {
   const base = `/api/jobs/${encodeURIComponent(jobId)}`;
   const [register, setRegister] = useState<SnagRegister | null>(null), [problem, setProblem] = useState(""), [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -120,7 +122,7 @@ export function SnagRegisterScreen({ jobId }: { jobId: string }) {
     <p>Open {register.counts.open} · fixed {register.counts.fixed} · checked {register.counts.checked} · overdue {register.counts.overdue} · agreed to leave open {register.counts.agreed}</p>
     {notice && <p role="alert">{notice}</p>}
     {register.snags.length === 0 && <Card title="Snags"><Empty title="No snags" text={snagEmpty}/></Card>}
-    {register.snags.map(snag => <SnagCard key={snag.id} snag={snag} crew={register.crew} busy={busy} send={send} photo={photo}/>)}
+    {register.snags.map(snag => <SnagCard key={snag.id} snag={snag} crew={register.crew} busy={busy} send={send} photo={practicePhotos ? photo : undefined}/>)}
     <article aria-label="Record another snag"><Card title="Record another snag"><div className="card-body form">
       <label>What needs doing<input maxLength={200} value={title} onChange={event => setTitle(event.target.value)}/></label>
       <label>Owner<select value={owner} onChange={event => setOwner(event.target.value)}>

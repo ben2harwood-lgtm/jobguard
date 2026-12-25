@@ -21,11 +21,12 @@ describe("CW-46 run area: saved-progress read in the V2 pilot", () => {
     }
     expect(job).toHaveBeenCalledTimes(2);
   });
-  it("keeps close-out commands and the Final Check read closed in the V2 pilot, before the firm check", async () => {
+  // CW-46 close area: the close-out commands and the Final Check read now open in the V2 pilot too, firm check first.
+  it("takes close-out commands and the Final Check read to the firm check in the V2 pilot", async () => {
     vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
-    await expect(app().command(jobId, assemble)).rejects.toThrow("SYNTHETIC_MODE_REQUIRED");
-    await expect(app().finalCheck(jobId)).rejects.toThrow("SYNTHETIC_MODE_REQUIRED");
-    expect(job).not.toHaveBeenCalled();
+    await expect(app().command(jobId, assemble)).rejects.toThrow("NOT_FOUND");
+    await expect(app().finalCheck(jobId)).rejects.toThrow("NOT_FOUND");
+    expect(job).toHaveBeenCalledTimes(2);
   });
   it("refuses the read in main's pilot and production before the firm check", async () => {
     for (const [local, env] of [["0", "pilot_no_charge"], ["1", "production"]] as const) {

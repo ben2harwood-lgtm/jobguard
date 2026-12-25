@@ -8490,6 +8490,8 @@ const firmLockHelpers = {
   test, assert, admin, runtime, withTenant,
   // An accepted, not yet live, job with its own saved parties: firm A's by default, or the second builder's.
   acceptedJob: async (localPart = "builder") => (await pxAcceptedJob(undefined, undefined, localPart)).draftJob,
+  // Firm A's close-out states (FL-SWEEP-1): an issued final invoice on a locked account, and an account ready to lock.
+  closeOut: { issued: () => q74bIssued(), readyToLock: () => q74ReadyToLock() },
   // A live job, and its own signed-in practice session: what the app's own commands run with.
   liveJob: async (localPart = "builder") => {
     const { jobId, sessionId } = await pxLiveJob(undefined, undefined, localPart);
@@ -8505,6 +8507,8 @@ const firmLockHelpers = {
       firmBReal: outsider.realContext,
     };
   })(),
+  // Firm A's quote stages (FL-SWEEP-2): a draft with a saved review, and a fresh live job.
+  quoteStages: { draft: async () => (await draftForPlan()).draftJob, live: async () => (await pxLiveJob()).jobId },
 };
 
 test("FL-1: the core firm lock migration is safe to run twice", async () => {

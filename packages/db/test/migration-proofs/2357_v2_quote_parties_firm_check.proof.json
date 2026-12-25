@@ -1,0 +1,6 @@
+{
+  "migration": "2357_v2_quote_parties_firm_check.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
