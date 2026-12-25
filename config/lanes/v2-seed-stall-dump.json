@@ -9,7 +9,7 @@
       "allow": [
         "tools/v2/seed.integration.test.mjs",
         "tools/v2/test/stall-dump.mjs",
-        "tools/v2/test/stall-dump.test.mjs"
+        "tools/v2-seed-stall-dump.test.mjs"
       ]
     }
   }

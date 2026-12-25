@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { watchStall } from "./stall-dump.mjs";
+import { watchStall } from "./v2/test/stall-dump.mjs";
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -30,8 +30,21 @@ test("a failing request keeps its own error after the dump", async () => {
 });
 
 test("a dump that cannot reach the database never throws into the request", async () => {
-  const { dumpDatabaseActivity } = await import("./stall-dump.mjs");
+  const { dumpDatabaseActivity } = await import("./v2/test/stall-dump.mjs");
   const lines = [];
   await dumpDatabaseActivity("postgres://nobody@127.0.0.1:1/none", "GET /x", line => lines.push(line));
   assert.match(lines.join("\n"), /could not read database activity/u);
+});
+
+test("the answer never waits for a slow dump", async () => {
+  let dumpDone = false;
+  const started = Date.now();
+  const answer = await watchStall(async () => { await wait(40); return "answer"; },
+    { method: "GET", path: "/api/jobs", connectionString: "unused", afterMs: 10,
+      dump: async () => { await wait(300); dumpDone = true; } });
+  assert.equal(answer, "answer");
+  assert.ok(Date.now() - started < 250, "returned before the dump finished");
+  assert.equal(dumpDone, false);
+  await wait(320);
+  assert.equal(dumpDone, true);
 });

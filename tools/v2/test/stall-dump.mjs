@@ -17,7 +17,9 @@ const WAITING_LOCKS = `SELECT l.pid, l.locktype, l.mode, l.relation::regclass::t
   FROM pg_locks l WHERE NOT l.granted ORDER BY l.pid`;
 
 export async function dumpDatabaseActivity(connectionString, label, log = console.error) {
-  const client = new Client({ connectionString, application_name: "seed-stall-dump", connectionTimeoutMillis: 10_000 });
+  const client = new Client({ connectionString, application_name: "seed-stall-dump", connectionTimeoutMillis: 10_000,
+    query_timeout: 15_000 });
+  client.on("error", () => {}); // a dropped dump connection must never crash the test process
   try {
     await client.connect();
     await client.query("SET statement_timeout = 10000");
@@ -34,18 +36,19 @@ export async function dumpDatabaseActivity(connectionString, label, log = consol
 }
 
 // Runs `send` (which returns the fetch promise). If it has not settled after `afterMs`, dumps database activity once,
-// naming the method and path. The request itself is untouched: same result, same error, same timing.
+// naming the method and path. The request itself is untouched: same result, same error, same timing (the dump runs
+// beside it and is never awaited; its own open connection keeps the process alive until it has printed).
 export async function watchStall(send, { method, path, connectionString, afterMs = STALL_AFTER_MS, dump = dumpDatabaseActivity }) {
   const started = Date.now();
-  let dumping = null;
   const timer = setTimeout(() => {
-    dumping = dump(connectionString, `${method} ${path} has had no answer for ${Math.round((Date.now() - started) / 1000)} s`);
+    Promise.resolve()
+      .then(() => dump(connectionString, `${method} ${path} has had no answer for ${Math.round((Date.now() - started) / 1000)} s`))
+      .catch(() => {});
   }, afterMs);
   timer.unref?.();
   try {
     return await send();
   } finally {
     clearTimeout(timer);
-    if (dumping) await dumping;
   }
 }
