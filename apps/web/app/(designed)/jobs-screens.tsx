@@ -9,6 +9,7 @@ import { jobsResponseV1, type JobSummary } from "../lib/contracts";
 import { jobWorkspaceResponseV1, type JobWorkspaceResponse } from "@jobguard/api/workspace-contracts";
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { WalkIt } from "../ui/jobguard-app";
+import { MoneyAtRiskList, useMoneyAtRisk } from "./money-at-risk";
 import { UndoBar, useUndo } from "../ui/undo";
 import { PracticeJobContext } from "../ui/practice-job-context";
 import { SAMPLE_NOTE, addSampleParties, guideScope, readGuide, writeGuide } from "./guide-state";
@@ -56,16 +57,17 @@ export function JobsList({ workspace }: { workspace: Workspace }) {
   </Shell>;
 }
 
-export function DesignedNewJob({ hostedSpeech = false }: { hostedSpeech?: boolean } = {}) {
-  return <Screen title="Start a new job." active="jobs">{workspace => <NewJob workspace={workspace} hostedSpeech={hostedSpeech}/>}</Screen>;
+/** practice: whether ?practice=1 starts the guided practice job (off in the V2 pilot for now). */
+export function DesignedNewJob({ hostedSpeech = false, practice: practiceOffered = true }: { hostedSpeech?: boolean; practice?: boolean } = {}) {
+  return <Screen title="Start a new job." active="jobs">{workspace => <NewJob workspace={workspace} hostedSpeech={hostedSpeech} practiceOffered={practiceOffered}/>}</Screen>;
 }
-function NewJob({ workspace, hostedSpeech }: { workspace: Workspace; hostedSpeech: boolean }) {
+function NewJob({ workspace, hostedSpeech, practiceOffered }: { workspace: Workspace; hostedSpeech: boolean; practiceOffered: boolean }) {
   const router = useRouter();
   // CW-22: /jobs/new?practice=1 is the guided first job's first step. It starts from the sample note, and the server
   // makes the draft and marks it as the firm's practice job in one transaction, so a refusal leaves no ordinary draft.
   // Server markup is the ordinary new-job page; the practice start swaps in once the address has been read.
   const [practice, setPractice] = useState(false);
-  useEffect(() => setPractice(new URLSearchParams(window.location.search).get("practice") === "1"), []);
+  useEffect(() => setPractice(practiceOffered && new URLSearchParams(window.location.search).get("practice") === "1"), [practiceOffered]);
   const captured = (result: { jobId: string }) => {
     if (!practice) return;
     const scope = guideScope(workspace);
@@ -135,6 +137,7 @@ function JobFrame({ workspace, jobId, tab, plan, stages, planned, fridayUpdate, 
   const router = useRouter();
   const { detail: loadedDetail, failed } = useJobDetail(jobId, workspace.tenantId, workspace.session.pageSession);
   const facts = useJobFacts(workspace.tenantId, [jobId]);
+  const risk = useMoneyAtRisk(loadedDetail ? [loadedDetail.job] : null, facts);
   const attention = useAttention(workspace, loadedDetail?.summary ? [loadedDetail.summary] : null, facts);
   const detail = loadedDetail ? { ...loadedDetail, value: facts?.[jobId]?.value ?? null, facts: facts?.[jobId], checks: attention.items[0]?.reasons.length ?? (attention.complete ? 0 : null), attentionReasons: attention.items[0]?.reasons ?? [], attentionComplete: attention.complete, attentionFailed: attention.failed, attentionLinks: attention.items[0]?.links ?? [] } : null;
   if (failed || !detail) return <Shell workspace={workspace} title="Your job" subtitle="Overview, work, money and records — together." active="jobs">
@@ -150,6 +153,8 @@ function JobFrame({ workspace, jobId, tab, plan, stages, planned, fridayUpdate, 
     <div className="job-header"><Head kicker={`JOB ${job.id.slice(0, 8).toUpperCase()}`} title={job.title} text={[site || "Site details needed", customer || "Customer details needed"].join(" · ")}/></div>
     <div className="job-caption" style={{ margin: "-12px 0 19px" }} data-testid={`designed-job-${tab}`} data-job-id={job.id}>{statusTag(job.status)} {detail.attentionReasons.length ? <Tag tone="amber">Needs attention</Tag> : detail.attentionComplete ? <Tag tone="green">No current alerts</Tag> : <Tag>{detail.attentionFailed ? "Some job checks could not be loaded. Refresh the page to try again." : "Loading job checks…"}</Tag>} <span>Updated {shortDate(job.updatedAt)}</span></div>
     <JobProgressBar jobId={job.id} status={job.status} delivery={summary?.document.delivery} payment={detail.facts?.payment}/>
+    {/* CW-13: money at risk on this job, one plain line each, each a link to the place to sort it out. */}
+    <MoneyAtRiskList lines={risk?.[job.id]}/>
     <nav className="job-tabs" aria-label="Job sections">{tabs.map(([id, label]) => <button key={id} type="button" className={id === tab ? "active" : ""} aria-current={id === tab ? "page" : undefined} onClick={() => router.push(`/jobs/${job.id}/${id}`)}>{label}</button>)}</nav>
     {/* CW-05: the Friday update, for an agreed job or one under way, where its page is open. */}
     {fridayUpdate && (tab === "overview" || tab === "records") && (job.status === "accepted" || job.status === "live") && <FridayUpdateLink jobId={job.id}/>}
