@@ -1,4 +1,5 @@
 "use client";
+import * as React from "react";
 import { useEffect, useState } from "react";
 import { mappedValueReceipt, mappedBusinessSummary } from "@jobguard/core";
 import { MappedReceipt, mappedMoney, RecoveryValueSection } from "./mapped-value-receipt";
@@ -7,8 +8,28 @@ import { z } from "zod";
 const job=z.object({jobId:z.string().uuid(),status:z.string(),receipt:mappedValueReceipt.nullable()});
 const resultV1=z.union([z.object({state:z.literal("mapped"),summary:mappedBusinessSummary.optional(),jobs:z.array(job),subscription:z.array(z.object({periodId:z.string().uuid(),from:z.string(),toExclusive:z.string(),policyVersion:z.string(),amount:z.object({pence:z.number().int(),currency:z.literal("GBP")})}).passthrough())}),z.object({state:z.literal("unavailable"),code:z.string()})]);
 
-export function BusinessValueV3() {
- const [value,setValue] = useState<Extract<z.infer<typeof resultV1>,{state:"mapped"}>|null>(null);
+type BusinessValue=Extract<z.infer<typeof resultV1>,{state:"mapped"}>;
+
+/**
+ * The mapped figures. showFees is false in the pilot, which charges nothing: fees nobody has agreed, the figures worked
+ * out from them and the hypothetical subscription are left out. Turn the pilot switch off and they come back.
+ */
+export function BusinessFigures({value,showFees=true}:{value:BusinessValue;showFees?:boolean}) {
+ return <>
+   {value.summary&&<section aria-label="Business totals"><h2>Business totals — mapped, inspectable</h2>
+    <p>What we checked: {value.summary.checkedCount??"Unavailable"} sources</p>
+    <p>Tracked through to your bill: {mappedMoney(value.summary.tracked)} net{showFees&&" · Fee £0.00"}</p>
+    <p>Found by Complete Works after your bill was complete: {mappedMoney(value.summary.recovered)} recovered{showFees&&<> · Fee {mappedMoney(value.summary.fee)} · Yours before VAT and tax {mappedMoney(value.summary.yoursBeforeVatAndTax)}</>}</p>
+    <RecoveryValueSection name="Supplier recoveries — business" id="business-supplier" value={"supplier" in value.summary?value.summary.supplier:null} showFees={showFees}/><RecoveryValueSection name="Withheld-payment recoveries — business" id="business-withheld" value={"withheld" in value.summary?value.summary.withheld:null} showFees={showFees}/>
+    <p>{showFees&&"Illustration — proposed policy; principal only. "}Inspect each job below.</p>
+   </section>}
+   {value.jobs.map(job=><section key={job.jobId}><h2><a href={`/jobs/${job.jobId}/value${job.receipt?.window?`?${new URLSearchParams(job.receipt.window).toString()}`:""}`}>Job {job.jobId}</a></h2>{job.status==="mapped"&&job.receipt?<MappedReceipt receipt={job.receipt} showFees={showFees}/>:<p>Bill not locked; value unavailable.</p>}</section>)}
+   {showFees&&<section><h2>Subscription by billing period</h2>{value.subscription.length?value.subscription.map(p=><article key={p.periodId}><h3>{p.from} to {p.toExclusive} (exclusive)</h3><p>{mappedMoney(p.amount)} · Hypothetical · {p.policyVersion}</p><details><summary>Inspect period and statement sources</summary><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify(p,null,2)}</pre></details></article>):<p>No issued billing periods.</p>}</section>}
+ </>;
+}
+
+export function BusinessValueV3({showFees=true}:{showFees?:boolean}={}) {
+ const [value,setValue] = useState<BusinessValue|null>(null);
  const [state, setState] = useState("Loading current availability…");
  const [revision, refresh] = useState(0);
  useEffect(() => {
@@ -55,26 +76,16 @@ export function BusinessValueV3() {
  return <main style={{ maxWidth: 760, margin: "0 auto", padding: 20, overflowWrap: "anywhere" }}>
   <h1>Business value</h1>
   <p role="status" aria-live="polite" data-testid="business-value-status">{state}</p>
-  {value&&<>
-   {value.summary&&<section aria-label="Business totals"><h2>Business totals — mapped, inspectable</h2>
-    <p>What we checked: {value.summary.checkedCount??"Unavailable"} sources</p>
-    <p>Tracked through to your bill: {mappedMoney(value.summary.tracked)} net · Fee £0.00</p>
-    <p>Found by Complete Works after your bill was complete: {mappedMoney(value.summary.recovered)} recovered · Fee {mappedMoney(value.summary.fee)} · Yours before VAT and tax {mappedMoney(value.summary.yoursBeforeVatAndTax)}</p>
-    <RecoveryValueSection name="Supplier recoveries — business" id="business-supplier" value={"supplier" in value.summary?value.summary.supplier:null}/><RecoveryValueSection name="Withheld-payment recoveries — business" id="business-withheld" value={"withheld" in value.summary?value.summary.withheld:null}/>
-    <p>Illustration — proposed policy; principal only. Inspect each job below.</p>
-   </section>}
-   {value.jobs.map(job=><section key={job.jobId}><h2><a href={`/jobs/${job.jobId}/value${job.receipt?.window?`?${new URLSearchParams(job.receipt.window).toString()}`:""}`}>Job {job.jobId}</a></h2>{job.status==="mapped"&&job.receipt?<MappedReceipt receipt={job.receipt}/>:<p>Bill not locked; value unavailable.</p>}</section>)}
-   <section><h2>Subscription by billing period</h2>{value.subscription.length?value.subscription.map(p=><article key={p.periodId}><h3>{p.from} to {p.toExclusive} (exclusive)</h3><p>{mappedMoney(p.amount)} · Hypothetical · {p.policyVersion}</p><details><summary>Inspect period and statement sources</summary><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify(p,null,2)}</pre></details></article>):<p>No issued billing periods.</p>}</section>
-  </>}
+  {value&&<BusinessFigures value={value} showFees={showFees}/>}
   {!value&&<><section aria-labelledby="business-sources-title">
    <h2 id="business-sources-title">Job sources</h2>
    <p>Source-linked totals and original or reversal movements are unavailable.</p>
    <p>Existing job receipts and exports remain available from each job.</p>
   </section>
-  <section aria-labelledby="business-subscription-title">
+  {showFees&&<section aria-labelledby="business-subscription-title">
    <h2 id="business-subscription-title">Subscription by billing period</h2>
    <p>Unavailable. Subscription periods are separate from job amounts and success fees.</p>
-  </section>
+  </section>}
   <section aria-labelledby="business-receipt-title">
    <h2 id="business-receipt-title">As-of value receipt</h2>
    <p>Unavailable until an authorised source snapshot can be read. No receipt has been created by this page.</p>
