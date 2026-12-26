@@ -35,13 +35,14 @@ export const notDisclosed = Object.freeze({ status: "not_disclosed_to_role" as c
 // finance grant) reach any of these reads; the database scope function decides coverage. This matrix only narrows.
 export const extraCommercialReadsV1 = ["entitlement_context", "asked_against_approved", "work_list", "claim_record"] as const;
 export type ExtraCommercialRead = typeof extraCommercialReadsV1[number];
-export const extraCommercialReaderRolesV1 = ["supervisor", "surveyor", "commercial_manager", "finance"] as const;
+export const extraCommercialReaderRolesV1 = ["supervisor", "surveyor", "commercial_manager", "finance", "owner"] as const;
 export type ExtraCommercialReaderRole = typeof extraCommercialReaderRolesV1[number];
 const readMatrix: Readonly<Record<ExtraCommercialRead, readonly ExtraCommercialReaderRole[]>> = Object.freeze({
   // Shown wherever an extra is priced or approved: the pricing and contractor approval roles.
   entitlement_context: ["supervisor", "surveyor", "commercial_manager"],
   asked_against_approved: ["supervisor", "surveyor", "commercial_manager", "finance"],
-  work_list: ["supervisor", "surveyor", "commercial_manager", "finance"],
+  // DB-E14: the owner reads the work list and nothing else here.
+  work_list: ["supervisor", "surveyor", "commercial_manager", "finance", "owner"],
   claim_record: ["supervisor", "surveyor", "commercial_manager", "finance"],
 });
 export function extraCommercialReadAllowed(role: string, read: ExtraCommercialRead): boolean {

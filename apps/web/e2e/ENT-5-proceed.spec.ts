@@ -19,7 +19,7 @@ test("operative records proceeding as a fact, and approval leaves its history in
  await button(page, "Not started").click();
  await page.getByLabel("What extra did they ask for?").fill("Fictional proceed test extra");
  await page.getByLabel("Note for the office").fill("Synthetic statement history test");
- await button(page, "Attach practice photo").click(); await expect(page.getByTestId("photo-attached")).toBeVisible();
+ await button(page, "Add a photo").click(); await expect(page.getByTestId("photo-attached")).toBeVisible();
  await page.getByLabel(/The resident has seen this/).check(); await button(page, "Log this extra").click();
  await expect(page.getByTestId("extra-logged")).toBeVisible();
  await switchTo(page, "surveyor"); await page.goto("/approvals/extras");
@@ -29,6 +29,7 @@ test("operative records proceeding as a fact, and approval leaves its history in
  await switchTo(page, "supervisor"); await page.goto("/approvals/extras"); await button(page, "Submit for approval").click();
  await expect(button(page, "Approve as supervisor")).toBeVisible();
  await switchTo(page, "operative"); await page.goto("/site/extra");
+ await page.getByRole("region", { name: "My extras" }).locator("summary").first().click(); // closed until asked
  const extra = page.getByTestId("my-extra").filter({ hasText: "Fictional proceed test extra" });
  await expect(extra.getByRole("button", { name: "Record proceed statement" })).toBeDisabled();
  await extra.getByLabel("Reason", { exact: true }).fill("Fictional operative reports proceeding before approval");
@@ -46,6 +47,7 @@ test("operative records proceeding as a fact, and approval leaves its history in
  await switchTo(page, "supervisor"); await page.goto("/approvals/extras"); await button(page, "Approve as supervisor").click();
  await expect(page.getByTestId("extra-state")).toHaveText("Approved");
  await switchTo(page, "operative"); await page.goto("/site/extra");
+ await page.getByRole("region", { name: "My extras" }).locator("summary").first().click(); // closed until asked
  await expect(extra.getByText(/Proceeding before approval — statement by/)).toContainText(body.reason);
  await expect(extra.getByRole("button", { name: "Record proceed statement" })).toHaveCount(0);
  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

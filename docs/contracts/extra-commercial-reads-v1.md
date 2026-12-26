@@ -12,7 +12,7 @@ Every field whose source rows do not exist on main yet is returned as `{"status"
 |---|---|
 | Schemas, work-state machine, role matrix, typed errors | `packages/core/src/extra-commercial-reads.ts` |
 | Repository | `packages/db/src/extra-commercial-reads-repository.ts` (`ExtraCommercialReadRepository`) |
-| Database (definer read routines and two customer-scoped read policies) | `packages/db/migrations/0786_extra_commercial_reads.sql` |
+| Database (definer read routines and two customer-scoped read policies) | `packages/db/migrations/0786_extra_commercial_reads.sql`; `cr_read_scope` replaced by `0818_extra_work_list_owner_read.sql` |
 | Web routes | `apps/web/app/api/contractor/...` (see the table below) |
 | Client projection | `apps/api/src/auth/extra-customer.ts`, action `entitlement` |
 
@@ -23,9 +23,10 @@ All four contractor reads need a contractor practice session: the `jg_session` c
 The authority comes from `app.cr_read_scope(session)`, which is the only place job coverage is decided. It works like this:
 
 - The actor is always the session's active membership. No request field can name a tenant, an actor, a role or a team.
-- The role must be one of `supervisor`, `surveyor`, `commercial_manager` or `finance`. Every other role (`operative`, `read_only`, `client_approver`, `owner` and others) gets `PERMISSION_DENIED`.
-- For non-finance roles, a job is covered only if `app.xa_covers(actor, [role], job, 'job.read')` is satisfied by a current, unrevoked grant. Grants can be scoped to the tenant, region, branch or team.
+- The role must be one of `supervisor`, `surveyor`, `commercial_manager`, `finance` or `owner`. Every other role (`operative`, `read_only`, `client_approver`, `admin` and others) gets `PERMISSION_DENIED`.
+- For supervisor, surveyor and commercial manager, a job is covered only if `app.xa_covers(actor, [role], job, 'job.read')` is satisfied by a current, unrevoked grant. Grants can be scoped to the tenant, region, branch or team.
 - `finance` holds the existing tenant-wide finance grant. It covers every synthetic contractor work-order job in the tenant. The same check (`app.mon8_retained_fee_actor`) decides who may see the fee trail.
+- `owner` (DB-E14, migration 0818) needs its own tenant-wide owner grant and covers the same jobs, for the work list only. The other reads refuse an owner with `PERMISSION_DENIED`, and an owner never sees the fee trail.
 - The feature gate `app.mon8_feature_decision(actor,'approval_chains','retained_read')` must be open.
 
 A job outside the caller's grants, another company's job, an unknown job, an extra that is not on the job, and a `clientContractId` filter that does not match all give the same result: `NOT_FOUND`.
@@ -34,7 +35,7 @@ A job outside the caller's grants, another company's job, an unknown job, an ext
 |---|---|
 | Entitlement context | supervisor, surveyor, commercial_manager |
 | Asked against approved | supervisor, surveyor, commercial_manager, finance |
-| Work list | supervisor, surveyor, commercial_manager, finance |
+| Work list | supervisor, surveyor, commercial_manager, finance, owner |
 | Claim record | supervisor, surveyor, commercial_manager, finance (fee trail: finance only) |
 | Claim search | supervisor, surveyor, commercial_manager, finance (the claim-record callers and scope) |
 

@@ -34,7 +34,7 @@ test("ENT-11b Northside presenter path", async ({ page, browser }, info) => {
   await page.getByLabel("What extra did they ask for?").fill(description);
   await page.getByLabel("Note for the office").fill("Six more voids than the order listed; resident shown the photo.");
   await button("Finished").click();
-  await button("Attach practice photo").click();
+  await button("Add a photo").click();
   await expect(page.getByTestId("photo-attached")).toBeVisible();
   await page.getByLabel(/The resident has seen this/).check();
   await button("Log this extra").click();

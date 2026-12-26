@@ -50,6 +50,7 @@ test("ENT-3 priced capture, order coverage and close-out persist in PostgreSQL a
     await touchTarget(jobControl); await jobControl.selectOption(job);
     const visit = page.getByRole("region", { name: "Site visit", exact: true });
     const startVisit = visit.getByRole("button", { name: "Start visit", exact: true });
+    await visit.locator("summary").click(); // Site visit is a closed row.
     await touchTarget(startVisit); await startVisit.click();
     const answer = page.getByLabel("Did the resident ask for anything extra?", { exact: true });
     await expect(answer).toBeVisible();
@@ -66,9 +67,9 @@ test("ENT-3 priced capture, order coverage and close-out persist in PostgreSQL a
     const tap = async (control: Locator) => { await touchTarget(control); await control.click(); taps++; };
     const selectItem = async (code: string) => {
       await search.fill(code); // Typed search is excluded from the budget.
-      await tap(visit.getByRole("button", { name: new RegExp(`^${code}:`) }));
+      await tap(page.getByRole("button", { name: new RegExp(`^${code}:`) }));
     };
-    const attach = page.getByRole("button", { name: "Attach practice photo", exact: true });
+    const attach = page.getByRole("button", { name: "Add a photo", exact: true });
     const log = page.getByRole("button", { name: "Log this extra", exact: true });
     const confirmation = page.getByRole("checkbox", { name: /The resident has seen this/ });
     const capture = async () => {
@@ -78,12 +79,13 @@ test("ENT-3 priced capture, order coverage and close-out persist in PostgreSQL a
       await expect(log).toBeDisabled();
       // The associated label is the full clickable target, including its 24px checkbox.
       await touchTarget(page.locator("label").filter({ has: confirmation }));
-      await expect(confirmation).toHaveAccessibleName(/identity not verified/);
+      await expect(confirmation).toHaveAccessibleName(/We don’t check who they are/);
       await confirmation.check(); taps++;
       await tap(log);
       await expect(page.getByTestId("extra-logged")).toContainText("priced by the server");
       await ready();
       await noSideScroll(page);
+      await page.getByRole("button", { name: "Log another", exact: true }).click(); // Sent takes the page until asked.
     };
     await selectItem("CLEAR-VOID");
     await expect(page.getByText("New extra", { exact: true })).toBeVisible();
@@ -168,6 +170,7 @@ test("ENT-3 priced capture, order coverage and close-out persist in PostgreSQL a
     expect(excess).toMatchObject({ coverage: "excess", instructed_quantity: "1", claimed_quantity: "2", quantity: "1", excess_of_scope_item_id: line[0]!.scope_item_id });
 
     // Refusal is visible as a disabled completion control; no API bypass to submit an answer.
+    await visit.locator("summary").click(); // The list reloads after each capture, with the row closed again.
     await expect(complete).toBeDisabled();
     await touchTarget(answer); await answer.selectOption("yes");
     await tap(complete);
@@ -201,6 +204,7 @@ test("ENT-3 saved close-out answer survives a desktop reload", async ({ page }, 
   await expect(job).not.toHaveValue("");
   const selectedJob = await job.inputValue();
   const visit = page.getByRole("region", { name: "Site visit", exact: true });
+  await visit.locator("summary").click();
   await visit.getByRole("button", { name: "Start visit", exact: true }).click();
   await page.getByLabel("Did the resident ask for anything extra?", { exact: true }).selectOption("no");
   await visit.getByRole("button", { name: "Complete visit", exact: true }).click();
