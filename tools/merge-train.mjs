@@ -16,7 +16,10 @@
  * build  makes train/<name> from the base's tip with one plain `git merge --no-ff` per piece, in PR-number order. A piece
  *        that conflicts leaves the train (reported; it lands on its own or rides the next train). It then runs the V2
  *        migration order check on the combined tree, and refuses a train that adds V2 migrations when that check
- *        (tools/v2/migration-order.mjs, #1431) is not in the tree. It does not push: the merge thread pushes the branch and opens a
+ *        (tools/v2/migration-order.mjs, #1431) is not in the tree. Then it runs the quick checks that CI runs first
+ *        (preflightChecks: every tools/lint.mjs rule, with the lane lint reading the train as CI's draft pull request, and
+ *        the two commercial-integrity source checks), so a train they refuse fails here in minutes, before CI. They need
+ *        the worktree's dependencies (pnpm install). It does not push: the merge thread pushes the branch and opens a
  *        DRAFT pull request into the base with the full-ci label (the lane lint's train rule needs a draft).
  * land   after the train PR's `checks` is green at its head: refuses unless the base's tip is still an ancestor of the
  *        train head (a fast-forward), every riding piece still passes check's live test (open, not draft, into the base,
@@ -25,8 +28,9 @@
  *        The require-checks ruleset still applies: the base only moves to a commit whose `checks` passed.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const MIN_PIECES = 2;
@@ -107,6 +111,31 @@ export function migrationCheckRefusal(added, hasValidator) {
   return `The train adds V2 migrations (${added.join(", ")}) but tools/v2/migration-order.mjs is not in its tree, so their combined order can't be checked. Land those pieces on their own until #1431 is on the base.`;
 }
 
+/** Pure: the quick checks CI runs on a train, in the order run here. */
+export const preflightChecks = [
+  { name: "lint rules (lanes, migration numbers, money, boundaries)", script: "tools/lint.mjs" },
+  { name: "commercial-integrity boundary", script: "tools/commercial-integrity-boundary.mjs" },
+  { name: "commercial-integrity source guard", script: "tools/commercial-integrity-current-source-guard.mjs" },
+];
+
+/** Pure: the pull-request event CI will see for this train, so the lane lint applies its train rule here too. */
+export function trainEvent({ name, base, baseSha, head }) {
+  return { pull_request: { draft: true, base: { ref: base, sha: baseSha }, head: { ref: `train/${name}`, sha: head } } };
+}
+
+/** Runs every quick check, even after one fails, so one build shows all the problems. Returns the names that failed.
+ *  Their output goes to stderr: stdout carries only build's JSON result. */
+export function preflight(train, run = (script, env) => execFileSync(process.execPath, [script], { stdio: ["ignore", 2, 2], env })) {
+  const dir = mkdtempSync(join(tmpdir(), "merge-train-"));
+  try {
+    const event = join(dir, "event.json");
+    writeFileSync(event, JSON.stringify(trainEvent(train)));
+    const env = { ...process.env, GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: event, GITHUB_HEAD_REF: `train/${train.name}` };
+    delete env.AGENT_LANE; // an operator's own lane setting would switch the train rule off
+    return preflightChecks.filter(({ script }) => { try { run(script, env); return false; } catch { return true; } }).map(({ name }) => name);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
 /** Pure: why a train may not land. inTrain = piece heads the train merges; liveOf(pr) = what GitHub says now. */
 export function landRefusals({ base, pieces, inTrain, liveOf }) {
   const refusals = [];
@@ -159,7 +188,10 @@ function build(argv) {
     // redefining the same function, view, trigger or policy without saying which runs last.
     execFileSync(process.execPath, ["--input-type=module", "-e", "await (await import('./tools/v2/migration-order.mjs')).lateV2Migrations()"], { stdio: "inherit" });
   }
-  return { name, base, merged, dropped, head: git(["rev-parse", "HEAD"]) };
+  const head = git(["rev-parse", "HEAD"]);
+  const failed = preflight({ name, base, baseSha: git(["rev-parse", `origin/${base}`]), head });
+  if (failed.length) throw new Error(`Don't push train/${name}; CI would refuse it. Failed: ${failed.join("; ")}. The reasons are printed above. Drop or fix the piece and build again under a new name. If a package is missing, run pnpm install first.`);
+  return { name, base, merged, dropped, head };
 }
 
 function land(argv, api = gh) {
