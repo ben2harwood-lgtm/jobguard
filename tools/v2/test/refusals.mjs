@@ -27,6 +27,14 @@ function assertNoAmounts(value) {
   }
 }
 
+const priceBookPath = "/api/v2-backend/price-book";
+function assertPriceBook(body) {
+  assert.ok(Array.isArray(body.rates));
+  assert.match(body.session, /^[A-Za-z0-9_-]{43}$/u);
+  assert.equal(body.canEdit, true);
+  assert.deepEqual(Object.keys(body).sort(), ["canEdit", "rates", "session"]);
+}
+
 // Append future builder GET routes here (rule 29). Paths stay relative to the
 // named transport so the same request helper proves positive and negative reads.
 export const builderGetRoutes = [
@@ -60,6 +68,7 @@ export const builderGetRoutes = [
   { path: "/api/jobs/{jobId}/spoken-questions", expect: body => { assert.equal(body.version, "v2-spoken-questions.v1"); assert.ok(Array.isArray(body.offers)); } },
   // V2-DF-12: how long the job is kept.
   { path: "/api/jobs/{jobId}/data-keeping", expect: (body, { jobId }) => { assert.equal(body.version, "v2-data-keeping.v1"); assert.equal(body.jobId, jobId); } },
+  { path: priceBookPath, expect: assertPriceBook },
   { path: "/api/v2-backend/jobs/{jobId}/changes", expect: (body, { jobId }) => {
     assert.equal(body.version, "job-changes.v1"); assert.equal(body.jobId, jobId);
     assert.ok(["ready", "awaiting_bill"].includes(body.state)); assert.ok(body.acceptedQuote.lines.length);
@@ -96,10 +105,19 @@ export async function assertBuilderPositive({ request, signIn, route, expect = r
   return true;
 }
 
-async function assertRefusal(response, denyList, { emptyJobs = false, sessionCase = false, nestCode } = {}) {
+async function assertRefusal(response, denyList, {
+  emptyJobs = false, sessionCase = false, nestCode, priceBook = false, secondPractice = false,
+} = {}) {
   const text = await response.text();
   let body;
   try { body = JSON.parse(text); } catch { assert.fail("refusal must be typed JSON"); }
+  // Unlike a job URL, this GET selects the caller's own firm. The second firm's book starts empty.
+  if (priceBook && secondPractice) {
+    assert.equal(response.status, 200);
+    assertPriceBook(body);
+    assert.deepEqual(body.rates, []);
+    return { status: 200, code: "rates: []" };
+  }
   if (emptyJobs && response.status === 200) {
     assert.deepEqual(body.jobs, [], "second firm must see no jobs");
     assertNoKeys(body, denyList);
@@ -111,6 +129,10 @@ async function assertRefusal(response, denyList, { emptyJobs = false, sessionCas
   assert.ok((sessionCase ? [401] : [401, 403, 404]).includes(response.status), `expected typed refusal, got ${response.status}`);
   assertNoKeys(body, denyList);
   assertNoAmounts(body);
+  if (priceBook) {
+    assert.equal(response.status, 401);
+    assert.deepEqual(body, { code: "UNAUTHENTICATED" }, "unexpected price-book refusal");
+  }
   if (nestCode) {
     assert.equal(response.status, 403, "expected exact Nest refusal status 403");
     assert.equal(body?.code, nestCode, "expected exact Nest refusal code for this CSRF step");
@@ -126,7 +148,7 @@ async function checkRequest(request, route, credentials, denyList, checkDatabase
   try {
     return await assertRefusal(await request(route.path, {
       method, transport: route.transport, ...(route.body !== undefined && { body: route.body }), ...credentials,
-    }), denyList, refusalOptions);
+    }), denyList, { ...refusalOptions, priceBook: route.path === priceBookPath });
   } finally {
     if (snapshot) assert.deepEqual(await snapshot(), before, "refused request changed database state");
   }
@@ -158,7 +180,8 @@ export async function assertBuilderRouteRefuses({ request, signIn, route, expect
           "x-tenant-id must name the job's firm, not the second firm");
       }
       observed.push({ case: name, ...await checkRequest(request, route, credentials, denyList, undefined,
-        { emptyJobs: route.list && name.startsWith("d-"), sessionCase: route.list && !name.startsWith("d-"), nestCode }) });
+        { emptyJobs: route.list && name.startsWith("d-"), sessionCase: route.list && !name.startsWith("d-"), nestCode,
+          secondPractice: name === "d-practice" }) });
     } catch (error) { throw new Error(`SX ${route.path} ${name}: ${error.message}`, { cause: error }); }
   }
   return observed;
