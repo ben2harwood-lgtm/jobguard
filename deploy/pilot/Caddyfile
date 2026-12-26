@@ -2,12 +2,31 @@
 # TLS ends at Cloudflare). Mirrors apps/web/next.config.mjs: Next's own
 # /api/v2-backend route handlers win, the rest falls back to Nest with the
 # prefix stripped. `route` keeps this exact order.
+#
+# PILOT-EDGE-3: pages are refused by default. Only the pilot's builder pages, the
+# customer pages a pilot email links to and the static assets are served; every
+# other page path (practice, Enterprise, demo and legacy screens, and any page added
+# later) answers 404 here. A new pilot page must be added to open_page below, and
+# deploy/pilot/smoke.sh checks both lists. API routes keep their own server checks,
+# except the customer-portal and Northside routes no pilot page uses, which are closed.
 {
 	auto_https off
 	admin off
 }
 :8080 {
+	# A raw "." or ".." segment, a backslash or an encoded slash, dot or backslash in the path would let a listed
+	# prefix (/design/..., /handover/...) reach a closed page once Next normalises the URL: refuse them first.
+	# {http.request.uri} is the raw request target, before any decoding.
+	@unsafe_path vars_regexp unsafe {http.request.uri} (?i)^[^?#]*(?:/\.{1,2}(?:[/?#]|$)|\\|%2e|%2f|%5c)
+	@closed_page {
+		not path /api/* /_next/*
+		not path_regexp open_page ^/(?:|sign-in|today|check|money|more|prices|crew|customers/import|accounts|firm-details|inbound-mail|start|value|jobs|jobs/[^/]+(?:/(?:overview|work|money|records|review|rams|snags|walk|finish|friday-update|handover|value))?|customer/(?:sign-in|quote|extras|friday)|handover/[^/]+|design/assets/[^/]+|local-speech/[^/]+|favicon\.ico|robots\.txt)/?$
+	}
+	@closed_api path_regexp closed_api ^/api/(?:customer-portal/(?:extra-approvals|messages|issue|revoke|stages|stage-acknowledge|practice-pay-now)|northside(?:/.*)?)/?$
 	route {
+		respond @unsafe_path 404
+		respond @closed_page 404
+		respond @closed_api 404
 		import /etc/caddy/next-routes.caddy
 		handle_path /api/v2-backend/* {
 			reverse_proxy api:3401

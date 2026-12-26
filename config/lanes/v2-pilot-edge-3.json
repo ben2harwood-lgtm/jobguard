@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pilot-edge-3": {
+      "branches": [
+        "claude/pilot-edge-3"
+      ],
+      "note": "RED PILOT-EDGE-3 (planner, 22 Dec 2026; pilot gate): the pilot front door refuses pages by default. deploy/pilot/Caddyfile serves only the pilot builder pages, the customer pages pilot emails link to and static assets; every other page path and the unused customer-portal/Northside API routes answer 404. deploy/pilot/smoke.sh check 5b tests the open and closed lists (a Caddy 404 has no Vary: rsc). Stacked on #1647 (PH-4): its files are allowed here until #1647 lands, then this PR's own diff is Caddyfile, smoke.sh, runbook and this lane file.",
+      "test": "bash deploy/pilot/smoke.sh (Docker); tools/ci-workflow.test.mjs",
+      "allow": [
+        "deploy/pilot/Caddyfile",
+        "deploy/pilot/smoke.sh",
+        "docs/operations/pilot-hosting.md",
+        "deploy/pilot/next-routes.caddy",
+        ".github/workflows/ci.yml",
+        "tools/ci-workflow.test.mjs"
+      ]
+    }
+  }
+}
