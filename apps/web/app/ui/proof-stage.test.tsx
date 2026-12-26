@@ -307,6 +307,50 @@ it("a pilot builder sees whether proof is done, not the practice bookkeeping lis
   } finally { panel.done(); }
 });
 
+// Outside review B1.1: one panel kept across a job change never shows the job before: not its proof while the next
+// job's read is waiting or has failed, and not a late answer to a press made on it.
+it("after a job change, the job before's proof, late reads and late answers are never shown", async () => {
+  const jobA = "11111111-1111-4111-8111-1111111111aa", jobB = "11111111-1111-4111-8111-1111111111bb";
+  const viewA = { jobId: jobA, scopeItemId: "s", mandatoryDecisionCount: 1, realExternalActions: 0, canChange: true, requiredEvidenceType: "electrical_certificate",
+    statement: { id: "st", includesElectricalWork: true, membershipId: "member-of-job-a", recordedAt: "2026-12-26T10:00:00.000Z" }, upload: null, completion: null };
+  let job = jobA, releaseB: (value: unknown) => void = () => {}, releasePost: (value: unknown) => void = () => {};
+  const counts: number[] = [];
+  const fetch = vi.fn(async (path: string, init?: { method?: string }) => {
+    if (init?.method === "POST") return new Promise(resolve => { releasePost = resolve; });
+    if (path.includes(jobA)) return ok(viewA);
+    return new Promise(resolve => { releaseB = resolve; });
+  });
+  vi.stubGlobal("fetch", fetch); vi.stubGlobal("React", React);
+  proofHooks.active = true;
+  const tick = async () => { for (let i = 0; i < 5; i++) await new Promise<void>(resolve => setImmediate(resolve)); };
+  const render = () => { proofHooks.render(); const tree = ProofStage({ jobId: job, onDecisionCount: count => counts.push(count) }); proofHooks.effects(); return tree; };
+  const html = () => renderToStaticMarkup(render());
+  const find = (node: React.ReactNode, label: string): React.ReactElement<Record<string, unknown>> | undefined => {
+    if (Array.isArray(node)) return node.map(child => find(child, label)).find(Boolean);
+    if (!React.isValidElement<Record<string, unknown>>(node)) return undefined;
+    if (node.type === "button" && node.props.children === label) return node;
+    return find(node.props.children as React.ReactNode, label);
+  };
+  try {
+    render(); await tick();
+    expect(html()).toContain("member-of-job-a");
+    // A press on job A whose answer comes back after the builder has opened job B.
+    (find(render(), "No")!.props.onClick as () => void)(); await tick();
+    job = jobB; render(); await tick();
+    expect(html()).not.toContain("member-of-job-a");
+    const countsAtSwitch = counts.length;
+    releasePost(ok({ ...viewA, statement: { ...viewA.statement, includesElectricalWork: false } })); await tick();
+    expect(html()).not.toContain("member-of-job-a");
+    // Job B's read fails: its own error, still nothing of job A.
+    releaseB({ ok: false, status: 503, json: async () => ({ code: "PROOF_UNAVAILABLE" }) });
+    for (let i = 0; i < 4; i++) { await new Promise(resolve => setTimeout(resolve, 200)); await tick(); releaseB({ ok: false, status: 503, json: async () => ({ code: "PROOF_UNAVAILABLE" }) }); await tick(); }
+    const failed = html();
+    expect(failed).toContain("This proof record could not load. Try again.");
+    expect(failed).not.toContain("member-of-job-a");
+    expect(counts.length, "job A's late answer told the page nothing").toBe(countsAtSwitch);
+  } finally { proofHooks.active = false; proofHooks.reset(); }
+});
+
 // Outside review A7.1: a completed stage whose proof needs review must not leave a pilot builder stuck. They can add new
 // proof, and use a new checked file; the file the stage was completed with is never offered again.
 it("a pilot stage needing review asks for new proof, offers Add, and never offers the reviewed file again", async () => {
