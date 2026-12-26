@@ -126,6 +126,8 @@ function countUnsure(note: string, span: Span): boolean {
   const after = note.slice(span.end, Math.min(sentence.end, span.end + 40)).split(/,/u)[0]!;
   return HEDGE.test(note.slice(span.start, span.end)) || HEDGE.test(before) || HEDGE.test(after);
 }
+/** Words asking the customer to pick ("let me know", "which one", "your choice"): a priced list may be options. */
+const CHOICE = /(?<![\p{L}])(?:let (?:me|us) know|which (?:one|ones|you want|you'?d (?:like|prefer)|they want|you prefer|is best)|whichever|your (?:choice|call|pick)|up to (?:you|them)|depending (?:on )?which|choose|pick one|one or the other)(?![\p{L}])/iu;
 /** Words that say a figure again ("so the patio on its own is", "that comes to", "in total"), just before it. */
 const RESTATED = /(?<![\p{L}])(?:so|that['’]?s|that is|which is|on its own|comes? to|in total|altogether|total|making|makes|works? out)(?![\p{L}])/iu;
 
@@ -285,6 +287,19 @@ export function aiReadProposal(fallback: JobRecordProposal, sourceId: string, no
     questions.push(aiReadQuestion(line.description.value, "this looks like the total of another line said again", m.said ?? null));
     saved--; open++; savedTotal -= m.total; m.total = null;
   });
+  // Unseen set D (20 Dec): "Chrome tap eighty fitted brass tap one twenty fitted plus VAT let me know" offers a choice
+  // with no "or". Outside review (22 Dec): matching option lines by name misses "tap or mixer" and a choice whose other
+  // option is already open. So when the note asks the customer to choose and it has more than one line, no price is
+  // kept: every saved line is asked. No grammar decides which lines are the options.
+  if (CHOICE.test(note) && lines.length > 1) {
+    meta.forEach((m, i) => {
+      if (m.total === null) return;
+      const line = lines[i]!;
+      lines[i] = unpricedLine(line.description);
+      questions.push(aiReadQuestion(line.description.value, "the note offered a choice between options", m.said ?? null));
+      saved--; open++; savedTotal -= m.total; m.total = null;
+    });
+  }
   let wholeJobPrice: JobRecordProposal["wholeJobPrice"];
   const whole = parsed.data.whole_job;
   if (whole) {

@@ -281,6 +281,29 @@ describe("SQ-AIREAD proposal", () => {
     expect(saved(out.proposal)).toEqual([30000, 30000]);
   });
 
+  it("set D + outside review: a note that asks the customer to choose keeps no price when it has more than one line", async () => {
+    const asked = async (note: string, lines: Line[]) => saved(aiReadProposal(await fallback(note), ID, note, answer(lines)).proposal);
+    // Same item, no "or".
+    expect(await asked("Chrome tap eighty fitted brass tap one twenty fitted plus VAT let me know", [
+      L({ work: "chrome tap", work_words: "Chrome tap", price_words: "eighty", pence: 8000 }),
+      L({ work: "brass tap", work_words: "fitted brass tap", price_words: "one twenty", pence: 12000 })])).toEqual([null, null]);
+    // Different items as alternatives (review P1, mixed nouns).
+    expect(await asked("Chrome tap £80 fitted, or a mixer £120 fitted, let me know which.", [
+      L({ work: "chrome tap", work_words: "Chrome tap", price_words: "£80", pence: 8000 }),
+      L({ work: "mixer", work_words: "a mixer", price_words: "£120", pence: 12000 })])).toEqual([null, null]);
+    // One option already open (review P1, open sibling).
+    expect(await asked("Basic shower about £300, or the thermostatic one £450, let me know.", [
+      L({ work: "basic shower", work_words: "Basic shower", price_words: "£300", pence: 30000, open_reason: "about" }),
+      L({ work: "thermostatic shower", work_words: "the thermostatic one", price_words: "£450", pence: 45000 })])).toEqual([null, null]);
+    // A single priced line with a sign-off is kept.
+    expect(await asked("Fit new tap £80, let me know when suits.", [
+      L({ work: "tap", work_words: "Fit new tap", price_words: "£80", pence: 8000 })])).toEqual([8000]);
+    // No choice words: two taps stay two lines.
+    expect(await asked("Fit kitchen tap £80. Fit bathroom tap £120.", [
+      L({ work: "kitchen tap", work_words: "Fit kitchen tap", price_words: "£80", pence: 8000 }),
+      L({ work: "bathroom tap", work_words: "Fit bathroom tap", price_words: "£120", pence: 12000 })])).toEqual([8000, 12000]);
+  });
+
   it("keeps questions inside the 500-character limit", () => {
     expect(aiReadQuestion("x".repeat(900), "the price was not firm", "y".repeat(120)).length).toBeLessThanOrEqual(500);
   });
