@@ -1,0 +1,42 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw47-extra": {
+      "branches": [
+        "claude/project-thread-dhtmmg-cw47-extra"
+      ],
+      "allow": [
+        "apps/api/src/auth/customer-variation.test.ts",
+        "apps/api/src/auth/customer-variation.ts",
+        "apps/api/src/pilot-customer-email.test.ts",
+        "apps/api/src/pilot-customer-email.ts",
+        "apps/api/src/quote/pilot-extra-send.application.test.ts",
+        "apps/api/src/quote/pilot-extra-send.application.ts",
+        "apps/api/src/quote/pilot-quote-send.application.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/web/app/api/jobs/[id]/variations/pilot-send/route.test.ts",
+        "apps/web/app/api/jobs/[id]/variations/pilot-send/route.ts",
+        "apps/web/app/customer/extras/page.tsx",
+        "apps/web/app/customer/extras/pilot-extra.test.tsx",
+        "apps/web/app/customer/extras/pilot-extra.tsx",
+        "apps/web/app/customer/sign-in/pilot-open.test.tsx",
+        "apps/web/app/customer/sign-in/pilot-open.tsx",
+        "apps/web/app/ui/job-variations-pilot.test.ts",
+        "apps/web/app/ui/job-variations.tsx",
+        "apps/web/app/ui/pilot-extra-send.test.tsx",
+        "apps/web/app/ui/pilot-extra-send.tsx",
+        "docs/decisions/d04-providers-residency.md",
+        "packages/core/src/index.ts",
+        "packages/core/src/pilot-extra-price.ts",
+        "packages/core/src/watchdog.ts",
+        "packages/db/migrations/2365_v2_pilot_extra_link.sql",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-pilot-extra-send-repository.ts",
+        "packages/db/test/migration-proofs/2365_v2_pilot_extra_link.proof.json",
+        "tools/v2/cw47-pilot-extra-link.integration.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ],
+      "note": "CW-47 extras send (RED: a real customer email, database change). V2 pilot only: the builder's own tap sends the job's saved customer one Brevo email with a link to one priced extra (migration 2365: one emailed link bound to one extra revision, the builder's read, the customer's read of that one extra, and a guard so the link agrees to that revision only). VAT on the extra page follows the job's accepted quote. Withdraw names one link (2348's routine). Opens after CW-47 quote send lands."
+    }
+  }
+}

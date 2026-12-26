@@ -22,7 +22,7 @@ export const pilotQuoteSendCommandV1 = z.object({
 /** The withdraw names the link the Send screen showed (lastLink.linkId). */
 export const pilotQuoteWithdrawCommandV1 = z.object({ version: z.literal("pilot-quote-withdraw.v1"), linkId: z.guid() }).strict();
 export type PilotQuoteSendCode = "PILOT_SEND_UNAVAILABLE" | "INVALID_PILOT_SEND" | "CUSTOMER_EMAIL_REQUIRED"
-  | "FIRM_DETAILS_REQUIRED" | "CUSTOMER_LINK_RATE_LIMITED" | "NOT_FOUND";
+  | "FIRM_DETAILS_REQUIRED" | "CUSTOMER_LINK_RATE_LIMITED" | "NOT_FOUND" | "EXTRA_CHANGED";
 export class PilotQuoteSendError extends Error { constructor(readonly code: PilotQuoteSendCode) { super(code); } }
 
 export type PilotQuoteSendDeps = {
@@ -159,7 +159,7 @@ export function pilotQuoteSendFailure(error: unknown): { status: number; code: s
   if (code === "PILOT_SEND_UNAVAILABLE" || code === "SYNTHETIC_MODE_REQUIRED") return { status: 403, code: "PILOT_SEND_UNAVAILABLE" };
   if (code === "INVALID_PILOT_SEND") return { status: 400, code };
   if (["CUSTOMER_EMAIL_REQUIRED", "FIRM_DETAILS_REQUIRED", "CUSTOMER_LINK_RATE_LIMITED", "QUOTE_CHANGED", "QUOTE_NOT_ISSUABLE",
-    "JOB_PARTIES_REQUIRED", "CUSTOMER_REFUSED", "COMMAND_CONFLICT"].includes(code)) return { status: 409, code };
+    "JOB_PARTIES_REQUIRED", "CUSTOMER_REFUSED", "COMMAND_CONFLICT", "EXTRA_CHANGED"].includes(code)) return { status: 409, code };
   // CW-11c: the quote's VAT answer is missing, or changed since it was saved. The builder answers it on the quote, so say so.
   if (code === "QUOTE_VAT_REGISTRATION_NEEDED" || code === "QUOTE_VAT_MODE_CHANGED") return { status: 409, code };
   return { status: 503, code: "PILOT_SEND_FAILED" };

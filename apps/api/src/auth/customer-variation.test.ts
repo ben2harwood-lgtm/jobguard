@@ -30,6 +30,22 @@ describe("MON-5 exact customer extra approval", () => {
  it.each(["production","pilot_no_charge"])("refuses %s",async env=>{
   const f=fixture(env);await expect(f.app.run("variation-approvals",command,{headers})).rejects.toBeInstanceOf(CustomerRefused);expect(f.query).not.toHaveBeenCalled();
  });
+ it("CW-47 extras: in the pilot the read adds the one extra this link was sent for (same session digest); approvals add nothing",async()=>{
+  vi.stubEnv("JOBGUARD_LOCAL_V2","1");
+  try{
+   const read={version:"customer-variations-read.v1",jobId:job};
+   const f=fixture("pilot_no_charge");
+   f.query.mockResolvedValueOnce({rows:[{result:{version:"customer-session.v1",jobId:job}}]})
+    .mockResolvedValueOnce({rows:[{result:{version:"customer-variations.v1",jobId:job,jobRevision:5,variations:[]}}]})
+    .mockResolvedValueOnce({rows:[{result:{version:"pilot-customer-extra.v1",vatCharged:false}}]});
+   expect(await f.app.run("variations/read",read,{headers})).toEqual({version:"customer-variations.v1",jobId:job,jobRevision:5,variations:[],pilot:{version:"pilot-customer-extra.v1",vatCharged:false}});
+   expect(f.query.mock.calls[2]).toEqual(["SELECT identity.v2_pilot_customer_extra($1,$2,$3,$4) result",[tenant,job,customer,`hmac:customer-session:${token}`]]);
+   const g=fixture("pilot_no_charge");await g.app.run("variation-approvals",command,{headers});
+   expect(g.query.mock.calls.map(c=>String(c[0])).some(sql=>sql.includes("v2_pilot_customer_extra"))).toBe(false);
+   const r=fixture();await r.app.run("variations/read",read,{headers});
+   expect(r.query.mock.calls.map(c=>String(c[0])).some(sql=>sql.includes("v2_pilot_customer_extra"))).toBe(false);
+  }finally{vi.unstubAllEnvs();}
+ });
  it("rejects builder cookies, foreign Origin, job and tenant overrides before any lookup",async()=>{
   for(const [raw,h] of [[command,{origin,cookie:"jobguard_session=builder; jg_session=builder"}],[command,{...headers,origin:"https://foreign.invalid"}],[{...command,jobId:customer},headers],[{...command,tenantId:tenant},headers],[command,{...headers,"x-tenant-id":tenant}]] as const){
    const f=fixture();await expect(f.app.run("variation-approvals",raw,{headers:h})).rejects.toBeInstanceOf(CustomerRefused);expect(f.query).not.toHaveBeenCalled();
