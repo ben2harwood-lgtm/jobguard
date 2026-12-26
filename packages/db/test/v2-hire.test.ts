@@ -27,11 +27,15 @@ describe("V2-K8 exact dates and money", () => {
     expect(hireNeededAfter({ ...item, neededUntil: "2026-11-04" }, ["2026-11-03"], "2026-11-05")).toBe("2026-11-04");
   });
   it("prorates in exact integer pence, clamps future bookings, freezes when off hire", () => {
-    expect(approximateHireCost(item, "2026-11-08")).toBe("100.01");
-    expect(approximateHireCost(item, "2026-11-02")).toBe("14.29");
+    expect(approximateHireCost(item, "2026-11-01")).toBe("14.29");
+    expect(approximateHireCost(item, "2026-11-02")).toBe("28.57");
+    expect(approximateHireCost(item, "2026-11-07")).toBe("100.01");
+    expect(approximateHireCost(item, "2026-11-08")).toBe("114.30");
     expect(approximateHireCost(item, "2026-10-31")).toBe("0.00");
-    expect(approximateHireCost({ ...item, offHireDate: "2026-11-08" }, "2027-01-01")).toBe("100.01");
-    expect(approximateHireCost({ ...item, weeklyCost: "999999999.99" }, "2026-11-08")).toBe("999999999.99");
+    expect(approximateHireCost({ ...item, offHireDate: "2026-11-01" }, "2027-01-01")).toBe("14.29");
+    expect(approximateHireCost({ ...item, offHireDate: "2026-11-08" }, "2027-01-01")).toBe("114.30");
+    expect(approximateHireCost({ ...item, weeklyCost: "999999999.99" }, "2026-11-07")).toBe("999999999.99");
+    expect(approximateHireCost({ ...item, weeklyCost: "999999999.99" }, "2026-11-08")).toBe("1142857142.85");
   });
   it("uses London days across daylight saving time", () => {
     expect(londonHireDate(new Date("2026-07-01T23:30:00Z"))).toBe("2026-07-02");
@@ -40,6 +44,13 @@ describe("V2-K8 exact dates and money", () => {
 });
 describe("V2-K8 strict command boundary", () => {
   const command = { version: "hire-command.v1", commandId: id, hireId: id, expectedVersion: 0, action: "add", details };
+  it("requires a chosen calendar date only when marking off hire", () => {
+    const off = { ...command, action: "off_hire", expectedVersion: 1, details: undefined };
+    expect(hireCommandV1.safeParse({ ...off, offHireDate: "2026-11-02" }).success).toBe(true);
+    expect(hireCommandV1.safeParse(off).success).toBe(false);
+    expect(hireCommandV1.safeParse({ ...off, offHireDate: "2026-02-30" }).success).toBe(false);
+    expect(hireCommandV1.safeParse({ ...off, action: "request_off_hire", offHireDate: "2026-11-02" }).success).toBe(false);
+  });
   it("accepts exact decimal strings and rejects floating money, overflow, role and tenant forgery", () => {
     expect(hireCommandV1.safeParse(command).success).toBe(true);
     for (const weeklyCost of [100.01, "1.001", "1e2", "-1.00", "1000000000.00"]) {
