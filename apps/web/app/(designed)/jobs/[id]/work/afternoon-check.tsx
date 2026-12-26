@@ -33,7 +33,7 @@ export function isCheckView(value: unknown, jobId: string): value is CheckView {
 }
 
 // V2-E6: what the swap told, as the swap-tell route returns it (ids and counts only).
-type Told = { workday: string; outcome: { briefs: unknown[]; briefsLeft: number; access: { asked: boolean } } };
+type Told = { workday: string; outcome: { briefs: unknown[]; briefsLeft: number; access: { asked: boolean; notAsked?: unknown } } };
 export function isTold(value: unknown): value is Told {
   const body = value as Told | null;
   return typeof body?.workday === "string" && Array.isArray(body.outcome?.briefs) && typeof body.outcome.briefsLeft === "number"
@@ -51,6 +51,8 @@ export function toldText({ workday, outcome }: Told) {
     briefs.length ? `${plural(briefs.length, "crew brief")} updated.` : briefsLeft ? "" : "No crew brief needed updating.",
     briefsLeft ? `${plural(briefsLeft, "trade")} still need${briefsLeft === 1 ? "s" : ""} a brief made.` : "",
     access.asked ? `The customer was asked how to get in on ${day(workday)} (practice catcher only).`
+      // CW-46 run area: the pilot applies the swap but tells nobody, so the builder is told plainly to do it.
+      : access.notAsked === "sending_off" ? `Sending is switched off in the pilot for now, so nobody has been told. Tell your crew and the customer yourself. Access for ${day(workday)} is listed as an open question.`
       : `The customer has no practice email, so access for ${day(workday)} is listed as an open question for you to chase.`,
   ].filter(Boolean).join(" ");
 }

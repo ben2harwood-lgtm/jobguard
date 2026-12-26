@@ -14,7 +14,8 @@ export type SwapTellOutcome = {
   // Each affected trade's brief, made again once. A trade with no brief, or one that no longer rebuilds, is left.
   briefs: { trade: string; version: number }[];
   briefsLeft: number;
-  access: { factId: string; requestId: string | null; asked: boolean; notAsked?: "customer_address_missing" };
+  // "sending_off": the V2 pilot never asks; the builder tells the customer and crew themselves.
+  access: { factId: string; requestId: string | null; asked: boolean; notAsked?: "customer_address_missing" | "sending_off" };
 };
 export type SwapTellReceipt = { commandId: string; replayed: boolean; workday: string; outcome: SwapTellOutcome; replyPath?: string };
 
@@ -27,6 +28,8 @@ export type SwapTellPlan = {
   edits: readonly WorkPlanEdit[];
   trades: readonly string[];
   broughtForward: { scopeItemId: string; taskKey: string; title: string; date: string };
+  /** False in the V2 pilot: no reply request is made, so nothing is sent to anyone. */
+  tell: boolean;
 };
 
 export class SwapTellError extends Error {
@@ -128,23 +131,26 @@ export class SwapTellRepository {
         const access: SwapTellOutcome["access"] = { factId: fact.factId, requestId: null, asked: false };
         // The question goes through E2's own request: the job's customer record, practice addresses only. A job with no
         // such address keeps the open fact for the builder to chase; the swap and briefs still stand.
-        const beforeAsk = held.mark();
-        await $client.query("SAVEPOINT v2_swap_tell_ask");
-        try {
-          const requested = await this.replies.commandIn(tx, context, jobId, sessionId, {
-            version: "v2-fact-reply-command.v1", action: "request", commandId: randomUUID(), factId: fact.factId,
-            expectedFactVersion: fact.version, recipient: { kind: "customer" }, options: null, allowOther: false,
-            expiresInDays: 3 });
-          await $client.query("RELEASE SAVEPOINT v2_swap_tell_ask");
-          sent = requested.sent;
-          Object.assign(access, { requestId: requested.receipt.id, asked: true });
-        } catch (error) {
-          await $client.query("ROLLBACK TO SAVEPOINT v2_swap_tell_ask");
-          held.drop(beforeAsk);
-          const missing = error instanceof FactReplyError
-            && (error.code === "REPLY_RECIPIENT_INVALID" || error.code === "REPLY_RECIPIENT_MISMATCH");
-          if (!missing) throw error;
-          access.notAsked = "customer_address_missing";
+        if (!plan.tell) access.notAsked = "sending_off";
+        else {
+          const beforeAsk = held.mark();
+          await $client.query("SAVEPOINT v2_swap_tell_ask");
+          try {
+            const requested = await this.replies.commandIn(tx, context, jobId, sessionId, {
+              version: "v2-fact-reply-command.v1", action: "request", commandId: randomUUID(), factId: fact.factId,
+              expectedFactVersion: fact.version, recipient: { kind: "customer" }, options: null, allowOther: false,
+              expiresInDays: 3 });
+            await $client.query("RELEASE SAVEPOINT v2_swap_tell_ask");
+            sent = requested.sent;
+            Object.assign(access, { requestId: requested.receipt.id, asked: true });
+          } catch (error) {
+            await $client.query("ROLLBACK TO SAVEPOINT v2_swap_tell_ask");
+            held.drop(beforeAsk);
+            const missing = error instanceof FactReplyError
+              && (error.code === "REPLY_RECIPIENT_INVALID" || error.code === "REPLY_RECIPIENT_MISMATCH");
+            if (!missing) throw error;
+            access.notAsked = "customer_address_missing";
+          }
         }
 
         const outcome: SwapTellOutcome = { edits: edits.map(edit => ({ commandId: edit.commandId, version: edit.version })),

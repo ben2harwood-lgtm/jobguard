@@ -3,6 +3,11 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { FactReplyView } from "@jobguard/api/workspace";
 import { reminderLabel, type ReminderRow } from "./v2-fact-reminder-label";
 
+// CW-46 run area: in the pilot nothing is emailed from here; the builder asks and types the answer themselves.
+/** CW-46 run area: the pilot panel's plain line; asking for replies by link isn't switched on yet. */
+export const ASKING_OFF = "Asking for replies by link isn't switched on yet. Ask the customer yourself, then type their answer here.";
+export const SENDING_OFF = "Sending is switched off in the pilot for now. Ask the customer yourself, then type their answer here.";
+
 type Fact = FactReplyView["facts"][number];
 type Answer = { other: string } | { deliveryDate: string } | { available: boolean } | { arrangement: string };
 const version = "v2-fact-reply-command.v1";
@@ -31,7 +36,13 @@ function ownerLabel(fact: Fact) {
 
 // V2 practice: ask the customer, merchant or crew one open question by link, paste a reply
 // heard by phone, and apply a reply to the fact. Links go only to the local catcher.
-export function V2FactReplies({ jobId }: { jobId: string }) {
+/** CW-46 run area: the practice reminder run; in the pilot reminders are switched off, so it says so instead of offering a button that always refuses. */
+export function RunReminders({ pilot, busy, run }: { pilot: boolean; busy: boolean; run: () => void }) {
+  return pilot ? <p>Reminders aren't switched on yet.</p>
+    : <p><button type="button" disabled={busy} onClick={run}>Run reminders now (practice)</button></p>;
+}
+
+export function V2FactReplies({ jobId, pilot = false }: { jobId: string; pilot?: boolean }) {
   const [view, setView] = useState<FactReplyView | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,7 +82,8 @@ export function V2FactReplies({ jobId }: { jobId: string }) {
         body: JSON.stringify({ version, ...("replyId" in body ? {} : { commandId: pending.current.commandId }), ...body }) });
       const result = await response.json() as { code?: string; replyPath?: string; replayed?: boolean };
       if (!response.ok) {
-        setError(result.code === "REPLY_OUT_OF_DATE" ? "That reply is out of date: the question or recipient changed. It was not applied."
+        setError(result.code === "REPLY_SENDING_OFF" ? SENDING_OFF
+          : result.code === "REPLY_OUT_OF_DATE" ? "That reply is out of date: the question or recipient changed. It was not applied."
           : result.code?.includes("VERSION_CONFLICT") ? "This question changed in the meantime. Check it and try again." : failure);
         await load();
         return null;
@@ -91,7 +103,9 @@ export function V2FactReplies({ jobId }: { jobId: string }) {
       const response = await fetch(`/api/jobs/${jobId}/fact-reminders`, { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ version: "v2-fact-reminder-command.v1", commandId: run.current }) });
       run.current = null;
-      if (!response.ok) setError("Could not run the reminders. Reload and try again.");
+      if (!response.ok) setError(response.status === 409 && (await response.json().catch(() => null) as { code?: unknown } | null)?.code
+        === "REMINDER_SENDING_OFF" ? "Sending is switched off in the pilot for now, so no reminders were sent."
+        : "Could not run the reminders. Reload and try again.");
       await load();
     } catch { setError("Could not run the reminders. Press again to retry."); }
     finally { setBusy(false); }
@@ -101,7 +115,7 @@ export function V2FactReplies({ jobId }: { jobId: string }) {
   const replies = view?.replies ?? [];
   return <section aria-labelledby="fact-replies-heading" className="card" data-testid="v2-fact-replies">
     <h2 id="fact-replies-heading">Replies received: apply?</h2>
-    <p>Practice sandbox: fictional contacts only. Links go to the local catcher; nothing real is sent.</p>
+    <p>{pilot ? ASKING_OFF : "Practice sandbox: fictional contacts only. Links go to the local catcher; nothing real is sent."}</p>
     {error && <p role="alert">{error}</p>}
     {!view && !error && <p>Loading replies…</p>}
     {view && <>
@@ -118,10 +132,10 @@ export function V2FactReplies({ jobId }: { jobId: string }) {
           {reply.status === "applied" && <p>Applied to the question.</p>}
         </li>;
       })}</ul>}
-      <h3>Ask by link</h3>
-      <p><button type="button" disabled={busy} onClick={() => void runReminders()}>Run reminders now (practice)</button></p>
+      <h3>{pilot ? "Waiting on someone else" : "Ask by link"}</h3>
+      <RunReminders pilot={pilot} busy={busy} run={() => void runReminders()}/>
       {open.length === 0 ? <p>No open questions waiting on someone else.</p> : open.map(fact =>
-        <FactAsk key={fact.id} fact={fact} view={view} reminders={reminders} busy={busy} link={link?.factId === fact.id ? link.path : null}
+        <FactAsk key={fact.id} pilot={pilot} fact={fact} view={view} reminders={reminders} busy={busy} link={link?.factId === fact.id ? link.path : null}
           send={send} shown={path => setLink(path ? { factId: fact.id, path } : null)}/>)}
     </>}
   </section>;
@@ -130,7 +144,7 @@ export function V2FactReplies({ jobId }: { jobId: string }) {
 /** H1 OF-04: a retried "Send link" whose link was already made. Only the link's hash is kept, so it can't be shown again. */
 export const REPLAYED_LINK = "#link-already-made";
 
-export function FactAsk({ fact, view, reminders, busy, link, send, shown }: { fact: Fact; view: FactReplyView;
+export function FactAsk({ fact, view, reminders, busy, link, send, shown, pilot = false }: { fact: Fact; view: FactReplyView; pilot?: boolean;
   reminders: (ReminderRow & { requestId: string })[]; busy: boolean; link: string | null;
   send: (body: Record<string, unknown>, failure: string) => Promise<{ replyPath?: string; replayed?: boolean } | null>; shown: (path: string | null) => void }) {
   const [options, setOptions] = useState("");
@@ -167,7 +181,8 @@ export function FactAsk({ fact, view, reminders, busy, link, send, shown }: { fa
     {link === REPLAYED_LINK ? <p role="status">This link was already made, but it can't be shown again. If you didn't open or copy it,
       press Cancel link and send a new one.</p>
     : link && <p role="status">Link sent to the local catcher. Practice only: <a href={link} target="_blank" rel="noreferrer">open the reply page</a>.</p>}
-    {(role === "merchant" || role === "crew_member") && (recipient
+    {/* CW-46 run area: asking by link isn't switched on in the pilot, so only typing in the answer you got is offered. */}
+    {!pilot && (role === "merchant" || role === "crew_member") && (recipient
       ? <p>Contact: {recipient.contactEmail} · Recorded by you</p>
       : <form onSubmit={event => { event.preventDefault(); void send({ action: "record_recipient", role, merchantId: null,
           displayName: "name" in fact.owner ? fact.owner.name : null, contactEmail: email.trim().toLowerCase(), correctsId: null },
@@ -175,11 +190,11 @@ export function FactAsk({ fact, view, reminders, busy, link, send, shown }: { fa
         <label>Practice email for {ownerLabel(fact)} <input type="email" required value={email} onChange={event => setEmail(event.target.value)}
           placeholder="name@jobguard-v2.invalid"/></label> <button type="submit" disabled={busy}>Record contact</button>
       </form>)}
-    {choice && <>
+    {!pilot && choice && <>
       <label>Answer options, one per line (2 to 6)<textarea value={options} onChange={event => setOptions(event.target.value)} rows={3}/></label>
       <label><input type="checkbox" checked={allowOther} onChange={event => setAllowOther(event.target.checked)}/> Allow “Something else”</label>
     </>}
-    {(role === "customer" || recipient) && <button type="button" disabled={busy || (choice && (labels.length < 2 || labels.length > 6))}
+    {!pilot && (role === "customer" || recipient) && <button type="button" disabled={busy || (choice && (labels.length < 2 || labels.length > 6))}
       onClick={() => void ask()}>Send link to {role === "customer" ? view.customer.email ?? "the customer" : recipient!.contactEmail}</button>}
     <form onSubmit={event => { event.preventDefault(); paste(); }}>
       {fact.kind === "crew_availability"

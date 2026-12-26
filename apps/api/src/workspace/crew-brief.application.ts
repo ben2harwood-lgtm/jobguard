@@ -1,5 +1,6 @@
 import { CrewBriefError, CrewBriefRepository, PracticeAccessError, crewBriefQueryV1,
   type CrewBriefCommand, type CrewBriefQuery } from "@jobguard/db";
+import { v2FeatureMode } from "@jobguard/core";
 import type { Pool } from "pg";
 import { PracticeAccess } from "../practice-access.js";
 
@@ -40,8 +41,10 @@ export class CrewBriefApplication {
     if (!brief) throw new PracticeAccessError("NOT_FOUND");
     // The plan or crew changed since this brief was made: regenerate it rather than hand out old instructions.
     if (!brief.current) throw new CrewBriefError("CREW_BRIEF_OUT_OF_DATE");
-    return JSON.stringify({ version: "v2-crew-brief-export.v1", environment: "synthetic_demo",
-      notice: "Practice sandbox — synthetic data; nothing is sent or charged", brief: brief.content });
+    // CW-46 run area: a pilot firm's brief is real work, so it says so (wording as the core's pilot footer).
+    const pilot = v2FeatureMode(process.env) === "pilot";
+    return JSON.stringify({ version: "v2-crew-brief-export.v1", environment: pilot ? "pilot_no_charge" : "synthetic_demo",
+      notice: pilot ? "Pilot — nothing is charged" : "Practice sandbox — synthetic data; nothing is sent or charged", brief: brief.content });
   }
 
   private authorize(jobId: string) {
