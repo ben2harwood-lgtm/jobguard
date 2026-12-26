@@ -2,6 +2,7 @@ import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { JobVariations, SETTLE_MS, knownDirection } from "./job-variations";
 import { JOB_SAVED_EVENT } from "./job-page-fetch";
+import { finalCheckReadV1 } from "./final-check-reveal-view";
 vi.mock("@jobguard/api/variation-contracts", () => import("../../../api/src/variation/contracts.js"));
 const hooks = vi.hoisted(() => {
   let cursor = 0;
@@ -133,8 +134,7 @@ it("a refresh that swaps two extras, changes an amount or brings a suggested pri
  answers(posts,()=>list(draft,b,a));await waits();
  answers(posts,()=>list(draft,b,{...a,revisions:[price(1,99900)]}));await waits();
  // Final Check's answer puts a line above the others without changing any extra.
- const kept=await import("./final-check-reveal-view");
- vi.spyOn(kept.finalCheckReadV1,"parse").mockReturnValue({state:"completed",items:[{disposition:"confirmed_extra",variationId:id(22),estimatedValuePence:30000}]} as never);
+ vi.spyOn(finalCheckReadV1,"parse").mockReturnValue({state:"completed",items:[{disposition:"confirmed_extra",variationId:id(22),estimatedValuePence:30000}]} as never);
  await waits();vi.restoreAllMocks();expect(posts).toEqual([]);
 });
 it("two quick saves wait from the second one, and another job starts with no wait",async()=>{
