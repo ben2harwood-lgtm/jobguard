@@ -73,17 +73,19 @@ BEGIN
   LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
   BEGIN
     -- 2366's rule (outside review), with the extras invoice beside the final one: the copy's version, kind and number
-    -- must be the invoice's, and its net, VAT and total the invoice's own.
+    -- must be the invoice's, and every amount in it the invoice's own (2366's app.v2_pilot_invoice_money_ok).
     IF NEW.firm_key IS DISTINCT FROM app.current_firm_profile_key()
       OR NOT coalesce(jsonb_typeof(NEW.document) = 'object' AND NEW.document->>'version' = 'pilot-invoice.v1'
         AND NEW.document->>'kind' = NEW.invoice_kind AND NEW.document->>'number' = NEW.invoice_number, false)
       OR (CASE WHEN NEW.invoice_kind IN ('final', 'supplementary')
       THEN NOT EXISTS (SELECT FROM app.customer_invoice i WHERE (i.tenant_id, i.job_id, i.id, i.invoice_number)
-        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number) AND (NEW.document->>'netPence', NEW.document->>'taxPence',
-        NEW.document->>'totalPence') = (i.net_pence::text, i.tax_pence::text, i.total_pence::text))
+        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number) AND app.v2_pilot_invoice_money_ok(NEW.document,
+        i.net_pence, i.tax_pence, i.total_pence, (SELECT coalesce(jsonb_agg(jsonb_build_object('number', x.stage_invoice_number,
+          'netPence', x.net_pence, 'taxPence', x.tax_pence)), '[]') FROM app.v2_final_invoice_deduction x
+          WHERE (x.tenant_id, x.job_id, x.final_invoice_id) = (i.tenant_id, i.job_id, i.id))))
       ELSE NOT EXISTS (SELECT FROM app.v2_stage_invoice s WHERE (s.tenant_id, s.job_id, s.id, s.invoice_number, s.firm_key)
-        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number, NEW.firm_key) AND (NEW.document->>'netPence',
-        NEW.document->>'taxPence', NEW.document->>'totalPence') = (s.net_pence::text, s.tax_pence::text, s.total_pence::text)) END) THEN
+        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number, NEW.firm_key)
+        AND app.v2_pilot_invoice_money_ok(NEW.document, s.net_pence, s.tax_pence, s.total_pence, '[]')) END) THEN
       RAISE EXCEPTION 'PILOT_INVOICE_DOCUMENT_REFUSED' USING ERRCODE = '42501';
     END IF;
     RETURN NEW;

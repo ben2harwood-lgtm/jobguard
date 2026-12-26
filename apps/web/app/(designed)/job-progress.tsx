@@ -8,7 +8,8 @@ import { useLiveWork, type NextStepInput } from "./next-step";
 import { onJobRefresh, readJson } from "./designed-ui";
 import { finalAccountLockViewV1 } from "../ui/final-account-lock";
 import { closeOutReadPath, finalAccountFromCloseOut, useV2CloseOut } from "../ui/close-out-route";
-import { issueWarning } from "../ui/v2-issue-warning";
+import { addedSinceLock, issueWarning } from "../ui/v2-issue-warning";
+import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contracts";
 
 // CW-10: where the job is, at a glance, on every job screen. Display only, from the status and quote delivery the
 // Overview already reads, and on a live job the saved site-work state the Next step button reads. A job that exists always has its first step under way, so the bar is never empty.
@@ -62,10 +63,19 @@ export function JobProgressBar({ jobId, status, delivery, payment }: { jobId: st
   return <JobProgressView progress={jobProgress(status, delivery, work, payment, extras)}/>;
 }
 
-/** The close-out view the Money screen reads, judged by the same issueWarning as its note; unknown until read. */
-export function extrasAfterFinal(view: ReturnType<typeof finalAccountLockViewV1.parse> | null): ExtrasAfterFinal {
+/**
+ * The close-out view the Money screen reads, judged by the same issueWarning as its note; unknown until read.
+ * SUPP-INV: billedRevisions holds the final account revisions an extras invoice (any invoice after the first) was issued
+ * for. When the current account is one of them, the extras added since the lock are on that invoice; what is still
+ * waiting to join the account, a changed price on a locked line and an undecided Final Check finding are not.
+ */
+export function extrasAfterFinal(view: ReturnType<typeof finalAccountLockViewV1.parse> | null, billedRevisions: ReadonlySet<string> = new Set()): ExtrasAfterFinal {
   if (!view?.lock || !view.account) return "unknown";
   const warning = issueWarning(view);
+  if (billedRevisions.has(view.account.id)) {
+    const added = addedSinceLock(view).length;
+    return warning.unbilled.length > added || warning.changed.length || warning.undecided ? "outstanding" : "clear";
+  }
   if (warning.changedUnknown) return "unknown";
   return warning.unbilled.length || warning.changed.length || warning.undecided ? "outstanding" : "clear";
 }
@@ -81,7 +91,11 @@ function useExtrasAfterFinal(jobId: string, enabled: boolean): ExtrasAfterFinal 
       if (final.jobId !== jobId) throw new Error("WRONG_JOB_RESPONSE");
       const lock = final.account ? finalAccountLockViewV1.parse(closeOut ?? await readJson(`${path}/lock`, signal)) : null;
       if (lock && lock.jobId !== jobId) throw new Error("WRONG_JOB_RESPONSE");
-      if (!signal.aborted) setExtras({ jobId, value: extrasAfterFinal(lock) });
+      // The saved invoices: any after the first (the final one) is an extras invoice for the revision it names.
+      const saved = practiceInvoiceResponseV1.parse(await readJson(`/api/jobs/${encodeURIComponent(jobId)}/customer-invoices`, signal));
+      if (saved.jobId !== jobId) throw new Error("WRONG_JOB_RESPONSE");
+      const billed = new Set(saved.invoices.slice(1).map(invoice => invoice.finalAccountRevisionId));
+      if (!signal.aborted) setExtras({ jobId, value: extrasAfterFinal(lock, billed) });
     } catch { if (!signal.aborted) setExtras({ jobId, value: "unknown" }); }
   }, [jobId, v2]);
   useEffect(() => {

@@ -130,3 +130,19 @@ it("reads the extras with the Money screen's own check: anything left off, chang
   expect(extrasAfterFinal(view([line(1, 100, "baseline")], "unreadable"))).toBe("unknown");
   expect(extrasAfterFinal({ captures: [{ origin: "final_review", state: "draft" }], account: { id: scope(8), lines: [], pending: [] }, lock: { finalAccountRevisionId: scope(8) } } as never)).toBe("outstanding");
 });
+
+// SUPP-INV: once an extras invoice is issued for the current final account, the extras on it are billed.
+it("extras billed on their own invoice for the current account are clear; anything newer, waiting or changed still isn't", () => {
+  const scope = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+  const line = (n: number, netPence: number, kind = "variation") => ({ scopeItemId: scope(n), description: `Line ${n}`, netPence, kind });
+  const view = (lines: unknown[], pending: unknown[] = []) => ({ captures: [], account: { id: scope(9), lines, pending },
+    lock: { finalAccountRevisionId: scope(8), snapshot: { lines: [{ scopeItemId: scope(1), netPence: 100 }] } } }) as never;
+  const billed = new Set([scope(9)]);
+  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)]))).toBe("outstanding");
+  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)]), billed)).toBe("clear");
+  // An extras invoice for an older revision doesn't cover the current one.
+  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)]), new Set([scope(7)]))).toBe("outstanding");
+  // Still waiting to join the account, or a locked line's price changed: not on the extras invoice.
+  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)], [{ description: "Tap", netPence: 4500 }]), billed)).toBe("outstanding");
+  expect(extrasAfterFinal(view([line(1, 200, "baseline"), line(2, 4500)]), billed)).toBe("outstanding");
+});
