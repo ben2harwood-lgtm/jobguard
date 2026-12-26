@@ -22,6 +22,11 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 describe("D5B-M materials boundary", () => {
+  it("CW-46 plan area: opens in the V2 pilot, where enquiries stay internal drafts", async () => {
+    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+    expect((await get()).status).toBe(200);
+    expect(mocks.read).toHaveBeenCalled();
+  });
   it.each([["0", "synthetic_demo"], ["1", "production"]])("leaves non-V2 behaviour unchanged (%s / %s)", async (flag, env) => {
     vi.stubEnv("JOBGUARD_LOCAL_V2", flag); vi.stubEnv("JOBGUARD_ENV", env);
     expect((await get()).status).toBe(404); expect((await post(line())).status).toBe(404);

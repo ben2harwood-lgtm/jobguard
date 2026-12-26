@@ -1,0 +1,6 @@
+{
+  "migration": "2367_v2_pilot_rams_mode.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

@@ -106,3 +106,21 @@ describe("Q06 V2-K9 deterministic safety draft", () => {
     }
   });
 });
+
+describe("CW-46 plan area: a saved RAMS says which mode wrote it", () => {
+  it("is a pilot record in the V2 pilot and a practice record in rehearsal", async () => {
+    const { ramsRecordMode, ramsDraftV1 } = await import("../src/v2-rams-draft.js");
+    const saved = { local: process.env.JOBGUARD_LOCAL_V2, env: process.env.JOBGUARD_ENV };
+    try {
+      process.env.JOBGUARD_LOCAL_V2 = "1";
+      process.env.JOBGUARD_ENV = "pilot_no_charge";
+      expect(ramsRecordMode()).toBe("pilot_no_charge");
+      process.env.JOBGUARD_ENV = "synthetic_demo";
+      expect(ramsRecordMode()).toBe("synthetic_demo");
+      expect(ramsDraftV1.shape.environment.options).toEqual(["synthetic_demo", "pilot_no_charge"]);
+    } finally {
+      if (saved.local === undefined) delete process.env.JOBGUARD_LOCAL_V2; else process.env.JOBGUARD_LOCAL_V2 = saved.local;
+      if (saved.env === undefined) delete process.env.JOBGUARD_ENV; else process.env.JOBGUARD_ENV = saved.env;
+    }
+  });
+});
