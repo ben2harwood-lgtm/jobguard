@@ -36,7 +36,8 @@
         "packages/db/src/v2-handover-release-repository.ts",
         "packages/db/test/migration-proofs/2374_v2_pilot_close_email.proof.json",
         "tools/v2/seed.integration.test.mjs",
-        "tools/v2/test/ho-send-close-email.mjs"
+        "tools/v2/test/ho-send-close-email.mjs",
+        "apps/web/app/api/v2/handover/photo/route.test.ts"
       ]
     }
   }

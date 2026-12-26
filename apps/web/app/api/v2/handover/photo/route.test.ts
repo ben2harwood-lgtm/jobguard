@@ -28,9 +28,16 @@ describe("HO-PHOTOS handover photo route", () => {
   it.each([{}, { origin: "https://foreign.invalid" }])("refuses origin %j", async headers => {
     expect((await POST(press(headers))).status).toBe(403); expect(page.photo).not.toHaveBeenCalled();
   });
-  it("is unavailable outside V2 synthetic mode", async () => {
+  it("is unavailable outside local V2 rehearsal and the V2 pilot", async () => {
+    for (const [env, local] of [["production", "1"], ["pilot_no_charge", "0"], ["", "1"]]) {
+      vi.stubEnv("JOBGUARD_ENV", env); vi.stubEnv("JOBGUARD_LOCAL_V2", local);
+      expect((await POST(press())).status).toBe(404);
+    }
+    expect(page.photo).not.toHaveBeenCalled();
+  });
+  it("HO-SEND: opens in the V2 pilot, where the customer was emailed the link", async () => {
     vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
-    expect((await POST(press())).status).toBe(404); expect(page.photo).not.toHaveBeenCalled();
+    expect((await POST(press())).status).toBe(200); expect(page.photo).toHaveBeenCalledTimes(1);
   });
   it("gives every link refusal one body, and sanitises the rest", async () => {
     page.photo.mockRejectedValueOnce(new errors.HandoverReleaseError("HANDOVER_LINK_REFUSED"));
