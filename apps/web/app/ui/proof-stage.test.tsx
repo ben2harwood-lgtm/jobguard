@@ -157,7 +157,8 @@ function proofPanel(post: (body: Record<string, unknown>, view: Record<string, u
   vi.stubGlobal("React", React);
   proofHooks.active = true;
   const tick = async () => { for (let i = 0; i < 5; i++) await new Promise<void>(resolve => setImmediate(resolve)); };
-  const render = () => { proofHooks.render(); const tree = ProofStage({ jobId }); proofHooks.effects(); return tree; };
+  const counts: number[] = [], onDecisionCount = (count: number) => { counts.push(count); };
+  const render = () => { proofHooks.render(); const tree = ProofStage({ jobId, onDecisionCount }); proofHooks.effects(); return tree; };
   const find = (node: React.ReactNode, label: string): React.ReactElement<Record<string, unknown>> | undefined => {
     if (Array.isArray(node)) return node.map(child => find(child, label)).find(Boolean);
     if (!React.isValidElement<Record<string, unknown>>(node)) return undefined;
@@ -168,7 +169,7 @@ function proofPanel(post: (body: Record<string, unknown>, view: Record<string, u
   const posts = () => fetch.mock.calls.filter(([, init]) => init?.method === "POST").map(([, init]) => JSON.parse(init!.body!));
   // The first render starts the panel's own read.
   const open = async () => { render(); await tick(); };
-  return { view, open, press, posts, tick, html: () => renderToStaticMarkup(render()), done: () => { proofHooks.active = false; proofHooks.reset(); } };
+  return { view, counts, open, press, posts, tick, html: () => renderToStaticMarkup(render()), done: () => { proofHooks.active = false; proofHooks.reset(); } };
 }
 const ok = (value: unknown) => ({ ok: true, status: 200, json: async () => structuredClone(value) });
 
@@ -182,7 +183,10 @@ it("#1383: a lost Yes, then a saved No, then Yes again records Yes under a new c
   try {
     await panel.open();
     await panel.press("Yes");
-    expect(panel.html()).toContain("Your answer was not saved");
+    await new Promise(resolve => setTimeout(resolve, 50)); await panel.tick();
+    // Outside review A7.8: the saved state has no answer, but the press may still be saving: never "not saved".
+    expect(panel.html()).toContain("couldn’t confirm your answer");
+    expect(panel.html()).not.toContain("Your answer was not saved");
     await panel.press("No");
     expect(panel.html()).toContain("Builder’s statement: No.");
     await panel.press("Yes");
@@ -261,7 +265,7 @@ it("#1383: when the answer is lost and the recovery read fails too, the panel sa
 
 // Invite-to-paid walk, 23 Dec: before the scope is confirmed there is no proof record (404 NOT_FOUND). That is not a failed read.
 it("a job with no proof record yet says so calmly, with no alert, while a real failed read still alerts", async () => {
-  const notYet = proofPanel(async () => ok({}), async () => ({ ok: false, status: 404, json: async () => ({ code: "NOT_FOUND" }) }));
+  const notYet = proofPanel(async () => ok({}), async () => ({ ok: false, status: 404, json: async () => ({ code: "PROOF_NOT_STARTED" }) }));
   try {
     await notYet.open();
     const html = notYet.html();
@@ -279,6 +283,17 @@ it("a job with no proof record yet says so calmly, with no alert, while a real f
     expect(html).toContain("This proof record could not load. Try again.");
     expect(html).not.toContain("once the job has started");
   } finally { failed.done(); }
+  // Outside review B1.2: any other "not found" is a failed read, not "not yet", and tells the page no decision count.
+  const missing = proofPanel(async () => ok({}), async () => ({ ok: false, status: 404, json: async () => ({ code: "NOT_FOUND" }) }));
+  try {
+    await missing.open();
+    await new Promise(resolve => setTimeout(resolve, 600)); await missing.tick();
+    const html = missing.html();
+    expect(html).toContain("This proof record could not load. Try again.");
+    expect(html).not.toContain("once the job has started");
+    expect(missing.counts).toEqual([]);
+  } finally { missing.done(); }
+  expect(notYet.counts).toEqual([0]);
 });
 
 // Invite-to-paid walk, 23 Dec: a builder's statement reads in plain words; the membership and server time sit behind Technical details.
@@ -349,6 +364,67 @@ it("after a job change, the job before's proof, late reads and late answers are 
     expect(failed).not.toContain("member-of-job-a");
     expect(counts.length, "job A's late answer told the page nothing").toBe(countsAtSwitch);
   } finally { proofHooks.active = false; proofHooks.reset(); }
+});
+
+// Outside review round 2 (B1.1): job B has loaded; a late answer to a press made on job A, and that press's own reads,
+// change nothing: B keeps its proof and its buttons, and no read of B is hidden.
+it("a late answer from the job before never wipes the current job's loaded proof", async () => {
+  const jobA = "11111111-1111-4111-8111-1111111111aa", jobB = "11111111-1111-4111-8111-1111111111bb";
+  const base = { scopeItemId: "s", mandatoryDecisionCount: 1, realExternalActions: 0, canChange: true, requiredEvidenceType: "electrical_certificate",
+    upload: null, completion: null };
+  const viewA = { ...base, jobId: jobA, statement: { id: "a", includesElectricalWork: true, membershipId: "member-of-job-a", recordedAt: "2026-12-26T10:00:00.000Z" } };
+  const viewB = { ...base, jobId: jobB, statement: { id: "b", includesElectricalWork: false, membershipId: "member-of-job-b", recordedAt: "2026-12-26T11:00:00.000Z" } };
+  let job = jobA; const posts: ((value: unknown) => void)[] = [];
+  const fetch = vi.fn(async (path: string, init?: { method?: string }) => {
+    if (init?.method === "POST") return new Promise(resolve => { posts.push(resolve); });
+    return ok(path.includes(jobA) ? viewA : viewB);
+  });
+  vi.stubGlobal("fetch", fetch); vi.stubGlobal("React", React);
+  proofHooks.active = true;
+  const tick = async () => { for (let i = 0; i < 5; i++) await new Promise<void>(resolve => setImmediate(resolve)); };
+  const render = () => { proofHooks.render(); const tree = ProofStage({ jobId: job }); proofHooks.effects(); return tree; };
+  const html = () => renderToStaticMarkup(render());
+  const find = (node: React.ReactNode, label: string): React.ReactElement<Record<string, unknown>> | undefined => {
+    if (Array.isArray(node)) return node.map(child => find(child, label)).find(Boolean);
+    if (!React.isValidElement<Record<string, unknown>>(node)) return undefined;
+    if (node.type === "button" && node.props.children === label) return node;
+    return find(node.props.children as React.ReactNode, label);
+  };
+  try {
+    render(); await tick();
+    (find(render(), "No")!.props.onClick as () => void)(); await tick();
+    (find(render(), "Yes")!.props.onClick as () => void)(); await tick();
+    job = jobB; render(); await tick(); render(); await tick();
+    expect(html()).toContain("member-of-job-b");
+    const readsBefore = fetch.mock.calls.filter(([path, init]) => init?.method !== "POST" && String(path).includes(jobA)).length;
+    posts[0]!(ok({ ...viewA, statement: { ...viewA.statement, includesElectricalWork: false } })); await tick();
+    posts[1]!(Promise.reject(new TypeError("network"))); await tick();
+    await new Promise(resolve => setTimeout(resolve, 50)); await tick();
+    const shown = html();
+    expect(shown).toContain("member-of-job-b");
+    expect(shown).not.toContain("member-of-job-a");
+    expect(shown).not.toContain('role="alert"');
+    expect(find(render(), "Yes")!.props.disabled).toBeFalsy();
+    expect(fetch.mock.calls.filter(([path, init]) => init?.method !== "POST" && String(path).includes(jobA)).length, "no read of job A after leaving it").toBe(readsBefore);
+  } finally { proofHooks.active = false; proofHooks.reset(); }
+});
+
+// Outside review round 2 (A7.1): a reviewed stage showing a checked file that isn't what the stage needs offers Add, not Use.
+it("a stage needing review with an unsuitable or unidentified file offers Add, never Use", async () => {
+  const shown = async (upload: Record<string, unknown>, completion: Record<string, unknown>) => {
+    const panel = proofPanel(async () => ok({}));
+    Object.assign(panel.view, { pilotProof: true, statement: { includesElectricalWork: true, membershipId: "m", recordedAt: "2026-12-26T10:00:00.000Z" },
+      requiredEvidenceType: "electrical_certificate", upload: { state: "verified", objectVersionId: "o2", ...upload }, completion });
+    try { await panel.open(); return panel.html(); } finally { panel.done(); }
+  };
+  for (const [upload, completion] of [
+    [{ id: "u2", evidenceId: "e2", matchesRequirement: false }, { id: "c", reviewRequired: true, evidenceId: "e1" }],
+    [{ id: "u2", evidenceId: "e2", matchesRequirement: true }, { id: "c", reviewRequired: true, evidenceId: null }],
+  ] as const) {
+    const html = await shown(upload, completion);
+    expect(html).not.toContain("Use it for this job");
+    expect(html).toMatch(/data-testid="proof-add"(?![^>]*disabled)[^>]*>Add the electrical certificate</u);
+  }
 });
 
 // Outside review A7.1: a completed stage whose proof needs review must not leave a pilot builder stuck. They can add new

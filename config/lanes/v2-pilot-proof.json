@@ -34,7 +34,8 @@
         "apps/web/app/ui/proof-stage.test.tsx",
         "apps/web/app/ui/job-final-account.tsx",
         "apps/web/app/ui/job-final-account.test.tsx",
-        "apps/web/e2e/CH-2.spec.ts"
+        "apps/web/e2e/CH-2.spec.ts",
+        "apps/web/e2e/real-gap-proof-by-trade.spec.ts"
       ]
     }
   }

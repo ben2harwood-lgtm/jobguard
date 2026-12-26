@@ -32,9 +32,9 @@ describe("PILOT-PROOF: a builder's own proof file", () => {
   it("sends the bytes as base64 without a prefix", async () => {
     expect(await proofBase64(new Blob([new Uint8Array([0, 1, 2, 250, 255])]))).toBe(Buffer.from([0, 1, 2, 250, 255]).toString("base64"));
   });
-  it("says 'added by you' in pilot, never checked or verified", () => {
+  it("says 'added' in pilot, never checked or verified, and never who added it (outside review A7.7)", () => {
     const verified = { id: "u", state: "verified", objectVersionId: "v", evidenceId: "e" };
-    expect(proofUploadControls(verified, true).state).toBe("Added by you");
+    expect(proofUploadControls(verified, true).state).toBe("Added");
     expect(proofUploadControls({ ...verified, state: "quarantined" }, true).state).toBe("Saving");
     expect(proofUploadControls({ ...verified, state: "pending", replaceable: true }, true).state).toBe("This upload ran out of time. Add it again.");
     expect(proofUploadControls({ ...verified, state: "pending", replaceable: true }, true).canAttach).toBe(true);

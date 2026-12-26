@@ -81,7 +81,8 @@ ITEM: Replace shelves`);
     // Fault injection aborts only the answer request; no successful server state is fabricated.
     await page.route(`**/api/jobs/${jobId}/proof`,route=>route.request().method()==="POST"?route.abort():route.continue());
     await proofPanel.getByRole("button",{name:electrical?"Yes":"No",exact:true}).click();
-    await expect(page.getByRole("alert").filter({hasText:"Your answer was not saved. Try again."})).toBeVisible();
+    // Outside review A7.8: an answer whose request was lost may still be saving, so the panel says it couldn't confirm it.
+    await expect(page.getByRole("alert").filter({hasText:"Complete Works couldn’t confirm your answer."})).toBeVisible();
     await expect(page.getByTestId("proof-statement")).toHaveCount(0);
     await page.unroute(`**/api/jobs/${jobId}/proof`);
     await proofPanel.getByRole("button",{name:electrical?"Yes":"No",exact:true}).click();
