@@ -6,8 +6,9 @@
         "claude/demo-walk-local",
         "claude/project-thread-fwjnnb-demo-walk"
       ],
-      "note": "Faults from the 23 Dec demo walk (RED: approving and rejecting an extra's price; screens only).",
+      "note": "Faults from the 23 Dec demo walk (RED: approving and rejecting an extra's price; plus one server refusal).",
       "allow": [
+        "apps/api/src/variation/variation.application.ts",
         "apps/web/app/(designed)/designed-ui.tsx",
         "apps/web/app/(designed)/home-screens.tsx",
         "apps/web/app/(designed)/jobs-screens.tsx",
@@ -33,7 +34,9 @@
         "apps/web/e2e/helpers/customer-invoice-journey.ts",
         "apps/web/e2e/later-safety-140.spec.ts",
         "apps/web/e2e/real-journey-money-status.spec.ts",
-        "apps/web/e2e/real-journey-next-to-paid.spec.ts"
+        "apps/web/e2e/real-journey-next-to-paid.spec.ts",
+        "packages/db/src/variation-repository.ts",
+        "packages/db/test/final-check-catch-journey.integration.test.ts"
       ]
     }
   }

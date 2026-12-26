@@ -158,6 +158,22 @@ it.each([["no price",[],null],["a £0 price",[price(1,0)],id(11)]] as const)("an
  press(render(),"Save new proposed revision");await tick();
  expect(posts).toMatchObject([{action:"revise",price:{unitRatePence:15000,direction:"omission"}}]);
 });
+it("an omission chosen by the builder is still sent after a refresh works out that Final Check found the extra, and a refusal says why",async()=>{
+ const posts:Record<string,unknown>[]=[],unpriced=()=>list(one(20,"Leave out the shelf",[],null));
+ const found={signalId:id(30),signalRevision:1,description:"shelf",evidence:[],comparisons:{lockedLineIds:[],baselineItemIds:[]},disposition:"confirmed_extra",answer:null,variationId:id(20),estimatedValuePence:9000};
+ answers(posts,unpriced);render();await tick();await tick();
+ press(render(),"Change price");type(render(),"New price Leave out the shelf","150.00");
+ const choice=()=>nodes(render()).find(n=>n.type==="select"&&n.props["aria-label"]==="Extra work or omission Leave out the shelf");
+ (choice()!.props.onChange as (e:unknown)=>void)({target:{value:"omission"}});
+ answers(posts,unpriced,[found]);await refresh();
+ expect(nodes(render()).some(n=>n.type==="p"&&JSON.stringify(n.props.children).includes("Proposed price from the evidence"))).toBe(true);
+ expect(choice()!.props.value).toBe("omission");
+ vi.stubGlobal("fetch",vi.fn().mockImplementation(async(_url:string,init?:{body?:string})=>{posts.push(JSON.parse(init!.body!));return{ok:false,json:async()=>({code:"CATCH_IS_EXTRA_WORK"})};}));
+ press(render(),"Save new proposed revision");await tick();await tick();
+ expect(posts).toMatchObject([{action:"revise",price:{unitRatePence:15000,direction:"omission"}}]);
+ expect(JSON.stringify(nodes(render()).map(n=>n.props.children))).toContain("it can only be extra work");
+ expect(field(render(),"New price Leave out the shelf").props.value).toBe("150.00");
+});
 it("a priced extra keeps its direction and isn't asked again",()=>{
  expect([knownDirection({signedDeltaPence:-15000},false),knownDirection({signedDeltaPence:15000},false),knownDirection(undefined,true)]).toEqual(["omission","addition","addition"]);
  expect([knownDirection(undefined,false),knownDirection({signedDeltaPence:0},true)]).toEqual([null,null]);
