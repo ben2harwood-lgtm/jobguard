@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FinalAccountLock } from "./final-account-lock";
+import { FinalAccountLock, LOCK_INPUT_REFUSED, LOCK_LOAD_FAILED, LOCK_SAVE_REFUSED, LOCK_SAVED_NOT_SHOWN, lockErrorCode, lockRefusalCode } from "./final-account-lock";
 vi.mock("@jobguard/api/final-account-contracts", () => import("../../../api/src/final-account.contracts.js"));
 vi.mock("./customer-invoices", () => ({ CustomerInvoices: () => null, invoiceGuardMessages: {
  FINAL_ACCOUNT_LOCK_REQUIRED: "Complete the final account first",
@@ -154,6 +154,21 @@ it("still aborts the current lock read when the job changes", async () => {
  release({ ok: false, json: async () => ({ code: "OLD_JOB_FAILURE" }) }); await tick();
  expect(renderToStaticMarkup(render())).not.toContain("OLD_JOB_FAILURE");
 });
+it("a refresh that fails with a server fault keeps the bill on screen and says so in plain words", async () => {
+ const { render, release } = await pendingLockRead();
+ release({ ok: false, status: 500, json: async () => ({ code: "INTERNAL" }) }); await tick();
+ const html = renderToStaticMarkup(render());
+ expect(html).toContain(LOCK_LOAD_FAILED.replace("'", "&#x27;")); expect(html).not.toContain("INTERNAL");
+ expect(html).toContain("Final account review");
+});
+it("only a refusal the screen explains keeps its code; crashes, proxies and bad bodies get plain words", async () => {
+ const answer = (status: number, body: string) => lockRefusalCode(new Response(body, { status }));
+ expect(await answer(409, '{"code":"STALE_REVISION"}')).toBe("STALE_REVISION");
+ expect(await answer(409, '{"code":"FINAL_CHECK_NOT_COMPLETE"}')).toBe("FINAL_CHECK_NOT_COMPLETE");
+ expect(await answer(409, '{"code":"V2_STAGE_DRAFT_OPEN"}')).toBe("V2_STAGE_DRAFT_OPEN");
+ for (const [status, body] of [[500, '{"code":"DATABASE_UNAVAILABLE"}'], [503, "<html>Bad gateway</html>"], [400, "not json"], [403, '{"code":"INTERNAL"}'], [409, '{"code":"<b>x</b>"}'], [409, "{}"], [403, '{"code":"FORBIDDEN"}']] as const)
+  expect(await answer(status, body)).toBeNull();
+});
 it("ignores a superseded successful lock snapshot that arrives after the latest read", async () => {
  const { render, saved, release, signal } = await pendingLockRead();
  window.dispatchEvent(new Event("focus")); await tick();
@@ -241,7 +256,12 @@ it.each([[409, "STALE_REVISION"], [400, "INVALID_FINAL_ACCOUNT_LOCK_INPUT"]])("h
  await tick();
  const tree = render();
  const markup = renderToStaticMarkup(tree);
- expect(markup).toContain(`data-error-code="${code}"`);
+ if (code === "STALE_REVISION") expect(markup).toContain(`data-error-code="${code}"`);
+ else {
+  // The builder reads the sentence; the code stays only in data-error-code, never in the text they see.
+  expect(markup).toContain("Check the extra: give it a description"); expect(markup).toContain(`data-error-code="${code}"`);
+  expect(markup.replace(/ data-error-code="[^"]*"/gu, "")).not.toContain(code);
+ }
  const rebuild = find(tree, "Update the bill with approved extras");
  if (code === "STALE_REVISION") {
   expect(markup).toContain("You approved a change after this bill was built. Update the bill, check the new total, then press Complete final account again.");
@@ -252,7 +272,7 @@ it.each([[409, "STALE_REVISION"], [400, "INVALID_FINAL_ACCOUNT_LOCK_INPUT"]])("h
   expect(onRebuild).toHaveBeenCalledTimes(1);
   expect(fetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
  } else {
-  expect(markup).toContain(`>${code}<`);
+  expect(markup).toContain(`>${LOCK_INPUT_REFUSED}<`);
   expect(rebuild).toBeUndefined();
  }
 });
@@ -321,6 +341,46 @@ describe("Q153: on a V2 job page", () => {
   expect(JSON.parse(init.body)).toMatchObject({ version: "final-review-extra.v1", description: "Forgotten skirting",
    captureText: "Forgotten skirting", price: { quantity: "1", unit: "item", unitRatePence: 3000, direction: "addition" } });
  });
+ it("says a saved extra was saved when only the refresh after it failed, and offers a re-read, never a second add", async () => {
+  const { render, fetch, snapshot } = await setupReady();
+  const inputs = (node: React.ReactNode): React.ReactElement<Record<string, unknown>>[] => {
+   if (Array.isArray(node)) return node.flatMap(inputs);
+   if (!React.isValidElement<Record<string, unknown>>(node)) return [];
+   return node.type === "input" ? [node] : inputs(node.props.children as React.ReactNode);
+  };
+  const type = (index: number, value: string) => (inputs(render())[index]!.props.onChange as (event: unknown) => void)({ target: { value } });
+  type(0, "Forgotten skirting"); type(1, "30");
+  // The save works; every read after it fails until the builder reloads.
+  fetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}) });
+  fetch.mockImplementation(async () => new Response(JSON.stringify({ code: "DATABASE_UNAVAILABLE" }), { status: 503 }));
+  (find(render(), "Add final-review extra")!.props.onClick as () => void)(); await tick(); await tick();
+  const html = renderToStaticMarkup(<>{render()}</>);
+  expect(html).toContain(LOCK_SAVED_NOT_SHOWN.replace("'", "&#x27;"));
+  expect(html).not.toContain("Nothing was changed");
+  expect(find(render(), "Reload the bill")).toBeDefined();
+  expect(find(render(), "Add final-review extra")!.props.disabled, "the form waits until the bill is read").toBe(true);
+  // Delta P2: another failed read (a focus refresh) keeps the warning instead of "Nothing was changed".
+  (find(render(), "Reload the bill")!.props.onClick as () => void)(); await tick(); await tick();
+  expect(renderToStaticMarkup(<>{render()}</>)).toContain(LOCK_SAVED_NOT_SHOWN.replace("'", "&#x27;"));
+  expect(posts(fetch)).toHaveLength(1);
+  fetch.mockImplementation(async () => ({ ok: true, json: async () => snapshot }));
+  (find(render(), "Reload the bill")!.props.onClick as () => void)(); await tick(); await tick();
+  expect(renderToStaticMarkup(<>{render()}</>)).not.toContain(LOCK_SAVED_NOT_SHOWN.replace("'", "&#x27;"));
+  expect(find(render(), "Add final-review extra")).toBeDefined();
+ });
+ it("says a refusal without words saved nothing, rather than that it couldn't be confirmed", async () => {
+  const { render, fetch } = await setupReady();
+  const inputs = (node: React.ReactNode): React.ReactElement<Record<string, unknown>>[] => {
+   if (Array.isArray(node)) return node.flatMap(inputs);
+   if (!React.isValidElement<Record<string, unknown>>(node)) return [];
+   return node.type === "input" ? [node] : inputs(node.props.children as React.ReactNode);
+  };
+  const type = (index: number, value: string) => (inputs(render())[index]!.props.onChange as (event: unknown) => void)({ target: { value } });
+  type(0, "Forgotten skirting"); type(1, "30");
+  fetch.mockResolvedValueOnce(new Response(JSON.stringify({ code: "SOMETHING_NEW" }), { status: 422 }));
+  (find(render(), "Add final-review extra")!.props.onClick as () => void)(); await tick(); await tick();
+  expect(renderToStaticMarkup(<>{render()}</>)).toContain(LOCK_SAVE_REFUSED.replace("'", "&#x27;"));
+ });
  it("retries a forgotten line whose response was lost with the same command, so the saved extra replays instead of a second one", async () => {
   const { render, fetch } = await setupReady();
   const inputs = (node: React.ReactNode): React.ReactElement<Record<string, unknown>>[] => {
@@ -345,4 +405,12 @@ describe("Q153: on a V2 job page", () => {
   expect(bodies()[2]!.description).toBe("Forgotten threshold strip");
   expect(bodies()[2]!.commandId).not.toBe(bodies()[0]!.commandId);
  });
+});
+
+it("keeps a stable code on the error for tests and support while the builder reads the plain sentence", () => {
+  expect(lockErrorCode(LOCK_INPUT_REFUSED)).toBe("INVALID_FINAL_ACCOUNT_LOCK_INPUT");
+  expect(lockErrorCode(LOCK_LOAD_FAILED)).toBe("FINAL_ACCOUNT_LOAD_FAILED");
+  expect(lockErrorCode(LOCK_SAVE_REFUSED)).toBe("FINAL_ACCOUNT_SAVE_REFUSED");
+  expect(lockErrorCode(LOCK_SAVED_NOT_SHOWN)).toBe("FINAL_ACCOUNT_SAVED_NOT_SHOWN");
+  expect(lockErrorCode("STALE_REVISION")).toBe("STALE_REVISION");
 });

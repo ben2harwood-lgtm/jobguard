@@ -35,6 +35,30 @@ export function lockBoundInvoiceProps(view: LockView, account: NonNullable<Final
   };
 }
 const targetSize = { minHeight: 44, minWidth: 44 };
+// Page check (22 Dec): a failure the screen has no words for showed its raw code ("INTERNAL", "DATABASE_UNAVAILABLE")
+// or a parser's own text. Those now show plain words; the codes the screen explains are kept as they are.
+export const LOCK_LOAD_FAILED = "The final account didn't load. Nothing was changed. Try again.";
+export const LOCK_INPUT_REFUSED = "Check the extra: give it a description, and a price in pounds like 85 or 85.50. Nothing was saved.";
+export const LOCK_SAVE_UNKNOWN = "We couldn't confirm that saved. Check the bill below before you press it again.";
+export const LOCK_SAVE_REFUSED = "That wasn't saved. Reload the bill, then try again.";
+// Sonnet review P1: a save that worked, then a refresh that failed, must not say "Nothing was changed": the form is
+// already cleared, and typing the extra again would add it twice. Only a re-read is offered.
+export const LOCK_SAVED_NOT_SHOWN = "Saved, but the bill didn't refresh. Reload it before you add anything else.";
+// The plain sentences above are what the builder reads; data-error-code keeps a stable code for tests and support.
+const LOCK_MESSAGE_CODES: Record<string, string> = { [LOCK_LOAD_FAILED]: "FINAL_ACCOUNT_LOAD_FAILED", [LOCK_INPUT_REFUSED]: "INVALID_FINAL_ACCOUNT_LOCK_INPUT",
+  [LOCK_SAVE_UNKNOWN]: "FINAL_ACCOUNT_SAVE_UNCONFIRMED", [LOCK_SAVE_REFUSED]: "FINAL_ACCOUNT_SAVE_REFUSED", [LOCK_SAVED_NOT_SHOWN]: "FINAL_ACCOUNT_SAVED_NOT_SHOWN" };
+export function lockErrorCode(error: string): string { return Object.hasOwn(LOCK_MESSAGE_CODES, error) ? LOCK_MESSAGE_CODES[error]! : error; }
+function explained(code: string) {
+  return code === "STALE_REVISION" || Object.hasOwn(invoiceGuardMessages, code) || v2CloseOutMessage(code) !== null;
+}
+/** The refusal code a failed answer carries when this screen has words for it, else null (a crash page, a proxy error,
+ *  no body, or a code the builder would only see raw). */
+export async function lockRefusalCode(response: Response): Promise<string | null> {
+  if (response.status >= 500) return null;
+  const failure = await response.json().catch(() => null) as { code?: unknown } | null;
+  if (failure?.code === "INVALID_FINAL_ACCOUNT_LOCK_INPUT") return LOCK_INPUT_REFUSED;
+  return typeof failure?.code === "string" && explained(failure.code) ? failure.code : null;
+}
 const pounds = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
 
 function isWaiting(capture: LockView["captures"][number]) {
@@ -53,20 +77,26 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
   const writing = useRef(false), active = useRef<AbortController | null>(null), lifetime = useRef(0), readGeneration = useRef(0), currentJob = useRef(jobId);
   const pendingExtra = useRef<{ key: string; commandId: string; scopeItemId: string } | null>(null);
   currentJob.current = jobId;
-  const load = useCallback(async () => {
+  const shownJob = useRef<string | null>(null);
+  // A save that worked but isn't on screen yet: its warning stays, and the extra form waits, until a read works.
+  const unshownSave = useRef(false);
+  const load = useCallback(async (): Promise<boolean> => {
     const request = ++readGeneration.current;
     const controller = new AbortController(); active.current = controller;
     const isCurrent = () => request === readGeneration.current && currentJob.current === jobId && !controller.signal.aborted;
     try {
       const response = await fetch(closeOutReadPath(jobId, v2, "final-account/lock"), { cache: "no-store", signal: controller.signal });
-      if (!response.ok) { const failure = await response.json(); throw new Error(String(failure.code)); }
+      if (!response.ok) { const code = await lockRefusalCode(response); if (isCurrent()) { keepOrClear(); setError(unshownSave.current ? LOCK_SAVED_NOT_SHOWN : code ?? LOCK_LOAD_FAILED); } return false; }
       const next = finalAccountLockViewV1.parse(await response.json());
       if (next.jobId !== jobId) throw new Error("WRONG_JOB_RESPONSE");
-      if (isCurrent()) { setView(next); setError(""); }
-    } catch (failure) { if (isCurrent()) { setView(null); setError(failure instanceof Error ? failure.message : "DATABASE_UNAVAILABLE"); } }
+      if (isCurrent()) { setView(next); shownJob.current = next.jobId; unshownSave.current = false; setError(""); }
+      return true;
+    } catch { if (isCurrent()) { keepOrClear(); setError(unshownSave.current ? LOCK_SAVED_NOT_SHOWN : LOCK_LOAD_FAILED); } return false; }
+    // A failed refresh keeps the bill already on screen; only another job's bill is cleared.
+    function keepOrClear() { if (shownJob.current !== jobId) { shownJob.current = null; setView(null); } }
   }, [jobId, v2]);
   useEffect(() => {
-    setView(null); setError(""); writing.current = false; setBusy(false); setDescription(""); setAmount(""); setLeftOff([]);
+    setView(null); shownJob.current = null; unshownSave.current = false; setError(""); writing.current = false; setBusy(false); setDescription(""); setAmount(""); setLeftOff([]);
     const changed = (event: Event) => { if ((event as CustomEvent<{jobId?: string}>).detail?.jobId === jobId) void load(); };
     window.addEventListener(FINAL_CHECK_CHANGED_EVENT, changed); window.addEventListener(JOB_SAVED_EVENT, changed); window.addEventListener(INVOICE_CHANGED_EVENT, changed);
     const focus = () => { void load(); };
@@ -87,9 +117,18 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
     try {
       const response = await fetch(closeOutCommandPath(jobId, v2, `final-account/${route}`), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (currentJob.current !== jobId || lifetime.current !== generation) return;
-      if (!response.ok) { const failure = await response.json(); throw new Error(String(failure.code)); }
-      after?.(); await load();
-    } catch (failure) { if (currentJob.current === jobId && lifetime.current === generation) setError(failure instanceof Error ? failure.message : "DATABASE_UNAVAILABLE"); }
+      if (!response.ok) {
+        const code = await lockRefusalCode(response);
+        if (currentJob.current !== jobId || lifetime.current !== generation) return;
+        // A known refusal changed nothing; a fault without one may have saved, so show the bill as it now stands.
+        // A 4xx without words was still a refusal (nothing saved); only a fault may have saved.
+        if (response.status < 500) { setError(code ?? LOCK_SAVE_REFUSED); return; }
+        setError(LOCK_SAVE_UNKNOWN); void load().then(fresh => { if (fresh) setError(LOCK_SAVE_UNKNOWN); });
+        return;
+      }
+      after?.();
+      if (!await load() && currentJob.current === jobId && lifetime.current === generation) { unshownSave.current = true; setError(LOCK_SAVED_NOT_SHOWN); }
+    } catch { if (currentJob.current === jobId && lifetime.current === generation) { setError(LOCK_SAVE_UNKNOWN); void load().then(fresh => { if (fresh) setError(LOCK_SAVE_UNKNOWN); }); } }
     finally { if (currentJob.current === jobId && lifetime.current === generation) { writing.current = false; setBusy(false); } }
   }
   async function rebuild() {
@@ -102,7 +141,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
   async function addReviewExtra() {
     let price: number | null = null;
     try { if (amount.trim()) price = parsePoundsToPence(amount.trim()); }
-    catch { setError("INVALID_FINAL_ACCOUNT_LOCK_INPUT"); return; }
+    catch { setError(LOCK_INPUT_REFUSED); return; }
     // The same words and price keep the same command until it is known to be saved, so a retry after a lost response
     // replays the saved extra instead of proposing a second one. New words or a new price are a new extra.
     const key = JSON.stringify([jobId, description.trim(), price]);
@@ -120,6 +159,9 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
   const allDisposed = baseline.every(line => view?.dispositions.some(item => item.scopeItemId === line.scopeItemId));
   return <section className={designed ? "card card-body designed-account-lock" : undefined} data-testid="final-account-lock" aria-label="Final-account completion" aria-busy={busy}>
     {!view && !error ? <p aria-live="polite">Loading final account…</p> : null}
+    {!view && error === LOCK_LOAD_FAILED ? <button className={designed ? "btn" : undefined} style={targetSize} onClick={() => { setError(""); void load(); }}>Try again</button> : null}
+    {view && (error === LOCK_SAVED_NOT_SHOWN || error === LOCK_LOAD_FAILED || error === LOCK_SAVE_REFUSED) ? <button className={designed ? "btn" : undefined} style={targetSize}
+      onClick={() => { const shown = error; void load().then(fresh => { if (fresh) setError(""); else setError(shown); }); }}>Reload the bill</button> : null}
     {view?.jobId === jobId ? <>
       <p data-testid="lock-state" role="status">{view.lock ? "Final account completed" : "Final account review"}</p>
       {!view.lock ? <>
@@ -135,7 +177,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
           {/* On V2 this posts through the close-out route too, so a forgotten line can still be added after site work closes. */}
           <label style={designed ? undefined : { display: "block" }}>Final-review extra description<input style={targetSize} value={description} onChange={event => setDescription(event.target.value)} /></label>
           <label style={designed ? undefined : { display: "block" }}>Final-review extra price (£, optional)<input style={targetSize} inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></label>
-          <button className={designed ? "btn" : undefined} style={targetSize} disabled={!description.trim()} onClick={() => void addReviewExtra()}>Add final-review extra</button>
+          <button className={designed ? "btn" : undefined} style={targetSize} disabled={!description.trim() || unshownSave.current} onClick={() => void addReviewExtra()}>Add final-review extra</button>
           <h3 data-testid="found-money-title">{FOUND_MONEY_TITLE}</h3>
           <p data-testid="found-money-lead">{FOUND_MONEY_LEAD}</p>
           <ul>{FINAL_CHECK_TERMS_STATEMENTS.map(statement => <li key={statement}>{statement}</li>)}</ul>
@@ -172,7 +214,7 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
       </>}
       {!designed && <CustomerInvoices jobId={jobId} {...lockBoundInvoiceProps(view, account)}/>}
     </> : null}
-    {error && <p ref={errorTarget} tabIndex={-1} data-testid="final-account-lock-error" role="alert" data-error-code={error}>{
+    {error && <p ref={errorTarget} tabIndex={-1} data-testid="final-account-lock-error" role="alert" data-error-code={lockErrorCode(error)}>{
       error === "STALE_REVISION"
         ? "You approved a change after this bill was built. Update the bill, check the new total, then press Complete final account again."
         : Object.hasOwn(invoiceGuardMessages, error) ? invoiceGuardMessages[error as keyof typeof invoiceGuardMessages] : (v2 && v2CloseOutMessage(error)) || error
