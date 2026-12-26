@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "lanes": {
+    "h1-fmr1-restore-drill": {
+      "branches": [
+        "claude/h1-fmr1-restore-drill-1797800000"
+      ],
+      "note": "FM-R1 tools and runbook: a second person restores the nightly pilot backup into a scratch server on the pilot host, checks it against live (read-only) and reports what was in flight. Test, tooling and docs only. The drill itself needs the host and is not a CI step; CI runs the script against two throwaway servers.",
+      "test": "tools/v2/pilot-restore-drill.integration.test.mjs",
+      "allow": [
+        "tools/v2/pilot-restore-drill.mjs",
+        "tools/v2/pilot-bootstrap.mjs",
+        "tools/v2/pilot-restore-drill.integration.test.mjs",
+        "tools/v2-pilot-restore-drill.test.mjs",
+        "docs/operations/pilot-restore-drill.md",
+        "docs/operations/pilot-hosting.md",
+        ".github/workflows/ci.yml"
+      ]
+    }
+  }
+}
