@@ -170,6 +170,42 @@ test("CW-47 2364 real PostgreSQL: a Friday update goes to the saved customer or 
       });
     });
 
+    await t.test("outside review A9.1: once a newer update is sent, an older one never gets a new link, so the newer link stays", async () => {
+      const issue = async command => {
+        await client.query("SELECT set_config('probe.actor',$1,true)", [firmA.member]);
+        await client.query("SAVEPOINT issue");
+        try {
+          const customer = (await client.query("SELECT b.customer_id FROM app.job_party_current c JOIN app.job_party_binding b ON b.id=c.binding_id WHERE c.job_id=$1", [firmA.job])).rows[0].customer_id;
+          await client.query("SELECT app.v2_pilot_issue_friday_link($1,$2,$3,$4,$5,$6,$7)", [t1, firmA.job, customer, firmA.digest, "f".repeat(64),
+            `customer-friday-signin-reference.v1:${t1}/${firmA.job}/${customer}/${command}/${"n".repeat(43)}`, command]);
+          await client.query("RELEASE SAVEPOINT issue");
+          return "issued";
+        } catch (error) { await client.query("ROLLBACK TO SAVEPOINT issue"); return error.message; }
+      };
+      const grants = async () => (await client.query(`SELECT (SELECT count(*) FROM app.customer_portal_grant)::int AS grants,
+        (SELECT count(*) FROM app.customer_portal_grant WHERE revoked_at IS NOT NULL)::int AS revoked, (SELECT count(*) FROM app.action_outbox)::int AS outbox`)).rows[0];
+      await rolledBack(client, {}, async () => {
+        await stubs();
+        // A real, current owner whose session names their own identity user, on their own live job.
+        await client.query(`CREATE OR REPLACE FUNCTION app.authenticate_practice_session(digest text, requested_tenant uuid DEFAULT '11111111-1111-4111-8111-111111111111'::uuid)
+          RETURNS TABLE(tenant_id uuid, membership_id uuid, identity_user_id uuid) LANGUAGE sql STABLE AS $$
+          SELECT requested_tenant, CASE digest WHEN '${firmA.digest}' THEN '${firmA.member}'::uuid END, '${id(41)}'::uuid $$`);
+        await client.query("INSERT INTO app.membership(tenant_id,id,account_id,identity_user_id,role) VALUES ($1,$2,$3,$4,'owner')", [t1, firmA.member, id(43), id(41)]);
+        await client.query("UPDATE app.job SET status='live', provenance='system_generated_quote' WHERE tenant_id=$1 AND id=$2", [t1, firmA.job]);
+        // Tab A still shows the older update's withdrawn link; tab B then sent a newer update, and its link is live.
+        const older = await sent({ ago: "3 hours", withdrawn: true });
+        const newer = await sent({ ago: "2 hours" });
+        await client.query("SET LOCAL session_replication_role = origin");
+        const before = await grants();
+        // Tab A's "Send a new link" (or a delayed replay of it), long after the one-minute limit, is refused.
+        assert.match(await issue(older.command), /FRIDAY_CHANGED/u, "an update a newer sent update replaced");
+        assert.deepEqual(await grants(), before, "the newer link is not revoked and nothing is written");
+        assert.equal((await client.query("SELECT revoked_at FROM app.customer_portal_grant WHERE id=$1", [newer.grant])).rows[0].revoked_at, null);
+        // Positive control: the newest update passes the same check and stops at its own live link.
+        assert.match(await issue(newer.command), /FRIDAY_LINK_ALREADY_SENT/u);
+      });
+    });
+
     await t.test("the builder's read: the newest Friday link on their own job; another firm can't read it; the binding can't change", async () => {
       const state = async (firm, job) => {
         await client.query("SELECT set_config('probe.actor',$1,true)", [firm.member]);
