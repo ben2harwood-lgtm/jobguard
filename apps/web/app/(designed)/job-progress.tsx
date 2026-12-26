@@ -72,11 +72,12 @@ export function JobProgressBar({ jobId, status, delivery, payment }: { jobId: st
 export function extrasAfterFinal(view: ReturnType<typeof finalAccountLockViewV1.parse> | null, billedRevisions: ReadonlySet<string> = new Set()): ExtrasAfterFinal {
   if (!view?.lock || !view.account) return "unknown";
   const warning = issueWarning(view);
+  // Repair delta (26 Dec, A8.5): an unreadable locked snapshot is unknown before anything else, extras invoice or not.
+  if (warning.changedUnknown) return "unknown";
   if (billedRevisions.has(view.account.id)) {
     const added = addedSinceLock(view).length;
     return warning.unbilled.length > added || warning.changed.length || warning.undecided ? "outstanding" : "clear";
   }
-  if (warning.changedUnknown) return "unknown";
   return warning.unbilled.length || warning.changed.length || warning.undecided ? "outstanding" : "clear";
 }
 
