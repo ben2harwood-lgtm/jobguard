@@ -6695,8 +6695,8 @@
      "rate_pence": null
     }
    ],
-   "status": "pass",
-   "why": "The patio's £2,090 is saved once as 22 × £95 and again as a separate row from the restated total, double counting it. The turf and fence rows were correctly left open or only mentioned in a description."
+   "status": "open-finding",
+   "why": "The patio's £2,090 is saved once as 22 × £95 and again as a separate row from the restated total, double counting it. The turf and fence rows were correctly left open or only mentioned in a description. SQ-23 (20 Dec): with each row checked against its own work, the context reader saves the patio's £95 a metre on the turf row (\"lay the new turf = 9500\"); the pooled check had hidden it. Open finding, not fixed here (no parser patching)."
   },
   {
    "id": "batch-0447-17",
