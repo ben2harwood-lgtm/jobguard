@@ -19587,6 +19587,84 @@ test("H1 FI-01: another firm can't add a revision to a firm's crew contact or pr
   assert.equal(await firms("v2_crew_contact", "crew_id"), 1, "every crew id has one firm");
 });
 
+// Jobs list speed (2371): the practice firms share one tenant, and the list used to run the firm lock on every firm's
+// jobs (9 s with 20,000 of them). It must return the same jobs and read none of the other firms' rows to find them.
+test("Jobs list: other firms' jobs neither show in it nor slow it down", async () => {
+  const { sourceJob, importedJob, orphanJob, sessionId } = await flJobFixture();
+  const outsider = await signIn("second-builder");
+  const digestOf = async session => (await authenticatePracticeSession(runtime, session)).digest;
+  const [mine, theirs] = [await digestOf(sessionId), await digestOf(outsider.sessionId)];
+  assert.notEqual(mine, theirs);
+
+  // The same connections, with the list's own query explained as it runs, under the same role, tenant and firm.
+  const plans = [];
+  const watched = Object.create(runtime, { connect: { value: async callback => {
+    if (callback) return runtime.connect(callback); // pool.query's own connection, never the list's
+    const client = await runtime.connect();
+    const { query, release } = client;
+    client.query = async (sql, values, ...rest) => {
+      if (typeof sql === "string" && sql.includes('"siteLabel"')) {
+        plans.push((await query.call(client, `EXPLAIN (ANALYZE, FORMAT JSON) ${sql}`, values)).rows[0]["QUERY PLAN"][0].Plan);
+      }
+      return query.call(client, sql, values, ...rest);
+    };
+    client.release = (...args) => { client.query = query; client.release = release; return release.apply(client, args); };
+    return client;
+  } } });
+  const list = async session => (await createWorkspaceApplication({ pool: watched, sessionId: session }).parties.list({ sessionId: session })).jobs;
+  // Every job row a scan of app.job looked at, kept or thrown away.
+  const jobRowsRead = plan => (plan["Relation Name"] === "job"
+    ? plan["Actual Loops"] * (plan["Actual Rows"] + (plan["Rows Removed by Filter"] ?? 0) + (plan["Rows Removed by Index Recheck"] ?? 0)) : 0)
+    + (plan.Plans ?? []).reduce((sum, child) => sum + jobRowsRead(child), 0);
+
+  const before = await list(sessionId), outsiderBefore = await list(outsider.sessionId);
+  const ids = before.map(row => row.id);
+  assert.ok(ids.includes(sourceJob) && ids.includes(importedJob), "the firm's own job and the one it imported");
+  assert.ok(!ids.includes(orphanJob), "an imported job nobody owns stays off the list");
+  assert.ok(!outsiderBefore.some(row => ids.includes(row.id)), "the other firm sees none of them");
+
+  const others = 3_000;
+  const client = await admin.connect();
+  const asReplica = async (sql, values) => {
+    await client.query("BEGIN");
+    try {
+      await client.query("SET LOCAL session_replication_role = replica");
+      const result = await client.query(sql, values);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    }
+  };
+  const planted = Array.from({ length: others }, () => randomUUID());
+  try {
+    const { rows: [{ columns, values }] } = await client.query(`SELECT string_agg(quote_ident(attname), ',') AS columns,
+      string_agg('r.' || quote_ident(attname), ',') AS values FROM pg_attribute WHERE attrelid = 'app.job'::regclass
+      AND attnum > 0 AND NOT attisdropped AND attgenerated = '' AND attidentity <> 'a'`);
+    assert.equal((await asReplica(`INSERT INTO app.job (${columns}) SELECT ${values} FROM unnest($1::uuid[]) AS planted(id), app.job j,
+      LATERAL jsonb_populate_record(j, jsonb_build_object('id', planted.id, 'practice_session_digest', $2::text)) r WHERE j.id = $3`,
+    [planted, theirs, sourceJob])).rowCount, others);
+    await client.query("ANALYZE app.job");
+    plans.length = 0;
+    assert.deepEqual(await list(sessionId), before, "the same jobs, in the same order");
+    assert.equal(plans.length, 1);
+    const read = jobRowsRead(plans[0]);
+    assert.ok(read > 0 && read < others, `the list read ${read} job rows with ${others} more belonging to another firm`);
+    assert.equal((await list(outsider.sessionId)).length, outsiderBefore.length + others, "the other firm lists its own");
+  } finally {
+    await asReplica("DELETE FROM app.job WHERE id = ANY($1::uuid[])", [planted]);
+    await client.query("ANALYZE app.job");
+    client.release();
+  }
+  assert.deepEqual(await list(outsider.sessionId), outsiderBefore);
+
+  // The database has the two indexes the list needs, and 2371 is safe to run again.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2371_v2_jobs_list_speed.sql", import.meta.url), "utf8"));
+  assert.deepEqual((await admin.query(`SELECT indexname AS name FROM pg_indexes WHERE schemaname = 'app' AND tablename = 'job'
+    AND indexname IN ('v2_job_practice_owner', 'v2_job_imported') ORDER BY 1`)).rows.map(row => row.name), ["v2_job_imported", "v2_job_practice_owner"]);
+});
+
 // must stay the last test: it signs the cached builder out
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 test("SX signed-out builder cannot reuse the old real or practice cookies", async t => {
