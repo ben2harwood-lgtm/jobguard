@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { z } from "zod";
 import { SorIncludesRepository, SorRepository, WorkOrderRepository, generateWorkOrderSample, prepareWorkOrderDemo, workOrderFailure } from "@jobguard/db";
-import { WorkOrderError, workOrderFailureV1, workOrderHttpStatus, workOrderImportRequestV1, type WorkOrderImportRequest } from "@jobguard/core";
+import { WorkOrderError, workOrderFailureV1, workOrderHttpStatus, workOrderImportRequestV1, workOrderRegisterQueryV1, type WorkOrderImportRequest } from "@jobguard/core";
 import { workOrderPrincipalV1 } from "./work-order.contracts.js";
 
 /**
@@ -20,7 +20,13 @@ export class WorkOrderApplication {
     try { return await this.orders.resolveSession(parsed.data.sessionId); } catch (error) { throw workOrderFailure(error); }
   }
   /** The office register: recent import batches, the orders and the selectable generated files. */
-  async overview(principal: unknown) { return this.orders.overview(await this.member(principal)); }
+  async overview(principal: unknown, query?: unknown) {
+    const member = await this.member(principal);
+    if (query === undefined) return this.orders.overview(member);
+    const parsed = workOrderRegisterQueryV1.safeParse(query);
+    if (!parsed.success) throw new WorkOrderError("INVALID_COMMAND");
+    return this.orders.overview(member, parsed.data);
+  }
   /**
    * The screen/HTTP import (Q8): only a generated file can be imported in synthetic_demo - no arbitrary upload. The file is generated for
    * the caller's own demo organisation (created through the existing ENT-1 / CH-3b commands on first use) and imported as ordinary CSV.

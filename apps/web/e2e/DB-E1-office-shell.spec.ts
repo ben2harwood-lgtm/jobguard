@@ -8,6 +8,7 @@ async function audit(page: Page, screen: string) {
   expect(results.violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(" ")).join(", ")}`), `${screen}: WCAG 2.2 AA violations`).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${screen}: no sideways scrolling`).toBe(true);
 }
+// The generated practice session is the owner, who may read the extras list (DB-E14), so Extras is in the menu.
 const places = ["Home", "Extras", "Reports", "Setup"] as const;
 
 test("without a contractor session the office shows no menu and no links", async ({ page }) => {
@@ -32,13 +33,14 @@ test("a forbidden mode says no access, with nothing to press", async ({ page }) 
   if (process.env.DB_E1_SHOTS) await page.screenshot({ path: `${process.env.DB_E1_SHOTS}/${test.info().project.name}-no-access.png`, fullPage: true });
 });
 
-test("a signed-in contractor session reaches all four places", async ({ page }) => {
+test("a signed-in contractor session reaches its places", async ({ page }) => {
   await page.goto("/admin/contractor");
   await page.getByRole("button", { name: "Start generated contractor practice", exact: true }).click();
   await expect(page.getByTestId("contractor-revision")).toHaveText("0");
 
   await page.goto("/office");
   const menu = page.getByRole("navigation", { name: "Office" });
+  await expect(menu.getByRole("link", { name: "Reports", exact: true })).toBeVisible();
   for (const place of places) {
     await menu.getByRole("link", { name: place, exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: place, exact: true })).toBeVisible();

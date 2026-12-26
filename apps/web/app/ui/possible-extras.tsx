@@ -11,11 +11,11 @@ export const possibleExtrasPageV1 = z.object({ items: z.array(prompt), nextCurso
 export const possibleExtraDetailV1 = prompt.extend({ citations: z.array(z.object({ kind: z.string(), sourceId: id, sha256: hash, evidenceId: id.nullable(), objectVersion: z.string().nullable(), locator: z.unknown() })), reason: z.string().nullable(), variationId: id.nullable() });
 // Use the existing authorised read; only same-job identifiers and descriptions become choices.
 export const possibleExtraChoicesV1 = z.object({ version: z.literal("northside-extras.v1"), extras: z.array(z.object({ extraId: id, jobId: id, description: z.string() })) });
-type Detail = z.infer<typeof possibleExtraDetailV1>;
-type Choice = z.infer<typeof possibleExtraChoicesV1>["extras"][number];
+export type Detail = z.infer<typeof possibleExtraDetailV1>;
+export type Choice = z.infer<typeof possibleExtraChoicesV1>["extras"][number];
 const ruleLabels = { a: "Work outside the order", b: "Materials above the order", c: "Visit duration to check", d: "Close-out answer to check" };
-type Selection = { existingExtraId?: string; excessScopeItemId?: string; confirmedWorkIdentity?: string };
-type ScopeLine = z.infer<typeof siteOrderLinesV1>["lines"][number];
+export type Selection = { existingExtraId?: string; excessScopeItemId?: string; confirmedWorkIdentity?: string };
+export type ScopeLine = z.infer<typeof siteOrderLinesV1>["lines"][number];
 export function promptResolutionBody(detail: Detail, action: "confirm" | "dismiss", commandId: string, reason: string, selection: Selection) {
   return { version: action === "confirm" ? "confirm-prompt.v1" : "dismiss-prompt.v1", commandId, promptHash: detail.promptHash,
     ...(action === "dismiss" ? { reason: reason.trim() } : selection) };
@@ -73,11 +73,13 @@ export function PossibleExtraDetail({ detail, choices, lines = [], busy, ambiguo
   </section>;
 }
 
-export function PossibleExtras({ jobId }: { jobId: string }) {
+/** The reads and the two commands, shared by today's screen and the office one so neither can drift. */
+export function usePossibleExtras(jobId: string) {
   const [lane, setLane] = useState<z.infer<typeof possibleExtrasPageV1> | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null), [choices, setChoices] = useState<Choice[]>([]), [lines, setLines] = useState<ScopeLine[]>([]);
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [ambiguous, setAmbiguous] = useState(false);
   const [status, setStatus] = useState("Loading possible extras…"), [error, setError] = useState("");
+  const [outcome, setOutcome] = useState<"recorded" | "refused" | "unknown" | null>(null);
   const lock = useRef(false), generation = useRef(0), heldHashes = useRef(new Set<string>());
   const base = `/api/contractor/jobs/${encodeURIComponent(jobId)}/possible-extras`;
   async function read(path: string) {
@@ -87,7 +89,7 @@ export function PossibleExtras({ jobId }: { jobId: string }) {
   }
   async function load(after?: string, promptId?: string) {
     if (lock.current) return;
-    lock.current = true; setBusy(true); setError(""); setDetail(null); setChoices([]); setLines([]);
+    lock.current = true; setBusy(true); setError(""); setOutcome(null); setDetail(null); setChoices([]); setLines([]);
     const current = generation.current;
     try {
       if (promptId) {
@@ -135,12 +137,24 @@ export function PossibleExtras({ jobId }: { jobId: string }) {
         setError(result.code ?? "PROMPT_UNAVAILABLE");
         if (result.code === "PROMPT_AMBIGUOUS") { heldHashes.current.add(detail.promptHash); setAmbiguous(true); }
         else setUncertain(true);
-        setStatus("The request was refused. Reload the prompt before trying again."); return;
+        setStatus("The request was refused. Reload the prompt before trying again."); setOutcome("refused"); return;
       }
-      setUncertain(true); setStatus("Resolution recorded. Reload the prompt to see the current record.");
-    } catch { setUncertain(true); setError("PROMPT_UNAVAILABLE"); setStatus("The outcome is unknown. Reload the prompt to check what was recorded before trying again."); }
+      setUncertain(true); setOutcome("recorded"); setStatus("Resolution recorded. Reload the prompt to see the current record.");
+    } catch { setUncertain(true); setOutcome("unknown"); setError("PROMPT_UNAVAILABLE"); setStatus("The outcome is unknown. Reload the prompt to check what was recorded before trying again."); }
     finally { lock.current = false; setBusy(false); }
   }
+  async function searchWork(query: string) {
+    const data = siteSorItemsV1.parse(await read(`/api/contractor/jobs/${encodeURIComponent(jobId)}/sor-items?q=${encodeURIComponent(query)}`));
+    if (data.jobId !== jobId) throw new Error("PROMPT_UNAVAILABLE");
+    return data.items;
+  }
+  /** Leaves the open possible extra without touching anything recorded. */
+  const close = () => { if (!lock.current) { setDetail(null); setError(""); setOutcome(null); } };
+  return { lane, detail, choices, lines, busy, uncertain, ambiguous, status, error, outcome, load, resolve, searchWork, close };
+}
+
+export function PossibleExtras({ jobId }: { jobId: string }) {
+  const { lane, detail, choices, lines, busy, uncertain, ambiguous, status, error, load, resolve, searchWork } = usePossibleExtras(jobId);
   return <main className={styles.main}>
     <Link href="/contractor/work-orders">Work orders</Link>
     <h1>Possible extras</h1><p>Practice sandbox · fictional data only.</p>
@@ -151,11 +165,7 @@ export function PossibleExtras({ jobId }: { jobId: string }) {
       <button type="button" disabled={busy} onClick={() => void load(undefined, item.id)}>{ruleLabels[item.rule]} · {item.surfacedAt} · {item.resolution ?? "Awaiting review"}</button>
     </li>)}</ul> : <p>No possible extras on this page.</p>}
     {lane.nextCursor && <button type="button" disabled={busy} onClick={() => void load(lane.nextCursor!)}>Next page</button>}</section>}
-    {detail && <><PossibleExtraDetail key={detail.id} detail={detail} choices={choices} lines={lines} busy={busy} ambiguous={ambiguous} searchWork={async query => {
-        const data = siteSorItemsV1.parse(await read(`/api/contractor/jobs/${encodeURIComponent(jobId)}/sor-items?q=${encodeURIComponent(query)}`));
-        if (data.jobId !== jobId) throw new Error("PROMPT_UNAVAILABLE");
-        return data.items;
-      }} {...(!uncertain ? { resolve: (action, reason, selection) => void resolve(action, reason, selection) } : {})}/>
+    {detail && <><PossibleExtraDetail key={detail.id} detail={detail} choices={choices} lines={lines} busy={busy} ambiguous={ambiguous} searchWork={searchWork} {...(!uncertain ? { resolve: (action, reason, selection) => void resolve(action, reason, selection) } : {})}/>
       <button type="button" disabled={busy} onClick={() => void load(undefined, detail.id)}>Reload prompt</button></>}
   </main>;
 }
