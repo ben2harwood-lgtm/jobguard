@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e10-operative-phone": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe10"
+      ],
+      "allow": [
+        "apps/web/app/office/phone/**",
+        "apps/web/app/office/office-frame.tsx",
+        "apps/web/app/site/extra/site-extra.tsx",
+        "apps/web/app/site/extra/phone.module.css",
+        "apps/web/e2e/DB-E10-operative-phone.spec.ts"
+      ],
+      "note": "DB-E10 operative's phone"
+    }
+  }
+}

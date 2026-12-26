@@ -17,7 +17,14 @@ const read = async (w: World, job = w.s.jobId, actor = w.w.members.supervisor.me
 async function agreement(w: World) {
  const result = await read(w);
  const truth = await ownerTx(c, w.w.p.tenantId, async db => (await db.$client.query("SELECT app.cb_unresolved($1,$2) value", [w.w.p.tenantId, w.s.jobId])).rows[0]!.value);
- expect(result.groups.length > 0).toBe(truth); return result;
+ expect(result.groups.length > 0).toBe(truth);
+ // 0818 asks for groups only on jobs with an extra: every job in the work-list scope must still name exactly the export gate's groups.
+ const scope = await withTenant(c.runtime, w.ctx, async db => (await db.$client.query("SELECT app.cr_read_scope($1) s", [w.session])).rows[0]!.s as { jobs: { jobId: string; duplicateGroups: unknown[] }[] });
+ const direct = await ownerTx(c, w.w.p.tenantId, async db => (await db.$client.query(`SELECT j.id,(SELECT coalesce(jsonb_agg(jsonb_build_object('groupId',u.group_id,'extras',u.extras) ORDER BY u.group_id),'[]'::jsonb)
+  FROM app.extra_duplicate_unresolved($1,j.id) u) g FROM app.job j WHERE j.tenant_id=$1 AND j.id=ANY($2::uuid[])`, [w.w.p.tenantId, scope.jobs.map(j => j.jobId)])).rows as { id: string; g: unknown[] }[]);
+ expect(new Map(scope.jobs.map(j => [j.jobId, j.duplicateGroups]))).toEqual(new Map(direct.map(r => [r.id, r.g])));
+ expect(scope.jobs.find(j => j.jobId === w.s.jobId)!.duplicateGroups).toHaveLength(result.groups.length);
+ return result;
 }
 async function pair(w: World, sameCode = true) {
  const second = await invite(c, w.w, "operative", { kind: "team", id: w.w.demo.teamId });

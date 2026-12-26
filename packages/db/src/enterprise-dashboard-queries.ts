@@ -10,7 +10,11 @@ WITH actor AS MATERIALIZED (
   AND current_database()='jobguard_synthetic_demo' AND app.contractor_member_active(s.membership_id)
 ), grants AS MATERIALIZED (
  SELECT g.* FROM app.role_grant g JOIN actor a ON(a.tenant_id,a.membership_id)=(g.tenant_id,g.membership_id)
- WHERE app.contractor_role_permits(g.role,'dashboard.read')
+ WHERE (app.contractor_role_permits(g.role,'dashboard.read')
+   -- DB-E14: owner and finance read firm-wide, only as the member's own role through its own tenant-wide grant.
+   -- They hold no dashboard.read permission, so nothing else keyed on that permission (the baseline) opens to them.
+   OR g.role IN('owner','finance') AND g.scope_kind='tenant' AND g.scope_id=g.tenant_id
+    AND EXISTS(SELECT 1 FROM app.membership m WHERE(m.tenant_id,m.id,m.role)=(g.tenant_id,g.membership_id,g.role)))
   AND NOT EXISTS(SELECT 1 FROM app.role_grant_revocation r WHERE(r.tenant_id,r.grant_id)=(g.tenant_id,g.id))
 ), candidate_jobs AS MATERIALIZED (
  -- Orders without an extra, visit or billing fact cannot contribute to this read.
@@ -28,7 +32,7 @@ WITH actor AS MATERIALIZED (
  JOIN app.job_commercial_track ct ON(ct.tenant_id,ct.job_id)=(w.tenant_id,w.job_id) AND ct.job_track='contractor' AND ct.environment='synthetic_demo'
  JOIN app.team t ON t.tenant_id=w.tenant_id AND t.id=app.contractor_job_team(w.job_id)
  JOIN app.org_unit b ON(b.tenant_id,b.id)=(t.tenant_id,t.branch_id)
- WHERE app.contractor_job_allowed(a.membership_id,'dashboard.read',w.job_id)
+ WHERE (EXISTS(SELECT 1 FROM grants g WHERE g.role IN('owner','finance')) OR app.contractor_job_allowed(a.membership_id,'dashboard.read',w.job_id))
 ), subject_teams AS MATERIALIZED (
  SELECT tm.tenant_id,tm.membership_id,t.id team_id,b.id branch_id,b.parent_id region_id
  FROM app.team_membership tm JOIN actor a ON a.tenant_id=tm.tenant_id
