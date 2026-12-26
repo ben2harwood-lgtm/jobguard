@@ -3926,32 +3926,36 @@ test("C3C-UI: the crew route lists and records the signed-in firm's crew, and a 
   const { cookies } = await signIn("builder");
   const outsider = await signIn("second-builder");
   const path = "/api/v2-backend/crew";
-  const before = await json(await request(path, { cookies }));
+  // CREW-PS: every crew read and save sends the page's own binding; one without is refused before anything is read.
+  const page = (await json(await request("/api/session", { cookies }))).pageSession;
+  const outsiderPage = (await json(await request("/api/session", { cookies: outsider.cookies }))).pageSession;
+  assert.equal((await json(await request(path, { cookies }), 409)).code, "SESSION_CHANGED");
+  const before = await json(await request(path, { cookies, pageSession: page }));
   assert.ok(Array.isArray(before.crew));
   assert.equal((await json(await request(path), 401)).code, "UNAUTHENTICATED");
 
   const command = crewCommand({ displayName: "Jordan Fictional", trade: "Electrician", email: "jordan@crew.jobguard-v2.invalid" });
-  const saved = await json(await request(path, { cookies, body: command }), 201);
+  const saved = await json(await request(path, { cookies, pageSession: page, body: command }), 201);
   assert.equal(saved.crewId, command.crewId);
   assert.equal(saved.revision, 1);
   // A replayed commandId returns the same contact and adds no row or event.
-  assert.deepEqual(await json(await request(path, { cookies, body: command }), 201), saved);
+  assert.deepEqual(await json(await request(path, { cookies, pageSession: page, body: command }), 201), saved);
   assert.equal((await crewEvents(command.crewId)).length, 1);
-  assert.equal((await json(await request(path, { cookies, body: { ...command, trade: "Plumber" } }), 409)).code,
+  assert.equal((await json(await request(path, { cookies, pageSession: page, body: { ...command, trade: "Plumber" } }), 409)).code,
     "CREW_CONTACT_COMMAND_CONFLICT");
-  assert.ok((await json(await request(path, { cookies }))).crew.some(contact => contact.crewId === command.crewId));
+  assert.ok((await json(await request(path, { cookies, pageSession: page }))).crew.some(contact => contact.crewId === command.crewId));
 
   // A real-looking phone or email is refused with the crew-contact code, and nothing is written.
   for (const bad of [{ phone: "07911 123456" }, { email: "jordan@gmail.com" }, { surname: "x" }]) {
     const refused = crewCommand(bad);
-    assert.equal((await json(await request(path, { cookies, body: refused }), 400)).code, "CREW_CONTACT_INVALID");
+    assert.equal((await json(await request(path, { cookies, pageSession: page, body: refused }), 400)).code, "CREW_CONTACT_INVALID");
     assert.equal((await admin.query(`SELECT FROM ${crewTable} WHERE crew_id = $1`, [refused.crewId])).rowCount, 0);
   }
 
   // The other firm never sees this firm's crew, and cannot take the record over.
-  assert.ok(!(await json(await request(path, { cookies: outsider.cookies }))).crew.some(contact => contact.crewId === command.crewId));
+  assert.ok(!(await json(await request(path, { cookies: outsider.cookies, pageSession: outsiderPage }))).crew.some(contact => contact.crewId === command.crewId));
   for (const expectedRevision of [0, 1]) {
-    assert.equal((await json(await request(path, { cookies: outsider.cookies,
+    assert.equal((await json(await request(path, { cookies: outsider.cookies, pageSession: outsiderPage,
       body: crewCommand({ crewId: command.crewId, expectedRevision }) }), 409)).code, "CREW_CONTACT_VERSION_CONFLICT");
   }
   const { rows } = await admin.query(`SELECT revision, trade FROM ${crewTable} WHERE crew_id = $1`, [command.crewId]);
@@ -18990,7 +18994,7 @@ test("DF-3: a crew list is checked without saving, then added once; unreadable r
   "CREW_IMPORT_TOO_MANY_ROWS");
   assert.equal((await json(await request(path, { body: command }), 401)).code, "UNAUTHENTICATED");
   // The crew read carries each person's days for the picker.
-  const listed = await json(await request("/api/v2-backend/crew", { cookies: owner.cookies }));
+  const listed = await json(await request("/api/v2-backend/crew", { cookies: owner.cookies, pageSession: ownerPage }));
   assert.deepEqual(listed.availability.find(row => row.crewId === ida.crewId).workingDays, [1, 2, 3, 4, 5]);
 });
 

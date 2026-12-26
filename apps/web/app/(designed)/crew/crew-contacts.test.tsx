@@ -2,8 +2,10 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CrewPicker } from "../jobs/[id]/work/work-plan";
-import { CREW_PATH, CrewAddForm, CrewContext, CrewSaveError, CrewStore, crewCommand, crewRefusal, saveCrew,
-  type CrewContact } from "./crew-contacts";
+import { CREW_PATH, CrewAddForm, CrewContext, CrewProvider, CrewSaveError, CrewStore, crewCommand, crewRefusal, saveCrew,
+  useCrewContacts, type CrewContact } from "./crew-contacts";
+import { PageSessionContext } from "../page-session-context";
+import { readFileSync } from "node:fs";
 import { CrewList } from "./crew-screen";
 
 const jordan: CrewContact = { crewId: "00000000-0000-4000-8000-000000000021", revision: 1, displayName: "Jordan Fictional",
@@ -16,9 +18,9 @@ let store: CrewStore;
 const within = (store: CrewStore, node: React.ReactNode) =>
   renderToStaticMarkup(<CrewContext.Provider value={store}>{node}</CrewContext.Provider>);
 const show = (node: React.ReactNode) => within(store, node);
-const add = async (screen: CrewStore) => { screen.saved(await saveCrew(draft, { current: null })); };
+const add = async (screen: CrewStore) => { screen.saved(await saveCrew(draft, { current: null }, "page-1")); };
 
-beforeEach(() => { request.mockReset(); vi.stubGlobal("fetch", request); vi.stubGlobal("React", React); store = new CrewStore(request); });
+beforeEach(() => { request.mockReset(); vi.stubGlobal("fetch", request); vi.stubGlobal("React", React); store = new CrewStore(request, "page-1"); });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("V2-C3C-UI crew contacts", () => {
@@ -37,8 +39,8 @@ describe("V2-C3C-UI crew contacts", () => {
     const pending = { current: null as { payload: string; commandId: string; crewId: string } | null };
     request.mockResolvedValueOnce(Response.json({ code: "CREW_CONTACT_UNAVAILABLE" }, { status: 503 }))
       .mockResolvedValueOnce(Response.json(jordan, { status: 201 }));
-    await expect(saveCrew(draft, pending)).rejects.toBeInstanceOf(CrewSaveError);
-    await saveCrew(draft, pending);
+    await expect(saveCrew(draft, pending, "page-1")).rejects.toBeInstanceOf(CrewSaveError);
+    await saveCrew(draft, pending, "page-1");
     const [first, second] = request.mock.calls.map(([url, init]) => ({ url, body: JSON.parse(String(init!.body)) }));
     expect(first!.url).toBe(CREW_PATH);
     expect(second!.body.commandId).toBe(first!.body.commandId);
@@ -48,13 +50,49 @@ describe("V2-C3C-UI crew contacts", () => {
 
   it("shows the CHECK's refusal of a real-looking phone or email in plain words", async () => {
     request.mockResolvedValueOnce(Response.json({ code: "CREW_CONTACT_INVALID" }, { status: 400 }));
-    const refused = await saveCrew({ ...draft, phone: "07911123456", email: "jordan@gmail.com" }, { current: null })
+    const refused = await saveCrew({ ...draft, phone: "07911123456", email: "jordan@gmail.com" }, { current: null }, "page-1")
       .then(() => "saved", (error: CrewSaveError) => error.message);
     expect(refused).toBe("CREW_CONTACT_INVALID");
     expect(crewRefusal(refused)).toBe("Check the details. The phone must be a made-up practice number, such as 07700 900123, " +
       "01632 960123 or 020 7946 0123, and an email must end in .invalid. Nothing was saved.");
     expect(crewRefusal("FORBIDDEN")).toContain("Only the signed-in builder can add crew");
     expect(crewRefusal(undefined)).toBe("The crew member could not be saved. Check your connection and try again.");
+  });
+
+  // CREW-PS: a screen that knows the session it was loaded under sends it with every read and save, so the server can
+  // refuse it after a sign-in to another firm in a second tab, and the builder is told plainly that nothing was saved.
+  it("CREW-PS: a bound screen sends its page session on the read and the save, and a switched session is explained", async () => {
+    const bound = new CrewStore(request, "page-binding");
+    request.mockResolvedValueOnce(Response.json({ crew: [] }));
+    await bound.load();
+    expect(new Headers(request.mock.calls[0]![1]!.headers).get("x-jobguard-page-session")).toBe("page-binding");
+    request.mockResolvedValueOnce(Response.json({ code: "SESSION_CHANGED" }, { status: 409 }));
+    const refused = await saveCrew(draft, { current: null }, "page-binding").then(() => "saved", (error: CrewSaveError) => error.message);
+    const init = request.mock.calls[1]![1]!;
+    expect(new Headers(init.headers).get("x-jobguard-page-session")).toBe("page-binding");
+    expect(new Headers(init.headers).get("content-type")).toBe("application/json");
+    expect(refused).toBe("SESSION_CHANGED");
+    expect(crewRefusal(refused)).toBe("You signed in to a different account in another tab. Nothing was saved. Reload this page to add crew to that account.");
+    // Outside review P1: a screen that doesn't know its page's session (once, the job plan's picker) reads and saves
+    // nothing, and says why, instead of acting for whichever firm is signed in now.
+    const unbound = new CrewStore(request);
+    await unbound.load();
+    expect(unbound.snapshot()).toMatchObject({ failed: true, complete: false });
+    expect(await saveCrew(draft, { current: null }).then(() => "saved", (error: CrewSaveError) => error.message)).toBe("SESSION_CHANGED");
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  // Outside review P1: the job plan's picker and "Add a crew member" have no pageSession prop; they take the page's
+  // own session from the Shell around them, so a screen left open after a switch is refused like the crew page.
+  it("CREW-PS: a crew screen inside a page takes that page's session from the Shell, and the Shell provides it", () => {
+    const Shown = () => <>{useCrewContacts().pageSession ?? "none"}</>;
+    expect(renderToStaticMarkup(<PageSessionContext.Provider value="page-shell"><CrewProvider><Shown/></CrewProvider></PageSessionContext.Provider>))
+      .toBe("page-shell");
+    expect(renderToStaticMarkup(<PageSessionContext.Provider value="page-shell"><CrewProvider pageSession="page-own"><Shown/></CrewProvider></PageSessionContext.Provider>))
+      .toBe("page-own");
+    expect(renderToStaticMarkup(<CrewProvider><Shown/></CrewProvider>)).toBe("none");
+    const shell = readFileSync("app/(designed)/designed-ui.tsx", "utf8");
+    expect(shell).toContain("<PageSessionContext.Provider value={workspace?.session.pageSession}>{children}</PageSessionContext.Provider>");
   });
 
   it("a saved contact is in the crew list and the work plan's picker at once, without a reload", async () => {
@@ -89,7 +127,7 @@ describe("V2-C3C-UI crew contacts", () => {
     expect(list).toContain("<strong>Jordan Fictional</strong><span>Electrician</span>");
     expect(list).toContain("<strong>Sam Fictional</strong>");
     // Saved before any read: the read is not skipped, and the server's full list (which holds the save) replaces it.
-    store = new CrewStore(request);
+    store = new CrewStore(request, "page-1");
     request.mockResolvedValueOnce(Response.json(jordan, { status: 201 })).mockResolvedValueOnce(Response.json({ crew: [sam, jordan] }));
     await add(store);
     await store.load();
@@ -114,11 +152,11 @@ describe("V2-C3C-UI crew contacts", () => {
     // Firm A's work plan screen, with its read still in flight.
     let late!: (response: Response) => void;
     request.mockImplementationOnce(() => new Promise(resolve => { late = resolve; }));
-    const firmA = new CrewStore(request);
+    const firmA = new CrewStore(request, "page-1");
     const pending = firmA.load();
     // Another tab signs into firm B; this tab navigates, so A's screen unmounts and B's screen mounts with its own store.
     firmA.invalidate();
-    const firmB = new CrewStore(request);
+    const firmB = new CrewStore(request, "page-1");
     request.mockResolvedValueOnce(Response.json({ crew: [sam] }));
     const waiting = within(firmB, <CrewPicker disabled={false}/>);
     expect(waiting).not.toContain("Jordan Fictional");
@@ -130,7 +168,7 @@ describe("V2-C3C-UI crew contacts", () => {
     expect(within(firmB, <CrewList/>)).not.toContain("<strong>Jordan Fictional</strong>");
     // A's late reply did not land in A's dropped store either, and nothing is shared between stores.
     expect(within(firmA, <CrewList/>)).not.toContain("<strong>Jordan Fictional</strong>");
-    expect(within(new CrewStore(request), <CrewPicker disabled={false}/>)).not.toContain("Sam Fictional ·");
+    expect(within(new CrewStore(request, "page-1"), <CrewPicker disabled={false}/>)).not.toContain("Sam Fictional ·");
   });
 
   it("desktop Codex P2: someone added while the list is loading is still sent with the task save", async () => {
