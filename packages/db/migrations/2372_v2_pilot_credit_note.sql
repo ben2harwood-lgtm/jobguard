@@ -121,14 +121,25 @@ BEGIN
         = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number) AND app.v2_pilot_invoice_money_ok(NEW.document,
         i.net_pence, i.tax_pence, i.total_pence, (SELECT coalesce(jsonb_agg(jsonb_build_object('number', x.stage_invoice_number,
           'netPence', x.net_pence, 'taxPence', x.tax_pence)), '[]') FROM app.v2_final_invoice_deduction x
-          WHERE (x.tenant_id, x.job_id, x.final_invoice_id) = (i.tenant_id, i.job_id, i.id))))
+          WHERE (x.tenant_id, x.job_id, x.final_invoice_id) = (i.tenant_id, i.job_id, i.id)))
+        -- 2368's line rule (repair delta, A8.9): each line is the invoice's own line, in order.
+        AND app.v2_pilot_invoice_lines_ok(NEW.document, CASE WHEN NEW.invoice_kind = 'final'
+          THEN (SELECT coalesce(jsonb_agg(jsonb_build_array(f.description, f.net_pence) ORDER BY f.line_kind, f.ordinal, f.id), '[]')
+            FROM app.final_account_line f
+            WHERE (f.tenant_id, f.job_id, f.final_account_revision_id) = (i.tenant_id, i.job_id, i.final_account_revision_id))
+          ELSE (SELECT coalesce(jsonb_agg(jsonb_build_array(f.description, b.net_pence) ORDER BY f.line_kind, f.ordinal, f.id), '[]')
+            FROM app.final_account_invoiced_line b JOIN app.final_account_line f
+              ON (f.tenant_id, f.job_id, f.id) = (b.tenant_id, b.job_id, b.final_account_line_id)
+            WHERE (b.tenant_id, b.job_id, b.invoice_id) = (i.tenant_id, i.job_id, i.id)) END))
       WHEN NEW.invoice_kind = 'credit'
       THEN NOT EXISTS (SELECT FROM app.customer_credit_note c WHERE (c.tenant_id, c.job_id, c.id, c.credit_number, c.v2_firm_key)
         = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number, NEW.firm_key)
-        AND app.v2_pilot_invoice_money_ok(NEW.document, -c.net_pence, -c.tax_pence, -c.total_pence, '[]'))
+        AND app.v2_pilot_invoice_money_ok(NEW.document, -c.net_pence, -c.tax_pence, -c.total_pence, '[]')
+        AND app.v2_pilot_invoice_lines_ok(NEW.document, jsonb_build_array(jsonb_build_array(NULL, -c.net_pence))))
       ELSE NOT EXISTS (SELECT FROM app.v2_stage_invoice s WHERE (s.tenant_id, s.job_id, s.id, s.invoice_number, s.firm_key)
         = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number, NEW.firm_key)
-        AND app.v2_pilot_invoice_money_ok(NEW.document, s.net_pence, s.tax_pence, s.total_pence, '[]')) END) THEN
+        AND app.v2_pilot_invoice_money_ok(NEW.document, s.net_pence, s.tax_pence, s.total_pence, '[]')
+        AND app.v2_pilot_invoice_lines_ok(NEW.document, jsonb_build_array(jsonb_build_array(NULL, s.net_pence)))) END) THEN
       RAISE EXCEPTION 'PILOT_INVOICE_DOCUMENT_REFUSED' USING ERRCODE = '42501';
     END IF;
     RETURN NEW;
