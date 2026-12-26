@@ -2,7 +2,8 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CrewPicker } from "../jobs/[id]/work/work-plan";
-import { CREW_PATH, CrewAddForm, CrewContext, CrewProvider, CrewSaveError, CrewStore, crewCommand, crewRefusal, saveCrew,
+import { CREW_PATH, CREW_SAVED_EVENT, CrewAddForm, CrewContext, CrewProvider, CrewSaveError, CrewStore, crewCommand, crewRefusal, crewSavedHandler,
+  finishCrewSave, saveCrew,
   useCrewContacts, type CrewContact } from "./crew-contacts";
 import { PageSessionContext } from "../page-session-context";
 import { readFileSync } from "node:fs";
@@ -152,11 +153,11 @@ describe("V2-C3C-UI crew contacts", () => {
     // Firm A's work plan screen, with its read still in flight.
     let late!: (response: Response) => void;
     request.mockImplementationOnce(() => new Promise(resolve => { late = resolve; }));
-    const firmA = new CrewStore(request, "page-1");
+    const firmA = new CrewStore(request, "page-A");
     const pending = firmA.load();
     // Another tab signs into firm B; this tab navigates, so A's screen unmounts and B's screen mounts with its own store.
     firmA.invalidate();
-    const firmB = new CrewStore(request, "page-1");
+    const firmB = new CrewStore(request, "page-B");
     request.mockResolvedValueOnce(Response.json({ crew: [sam] }));
     const waiting = within(firmB, <CrewPicker disabled={false}/>);
     expect(waiting).not.toContain("Jordan Fictional");
@@ -169,6 +170,51 @@ describe("V2-C3C-UI crew contacts", () => {
     // A's late reply did not land in A's dropped store either, and nothing is shared between stores.
     expect(within(firmA, <CrewList/>)).not.toContain("<strong>Jordan Fictional</strong>");
     expect(within(new CrewStore(request, "page-1"), <CrewPicker disabled={false}/>)).not.toContain("Sam Fictional ·");
+  });
+
+  it("outside review P1: a firm A save that lands after the switch to firm B shows nowhere", async () => {
+    const page = new EventTarget();
+    vi.stubGlobal("window", page);
+    // Firm A's screen, loaded under its own page session, starts a save whose reply is slow.
+    const firmA = new CrewStore(request, "page-A");
+    request.mockResolvedValueOnce(Response.json({ crew: [] }));
+    await firmA.load();
+    let late!: (response: Response) => void;
+    request.mockImplementationOnce(() => new Promise(resolve => { late = resolve; }));
+    const saving = saveCrew(draft, { current: null }, "page-A").then(contact => finishCrewSave(firmA, "page-A", contact));
+    // The tab switches to firm B: A's screen goes, B's screen mounts with a different page session and listens.
+    firmA.invalidate();
+    const firmB = new CrewStore(request, "page-B");
+    page.addEventListener(CREW_SAVED_EVENT, crewSavedHandler(firmB));
+    const heard = vi.fn();
+    page.addEventListener(CREW_SAVED_EVENT, heard);
+    const robin: CrewContact = { ...sam, displayName: "Robin Fictional", phone: "01632960123", email: null };
+    request.mockResolvedValueOnce(Response.json({ crew: [robin] }));
+    await firmB.load();
+    // Firm A's save now succeeds.
+    late(Response.json(jordan, { status: 201 }));
+    expect(await saving).toBe(false);
+    expect(heard).not.toHaveBeenCalled();
+    const shownB = JSON.stringify(firmB.snapshot());
+    for (const detail of [jordan.displayName, jordan.phone, jordan.email!, jordan.crewId]) expect(shownB).not.toContain(detail);
+    expect(within(firmB, <CrewList/>)).toContain("<strong>Robin Fictional</strong>");
+    expect(JSON.stringify(firmA.snapshot())).not.toContain(jordan.phone);
+  });
+
+  it("outside review P1: a save that lands on its own live screen shows there and tells that page session only", async () => {
+    const page = new EventTarget();
+    vi.stubGlobal("window", page);
+    const heard: unknown[] = [];
+    page.addEventListener(CREW_SAVED_EVENT, event => heard.push((event as CustomEvent).detail));
+    request.mockResolvedValueOnce(Response.json({ crew: [] }));
+    await store.load();
+    request.mockResolvedValueOnce(Response.json(jordan, { status: 201 }));
+    expect(await saveCrew(draft, { current: null }, "page-1").then(contact => finishCrewSave(store, "page-1", contact))).toBe(true);
+    expect(store.snapshot().crew).toEqual([jordan]);
+    expect(heard).toEqual([{ pageSession: "page-1", contact: jordan }]);
+    // A reply for a session this screen was not loaded under is not shown or announced.
+    expect(finishCrewSave(store, "page-2", sam)).toBe(false);
+    expect(heard).toHaveLength(1);
   });
 
   it("desktop Codex P2: someone added while the list is loading is still sent with the task save", async () => {
