@@ -25,6 +25,23 @@ const read = async (text: string) => {
 };
 
 describe("SQ-ST-03 hand cases", () => {
+  it("SQ-26 asks about a bare provisional sum instead of fixing the price", async () => {
+    for (const output of await read("Paint the gate, provisional sum, 300.")) {
+      expect(output.prices).toEqual([null]);
+      expect(output.questions.join("\n")).toMatch(/provisional sum, 300/iu);
+    }
+  });
+
+  it("SQ-26 keeps an unqualified bare price on the next job", () => {
+    const reader = readSpokenJob(sourceId, "Paint the gate, provisional sum, 300. Fit the fence, 300.");
+    expect(reader.lines.map(line => line.unitPricePence.value)).toEqual([null, 30000]);
+    expect(reader.lines[0]!.priceBasis).toBe("none");
+    expect(reader.lines[0]!.description.value).toMatch(/paint the gate/iu);
+    expect(reader.questions).toContainEqual(expect.objectContaining({
+      lineIndex: 0, text: expect.stringContaining("allowance, estimate or range"),
+    }));
+  });
+
   it.each([
     ["Strip and re-felt the garage roof, £2,350. I'll put in a provisional sum of £600 for any rotten decking we find. Replace the fascia boards, £420.", 60000, [235000, 42000]],
     ["Fit the units £1,800. PC sum £1,200 for the appliances, which you're picking. Tiled splashback £240.", 120000, [180000, 24000]],
