@@ -40,3 +40,32 @@ it("replaces only the latest invoice routine, guarding new commands after replay
  expect(replacement.indexOf("prior->>'outboxStatus'; RETURN;")).toBeLessThan(guardIndex);
  expect(guardIndex).toBeLessThan(replacement.indexOf("IF p_recipient !~"));
 });
+
+it("outside review B2.1/B2.2: the guarded issue reply uses the same balance and recipient as every invoice read", async () => {
+ const invoiceId = randomUUID(), revisionId = randomUUID(), hash = "a".repeat(64);
+ const selects: string[] = [];
+ const query = vi.fn(async (sql: string) => {
+  if (sql.includes("to_regclass")) return { rows: [{ present: true }], rowCount: 1 };
+  if (sql.includes("app.issue_practice_customer_invoice")) return { rows: [{ invoice_id: invoiceId, pdf_sha256: hash, source_hash: hash }], rowCount: 1 };
+  if (sql.includes("FROM app.customer_invoice i WHERE i.tenant_id=$1 AND i.id=$2")) {
+   selects.push(sql);
+   // A replay after a £1,000 stage deduction, a £50 credit and a £600 payment on a £2,750 invoice.
+   return { rows: [{ id: invoiceId, invoice_number: "INV-7", issued_on: "2026-12-01", issued_date: "2026-12-01", pdf_sha256: hash,
+    final_account_revision_id: revisionId, source_hash: hash, net_pence: "229167", tax_pence: "45833", total_pence: "275000",
+    deducted_pence: "100000", credited_pence: "5000", paid_pence: "60000", pilot_recipient: "sam@example.com" }], rowCount: 1 };
+  }
+  return { rows: [], rowCount: 1 };
+ });
+ const pool = { connect: async () => ({ query, release: vi.fn() }) } as unknown as Pool;
+ const reply = await new GuardedPracticeInvoiceRepository(pool).issue(verifiedTenantContextForQueuedJob(randomUUID()), {
+  jobId: randomUUID(), finalAccountRevisionId: revisionId, actorMembershipId: randomUUID(),
+  commandId: randomUUID(), recipient: "practice-customer@example.invalid", issuedOn: "2026-12-01",
+ });
+ expect(reply).toMatchObject({ totalPence: 275000, deductedPence: 100000, creditedPence: 5000, paidPence: 60000,
+  balancePence: 110000, customerCreditPence: 0, recipient: "sam@example.com" });
+ expect(selects).toHaveLength(1);
+ expect(selects[0]).toMatch(/credited_pence/u);
+ expect(selects[0]).toMatch(/paid_pence/u);
+ expect(selects[0]).toMatch(/v2_final_invoice_deduction/u);
+ expect(selects[0]).toMatch(/nullif\(btrim\(d\.document->'billTo'->>'email'\),''\)/u);
+});
