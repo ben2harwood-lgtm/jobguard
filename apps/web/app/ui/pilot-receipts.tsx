@@ -37,8 +37,7 @@ export const overpaymentWords = (amountPence: number, balancePence: number) => b
 export type PilotRecordOutcome = "saved" | "refused" | "unknown";
 /** Words for a payment whose outcome is unknown. Only this exact payment, under the same command id, can be sent again. */
 export const pendingWords = (entry: PilotReceiptEntry) =>
-  `We couldn't confirm whether ${pounds(entry.amountPence)} (${METHODS[entry.method] ?? "Other"}, ${ukDate(entry.paidOn)}, reference ${entry.reference}) was saved. `
-  + "Send the same payment again to find out. If it was saved, it won't be recorded twice.";
+  `We couldn't confirm whether ${pounds(entry.amountPence)} (${METHODS[entry.method] ?? "Other"}, ${ukDate(entry.paidOn)}, reference ${entry.reference}) was saved. Send the same payment again to find out. If it was saved, it won't be recorded twice.`;
 
 // Outside review A8.1/A8.3 (26 Dec): an unconfirmed payment is kept, with its command id and every detail, until the server
 // answers that exact command. It survives a reload of the panel (session storage), and nothing else can be recorded meanwhile.
