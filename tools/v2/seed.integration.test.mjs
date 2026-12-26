@@ -33,6 +33,8 @@ import { FactReminderApplication } from "../../apps/api/dist/workspace/index.js"
 import { SnagRepository, practiceMaterialPool } from "../../packages/db/dist/index.js";
 // PILOT-INVOICE
 import { PILOT_INVOICE_REFUSED, PilotInvoiceRepository, StageInvoiceRepository, freezePilotFinalInvoice } from "../../packages/db/dist/index.js";
+import { GuardedPracticeInvoiceRepository } from "../../packages/db/dist/index.js";
+import { pilotInvoiceList } from "../../apps/api/dist/pilot-invoice-list.js";
 import { embeddedSystemId, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { migrationUrl, validateSettings } from "./settings.mjs";
 
@@ -19698,6 +19700,109 @@ test("CW-11c: 2360 is safe to run twice, puts the no-VAT line just before main's
   assert.ok(before.prosrc.includes(`${noVat}\n IF p_kind='final' AND ROW(net,tax,gross) IS DISTINCT FROM`), "right before the total check");
   assert.deepEqual([before.owner, before.definer], ["jobguard_migration", true]);
   assert.equal(before.acl, q74Authority["app.issue_lock_bound_customer_invoice"][3]);
+});
+
+// PILOT-RECEIPTS: in the pilot a builder records money the customer has already paid them outside Complete Works, or undoes
+// one recorded by mistake. Nothing takes a payment or sends anything. Stage and deposit payments go through
+// StageInvoiceRepository and final-invoice payments through main's receipts, each with the process in pilot mode.
+// The session is opened outside pilot mode (practice sessions refuse it on this base); the command itself runs in it.
+// pinvAsPilot swaps process.env, so two at once are wrapped in one swap, never two overlapping ones.
+const prcCommand = (owner, sessionId, job, body) => {
+  const repository = new StageInvoiceRepository(runtime);
+  return body.version === "v2-stage-receipt.record.v1" ? repository.recordReceipt(owner, job, sessionId, body)
+    : repository.reverseReceipt(owner, job, sessionId, body);
+};
+// Anything queued to go out (mail, payment links) lands in the outbox; the seed runs its tests one at a time.
+const prcSent = async () => (await admin.query("SELECT count(*)::int AS outbox FROM app.action_outbox")).rows[0];
+
+test("PILOT-RECEIPTS done when: part payments, a double tap, a mistake put right and the final invoice's payments give the right balance on the Money card and in the accounts export, to the penny; another firm can't touch them", async () => {
+  const { app, draftJob, account, drafts, sessionId } = await q152Checked();
+  await pinvWithAddress(sessionId, async () => {
+  const stages = [];
+  for (const draft of drafts) stages.push((await pinvStage(sessionId, draftJob, q149Issue(draft, pinvSite))).invoice);
+  await q133Issue(app, draftJob, q152Final(account));
+  const sentBefore = await prcSent();
+  const { context: owner } = await authorizePracticeJob(runtime, sessionId, draftJob);
+  const prcStage = (_session, job, body) => pinvAsPilot(() => prcCommand(owner, sessionId, job, body));
+  const prcTwice = body => pinvAsPilot(() => Promise.all([prcCommand(owner, sessionId, draftJob, body), prcCommand(owner, sessionId, draftJob, body)]));
+  const [deposit, stage1, stage2] = stages;
+  const depositTotal = Number(deposit.totalPence), third = Math.floor(depositTotal / 3);
+  // Part payments: a third of the deposit, then the rest. The second is pressed twice at once and saves once.
+  await prcStage(sessionId, draftJob, q149Pay(deposit, third, { reference: "GREEN DEP 1" }));
+  const rest = q149Pay(deposit, depositTotal - third, { reference: "GREEN DEP 2" });
+  const [tapA, tapB] = await prcTwice(rest);
+  assert.equal(tapA.paymentId, tapB.paymentId, "a double tap is one payment");
+  // A mistake put right: £10 too much on stage 1, undone with a reason, then the right amount.
+  const wrong = await prcStage(sessionId, draftJob, q149Pay(stage1, Number(stage1.totalPence) + 1000, { reference: "Typed wrong" }));
+  const undo = { version: "v2-stage-receipt.reverse.v1", commandId: randomUUID(), paymentId: wrong.paymentId, reason: "Recorded by mistake" };
+  await prcStage(sessionId, draftJob, undo);
+  const [undoA, undoB] = await prcTwice(undo);
+  assert.deepEqual(undoA, undoB, "the undo pressed twice is one undo");
+  await assert.rejects(prcStage(sessionId, draftJob, { ...undo, commandId: randomUUID() }), { code: "STAGE_PAYMENT_ALREADY_REVERSED" });
+  const right = await prcStage(sessionId, draftJob, q149Pay(stage1, Number(stage1.totalPence), { method: "cheque", reference: "CHQ 100231" }));
+  // Stage 2 not paid at all yet.
+  const read = await pinvAsPilot(() => new StageInvoiceRepository(runtime).read(owner, draftJob, sessionId));
+  const byId = new Map(read.stageInvoices.map(row => [row.id, row]));
+  assert.deepEqual([deposit, stage1, stage2].map(s => [byId.get(s.id).paidPence, byId.get(s.id).balancePence]),
+    [[deposit.totalPence, "0"], [stage1.totalPence, "0"], ["0", stage2.totalPence]]);
+  assert.deepEqual(byId.get(deposit.id).receipts.map(r => [r.amountPence, r.reference, r.reversed]),
+    [[String(third), "GREEN DEP 1", false], [String(depositTotal - third), "GREEN DEP 2", false]]);
+  assert.deepEqual(byId.get(stage1.id).receipts.map(r => [r.id, r.amountPence, r.method, r.reversed, r.reversalReason ?? null]), [
+    [wrong.paymentId, String(Number(stage1.totalPence) + 1000), "bank_transfer", true, "Recorded by mistake"],
+    [right.paymentId, stage1.totalPence, "cheque", false, null]], "the undone payment stays listed with its reason and no longer counts");
+  assert.deepEqual(byId.get(stage2.id).receipts, []);
+  // The final invoice: what is now due after the stage invoices, paid in two parts through main's receipts.
+  const { finalInvoice } = read;
+  const due = Number(finalInvoice.totalDuePence), firstPart = Math.floor(due / 2);
+  const { rows: [{ id: finalId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  const finalPay = amountPence => ({ version: "practice-customer-receipt.record.v1", commandId: randomUUID(), invoiceId: finalId,
+    paidOn: q149Today(), amountPence, method: "bank_transfer", reference: "GREEN FINAL" });
+  // Main's receipts need the session's own pool, which on this base only the pilot sign-in gate (#1643) opens in pilot
+  // mode, so this one payment is recorded outside it. The receipt code has no pilot branch; the pilot walk records the
+  // same payment on the real pilot setup. The Money list below is read in pilot mode.
+  await app.customerInvoice.recordReceipt(draftJob, finalPay(firstPart));
+  const invoices = new GuardedPracticeInvoiceRepository(runtime);
+  // The Money card in the pilot, read as CustomerInvoiceApplication.get does: each invoice's balance, and the stage
+  // invoices' paid and owed, to the penny.
+  const money = await pinvAsPilot(async () => pilotInvoiceList(draftJob, await invoices.listWithStages(owner, draftJob),
+    new Map((await new PilotInvoiceRepository(runtime).listForJob(owner, draftJob)).map(row => [row.invoiceId, row.document]))));
+  assert.equal(money.pilot, true);
+  assert.deepEqual(money.invoices.map(i => [i.id, i.balancePence]), [[finalId, due - firstPart]], "the final owes what is left after the stages and the part payment");
+  assert.deepEqual(money.stageInvoices.map(s => [s.id, String(s.paidPence), String(s.balancePence)]),
+    stages.map(s => [s.id, String(byId.get(s.id).paidPence), String(byId.get(s.id).balancePence)]));
+  assert.doesNotMatch(JSON.stringify(money), /practice-customer@example\.invalid|simulated_delivery/u);
+  // The accounts export: every payment once, the undone one followed by its reversal; the money in matches what was paid.
+  const { context: exporter } = await authenticatePracticeSession(runtime, sessionId);
+  const numbers = [...stages.map(s => s.number), money.invoices[0].number];
+  const paymentsOut = (await new AccountsExportRepository(runtime).rows(exporter, sessionId, { version: "accounts-export-query.v1",
+    kind: "payments", format: "xero", from: q149Today(), to: q149Today() })).filter(row => numbers.includes(row.invoiceNumber));
+  assert.deepEqual(paymentsOut.map(row => [row.kind, row.invoiceNumber, row.amountPence]), [
+    ["payment", deposit.number, String(third)], ["payment", deposit.number, String(depositTotal - third)],
+    ["payment", stage1.number, String(Number(stage1.totalPence) + 1000)], ["payment_reversal", stage1.number, String(Number(stage1.totalPence) + 1000)],
+    ["payment", stage1.number, stage1.totalPence], ["payment", money.invoices[0].number, String(firstPart)]]);
+  const net = paymentsOut.reduce((sum, row) => sum + (row.kind === "payment" ? 1n : -1n) * BigInt(row.amountPence), 0n);
+  assert.equal(net, BigInt(depositTotal) + BigInt(stage1.totalPence) + BigInt(firstPart), "money in, to the penny");
+  const { rows: [party] } = await admin.query(`SELECT s.snapshot FROM app.job_party_snapshot s JOIN app.job_party_current x
+    ON (x.tenant_id, x.binding_id) = (s.tenant_id, s.binding_id) WHERE s.job_id = $1`, [draftJob]);
+  for (const row of paymentsOut.filter(r => r.invoiceNumber !== money.invoices[0].number)) assert.equal(row.contact, party.snapshot.payingParty.name);
+  // Nothing was sent and no payment was taken: nothing new in the outbox.
+  assert.deepEqual(await prcSent(), sentBefore);
+  // Another firm: can't read, record against or undo this job's payments, and its export never shows them.
+  const other = await signIn("second-builder");
+  const { context: theirs } = await authenticatePracticeSession(runtime, other.sessionId);
+  const repository = new StageInvoiceRepository(runtime);
+  await pinvAsPilot(async () => {
+    await assert.rejects(repository.read(theirs, draftJob, other.sessionId), { code: "NOT_FOUND" });
+    await assert.rejects(repository.recordReceipt(theirs, draftJob, other.sessionId, q149Pay(stage2, 100)), { code: "NOT_FOUND" });
+    await assert.rejects(repository.reverseReceipt(theirs, draftJob, other.sessionId, { ...undo, commandId: randomUUID(), paymentId: right.paymentId }), { code: "NOT_FOUND" });
+  });
+  const theirExport = await new AccountsExportRepository(runtime).rows(theirs, other.sessionId, { version: "accounts-export-query.v1",
+    kind: "payments", format: "xero", from: q149Today(), to: q149Today() });
+  const ours = new Set(["GREEN DEP 1", "GREEN DEP 2", "Typed wrong", "CHQ 100231", "GREEN FINAL"]);
+  assert.ok(!theirExport.some(row => ours.has(row.reference)), "firm B never sees firm A's payments");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice_payment WHERE job_id = $1", [draftJob])).rows[0].n, 4,
+    "nothing written by the other firm");
+  });
 });
 
 test("Q152: 2324 is safe to run twice, keeps the stage VAT rule, and its definers are owned by the migration role and granted to nobody", async () => {

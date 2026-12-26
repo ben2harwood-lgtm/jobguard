@@ -240,7 +240,19 @@ export class StageInvoiceRepository {
       SELECT i.id, i.invoice_number AS number, i.net_pence::text AS "netPence", i.tax_pence::text AS "taxPence",
         i.total_pence::text AS "totalPence"
       FROM app.customer_invoice i WHERE (i.tenant_id, i.job_id) = ($1, $2) ORDER BY i.created_at, i.id LIMIT 1`, [tenantId, jobId]);
-    return { stageInvoices: stages.map(publicStage), finalInvoice: final ? await finalWithDeductions(client, tenantId, final) : null };
+    // PILOT-RECEIPTS: each stage invoice's recorded payments, newest last, so the builder can see and put right what they
+    // recorded. A reversed payment stays listed with its reason; only unreversed ones count in paidPence.
+    const { rows: receipts } = await client.query<{ id: string; stageInvoiceId: string; paidOn: string; amountPence: string;
+      method: string; reference: string; reversalReason: string | null }>(`
+      SELECT p.id, p.stage_invoice_id AS "stageInvoiceId", to_char(p.paid_on, 'YYYY-MM-DD') AS "paidOn",
+        p.amount_pence::text AS "amountPence", p.method, p.reference, r.reason AS "reversalReason"
+      FROM app.v2_stage_invoice_payment p
+      LEFT JOIN app.v2_stage_invoice_payment_reversal r ON (r.tenant_id, r.payment_id) = (p.tenant_id, p.id)
+      WHERE (p.tenant_id, p.job_id) = ($1, $2) ORDER BY p.created_at, p.id`, [tenantId, jobId]);
+    return { stageInvoices: stages.map(row => ({ ...publicStage(row), receipts: receipts.filter(r => r.stageInvoiceId === row.id)
+      .map(({ stageInvoiceId: _, reversalReason, ...rest }) => ({ ...rest, reversed: reversalReason !== null,
+        ...(reversalReason !== null ? { reversalReason } : {}) })) })),
+      finalInvoice: final ? await finalWithDeductions(client, tenantId, final) : null };
   }
 
   private async stageByCommand(client: Pick<PoolClient, "query">, tenantId: string, commandId: string) {

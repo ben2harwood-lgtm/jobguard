@@ -8,6 +8,7 @@ import { INVOICE_CHANGED_EVENT, notifyInvoiceChanged } from "./customer-payment-
 import { FINAL_CHECK_CHANGED_EVENT } from "./final-check-reveal-view";
 import { CustomerInvoicePayNow } from "./pay-now-synthetic";
 import { PilotInvoiceDownload, PilotInvoiceFacts } from "./pilot-invoice-facts";
+import { PilotStageReceipts } from "./pilot-receipts";
 // A saved-history refresh or account rebuild can remount an issuer. Neither
 // authorises a second command after a lost response in this page session.
 const uncertainIssues = new WeakMap<Window, Set<string>>();
@@ -18,6 +19,8 @@ function issueIsUncertain(jobId:string,mark=false):boolean {
  return jobs?.has(jobId)??false;
 }
 const INVOICE_ISSUE_UNCERTAIN_EVENT="jobguard:invoice-issue-uncertain";
+// PILOT-RECEIPTS: the pilot card shows money as £, the same as the payment form.
+const plainPounds=(p:number|string)=>`£${(Number(p)/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 const pounds=(p:number)=>`GBP ${(p/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 export const invoiceGuardMessages = {
  FINAL_ACCOUNT_LOCK_REQUIRED: "Complete the final account first",
@@ -98,17 +101,18 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{
  if(view?.pilot)return <section className="customer-invoice" data-testid="pilot-invoices"><h3>Customer invoice</h3>
   {invoices.map(invoice=><article key={invoice.id} id={`invoice-${invoice.id}`} tabIndex={designed ? -1 : undefined}>
    <PilotInvoiceFacts number={invoice.number} issuedOn={invoice.issuedOn} billTo={invoice.billTo} copy={invoice.copy}/><dl>
-    <div><dt>Invoice total</dt><dd data-testid="invoice-gross">{pounds(invoice.totalPence)}</dd></div>
-    {(invoice.deductedPence??0)>0&&<div><dt>Less deposit and stage invoices</dt><dd data-testid="invoice-deducted">{pounds(invoice.deductedPence??0)}</dd></div>}
-    <div><dt>Balance due</dt><dd data-testid="invoice-balance">{pounds(invoice.balancePence)}</dd></div>
+    <div><dt>Invoice total</dt><dd data-testid="invoice-gross">{plainPounds(invoice.totalPence)}</dd></div>
+    {(invoice.deductedPence??0)>0&&<div><dt>Less deposit and stage invoices</dt><dd data-testid="invoice-deducted">{plainPounds(invoice.deductedPence??0)}</dd></div>}
+    <div><dt>Balance due</dt><dd data-testid="invoice-balance">{plainPounds(invoice.balancePence)}</dd></div>
    </dl>
    <PilotInvoiceDownload href={`/api/jobs/${jobId}/customer-invoices/${invoice.id}`} number={invoice.number} copy={invoice.copy} designed={designed}/>
-   <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} onChanged={()=>void load(true)}/>
+   <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} pilot onChanged={()=>void load(true)}/>
   </article>)}
   {(view.stageInvoices??[]).map(stage=><article key={stage.id} data-testid="pilot-stage-invoice">
    <PilotInvoiceFacts number={stage.number} kind={stage.kind} billTo={stage.billTo} copy={stage.copy}/><dl>
-    <div><dt>Invoice total</dt><dd>{pounds(stage.totalPence)}</dd></div><div><dt>Balance due</dt><dd>{pounds(stage.balancePence)}</dd></div></dl>
+    <div><dt>Invoice total</dt><dd>{plainPounds(stage.totalPence)}</dd></div><div><dt>Balance due</dt><dd>{plainPounds(stage.balancePence)}</dd></div></dl>
    <PilotInvoiceDownload href={`/api/jobs/${jobId}/stage-invoices/${stage.id}/pdf`} number={stage.number} copy={stage.copy} designed={designed}/>
+   <PilotStageReceipts key={stage.id} jobId={jobId} stageInvoiceId={stage.id} designed={designed} onChanged={()=>void load(true)}/>
   </article>)}
   {error&&<p role="alert" data-error-code={errorCode}>{error}</p>}
   {error&&<button className={designed ? "btn" : undefined} type="button" disabled={busy} onClick={()=>void load(true)}>Refresh saved invoice history</button>}
