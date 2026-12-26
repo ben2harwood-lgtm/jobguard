@@ -44,7 +44,7 @@ describe("RT-FIX-21 item 13: take out / take down are work, never timing", () =>
 });
 
 describe("RT-FIX-21 item 13 (recogniser variants): past-tense verbs are work", () => {
-  const firsts = ["remove the old kitchen", "removed the old kitchen"], seconds = ["fit six new doors", "fit six new board"];
+  const firsts = ["remove the old kitchen", "removed the old kitchen", "remove your kitchen"], seconds = ["fit six new doors", "fit six new board"];
   const thirds = ["tile the bathroom floor", "tiled the bathroom floor", "tile the bathroom fly"];
   it.each(firsts.flatMap(first => seconds.flatMap(second => thirds.map(third => [first, second, third] as const))))("SPOKEN-QUOTE-REAL accepted variant: %s / %s / %s", (first, second, third) => {
     const text = `${first} for four hundred pounds ${second} and ${third} for two hundred pounds`;
