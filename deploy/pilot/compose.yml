@@ -39,6 +39,9 @@ services:
       POSTGRES_DB: jobguard_v2_local
       PGDATA: /var/lib/postgresql/data/pgdata-v2
     volumes: ["pgdata:/var/lib/postgresql/data"]
+    # JIT off: the pilot-scale read timings (packets/pilot-scale-reads-2026-12-23.md, slowest of 229 reads 1.2 s with
+    # 20,000 other firms' jobs) were measured with jit=off; JIT compile time only adds latency to these short reads.
+    command: ["postgres", "-c", "jit=off"]
     shm_size: 256mb
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "jobguard_v2_admin", "-d", "jobguard_v2_local"]
@@ -134,7 +137,9 @@ services:
     # the pilot marker, and no seed. It refuses a second run. Only this service sees the migration login; it also
     # needs each app login's URL to set that login's password. Give it the server identity:
     #   docker compose ... run --rm bootstrap node tools/v2/pilot-bootstrap.mjs <system identifier>
+    # Updates after that go through deploy/pilot/update.sh (PH-3: pilot-update.mjs, backup first, only new migrations).
     profiles: ["bootstrap"]
+    volumes: ["./backups:/backups:ro"]  # the update's pre-update pg_dump, read-only
     image: jobguard-pilot:current
     restart: "no"
     depends_on:

@@ -4,3 +4,4 @@
 .jobguard
 .git
 deploy/pilot/.env
+deploy/pilot/backups

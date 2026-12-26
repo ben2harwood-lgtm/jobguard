@@ -17,3 +17,6 @@ test-results/
 .wrangler/
 .dev.vars
 .dev.vars.*
+
+# PH-3: pilot pre-update database dumps (deploy/pilot/update.sh), never committed
+deploy/pilot/backups/
