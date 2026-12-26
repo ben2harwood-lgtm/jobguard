@@ -1,0 +1,71 @@
+{
+  "Today": {
+    "cut button.rr-search>span": 1,
+    "cut div.rr-feature-heading>h2": 1,
+    "cut div.rr-feature-heading>p": 1,
+    "cut div.rr-location>span": 1,
+    "cut div.rr-paper-top>button.rr-paper-menu": 1,
+    "cut div.rr-paper>p": 1,
+    "cut ul>li": 5,
+    "overlap button.current>small + button>small": 1,
+    "overlap button.done>small + button.current>small": 1,
+    "overlap button.rr-search>span + div.rr-header-tools>button.rr-round": 1,
+    "overlap div.rr-feature-heading>h2 + button.current>small": 1,
+    "overlap div.rr-feature-heading>h2 + button.done>small": 2,
+    "overlap div.rr-feature-heading>h2 + button>small": 2,
+    "overlap div.rr-feature-heading>h2 + div.rr-paper>p": 1,
+    "overlap div.rr-feature-heading>p + div.rr-feature-bottom>p": 2,
+    "overlap div.rr-feature-heading>span.rr-status.green + div.rr-paper-top>span": 1,
+    "overlap div.rr-location>span + div.rr-feature-bottom>p": 1,
+    "overlap section.rr-dashboard>button.rr-button.rr-say-new-job + span>strong": 1,
+    "overlap span>small + span>b": 2,
+    "overlap span>small + span>small": 1,
+    "overlap ul>li + button>small": 2,
+    "overlap ul>li + div.rr-feature-bottom>p": 2,
+    "side div.rr-mini-top>button.rr-mini-menu": 1,
+    "sideways scroll": 1
+  },
+  "New quote": {
+    "cut button.rr-search>span": 1,
+    "overlap button.rr-search>span + div.rr-header-tools>button.rr-round": 1
+  },
+  "Check my draft": {
+    "cut button.rr-search>span": 1,
+    "cut div.card-head>span.tag.blue": 1,
+    "overlap button.rr-search>span + div.rr-header-tools>button.rr-round": 1,
+    "side aside.quote-side>p.fineprint": 1,
+    "side div.grand>dd": 1,
+    "side div>dd": 4,
+    "side li>small": 4,
+    "side section.quote-add-line>small": 1,
+    "side section.quote-prompts>p": 1,
+    "sideways scroll": 1
+  },
+  "Job overview": {
+    "cut button.rr-search>span": 1,
+    "overlap button.rr-search>span + div.rr-header-tools>button.rr-round": 1
+  },
+  "Work": {
+    "cut button.rr-search>span": 1,
+    "cut div.card-head>span.tag.blue": 1,
+    "overlap button.rr-search>span + div.rr-header-tools>button.rr-round": 1
+  },
+  "Money": {
+    "button hidden": 1,
+    "cut button.rr-search>span": 1,
+    "cut div.card-head>span.tag.blue": 1,
+    "overlap button.rr-search>span + div.rr-header-tools>button.rr-round": 1
+  },
+  "Friday update": {
+    "cut button.rr-search>span": 1,
+    "overlap button.rr-search>span + div.rr-header-tools>button.rr-round": 1
+  },
+  "More": {
+    "cut button.rr-search>span": 1,
+    "overlap button.rr-search>span + div.rr-header-tools>button.rr-round": 1
+  },
+  "Your prices": {
+    "cut button.rr-search>span": 1,
+    "overlap button.rr-search>span + div.rr-header-tools>button.rr-round": 1
+  }
+}

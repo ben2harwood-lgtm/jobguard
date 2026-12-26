@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw36a-big-text": {
+      "branches": [
+        "claude/project-thread-pu6cq8-cw36a"
+      ],
+      "note": "CW-36a (planner batch 1, 21 Dec 2026): a browser check of nine key builder screens at 360 px with every text size doubled, with a recorded baseline. Test only, not in CI, fixes nothing.",
+      "allow": [
+        "tools/v2/big-text.browser.test.mjs",
+        "tools/v2/big-text-baseline.json"
+      ]
+    }
+  }
+}
