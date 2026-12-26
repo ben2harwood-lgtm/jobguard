@@ -54,7 +54,7 @@ test("CW-47 2365 real PostgreSQL: an extra link agrees to its own extra revision
     await t.test("catalog: runtime may call the issuer and the builder's read; only the identity role reads the customer's extra; nobody else touches the binding", async () => {
       const execute = async (fn, role) => (await client.query("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [role, fn])).rows[0].ok;
       const owner = async fn => (await client.query("SELECT pg_get_userbyid(proowner) AS o FROM pg_proc WHERE oid=$1::regprocedure", [fn])).rows[0].o;
-      const issuer = "app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint)", state = "app.v2_pilot_extra_link_state(uuid,uuid,text)";
+      const issuer = "app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint,text)", state = "app.v2_pilot_extra_link_state(uuid,uuid,text)";
       const read = "identity.v2_pilot_customer_extra(uuid,uuid,uuid,text)";
       assert.equal(await execute(issuer, "jobguard_runtime"), true);
       assert.equal(await execute(state, "jobguard_runtime"), true);
@@ -79,7 +79,7 @@ test("CW-47 2365 real PostgreSQL: an extra link agrees to its own extra revision
     await t.test("rehearsal and unbound requests are refused before anything is read", async () => {
       const t1 = "11111111-1111-4111-8111-111111111111", job = "5cc8d134-3b1f-41be-91f2-0f5b2a70cb6d", x = "6dd8d134-3b1f-41be-91f2-0f5b2a70cb6d";
       await rolledBack(client, {}, async () => {
-        assert.match(await refused(client, "SELECT app.v2_pilot_issue_extra_link($1,$2,$3,$4,$5,$6,$7,1,0)", [t1, job, job, "d".repeat(64), "e".repeat(64), "x", x]), /REQUEST_BINDING_REFUSED/u);
+        assert.match(await refused(client, "SELECT app.v2_pilot_issue_extra_link($1,$2,$3,$4,$5,$6,$7,1,0,$8)", [t1, job, job, "d".repeat(64), "e".repeat(64), "x", x, "sam@example.com"]), /REQUEST_BINDING_REFUSED/u);
         assert.match(await refused(client, "SELECT app.v2_pilot_extra_link_state($1,$2,$3)", [t1, job, "d".repeat(64)]), /REQUEST_BINDING_REFUSED/u);
         assert.match(await refused(client, "SELECT identity.v2_pilot_customer_extra($1,$2,$3,$4)", [t1, job, job, "d".repeat(64)]), /CUSTOMER_REFUSED/u);
         assert.match(await refused(client, "SELECT identity.v2_pilot_customer_extra($1,$2,$3,$4)", ["22222222-2222-4222-8222-222222222222", job, job, "d".repeat(64)]), /CUSTOMER_REFUSED/u);
@@ -199,7 +199,7 @@ test("CW-47 2365 real PostgreSQL: an extra link agrees to its own extra revision
         assert.match(await insert(false, 2000, 12000), /check/u);
         assert.equal(await insert(true, 2000, 12000), "admitted");
         // The issuer takes the total the builder was shown and stores the figures; the customer reads them back.
-        const issuer = (await client.query("SELECT pg_get_functiondef('app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint)'::regprocedure) AS d")).rows[0].d;
+        const issuer = (await client.query("SELECT pg_get_functiondef('app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint,text)'::regprocedure) AS d")).rows[0].d;
         assert.match(issuer, /app\.v2_pilot_extra_vat\(doc\.snapshot,r\.signed_delta_pence\)/u);
         assert.match(issuer, /expected_total IS DISTINCT FROM price\.total_pence/u);
         const read = (await client.query("SELECT prosrc FROM pg_proc WHERE oid='identity.v2_pilot_customer_extra(uuid,uuid,uuid,text)'::regprocedure")).rows[0].prosrc;
@@ -214,8 +214,8 @@ test("CW-47 2365 real PostgreSQL: an extra link agrees to its own extra revision
         await client.query("SELECT set_config('probe.actor',$1,true)", [firm.member]);
         await client.query("SAVEPOINT issue");
         try {
-          await client.query("SELECT app.v2_pilot_issue_extra_link($1,$2,$3,$4,$5,$6,$7,1,10200)",
-            [t1, job, id(9), firm.digest, "f".repeat(64), "x", extraOne.variation]);
+          await client.query("SELECT app.v2_pilot_issue_extra_link($1,$2,$3,$4,$5,$6,$7,1,10200,$8)",
+            [t1, job, id(9), firm.digest, "f".repeat(64), "x", extraOne.variation, "sam@example.com"]);
           await client.query("RELEASE SAVEPOINT issue");
           return "issued";
         } catch (error) { await client.query("ROLLBACK TO SAVEPOINT issue"); return error.message; }
@@ -241,6 +241,58 @@ test("CW-47 2365 real PostgreSQL: an extra link agrees to its own extra revision
         assert.match(await issue(firmB, firmA.job), /CUSTOMER_REFUSED/u, "firm B on firm A's job");
         assert.match(await issue(firmB, id(99)), /CUSTOMER_REFUSED/u, "a job that doesn't exist");
         assert.deepEqual(await written(), before, "no grant, outbox row or link was written");
+      });
+    });
+
+    await t.test("outside review A9.2: the issuer sends only to the address the builder confirmed, read under the binding lock", async () => {
+      const customer = id(9), revisionRow = id(61), binding = id(62), quoteVersion = id(63);
+      const issue = async expected => {
+        await client.query("SELECT set_config('probe.actor',$1,true)", [firmA.member]);
+        await client.query("SAVEPOINT issue");
+        try {
+          await client.query("SELECT app.v2_pilot_issue_extra_link($1,$2,$3,$4,$5,$6,$7,1,10200,$8)",
+            [t1, firmA.job, customer, firmA.digest, "f".repeat(64),
+             `customer-extra-signin-reference.v1:${t1}/${firmA.job}/${customer}/${extraOne.revision}/${"n".repeat(43)}`, extraOne.variation, expected]);
+          await client.query("RELEASE SAVEPOINT issue");
+          return "issued";
+        } catch (error) { await client.query("ROLLBACK TO SAVEPOINT issue"); return error.message; }
+      };
+      const written = async () => (await client.query(`SELECT (SELECT count(*) FROM app.customer_portal_grant)::int AS grants,
+        (SELECT count(*) FROM app.action_outbox)::int AS outbox, (SELECT count(*) FROM app.v2_pilot_extra_link)::int AS links`)).rows[0];
+      await rolledBack(client, {}, async () => {
+        await stubs();
+        await client.query(`CREATE OR REPLACE FUNCTION app.authenticate_practice_session(digest text, requested_tenant uuid DEFAULT '11111111-1111-4111-8111-111111111111'::uuid)
+          RETURNS TABLE(tenant_id uuid, membership_id uuid, identity_user_id uuid) LANGUAGE sql STABLE AS $$
+          SELECT requested_tenant, CASE digest WHEN '${firmA.digest}' THEN '${firmA.member}'::uuid END, '${id(41)}'::uuid $$`);
+        await client.query("INSERT INTO app.membership(tenant_id,id,account_id,identity_user_id,role) VALUES ($1,$2,$3,$4,'owner')", [t1, firmA.member, id(43), id(41)]);
+        // Fixture rows carry only the columns the issuer reads: inside this rolled-back transaction the other columns'
+        // NOT NULL and CHECK rules are lifted (the issuer's own logic is untouched).
+        for (const table of ["quote_document_version", "variation", "variation_revision", "customer_revision", "job_party_binding"]) {
+          const { rows } = await client.query(`SELECT 'ALTER TABLE app.'||$1||' DROP CONSTRAINT '||quote_ident(conname) AS q FROM pg_constraint WHERE conrelid=('app.'||$1)::regclass AND contype='c'
+            UNION ALL SELECT 'ALTER TABLE app.'||$1||' ALTER COLUMN '||quote_ident(a.attname)||' DROP NOT NULL' FROM pg_attribute a
+            WHERE a.attrelid=('app.'||$1)::regclass AND a.attnum>0 AND NOT a.attisdropped AND a.attnotnull
+              AND a.attname NOT IN (SELECT unnest(string_to_array(regexp_replace(pg_get_constraintdef(c.oid),'^PRIMARY KEY \\((.*)\\)$','\\1'),', ')) FROM pg_constraint c WHERE c.conrelid=a.attrelid AND c.contype='p')`, [table]);
+          for (const { q } of rows) await client.query(q);
+        }
+        // A priced extra at revision 1 (£85 + VAT = £102) on the builder's own live job, with an accepted VAT quote.
+        await client.query("INSERT INTO app.quote_document_version(tenant_id,job_id,id,snapshot) VALUES ($1,$2,$3,'{}'::jsonb)", [t1, firmA.job, quoteVersion]);
+        await client.query("UPDATE app.job SET status='live', provenance='system_generated_quote', accepted_quote_version_id=$3 WHERE tenant_id=$1 AND id=$2", [t1, firmA.job, quoteVersion]);
+        await client.query("INSERT INTO app.variation(tenant_id,job_id,id,state,current_revision_id) VALUES ($1,$2,$3,'priced',$4)", [t1, firmA.job, extraOne.variation, extraOne.revision]);
+        await client.query("INSERT INTO app.variation_revision(tenant_id,job_id,variation_id,id,revision,signed_delta_pence,content_hash) VALUES ($1,$2,$3,$4,1,8500,repeat('d',64))",
+          [t1, firmA.job, extraOne.variation, extraOne.revision]);
+        // The job's saved customer: the same customer whose email changes between the builder's check and the issuer.
+        await client.query("INSERT INTO app.customer_revision(tenant_id,id,payload) VALUES ($1,$2,$3::jsonb)", [t1, revisionRow, JSON.stringify({ email: "New.Address@example.com" })]);
+        await client.query("INSERT INTO app.job_party_binding(tenant_id,job_id,id,customer_id,customer_revision_id,revision) VALUES ($1,$2,$3,$4,$5,2)", [t1, firmA.job, binding, customer, revisionRow]);
+        await client.query("INSERT INTO app.job_party_current(tenant_id,job_id,binding_id) VALUES ($1,$2,$3)", [t1, firmA.job, binding]);
+        // An earlier live link for this revision, so a request that passes every check stops at "already sent", before writing.
+        await link(extraOne);
+        await client.query("SET LOCAL session_replication_role = origin");
+        const before = await written();
+        assert.match(await issue("sam@example.com"), /EXTRA_CHANGED/u, "the address the builder confirmed was the old one");
+        assert.match(await issue(null), /EXTRA_CHANGED/u, "no confirmed address");
+        assert.deepEqual(await written(), before, "a refused address writes no grant, outbox row or link");
+        // Positive control: the confirmed address (any case, any surrounding spaces) passes, reaching the one-link check.
+        assert.match(await issue(" new.address@EXAMPLE.com "), /EXTRA_LINK_ALREADY_SENT/u);
       });
     });
 

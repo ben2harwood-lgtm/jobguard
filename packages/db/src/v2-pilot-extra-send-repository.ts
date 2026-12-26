@@ -62,11 +62,12 @@ export class V2PilotExtraSendRepository {
    * is the digest of the builder's own practice session, as 2103 checks). Returns the one outbox action to deliver.
    */
   async issueLink(context: VerifiedTenantContext, input: { jobId: string; customerId: string; sessionDigest: string; linkDigest: string;
-    reference: string; issuerCredential: string; extraId: string; revision: number; expectedTotalPence: number }) {
+    reference: string; issuerCredential: string; extraId: string; revision: number; expectedTotalPence: number; expectedRecipient: string }) {
     return withTenant(this.pool, context, async db => {
       await db.$client.query("SELECT set_config('app.v2_link_issuer_credential',$1,true)", [input.issuerCredential]);
-      const outboxId = (await db.$client.query<{ id: string }>("SELECT app.v2_pilot_issue_extra_link($1,$2,$3,$4,$5,$6,$7,$8,$9) AS id",
-        [context.tenantId, input.jobId, input.customerId, input.sessionDigest, input.linkDigest, input.reference, input.extraId, input.revision, input.expectedTotalPence])).rows[0]!.id;
+      const outboxId = (await db.$client.query<{ id: string }>("SELECT app.v2_pilot_issue_extra_link($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS id",
+        [context.tenantId, input.jobId, input.customerId, input.sessionDigest, input.linkDigest, input.reference, input.extraId, input.revision, input.expectedTotalPence,
+         input.expectedRecipient])).rows[0]!.id;
       return { outboxId };
     });
   }

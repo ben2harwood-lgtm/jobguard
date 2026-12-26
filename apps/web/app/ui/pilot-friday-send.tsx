@@ -31,8 +31,9 @@ export function pilotFridayLinkWords(link: LastLink | null, sent: SentUpdate | n
   if (pilotFridayNeedsLink(link, sent)) return "The update is saved, but the email to your customer wasn't sent. Send the link below.";
   if (!link || link.commandId !== sent.commandId) return "You've sent a newer update since. Its link replaced this one.";
   if (link.withdrawn || link.delivery === "cancelled") return "Link withdrawn. You can send your customer a new link below.";
-  if (link.delivery === "not_confirmed") return "We couldn't confirm the email left. If your customer didn't get it, withdraw the link and send it again.";
+  // Outside review A9.11: an ended link can't be withdrawn, so its words come before the unconfirmed-email words.
   if (Date.parse(link.expiresAt) <= now) return "The link has ended. You can send your customer a new link below.";
+  if (link.delivery === "not_confirmed") return "We couldn't confirm the email left. If your customer didn't get it, withdraw the link and send it again.";
   return `Emailed ${day(link.sentAt)}. The link works until ${day(link.expiresAt)}.`;
 }
 
@@ -53,9 +54,10 @@ export function PilotFridaySend({ jobId, week, sent, disabled, send }: { jobId: 
       body: JSON.stringify({ version: "pilot-friday-link.v1", commandId }) });
     const body = await response.json().catch(() => ({})) as { outcome?: string; to?: string; code?: string; confirmed?: boolean };
     setStatus(!response.ok ? (body.code === "CUSTOMER_LINK_RATE_LIMITED" ? "You sent a link a moment ago. Wait a minute, then send the link again."
+      : body.code === "FRIDAY_CHANGED" ? "You've sent a newer update since, or your customer's email changed. Nothing was sent; reload to see the latest."
       : "The email couldn't be confirmed. Check below before trying again.")
       : body.outcome === "already_sent" ? body.confirmed ? `Already emailed to ${body.to}. Nothing was sent again.`
-        : `A link already went to ${body.to}, but we couldn't confirm its email left. Nothing was sent again.`
+        : `A link for ${body.to} was already made, but we couldn't confirm its email left. Nothing was sent again.`
       : body.outcome === "sent" ? `Emailed to ${body.to}.` : `We couldn't confirm the email to ${body.to} left. It won't be sent again by itself.`);
   }
   async function sendNow() {

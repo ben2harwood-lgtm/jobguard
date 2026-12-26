@@ -29,8 +29,9 @@ export function pilotExtraLinkWords(link: Link | undefined, revision: number, no
   if (link.agreedAt) return `Your customer agreed to this on ${day(link.agreedAt)}.`;
   if (link.withdrawn || link.delivery === "cancelled") return "Link withdrawn.";
   if (link.revision !== revision) return "The price changed since you sent it. Send it again so your customer sees the new price.";
-  if (link.delivery === "not_confirmed") return "We couldn't confirm the email left. If your customer didn't get it, withdraw the link and send again.";
+  // Outside review A9.11: an ended link can't be withdrawn, so its words come before the unconfirmed-email words.
   if (Date.parse(link.expiresAt) <= now) return "The link has ended.";
+  if (link.delivery === "not_confirmed") return "We couldn't confirm the email left. If your customer didn't get it, withdraw the link and send again.";
   return `Sent ${day(link.sentAt)}. The link works until ${day(link.expiresAt)}.`;
 }
 
@@ -64,7 +65,7 @@ export function PilotExtraSendPanel({ jobId, extraId, revision, onChanged }: { j
       if (response.ok) {
         setOpen(false); setShown(null);
         setStatus(body.outcome === "already_sent" ? body.confirmed ? `Already sent to ${body.to}. Nothing was sent again.`
-            : `A link already went to ${body.to}, but we couldn't confirm its email left. Nothing was sent again.`
+            : `A link for ${body.to} was already made, but we couldn't confirm its email left. Nothing was sent again.`
           : body.outcome === "sent" ? `Sent to ${body.to}.` : `We couldn't confirm the email to ${body.to} left. It won't be sent again by itself.`);
       } else {
         if (body.code === "EXTRA_CHANGED") { setOpen(false); setShown(null); }

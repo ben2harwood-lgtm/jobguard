@@ -94,7 +94,7 @@ export class PilotExtraSendApplication {
       issued = await this.repository.issueLink(auth.context, { jobId, customerId: customer.customerId, sessionDigest: auth.digest,
         linkDigest: this.deps.digest(`customer-link:${secret}`), reference: `customer-extra-signin-reference.v1:${prefix}/${found.extra.revisionId}/${nonce}`,
         issuerCredential: createHash("sha256").update(this.sessionId!).digest("hex"), extraId: found.extra.id, revision: found.extra.revision,
-        expectedTotalPence: input.data.expectedTotalPence });
+        expectedTotalPence: input.data.expectedTotalPence, expectedRecipient: input.data.expectedRecipient });
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       if (message === "EXTRA_LINK_ALREADY_SENT") return this.result(auth, jobId, found.extra.id, "already_sent", recipient);

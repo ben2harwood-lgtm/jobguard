@@ -107,6 +107,11 @@ BEGIN
  -- The update: already sent (the builder's own Send tap), on this job, to this saved address.
  SELECT * INTO u FROM app.v2_friday_update WHERE tenant_id=t AND job_id=j AND command_id=command AND action='send';
  IF u.command_id IS NULL OR u.recipient IS DISTINCT FROM recipient THEN RAISE EXCEPTION 'FRIDAY_CHANGED' USING ERRCODE='P0001'; END IF;
+ -- Outside review A9.1: under the job lock above, an update that a newer sent update has replaced never gets a link again,
+ -- so a stale tab or a delayed replay can't end the newer update's link. Checked before anything is cancelled or revoked.
+ IF EXISTS(SELECT 1 FROM app.v2_friday_update n WHERE n.tenant_id=t AND n.job_id=j AND n.action='send' AND n.command_id<>command
+   AND (n.week>u.week OR (n.week=u.week AND (n.content_version>u.content_version OR (n.content_version=u.content_version AND n.sent_at>u.sent_at))))) THEN
+  RAISE EXCEPTION 'FRIDAY_CHANGED' USING ERRCODE='P0001'; END IF;
  content:='customer-signin-reference.v1:'||t::text||'/'||j::text||'/'||c::text||'/'||split_part(content,'/',5);
  ts:=clock_timestamp();
  IF EXISTS(SELECT 1 FROM app.v2_pilot_friday_link l JOIN app.customer_portal_grant x ON (x.tenant_id,x.id)=(l.tenant_id,l.grant_id)

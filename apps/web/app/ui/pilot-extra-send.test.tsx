@@ -14,3 +14,9 @@ it("CW-47 extras: the builder reads what happened to the extra's newest link", (
   expect(pilotExtraLinkWords({ ...link, delivery: "not_confirmed" }, 2, now)).toMatch(/^We couldn't confirm the email left/u);
   expect(pilotExtraLinkWords({ ...link, expiresAt: "2026-12-22T11:00:00Z" }, 2, now)).toBe("The link has ended.");
 });
+
+it("outside review A9.11: an ended link that was never confirmed says it has ended, not to withdraw it", () => {
+  const ended = { extraId: "x", revision: 1, linkId: "l", sentAt: "2026-11-01T10:00:00Z", expiresAt: "2026-12-01T10:00:00Z", withdrawn: false,
+    delivery: "not_confirmed", agreedAt: null } as unknown as Parameters<typeof pilotExtraLinkWords>[0];
+  expect(pilotExtraLinkWords(ended, 1, Date.parse("2026-12-26T10:00:00Z"))).toBe("The link has ended.");
+});

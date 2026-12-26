@@ -154,6 +154,12 @@ describe("outside review P1 (Part 12): the extras send pins what the builder was
     expect(h.issued.at(-1)).toMatchObject({ expectedTotalPence: 10200 });
   });
 
+  it("outside review A9.2: passes the address the builder confirmed to the database, which checks it under its own lock", async () => {
+    const { app: send } = app();
+    await send.send(job, command);
+    expect(h.issued.at(-1)).toMatchObject({ expectedRecipient: "sam@example.com" });
+  });
+
   it("sends nothing without an accepted quote to take VAT from", async () => {
     h.extra = { ...tile(), vatCharged: null };
     await expect(app().app.send(job, command)).rejects.toMatchObject({ code: "EXTRA_CHANGED" });

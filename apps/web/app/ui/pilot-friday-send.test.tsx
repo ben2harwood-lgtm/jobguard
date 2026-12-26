@@ -44,3 +44,11 @@ it("outside review P1 (Part 13): after withdrawing an unconfirmed or ended link 
   expect(pilotFridayCanReplace(null, sent, now)).toBe(false);
   expect(pilotFridayCanReplace({ ...mine, withdrawn: true }, null, now)).toBe(false);
 });
+
+it("outside review A9.11: an ended link that was never confirmed says it has ended, which matches the button shown", () => {
+  const update = { commandId: "c1", sentAt: "2026-11-27T10:00:00Z" } as unknown as Parameters<typeof pilotFridayLinkWords>[1];
+  const ended = { linkId: "l1", commandId: "c1", sentAt: "2026-11-27T10:00:00Z", expiresAt: "2026-12-27T10:00:00Z", withdrawn: false, delivery: "not_confirmed" } as unknown as Parameters<typeof pilotFridayLinkWords>[0];
+  const now = Date.parse("2026-12-28T10:00:00Z");
+  expect(pilotFridayLinkWords(ended, update, now)).toBe("The link has ended. You can send your customer a new link below.");
+  expect(pilotFridayCanReplace(ended, update, now)).toBe(true);
+});

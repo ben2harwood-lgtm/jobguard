@@ -65,8 +65,10 @@ BEGIN
   REVOKE ALL ON FUNCTION app.v2_pilot_extra_vat(jsonb,bigint) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_pilot_extra_vat(jsonb,bigint) TO jobguard_runtime;
   DROP FUNCTION IF EXISTS app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer);
+  DROP FUNCTION IF EXISTS app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint);
+  -- Outside review A9.2: expected_recipient is the address the builder confirmed; it is compared with the locked binding's email.
   CREATE OR REPLACE FUNCTION app.v2_pilot_issue_extra_link(t uuid, j uuid, c uuid, session_digest text, link_digest text, content text,
-    extra uuid, extra_revision integer, expected_total bigint) RETURNS uuid
+    extra uuid, extra_revision integer, expected_total bigint, expected_recipient text) RETURNS uuid
    LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $issue$
 BEGIN
  PERFORM app.current_actor();
@@ -119,6 +121,9 @@ BEGIN
   OR link_digest IS NULL OR link_digest !~ '^[a-f0-9]{64}$' OR content IS NULL OR length(content)>4096
   OR content !~ ('^customer-extra-signin-reference\.v1:'||t::text||'/'||j::text||'/'||c::text||'/'||r.id::text||'/[A-Za-z0-9_-]{43}$')
   THEN RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501'; END IF;
+ -- The address read under the binding lock must be the one the builder confirmed, before any grant or outbox row.
+ IF expected_recipient IS NULL OR lower(btrim(expected_recipient)) IS DISTINCT FROM recipient THEN
+  RAISE EXCEPTION 'EXTRA_CHANGED' USING ERRCODE='P0001'; END IF;
  -- Persist the same independent delivery reference the quote link uses, so the bearer derives the same way.
  content:='customer-signin-reference.v1:'||t::text||'/'||j::text||'/'||c::text||'/'||split_part(content,'/',5);
  ts:=clock_timestamp();
@@ -150,8 +155,8 @@ BEGIN
 END;
 END
 $issue$;
-  REVOKE ALL ON FUNCTION app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint) FROM PUBLIC;
-  GRANT EXECUTE ON FUNCTION app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint) TO jobguard_runtime;
+  REVOKE ALL ON FUNCTION app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint,text) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint,text) TO jobguard_runtime;
 
   -- 3. The builder's read: the newest link for each extra on their own job, and whether the customer agreed to it.
   CREATE OR REPLACE FUNCTION app.v2_pilot_extra_link_state(t uuid, j uuid, session_digest text) RETURNS jsonb
