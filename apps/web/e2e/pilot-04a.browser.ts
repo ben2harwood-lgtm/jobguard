@@ -186,7 +186,7 @@ for (const viewport of [{ width: 360, height: 800 }, { width: 1280, height: 800 
     await expect(page.getByRole("button", { name: "Mark complete" })).toBeDisabled();
     const extras = page.locator("section.card").filter({ has: page.getByRole("heading", { name: "Extras", exact: true }) });
     await extras.getByRole("textbox", { name: "Extra work", exact: true }).fill("Paint the fictional shelf");
-    await extras.getByRole("button", { name: "Log extra", exact: true }).click();
+    await extras.getByRole("button", { name: "Log this extra", exact: true }).click();
     await expect(extras.getByText("Paint the fictional shelf · draft", { exact: true })).toBeVisible();
     await page.reload();
     await expect(extras.getByText("Paint the fictional shelf · draft", { exact: true })).toBeVisible();

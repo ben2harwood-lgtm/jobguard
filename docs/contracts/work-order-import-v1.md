@@ -10,6 +10,10 @@ Synthetic data only; no production or pilot capability, no connector, no outboun
 - No new permission and no change to any role's permission list. Surveyor and every other role get no import; a non-member is refused. Out-of-scope is the same not-found (`NOT_FOUND`, 404) as a non-existent id. A small-builder-track tenant is refused with `TRACK_FORBIDDEN` (403).
 - The SQL copy of ENT-1's matrix (`app.contractor_role_permits`) is proved equal to `app.contractor_allowed` for a real member of every role. One difference from the core matrix is recorded and tested: core gives `client_approver` `extra.approve` (when a decision awaits them, ENT-5); the SQL function that ENT-2 mirrors never does.
 
+## The register's search and pages (DB-E15)
+
+`GET /api/contractor/work-order-imports` without a query string returns the latest 200 orders, as before. With `?q=` and/or `?page=` (`workOrderRegisterQueryV1`) it returns one page of 50, newest first, of **the orders the member already covers**, and `register: { q, page, more }`, where `more` says older orders follow. `q` (up to 100 characters) matches any part of the order reference or client name, in any case, as plain text: `%` and `_` are ordinary characters. Any other parameter, a repeated one or a page below 1 is `INVALID_COMMAND` (422). The Nest route has no search. Orders imported while someone is paging move older ones down, so an order can show again on the next page but is never skipped.
+
 ## The file
 
 `work-order-import.v1` is one order per CSV record (RFC 4180 quoting; LF or CRLF). The header is fixed:

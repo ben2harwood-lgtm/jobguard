@@ -1655,3 +1655,13 @@ replaces `app.connector_exception_actor`, `app.connector_exception_grant`, `app.
 the tenant through it. Before 0817, a malformed setting raised 22P02 from the cast. Now it gets each routine's own
 answer for no tenant: NOT_FOUND from the read and both acks, and no rows from the actor and grant helpers. Nothing else
 in the bodies changes. Forward fix only.
+
+### 0818 — DB-E14: a firm-wide owner reads the extras work list
+
+`0818_extra_work_list_owner_read.sql` replaces `app.cr_read_scope` (0786 body; same signature, owner and ACL). It admits an
+`owner` exactly as it already admits `finance`: the session's own membership role, plus that member's current, unrevoked
+tenant-wide grant for that role. The only caller is `ExtraCommercialReadRepository.read`, whose role matrix gives the owner the
+work list and refuses every other read. `feeReader` stays finance only. The permission matrix does not change, so the owner
+gains no other permission. The body also asks for unresolved duplicates only on jobs that have an extra; the answers are the same,
+and a firm with 2,000 orders no longer waits several seconds for it. No table, policy, grant or row changes. Recovery is forward only: a later migration can restore the
+0786 body, which closes the read again; there is no stored data to undo.

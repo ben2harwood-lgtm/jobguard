@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e15-order-search": {
+      "branches": [
+        "claude/project-thread-fwjnnb-e15"
+      ],
+      "note": "DB-E15 (RED, reads across one firm's orders, no migration): the Enterprise work-order register gets a search by reference or client and pages of 50. Replaces #902's register search.",
+      "allow": [
+        "packages/core/src/work-order.ts",
+        "packages/db/src/work-order-repository.ts",
+        "packages/db/test/extra-origin.integration.test.ts",
+        "packages/db/test/work-order-import.integration.test.ts",
+        "apps/api/src/contractor/work-order.application.ts",
+        "apps/api/src/contractor/work-order.application.test.ts",
+        "apps/api/src/workspace/application.ts",
+        "apps/web/app/api/contractor/work-order-imports/route.ts",
+        "apps/web/app/api/contractor/work-order-imports/route.test.ts",
+        "apps/web/app/ui/work-order-imports.tsx",
+        "apps/web/app/ui/work-orders.module.css",
+        "apps/web/e2e/DB-E15-order-search.spec.ts",
+        "docs/contracts/work-order-import-v1.md"
+      ]
+    }
+  }
+}
