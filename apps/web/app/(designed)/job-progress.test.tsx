@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { JobProgressBar, jobProgress } from "./job-progress";
+import { JobProgressBar, JobProgressView, jobProgress } from "./job-progress";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
@@ -69,4 +69,24 @@ it("a live job moves to the final account once the work is finished on site or t
   expect(jobProgress("live", undefined, { finished: true, locked: true, closed: false })).toEqual({ done: 3, next: "run the Final Check, then issue the invoice" });
   // The site-work state only matters while the job is live.
   expect(jobProgress("invoiced", undefined, { finished: true, locked: true, closed: false })?.done).toBe(4);
+});
+
+// Close-area walk 23 Dec (pilot): after the final invoice was issued the job stayed live (main never moves a live job
+// on when an invoice is issued), so the header still said to issue the invoice. The header now reads the saved
+// invoices, as the Next step button already does.
+it("a live job whose final invoice is issued says to record the payment, and paid fills every step", () => {
+  const locked = { finished: true, locked: true, closed: false };
+  const pay = (state: string) => ({ state, label: "", paymentStatus: "", invoiceCount: 1 }) as never;
+  expect(jobProgress("live", undefined, locked, pay("unpaid"))).toEqual({ done: 4, next: "record the customer’s payment" });
+  expect(jobProgress("live", undefined, locked, pay("part_paid"))).toEqual({ done: 4, next: "record the customer’s payment" });
+  expect(jobProgress("live", undefined, locked, pay("outstanding"))).toEqual({ done: 4, next: "record the customer’s payment" });
+  expect(jobProgress("live", undefined, locked, pay("paid"))).toEqual({ done: 5, next: "" });
+  // Settled without a known cash payment (payment source unavailable, credited, zero): every step is done, but it doesn't say paid.
+  expect(jobProgress("live", undefined, locked, pay("settled"))).toEqual({ done: 5, next: "", finished: "Nothing is owed on the invoice. Every step is done." });
+  expect(jobProgress("live", undefined, locked, pay("credited"))).toEqual({ done: 5, next: "", finished: "Nothing is owed on the invoice. Every step is done." });
+  expect(jobProgress("live", undefined, locked, pay("zero_balance"))).toEqual({ done: 5, next: "", finished: "Nothing is owed on the invoice. Every step is done." });
+  // No invoice yet, or the invoices can't be read: the work-state step stays.
+  expect(jobProgress("live", undefined, locked, pay("not_invoiced"))).toEqual({ done: 3, next: "run the Final Check, then issue the invoice" });
+  expect(jobProgress("live", undefined, locked, null)).toEqual({ done: 3, next: "run the Final Check, then issue the invoice" });
+  expect(renderToStaticMarkup(<JobProgressView progress={jobProgress("live", undefined, locked, pay("credited"))}/>)).toContain("Nothing is owed on the invoice. Every step is done.");
 });
