@@ -10,12 +10,17 @@ export function stageDraftLines(stageLabel: string, draft: StageDraftView) {
     draft.extras.length ? `Includes extras: ${draft.extras.join(", ")}` : "Includes extras: none", STAGE_DRAFT_VAT_NOTE];
 }
 
-export function StageDraftCard({ stageLabel, draft, busy, onWithdraw }: {
-  stageLabel: string; draft: StageDraftView; busy: boolean; onWithdraw: () => void;
+export function StageDraftCard({ stageLabel, draft, busy, onWithdraw, issued = false, checking = false }: {
+  stageLabel: string; draft: StageDraftView; busy: boolean; onWithdraw: () => void; issued?: boolean;
+  /** Outside review: whether the draft is issued isn't known yet, so Withdraw waits (the server refuses it either way). */
+  checking?: boolean;
 }) {
   if (draft.withdrawnAt) return <p data-testid="stage-draft-withdrawn">{`${stageLabel} · draft ${draft.draftNo} withdrawn`}</p>;
+  // PILOT-STAGE-ISSUE round 2 walk: once the draft is issued it is an invoice, shown just below; no draft wording, no withdraw.
+  if (issued) return <p data-testid="stage-draft-issued">{`${stageLabel} · draft ${draft.draftNo} issued as an invoice`}</p>;
   return <div data-testid="stage-draft" className="card" style={{ minWidth: 0 }}>
     {stageDraftLines(stageLabel, draft).map(line => <p key={line}>{line}</p>)}
-    <button type="button" disabled={busy} onClick={onWithdraw}>Withdraw draft</button>
+    <button type="button" disabled={busy || checking} onClick={onWithdraw}>Withdraw draft</button>
+    {checking && <p role="status">Checking whether this draft has been issued…</p>}
   </div>;
 }

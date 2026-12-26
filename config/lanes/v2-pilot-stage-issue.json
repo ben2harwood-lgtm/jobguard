@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pilot-stage-issue": {
+      "branches": [
+        "claude/project-thread-trp08u-pilot-stage-issue"
+      ],
+      "note": "PILOT-STAGE-ISSUE (RED money, after PILOT-RECEIPTS, no migration): in pilot each live deposit or stage draft on the Money screen gets an Issue button that asks the same VAT questions, the adaptation question and the billing address as the final invoice, and sends v2-stage-invoice.issue.v1. Outside pilot nothing shows there.",
+      "allow": [
+        "apps/web/app/ui/v2-invoice-issue.test.tsx",
+        "apps/web/app/ui/v2-invoice-issue.tsx",
+        "apps/web/app/ui/v2-payment-schedule.tsx",
+        "apps/web/app/ui/v2-stage-draft.test.tsx",
+        "apps/web/app/ui/v2-stage-draft.tsx"
+      ]
+    }
+  }
+}
