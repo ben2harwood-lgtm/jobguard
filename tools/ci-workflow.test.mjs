@@ -20,6 +20,22 @@ function runScript(block) {
   return match[1].replace(/^          /gm, "");
 }
 
+test("CI merge keeps page warm-ups before one Q104B and one Q99 run", () => {
+  assert.doesNotMatch(workflow, /^(?:<<<<<<<|=======|>>>>>>>)/m);
+  const body = jobs["v2-seed"];
+  const script = runScript(body.slice(body.indexOf("      - name: Run the V2 seed suite")));
+  const paid = script.indexOf("node --test tools/v2/quote-to-paid.browser.test.mjs");
+  const customer = script.indexOf("node --test tools/v2/customer-link.browser.test.mjs");
+  assert.equal(script.match(/node --test tools\/v2\/quote-to-paid\.browser\.test\.mjs/g)?.length, 1);
+  assert.equal(script.match(/node --test tools\/v2\/customer-link\.browser\.test\.mjs/g)?.length, 1);
+  for (const path of ["/sign-in", "/jobs/new", "/work", "/money", "/customer/sign-in", "/customer/quote", "/customer/jobs/"]) {
+    const warm = script.indexOf(path);
+    assert.ok(warm >= 0 && warm < paid, `${path} must warm before Q104B`);
+  }
+  assert.ok(customer > paid, "Q99 follows Q104B");
+  assert.equal(spawnSync("bash", ["-n"], { input: script, encoding: "utf8" }).status, 0);
+});
+
 test("CI has concurrent core/web jobs behind an always-running checks gate", () => {
   assert.deepEqual(Object.keys(jobs).sort(), ["checks", "core", "core-checks", "core-db", "dependency-review", "pilot-stack", "plan", "secrets", "v2-seed", "web", "web-shards"]);
   const needs = jobs.checks.match(/^    needs: \[([^\]]+)\]$/m)?.[1].split(",").map((name) => name.trim());
@@ -148,6 +164,10 @@ test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push 
   // The journey part exits early unless it is a v2/main push or a full-ci PR; it never runs the seed suite.
   assert.ok(script.includes('if [ "$SEED_PART" = "journey" ] && [ "$RUN_JOURNEY" != "true" ]; then'));
   assert.ok(script.includes("node --test tools/v2/quote-to-paid.browser.test.mjs"));
+  const customerLink = script.indexOf('"${journey[@]}" JOBGUARD_ENV=synthetic_demo node --test tools/v2/customer-link.browser.test.mjs || status=$?');
+  assert.ok(customerLink > script.indexOf("node --test tools/v2/quote-to-paid.browser.test.mjs")
+    && customerLink < script.indexOf("\n          else\n", script.indexOf("node --test tools/v2/quote-to-paid.browser.test.mjs")),
+    "Q99 must run on the journey stack after Q104B, separate from the seed suite");
   assert.ok(script.includes("clean=(env -i "));
   assert.ok(script.includes('"${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs'));
   assert.doesNotMatch(script, /\$\{\{|DATABASE_URL|JOBGUARD_V2_BACKEND=docker|continue-on-error/);

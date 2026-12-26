@@ -34,7 +34,7 @@ it("the customer link refuses another origin and never caches", async () => {
  expect(state.pair.mock.invocationCallOrder[0]!).toBeLessThan(state.link.mock.invocationCallOrder[0]!);
 });
 it("Q99: a linked practice session without its browser pairing issues no customer link", async () => {
- state.pair.mockRejectedValue(Object.assign(new Error("UNAUTHENTICATED"), { code: "UNAUTHENTICATED" }));
+ state.pair.mockRejectedValueOnce(Object.assign(new Error("UNAUTHENTICATED"), { code: "UNAUTHENTICATED" }));
  const refused = await link.POST(post(), params);
  expect(refused.status).toBe(401); expect(await refused.json()).toEqual({ code: "UNAUTHENTICATED" });
  expect(state.link).not.toHaveBeenCalled();

@@ -12407,7 +12407,7 @@ test("Q99 refusals: other firm, other session, bad digest, oversized or non-.inv
   finally { await swapEmail(q99Customer.email); }
   // A revoked practice session can't issue.
   await admin.query("UPDATE control_plane.practice_session SET revoked_at = clock_timestamp() WHERE token_digest = $1", [builder]);
-  try { assert.notEqual((await q99Issue(w)).status, 200); }
+  try { assert.deepEqual(await json(await q99Issue(w), 401), { code: "UNAUTHENTICATED" }); }
   finally { await admin.query("UPDATE control_plane.practice_session SET revoked_at = NULL WHERE token_digest = $1", [builder]); }
   assert.equal(await q99Grants(w.job), 0);
   // The control: the same repository inputs, with this firm's digest and this builder, issue a grant.
@@ -12531,8 +12531,10 @@ test("Q99 round 2: the shared migration runner's pass is a no-op, so an upgraded
   assert.equal(owners["app.v2_customer_link_revoke"], "jobguard_migration");
   assert.equal((await admin.query("SELECT relowner::regrole::text AS o FROM pg_class WHERE oid = 'app.v2_customer_link_issuer'::regclass")).rows[0].o,
     "jobguard_v2_link_issuer");
-  assert.deepEqual((await admin.query(`SELECT rolsuper, rolcanlogin, rolbypassrls, rolcreaterole, rolcreatedb FROM pg_roles
-    WHERE rolname = 'jobguard_v2_link_issuer'`)).rows[0], { rolsuper: false, rolcanlogin: false, rolbypassrls: true, rolcreaterole: false, rolcreatedb: false });
+  assert.deepEqual((await admin.query(`SELECT rolsuper, rolcanlogin, rolinherit, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication
+    FROM pg_roles WHERE rolname = 'jobguard_v2_link_issuer'`)).rows[0], {
+    rolsuper: false, rolcanlogin: false, rolinherit: false, rolbypassrls: true, rolcreaterole: false, rolcreatedb: false, rolreplication: false,
+  });
 });
 
 test("Q99 round 2: a customer read doesn't wait on a firm reset holding the firm link", async () => {
@@ -12559,16 +12561,40 @@ test("Q99 round 2: the builder withdraws a V2 link at once, unused or signed in,
   const active = await q99Linked();
   const view = await json(await q99Read(active.cookie, active.job));
   const withdraw = (job, cookies) => fetch(`${origin}/api/jobs/${job}/shadow-demo/customer-link`, { method: "DELETE", headers: { origin, cookie: cookies } });
+  // 0758 seals the bound practice member separately from the portal's system actor.
+  // The grant subject links to the issuing owner's identity membership (2103).
+  const practice = await authenticatePracticeSession(runtime, builder.sessionId);
+  const revocations = async job => (await admin.query(`SELECT a.subject_ref, a.payload->'references' AS refs
+    FROM app.audit_event a JOIN app.customer_portal_grant g ON g.tenant_id = a.tenant_id AND g.id::text = a.subject_ref
+    WHERE a.tenant_id = $1 AND g.job_id = $2 AND a.event_type = 'customer_portal.revoked'`, [DEMO_TENANT_ID, job])).rows;
   // Another firm's builder can't withdraw this firm's links.
   const foreign = await withdraw(unused.job, second.cookies);
   assert.equal(foreign.status, 404);
+  // Even the correct browser pairing cannot withdraw with a revoked practice credential.
+  const credential = q99Hash(builder.sessionId);
+  await admin.query("UPDATE control_plane.practice_session SET revoked_at = clock_timestamp() WHERE token_digest = $1", [credential]);
+  try {
+    assert.deepEqual(await json(await withdraw(unused.job, builder.cookies), 401), { code: "UNAUTHENTICATED" });
+  } finally {
+    await admin.query("UPDATE control_plane.practice_session SET revoked_at = NULL WHERE token_digest = $1", [credential]);
+  }
+  assert.deepEqual(await revocations(unused.job), []);
+  // The SQL routine has already updated the grant and sealed its audit when the commit fails.
+  const interrupted = new ShadowDemoGuideRepository(failingPool(sql => sql === "COMMIT"));
+  await assert.rejects(interrupted.revokeCustomerLinks(practice.context, unused.job, practice.digest), { code: "FORCED" });
+  assert.deepEqual(await revocations(unused.job), []);
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.customer_portal_grant WHERE job_id = $1 AND revoked_at IS NULL", [unused.job])).rows[0].n, 1);
   // The unused link: withdrawn, its sign-in message cancelled, audited, and it no longer signs in.
   assert.deepEqual(await json(await withdraw(unused.job, builder.cookies)), { version: "shadow-guide-customer-links-revoked.v1", revoked: 1 });
   const { rows: [grant] } = await admin.query(`SELECT g.id, g.revoked_at IS NOT NULL AS revoked, o.status FROM app.customer_portal_grant g
     JOIN app.action_outbox o ON (o.tenant_id, o.id) = (g.tenant_id, g.outbox_id) WHERE g.job_id = $1`, [unused.job]);
   assert.deepEqual([grant.revoked, grant.status], [true, "cancelled"]);
-  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.audit_event WHERE event_type = 'customer_portal.revoked' AND subject_ref = $1", [grant.id])).rows[0].n, 1);
+  const events = await revocations(unused.job);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].subject_ref, grant.id);
+  assert.equal(events[0].refs.auditActorKind, "bound_member");
+  assert.equal(events[0].refs.auditActorRef, `membership:${practice.membershipId}`);
+  assert.equal(await q99Issuer(events[0].subject_ref), builder.membershipId);
   assert.deepEqual(await q99SignIn(pending), { status: 401, body: { code: "CUSTOMER_REFUSED" } });
   // The signed-in customer: withdrawn, and the session can no longer read or accept.
   assert.deepEqual(await json(await withdraw(active.job, builder.cookies)), { version: "shadow-guide-customer-links-revoked.v1", revoked: 1 });
@@ -12576,7 +12602,10 @@ test("Q99 round 2: the builder withdraws a V2 link at once, unused or signed in,
   assert.equal((await q99Accept(active.cookie, view)).status, 401);
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.quote_acceptance WHERE job_id = $1", [active.job])).rows[0].n, 0);
   // Withdrawing again finds nothing live.
+  const activeEvents = await revocations(active.job);
+  assert.equal(activeEvents.length, 1);
   assert.deepEqual(await json(await withdraw(active.job, builder.cookies)), { version: "shadow-guide-customer-links-revoked.v1", revoked: 0 });
+  assert.deepEqual(await revocations(active.job), activeEvents);
 });
 
 test("Q99 knock-on: a customer of one firm's V2 job can't reach the other firm's job by any customer path", async () => {
