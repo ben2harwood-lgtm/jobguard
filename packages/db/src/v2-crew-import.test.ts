@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { crewAvailabilityV1, crewAway } from "./v2-crew-availability-repository.js";
-import { CREW_IMPORT_MAX_ROWS, importRowId, parseCrewImport, parseWorkingDays } from "./v2-crew-import.js";
+import { CREW_IMPORT_MAX_ROWS, crewImportBinding, importRowId, parseCrewImport, parseWorkingDays } from "./v2-crew-import.js";
 
 describe("V2-DF-3 working days", () => {
   it("reads common ways of writing them, and leaves anything else unclear", () => {
@@ -83,6 +83,20 @@ describe("V2-DF-3 crew import parser", () => {
       "Jo Fictional,Plumber,07700900127,");
     expect(rows.map(row => row.status === "open" && row.reason)).toEqual(["repeated_column", "repeated_column"]);
     expect(parseCrewImport("Name,Trade,Phone,Notes\nSam Fictional,Tiler,07700900125,x")[0]?.status).toBe("ready");
+  });
+
+  it("binds the whole paste, including open rows and whitespace, under a firm-specific id", () => {
+    const command = { version: "crew-import.v1" as const, commandId: "11111111-1111-4111-8111-111111111111",
+      text: "Sam,Tiler,07700900123\nJo,Joiner,invalid" };
+    const first = crewImportBinding("firm-a", command);
+    expect(crewImportBinding("firm-a", { ...command })).toEqual(first);
+    expect(crewImportBinding("firm-b", command).id).not.toBe(first.id);
+    for (const text of [command.text + "\nAl,Tiler,07700900124", command.text.split("\n")[0]!,
+      command.text.replace("invalid", "unknown"), command.text + " "]) {
+      const retry = crewImportBinding("firm-a", { ...command, text });
+      expect(retry.id).toBe(first.id);
+      expect(retry.digest).not.toBe(first.digest);
+    }
   });
 
   it("gives each row of one import a stable id of its own", () => {
