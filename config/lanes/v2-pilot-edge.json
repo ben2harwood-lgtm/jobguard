@@ -1,0 +1,30 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pilot-edge": {
+      "branches": [
+        "claude/project-thread-kzttow-pilotedge"
+      ],
+      "note": "PILOT-EDGE-1/2: signed-out callers get 401 before any mode, origin or input check; no change for signed-in callers; no migration.",
+      "allow": [
+        "apps/api/src/auth/identity.test.ts",
+        "apps/web/app/api/accounting-exports/[sourceId]/route.test.ts",
+        "apps/web/app/api/accounting-exports/[sourceId]/route.ts",
+        "apps/web/app/api/contractor/statements/[action]/route.test.ts",
+        "apps/web/app/api/contractor/statements/[action]/route.ts",
+        "apps/web/app/api/jobs/[id]/dunning/[operation]/route.ts",
+        "apps/web/app/api/jobs/[id]/dunning/route.test.ts",
+        "apps/web/app/api/pilot-edge/pilot-edge-1.test.ts",
+        "apps/web/app/api/pilot-edge/pilot-edge-2.test.ts",
+        "apps/web/app/api/small-builder-demo/[operation]/route.test.ts",
+        "apps/web/app/api/small-builder-demo/[operation]/route.ts",
+        "apps/web/app/api/subscriptions/commands/route.test.ts",
+        "apps/web/app/api/subscriptions/commands/route.ts",
+        "apps/web/app/lib/identity-server.ts",
+        "apps/web/app/lib/synthetic-server.ts",
+        "apps/web/app/lib/workspace-server.test.ts",
+        "apps/web/app/lib/workspace-server.ts"
+      ]
+    }
+  }
+}

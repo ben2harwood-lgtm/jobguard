@@ -3,7 +3,7 @@ import { smallBuilderDemoHttpFailure } from "@jobguard/api/workspace";
 import { NextResponse } from "next/server";
 import { SmallBuilderDemoError } from "@jobguard/db";
 import { trialDemoCommandV1, smallBuilderDemoHttpCommandV1, smallBuilderDemoReadRunV1, smallBuilderDemoReadReportV1 } from "@jobguard/core";
-import { identityApplication, identityCredentials } from "../../../lib/identity-server";
+import { identityApplication, identityCredentials, noIdentitySession } from "../../../lib/identity-server";
 import { smallBuilderDemoApplication, smallBuilderTrialDemoApplication } from "../../../lib/small-builder-demo-server";
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
@@ -12,8 +12,10 @@ function failure(error:unknown) {
   const result=smallBuilderDemoHttpFailure(error);
   return NextResponse.json(result.body,{status:result.status,headers});
 }
+const signedOut = () => NextResponse.json({ version: "small-builder-demo-error.v1", code: "UNAUTHENTICATED" }, { status: 401, headers });
 export async function GET(request: Request, context: Context) {
   try {
+    if (await noIdentitySession()) return signedOut();
     const { operation } = await context.params;
     if (operation !== "read" && operation !== "report") throw new SmallBuilderDemoError("INVALID_DEMO_INPUT");
     const query = new URL(request.url).searchParams;
@@ -28,6 +30,7 @@ export async function GET(request: Request, context: Context) {
 }
 export async function POST(request: Request, context: Context) {
   try {
+    if (await noIdentitySession()) return signedOut();
     const { operation } = await context.params;
     if(operation === "trial") {
       const credentials=await identityCredentials(request);

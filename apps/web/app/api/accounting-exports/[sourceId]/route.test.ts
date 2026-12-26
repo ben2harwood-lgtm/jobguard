@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ execute: vi.fn(), credentials: vi.fn() }));
 vi.mock("../../../lib/accounting-export-server", () => ({ accountingExportApplication: () => ({ execute: state.execute }) }));
-vi.mock("../../../lib/identity-server", () => ({ identityCredentials: state.credentials,
+vi.mock("../../../lib/identity-server", () => ({ noIdentitySession: async () => false, identityCredentials: state.credentials,
   identityApplication: () => ({ allowedOrigin: "https://company.invalid" }) }));
 import { GET, POST } from "./route";
 const context = { params: Promise.resolve({ sourceId: "demo-invoice" }) };

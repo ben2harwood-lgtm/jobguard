@@ -3,8 +3,8 @@ const f = vi.hoisted(() => ({ token: undefined as string | undefined, pair: vi.f
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => name === "jg_session" && f.token !== undefined ? { value: f.token } : undefined }) }));
 vi.mock("./linked-practice-entry", () => ({ enforcePracticePair: f.pair }));
-vi.mock("./synthetic-server", () => ({ syntheticPool: () => "pool",
-  hasSyntheticSession: (value: string | undefined) => !!value && /^[0-9a-f-]{36}$/u.test(value) }));
+vi.mock("./synthetic-server", async () => { const { PracticeAccessError } = await import("@jobguard/db"); return { syntheticUnavailable: () => Object.assign(new PracticeAccessError("UNAUTHENTICATED"), { message: "Synthetic workflow is unavailable" }), syntheticPool: () => "pool",
+  hasSyntheticSession: (value: string | undefined) => !!value && /^[0-9a-f-]{36}$/u.test(value) }; });
 vi.mock("@jobguard/api/workspace", () => ({ createWorkspaceApplication: f.create }));
 import { PracticeAccessError } from "@jobguard/db";
 import { workspaceApplication } from "./workspace-server";

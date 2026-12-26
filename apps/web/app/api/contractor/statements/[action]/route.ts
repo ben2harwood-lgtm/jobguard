@@ -11,6 +11,8 @@ const readV1 = z.object({ version: z.literal("enterprise-fee-screen-read.v1"), s
 /** Thin synthetic transport. The existing SQL entrypoints recheck finance scope and exact authority on every call. */
 export async function POST(request: Request, context: { params: Promise<{ action: string }> }) {
   try {
+    // PILOT-EDGE-1: a caller with no session is refused as signed out before the mode or input is looked at.
+    if (!(await cookies()).get("jg_session")?.value) return NextResponse.json({ version: "enterprise-fee-error.v1", code: "UNAUTHENTICATED" }, { status: 401, headers });
     if (process.env.JOBGUARD_ENV !== "synthetic_demo") throw new EnterpriseFeeError("SYNTHETIC_REFERENCE_FORBIDDEN");
     if (!isTrustedBrowserOrigin(request)) throw new EnterpriseFeeError("EXTRA_FORBIDDEN");
     const session = (await cookies()).get("jg_session")?.value;
