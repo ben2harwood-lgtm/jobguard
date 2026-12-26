@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { appendAuditBatch } from "./audit.js";
-import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { approvalsBeforeDue, initialStageAmounts, paymentScheduleSetV1, paymentScheduleTaskDoneV1, PaymentScheduleError, pounds, projectPaymentSchedule,
   replayPaymentSchedule, stageDraftCommandV1, stageDraftWithdrawCommandV1, type FrozenStage, type PaymentStage,
   type ScheduleFact } from "./v2-payment-schedule.js";
 import { WorkPlanRepository } from "./v2-work-plan-repository.js";
 import { approvedExtrasTotal } from "./v2-approved-extras.js";
+import { requireV2Features } from "./v2-feature-gate.js";
 
 type DraftRow = { stageIndex: number; draftNo: number; commandId: string; amountPence: string; countedApprovalIds: string[];
   requestDigest: string; recordedAt: Date; withdrawnAt: Date | null; withdrawReason: string | null;
@@ -23,14 +23,11 @@ export class PaymentScheduleRepository {
   private readonly plans: WorkPlanRepository;
   constructor(private readonly pool: Pool) { this.plans = new WorkPlanRepository(pool); }
 
-  private fence() {
-    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") {
-      throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
-    }
-  }
+  // CW-46: rehearsal, or the V2 pilot on a pilot-marked database (P4 gate).
+  private async fence() { await requireV2Features(this.pool, "open"); }
 
   async read(context: VerifiedTenantContext, jobId: string) {
-    this.fence();
+    await this.fence();
     return withTenant(this.pool, context, async db => {
       const client = db.$client;
       // Desktop Codex P2 on the K5 train: READ COMMITTED gives each query its own snapshot. Every input is insert-only,
@@ -122,7 +119,7 @@ export class PaymentScheduleRepository {
   }
 
   async set(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
-    this.fence();
+    await this.fence();
     const parsed = paymentScheduleSetV1.safeParse(raw);
     if (!parsed.success || parsed.data.jobId !== jobId) throw new PaymentScheduleError("SCHEDULE_INVALID");
     const command = parsed.data;
@@ -193,7 +190,7 @@ export class PaymentScheduleRepository {
   }
 
   async recordTaskDone(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
-    this.fence();
+    await this.fence();
     const parsed = paymentScheduleTaskDoneV1.safeParse(raw);
     if (!parsed.success || parsed.data.jobId !== jobId) throw new PaymentScheduleError("SCHEDULE_INVALID");
     const command = parsed.data;
@@ -283,7 +280,7 @@ export class PaymentScheduleRepository {
    * from before 2139) is frozen here, in this transaction, at the moment it became due. A stage not due is refused.
    */
   async draftStage(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
-    this.fence();
+    await this.fence();
     const parsed = stageDraftCommandV1.safeParse(raw);
     if (!parsed.success) throw new PaymentScheduleError("SCHEDULE_INVALID");
     const command = parsed.data;
@@ -338,7 +335,7 @@ export class PaymentScheduleRepository {
 
   /** K5B-1: withdraw a live draft. The frozen amount never changes; a fresh draft can then be made. */
   async withdrawDraft(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
-    this.fence();
+    await this.fence();
     const parsed = stageDraftWithdrawCommandV1.safeParse(raw);
     if (!parsed.success) throw new PaymentScheduleError("SCHEDULE_INVALID");
     const command = parsed.data;

@@ -91,7 +91,7 @@ function Logo(){return <span className="logo" aria-hidden="true">JG</span>} func
 
 const referenceWalk=`Practice decorating. Protect room £200.00. Prepare walls £200.00. Paint walls £200.00. Finish trim £200.00. Clean site £100.00. Replace shelves`;
 type CaptureResult=ReviewCaptureResult;
-export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id:string)=>`/jobs/${id}`,onCaptured,designed=false,hostedSpeech=false,practiceJob=false,pageSession}:{designed?:boolean;hostedSpeech?:boolean;practiceJob?:boolean;/** CW-22: the page's sign-in binding, sent with a practice draft so the server can refuse one from an older tab. */pageSession?:string|undefined;tenantId:string;close:()=>void;initialText?:string;mode?:"own"|"example";reviewHref?:(id:string)=>string;onCaptured?:(result:ReviewCaptureResult)=>void}) {
+export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id:string)=>`/jobs/${id}`,onCaptured,designed=false,hostedSpeech=false,practiceJob=false,pageSession,pilot=false}:{designed?:boolean;hostedSpeech?:boolean;/* CW-46: a pilot builder's own real job, not a demo. */pilot?:boolean;practiceJob?:boolean;/** CW-22: the page's sign-in binding, sent with a practice draft so the server can refuse one from an older tab. */pageSession?:string|undefined;tenantId:string;close:()=>void;initialText?:string;mode?:"own"|"example";reviewHref?:(id:string)=>string;onCaptured?:(result:ReviewCaptureResult)=>void}) {
   const [reviewing,setReviewing]=useState(false),
     [textValue,setTextValue]=useState(initialText ?? (mode==="own"?"":referenceWalk)),
     [dictation,setDictation]=useState<{raw:string;method:"local"|"hosted";text:string;unsure:{start:number;end:number}[]}|null>(null),
@@ -178,7 +178,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
   const draftTitle=result?"Here is the draft Complete Works made":"Your draft will appear here";
   return <section className={designed?"walk designed-capture":"walk"}>
     <button type="button" className={designed?"btn ghost back":"back"} onClick={close}>← Back to jobs</button>
-    <p className={designed?"kicker":"eyebrow"}>New job · safe demo</p><h1>Walk the job</h1>
+    <p className={designed?"kicker":"eyebrow"}>{pilot?"New job":"New job · safe demo"}</p><h1>Walk the job</h1>
     <p className="screen-intro">Say or type the job the way you'd tell the customer. Complete Works splits it into lines for you to check.</p>
     <LocalDictation submitLabel="Make my draft" designed={designed} hostedSpeech={hostedSpeech} applyDisabled={busy} onUse={(text,raw,method="local",unsure=[])=>{if(submitting.current)return;setTextValue(text);setDictation({raw,method,text,unsure});sourceChanged();}}/>
     <div className="walk-grid"><div className={designed?"walk-input card card-body form":"walk-input"}>

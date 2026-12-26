@@ -52,7 +52,7 @@ describe("practice job in the pilot", () => {
     set(modes.rehearsal);
     expect(render(NewJobPage)).toEqual({ hostedSpeech: false });
     set(modes.pilot);
-    expect(render(NewJobPage)).toEqual({ hostedSpeech: false, practice: false });
+    expect(render(NewJobPage)).toEqual({ hostedSpeech: false, pilot: true, practice: false });
   });
 
   it("the menu drops only the practice entry when it is off", () => {

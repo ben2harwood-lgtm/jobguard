@@ -31,6 +31,15 @@ it("is not found outside local V2 and refuses another origin", async () => {
   expect(state.command).not.toHaveBeenCalled();
 });
 
+// CW-46: builder-only offers open in the V2 pilot; production stays closed.
+it("opens in the V2 pilot and stays closed in production", async () => {
+  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+  state.spokenOffers.mockResolvedValueOnce([]);
+  expect((await GET(new Request(origin), context)).status).toBe(200);
+  vi.stubEnv("JOBGUARD_ENV", "production_billing");
+  expect((await GET(new Request(origin), context)).status).toBe(404);
+});
+
 it("takes only a spoken-question confirm or set-aside", async () => {
   state.spokenOffers.mockResolvedValueOnce([]);
   expect(await (await GET(new Request(origin), context)).json()).toEqual({ version: "v2-spoken-questions.v1", offers: [] });

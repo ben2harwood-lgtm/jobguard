@@ -33,7 +33,7 @@ const stages=["Scope","Quote","Work","Final account","Payment"];
 
 // Tours can open pricing directly without triggering ordinary fragment navigation.
 /** practiceTools=false (the V2 pilot): the demo-only practice tools are not mounted at all, so none of them reads or polls. */
-export function WorkspaceShell({jobId,initialPricing=false,designed=false,practiceTools=true}:{jobId:string;initialPricing?:boolean;designed?:boolean;practiceTools?:boolean}){
+export function WorkspaceShell({jobId,initialPricing=false,designed=false,pilot=false,practiceTools=true}:{jobId:string;initialPricing?:boolean;designed?:boolean;pilot?:boolean;practiceTools?:boolean}){
  // V2-SQ-I-1 (copied from #918): designed, the review, quote and customer-and-site cards sit outside the legacy wrapper;
  // every other panel keeps its legacy look inside one. designed=false keeps today's markup.
  const legacy=(children:ReactNode)=>designed?<div className="jgd-legacy jgd-tools"><div className="workspace-page">{children}</div></div>:children;
@@ -114,16 +114,16 @@ export function WorkspaceShell({jobId,initialPricing=false,designed=false,practi
  if(capture)return <WatchdogStatusProvider jobId={jobId} initialStatus={capture.status}>
   <main className={designed?"workspace-page designed-workspace":"workspace-page"} id="captured-job-workspace" data-testid="workspace-job-id" data-job-id={jobId}>
    {legacy(<header><h1>{capture.proposal.title}</h1><p className="status">{completionLabel??jobStatusLabels[capture.status]}</p></header>)}
-   {!hasStartedWork(capture.status)&&<WatchdogPanel disableControls={false}><ProofStage designed={designed} jobId={jobId}/></WatchdogPanel>}
+   {!hasStartedWork(capture.status)&&<WatchdogPanel disableControls={false}><ProofStage designed={designed} pilot={pilot} jobId={jobId}/></WatchdogPanel>}
    {legacy(<>
    {/* Put stable section links before panels that load asynchronously. */}
    <nav className="workspace-stages" aria-label="Saved job sections"><a href="#scope" onClick={event=>{event.preventDefault();navigateSection("#scope");}}>Scope</a>{mayOpenSavedQuote(capture.status)&&<a href="#quote" onClick={event=>{event.preventDefault();navigateSection("#quote");}}>Quote</a>}{hasStartedWork(capture.status)&&<><a href="#work-proof" onClick={event=>{event.preventDefault();navigateSection("#work-proof");}}>Work and proof</a><a href="#final-account-title" onClick={event=>{event.preventDefault();navigateSection("#final-account-title");}}>Final account and invoices</a></>}</nav>
    {/* Rehearsal 24 Dec: the practice journey reads practice-only routes (fee illustration, Final Check run), so a pilot job never mounts it. */}{practiceTools&&<PracticeJourney jobId={jobId} status={capture.status} onSavedLabel={setCompletionLabel} onNavigate={navigateSection}/>}
    </>)}
-   <JobParties designed={designed} jobId={jobId}/>
+   <JobParties designed={designed} pilot={pilot} jobId={jobId}/>
    <V2JobProfit key={`profit:${jobId}`} jobId={jobId}/>
    {/* The same saved status removes pre-live proof and enables the editor proof slot. */}
-   <section id="scope" tabIndex={-1}><div id="quote" tabIndex={-1}><ReviewProposal designed={designed} key={jobId} result={capture} initialPricing={pricing} sectionNavigationKey={fragment} onSection={navigateSection} sectionView={fragment==="#scope"?"scope":pricing?"pricing":undefined} proofStage={hasStartedWork(capture.status)?undefined:null} beforeProof={<><JobWorkState designed={designed} jobId={jobId}/>{legacy(<><JobDiary key={`diary:${jobId}`} jobId={jobId} extrasHref="#variations-title"/><CustomerMessages key={`messages:${jobId}`} jobId={jobId}/></>)}</>} beforeInvoices={<FinalCheckReveal designed={designed} jobId={jobId} practice={practiceTools}/>} practiceTools={null} onSnapshot={acceptSnapshot} onScope={snapshot=>{if(snapshot.jobId!==currentJobId.current)return;acceptSnapshot(snapshot);setFragment("#scope");history.replaceState(null,"",`${location.pathname}${location.search}#scope`);}} back={()=>location.assign("/jobs")}/></div></section>
+   <section id="scope" tabIndex={-1}><div id="quote" tabIndex={-1}><ReviewProposal designed={designed} key={jobId} result={capture} initialPricing={pricing} sectionNavigationKey={fragment} onSection={navigateSection} sectionView={fragment==="#scope"?"scope":pricing?"pricing":undefined} proofStage={hasStartedWork(capture.status)?(pilot?<WatchdogPanel disableControls={false}><ProofStage designed={designed} pilot jobId={jobId}/></WatchdogPanel>:undefined):null} beforeProof={<><JobWorkState designed={designed} jobId={jobId}/>{legacy(<><JobDiary key={`diary:${jobId}`} jobId={jobId} extrasHref="#variations-title"/><CustomerMessages key={`messages:${jobId}`} jobId={jobId}/></>)}</>} beforeInvoices={<FinalCheckReveal designed={designed} jobId={jobId} practice={practiceTools}/>} practiceTools={null} onSnapshot={acceptSnapshot} onScope={snapshot=>{if(snapshot.jobId!==currentJobId.current)return;acceptSnapshot(snapshot);setFragment("#scope");history.replaceState(null,"",`${location.pathname}${location.search}#scope`);}} back={()=>location.assign("/jobs")}/></div></section>
    {/* CW-09: in the design the demo-only practice tools fold under one closed header; #practice-tools opens it. */}
    {practiceTools&&(designed?(tools:ReactNode)=><details className="work-stage practice-tools-fold"><summary><span>Practice tools — demo only</span></summary>{legacy(tools)}</details>:legacy)(<>
    <hr/>
