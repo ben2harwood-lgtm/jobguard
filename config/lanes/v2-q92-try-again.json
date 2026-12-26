@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q92-try-again": {
+      "note": "Builder D (Opus), routine, test only. The Q92-UI Prices browser test presses Try again as a builder would when the session check outlasts the screen's 4 s limit on a loaded runner, and waits up to 15 s for a slow list read, still failing if the saved price never comes back.",
+      "branches": [
+        "claude/project-thread-qd5g8m-q92-try-again"
+      ],
+      "allow": [
+        "tools/v2/prices.browser.test.mjs"
+      ]
+    }
+  }
+}
