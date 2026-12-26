@@ -90,9 +90,28 @@ export const signoutBlock = ` -- CL-04 (V2 only): signing out needs only the cus
 `;
 
 /** What the live V2 body must be after 2262: 2103's body, plus the CL-04 sign-out block for customer_portal_use. */
+/** CW-47 (2348): the one condition 2348 changes in customer_portal_use, so a pilot emailed link opens again while it lasts. */
+export const pilotReopenOld = "  IF g.consumed_at IS NOT NULL OR g.expires_at<=ts";
+export const pilotReopenNew = `  -- CW-47: a pilot quote link from the builder's email opens again until it ends (30 days, withdrawn or superseded);
+  -- every other link stays one use.
+  IF (g.consumed_at IS NOT NULL AND NOT app.v2_pilot_emailed_grant(g)) OR g.expires_at<=ts`;
+
+/** CW-47 (2348): the same one condition in app.lp11_open_customer_scope's redeem branch, so the scope opens for that link. */
+export const scopeRoutine = "app.lp11_open_customer_scope";
+export const scopeReopenOld = "    AND rowdata.revoked_at IS NULL AND rowdata.consumed_at IS NULL AND rowdata.expires_at>clock_timestamp();\n";
+export const scopeReopenNew = "    -- CW-47: an emailed pilot link may be opened again while it lasts; every other link stays one use.\n" +
+  "    AND rowdata.revoked_at IS NULL AND (rowdata.consumed_at IS NULL OR app.v2_pilot_emailed_grant(rowdata)) AND rowdata.expires_at>clock_timestamp();\n";
+
+/** What the live V2 body must be: 2103's body, plus 2262's CL-04 sign-out block and 2348's CW-47 condition for customer_portal_use and lp11_open_customer_scope. */
 export function expectedLiveBody(name) {
   const body = expectedV2Body(name);
+  if (name === scopeRoutine) {
+    if (body.split(scopeReopenOld).length !== 2) throw new Error(`${name}: the redeem check must appear exactly once`);
+    return body.replace(scopeReopenOld, scopeReopenNew);
+  }
   if (name !== signoutRoutine) return body;
   if (body.split(signoutAnchor).length !== 2) throw new Error(`${name}: the link check must appear exactly once`);
-  return body.replace(signoutAnchor, signoutBlock + signoutAnchor);
+  const signout = body.replace(signoutAnchor, signoutBlock + signoutAnchor);
+  if (signout.split(pilotReopenOld).length !== 2) throw new Error(`${name}: the redeem check must appear exactly once`);
+  return signout.replace(pilotReopenOld, pilotReopenNew);
 }

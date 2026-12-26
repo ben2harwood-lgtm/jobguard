@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { customerImportCommandV1, customerImportRowKey, normaliseImportEmail, previewCustomerList, sameCustomers, siteMatchKey, type CustomerImportCommand,
+import { v2FeatureMode, customerImportCommandV1, customerImportRowKey, normaliseImportEmail, previewCustomerList, sameCustomers, siteMatchKey, type CustomerImportCommand,
   type CustomerListDefaults, type CustomerListPreview, type KnownCustomer } from "@jobguard/core";
 import { appendAuditBatch } from "./audit.js";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
@@ -34,7 +34,7 @@ export class CustomerImportRepository {
       await this.editor(client, sessionId);
       const known = await this.known(client, context.tenantId);
       const imported = await this.importedKeys(client);
-      return previewCustomerList(text, defaults, { known, imported: key => imported.has(sha(key)), practiceOnly: true });
+      return previewCustomerList(text, defaults, { known, imported: key => imported.has(sha(key)), practiceOnly: v2FeatureMode(process.env) !== "pilot" });
     });
   }
 
@@ -45,8 +45,8 @@ export class CustomerImportRepository {
     // The email's domain is kept in lower case, the way the preview reads it, so the job form takes it unchanged.
     const rows = parsed.data.rows.map(row => row.customer.email
       ? { ...row, customer: { ...row.customer, email: normaliseImportEmail(row.customer.email) } } : row);
-    // The practice rule the job form keeps: made-up mailboxes only.
-    if (rows.some(row => row.customer.email && !row.customer.email.toLowerCase().endsWith(".invalid"))) {
+    // The practice rule the job form keeps: made-up mailboxes only. CW-47: a pilot firm imports its real customers.
+    if (v2FeatureMode(process.env) !== "pilot" && rows.some(row => row.customer.email && !row.customer.email.toLowerCase().endsWith(".invalid"))) {
       throw new CustomerImportError("CUSTOMER_IMPORT_INVALID");
     }
     const keyed = rows.map(row => ({ ...row, rowKey: sha(customerImportRowKey(row)) }));

@@ -1,3 +1,5 @@
+import { v2FeatureMode } from "@jobguard/core";
+
 // V2 uses invented destinations. Existing simulated providers still produce their
 // usual local receipts. Capture metadata only, never message bodies or sign-in codes.
 const destinations = new Set([
@@ -21,6 +23,17 @@ export function assertV2Recipient(recipient: string | null) {
       !recipients.every(value => typeof value === "string" && destinations.has(value))) {
     throw new Error("V2_RECIPIENT_BLOCKED");
   }
+}
+
+/**
+ * CW-47: in the V2 pilot two outbox pairs name the builder's real saved customer instead of a catcher address: the
+ * quote's own send record (fake_quote_delivery, which delivers nothing) and the one real customer link (Brevo, migration
+ * 2348). Every other send, in the pilot too, stays on the list above.
+ */
+export function v2PilotCustomerAction(action: { adapter: string; actionType: string; policyVersion: string }): boolean {
+  if (v2FeatureMode(process.env) !== "pilot") return false;
+  return (action.adapter === "fake_quote_delivery" && action.actionType === "quote.send")
+    || (action.adapter === "brevo_customer_link" && action.actionType === "customer_portal.signin.send" && action.policyVersion === "customer-link.pilot.v1");
 }
 
 export function captureV2Delivery(kind: string, recipient: string | null) {
