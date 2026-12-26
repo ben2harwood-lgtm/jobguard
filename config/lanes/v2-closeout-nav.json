@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-closeout-nav": {
+      "branches": [
+        "claude/project-thread-dhtmmg-closeout-nav"
+      ],
+      "note": "Follow-up to #1570 (Ben's review 19 Dec, P2): the Scope confirmed shortcuts (Build the final account, Add an extra) used raw hash links, which make the workspace reload and unmount the quote editor, so unsaved extra text was lost. They now use the workspace's own section navigation (navigateSection), as the section tabs do; on a page without it they stay plain anchors. UI navigation only.",
+      "allow": [
+        "apps/web/app/ui/review-proposal.tsx",
+        "apps/web/app/ui/review-proposal.test.tsx",
+        "apps/web/app/ui/workspace-shell.tsx"
+      ]
+    }
+  }
+}
