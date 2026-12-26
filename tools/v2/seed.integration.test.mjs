@@ -6347,6 +6347,25 @@ test("F1: the second firm can't read or record progress on the first firm's job,
   assert.ok((await theirs.paintRow()).reasons.includes(`Not recorded as done yet: ${theirs.decorate.title}`));
 });
 
+// FL-FX follow-up (#1666): task progress takes the job's share lock (app.require_watchdog_live) before its repository's
+// own firm query, so on this route the application's firm check (TaskProgressApplication.authorize) is what keeps the
+// second firm from telling the first firm's job that isn't live yet from an id that names nothing. Over HTTP both get
+// the same 404, nothing is written, and no lock is left behind.
+test("FL-FX route: the second firm's progress post can't tell the first firm's not-live job from a missing one", async () => {
+  const ours = await f1Fixture("builder", false);
+  const outsider = await signIn("second-builder");
+  const body = await ours.progress(ours.decorate, "done");
+  const answer = async id => {
+    const response = await request(`/api/v2-backend/jobs/${id}/task-progress`, { cookies: outsider.cookies, body });
+    return { status: response.status, body: await response.json().catch(() => null) };
+  };
+  const writes = await f1Writes();
+  const theirs = await answer(ours.draftJob);
+  assert.deepEqual(theirs, await answer(randomUUID()));
+  assert.equal(theirs.status, 404);
+  assert.deepEqual(await f1Writes(), writes);
+});
+
 test("H1 TP-02: a close waits for a progress write already under way, and progress after the close is refused", async () => {
   const { apps, draftJob, decorate, progress, sessionId } = await f1Fixture();
   // Copy A holds the job's share lock, then pauses before its quote lock and insert.
