@@ -1,6 +1,6 @@
 import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { RECONCILE_MESSAGE, TaskConfirmation, V2PaymentSchedule } from "./v2-payment-schedule";
+import { ACCEPT_FIRST_MESSAGE, RECONCILE_MESSAGE, TaskConfirmation, V2PaymentSchedule } from "./v2-payment-schedule";
 
 // PS-04 (desktop Codex P3 at dc05f285): the real schedule card, mounted on a small hook runtime that, like React,
 // reruns an effect only when its dependencies change, with controlled fetch replies and fake timers for the 30 s poll.
@@ -16,6 +16,8 @@ vi.mock("react", async original => ({ ...(await original<typeof import("react")>
     return [slot.value, (next: unknown) => { slot.value = typeof next === "function" ? next(slot.value) : next; }];
   },
   useRef: (initial: unknown) => { const at = rt.at++; return rt.slots[at] ??= { current: initial }; },
+  // CW-35: the schedule's Undo hook uses useCallback; a plain call keeps this hook-free render working.
+  useCallback: <T,>(callback: T) => callback,
   useEffect: (effect: () => void | (() => void), deps: readonly unknown[]) => {
     const at = rt.at++;
     const slot = rt.slots[at];
@@ -73,6 +75,8 @@ const poll = async (revision: string, frozen = false) => { current = view(revisi
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("fetch", request);
+  // CW-35: the Undo hook listens for pagehide; this node render has no window of its own.
+  vi.stubGlobal("window", new EventTarget());
   rt.slots = []; rt.effects = []; posts.length = 0; current = view("rev-a"); refuse = null;
 });
 afterEach(() => {
@@ -132,4 +136,18 @@ it("PS-05: a schedule that needs reconciling says so plainly instead of asking f
   // A poll refused the same way keeps the same message.
   await vi.advanceTimersByTimeAsync(30_000); await settle();
   expect(alerts()).toEqual([RECONCILE_MESSAGE]);
+});
+
+it("before the quote is accepted shows a plain note, never an alert, and opens the form once it is accepted", async () => {
+  current = { code: "SCHEDULE_ACCEPTANCE_REQUIRED" };
+  await settle();
+  expect(alerts()).toEqual([]);
+  expect(shownText()).toContain(ACCEPT_FIRST_MESSAGE);
+  expect(shownText()).not.toContain("Loading payment schedule…");
+  expect(button("Set payment schedule")).toBeUndefined();
+  current = { ...view("rev-a"), schedule: null };
+  await vi.advanceTimersByTimeAsync(30_000);
+  await settle();
+  expect(shownText()).not.toContain(ACCEPT_FIRST_MESSAGE);
+  expect(button("Set payment schedule")).toBeDefined();
 });
