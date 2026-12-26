@@ -73,9 +73,17 @@ test("V2-G3 at 360px: release v1, the customer acknowledges, release v2, and v1'
     const acknowledge = view.getByRole("button", { name: "Acknowledge receipt" });
     await expect(acknowledge).toBeVisible();
     assert.ok((await acknowledge.boundingBox()).height >= 44, "a 44px Acknowledge receipt button");
+    // HO-02: leave a linked practice cookie without its sign-in or pairing cookies.
+    const stale = ownerState.cookies.find(cookie => cookie.name === "jg_session");
+    assert.ok(stale);
+    await customer.addCookies([stale]);
+    const post = pack.waitForRequest(request => request.method() === "POST" && request.url() === origin + "/api/v2/handover");
     await acknowledge.click();
+    assert.ok((await (await post).headerValue("cookie"))?.includes("jg_session="), "the POST carried the leftover cookie");
     await expect(view.getByRole("status")).toContainText("Receipt acknowledged");
     assert.ok(await pack.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll at 360px");
+    await pack.reload();
+    await expect(view.getByRole("status")).toContainText("Receipt acknowledged");
 
     const v2 = await save();
     await page.reload();

@@ -15926,10 +15926,20 @@ test("G3 link refusals: a made-up token, an expired link and an altered link wit
 test("G3 acknowledging twice is one row, and both tables refuse UPDATE and DELETE", async () => {
   const f = await g3.ready();
   const { result } = await g3.direct(f, g3.release(1));
-  const first = await g3.acknowledge(result.token), again = await g3.acknowledge(result.token);
+  // HO-02: only the linked practice cookie remains. It cannot access the builder route.
+  const stale = `jg_session=${f.owner.sessionId}`;
+  await json(await request(`${f.path}/releases`, { cookies: stale }), 401);
+  assert.equal((await g3.acknowledge("x".repeat(43), 404, stale)).code, "HANDOVER_LINK_REFUSED");
+  const first = await g3.acknowledge(result.token, 200, stale);
+  assert.equal(first.replayed, false);
+  const receiptEvents = async () => (await admin.query(`SELECT sequence FROM app.audit_event WHERE subject_ref=$1
+    AND event_type='v2.handover.acknowledged'`, [f.job])).rows;
+  const recorded = await receiptEvents();
+  assert.equal(recorded.length, 1);
+  const again = await g3.acknowledge(result.token);
   assert.deepEqual([again.replayed, again.acknowledgedAt], [true, first.acknowledgedAt]);
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_acknowledgement WHERE job_id=$1", [f.job])).rows[0].n, 1);
-  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM app.audit_event WHERE subject_ref=$1 AND event_type='v2.handover.acknowledged'`, [f.job])).rows[0].n, 1);
+  assert.deepEqual(await receiptEvents(), recorded, "replay leaves the single acknowledgement event unchanged");
   for (const sql of ["UPDATE app.v2_handover_release SET firm_name=firm_name WHERE job_id=$1", "DELETE FROM app.v2_handover_release WHERE job_id=$1",
     "UPDATE app.v2_handover_acknowledgement SET acknowledged_at=acknowledged_at WHERE job_id=$1", "DELETE FROM app.v2_handover_acknowledgement WHERE job_id=$1",
     "INSERT INTO app.v2_handover_acknowledgement (tenant_id, job_id, release_id) SELECT tenant_id, job_id, id FROM app.v2_handover_release WHERE job_id=$1"])
