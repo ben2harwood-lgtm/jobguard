@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw30-speed-limit": {
+      "branches": [
+        "claude/project-thread-kzttow-cw30"
+      ],
+      "note": "CW-30 (plan to 10, wave 3): a speed part in v2-seed. The launcher can serve a production build (JOBGUARD_V2_WEB=production: next build, then next start); tools/v2/speed.browser.test.mjs opens Today, Job overview, Work, Money, Check my draft and the quote preview on a throttled 4G mid-range phone and fails above 2 s usable or 0.1 layout shift, with today's over-limit screens in tools/v2/speed-budget.json until their fix PRs land. CI workflow change: needs Ben's go before merge.",
+      "allow": [
+        ".github/workflows/ci.yml",
+        "tools/ci-workflow.test.mjs",
+        "tools/v2/start.mjs",
+        "tools/v2/settings.mjs",
+        "tools/v2/speed.browser.test.mjs",
+        "tools/v2/speed-budget.json"
+      ]
+    }
+  }
+}
