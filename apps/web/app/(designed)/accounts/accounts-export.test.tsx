@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exportRefusal, exportUrl, leftOutLine, leftOutOf, thisMonth } from "./accounts-screen";
+import { downloadMessage, exportRefusal, exportUrl, leftOutLine, leftOutOf, thisMonth } from "./accounts-screen";
 
 describe("V2-DF-11 accounts export screen", () => {
   it("asks for exactly the chosen kind, format and dates", () => {
@@ -21,6 +21,22 @@ describe("V2-DF-11 accounts export screen", () => {
     expect(leftOutOf("%E0%A4%A")).toBeNull();
     expect(leftOutOf(encodeURIComponent("{}"))).toBeNull();
     expect(leftOutLine(list[0] as never)).toBe("Credit note CN-2, 2026-11-20, -£250.05 net");
+  });
+  it("distinguishes a credit-only QuickBooks range from an empty range or an unreadable credit list", () => {
+    const file = { name: "invoices.csv", rows: 0 };
+    const leftOut = [{ kind: "credit_note" as const, number: "CN-2", date: "2026-11-20", netPence: "-25005" }];
+    expect(downloadMessage({ ...file, leftOut })).toBe(
+      "Downloaded invoices.csv with only the column names. These dates contain only credits. See the list below.");
+    expect(downloadMessage({ ...file, leftOut: [] })).toContain("nothing in those dates");
+    expect(downloadMessage({ ...file, leftOut: null })).toBe("Downloaded invoices.csv with only the column names.");
+    expect(downloadMessage({ ...file, rows: 1, leftOut })).toBe("Downloaded invoices.csv with 1 row.");
+  });
+  it.each(["credit_note", "supplier_credit"] as const)("explains a credit-only range with %s entries", kind => {
+    const file = { name: "credits.csv", rows: 0,
+      leftOut: [{ kind, number: "C6", date: "2026-11-20", netPence: "-25005" }] };
+    expect(downloadMessage(file)).toContain("These dates contain only credits. See the list below.");
+    expect(downloadMessage(file)).not.toContain("nothing in those dates");
+    expect(downloadMessage({ ...file, rows: 2, leftOut: [] })).toBe("Downloaded credits.csv with 2 rows.");
   });
   it("H1 EX-01: shows a credit note's VAT and total, a supplier credit net only, and explains too many credits", () => {
     expect(leftOutLine({ kind: "credit_note", number: "CN-3", date: "2026-11-21", netPence: "-25000", taxPence: "-5000", totalPence: "-30000" }))
