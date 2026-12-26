@@ -61,10 +61,11 @@ function render() {
   hooks.effects(); return tree;
 }
 /** A server that answers the three reads, with the saved invoices read from `saved` each time, and records POSTs. */
-function server(saved: { invoices: unknown[] }, onPost?: (body: unknown) => void) {
+function server(saved: { invoices: unknown[] }, onPost?: (body: unknown, path: string) => void,
+  firm: { registration: unknown } = { registration }) {
   return vi.fn(async (input: string, init?: RequestInit) => {
-    if (init?.method === "POST") { onPost?.(JSON.parse(String(init.body))); return { ok: true, status: 200, json: async () => ({}) }; }
-    if (input.includes("vat-registration")) return { ok: true, status: 200, json: async () => ({ registration }) };
+    if (init?.method === "POST") { onPost?.(JSON.parse(String(init.body)), input); return { ok: true, status: 200, json: async () => ({}) }; }
+    if (input.includes("vat-registration")) return { ok: true, status: 200, json: async () => ({ registration: firm.registration }) };
     if (input.includes("invoice-number-run")) return { ok: true, status: 200, json: async () => ({ run }) };
     if (input.endsWith("/customer-invoices")) return { ok: true, status: 200, json: async () => history(saved.invoices) };
     throw new Error(`unexpected ${input}`);
@@ -161,5 +162,57 @@ describe("C13 P2-7: issued comes from the saved invoice history", () => {
     const tree = render();
     expect(issueButton(tree)).toBeUndefined();
     expect(renderToStaticMarkup(tree as React.ReactElement)).toContain("Try again");
+  });
+});
+
+describe("CW-11b: a builder who isn't VAT-registered can issue a final invoice", () => {
+  const button = (tree: React.ReactNode, text: string) => children(tree).find(node => node.type === "button" && node.props.children === text);
+  it("asks once whether the builder is VAT-registered, and saves No as not registered with no number", async () => {
+    const firm = { registration: null as unknown };
+    const posts: { body: unknown; path: string }[] = [];
+    vi.stubGlobal("fetch", server({ invoices: [] }, (body, path) => {
+      posts.push({ body, path }); firm.registration = { revision: 1, registered: false, vatNumber: null };
+    }, firm));
+    render(); await tick();
+    const markup = renderToStaticMarkup(render() as React.ReactElement);
+    expect(markup).toContain("Are you VAT-registered?");
+    expect(markup).not.toContain("can&#x27;t issue");
+    (button(render(), "No, I'm not VAT-registered")!.props.onClick as () => void)(); await tick(); await tick();
+    expect(posts).toEqual([{ path: "/api/v2-backend/firm/vat-registration", body: expect.objectContaining({ version: "v2-vat-registration.v1",
+      expectedRevision: 0, registered: false, vatNumber: null }) }]);
+    const after = renderToStaticMarkup(render() as React.ReactElement);
+    expect(after).toContain("not VAT-registered, so this invoice shows no VAT");
+    expect(after).not.toContain("Are you VAT-registered?");
+  });
+
+  it("Yes opens the VAT number form, as before", async () => {
+    vi.stubGlobal("fetch", server({ invoices: [] }, undefined, { registration: null }));
+    render(); await tick();
+    (button(render(), "Yes, add my VAT number")!.props.onClick as () => void)();
+    const markup = renderToStaticMarkup(render() as React.ReactElement);
+    expect(markup).toContain("Your VAT number");
+    expect(markup).toContain("Save VAT number");
+  });
+
+  it("issues with no VAT number shown, still asking every answer first", async () => {
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", server({ invoices: [] }, body => posts.push(body), { registration: { revision: 1, registered: false, vatNumber: null } }));
+    render(); await tick();
+    expect(issueButton(render())!.props.disabled).toBe(true);
+    for (const [index, value] of ["private", "existing_home", "no", "no"].entries()) choose(selects(render())[index]!, value);
+    expect(issueButton(render())!.props.disabled).toBe(false);
+    const form = children(render()).find(node => node.type === "form")!;
+    (form.props.onSubmit as (event: unknown) => void)({ preventDefault() {} }); await tick();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ version: "v2-final-invoice.issue.v1", checklist: { vatNumberShown: "", retentionHeld: false } });
+  });
+
+  it("a registered builder's screen is unchanged: their number, and no registration question", async () => {
+    vi.stubGlobal("fetch", server({ invoices: [] }));
+    render(); await tick();
+    const markup = renderToStaticMarkup(render() as React.ReactElement);
+    expect(markup).toContain("GB123456789");
+    expect(markup).not.toContain("Are you VAT-registered?");
+    expect(markup).not.toContain("shows no VAT");
   });
 });

@@ -13,6 +13,8 @@ import { jobPageFetch } from "./job-page-fetch";
  * v2-final-invoice.issue.v1 command. Outside V2 the registration route answers 404 and the panel shows nothing.
  * C13: the VAT answers start unanswered and Issue stays off until each is given; whether the invoice is issued comes
  * from the saved invoice history, so it survives a reload.
+ * CW-11b: the builder says once whether they are VAT-registered. A builder who isn't issues the same invoice with no
+ * VAT and no VAT number (Q152's 2324 does the sums); nothing is asked again unless they register later.
  */
 type Registration = { revision: number; registered: boolean; vatNumber: string | null } | null;
 type Run = { prefix: string; nextNumber: number; highestIssued: number; revision: number } | null;
@@ -36,7 +38,8 @@ const tap = { minHeight: 44, minWidth: 44 } as const;
 const today = () => new Date().toISOString().slice(0, 10);
 export const V2_ISSUE_UNCONFIRMED = "Complete Works couldn't tell whether the invoice was issued. Press Issue again: it won't issue it twice.";
 
-/** The issue command for the locked account and these answers. The VAT number shown is the firm's own, as saved. */
+/** The issue command for the locked account and these answers. The VAT number shown is the firm's own, as saved:
+ * "" for a builder who isn't VAT-registered (CW-11b). */
 export function v2IssueCommand(commandId: string, locked: LockedRevision, vatNumber: string, answers: Answers, issuedOn = today()) {
   return { version: "v2-final-invoice.issue.v1",
     issue: { version: "lock-bound-invoice.issue.v1", commandId, finalAccountRevisionId: locked.id, expectedSourceHash: locked.sourceHash,
@@ -71,7 +74,7 @@ function V2InvoiceIssuePanel({ jobId, locked, blocked, onV2 }: IssueProps) {
   const [state, setState] = useState<{ registration: Registration; run: Run; issued: Issued } | "loading" | "not_v2" | "not_owner" | "failed">("loading");
   const [draft, setDraft] = useState<DraftAnswers>(UNANSWERED);
   const [vatText, setVatText] = useState(""), [prefix, setPrefix] = useState(""), [next, setNext] = useState("1");
-  const [message, setMessage] = useState(""), [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(""), [busy, setBusy] = useState(false), [addNumber, setAddNumber] = useState(false);
   // One command per issue, kept until its answer is read, so a retry after a lost answer replays instead of issuing twice.
   const pending = useRef<{ commandId: string; body: string } | null>(null);
   // Only the latest read may set the panel, so a slow earlier one can't replace it. Once an issue is accepted, no second
@@ -119,13 +122,17 @@ function V2InvoiceIssuePanel({ jobId, locked, blocked, onV2 }: IssueProps) {
     } catch { return { ok: false, status: 0, data: null }; }
     finally { setBusy(false); }
   };
+  const record = async (vatNumber: string | null) => {
+    const answer = await post(REGISTRATION, { version: "v2-vat-registration.v1", commandId: crypto.randomUUID(),
+      expectedRevision: registration?.revision ?? 0, registered: vatNumber !== null, vatNumber });
+    if (!answer.ok) setMessage(answer.status === 409 ? "Your VAT details changed in another window. Here they are now." : "Your VAT details weren't saved. Try again.");
+    else setAddNumber(false);
+    await load();
+  };
   const register = async () => {
     const number = normaliseVatNumber(vatText);
     if (!number) { setMessage("Enter a UK VAT number: GB and 9 or 12 digits."); return; }
-    const answer = await post(REGISTRATION, { version: "v2-vat-registration.v1", commandId: crypto.randomUUID(),
-      expectedRevision: registration?.revision ?? 0, registered: true, vatNumber: number });
-    if (!answer.ok) setMessage(answer.status === 409 ? "Your VAT details changed in another window. Here they are now." : "Your VAT number wasn't saved. Try again.");
-    await load();
+    await record(number);
   };
   const setRun = async () => {
     const nextNumber = Number(next);
@@ -138,12 +145,13 @@ function V2InvoiceIssuePanel({ jobId, locked, blocked, onV2 }: IssueProps) {
     await load();
   };
   const issue = async () => {
-    if (!locked || !registration?.vatNumber || !answers || issued || accepted.current) return;
-    const draft = v2IssueCommand("", locked, registration.vatNumber, answers);
+    if (!locked || !registration || !answers || issued || accepted.current) return;
+    const shownNumber = registration.registered ? registration.vatNumber ?? "" : "";
+    const draft = v2IssueCommand("", locked, shownNumber, answers);
     const fingerprint = JSON.stringify(draft);
     const commandId = pending.current?.body === fingerprint ? pending.current.commandId : crypto.randomUUID();
     pending.current = { commandId, body: fingerprint };
-    const answer = await post(`/api/jobs/${encodeURIComponent(jobId)}/close-out/account`, v2IssueCommand(commandId, locked, registration.vatNumber, answers, draft.issue.issuedOn));
+    const answer = await post(`/api/jobs/${encodeURIComponent(jobId)}/close-out/account`, v2IssueCommand(commandId, locked, shownNumber, answers, draft.issue.issuedOn));
     if (answer.ok) { pending.current = null; accepted.current = true; setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
     if (answer.status === 0 || answer.status >= 500) { setMessage(V2_ISSUE_UNCONFIRMED); return; }
     pending.current = null;
@@ -155,10 +163,16 @@ function V2InvoiceIssuePanel({ jobId, locked, blocked, onV2 }: IssueProps) {
   return <section data-testid="v2-invoice-issue" aria-label="Issue the final invoice">
     <h3>Issue the final invoice</h3>
     {issued ? <p role="status" data-testid="v2-invoice-issued">Issued. Invoice number <strong>{issued.number}</strong>.</p>
-    : !registration?.registered ? <form className="form" onSubmit={event => { event.preventDefault(); void register(); }}>
-      <p>Complete Works issues invoices that show 20% VAT. Add your VAT number first. If you aren&apos;t VAT-registered, Complete Works can&apos;t issue this invoice yet.</p>
+    : !registration && !addNumber ? <div className="form" data-testid="v2-vat-registered-question">
+      <p>Are you VAT-registered? Complete Works asks once. Invoices show 20% VAT only if you are.</p>
+      <button className="btn" style={tap} type="button" disabled={busy} onClick={() => setAddNumber(true)}>Yes, add my VAT number</button>
+      <button className="btn" style={tap} type="button" disabled={busy} onClick={() => void record(null)}>No, I&apos;m not VAT-registered</button>
+    </div>
+    : addNumber || (registration?.registered && !registration.vatNumber) ? <form className="form" onSubmit={event => { event.preventDefault(); void register(); }}>
+      <p>Invoices will show 20% VAT and this number.</p>
       <label>Your VAT number<input style={tap} value={vatText} onChange={event => setVatText(event.target.value)} placeholder="GB123456789"/></label>
       <button className="btn" style={tap} type="submit" disabled={busy}>Save VAT number</button>
+      <button className="btn" style={tap} type="button" disabled={busy} onClick={() => setAddNumber(false)}>Back</button>
     </form>
     : !run ? <form className="form" onSubmit={event => { event.preventDefault(); void setRun(); }}>
       <p>Set how your invoices are numbered. Numbers only go up.</p>
@@ -167,7 +181,10 @@ function V2InvoiceIssuePanel({ jobId, locked, blocked, onV2 }: IssueProps) {
       <button className="btn" style={tap} type="submit" disabled={busy}>Save invoice numbers</button>
     </form>
     : <form className="form" onSubmit={event => { event.preventDefault(); void issue(); }}>
-      <p>Your VAT number: <strong>{registration.vatNumber}</strong>. Next invoice number: <strong>{run.prefix}-{run.nextNumber}</strong>.</p>
+      {registration?.registered
+        ? <p>Your VAT number: <strong>{registration.vatNumber}</strong>. Next invoice number: <strong>{run.prefix}-{run.nextNumber}</strong>.</p>
+        : <><p data-testid="v2-invoice-no-vat">You&apos;re not VAT-registered, so this invoice shows no VAT and no VAT number. Next invoice number: <strong>{run.prefix}-{run.nextNumber}</strong>.</p>
+          <button className="btn" style={tap} type="button" disabled={busy} onClick={() => setAddNumber(true)}>I&apos;m VAT-registered now</button></>}
       <p>Answer each question. Nothing is chosen for you.</p>
       <label>Who is the customer?<select style={tap} value={draft.customer ?? ""} onChange={event => set("customer", (event.target.value || null) as DraftAnswers["customer"])}>
         <option value="">Choose an answer</option><option value="private">A private person</option><option value="business">A business</option>
