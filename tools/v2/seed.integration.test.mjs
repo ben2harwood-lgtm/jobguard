@@ -47,6 +47,7 @@ import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lo
 // Merge-speed (15 Dec 2026): CI runs this file once per part, each on a fresh stack (tools/v2/test/seed-parts.mjs).
 // seedPart(n) below sets the part of every test registered after it. A local run without V2_SEED_PART runs them all.
 import { EVERY_PART, seedFloor, seedParts } from "./test/seed-parts.mjs";
+import { watchStall } from "./test/stall-dump.mjs";
 const { test, seedPart, registration } = seedParts(nodeTest);
 
 const { settings } = validateSettings({});
@@ -60,11 +61,12 @@ const runtime = new Pool({ connectionString: settings.DATABASE_URL, max: 3 });
 const identity = createIdentityApplication({ ...settings, AUTH_CODE_SECRET: authSecret });
 
 async function request(path, { body, cookies, csrf, pageSession, extraHeaders } = {}) {
-  return fetch(origin + path, {
+  // A request with no answer after a minute prints what the database is doing (test-only, read-only).
+  return watchStall(() => fetch(origin + path, {
     headers: { origin, "content-type": "application/json", ...(cookies && { cookie: cookies }),
       ...(csrf && { "x-csrf-token": csrf }), ...(pageSession && { "x-jobguard-page-session": pageSession }), ...extraHeaders },
     ...(body && { method: "POST", body: JSON.stringify(body) }),
-  });
+  }), { method: body ? "POST" : "GET", path: path.split("?", 1)[0], connectionString: migrationUrl });
 }
 
 async function json(response, status = 200) {
@@ -14225,6 +14227,43 @@ test("K5 repair: a read that races an approval commit reads again, so every numb
   assert.deepEqual(raced, await app.paymentSchedule.read(draftJob), "the raced read equals a fresh read");
   assert.equal(raced.schedule.extrasTotal, "10.00");
   await assertScheduleAddsUp(raced);
+});
+
+test("BL-04 only the draft allocated the penny lists its extra, including on reload and replay", async () => {
+  const { app, draftJob, sessionId, view, custom } = await k5CustomTaskJob();
+  const set = k5Command(view, [custom, custom, custom]);
+  set.stages.forEach((stage, index) => { stage.split.value = index === 2 ? "0" : "50"; });
+  await app.paymentSchedule.set(draftJob, set);
+  const before = await app.paymentSchedule.read(draftJob);
+  const extra = await k5a1Propose(app, draftJob, 1);
+  await k5a1Approve(app, draftJob, extra.variationId, extra.revisionId);
+  await app.paymentSchedule.set(draftJob, k5TaskDone(view, custom));
+  const due = await app.paymentSchedule.read(draftJob);
+  const changes = due.schedule.stages.map((stage, index) => k5Pence(stage.amount) - k5Pence(before.schedule.stages[index].amount));
+  assert.deepEqual([...changes].sort(), [0n, 0n, 1n]);
+  assert.equal(changes[2], 0n);
+
+  const events = async () => (await admin.query(`SELECT 1 FROM app.audit_event
+    WHERE subject_ref=$1 AND event_type='v2.billing_stage.draft_made'`, [draftJob])).rowCount;
+  const { PaymentScheduleRepository } = await import("../../packages/db/dist/index.js");
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const failing = new PaymentScheduleRepository(failingPool(auditFails));
+  await assert.rejects(failing.draftStage(context, draftJob, sessionId, await k5bDraft(draftJob, 0)), { code: "FORCED" });
+  assert.equal(await events(), 0);
+  assert.equal((await app.paymentSchedule.read(draftJob)).schedule.stages[0].drafts.length, 0);
+
+  for (const [index, change] of changes.entries()) {
+    const command = await k5bDraft(draftJob, index);
+    const draft = await app.paymentSchedule.set(draftJob, command);
+    assert.equal(draft.countedApprovalIds.length, 1, "every stage counted the same approval");
+    assert.deepEqual(draft.extras, change === 1n ? ["Fictional K5A-1 extra"] : []);
+    assert.deepEqual(await app.paymentSchedule.set(draftJob, command), draft);
+    assert.equal(await events(), index + 1, "one append per draft, none on replay");
+  }
+  const reloaded = await app.paymentSchedule.read(draftJob);
+  assert.deepEqual(reloaded.schedule.stages.map(stage => stage.drafts[0].extras),
+    changes.map(change => change === 1n ? ["Fictional K5A-1 extra"] : []));
+  await verifyTenantChain(DEMO_TENANT_ID);
 });
 
 // PS-05 (desktop Codex P1 7422597592): two date stages due at the same London midnight, never read since.
