@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseCaptureFixture, tiedBefore, tiedBeforeAt, twoVisibleWords, visibleWorkText } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
+import { bestReaderCpuMs } from "./reader-cpu.js";
 
 // Q132: a run-on note whose clause never closes ("Fit door £100, hang on, hang on, …") took 3-4 s in the spoken reader
 // because two clause checks re-read the whole clause at every position. They now read only what they need.
@@ -12,15 +13,7 @@ describe("Q132 long run-on clauses read in linear time", () => {
     ["repeated 'fit the'", fill("Fit door £100, ", "fit the ")],
   ])("%s", (_name, text) => {
     for (const read of [parseCaptureFixture, readSpokenJob]) {
-      // Best of three, so one slow moment on a busy CI runner can't fail it. ~0.5 s locally (was 3-4 s when quadratic);
-      // shared GitHub runners have measured 0.9-0.95 s, so 1.5 s still catches the quadratic read with room to spare.
-      let best = Infinity;
-      for (let run = 0; run < 3; run += 1) {
-        const start = performance.now();
-        try { read("s", text); } catch { /* a structure refusal is fine; only the time matters */ }
-        best = Math.min(best, performance.now() - start);
-      }
-      expect(best).toBeLessThan(1_500);
+      expect(bestReaderCpuMs(() => read("s", text)), read.name).toBeLessThan(1_500);
     }
   }, 30_000); // six timed reads; the 1.5 s best-of-three limit above is the real check, not this test timeout
 });

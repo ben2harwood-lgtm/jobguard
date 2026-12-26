@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { extractCaptureFixture } from "../capture.js";
 import { parseCaptureFixture } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
+import { bestReaderCpuMs } from "./reader-cpu.js";
 import { loadSqSt, wrongFigures, type SqStCase } from "./sq-st-regression.js";
 
 // Q137 (Ben, 8 Dec: "builder won't say pounds"): "Fit new toilet, one hundred and fifty" saves £150 on that row. A bare
@@ -88,15 +89,7 @@ describe("Q137 speed at the input limit", () => {
     ["commas and spaces", fill(", ")],
   ])("%s", (_name, text) => {
     for (const read of [parseCaptureFixture, readSpokenJob]) {
-      // Best of three with headroom: ~0.45 s locally for the slowest shape, but one read on a loaded CI runner took 2.2 s.
-      // A quadratic scan of 50,000 characters takes many seconds on every attempt.
-      let best = Number.POSITIVE_INFINITY;
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        const start = performance.now();
-        try { read("s", text); } catch { /* a structure refusal is fine; only the time matters */ }
-        best = Math.min(best, performance.now() - start);
-      }
-      expect(best).toBeLessThan(2_000);
+      expect(bestReaderCpuMs(() => read("s", text)), read.name).toBeLessThan(2_000);
     }
   }, 60_000);
 });
