@@ -29,7 +29,8 @@
     "app.v2_firm_vat_registration": "Q133 2307: keyed by the bound firm (current_firm_profile_key)",
     "app.v2_invoice_number_run": "Q150 2308: keyed by the bound firm (current_firm_profile_key)",
     "app.v2_invoice_number": "Q150 2308: keyed by the bound firm (current_firm_profile_key)",
-    "app.v2_price_book_rate": "keyed by the bound firm (current_firm_profile_key)"
+    "app.v2_price_book_rate": "keyed by the bound firm (current_firm_profile_key)",
+    "app.v2_supplier": "Q146 2241: keyed by the bound firm (current_firm_profile_key)"
   },
   "views": {
     "app.job_party_recognition": "over job_party_binding (job-locked) and the party revisions",
@@ -118,7 +119,8 @@
       "firm_profile": "the profile's own company_key",
       "imported_party": "v2_imported_party.firm_key",
       "inbound_mail": "v2_inbound_item.firm_key, or v2_inbound_command.firm_key for the address command (2184)",
-      "price_book_rate": "v2_price_book_rate.firm_key"
+      "price_book_rate": "v2_price_book_rate.firm_key",
+      "supplier": "v2_supplier.firm_key (2241)"
     },
     "contractor": {
       "contractor-administration": "contractor or platform only",

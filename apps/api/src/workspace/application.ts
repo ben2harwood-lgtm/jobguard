@@ -57,6 +57,7 @@ import { CrewCostRateApplication } from "./crew-cost-rate.application.js";
 import { VatRegistrationApplication } from "./vat-registration.application.js";
 import { StageInvoiceApplication } from "./stage-invoice.application.js";
 import { InvoiceNumberRunApplication } from "./invoice-number-run.application.js";
+import { SupplierApplication } from "./supplier.application.js";
 import { AccountsExportApplication } from "./accounts-export.application.js";
 import { CrewBriefApplication } from "./crew-brief.application.js";
 import { CrewDayListApplication } from "./crew-day-list.application.js";
@@ -182,6 +183,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     swapTell: new SwapTellApplication(dependencies.pool, afternoonCheck, dependencies.sessionId),
     // V2-E8: tomorrow's crew lists, sent at 6pm to the local catcher only.
     crewDayLists: new CrewDayListApplication(dependencies.pool, dependencies.sessionId),
+    // Q146 DF-15: the firm's saved suppliers.
+    suppliers: new SupplierApplication(dependencies.pool, dependencies.sessionId),
     // V2-K8: no outbound actions.
     hires: new HireApplication(dependencies.pool, dependencies.sessionId),
     // V2-E1 open facts.
