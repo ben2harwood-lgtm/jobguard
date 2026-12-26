@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-cw19": {
+      "branches": [
+        "codex/sandbox/cdx-cw19"
+      ],
+      "allow": [
+        "apps/web/app/ui/local-dictation.tsx",
+        "apps/web/app/ui/jobguard-app.tsx",
+        "apps/web/app/ui/job-variations.tsx",
+        "apps/web/app/ui/hosted-dictation.test.tsx",
+        "apps/web/app/ui/job-variations-dictation.test.tsx",
+        "apps/web/app/ui/walk-it-retry.test.tsx",
+        "tools/v2/test/one-voice-method.mjs",
+        "tools/v2/quote-to-paid.browser.test.mjs"
+      ],
+      "note": "T2 CW-19 repair2: shared voice controls only; preserve each flow's existing storage and speech route. No migration or reader changes."
+    }
+  }
+}

@@ -572,3 +572,12 @@ it("Q134: unsure figure spans from hosted words are sent with exactly those word
   await p.submit();
   expect(server.requests.at(-1)!.source).not.toHaveProperty("unsureSpans");
 });
+
+it("CW-19: quotes use the common capture control and focus the existing work details field",()=>{
+ hooks.render("cw19-quote");
+ const tree=WalkIt({tenantId:"tenant",close:()=>{},designed:true,mode:"own"});
+ const voice=all(tree,n=>n.type===LocalDictation)[0]!;
+ expect(voice.props.startLabel).toBeUndefined();
+ expect(voice.props.typedInputId).toBe("walk-source");
+ expect(all(tree,n=>n.type==="textarea"&&n.props.id===voice.props.typedInputId)).toHaveLength(1);
+});
