@@ -27,7 +27,10 @@ entry that doesn't claim them, then checks 1, 2 and the head live on GitHub.
    rider into `train/20261213-a` from v2/main's tip with plain `git merge --no-ff`, in PR order. A rider that
    conflicts is dropped and reported; it lands alone or on the next train. Nobody hand-edits a train. Then it runs
    the V2 migration order check on the combined tree. Until #1431 is on v2/main that check isn't there, so a
-   train that adds a V2 migration is refused: land those pieces on their own.
+   train that adds a V2 migration is refused: land those pieces on their own. Last, it runs the quick checks CI
+   starts with (all of `tools/lint.mjs`, including lanes and migration numbers, and the two commercial-integrity
+   source checks) and refuses the train if any fails, so nothing is pushed that CI would refuse on them. This needs
+   `pnpm install` in the worktree. It does not run the database, seed or browser tests.
 4. **Push and open** `train/<name>` as a **draft** PR into v2/main titled `Train <name>: #a #b #c ...`, with the
    `full-ci` label. The lane lint's train rule checks every commit is a clean merge of a registered piece's exact tip.
 5. **Wait for one green `checks`** on the train head. If it fails, find the piece that broke it from the failing
