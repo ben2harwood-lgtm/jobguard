@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "merge-train-prechecks": {
+      "branches": [
+        "claude/merge-train-prechecks-1798057828983"
+      ],
+      "note": "T2, tooling and docs only. The merge-train tool runs CI's quick checks (lint rules and the commercial-integrity source checks) on the combined tree before a train is pushed.",
+      "test": "tools/merge-train.test.mjs",
+      "allow": [
+        "tools/merge-train.mjs",
+        "tools/merge-train.test.mjs",
+        "docs/operations/merge-train.md"
+      ]
+    }
+  }
+}
