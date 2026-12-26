@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { recordDoneForYou } from "./v2-done-for-you-record.js";
 import type { Pool, PoolClient } from "pg";
 import { appendAuditBatch } from "./audit.js";
 import { PracticeAccessError } from "./practice-session.js";
@@ -81,6 +82,9 @@ export class PaymentScheduleRepository {
     for (const fact of found.open) groups.set(fact.at, [...groups.get(fact.at) ?? [], fact.index]);
     for (const [at, indexes] of groups) {
       await this.freeze(db, Number(found.head.net), found.saved, indexes, at, randomUUID(), "system:billing_schedule");
+      // DFY-1: the app moved these date stages to due on their date; one line per stage, never twice.
+      for (const index of indexes) await recordDoneForYou(client, { tenantId, jobId, kind: "stage_due",
+        sourceRef: `stage:${found.saved.quote_revision_id}:${index}` });
     }
     return now;
   }

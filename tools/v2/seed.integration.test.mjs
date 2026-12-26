@@ -1890,6 +1890,7 @@ test("creating a plan appends one audit event in its transaction, and a replay a
     { code: "FORCED" });
   assert.deepEqual(await planCounts(source.quoteRevisionId), [0, 0]);
   assert.equal((await generatedEvents(source.quoteRevisionId)).length, 0);
+  assert.deepEqual(await dfyLines(saved.jobId, "plan_drafted"), [], "DFY-1: a rolled-back plan leaves no Done for you line");
 
   const plans = new WorkPlanRepository(runtime, joineryTemplate);
   const [first, second] = await Promise.all([plans.generate(context, source), plans.generate(context, source)]);
@@ -1897,6 +1898,8 @@ test("creating a plan appends one audit event in its transaction, and a replay a
   assert.deepEqual(await plans.generate(context, source), first);
   const [event, ...extra] = await generatedEvents(source.quoteRevisionId);
   assert.equal(extra.length, 0, "concurrent and repeated generation append one event");
+  assert.deepEqual(await dfyLines(saved.jobId, "plan_drafted"), [{ kind: "plan_drafted", item_count: null, source_ref: `plan:${source.quoteRevisionId}` }],
+    "DFY-1: the plan the app drafted is one Done for you line, however often it is generated");
   assert.equal(event.tenant_id, context.tenantId);
   assert.equal(event.actor_ref, "system:v2-work-plan");
   assert.equal(event.subject_ref, saved.jobId);
@@ -12063,12 +12066,16 @@ test("Q93: a book price saves as price_book provenance with its observation, and
   assert.deepEqual(open.lines.map(line => [line.rateProvenance, line.unitRatePence]), [["price_book", 6500], [null, null]]);
   assert.equal(open.issuable, false);
   assert.ok(open.blockers.some(blocker => blocker.code === "missing_rate"));
+  // DFY-1: one line for the one price the book filled; a line still open is not counted.
+  const filled = await dfyLines(draftJob, "prices_filled");
+  assert.equal(filled.length, 1); assert.equal(filled[0].item_count, 1); assert.match(filled[0].source_ref, /^quote:[0-9a-f-]{36}$/u);
   const { rows: observed } = await admin.query(`SELECT provenance, rate_principal_pence FROM app.rate_book_observation
     WHERE job_id = $1 AND scope_item_id = $2 AND provenance = 'price_book'`, [draftJob, lines[0].scopeItemId]);
   assert.deepEqual(observed, [{ provenance: "price_book", rate_principal_pence: "6500" }]);
   // Pricing the open line by hand makes the revision's total the sum of its priced lines.
   const done = (await save(2, [fromBook[0], { ...lines[1], unitRatePence: 9500, rateProvenance: "entered" }])).revisions.at(-1);
   assert.equal(done.netPence, 6500 + 9500);
+  assert.deepEqual(await dfyLines(draftJob, "prices_filled"), filled, "DFY-1: a price typed by hand, or a book price saved again, adds no line");
   assert.ok(!done.blockers.some(blocker => blocker.code === "missing_rate"));
   // The database still refuses any other source of a rate.
   const { rows: checks } = await admin.query(`SELECT conrelid::regclass::text AS relation, pg_get_constraintdef(oid) AS definition
@@ -13751,6 +13758,9 @@ test("K5B-1 a date stage due earlier is frozen at the due moment by the first re
   const { app, draftJob } = await k5bSchedule([{ kind: "acceptance" }, { kind: "date", date: "2020-01-01" }, { kind: "date", date: "2099-02-01" }]);
   // K5 review P1: the read inside k5bSchedule found the stage due, so it stored the freeze; no screen shows an unstored due amount.
   assert.equal((await k5bFrozen(draftJob, 1)).length, 1, "the first read that finds a date stage due freezes it");
+  // DFY-1: the app moved the stage to due, so it is one Done for you line, named by the stage's place.
+  const due = await dfyLines(draftJob, "stage_due");
+  assert.equal(due.length, 1); assert.match(due[0].source_ref, /^stage:[0-9a-f-]{36}:1$/u);
   const extra = await k5a1Propose(app, draftJob, 1200);
   await k5a1Approve(app, draftJob, extra.variationId, extra.revisionId);
   const shown = await app.paymentSchedule.read(draftJob);
@@ -13763,6 +13773,7 @@ test("K5B-1 a date stage due earlier is frozen at the due moment by the first re
   assert.equal(frozen.ids.includes(approval), false, "the later extra is not counted");
   const after = await app.paymentSchedule.read(draftJob);
   assert.deepEqual(after.schedule.stages.map(stage => stage.amount), shown.schedule.stages.map(stage => stage.amount));
+  assert.deepEqual(await dfyLines(draftJob, "stage_due"), due, "DFY-1: reading the due stage again adds no line");
   assert.equal((await admin.query("SELECT due_at < (SELECT created_at FROM app.variation_approval WHERE id=$2) AS before FROM app.v2_payment_stage_due WHERE job_id=$1 AND stage_index=1",
     [draftJob, approval])).rows[0].before, true);
 });
@@ -15020,6 +15031,12 @@ test("LP11-SCOPE-DEADLOCK: an expired row nobody holds goes on the next scope op
   assert.deepEqual(await q99Catalog(scopeRoutine), before);
 });
 
+// DFY-1 (2369): the "Done for you today" lines the app's own work wrote for a job, oldest first.
+async function dfyLines(jobId, kind) {
+  return (await admin.query(`SELECT kind, item_count, source_ref FROM app.v2_done_for_you WHERE job_id=$1 AND kind=$2
+    ORDER BY happened_at, id`, [jobId, kind])).rows;
+}
+
 // V2-K3 · Friday customer update. Uses the suite's shared sessions; never requests another OTP.
 const fridayWeek = "2026-11-23";
 const fridayEvents = async commandId => (await admin.query(`SELECT actor_ref,payload,event_type FROM app.audit_event
@@ -15072,6 +15089,17 @@ test("K3 prepares from scheduled plan work, edits persisted text and sends one e
   assert.equal(inbox.length, 1);
   assert.equal((await admin.query(`SELECT 1 FROM app.v2_friday_update WHERE job_id=$1 AND week=$2 AND action='send'
     AND sequence > $3`, [jobId, fridayWeek, prior?.sequence ?? 0])).rows.length, 1, "K3 sends once after its own prepare");
+  // DFY-1: the drafted update is one Done for you line for the job and week, whatever was prepared, edited or sent since,
+  // and the card's read now says it was sent.
+  const drafted = (await dfyLines(jobId, "friday_drafted")).filter(row => row.source_ref === `friday:${jobId}:${fridayWeek}`);
+  assert.equal(drafted.length, 1);
+  const { rows: [dfyDay] } = await admin.query(`SELECT (happened_at AT TIME ZONE 'Europe/London')::date::text AS day FROM app.v2_done_for_you
+    WHERE job_id=$1 AND source_ref=$2`, [jobId, drafted[0].source_ref]);
+  const { DoneForYouRepository } = await import("../../packages/db/dist/index.js");
+  const { digest: dfyDigest } = await authenticatePracticeSession(runtime, sessionId);
+  const shownLine = (await new DoneForYouRepository(runtime).today(context, dfyDigest, dfyDay.day))
+    .find(line => line.kind === "friday_drafted" && line.jobId === jobId && line.week === fridayWeek);
+  assert.equal(shownLine?.sent, true, "an update sent since its draft is not shown as Not sent");
   assert.equal(preview.message, inbox[0].catcher_message, "Customer preview equals the stored sent message");
   assert.equal(first.message, inbox[0].catcher_message);
   assert.match(preview.message, /week of Monday 23 November 2026/u);

@@ -6,6 +6,7 @@ import { assertV2Recipient, captureV2Delivery } from "./v2-local-catcher.js";
 import { WorkPlanRepository } from "./v2-work-plan-repository.js";
 import { JobSourceRepository } from "./job-source-repository.js";
 import { DiaryShareRepository } from "./v2-diary-share-repository.js";
+import { recordDoneForYou } from "./v2-done-for-you-record.js";
 import { diaryLinesForWeek, fridayCommandV1, fridayContentFromPlan, fridayContentV1, fridayMessage, fridayWeekDates,
   type FridayCommand, type FridaySnapshot } from "./v2-friday-update.js";
 
@@ -75,6 +76,10 @@ export class FridayUpdateRepository {
         RETURNING ${columns}`, [context.tenantId, jobId, command.commandId, command.week, sequence, contentVersion,
         command.action, JSON.stringify(content), hash(content), recipient, actor, requestHash, command.clientCreatedAt,
         command.action === "send" ? fridayMessage({ content, week: command.week }) : null])).rows[0]!;
+      // DFY-1: the app drafted this week's update from the plan and diary. Once per job and week: preparing again,
+      // reopening or editing adds no line, and a send never does.
+      if (command.action === "prepare") await recordDoneForYou(client, { tenantId: context.tenantId, jobId, kind: "friday_drafted",
+        sourceRef: `friday:${jobId}:${command.week}` });
       await appendAuditBatch(db, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
         eventType: `v2.friday_update.${command.action === "prepare" ? "prepared" : command.action === "edit" ? "edited" : "sent_to_catcher"}`,
         subjectType: "job", subjectRef: jobId,
