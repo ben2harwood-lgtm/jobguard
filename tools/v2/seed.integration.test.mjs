@@ -19639,6 +19639,8 @@ test("PILOT-INVOICE: 2366 refuses a copy whose net, VAT, total, lines, deduction
     ["money written as text", { ...own, netPence: String(own.netPence) }],
     ["a fraction of a penny in a line", { ...own, lines: [{ description: "Stage", netPence: own.netPence - 0.5 }, { description: "Rest", netPence: 0.5 }] }],
     ["no amount due", (({ due, ...rest }) => rest)(own)],
+    // Repair delta (26 Dec, A8.9): lines that add up but aren't the invoice's own lines.
+    ["the stage amount split across two lines", { ...own, lines: [{ description: "Stage", netPence: own.netPence - 100 }, { description: "Extra", netPence: 100 }] }],
   ]) await assert.rejects(store(document), /PILOT_INVOICE_DOCUMENT_REFUSED/u, why);
   assert.equal((await pinvRows(draftJob)).length, 1, "only the deposit's copy");
   void deposit;

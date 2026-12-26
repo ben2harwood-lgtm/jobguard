@@ -108,6 +108,22 @@ BEGIN
   REVOKE ALL ON FUNCTION app.v2_pilot_invoice_money_ok(jsonb, bigint, bigint, bigint, jsonb) FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION app.v2_pilot_invoice_money_ok(jsonb, bigint, bigint, bigint, jsonb) TO jobguard_runtime;
 
+  -- Outside review repair delta (26 Dec, A8.9): the copy's lines are the invoice's own lines, one by one and in order, not
+  -- just lines that add up to the net. p_lines is [[description, netPence], ...]; a NULL description checks the amount only
+  -- (a deposit, stage or credit note has one line whose wording the copy chooses).
+  CREATE OR REPLACE FUNCTION app.v2_pilot_invoice_lines_ok(d jsonb, p_lines jsonb)
+  RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $fn$
+    SELECT jsonb_typeof(d->'lines') = 'array' AND jsonb_typeof(p_lines) = 'array'
+      AND jsonb_array_length(d->'lines') = jsonb_array_length(p_lines)
+      AND NOT EXISTS (SELECT FROM jsonb_array_elements(d->'lines') WITH ORDINALITY l(line, n)
+        JOIN jsonb_array_elements(p_lines) WITH ORDINALITY e(want, m) ON m = n
+        WHERE jsonb_typeof(line->'netPence') IS DISTINCT FROM 'number'
+          OR (line->>'netPence')::numeric IS DISTINCT FROM (want->>1)::numeric
+          OR (want->>0 IS NOT NULL AND btrim(line->>'description') IS DISTINCT FROM btrim(want->>0)))
+  $fn$;
+  REVOKE ALL ON FUNCTION app.v2_pilot_invoice_lines_ok(jsonb, jsonb) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_pilot_invoice_lines_ok(jsonb, jsonb) TO jobguard_runtime;
+
   -- A frozen copy only for an invoice that exists on the same job, with the same number and kind, and money that is the
   -- invoice's own throughout (app.v2_pilot_invoice_money_ok above; a copy missing a field is refused, never let through as
   -- SQL NULL). Not a definer: it reads the invoice tables with the inserting session's own firm rules.
@@ -122,10 +138,14 @@ BEGIN
         = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number) AND app.v2_pilot_invoice_money_ok(NEW.document,
         i.net_pence, i.tax_pence, i.total_pence, (SELECT coalesce(jsonb_agg(jsonb_build_object('number', x.stage_invoice_number,
           'netPence', x.net_pence, 'taxPence', x.tax_pence)), '[]') FROM app.v2_final_invoice_deduction x
-          WHERE (x.tenant_id, x.job_id, x.final_invoice_id) = (i.tenant_id, i.job_id, i.id))))
+          WHERE (x.tenant_id, x.job_id, x.final_invoice_id) = (i.tenant_id, i.job_id, i.id)))
+        AND app.v2_pilot_invoice_lines_ok(NEW.document, (SELECT coalesce(jsonb_agg(jsonb_build_array(f.description, f.net_pence)
+          ORDER BY f.line_kind, f.ordinal, f.id), '[]') FROM app.final_account_line f
+          WHERE (f.tenant_id, f.job_id, f.final_account_revision_id) = (i.tenant_id, i.job_id, i.final_account_revision_id))))
       ELSE NOT EXISTS (SELECT FROM app.v2_stage_invoice s WHERE (s.tenant_id, s.job_id, s.id, s.invoice_number, s.firm_key)
         = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number, NEW.firm_key)
-        AND app.v2_pilot_invoice_money_ok(NEW.document, s.net_pence, s.tax_pence, s.total_pence, '[]')) END) THEN
+        AND app.v2_pilot_invoice_money_ok(NEW.document, s.net_pence, s.tax_pence, s.total_pence, '[]')
+        AND app.v2_pilot_invoice_lines_ok(NEW.document, jsonb_build_array(jsonb_build_array(NULL, s.net_pence)))) END) THEN
       RAISE EXCEPTION 'PILOT_INVOICE_DOCUMENT_REFUSED' USING ERRCODE = '42501';
     END IF;
     RETURN NEW;

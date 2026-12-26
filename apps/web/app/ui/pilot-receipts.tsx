@@ -27,6 +27,10 @@ export const PILOT_RECEIPT_WORDS = {
   loadFailed: "Payments could not load. Nothing has been changed. Reload the page to try again.",
   another: "Record another payment",
   sendAgain: "Send the same payment again",
+  undoUnknown: "We couldn't confirm whether that undo was saved. Check the payments again before you record anything else.",
+  balanceUpdating: "The amount still owed will show once the payments list has reloaded.",
+  stayOnPage: "Stay on this page until this payment is confirmed.",
+  notInList: "It isn't in the list: enter it again",
 } as const;
 /** Demo walk 23 Dec: more than is owed is confirmed, never refused; the rest is kept as the customer's credit. */
 export const overpaymentWords = (amountPence: number, balancePence: number) => balancePence > 0
@@ -50,14 +54,20 @@ const pendingStore = (key: string | undefined) => {
         return value && typeof value.commandId === "string" && typeof value.amountPence === "number" && typeof value.paidOn === "string"
           && typeof value.method === "string" && typeof value.reference === "string" ? value : null; } catch { return null; }
     },
-    write(entry: PilotReceiptEntry | null) { try { if (entry) store?.setItem(name, JSON.stringify(entry)); else store?.removeItem(name); } catch { /* best effort */ } },
+    /** false when the browser can't keep it (private mode, storage full): the panel then asks the builder to stay on the page. */
+    write(entry: PilotReceiptEntry | null): boolean {
+      if (!store) return false;
+      try { if (entry) store.setItem(name, JSON.stringify(entry)); else store.removeItem(name); return true; } catch { return false; }
+    },
   };
 };
 
-export function PilotReceiptPanel({ balancePence, receipts, busy, error, designed, onRecord, onUndo, onCheckAgain, testId, pendingKey, refreshing = false }: {
+/** listVersion: goes up each time the wrapper takes a fresh payments list from the server (a read or a readable reply), so the
+ *  panel knows whether the balance on screen was read after a payment was saved. onCheckAgain resolves true when a re-read worked. */
+export function PilotReceiptPanel({ balancePence, receipts, busy, error, designed, onRecord, onUndo, onCheckAgain, testId, pendingKey, refreshing = false, listVersion = 0 }: {
   balancePence: number; receipts: PilotReceipt[]; busy: boolean; error: string; designed?: boolean | undefined; refreshing?: boolean | undefined;
-  onRecord: (entry: PilotReceiptEntry) => Promise<PilotRecordOutcome>; onUndo: (paymentId: string, reason: string) => void; onCheckAgain: () => void;
-  testId?: string | undefined; pendingKey?: string | undefined;
+  onRecord: (entry: PilotReceiptEntry) => Promise<PilotRecordOutcome>; onUndo: (paymentId: string, reason: string) => Promise<PilotRecordOutcome>;
+  onCheckAgain: () => Promise<boolean>; testId?: string | undefined; pendingKey?: string | undefined; listVersion?: number | undefined;
 }) {
   const [amount, setAmount] = React.useState(() => amountText(balancePence));
   const [paidOn, setPaidOn] = React.useState(today);
@@ -69,11 +79,16 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
   const [undoing, setUndoing] = React.useState<string | null>(null);
   // Demo walk 23 Dec: after a payment is saved the form closes and says so; only "Record another payment" opens a new one,
   // so a second tap can never record the rest as another payment.
-  const [done, setDone] = React.useState<number | null>(null);
+  const [done, setDone] = React.useState<{ amountPence: number; version: number } | null>(null);
   const [over, setOver] = React.useState<PilotReceiptEntry | null>(null);
   const store = pendingStore(pendingKey);
   const [pending, setPendingState] = React.useState<PilotReceiptEntry | null>(() => store.read());
-  const setPending = (entry: PilotReceiptEntry | null) => { store.write(entry); setPendingState(entry); };
+  const [unkept, setUnkept] = React.useState(false);
+  const setPending = (entry: PilotReceiptEntry | null) => { setUnkept(!store.write(entry) && entry !== null); setPendingState(entry); };
+  // Round 2 (A8.1): after a re-read that worked, a pending payment that isn't in the list may be entered again.
+  const [checked, setChecked] = React.useState(false);
+  // Round 2 (A8.28): an undo whose answer was lost stops all recording until the payments have been read again.
+  const [undoUnsure, setUndoUnsure] = React.useState(false);
   const closed = React.useRef(false), sending = React.useRef(false);
   const edit = (set: (value: string) => void) => (event: { target: { value: string } }) => { setOver(null); set(event.target.value); };
   // After a payment is saved or undone, the amount box offers what is still owed, and an open "more than is owed" question
@@ -85,24 +100,43 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
     recorded.current = settled; setAmount(amountText(balancePence)); setOver(null);
     // A8.19: an undo can take back the payment just confirmed, so "Recorded" goes and the form opens again.
     const undone = receipts.filter(r => r.reversed).length;
-    if (undone > reversals.current) { closed.current = false; setDone(null); }
+    if (undone > reversals.current) { closed.current = false; setDone(null); setUndoUnsure(false); }
     reversals.current = undone;
   }, [settled, balancePence, receipts]);
   const balance = React.useRef(balancePence);
   React.useEffect(() => { if (balance.current !== balancePence) { balance.current = balancePence; setOver(null); } }, [balancePence]);
   const disabled = busy;
   async function send(entry: PilotReceiptEntry) {
-    if (closed.current || sending.current) return;
+    if (closed.current || sending.current || undoUnsure) return;
     sending.current = true; setOver(null); setProblem("");
+    // Round 2 (A8.1): the attempt is kept BEFORE it is sent, so a reload while it is on its way finds it and can only send
+    // it again. A payment already unconfirmed stays kept until its own outcome is known: a refusal of the resend (a lapsed
+    // sign-in, say) doesn't prove the first send saved nothing.
+    const wasPending = pending?.commandId === entry.commandId;
+    if (!wasPending) setUnkept(!store.write(entry));
+    const version = listVersion;
     try {
       const outcome = await onRecord(entry);
-      if (outcome === "saved") { setPending(null); closed.current = true; setDone(entry.amountPence); }
-      else if (outcome === "refused") setPending(null);
+      if (outcome === "saved") { setPending(null); closed.current = true; setDone({ amountPence: entry.amountPence, version }); }
+      else if (outcome === "refused" && !wasPending) { store.write(null); setUnkept(false); }
       else setPending(entry);
+      setChecked(false);
     } finally { sending.current = false; }
   }
+  // Round 2 (A8.4): sending a kept payment again is checked against the balance now, the same as a new one.
+  function sendAgain(entry: PilotReceiptEntry) {
+    if (entry.amountPence > balancePence) { setProblem(""); setOver(entry); return; }
+    void send(entry);
+  }
+  async function checkAgain() {
+    const fresh = await onCheckAgain();
+    if (fresh) { setChecked(true); setUndoUnsure(false); }
+  }
+  const inList = (entry: PilotReceiptEntry) => receipts.some(r => !r.reversed && r.amountPence === entry.amountPence && r.paidOn === entry.paidOn
+    && r.method === entry.method && r.reference === entry.reference);
+  function forget() { if (pending && checked && !inList(pending)) { setPending(null); setChecked(false); setAmount(amountText(balancePence)); } }
   function record() {
-    if (closed.current || disabled || pending) return;
+    if (closed.current || disabled || pending || undoUnsure) return;
     const amountPence = parseReceiptPounds(amount);
     if (amountPence === null || !isReceiptDate(paidOn) || reference.trim().length < 1 || reference.trim().length > 120) { setProblem(PILOT_RECEIPT_WORDS.invalid); return; }
     // One press, one new command: only an unconfirmed payment is ever sent again, and then exactly as it was.
@@ -116,20 +150,33 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
     void send(entry);
   }
   function another() { closed.current = false; setDone(null); setProblem(""); }
-  function undo(id: string) {
+  async function undo(id: string) {
     if (reason.trim().length < 3 || reason.trim().length > 240) { setProblem(PILOT_RECEIPT_WORDS.reasonInvalid); return; }
-    setProblem(""); setUndoing(null); onUndo(id, reason.trim());
+    setProblem(""); setUndoing(null);
+    if (await onUndo(id, reason.trim()) === "unknown") setUndoUnsure(true);
   }
+  const overGroup = over && <div role="group" aria-label="More than is owed" data-testid="pilot-receipt-overpayment">
+    <p>{overpaymentWords(over.amountPence, balancePence)}</p>
+    <button className={designed ? "btn primary" : "primary"} type="button" disabled={disabled} onClick={() => confirmOver(over)}>{`Yes, record ${pounds(over.amountPence)}`}</button>
+    <button className={designed ? "btn" : undefined} type="button" onClick={() => setOver(null)}>{pending ? "Not now" : "Change the amount"}</button>
+  </div>;
   return <section className="customer-receipts" data-testid={testId ?? "pilot-receipts"} aria-busy={busy}>
     <h4>{PILOT_RECEIPT_WORDS.heading}</h4>
     <p>{PILOT_RECEIPT_WORDS.explain}</p>
+    {/* Round 2 (A8.2): the amount still owed shows only once the list has been read after this payment was saved. */}
     {done !== null ? <div data-testid="pilot-receipt-recorded">
-      <p role="status"><strong>{`Recorded ${pounds(done)}.`}</strong> {balancePence > 0 ? `${pounds(balancePence)} is still owed on this invoice.` : "Nothing more is owed on this invoice."}</p>
+      <p role="status"><strong>{`Recorded ${pounds(done.amountPence)}.`}</strong> {listVersion <= done.version ? PILOT_RECEIPT_WORDS.balanceUpdating
+        : balancePence > 0 ? `${pounds(balancePence)} is still owed on this invoice.` : "Nothing more is owed on this invoice."}</p>
       <button className={designed ? "btn" : undefined} type="button" disabled={disabled} onClick={another}>{PILOT_RECEIPT_WORDS.another}</button>
+    </div> : undoUnsure ? <div role="group" aria-label="Undo not confirmed" data-testid="pilot-receipt-undo-unsure">
+      <p role="alert">{PILOT_RECEIPT_WORDS.undoUnknown}</p>
+      <button className={designed ? "btn primary" : "primary"} type="button" disabled={disabled} onClick={() => void checkAgain()}>Check the payments again</button>
     </div> : pending ? <div role="group" aria-label="Payment not confirmed" data-testid="pilot-receipt-pending">
       <p role="alert">{pendingWords(pending)}</p>
-      <button className={designed ? "btn primary" : "primary"} type="button" disabled={disabled} onClick={() => void send(pending)}>{PILOT_RECEIPT_WORDS.sendAgain}</button>
-      <button className={designed ? "btn" : undefined} type="button" disabled={disabled} onClick={onCheckAgain}>Check the payments again</button>
+      <button className={designed ? "btn primary" : "primary"} type="button" disabled={disabled} onClick={() => sendAgain(pending)}>{PILOT_RECEIPT_WORDS.sendAgain}</button>
+      <button className={designed ? "btn" : undefined} type="button" disabled={disabled} onClick={() => void checkAgain()}>Check the payments again</button>
+      {checked && !inList(pending) && <button className={designed ? "btn" : undefined} type="button" disabled={disabled} onClick={forget}>{PILOT_RECEIPT_WORDS.notInList}</button>}
+      {overGroup}
     </div> : <fieldset disabled={disabled} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <legend>Payment received</legend>
       <label>Amount (£)<input data-testid="pilot-receipt-amount" inputMode="decimal" maxLength={14} value={amount} onChange={edit(setAmount)} /></label>
@@ -138,12 +185,9 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
         {Object.entries(METHODS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       <label>Reference (for example the bank reference)<input data-testid="pilot-receipt-reference" value={reference} maxLength={120} onChange={edit(setReference)} /></label>
       <button className={designed ? "btn primary" : "primary"} type="button" disabled={disabled} onClick={record}>Record payment</button>
-      {over && <div role="group" aria-label="More than is owed" data-testid="pilot-receipt-overpayment">
-        <p>{overpaymentWords(over.amountPence, balancePence)}</p>
-        <button className={designed ? "btn primary" : "primary"} type="button" disabled={disabled} onClick={() => confirmOver(over)}>{`Yes, record ${pounds(over.amountPence)}`}</button>
-        <button className={designed ? "btn" : undefined} type="button" onClick={() => setOver(null)}>Change the amount</button>
-      </div>}
+      {overGroup}
     </fieldset>}
+    {unkept && <p role="note" data-testid="pilot-receipt-unkept">{PILOT_RECEIPT_WORDS.stayOnPage}</p>}
     <h5>Payments recorded</h5>
     {receipts.length === 0 && <p>No payments recorded yet.</p>}
     {receipts.map(r => <article key={r.id} data-testid="pilot-receipt-row">
@@ -163,7 +207,9 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
 /** A pilot deposit or stage invoice's payments, read from and written to the job's stage-invoice route. */
 export function PilotStageReceipts({ jobId, stageInvoiceId, designed, onChanged }: { jobId: string; stageInvoiceId: string; designed?: boolean | undefined; onChanged: () => void }) {
   const [stage, setStage] = React.useState<{ balancePence: number; receipts: PilotReceipt[] } | null>(null);
-  const [busy, setBusy] = React.useState(false), [error, setError] = React.useState(""), [failed, setFailed] = React.useState(false), [refreshing, setRefreshing] = React.useState(false);
+  // Round 2 P2: a command's refusal and a read's failure are kept apart, so the re-read after a refusal doesn't wipe it.
+  const [busy, setBusy] = React.useState(false), [error, setError] = React.useState(""), [readError, setReadError] = React.useState(""), [failed, setFailed] = React.useState(false), [refreshing, setRefreshing] = React.useState(false);
+  const [listVersion, setListVersion] = React.useState(0);
   const writing = React.useRef(false), sequence = React.useRef(0), active = React.useRef(true);
   const base = `/api/jobs/${jobId}/stage-invoices`;
   const take = React.useCallback((raw: unknown) => {
@@ -171,17 +217,18 @@ export function PilotStageReceipts({ jobId, stageInvoiceId, designed, onChanged 
     if (!found) throw new Error("STAGE_INVOICE_MISSING");
     return { balancePence: Number(found.balancePence), receipts: found.receipts.map(r => ({ ...r, amountPence: Number(r.amountPence) })) };
   }, [stageInvoiceId]);
-  const load = React.useCallback(async () => {
-    if (writing.current) return;
+  const load = React.useCallback(async (): Promise<boolean> => {
+    if (writing.current) return false;
     const current = ++sequence.current;
     setRefreshing(true);
     try {
       const response = await fetch(base, { cache: "no-store" });
       if (!response.ok) throw new Error("UNAVAILABLE");
       const next = take(await response.json());
-      if (!active.current || current !== sequence.current) return;
-      setStage(next); setFailed(false); setError("");
-    } catch { if (active.current && current === sequence.current) { setFailed(true); setError(PILOT_RECEIPT_WORDS.loadFailed); } }
+      if (!active.current || current !== sequence.current) return false;
+      setStage(next); setListVersion(v => v + 1); setFailed(false); setReadError("");
+      return true;
+    } catch { if (active.current && current === sequence.current) { setFailed(true); setReadError(PILOT_RECEIPT_WORDS.loadFailed); } return false; }
     finally { if (active.current && current === sequence.current) setRefreshing(false); }
   }, [base, take]);
   React.useEffect(() => { active.current = true; void load(); return () => { active.current = false; sequence.current++; }; }, [load]);
@@ -200,18 +247,18 @@ export function PilotStageReceipts({ jobId, stageInvoiceId, designed, onChanged 
       if (!response.ok) { if (active.current) setError(response.status === 409 ? PILOT_RECEIPT_WORDS.conflict : PILOT_RECEIPT_WORDS.refused); return "refused"; }
       let next: { balancePence: number; receipts: PilotReceipt[] } | null = null;
       try { next = take(await response.json()); } catch { /* saved; the list is re-read below */ }
-      if (active.current && current === sequence.current && next) setStage(next);
+      if (active.current && current === sequence.current && next) { setStage(next); setListVersion(v => v + 1); }
       notifyInvoiceChanged(jobId); onChanged();
       return "saved";
     } catch { return unknown(); }
     finally { writing.current = false; if (active.current) { setBusy(false); if (current === sequence.current) void load(); } }
   }
-  if (!stage) return failed ? <section role="alert"><h4>{PILOT_RECEIPT_WORDS.heading}</h4><p>{error}</p>
+  if (!stage) return failed ? <section role="alert"><h4>{PILOT_RECEIPT_WORDS.heading}</h4><p>{readError}</p>
     <button className={designed ? "btn" : undefined} type="button" onClick={() => void load()}>Try again</button></section>
     : <section aria-live="polite"><h4>{PILOT_RECEIPT_WORDS.heading}</h4><p>Loading payments…</p></section>;
   return <PilotReceiptPanel testId="pilot-stage-receipts" pendingKey={`${jobId}:${stageInvoiceId}`} balancePence={stage.balancePence} receipts={stage.receipts}
-    busy={busy} refreshing={refreshing} error={error} designed={designed}
+    busy={busy} refreshing={refreshing} error={error || readError} designed={designed} listVersion={listVersion}
     onRecord={entry => send({ version: "v2-stage-receipt.record.v1", stageInvoiceId, ...entry })}
-    onUndo={(paymentId, reason) => void send({ version: "v2-stage-receipt.reverse.v1", paymentId, reason })}
-    onCheckAgain={() => void load()} />;
+    onUndo={(paymentId, reason) => send({ version: "v2-stage-receipt.reverse.v1", paymentId, reason })}
+    onCheckAgain={load} />;
 }
