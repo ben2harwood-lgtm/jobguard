@@ -167,7 +167,7 @@ async function start() {
   run("corepack", ["pnpm", "--recursive", "--workspace-concurrency=2", "--filter", "@jobguard/web^...",
     "--filter", "!@jobguard/mobile", "run", "build"], dependencyEnv);
 
-  const runtimeEnv = { ...baseEnv, ...settings, JOBGUARD_LOCAL_V2: "1",
+  const runtimeEnv = { ...baseEnv, ...hostEnvironment(["JOBGUARD_NEW_DASHBOARD"]), ...settings, JOBGUARD_LOCAL_V2: "1",
     NODE_OPTIONS: `--import=${new URL("./network.mjs", import.meta.url).href}`,
     ...(dockerHost ? {} : { JOBGUARD_V2_STORAGE_DIR: storageData }) };
   delete runtimeEnv.MIGRATION_DATABASE_URL;
