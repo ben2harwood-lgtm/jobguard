@@ -29,6 +29,9 @@ export const SEED_FIXTURE_ORPHAN_KEYS = Object.freeze([
   "app.quote_send quote_send_tenant_id_authorization_id_fkey",
   "app.quote_send quote_send_tenant_id_outbox_action_id_fkey",
   "app.supplier_bill_supersession supplier_bill_supersession_tenant_id_audit_event_id_fkey",
+  // Q149B-PAYNOW (2361) seed test: a deduction stands in for a stage invoice it never makes (replica mode), on purpose.
+  "app.v2_final_invoice_deduction v2_final_invoice_deduction_tenant_id_job_id_final_invoice__fkey",
+  "app.v2_final_invoice_deduction v2_final_invoice_deduction_tenant_id_job_id_stage_invoice__fkey",
   "app.v2_saved_words_erasure v2_saved_words_erasure_tenant_id_source_id_fkey",
 ]);
 
