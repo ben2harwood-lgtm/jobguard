@@ -45,3 +45,30 @@ describe("V2-DV1 diary lines for the Friday update", () => {
     expect(diaryShareCommandV1.safeParse({ ...body, shared: "yes" }).success).toBe(false);
   });
 });
+
+describe("CW-47 diary marks follow the Friday update's modes", () => {
+  it("opens in rehearsal and the V2 pilot only, before touching the database", async () => {
+    const { DiaryShareRepository } = await import("../src/v2-diary-share-repository.js");
+    const pool = {} as never;
+    const context = { tenantId: id(1) } as never;
+    const saved = { local: process.env.JOBGUARD_LOCAL_V2, env: process.env.JOBGUARD_ENV };
+    try {
+      process.env.JOBGUARD_LOCAL_V2 = "1";
+      for (const env of ["production", "production_billing"]) {
+        process.env.JOBGUARD_ENV = env;
+        await expect(new DiaryShareRepository(pool).read(context, id(2))).rejects.toThrow("SYNTHETIC_MODE_REQUIRED");
+      }
+      for (const env of ["synthetic_demo", "pilot_no_charge"]) {
+        process.env.JOBGUARD_ENV = env;
+        // Past the mode check: the next refusal is the tenant context's own, not the mode.
+        const error = await new DiaryShareRepository(pool).read(context, id(2)).then(() => null, (cause: Error) => cause);
+        expect(error?.message).not.toBe("SYNTHETIC_MODE_REQUIRED");
+      }
+      process.env.JOBGUARD_LOCAL_V2 = "0";
+      await expect(new DiaryShareRepository(pool).read(context, id(2))).rejects.toThrow("SYNTHETIC_MODE_REQUIRED");
+    } finally {
+      if (saved.local === undefined) delete process.env.JOBGUARD_LOCAL_V2; else process.env.JOBGUARD_LOCAL_V2 = saved.local;
+      if (saved.env === undefined) delete process.env.JOBGUARD_ENV; else process.env.JOBGUARD_ENV = saved.env;
+    }
+  });
+});

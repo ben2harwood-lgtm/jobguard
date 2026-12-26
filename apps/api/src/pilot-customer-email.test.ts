@@ -43,7 +43,17 @@ describe("CW-47 pilot customer email (Brevo)", () => {
     const refused = { kind: "outcome_unknown", code: "PILOT_MESSAGE_INVALID" };
     await expect(sender.deliver({ ...quote, category: "extra_link", extra: "x", price: "£1.00" })).resolves.toEqual(refused);
     await expect(sender.deliver({ ...quote, category: "friday_update" })).resolves.toEqual(refused);
+    await expect(sender.deliver({ ...quote, category: "friday_link", thisWeek: ["x"] })).resolves.toEqual(refused);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("CW-47 Friday update: names the week, links to the update, no work lines or prices in the email", () => {
+    const { senderName, subject, text } = pilotCustomerMessage({ ...quote, category: "friday_link", reference: "week of 21 December 2026" });
+    expect(senderName).toBe("Lee & Sons Building via Complete Works");
+    expect(subject).toBe("Your Friday update from Lee & Sons Building (week of 21 December 2026)");
+    expect(text).toContain(`Read it here: ${quote.link}`);
+    expect(text).toContain("works for 30 days, or until Lee & Sons Building sends the next update");
+    expect(`${senderName} ${subject} ${text}`).not.toMatch(/jobguard|pay|£|practice/iu);
   });
 
   it("sends one request with the firm as sender name and the builder as Reply-To", async () => {

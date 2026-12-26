@@ -60,9 +60,20 @@ describe("V2-K3 route origin and identity", () => {
     state.credentials.csrfToken = csrfToken;
     expect((await fridayUpdateRequest(request(), job)).status).toBe(404); expect(state.command).not.toHaveBeenCalled();
   });
-  it.each(["pilot_no_charge", "production_billing"])("returns not-found outside synthetic mode %s", async mode => {
+  it.each(["production_billing", "synthetic"])("returns not-found outside rehearsal and the pilot: %s", async mode => {
     vi.stubEnv("JOBGUARD_ENV", mode);
     expect((await fridayUpdateRequest(request(), job)).status).toBe(404); expect(state.session).not.toHaveBeenCalled();
+  });
+  it("CW-47: opens in the V2 pilot, where the customer text has no practice line", async () => {
+    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+    const snapshot = { sequence: 2, week: "2027-01-11", content: {
+      schema: "friday-content.v1", thisWeek: ["Splashback tiled."], nextWeek: [], photos: [] } };
+    state.read.mockResolvedValue(snapshot);
+    const response = await fridayUpdateRequest(new Request(`https://phone.invalid/api/jobs/${job}/friday-update?week=2027-01-11`), job);
+    expect(response.status).toBe(200);
+    expect((await response.json()).message).toBe("Your Friday update · week of Monday 11 January 2027\nThis week\nSplashback tiled.\nPhotos\nNo photos this week.\nNext week\nNothing planned for next week yet.");
+    vi.stubEnv("JOBGUARD_LOCAL_V2", "0");
+    expect((await fridayUpdateRequest(request(), job)).status).toBe(404);
   });
   it("returns not-found outside V2 and for caller-supplied authority", async () => {
     expect((await fridayUpdateRequest(request(undefined, { "x-tenant-id": tenant }), job)).status).toBe(404);

@@ -29,6 +29,7 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   // Customer commercial boundary: generic refusals and live status checked in 0389,
   // rather than exposing the builder watchdog's status/409 diagnostics.
   "/api/customer-portal/variations/read": "pre_live_allowed",
+  "/api/customer-portal/friday": "pre_live_allowed",
   "/api/customer-portal/variation-approvals": "pre_live_allowed",
   "nest:/customer-portal/variations/read": "pre_live_allowed",
   "nest:/customer-portal/variation-approvals": "pre_live_allowed",
@@ -208,6 +209,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/quotes/delivery": "pre_live_allowed",
   "/api/jobs/[id]/quotes/preview": "pre_live_allowed",
   "/api/jobs/[id]/quotes": "pre_live_allowed",
+  "/api/jobs/[id]/friday-update/pilot-link": "pre_live_allowed",
+  "DELETE /api/jobs/[id]/friday-update/pilot-link": "pre_live_allowed",
   "/api/jobs/[id]/variations/pilot-send": "post_live_billing",
   "DELETE /api/jobs/[id]/variations/pilot-send": "post_live_billing",
   "/api/jobs/[id]/quotes/pilot-send": "pre_live_allowed",

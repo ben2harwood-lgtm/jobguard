@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
+import { v2FeatureMode } from "@jobguard/core";
 import { appendAuditBatch } from "./audit.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { assertV2Recipient, captureV2Delivery } from "./v2-local-catcher.js";
@@ -18,20 +19,23 @@ const columns = `command_id AS "commandId", week::text, sequence, content_versio
 
 export class FridayUpdateRepository {
   constructor(private readonly pool: Pool) {}
-  private mode() {
-    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") throw new FridayUpdateError("SYNTHETIC_MODE_REQUIRED");
+  /** Rehearsal (the catcher address) or, CW-47, the V2 pilot (the job's real saved customer; migration 2364 checks it). */
+  private mode(): { pilot: boolean } {
+    const mode = v2FeatureMode(process.env);
+    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || mode === null) throw new FridayUpdateError("SYNTHETIC_MODE_REQUIRED");
+    return { pilot: mode === "pilot" };
   }
   async read(context: VerifiedTenantContext, jobId: string, week: string) {
-    this.mode(); fridayWeekDates(week);
+    const { pilot } = this.mode(); fridayWeekDates(week);
     return withTenant(this.pool, context, async db => {
-      await this.contact(db, context.tenantId, jobId);
+      await this.contact(db, context.tenantId, jobId, pilot);
       return this.latest(db, context.tenantId, jobId, week);
     });
   }
   /** `digest` is the practice session digest from the application's PracticeAccess; it is never derived here.
    * With it, "prepare" also offers the week's diary notes the builder marked for the customer. */
   async command(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: FridayCommand, digest?: string) {
-    this.mode();
+    const { pilot } = this.mode();
     const command = fridayCommandV1.parse(raw);
     fridayWeekDates(command.week);
     // Read only: never call c3's open/generate path, which creates plans.
@@ -42,7 +46,7 @@ export class FridayUpdateRepository {
         [createHash("sha256").update(sessionId).digest("hex")])).rows[0]?.id;
       if (!actor) throw new FridayUpdateError("NOT_FOUND");
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`friday:${context.tenantId}:${jobId}`]);
-      const recipient = await this.contact(db, context.tenantId, jobId);
+      const recipient = await this.contact(db, context.tenantId, jobId, pilot);
       const requestHash = hash({ jobId, actor, command });
       const replay = (await client.query<FridaySnapshot & { requestHash: string }>(`SELECT ${columns}, request_hash::text AS "requestHash"
         FROM app.v2_friday_update WHERE tenant_id=$1 AND command_id=$2`, [context.tenantId, command.commandId])).rows[0];
@@ -65,8 +69,9 @@ export class FridayUpdateRepository {
       const content = fridayContentV1.parse(command.action === "prepare" ? prepared : command.action === "edit" ? command.content : prior!.content);
       const sequence = (prior?.sequence ?? 0) + 1;
       const contentVersion = (prior?.contentVersion ?? 0) + Number(command.action !== "send");
-      // The sent row is the durable local inbox message; no provider or evidence paths exist here.
-      if (command.action === "send") assertV2Recipient(recipient);
+      // The sent row is the durable record of the message. Rehearsal: the local inbox, never a provider. Pilot (CW-47):
+      // the customer gets one emailed link to it afterwards, on the same tap (PilotFridaySendApplication).
+      if (command.action === "send" && !pilot) assertV2Recipient(recipient);
       const snapshot = (await client.query<FridaySnapshot>(`INSERT INTO app.v2_friday_update
         (tenant_id, job_id, command_id, week, sequence, content_version, action, content, content_hash,
          recipient, actor_membership_id, request_hash, client_created_at, sent_at, sent_by, catcher_message)
@@ -74,18 +79,29 @@ export class FridayUpdateRepository {
           CASE WHEN $7='send' THEN clock_timestamp() END, CASE WHEN $7='send' THEN $11::uuid END,$14)
         RETURNING ${columns}`, [context.tenantId, jobId, command.commandId, command.week, sequence, contentVersion,
         command.action, JSON.stringify(content), hash(content), recipient, actor, requestHash, command.clientCreatedAt,
-        command.action === "send" ? fridayMessage({ content, week: command.week }) : null])).rows[0]!;
+        command.action === "send" ? fridayMessage({ content, week: command.week }, pilot) : null])).rows[0]!;
       await appendAuditBatch(db, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
-        eventType: `v2.friday_update.${command.action === "prepare" ? "prepared" : command.action === "edit" ? "edited" : "sent_to_catcher"}`,
+        eventType: `v2.friday_update.${command.action === "prepare" ? "prepared" : command.action === "edit" ? "edited" : pilot ? "sent" : "sent_to_catcher"}`,
         subjectType: "job", subjectRef: jobId,
         payload: { references: { commandId: command.commandId, updateSequence: String(sequence) },
           hashes: { content: snapshot.contentHash }, classifications: { action: "operational" } } }]);
       return { snapshot, captured: command.action === "send" };
     });
-    if (result.captured) captureV2Delivery("v2.friday_update", result.snapshot.recipient);
+    if (result.captured && !pilot) captureV2Delivery("v2.friday_update", result.snapshot.recipient);
     return result.snapshot;
   }
-  private async contact(db: TenantTransaction, tenantId: string, jobId: string) {
+  private async contact(db: TenantTransaction, tenantId: string, jobId: string, pilot = false) {
+    if (pilot) {
+      // CW-47: the job's current saved customer email, read as the pilot link issuer reads it; never from the page.
+      const saved = (await db.$client.query<{ job: string | null; email: string | null }>(`SELECT j.id AS job, nullif(lower(btrim(r.payload->>'email')),'') AS email
+        FROM app.job j LEFT JOIN app.job_party_current c ON (c.tenant_id,c.job_id)=(j.tenant_id,j.id)
+        LEFT JOIN app.job_party_binding b ON (b.tenant_id,b.job_id,b.id)=(c.tenant_id,c.job_id,c.binding_id)
+        LEFT JOIN app.customer_revision r ON (r.tenant_id,r.id)=(b.tenant_id,b.customer_revision_id)
+        WHERE (j.tenant_id,j.id)=($1,$2)`, [tenantId, jobId])).rows[0];
+      if (!saved?.job) throw new FridayUpdateError("NOT_FOUND");
+      if (!saved.email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/u.test(saved.email) || saved.email.endsWith(".invalid")) throw new FridayUpdateError("FRIDAY_CONTACT_REQUIRED");
+      return saved.email;
+    }
     const row = (await db.$client.query<{ recipient: string | null }>(`SELECT s.snapshot->'customer'->>'email' AS recipient
       FROM app.job j LEFT JOIN app.job_party_current c ON (c.tenant_id,c.job_id)=(j.tenant_id,j.id)
       LEFT JOIN app.job_party_snapshot s ON (s.tenant_id,s.binding_id)=(c.tenant_id,c.binding_id)

@@ -1,0 +1,54 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw47-friday": {
+      "branches": [
+        "claude/project-thread-dhtmmg-cw47-friday"
+      ],
+      "allow": [
+        "apps/api/src/auth/customer-friday.test.ts",
+        "apps/api/src/auth/customer-friday.ts",
+        "apps/api/src/auth/index.ts",
+        "apps/api/src/pilot-customer-email.test.ts",
+        "apps/api/src/pilot-customer-email.ts",
+        "apps/api/src/quote/pilot-friday-send.application.test.ts",
+        "apps/api/src/quote/pilot-friday-send.application.ts",
+        "apps/api/src/quote/pilot-quote-send.application.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/web/app/(designed)/jobs/[id]/friday-update/link.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/friday-update/link.tsx",
+        "apps/web/app/(designed)/jobs/[id]/friday-update/page.tsx",
+        "apps/web/app/(designed)/jobs/[id]/friday-update/screen.tsx",
+        "apps/web/app/api/customer-portal/friday/route.ts",
+        "apps/web/app/api/jobs/[id]/friday-update/pilot-link/route.test.ts",
+        "apps/web/app/api/jobs/[id]/friday-update/pilot-link/route.ts",
+        "apps/web/app/customer/friday/page.tsx",
+        "apps/web/app/customer/friday/pilot-friday.test.tsx",
+        "apps/web/app/customer/friday/pilot-friday.tsx",
+        "apps/web/app/customer/sign-in/pilot-open.test.tsx",
+        "apps/web/app/customer/sign-in/pilot-open.tsx",
+        "apps/web/app/lib/v2-friday-update-server.test.ts",
+        "apps/web/app/lib/v2-friday-update-server.ts",
+        "apps/web/app/ui/pilot-friday-send.test.tsx",
+        "apps/web/app/ui/pilot-friday-send.tsx",
+        "apps/web/proxy.test.ts",
+        "apps/web/proxy.ts",
+        "docs/decisions/d04-providers-residency.md",
+        "packages/core/src/watchdog.ts",
+        "packages/db/migrations/2364_v2_pilot_friday_link.sql",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-diary-share-repository.ts",
+        "packages/db/src/v2-friday-update-repository.ts",
+        "packages/db/src/v2-friday-update.ts",
+        "packages/db/src/v2-pilot-friday-send-repository.ts",
+        "packages/db/test/migration-proofs/2364_v2_pilot_friday_link.proof.json",
+        "packages/db/test/v2-diary-share.test.ts",
+        "tools/v2/cw47-pilot-friday-link.integration.test.mjs",
+        "tools/v2/firm-lock/FL-K3.checks.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "apps/web/v2-browser/friday-update.browser.ts"
+      ],
+      "note": "CW-47 Friday update send (RED: a real customer email, database change). V2 pilot only: the builder's own tap sends this week's update and emails the job's saved customer one Brevo link to it (migration 2364: the recipient may only be the job's saved customer email, rehearsal keeps the catcher address, one emailed link bound to one sent update, the builder's read and the customer's read). Withdraw names one link (2348's routine). Opens after the CW-47 extras send lands."
+    }
+  }
+}

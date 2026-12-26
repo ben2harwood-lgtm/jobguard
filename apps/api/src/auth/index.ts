@@ -21,5 +21,6 @@ export * from "./customer-message.js";
 export * from "./customer-quote.js";
 export * from "./customer-stages.js";
 export * from "./customer-variation.js";
+export * from "./customer-friday.js";
 
 export * from "./extra-customer.js";

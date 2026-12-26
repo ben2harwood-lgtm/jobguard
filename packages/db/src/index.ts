@@ -329,3 +329,4 @@ export * from "./v2-task-progress-repository.js";
 export * from "./v2-feature-gate.js";
 export { V2PilotQuoteSendRepository, type PilotSavedCustomer, type PilotQuoteLinkState } from "./v2-pilot-quote-send-repository.js";
 export { V2PilotExtraSendRepository, type PilotSendableExtra, type PilotExtraLinkState } from "./v2-pilot-extra-send-repository.js";
+export { V2PilotFridaySendRepository, type PilotFridayLinkState } from "./v2-pilot-friday-send-repository.js";
