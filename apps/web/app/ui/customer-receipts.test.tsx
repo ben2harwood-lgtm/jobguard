@@ -324,3 +324,73 @@ it("pilot: when the amount box is refilled after the saved payments change, the 
  expect(records).toHaveLength(2);
  expect(records[1].commandId).not.toBe(records[0].commandId);
 });
+// Outside review round 2 (26 Dec): each of these fails on the first repair.
+const sessionStore = () => {
+ const store = new Map<string, string>();
+ vi.stubGlobal("window", { sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } } });
+ return store;
+};
+const fill = (amount = "200.00") => { type(amount, "pilot-receipt-amount"); type("Fictional receipt", "pilot-receipt-reference"); type("2024-02-29", "pilot-receipt-date"); };
+it("pilot round 2 (A8.1): a payment is kept before it is sent, so a reload while it's on its way can only send that same payment", async () => {
+ const store = sessionStore();
+ props = { ...props, pilot: true } as typeof props; await mount(58000); fill();
+ fetch.mockReturnValueOnce(new Promise(() => {})); click("Record payment"); await tick();
+ expect(store.size).toBe(1);
+ const first = posts()[0];
+ hooks.reset(); identity = ""; await mount(58000);
+ expect(button("Record payment")).toBeUndefined();
+ fetch.mockResolvedValueOnce(response({ ...saved(38000), receipts: [receipt(20000)] })); click("Send the same payment again"); await tick();
+ expect(posts()[1]).toEqual(first);
+ expect(store.size).toBe(0);
+});
+it("pilot round 2 (A8.1): a refused resend keeps the unconfirmed payment; it can be entered again only after a re-read that doesn't show it", async () => {
+ sessionStore();
+ props = { ...props, pilot: true } as typeof props; await mount(58000); fill();
+ fetch.mockRejectedValueOnce(new Error("lost reply")); click("Record payment"); await tick();
+ fetch.mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({}) }); click("Send the same payment again"); await tick();
+ expect(button("Send the same payment again")).toBeDefined();
+ expect(button("Record payment")).toBeUndefined();
+ expect(button("It isn't in the list: enter it again")).toBeUndefined();
+ fetch.mockResolvedValueOnce(response(saved(58000))); click("Check the payments again"); await tick();
+ click("It isn't in the list: enter it again");
+ expect(button("Record payment")).toBeDefined();
+});
+it("pilot round 2 (A8.1): after a re-read that shows a matching payment, it can't be entered again", async () => {
+ sessionStore();
+ props = { ...props, pilot: true } as typeof props; await mount(58000); fill();
+ fetch.mockRejectedValueOnce(new Error("lost reply")); click("Record payment"); await tick();
+ fetch.mockResolvedValueOnce(response({ ...saved(38000), receipts: [receipt(20000)] })); click("Check the payments again"); await tick();
+ expect(button("It isn't in the list: enter it again")).toBeUndefined();
+ expect(button("Send the same payment again")).toBeDefined();
+});
+it("pilot round 2 (A8.2): a saved payment whose reply can't be read never shows the old balance as what's still owed", async () => {
+ props = { ...props, pilot: true } as typeof props; await mount(58000); fill();
+ const reread = deferred();
+ fetch.mockResolvedValueOnce({ ok: true, json: async () => { throw new Error("unreadable"); } }).mockReturnValueOnce(reread.promise);
+ click("Record payment"); await tick();
+ expect(text()).toContain("Recorded £200.00.");
+ expect(text()).not.toContain("£580.00 is still owed");
+ expect(text()).toContain("The amount still owed will show once the payments list has reloaded.");
+ reread.resolve(response({ ...saved(38000), receipts: [receipt(20000)] })); await tick(); await tick();
+ expect(text()).toContain("£380.00 is still owed on this invoice.");
+});
+it("pilot round 2 (A8.4): sending an unconfirmed payment again asks first when it's now more than is owed", async () => {
+ props = { ...props, pilot: true } as typeof props; await mount(58000); fill();
+ fetch.mockRejectedValueOnce(new Error("lost reply")); click("Record payment"); await tick();
+ fetch.mockResolvedValueOnce(response({ ...saved(8000), receipts: [{ ...receipt(50000), reference: "Someone else" }] })); click("Check the payments again"); await tick();
+ click("Send the same payment again"); await tick();
+ expect(posts()).toHaveLength(1);
+ expect(text()).toContain("£200.00 is more than the £80.00 still owed");
+ fetch.mockResolvedValueOnce(response({ ...saved(0), receipts: [{ ...receipt(50000), reference: "Someone else" }, receipt(20000)] }));
+ click("Yes, record £200.00"); await tick();
+ expect(posts()[1]).toEqual(posts()[0]);
+});
+it("pilot round 2 (A8.28): an undo whose answer is lost stops recording until the payments are read again", async () => {
+ props = { ...props, pilot: true } as typeof props;
+ fetch.mockResolvedValueOnce(response({ ...saved(38000), receipts: [receipt(20000)] })); render(); await tick(); render();
+ fetch.mockRejectedValueOnce(new Error("lost reply")); click("Undo this payment"); click("Confirm undo"); await tick();
+ expect(button("Record payment")).toBeUndefined();
+ expect(text()).toContain("We couldn't confirm whether that undo was saved.");
+ fetch.mockResolvedValueOnce(response({ ...saved(38000), receipts: [receipt(20000)] })); click("Check the payments again"); await tick();
+ expect(button("Record payment")).toBeDefined();
+});

@@ -3,11 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PilotReceiptPanel, pendingWords, type PilotReceipt } from "./pilot-receipts";
 
-const noop = () => {};
 const outcome = async () => "refused" as const;
 const panel = (receipts: PilotReceipt[], balancePence = 12_345, extra: { error?: string } = {}) => renderToStaticMarkup(
   <PilotReceiptPanel balancePence={balancePence} receipts={receipts} busy={false} error={extra.error ?? ""}
-    onRecord={outcome} onUndo={noop} onCheckAgain={noop}/>);
+    onRecord={outcome} onUndo={outcome} onCheckAgain={async () => false}/>);
 
 describe("PILOT-RECEIPTS: recording a payment the builder has already received", () => {
   it("says plainly the money was paid outside the app and that nothing is taken or sent; no practice wording or ids", () => {
@@ -40,7 +39,7 @@ describe("PILOT-RECEIPTS: recording a payment the builder has already received",
 
   it("says when it is saving or re-reading the list, so a tap is never silently lost", () => {
     const html = renderToStaticMarkup(<PilotReceiptPanel balancePence={100} receipts={[]} busy={false} refreshing error=""
-      onRecord={outcome} onUndo={noop} onCheckAgain={noop}/>);
+      onRecord={outcome} onUndo={outcome} onCheckAgain={async () => false}/>);
     expect(html).toContain("Updating the payments list…");
     expect(html).not.toMatch(/<fieldset disabled=""/u);
   });
