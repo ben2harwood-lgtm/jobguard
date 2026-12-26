@@ -145,4 +145,8 @@ it("extras billed on their own invoice for the current account are clear; anythi
   // Still waiting to join the account, or a locked line's price changed: not on the extras invoice.
   expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)], [{ description: "Tap", netPence: 4500 }]), billed)).toBe("outstanding");
   expect(extrasAfterFinal(view([line(1, 200, "baseline"), line(2, 4500)]), billed)).toBe("outstanding");
+  // Repair delta (A8.5): an unreadable locked snapshot is unknown even with an extras invoice for this account.
+  const unreadable = { captures: [], account: { id: scope(9), lines: [line(1, 100, "baseline"), line(2, 4500)], pending: [] },
+    lock: { finalAccountRevisionId: scope(8), snapshot: "unreadable" } } as never;
+  expect(extrasAfterFinal(unreadable, billed)).toBe("unknown");
 });

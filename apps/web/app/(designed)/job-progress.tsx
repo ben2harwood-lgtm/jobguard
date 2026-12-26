@@ -72,11 +72,12 @@ export function JobProgressBar({ jobId, status, delivery, payment }: { jobId: st
 export function extrasAfterFinal(view: ReturnType<typeof finalAccountLockViewV1.parse> | null, billedRevisions: ReadonlySet<string> = new Set()): ExtrasAfterFinal {
   if (!view?.lock || !view.account) return "unknown";
   const warning = issueWarning(view);
+  // Repair delta (26 Dec, A8.5): an unreadable locked snapshot is unknown before anything else, extras invoice or not.
+  if (warning.changedUnknown) return "unknown";
   if (billedRevisions.has(view.account.id)) {
     const added = addedSinceLock(view).length;
     return warning.unbilled.length > added || warning.changed.length || warning.undecided ? "outstanding" : "clear";
   }
-  if (warning.changedUnknown) return "unknown";
   return warning.unbilled.length || warning.changed.length || warning.undecided ? "outstanding" : "clear";
 }
 
@@ -101,7 +102,9 @@ function useExtrasAfterFinal(jobId: string, enabled: boolean): ExtrasAfterFinal 
   useEffect(() => {
     if (!enabled) { setExtras(null); return; }
     let controller = new AbortController();
-    const refresh = () => { controller.abort(); controller = new AbortController(); void read(controller.signal); };
+    // Repair delta (26 Dec, A8.5): a refresh drops the last answer first, so a "clear" read before new extras were added
+    // can't keep saying every step is done while the new read is on its way.
+    const refresh = () => { controller.abort(); controller = new AbortController(); setExtras(null); void read(controller.signal); };
     refresh();
     const stop = onJobRefresh([jobId], refresh);
     return () => { controller.abort(); stop(); };
