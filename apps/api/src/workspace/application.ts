@@ -52,6 +52,7 @@ import { MeasurementApplication } from "./measurement.application.js";
 import { MaterialsApplication } from "./materials.application.js";
 // V2 b1a walk session record
 import { WalkApplication } from "./walk.application.js";
+import { MaterialCostApplication } from "./material-cost.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
 import { CrewCostRateApplication } from "./crew-cost-rate.application.js";
 import { VatRegistrationApplication } from "./vat-registration.application.js";
@@ -198,7 +199,7 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     customerImport: new CustomerImportApplication(dependencies.pool, dependencies.sessionId),
     // CW-22 guided first job: the firm's practice job.
     practiceJobs: new PracticeJobApplication(dependencies.pool, dependencies.sessionId),
-    materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId),
+    materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId), materialCosts: new MaterialCostApplication(dependencies.pool, dependencies.sessionId),
     // V2-B1A walk session record.
     walk: new WalkApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({
     family: (jobId:string) => commercialIntegrityV3.family(dependencies.sessionId,jobId),
