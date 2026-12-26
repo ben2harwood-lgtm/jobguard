@@ -47,6 +47,7 @@ import { auditSubjects, codeAuditSubjects, firmLockCatalog, firmLockFailures, lo
 // Merge-speed (15 Dec 2026): CI runs this file once per part, each on a fresh stack (tools/v2/test/seed-parts.mjs).
 // seedPart(n) below sets the part of every test registered after it. A local run without V2_SEED_PART runs them all.
 import { EVERY_PART, seedFloor, seedParts } from "./test/seed-parts.mjs";
+import { watchStall } from "./test/stall-dump.mjs";
 const { test, seedPart, registration } = seedParts(nodeTest);
 
 const { settings } = validateSettings({});
@@ -60,11 +61,12 @@ const runtime = new Pool({ connectionString: settings.DATABASE_URL, max: 3 });
 const identity = createIdentityApplication({ ...settings, AUTH_CODE_SECRET: authSecret });
 
 async function request(path, { body, cookies, csrf, pageSession, extraHeaders } = {}) {
-  return fetch(origin + path, {
+  // A request with no answer after a minute prints what the database is doing (test-only, read-only).
+  return watchStall(() => fetch(origin + path, {
     headers: { origin, "content-type": "application/json", ...(cookies && { cookie: cookies }),
       ...(csrf && { "x-csrf-token": csrf }), ...(pageSession && { "x-jobguard-page-session": pageSession }), ...extraHeaders },
     ...(body && { method: "POST", body: JSON.stringify(body) }),
-  });
+  }), { method: body ? "POST" : "GET", path: path.split("?", 1)[0], connectionString: migrationUrl });
 }
 
 async function json(response, status = 200) {
