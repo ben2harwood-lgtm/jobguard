@@ -1,6 +1,7 @@
 import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { JobVariations, SETTLE_MS } from "./job-variations";
+import { JOB_SAVED_EVENT } from "./job-page-fetch";
 vi.mock("@jobguard/api/variation-contracts", () => import("../../../api/src/variation/contracts.js"));
 const hooks = vi.hoisted(() => {
   let cursor = 0;
@@ -102,4 +103,30 @@ it("a wrong price is explained beside its own box, with the cursor back in it",a
  type(render(),"Variation price (£, optional)","-20");press(render(),"Add extra");await settled();tree=render();
  expect(alerts(tree)).toEqual(["Nothing was saved. Enter pounds and pence, for example 125.00. To take money off, choose Omission and enter the amount without a minus."]);
  expect(posts).toEqual([]);
+});
+it("when a refresh changes what the buttons decide, they wait again and an open rejection closes",async()=>{
+ const posts=await open();
+ press(render(),"Reject revision");render();await settled();render();
+ // The price was changed somewhere else while the question was open.
+ vi.stubGlobal("fetch",vi.fn().mockImplementation(async(url:string)=>({ok:true,json:async()=>url.endsWith("/final-check")?{state:"completed",items:[]}:workspace([price(1,12500),price(2,15000)],id(12))})));
+ const refresh=async()=>{window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT,{detail:{jobId}}));await tick();await tick();return render();};
+ let tree=await refresh();
+ expect(button(tree,"Yes, reject it")).toBeUndefined();
+ expect(button(tree,"Approve this price")!.props.disabled).toBe(true);
+ await settled();expect(button(render(),"Approve this price")!.props.disabled).toBe(false);
+ // The same prices read again leave the buttons alone.
+ tree=await refresh();expect(button(tree,"Approve this price")!.props.disabled).toBe(false);
+ expect(posts).toEqual([]);
+});
+it("an omission is never saved without its amount, because a later price would be added instead of taken off",async()=>{
+ const posts=await open();
+ const change=(type:string,label:string|undefined,value:string)=>{const found=nodes(render()).find(n=>n.type===type&&n.props["aria-label"]===label)!;(found.props.onChange as (e:unknown)=>void)({target:{value}});};
+ change("input",undefined,"Leave out the shelf");change("select",undefined,"omission");
+ for(const amount of ["","0"]){
+  type(render(),"Variation price (£, optional)",amount);press(render(),"Add extra");await settled();
+  expect(alerts(render())).toEqual(["Nothing was saved. Enter how much this omission takes off, for example 125.00."]);
+ }
+ expect(posts).toEqual([]);
+ type(render(),"Variation price (£, optional)","150.00");press(render(),"Add extra");await tick();
+ expect(posts).toMatchObject([{action:"propose",price:{unitRatePence:15000,direction:"omission"}}]);
 });

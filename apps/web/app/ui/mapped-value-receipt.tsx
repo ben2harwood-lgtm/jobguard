@@ -23,6 +23,8 @@ export function MappedReceipt({receipt:r}:{receipt:MappedValueReceipt}){
   <details><summary>Inspect receipt sources</summary><p>Policy {r.policyVersion} · Derivation {r.derivationVersion}</p><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(r.sources,null,2)}</pre></details>
  </article>;
 }
+/** Only the server's own "not yet" for this job means there is no receipt. Anything else is a read that failed. */
+export const noReceiptYet=(ok:boolean,raw:{jobId?:unknown;status?:unknown}|null,jobId:string)=>ok&&raw?.jobId===jobId&&raw.status==="incomplete";
 export function JobMappedValue({jobId}:{jobId:string}){
  const [revision,refresh]=useState(0);
  const [receipt,setReceipt]=useState<MappedValueReceipt|null>(null),[state,setState]=useState("Loading…");
@@ -43,10 +45,12 @@ export function JobMappedValue({jobId}:{jobId:string}){
   }
   if (abort.signal.aborted) return;
   const response=await fetch(`/api/jobs/${jobId}/value/v3${window.location.search}`,{cache:"no-store",credentials:"same-origin",headers,signal:abort.signal});
-  const raw=await response.json();const parsed=mappedValueReceipt.safeParse(raw.receipt);
+  const raw=await response.json();
+  if(noReceiptYet(response.ok,raw,jobId)){if(!abort.signal.aborted)setState("No value receipt for this job yet. Your saved amounts are on the job’s Money page.");return;}
+  const parsed=mappedValueReceipt.safeParse(raw.receipt);
   if(!response.ok||raw.jobId!==jobId||raw.status!=="mapped"||!parsed.success)throw new Error();
   if(!abort.signal.aborted)setReceipt(parsed.data);
- }catch{if(!abort.signal.aborted)setState("No value receipt for this job yet. Your saved amounts are on the job’s Money page.");}})();return()=>abort.abort();},[jobId,revision]);
+ }catch{if(!abort.signal.aborted)setState("The value receipt couldn’t be loaded. Press Refresh receipt to try again. Your saved amounts are on the job’s Money page.");}})();return()=>abort.abort();},[jobId,revision]);
  return <section><h1>Value receipt</h1>{receipt&&(receipt.version==="mapped-value-receipt.v2"?receipt.sources.base.jobId:receipt.sources.jobId)===jobId?<MappedReceipt receipt={receipt}/>:<p role="status">{state}</p>}<button type="button" onClick={()=>refresh(n=>n+1)}>Refresh receipt</button><p>Subscription is shown per billing period on <a href="/value">Business value</a>.</p></section>;
 }
 
