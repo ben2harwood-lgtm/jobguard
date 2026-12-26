@@ -7,6 +7,7 @@ import { openLiveWatchdogJob, startWatchdogJob } from "./helpers/capture-journey
 import { finishDispositionsAndTerms, prepareLockJob, withBoundShadowJob, withSyntheticShadow } from "./helpers/final-account-lock-journey";
 import { get, post } from "./helpers/recovery-sources";
 import { E2E_ADMIN_DATABASE_URL, E2E_RUNTIME_URL } from "./global-setup";
+import { openLineMore } from "./helpers/line-more";
 
 // Dedicated DEMO-S refusal journeys. All business state comes from real app
 // commands; no seeded invoice, settlement, lock, signal or completed check.
@@ -206,6 +207,7 @@ test("DEMO-S tenant isolation: foreign session and same-session foreign job cann
     for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) {
       await page.getByRole("main").getByRole("button", { name: `Accept ${name}`, exact: true }).click();
     }
+    await openLineMore(page, "Replace shelves");
     await page.getByRole("main").getByRole("button", { name: "Dismiss Replace shelves", exact: true }).click();
     await page.getByLabel("Dismissal reason Replace shelves").fill("Outside this second fictional job");
     await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");

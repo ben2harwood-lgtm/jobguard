@@ -42,7 +42,7 @@ it("takes the secret out of the address bar, then one tap opens the quote", asyn
 });
 
 it("says the link has expired when it no longer opens", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false })));
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 401 })));
   buttons(mount())[0]!.props.onClick!(); await settle();
   const html = renderToStaticMarkup(render());
   expect(html).toContain(EXPIRED);
@@ -77,4 +77,12 @@ it("CW-47 Friday: a link ending in /friday opens the week's update; any other en
     location.hash = "#t1/job-1/c1/SECRET/elsewhere"; hooks.cells = []; hooks.effects = [];
     expect(buttons(mount())).toHaveLength(0);
   } finally { location.hash = "#t1/job-1/c1/SECRET"; }
+});
+
+it("outside review P2: a server outage keeps the link so the customer can try again", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 503 })));
+  buttons(mount())[0]!.props.onClick!(); await settle();
+  const html = renderToStaticMarkup(render());
+  expect(html).not.toContain(EXPIRED);
+  expect(buttons(render())).toHaveLength(1);
 });

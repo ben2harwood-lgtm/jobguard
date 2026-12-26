@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openAllLineMores } from "./helpers/line-more";
 const pounds = (pence: number) => `£${(pence / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 async function click(page: Page, name: string) {
  const button=page.getByRole("button",{name,exact:true});
@@ -25,6 +26,7 @@ async function createJob(page: Page, text: string, net: number, customer: string
   for (let i = 0; i < await lines.count(); i++) {
     // Natural words leave one unsplit line without quantity or unit; scope confirmation requires both.
     await lines.nth(i).getByRole("textbox", { name: /^Quantity /u }).fill("1");
+    await openAllLineMores(page);
     await lines.nth(i).getByRole("textbox", { name: /^Unit /u }).fill("job");
     await lines.nth(i).getByRole("button", { name: /^Accept /u }).click();
   }

@@ -61,7 +61,11 @@ export function JobWorkState({ jobId, company, designed = false }: { jobId: stri
    if (!response.ok) throw new Error("Unknown outcome");
    const saved = jobWorkStateReadV1.parse(await response.json());
    if (saved.jobId !== jobId) throw new Error("Unexpected job response");
-   if (current(requestEpoch)) { pending.current = null; setNote(""); setView(workStateView(saved)); }
+   if (current(requestEpoch)) {
+    pending.current = null; setNote(""); setView(workStateView(saved));
+    // Other views of this job (the Next step bar, the Finish and bill walk) move on with the saved state.
+    try { window.dispatchEvent(new CustomEvent("job-lifecycle-changed", { detail: jobId })); } catch { /* the command already succeeded */ }
+   }
   } catch { if (current(requestEpoch)) setError("The result is unknown. Retry the same action, or load the saved state first."); }
   finally { if (epoch.current === requestEpoch) { inFlight.current = false; setBusy(false); if (refreshRequested.current && !pending.current) void read(); } }
  };

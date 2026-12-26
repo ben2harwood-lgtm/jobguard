@@ -96,6 +96,7 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{
    <p>Issued separately from delivery.</p><dl>
     <div><dt>Invoice number</dt><dd data-testid="customer-invoice-number">{invoice.number}</dd></div>
     <div><dt>Invoice gross</dt><dd data-testid="invoice-gross">{pounds(invoice.totalPence)}</dd></div>
+    {(invoice.deductedPence??0)>0&&<div><dt>Less stage invoices already sent</dt><dd data-testid="invoice-deducted">{pounds(invoice.deductedPence??0)}</dd></div>}
     <div><dt>Balance due</dt><dd data-testid="invoice-balance">{pounds(invoice.balancePence)}</dd></div>
     <div><dt>Delivery</dt><dd data-testid="invoice-delivery">Simulated delivery — nothing sent</dd></div>
    </dl>

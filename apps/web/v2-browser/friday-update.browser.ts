@@ -3,7 +3,10 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 const origin = process.env.V2_TEST_ORIGIN!;
-if (!origin || new URL(origin).protocol !== "https:") throw new Error("V2_TEST_ORIGIN must name the launcher's HTTPS phone origin");
+// As tools/v2/test/browser-session.mjs: plain HTTP only on loopback with V2_TEST_LOOPBACK=1 (the CI browser jobs), where
+// Chromium treats the page as a secure context, so Secure session cookies still hold.
+const loopback = (url: URL) => process.env.V2_TEST_LOOPBACK === "1" && url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname);
+if (!origin || (new URL(origin).protocol !== "https:" && !loopback(new URL(origin)))) throw new Error("V2_TEST_ORIGIN must name the launcher's HTTPS phone origin, or plain HTTP on loopback");
 const screenshots = process.env.V2_TEST_SCREENSHOTS ?? "test-results";
 let storageState: Awaited<ReturnType<BrowserContext["storageState"]>>;
 let jobId: string;
@@ -164,9 +167,11 @@ test("DV1 marks a diary note and sees it in the prepared draft at 360", async ({
     await expect(row.getByLabel("Customer can see this")).toBeEnabled();
     const [marked] = await Promise.all([
       page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === `/api/jobs/${jobId}/friday-update/diary`),
-      row.getByLabel("Customer can see this").check(),
+      // The box is controlled: it shows the mark the server confirmed, so it turns on after the 200, not at the click.
+      row.getByLabel("Customer can see this").click(),
     ]);
     expect(marked.status()).toBe(200);
+    await expect(row.getByLabel("Customer can see this")).toBeChecked();
     const prepare = main.getByRole("button", { name: /^Prepare (update|again)$/u });
     await expect(prepare).toBeEnabled(); await prepare.click();
     await expect(main.getByRole("heading", { name: "This week", exact: true })).toBeVisible();

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openAllLineMores } from "./helpers/line-more";
 
 const ordinary = "Paint the hall, stairs and landing for Mr Example at 9 Notreal Road, two coats, woodwork in gloss, should be about 900 quid, four days.";
 const fiveItems = `JOB: Practice decorating
@@ -29,9 +30,11 @@ async function start(page: Page, text = ordinary) {
   expect(proposal.proposal.questions.map((question: { question: { value: string } }) => question.question.value).join(" ")).toContain("900 quid");
  }
  for (const line of await lines.all()) {
+  await openAllLineMores(page);
   const description = await line.getByRole("textbox", { name: /^Description /u }).inputValue();
   if (description === "Replace shelves") { await click(page, "Dismiss Replace shelves"); await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this fictional job"); continue; }
   await line.getByRole("textbox", { name: /^Quantity /u }).fill("1");
+  await openAllLineMores(page);
   await line.getByRole("textbox", { name: /^Unit /u }).fill("item");
   await click(page, `Accept ${description}`);
  }

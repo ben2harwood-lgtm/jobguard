@@ -36,8 +36,11 @@
         "apps/web/app/ui/pilot-mode.test.tsx",
         "apps/web/app/ui/pilot-mode.tsx",
         "apps/web/app/ui/pilot-quote-send.tsx",
+        "apps/web/app/ui/quote-editor-pilot-wording.test.ts",
+        "apps/web/app/ui/quote-editor-reference.test.tsx",
         "apps/web/app/ui/quote-editor.tsx",
         "docs/decisions/d04-providers-residency.md",
+        "packages/core/src/watchdog.ts",
         "packages/db/migrations/2348_v2_pilot_customer_quote_link.sql",
         "packages/db/src/index.ts",
         "packages/db/src/outbox.ts",
@@ -51,7 +54,8 @@
         "tools/commercial-integrity-boundary.unresolved.json",
         "tools/commercial-integrity-current-source-guard.unresolved.json",
         "tools/v2/cw47-pilot-quote-link.integration.test.mjs",
-        "tools/v2/seed.integration.test.mjs"
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/main-routines.mjs"
       ],
       "note": "CW-47 quote send (RED: a real customer email). V2 pilot only: the builder's own tap sends the job's saved customer one Brevo email with a link to that exact quote (migration 2348: own issuer, outbox guard, 30-day reopenable link, D04 entry d04_pilot_customer_email_brevo_v1). Rehearsal and practice sends stay fake and caught locally. Opens after the CW-46 quote area lands."
     }

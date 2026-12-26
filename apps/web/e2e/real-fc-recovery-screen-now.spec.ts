@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { Pool } from "pg";
 import { E2E_ADMIN_DATABASE_URL } from "./global-setup";
 import { startWatchdogJob } from "./helpers/capture-journey";
+import { openAllLineMores } from "./helpers/line-more";
 
 for (const recovery of [false, true]) test(recovery ? "Try again recovers the same bill after three worker failures" : "saved final check completes and shows its invoice without manual refresh", async ({ page }, testInfo) => {
   if (testInfo.project.name === "mobile-360") await page.setViewportSize({ width: 390, height: 844 });
@@ -28,6 +29,7 @@ for (const recovery of [false, true]) test(recovery ? "Try again recovers the sa
     jobId = new URL(page.url()).pathname.split("/").at(-1)!;
     const quantities = page.getByRole("textbox", { name: /^Quantity /u });
     for (let i = 0; i < await quantities.count(); i++) await quantities.nth(i).fill("1");
+    await openAllLineMores(page);
     const units = page.getByRole("textbox", { name: /^Unit /u });
     for (let i = 0; i < await units.count(); i++) await units.nth(i).fill("item");
     const questions = page.getByRole("textbox", { name: /^Answer /u });

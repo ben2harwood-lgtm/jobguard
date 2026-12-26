@@ -1,6 +1,6 @@
 import React from "react";
 import type { HandoverContent } from "@jobguard/api/workspace";
-import { HandoverPack } from "./v2-handover-label";
+import { HandoverPack, type HandoverPhotoRef } from "./v2-handover-label";
 
 /** V2-G3 wording for releasing a handover version and the customer's pack, following M3. Pure: tested with renderToStaticMarkup. */
 export const releaseIndependent = "Release is independent of the financial lock.";
@@ -14,6 +14,8 @@ export const linkRefused = "This link can’t be opened. It may have expired. As
 export const linkProblem = "This pack could not open. Nothing was recorded. Try again.";
 /** The customer page's opening line. HO-SEND: a real pilot customer is never told it is practice. */
 export const packIntro = (pilot: boolean) => pilot ? "For you to keep. It has no prices." : "Practice job: nothing real is sent. No amounts.";
+export const photoLoading = "Loading photo…";
+export const photoProblem = "This photo could not load. Reload the page to try again.";
 
 const when = (iso: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
   timeZone: "Europe/London" }).format(new Date(iso));
@@ -54,11 +56,12 @@ export function releaseProblemText(code: string | undefined) {
 export const acknowledgedLine = (iso: string) => `Receipt acknowledged ${when(iso)}.`;
 
 /** M3's CustomerPack: the released version exactly as saved, the newer-version note and the receipt-only text. */
-export function CustomerPack({ firmName, version, content, newer }: { firmName: string; version: number; content: HandoverContent; newer: boolean }) {
+export function CustomerPack({ firmName, version, content, newer, photo }: { firmName: string; version: number; content: HandoverContent; newer: boolean;
+  photo?: ((ref: HandoverPhotoRef, line: string) => React.ReactNode) | undefined }) {
   return <div className="form">
     {newer && <div role="status" className="note warning"><strong>{newerAvailable}</strong></div>}
     <p>From {firmName} · version {version}</p>
-    <HandoverPack content={content}/>
+    <HandoverPack content={content} photo={photo}/>
     <p>{receiptOnly}</p>
   </div>;
 }

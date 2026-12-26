@@ -5,6 +5,7 @@ import { variationWorkspaceResponseV1 } from "../../api/src/variation/contracts"
 import { finalAccountResponseV1 } from "../../api/src/final-account.contracts";
 import { practiceInvoiceResponseV1 } from "../../api/src/customer-invoice.contracts";
 import { derivePracticeNextStep } from "../app/ui/practice-next-step";
+import { openLineMore } from "./helpers/line-more";
 
 // These selections mirror the existing proof/lock/reveal screen read contracts.
 // They validate actual authenticated responses, never supply server facts.
@@ -59,6 +60,7 @@ test("walk 2 saved facts select the no-extra account and paid end states", async
   await click("Save customer and site");
   await expect(page.getByTestId("party-customer")).toHaveText("Practice Customer");
   for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) await click(`Accept ${name}`);
+  await openLineMore(page, "Replace shelves");
   await click("Dismiss Replace shelves");
   await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this fictional job");
   await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");

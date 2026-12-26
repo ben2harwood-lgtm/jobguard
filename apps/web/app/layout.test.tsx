@@ -2,7 +2,7 @@ import * as React from "react";
 Object.assign(globalThis, { React });
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
-import RootLayout from "./layout";
+import RootLayout, { dynamic } from "./layout";
 const path = vi.hoisted(() => ({ current: "/today" }));
 vi.mock("next/navigation", () => ({ usePathname: () => path.current }));
 
@@ -28,4 +28,10 @@ it("CW-31: a customer opening their quote in the pilot never sees the builder's 
   path.current = "/customer/quote";
   try { expect(renderToStaticMarkup(<RootLayout><main/></RootLayout>)).not.toMatch(/Pilot|nothing is charged|Practice/u); }
   finally { path.current = "/today"; }
+});
+
+it("CW-46: the notice is decided when each page is served, never baked in at build time", () => {
+  // The pilot image is built without JOBGUARD_ENV (compose sets it when the containers run), so a page Next.js
+  // prerendered at build time, like /sign-in, would carry the practice notice and pilot=false into the pilot.
+  expect(dynamic).toBe("force-dynamic");
 });

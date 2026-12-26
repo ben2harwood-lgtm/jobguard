@@ -7,7 +7,7 @@ vi.mock("@jobguard/db",async original=>({...await original<typeof import("@jobgu
 vi.mock("../../../lib/identity-server",()=>({identityApplication:()=>({allowedOrigin:"https://practice.invalid",session:f.session,requireOrigin:(origin:string)=>{if(origin!=="https://practice.invalid")throw new AuthError("ORIGIN_FORBIDDEN");},provider:{repository:{pool:f.pool}}}),
  identityCredentials:async(request:Request)=>({sessionToken:f.jar.get("jobguard_session"),origin:request.headers.get("origin"),csrfToken:request.headers.get("x-csrf-token"),tenantHeader:request.headers.get("x-tenant-id")})}));
 import { AuthError } from "@jobguard/api/identity";
-import { PracticeAccessError, RequestBindingRefusedError } from "@jobguard/db";
+import { PracticeAccessError, PracticeResetUnavailableError, RequestBindingRefusedError } from "@jobguard/db";
 import { pairingCookie, practicePairReceipt } from "../../../lib/linked-practice-entry";
 import { POST } from "./route";
 const secret="fictional-linked-practice-secret-over-32-characters", parent="fictional-parent", csrf="fictional-csrf";
@@ -80,4 +80,23 @@ it.each([["", "pilot_no_charge"], ["1", "production"]])("P4: LOCAL_V2=%s with %s
   expect(response.status).toBe(401);
   expect(f.enter).not.toHaveBeenCalled();
   expect(f.session).not.toHaveBeenCalled();
+});
+it("CW-46 reset: the pilot refuses reset with a plain message, before identity is read or SQL is called", async () => {
+  vi.stubEnv("JOBGUARD_ENV","pilot_no_charge");vi.stubEnv("JOBGUARD_LOCAL_V2","1");
+  const token=randomUUID();f.jar.set("jg_session",token);f.jar.set(pairingCookie,practicePairReceipt(parent,token,secret));
+  const response=await POST(request({...command,action:"reset"}));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({code:"PRACTICE_RESET_UNAVAILABLE",message:"Starting your company again is switched off in the pilot, so your jobs stay safe."});
+  expect(response.headers.get("set-cookie")).toBeNull();
+  expect(f.enter).not.toHaveBeenCalled();expect(f.session).not.toHaveBeenCalled();
+  // "enter" still works in the pilot.
+  f.jar.delete("jg_session");expect((await POST(request())).status).toBe(200);
+  expect(f.enter).toHaveBeenCalledWith(f.pool,parent,secret,command);
+});
+it("CW-46 reset: the db layer's own pilot refusal gets the same plain answer and sets no cookies", async () => {
+  const token=randomUUID();f.jar.set("jg_session",token);f.jar.set(pairingCookie,practicePairReceipt(parent,token,secret));
+  f.enter.mockRejectedValue(new PracticeResetUnavailableError());
+  const response=await POST(request({...command,action:"reset"}));
+  expect(response.status).toBe(409);expect((await response.json()).code).toBe("PRACTICE_RESET_UNAVAILABLE");
+  expect(response.headers.get("set-cookie")).toBeNull();
 });

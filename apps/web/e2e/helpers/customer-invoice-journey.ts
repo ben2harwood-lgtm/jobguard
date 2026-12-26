@@ -3,6 +3,7 @@ import { Pool } from "pg";
 import { withSyntheticShadow } from "./final-account-lock-journey";
 import { expect, type APIResponse, type Page } from "@playwright/test";
 import { openReview } from "./capture-journey";
+import { openLineMore } from "./line-more";
 const tenant="11111111-1111-4111-8111-111111111111";
 export const button=(page:Page,name:string)=>page.getByRole("button",{name,exact:true});
 export async function click(page:Page,name:string){await expect(button(page,name)).toBeVisible();await expect(button(page,name)).toBeEnabled();await button(page,name).click();}
@@ -34,6 +35,7 @@ async function add(page:Page,description:string,amount:string,direction:"additio
 export async function issueInvoice(page:Page){
  await openReview(page);
  for(const name of ["Protect room","Prepare walls","Paint walls","Finish trim","Clean site"])await click(page,`Accept ${name}`);
+ await openLineMore(page, "Replace shelves");
  await click(page,"Dismiss Replace shelves");
  await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this practice quote");
  await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes waste");

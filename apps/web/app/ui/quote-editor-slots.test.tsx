@@ -14,6 +14,8 @@ vi.mock("react", async original => ({
  useCallback: (fn: unknown) => fn,
  useMemo: (fn: () => unknown) => fn(),
  useEffect: () => undefined,
+ // Components are called as plain functions here, so a context read gets its default value (CW-22 practice flag).
+ useContext: (context: React.Context<unknown>) => (context as unknown as { _currentValue: unknown })._currentValue,
 }));
 afterEach(() => { hooks.values = []; vi.unstubAllGlobals(); });
 const jobId = "11111111-1111-4111-8111-111111111112";

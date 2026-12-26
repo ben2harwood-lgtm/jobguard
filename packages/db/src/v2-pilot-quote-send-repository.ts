@@ -24,7 +24,12 @@ export class V2PilotQuoteSendRepository {
            JOIN app.customer_revision r ON (r.tenant_id,r.id)=(b.tenant_id,b.customer_revision_id)
           WHERE c.tenant_id=$1 AND c.job_id=$2`, [context.tenantId, jobId])).rows[0];
       const issuer = await firmProfileIssuer(db, jobId);
+      const quote = (await db.$client.query<{ revision: number; total_pence: string }>(
+        `SELECT qr.revision, qr.total_pence FROM app.quote_draft qd JOIN app.quote_revision qr ON (qr.tenant_id,qr.id)=(qd.tenant_id,qd.current_revision_id)
+          WHERE qd.tenant_id=$1 AND qr.job_id=$2 ORDER BY qr.revision DESC LIMIT 1`, [context.tenantId, jobId])).rows[0];
       return {
+        /** The saved quote version a send would carry (outside review P1: the panel shows it and the send names it). */
+        quoteRevision: quote ? Number(quote.revision) : null, quoteTotalPence: quote ? Number(quote.total_pence) : null,
         customer: customer ? { customerId: customer.customer_id, name: customer.name?.trim() || "", email: customer.email } satisfies PilotSavedCustomer : null,
         firm: { name: issuer.name, email: issuer.email },
       };

@@ -2,6 +2,7 @@ import { expect, test, type Locator } from "@playwright/test";
 import type { QuoteWorkspaceResponse } from "@jobguard/api/quote-contracts";
 import { openNewJob } from "./helpers/spoken-quote-journey";
 import { expectDesigned, expectNoSideScroll, expectResponsiveGrid, expectTallButtons } from "./helpers/designed-v2";
+import { openLineMore } from "./helpers/line-more";
 
 // V2-SQ-I-1 / V2-DUI-1b (ported from #918's DUI-1b): on V2, a typed job is priced, previewed and sent through the
 // designed quote editor. Money and behaviour are SQ-E's; only the look is new. Desktop (1280) and mobile-360 projects.
@@ -34,6 +35,7 @@ test("V2-DUI-1b: a typed job is priced, previewed and sent through the designed 
   await expect(page.getByTestId("party-customer")).toHaveText("DUI Practice Customer");
   await expect(page.getByRole("form", { name: "Customer and site details" }).locator("fieldset")).toBeEnabled();
   for (const item of Object.keys(prices)) await click(`Accept ${item}`);
+  await openLineMore(page, "Replace shelves");
   await click("Dismiss Replace shelves");
   await page.getByLabel("Dismissal reason Replace shelves").fill("Outside this fictional job");
   await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");

@@ -3,24 +3,24 @@
 // email. Firm first, then the job, the one extra with its price (VAT exactly as the accepted quote charged it) and one
 // large button. No ids, revisions, practice or sign-in wording. Nothing here takes a payment.
 import { useEffect, useState } from "react";
-import { pilotExtraPrice } from "@jobguard/core";
 import styles from "../quote/pilot-quote.module.css";
 import { EXPIRED } from "../quote/pilot-quote";
 
 export type PilotExtraView = { version: "customer-variations.v1"; jobId: string; jobRevision: number;
   pilot: null | { jobRevision: number; jobTitle: string; firmName: string | null; reference: string | null; vatCharged: boolean;
-    extra: { id: string; revision: number; hash: string; description: string; amount: { pence: number; currency: "GBP" } };
+    extra: { id: string; revision: number; hash: string; description: string; amount: { pence: number; currency: "GBP" };
+      /** Outside review P1: VAT and total stored when the builder sent the link; what the customer agrees to. */
+      vatPence: number; totalPence: number };
     current: boolean; agreedAt: string | null } };
 
 const day = (iso: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" }).format(new Date(iso));
 const gbp = (pence: number) => `${pence < 0 ? "−" : ""}${new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(Math.abs(pence) / 100)}`;
 
-/** The money rows: the extra's own price, VAT only when the quote charged it, then one total. */
-export function pilotExtraRows(pence: number, vatCharged: boolean): { label: string; value: string; total?: true }[] {
-  const price = pilotExtraPrice(pence, vatCharged);
+/** The money rows from the figures stored at send: the extra's own price, VAT only when charged, then one total. */
+export function pilotExtraRows(stored: { netPence: number; vatPence: number; totalPence: number }, vatCharged: boolean): { label: string; value: string; total?: true }[] {
   return vatCharged
-    ? [{ label: "Price", value: gbp(price.netPence) }, { label: "VAT", value: gbp(price.vatPence) }, { label: price.totalLabel, value: price.total, total: true as const }]
-    : [{ label: price.totalLabel, value: price.total, total: true as const }];
+    ? [{ label: "Price", value: gbp(stored.netPence) }, { label: "VAT", value: gbp(stored.vatPence) }, { label: "Total including VAT", value: gbp(stored.totalPence), total: true as const }]
+    : [{ label: "Total (no VAT charged)", value: gbp(stored.totalPence), total: true as const }];
 }
 
 export default function PilotCustomerExtra() {
@@ -64,7 +64,7 @@ export default function PilotCustomerExtra() {
       <section aria-labelledby="pe-extra">
         <h2 id="pe-extra" className={styles.h2}>The extra</h2>
         <p>{p.extra.description}</p>
-        <dl className={styles.totals}>{pilotExtraRows(p.extra.amount.pence, p.vatCharged).map(row => <div key={row.label} className={row.total ? styles.grand : styles.row}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>
+        <dl className={styles.totals}>{pilotExtraRows({ netPence: p.extra.amount.pence, vatPence: p.extra.vatPence, totalPence: p.extra.totalPence }, p.vatCharged).map(row => <div key={row.label} className={row.total ? styles.grand : styles.row}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>
       </section>
       {problem && <p className={styles.problem} role="alert">{problem}</p>}
       {p.agreedAt && <div className={styles.accepted} role="status"><strong>You agreed to this extra on {day(p.agreedAt)}.</strong>{p.firmName && <p>{p.firmName} will see your answer on your job.</p>}</div>}

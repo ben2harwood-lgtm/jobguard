@@ -47,6 +47,7 @@ export class HandoverLinkApplication {
   constructor(private readonly pool: Pool) { this.releases = new HandoverReleaseRepository(pool); }
   async open(token: string) { v2Only(); await requireV2Features(this.pool, "open"); return this.releases.open(token); }
   async acknowledge(raw: unknown) { v2Only(); await requireV2Features(this.pool, "open"); return this.releases.acknowledge(raw); }
+  async photo(raw: unknown) { v2Only(); await requireV2Features(this.pool, "open"); return this.releases.photo(raw); }
 }
 
 const statuses: Record<HandoverReleaseError["code"], number> = { HANDOVER_RELEASE_INVALID_COMMAND: 400, HANDOVER_RELEASE_NOT_FOUND: 404,

@@ -19,14 +19,20 @@ export type SentUpdate = { commandId: string; sentAt: string };
 export function pilotFridayNeedsLink(link: LastLink | null, sent: SentUpdate | null): boolean {
   return !!sent && (!link || (link.commandId !== sent.commandId && Date.parse(link.sentAt) < Date.parse(sent.sentAt)));
 }
+/** Outside review P1: this update's own link was withdrawn or has ended, and no newer update has a link since, so the
+ * builder may deliberately send a new link for it (2364 issues one only when no live link exists for this update). */
+export function pilotFridayCanReplace(link: LastLink | null, sent: SentUpdate | null, now = Date.now()): boolean {
+  return !!sent && !!link && link.commandId === sent.commandId
+    && (link.withdrawn || link.delivery === "cancelled" || Date.parse(link.expiresAt) <= now);
+}
 /** What the builder reads about this week's link. */
 export function pilotFridayLinkWords(link: LastLink | null, sent: SentUpdate | null, now = Date.now()): string | null {
   if (!sent) return null;
   if (pilotFridayNeedsLink(link, sent)) return "The update is saved, but the email to your customer wasn't sent. Send the link below.";
   if (!link || link.commandId !== sent.commandId) return "You've sent a newer update since. Its link replaced this one.";
-  if (link.withdrawn || link.delivery === "cancelled") return "Link withdrawn.";
+  if (link.withdrawn || link.delivery === "cancelled") return "Link withdrawn. You can send your customer a new link below.";
   if (link.delivery === "not_confirmed") return "We couldn't confirm the email left. If your customer didn't get it, withdraw the link and send it again.";
-  if (Date.parse(link.expiresAt) <= now) return "The link has ended.";
+  if (Date.parse(link.expiresAt) <= now) return "The link has ended. You can send your customer a new link below.";
   return `Emailed ${day(link.sentAt)}. The link works until ${day(link.expiresAt)}.`;
 }
 
@@ -45,10 +51,11 @@ export function PilotFridaySend({ jobId, week, sent, disabled, send }: { jobId: 
   async function emailLink(commandId: string) {
     const response = await fetch(url, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ version: "pilot-friday-link.v1", commandId }) });
-    const body = await response.json().catch(() => ({})) as { outcome?: string; to?: string; code?: string };
+    const body = await response.json().catch(() => ({})) as { outcome?: string; to?: string; code?: string; confirmed?: boolean };
     setStatus(!response.ok ? (body.code === "CUSTOMER_LINK_RATE_LIMITED" ? "You sent a link a moment ago. Wait a minute, then send the link again."
       : "The email couldn't be confirmed. Check below before trying again.")
-      : body.outcome === "already_sent" ? `Already emailed to ${body.to}. Nothing was sent again.`
+      : body.outcome === "already_sent" ? body.confirmed ? `Already emailed to ${body.to}. Nothing was sent again.`
+        : `A link already went to ${body.to}, but we couldn't confirm its email left. Nothing was sent again.`
       : body.outcome === "sent" ? `Emailed to ${body.to}.` : `We couldn't confirm the email to ${body.to} left. It won't be sent again by itself.`);
   }
   async function sendNow() {
@@ -81,6 +88,7 @@ export function PilotFridaySend({ jobId, week, sent, disabled, send }: { jobId: 
   }
   // While a tap is being handled the panel's own status line speaks; the link words wait for the fresh read.
   const last = view.lastLink, words = busy ? null : pilotFridayLinkWords(last, sent), needsLink = pilotFridayNeedsLink(last, sent);
+  const canReplace = pilotFridayCanReplace(last, sent);
   const live = last && last.commandId === sentCommandId && !last.withdrawn && last.delivery !== "cancelled" && Date.parse(last.expiresAt) > Date.now();
   return <div className="form" data-testid="pilot-friday-send">
     {view.blocked === "CUSTOMER_EMAIL_REQUIRED" && <p>Add your customer's email in Customer and site to send this update.</p>}
@@ -101,6 +109,8 @@ export function PilotFridaySend({ jobId, week, sent, disabled, send }: { jobId: 
     </div>}
     {needsLink && !busy && view.available &&
       <button className="btn primary" disabled={busy} onClick={() => void retry()}>Email the link to {view.customer?.name || view.customer?.email}</button>}
+    {canReplace && !busy && view.available &&
+      <button className="btn primary" disabled={busy} onClick={() => void retry()}>Send a new link to {view.customer?.name || view.customer?.email}</button>}
     {live && <button className="btn" disabled={busy} onClick={() => void withdraw(last.linkId)}>Withdraw link</button>}
     <p role="status">{status}</p>
   </div>;

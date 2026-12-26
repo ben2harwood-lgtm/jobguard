@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw46-reset": {
+      "branches": [
+        "claude/project-thread-dhtmmg-cw46-reset"
+      ],
+      "note": "CW-46 reset (planner 21 Dec, RED identity): in the V2 pilot, linked practice's reset action is refused, because it gives the firm a new owner digest and would orphan every job. Migration 2351 adds one guard line to identity.enter_linked_practice (pilot only); enterLinkedPracticeCompany refuses reset in the pilot before calling SQL; the route answers with a plain message. Rehearsal unchanged.",
+      "allow": [
+        "apps/web/app/api/auth/practice/route.test.ts",
+        "apps/web/app/api/auth/practice/route.ts",
+        "packages/db/migration-notes/2351_v2_pilot_linked_practice_no_reset.md",
+        "packages/db/migrations/2351_v2_pilot_linked_practice_no_reset.sql",
+        "packages/db/src/blank-practice-company.reset.test.ts",
+        "packages/db/src/blank-practice-company.ts",
+        "packages/db/test/migration-proofs/2351_v2_pilot_linked_practice_no_reset.proof.json",
+        "tools/v2/cw46-reset.integration.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

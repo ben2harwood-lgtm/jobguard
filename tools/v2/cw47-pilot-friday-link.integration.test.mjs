@@ -197,6 +197,9 @@ test("CW-47 2364 real PostgreSQL: a Friday update goes to the saved customer or 
   } finally {
     if (savedMode === undefined) delete process.env.JOBGUARD_ENV; else process.env.JOBGUARD_ENV = savedMode;
     if (client) { await client.query("ROLLBACK").catch(() => undefined); client.release(); }
+    // pg-pool's end() resolves once its clients are removed, before their sockets have closed; the server stop that
+    // follows can then terminate one ("administrator command"). That is teardown, not a test result (as the P1b test).
+    for (const pool of [admin, control]) pool?.on("error", () => undefined);
     await Promise.all([admin?.end(), control?.end()]);
     await postgres.stop();
     await rm(directory, { recursive: true, force: true });

@@ -87,7 +87,7 @@ it("accepts the exact quote once and then shows the accepted state", async () =>
 });
 
 it("says the link has expired when the quote can't be read", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, json: async () => ({}) })));
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 401, json: async () => ({}) })));
   expect(renderToStaticMarkup(await mount())).toContain(EXPIRED);
 });
 
@@ -99,4 +99,22 @@ it("shows Subtotal and Discount only with a discount, and no VAT for a firm that
 it("gives a room shown as one total no line prices", () => {
   const rooms = pilotQuoteRooms({ ...document, lines: document.lines.map(({ netPence: _n, ...line }) => line), sections: [{ name: "Kitchen", mode: "room_total", scopeItemIds: ["a", "b"], totalPence: 100000 }] } as never);
   expect(rooms).toEqual([{ name: "Kitchen", total: "£1,000.00", lines: [expect.not.objectContaining({ price: expect.anything() }), expect.not.objectContaining({ price: expect.anything() })] }]);
+});
+
+it("outside review P2: after accepting, the date shown is the one the server stored, not the phone's clock", async () => {
+  let accepted = false;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.endsWith("quote-accept")) { accepted = true; return ok({}); }
+    return ok(accepted ? view({ status: "accepted", pilot: { jobTitle: "Kitchen refit", acceptedAt: "2026-12-19T10:00:00Z" } }) : view());
+  }));
+  vi.stubGlobal("crypto", { randomUUID: () => "11111111-2222-4333-8444-555555555555" });
+  buttons(await mount())[0]!.props.onClick!(); await settle(); await settle();
+  expect(renderToStaticMarkup(render())).toContain("19 December 2026");
+});
+
+it("outside review P2: a server outage is not called an expired link", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}) })));
+  const html = renderToStaticMarkup(await mount());
+  expect(html).not.toContain(EXPIRED);
+  expect(html).toContain("We couldn’t load your quote just now");
 });

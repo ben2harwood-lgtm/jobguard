@@ -5,6 +5,7 @@ import { openNewJob } from "./helpers/spoken-quote-journey";
 import { Pool } from "pg";
 import { E2E_ADMIN_DATABASE_URL } from "./global-setup";
 import { openFullJobIfFocused } from "./helpers/focused-review";
+import { openLineMore } from "./helpers/line-more";
 
 // Both configured projects run this UI-only setup. The database connection below
 // only records diagnostics: it never creates jobs, signals or completion facts.
@@ -58,6 +59,7 @@ ITEM: Replace shelves`);
     jobId = new URL(page.url()).pathname.split("/")[2]!;
     await savePracticeParties(page);
     for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) await click(`Accept ${name}`);
+    await openLineMore(page, "Replace shelves");
     await click("Dismiss Replace shelves");
     await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this fictional job");
     await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");

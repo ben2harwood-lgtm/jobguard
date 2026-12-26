@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { click, jsonResult } from "./helpers/customer-invoice-journey";
+import { openLineMore } from "./helpers/line-more";
 
 test("own-job receipt defaults to its balance and reaches Paid", async ({ page }, testInfo) => {
  test.setTimeout(360_000);
@@ -22,6 +23,7 @@ ITEM: Replace shelves`);
  await click(page, "Save customer and site");
  await expect(page.getByTestId("party-customer")).toHaveText("Practice Customer");
  for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) await click(page, `Accept ${name}`);
+ await openLineMore(page, "Replace shelves");
  await click(page, "Dismiss Replace shelves");
  await page.getByLabel("Dismissal reason Replace shelves").fill("Outside this fictional job");
  await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");

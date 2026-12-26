@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { openCapture } from "./helpers/capture-journey";
+import { openLineMore } from "./helpers/line-more";
 
 // V2-SQ2: the third spoken example, typed (nothing injected but the default unavailable voice), combined, split,
 // priced, saved and reloaded. Runs in the desktop and mobile-360 projects.
@@ -16,11 +17,14 @@ test("combining keeps £260, splitting starts blank, and the priced parts surviv
   await expect(total).toHaveText("Total so far £260.00 · complete");
   await expect(page.getByLabel("Price paint the walls")).toHaveValue("200.00");
   await expect(page.getByLabel("Price fit the door")).toHaveValue("60.00");
+  await openLineMore(page, "paint the walls");
   await page.getByLabel("Select paint the walls for merge").check();
+  await openLineMore(page, "fit the door");
   await page.getByLabel("Select fit the door for merge").check();
   await page.getByRole("button", { name: "Merge selected (2)" }).click();
   await expect(page.getByTestId("row-origin")).toHaveText(["Combined from 2 rows · £260.00"]);
   await expect(total).toHaveText("Total so far £260.00 · complete");
+  await openLineMore(page, "paint the walls + fit the door");
   await page.getByRole("button", { name: "Split paint the walls + fit the door" }).click();
   await expect(total).toHaveText("Total so far £0.00 · incomplete: 2 rows need a price");
   await expect(page.getByTestId("row-origin").filter({ hasText: "Before the split: £260.00 for the whole row" })).toHaveCount(2);
