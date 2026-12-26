@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "h1-qj04-parallel-reads": {
+      "branches": [
+        "claude/h1-qj04-parallel-reads-1797850000"
+      ],
+      "note": "QJ-04: the quote editor starts its quote, activation, delivery and acceptance reads together and applies them in the old order under the QE-01 latest-load guard; a Swap on the Tomorrow card reads the check once instead of once per event it announces.",
+      "test": "apps/web/app/ui/qj04-fewer-waits.test.ts",
+      "allow": [
+        "apps/web/app/ui/quote-editor.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.tsx",
+        "apps/web/app/ui/qj04-fewer-waits.test.ts"
+      ]
+    }
+  }
+}
