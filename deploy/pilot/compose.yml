@@ -13,6 +13,8 @@ x-app: &app
   depends_on:
     postgres: { condition: service_healthy }
     objects: { condition: service_healthy }
+    # PH-3: no app starts while a pilot update is unfinished or failed (tools/v2/pilot-update-gate.mjs).
+    update-gate: { condition: service_completed_successfully }
 # PH-1: api, worker and web run in V2 pilot feature mode (JOBGUARD_LOCAL_V2=1 with JOBGUARD_ENV=pilot_no_charge; see
 # packages/core/src/v2-feature-mode.ts). The API listens on 0.0.0.0 inside its container only so the front proxy can
 # reach api:3401 over this compose network: no service below has a "ports:" entry, so nothing opens on the host.
@@ -132,12 +134,23 @@ services:
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?}
     depends_on: [front]
+  update-gate:
+    # PH-3 (review A13.1): runs before api, so before web, worker and front too. Exits non-zero while an update is
+    # unfinished or failed, which leaves every app stopped until that update's pre-update backup is restored.
+    image: jobguard-pilot:current
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+    command: ["node", "tools/v2/pilot-update-gate.mjs"]
+    environment:
+      RUNTIME_DATABASE_URL: ${RUNTIME_DATABASE_URL:?}
   bootstrap:
     # One-shot, once per server (P1c, runbook section 5): every V2 role and migration, the logins' own passwords,
     # the pilot marker, and no seed. It refuses a second run. Only this service sees the migration login; it also
     # needs each app login's URL to set that login's password. Give it the server identity:
     #   docker compose ... run --rm bootstrap node tools/v2/pilot-bootstrap.mjs <system identifier>
-    # Updates after that go through deploy/pilot/update.sh (PH-3: pilot-update.mjs, backup first, only new migrations).
+    # Updates after that go through deploy/pilot/update.sh (PH-3: pilot-update.mjs, restored backup first, only new
+    # migrations, each checked before it commits).
     profiles: ["bootstrap"]
     volumes: ["./backups:/backups:ro"]  # the update's pre-update pg_dump, read-only
     image: jobguard-pilot:current

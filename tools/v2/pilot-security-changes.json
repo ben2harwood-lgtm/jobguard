@@ -1,0 +1,4 @@
+{
+  "about": "PH-3 review A13.2: the security changes a reviewer has accepted for each V2 migration the pilot update applies to a live pilot database. Keyed by file name; sha256 is the exact file the review covered (a changed file needs a new review). objects maps each security object key the file may add, change or remove (as tools/v2/pilot-update.mjs securitySnapshot names it) to the md5 that object must have afterwards, or null when the file removes it. The update prints the exact keys and hashes of any change not listed here and rolls the file back; copy them here only after reviewing the migration. Migrations the pilot was bootstrapped with never need an entry.",
+  "migrations": {}
+}
