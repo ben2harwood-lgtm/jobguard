@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-k3-f": {
+      "branches": [
+        "claude/project-thread-kzttow-k3f"
+      ],
+      "note": "T1 Q24 V2-K3-F, rebuilt on v2/main from #951 (replaces #951): the Friday update keeps measurements with a listed unit and am/pm dot times, still refuses money, and says once per week when a plan title was left out, inside the 30-line cap and after marked diary lines.",
+      "allow": [
+        "packages/db/src/v2-friday-update.ts",
+        "packages/db/test/v2-friday-update.test.ts"
+      ]
+    }
+  }
+}
