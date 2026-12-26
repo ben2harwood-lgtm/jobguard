@@ -94,6 +94,28 @@ describe("K5A-2 frozen due stages", () => {
   const frozen = (index: number, minute: number, counted: string[], amountPence?: number) =>
     ({ index, at: t(minute), countedApprovalIds: counted, amountPence });
 
+  it("BL-04 attributes each penny only to the stage that got it, even when both counted both approvals", () => {
+    const split = ["50", "50", "0"].map(value => ({ ...quarters[0]!, split: { kind: "percentage" as const, value } }));
+    const rows = split.map((_, index) => frozen(index, 4, ["first", "second"]));
+    const result = replayPaymentSchedule(10000, split, [approval("first", 1, t(2)), approval("second", 1, t(3))], t(5), rows);
+    expect(result.amounts).toEqual([5001, 5001, 0]);
+    expect(result.allocations).toEqual([new Map([["second", 1]]), new Map([["first", 1]]), new Map()]);
+  });
+
+  it("BL-04 excludes a zero-value approval even if the remaining stages re-round after a freeze", () => {
+    const result = replayPaymentSchedule(10000, quarters, [approval("added", 2, t(1)), approval("free", 0, t(3))],
+      t(4), [frozen(0, 2, ["added"], 2500)]);
+    expect(result.allocations.some(stage => stage.has("free"))).toBe(false);
+  });
+
+  it("BL-04 drops a revised-away share and excludes an addition absorbed by an earlier omission", () => {
+    const facts = [approval("added", 400, t(1)), { ...approval("revision", 0, t(2)), variationId: "added" },
+      approval("omit", -11000, t(3)), approval("offset", 500, t(4))];
+    const result = replayPaymentSchedule(10000, quarters, facts, t(5));
+    expect(result.unscheduledExtras).toBe(-500);
+    expect(result.allocations).toEqual(quarters.map(() => new Map([["omit", -2500]])));
+  });
+
   it("PS-06: a revision that changes no money moves no pennies between planned stages", () => {
     // Desktop Codex P2 at 45f4d78c: four planned £25 stages get a 2p extra; after stage 0 is due, a description-only
     // revision of that extra re-shared the remaining stages' pennies (25.01/25.00/25.01 for 25.01/25.01/25.00).
