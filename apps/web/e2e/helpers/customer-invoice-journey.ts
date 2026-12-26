@@ -23,7 +23,7 @@ async function add(page:Page,description:string,amount:string,direction:"additio
  const form=page.locator(".variation-entry");await expect(form).toBeVisible();
  await form.getByLabel("Description",{exact:true}).fill(description);
  await form.getByLabel("Change type").selectOption(direction);
- await form.getByLabel("Variation price (£, optional)").fill(amount);
+ await form.getByLabel(/^(?:Variation price|Amount to take off)/u).fill(amount);
  await click(page,"Add extra");
  await expect(form.getByLabel("Description",{exact:true})).toHaveValue("");
 }

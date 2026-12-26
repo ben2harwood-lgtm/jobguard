@@ -1,6 +1,6 @@
 import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { JobVariations, SETTLE_MS } from "./job-variations";
+import { JobVariations, SETTLE_MS, knownDirection } from "./job-variations";
 import { JOB_SAVED_EVENT } from "./job-page-fetch";
 vi.mock("@jobguard/api/variation-contracts", () => import("../../../api/src/variation/contracts.js"));
 const hooks = vi.hoisted(() => {
@@ -104,12 +104,20 @@ it("a wrong price is explained beside its own box, with the cursor back in it",a
  expect(alerts(tree)).toEqual(["Nothing was saved. Enter pounds and pence, for example 125.00. To take money off, choose Omission and enter the amount without a minus."]);
  expect(posts).toEqual([]);
 });
+const list=(...variations:unknown[])=>({...workspace([price(1,12500)],id(11)),variations});
+const one=(n:number,description:string,revisions:unknown[],current:string|null)=>({...workspace([price(1,12500)],id(11)).variations[0]!,id:id(n),description,currentRevisionId:current,revisions});
+/** What the server answers now; every POST is kept, whichever answer is in place. */
+const answers=(posts:Record<string,unknown>[],saved:()=>unknown,items:unknown[]=[])=>vi.stubGlobal("fetch",vi.fn().mockImplementation(async(url:string,init?:{method?:string;body?:string})=>{
+ if(init?.method==="POST")posts.push(JSON.parse(init.body!));
+ return{ok:true,json:async()=>url.endsWith("/final-check")?{state:"completed",items}:saved()};
+}));
+const refresh=async()=>{window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT,{detail:{jobId}}));await tick();await tick();return render();};
+const approves=(tree:React.ReactNode)=>nodes(tree).filter(n=>n.type==="button"&&n.props.children==="Approve this price").map(n=>n.props.disabled);
 it("when a refresh changes what the buttons decide, they wait again and an open rejection closes",async()=>{
  const posts=await open();
  press(render(),"Reject revision");render();await settled();render();
  // The price was changed somewhere else while the question was open.
- vi.stubGlobal("fetch",vi.fn().mockImplementation(async(url:string)=>({ok:true,json:async()=>url.endsWith("/final-check")?{state:"completed",items:[]}:workspace([price(1,12500),price(2,15000)],id(12))})));
- const refresh=async()=>{window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT,{detail:{jobId}}));await tick();await tick();return render();};
+ answers(posts,()=>workspace([price(1,12500),price(2,15000)],id(12)));
  let tree=await refresh();
  expect(button(tree,"Yes, reject it")).toBeUndefined();
  expect(button(tree,"Approve this price")!.props.disabled).toBe(true);
@@ -118,15 +126,51 @@ it("when a refresh changes what the buttons decide, they wait again and an open 
  tree=await refresh();expect(button(tree,"Approve this price")!.props.disabled).toBe(false);
  expect(posts).toEqual([]);
 });
+it("a refresh that swaps two extras, changes an amount or brings a suggested price makes every Approve wait",async()=>{
+ const posts:Record<string,unknown>[]=[],a=one(20,"Shelf",[price(1,12500)],id(11)),b=one(21,"Socket",[{...price(5,9000)}],id(15)),draft=one(22,"Found hatch",[],null);
+ answers(posts,()=>list(draft,a,b));render();await tick();await tick();expect(approves(render())).toEqual([false,false]);
+ const waits=async()=>{expect(approves(await refresh())).toEqual([true,true]);await settled();expect(approves(render())).toEqual([false,false]);};
+ answers(posts,()=>list(draft,b,a));await waits();
+ answers(posts,()=>list(draft,b,{...a,revisions:[price(1,99900)]}));await waits();
+ // Final Check's answer puts a line above the others without changing any extra.
+ const kept=await import("./final-check-reveal-view");
+ vi.spyOn(kept.finalCheckReadV1,"parse").mockReturnValue({state:"completed",items:[{disposition:"confirmed_extra",variationId:id(22),estimatedValuePence:30000}]} as never);
+ await waits();vi.restoreAllMocks();expect(posts).toEqual([]);
+});
+it("two quick saves wait from the second one, and another job starts with no wait",async()=>{
+ const posts=await open();
+ press(render(),"Change price");type(render(),"New price Fit a rail","150.00");press(render(),"Save new proposed revision");await tick();await tick();render();
+ await new Promise(resolve=>setTimeout(resolve,SETTLE_MS/2));
+ press(render(),"Change price");type(render(),"New price Fit a rail","160.00");press(render(),"Save new proposed revision");await tick();await tick();render();
+ await new Promise(resolve=>setTimeout(resolve,SETTLE_MS/2+100));
+ expect(posts).toHaveLength(2);expect(button(render(),"Approve this price")!.props.disabled).toBe(true);
+ const next=id(90),other=()=>{hooks.render();const tree=JobVariations({jobId:next,designed:true,legacyPricing:false});hooks.effects();return tree;};
+ answers(posts,()=>({...workspace([price(1,12500)],id(11)),jobId:next}));other();await tick();await tick();
+ expect(button(other(),"Approve this price")!.props.disabled).toBe(false);
+});
+it.each([["no price",[],null],["a £0 price",[price(1,0)],id(11)]] as const)("an extra saved with %s asks whether its new price adds or takes off, and never guesses",async(_name,revisions,current)=>{
+ const posts:Record<string,unknown>[]=[];answers(posts,()=>list(one(20,"Leave out the shelf",[...revisions],current)));render();await tick();await tick();
+ press(render(),"Change price");type(render(),"New price Leave out the shelf","150.00");press(render(),"Save new proposed revision");await settled();
+ expect(alerts(render())).toEqual(["Nothing was saved. Choose whether this is extra work or an omission."]);
+ expect(focus).toHaveBeenCalledWith(`variation-direction-${id(20)}`);expect(posts).toEqual([]);
+ const choice=nodes(render()).find(n=>n.type==="select"&&n.props["aria-label"]==="Extra work or omission Leave out the shelf")!;
+ expect(choice.props.value).toBe("");(choice.props.onChange as (e:unknown)=>void)({target:{value:"omission"}});
+ press(render(),"Save new proposed revision");await tick();
+ expect(posts).toMatchObject([{action:"revise",price:{unitRatePence:15000,direction:"omission"}}]);
+});
+it("a priced extra keeps its direction and isn't asked again",()=>{
+ expect([knownDirection({signedDeltaPence:-15000},false),knownDirection({signedDeltaPence:15000},false),knownDirection(undefined,true)]).toEqual(["omission","addition","addition"]);
+ expect([knownDirection(undefined,false),knownDirection({signedDeltaPence:0},true)]).toEqual([null,null]);
+});
 it("an omission is never saved without its amount, because a later price would be added instead of taken off",async()=>{
  const posts=await open();
  const change=(type:string,label:string|undefined,value:string)=>{const found=nodes(render()).find(n=>n.type===type&&n.props["aria-label"]===label)!;(found.props.onChange as (e:unknown)=>void)({target:{value}});};
  change("input",undefined,"Leave out the shelf");change("select",undefined,"omission");
  for(const amount of ["","0"]){
-  type(render(),"Variation price (£, optional)",amount);press(render(),"Add extra");await settled();
+  type(render(),"Amount to take off (£)",amount);press(render(),"Add extra");await settled();
   expect(alerts(render())).toEqual(["Nothing was saved. Enter how much this omission takes off, for example 125.00."]);
  }
  expect(posts).toEqual([]);
- type(render(),"Variation price (£, optional)","150.00");press(render(),"Add extra");await tick();
+ type(render(),"Amount to take off (£)","150.00");press(render(),"Add extra");await tick();
  expect(posts).toMatchObject([{action:"propose",price:{unitRatePence:15000,direction:"omission"}}]);
 });
