@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 import { confirmationStale, confirmationVersionLine, type Shown } from "./pilot-quote-send";
 
@@ -20,7 +21,7 @@ it("stays open only while a fresh read matches what it shows", () => {
 });
 
 it("the panel draws the version line from the pinned values and closes on a stale read", () => {
-  const source = readFileSync(new URL("./pilot-quote-send.tsx", import.meta.url), "utf8");
+  const source = readFileSync(join(process.cwd(), "app/ui/pilot-quote-send.tsx"), "utf8");
   expect(source).toContain("{confirmationVersionLine(shown)}");
   expect(source).not.toMatch(/gbp\(view\.quoteTotalPence\)/u);
   expect(source).toMatch(/confirmationStale\(shown, view\)\) return;\s*setOpen\(false\); setShown\(null\); commandId\.current = null;/u);
