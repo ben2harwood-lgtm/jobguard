@@ -111,22 +111,24 @@ BEGIN
   CREATE OR REPLACE FUNCTION app.v2_pilot_invoice_document_guard() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
   BEGIN
-    -- 2366/2368's rule (outside review): version, kind and number are the document's own, and so is its money. A credit
-    -- note's copy shows the credit's amounts as negatives.
+    -- 2366/2368's rule (outside review): version, kind and number are the document's own, and so is every amount in it
+    -- (2366's app.v2_pilot_invoice_money_ok). A credit note's copy shows the credit's amounts as negatives.
     IF NEW.firm_key IS DISTINCT FROM app.current_firm_profile_key()
       OR NOT coalesce(jsonb_typeof(NEW.document) = 'object' AND NEW.document->>'version' = 'pilot-invoice.v1'
         AND NEW.document->>'kind' = NEW.invoice_kind AND NEW.document->>'number' = NEW.invoice_number, false)
       OR (CASE WHEN NEW.invoice_kind IN ('final', 'supplementary')
       THEN NOT EXISTS (SELECT FROM app.customer_invoice i WHERE (i.tenant_id, i.job_id, i.id, i.invoice_number)
-        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number) AND (NEW.document->>'netPence', NEW.document->>'taxPence',
-        NEW.document->>'totalPence') = (i.net_pence::text, i.tax_pence::text, i.total_pence::text))
+        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number) AND app.v2_pilot_invoice_money_ok(NEW.document,
+        i.net_pence, i.tax_pence, i.total_pence, (SELECT coalesce(jsonb_agg(jsonb_build_object('number', x.stage_invoice_number,
+          'netPence', x.net_pence, 'taxPence', x.tax_pence)), '[]') FROM app.v2_final_invoice_deduction x
+          WHERE (x.tenant_id, x.job_id, x.final_invoice_id) = (i.tenant_id, i.job_id, i.id))))
       WHEN NEW.invoice_kind = 'credit'
       THEN NOT EXISTS (SELECT FROM app.customer_credit_note c WHERE (c.tenant_id, c.job_id, c.id, c.credit_number, c.v2_firm_key)
-        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number, NEW.firm_key) AND (NEW.document->>'netPence',
-        NEW.document->>'taxPence', NEW.document->>'totalPence') = ((-c.net_pence)::text, (-c.tax_pence)::text, (-c.total_pence)::text))
+        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number, NEW.firm_key)
+        AND app.v2_pilot_invoice_money_ok(NEW.document, -c.net_pence, -c.tax_pence, -c.total_pence, '[]'))
       ELSE NOT EXISTS (SELECT FROM app.v2_stage_invoice s WHERE (s.tenant_id, s.job_id, s.id, s.invoice_number, s.firm_key)
-        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number, NEW.firm_key) AND (NEW.document->>'netPence',
-        NEW.document->>'taxPence', NEW.document->>'totalPence') = (s.net_pence::text, s.tax_pence::text, s.total_pence::text)) END) THEN
+        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number, NEW.firm_key)
+        AND app.v2_pilot_invoice_money_ok(NEW.document, s.net_pence, s.tax_pence, s.total_pence, '[]')) END) THEN
       RAISE EXCEPTION 'PILOT_INVOICE_DOCUMENT_REFUSED' USING ERRCODE = '42501';
     END IF;
     RETURN NEW;
