@@ -284,14 +284,16 @@ describe("DF-9 same customer? on a job with no saved customer", () => {
     const press = (name: string) => { (find(tree, name)!.props.onClick as () => void)(); tree = render(); };
     return { tree: () => tree, change, press, sent, render };
   }
-  it("asks only when the name and postcode match, and reuses nothing until the builder says yes", async () => {
+  it("asks only when the name and postcode match, labels the button for reusing the place, and reuses nothing until the builder says yes", async () => {
     const p = await open(fresh());
     expect(find(p.tree(), "Same customer?")).toBeUndefined(); // "Practice Customer" is not the saved name
     p.change("More address lines (optional, one per line)", "Fictional Court"); // every address field matches the saved place
     p.change("Customer name", "fictional  CUSTOMER");
     expect(find(p.tree(), "Same customer?")).toBeDefined();
+    expect(find(p.tree(), "Yes, same customer and place")).toBeDefined();
+    expect(find(p.tree(), "Yes, same customer")).toBeUndefined();
     expect(find(p.tree(), "Choose a customer")!.props.value).toBe(""); // asking is not choosing
-    p.press("Yes, same customer");
+    p.press("Yes, same customer and place");
     expect(find(p.tree(), "Same customer?")).toBeUndefined();
     expect(find(p.tree(), "Choose a customer")!.props.value).toBe(id(3));
     expect(find(p.tree(), "Possible existing places")!.props.value).toBe(id(5));
@@ -306,6 +308,7 @@ describe("DF-9 same customer? on a job with no saved customer", () => {
     const p = await open(fresh());
     p.change("More address lines (optional, one per line)", "Second Court");
     p.change("Customer name", "Fictional customer");
+    expect(find(p.tree(), "Yes, same customer and place")).toBeUndefined();
     p.press("Yes, same customer");
     expect(find(p.tree(), "Choose a customer")!.props.value).toBe(id(3));
     expect(find(p.tree(), "More address lines (optional, one per line)")!.props.value).toBe("Second Court");
@@ -316,6 +319,66 @@ describe("DF-9 same customer? on a job with no saved customer", () => {
     expect(p.sent).toHaveLength(1);
     expect(p.sent[0]).toMatchObject({ customerRef: { id: id(3) }, reuseSiteId: null, confirmSamePlace: false,
       site: { addressLines: ["14 Fictional Street", "Second Court"] } });
+  });
+  it("a yes never overwrites a typed town or postcode, and matches on phone or email even without a saved site", async () => {
+    const savedWithContact = { version: "customer.v1" as const, name: "Fictional customer", type: "person" as const, phone: "07700 900111", email: "jane@example.invalid" };
+    // 1. Same postcode & lines, different typed town: customer reused, typed town kept, button does not claim place reuse.
+    const withTown = await open(fresh());
+    withTown.change("More address lines (optional, one per line)", "Fictional Court");
+    withTown.change("Town", "Sampleford");
+    withTown.change("Customer name", "Fictional customer");
+    expect(find(withTown.tree(), "Yes, same customer and place")).toBeUndefined();
+    withTown.press("Yes, same customer");
+    expect(find(withTown.tree(), "Choose a customer")!.props.value).toBe(id(3));
+    expect(find(withTown.tree(), "Town")!.props.value).toBe("Sampleford");
+    expect(find(withTown.tree(), "UK postcode")!.props.value).toBe("SW1A 1AA");
+    await (find(withTown.tree(), "Customer and site details")!.props.onSubmit as (e: unknown) => void)({ preventDefault() {} });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(withTown.sent[0]).toMatchObject({ customerRef: { id: id(3) }, reuseSiteId: null, confirmSamePlace: false,
+      site: { town: "Sampleford", postcode: "SW1A 1AA" } });
+
+    // 2. Customer saved with a site, matched by phone at a different town & postcode: typed town & postcode kept.
+    const base = fresh();
+    base.customers = [{ id: id(3), revisionId: id(4), revision: 1, customer: savedWithContact }];
+    const byPhone = await open(base);
+    byPhone.change("Town", "Manchester");
+    byPhone.change("UK postcode", "M1 1AE");
+    byPhone.change("Premises address", "99 New Road");
+    byPhone.change("Customer phone (fictional, optional)", "+44 7700 900111");
+    expect(find(byPhone.tree(), "Same customer?")).toBeDefined();
+    expect(find(byPhone.tree(), "Yes, same customer and place")).toBeUndefined();
+    byPhone.press("Yes, same customer");
+    expect(find(byPhone.tree(), "Choose a customer")!.props.value).toBe(id(3));
+    expect(find(byPhone.tree(), "Town")!.props.value).toBe("Manchester");
+    expect(find(byPhone.tree(), "UK postcode")!.props.value).toBe("M1 1AE");
+    expect(find(byPhone.tree(), "Premises address")!.props.value).toBe("99 New Road");
+    await (find(byPhone.tree(), "Customer and site details")!.props.onSubmit as (e: unknown) => void)({ preventDefault() {} });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(byPhone.sent[0]).toMatchObject({ customerRef: { id: id(3) }, reuseSiteId: null, confirmSamePlace: false,
+      site: { addressLines: ["99 New Road"], town: "Manchester", postcode: "M1 1AE" } });
+
+    // 3. Customer saved with NO saved site (pairs: []), matched by email: asks, "No" dismisses it, and "Yes" keeps the typed place.
+    const noSiteDeclined = await open({ ...base, sites: [], pairs: [] });
+    noSiteDeclined.change("Customer email (fictional, optional)", "JANE@example.invalid");
+    expect(find(noSiteDeclined.tree(), "Same customer?")).toBeDefined();
+    noSiteDeclined.press("No, a different customer");
+    expect(find(noSiteDeclined.tree(), "Same customer?")).toBeUndefined();
+
+    const noSite = await open({ ...base, sites: [], pairs: [] });
+    noSite.change("Town", "Leeds");
+    noSite.change("UK postcode", "LS1 4AB");
+    noSite.change("Customer email (fictional, optional)", "JANE@example.invalid");
+    expect(find(noSite.tree(), "Same customer?")).toBeDefined();
+    expect(text(find(noSite.tree(), "Same customer?")!)).toContain("jane@example.invalid");
+    expect(find(noSite.tree(), "Yes, same customer and place")).toBeUndefined();
+    noSite.press("Yes, same customer");
+    expect(find(noSite.tree(), "Choose a customer")!.props.value).toBe(id(3));
+    expect(find(noSite.tree(), "Town")!.props.value).toBe("Leeds");
+    expect(find(noSite.tree(), "UK postcode")!.props.value).toBe("LS1 4AB");
+    await (find(noSite.tree(), "Customer and site details")!.props.onSubmit as (e: unknown) => void)({ preventDefault() {} });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(noSite.sent[0]).toMatchObject({ customerRef: { id: id(3) }, reuseSiteId: null, confirmSamePlace: false,
+      site: { town: "Leeds", postcode: "LS1 4AB" } });
   });
   it("follow-up P2-2: a customer-only yes drops a saved place the builder had picked and confirmed", async () => {
     const p = await open(fresh());
