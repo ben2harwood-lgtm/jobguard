@@ -2,6 +2,8 @@ import React from "react";
 import { expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FactAsk, REPLAYED_LINK, V2FactReplies, pastedAnswer } from "./v2-fact-replies";
+// The shared pilot-mode switch is compiled with the classic JSX runtime in tests, as job-sources-pilot.test.tsx sets up.
+(globalThis as { React?: typeof React }).React = React;
 it("shows the practice boundary and a loading state", () => {
   const html = renderToStaticMarkup(<V2FactReplies jobId="11111111-1111-4111-8111-111111111111"/>);
   expect(html).toContain("Replies received: apply?");

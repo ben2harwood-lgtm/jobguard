@@ -9,7 +9,8 @@ vi.mock("@jobguard/db", () => ({
 const connect = vi.fn(() => { throw new Error("Must refuse before accessing data"); });
 const pool = { connect } as unknown as Pool;
 afterEach(() => { vi.unstubAllEnvs(); connect.mockClear(); });
-for (const [local, mode] of [["0", "synthetic_demo"], ["1", "pilot_no_charge"], ["1", "production_billing"]]) {
+// CW-46: the V2 pilot (1/pilot_no_charge) opens hires behind the session check, like rehearsal.
+for (const [local, mode] of [["0", "synthetic_demo"], ["0", "pilot_no_charge"], ["1", "production_billing"]]) {
   it(`refuses hire reads and commands before database access in ${local}/${mode}`, async () => {
     vi.stubEnv("JOBGUARD_LOCAL_V2", local); vi.stubEnv("JOBGUARD_ENV", mode);
     const app = new HireApplication(pool, "untrusted-cookie");
@@ -18,8 +19,11 @@ for (const [local, mode] of [["0", "synthetic_demo"], ["1", "pilot_no_charge"], 
     expect(connect).not.toHaveBeenCalled();
   });
 }
-it("requires a signed-in session before data access", async () => {
-  vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
-  await expect(new HireApplication(pool).list("job")).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
-  expect(connect).not.toHaveBeenCalled();
-});
+for (const mode of ["synthetic_demo", "pilot_no_charge"]) {
+  it(`requires a signed-in session before data access in 1/${mode}`, async () => {
+    vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ENV", mode);
+    await expect(new HireApplication(pool).list("job")).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
+    await expect(new HireApplication(pool).command("job", {})).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
+    expect(connect).not.toHaveBeenCalled();
+  });
+}
