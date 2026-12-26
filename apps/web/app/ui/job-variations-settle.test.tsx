@@ -174,6 +174,26 @@ it("an omission chosen by the builder is still sent after a refresh works out th
  expect(JSON.stringify(nodes(render()).map(n=>n.props.children))).toContain("it can only be extra work");
  expect(field(render(),"New price Leave out the shelf").props.value).toBe("150.00");
 });
+it("clearing the choice after Final Check finds the extra asks again, and never saves extra work by itself",async()=>{
+ const posts:Record<string,unknown>[]=[],unpriced=()=>list(one(20,"Leave out the shelf",[],null));
+ const found={signalId:id(30),signalRevision:1,description:"shelf",evidence:[],comparisons:{lockedLineIds:[],baselineItemIds:[]},disposition:"confirmed_extra",answer:null,variationId:id(20),estimatedValuePence:9000};
+ answers(posts,unpriced);render();await tick();await tick();
+ press(render(),"Change price");type(render(),"New price Leave out the shelf","150.00");
+ const choice=()=>nodes(render()).find(n=>n.type==="select"&&n.props["aria-label"]==="Extra work or omission Leave out the shelf");
+ const choose=(value:string)=>(choice()!.props.onChange as (e:unknown)=>void)({target:{value}});
+ choose("omission");answers(posts,unpriced,[found]);await refresh();choose("");
+ expect(choice()!.props.value).toBe("");
+ press(render(),"Save new proposed revision");await settled();
+ expect(alerts(render())).toEqual(["Nothing was saved. Choose whether this is extra work or an omission."]);
+ expect(posts).toEqual([]);
+});
+it("a price box left open and unanswered keeps asking when Final Check finds the extra",async()=>{
+ const posts:Record<string,unknown>[]=[],unpriced=()=>list(one(20,"Leave out the shelf",[],null));
+ answers(posts,unpriced);render();await tick();await tick();
+ press(render(),"Change price");type(render(),"New price Leave out the shelf","150.00");
+ answers(posts,unpriced,[{signalId:id(30),signalRevision:1,description:"shelf",evidence:[],comparisons:{lockedLineIds:[],baselineItemIds:[]},disposition:"confirmed_extra",answer:null,variationId:id(20),estimatedValuePence:9000}]);await refresh();
+ press(render(),"Save new proposed revision");await settled();expect(posts).toEqual([]);
+});
 it("a priced extra keeps its direction and isn't asked again",()=>{
  expect([knownDirection({signedDeltaPence:-15000},false),knownDirection({signedDeltaPence:15000},false),knownDirection(undefined,true)]).toEqual(["omission","addition","addition"]);
  expect([knownDirection(undefined,false),knownDirection({signedDeltaPence:0},true)]).toEqual([null,null]);
