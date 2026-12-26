@@ -82,9 +82,16 @@ echo "ok 1 sign-in page through the front"
 signin=$(fetch /sign-in)
 grep -q 'aria-label="Pilot notice"' <<<"$signin" || fail "the sign-in page does not show the pilot notice"
 ! grep -q 'aria-label="Practice sandbox notice"' <<<"$signin" || fail "the sign-in page shows the practice banner"
-flags=$(compose exec -T web node -e \
-  'const c=require("/app/apps/web/.next/required-server-files.json").config; console.log(c.env?.NEXT_PUBLIC_JOBGUARD_V2_PROFIT ?? "missing")' || true)
-[[ "$flags" == 1 ]] || fail "the web image was built without the V2 screen flags (JOBGUARD_LOCAL_V2 did not reach next build)"
+# Both V2 screen flags, each checked on its own; an unreadable build config fails too (review B7.6).
+flags=$(compose exec -T web node -e '
+  const env = require("/app/apps/web/.next/required-server-files.json").config.env ?? {};
+  console.log(["NEXT_PUBLIC_JOBGUARD_V2_PROFIT", "NEXT_PUBLIC_JOBGUARD_V2_QUOTE_PROMPTS"].map(k => `${k}=${env[k] ?? "missing"}`).join(" "))' 2>&1 || true)
+[[ "$flags" == "NEXT_PUBLIC_JOBGUARD_V2_PROFIT=1 NEXT_PUBLIC_JOBGUARD_V2_QUOTE_PROMPTS=1" ]] ||
+  fail "the web image was not built with both V2 screen flags (JOBGUARD_LOCAL_V2 did not reach next build): $flags"
+# The page next build rendered ahead of time is the proof JOBGUARD_ENV=pilot_no_charge reached the build itself.
+built=$(compose exec -T web cat /app/apps/web/.next/server/app/sign-in.html 2>/dev/null || true)
+grep -q 'aria-label="Pilot notice"' <<<"$built" && ! grep -q 'aria-label="Practice sandbox notice"' <<<"$built" ||
+  fail "the sign-in page built into the image is not the pilot one (JOBGUARD_ENV did not reach next build)"
 echo "ok 1c sign-in shows the pilot notice; the web image was built in V2 pilot mode"
 [[ "$(status_of /api/v2-backend/healthz)" == 200 ]] || fail "the API did not answer through the front (/api/v2-backend/healthz)"
 echo "ok 2 API through the front"

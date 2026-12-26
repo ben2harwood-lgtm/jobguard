@@ -1,8 +1,10 @@
 #!/bin/bash
-# Run ON BEN'S MAC by the Mac session, for the restore drill (runbook section 7 step 2)
-# or a real recovery. Asks Ben for the backup key in a hidden box and passes it over
-# SSH stdin to `age` on the server. The key is never in argv, a file, a log, shell
-# history or this script's output.
+# Run ON BEN'S MAC by the Mac session, for the restore drill or a real recovery (runbook section 7 step 2).
+# Asks Ben for the backup key in a hidden box and passes it over SSH stdin to `age` on the server, which decrypts
+# the night's three files in /srv/restore to exactly these names (section 7 uses them as they are):
+#   /srv/restore/db-<stamp>.dump   /srv/restore/objects-<stamp>.tar   /srv/restore/check-<stamp>.txt
+# The key is never in argv, a file, a log, shell history or this script's output. It does pass through the
+# server's memory while age runs (it is never saved there).
 # Usage: restore-decrypt.sh <stamp>   (e.g. 20261231T0230Z; files already fetched to /srv/restore by rclone)
 set -euo pipefail
 set +x
@@ -15,6 +17,10 @@ host=$(grep '^PILOT_SSH_HOST=' "$proj/secrets.txt" | tail -1 | cut -d= -f2)
 sshkey="$proj/id_ed25519_jobguard_pilot"
 want=$(grep '^BACKUP_AGE_RECIPIENT=' "$proj/secrets.txt" | tail -1 | cut -d= -f2)
 [ -n "$want" ] || { echo "no BACKUP_AGE_RECIPIENT in secrets.txt"; exit 1; }
+files=("db-$stamp.dump" "objects-$stamp.tar" "check-$stamp.txt")
+# All three encrypted files must be there before Ben is asked for anything.
+ssh -i "$sshkey" -o BatchMode=yes "$host" "for f in ${files[*]}; do sudo test -s /srv/restore/\$f.age || { echo \"missing /srv/restore/\$f.age\"; exit 1; }; done" \
+  || { echo "fetch the night's three files first (runbook section 7 step 1); nothing decrypted"; exit 1; }
 key=""
 for try in 1 2 3; do
   key=$(osascript <<'OSA' 2>/dev/null || true
@@ -27,9 +33,11 @@ OSA
   osascript -e 'display dialog "That is not the pilot backup key. Please check and try again." buttons {"OK"} with title "Complete Works restore"' >/dev/null 2>&1 || true
 done
 [ -n "$key" ] || { echo "key not given or wrong; nothing decrypted"; exit 1; }
-for f in "db-$stamp.dump" "objects-$stamp.tar"; do
+status=0
+for f in "${files[@]}"; do
   printf '%s\n' "$key" | ssh -i "$sshkey" -o BatchMode=yes "$host" \
-    "sudo age -d -i - -o /srv/restore/$f /srv/restore/$f.age && sudo ls -l /srv/restore/$f"
+    "sudo age -d -i - -o /srv/restore/$f /srv/restore/$f.age && sudo test -s /srv/restore/$f && sudo ls -l /srv/restore/$f" || status=1
 done
 unset key
-echo "decrypted db-$stamp.dump and objects-$stamp.tar on the server"
+[ "$status" = 0 ] || { echo "a file did not decrypt; do not go on with the restore"; exit 1; }
+echo "decrypted /srv/restore/db-$stamp.dump, objects-$stamp.tar and check-$stamp.txt on the server"
