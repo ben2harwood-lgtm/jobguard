@@ -17,6 +17,6 @@ export function pilotInvoiceList(jobId: string, listed: Listed, frozen: Readonly
     ...(listed.stageInvoices ? { stageInvoices: listed.stageInvoices.map(stage => {
       const document = frozen.get(stage.id);
       // Outside review: an invoice issued before its copy was kept is still listed, with its money, marked as having no PDF.
-      return { ...stage, copy: Boolean(document), ...(document && document.kind !== "final" ? { kind: document.kind, billTo: to(stage.id)! } : {}) };
+      return { ...stage, copy: Boolean(document), ...(document && (document.kind === "deposit" || document.kind === "stage") ? { kind: document.kind, billTo: to(stage.id)! } : {}) };
     }) } : {}) };
 }

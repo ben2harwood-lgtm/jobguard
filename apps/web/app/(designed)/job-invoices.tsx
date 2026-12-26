@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { finalAccountResponseV1, type FinalAccountResponse } from "@jobguard/api/final-account-contracts";
 import { CustomerInvoices } from "../ui/customer-invoices";
 import { V2InvoiceIssue } from "../ui/v2-invoice-issue";
-import { V2IssueWarning } from "../ui/v2-issue-warning";
+import { addedSinceLock, V2IssueWarning } from "../ui/v2-issue-warning";
 import { finalAccountLockViewV1, lockBoundInvoiceProps } from "../ui/final-account-lock";
 import { FINAL_CHECK_CHANGED_EVENT } from "../ui/final-check-reveal-view";
 import { Card, onJobRefresh, readJson } from "./designed-ui";
@@ -18,6 +18,8 @@ type SavedAccount = {
 export function JobInvoices({ jobId }: { jobId: string }) {
   const [saved, setSaved] = useState<SavedAccount | null>(null);
   const [error, setError] = useState(false);
+  // Whether the final invoice is issued, as its panel read it from the saved history (the issue-screen line then goes).
+  const [finalIssued, setFinalIssued] = useState(false);
   const request = useRef<AbortController | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const v2 = useV2CloseOut();
@@ -100,7 +102,7 @@ export function JobInvoices({ jobId }: { jobId: string }) {
       {error ? <><p role="alert">The final account could not load. Check the saved account before issuing an invoice.</p><button className="btn" onClick={() => void load()}>Try final account again</button></>
         : !saved ? <p role="status">Loading the saved final account…</p>
         : !account || !saved.lock ? <p><a href={`/jobs/${jobId}/work#final-account-title`}>Build the final account in Work</a> to prepare an invoice.</p>
-        : <InvoiceActions jobId={jobId} account={account} lock={saved.lock} v2={v2}/>}
+        : <InvoiceActions jobId={jobId} account={account} lock={saved.lock} v2={v2} finalIssued={finalIssued} onFinalIssued={setFinalIssued}/>}
     </div>
   </Card>;
 }
@@ -109,12 +111,19 @@ export function JobInvoices({ jobId }: { jobId: string }) {
  * The invoice issuers under a locked final account. On JobGuard Ultimate (Q133) the final invoice is issued through the
  * VAT check panel, which posts to the close-out route; main's issue buttons are hidden there. Main keeps its own issuers.
  */
-export function InvoiceActions({ jobId, account, lock, v2 }: { jobId: string; account: NonNullable<FinalAccountResponse["account"]>;
-  lock: NonNullable<SavedAccount["lock"]>; v2: boolean }) {
+export function InvoiceActions({ jobId, account, lock, v2, finalIssued = false, onFinalIssued }: { jobId: string; account: NonNullable<FinalAccountResponse["account"]>;
+  lock: NonNullable<SavedAccount["lock"]>; v2: boolean; finalIssued?: boolean; onFinalIssued?: (issued: boolean) => void }) {
+  // SUPP-INV: a final account newer than the locked one, holding extras agreed since, is billed on its own invoice once
+  // the final invoice is issued (the panel itself waits for that).
+  const current = lock.account ?? account;
+  const extra = v2 && lock.lock && current.id !== lock.lock.finalAccountRevisionId && addedSinceLock(lock).length > 0
+    && !current.issueBlocked ? { id: current.id, sourceHash: current.sourceHash } : undefined;
   return <>
-    {v2 && <V2IssueWarning jobId={jobId} view={lock}/>}
-    <V2InvoiceIssue jobId={jobId} blocked={!!lock.invoiceGuard}
+    {/* The issue-screen line is about what the final invoice leaves out; once it is issued, the extras panel below takes over. */}
+    {v2 && !finalIssued && <V2IssueWarning jobId={jobId} view={lock}/>}
+    <V2InvoiceIssue jobId={jobId} blocked={!!lock.invoiceGuard} onIssued={onFinalIssued}
       locked={lock.lock ? { id: lock.lock.finalAccountRevisionId, sourceHash: lock.lock.sourceHash } : null}/>
+    {extra && <V2InvoiceIssue key={extra.id} jobId={jobId} extra={extra}/>}
     <CustomerInvoices jobId={jobId} finalAccount={account} designed issueElsewhere={v2}/>
     <CustomerInvoices jobId={jobId} {...lockBoundInvoiceProps(lock, account)} designed issueElsewhere={v2}/>
   </>;

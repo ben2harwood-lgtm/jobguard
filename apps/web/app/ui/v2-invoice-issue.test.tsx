@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { V2_ISSUE_UNCONFIRMED, V2InvoiceIssue, billingFrom, v2IssueCommand, v2IssueRefusal, v2StageIssueCommand } from "./v2-invoice-issue";
+import { V2_ISSUE_UNCONFIRMED, V2InvoiceIssue, billingFrom, v2IssueCommand, v2IssueRefusal, v2StageIssueCommand, extraInvoiceNote } from "./v2-invoice-issue";
 
 vi.mock("./customer-payment-status", () => ({ notifyInvoiceChanged: vi.fn(), INVOICE_CHANGED_EVENT: "invoice-changed" }));
 
@@ -76,6 +76,23 @@ describe("PILOT-STAGE-ISSUE: issuing a deposit or stage draft from the Money scr
   });
 });
 
+describe("SUPP-INV: an invoice for extra work agreed after the final invoice", () => {
+  it("sends the same command for the newer final account, as kind supplementary", () => {
+    const command = v2IssueCommand("cmd-2", { id: "rev-2", sourceHash: "c".repeat(64) }, "GB123456789", answers, "2026-12-23", null, null, "supplementary");
+    expect(command.issue).toEqual({ version: "lock-bound-invoice.issue.v1", commandId: "cmd-2", finalAccountRevisionId: "rev-2",
+      expectedSourceHash: "c".repeat(64), invoiceKind: "supplementary", recipient: "practice-customer@example.invalid", issuedOn: "2026-12-23" });
+    expect(command.checklist).toEqual({ version: "v2-vat-checklist.v1", vatNumberShown: "GB123456789", ...answers });
+  });
+  it("says plainly why an invoice for extra work was refused", () => {
+    expect(v2IssueRefusal({ code: "FINAL_INVOICE_FIRST" })).toMatch(/Issue the final invoice first/);
+    expect(v2IssueRefusal({ code: "SUPPLEMENTARY_INVOICE_BASE_REQUIRED" })).toMatch(/Issue the final invoice first/);
+    expect(v2IssueRefusal({ code: "SUPPLEMENTARY_INVOICE_NO_NEW_LINES" })).toMatch(/no extra work to bill yet/);
+  });
+  it("renders nothing until it knows the job is on V2 and its final invoice is issued", () => {
+    expect(renderToStaticMarkup(<V2InvoiceIssue jobId="job-1" extra={{ id: "rev-2", sourceHash: "c".repeat(64) }}/>)).toBe("");
+  });
+});
+
 describe("outside review: one job's invoice history or answers never carry to another job", () => {
   it("the panel is keyed by job, so moving to another job starts it afresh", () => {
     const a = "60000000-0000-4000-8000-00000000000a", b = "60000000-0000-4000-8000-00000000000b";
@@ -83,5 +100,12 @@ describe("outside review: one job's invoice history or answers never carry to an
     expect(panel(a).key).toBe(a);
     expect(panel(b).key).toBe(b);
     expect(panel(a).type).toBe(panel(b).type);
+  });
+});
+
+describe("outside review: the extras invoice note follows the firm's VAT answer", () => {
+  it("mentions VAT only for a VAT-registered builder", () => {
+    expect(extraInvoiceNote(true)).toBe("The extra work agreed after the final invoice goes on its own invoice, with its own number and VAT.");
+    expect(extraInvoiceNote(false)).toBe("The extra work agreed after the final invoice goes on its own invoice, with its own number.");
   });
 });

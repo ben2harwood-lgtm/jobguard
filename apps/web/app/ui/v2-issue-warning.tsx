@@ -35,13 +35,23 @@ export function issueWarning(view: LockView): IssueWarning {
   // Outside review: compare each line's price with the locked one, not just which lines are there, so a billed extra
   // that went up is named even when another extra was added too.
   const lockedPrice = new Map(locked.data.lines.map(line => [line.scopeItemId, line.netPence]));
-  const added = account.lines.filter(line => line.kind === "variation" && !lockedPrice.has(line.scopeItemId) && line.netPence > 0)
-    .map(({ description, netPence }) => ({ description, netPence }));
+  const added = addedSinceLock(view);
   const changed = account.lines.filter(line => lockedPrice.has(line.scopeItemId) && lockedPrice.get(line.scopeItemId) !== line.netPence)
     .map(line => ({ description: line.description, lockedPence: lockedPrice.get(line.scopeItemId)!, nowPence: line.netPence }));
   const current = new Set(account.lines.map(line => line.scopeItemId));
   const removed = locked.data.lines.some(line => !current.has(line.scopeItemId));
   return { unbilled: [...added, ...pending], changed, changedUnknown: removed || (added.length === 0 && changed.length === 0), undecided };
+}
+
+/** SUPP-INV: the extras already on a final account newer than the locked one (not ones still waiting to join it). */
+export function addedSinceLock(view: LockView): Array<{ description: string; netPence: number }> {
+  const account = view.account;
+  if (!account || !view.lock || account.id === view.lock.finalAccountRevisionId) return [];
+  const locked = lockedLinesV1.safeParse((view.lock as { snapshot?: unknown }).snapshot);
+  if (!locked.success) return [];
+  const lockedScope = new Set(locked.data.lines.map(line => line.scopeItemId));
+  return account.lines.filter(line => line.kind === "variation" && !lockedScope.has(line.scopeItemId) && line.netPence > 0)
+    .map(({ description, netPence }) => ({ description, netPence }));
 }
 
 const pounds = (pence: number) => `£${(pence / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -54,13 +64,13 @@ export function V2IssueWarning({ jobId, view }: { jobId: string; view: LockView 
   const total = warning.unbilled.reduce((sum, item) => sum + item.netPence, 0) + rises;
   return <div role="note" data-testid="v2-issue-warning" aria-label="Before you issue the final invoice">
     {(warning.unbilled.length > 0 || warning.changed.length > 0) && <>
-      <p><strong>{total > 0 ? <>This invoice won&apos;t include {pounds(total)} (before VAT) of extras agreed or changed after you locked the final account.</>
-        : <>Some prices changed after you locked the final account.</>}</strong> It bills the account as you locked it.</p>
+      <p><strong>{total > 0 ? <>The final invoice won&apos;t include {pounds(total)} (before VAT) of extras agreed or changed after you locked the final account.</>
+        : <>Some prices changed after you locked the final account.</>}</strong> It bills the account as you locked it.{warning.unbilled.length > 0 && <> Once the final invoice is issued, the extras go on their own invoice below.</>}</p>
       <ul>{warning.unbilled.map((item, index) => <li key={`a${index}`}>{sentence(item.description)}: {pounds(item.netPence)}</li>)}
         {warning.changed.map((item, index) => <li key={`c${index}`}>{sentence(item.description)}: {pounds(item.lockedPence)} when you locked it, now {pounds(item.nowPence)}</li>)}</ul>
     </>}
-    {warning.changedUnknown && <p><strong>The final account has changed since you locked it.</strong> This invoice bills the account as you locked it.</p>}
-    {warning.undecided > 0 && <p><strong>Final Check found {warning.undecided === 1 ? "1 thing" : `${warning.undecided} things`} you haven&apos;t decided yet.</strong> Anything you agree later won&apos;t be on this invoice.</p>}
+    {warning.changedUnknown && <p><strong>The final account has changed since you locked it.</strong> The final invoice bills the account as you locked it.</p>}
+    {warning.undecided > 0 && <p><strong>Final Check found {warning.undecided === 1 ? "1 thing" : `${warning.undecided} things`} you haven&apos;t decided yet.</strong> Anything you agree later won&apos;t be on the final invoice.</p>}
     <p><a href={work}>Check the extras and Final Check in Work</a>. You can still issue the invoice now.</p>
   </div>;
 }

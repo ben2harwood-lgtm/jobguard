@@ -114,9 +114,17 @@ export async function freezePilotFinalInvoice(db: TenantTransaction, tenantId: s
     FROM app.customer_invoice i LEFT JOIN app.final_account_lock l ON (l.tenant_id, l.job_id) = (i.tenant_id, i.job_id)
     WHERE (i.tenant_id, i.job_id, i.id) = ($1, $2, $3)`, [tenantId, jobId, invoiceId]);
   if (!invoice) throw new PilotInvoiceError("PILOT_INVOICE_NOT_FOUND");
-  const { rows: lines } = await client.query<{ description: string; net: string }>(`SELECT description, net_pence::text AS net
+  // SUPP-INV (2368): an invoice for extra work bills only the lines it invoiced, not the whole final account.
+  const { rows: [binding] } = await client.query<{ kind: string }>(`SELECT invoice_kind AS kind FROM app.final_account_invoice_binding
+    WHERE (tenant_id, job_id, invoice_id) = ($1, $2, $3)`, [tenantId, jobId, invoiceId]);
+  const supplementary = binding?.kind === "supplementary";
+  const { rows: lines } = await client.query<{ description: string; net: string }>(supplementary
+    ? `SELECT l.description, b.net_pence::text AS net FROM app.final_account_invoiced_line b
+        JOIN app.final_account_line l ON (l.tenant_id, l.job_id, l.id) = (b.tenant_id, b.job_id, b.final_account_line_id)
+        WHERE (b.tenant_id, b.job_id, b.invoice_id) = ($1, $2, $3) ORDER BY l.line_kind, l.ordinal, l.id`
+    : `SELECT description, net_pence::text AS net
     FROM app.final_account_line WHERE (tenant_id, job_id, final_account_revision_id) = ($1, $2, $3) ORDER BY line_kind, ordinal, id`,
-  [tenantId, jobId, invoice.revision]);
+  [tenantId, jobId, supplementary ? invoiceId : invoice.revision]);
   const { rows: billed } = await client.query<{ number: string; issued_on: string; net: string; tax: string }>(`
     SELECT d.stage_invoice_number AS number, to_char(s.issued_on, 'YYYY-MM-DD') AS issued_on, d.net_pence::text AS net,
       d.tax_pence::text AS tax
@@ -127,8 +135,9 @@ export async function freezePilotFinalInvoice(db: TenantTransaction, tenantId: s
   const rows = billed.map(row => ({ number: row.number, issuedOn: row.issued_on, netPence: Number(row.net), taxPence: Number(row.tax),
     totalPence: Number(row.net) + Number(row.tax) }));
   const less = (key: "netPence" | "taxPence" | "totalPence") => rows.reduce((sum, row) => sum + row[key], 0);
-  return store(client, tenantId, jobId, invoiceId, { version: "pilot-invoice.v1", kind: "final", number: invoice.number,
-    issuedOn: invoice.issued_on, supplyDate: invoice.supply ?? invoice.issued_on, ...await base(db, tenantId, jobId, vatNumber, billing),
+  return store(client, tenantId, jobId, invoiceId, { version: "pilot-invoice.v1", kind: supplementary ? "supplementary" : "final", number: invoice.number,
+    issuedOn: invoice.issued_on, // SUPP-INV: the extra work was done after the final account was locked, so its supply date is the day it is invoiced.
+    supplyDate: supplementary ? invoice.issued_on : invoice.supply ?? invoice.issued_on, ...await base(db, tenantId, jobId, vatNumber, billing),
     lines: lines.map(line => ({ description: line.description, netPence: Number(line.net) })), netPence: net, taxPence: tax,
     totalPence: total, billed: rows, due: { netPence: net - less("netPence"), taxPence: tax - less("taxPence"),
       totalPence: total - less("totalPence") } });
