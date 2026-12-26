@@ -150,28 +150,60 @@ it("ignores a read body arriving after a command saves on the same invoice", asy
  fetch.mockResolvedValueOnce(response({ ...saved(0), receipts: [receipt(108000)] })); record(); await tick();
  resolveBody(saved()); await tick(); expect(input().props.value).toBe(""); expect(onChanged).toHaveBeenCalledTimes(1);
 });
-it("pilot: after an unconfirmed payment, Check again keeps recording paused until the saved payments have been read", async () => {
- props = { ...props, pilot: true } as typeof props; await mount(50000);
+it("pilot: after an unconfirmed payment, only that exact payment can be sent again; a re-read never confirms or reopens it (A8.1)", async () => {
+ props = { ...props, pilot: true } as typeof props; await mount(58000);
  type("200.00", "pilot-receipt-amount"); type("Fictional receipt", "pilot-receipt-reference"); type("2024-02-29", "pilot-receipt-date");
  fetch.mockRejectedValueOnce(new Error("lost reply")); click("Record payment"); await tick();
- expect(button("Record payment").props.disabled).toBe(true);
- // A failed re-read leaves it paused.
- for (let i = 0; i < 6; i++) fetch.mockResolvedValueOnce({ ok: false, json: async () => ({}) });
- vi.useFakeTimers(); click("Check the payments again"); for (let i = 0; i < 6; i++) await vi.advanceTimersByTimeAsync(300); vi.useRealTimers();
- expect(button("Record payment").props.disabled).toBe(true);
- // While the next re-read is on its way, a second press can't record the same payment again.
- const read = deferred(); fetch.mockReturnValueOnce(read.promise); click("Check the payments again");
- expect(button("Record payment").props.disabled).toBe(true);
- const posts = fetch.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST").length;
- click("Record payment"); await tick();
- expect(fetch.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST").length).toBe(posts);
- // The read shows the first press was saved: the screen says it's recorded (demo walk 23 Dec), and Record another
- // payment opens a new one offering what is still owed.
- read.resolve(response({ ...saved(30000), receipts: [receipt(20000)] })); await tick(); render();
- expect(JSON.stringify(render())).toContain("Recorded £200.00.");
+ expect(text()).toContain("We couldn&#x27;t confirm whether £200.00".replace("&#x27;", "'"));
+ // No form to edit, so no new payment (and no new command id) can be made while this one is unconfirmed.
+ expect(button("Record payment")).toBeUndefined();
+ expect(nodes(render()).some(n => n.props["data-testid"] === "pilot-receipt-amount")).toBe(false);
+ // A successful re-read still showing the old balance (the first command may still be running) doesn't reopen recording.
+ fetch.mockResolvedValueOnce(response(saved(58000))); click("Check the payments again"); await tick();
+ expect(button("Record payment")).toBeUndefined();
+ expect(text()).not.toContain("Recorded £");
+ // Sending again re-sends the same command id and details; the server's reply to that command is what confirms it.
+ fetch.mockResolvedValueOnce(response({ ...saved(38000), receipts: [receipt(20000)] })); click("Send the same payment again"); await tick();
+ const records = posts().filter(body => String(body.version).includes("receipt.record"));
+ expect(records).toHaveLength(2);
+ expect(records[1]).toEqual(records[0]);
+ expect(text()).toContain("Recorded £200.00.");
  click("Record another payment");
- expect(button("Record payment").props.disabled).toBe(false);
- expect(nodes(render()).find(n => n.props["data-testid"] === "pilot-receipt-amount")!.props.value).toBe("300.00");
+ expect(nodes(render()).find(n => n.props["data-testid"] === "pilot-receipt-amount")!.props.value).toBe("380.00");
+});
+it("pilot: an unconfirmed payment keeps its amount when another sign-in's payment changes the balance (A8.3)", async () => {
+ props = { ...props, pilot: true } as typeof props; await mount(58000);
+ type("200.00", "pilot-receipt-amount"); type("Fictional receipt", "pilot-receipt-reference"); type("2024-02-29", "pilot-receipt-date");
+ fetch.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) }); click("Record payment"); await tick();
+ fetch.mockResolvedValueOnce(response({ ...saved(53000), receipts: [{ ...receipt(5000), reference: "Someone else" }] })); click("Check the payments again"); await tick();
+ expect(text()).not.toContain("Recorded £");
+ fetch.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) }); click("Send the same payment again"); await tick();
+ const records = posts().filter(body => String(body.version).includes("receipt.record"));
+ expect(records[1]).toEqual(records[0]);
+ expect(records[1]).toMatchObject({ amountPence: 20000 });
+});
+it("pilot: Recorded is said only for this panel's own command, never for someone else's identical payment (A8.2)", async () => {
+ props = { ...props, pilot: true } as typeof props; await mount(58000);
+ type("100.00", "pilot-receipt-amount"); type("Cash", "pilot-receipt-reference"); type("2024-02-29", "pilot-receipt-date");
+ fetch.mockRejectedValueOnce(new Error("lost reply")); click("Record payment"); await tick();
+ // Another sign-in records £100, same date, same reference. A re-read shows it; it isn't this panel's payment.
+ fetch.mockResolvedValueOnce(response({ ...saved(48000), receipts: [{ ...receipt(10000), reference: "Cash" }] })); click("Check the payments again"); await tick();
+ expect(text()).not.toContain("Recorded £");
+ expect(button("Send the same payment again")).toBeDefined();
+});
+it("pilot: an unconfirmed payment survives the panel opening again, still with its command id", async () => {
+ const store = new Map<string, string>();
+ vi.stubGlobal("window", { sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } } });
+ props = { ...props, pilot: true } as typeof props; await mount(58000);
+ type("200.00", "pilot-receipt-amount"); type("Fictional receipt", "pilot-receipt-reference"); type("2024-02-29", "pilot-receipt-date");
+ fetch.mockRejectedValueOnce(new Error("lost reply")); click("Record payment"); await tick();
+ const first = posts()[0];
+ hooks.reset(); identity = ""; await mount(58000);
+ expect(button("Record payment")).toBeUndefined();
+ fetch.mockResolvedValueOnce(response({ ...saved(38000), receipts: [receipt(20000)] })); click("Send the same payment again"); await tick();
+ expect(posts()[1]).toEqual(first);
+ expect(text()).toContain("Recorded £200.00.");
+ expect(store.size).toBe(0);
 });
 it("pilot: undoing a payment offers the new balance in the amount box", async () => {
  props = { ...props, pilot: true } as typeof props;
@@ -216,15 +248,37 @@ it("pilot: after a full payment, the screen says it's recorded and shows no fals
  expect(button("Record payment")).toBeUndefined();
  expect(button("Record another payment")).toBeDefined();
 });
-it("pilot: one attempt carries one command id, so a retry the server already saved is replayed, not recorded twice", async () => {
+it("pilot: a refused press saved nothing, so the next press is a new command; only an unknown one is sent again as it was", async () => {
  props = { ...props, pilot: true } as typeof props; await mount(58000);
  type("100.00", "pilot-receipt-amount"); type("Fictional receipt", "pilot-receipt-reference"); type("2024-02-29", "pilot-receipt-date");
  fetch.mockResolvedValueOnce({ ok: false, status: 409 }); click("Record payment"); await tick();
+ expect(text()).toContain("This payment changed since you opened it.");
  fetch.mockResolvedValueOnce({ ok: false, status: 409 }); click("Record payment"); await tick();
- expect(posts()[1].commandId).toBe(posts()[0].commandId);
- // A changed payment is a new attempt.
- type("101.00", "pilot-receipt-amount"); fetch.mockResolvedValueOnce({ ok: false, status: 409 }); click("Record payment"); await tick();
- expect(posts()[2].commandId).not.toBe(posts()[0].commandId);
+ expect(posts()[1].commandId).not.toBe(posts()[0].commandId);
+});
+it("pilot: a more-than-owed question is dropped when the balance changes, and never sends a stale amount (A8.4)", async () => {
+ props = { ...props, pilot: true } as typeof props;
+ const old = { ...receipt(20000), id: invoiceId, reference: "Old" };
+ fetch.mockResolvedValueOnce(response({ ...saved(50000), receipts: [old] })); render(); await tick(); render();
+ type("600.00", "pilot-receipt-amount"); type("Fictional receipt", "pilot-receipt-reference"); type("2024-02-29", "pilot-receipt-date");
+ click("Record payment"); await tick();
+ expect(text()).toContain("£600.00 is more than the £500.00 still owed");
+ // The £200 payment is undone: £700 is owed now, so the old question goes.
+ fetch.mockResolvedValueOnce(response({ ...saved(70000), receipts: [{ ...old, reversal: { id: jobId, reason: "Recorded by mistake", reversedAt: "2026-11-14T10:00:00Z" } }] }));
+ click("Undo this payment"); click("Confirm undo"); await tick();
+ expect(text()).not.toContain("is more than");
+ expect(button("Yes, record £600.00")).toBeUndefined();
+ expect(posts().filter(body => String(body.version).includes("receipt.record"))).toHaveLength(0);
+});
+it("pilot: undoing the payment just recorded takes back the Recorded message (A8.19)", async () => {
+ props = { ...props, pilot: true } as typeof props; await mount(58000);
+ type("200.00", "pilot-receipt-amount"); type("Fictional receipt", "pilot-receipt-reference"); type("2024-02-29", "pilot-receipt-date");
+ fetch.mockResolvedValueOnce(response({ ...saved(38000), receipts: [receipt(20000)] })); click("Record payment"); await tick();
+ expect(text()).toContain("Recorded £200.00.");
+ fetch.mockResolvedValueOnce(response({ ...saved(58000), receipts: [{ ...receipt(20000), reversal: { id: jobId, reason: "Recorded by mistake", reversedAt: "2026-11-14T10:00:00Z" } }] }));
+ click("Undo this payment"); click("Confirm undo"); await tick();
+ expect(text()).not.toContain("Recorded £200.00.");
+ expect(button("Record payment")).toBeDefined();
 });
 it("pilot: more than is owed asks the builder to confirm, showing what's owed and the credit it leaves; it isn't refused", async () => {
  props = { ...props, pilot: true } as typeof props; await mount(58000);

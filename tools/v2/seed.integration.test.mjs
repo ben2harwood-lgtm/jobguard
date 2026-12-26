@@ -19625,7 +19625,7 @@ test("PILOT-INVOICE: 2366's documents are insert-only, firm-locked and must name
 
 // Outside review (Part 5): the copy's money must be the invoice's own, and a copy missing a field is refused rather than
 // let through as SQL NULL. Each try runs in a transaction that is rolled back, so nothing is stored.
-test("PILOT-INVOICE: 2366 refuses a copy whose net, VAT or total isn't the invoice's, or that is missing a field", async () => {
+test("PILOT-INVOICE: 2366 refuses a copy whose net, VAT, total, lines, deductions or amount due aren't the invoice's, or that is missing a field", async () => {
   const { draftJob, drafts, sessionId } = await q149Drafted();
   const deposit = (await pinvWithAddress(sessionId, () => pinvStage(sessionId, draftJob, q149Issue(drafts[0], pinvSite)))).invoice;
   const [row] = await pinvRows(draftJob);
@@ -19649,6 +19649,14 @@ test("PILOT-INVOICE: 2366 refuses a copy whose net, VAT or total isn't the invoi
     ["a different VAT", { ...own, taxPence: own.taxPence + 1, totalPence: own.totalPence + 1 }],
     ["no net", (({ netPence, ...rest }) => rest)(own)],
     ["no kind", (({ kind, ...rest }) => rest)(own)],
+    // Outside review A8.9 and A8.13 (26 Dec): every amount inside the copy, not only the headline figures.
+    ["the right headline but a different amount due", { ...own, due: { ...own.due, totalPence: own.due.totalPence - 100, netPence: own.due.netPence - 100 } }],
+    ["lines that don't add up to the net", { ...own, lines: [{ description: "Stage", netPence: own.netPence - 1 }] }],
+    ["a deduction a stage invoice can't carry", { ...own, billed: [{ number: "ZZ-1", issuedOn: own.issuedOn, netPence: 100, taxPence: 20, totalPence: 120 }],
+      due: { netPence: own.netPence - 100, taxPence: own.taxPence - 20, totalPence: own.totalPence - 120 } }],
+    ["money written as text", { ...own, netPence: String(own.netPence) }],
+    ["a fraction of a penny in a line", { ...own, lines: [{ description: "Stage", netPence: own.netPence - 0.5 }, { description: "Rest", netPence: 0.5 }] }],
+    ["no amount due", (({ due, ...rest }) => rest)(own)],
   ]) await assert.rejects(store(document), /PILOT_INVOICE_DOCUMENT_REFUSED/u, why);
   assert.equal((await pinvRows(draftJob)).length, 1, "only the deposit's copy");
   void deposit;
