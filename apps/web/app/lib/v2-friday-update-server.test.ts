@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { FridayUpdateError, WorkPlanError } from "@jobguard/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ session: vi.fn(), authenticate: vi.fn(), findMembership: vi.fn(), read: vi.fn(), command: vi.fn(),
   credentials: {} as Record<string, string>, allowedOrigin: "https://phone.invalid" }));
@@ -31,6 +32,21 @@ beforeEach(() => {
 });
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
 describe("V2-K3 route origin and identity", () => {
+  it("asks for the customer's email when loading an update without a recipient", async () => {
+    state.read.mockRejectedValueOnce(new FridayUpdateError("FRIDAY_CONTACT_REQUIRED"));
+    const response = await fridayUpdateRequest(new Request(`https://phone.invalid/api/jobs/${job}/friday-update?week=${body.week}`), job);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ code: "FRIDAY_CONTACT_REQUIRED" });
+  });
+  it.each([
+    new FridayUpdateError("FRIDAY_CONTACT_REQUIRED"),
+    new WorkPlanError("WORK_PLAN_TEMPLATE_UNAVAILABLE"),
+  ])("asks for the customer's email when prepare fails with $code", async error => {
+    state.command.mockRejectedValueOnce(error);
+    const response = await fridayUpdateRequest(request(), job);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ code: "FRIDAY_CONTACT_REQUIRED" });
+  });
   it("accepts the allowed phone origin with an internal HTTP request URL", async () => {
     const result = await fridayUpdateRequest(request(), job);
     expect(result.status).toBe(200); expect(result.headers.get("cache-control")).toBe("no-store");
