@@ -92,6 +92,8 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
   ["links", `SELECT k.variation_id,k.id,k.request_id,k.server_recorded_at,c.kind closed_kind,c.server_recorded_at closed_at FROM app.extra_client_link k
     LEFT JOIN app.extra_client_link_closure c ON(c.tenant_id,c.link_id)=(k.tenant_id,k.id) WHERE k.tenant_id=$1 AND k.job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR k.variation_id=$3)`,
     "t.server_recorded_at,t.id"],
+  ["order_line_links", `SELECT id,variation_id FROM app.extra_order_line_link
+    WHERE tenant_id=$1 AND job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR variation_id=$3)`, "t.id"],
   ["duplicate_links", `SELECT id,kind,duplicate_id,canonical_id,server_recorded_at FROM app.extra_duplicate_link
     WHERE tenant_id=$1 AND job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR duplicate_id=$3 OR canonical_id=$3)`, "t.server_recorded_at,t.id"],
   ["order_revisions", `SELECT id,work_order_id,revision,status,created_at FROM app.work_order_revision
@@ -215,7 +217,7 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
   const raw = (await db.$client.query<{ facts: Record<string, Row[]> }>(FACTS_STATEMENT, [tenant, jobs, extra])).rows[0]!.facts;
   const set = (name: string) => revive(raw[name] ?? []);
   const extras = set("extras"), events = set("events"), sor = set("sor"), bindings = set("bindings"), requests = set("requests"), steps = set("steps"),
-    escalations = set("escalations"), links = set("links"), duplicateLinks = set("duplicate_links"), orderRevisions = set("order_revisions"), orderLines = set("order_lines"),
+    escalations = set("escalations"), links = set("links"), duplicateLinks = set("duplicate_links"), orderLineLinks = set("order_line_links"), orderRevisions = set("order_revisions"), orderLines = set("order_lines"),
     contractVersions = set("contract_versions"), rateItems = set("rate_items"), rateIncludes = set("rate_includes"), exportLines = set("export_lines"), matches = set("matches"), runs = set("runs"),
     allocations = set("allocations"), invoiceRuns = set("invoice_runs"), billingFacts = set("billing_facts"), entitlement = set("entitlement"), decisions = set("decisions"), requestEvidence = set("request_evidence");
   const by = <T extends Row>(rows: T[], key: string) => { const m = new Map<string, T[]>(); for (const r of rows) { const k = r[key] as string; const bucket = m.get(k); if (bucket) bucket.push(r); else m.set(k, [r]); } return m; };
@@ -242,6 +244,7 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
         requests: (rq.get(id) ?? []).map(r => ({ ...r, steps: st.get(r.id as string) ?? [], escalations: es.get(r.id as string) ?? [], evidence: re.get(r.id as string) ?? null }) as Row & { steps: Row[]; escalations: Row[]; evidence: Row | null }), links: lk.get(id) ?? [],
         entitlement: en.get(id)?.[0] ?? null, decisions: de.get(id) ?? [],
         duplicateLinks: duplicateLinks.filter(l => l.duplicate_id === id || l.canonical_id === id),
+        onClientOrder: orderLineLinks.some(l => l.variation_id === id),
         originRevision: revisions.get(e.origin_revision_id as string) ?? null, currentRevision: revisions.get(e.current_revision_id as string) ?? null,
         contract: contractVersions.find(c => c.id === e.contract_version_id) ?? null,
         rateItem: rate ? rateItems.find(i => i.version_id === rate.version && i.code === rate.code) ?? null : null,
@@ -369,6 +372,15 @@ function workInput(e: Extra, scope: Scope): ExtraWorkInput {
   };
 }
 
+/** DB-B1: the approved net amount of an approved or exported extra. An exported extra uses the amount frozen in its billing file; an approved one
+ * its latest request's, which is the request the billing file would take (app.cb_candidates). Any other lifecycle has none, so an older approval
+ * never shows beside a newer price that is still waiting. */
+function approvedNetPence(e: Extra): number | null {
+  const life = lifecycle(e), latest = e.requests.at(-1);
+  if (life === "exported") return num(e.exportLine?.approved_net_pence);
+  return life === "approved" && latest?.outcome_kind === "approved" ? num(latest.net_pence) : null;
+}
+
 /** Members who reported or priced any member of the duplicate group; they may not resolve it (§3). */
 function duplicateExcluded(facts: Facts, scope: Scope, e: Extra): string[] {
   const group = scope.jobs.find(j => j.jobId === e.jobId)?.duplicateGroups.find(g => g.extras.some(x => x.extraId === e.id));
@@ -490,7 +502,8 @@ export class ExtraCommercialReadRepository {
           // #1273 LATER: this extra's own duplicate link or unlink (not one naming it canonical), and a client link's issue or closure, also change the effective state.
           ...e.duplicateLinks.filter(l => l.duplicate_id === e.id).map(l => l.server_recorded_at as Date), ...e.links.flatMap(k => [k.server_recorded_at as Date, k.closed_at as Date | null])]);
         items.push({ ...listItemBase(e, team), state: c.state, precedence: c.precedence, ownerRoles: [...c.ownerRoles], nextAction: c.nextAction,
-          excludedMembershipIds: [...c.excludedMembershipIds], balance: c.balance, stateSince: since.toISOString(), ageSeconds: Math.max(0, Math.floor((now.getTime() - since.getTime()) / 1000)) });
+          excludedMembershipIds: [...c.excludedMembershipIds], balance: c.balance, approvedNetPence: approvedNetPence(e), onClientOrder: e.onClientOrder,
+          stateSince: since.toISOString(), ageSeconds: Math.max(0, Math.floor((now.getTime() - since.getTime()) / 1000)) });
       }
       // Same whole-second age: the earlier stateSince (millisecond ISO, so string order is time order) lists first; id only on an exact tie.
       items.sort((x, y) => x.precedence - y.precedence || y.ageSeconds - x.ageSeconds || (x.stateSince < y.stateSince ? -1 : x.stateSince > y.stateSince ? 1 : 0) || (x.extraId < y.extraId ? -1 : 1));

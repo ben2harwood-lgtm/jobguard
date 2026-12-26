@@ -27,13 +27,18 @@ const outcomeLabel = { created: "Created", revised: "Revised", unchanged: "Uncha
 export function WorkOrderImports() {
   const [overview, setOverview] = useState<Overview | null>(null), [code, setCode] = useState(""), [sample, setSample] = useState("starter_orders"), [busy, setBusy] = useState(false);
   const [results, setResults] = useState<Rows | null>(null), [status, setStatus] = useState("Loading the persisted register…");
+  const [search, setSearch] = useState("");
+  const asked = useRef({ q: "", page: 1 }), reads = useRef(0), ordersHeading = useRef<HTMLHeadingElement>(null);
   const resultsHeading = useRef<HTMLHeadingElement>(null), errorRef = useRef<HTMLParagraphElement>(null);
-  const load = useCallback(async () => {
+  const load = useCallback(async (next = asked.current) => {
+    // Only the latest search or page is shown: a slower, older answer is dropped.
+    asked.current = next; const read = ++reads.current;
     try {
-      const response = await fetch("/api/contractor/work-order-imports", { cache: "no-store" }), body = await response.json();
+      const response = await fetch(`/api/contractor/work-order-imports?${new URLSearchParams({ q: next.q, page: String(next.page) })}`, { cache: "no-store" }), body = await response.json();
+      if (read !== reads.current) return;
       if (!response.ok) { setCode(body.code ?? "DATABASE_UNAVAILABLE"); setStatus("The register could not be loaded."); return; }
       setOverview(workOrderOverviewV1.parse(body)); setCode(""); setStatus("Persisted register loaded");
-    } catch { setCode("DATABASE_UNAVAILABLE"); setStatus("The register could not be loaded."); }
+    } catch { if (read !== reads.current) return; setCode("DATABASE_UNAVAILABLE"); setStatus("The register could not be loaded."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { if (code) errorRef.current?.focus(); }, [code]);
@@ -47,9 +52,11 @@ export function WorkOrderImports() {
       if (!response.ok) { setCode(body.code ?? "DATABASE_UNAVAILABLE"); setStatus("The import was not confirmed. Nothing was shown as saved."); return; }
       const result = workOrderImportResultV1.parse(body);
       setResults({ title: result.replayed ? "This file was already imported - nothing new was written" : "Import results", rows: result.rows, counts: result.counts, replayed: result.replayed });
-      setStatus(result.replayed ? "Already imported" : "Import saved"); await load();
+      setStatus(result.replayed ? "Already imported" : "Import saved"); await load({ ...asked.current, page: 1 });
     } catch { setCode("DATABASE_UNAVAILABLE"); setStatus("The import was not confirmed. Reload the register before trying again."); } finally { setBusy(false); }
   }
+  async function turnTo(page: number) { await load({ ...asked.current, page }); ordersHeading.current?.focus(); }
+  const register = overview?.register;
   async function showBatch(id: string, name: string) {
     setBusy(true);
     try {
@@ -78,11 +85,23 @@ export function WorkOrderImports() {
             <td>{row.rowNumber}</td><td>{row.workOrderId ? <Link href={`/contractor/work-orders/${row.workOrderId}`}>{row.reference ?? "Order"}</Link> : row.reference ?? "-"}</td><td>{outcomeLabel[row.outcome]}</td>
             <td className={styles.wrap}>{row.errorCode ? <><code>{row.errorCode}</code> {reasons[row.errorCode] ?? ""}</> : ""}</td></tr>)}
         </tbody></table></div></section>}
-      <section aria-labelledby="orders-heading"><h2 id="orders-heading">Orders</h2>
-        {overview.orders.length === 0 ? <p>No orders yet. Import the starter orders to begin.</p> : <div className={styles.scroll}><table data-testid="orders-table"><thead><tr><th>Order</th><th>Client</th><th>Status</th><th>Revision</th><th>Priority</th><th>Issued</th><th>Net</th><th>Job</th><th><span className="sr-only">Open</span></th></tr></thead><tbody>
+      <section aria-labelledby="orders-heading"><h2 id="orders-heading" tabIndex={-1} ref={ordersHeading}>Orders</h2>
+        <form role="search" className={styles.search} onSubmit={event => { event.preventDefault(); void load({ q: search.trim(), page: 1 }); }}>
+          <label htmlFor="order-search">Find an order by reference or client</label>
+          <input id="order-search" type="search" maxLength={100} value={search} onChange={event => setSearch(event.target.value)}/>
+          <button type="submit">Search</button>
+          {register?.q && <button type="button" onClick={() => { setSearch(""); void load({ q: "", page: 1 }); }}>Show all orders</button>}
+        </form>
+        {register?.q && <p role="status" data-testid="search-status">{overview.orders.length === 0 && register.page === 1 ? `No orders match “${register.q}”.` : `Orders matching “${register.q}”`}</p>}
+        {overview.orders.length === 0 ? (register?.q ? null : register && register.page > 1 ? <p>No more orders.</p> : <p>No orders yet. Import the starter orders to begin.</p>) : <div className={styles.scroll}><table data-testid="orders-table"><thead><tr><th>Order</th><th>Client</th><th>Status</th><th>Revision</th><th>Priority</th><th>Issued</th><th>Net</th><th>Job</th><th><span className="sr-only">Open</span></th></tr></thead><tbody>
           {overview.orders.map(order => <tr key={order.id} data-testid={`order-${order.reference}`}><td>{order.reference}</td><td>{order.clientName}</td><td>{order.status === "cancelled" ? <span className={`${styles.badge} ${styles.cancelled}`}>Cancelled</span> : "Ordered"}</td><td>{order.revision}</td><td>{order.priority}</td><td>{order.issuedOn}</td><td>{pounds(order.netTotalPence)}</td><td>{order.jobStatus === "live" ? "Live" : order.jobStatus}</td>
             <td><Link className={styles.action} href={`/contractor/work-orders/${order.id}`} aria-label={`Revisions of ${order.reference}`}>Revisions</Link></td></tr>)}
         </tbody></table></div>}
+        {register && (register.page > 1 || register.more) && <nav aria-label="Order pages" className={styles.pages}>
+          <button type="button" disabled={register.page === 1} onClick={() => void turnTo(register.page - 1)}>Newer orders</button>
+          <span data-testid="register-page">Page {register.page}</span>
+          <button type="button" disabled={!register.more} onClick={() => void turnTo(register.page + 1)}>Older orders</button>
+        </nav>}
         <p className={styles.muted}>Resident contact details are held separately and are not shown on this list.</p></section>
       <section aria-labelledby="history-heading"><h2 id="history-heading">Import history</h2>
         {overview.batches.length === 0 ? <p>Nothing imported yet.</p> : <ul>{overview.batches.map(batch => <li key={batch.id} data-testid="batch">{batch.sourceName} · {batch.counts.created} created · {batch.counts.revised} revised · {batch.counts.unchanged} unchanged · {batch.counts.rejected} refused <button type="button" disabled={busy} onClick={() => void showBatch(batch.id, batch.sourceName)} aria-label={`Show rows of ${batch.sourceName}`}>Show rows</button></li>)}</ul>}

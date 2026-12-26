@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { closeoutQuestionText, siteOrderLinesV1, siteSorItemsV1, siteSorRecentItemsV1, siteVisitStartedV1, siteVisitCompletedV1, type SiteSorItems, type CloseoutAnswer } from "@jobguard/core";
+import { closeoutQuestionText, siteOrderLinesV1, siteVisitStartedV1, siteVisitCompletedV1, type CloseoutAnswer } from "@jobguard/core";
 import styles from "../../northside/northside.module.css";
 
 async function read(response: Response) {
@@ -10,11 +10,10 @@ async function read(response: Response) {
 }
 
 /** Keyed by job: changing jobs discards the previous job's data and command identities. */
-export function SiteVisit({ jobId, openVisitId, onSelect, onVisitChange, lastCompletedVisit, locked = false }: { jobId: string; openVisitId: string | null; lastCompletedVisit?: { visitId: string; closeoutAnswer: CloseoutAnswer } | null; onSelect?: (item: SiteSorItems["items"][number]) => void; onVisitChange?: (id: string | null) => void; locked?: boolean }) {
+export function SiteVisit({ jobId, openVisitId, onVisitChange, lastCompletedVisit, locked = false }: { jobId: string; openVisitId: string | null; lastCompletedVisit?: { visitId: string; closeoutAnswer: CloseoutAnswer } | null; onVisitChange?: (id: string | null) => void; locked?: boolean }) {
   const [visitId, setVisitId] = useState(openVisitId), [answer, setAnswer] = useState<"" | "yes" | "no">("");
-  const [lines, setLines] = useState<ReturnType<typeof siteOrderLinesV1.parse> | null>(null), [items, setItems] = useState<SiteSorItems | null>(null);
-  const [recent, setRecent] = useState<ReturnType<typeof siteSorRecentItemsV1.parse> | null>(null);
-  const [query, setQuery] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [completed, setCompleted] = useState(false);
+  const [lines, setLines] = useState<ReturnType<typeof siteOrderLinesV1.parse> | null>(null);
+  const [error, setError] = useState(""), [busy, setBusy] = useState(false), [completed, setCompleted] = useState(false);
   const [savedAnswer, setSavedAnswer] = useState<CloseoutAnswer | null>(lastCompletedVisit?.closeoutAnswer ?? null);
   const command = useRef(crypto.randomUUID());
   const pending = useRef(false);
@@ -29,30 +28,6 @@ export function SiteVisit({ jobId, openVisitId, onSelect, onVisitChange, lastCom
     }).catch(() => { if (active) setError("Order lines could not load."); });
     return () => { active = false; };
   }, [jobId]);
-  useEffect(() => {
-    setItems(null);
-    if (!query.trim()) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void fetch(`/api/contractor/jobs/${jobId}/sor-items?q=${encodeURIComponent(query.trim())}`, { cache: "no-store", signal: controller.signal }).then(read).then(body => {
-        const parsed = siteSorItemsV1.parse(body);
-        if (parsed.jobId !== jobId) throw new Error("Job response mismatch.");
-        if (!controller.signal.aborted) setItems(parsed);
-      }).catch(() => { if (!controller.signal.aborted) setError("Schedule search could not load."); });
-    }, 250);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [jobId, query]);
-  useEffect(() => {
-    const controller = new AbortController();
-    setRecent(null);
-    void fetch(`/api/contractor/jobs/${jobId}/sor-items/recent`, { cache: "no-store", signal: controller.signal }).then(read).then(body => {
-      const parsed = siteSorRecentItemsV1.parse(body);
-      if (parsed.jobId !== jobId) throw new Error("Job response mismatch.");
-      if (!controller.signal.aborted) setRecent(parsed);
-    }).catch(() => { /* Recents are optional; search remains available. */ });
-    return () => controller.abort();
-  }, [jobId]);
-  const shownItems = query.trim() ? items?.items : recent?.items;
   async function submit() {
     if (pending.current || completed || (visitId && !answer)) return;
     pending.current = true; setBusy(true); setError("");
@@ -73,8 +48,9 @@ export function SiteVisit({ jobId, openVisitId, onSelect, onVisitChange, lastCom
     } catch { setError("Visit request could not be confirmed. Retry sends the same answer and command."); }
     finally { pending.current = false; setBusy(false); }
   }
+  const state = completed || (!visitId && savedAnswer) ? "Completed" : visitId ? "Visit open" : "Not started";
   return <section className={styles.card} aria-label="Site visit">
-    <h2>Site visit</h2>
+    <details><summary><h2>Site visit</h2><span>{state}</span></summary>
     {error && <p role="alert">{error}</p>}
     {savedAnswer && (!visitId || completed) && <p data-testid="saved-closeout-answer">{closeoutQuestionText} Saved answer: {savedAnswer === "yes" ? "Yes" : "No"}.</p>}
     {completed ? <p role="status">Visit completed. Your answer has been recorded.</p> : visitId ? <>
@@ -86,9 +62,6 @@ export function SiteVisit({ jobId, openVisitId, onSelect, onVisitChange, lastCom
     </> : <button disabled={locked || busy} onClick={() => void submit()}>Start visit</button>}
     <h3>Order lines</h3>
     {lines ? <ul>{lines.lines.map(line => <li key={line.scopeItemId}>{line.sorCode}: {line.description} · {line.quantity} {line.unit}</li>)}</ul> : <p>Order lines unavailable until loaded.</p>}
-    <div className={styles.row}><label htmlFor="sor-search">Search schedule of rates</label><input id="sor-search" maxLength={80} value={query} onChange={e => setQuery(e.target.value)} /></div>
-    {!query.trim() && !!recent?.items.length && <h3>Recent items</h3>}
-    {shownItems && <ul>{shownItems.map(item => <li key={item.code}>{onSelect ? <button disabled={locked} onClick={() => onSelect(item)}>{item.code}: {item.description} ({item.unit})</button> : <>{item.code}: {item.description} ({item.unit})</>}</li>)}</ul>}
-    {!!query.trim() && items && <>{items.items.length === 0 && <p>No matching items.</p>}{items.truncated && <p>More results available. Narrow your search.</p>}</>}
+    </details>
   </section>;
 }

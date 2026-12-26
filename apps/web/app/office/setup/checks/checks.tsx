@@ -12,7 +12,7 @@ export const jobChecks = (jobId: string) => [
   { name: "Order check", line: "Check the evidence bundle for one approval.", href: `/contractor/jobs/${jobId}/bundle-check` },
   { name: "Materials", line: "What moved to and from this job.", href: `/contractor/jobs/${jobId}/materials-issues` },
   { name: "Office signals", line: "Things the office may want to look at.", href: `/contractor/jobs/${jobId}/office-signals` },
-  { name: "Possible extras", line: "Work that may be extra.", href: `/contractor/jobs/${jobId}/possible-extras` },
+  { name: "Possible extras", line: "Work that may be extra.", href: `/office/jobs/${jobId}/possible-extras` },
   { name: "Completion", line: "What was seen when the job finished.", href: `/contractor/jobs/${jobId}/completion-observations` },
 ];
 
