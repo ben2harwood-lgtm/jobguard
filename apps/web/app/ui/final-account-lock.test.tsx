@@ -181,7 +181,7 @@ async function setupReady(captures: Capture[] = [], onRebuild = vi.fn(async () =
  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => snapshot });
  vi.stubGlobal("fetch", fetch);
  const props = { jobId, account: readyAccount, onChanged: vi.fn(async () => {}), onRebuild };
- const render = () => { hooks.render(); const tree = FinalAccountLock(props); hooks.effects(); return tree; };
+ const render = (id = jobId) => { hooks.render(); const tree = FinalAccountLock({ ...props, jobId: id }); hooks.effects(); return tree; };
  render(); await tick();
  return { render, fetch, onRebuild, snapshot };
 }
@@ -401,5 +401,27 @@ it("outside review: while Complete final account is on its way, a line's status 
  expect(during.props.disabled).toBe(true);
  (during.props.onChange as (event: unknown) => void)({ target: { value: "removed" } }); await tick();
  release({ ok: true, json: async () => ({}) }); await tick(); await tick(); await tick(); await tick();
+ expect(statusPosts(fetch)).toEqual([]);
+});
+
+it("outside review A8.10: an old job's lock finishing late leaves the newer job's lock in place", async () => {
+ const otherJob = "22222222-2222-4222-8222-222222222222";
+ const { render, fetch, snapshot } = await setupReady();
+ const held: Record<string, (response: unknown) => void> = {};
+ fetch.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
+  const id = path.split("/")[3]!;
+  if (init?.method === "POST" && JSON.parse(init.body!).version === "final-account.lock.v1") return new Promise(resolve => { held[id] = resolve; });
+  return Promise.resolve({ ok: true, json: async () => ({ ...snapshot, jobId: id }) });
+ });
+ (find(render(), "Complete final account")!.props.onClick as () => void)(); await tick();
+ expect(held[jobId]).toBeTruthy();
+ render(otherJob); await tick(); await tick();
+ (find(render(otherJob), "Complete final account")!.props.onClick as () => void)(); await tick();
+ expect(held[otherJob]).toBeTruthy();
+ expect(statusSelect(render(otherJob))!.props.disabled).toBe(true);
+ held[jobId]!({ ok: true, json: async () => ({}) }); await tick(); await tick(); await tick();
+ const after = statusSelect(render(otherJob))!;
+ expect(after.props.disabled).toBe(true);
+ (after.props.onChange as (event: unknown) => void)({ target: { value: "removed" } }); await tick();
  expect(statusPosts(fetch)).toEqual([]);
 });

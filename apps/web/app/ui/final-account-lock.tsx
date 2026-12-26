@@ -115,9 +115,11 @@ export function FinalAccountLock({ jobId, account, onChanged, onRebuild, designe
   }
   async function lock() {
     if (writing.current || locking.current) return;
+    const generation = lifetime.current;
     locking.current = true; redrawStatuses();
     try { await command("lock", { version: "final-account.lock.v1", commandId: crypto.randomUUID(), finalAccountRevisionId: account.id, expectedRevision: account.revision, declarationVersion: FINAL_ACCOUNT_DECLARATION_VERSION }); }
-    finally { locking.current = false; redrawStatuses(); }
+    // Outside review A8.10: a lock that finishes after the job changed leaves the newer job's lock state alone.
+    finally { if (currentJob.current === jobId && lifetime.current === generation) { locking.current = false; redrawStatuses(); } }
   }
   function chooseStatus(scopeItemId: string, disposition: string) {
     if (locking.current) return;
