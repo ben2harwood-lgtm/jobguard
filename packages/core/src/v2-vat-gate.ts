@@ -38,7 +38,7 @@ export const V2_VAT_REFUSALS = {
   VAT_RETENTION_HELD: "Retention money needs its own invoice and tax point. Complete Works can't issue invoices with retention yet. Your draft is kept.",
   VAT_NOT_GBP: "VAT invoices must be in pounds sterling. Your draft is kept.",
   VAT_RATE_NOT_STANDARD: "Complete Works only issues invoices at the standard 20% rate for now. Your draft is kept.",
-  JOB_VAT_MODE_CHANGED: "This job already has invoices issued under your earlier VAT registration. Complete Works can't mix invoices with and without VAT on one job. Nothing was issued.",
+  JOB_VAT_MODE_CHANGED: "This job's quote or invoices were made under your earlier VAT registration. Complete Works can't mix prices with and without VAT on one job. Nothing was issued.",
 } as const;
 export type V2VatRefusal = keyof typeof V2_VAT_REFUSALS;
 

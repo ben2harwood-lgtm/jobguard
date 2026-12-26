@@ -1,0 +1,38 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw11c-no-vat-quotes": {
+      "branches": [
+        "claude/project-thread-trp08u-cw11c"
+      ],
+      "note": "CW-11c (RED money, migration 2360, after CW-11b): a builder who has answered \"not VAT-registered\" (Q133) quotes without VAT. V2 only: the quote save stamps every line not_vat_registered (tax 0), the document carries noVat and prints \"No VAT\", the final account follows the accepted quote, and 2360 moves 2324's no-VAT line before main's final invoice total check. One VAT mode per job (Q152's rule) from the accepted quote. Main and registered builders are unchanged.",
+      "allow": [
+        "apps/api/src/quote/contracts.ts",
+        "apps/web/app/api/jobs/[id]/quotes/delivery/route.ts",
+        "apps/web/app/customer/quote/quote.tsx",
+        "apps/web/app/ui/quote-editor.tsx",
+        "apps/web/app/ui/quote-vat-mode.test.ts",
+        "apps/web/app/ui/quote-vat-mode.ts",
+        "apps/web/app/ui/quote-vat-question.test.tsx",
+        "apps/web/app/ui/quote-vat-question.tsx",
+        "packages/core/src/cw11c-no-vat-quote.test.ts",
+        "packages/core/src/final-account.ts",
+        "packages/core/src/quote-document.ts",
+        "packages/core/src/quote.ts",
+        "packages/core/src/tax.ts",
+        "packages/core/src/v2-vat-gate.ts",
+        "packages/db/migration-notes/2360_v2_no_vat_quotes.md",
+        "packages/db/migrations/2360_v2_no_vat_quotes.sql",
+        "packages/db/src/final-account-repository.ts",
+        "packages/db/src/quote-delivery-repository.ts",
+        "packages/db/src/quote-repository.ts",
+        "packages/db/src/v2-vat-gate-repository.ts",
+        "packages/db/test/migration-proofs/2360_v2_no_vat_quotes.proof.json",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/close-out-routines.mjs",
+        "tools/commercial-integrity-boundary.unresolved.json",
+        "tools/commercial-integrity-current-source-guard.unresolved.json"
+      ]
+    }
+  }
+}

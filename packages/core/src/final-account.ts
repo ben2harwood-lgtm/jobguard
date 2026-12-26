@@ -12,14 +12,15 @@ export type DraftFinalAccount=Readonly<{lines:readonly FinalAccountSourceLine[];
 function canonical(value:unknown):string{return value===null||typeof value!=="object"?JSON.stringify(value):Array.isArray(value)?`[${value.map(canonical).join(",")}]`:`{${Object.entries(value as Record<string,unknown>).sort(([a],[b])=>a.localeCompare(b)).map(([key,item])=>`${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`;}
 
 /** Pure assembly: callers must supply only the frozen baseline and exact approved revisions. */
-export function assembleDraftFinalAccount(input:{baselineLines:readonly FinalAccountSourceLine[];approvedVariationLines:readonly FinalAccountSourceLine[];proof:readonly FinalAccountProof[];mandatoryProofRequirements:readonly {scopeItemId:string;evidenceType:string}[];performedApprovedVariationIds?:readonly string[];issued?:boolean}):DraftFinalAccount{
+export function assembleDraftFinalAccount(input:{baselineLines:readonly FinalAccountSourceLine[];approvedVariationLines:readonly FinalAccountSourceLine[];proof:readonly FinalAccountProof[];mandatoryProofRequirements:readonly {scopeItemId:string;evidenceType:string}[];performedApprovedVariationIds?:readonly string[];issued?:boolean;noVat?:boolean}):DraftFinalAccount{
  const baseline=input.baselineLines.filter(line=>line.kind==="baseline"&&line.approvalId===null);
  const variations=input.approvedVariationLines.filter(line=>line.kind==="variation"&&line.approvalId!==null);
  const uniqueVariations=new Map(variations.map(line=>[line.sourceId,line]));
  if(uniqueVariations.size!==variations.length)throw new Error("DUPLICATE_APPROVED_VARIATION");
  const lines=Object.freeze([...baseline,...uniqueVariations.values()].sort((a,b)=>a.kind.localeCompare(b.kind)||a.sourceId.localeCompare(b.sourceId)));
  let net=money(0);for(const line of lines)net=addMoney(net,money(line.netPence));
- const tax=candidateM1TaxPolicy.calculateGroup(net,"standard_rate_20"),total=addMoney(net,tax);
+ // CW-11c: noVat (V2 only) when the accepted quote was priced without VAT; the final account then charges none either.
+ const tax=input.noVat?money(0):candidateM1TaxPolicy.calculateGroup(net,"standard_rate_20"),total=addMoney(net,tax);
  const proof=Object.freeze([...input.proof].sort((a,b)=>a.scopeItemId.localeCompare(b.scopeItemId)||a.evidenceType.localeCompare(b.evidenceType)||a.evidenceId.localeCompare(b.evidenceId)));
  const missing=input.mandatoryProofRequirements.filter(req=>!proof.some(item=>item.mandatory&&item.scopeItemId===req.scopeItemId&&item.evidenceType===req.evidenceType));
  const included=new Set(variations.map(line=>line.sourceId));

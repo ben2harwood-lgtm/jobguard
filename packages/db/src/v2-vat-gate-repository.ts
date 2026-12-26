@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
-import { normaliseVatNumber, V2_VAT_REFUSALS, v2VatChecklistV1, v2VatGate, type V2VatChecklist, type V2VatRefusal, type V2VatRegistration } from "@jobguard/core";
+import { normaliseVatNumber, NOT_VAT_REGISTERED, V2_VAT_REFUSALS, v2VatChecklistV1, v2VatGate, type V2VatChecklist, type V2VatRefusal, type V2VatRegistration } from "@jobguard/core";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { appendAuditBatch, type AuditEventInput } from "./audit.js";
+import { v2QuoteTaxTreatment } from "./quote-repository.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 
@@ -140,6 +141,11 @@ export class VatGateRepository {
     await client.query("SELECT pg_advisory_xact_lock_shared(hashtext('v2_firm_vat_registration:' || app.current_firm_profile_key()))");
     const decision = v2VatGate(await current(client), answers, account);
     if (!decision.allowed) throw new VatGateError(decision.code, decision.reason);
+    // CW-11c: the job keeps the VAT mode its accepted quote was priced in. A builder who registers (or deregisters) after
+    // the customer accepted finishes that job in the quote's mode; issuing in the other mode is refused, nothing written.
+    if ((await v2QuoteTaxTreatment(client, jobId) === NOT_VAT_REGISTERED) !== (decision.vatNumber === null)) {
+      throw new VatGateError("JOB_VAT_MODE_CHANGED", V2_VAT_REFUSALS.JOB_VAT_MODE_CHANGED);
+    }
     // Codex round 3: the builder's "private customer" answer must match the job's saved customer and paying party.
     // The final issue checks this again inside its own transaction (2308's hold); a stage issue runs this in its own.
     if (!(await privateParties(client, tenantId, jobId))) {
