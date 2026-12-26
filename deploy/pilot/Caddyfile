@@ -23,14 +23,23 @@
 		not path_regexp open_page ^/(?:|sign-in|today|check|money|more|prices|crew|customers/import|accounts|firm-details|inbound-mail|start|value|jobs|jobs/[^/]+(?:/(?:overview|work|money|records|review|rams|snags|walk|finish|friday-update|handover|value))?|customer/(?:sign-in|quote|extras|friday)|handover/[^/]+|design/assets/[^/]+|local-speech/[^/]+|favicon\.ico|robots\.txt)/?$
 	}
 	@closed_api path_regexp closed_api ^/api/(?:customer-portal/(?:extra-approvals|messages|issue|revoke|stages|stage-acknowledge|practice-pay-now)|northside(?:/.*)?)/?$
+	# Every refusal here carries "X-Pilot-Front: refused", and no answer from behind the front may carry it
+	# (header_down below and in next-routes.caddy), so deploy/pilot/smoke.sh can tell this door's 404 from the app's.
 	route {
+		header @unsafe_path X-Pilot-Front refused
 		respond @unsafe_path 404
+		header @closed_page X-Pilot-Front refused
 		respond @closed_page 404
+		header @closed_api X-Pilot-Front refused
 		respond @closed_api 404
 		import /etc/caddy/next-routes.caddy
 		handle_path /api/v2-backend/* {
-			reverse_proxy api:3401
+			reverse_proxy api:3401 {
+				header_down -X-Pilot-Front
+			}
 		}
-		reverse_proxy web:3400
+		reverse_proxy web:3400 {
+			header_down -X-Pilot-Front
+		}
 	}
 }

@@ -12,6 +12,8 @@
 #   3b. a path Next owns (next-routes.caddy, e.g. jobs/:id/task-progress) is answered by Next, not Nest;
 #   4. the api, web and worker run in pilot feature mode (v2FeatureMode = "pilot");
 #   5. no service publishes a port on the host (the tunnel is the only way in);
+#   5b. the front door serves only the pilot pages (deploy/pilot/front-door-check.mjs: open pages work, closed and
+#       unsafe paths get the front's marked 404, every request has a deadline);
 #   6. every started service is still running (none restarting or exited).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -99,29 +101,11 @@ echo "ok 4 api, web and worker in pilot feature mode"
 published=$(docker ps --filter "label=com.docker.compose.project=$project" --format '{{.Names}} {{.Ports}}' | grep -E -- '->' || true)
 [[ -z "$published" ]] || fail "a service publishes a host port: $published"
 echo "ok 5 nothing published on the host"
-# PILOT-EDGE-3: the front door refuses every page path not on its open list. A Caddy 404 has no "Vary: rsc";
-# anything Next answers (even its own 404, e.g. a bad handover token) does. Ask from the api container with fetch.
-edge=$(compose exec -T api node --input-type=module -e '
-  const id = "00000000-0000-4000-8000-000000000000";
-  const open = ["/", "/sign-in", "/today", "/jobs", "/jobs/new", `/jobs/${id}`, `/jobs/${id}/work`, `/jobs/${id}/finish`, `/jobs/${id}/handover`,
-    "/money", "/prices", "/value", `/jobs/${id}/value`, "/customer/sign-in", "/customer/quote", "/customer/extras", `/handover/${id}`, "/api/customer-portal/read", "/design/assets/logo-mark.png", "/local-speech/manifest.json"];
-  const closed = ["/demo-s", "/demo-s/trial", "/northside", "/practice-company", "/practice-bank", "/practice/" + id, "/classic",
-    "/admin/contractor", "/contractor/dashboard", "/supplier-fixtures", "/customer/extra-approvals", `/customer/jobs/${id}`,
-    `/extra-approval/${id}/${id}`, `/jobs/${id}/shadow-journey`, `/jobs/${id}/direct-debit-practice`, "/v2-mock", "/meter",
-    "/plans", "/reply/x", "/site/extra", "/api/customer-portal/messages", "/api/northside/x", "/a-page-added-later"];
-  const byFront = async path => { const r = await fetch("http://front:8080" + path, { redirect: "manual" });
-    return r.status === 404 && !/\brsc\b/i.test(r.headers.get("vary") ?? "") && !r.headers.get("x-powered-by"); };
-  const bad = [];
-  for (const path of open) if (await byFront(path)) bad.push("closed but should be open: " + path);
-  for (const path of closed) if (!(await byFront(path))) bad.push("open but should be closed: " + path);
-  // fetch normalises "..", so send these raw: each must be refused by the front, never reach a closed page.
-  const { request } = await import("node:http");
-  const raw = path => new Promise(done => request({ host: "front", port: 8080, path }, r => { r.resume();
-    done(r.statusCode === 404 && !/\brsc\b/i.test(r.headers.vary ?? "") && !r.headers["x-powered-by"]); }).on("error", () => done(false)).end());
-  for (const path of ["/design/x/../../demo-s", "/handover/x/../../northside", "/local-speech/%2e%2e/classic",
-    "/design/..%2fdemo-s", "/handover/x\\..\\..\\demo-s", "/./demo-s", "/handover/%2E%2E/%2E%2E/demo-s"])
-    if (!(await raw(path))) bad.push("raw path not refused: " + path);
-  console.log(bad.length ? bad.join("; ") : "ok");' || true)
+# PILOT-EDGE-3: the front door refuses every page path not on its open list, marking each refusal with
+# "X-Pilot-Front: refused"; open pages must really work (or, for the few still dark in pilot, be Next's own 404,
+# never a server error). deploy/pilot/front-door-check.mjs runs inside the api container; every request has a deadline.
+edge=$(timeout 300 docker compose -p "$project" -f deploy/pilot/compose.yml --env-file "$env_file" exec -T api \
+  node --input-type=module - < deploy/pilot/front-door-check.mjs 2>&1 || true)
 [[ "$edge" == ok ]] || fail "front door page list: $edge"
 echo "ok 5b the front door serves only the pilot pages"
 sleep 10  # a service that fails at start restarts within this
