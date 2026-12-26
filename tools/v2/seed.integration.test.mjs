@@ -8462,6 +8462,8 @@ const firmLockHelpers = {
       firmBReal: outsider.realContext,
     };
   })(),
+  // Firm A's quote stages (FL-SWEEP-2): a draft with a saved review, and a fresh live job.
+  quoteStages: { draft: async () => (await draftForPlan()).draftJob, live: async () => (await pxLiveJob()).jobId },
 };
 
 test("FL-1: the core firm lock migration is safe to run twice", async () => {
