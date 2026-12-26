@@ -1,4 +1,4 @@
-import { countsTowardTotal, roomsOf, runningTotal, WHOLE_JOB } from "./review-pricing";
+import { countsTowardTotal, lineTotalPence, pounds, roomsOf, runningTotal, WHOLE_JOB } from "./review-pricing";
 import type { ReviewCaptureResult } from "./review-proposal";
 
 // V2-SQ-N: the draft's rows grouped by room, in the review screen's order (rooms as first spoken, "Whole job" last).
@@ -25,4 +25,15 @@ export function byRoom(rows: readonly DraftRow[]): { room: string; rows: DraftRo
 /** The running total of the counted rows, with the quote's own line rule, and how many still need a price. */
 export function draftTotal(rows: readonly DraftRow[]) {
   return runningTotal(rows);
+}
+
+/** QD-07: a row's price as the draft shows it. When a quantity multiplies the rate, the line total leads and the rate is
+ * labelled "each", so six doors at £50 read £300.00, not £50.00. */
+export function draftPriceLabel(row: Pick<DraftRow, "quantity" | "unitPricePence">): string {
+  if (row.unitPricePence === null) return "Price needed";
+  if (row.quantity === null) return pounds(row.unitPricePence); // older drafts with no quantity: the price as saved
+  const total = lineTotalPence(row);
+  if (total === row.unitPricePence) return pounds(row.unitPricePence);
+  if (total === null) return `${pounds(row.unitPricePence)} each`;
+  return `${pounds(total)} (${row.quantity} × ${pounds(row.unitPricePence)} each)`;
 }

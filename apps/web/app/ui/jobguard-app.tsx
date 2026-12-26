@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JobSummary, SessionView } from "../lib/contracts";
 import { jobsResponseV1, sessionResponseV1, UiRequestError } from "../lib/contracts";
 import { ReviewProposal, type ReviewCaptureResult } from "./review-proposal";
-import { byRoom, reviewRows } from "./draft-rooms";
+import { byRoom, draftPriceLabel, reviewRows } from "./draft-rooms";
 import { Card, Note, PRACTICE_SESSION_GENERATION_KEY, startPracticeSession } from "../(designed)/designed-ui";
 import { captureErrorMessage } from "./capture-error-message";
 import { LocalDictation } from "./local-dictation";
@@ -168,7 +168,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
         <p>Proposal lines: <strong data-testid="proposal-line-count">{result.proposal.lines.length}</strong></p>
         <p>Check every line. You can change, remove or add work on the next screen.</p>
         {/* V2-SQ-N: lines under their room headings, in the review screen's order, price on the right. */}
-        <div data-testid="draft-rooms">{byRoom(reviewRows(result)).map(group=><section key={group.room} aria-label={group.room}><h3>{group.room}</h3><ol>{group.rows.map(line=><li key={line.id} style={{display:"flex",justifyContent:"space-between",gap:12}}><strong>{line.description}</strong><span style={{marginInlineStart:"auto",textAlign:"right",whiteSpace:"nowrap"}}>{line.unitPricePence===null?"Price needed":`£${(line.unitPricePence/100).toFixed(2)}`}</span></li>)}</ol></section>)}</div>
+        <div data-testid="draft-rooms">{byRoom(reviewRows(result)).map(group=><section key={group.room} aria-label={group.room}><h3>{group.room}</h3><ol>{group.rows.map(line=><li key={line.id} style={{display:"flex",flexWrap:"wrap",justifyContent:"space-between",gap:12}}><strong>{line.description}</strong><span style={{marginInlineStart:"auto",textAlign:"right",whiteSpace:"nowrap"}}>{draftPriceLabel(line)}</span></li>)}</ol></section>)}</div>
         <h3>One thing to check</h3>{result.proposal.questions.map(({question})=><p key={question.value}>? {question.value}</p>)}
         <details><summary>See the original words saved with this draft</summary><pre>{result.source.text}</pre></details>
         <button className={designed?"btn primary wide":"primary wide"} type="button" onClick={()=>location.assign(reviewHref(result.jobId))}>Check and edit my draft</button>
