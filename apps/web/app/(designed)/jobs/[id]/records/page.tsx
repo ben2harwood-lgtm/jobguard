@@ -1,6 +1,6 @@
 import { DesignedJob } from "../../../jobs-screens";
 import { fridayUpdateOpen } from "../friday-update/link";
-import { CustomerMessages, JobDiary } from "../../../../ui/job-sources";
+import { CustomerMessages, ConnectedDiary as JobDiary } from "../../../../ui/job-sources";
 // F8 mount: card only.
 import { SiteAttendanceCard } from "../../../../ui/v2-site-attendance";
 import { V2CertificatesPanel } from "../../../../ui/v2-certificates-panel";

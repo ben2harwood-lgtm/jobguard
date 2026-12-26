@@ -7,7 +7,7 @@ import { certificatesForTemplate, certificateStorageKey, clearCertificateDrafts,
   saveCertificateEdit, serialiseCertificateTicks, v2Certificates, V2_CERTIFICATES_TEMPLATE_KEY, writeCertificateTicks } from "./v2-certificates";
 
 vi.mock("../(designed)/jobs-screens", () => ({ DesignedJob: () => null }));
-vi.mock("./job-sources", () => ({ JobDiary: () => null, CustomerMessages: () => null }));
+vi.mock("./job-sources", () => ({ JobDiary: () => null, ConnectedDiary: () => null, CustomerMessages: () => null }));
 vi.mock("./v2-certificates-panel", () => ({ V2CertificatesPanel: () => null }));
 vi.mock("./v2-site-attendance", () => ({ SiteAttendanceCard: () => null }));
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });

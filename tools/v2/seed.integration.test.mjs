@@ -6623,6 +6623,8 @@ async function caught(run) {
 // Fails the first query that matches, inside whatever transaction is open.
 function failingPool(match) {
   return {
+    // One-statement reads (session authentication) run on the real pool; only the transaction's client can fail.
+    query: (...args) => runtime.query(...args),
     async connect() {
       const client = await runtime.connect();
       const query = client.query.bind(client);
@@ -10761,6 +10763,60 @@ await import("./p4-pilot-linked-practice.integration.test.mjs");
 test("P1a rehearsal keeps linked practice; pilot returns no linked authority", async () => {
   const { sessionId } = await signIn("builder");
   await checkRehearsalGuard(admin, createHash("sha256").update(sessionId).digest("hex"), DEMO_TENANT_ID);
+});
+
+test("CW-29: diary, unpriced extra and site photo append once, and a failed photo audit rolls back", async () => {
+  const { saveV2SitePhoto, generatePracticePng } = await import("../../packages/db/dist/index.js");
+  const { jobId, sessionId, scopeItemId } = await pxLiveJob();
+  const app = createWorkspaceApplication({ pool: runtime, sessionId });
+  const events = async (type, id) => (await admin.query(`SELECT actor_ref,payload FROM app.audit_event
+    WHERE tenant_id=$1 AND event_type=$2 AND payload->'references'->>'commandId'=$3`, [DEMO_TENANT_ID, type, id])).rows;
+  async function once(type, id, save) {
+    const result = await save();
+    const written = await events(type, id);
+    assert.equal(written.length, 1, "audit-chain: event");
+    assert.doesNotMatch(JSON.stringify(written[0].payload), /Fictional|image\/|@|“|base64/u);
+    await save();
+    assert.deepEqual(await events(type, id), written, "audit-chain: replay");
+    return result;
+  }
+  const note = { version: "job-diary-input.v1", commandId: randomUUID(), entryMode: "dictated_text", onSite: false,
+    text: "Fictional rail measured" };
+  await once("job_source.diary_recorded", note.commandId, () => app.jobSources.intake(jobId, "diary", note));
+  const extra = { version: "variation-command.v1", action: "propose", proposalId: randomUUID(), scopeItemId: randomUUID(),
+    existingScopeItemId: null, lineageParentScopeItemId: scopeItemId, description: "Fictional rail", captureText: "Fictional rail", price: null };
+  const view = await once("variation.builder_logged", extra.proposalId, () => app.variation.command(jobId, extra));
+  assert.equal(view.variations.find(row => row.id === extra.proposalId).currentRevisionId, null);
+
+  const photo = { version: "site-photo.v1", commandId: randomUUID(), jobId, expectedVersion: 0,
+    capturedAt: new Date().toISOString(), contentType: "image/png", bytes: generatePracticePng("completion-photo") };
+  const type = "v2.site_photo.saved";
+  const receipt = await once(type, photo.commandId, () => saveV2SitePhoto(runtime, sessionId, photo));
+  assert.equal(receipt.sha256, createHash("sha256").update(photo.bytes).digest("hex"));
+  // CH-2 replay contract (command-replay-contract.integration.test.ts names this test): the same id answers the first receipt.
+  assert.deepEqual(await saveV2SitePhoto(runtime, sessionId, photo), receipt);
+  const stored = await admin.query(`SELECT o.bytes FROM app.evidence_object e JOIN app.synthetic_evidence_original o
+    ON (e.tenant_id,e.upload_id,e.object_version_id)=(o.tenant_id,o.upload_id,o.object_version_id)
+    WHERE e.job_id=$1 AND e.id=$2 AND e.evidence_type='site_photo' AND e.server_verified_at IS NOT NULL`, [jobId, photo.commandId]);
+  assert.deepEqual(stored.rows[0].bytes, Buffer.from(photo.bytes));
+  await assert.rejects(saveV2SitePhoto(runtime, sessionId, { ...photo, bytes: generatePracticePng("j3-drainage-photo") }),
+    { code: "IDEMPOTENCY_CONFLICT" });
+  await assert.rejects(saveV2SitePhoto(runtime, sessionId, { ...photo, expectedVersion: 1 }));
+  await assert.rejects(saveV2SitePhoto(runtime, (await signIn("second-builder")).sessionId, photo));
+  const failed = { ...photo, commandId: randomUUID() };
+  await assert.rejects(saveV2SitePhoto(failingPool(auditFails), sessionId, failed), { code: "FORCED" });
+  assert.equal((await admin.query("SELECT 1 FROM app.evidence_upload WHERE id=$1", [failed.commandId])).rowCount, 0, "audit-chain: rollback");
+  assert.deepEqual(await events(type, failed.commandId), []);
+  // Outside review (Neon, fa34a1dc): the image check must run. Bytes that aren't a whole image are refused before
+  // anything is written, however they are labelled.
+  const whole = Buffer.from(photo.bytes);
+  for (const [bytes, contentType] of [[Buffer.from("not a photo at all"), "image/png"], [whole.subarray(0, whole.length - 12), "image/png"],
+    [Buffer.from([0xff, 0xd8, 1, 2, 3]), "image/jpeg"]]) {
+    const bad = { ...photo, commandId: randomUUID(), bytes, contentType };
+    await assert.rejects(saveV2SitePhoto(runtime, sessionId, bad), { code: "OBJECT_INVALID" });
+    assert.equal((await admin.query("SELECT 1 FROM app.evidence_upload WHERE id=$1", [bad.commandId])).rowCount, 0, "a corrupt photo writes nothing");
+    assert.deepEqual(await events(type, bad.commandId), []);
+  }
 });
 
 // P1b: the seeded rehearsal keeps 0111's fictional-only identity rules and refuses the pilot operator.

@@ -2,6 +2,7 @@
 // A typed quote, the customer accepting that exact version in a separate browser, the work plan, the deposit draft and
 // the job finished on site. Every money figure is checked to the penny; a second firm sees none of the job at each
 // step; and the only message, the quote, goes to the local catcher. The rest stops at the named blockers below.
+import { phoneCapture } from "./test/phone-capture.mjs";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -41,6 +42,11 @@ const isoDaysAhead = days => new Date(Date.now() + days * 86_400_000).toISOStrin
 const shownDate = iso => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const pounds = pence => `${Math.floor(pence / 100).toLocaleString("en-GB")}.${String(pence % 100).padStart(2, "0")}`;
 
+// CW-29: Playwright's setOffline reaches a service worker's own fetches only with this switch (crServiceWorker.js,
+// Playwright 1.55). Without it the worker still reaches the server while the page is offline, so a reload shows the
+// app shell stuck on "Loading…" instead of the worker's "No signal." page: a state no phone with no signal can be in.
+// Set before launch: the worker reads it when it starts.
+process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS ??= "1";
 let browser, builderSession, firmB;
 before(async () => {
   browser = await launchV2Browser();
@@ -184,6 +190,8 @@ for (const width of [360, 1280]) {
       await expect(plan.getByText("Live plan", { exact: true })).toBeVisible(slow);
       await shot(page, `q104b-plan-${width}.png`);
       await firmBSeesNothing(other, jobId, "work plan");
+
+      if (width === 360) await phoneCapture(page, v2Origin(), jobId, shot);
 
       // 4. Deposit draft: 30% on acceptance, due at once. A draft is never an invoice and never sent.
       await page.goto(`${v2Origin()}/jobs/${jobId}/money`);

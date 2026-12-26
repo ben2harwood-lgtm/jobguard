@@ -1,0 +1,14 @@
+{
+  "name": "Complete Works",
+  "short_name": "Complete Works",
+  "id": "/today",
+  "start_url": "/today",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#113b4b",
+  "background_color": "#f2f7fa",
+  "icons": [
+    { "src": "/cw-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/cw-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

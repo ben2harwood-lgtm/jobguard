@@ -2,6 +2,7 @@
 
 // Jobs list, a job's four tabs and starting a new job, in the approved design.
 // Routes: /api/jobs, /api/jobs/[id], /api/jobs/[id]/value, /api/jobs/[id]/things-to-check, /api/jobs/[id]/parties.
+import { SitePhoto } from "../ui/phone-capture";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
@@ -156,6 +157,7 @@ function JobFrame({ workspace, jobId, tab, plan, stages, planned, fridayUpdate, 
     {/* CW-13: money at risk on this job, one plain line each, each a link to the place to sort it out. */}
     <MoneyAtRiskList lines={risk?.[job.id]}/>
     <nav className="job-tabs" aria-label="Job sections">{tabs.map(([id, label]) => <button key={id} type="button" className={id === tab ? "active" : ""} aria-current={id === tab ? "page" : undefined} onClick={() => router.push(`/jobs/${job.id}/${id}`)}>{label}</button>)}</nav>
+    {job.status === "live" && (tab === "work" || tab === "records") && <SitePhoto jobId={job.id}/>}
     {/* CW-05: the Friday update, for an agreed job or one under way, where its page is open. */}
     {fridayUpdate && (tab === "overview" || tab === "records") && (job.status === "accepted" || job.status === "live") && <FridayUpdateLink jobId={job.id}/>}
     {tab === "overview" ? <Overview detail={detail} site={site}/> : tab === "work" ? stages ? <WorkTab folded={<WorkStages status={job.status} planned={planned} stages={stages} chips={{ job: pendingLine(detail.value) }}/>}/> : <WorkTab plan={plan}>{children}</WorkTab> : tab === "money" ? <MoneyTab value={detail.value} status={job.status} facts={detail.facts}>{children}</MoneyTab> : <RecordsTab jobId={job.id}>{children}</RecordsTab>}

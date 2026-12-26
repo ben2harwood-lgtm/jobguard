@@ -3,7 +3,7 @@ import { jobPageFetch as fetch } from "./job-page-fetch";
 import { BRAND_NAME } from "../brand";
 import {FirmProfileLink,FirmTradingName} from "../firm-details/firm-details";
 import { PreventionChecks } from "./prevention-checks";
-import{JobVariations}from"./job-variations";import{ownEntry}from"./review-pricing";
+import{ConnectedVariations as JobVariations}from"./job-variations";import{ownEntry}from"./review-pricing";
 import { WatchdogPanel } from "./watchdog-panel";
 import{ProofStage}from"./proof-stage";
 import{RecoveryGuard}from"./recovery-guard";

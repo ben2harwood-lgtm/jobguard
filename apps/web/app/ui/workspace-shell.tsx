@@ -26,7 +26,7 @@ import { JobParties } from "./job-parties";
 import { RecoveryAllocations } from "./recovery-allocations";
 import { PracticeReceipts } from "./practice-receipts";
 import { PaymentFeeStatements } from "./payment-fee-statements";
-import { CustomerMessages, JobDiary } from "./job-sources";
+import { CustomerMessages, ConnectedDiary as JobDiary } from "./job-sources";
 import { JobWorkState } from "./job-work-state";
 import { FinalCheckReveal } from "./final-check-reveal";
 const stages=["Scope","Quote","Work","Final account","Payment"];

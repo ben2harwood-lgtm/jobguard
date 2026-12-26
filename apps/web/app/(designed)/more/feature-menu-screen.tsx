@@ -1,5 +1,6 @@
 "use client";
 
+import { HomeScreenButton } from "../../ui/phone-install";
 import { useState } from "react";
 import { Card, Head, Shell, useJobs, type Workspace } from "../designed-ui";
 import { featureMenu } from "./feature-menu";
@@ -35,5 +36,6 @@ export function FeatureMenu({ workspace, practice = true }: { workspace: Workspa
         </ul>
       </Card>
     </div>)}
+    <HomeScreenButton/>
   </Shell>;
 }

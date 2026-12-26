@@ -1,5 +1,8 @@
 "use client";
-import { jobPageFetch as fetch } from "./job-page-fetch";
+import { LocalDictation } from "./local-dictation";
+import { noteDraft, usePhone, usePhoneDraft } from "./phone-capture";
+import { failed, type PhoneStore } from "./phone-store";
+import { JOB_SAVED_EVENT, jobPageFetch as fetch } from "./job-page-fetch";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LINKED_JOB_COPY, customerMessageInputV1, customerMessageReadV1, diaryInputV1, diaryReadV1, type CustomerMessageRead, type DiaryRead } from "@jobguard/core";
 import styles from "./practice-receipts.module.css";
@@ -51,26 +54,58 @@ function useSource<T>(jobId: string, kind: Kind, parse: (raw: unknown) => T) {
  return { view, busy, error, load, save, pending };
 }
 
-export function JobDiary({ jobId, extrasHref }: { jobId: string; extrasHref?: string }) {
- const { view, busy, error, save, pending } = useSource<DiaryRead>(jobId, "diary", raw => diaryReadV1.parse(raw));
+type DiaryProps = { jobId: string; extrasHref?: string };
+export function ConnectedDiary(props: DiaryProps) {
+ return <JobDiary {...props} phone={usePhone()}/>;
+}
+export function JobDiary({ jobId, extrasHref, phone = null }: DiaryProps & { phone?: PhoneStore | null }) {
+ const { view, busy, error, save, pending, load } = useSource<DiaryRead>(jobId, "diary", raw => diaryReadV1.parse(raw));
  const [onSite, setOnSite] = useState(false);
  const [text, setText] = useState(""), [mode, setMode] = useState<"typed" | "dictated_text">("typed");
+ const [saving, setSaving] = useState(false), [phoneError, setPhoneError] = useState("");
+ const [dictation, setDictation] = useState(0), [hearing, setHearing] = useState(false);
+ const draft = usePhoneDraft(phone, jobId + ":diary", noteDraft, text ? { text, mode, onSite } : null,
+  saved => { setText(saved.text); setMode(saved.mode); setOnSite(saved.onSite); });
+ const blocked = busy || saving || draft.loading;
+ useEffect(() => {
+  if (!phone) return;
+  const refresh = (event: Event) => {
+   const detail = (event as CustomEvent).detail;
+   if (detail?.jobId === jobId && detail.phoneCapture === "job-diary-input.v1") void load();
+  };
+  window.addEventListener(JOB_SAVED_EVENT, refresh);
+  return () => window.removeEventListener(JOB_SAVED_EVENT, refresh);
+ }, [phone, jobId, load]);
  // CW-03: the stored diary notice still names the old product; show the current brand (display only, the API keeps it).
  const notice = view?.notice.replaceAll("JobGuard", BRAND_NAME) ?? "";
  const extrasLabel = "Log an extra", extrasIndex = notice.indexOf(extrasLabel);
  const submit = async (retry: boolean) => {
   const command = retry && pending.current ? pending.current : diaryInputV1.parse({ version: "job-diary-input.v1", commandId: crypto.randomUUID(), entryMode: mode, onSite, text });
-  if (await save(command)) { setText(""); setOnSite(false); }
+  if (phone) {
+   setSaving(true); setPhoneError("");
+   try {
+    await phone.queue(jobId, command, draft.name);
+    setText(""); setOnSite(false); setMode("typed"); setDictation(n => n + 1);
+   } catch { setPhoneError(failed); }
+   finally { setSaving(false); }
+  } else if (await save(command)) { setText(""); setOnSite(false); }
  };
  return <section id="job-diary" className={styles.panel} aria-labelledby="job-diary-title" aria-busy={busy} data-testid="job-diary">
   <h2 id="job-diary-title">Job diary</h2>
   {view && <p data-testid="diary-notice">{extrasHref && extrasIndex >= 0 ? <>{notice.slice(0, extrasIndex)}<a href={extrasHref}>{extrasLabel}</a>{notice.slice(extrasIndex + extrasLabel.length)}</> : notice}</p>}
   {error && <p role="alert">{error}</p>}
-  <div className={styles.field}><label htmlFor="diary-text">Note</label><textarea id="diary-text" value={text} maxLength={8000} disabled={busy} onChange={e => setText(e.target.value)}/></div>
+  {phone && <LocalDictation key={dictation} startLabel="Say a note" submitLabel="Save note" applyDisabled={blocked}
+    onPending={setHearing} onUse={words => {
+     const next = text ? text + "\n" + words : words;
+     if (next.length > 8000) { setPhoneError("The note is too long. Use fewer words."); return; }
+     setText(next); setMode("dictated_text"); setPhoneError(""); setDictation(n => n + 1);
+    }}/>}
+  {(phoneError || draft.notice) && <p role="status">{phoneError || draft.notice}</p>}
+  <div className={styles.field}><label htmlFor="diary-text">Note</label><textarea id="diary-text" value={text} maxLength={8000} disabled={blocked} onChange={e => setText(e.target.value)}/></div>
   <div className={styles.actions}>
-   <div className={styles.field}><label htmlFor="diary-mode">How it was written</label><select id="diary-mode" value={mode} disabled={busy} onChange={e => setMode(e.target.value as "typed" | "dictated_text")}><option value="typed">Typed</option><option value="dictated_text">Dictated, then checked</option></select></div>
-   <label><input type="checkbox" disabled={busy} checked={onSite} onChange={e => setOnSite(e.target.checked)}/> Written on site</label>
-   <button type="button" disabled={busy || !!pending.current || text.trim() === ""} onClick={() => void submit(false)}>Save note</button>
+   <div className={styles.field}><label htmlFor="diary-mode">How it was written</label><select id="diary-mode" value={mode} disabled={blocked} onChange={e => setMode(e.target.value as "typed" | "dictated_text")}><option value="typed">Typed</option><option value="dictated_text">Dictated, then checked</option></select></div>
+   <label><input type="checkbox" disabled={blocked} checked={onSite} onChange={e => setOnSite(e.target.checked)}/> Written on site</label>
+   <button type="button" style={phone ? { minHeight: 48 } : undefined} disabled={blocked || hearing || !!pending.current || text.trim() === ""} onClick={() => void submit(false)}>Save note</button>
    {pending.current && !busy && <button type="button" onClick={() => void submit(true)}>Retry the same save</button>}
   </div>
   <ol>{view?.entries.map(entry => <li key={entry.id} data-testid="diary-entry" data-entry-id={entry.id}><p style={{ whiteSpace: "pre-wrap" }}>{entry.text}</p><small>{entry.entryMode === "typed" ? "Typed" : "Dictated"} · {when(entry.evidence.serverReceivedAt)}</small></li>)}</ol>
