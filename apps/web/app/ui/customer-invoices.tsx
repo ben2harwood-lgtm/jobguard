@@ -2,7 +2,7 @@
 import { jobPageFetch as fetch } from "./job-page-fetch";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { practiceInvoiceResponseV1, type PracticeInvoiceResponse } from "@jobguard/api/customer-invoice-contracts";
-import { CustomerCreditNotes } from "./customer-credit-notes";
+import { CustomerCreditNotes, PilotCreditNotes } from "./customer-credit-notes";
 import { CustomerReceipts } from "./customer-receipts";
 import { INVOICE_CHANGED_EVENT, notifyInvoiceChanged } from "./customer-payment-status";
 import { FINAL_CHECK_CHANGED_EVENT } from "./final-check-reveal-view";
@@ -43,8 +43,8 @@ function invoiceFailureMessage(code: string, unchangedLockedRevision = false): s
 }
 type LockInvoiceGuard = { code: "FINAL_ACCOUNT_LOCK_REQUIRED" | "FINAL_CHECK_NOT_COMPLETE" | "FINAL_CHECK_FAILED" | null; kind: "final" | "supplementary"; lockedRevision?:{id:string;sourceHash:string;issueBlocked:boolean} };
 // issueElsewhere (V2 only, Q133): the invoice is issued through the VAT check panel, so these issue buttons are hidden;
-// the saved invoices and receipts still show here. Credit notes and supplementary invoices are hidden there (C13)
-// until V2 supports them: V2 refuses a supplementary issue, and its invoice run has no credit-note kind.
+// the saved invoices and receipts still show here. Credit notes and supplementary invoices are hidden there (C13); in the
+// pilot, the plain card below offers a real credit note (CREDIT-NOTE A, 2372) and SUPP-INV issues extra work elsewhere.
 export function CustomerInvoices({jobId,finalAccount,lockGuard,designed=false,issueElsewhere=false}:{jobId:string;finalAccount:{id:string;sourceHash:string;issueBlocked:boolean};lockGuard?:LockInvoiceGuard;designed?:boolean;issueElsewhere?:boolean}) {
  if(lockGuard)return <LockBoundCustomerInvoices jobId={jobId} finalAccount={finalAccount} guard={lockGuard} designed={designed} issueElsewhere={issueElsewhere}/>;
  return <PracticeCustomerInvoices jobId={jobId} finalAccount={finalAccount} designed={designed} issueElsewhere={issueElsewhere}/>;
@@ -107,6 +107,8 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{
    </dl>
    <PilotInvoiceDownload href={`/api/jobs/${jobId}/customer-invoices/${invoice.id}`} number={invoice.number} copy={invoice.copy} designed={designed}/>
    <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} pilot onChanged={()=>void load(true)}/>
+   {/* CREDIT-NOTE A (2372): a mistake on an issued invoice is corrected with a credit note, never by editing it. */}
+   <PilotCreditNotes jobId={jobId} invoiceId={invoice.id} invoiceNumber={invoice.number} designed={designed} onChanged={()=>void load(true)}/>
   </article>)}
   {(view.stageInvoices??[]).map(stage=><article key={stage.id} data-testid="pilot-stage-invoice">
    <PilotInvoiceFacts number={stage.number} kind={stage.kind} billTo={stage.billTo} copy={stage.copy}/><dl>

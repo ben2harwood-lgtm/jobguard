@@ -19,6 +19,7 @@ export class PilotInvoiceError extends Error {
 
 /** A frozen copy the database refuses: issuing again would be refused the same way, so the builder isn't told to retry. */
 export const PILOT_INVOICE_REFUSED = "This invoice couldn't be issued, and nothing was issued. Issuing it again won't help: tell Complete Works what you were doing so we can fix it.";
+export const PILOT_CREDIT_NOTE_NO_INVOICE = "This invoice has no plain copy to correct, so a credit note can't be issued for it here. Nothing was issued.";
 export const PILOT_INVOICE_UNPRINTABLE = "Some invoice details don't fit on the invoice. Check your business details and the customer's and site's addresses, then issue again. Nothing was issued.";
 
 type Client = Pick<PoolClient, "query">;
@@ -141,6 +142,36 @@ export async function freezePilotFinalInvoice(db: TenantTransaction, tenantId: s
     lines: lines.map(line => ({ description: line.description, netPence: Number(line.net) })), netPence: net, taxPence: tax,
     totalPence: total, billed: rows, due: { netPence: net - less("netPence"), taxPence: tax - less("taxPence"),
       totalPence: total - less("totalPence") } });
+}
+
+/**
+ * CREDIT-NOTE A (2372): a credit note correcting a final invoice or an invoice for extra work, inside the transaction
+ * that issued it. Who it is to, the business and the VAT number come from the frozen copy of the invoice it corrects,
+ * so the credit note names the same parties as that invoice. Its figures are the amounts credited, as main's credit
+ * routine stored them (a credit row's figures are negative; the paper shows what is taken off).
+ */
+export async function freezePilotCreditNote(db: TenantTransaction, tenantId: string, jobId: string, creditNoteId: string) {
+  const { $client: client } = db;
+  const { rows: [credit] } = await client.query<{ number: string; issued_on: string; net: string; tax: string; total: string;
+    reason: string; invoice_id: string }>(`
+    SELECT c.credit_number AS number, to_char((c.created_at AT TIME ZONE 'Europe/London')::date, 'YYYY-MM-DD') AS issued_on,
+      (-c.net_pence)::text AS net, (-c.tax_pence)::text AS tax, (-c.total_pence)::text AS total, c.reason, c.invoice_id
+    FROM app.customer_credit_note c WHERE (c.tenant_id, c.job_id, c.id) = ($1, $2, $3)`, [tenantId, jobId, creditNoteId]);
+  if (!credit) throw new PilotInvoiceError("PILOT_INVOICE_NOT_FOUND");
+  const { rows: [original] } = await client.query<{ document: unknown }>(`SELECT document FROM app.v2_pilot_invoice_document
+    WHERE (tenant_id, job_id, invoice_id) = ($1, $2, $3)`, [tenantId, jobId, credit.invoice_id]);
+  // An invoice issued in the pilot always has its frozen copy; one without (issued before the pilot) can't be credited here.
+  const invoice = pilotInvoiceDocumentV1.safeParse(original?.document);
+  if (!invoice.success || (invoice.data.kind !== "final" && invoice.data.kind !== "supplementary")) {
+    throw new PilotInvoiceError("PILOT_INVOICE_DETAILS_MISSING", PILOT_CREDIT_NOTE_NO_INVOICE);
+  }
+  const { supplier, vatNumber, billTo, site } = invoice.data;
+  const net = Number(credit.net), tax = Number(credit.tax), total = Number(credit.total);
+  return store(client, tenantId, jobId, creditNoteId, { version: "pilot-invoice.v1", kind: "credit", number: credit.number,
+    issuedOn: credit.issued_on, supplyDate: invoice.data.supplyDate, supplier, vatNumber, billTo, site,
+    lines: [{ description: `Credit against invoice ${invoice.data.number}`, netPence: net }], netPence: net, taxPence: tax,
+    totalPence: total, billed: [], due: { netPence: net, taxPence: tax, totalPence: total },
+    corrects: { number: invoice.data.number, issuedOn: invoice.data.issuedOn, reason: credit.reason } });
 }
 
 export class PilotInvoiceRepository {

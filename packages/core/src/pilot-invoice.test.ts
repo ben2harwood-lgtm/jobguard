@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SYNTHETIC_INVOICE_WATERMARK } from "./customer-billing.js";
-import { PILOT_INVOICE_HEADING, pilotInvoiceDocumentV1, pilotInvoiceMissing, pilotInvoiceMissingReason, pilotInvoiceText,
+import { PILOT_CREDIT_NOTE_HEADING, PILOT_INVOICE_HEADING, pilotInvoiceDocumentV1, pilotInvoiceMissing, pilotInvoiceMissingReason, pilotInvoiceText,
   renderPilotInvoicePdf, type PilotInvoiceDocument } from "./pilot-invoice.js";
 
 // PILOT-INVOICE: the plain invoice a pilot builder hands to their customer (deposit, stage and final).
@@ -120,5 +120,37 @@ describe("PILOT-INVOICE pre-review: a long site address", () => {
     const rows = pilotInvoiceText(document);
     for (const line of long.addressLines) expect(rows).toContain(line);
     expect(pilotInvoiceDocumentV1.safeParse(deposit({ site: { ...long, addressLines: [...long.addressLines, "Extra"] } })).success).toBe(false);
+  });
+});
+
+// CREDIT-NOTE A: a credit note correcting a final invoice (or an invoice for extra work), in the same plain form.
+const credit = (overrides: Partial<PilotInvoiceDocument> = {}): PilotInvoiceDocument => ({
+  version: "pilot-invoice.v1", kind: "credit", number: "INV-4", issuedOn: "2027-03-05", supplyDate: "2027-02-26", supplier,
+  vatNumber: "GB123456789", billTo, site, lines: [{ description: "Credit against invoice INV-3", netPence: 10_000 }],
+  netPence: 10_000, taxPence: 2_000, totalPence: 12_000, billed: [], due: { netPence: 10_000, taxPence: 2_000, totalPence: 12_000 },
+  corrects: { number: "INV-3", issuedOn: "2027-03-01", reason: "Two radiators were priced twice" }, ...overrides });
+
+describe("CREDIT-NOTE A document", () => {
+  it("is headed Credit note and names its number, date, the invoice it corrects, the reason and the amounts credited", () => {
+    const rows = pilotInvoiceText(credit());
+    expect(rows[0]).toBe(PILOT_CREDIT_NOTE_HEADING);
+    for (const row of ["Credit note number: INV-4", "Credit note date: 05/03/2027", "Corrects invoice: INV-3 of 01/03/2027",
+      "Date of supply (on that invoice): 26/02/2027", "Reason: Two radiators were priced twice", "VAT registration number: GB123456789",
+      "Credited to:", "Total credited excluding VAT: £100.00", "VAT credited at 20%: £20.00", "Total credited: £120.00"]) expect(rows).toContain(row);
+    expect(rows.join("\n")).not.toMatch(/Invoice number|Amount due|Bill to/u);
+    expect(pdfString(credit())).toContain("/F2 18 Tf (Credit note) Tj");
+  });
+  it("a firm that isn't VAT-registered credits with no VAT and no VAT number", () => {
+    const rows = pilotInvoiceText(credit({ vatNumber: null, billTo: { name: billTo.name, email: billTo.email }, taxPence: 0, totalPence: 10_000,
+      due: { netPence: 10_000, taxPence: 0, totalPence: 10_000 } }));
+    expect(rows).toContain("No VAT (not VAT-registered)");
+    expect(rows).toContain("Total credited: £100.00");
+    expect(rows.join("\n")).not.toMatch(/VAT registration|VAT credited/u);
+  });
+  it("takes the VAT main's credit routine worked out (a penny either way), but never more, and must name the invoice it corrects", () => {
+    expect(pilotInvoiceDocumentV1.safeParse(credit({ taxPence: 2_001, totalPence: 12_001, due: { netPence: 10_000, taxPence: 2_001, totalPence: 12_001 } })).success).toBe(true);
+    expect(pilotInvoiceDocumentV1.safeParse(credit({ taxPence: 2_100, totalPence: 12_100, due: { netPence: 10_000, taxPence: 2_100, totalPence: 12_100 } })).success).toBe(false);
+    expect(pilotInvoiceDocumentV1.safeParse(credit({ corrects: undefined })).success).toBe(false);
+    expect(pilotInvoiceDocumentV1.safeParse(deposit({ corrects: { number: "INV-3", issuedOn: "2027-03-01", reason: "No" } })).success).toBe(false);
   });
 });

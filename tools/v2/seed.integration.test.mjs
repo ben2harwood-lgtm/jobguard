@@ -32,7 +32,7 @@ import { FactReminderApplication } from "../../apps/api/dist/workspace/index.js"
 // V2-G1
 import { SnagRepository, practiceMaterialPool } from "../../packages/db/dist/index.js";
 // PILOT-INVOICE
-import { PILOT_INVOICE_REFUSED, PilotInvoiceRepository, StageInvoiceRepository, freezePilotFinalInvoice } from "../../packages/db/dist/index.js";
+import { PILOT_CREDIT_NOTE_NO_INVOICE, PILOT_INVOICE_REFUSED, PilotInvoiceRepository, PracticeInvoiceRepository, StageInvoiceRepository, DEMO_MEMBERSHIP_ID as CN_ACTOR, freezePilotFinalInvoice } from "../../packages/db/dist/index.js";
 import { GuardedPracticeInvoiceRepository } from "../../packages/db/dist/index.js";
 import { pilotInvoiceList } from "../../apps/api/dist/pilot-invoice-list.js";
 import { embeddedSystemId, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
@@ -16373,6 +16373,8 @@ const q152Sql = readFileSync(new URL("../../packages/db/migrations/2324_v2_no_va
 const cw11cSql = readFileSync(new URL("../../packages/db/migrations/2360_v2_no_vat_quotes.sql", import.meta.url), "utf8");
 // SUPP-INV's 2368 numbers the issue routine's invoice as its own kind; it reruns after 2360 (and after 2366) every time.
 const suppSql = readFileSync(new URL("../../packages/db/migrations/2368_v2_supplementary_invoice.sql", import.meta.url), "utf8");
+// CREDIT-NOTE A: 2372 reruns after 2368 (it restores 2366's guard with the credit kind), as the bootstrap does.
+const cnSql = readFileSync(new URL("../../packages/db/migrations/2372_v2_pilot_credit_note.sql", import.meta.url), "utf8");
 // Main's owner, SECURITY DEFINER, config and grants for the seven, read from the live catalog before 2222 (7 Dec).
 const q74Authority = {
   "app.answer_job_proof_statement": ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp", "TimeZone=UTC"],
@@ -16470,6 +16472,7 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   await admin.query(q152Sql);
   await admin.query(cw11cSql);
   await admin.query(suppSql);
+  await admin.query(cnSql);
   // H1 IV-01b: 2344 replaces 2308's run setter and makes 2322's stage numbers per firm; it runs last every time.
   await admin.query(iv01bSql);
   assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
@@ -17229,7 +17232,8 @@ test("Q133: firm B gets 404 issuing on firm A's job and reads none of firm A's V
   void cookies;
 });
 
-test("Q133: V2 can preview but not issue main's credit note on a V2 final invoice, so no credit goes out past the gate", async () => {
+// CREDIT-NOTE A opened main's credit note for V2 jobs (it was refused FORBIDDEN before): the preview's figures are the ones issued, once.
+test("Q133: V2 previews and then issues main's credit note on a V2 final invoice through the API, with the previewed figures", async () => {
   const { draftJob, cookies, csrfToken, invoiceId } = await q74bIssued();
   const base = `/api/jobs/${draftJob}/customer-invoices/${invoiceId}/credit-notes`;
   const preview = await request(`${base}/preview`, { cookies, csrf: csrfToken,
@@ -17240,8 +17244,11 @@ test("Q133: V2 can preview but not issue main's credit note on a V2 final invoic
   assert.deepEqual([previewBody.netPence, previewBody.taxPence, previewBody.totalPence], [-1000, -200, -1200]);
   const issued = await request(base, { cookies, csrf: csrfToken, body: { version: "practice-credit-note.issue.v1", commandId: randomUUID(),
     netPence: 1000, reason: "Fictional agreed reduction", previewHash: previewBody.previewHash } });
-  assert.deepEqual([issued.status, (await issued.json()).code], [400, "FORBIDDEN"]);
-  assert.equal((await admin.query("SELECT count(*)::int n FROM app.customer_credit_note WHERE invoice_id = $1", [invoiceId])).rows[0].n, 0);
+  assert.equal(issued.status, 200, "the credit note issues");
+  const rows = await cnRows(draftJob);
+  assert.equal(rows.length, 1, "one credit note");
+  assert.deepEqual([String(rows[0].net), String(rows[0].tax), String(rows[0].total)], ["1000", "200", "1200"]);
+  assert.equal((await admin.query("SELECT count(*)::int n FROM app.customer_credit_note WHERE invoice_id = $1", [invoiceId])).rows[0].n, 1);
 });
 
 test("Q133: 2307 is safe to run twice and both tables are firm-locked, owned and insert-only", async () => {
@@ -17572,6 +17579,7 @@ test("Q150: 2308 is safe to run twice, does nothing outside the V2 database, and
   await admin.query(q152Sql);
   await admin.query(cw11cSql);
   await admin.query(suppSql);
+  await admin.query(cnSql);
   await admin.query(iv01bSql);
   assert.deepEqual(await catalog(), before);
   assert.deepEqual(before.map(row => [row.proname, row.owner, row.runtime]), [
@@ -19590,6 +19598,7 @@ test("PILOT-INVOICE: 2366's documents are insert-only, firm-locked and must name
   await admin.query(pinvSql);
   // SUPP-INV's 2368 widens 2366's kinds to the invoice for extra work; it reruns after 2366, as the bootstrap does.
   await admin.query(suppSql);
+  await admin.query(cnSql);
   assert.deepEqual(await table(), before);
   // The number is unique per firm, never across the shared pilot tenant (landing walk 22 Dec).
   assert.deepEqual((await admin.query(`SELECT array_agg(pg_get_constraintdef(oid) ORDER BY pg_get_constraintdef(oid)) AS rules FROM pg_constraint
@@ -19961,6 +19970,7 @@ test("SUPP-INV: 2368 is safe to run twice, widens only the kinds, and numbers th
   const before = [await catalog(), await rules()];
   await admin.query(suppSql);
   await admin.query(suppSql);
+  await admin.query(cnSql);
   assert.deepEqual([await catalog(), await rules()], before);
   const [routines, checks] = before;
   const issue = routines.find(row => row.proname === "issue_lock_bound_customer_invoice");
@@ -20557,6 +20567,212 @@ test("H1 FI-01: another firm can't add a revision to a firm's crew contact or pr
     ORDER BY n DESC LIMIT 1`)).rows[0]?.n ?? 1;
   assert.equal(await firms("v2_price_book_rate", "rate_id"), 1, "every rate id has one firm");
   assert.equal(await firms("v2_crew_contact", "crew_id"), 1, "every crew id has one firm");
+});
+
+// CREDIT-NOTE A (2372): in the pilot a mistake on an issued final invoice (or invoice for extra work) is put right with a
+// credit note: numbered next from the firm's one run, frozen as a plain document naming the invoice it corrects, with the
+// invoice's own VAT (none for a firm that isn't registered). Main's credit routine does the money and the replay.
+// Practice sessions refuse pilot mode on this base (#1643), so, as PILOT-RECEIPTS does, the credit is issued with the
+// session's own authorised context through the repository the pilot calls, in pilot mode. As the app does
+// (CustomerInvoiceApplication's credits), the repository runs on the session's authenticated digest, so main's 0659
+// credit guard admits it. The pool is made outside pilot mode: on this base it refuses pilot until #1643.
+const cnRepository = digest => new PracticeInvoiceRepository(practiceMaterialPool(runtime, digest));
+const cnCredit = async (sessionId, job, invoiceId, netPence, reason, commandId = randomUUID()) => {
+  const { context, digest } = await authorizePracticeJob(runtime, sessionId, job);
+  const repository = cnRepository(digest);
+  return pinvAsPilot(async () => {
+    const preview = await repository.previewCredit(context, { jobId: job, invoiceId, netPence, reason });
+    const issued = await repository.issueCredit(context, { jobId: job, invoiceId, actorMembershipId: CN_ACTOR, commandId, netPence, reason,
+      previewHash: preview.previewHash });
+    return { preview, issued, commandId };
+  });
+};
+const cnRows = async job => (await admin.query(`SELECT c.id, c.credit_number AS number, c.v2_firm_key AS firm, -c.net_pence AS net,
+  -c.tax_pence AS tax, -c.total_pence AS total FROM app.customer_credit_note c WHERE c.job_id = $1 ORDER BY c.created_at, c.id`, [job])).rows;
+
+// LINKED-SIGNIN (coordinator 23 Dec): a pilot firm signs in again on another day or device. The new sign-in has a new
+// practice token but the firm owner's digest, which is the digest the job was made under. Through the app's own paths it
+// issues the deposit and stage invoices, records their payments, issues the final invoice, records a payment on it and
+// credits it. Any write that keyed on the token hash instead of the owner digest would be refused here.
+test("LINKED-SIGNIN: a second sign-in of the same firm issues stage and final invoices, records payments and credits through the app", async () => {
+  const { draftJob, account, drafts, sessionId } = await q152Checked();
+  const owner = await signIn("builder");
+  const again = await enterPractice(owner.signedIn, owner.csrfToken);
+  assert.notEqual(again.sessionId, sessionId, "a new sign-in, a new practice token");
+  const first = await authenticatePracticeSession(runtime, sessionId), second = await authenticatePracticeSession(runtime, again.sessionId);
+  assert.equal(second.digest, first.digest, "the same firm owner's digest");
+  assert.notEqual(second.digest, createHash("sha256").update(again.sessionId).digest("hex"), "which isn't the new token's hash");
+  const app = createWorkspaceApplication({ pool: runtime, sessionId: again.sessionId });
+  const stages = [];
+  for (const draft of drafts) stages.push((await app.stageInvoices.command(draftJob, q149Issue(draft))).invoice);
+  await app.stageInvoices.command(draftJob, q149Pay(stages[0], Number(stages[0].totalPence)));
+  await q133Issue(app, draftJob, q152Final(account));
+  const { rows: [{ id: invoiceId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  await app.customerInvoice.recordReceipt(draftJob, { version: "practice-customer-receipt.record.v1", commandId: randomUUID(), invoiceId,
+    paidOn: q149Today(), amountPence: 1000, method: "bank_transfer", reference: "SECOND SIGN-IN" });
+  const preview = await app.customerInvoice.previewCredit(draftJob, { version: "practice-credit-note.preview.v1", invoiceId, netPence: 1000,
+    reason: "Wrong tile count" });
+  await app.customerInvoice.issueCredit(draftJob, { version: "practice-credit-note.issue.v1", commandId: randomUUID(), invoiceId,
+    netPence: 1000, reason: "Wrong tile count", previewHash: preview.previewHash });
+  const { rows: [made] } = await admin.query(`SELECT (SELECT count(*)::int FROM app.v2_stage_invoice WHERE job_id = $1) AS stages,
+    (SELECT count(*)::int FROM app.v2_stage_invoice_payment p JOIN app.v2_stage_invoice s ON s.id = p.stage_invoice_id WHERE s.job_id = $1) AS stage_paid,
+    (SELECT count(*)::int FROM app.customer_invoice WHERE job_id = $1) AS finals,
+    (SELECT count(*)::int FROM app.customer_payment p JOIN app.customer_invoice i ON i.id = p.invoice_id WHERE i.job_id = $1) AS receipts,
+    (SELECT count(*)::int FROM app.customer_credit_note WHERE job_id = $1) AS credits`, [draftJob]);
+  assert.deepEqual(made, { stages: drafts.length, stage_paid: 1, finals: 1, receipts: 1, credits: 1 });
+});
+
+// CREDIT-NOTE A: the app's own credit path (the route the Money card calls) must carry the session's authenticated
+// digest, which for a linked sign-in is the firm owner's, into main's 0659 credit guard. Hashing the session token
+// instead names a digest no job carries, so every credit was refused FORBIDDEN. Rehearsal, through the app.
+test("CREDIT-NOTE A: the app's credit path credits a V2 job's final invoice for the signed-in builder", async () => {
+  const { app, draftJob, account, drafts } = await q152Checked();
+  for (const draft of drafts) await app.stageInvoices.command(draftJob, q149Issue(draft));
+  await q133Issue(app, draftJob, q152Final(account));
+  const { rows: [{ id: invoiceId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+  const preview = await app.customerInvoice.previewCredit(draftJob, { version: "practice-credit-note.preview.v1", invoiceId, netPence: 1000,
+    reason: "Wrong tile count" });
+  const view = await app.customerInvoice.issueCredit(draftJob, { version: "practice-credit-note.issue.v1", commandId: randomUUID(), invoiceId,
+    netPence: 1000, reason: "Wrong tile count", previewHash: preview.previewHash });
+  assert.equal(view.invoiceId ?? invoiceId, invoiceId);
+  assert.equal((await cnRows(draftJob)).length, 1, "one credit note on the job");
+});
+
+test("CREDIT-NOTE A done when: in pilot a builder credits £100 off the final invoice: next number from the firm's run, the invoice's VAT, a plain credit note naming the invoice, the balance down to the penny; a replay changes nothing", async () => {
+  const { app, draftJob, account, drafts, sessionId } = await q152Checked();
+  await pinvWithAddress(sessionId, async () => {
+    for (const draft of drafts) await pinvStage(sessionId, draftJob, q149Issue(draft, pinvSite));
+    await q133Issue(app, draftJob, q152Final(account));
+    const finalId = await pinvFinal(sessionId, draftJob, Q133_VAT, pinvOther);
+    const { document: invoice } = await pinvRead(sessionId, draftJob, finalId);
+    const { rows: [run] } = await admin.query(`SELECT r.prefix, r.next_number::int AS next, r.firm_key AS firm FROM app.v2_invoice_number_run r
+      JOIN app.customer_invoice i ON i.v2_firm_key = r.firm_key WHERE i.id = $1`, [finalId]);
+    const owing = async () => Number((await new GuardedPracticeInvoiceRepository(runtime).creditView((await authorizePracticeJob(runtime, sessionId, draftJob)).context,
+      draftJob, finalId)).invoice.balancePence);
+    const before = await owing();
+    const { preview, issued, commandId } = await cnCredit(sessionId, draftJob, finalId, 10000, "Two radiators were priced twice");
+    assert.deepEqual([preview.netPence, preview.taxPence, preview.totalPence], [-10000, -2000, -12000]);
+    assert.equal(issued.creditNumber, `${run.prefix}-${run.next}`, "the next number of the firm's one run");
+    assert.equal(issued.totalPence, -12000);
+    const [row] = await cnRows(draftJob);
+    assert.deepEqual([row.number, row.firm, String(row.net), String(row.tax), String(row.total)], [issued.creditNumber, run.firm, "10000", "2000", "12000"]);
+    assert.equal(await owing(), before - 12000, "the invoice now owes £120 less");
+    const { document, pdf } = await pinvRead(sessionId, draftJob, issued.creditNoteId);
+    assert.equal(document.kind, "credit");
+    assert.equal(document.number, issued.creditNumber);
+    assert.deepEqual([document.netPence, document.taxPence, document.totalPence], [10000, 2000, 12000]);
+    assert.deepEqual(document.corrects, { number: invoice.number, issuedOn: invoice.issuedOn, reason: "Two radiators were priced twice" });
+    assert.deepEqual([document.supplier, document.vatNumber, document.billTo, document.site], [invoice.supplier, invoice.vatNumber, invoice.billTo, invoice.site],
+      "the same business, VAT number, customer and site as the invoice it corrects");
+    for (const id of [draftJob, finalId, issued.creditNoteId]) assert.ok(!pdf.includes(id), "no ids");
+    assert.doesNotMatch(pdf, /SYNTHETIC|practice|sandbox|example\.invalid|DEMO-CN|pilot-invoice\.v1/iu);
+    for (const line of ["(Credit note) Tj", `(Credit note number: ${issued.creditNumber}) Tj`, `(Corrects invoice: ${invoice.number} of `,
+      "(Reason: Two radiators were priced twice) Tj", `(VAT registration number: ${Q133_VAT}) Tj`, "(Total credited excluding VAT: \\243100.00) Tj",
+      "(VAT credited at 20%: \\24320.00) Tj", "(Total credited: \\243120.00) Tj"]) assert.ok(pdf.includes(line), line);
+    // A replay of the same press (a double tap, a retry) returns the same credit note: one row, one frozen copy, one number.
+    const { context, digest } = await authorizePracticeJob(runtime, sessionId, draftJob);
+    const repository = cnRepository(digest);
+    const again = await pinvAsPilot(() => repository.issueCredit(context, { jobId: draftJob, invoiceId: finalId,
+      actorMembershipId: CN_ACTOR, commandId, netPence: 10000, reason: "Two radiators were priced twice", previewHash: preview.previewHash }));
+    assert.deepEqual(again, issued);
+    assert.equal((await cnRows(draftJob)).length, 1);
+    assert.deepEqual((await pinvRows(draftJob)).filter(r => r.kind === "credit").map(r => r.number), [issued.creditNumber]);
+    assert.equal((await admin.query("SELECT next_number::int AS n FROM app.v2_invoice_number_run WHERE firm_key = $1", [run.firm])).rows[0].n, run.next + 1);
+    // Review P1: the final invoice charged only what is left after its stage deductions, so that is all it can credit.
+    // One penny more is refused at preview, and the database refuses it too when the preview is skipped.
+    const { rows: [left] } = await admin.query(`SELECT i.net_pence::bigint AS net, i.tax_pence::bigint AS tax, j.practice_session_digest AS digest,
+      coalesce(sum(x.net_pence), 0)::bigint AS dnet, coalesce(sum(x.tax_pence), 0)::bigint AS dtax FROM app.customer_invoice i
+      JOIN app.job j ON (j.tenant_id, j.id) = (i.tenant_id, i.job_id)
+      LEFT JOIN app.v2_final_invoice_deduction x ON (x.tenant_id, x.final_invoice_id) = (i.tenant_id, i.id)
+      WHERE i.id = $1 GROUP BY i.net_pence, i.tax_pence, j.practice_session_digest`, [finalId]);
+    assert.ok(Number(left.dnet) > 0, "this final invoice deducts its stage invoices");
+    const over = Number(left.net) - Number(left.dnet) - 10000 + 1;
+    assert.ok(over < Number(invoice.netPence) - 10000, "below main's ceiling, so only the deduction cap refuses it");
+    await assert.rejects(cnCredit(sessionId, draftJob, finalId, over, "Too much"), /CREDIT_EXCEEDS_AVAILABLE_AMOUNT/u);
+    // The database refuses it too: main's credit routine called straight, under the session's binding, with a preview
+    // hash made the routine's way, so the repository's own check never runs (2372's v2_credit_within_charged).
+    const { rows: [src] } = await admin.query(`SELECT btrim(i.pdf_sha256) AS pdf, COALESCE((SELECT sum(c.amount_pence) FROM app.customer_credit_note c
+      WHERE c.invoice_id = i.id), 0)::text AS credited FROM app.customer_invoice i WHERE i.id = $1`, [finalId]);
+    const forged = createHash("sha256").update(`${draftJob}${finalId}${over}${src.credited}${src.pdf}`).digest("hex");
+    const bound = await authorizePracticeJob(runtime, sessionId, draftJob);
+    await assert.rejects(withTenant(practiceMaterialPool(runtime, bound.digest), bound.context, db => db.$client.query(
+      "SELECT * FROM app.issue_practice_customer_credit_note($1,$2,$3,$4,$5,$6,$7,$8)",
+      [bound.context.tenantId, draftJob, finalId, CN_ACTOR, randomUUID(), over, "Too much", forged])), /CREDIT_EXCEEDS_AVAILABLE_AMOUNT/u);
+    assert.equal((await cnRows(draftJob)).length, 1);
+  });
+});
+
+test("CREDIT-NOTE A: a builder who isn't VAT-registered credits net only: no VAT and no VAT number on the credit note", async () => {
+  const { app, draftJob, account, drafts, sessionId } = await q152Checked({ noVat: true });
+  try { await pinvWithAddress(sessionId, async () => {
+    await pinvStage(sessionId, draftJob, q149Issue(drafts[0], { checklist: q152None() }));
+    await app.closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue: q152Final(account), checklist: q152None() });
+    const finalId = await pinvFinal(sessionId, draftJob, null);
+    const { issued } = await cnCredit(sessionId, draftJob, finalId, 5000, "Skip hire was not needed");
+    assert.equal(issued.totalPence, -5000, "no VAT taken off a net-only invoice");
+    const { document, pdf } = await pinvRead(sessionId, draftJob, issued.creditNoteId);
+    assert.deepEqual([document.vatNumber, document.netPence, document.taxPence, document.totalPence], [null, 5000, 0, 5000]);
+    assert.ok(pdf.includes("(No VAT \\(not VAT-registered\\)) Tj"));
+    assert.ok(pdf.includes("(Total credited: \\24350.00) Tj"));
+    assert.doesNotMatch(pdf, /VAT registration number|VAT credited/u);
+  }); } finally {
+    await q133Register(app);
+  }
+});
+
+test("CREDIT-NOTE A: credit numbers are per firm (two firms on one prefix each keep their own), another firm can't credit or read this job's invoice, and an invoice with no plain copy can't be credited in the pilot", async () => {
+  const { app, draftJob, account, drafts, sessionId } = await q152Checked();
+  await pinvWithAddress(sessionId, async () => {
+    for (const draft of drafts) await pinvStage(sessionId, draftJob, q149Issue(draft, pinvSite));
+    await q133Issue(app, draftJob, q152Final(account));
+    const { rows: [{ id: finalId }] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [draftJob]);
+    // Not frozen yet (an invoice from before the pilot): the credit is refused in plain words and nothing is written.
+    await assert.rejects(cnCredit(sessionId, draftJob, finalId, 1000, "Before the pilot"),
+      error => error.code === "PILOT_INVOICE_DETAILS_MISSING" && error.reason === PILOT_CREDIT_NOTE_NO_INVOICE);
+    assert.deepEqual(await cnRows(draftJob), []);
+    await pinvFinal(sessionId, draftJob, Q133_VAT, pinvOther);
+    const { issued } = await cnCredit(sessionId, draftJob, finalId, 1000, "Wrong tile count");
+    const [mine] = await cnRows(draftJob);
+    // The administrator stands in for another firm holding the same number (triggers off, rolled back): allowed; the same
+    // firm holding it twice: refused. Main's tenant-wide rule is gone on V2.
+    const copy = firm => admin.query(`INSERT INTO app.customer_credit_note SELECT (x.r).* FROM (SELECT jsonb_populate_record(c,
+      jsonb_build_object('id', gen_random_uuid(), 'v2_firm_key', $2::text)) AS r FROM app.customer_credit_note c WHERE c.id = $1) x`, [mine.id, firm]);
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await copy(`practice:${createHash("sha256").update(randomUUID()).digest("hex")}`);
+      await assert.rejects(copy(mine.firm), { code: "23505" });
+    } finally { await admin.query("ROLLBACK"); }
+    assert.deepEqual((await admin.query(`SELECT conname FROM pg_constraint WHERE conrelid = 'app.customer_credit_note'::regclass
+      AND conname = 'customer_credit_note_tenant_id_credit_number_key'`)).rows, []);
+    // Firm B: can't reach firm A's job to preview, issue or read a credit note.
+    const other = await signIn("second-builder");
+    await assert.rejects(authorizePracticeJob(runtime, other.sessionId, draftJob));
+    const { context: theirs } = await authenticatePracticeSession(runtime, other.sessionId);
+    await assert.rejects(new PilotInvoiceRepository(runtime, other.sessionId).document(theirs, draftJob, issued.creditNoteId), { code: "PILOT_INVOICE_NOT_FOUND" });
+    assert.equal((await cnRows(draftJob)).length, 1, "nothing written by the other firm");
+  });
+});
+
+test("CREDIT-NOTE A: 2372 is safe to run twice, keeps the credit routine's owner and grants, and numbers credits only from the firm's run", async () => {
+  const catalog = async () => (await admin.query(`SELECT p.proname, p.prosrc, p.proowner::regrole::text AS owner, p.prosecdef AS definer, p.proacl::text AS acl
+    FROM pg_proc p WHERE p.oid IN ('app.issue_practice_customer_credit_note(uuid,uuid,uuid,uuid,uuid,bigint,text,text)'::regprocedure,
+      'app.v2_pilot_invoice_document_guard()'::regprocedure, 'app.v2_customer_credit_note_firm()'::regprocedure) ORDER BY 1`)).rows;
+  const rules = async () => (await admin.query(`SELECT conrelid::regclass::text AS rel, conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
+    WHERE conrelid IN ('app.customer_credit_note'::regclass, 'app.v2_pilot_invoice_document'::regclass) ORDER BY 1, 2`)).rows;
+  const before = [await catalog(), await rules()];
+  await admin.query(cnSql);
+  await admin.query(cnSql);
+  // 2368 run again (the bootstrap reruns every V2 file in order) keeps the kinds rule, and 2372 after it restores the guard.
+  await admin.query(suppSql);
+  await admin.query(cnSql);
+  assert.deepEqual([await catalog(), await rules()], before);
+  const credit = before[0].find(row => row.proname === "issue_practice_customer_credit_note");
+  assert.equal(credit.prosrc.split("number:=app.v2_allocate_invoice_number(p_tenant,'credit',new_id);").length, 2);
+  assert.doesNotMatch(credit.prosrc, /DEMO-CN|customer_credit_note_sequence/u);
+  assert.deepEqual([credit.owner, credit.definer], ["jobguard_migration", true]);
+  assert.match(before[0].find(row => row.proname === "v2_pilot_invoice_document_guard").prosrc, /'credit'/u);
+  assert.match(before[1].find(row => row.conname === "v2_pilot_invoice_document_kind").def, /'credit'/u);
 });
 
 // must stay the last test: it signs the cached builder out

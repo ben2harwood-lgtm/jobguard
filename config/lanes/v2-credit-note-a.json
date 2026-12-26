@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-credit-note-a": {
+      "branches": [
+        "claude/project-thread-trp08u-credit-note"
+      ],
+      "note": "CREDIT-NOTE A (RED money, migration 2372, after SUPP-INV): in the pilot a builder corrects an issued final invoice or invoice for extra work with a credit note. Main's credit routine does the money (the invoice's own VAT, conservation, replay); 2372 numbers it next from the firm's one run, makes credit numbers unique per firm, and lets 2366 freeze a plain credit note naming the invoice it corrects, the reason and the amounts credited (no VAT for a firm that isn't registered). The pilot Money card offers 'Correct this invoice with a credit note'. Deposit and stage invoices: CREDIT-NOTE B.",
+      "allow": [
+        "apps/api/src/customer-invoice.application.ts",
+        "apps/web/app/api/jobs/[id]/customer-invoices/[invoiceId]/credit-notes/route.ts",
+        "apps/web/app/ui/customer-credit-notes.test.tsx",
+        "apps/web/app/ui/customer-credit-notes.tsx",
+        "apps/web/app/ui/customer-invoices.tsx",
+        "packages/core/src/pilot-invoice.test.ts",
+        "packages/core/src/pilot-invoice.ts",
+        "packages/db/migration-notes/2372_v2_pilot_credit_note.md",
+        "packages/db/migrations/2372_v2_pilot_credit_note.sql",
+        "packages/db/src/practice-invoice-repository.ts",
+        "packages/db/src/v2-pilot-invoice-repository.ts",
+        "packages/db/test/migration-proofs/2372_v2_pilot_credit_note.proof.json",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

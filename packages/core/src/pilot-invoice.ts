@@ -21,7 +21,8 @@ export type PilotBillingAddress = z.infer<typeof pilotBillingAddressV1>;
 export const pilotInvoiceDocumentV1 = z.strictObject({
   version: z.literal("pilot-invoice.v1"),
   // SUPP-INV: "supplementary" is the invoice for extra work agreed after the final invoice.
-  kind: z.enum(["deposit", "stage", "final", "supplementary"]),
+  // CREDIT-NOTE A: "credit" is a credit note correcting one of those invoices; its figures are the amounts credited.
+  kind: z.enum(["deposit", "stage", "final", "supplementary", "credit"]),
   number: z.string().regex(/^[A-Z0-9]{1,10}-[0-9]{1,9}$/u),
   issuedOn: date,
   supplyDate: date,
@@ -43,13 +44,19 @@ export const pilotInvoiceDocumentV1 = z.strictObject({
   billed: z.array(z.strictObject({ number: z.string().regex(/^[A-Z0-9]{1,10}-[0-9]{1,9}$/u), issuedOn: date,
     netPence: pence, taxPence: pence, totalPence: pence })).max(100),
   due: z.strictObject({ netPence: z.number().int(), taxPence: z.number().int(), totalPence: z.number().int() }),
+  // Credit note only: the invoice it corrects and why.
+  corrects: z.strictObject({ number: z.string().regex(/^[A-Z0-9]{1,10}-[0-9]{1,9}$/u), issuedOn: date,
+    reason: z.string().trim().min(3).max(500) }).optional(),
 }).superRefine((d, ctx) => {
   const issue = (message: string) => ctx.addIssue({ code: "custom", message });
   if (d.lines.reduce((sum, line) => sum + line.netPence, 0) !== d.netPence) issue("PILOT_INVOICE_LINES_NOT_NET");
   if (d.netPence + d.taxPence !== d.totalPence) issue("PILOT_INVOICE_TOTAL_MISMATCH");
   if (d.vatNumber === null && d.taxPence !== 0) issue("PILOT_INVOICE_VAT_WITHOUT_NUMBER");
   if (d.vatNumber !== null && !d.billTo.address) issue("PILOT_INVOICE_BILL_TO_ADDRESS_REQUIRED");
-  if (d.vatNumber !== null && d.taxPence !== Math.floor((d.netPence * 2 + 5) / 10)) issue("PILOT_INVOICE_VAT_NOT_STANDARD");
+  // A credit note takes the VAT main's credit routine works out (its share of the invoice's own VAT), not a fresh 20%.
+  if (d.kind !== "credit" && d.vatNumber !== null && d.taxPence !== Math.floor((d.netPence * 2 + 5) / 10)) issue("PILOT_INVOICE_VAT_NOT_STANDARD");
+  if ((d.kind === "credit") !== (d.corrects !== undefined)) issue("PILOT_INVOICE_CREDIT_NEEDS_INVOICE");
+  if (d.kind === "credit" && d.taxPence > Math.floor((d.netPence * 2 + 5) / 10) + 1) issue("PILOT_INVOICE_CREDIT_VAT_TOO_HIGH");
   if (d.kind !== "final" && d.billed.length) issue("PILOT_INVOICE_BILLED_ON_STAGE");
   if (d.billed.some(row => row.netPence + row.taxPence !== row.totalPence)) issue("PILOT_INVOICE_BILLED_TOTAL_MISMATCH");
   const less = (key: "netPence" | "taxPence" | "totalPence") => d.billed.reduce((sum, row) => sum + row[key], 0);
@@ -82,22 +89,35 @@ export function pilotInvoiceMissingReason(missing: readonly string[]): string {
 
 const pounds = (value: number) => `${value < 0 ? "-" : ""}£${(Math.abs(value) / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const ukDate = (iso: string) => { const [y, m, d] = iso.split("-"); return `${d}/${m}/${y}`; };
-const kindLine = { deposit: "Deposit", stage: "Stage payment", final: "Final account", supplementary: "Extra work agreed after the final invoice" } as const;
+const kindLine = { deposit: "Deposit", stage: "Stage payment", final: "Final account", supplementary: "Extra work agreed after the final invoice",
+  credit: "Correction to an invoice" } as const;
+export const PILOT_CREDIT_NOTE_HEADING = "Credit note";
 
 /** The invoice's printed rows, top to bottom. */
 export function pilotInvoiceText(document: Readonly<PilotInvoiceDocument>): string[] {
   const d = pilotInvoiceDocumentV1.parse(document);
-  const rows = [PILOT_INVOICE_HEADING, "", d.supplier.name, ...d.supplier.addressLines];
+  const credit = d.kind === "credit" ? d.corrects! : null;
+  const rows = [credit ? PILOT_CREDIT_NOTE_HEADING : PILOT_INVOICE_HEADING, "", d.supplier.name, ...d.supplier.addressLines];
   if (d.supplier.phone) rows.push(`Phone: ${d.supplier.phone}`);
   if (d.supplier.email) rows.push(`Email: ${d.supplier.email}`);
   if (d.vatNumber) rows.push(`VAT registration number: ${d.vatNumber}`);
-  rows.push("", `Invoice number: ${d.number}`, `Invoice date: ${ukDate(d.issuedOn)}`, `Date of supply: ${ukDate(d.supplyDate)}`,
-    `For: ${kindLine[d.kind]}`, "", "Bill to:", d.billTo.name,
+  if (credit) rows.push("", `Credit note number: ${d.number}`, `Credit note date: ${ukDate(d.issuedOn)}`,
+    `Corrects invoice: ${credit.number} of ${ukDate(credit.issuedOn)}`, `Date of supply (on that invoice): ${ukDate(d.supplyDate)}`,
+    ...wrap(`Reason: ${credit.reason}`));
+  else rows.push("", `Invoice number: ${d.number}`, `Invoice date: ${ukDate(d.issuedOn)}`, `Date of supply: ${ukDate(d.supplyDate)}`);
+  rows.push(`For: ${kindLine[d.kind]}`, "", credit ? "Credited to:" : "Bill to:", d.billTo.name,
     ...(d.billTo.address ? [...d.billTo.address.addressLines, d.billTo.address.postcode] : []), d.billTo.email, "",
     "Site:", ...d.site.addressLines, d.site.postcode, "",
     d.vatNumber ? "Description | VAT rate | Amount (excluding VAT)" : "Description | Amount");
   for (const line of d.lines) rows.push(...wrap(`${line.description} | ${d.vatNumber ? "20% | " : ""}${pounds(line.netPence)}`));
   // A firm that isn't registered charges no VAT, so its totals don't mention "excluding VAT".
+  if (credit) {
+    // A credit note: the amounts taken off the invoice it corrects.
+    if (d.vatNumber) rows.push("", `Total credited excluding VAT: ${pounds(d.netPence)}`, `VAT credited at 20%: ${pounds(d.taxPence)}`);
+    else rows.push("", "No VAT (not VAT-registered)");
+    rows.push(`Total credited: ${pounds(d.totalPence)}`);
+    return rows;
+  }
   if (d.vatNumber) rows.push("", `Total excluding VAT: ${pounds(d.netPence)}`, `VAT at 20%: ${pounds(d.taxPence)}`);
   else rows.push("", "No VAT (not VAT-registered)");
   rows.push(`Total: ${pounds(d.totalPence)}`);

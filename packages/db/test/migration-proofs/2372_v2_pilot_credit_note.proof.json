@@ -1,0 +1,6 @@
+{
+  "migration": "2372_v2_pilot_credit_note.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
