@@ -87,7 +87,9 @@ function useExtrasAfterFinal(jobId: string, enabled: boolean): ExtrasAfterFinal 
   useEffect(() => {
     if (!enabled) { setExtras(null); return; }
     let controller = new AbortController();
-    const refresh = () => { controller.abort(); controller = new AbortController(); void read(controller.signal); };
+    // Repair delta (26 Dec, A8.5): a refresh drops the last answer first, so a "clear" read before new extras were added
+    // can't keep saying every step is done while the new read is on its way.
+    const refresh = () => { controller.abort(); controller = new AbortController(); setExtras(null); void read(controller.signal); };
     refresh();
     const stop = onJobRefresh([jobId], refresh);
     return () => { controller.abort(); stop(); };
