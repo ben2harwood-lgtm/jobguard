@@ -15,6 +15,8 @@ import { jobPageFetch } from "./job-page-fetch";
  * from the saved invoice history, so it survives a reload.
  * CW-11b: the builder says once whether they are VAT-registered. A builder who isn't issues the same invoice with no
  * VAT and no VAT number (Q152's 2324 does the sums); nothing is asked again unless they register later.
+ * PILOT-INVOICE (pilot only): the builder confirms where the bill goes, the site address or another they type, because a
+ * full VAT invoice shows the customer's address and Complete Works keeps none for the customer. Rehearsal asks nothing new.
  */
 type Registration = { revision: number; registered: boolean; vatNumber: string | null } | null;
 type Run = { prefix: string; nextNumber: number; highestIssued: number; revision: number } | null;
@@ -40,11 +42,21 @@ export const V2_ISSUE_UNCONFIRMED = "Complete Works couldn't tell whether the in
 
 /** The issue command for the locked account and these answers. The VAT number shown is the firm's own, as saved:
  * "" for a builder who isn't VAT-registered (CW-11b). */
-export function v2IssueCommand(commandId: string, locked: LockedRevision, vatNumber: string, answers: Answers, issuedOn = today()) {
-  return { version: "v2-final-invoice.issue.v1",
+export type BillingAddress = { kind: "site" } | { kind: "other"; addressLines: string[]; postcode: string };
+/** The typed billing address as the command carries it, or null until it has a first line and a postcode. */
+export function billingFrom(choice: "" | "site" | "other", lines: string, postcode: string): BillingAddress | null {
+  if (choice === "site") return { kind: "site" };
+  const addressLines = lines.split("\n").map(line => line.trim()).filter(Boolean);
+  return choice === "other" && addressLines.length >= 1 && addressLines.length <= 4 && postcode.trim()
+    ? { kind: "other", addressLines, postcode: postcode.trim().toUpperCase() } : null;
+}
+export function v2IssueCommand(commandId: string, locked: LockedRevision, vatNumber: string, answers: Answers, issuedOn = today(),
+  billingAddress: BillingAddress | null = null, adaptationOrMobilityWork: boolean | null = null) {
+  return { version: "v2-final-invoice.issue.v1", ...(billingAddress ? { billingAddress } : {}),
     issue: { version: "lock-bound-invoice.issue.v1", commandId, finalAccountRevisionId: locked.id, expectedSourceHash: locked.sourceHash,
       invoiceKind: "final", recipient: "practice-customer@example.invalid", issuedOn },
-    checklist: { version: "v2-vat-checklist.v1", vatNumberShown: vatNumber, ...answers } };
+    checklist: { version: "v2-vat-checklist.v1", vatNumberShown: vatNumber, ...answers,
+      ...(adaptationOrMobilityWork === null ? {} : { adaptationOrMobilityWork }) } };
 }
 
 /** A refusal's plain words: the server's own reason when it gives one, otherwise a short fallback. */
@@ -71,10 +83,12 @@ export function V2InvoiceIssue(props: IssueProps) {
 }
 
 function V2InvoiceIssuePanel({ jobId, locked, blocked, onV2 }: IssueProps) {
-  const [state, setState] = useState<{ registration: Registration; run: Run; issued: Issued } | "loading" | "not_v2" | "not_owner" | "failed">("loading");
+  const [state, setState] = useState<{ registration: Registration; run: Run; issued: Issued; pilot: boolean } | "loading" | "not_v2" | "not_owner" | "failed">("loading");
   const [draft, setDraft] = useState<DraftAnswers>(UNANSWERED);
   const [vatText, setVatText] = useState(""), [prefix, setPrefix] = useState(""), [next, setNext] = useState("1");
   const [message, setMessage] = useState(""), [busy, setBusy] = useState(false), [addNumber, setAddNumber] = useState(false);
+  const [adaptation, setAdaptation] = useState<boolean | null>(null);
+  const [billingChoice, setBillingChoice] = useState<"" | "site" | "other">(""), [billingLines, setBillingLines] = useState(""), [billingPostcode, setBillingPostcode] = useState("");
   // One command per issue, kept until its answer is read, so a retry after a lost answer replays instead of issuing twice.
   const pending = useRef<{ commandId: string; body: string } | null>(null);
   // Only the latest read may set the panel, so a slow earlier one can't replace it. Once an issue is accepted, no second
@@ -96,8 +110,9 @@ function V2InvoiceIssuePanel({ jobId, locked, blocked, onV2 }: IssueProps) {
       const saved = practiceInvoiceResponseV1.parse(await history.json());
       if (saved.jobId !== jobId) { setState("failed"); return; }
       const first = saved.invoices[0];
-      const next = { registration: (await registration.json()).registration ?? null, run: (await run.json()).run ?? null,
-        issued: first ? { number: first.number } : null };
+      const registered = await registration.json() as { registration?: Registration; pilot?: boolean };
+      const next = { registration: registered.registration ?? null, run: (await run.json()).run ?? null,
+        issued: first ? { number: first.number } : null, pilot: registered.pilot === true };
       if (latest()) setState(next);
     } catch { if (latest()) setState("failed"); }
   }, [onV2, jobId]);
@@ -111,8 +126,15 @@ function V2InvoiceIssuePanel({ jobId, locked, blocked, onV2 }: IssueProps) {
   if (state === "not_owner") return <p>Only the builder who owns the firm can issue invoices.</p>;
   if (state === "failed") return <div role="alert"><p>Your VAT and invoice number settings, or this job&apos;s saved invoices, could not load.</p>
     <button className="btn" style={tap} type="button" onClick={() => void load()}>Try again</button></div>;
-  const { registration, run, issued } = state;
+  const { registration, run, issued, pilot } = state;
   const answers = answered(draft);
+  const billing = pilot ? billingFrom(billingChoice, billingLines, billingPostcode) : null;
+  // Required for a VAT-registered firm (a full VAT invoice shows it); optional otherwise.
+  const billingReady = !pilot || !registration?.registered || billing !== null;
+  // Pilot, registered: the extra reduced and zero rate question, sent only when asked.
+  const adaptationAsked = pilot && registration?.registered === true;
+  const pilotReady = billingReady && (!adaptationAsked || adaptation !== null);
+  const adaptationAnswer = adaptationAsked ? adaptation : null;
   const post = async (path: string, body: unknown) => {
     setBusy(true); setMessage("");
     try {
@@ -145,13 +167,13 @@ function V2InvoiceIssuePanel({ jobId, locked, blocked, onV2 }: IssueProps) {
     await load();
   };
   const issue = async () => {
-    if (!locked || !registration || !answers || issued || accepted.current) return;
+    if (!locked || !registration || !answers || issued || !pilotReady || accepted.current) return;
     const shownNumber = registration.registered ? registration.vatNumber ?? "" : "";
-    const draft = v2IssueCommand("", locked, shownNumber, answers);
+    const draft = v2IssueCommand("", locked, shownNumber, answers, today(), billing, adaptationAnswer);
     const fingerprint = JSON.stringify(draft);
     const commandId = pending.current?.body === fingerprint ? pending.current.commandId : crypto.randomUUID();
     pending.current = { commandId, body: fingerprint };
-    const answer = await post(`/api/jobs/${encodeURIComponent(jobId)}/close-out/account`, v2IssueCommand(commandId, locked, shownNumber, answers, draft.issue.issuedOn));
+    const answer = await post(`/api/jobs/${encodeURIComponent(jobId)}/close-out/account`, v2IssueCommand(commandId, locked, shownNumber, answers, draft.issue.issuedOn, billing, adaptationAnswer));
     if (answer.ok) { pending.current = null; accepted.current = true; setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
     if (answer.status === 0 || answer.status >= 500) { setMessage(V2_ISSUE_UNCONFIRMED); return; }
     pending.current = null;
@@ -197,9 +219,22 @@ function V2InvoiceIssuePanel({ jobId, locked, blocked, onV2 }: IssueProps) {
         <option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select></label>
       <label>Is the customer holding back retention money?<select style={tap} value={shown(draft.retentionHeld)} onChange={event => set("retentionHeld", yesNo(event.target.value))}>
         <option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select></label>
-      <button className="btn primary" style={tap} type="submit" disabled={busy || blocked || !locked || !answers}>Issue final invoice</button>
+      {adaptationAsked && <label>Does any of the work adapt the home for a disabled person, or fit mobility aids such as grab rails, ramps or a stair lift for someone aged 60 or over?
+        <select style={tap} data-testid="v2-invoice-adaptation" value={shown(adaptation)} onChange={event => setAdaptation(yesNo(event.target.value))}>
+        <option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select></label>}
+      {pilot && <>
+        <label>Is the site address the customer&apos;s billing address?<select style={tap} data-testid="v2-invoice-billing" value={billingChoice}
+          onChange={event => setBillingChoice(event.target.value as "" | "site" | "other")}>
+          <option value="">Choose an answer</option><option value="site">Yes, send the bill to the site address</option>
+          <option value="other">No, it goes to another address</option></select></label>
+        {billingChoice === "other" && <>
+          <label>Billing address (one line each, up to 4)<textarea style={tap} rows={3} value={billingLines} onChange={event => setBillingLines(event.target.value)}/></label>
+          <label>Postcode<input style={tap} value={billingPostcode} onChange={event => setBillingPostcode(event.target.value)}/></label>
+        </>}
+      </>}
+      <button className="btn primary" style={tap} type="submit" disabled={busy || blocked || !locked || !answers || !pilotReady}>Issue final invoice</button>
       {!locked && <p>Lock the final account before issuing.</p>}
-      {locked && !answers && <p>Answer every question above to issue.</p>}
+      {locked && (!answers || !pilotReady) && <p>Answer every question above to issue.</p>}
     </form>}
     {busy && <p role="status">Saving. Wait for the result before continuing.</p>}
     {message && <p role={message === "Invoice issued." ? "status" : "alert"}>{message}</p>}

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { FinalAccountLockError, type FinalAccountLockErrorCode } from "@jobguard/core";
-import { PracticeInvoiceRepository } from "./practice-invoice-repository.js";
+import { PLACEHOLDER_RECIPIENT, PracticeInvoiceRepository, pilotRecipientColumn } from "./practice-invoice-repository.js";
 import { practiceMaterialPool } from "./practice-session.js";
 import { withTenant } from "./tenant-context.js";
 import { appendAuditBatch } from "./audit.js";
@@ -25,9 +25,9 @@ export class GuardedPracticeInvoiceRepository {
     // The routine holds the job lock. Replays see the first committed audit and append nothing.
     const audited=(await db.$client.query("SELECT 1 FROM app.audit_event WHERE tenant_id=$1 AND event_type='customer_invoice.synthetic_issued' AND payload->'references'->>'invoiceId'=$2",[context.tenantId,result.invoice_id])).rowCount;
     if(!existing&&!audited) await appendAuditBatch(db,[{id:randomUUID(),version:"audit.v1",actorRef:`membership:${input.actorMembershipId}`,eventType:"customer_invoice.synthetic_issued",subjectType:"job",subjectRef:input.jobId,payload:{references:{invoiceId:result.invoice_id,finalAccountRevisionId:input.finalAccountRevisionId},hashes:{pdfSha256:result.pdf_sha256,sourceHash:result.source_hash},classifications:{action:"commercial",delivery:"operational"}}}]);
-    const row=(await db.$client.query("SELECT * FROM app.customer_invoice WHERE tenant_id=$1 AND id=$2",[context.tenantId,result.invoice_id])).rows[0];
+    const row=(await db.$client.query(`SELECT i.*,${await pilotRecipientColumn(db.$client)} FROM app.customer_invoice i WHERE i.tenant_id=$1 AND i.id=$2`,[context.tenantId,result.invoice_id])).rows[0];
     const pence=(raw:unknown)=>{const n=Number(raw);if(!Number.isSafeInteger(n)||n<0||n>1_000_000_000_000)throw new Error("INVOICE_AMOUNT_INVALID");return n;};
-    return {id:row.id,number:row.invoice_number,issuedOn:new Date(row.issued_on).toISOString().slice(0,10),recipient:"practice-customer@example.invalid",pdfSha256:row.pdf_sha256.trim(),finalAccountRevisionId:row.final_account_revision_id,sourceHash:row.source_hash.trim(),netPence:pence(row.net_pence),taxPence:pence(row.tax_pence),totalPence:pence(row.total_pence),balancePence:pence(row.total_pence),customerCreditPence:0,paidPence:0,creditedPence:0,delivery:"simulated_delivery" as const};
+    return {id:row.id,number:row.invoice_number,issuedOn:new Date(row.issued_on).toISOString().slice(0,10),recipient:row.pilot_recipient??PLACEHOLDER_RECIPIENT,pdfSha256:row.pdf_sha256.trim(),finalAccountRevisionId:row.final_account_revision_id,sourceHash:row.source_hash.trim(),netPence:pence(row.net_pence),taxPence:pence(row.tax_pence),totalPence:pence(row.total_pence),balancePence:pence(row.total_pence),customerCreditPence:0,paidPence:0,creditedPence:0,delivery:"simulated_delivery" as const};
    });
   } catch (error) {
    const message = error instanceof Error ? error.message : undefined;

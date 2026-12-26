@@ -31,6 +31,8 @@ import { daysBefore, londonEight } from "../../packages/db/dist/v2-fact-reminder
 import { FactReminderApplication } from "../../apps/api/dist/workspace/index.js";
 // V2-G1
 import { SnagRepository, practiceMaterialPool } from "../../packages/db/dist/index.js";
+// PILOT-INVOICE
+import { PILOT_INVOICE_REFUSED, PilotInvoiceRepository, StageInvoiceRepository, freezePilotFinalInvoice } from "../../packages/db/dist/index.js";
 import { embeddedSystemId, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { migrationUrl, validateSettings } from "./settings.mjs";
 
@@ -19388,6 +19390,282 @@ test("CW-11c: main's total check still refuses a final invoice whose stored VAT 
       await q133Register(app);
     }
   }
+});
+
+// PILOT-INVOICE (2366): in pilot only, the plain invoice the builder hands to the customer, frozen when the invoice is issued.
+// The stage and deposit invoices go through StageInvoiceRepository with the process in pilot mode (its pilot freeze runs in the
+// issuing transaction). Practice sessions refuse pilot mode, so the final invoice is issued through V2's close-out in rehearsal
+// and frozen by the same function the pilot close-out calls inside its issuing transaction.
+const pinvSql = readFileSync(new URL("../../packages/db/migrations/2366_v2_pilot_invoice_document.sql", import.meta.url), "utf8");
+async function pinvAsPilot(work) {
+  const saved = process.env.JOBGUARD_ENV;
+  process.env.JOBGUARD_ENV = "pilot_no_charge";
+  try { return await work(); } finally { process.env.JOBGUARD_ENV = saved; }
+}
+const pinvStage = async (sessionId, job, body) => {
+  const { context } = await authorizePracticeJob(runtime, sessionId, job);
+  return pinvAsPilot(() => new StageInvoiceRepository(runtime).issue(context, job, sessionId, body));
+};
+const pinvAnswered = { checklist: q133Yes({ adaptationOrMobilityWork: false }) };
+const pinvSite = { ...pinvAnswered, billingAddress: { kind: "site" } };
+const pinvOther = { kind: "other", addressLines: ["7 Fictional Road", "Bristol"], postcode: "BS6 2BB" };
+const pinvFinal = async (sessionId, job, vatNumber, billing) => {
+  const { context } = await authorizePracticeJob(runtime, sessionId, job);
+  const { rows: [invoice] } = await admin.query("SELECT id FROM app.customer_invoice WHERE job_id = $1", [job]);
+  await withTenant(runtime, context, db => freezePilotFinalInvoice(db, context.tenantId, job, invoice.id, vatNumber, billing));
+  return invoice.id;
+};
+const pinvRead = async (sessionId, job, invoiceId) => {
+  const { context } = await authorizePracticeJob(runtime, sessionId, job);
+  const repository = new PilotInvoiceRepository(runtime, sessionId);
+  return { document: await repository.document(context, job, invoiceId), pdf: new TextDecoder().decode(await repository.pdf(context, job, invoiceId)) };
+};
+// The builder fills in the business address on their firm profile, as they would before a first pilot invoice; put back after.
+async function pinvWithAddress(sessionId, work) {
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const profiles = new FirmProfileRepository(runtime);
+  const { profile } = await profiles.read(context);
+  assert.ok(profile, "the firm has a profile");
+  await profiles.save(context, { ...profile, addressLines: ["4 Fictional Quay", "Bristol"] });
+  try { return await work(); } finally { await profiles.save(context, profile); }
+}
+const pinvRows = async job => (await admin.query(`SELECT invoice_kind AS kind, invoice_number AS number, document
+  FROM app.v2_pilot_invoice_document WHERE job_id = $1 ORDER BY recorded_at, invoice_number`, [job])).rows;
+// Nothing internal on the customer's paper: no ids, hashes, JSON, practice wording or placeholder recipient.
+function pinvPlain(pdf, ids) {
+  for (const id of ids) assert.ok(!pdf.includes(id), "no ids");
+  assert.doesNotMatch(pdf, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}|[0-9a-f]{40}|\{"|SYNTHETIC|practice|example\.invalid|pilot-invoice\.v1/iu);
+  assert.match(pdf, /\(Invoice\) Tj/u);
+}
+
+test("PILOT-INVOICE done when: in pilot the deposit, both stages and the final invoice each freeze a plain invoice that agrees with the invoice to the penny, and the final takes off each one", async () => {
+  const { app, draftJob, account, drafts, sessionId } = await q152Checked();
+  await pinvWithAddress(sessionId, async () => {
+  const stages = [];
+  // In the pilot a registered firm also answers the disabled adaptation and mobility aid question; unanswered or yes is refused.
+  await assert.rejects(pinvStage(sessionId, draftJob, q149Issue(drafts[0], { billingAddress: { kind: "site" } })),
+    { code: "VAT_PILOT_QUESTION_UNANSWERED" });
+  await assert.rejects(pinvStage(sessionId, draftJob, q149Issue(drafts[0], { billingAddress: { kind: "site" },
+    checklist: q133Yes({ adaptationOrMobilityWork: true }) })), error => error.code === "VAT_ADAPTATION_OR_MOBILITY_WORK"
+    && /disabled person can be 0% VAT/u.test(error.reason));
+  // A registered firm must confirm where the bill goes: with no answer the deposit is refused and nothing is written.
+  await assert.rejects(pinvStage(sessionId, draftJob, q149Issue(drafts[0], pinvAnswered)), error => error.code === "PILOT_INVOICE_DETAILS_MISSING"
+    && error.reason === "Add the billing address of the person paying (confirm the site address or enter another) before issuing this invoice. Nothing was issued.");
+  assert.deepEqual(await pinvRows(draftJob), []);
+  for (const draft of drafts) stages.push((await pinvStage(sessionId, draftJob, q149Issue(draft, pinvSite))).invoice);
+  await q133Issue(app, draftJob, q152Final(account));
+  const finalId = await pinvFinal(sessionId, draftJob, Q133_VAT, pinvOther);
+  const { rows: [party] } = await admin.query(`SELECT s.snapshot FROM app.job_party_snapshot s JOIN app.job_party_current x
+    ON (x.tenant_id, x.binding_id) = (s.tenant_id, s.binding_id) WHERE s.job_id = $1`, [draftJob]);
+  const payer = party.snapshot.payingParty, site = party.snapshot.site;
+  const siteAddress = { addressLines: [...(site.unit ? [site.unit] : []), ...site.addressLines, site.town], postcode: site.postcode };
+  for (const [index, invoice] of stages.entries()) {
+    const { document, pdf } = await pinvRead(sessionId, draftJob, invoice.id);
+    assert.equal(document.kind, index === 0 ? "deposit" : "stage");
+    assert.equal(document.number, invoice.number);
+    assert.deepEqual([document.netPence, document.taxPence, document.totalPence].map(String), [invoice.netPence, invoice.taxPence, invoice.totalPence].map(String));
+    assert.deepEqual(document.due, { netPence: document.netPence, taxPence: document.taxPence, totalPence: document.totalPence });
+    assert.equal(document.vatNumber, Q133_VAT);
+    assert.deepEqual([document.issuedOn, document.supplyDate], [invoice.issuedOn, invoice.issuedOn]);
+    assert.deepEqual(document.billTo, { name: payer.name, email: payer.email, address: siteAddress },
+      "the paying party's saved name and email, at the site address the builder confirmed");
+    assert.match(document.lines[0].description, index === 0 ? /^Deposit/u : new RegExp(`^Stage payment ${index + 1}`, "u"));
+    pinvPlain(pdf, [draftJob, invoice.id]);
+    assert.ok(pdf.includes(`(For: ${index === 0 ? "Deposit" : "Stage payment"}) Tj`));
+  }
+  const { document: final, pdf } = await pinvRead(sessionId, draftJob, finalId);
+  const { finalInvoice } = await app.stageInvoices.read(draftJob);
+  assert.equal(final.kind, "final");
+  assert.deepEqual(final.billTo.address, { addressLines: pinvOther.addressLines, postcode: pinvOther.postcode }, "the other address typed");
+  // Builder C's walk (23 Dec): main stores its delivery placeholder as the invoice's recipient; the builder's own views of
+  // a pilot invoice name the customer's real address from the frozen paper, and never the placeholder.
+  const listed = await app.customerInvoice.get(draftJob);
+  assert.equal(listed.invoices.find(row => row.id === finalId)?.recipient, final.billTo.email, "the paper's customer email");
+  assert.doesNotMatch(JSON.stringify(listed), /example\.invalid/u);
+  assert.ok(pdf.includes("(7 Fictional Road) Tj") && pdf.includes("(BS6 2BB) Tj"));
+  assert.deepEqual([final.netPence, final.taxPence, final.totalPence].map(String), [finalInvoice.fullNetPence, finalInvoice.fullTaxPence, finalInvoice.fullTotalPence]);
+  assert.equal(final.lines.reduce((sum, line) => sum + line.netPence, 0), final.netPence, "the lines add up to the net");
+  assert.deepEqual(final.billed.map(row => [row.number, String(row.netPence), String(row.taxPence)]),
+    stages.map(invoice => [invoice.number, String(invoice.netPence), String(invoice.taxPence)]), "each stage invoice, as issued");
+  assert.deepEqual([final.due.netPence, final.due.taxPence, final.due.totalPence].map(String),
+    [finalInvoice.netDuePence, finalInvoice.taxDuePence, finalInvoice.totalDuePence], "now due agrees with the V2 final invoice");
+  pinvPlain(pdf, [draftJob, finalId, account.id, account.sourceHash]);
+  assert.ok(pdf.includes("(VAT registration number: GB123456789) Tj"));
+  assert.ok(pdf.includes(`(Amount due: \\243${(final.due.totalPence / 100).toLocaleString("en-GB", { minimumFractionDigits: 2 })}) Tj`));
+  assert.deepEqual((await pinvRows(draftJob)).map(row => [row.kind, row.number]),
+    [["deposit", stages[0].number], ["stage", stages[1].number], ["stage", stages[2].number], ["final", final.number]]);
+  // A replay of the same freeze keeps the first copy.
+  await pinvFinal(sessionId, draftJob, Q133_VAT, { kind: "site" });
+  assert.equal((await pinvRows(draftJob)).length, 4);
+  assert.deepEqual((await pinvRead(sessionId, draftJob, finalId)).document.billTo.address.postcode, "BS6 2BB", "the first copy is kept");
+  });
+});
+
+test("PILOT-INVOICE: a builder who isn't VAT-registered gets plain invoices with no VAT and no VAT number, deducted to the penny", async () => {
+  const { app, draftJob, account, drafts, sessionId } = await q152Checked({ noVat: true });
+  try { await pinvWithAddress(sessionId, async () => {
+    const deposit = (await pinvStage(sessionId, draftJob, q149Issue(drafts[0], { checklist: q152None() }))).invoice;
+    await app.closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue: q152Final(account), checklist: q152None() });
+    const finalId = await pinvFinal(sessionId, draftJob, null);
+    const { document: first, pdf: firstPdf } = await pinvRead(sessionId, draftJob, deposit.id);
+    assert.deepEqual([first.vatNumber, first.taxPence, first.totalPence, first.billTo.address], [null, 0, first.netPence, undefined],
+      "not registered: no billing address is required");
+    const { document: final, pdf } = await pinvRead(sessionId, draftJob, finalId);
+    assert.deepEqual([final.vatNumber, final.taxPence, final.totalPence], [null, 0, final.netPence]);
+    assert.deepEqual(final.billed.map(row => [row.number, row.taxPence]), [[deposit.number, 0]]);
+    assert.deepEqual(final.due, { netPence: final.netPence - first.netPence, taxPence: 0, totalPence: final.netPence - first.netPence });
+    for (const paper of [firstPdf, pdf]) {
+      pinvPlain(paper, [draftJob, deposit.id, finalId]);
+      assert.doesNotMatch(paper, /VAT registration|VAT at 20%|VAT now due|\+ VAT/u);
+      assert.ok(paper.includes("(No VAT \\(not VAT-registered\\)) Tj"));
+    }
+  }); } finally {
+    await q133Register(app);
+  }
+});
+
+test("PILOT-INVOICE: a missing detail refuses the issue in plain words, and no invoice, number or document is written", async () => {
+  const { app, draftJob, drafts, sessionId } = await q149Drafted();
+  const tenant = (await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [draftJob])).rows[0].tenant_id;
+  const { rows: profiles } = await admin.query("SELECT company_key, address_lines FROM app.firm_profile WHERE tenant_id = $1", [tenant]);
+  assert.ok(profiles.length > 0, "the firm has a profile to blank");
+  const setAddress = async lines => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      for (const profile of profiles) await admin.query("UPDATE app.firm_profile SET address_lines = $3 WHERE (tenant_id, company_key) = ($1, $2)",
+        [tenant, profile.company_key, lines ?? profile.address_lines]);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  const run = await app.invoiceNumberRun.read();
+  await setAddress([]);
+  try {
+    await assert.rejects(pinvStage(sessionId, draftJob, q149Issue(drafts[0], pinvAnswered)), error => error.code === "PILOT_INVOICE_DETAILS_MISSING"
+      && /^Add (.+, )?your business address( and .+)? before issuing this invoice\. Nothing was issued\.$/u.test(error.reason));
+  } finally { await setAddress(null); }
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice WHERE job_id = $1", [draftJob])).rows[0].n, 0);
+  assert.deepEqual(await app.invoiceNumberRun.read(), run, "no number taken");
+  assert.deepEqual(await pinvRows(draftJob), []);
+  // Rehearsal is unchanged: the same issue outside pilot writes no plain document.
+  const rehearsal = (await app.stageInvoices.command(draftJob, q149Issue(drafts[0]))).invoice;
+  assert.equal(rehearsal.number, `${run.prefix}-${run.nextNumber}`);
+  assert.deepEqual(await pinvRows(draftJob), []);
+});
+
+test("PILOT-INVOICE: 2366's documents are insert-only, firm-locked and must name a real invoice of the job; 2366 is safe twice", async () => {
+  const table = async () => (await admin.query(`SELECT c.relowner::regrole::text AS owner, c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
+      has_table_privilege('jobguard_runtime', c.oid, 'SELECT') AS can_select, has_table_privilege('jobguard_runtime', c.oid, 'INSERT') AS can_insert,
+      has_table_privilege('jobguard_runtime', c.oid, 'UPDATE') AS can_update, has_table_privilege('jobguard_runtime', c.oid, 'DELETE') AS can_delete,
+      (SELECT array_agg(p.polname::text || ':' || p.polpermissive::text ORDER BY p.polname) FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
+    FROM pg_class c WHERE c.oid = 'app.v2_pilot_invoice_document'::regclass`)).rows[0];
+  const before = await table();
+  assert.deepEqual([before.owner, before.rls, before.forced, before.can_select, before.can_insert, before.can_update, before.can_delete],
+    ["jobguard_migration", true, true, true, true, false, false]);
+  assert.ok(before.policies.includes("v2_practice_firm:false"), "the restrictive practice firm policy");
+  await admin.query(pinvSql);
+  await admin.query(pinvSql);
+  assert.deepEqual(await table(), before);
+  // The number is unique per firm, never across the shared pilot tenant (landing walk 22 Dec).
+  assert.deepEqual((await admin.query(`SELECT array_agg(pg_get_constraintdef(oid) ORDER BY pg_get_constraintdef(oid)) AS rules FROM pg_constraint
+    WHERE conrelid = 'app.v2_pilot_invoice_document'::regclass AND contype = 'u'`)).rows[0].rules,
+  ["UNIQUE (tenant_id, firm_key, invoice_number)", "UNIQUE (tenant_id, job_id, invoice_id)"]);
+  const { app, draftJob, drafts, sessionId } = await q149Drafted();
+  const deposit = (await pinvWithAddress(sessionId, () => pinvStage(sessionId, draftJob, q149Issue(drafts[0], pinvSite)))).invoice;
+  const [row] = await pinvRows(draftJob);
+  assert.equal(row.number, deposit.number);
+  await assert.rejects(admin.query("UPDATE app.v2_pilot_invoice_document SET invoice_number = invoice_number WHERE job_id = $1", [draftJob]),
+    /PILOT_INVOICE_DOCUMENT_IMMUTABLE/u);
+  await assert.rejects(admin.query("DELETE FROM app.v2_pilot_invoice_document WHERE job_id = $1", [draftJob]), /PILOT_INVOICE_DOCUMENT_IMMUTABLE/u);
+  // The runtime role can't write a document for an invoice that doesn't exist, or under another number.
+  const { context } = await authorizePracticeJob(runtime, sessionId, draftJob);
+  const forge = (invoiceId, number) => withTenant(runtime, context, db => db.$client.query(`INSERT INTO app.v2_pilot_invoice_document
+      (tenant_id, firm_key, job_id, invoice_kind, invoice_id, invoice_number, document, document_sha256)
+    VALUES ($1, app.current_firm_profile_key(), $2, 'stage', $3, $4, $5::jsonb, repeat('0', 64))`,
+  [context.tenantId, draftJob, invoiceId, number, JSON.stringify({ ...row.document, number })]));
+  await assert.rejects(forge(randomUUID(), "ZZ-1"), /PILOT_INVOICE_DOCUMENT_REFUSED/u);
+  await assert.rejects(forge(deposit.id, "ZZ-1"), /PILOT_INVOICE_DOCUMENT_REFUSED|duplicate key/u);
+  assert.equal((await pinvRows(draftJob)).length, 1);
+  void app;
+});
+
+// Outside review (Part 5): the copy's money must be the invoice's own, and a copy missing a field is refused rather than
+// let through as SQL NULL. Each try runs in a transaction that is rolled back, so nothing is stored.
+test("PILOT-INVOICE: 2366 refuses a copy whose net, VAT or total isn't the invoice's, or that is missing a field", async () => {
+  const { draftJob, drafts, sessionId } = await q149Drafted();
+  const deposit = (await pinvWithAddress(sessionId, () => pinvStage(sessionId, draftJob, q149Issue(drafts[0], pinvSite)))).invoice;
+  const [row] = await pinvRows(draftJob);
+  // A second stage issued outside the pilot has no copy: the guard decides what may be stored for it.
+  const { context } = await authorizePracticeJob(runtime, sessionId, draftJob);
+  const stage = (await new StageInvoiceRepository(runtime).issue(context, draftJob, sessionId, q149Issue(drafts[1], pinvAnswered))).invoice;
+  const { rows: [money] } = await admin.query("SELECT net_pence::text AS net, tax_pence::text AS tax, total_pence::text AS total FROM app.v2_stage_invoice WHERE id = $1", [stage.id]);
+  const rolledBack = new Error("rolled back");
+  const store = document => withTenant(runtime, context, async db => {
+    await db.$client.query(`INSERT INTO app.v2_pilot_invoice_document (tenant_id, firm_key, job_id, invoice_kind, invoice_id, invoice_number,
+        document, document_sha256) VALUES ($1, app.current_firm_profile_key(), $2, 'stage', $3, $4, $5::jsonb, repeat('0', 64))`,
+    [context.tenantId, draftJob, stage.id, stage.number, JSON.stringify(document)]);
+    throw rolledBack;
+  });
+  const own = { ...row.document, kind: "stage", number: stage.number, netPence: Number(money.net), taxPence: Number(money.tax),
+    totalPence: Number(money.total), lines: [{ description: "Stage", netPence: Number(money.net) }],
+    due: { netPence: Number(money.net), taxPence: Number(money.tax), totalPence: Number(money.total) } };
+  await assert.rejects(store(own), error => error === rolledBack, "the invoice's own figures are accepted");
+  for (const [why, document] of [
+    ["a different total", { ...own, netPence: own.netPence + 100, totalPence: own.totalPence + 100 }],
+    ["a different VAT", { ...own, taxPence: own.taxPence + 1, totalPence: own.totalPence + 1 }],
+    ["no net", (({ netPence, ...rest }) => rest)(own)],
+    ["no kind", (({ kind, ...rest }) => rest)(own)],
+  ]) await assert.rejects(store(document), /PILOT_INVOICE_DOCUMENT_REFUSED/u, why);
+  assert.equal((await pinvRows(draftJob)).length, 1, "only the deposit's copy");
+  void deposit;
+});
+
+// Landing walk 22 Dec: every pilot firm shares the pilot tenant and picks its own prefix ("INV"), so the frozen copy's
+// number is unique per firm (2344's rule), and a copy the database refuses is said plainly, with nothing issued.
+test("PILOT-INVOICE: two firms with the same prefix each keep their own INV-1; a refused copy issues nothing and says so plainly", async () => {
+  const { draftJob, drafts, sessionId } = await q149Drafted();
+  await pinvWithAddress(sessionId, async () => {
+    const deposit = (await pinvStage(sessionId, draftJob, q149Issue(drafts[0], pinvSite))).invoice;
+    const { rows: [mine] } = await admin.query(`SELECT tenant_id AS tenant, firm_key AS firm, invoice_number AS number, document
+      FROM app.v2_pilot_invoice_document WHERE invoice_id = $1`, [deposit.id]);
+    assert.equal(mine.number, deposit.number);
+    // Firm B's issue of the very same number (the administrator stands in for it, with triggers off, rolled back): allowed.
+    const otherFirm = `practice:${createHash("sha256").update(randomUUID()).digest("hex")}`;
+    const copy = (firm, invoiceId) => admin.query(`INSERT INTO app.v2_pilot_invoice_document (tenant_id, firm_key, job_id,
+        invoice_kind, invoice_id, invoice_number, document, document_sha256) VALUES ($1, $2, $3, 'deposit', $4, $5, $6::jsonb, repeat('0', 64))`,
+    [mine.tenant, firm, draftJob, invoiceId, mine.number, JSON.stringify(mine.document)]);
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await copy(otherFirm, randomUUID());
+      await assert.rejects(copy(mine.firm, randomUUID()), { code: "23505" }, "one firm can't hold one number twice");
+    } finally { await admin.query("ROLLBACK"); }
+    // A copy the database refuses (here: a stray copy already holding the firm's next number) aborts the issue: no
+    // invoice, no number used, and the builder is told plainly rather than asked to press Issue again.
+    const { rows: [run] } = await admin.query("SELECT prefix, next_number::int AS next FROM app.v2_invoice_number_run WHERE firm_key = $1", [mine.firm]);
+    const stray = randomUUID(), before = await q149Rows(draftJob);
+    await admin.query("BEGIN");
+    await admin.query("SET LOCAL session_replication_role = replica");
+    await admin.query(`INSERT INTO app.v2_pilot_invoice_document (tenant_id, firm_key, job_id, invoice_kind, invoice_id, invoice_number,
+        document, document_sha256) VALUES ($1, $2, $3, 'stage', $4, $5, $6::jsonb, repeat('0', 64))`,
+    [mine.tenant, mine.firm, draftJob, stray, `${run.prefix}-${run.next}`, JSON.stringify({ ...mine.document, kind: "stage", number: `${run.prefix}-${run.next}` })]);
+    await admin.query("COMMIT");
+    try {
+      await assert.rejects(pinvStage(sessionId, draftJob, q149Issue(drafts[1], pinvSite)),
+        error => error.code === "PILOT_INVOICE_DETAILS_MISSING" && error.reason === PILOT_INVOICE_REFUSED && !/again: it won't/u.test(error.reason));
+      assert.deepEqual(await q149Rows(draftJob), before, "nothing was issued");
+      assert.equal((await admin.query("SELECT next_number::int AS n FROM app.v2_invoice_number_run WHERE firm_key = $1", [mine.firm])).rows[0].n,
+        run.next, "no number was used");
+    } finally {
+      await admin.query("BEGIN");
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("DELETE FROM app.v2_pilot_invoice_document WHERE invoice_id = $1", [stray]);
+      await admin.query("COMMIT");
+    }
+    // With the stray copy gone, the same stage issues under that number.
+    const stage = (await pinvStage(sessionId, draftJob, q149Issue(drafts[1], pinvSite))).invoice;
+    assert.equal(stage.number, `${run.prefix}-${run.next}`);
+  });
 });
 
 test("CW-11c: 2360 is safe to run twice, puts the no-VAT line just before main's total check, and keeps the routine's owner and grants", async () => {
