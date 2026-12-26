@@ -36,9 +36,9 @@ export class FinalAccountLockApplication {
   return this.variations.addFinalReviewExtra(auth.context,{version:"final-review-extra.v1",proposal:{version:"variation-proposal.v1",id:c.commandId,jobId,scopeItemId:c.scopeItemId,existingScopeItemId:null,lineageParentScopeItemId:null,captureKind:"text",captureText:c.captureText,description:c.description,suggestion:null},actorMembershipId:DEMO_MEMBERSHIP_ID,deviceId:null,deviceCapturedAt:null,
    price:c.price?{...c.price,confirmedByMembershipId:DEMO_MEMBERSHIP_ID,rateProvenance:{kind:"human_entered",sourceRef:"synthetic://final-review",sourceHash:"8".repeat(64),rateVersion:"builder-price-v1"}}:null});
  }
- async issueInvoice(jobId:string,raw:unknown){
+ async issueInvoice(jobId:string,raw:unknown,options:{noVat?:boolean}={}){
   const auth=await this.access.job(jobId),{version:_version,...c}=input(lockBoundInvoiceCommandV1,raw);
-  await new FinalAccountLockRepository(practiceMaterialPool(this.pool,auth.digest)).issueInvoice(auth.context,{...c,jobId,actorMembershipId:DEMO_MEMBERSHIP_ID});
+  await new FinalAccountLockRepository(practiceMaterialPool(this.pool,auth.digest)).issueInvoice(auth.context,{...c,jobId,actorMembershipId:DEMO_MEMBERSHIP_ID},options);
   return {version:1 as const,environment:"synthetic_demo" as const,jobId,invoices:await this.invoices.list(auth.context,jobId)};
  }
 }
