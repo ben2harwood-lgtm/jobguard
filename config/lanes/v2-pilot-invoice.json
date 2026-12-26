@@ -32,6 +32,7 @@
         "packages/db/migrations/2366_v2_pilot_invoice_document.sql",
         "packages/db/src/final-account-lock-repository.ts",
         "packages/db/src/guarded-practice-invoice-repository.ts",
+        "packages/db/src/guarded-practice-invoice-repository.test.ts",
         "packages/db/src/index.ts",
         "packages/db/src/practice-invoice-repository.ts",
         "packages/db/src/v2-pilot-invoice-repository.ts",
