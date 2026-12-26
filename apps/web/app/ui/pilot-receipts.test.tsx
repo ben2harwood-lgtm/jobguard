@@ -1,12 +1,13 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { PilotReceiptPanel, type PilotReceipt } from "./pilot-receipts";
+import { PilotReceiptPanel, pendingWords, type PilotReceipt } from "./pilot-receipts";
 
 const noop = () => {};
-const panel = (receipts: PilotReceipt[], balancePence = 12_345, extra: { paused?: boolean; error?: string } = {}) => renderToStaticMarkup(
-  <PilotReceiptPanel balancePence={balancePence} receipts={receipts} busy={false} paused={extra.paused ?? false} error={extra.error ?? ""}
-    onRecord={noop} onUndo={noop} onCheckAgain={noop}/>);
+const outcome = async () => "refused" as const;
+const panel = (receipts: PilotReceipt[], balancePence = 12_345, extra: { error?: string } = {}) => renderToStaticMarkup(
+  <PilotReceiptPanel balancePence={balancePence} receipts={receipts} busy={false} error={extra.error ?? ""}
+    onRecord={outcome} onUndo={noop} onCheckAgain={noop}/>);
 
 describe("PILOT-RECEIPTS: recording a payment the builder has already received", () => {
   it("says plainly the money was paid outside the app and that nothing is taken or sent; no practice wording or ids", () => {
@@ -38,17 +39,15 @@ describe("PILOT-RECEIPTS: recording a payment the builder has already received",
   });
 
   it("says when it is saving or re-reading the list, so a tap is never silently lost", () => {
-    const html = renderToStaticMarkup(<PilotReceiptPanel balancePence={100} receipts={[]} busy={false} refreshing paused={false} error=""
-      onRecord={noop} onUndo={noop} onCheckAgain={noop}/>);
+    const html = renderToStaticMarkup(<PilotReceiptPanel balancePence={100} receipts={[]} busy={false} refreshing error=""
+      onRecord={outcome} onUndo={noop} onCheckAgain={noop}/>);
     expect(html).toContain("Updating the payments list…");
     expect(html).not.toMatch(/<fieldset disabled=""/u);
   });
 
-  it("after an unconfirmed save, recording is paused until the builder checks the saved payments", () => {
-    const html = panel([], 100, { paused: true, error: "We couldn't confirm whether that was saved. Check the payments below before you record it again." });
-    expect(html).toMatch(/<fieldset disabled=""/u);
-    expect(html).toContain("Check the payments again");
-    expect(html).not.toContain("Saving…");
-    expect(html).toContain("We couldn&#x27;t confirm whether that was saved.");
+  it("names the unconfirmed payment and offers only to send that same payment again", () => {
+    const entry = { commandId: "33333333-3333-4333-8333-333333333333", paidOn: "2027-01-05", amountPence: 20_000, method: "cash", reference: "Cash" };
+    expect(pendingWords(entry)).toBe("We couldn't confirm whether £200.00 (Cash, 05/01/2027, reference Cash) was saved. Send the same payment again to find out. If it was saved, it won't be recorded twice.");
+    expect(pendingWords(entry)).not.toContain(entry.commandId);
   });
 });
