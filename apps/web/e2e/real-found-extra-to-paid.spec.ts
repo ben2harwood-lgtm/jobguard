@@ -35,6 +35,10 @@ for (const scenario of [...scenarios.map(s=>({...s,paid:true})),{...scenarios[0]
     for (let i = 0; i < await units.count(); i++) await units.nth(i).fill("item");
     const questions = page.getByRole("textbox", { name: /^Answer /u });
     for (let i = 0; i < await questions.count(); i++) await questions.nth(i).fill("Fictional decorating job, four days, £900 for the agreed work; builder removes waste.");
+    // The form suggests the customer and address from the note ("for Mr Example at 9 Notreal Road") once its read answers.
+    // Wait for that first: a suggestion drawn between fill()'s select and its insert appended the name ("Mr ExampleMr Example").
+    await expect(page.getByLabel("Customer name", { exact: true })).toHaveValue("Mr Example");
+    await expect(page.getByLabel("Premises address", { exact: true })).toHaveValue("9 Notreal Road");
     await page.getByLabel("Customer name", { exact: true }).fill("Mr Example");
     await page.getByLabel("Premises address", { exact: true }).fill("9 Notreal Road");
     await page.getByLabel("Town", { exact: true }).fill("Exampleton");
