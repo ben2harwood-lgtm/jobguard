@@ -11,7 +11,7 @@ const answer = (status: number, body: unknown = {}) => vi.fn(async () => new Res
 describe("office access follows the existing contractor read", () => {
   it.each([
     [200, {}, "open"], [401, { code: "UNAUTHENTICATED" }, "signedOut"], [403, { code: "MODE_FORBIDDEN" }, "refused"],
-    [403, { code: "PERMISSION_DENIED" }, "open"], [409, { code: "INCONSISTENT_WORK_INPUT" }, "open"], [503, { code: "DATABASE_UNAVAILABLE" }, "open"],
+    [403, { code: "PERMISSION_DENIED" }, "noList"], [409, { code: "INCONSISTENT_WORK_INPUT" }, "open"], [503, { code: "DATABASE_UNAVAILABLE" }, "open"],
   ])("answer %i %o leaves the frame %s", async (status, body, expected) => {
     expect(await officeAccess(answer(status, body))).toBe(expected);
   });

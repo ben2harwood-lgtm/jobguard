@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e10b-operative-capture": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe10b"
+      ],
+      "allow": [
+        "apps/web/app/site/extra/site-extra.tsx",
+        "apps/web/app/site/extra/site-extra.test.tsx",
+        "apps/web/app/site/extra/phone.module.css",
+        "apps/web/e2e/DB-E10-operative-phone.spec.ts",
+        "apps/web/e2e/ENT-11a.spec.ts",
+        "apps/web/e2e/ENT-11b-presenter.spec.ts",
+        "apps/web/e2e/ENT-11b.spec.ts",
+        "apps/web/e2e/ENT-3-priced-journey.spec.ts",
+        "apps/web/e2e/ENT-3.spec.ts",
+        "apps/web/e2e/ENT-5-chain-actions.spec.ts",
+        "apps/web/e2e/ENT-5-proceed.spec.ts",
+        "apps/web/e2e/ENT-F8-accessibility.spec.ts",
+        "apps/web/e2e/pilot-04a.browser.ts"
+      ],
+      "note": "DB-E10b operative capture page order and look"
+    }
+  }
+}
