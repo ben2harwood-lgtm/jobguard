@@ -1,0 +1,126 @@
+// ONE-ITEM (Ben 23 Dec): one item and one clear price becomes one priced line, blocked until the builder confirms.
+import { describe, expect, it } from "vitest";
+import { bareAmountAsk, bareAmountConfirmation, confirmsBareAmount, unconfirmedBareRows } from "@jobguard/core";
+import { extractCaptureFixture } from "./capture.js";
+import { oneItemPrice } from "./one-item-price.js";
+
+const SOURCE = "00000000-0000-4000-8000-000000000001";
+const read = (text: string) => extractCaptureFixture(SOURCE, text, "one-item");
+const which = /Which work is this price for\?/u;
+
+describe("ONE-ITEM: one item and one clear price", () => {
+  for (const [text, description, pence] of [
+    ["Skip hire £280.", "Skip hire", 28000],
+    ["Labour £500.", "Labour", 50000],
+    ["£280 for skip hire.", "skip hire", 28000],
+    ["Waste removal £200.", "Waste removal", 20000],
+    ["Gas £90", "Gas", 9000],
+    ["Glass £90", "Glass", 9000],
+    ["Skip hire, £1,200", "Skip hire", 120000],
+    ["Skip hire 280 pounds", "Skip hire", 28000],
+    ["  Skip hire for 280 quid.  ", "Skip hire", 28000],
+  ] as const) {
+    it(`“${text.trim()}” is one line at the said price, blocked until confirmed`, async () => {
+      const proposal = await read(text);
+      expect(proposal.lines).toHaveLength(1);
+      const line = proposal.lines[0]!;
+      expect(line.description.value).toBe(description);
+      expect(line.unitPricePence.value).toBe(pence);
+      expect(line.quantity.value).toBe("1");
+      // Every citation points at the builder's own words.
+      const cite = (cell: { provenance: { kind: string; span?: unknown } }) => {
+        const span = cell.provenance.span as { start: number; end: number };
+        return text.slice(span.start, span.end);
+      };
+      expect(cite(line.description)).toBe(description);
+      expect(cite(line.unitPricePence)).toMatch(/^(?:£\s?[\d,]+|[\d,]+\s?(?:pounds|quid))$/u);
+      // One question, the confirm the review screen and the server already understand.
+      expect(proposal.questions).toHaveLength(1);
+      const asked = bareAmountAsk(proposal.questions[0]!.question.value);
+      expect(asked).toEqual({ pence, description });
+      // Blocked until the builder presses the confirm: no typed reply is a yes.
+      const row = { scopeItemId: "r1", description, unitPricePence: pence, disposition: "accepted" };
+      const proposed = [{ scopeItemId: "r1", description, unitPricePence: pence }];
+      const ask = (answer: string | null, disposition: string) => [{ question: proposal.questions[0]!.question.value, answer, disposition }];
+      expect(unconfirmedBareRows([row], ask("yes", "answered"), proposed)).toEqual([row]);
+      expect(unconfirmedBareRows([row], ask(`£${pence / 100}`, "answered"), proposed)).toEqual([row]);
+      expect(confirmsBareAmount("yes", pence)).toBe(false);
+      expect(unconfirmedBareRows([row], ask(bareAmountConfirmation(pence), "answered"), proposed)).toEqual([]);
+    });
+  }
+
+  for (const text of [
+    "Skip hire £280. Labour £500.", // two figures
+    "about £280 for the skip",
+    "3 skips at £280",
+    "skip hire £280 including VAT",
+    "deposit £280",
+    "Skip hire £280 per day",
+    "Skip hire £280 a week",
+    "Two skips £280",
+    "Skip hire £280 to £300",
+    "Skip hire roughly £280",
+    "Skip hire allowance £280",
+    "Provisional sum £280",
+    "Skip hire £280, sorry make that £300",
+    "Skip hire, sorry, £280",
+    "Total £280",
+    "The job £280",
+    "Skip hire and labour £280",
+    "Skip hire for bedroom 2 £280",
+    "Skip hire in 2025 £280",
+    "Skip hire £280.50",
+    "Skip hire £280 each",
+    "Skip hire up to £280",
+    "Skip hire from £280",
+    "£280",
+    "Paid £280 for skip hire",
+    "Skip hire? £280",
+    "Skip hire\n£280",
+    "Contingency £500",
+    "Retention £280",
+    "Minus £50",
+    "Saving £50",
+    "Money back £50",
+    "Tax £50",
+    "Day £280",
+    "Final invoice £500",
+    "Skip or grab lorry £300",
+    "Subtotal £280",
+    "No skip hire £280",
+    "Skip hire without labour £280",
+    "Radiators £90",
+    "Batteries £90",
+    "£280 for the week",
+    "The day £250",
+    "Skip hire an hour £50",
+    "Retention £500",
+    "Remaining balance £500",
+  ]) {
+    it(`“${text.replace(/\n/gu, "\\n")}” keeps asking as before`, async () => {
+      expect(oneItemPrice(text)).toBeNull();
+      const proposal = await read(text);
+      expect(proposal.questions.some(item => /for one item\. Is that £/u.test(item.question.value))).toBe(false);
+    });
+  }
+
+  it("the demo items still ask today's question when two are said together", async () => {
+    const proposal = await read("Skip hire £280. Labour £500.");
+    expect(proposal.lines.every(line => line.unitPricePence.value === null)).toBe(true);
+    expect(proposal.questions.filter(item => which.test(item.question.value))).toHaveLength(2);
+  });
+
+  it("a recording the transcriber was unsure of is left as today's reader made it", async () => {
+    const text = "Skip hire £280.";
+    const proposal = await extractCaptureFixture(SOURCE, text, "one-item", { unsure: [{ start: 10, end: 14 }] });
+    expect(proposal.questions.some(item => /for one item\. Is that £/u.test(item.question.value))).toBe(false);
+    expect(proposal.lines.every(line => line.unitPricePence.value === null)).toBe(true);
+  });
+
+  it("an item today's reader already prices is left exactly as it was", async () => {
+    const proposal = await read("Tile the splashback £350.");
+    expect(proposal.lines).toHaveLength(1);
+    expect(proposal.lines[0]!.unitPricePence.value).toBe(35000);
+    expect(proposal.questions.map(item => item.question.value)).toEqual(["Confirm disposal and waste allowance"]);
+  });
+});
