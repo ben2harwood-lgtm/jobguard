@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pw11-racer-test": {
+      "branches": [
+        "claude/project-thread-qd5g8m-pw11"
+      ],
+      "note": "Test only: [PW11]'s two-different-commands race accepts either refusal for the loser (SWITCH_OPEN or the LP-6b SWITCH_FORBIDDEN) while still proving exactly one switch starts.",
+      "allow": [
+        "packages/db/test/practice-worker-switch.integration.test.ts"
+      ]
+    }
+  }
+}
