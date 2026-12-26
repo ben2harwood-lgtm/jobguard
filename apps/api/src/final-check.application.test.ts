@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import { DEMO_TENANT_ID, DEMO_MEMBERSHIP_ID, DEMO_IDENTITY_USER_ID, FinalCheckRepository, practiceOwnedJobsSql } from "@jobguard/db";
 import { FINAL_CHECK_EMPTY_TEXT, FinalCheckError } from "@jobguard/core";
 import { FinalCheckApplication, finalCheckFailure } from "./final-check.application.js";
+import { PracticeAccess } from "./practice-access.js";
 const id="18000000-0000-4000-8000-000000000002",session="18000000-0000-4000-8000-000000000001";
 function fixture(owns=true){vi.stubEnv("JOBGUARD_ENV","synthetic_demo");const query=vi.fn(async(sql:string)=>({rows:sql==="SELECT app.current_actor() actor, app.current_tenant() tenant"?[{actor:DEMO_MEMBERSHIP_ID,tenant:DEMO_TENANT_ID}]:sql.includes("authenticate_practice_session")?[{tenant_id:DEMO_TENANT_ID,membership_id:DEMO_MEMBERSHIP_ID,identity_user_id:DEMO_IDENTITY_USER_ID}]:sql.startsWith(practiceOwnedJobsSql())&&owns?[{id}]:[]}));return {query,app:new FinalCheckApplication({query,connect:async()=>({query,release:vi.fn()})} as unknown as Pool,session)};}
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs();});
@@ -28,6 +29,23 @@ it("PILOT-PROOF a completed run that read every source keeps the exact zero-resu
  const f=fixture();vi.spyOn(FinalCheckRepository.prototype,"read").mockResolvedValue({state:"completed",lockId:id,runId:"18000000-0000-4000-8000-000000000009",items:[]});
  vi.spyOn(FinalCheckRepository.prototype,"notRead").mockResolvedValue(0);
  const view=await f.app.get(id);expect(view.message).toBe(FINAL_CHECK_EMPTY_TEXT);expect(view).not.toHaveProperty("notRead");
+});
+it("outside review A7.4: in pilot an unknown unread count (no reader answer, or no run) never says it found nothing",async()=>{
+ const run="18000000-0000-4000-8000-000000000009";
+ for(const [runId,count] of [[run,null],[undefined,0]] as const){
+  const f=fixture();vi.spyOn(FinalCheckRepository.prototype,"read").mockResolvedValue({state:"completed",lockId:id,...(runId?{runId}:{}),items:[]});
+  vi.spyOn(FinalCheckRepository.prototype,"notRead").mockResolvedValue(count);
+  // Sign-in is checked by the fixture in practice mode; only the pilot setting changes what the count means.
+  vi.spyOn(PracticeAccess.prototype,"job").mockResolvedValue({context:{tenantId:DEMO_TENANT_ID},digest:"a".repeat(64)} as never);
+  vi.stubEnv("JOBGUARD_ENV","pilot_no_charge");vi.stubEnv("JOBGUARD_LOCAL_V2","1");
+  const view=await f.app.get(id);
+  expect(view.message,`run ${runId}`).toBeNull();expect(view).toMatchObject({notReadUnknown:true});expect(view).not.toHaveProperty("notRead");
+  vi.restoreAllMocks();vi.unstubAllEnvs();
+ }
+ // Outside pilot no builder can add a proof file, so a missing reader still means none.
+ const f=fixture();vi.spyOn(FinalCheckRepository.prototype,"read").mockResolvedValue({state:"completed",lockId:id,runId:run,items:[]});
+ vi.spyOn(FinalCheckRepository.prototype,"notRead").mockResolvedValue(null);
+ const view=await f.app.get(id);expect(view.message).toBe(FINAL_CHECK_EMPTY_TEXT);expect(view).not.toHaveProperty("notReadUnknown");
 });
 it("SV5-30 strict disposition refuses client authority after access",async()=>{
  const f=fixture(),spy=vi.spyOn(FinalCheckRepository.prototype,"disposition");

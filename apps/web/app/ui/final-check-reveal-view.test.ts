@@ -18,6 +18,11 @@ describe("final check reveal view", () => {
   expect(revealStatus(unread)).toMatch(/couldn't read/u);
   expect(revealStatus(finalCheckReadV1.parse({ state: "completed", lockId: id(7), runId: id(8), items: [], notRead: 0 }))).toBe(FINAL_CHECK_EMPTY_TEXT);
  });
+ it("outside review A7.4: a run that couldn't confirm it read every file never gives the found-nothing sentence", () => {
+  const unknown = finalCheckReadV1.parse({ state: "completed", lockId: id(7), runId: id(8), items: [], notReadUnknown: true });
+  expect(revealStatus(unknown)).not.toBe(FINAL_CHECK_EMPTY_TEXT);
+  expect(revealStatus(unknown)).toMatch(/couldn't confirm it read every file/u);
+ });
  it("states each phase, including the exact zero-result sentence", () => {
   expect(revealStatus(finalCheckReadV1.parse({ state: "pending", items: [] }))).toBe(FINAL_CHECK_RUNNING_TEXT);
   expect(revealStatus(finalCheckReadV1.parse({ state: "completed", lockId: id(7), runId: id(8), items: [] }))).toBe(FINAL_CHECK_EMPTY_TEXT);

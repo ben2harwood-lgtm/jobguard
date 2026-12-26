@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
-import { v2ProofRequestHash } from "./v2-proof.application.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { generatePracticePng } from "./proof.application.js";
+import { pilotExample, V2PilotProofError, v2ProofRequestHash } from "./v2-proof.application.js";
 
 const jobId = "18000000-0000-4000-8000-000000000001";
 // The request hash every V2 proof command was recorded with before PILOT-PROOF.
@@ -32,5 +33,36 @@ describe("PILOT-PROOF electrical answer: one audit event per command", () => {
     const repeat = answer.indexOf("FROM app.v2_proof_statement_answer");
     expect(lock).toBeGreaterThan(0);
     expect(lock).toBeLessThan(repeat);
+  });
+});
+
+// Outside review A7.2: the generated example pictures are never a pilot builder's proof, however they arrive.
+describe("PILOT-PROOF: the example pictures are refused in pilot", () => {
+  const examples = (["completion-photo", "j3-drainage-photo", "electrical-certificate"] as const)
+    .map(fixture => createHash("sha256").update(generatePracticePng(fixture)).digest("hex"));
+  afterEach(() => vi.unstubAllEnvs());
+  it("recognises every example by its digest in pilot only, and never a builder's own photo", () => {
+    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+    for (const digest of examples) { expect(pilotExample(digest)).toBe(true); expect(pilotExample(` ${digest} `)).toBe(true); }
+    expect(pilotExample(createHash("sha256").update("a builder's own photo").digest("hex"))).toBe(false);
+    vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
+    for (const digest of examples) expect(pilotExample(digest)).toBe(false);
+  });
+  it("checks at upload, finalise and completion, each before it writes", () => {
+    const source = readFileSync(new URL("./v2-proof.application.ts", import.meta.url), "utf8");
+    const at = (from: string, write: string) => {
+      const part = source.slice(source.indexOf(from));
+      const check = part.indexOf('pilotExample('), written = part.indexOf(write);
+      expect(check, from).toBeGreaterThan(0);
+      expect(check, from).toBeLessThan(written);
+    };
+    at('if (command.action === "upload_original") {', "this.evidence.beginUpload(");
+    at('if (command.action === "finalize") {', "this.evidence.finalize(");
+    at("a fresh completion checks the immutable original's own digest", "this.commands.complete(");
+  });
+  it("refuses in the builder's words, with its own code", () => {
+    const error = new V2PilotProofError("V2_PROOF_FILE_EXAMPLE");
+    expect(error.message).toBe("This is the example picture, not a photo of this job. Take a photo of the real work instead.");
+    expect(error.message).not.toMatch(/practice|pilot|JobGuard|generated/iu);
   });
 });

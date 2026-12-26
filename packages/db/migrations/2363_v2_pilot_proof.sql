@@ -154,6 +154,9 @@ BEGIN
     PERFORM 1 FROM app.job WHERE tenant_id = t AND id = j FOR SHARE;
     PERFORM pg_advisory_xact_lock(hashtextextended('job-proof:' || t::text || ':' || j::text, 0));
     PERFORM pg_advisory_xact_lock(hashtextextended('watchdog-command-id:' || t::text || ':' || cid::text, 0));
+    -- Read the requirement again under the job-proof lock every proof writer takes: an upload or stage completion that
+    -- committed while this call waited must count (the first read only checked authority).
+    view := app.v2_job_proof_requirement(credential_digest, j, NULL);
     SELECT * INTO prior FROM app.command_receipt WHERE tenant_id = t AND command_id = cid;
     IF FOUND THEN
       IF prior.command_type <> 'proof.statement' OR prior.status <> 'succeeded' OR prior.actor_membership_id <> a
@@ -210,8 +213,10 @@ BEGIN
     USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid AND NOT app.v2_job_hidden(tenant_id, job_id::text));
   CREATE OR REPLACE FUNCTION app.v2_final_check_not_read(t uuid, j uuid, run uuid)
   RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
+    -- NULL is "unknown": not this firm's job, or no saved binding for this run (outside review A7.4: never a zero).
     SELECT CASE WHEN NOT EXISTS (SELECT FROM app.job job WHERE (job.tenant_id, job.id) = (t, j)
         AND job.practice_session_digest IS NOT NULL AND app.current_firm_profile_key() = 'practice:' || job.practice_session_digest)
+      OR NOT EXISTS (SELECT FROM app.final_check_run_binding b WHERE (b.tenant_id, b.job_id, b.run_id) = (t, j, run))
       THEN NULL ELSE (
       SELECT count(*)::integer FROM app.final_check_processing_source s
       JOIN app.evidence_object e ON (e.tenant_id, e.job_id, e.id) = (s.tenant_id, s.job_id, s.source_ref)

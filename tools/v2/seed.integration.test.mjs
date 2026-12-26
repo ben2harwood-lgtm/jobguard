@@ -16930,7 +16930,7 @@ test("Q74 B2 catalog: only main's bind issues a scope, the check is a pinned run
 // The count comes from the saved run's frozen sources, so it can't vanish on a later read. The declaration is planted
 // with triggers off (as plantPhoto does) and removed again after, so the rest of the suite sees this job unchanged.
 test("PILOT-PROOF: the saved run counts a builder-added proof file as not read, and the found-nothing message goes", async () => {
-  const { app, draftJob } = await q74bChecked();
+  const { app, draftJob, sessionId } = await q74bChecked();
   const before = await app.finalCheck.get(draftJob);
   assert.equal(before.state, "completed");
   assert.equal(before.notRead, undefined, "nothing was added by the builder yet");
@@ -16954,12 +16954,77 @@ test("PILOT-PROOF: the saved run counts a builder-added proof file as not read, 
     // Another firm's session can't learn the count: the reader answers as for a job that doesn't exist.
     const outsider = await signIn("second-builder");
     const { context } = await authenticatePracticeSession(runtime, outsider.sessionId);
-    const other = await new FinalCheckRepository(runtime).notRead(context, draftJob, source.run_id).catch(error => error);
-    assert.ok(other === null || other instanceof Error, `another firm reads no count: ${other}`);
+    // Outside review A7.9: exactly "unknown" (null), never any error.
+    const other = await new FinalCheckRepository(runtime).notRead(context, draftJob, source.run_id);
+    assert.equal(other, null, "another firm reads no count");
+    // Outside review A7.4: a run with no saved binding is unknown, never zero.
+    const own = await authenticatePracticeSession(runtime, sessionId);
+    assert.equal(await new FinalCheckRepository(runtime).notRead(own.context, draftJob, randomUUID()), null, "no binding for this run: unknown");
   } finally {
     await plant("DELETE FROM app.v2_proof_upload_declaration WHERE (tenant_id, upload_id, job_id) = ($1, $2, $3) AND editor_membership_id = $4");
   }
   assert.equal((await app.finalCheck.get(draftJob)).notRead, undefined);
+});
+
+// PILOT-PROOF (2363), outside review A7.3: the electrical answer is decided on the proof state after the job-proof lock.
+// Two sessions: one holds the job-proof lock (as every proof writer does) and adds a proof upload; the answer arrives,
+// reads the requirement (nothing added yet, so it could change), waits for the lock, and must read it again once the
+// upload has committed. The writer only runs on a pilot database, so this runs the live routine's own body from the
+// catalog with only its pilot line removed (as auth1MainRead does for main's reader), and drops it again after.
+test("PILOT-PROOF race: an answer that waited behind a proof upload is decided on the upload, not on what it read before", async () => {
+  const { jobId, scopeItemId, sessionId } = await pxLiveJob();
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const { rows: [{ def }] } = await admin.query("SELECT pg_get_functiondef('app.v2_answer_job_proof_statement(text,uuid,jsonb)'::regprocedure) AS def");
+  const pilotLine = "IF NOT app.v2_is_pilot() THEN RAISE EXCEPTION 'V2_PROOF_PILOT_ONLY' USING ERRCODE = '42501'; END IF;";
+  assert.equal(def.split(pilotLine).length, 2, "the live routine has its one pilot line");
+  assert.equal(def.split("FUNCTION app.v2_answer_job_proof_statement(").length, 2);
+  const copy = def.replace(pilotLine, "").replace("FUNCTION app.v2_answer_job_proof_statement(", "FUNCTION pilot_proof_race.v2_answer_job_proof_statement(");
+  await admin.query("CREATE SCHEMA pilot_proof_race");
+  const holder = new Pool({ connectionString: migrationUrl, max: 1 });
+  const client = await holder.connect();
+  const plantedId = randomUUID();
+  try {
+    await admin.query(copy);
+    await admin.query(`ALTER FUNCTION pilot_proof_race.v2_answer_job_proof_statement(text,uuid,jsonb) OWNER TO jobguard_migration;
+      GRANT USAGE ON SCHEMA pilot_proof_race TO jobguard_runtime;
+      GRANT EXECUTE ON FUNCTION pilot_proof_race.v2_answer_job_proof_statement(text,uuid,jsonb) TO jobguard_runtime`);
+    const answer = includesElectricalWork => withTenant(runtime, context, async db => (await db.$client.query(
+      "SELECT pilot_proof_race.v2_answer_job_proof_statement($1,$2,$3) result", [auth1Digest(sessionId), jobId,
+        JSON.stringify(auth1Command("answer_statement", { includesElectricalWork }))])).rows[0].result);
+    await answer(true);
+    assert.equal((await auth1V2Read({ sessionId }, context, jobId)).canChange, true, "nothing added yet, so the answer can change");
+    const { rows: [{ tenant_id: tenant }] } = await admin.query("SELECT tenant_id FROM app.job WHERE id = $1", [jobId]);
+    const key = `job-proof:${tenant}:${jobId}`;
+    const waiting = async () => (await admin.query(`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory'
+      AND objsubid = 1 AND NOT granted AND ((classid::bigint << 32) | objid::bigint) = hashtextextended($1, 0)`, [key])).rows[0].n;
+    // The other session: the job-proof lock, then a proof upload (planted with triggers off, since this session holds
+    // the lock its trigger would take), committed only once the answer is waiting.
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(`INSERT INTO app.evidence_upload (id, tenant_id, job_id, scope_item_id, object_key, expected_sha256, expected_content_type,
+      maximum_bytes, retention_class, expires_at) VALUES ($1, $2, $3, $4, $5, repeat('a', 64), 'image/jpeg', 1,
+      'standard_evidence', now() + interval '1 hour')`, [plantedId, tenant, jobId, scopeItemId, `pilot-proof-race/${plantedId}`]);
+    const changed = answer(false).then(value => ({ value }), error => ({ error }));
+    for (let tries = 0; tries < 400 && (await waiting()) < 1; tries += 1) await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(await waiting(), 1, "the answer waits for the job-proof lock, having read the requirement already");
+    await client.query("COMMIT");
+    const { error } = await changed;
+    assert.equal(error?.code, "55000", `the answer is refused once proof was added: ${error ?? "it was saved"}`);
+    assert.match(error.message, /PROOF_STATEMENT_FROZEN/u);
+    const { rows } = await admin.query("SELECT includes_electrical_work FROM app.job_proof_statement WHERE job_id = $1 ORDER BY revision", [jobId]);
+    assert.deepEqual(rows.map(row => row.includes_electrical_work), [true], "the certificate is still what the job needs");
+  } finally {
+    await client.query("ROLLBACK").catch(() => {});
+    client.release(); await holder.end();
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("DELETE FROM app.evidence_upload WHERE id = $1", [plantedId]);
+      await admin.query("COMMIT");
+    } catch (error) { await admin.query("ROLLBACK"); throw error; }
+    await admin.query("DROP SCHEMA pilot_proof_race CASCADE");
+  }
 });
 
 // Q74 B3: a V2 final invoice is paid through main's own practice receipts, unchanged (no migration, no mount).

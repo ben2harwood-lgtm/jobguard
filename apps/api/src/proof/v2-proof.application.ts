@@ -25,8 +25,10 @@ export class V2ProofError extends Error {
 
 /** PILOT-PROOF refusals, in the builder's words. */
 export class V2PilotProofError extends Error {
-  constructor(readonly code: "V2_PROOF_FILE_TOO_LARGE" | "V2_PROOF_FILE_UNREADABLE" | "V2_PROOF_STATEMENT_FROZEN" | "V2_PROOF_STATEMENT_REQUIRED") {
+  constructor(readonly code: "V2_PROOF_FILE_TOO_LARGE" | "V2_PROOF_FILE_UNREADABLE" | "V2_PROOF_FILE_EXAMPLE" | "V2_PROOF_STATEMENT_FROZEN"
+    | "V2_PROOF_STATEMENT_REQUIRED") {
     super(code === "V2_PROOF_FILE_TOO_LARGE" ? "This photo is too big. Take it again, or choose a smaller one (up to 5 MB)."
+      : code === "V2_PROOF_FILE_EXAMPLE" ? "This is the example picture, not a photo of this job. Take a photo of the real work instead."
       : code === "V2_PROOF_FILE_UNREADABLE" ? "This file couldn't be read as a photo. Take a photo of it instead."
       : code === "V2_PROOF_STATEMENT_REQUIRED" ? "Answer the electrical work question first, then add the photo it asks for."
         : "This answer can't change now: the final account is locked, or the proof for this answer is already in.");
@@ -45,6 +47,10 @@ type Spec = { commandId: string; jobId: string; action: WriteCommand["action"]; 
 const GENERATED: ReadonlyMap<string, ReturnType<typeof practiceProofEvidenceType>> = new Map(
   (["completion-photo", "j3-drainage-photo", "electrical-certificate"] as PracticeProofFixture[])
     .map(fixture => [createHash("sha256").update(generatePracticePng(fixture)).digest("hex"), practiceProofEvidenceType(fixture)]));
+
+/** PILOT-PROOF (outside review A7.2): a recognised generated example is never a pilot builder's proof, whichever way it
+ * arrives: as their own upload, or as an upload or original that already exists when it is checked or completed. */
+export const pilotExample = (sha256: string) => v2PilotProof() && GENERATED.has(sha256.trim());
 
 /** What an original really is: a generated original by its digest; a pilot builder's own file by what they said it is
  * (PILOT-PROOF); anything else is a photo. A completion photo is never a certificate. */
@@ -278,8 +284,9 @@ export class V2ProofApplication {
     // H1 PR-05: the newest file of the kind the stage needs, else the newest of any kind, so a newer wrong file never
     // hides the one that can complete the stage.
     const upload = uploads.find(row => originalType(row.expected_sha256, row.declared_type) === requiredType) ?? uploads[0];
-    const completion = (await db.$client.query<{ id: string; review: boolean }>(
-      `SELECT s.id,EXISTS(SELECT 1 FROM app.stage_review_event r WHERE (r.tenant_id,r.stage_completion_id)=(s.tenant_id,s.id)) review
+    // Outside review A7.1: the file the stage was completed with, so a stage needing review asks for a different one.
+    const completion = (await db.$client.query<{ id: string; review: boolean; evidence_id: string | null }>(
+      `SELECT s.id,(SELECT l.evidence_id FROM app.evidence_link l WHERE (l.tenant_id,l.id)=(s.tenant_id,s.evidence_link_id)) evidence_id,EXISTS(SELECT 1 FROM app.stage_review_event r WHERE (r.tenant_id,r.stage_completion_id)=(s.tenant_id,s.id)) review
        FROM app.stage_completion s WHERE s.tenant_id=$1 AND s.job_id=$2 AND s.scope_item_id=$3 AND s.stage=$4
        AND NOT EXISTS(SELECT 1 FROM app.stage_completion next WHERE (next.tenant_id,next.supersedes_completion_id)=(s.tenant_id,s.id))`,
       [DEMO_TENANT_ID, jobId, scope.id, stage])).rows[0];
@@ -298,7 +305,7 @@ export class V2ProofApplication {
         // PILOT-PROOF: the builder's own file. The app has not checked what it shows ("added by you").
         addedByBuilder: upload.declared_type !== null, declaredType: upload.declared_type } : null,
       pilotProof: v2PilotProof(),
-      completion: completion ? { id: completion.id, reviewRequired: completion.review } : null,
+      completion: completion ? { id: completion.id, reviewRequired: completion.review, evidenceId: completion.evidence_id } : null,
       decisionId: decision?.id ?? null, mandatoryDecisionCount: completion && !completion.review ? 0 : 1, realExternalActions: 0 };
   }
 
@@ -338,6 +345,7 @@ export class V2ProofApplication {
       if (!bytes.length || bytes.length > V2_PILOT_PROOF_MAX_BYTES) throw new V2PilotProofError("V2_PROOF_FILE_TOO_LARGE");
       if (!await hasCompleteImage(bytes, command.contentType)) throw new V2PilotProofError("V2_PROOF_FILE_UNREADABLE");
       const digest = createHash("sha256").update(bytes).digest("hex");
+      if (pilotExample(digest)) throw new V2PilotProofError("V2_PROOF_FILE_EXAMPLE");
       await this.evidence.beginUpload(practice.context, { id: command.commandId, jobId, scopeItemId: command.scopeItemId,
         expectedSha256: digest, contentType: command.contentType, maximumBytes: bytes.length, retentionClass: "standard_evidence",
         expiresAt: new Date(Date.now() + 3600000) }, async (db, upload) => {
@@ -367,6 +375,7 @@ export class V2ProofApplication {
           [DEMO_TENANT_ID, jobId, command.uploadId]);
       })).rows[0];
       if (!expected) throw new ProofApplicationError("NOT_FOUND");
+      if (pilotExample(expected.expected_sha256)) throw new V2PilotProofError("V2_PROOF_FILE_EXAMPLE");
       try {
         await this.evidence.finalize(practice.context, { commandId: command.commandId, uploadId: command.uploadId,
           objectVersionId: command.objectVersionId, evidenceType: originalType(expected.expected_sha256, expected.declared_type) }, completing,
@@ -384,6 +393,7 @@ export class V2ProofApplication {
       `SELECT e.sha256,dk.declared_type FROM app.evidence_object e LEFT JOIN app.v2_proof_upload_declaration dk ON (dk.tenant_id,dk.upload_id)=(e.tenant_id,e.upload_id)
        WHERE e.tenant_id=$1 AND e.job_id=$2 AND (e.id=$3 OR e.upload_id=$3) AND e.kind='original'`,
       [DEMO_TENANT_ID, jobId, command.evidenceId]))).rows[0];
+    if (original && pilotExample(original.sha256)) throw new V2PilotProofError("V2_PROOF_FILE_EXAMPLE");
     if (original && originalType(original.sha256, original.declared_type) !== (current.requiredEvidenceType ?? "electrical_certificate")) {
       throw new ProofApplicationError("PROOF_INVALID");
     }

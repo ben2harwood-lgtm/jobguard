@@ -193,6 +193,33 @@ it("#1383: a lost Yes, then a saved No, then Yes again records Yes under a new c
   } finally { panel.done(); }
 });
 
+// Outside review A7.8: an answer whose response was lost after it was saved shows the saved answer, not "not saved".
+it("a lost answer that was saved shows the saved answer; one that wasn't says so; an unreadable state says it is unknown", async () => {
+  const lostAfterSave = proofPanel(async (body, view) => {
+    view.statement = { id: "s", includesElectricalWork: body.includesElectricalWork, membershipId: "m", recordedAt: "2026-12-26T10:00:00.000Z" };
+    throw new TypeError("network");
+  });
+  try {
+    await lostAfterSave.open();
+    await lostAfterSave.press("No");
+    const html = lostAfterSave.html();
+    expect(html).toContain("Builder’s statement: No.");
+    expect(html).not.toContain("Your answer was not saved");
+    expect(html).not.toContain('role="alert"');
+  } finally { lostAfterSave.done(); }
+  let reads = 0;
+  const unreadable = proofPanel(async () => { throw new TypeError("network"); },
+    async () => (reads++ === 0 ? ok({ scopeItemId: "s", statement: null, upload: null, completion: null, mandatoryDecisionCount: 1, realExternalActions: 0 })
+      : { ok: false, status: 503, json: async () => ({ code: "PROOF_UNAVAILABLE" }) }));
+  try {
+    await unreadable.open();
+    await unreadable.press("No");
+    await new Promise(resolve => setTimeout(resolve, 1500)); await unreadable.tick();
+    expect(unreadable.html()).toContain("could not read the saved state either");
+    expect(unreadable.html()).not.toContain("Your answer was not saved");
+  } finally { unreadable.done(); }
+});
+
 it("#1383: a retried press answered with its first receipt shows the saved state read afterwards", async () => {
   let lose = true;
   const historical = { scopeItemId: "x", mandatoryDecisionCount: 0, canChange: true, realExternalActions: 0, statement: null,
@@ -278,6 +305,30 @@ it("a pilot builder sees whether proof is done, not the practice bookkeeping lis
     expect(html).toContain('data-testid="stage-status">Proof still needed.<');
     for (const word of ["External actions", "Required decisions", "Proof state", "Practice", "practice"]) expect(html).not.toContain(word);
   } finally { panel.done(); }
+});
+
+// Outside review A7.1: a completed stage whose proof needs review must not leave a pilot builder stuck. They can add new
+// proof, and use a new checked file; the file the stage was completed with is never offered again.
+it("a pilot stage needing review asks for new proof, offers Add, and never offers the reviewed file again", async () => {
+  const shown = async (upload: Record<string, unknown>, completion: Record<string, unknown>) => {
+    const panel = proofPanel(async () => ok({}));
+    Object.assign(panel.view, { pilotProof: true, statement: { includesElectricalWork: false, membershipId: "m", recordedAt: "2026-12-26T10:00:00.000Z" },
+      requiredEvidenceType: "completion_photo", upload: { state: "verified", matchesRequirement: true, ...upload }, completion });
+    try { await panel.open(); return panel.html(); } finally { panel.done(); }
+  };
+  let html = await shown({ id: "u", objectVersionId: "o", evidenceId: "e1" }, { id: "c", reviewRequired: true, evidenceId: "e1" });
+  expect(html).toContain('data-testid="stage-status">This proof needs replacing. Add a new one.<');
+  expect(html).toMatch(/data-testid="proof-add"(?![^>]*disabled)[^>]*>Add a completion photo</u);
+  expect(html).not.toContain("Use it for this job");
+  for (const word of ["Decision", "rework", "Practice", "practice"]) expect(html).not.toContain(word);
+  // A new file was added and checked: that one can be used.
+  html = await shown({ id: "u2", objectVersionId: "o2", evidenceId: "e2" }, { id: "c", reviewRequired: true, evidenceId: "e1" });
+  expect(html).toContain("Use it for this job");
+  // Once the stage is completed again without review, it is done.
+  html = await shown({ id: "u2", objectVersionId: "o2", evidenceId: "e2" }, { id: "c2", reviewRequired: false, evidenceId: "e2" });
+  expect(html).toContain('data-testid="stage-status">Proof added.<');
+  expect(html).not.toContain('data-testid="proof-add"');
+  expect(html).not.toContain("Use it for this job");
 });
 
 // v2/main web-shards (5): after "Start this job" the pre-start panel gives way to the editor's panel. A press made in the

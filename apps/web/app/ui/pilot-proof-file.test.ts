@@ -47,4 +47,11 @@ describe("PILOT-PROOF: a builder's own proof file", () => {
     expect(commandKey(body, null)).not.toBe(commandKey({ ...body, declaredType: "completion_photo" }, null));
     expect(commandKey(body, "old-upload")).not.toBe(commandKey(body, null));
   });
+  it("two different photos with the same length and the same last 64 characters are different presses (outside review A7.6)", () => {
+    const ending = "Z".repeat(64);
+    const body = { action: "upload_original", scopeItemId: "s", declaredType: "completion_photo", contentType: "image/jpeg", bytesBase64: `AAAA${ending}` };
+    expect(commandKey(body, null)).not.toBe(commandKey({ ...body, bytesBase64: `AAAB${ending}` }, null));
+    expect(commandKey(body, null)).not.toBe(commandKey({ ...body, contentType: "image/png" }, null));
+    expect(commandKey(body, null)).toBe(commandKey({ ...body, bytesBase64: `AAAA${ending}` }, null));
+  });
 });
