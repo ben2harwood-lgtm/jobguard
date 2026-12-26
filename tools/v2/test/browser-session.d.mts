@@ -1,4 +1,4 @@
-import type { Browser, BrowserContext } from "../../../apps/web/node_modules/@playwright/test/index.js";
+import type { Browser, BrowserContext, Page } from "../../../apps/web/node_modules/@playwright/test/index.js";
 
 type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 export function v2Origin(): string;
@@ -10,3 +10,4 @@ export function signInOnce(browser: Browser, options?: { jobTitle?: string; loca
   origin: string; storageState: StorageState; csrfToken: string; jobId: string;
 }>;
 export function v2Context(browser: Browser, storageState: StorageState, width: number): Promise<BrowserContext>;
+export function pageApi(page: Page, path: string, options?: { method?: string; data?: unknown }): Promise<{ status: number; body: any }>;

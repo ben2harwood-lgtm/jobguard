@@ -64,7 +64,7 @@
 .jgd .page-head h1:not(.jgd-legacy *){font-size:32px;line-height:1.18;font-weight:760;letter-spacing:-.045em;color:#102d40}
 .jgd .page-head p:not(.jgd-legacy *){color:var(--muted);font-size:13px;line-height:1.75;margin-top:8px;max-width:690px}
 .jgd .head-buttons:not(.jgd-legacy *){display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.jgd .btn:not(.jgd-legacy *){border-radius:7px;border:1px solid #cbdde4;background:white;color:#2c5569;padding:10px 15px;min-height:43px;font-size:12px;font-weight:730;line-height:1.35;display:inline-flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 1px 2px #0b3a5008;text-align:center}
+.jgd .btn:not(.jgd-legacy *){border-radius:7px;border:1px solid #cbdde4;background:white;color:#2c5569;padding:10px 15px;min-height:44px;font-size:12px;font-weight:730;line-height:1.35;display:inline-flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 1px 2px #0b3a5008;text-align:center}
 .jgd .btn:hover:not(:disabled):not(.jgd-legacy *){background:#eef8fa;border-color:#a2c8d1}
 .jgd .btn.primary:not(.jgd-legacy *){background:linear-gradient(110deg,#008998,#056a7b);color:white;border-color:#067986}
 .jgd .btn.primary:hover:not(:disabled):not(.jgd-legacy *){background:#036a79;color:white}
@@ -228,7 +228,7 @@
 .jgd .divider:not(.jgd-legacy *){height:1px;background:#ebf1f4;margin:17px 0}
 .jgd .form:not(.jgd-legacy *){display:flex;flex-direction:column;gap:15px}
 .jgd .form label:not(.jgd-legacy *){font-size:12px;font-weight:650;color:#33566d;display:flex;flex-direction:column;gap:6px}
-.jgd .form input:not(.jgd-legacy *),.jgd .form select:not(.jgd-legacy *),.jgd .form textarea:not(.jgd-legacy *){border:1px solid #bfd5de;border-radius:6px;background:white;min-height:43px;padding:10px 12px;font-size:13px;color:#15374b;font-weight:450;width:100%}
+.jgd .form input:not(.jgd-legacy *),.jgd .form select:not(.jgd-legacy *),.jgd .form textarea:not(.jgd-legacy *){border:1px solid #bfd5de;border-radius:6px;background:white;min-height:44px;padding:10px 12px;font-size:13px;color:#15374b;font-weight:450;width:100%}
 .jgd .form textarea:not(.jgd-legacy *){min-height:90px;resize:vertical;line-height:1.6}
 .jgd .form small:not(.jgd-legacy *){font-size:10px;color:#7b94a0;line-height:1.65}
 .jgd .form .form-actions:not(.jgd-legacy *){display:flex;justify-content:flex-end;gap:10px;margin-top:5px}

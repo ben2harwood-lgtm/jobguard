@@ -8,10 +8,13 @@ import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { M1_QUOTE_POLICY } from "../../packages/core/dist/index.js";
 import { DEMO_TENANT_ID } from "../../packages/db/dist/index.js";
-import { expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { expect as baseExpect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
 import { validateSettings } from "./settings.mjs";
 import { launchV2Browser, signInOnce, v2Context } from "./test/browser-session.mjs";
 
+// QJ-03 (20 Dec): on next dev the work page fires dozens of reads at once. A swap took 25-37 s and the card's re-read
+// after it 5-14 s, so 5 s waits read a correct but slow refresh as stale. The checks are unchanged.
+const expect = baseExpect.configure({ timeout: 45_000 });
 const { settings } = validateSettings({});
 const runtime = new Pool({ connectionString: settings.DATABASE_URL, max: 2 });
 let origin, browser, storageState, workspace;
@@ -54,7 +57,8 @@ async function tomorrowJob(title) {
   const plan0 = await read();
   const hall = plan0.tasks.find(task => task.key === "decorating-prepare");
   const shelfItem = scope.find(line => line.description === "Fit a shelf").scopeItemId;
-  await edit({ scopeItemId: shelfItem, key: "custom-scope-item" }, { position: 5, trade: "joiner", durationMinutes: 120 });
+  // The new custom task goes last: a position past the end of the plan is refused.
+  await edit({ scopeItemId: shelfItem, key: "custom-scope-item" }, { position: plan0.tasks.length + 1, trade: "joiner", durationMinutes: 120 });
   const shelf = (await read()).tasks.find(task => task.scopeItemId === shelfItem);
   const crew = await crewContacts.record({ version: "crew-contact.v1", commandId: randomUUID(), crewId: randomUUID(),
     expectedRevision: 0, displayName: "Tia Fictional", trade: "decorator", phone: "07700 900321", email: null });
@@ -94,7 +98,7 @@ for (const width of [360, 1280]) {
       const rows = card.getByTestId("afternoon-check-task");
 
       await page.goto(`${origin}/jobs/${job.jobId}/work#afternoon-check`);
-      await expect(rows).toHaveCount(1, { timeout: 30_000 });
+      await expect(rows).toHaveCount(1);
       await expect(rows.first()).toContainText(job.hall.title);
       await expect(rows.first()).toContainText("Waiting");
       await expect(rows.first()).toContainText("Waiting for a delivery date: Fictional hall paint");
@@ -129,7 +133,7 @@ for (const width of [360, 1280]) {
         await expect(shownLink).toHaveAttribute("href", told.replyPath);
         assert.match(told.replyPath, /^\/reply\/[A-Za-z0-9_-]{43}$/u);
       } else await expect(shownLink).toHaveCount(0);
-      await expect(rows).toHaveCount(1, { timeout: 30_000 });
+      await expect(rows).toHaveCount(1);
       await expect(rows.first()).toContainText(job.shelf.title);
       await expect(rows.first()).toContainText(`Waiting to confirm access: We now plan ${job.shelf.title}`);
       await expect(card.getByRole("alert")).toHaveCount(0);

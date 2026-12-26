@@ -4,7 +4,7 @@ import { jobPageFetch as fetch } from "./job-page-fetch";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parsePoundsToPence } from "@jobguard/core";
 import { materialsCommandFor, useMaterialsCommand } from "./materials-command";
-import { canApproveOrder, orderMatchesForm, orderPollShown } from "./purchase-order-state";
+import { canApproveOrder, orderMatchesForm, orderPollShown, pollWithoutPileUp } from "./purchase-order-state";
 
 type Order = {
   draftId: string;
@@ -61,7 +61,9 @@ export function PurchaseOrder({ jobId }: { jobId: string }) {
   useEffect(() => {
     if (requirementId) return;
     // Folded away or in a background tab, it waits: nothing is read until the panel is on screen again.
-    const timer = setInterval(() => { if (!flow.isBusy() && orderPollShown(panel.current, document)) void load().catch(() => setError("Could not refresh purchase order")); }, 1_500);
+    // A tick also waits while the previous read is still out (QD-08), so a slow server never piles reads up.
+    const timer = setInterval(pollWithoutPileUp(() => load().catch(() => setError("Could not refresh purchase order")),
+      () => flow.isBusy() || !orderPollShown(panel.current, document)), 1_500);
     return () => clearInterval(timer);
   }, [requirementId, load, flow]);
   async function revise() {

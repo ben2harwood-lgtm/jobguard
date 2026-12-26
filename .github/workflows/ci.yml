@@ -306,6 +306,22 @@ jobs:
               curl -s -o /dev/null --max-time 600 "http://127.0.0.1:3400$path" || true
             done
             "${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/quote-to-paid.browser.test.mjs || status=$?
+            # QD-08: the work-tab, customer-link and handover journeys, which no required job ran before (all had drifted).
+            # Crew briefs reads the seeded job's plan and the handover journeys finish that job on site, so crew briefs goes
+            # first and handover last; afternoon-check and customer-link make jobs of their own. Warm their pages and API
+            # routes first, as above: on next dev a job page fires dozens of reads at once (QJ-01..03, 20 Dec).
+            zero=00000000-0000-4000-8000-000000000000
+            for path in /jobs/$zero/work /jobs/$zero/records /jobs/$zero/handover /handover/QD08-warm-up-not-a-token \
+              /api/v2-backend/jobs/$zero/crew-briefs /api/v2-backend/jobs/$zero/work-plan/make \
+              /api/v2-backend/jobs/$zero/afternoon-check /api/v2-backend/jobs/$zero/swap-tell \
+              /api/jobs/$zero/quotes /api/jobs/$zero/quotes/activation /api/jobs/$zero/quotes/delivery \
+              /api/jobs/$zero/quotes/acceptance /api/jobs/$zero/quotes/preview /api/jobs/$zero/shadow-demo/customer-link; do
+              curl -s -o /dev/null --max-time 600 "http://127.0.0.1:3400$path" || true
+            done
+            for journey in crew-briefs afternoon-check customer-link handover handover-release; do
+              "${clean[@]}" JOBGUARD_ENV=synthetic_demo V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 \
+                node --test "tools/v2/$journey.browser.test.mjs" || status=$?
+            done
           else
             "${clean[@]}" JOBGUARD_ENV=synthetic_demo "V2_SEED_PART=$SEED_PART" node --test tools/v2/seed.integration.test.mjs || status=$?
             # Browser journeys on the same stack, over plain-HTTP loopback (a secure context for Chromium); part 1 only.

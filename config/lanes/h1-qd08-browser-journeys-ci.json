@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "lanes": {
+    "h1-qd08-browser-journeys-ci": {
+      "branches": [
+        "claude/h1-qd08-browser-journeys-ci-1797830000"
+      ],
+      "note": "QD-08 + QJ-01..03: the crew-briefs, afternoon-check, customer-link and handover browser journeys use the shared browser session helper, are brought up to date and join the v2-seed journey part of full CI. Their long waits are for next dev, where a job page fires dozens of reads at once; no check is loosened. Designed buttons and form fields reach the 44px tap size the handover journeys check.",
+      "test": "tools/ci-workflow.test.mjs",
+      "allow": [
+        "tools/v2/test/browser-session.mjs",
+        "tools/v2/test/browser-session.d.mts",
+        "tools/v2/afternoon-check.browser.test.mjs",
+        "tools/v2/handover.browser.test.mjs",
+        "tools/v2/customer-link.browser.test.mjs",
+        "tools/v2/crew-briefs.browser.test.mjs",
+        "tools/v2/handover-release.browser.test.mjs",
+        "tools/ci-workflow.test.mjs",
+        ".github/workflows/ci.yml",
+        "apps/web/app/(designed)/design.css",
+        "apps/web/app/(designed)/design-tools.css",
+        "apps/web/app/ui/purchase-order.tsx",
+        "apps/web/app/ui/purchase-order-state.ts",
+        "apps/web/app/ui/purchase-order-state.test.ts"
+      ]
+    }
+  }
+}
