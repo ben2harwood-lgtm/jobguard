@@ -16,6 +16,7 @@ const balanceAmount=(p:number)=>p>0?`${Math.trunc(p/100)}.${String(p%100).padSta
 function ReceiptForm({jobId,invoiceId,onChanged,designed,pilot}:ReceiptProps) {
  const [view,setView]=useState<PracticeReceiptView|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[busy,setBusy]=useState(false),[unconfirmed,setUnconfirmed]=useState(false);
  const [amount,setAmount]=useState(""),[paidOn,setPaidOn]=useState(()=>new Date().toISOString().slice(0,10)),[method,setMethod]=useState("bank_transfer"),[reference,setReference]=useState("Practice customer receipt"),[reason,setReason]=useState("Practice receipt correction");
+ const [listVersion,setListVersion]=useState(0);
  const writing=useRef(false),active=useRef(false),sequence=useRef(0),initialised=useRef(false),uncertain=useRef(false),checkAfter=useRef(false);
  const base=`/api/jobs/${jobId}/customer-invoices/${invoiceId}/receipts`;
  const parse=useCallback((raw:unknown)=>{
@@ -23,28 +24,28 @@ function ReceiptForm({jobId,invoiceId,onChanged,designed,pilot}:ReceiptProps) {
   if(value.jobId!==jobId||value.invoice.id!==invoiceId)throw new Error("WRONG_RECEIPT_RESPONSE");
   return value;
  },[jobId,invoiceId]);
- const load=useCallback(async()=>{
-  if(!active.current||writing.current)return;
+ const load=useCallback(async():Promise<boolean>=>{
+  if(!active.current||writing.current)return false;
   const current=++sequence.current;
   const isCurrent=()=>active.current&&current===sequence.current;
   setLoading(true);setError("");
   for(let i=0;i<6;i++){
    try{
     const r=await fetch(base,{cache:"no-store"});
-    if(!isCurrent())return;
+    if(!isCurrent())return false;
     if(r.ok){
      const next=parse(await r.json());
-     if(!isCurrent())return;
-     setView(next);
+     if(!isCurrent())return false;
+     setView(next);setListVersion(v=>v+1);
      if(!initialised.current){setAmount(balanceAmount(next.invoice.balancePence));initialised.current=true;}
-     setLoading(false);notifyInvoiceChanged(jobId);return;
+     setLoading(false);notifyInvoiceChanged(jobId);return true;
     }
    }catch{}
-   if(!isCurrent())return;
+   if(!isCurrent())return false;
    await new Promise(resolve=>setTimeout(resolve,300));
-   if(!isCurrent())return;
+   if(!isCurrent())return false;
   }
-  setLoading(false);setError("Receipt history could not load. No balance has been invented.");
+  setLoading(false);setError("Receipt history could not load. No balance has been invented.");return false;
  },[base,parse,jobId]);
  useEffect(()=>{
   active.current=true;void load();
@@ -81,7 +82,7 @@ function ReceiptForm({jobId,invoiceId,onChanged,designed,pilot}:ReceiptProps) {
    try{next=parse(await response.json());}catch(error){if(!pilot)throw error;if(isCurrent()){checkAfter.current=true;notifyInvoiceChanged(jobId);onChanged();}return outcome;}
    if(!isCurrent())return outcome;
    outcome="saved";
-   setView(next);setAmount(balanceAmount(next.invoice.balancePence));initialised.current=true;
+   setView(next);setListVersion(v=>v+1);setAmount(balanceAmount(next.invoice.balancePence));initialised.current=true;
    notifyInvoiceChanged(jobId);onChanged();
    return outcome;
   }catch{
@@ -100,11 +101,11 @@ function ReceiptForm({jobId,invoiceId,onChanged,designed,pilot}:ReceiptProps) {
  const heading=pilot?PILOT_RECEIPT_WORDS.heading:"Record a customer receipt";
  if(loading&&!view)return <section aria-live="polite"><h4>{heading}</h4><p>{pilot?"Loading payments…":"Loading customer receipts…"}</p></section>;
  if(!view)return <section role="alert"><h4>{heading}</h4><p>{pilot?PILOT_RECEIPT_WORDS.loadFailed:error}</p><button className={designed ? "btn" : undefined} onClick={()=>void load()}>Try receipt history again</button></section>;
- if(pilot)return <PilotReceiptPanel pendingKey={`${jobId}:${invoiceId}`} balancePence={view.invoice.balancePence} designed={designed} busy={busy} refreshing={loading} error={error}
+ if(pilot)return <PilotReceiptPanel pendingKey={`${jobId}:${invoiceId}`} balancePence={view.invoice.balancePence} designed={designed} busy={busy} refreshing={loading} error={error} listVersion={listVersion}
   receipts={view.receipts.map(p=>({id:p.id,paidOn:p.paidOn,amountPence:p.amountPence,method:p.method,reference:p.reference,reversed:p.reversal!==null,reversalReason:p.reversal?.reason}))}
   onRecord={entry=>submit(base,{version:"practice-customer-receipt.record.v1",...entry})}
-  onUndo={(paymentId,why)=>void submit(`${base}/reversals`,{version:"practice-customer-receipt.reverse.v1",commandId:crypto.randomUUID(),paymentId,reason:why})}
-  onCheckAgain={()=>void load()}/>;
+  onUndo={(paymentId,why)=>submit(`${base}/reversals`,{version:"practice-customer-receipt.reverse.v1",commandId:crypto.randomUUID(),paymentId,reason:why})}
+  onCheckAgain={load}/>;
  const status=deriveJobPaymentState([view.invoice]);
  const disabled=busy||loading||unconfirmed;
  return <section className="customer-receipts" aria-label="Customer receipts and balance history" aria-busy={busy||loading}>
