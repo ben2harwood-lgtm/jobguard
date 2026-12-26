@@ -67,7 +67,10 @@ jobs:
           tail -n 20 "$log"
           # next dev compiles each page on first use; open the common pages once so the first test meets built pages.
           for path in /sign-in /jobs/new /jobs/00000000-0000-4000-8000-000000000000/work \
-            /jobs/00000000-0000-4000-8000-000000000000/money /jobs/00000000-0000-4000-8000-000000000000/overview; do
+            /jobs/00000000-0000-4000-8000-000000000000/money /jobs/00000000-0000-4000-8000-000000000000/overview \
+            /jobs/00000000-0000-4000-8000-000000000000/records /jobs/00000000-0000-4000-8000-000000000000/handover \
+            /handover/00000000-0000-4000-8000-000000000000 /practice-company /money \
+            /jobs/00000000-0000-4000-8000-000000000000/review /jobs/00000000-0000-4000-8000-000000000000/walk /today; do
             curl -s -o /dev/null --max-time 600 "http://127.0.0.1:3400$path" || true
           done
           status=0
