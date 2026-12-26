@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "pilot-route-check": {
+      "branches": [
+        "claude/pilot-route-check-17983000913424"
+      ],
+      "note": "T2, tooling and docs only. The merge-train tool refuses a train whose pilot route list is out of date; the list script gives the same output on macOS and Linux.",
+      "test": "tools/merge-train.test.mjs",
+      "allow": [
+        "tools/merge-train.mjs",
+        "tools/merge-train.test.mjs",
+        "docs/operations/merge-train.md",
+        "deploy/pilot/next-api-routes.sh"
+      ]
+    }
+  }
+}
