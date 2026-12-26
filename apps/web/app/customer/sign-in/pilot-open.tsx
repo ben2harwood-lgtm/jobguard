@@ -4,7 +4,7 @@
 // The link's secret is taken out of the address bar before anything else happens. No sign-in wording.
 import { useEffect, useState } from "react";
 import styles from "../quote/pilot-quote.module.css";
-import { EXPIRED } from "../quote/pilot-quote";
+import { EXPIRED, pilotLinkEnded } from "../quote/pilot-quote";
 
 export default function PilotOpenQuote() {
   const [link, setLink] = useState<string[]>(), [extra, setExtra] = useState(false), [message, setMessage] = useState<string>(), [busy, setBusy] = useState(false), [ready, setReady] = useState(false);
@@ -24,7 +24,7 @@ export default function PilotOpenQuote() {
       const response = await fetch("/api/customer-portal/signin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: "customer-signin.v1", tenantId, jobId, customerId, token }), cache: "no-store" });
       if (response.ok) { window.location.replace(`/customer/${extra ? "extras" : "quote"}?job=${encodeURIComponent(jobId!)}`); return; }
       // Outside review P2: only a refusal ends the link here; a server failure keeps it so the customer can try again.
-      if (response.status >= 400 && response.status < 500) { setLink(undefined); setMessage(EXPIRED); }
+      if (pilotLinkEnded(response.status)) { setLink(undefined); setMessage(EXPIRED); }
       else setMessage("We couldn't open this just now. Try again in a moment.");
     } catch { setMessage(`We couldn't open your ${extra ? "extra" : "quote"}. Check your connection and try again.`); }
     setBusy(false);

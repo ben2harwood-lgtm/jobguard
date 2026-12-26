@@ -37,7 +37,9 @@ function deliveryNotice(status:string){
 }
 function pounds(pence:number){const absolute=Math.abs(pence),whole=String(Math.floor(absolute/100)).replace(/\B(?=(\d{3})+(?!\d))/gu,","),minor=String(absolute%100).padStart(2,"0");return`${pence<0?"-":""}£${whole}.${minor}`;}
 /** A typed recipient that can't be an email address: the draft save doesn't keep it and the preview refuses it, so say so beside the box. */
-export function recipientProblem(value:string):string|null{const v=value.trim();return v&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(v)?`"${v}" isn't an email address. Correct it here before you preview or send the quote.`:null;}
+// Outside review A9.8: the domain must be dot-separated labels of letters, digits and inner hyphens (no "..", no leading "-").
+const EMAIL_SHAPE=/^[^\s@]+@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/u;
+export function recipientProblem(value:string):string|null{const v=value.trim();return v&&!EMAIL_SHAPE.test(v)?`"${v}" isn't an email address. Correct it here before you preview or send the quote.`:null;}
 export function QuoteEditor({jobId,source,questions,back,onCommitted,sectionNavigationKey,readOnly=false,hidden=false,designed=false,proofStage=<WatchdogPanel disableControls={false}><ProofStage designed={designed} jobId={jobId}/></WatchdogPanel>,beforeProof,beforeInvoices,finalAccount=<JobFinalAccount jobId={jobId} beforeInvoices={beforeInvoices} designed={designed}/>,practiceTools=<PreventionChecks jobId={jobId}/>}:{jobId:string;source:Source[];questions:string[];back:()=>void;onCommitted?:()=>Promise<void>;sectionNavigationKey?:string|undefined;readOnly?:boolean;hidden?:boolean;designed?:boolean;proofStage?:ReactNode;beforeProof?:ReactNode;beforeInvoices?:ReactNode;finalAccount?:ReactNode;practiceTools?:ReactNode}){
  // V2-SQ-I-1: the designed look (copied from #918), classes only. designed=false keeps today's markup.
  const buttonClass=designed?"btn":undefined,primaryClass=designed?"btn primary":"primary",designedCard=(plain:string)=>designed?`${plain} card card-body`:plain;

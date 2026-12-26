@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import PilotCustomerQuote, { EXPIRED, pilotQuoteRooms, pilotQuoteTotals } from "./pilot-quote";
+import PilotCustomerQuote, { EXPIRED, pilotLinkEnded, pilotQuoteRooms, pilotQuoteTotals } from "./pilot-quote";
 
 // The hook harness from extra-approvals/approvals.test.tsx: persistent hook slots, effects run by hand.
 const hooks = vi.hoisted(() => ({
@@ -83,7 +83,8 @@ it("accepts the exact quote once and then shows the accepted state", async () =>
   vi.stubGlobal("crypto", { randomUUID: () => "11111111-2222-4333-8444-555555555555" });
   buttons(await mount())[0]!.props.onClick!(); await settle();
   expect(sent).toEqual([expect.objectContaining({ version: "customer-quote-acceptance.v1", jobId: "fictional-job", expectedJobRevision: 3, target: { kind: "quote", id: "d1", revision: 2, hash: "f".repeat(64) } })]);
-  expect(renderToStaticMarkup(render())).toContain("You accepted this quote on");
+  // The stale re-read still says quoting, so it shows the acceptance with no date (outside review A9.4).
+  expect(renderToStaticMarkup(render())).toContain("You accepted this quote.");
 });
 
 it("says the link has expired when the quote can't be read", async () => {
@@ -117,4 +118,23 @@ it("outside review P2: a server outage is not called an expired link", async () 
   const html = renderToStaticMarkup(await mount());
   expect(html).not.toContain(EXPIRED);
   expect(html).toContain("We couldn’t load your quote just now");
+});
+
+it("outside review A9.4: if the re-read after accepting fails, it says accepted with no invented date", async () => {
+  let accepted = false;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.endsWith("quote-accept")) { accepted = true; return ok({}); }
+    if (accepted) return { ok: false, status: 503, json: async () => ({}) };
+    return ok(view());
+  }));
+  vi.stubGlobal("crypto", { randomUUID: () => "11111111-2222-4333-8444-555555555555" });
+  buttons(await mount())[0]!.props.onClick!(); await settle(); await settle();
+  const html = renderToStaticMarkup(render());
+  expect(html).toContain("You accepted this quote.");
+  expect(html).not.toMatch(/accepted this quote on/u);
+});
+
+it("outside review A9.5: a timeout or too-many-tries answer can be retried; other refusals end the link", () => {
+  expect([408, 429, 500, 503].map(pilotLinkEnded)).toEqual([false, false, false, false]);
+  expect([400, 401, 403, 404, 409, 410].map(pilotLinkEnded)).toEqual([true, true, true, true, true, true]);
 });

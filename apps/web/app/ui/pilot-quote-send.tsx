@@ -11,8 +11,17 @@ type View = { available: boolean; blocked: "CUSTOMER_EMAIL_REQUIRED" | "FIRM_DET
   customer: { name: string; email: string | null } | null; firm: { name: string; replyTo: string | null };
   message: { senderName: string; subject: string; text: string } | null; lastLink: LastLink | null;
   quoteRevision: number | null; quoteTotalPence: number | null };
-/** What the builder confirmed in the panel: the send carries exactly these, so a newer save or a changed customer is refused. */
-type Shown = { revision: number; recipient: string };
+/** What the builder confirmed in the panel: the send carries exactly these, so a newer save or a changed customer is refused.
+ * The total is pinned with them (outside review A9.3), so the panel never pairs one version with another version's money. */
+export type Shown = { revision: number; recipient: string; totalPence: number | null };
+/** True when a fresh read no longer matches what the open confirmation shows: the panel then closes rather than mix the two. */
+export function confirmationStale(shown: Shown, view: Pick<View, "quoteRevision" | "quoteTotalPence" | "customer"> | null): boolean {
+  return !view || view.quoteRevision !== shown.revision || view.customer?.email !== shown.recipient || view.quoteTotalPence !== shown.totalPence;
+}
+/** The version line in the confirmation, from the pinned values only. */
+export function confirmationVersionLine(shown: Shown): string {
+  return `It sends version ${shown.revision} of your quote${shown.totalPence === null ? "" : `, ${gbp(shown.totalPence)} in total`}. If you change it before you tap Send now, nothing is sent and you can check it again.`;
+}
 
 const LINK_PLACEHOLDER = "https://link-made-when-you-tap-send";
 const gbp = (pence: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(pence / 100);
@@ -45,6 +54,13 @@ export function PilotQuoteSendPanel({ jobId, disabled = false }: { jobId: string
     return next;
   }, [jobId]);
   useEffect(() => { void load().catch(() => setView(null)); }, [load]);
+  // Outside review A9.3: any later read (after a failed send, a retry or a refresh) that differs from what the open
+  // confirmation shows closes it, so the builder checks the new version and total before sending.
+  useEffect(() => {
+    if (!open || !shown || !confirmationStale(shown, view)) return;
+    setOpen(false); setShown(null); commandId.current = null;
+    setStatus("The quote or customer changed. Check it, then send again.");
+  }, [open, shown, view]);
   if (!view) return null;
 
   async function send() {
@@ -61,7 +77,7 @@ export function PilotQuoteSendPanel({ jobId, disabled = false }: { jobId: string
       if (response.ok) {
         commandId.current = null; setOpen(false); setShown(null);
         setStatus(body.outcome === "already_sent" ? body.confirmed ? `Already sent to ${body.to}. Nothing was sent again.`
-            : `A link already went to ${body.to}, but we couldn't confirm its email left. Nothing was sent again.`
+            : `A link for ${body.to} was already made, but we couldn't confirm its email left. Nothing was sent again.`
           : body.outcome === "sent" ? `Sent to ${body.to}.` : `We couldn't confirm the email to ${body.to} left. It won't be sent again by itself.`);
       } else {
         if (body.code === "QUOTE_CHANGED" || body.code === "QUOTE_VAT_REGISTRATION_NEEDED" || body.code === "QUOTE_VAT_MODE_CHANGED") { setOpen(false); setShown(null); commandId.current = null; }
@@ -76,7 +92,7 @@ export function PilotQuoteSendPanel({ jobId, disabled = false }: { jobId: string
     const fresh = await load().catch(() => null);
     if (!fresh?.available || !fresh.customer?.email) return;
     if (fresh.quoteRevision === null) { setStatus("Save the quote first."); return; }
-    setShown({ revision: fresh.quoteRevision, recipient: fresh.customer.email }); commandId.current = null; setOpen(true);
+    setShown({ revision: fresh.quoteRevision, recipient: fresh.customer.email, totalPence: fresh.quoteTotalPence }); commandId.current = null; setOpen(true);
   }
   async function withdraw(linkId: string) {
     if (busy) return;
@@ -111,7 +127,7 @@ export function PilotQuoteSendPanel({ jobId, disabled = false }: { jobId: string
       <p>From: {view.message.senderName} · replies go to {view.firm.replyTo}</p>
       <p>Subject: {view.message.subject}</p>
       <pre style={{ whiteSpace: "pre-wrap", font: "inherit" }}>{view.message.text.replace(LINK_PLACEHOLDER, "[link to your quote]")}</pre>
-      <p data-testid="pilot-send-version">It sends version {shown.revision} of your quote{view.quoteTotalPence === null ? "" : `, ${gbp(view.quoteTotalPence)} in total`}. If you change it before you tap Send now, nothing is sent and you can check it again.</p>
+      <p data-testid="pilot-send-version">{confirmationVersionLine(shown)}</p>
       <p>Your customer can read and accept it. There is no payment on it.</p>
       <button type="button" disabled={disabled || busy} onClick={() => void send()}>{working === "send" ? "Sending…" : "Send now"}</button>
       <button type="button" disabled={busy} onClick={() => setOpen(false)}>Not yet</button>

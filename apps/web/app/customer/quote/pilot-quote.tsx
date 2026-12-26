@@ -35,14 +35,17 @@ export function pilotQuoteTotals(d: Pick<CustomerQuoteDocument, "subtotalPence" 
   ];
 }
 
+/** Outside review A9.5: a timeout (408) or "too many tries" (429) can be retried; only other refusals end the link. */
+export function pilotLinkEnded(status: number): boolean { return status >= 400 && status < 500 && status !== 408 && status !== 429; }
+
 export default function PilotCustomerQuote() {
-  const [view, setView] = useState<View>(), [problem, setProblem] = useState<string>(), [busy, setBusy] = useState(false), [commandId, setCommandId] = useState<string>();
+  const [view, setView] = useState<View>(), [problem, setProblem] = useState<string>(), [busy, setBusy] = useState(false), [commandId, setCommandId] = useState<string>(), [justAccepted, setJustAccepted] = useState(false);
   /** Outside review P2: only a refusal means the link has ended; a server or connection failure can be retried. */
   async function read(): Promise<View | null> {
     const jobId = new URLSearchParams(window.location.search).get("job");
     const response = await fetch("/api/customer-portal/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: "customer-quote-read.v1", jobId }), cache: "no-store" });
     if (response.ok) return await response.json() as View;
-    if (response.status >= 400 && response.status < 500) { setProblem(EXPIRED); return null; }
+    if (pilotLinkEnded(response.status)) { setProblem(EXPIRED); return null; }
     throw new Error("unavailable");
   }
   useEffect(() => {
@@ -56,9 +59,11 @@ export default function PilotCustomerQuote() {
       const response = await fetch("/api/customer-portal/quote-accept", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", body: JSON.stringify({ version: "customer-quote-acceptance.v1", commandId: id, jobId: view.jobId, expectedJobRevision: view.jobRevision, target: { kind: "quote", id: view.quote.id, revision: view.quote.revision, hash: view.quote.hash } }) });
       // Outside review P2: show the acceptance the server stored (its time, not this phone's clock).
       if (response.ok) {
+        setJustAccepted(true);
         const fresh = await read().catch(() => null);
+        // Outside review A9.4: if the re-read fails or lags, say it's accepted but give no date until the stored one arrives.
         setView(fresh?.pilot?.acceptedAt && fresh.status !== "quoting" ? fresh
-          : { ...view, status: "accepted", pilot: { jobTitle: view.pilot?.jobTitle ?? "", acceptedAt: new Date().toISOString() } });
+          : { ...view, status: "accepted", pilot: { jobTitle: view.pilot?.jobTitle ?? "", acceptedAt: null } });
       }
       else setProblem("We couldn't record your acceptance. Reload this page to see the latest quote, or ask your builder to send a new link.");
     } catch { setProblem("We couldn't confirm your acceptance. Check your connection and tap Accept again."); }
@@ -67,7 +72,7 @@ export default function PilotCustomerQuote() {
   const d = view?.quote?.document, firm = d?.issuer.name;
   const site = d?.jobParties ? [d.jobParties.site.unit, ...d.jobParties.site.addressLines, d.jobParties.site.town, d.jobParties.site.postcode].filter(Boolean).join(", ") : d?.customer.address.join(", ");
   const acceptedAt = view?.pilot?.acceptedAt;
-  const accepted = view?.status !== "quoting" && acceptedAt;
+  const accepted = view?.status !== "quoting" && (acceptedAt || justAccepted);
   return <main className={styles.page}>
     {!view && <p className={styles.notice} role="status">{problem ?? "Loading your quote…"}</p>}
     {view && !d && <p className={styles.notice} role="status">There is no quote to look at right now. Ask your builder to send a new link.</p>}
@@ -99,7 +104,7 @@ export default function PilotCustomerQuote() {
       </section>}
       <p className={styles.muted}>Questions about this quote? Contact {firm} at <a href={`mailto:${d.issuer.email}`}>{d.issuer.email}</a>.</p>
       {problem && <p className={styles.problem} role="alert">{problem}</p>}
-      {accepted && <div className={styles.accepted} role="status"><strong>You accepted this quote on {day(acceptedAt)}.</strong><p>{firm} will be in touch about a start date.</p></div>}
+      {accepted && <div className={styles.accepted} role="status"><strong>{acceptedAt ? `You accepted this quote on ${day(acceptedAt)}.` : "You accepted this quote."}</strong><p>{firm} will be in touch about a start date.</p></div>}
       {!accepted && view.status !== "quoting" && <p className={styles.notice} role="status">This quote can no longer be accepted online. Contact {firm} about it.</p>}
       {view.status === "quoting" && <button type="button" className={styles.accept} disabled={busy} onClick={() => void accept()}>{busy ? "Accepting…" : "Accept this quote"}</button>}
     </article>}
