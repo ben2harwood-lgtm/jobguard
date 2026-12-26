@@ -11,7 +11,8 @@ export default defineConfig({
   use: { baseURL: "http://127.0.0.1:3000", trace: "retain-on-failure" },
   webServer: {
     // CI verifies the actual production build, not a separately compiled development server.
-    command: `JOBGUARD_ENV=synthetic_demo IDENTITY_DATABASE_URL=postgresql://jobguard_identity:sbox-e2e-identity@127.0.0.1:55432/jobguard_synthetic_demo AUTH_ALLOWED_ORIGIN=http://127.0.0.1:3000 JOBGUARD_E2E_SHUTDOWN_TOKEN=${shutdownToken} DATABASE_URL=${E2E_RUNTIME_URL} ${process.env.CI ? "pnpm exec next start --hostname 127.0.0.1 --port 3000" : "pnpm dev"}`,
+    // Next closes an idle connection after five seconds by default, which can cut off a test that reuses it at that moment.
+    command: `JOBGUARD_ENV=synthetic_demo IDENTITY_DATABASE_URL=postgresql://jobguard_identity:sbox-e2e-identity@127.0.0.1:55432/jobguard_synthetic_demo AUTH_ALLOWED_ORIGIN=http://127.0.0.1:3000 JOBGUARD_E2E_SHUTDOWN_TOKEN=${shutdownToken} DATABASE_URL=${E2E_RUNTIME_URL} ${process.env.CI ? "pnpm exec next start --hostname 127.0.0.1 --port 3000 --keepAliveTimeout 120000" : "pnpm dev"}`,
     env: { WORKER_DATABASE_URL: E2E_WORKER_URL, AUTH_CODE_SECRET: E2E_AUTH_CODE_SECRET, JOBGUARD_ALLOWED_ORIGINS: "http://127.0.0.1:3000" },
     url: "http://127.0.0.1:3000", reuseExistingServer: !process.env.CI, timeout: 120_000,
   },
