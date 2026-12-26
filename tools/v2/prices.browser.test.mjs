@@ -315,3 +315,42 @@ for (const width of [360, 1280]) {
     } finally { await context.close(); }
   });
 }
+
+// Q-06 shares this suite's two signed-in contexts, including the loopback Secure cookies.
+for (const width of [360, 1280]) {
+  test(`Q-06 edit and remove a practice import at ${width}px`, { timeout: 120_000 }, async () => {
+    const context = await v2Context(browser, storageState, width);
+    const tag = randomBytes(5).toString("hex").replace(/[0-9]/gu, n => "abcdefghij"[Number(n)]);
+    const name = `Fictional ${tag}`, edited = `Changed ${tag}`;
+    try {
+      const page = await context.newPage(), foreign = [];
+      page.on("request", request => { if (new URL(request.url()).origin !== origin) foreign.push(request.url()); });
+      await page.goto(`${origin}/customers/import`);
+      const main = page.getByRole("main"), form = main.getByTestId("customer-import");
+      await form.getByLabel("Your customer list").fill(`Name,Type,Email\n${name},Person,${tag}@example.invalid`);
+      await form.getByRole("button", { name: "Show what Complete Works reads" }).click();
+      await form.getByRole("button", { name: "Add 1 customer", exact: true }).click();
+      const saved = main.getByTestId("unused-customers");
+      const row = saved.getByTestId("unused-customer").filter({ hasText: tag });
+      await row.getByRole("button", { name: "Edit" }).click();
+      await row.getByLabel("Name", { exact: true }).fill(edited);
+      await row.getByLabel("Practice email").fill("practice@example.com");
+      await row.getByRole("button", { name: "Save changes" }).click();
+      await expect(row.getByRole("alert")).toContainText(".invalid");
+      await row.getByLabel("Practice email").fill(`${tag}@example.invalid`);
+      await row.getByRole("button", { name: "Save changes" }).click();
+      await expect(row.getByText(edited, { exact: true })).toBeVisible();
+      await page.reload();
+      await expect(row).toContainText(edited);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+      await row.getByRole("button", { name: "Remove", exact: true }).click();
+      await row.getByRole("button", { name: "Confirm removal" }).click();
+      await expect(saved.getByRole("status")).toHaveText("Customer removed.");
+      await page.reload();
+      await expect(saved).toHaveAttribute("aria-busy", "false");
+      await expect(saved.getByRole("alert")).toHaveCount(0);
+      await expect(row).toHaveCount(0);
+      assert.deepEqual(foreign, []);
+    } finally { await context.close(); }
+  });
+}

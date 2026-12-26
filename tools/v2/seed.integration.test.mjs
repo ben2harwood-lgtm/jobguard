@@ -11932,6 +11932,158 @@ test("audit-chain: packages/db/src/v2-customer-import-repository.ts#CustomerImpo
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
+const unusedList = { version: "unused-import.v1", action: "list" };
+const importEvents = async customer => (await admin.query(`SELECT event_type, payload FROM app.audit_event
+  WHERE subject_type = 'imported_party' AND subject_ref = $1 ORDER BY sequence`, [customer])).rows;
+const importDetails = async ({ customerId, siteId }) => (await admin.query(`SELECT
+  (SELECT count(*)::int FROM app.customer_revision WHERE customer_id = $1) AS customers,
+  (SELECT count(*)::int FROM app.site_revision WHERE site_id = $2) AS sites,
+  (SELECT removed_at IS NOT NULL FROM app.v2_imported_party WHERE customer_id = $1) AS removed`, [customerId, siteId])).rows[0];
+
+test("audit-chain: packages/db/src/v2-customer-import-repository.ts#CustomerImportRepository.change", async () => {
+  const owner = await signIn("builder"), other = await signIn("second-builder");
+  const mine = customerImportApp(owner.sessionId), theirs = customerImportApp(other.sessionId);
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const { context: firmB } = await authenticatePracticeSession(runtime, other.sessionId);
+  const { CustomerImportRepository } = await import("../../packages/db/dist/index.js");
+  const failing = new CustomerImportRepository(failingAuditPool(runtime));
+  const word = runWord(), input = confirmRows(await previewFor(mine, customerList(word)));
+  const [record] = (await mine.confirm(input)).added;
+  const { customerId, siteId } = record;
+  const find = async app => (await app.manage(unusedList)).customers.find(c => c.customerId === customerId);
+  const saved = await find(mine);
+  assert.equal(saved.revision, 1);
+  assert.equal(await find(theirs), undefined);
+  const edit = { version: "unused-import.v1", commandId: randomUUID(), customerId, expectedRevision: 1, action: "edit",
+    customer: { ...saved.customer, name: `Edited ${word}` }, site: { ...saved.site, town: "New Sampleford" } };
+  await assert.rejects(theirs.manage(edit), { code: "CUSTOMER_IMPORT_STALE" });
+  await assert.rejects(failing.change(context, other.sessionId, edit), { code: "CUSTOMER_IMPORT_EDITOR_REQUIRED" });
+  for (const [kind, id, data] of [["customer", customerId, edit.customer], ["site", siteId, edit.site]]) {
+    await assert.rejects(withTenant(runtime, firmB, db => db.$client.query(
+      `INSERT INTO app.${kind}_revision (tenant_id,id,${kind}_id,revision,payload) VALUES ($1,$2,$3,2,$4)`,
+      [DEMO_TENANT_ID, randomUUID(), id, data])), { code: "42501" });
+  }
+  await assert.rejects(failing.change(context, owner.sessionId, edit), { code: "FORCED" });
+  assert.deepEqual(await find(mine), saved, "audit-chain: rollback");
+  assert.equal((await importEvents(customerId)).length, 1);
+  const first = await mine.manage(edit);
+  assert.deepEqual(await mine.manage(edit), first);
+  const changed = await find(mine);
+  assert.equal(changed.customer.name, edit.customer.name);
+  assert.equal(changed.site.town, edit.site.town);
+  assert.equal(changed.revision, 2);
+  assert.equal(changed.expiresOn, saved.expiresOn);
+  assert.deepEqual(await importDetails(record), { customers: 1, sites: 1, removed: false });
+  await assert.rejects(mine.manage({ ...edit, site: null }), { code: "CUSTOMER_IMPORT_COMMAND_CONFLICT" });
+  await assert.rejects(mine.manage({ ...edit, commandId: randomUUID() }), { code: "CUSTOMER_IMPORT_STALE" });
+  const remove = { version: "unused-import.v1", commandId: randomUUID(), customerId, expectedRevision: 2, action: "remove" };
+  await assert.rejects(theirs.manage(remove), { code: "CUSTOMER_IMPORT_STALE" });
+  await assert.rejects(failing.change(context, owner.sessionId, remove), { code: "FORCED" });
+  assert.deepEqual(await find(mine), changed);
+  assert.equal((await importEvents(customerId)).length, 2, "audit-chain: event");
+  const removed = await mine.manage(remove);
+  assert.deepEqual(await mine.manage(remove), removed);
+  assert.deepEqual(await mine.manage(edit), first, "late replay cannot revive a deleted revision");
+  assert.deepEqual(await mine.confirm(input), { added: [], alreadyImported: 3 });
+  await assert.rejects(mine.confirm({ ...input, rows: input.rows.slice(0, 1) }), { code: "CUSTOMER_IMPORT_COMMAND_CONFLICT" });
+  assert.equal(await find(mine), undefined);
+  assert.deepEqual(await importDetails(record), { customers: 0, sites: 0, removed: true });
+  const events = await importEvents(customerId);
+  assert.deepEqual(events.map(e => e.event_type), ["v2.customer_import.recorded", "v2.customer_import.edited",
+    "v2.customer_import.removed"], "audit-chain: replay");
+  assert.doesNotMatch(JSON.stringify(events), new RegExp(`${word}|Sampleford|07700|@|version`, "u"));
+  await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+test("audit-chain: packages/db/src/v2-customer-import-repository.ts#CustomerImportRepository.unused", async () => {
+  const owner = await signIn("builder"), other = await signIn("second-builder");
+  const mine = customerImportApp(owner.sessionId);
+  const input = confirmRows(await previewFor(mine, customerList(runWord())));
+  const [due, used, recent] = (await mine.confirm(input)).added;
+  const { draftJob } = await draftForPlan();
+  const parties = partiesFor(owner.sessionId), view = await parties.view(draftJob);
+  const customer = view.customers.find(c => c.id === used.customerId), site = view.sites.find(s => s.id === used.siteId);
+  await saveParties(parties, draftJob, { customer: customer.customer,
+    customerRef: { id: customer.id, revisionId: customer.revisionId, expectedRevision: customer.revision },
+    site: site.site, reuseSiteId: site.id, expectedReuseRevisionId: site.revisionId, confirmSamePlace: true });
+  await admin.query(`UPDATE app.v2_imported_party SET recorded_at = now() - CASE WHEN customer_id = $1
+    THEN interval '719 hours' ELSE interval '721 hours' END WHERE customer_id = ANY($2::uuid[])`,
+  [recent.customerId, [due.customerId, used.customerId, recent.customerId]]);
+  const picker = await parties.view(draftJob);
+  assert.ok(!picker.customers.some(c => c.id === due.customerId) && !picker.sites.some(s => s.id === due.siteId));
+  assert.equal(picker.currentIds.customerId, used.customerId);
+  await assert.rejects(mine.manage({ version: "unused-import.v1", action: "remove", commandId: randomUUID(),
+    customerId: used.customerId, expectedRevision: 1 }), { code: "CUSTOMER_IMPORT_STALE" });
+  await customerImportApp(other.sessionId).manage(unusedList);
+  const { CustomerImportRepository } = await import("../../packages/db/dist/index.js");
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  await assert.rejects(new CustomerImportRepository(failingAuditPool(runtime)).unused(context, owner.sessionId), { code: "FORCED" });
+  assert.deepEqual(await importDetails(due), { customers: 1, sites: 1, removed: false }, "audit-chain: rollback");
+  assert.equal((await importEvents(due.customerId)).length, 1);
+  const list = (await mine.manage(unusedList)).customers;
+  assert.ok(list.some(c => c.customerId === recent.customerId));
+  assert.ok(!list.some(c => [used.customerId, due.customerId].includes(c.customerId)));
+  assert.deepEqual(await importDetails(due), { customers: 0, sites: 0, removed: true });
+  assert.deepEqual(await importDetails(used), { customers: 1, sites: 1, removed: false });
+  assert.equal((await importEvents(due.customerId)).at(-1).event_type, "v2.customer_import.expired", "audit-chain: event");
+  await mine.manage(unusedList);
+  assert.equal((await importEvents(due.customerId)).length, 2, "audit-chain: replay");
+  await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+test("Q-06: a payer stays protected and removing another unused contact preserves the job's site", async () => {
+  const owner = await signIn("builder");
+  const mine = customerImportApp(owner.sessionId), parties = partiesFor(owner.sessionId);
+  const [contact, , payer] = (await mine.confirm(confirmRows(await previewFor(mine, customerList(runWord()))))).added;
+  const { draftJob } = await draftForPlan();
+  const view = await parties.view(draftJob);
+  const site = view.sites.find(s => s.id === contact.siteId);
+  const payerRevision = view.customers.find(c => c.id === payer.customerId).revisionId;
+  await saveParties(parties, draftJob, { customer: { version: "customer.v1", name: `Fictional ${runWord()}`, type: "person" },
+    site: site.site, reuseSiteId: site.id, expectedReuseRevisionId: site.revisionId, confirmSamePlace: true,
+    payingPartyRevisionId: payerRevision, expectedPayerRevisionId: payerRevision });
+  const list = (await mine.manage(unusedList)).customers;
+  assert.equal(list.find(c => c.customerId === contact.customerId).siteInUse, true);
+  assert.ok(!list.some(c => c.customerId === payer.customerId));
+  const remove = customerId => mine.manage({ version: "unused-import.v1", commandId: randomUUID(),
+    action: "remove", customerId, expectedRevision: 1 });
+  await assert.rejects(remove(payer.customerId), { code: "CUSTOMER_IMPORT_STALE" });
+  await remove(contact.customerId);
+  assert.deepEqual(await importDetails(contact), { customers: 0, sites: 1, removed: true });
+  const after = await parties.view(draftJob);
+  assert.equal(after.currentIds.siteId, contact.siteId);
+  assert.equal(after.currentIds.payingPartyId, payer.customerId);
+  assert.ok(!after.customers.some(c => c.id === contact.customerId));
+});
+
+test("Q-06: migration 2330 reruns, and a temporary restore of 2303's grant cannot bypass the insert guard", async () => {
+  const migration = readFileSync(new URL("../../packages/db/migrations/2330_v2_unused_import.sql", import.meta.url), "utf8");
+  await admin.query(migration);
+  await admin.query(migration);
+  const owner = await signIn("builder");
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const sql = "INSERT INTO app.v2_imported_party (tenant_id,firm_key,row_key,customer_id,import_id,actor_membership_id) " +
+    "VALUES ($1,app.current_firm_profile_key(),$2,$3,$4,$4)";
+  const client = await admin.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("GRANT INSERT ON app.v2_imported_party TO jobguard_runtime");
+    // Use the same uncommitted transaction for the role switch so no other session ever has the grant.
+    await client.query("SET LOCAL ROLE jobguard_runtime");
+    await assert.rejects(client.query(sql, [DEMO_TENANT_ID, "d".repeat(64), randomUUID(), randomUUID()]),
+      { message: "V2_IMPORTED_PARTY_REFUSED", code: "42501" });
+  } finally { await client.query("ROLLBACK"); client.release(); }
+  await assert.rejects(withTenant(runtime, context, db => db.$client.query(sql,
+    [DEMO_TENANT_ID, "d".repeat(64), randomUUID(), randomUUID()])), { code: "42501" });
+  const binding = (await json(await request("/api/session", { cookies: owner.cookies }))).pageSession;
+  for (const suffix of ["", "/preview"]) {
+    const response = await fetch(origin + "/api/v2-backend/customers/import" + suffix, { method: "POST",
+      headers: { origin, cookie: owner.cookies, "content-type": "application/json", "x-jobguard-page-session": binding },
+      body: JSON.stringify("x".repeat(2 * 1024 * 1024)) });
+    assert.equal((await json(response, 413)).code, "CUSTOMER_IMPORT_TOO_LARGE");
+  }
+});
+
 // H1 IP-01 (migration 2321, desktop Codex 7671317926): an import row can no longer name a customer or site another
 // firm reaches. Runtime has no INSERT on app.v2_imported_party; the definer refuses a party a job binding, a
 // job.parties event or an earlier import already reaches, so firm B never sees firm A's customer's revisions.

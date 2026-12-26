@@ -7,6 +7,7 @@ import { failure } from "../../price-book/shared";
 export { failure, headers, signedIn } from "../../price-book/shared";
 
 const statuses: Record<CustomerImportError["code"], number> = {
+  CUSTOMER_IMPORT_STALE: 409, CUSTOMER_IMPORT_COMMAND_CONFLICT: 409,
   CUSTOMER_IMPORT_INVALID: 400, CUSTOMER_IMPORT_EDITOR_REQUIRED: 403, CUSTOMER_IMPORT_DUPLICATE: 409, CUSTOMER_IMPORT_SAME_CUSTOMER: 409,
 };
 
