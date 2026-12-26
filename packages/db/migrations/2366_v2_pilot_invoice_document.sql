@@ -57,9 +57,60 @@ BEGIN
   CREATE TRIGGER v2_pilot_invoice_document_immutable BEFORE UPDATE OR DELETE ON app.v2_pilot_invoice_document
     FOR EACH ROW EXECUTE FUNCTION app.v2_pilot_invoice_document_immutable();
 
-  -- A frozen copy only for an invoice that exists on the same job, with the same number and kind, and the invoice's own
-  -- net, VAT and total (outside review: the copy's money must be the invoice's, and a copy missing a field is refused,
-  -- never let through as SQL NULL). Not a definer: it reads the invoice tables with the inserting session's own firm rules.
+  -- Outside review A8.9 and A8.13 (26 Dec): every amount inside a frozen copy, not only its headline figures. Each money
+  -- field is a JSON whole number (never a string or a fraction); the headline figures are the invoice's own; the lines
+  -- add up to the net; each deduction row adds up; the deductions are exactly the ones the invoice took off (p_billed:
+  -- [{number, netPence, taxPence}], empty for anything but a final invoice); and what is due is the total less them.
+  CREATE OR REPLACE FUNCTION app.v2_pilot_invoice_money_ok(d jsonb, p_net bigint, p_tax bigint, p_total bigint, p_billed jsonb)
+  RETURNS boolean LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $fn$
+  DECLARE
+    v jsonb;
+    billed_row jsonb;
+    line_sum numeric := 0;
+    less_net numeric := 0;
+    less_tax numeric := 0;
+    less_total numeric := 0;
+  BEGIN
+    IF jsonb_typeof(d) IS DISTINCT FROM 'object' OR jsonb_typeof(d->'lines') IS DISTINCT FROM 'array'
+      OR jsonb_typeof(d->'billed') IS DISTINCT FROM 'array' OR jsonb_typeof(d->'due') IS DISTINCT FROM 'object'
+      OR jsonb_typeof(p_billed) IS DISTINCT FROM 'array' OR jsonb_array_length(d->'lines') = 0 THEN
+      RETURN false;
+    END IF;
+    FOR v IN SELECT x FROM (VALUES (d->'netPence'), (d->'taxPence'), (d->'totalPence'), (d->'due'->'netPence'),
+        (d->'due'->'taxPence'), (d->'due'->'totalPence')) AS t(x)
+      UNION ALL SELECT l->'netPence' FROM jsonb_array_elements(d->'lines') l
+      UNION ALL SELECT b->k FROM jsonb_array_elements(d->'billed') b CROSS JOIN unnest(ARRAY['netPence', 'taxPence', 'totalPence']) k LOOP
+      IF jsonb_typeof(v) IS DISTINCT FROM 'number' OR (v #>> '{}')::numeric <> trunc((v #>> '{}')::numeric) THEN
+        RETURN false;
+      END IF;
+    END LOOP;
+    IF ((d->>'netPence')::numeric, (d->>'taxPence')::numeric, (d->>'totalPence')::numeric) IS DISTINCT FROM (p_net::numeric, p_tax::numeric, p_total::numeric) THEN
+      RETURN false;
+    END IF;
+    SELECT sum((l->>'netPence')::numeric) INTO line_sum FROM jsonb_array_elements(d->'lines') l;
+    IF line_sum IS DISTINCT FROM p_net::numeric THEN RETURN false; END IF;
+    FOR billed_row IN SELECT b FROM jsonb_array_elements(d->'billed') b LOOP
+      IF (billed_row->>'netPence')::numeric + (billed_row->>'taxPence')::numeric <> (billed_row->>'totalPence')::numeric THEN RETURN false; END IF;
+      less_net := less_net + (billed_row->>'netPence')::numeric;
+      less_tax := less_tax + (billed_row->>'taxPence')::numeric;
+      less_total := less_total + (billed_row->>'totalPence')::numeric;
+    END LOOP;
+    IF (SELECT coalesce(jsonb_agg(jsonb_build_array(b->>'number', (b->>'netPence')::numeric, (b->>'taxPence')::numeric)
+          ORDER BY b->>'number', (b->>'netPence')::numeric, (b->>'taxPence')::numeric), '[]') FROM jsonb_array_elements(d->'billed') b)
+      IS DISTINCT FROM (SELECT coalesce(jsonb_agg(jsonb_build_array(e->>'number', (e->>'netPence')::numeric, (e->>'taxPence')::numeric)
+          ORDER BY e->>'number', (e->>'netPence')::numeric, (e->>'taxPence')::numeric), '[]') FROM jsonb_array_elements(p_billed) e) THEN
+      RETURN false;
+    END IF;
+    RETURN ((d->'due'->>'netPence')::numeric, (d->'due'->>'taxPence')::numeric, (d->'due'->>'totalPence')::numeric)
+      IS NOT DISTINCT FROM (p_net - less_net, p_tax - less_tax, p_total - less_total);
+  END
+  $fn$;
+  REVOKE ALL ON FUNCTION app.v2_pilot_invoice_money_ok(jsonb, bigint, bigint, bigint, jsonb) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_pilot_invoice_money_ok(jsonb, bigint, bigint, bigint, jsonb) TO jobguard_runtime;
+
+  -- A frozen copy only for an invoice that exists on the same job, with the same number and kind, and money that is the
+  -- invoice's own throughout (app.v2_pilot_invoice_money_ok above; a copy missing a field is refused, never let through as
+  -- SQL NULL). Not a definer: it reads the invoice tables with the inserting session's own firm rules.
   CREATE OR REPLACE FUNCTION app.v2_pilot_invoice_document_guard() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
   BEGIN
@@ -68,11 +119,13 @@ BEGIN
         AND NEW.document->>'kind' = NEW.invoice_kind AND NEW.document->>'number' = NEW.invoice_number, false)
       OR (CASE WHEN NEW.invoice_kind = 'final'
       THEN NOT EXISTS (SELECT FROM app.customer_invoice i WHERE (i.tenant_id, i.job_id, i.id, i.invoice_number)
-        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number) AND (NEW.document->>'netPence', NEW.document->>'taxPence',
-        NEW.document->>'totalPence') = (i.net_pence::text, i.tax_pence::text, i.total_pence::text))
+        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number) AND app.v2_pilot_invoice_money_ok(NEW.document,
+        i.net_pence, i.tax_pence, i.total_pence, (SELECT coalesce(jsonb_agg(jsonb_build_object('number', x.stage_invoice_number,
+          'netPence', x.net_pence, 'taxPence', x.tax_pence)), '[]') FROM app.v2_final_invoice_deduction x
+          WHERE (x.tenant_id, x.job_id, x.final_invoice_id) = (i.tenant_id, i.job_id, i.id))))
       ELSE NOT EXISTS (SELECT FROM app.v2_stage_invoice s WHERE (s.tenant_id, s.job_id, s.id, s.invoice_number, s.firm_key)
-        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number, NEW.firm_key) AND (NEW.document->>'netPence',
-        NEW.document->>'taxPence', NEW.document->>'totalPence') = (s.net_pence::text, s.tax_pence::text, s.total_pence::text)) END) THEN
+        = (NEW.tenant_id, NEW.job_id, NEW.invoice_id, NEW.invoice_number, NEW.firm_key)
+        AND app.v2_pilot_invoice_money_ok(NEW.document, s.net_pence, s.tax_pence, s.total_pence, '[]')) END) THEN
       RAISE EXCEPTION 'PILOT_INVOICE_DOCUMENT_REFUSED' USING ERRCODE = '42501';
     END IF;
     RETURN NEW;
