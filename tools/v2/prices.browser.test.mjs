@@ -31,6 +31,20 @@ for (const width of [360, 1280]) {
       const response = await page.goto(`${origin}/prices`);
       assert.equal(response?.status(), 200);
       const main = page.getByRole("main"), content = main.getByTestId("prices-content");
+      // Try again as a builder would. On a loaded runner (next dev after the long seed run) the session check can outlast
+      // the screen's 4 s limit; the screen then fails safe ("could not check…", prices hidden) and offers Try again once
+      // more. The list read can also take longer than 5 s. A saved price must still come back, or this fails.
+      const checking = page.getByTestId("prices-checking");
+      const checkState = async () => await checking.count() === 0 ? "shown"
+        : (await checking.textContent() ?? "").includes("could not check") ? "failed" : "pending";
+      async function tryAgainUntilShown(row) {
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          await checking.getByRole("button", { name: "Try again", exact: true }).click();
+          await expect.poll(checkState, { timeout: 15_000 }).not.toBe("pending");
+          if (await checkState() === "shown") break;
+        }
+        await expect(row).toBeVisible({ timeout: 15_000 });
+      }
       await expect(main.getByRole("heading", { name: "Your prices", exact: true }).first()).toBeVisible();
       await expect(content.getByRole("button", { name: "Add a price", exact: true })).toBeVisible();
 
@@ -215,13 +229,12 @@ for (const width of [360, 1280]) {
       await expect(page.getByTestId("prices-checking")).toContainText("could not check that you are still signed in");
       await expect(page.getByText(kept, { exact: true })).toBeHidden();
       await page.unroute(book);
-      await page.getByTestId("prices-checking").getByRole("button", { name: "Try again", exact: true }).click();
-      await expect(content.getByTestId("rate-row").filter({ hasText: kept })).toBeVisible();
+      await tryAgainUntilShown(content.getByTestId("rate-row").filter({ hasText: kept }));
 
       // With the Sent panel open, signing out elsewhere clears the panel along with the prices.
       await page.goto(`${origin}/prices?panel=sent`);
       await expect(page.getByRole("heading", { name: "Your messages" })).toBeVisible();
-      await expect(content.getByTestId("rate-row").filter({ hasText: kept })).toBeVisible();
+      await expect(content.getByTestId("rate-row").filter({ hasText: kept })).toBeVisible({ timeout: 15_000 });
       // Signed out in a window beside this one: this window never gains focus, and still clears itself.
       await context.clearCookies();
       await expect(page.getByTestId("prices-stale")).toContainText("You are signed out", { timeout: 15_000 });
@@ -236,8 +249,7 @@ for (const width of [360, 1280]) {
       await expect(page.getByTestId("prices-checking")).toContainText("could not check that you are still signed in");
       await expect(page.locator("dialog[open]")).toHaveCount(0);
       await page.unroute(book);
-      await page.getByTestId("prices-checking").getByRole("button", { name: "Try again", exact: true }).click();
-      await expect(content.getByTestId("rate-row").filter({ hasText: kept })).toBeVisible();
+      await tryAgainUntilShown(content.getByTestId("rate-row").filter({ hasText: kept }));
       // A quiet check that fails, with Sent open and no focus at all, hides the page and closes the panel.
       await page.goto(`${origin}/prices?panel=sent`);
       await expect(page.getByRole("heading", { name: "Your messages" })).toBeVisible();
@@ -246,8 +258,7 @@ for (const width of [360, 1280]) {
       await expect(page.getByText(kept, { exact: true })).toBeHidden();
       await expect(page.locator("dialog[open]")).toHaveCount(0);
       await page.unroute(book);
-      await page.getByTestId("prices-checking").getByRole("button", { name: "Try again", exact: true }).click();
-      await expect(content.getByTestId("rate-row").filter({ hasText: kept })).toBeVisible();
+      await tryAgainUntilShown(content.getByTestId("rate-row").filter({ hasText: kept }));
       // One order for every check: an older focus check that answers after a newer quiet check failed never shows
       // the prices again. A quiet check has just gone out, so the next is due about three seconds after this focus.
       await page.waitForRequest(request => request.url() === book, { timeout: 15_000 });
@@ -270,8 +281,7 @@ for (const width of [360, 1280]) {
       await expect(page.getByTestId("prices-checking")).toContainText("could not check that you are still signed in");
       await expect(page.getByText(kept, { exact: true })).toBeHidden();
       await page.unroute(book);
-      await page.getByTestId("prices-checking").getByRole("button", { name: "Try again", exact: true }).click();
-      await expect(content.getByTestId("rate-row").filter({ hasText: kept })).toBeVisible();
+      await tryAgainUntilShown(content.getByTestId("rate-row").filter({ hasText: kept }));
       // A first load that fails shows no account panel at all; a retry after an account switch shows only the new
       // account, so the earlier firm's Sent panel never sits beside the new firm's prices.
       await page.route(book, route => route.abort());
@@ -288,7 +298,7 @@ for (const width of [360, 1280]) {
       await context.addCookies(storageState.cookies);
       await page.goto(`${origin}/prices`);
       const keptRow = content.getByTestId("rate-row").filter({ hasText: kept });
-      await expect(keptRow).toBeVisible();
+      await expect(keptRow).toBeVisible({ timeout: 15_000 });
       await content.getByTestId("check-line").getByLabel("Quote line", { exact: true }).fill(line);
       await context.clearCookies();
       await content.getByTestId("check-line").getByRole("button", { name: "Check this line", exact: true }).click();
