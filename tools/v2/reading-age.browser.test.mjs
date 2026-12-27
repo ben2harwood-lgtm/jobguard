@@ -13,7 +13,8 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { allowListProblems, readingAge, READING_AGE_LIMIT } from "./reading-age.mjs";
+import { allowListProblems, nextCeilings, readingAge, READING_AGE_LIMIT } from "./reading-age.mjs";
+import { onScreen, SCREENS } from "./reading-age-screens.mjs";
 import { launchV2Browser, signInOnce, v2Context } from "./test/browser-session.mjs";
 
 const allowEntries = JSON.parse(await readFile(new URL("./reading-age-allow.json", import.meta.url), "utf8"));
@@ -23,32 +24,13 @@ const baselineFile = new URL("./reading-age-baseline.json", import.meta.url);
 const writeBaseline = process.env.READING_AGE_WRITE_BASELINE === "1";
 // Screens already over the limit when the check was added, each with the age it may not go above (today's score,
 // rounded up to the next half year). They may only go down; a screen not listed must read at age 9 or under.
-const baseline = writeBaseline ? {} : JSON.parse(await readFile(baselineFile, "utf8"));
+const baseline = JSON.parse(await readFile(baselineFile, "utf8"));
 const measured = {};
 
 /** The highest age a screen may read at: the limit, or its recorded ceiling if it was already over. */
 export function ceilingFor(name, recorded = baseline) {
   return Math.max(READING_AGE_LIMIT, recorded[name] ?? 0);
 }
-
-/**
- * The key builder screens on the seeded practice job (CW-18a's list). Extras and Final account, the other two of the
- * 12, only show once a job has started on site; the seeded job is accepted but not started. They join when the seed
- * gives a started job.
- */
-export const SCREENS = [
-  { name: "Today", path: () => "/today" },
-  { name: "New quote", path: () => "/jobs/new" },
-  // On the seeded job (accepted), Check my draft moves on to the saved quote on Work.
-  { name: "Check my draft", path: job => `/jobs/${job}/review`, at: /^\/jobs\/[^/]+\/(?:review|work)$/u },
-  { name: "Job overview", path: job => `/jobs/${job}/overview` },
-  { name: "Work", path: job => `/jobs/${job}/work` },
-  { name: "Money", path: job => `/jobs/${job}/money` },
-  { name: "Friday update", path: job => `/jobs/${job}/friday-update` },
-  { name: "Records", path: job => `/jobs/${job}/records` },
-  { name: "More", path: () => "/more" },
-  { name: "Your prices", path: () => "/prices" },
-];
 
 /** Runs in the page: the shown headings, buttons and help lines inside main, each once. */
 export function shownWords() {
@@ -80,12 +62,21 @@ before(async () => {
 });
 after(async () => {
   if (writeBaseline && Object.keys(measured).length === SCREENS.length) {
-    const over = Object.fromEntries(Object.entries(measured).filter(([, age]) => age > READING_AGE_LIMIT).map(([name, age]) => [name, Math.ceil(age * 2) / 2]));
-    await writeFile(baselineFile, `${JSON.stringify(over, null, 2)}\n`);
+    await writeFile(baselineFile, `${JSON.stringify(nextCeilings(baseline, measured), null, 2)}\n`);
   }
   await context?.close();
   await browser?.close();
 });
+
+/** Makes a draft job from a typed note, so there is a check screen to open, and returns its id. */
+async function draftJob(page) {
+  await page.goto(`${session.origin}/jobs/new`, { timeout: 90_000 });
+  await page.getByLabel("Work details").fill("JOB: Reading age check\nITEM: Fit a new shelf | £80.00");
+  await page.getByRole("button", { name: "Make my draft" }).click({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Check and edit my draft" }).click({ timeout: 60_000 });
+  await page.waitForURL(url => /^\/jobs\/[0-9a-f-]{36}\/review$/u.test(url.pathname), { timeout: 90_000 });
+  return new URL(page.url()).pathname.split("/")[2];
+}
 
 /** Waits until the screen stops changing and shows no "Loading…" placeholder (as CW-18a's settle does). */
 async function settle(page, { timeout = 180_000, quiet = 2_000, every = 250 } = {}) {
@@ -112,13 +103,13 @@ for (const screen of SCREENS) {
   test(`CW-20 ${screen.name} reads at age ${READING_AGE_LIMIT} or under`, { timeout: 300_000 }, async () => {
     const page = await context.newPage();
     try {
-      await page.goto(`${session.origin}${screen.path(session.jobId)}`, { timeout: 90_000 });
+      const job = screen.draft ? await draftJob(page) : session.jobId;
+      await page.goto(`${session.origin}${screen.path(job)}`, { timeout: 90_000 });
       await page.getByRole("main").first().waitFor({ timeout: 60_000 });
       await settle(page);
       // A sign-in page or an error screen would read easily and pass for the wrong reason: be on the screen asked for.
       const pathname = new URL(page.url()).pathname;
-      const expected = new URL(screen.path(session.jobId), session.origin).pathname;
-      assert.ok(screen.at ? screen.at.test(pathname) : pathname === expected, `${screen.name} ended on ${pathname}, not ${expected}`);
+      assert.ok(onScreen(screen, job, pathname), `${screen.name} ended on ${pathname}, not ${screen.path(job)}`);
       // A whole-screen error (no page heading) is not the screen. A section that failed to load is left to the other
       // checks: its words are still scored.
       assert.ok(await page.locator("main .page-head h2, main h1").first().isVisible(), `${screen.name} shows no page heading`);

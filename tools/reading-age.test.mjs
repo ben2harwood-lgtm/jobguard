@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { allowListProblems, readingAge, READING_AGE_LIMIT, sentences, syllables } from "./v2/reading-age.mjs";
+import { allowListProblems, nextCeilings, readingAge, READING_AGE_LIMIT, sentences, syllables } from "./v2/reading-age.mjs";
+import { onScreen, SCREENS } from "./v2/reading-age-screens.mjs";
 
 const allowEntries = JSON.parse(readFileSync(new URL("./v2/reading-age-allow.json", import.meta.url), "utf8"));
 const allow = allowEntries.map(entry => entry.word);
@@ -49,4 +50,24 @@ test("CW-20 ceilings only list screens over the limit, at a half-year step", () 
   for (const [screen, ceiling] of Object.entries(ceilings)) {
     assert.ok(ceiling > READING_AGE_LIMIT && ceiling * 2 === Math.round(ceiling * 2), `${screen}: ${ceiling}`);
   }
+});
+
+test("CW-20 a line whose words are all left out does not lower the score", () => {
+  const line = "Save this job and send the quote to the team at the end of the day so we can start the work next week";
+  const alone = readingAge([line], ["customer"]).age;
+  assert.equal(readingAge([line, "Customer"], ["customer"]).age, alone);
+  assert.equal(readingAge([line, "Customer"], ["customer"]).sentences, 1);
+});
+
+test("CW-20 Check my draft is only scored on the check screen of a draft job", () => {
+  const screen = SCREENS.find(item => item.name === "Check my draft");
+  assert.equal(screen.draft, true, "it needs a draft job: the seeded job is accepted and moves on to Work");
+  assert.equal(onScreen(screen, "j1", "/jobs/j1/review"), true);
+  assert.equal(onScreen(screen, "j1", "/jobs/j1/work"), false);
+});
+
+test("CW-20 rewriting the ceilings can lower or drop one, never raise or add one", () => {
+  assert.deepEqual(nextCeilings({ Work: 10, Money: 10 }, { Work: 9.2, Money: 8, Today: 7 }), { Work: 9.5 });
+  assert.throws(() => nextCeilings({ Work: 9.5 }, { Work: 9.6 }), /Work/u);
+  assert.throws(() => nextCeilings({}, { Today: 9.1 }), /Today/u);
 });

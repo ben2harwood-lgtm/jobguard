@@ -39,7 +39,10 @@ export function readingAge(items, allow = []) {
   let words = 0;
   let total = 0;
   const hard = new Map();
+  // Only lines with a scored word count. A line made wholly of left-out words would otherwise shorten the average line.
+  let scored = 0;
   for (const line of lines) {
+    const before = words;
     for (const [word] of line.matchAll(WORD)) {
       if (skip.has(word.toLowerCase().replace(/’/gu, "'").replace(/'s$/u, ""))) continue;
       const count = syllables(word);
@@ -47,12 +50,13 @@ export function readingAge(items, allow = []) {
       total += count;
       if (count >= 3) hard.set(word.toLowerCase(), count);
     }
+    if (words > before) scored += 1;
   }
-  if (words === 0) return { age: 0, words: 0, sentences: lines.length, hardWords: [] };
-  const grade = 0.39 * (words / lines.length) + 11.8 * (total / words) - 15.59;
+  if (words === 0) return { age: 0, words: 0, sentences: 0, hardWords: [] };
+  const grade = 0.39 * (words / scored) + 11.8 * (total / words) - 15.59;
   const age = Math.round(Math.max(5, grade + 5) * 10) / 10;
   const hardWords = [...hard].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([word]) => word);
-  return { age, words, sentences: lines.length, hardWords };
+  return { age, words, sentences: scored, hardWords };
 }
 
 /** Checks the allow-list file's shape: every entry is one lower-case word with a reason, listed once. */
@@ -66,4 +70,15 @@ export function allowListProblems(entries) {
     seen.add(entry?.word);
   }
   return problems;
+}
+
+/**
+ * The ceilings a rewrite of the baseline records from today's scores. A ceiling may only be lowered or dropped: a screen
+ * that reads above its recorded ceiling, or over the limit with none, stops the rewrite.
+ */
+export function nextCeilings(recorded, measured) {
+  const over = Object.entries(measured).filter(([, age]) => age > READING_AGE_LIMIT);
+  const worse = over.filter(([name, age]) => age > (recorded[name] ?? READING_AGE_LIMIT));
+  if (worse.length) throw new Error(`Not rewriting the ceilings, these screens read worse: ${worse.map(([name, age]) => `${name} at ${age}`).join(", ")}`);
+  return Object.fromEntries(over.map(([name, age]) => [name, Math.ceil(age * 2) / 2]));
 }
