@@ -33,6 +33,21 @@ const columns = `revision, registered, vat_number AS "vatNumber", recorded_at AS
  * Builder-only (the firm's owner through app.v2_work_plan_editor). Holds the firm's VAT registration, and records the
  * builder's standard-rated answers for each V2 invoice issue command once the gate allows it.
  */
+/**
+ * The job's VAT mode for its next invoice: the mode of the invoices it already has (2324 keeps them to one), else the
+ * mode its accepted quote was priced in (CW-11c), else the firm's own answer. True means net only, without VAT.
+ */
+export async function v2JobNoVat(client: Pick<PoolClient, "query">, tenantId: string, jobId: string): Promise<boolean> {
+  const { rows: [issued] } = await client.query<{ no_vat: boolean }>(`
+    SELECT no_vat FROM (
+      SELECT s.vat_number IS NULL AS no_vat FROM app.v2_stage_invoice s WHERE (s.tenant_id, s.job_id) = ($1, $2)
+      UNION ALL
+      SELECT i.tax_pence = 0 FROM app.customer_invoice i WHERE (i.tenant_id, i.job_id) = ($1, $2) AND i.net_pence >= 3
+    ) modes LIMIT 1`, [tenantId, jobId]);
+  if (issued) return issued.no_vat;
+  return await v2QuoteTaxTreatment(client, jobId) === NOT_VAT_REGISTERED;
+}
+
 export class VatGateRepository {
   constructor(private readonly pool: Pool) {}
 
@@ -143,7 +158,9 @@ export class VatGateRepository {
     if (!decision.allowed) throw new VatGateError(decision.code, decision.reason);
     // CW-11c: the job keeps the VAT mode its accepted quote was priced in. A builder who registers (or deregisters) after
     // the customer accepted finishes that job in the quote's mode; issuing in the other mode is refused, nothing written.
-    if ((await v2QuoteTaxTreatment(client, jobId) === NOT_VAT_REGISTERED) !== (decision.vatNumber === null)) {
+    // Outside review V11: once the job has an invoice, its invoices set the mode (2324's rule, one mode per job). A job
+    // that issued net-only invoices under Q152 before CW-11c (its accepted quote has no "no VAT" mark) finishes net only.
+    if ((await v2JobNoVat(client, tenantId, jobId)) !== (decision.vatNumber === null)) {
       throw new VatGateError("JOB_VAT_MODE_CHANGED", V2_VAT_REFUSALS.JOB_VAT_MODE_CHANGED);
     }
     // Codex round 3: the builder's "private customer" answer must match the job's saved customer and paying party.
