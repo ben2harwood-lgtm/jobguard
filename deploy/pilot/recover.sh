@@ -10,8 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 source ./update-cleanup.sh
-dc() { docker compose -f compose.yml --env-file .env "$@"; }
-tdc() { local limit=$1; shift; timeout "$limit" docker compose -f compose.yml --env-file .env "$@"; }
+tdc() { local limit=$1; shift; timeout -k 10 "$limit" docker compose -f compose.yml --env-file .env "$@"; }
 admin=(-U jobguard_v2_admin)
 mkdir -p backups && chmod 700 backups
 exec 9>backups/.update.lock
@@ -32,7 +31,8 @@ tdc 120m --profile bootstrap run --rm --name "$updater" --user "$(id -u):$(id -g
 end_updater "$updater" || { echo "not starting the apps: the recovery's container or database sessions could not be confirmed gone (see above)" >&2; exit 1; }
 trap - EXIT
 # The database is as it was before the update, so the apps go back to the image they ran then.
-if docker image inspect jobguard-pilot:previous >/dev/null 2>&1; then docker image tag jobguard-pilot:previous jobguard-pilot:current
+# Every docker call is time-limited with a hard kill after it (review Q9 A13.8): a stalled daemon can't hold this.
+if timeout -k 5 60 docker image inspect jobguard-pilot:previous >/dev/null 2>&1; then timeout -k 5 60 docker image tag jobguard-pilot:previous jobguard-pilot:current
 else echo "no jobguard-pilot:previous image: starting the apps on jobguard-pilot:current" >&2; fi
 tdc 10m up -d
 echo "pilot recovered; the database as the failed update left it is kept (see the line above), delete it by hand once looked into"

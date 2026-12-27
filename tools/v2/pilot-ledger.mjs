@@ -67,12 +67,16 @@ export async function verifyPilotLedger(client, plan) {
  * backup_sha256) and what that restore produced (recovery: the restored copy's row digest, its security objects, the
  * server's roles and the database's own grants and settings), so the recovery takes only that file and can prove it
  * rebuilt exactly that database.
+ *
+ * Review Q9: "recovering" is written by the recovery into the restored database before it takes the live name, and
+ * holds like "running" until every check under that name has passed and "recovered" is added; a recovery stopped in
+ * between finds it there and finishes the checks (resumes) rather than giving up.
  */
 export async function createUpdateState(client) {
   await client.query(`CREATE TABLE IF NOT EXISTS ${UPDATE_STATE} (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     release_sha256 text NOT NULL, backup_sha256 text NOT NULL,
-    state text NOT NULL CHECK (state IN ('running','failed','done','recovered')), detail text, finished_at timestamptz,
+    state text NOT NULL CHECK (state IN ('running','failed','done','recovering','recovered')), detail text, finished_at timestamptz,
     backup_file text CHECK (backup_file ~ '^pre-update-[0-9]{8}T[0-9]{6}Z\\.dump$'), recovery jsonb)`);
   await client.query(`REVOKE ALL ON ${UPDATE_STATE} FROM PUBLIC`);
   await client.query(`CREATE OR REPLACE FUNCTION ${UPDATE_BLOCKED} RETURNS text LANGUAGE sql STABLE SECURITY DEFINER

@@ -5,6 +5,9 @@
 // - only a database carrying the immutable "pilot" marker, the migration ledger and the update state the bootstrap
 //   wrote, and only when no earlier update was left unfinished or failed (that needs the recovery first,
 //   pilot-recover.mjs);
+// - from before its pg_dump until it is done (or until the recovery after a failed run has finished), no login but
+//   its own superuser one can connect to the database (the write freeze, review Q9), so nothing can be committed
+//   after the dump that a recovery would take away;
 // - only after it has itself taken a pg_dump of that database, restored that file whole into a separate copy on the
 //   same server and found the copy holds exactly the live data, structure and security objects (checkedBackup);
 //   the update's state row names that file and what restoring it gives, for the recovery;
@@ -26,7 +29,7 @@ import { PILOT_ENV, deploymentMode, pilotLogins, pilotSettings } from "./pilot-b
 import { LEDGER, UPDATE_BLOCKED, UPDATE_STATE, createUpdateState, keyOf, pilotMigrationPlan, sha256 } from "./pilot-ledger.mjs";
 import { firmLockFailures } from "./firm-lock/guard.mjs";
 import { crossFirmProblems, recordProbeBaseline } from "./firm-lock/cross-firm-probe.mjs";
-import { databaseSettings, mapSha256, restoreInto, takeDump } from "./pilot-backup.mjs";
+import { databaseSettings, dropDisposable, freezeWrites, mapSha256, openWrites, restoreInto, takeDump } from "./pilot-backup.mjs";
 
 export { LEDGER, pilotMigrationPlan, recordPilotLedger } from "./pilot-ledger.mjs";
 /** The copy the updater restores its pre-update dump into, on the same server, to check it (checkedBackup). */
@@ -288,6 +291,9 @@ export async function checkedBackup(client, { backupDir, databaseUrl, openCopy, 
   if (!databaseUrl) throw new Error("Pilot update refused: no database address for the pre-update dump");
   if (typeof openCopy !== "function") throw new Error(`Pilot update refused: no way to read the restored backup copy ${BACKUP_COPY}`);
   const options = { tools, limits: toolLimits, application: UPDATE_APPLICATION };
+  // Review Q9: a database already under the copy's name is replaced only if it is an earlier copy of ours; checked
+  // before the dump, so a refusal costs nothing.
+  await dropDisposable(client, BACKUP_COPY);
   const dump = await takeDump(backupDir, databaseUrl, { ...options, when, lockTimeout: limits.lockTimeout });
   try {
     await restoreInto(client, BACKUP_COPY, dump.file, databaseUrl, options);
@@ -574,8 +580,11 @@ async function assemble(client, probe) {
     UNION ALL
     SELECT r.rolname || ': login above row security' FROM pg_roles r
     WHERE r.rolname = ANY($1::text[]) AND (r.rolsuper OR r.rolbypassrls)
-    ORDER BY 1 LIMIT 200`, [logins]);
-  return { locks, structural: rows.map(row => row.problem), cross: probe.problems, crossPending: probe.pending, coverage: probe.coverage };
+    ORDER BY 1`, [logins]);
+  // Every structural finding, not the first so many (review Q9 A13.3): one row per table, grant or login at most, so
+  // bounded by the catalog; only the messages shown are capped (shown()).
+  return { locks, structural: rows.map(row => row.problem), cross: probe.problems, crossPending: probe.pending,
+    pendingTotal: probe.totals.pending, coverage: probe.coverage };
 }
 
 /**
@@ -592,10 +601,23 @@ export async function firmSeparationBaseline(client) {
  */
 export async function newFirmProblems(client, baseline) {
   const now = await firmSeparationProblems(client);
-  const had = new Set([...baseline.structural, ...(baseline.crossPending ?? [])]);
-  return [...now.locks, ...now.structural.filter(problem => !had.has(problem)), ...now.cross,
-    ...now.crossPending.filter(problem => !had.has(problem))];
+  return separationLost(now, baseline);
 }
+
+/**
+ * Findings in `now` (firmSeparationProblems) that `had` didn't have: every lock and cross-firm finding, and structural
+ * and pending ones not already there (review Q9: compared in full, including how many pending findings there were).
+ */
+export function separationLost(now, had) {
+  const known = new Set([...(had.structural ?? []), ...(had.crossPending ?? had.pending ?? [])]);
+  const lost = [...now.locks, ...now.structural.filter(problem => !known.has(problem)), ...now.cross,
+    ...now.crossPending.filter(problem => !known.has(problem))];
+  if ((now.pendingTotal ?? 0) > (had.pendingTotal ?? 0)) lost.push(`cross-firm probe: ${now.pendingTotal} pending finding(s), ${had.pendingTotal ?? 0} before`);
+  return lost;
+}
+
+/** At most 40 messages for an error, then how many there were in all (review Q9: the check itself is never capped). */
+export const shown = problems => (problems.length > 40 ? [...problems.slice(0, 40), `... ${problems.length} in all`] : problems).join(" | ");
 
 /**
  * Review A13.7: graphile-worker's own migrations, tracked apart from the V2 list. Its library knows its latest
@@ -650,11 +672,12 @@ export function refuseSharedMigrations(pending, plan) {
  *   live database, for pg_dump and pg_restore; openCopy connects the admin login to BACKUP_COPY on the same server.
  * @returns {Promise<string[]>} the migrations applied ("kind:name"), empty when the database was already current
  */
-export async function updatePilot(client, targets, { backupDir, databaseUrl, openCopy, plan, allowlist, tools, toolLimits, limits = LIMITS, onBackup } = {}, env = process.env) {
+export async function updatePilot(client, targets, { backupDir, databaseUrl, openCopy, plan, allowlist, tools, toolLimits, limits = LIMITS, onBackup, queueUrl: queueAt } = {}, env = process.env) {
   if (env.JOBGUARD_ENV !== PILOT_ENV) throw new Error(`Pilot update requires JOBGUARD_ENV=${PILOT_ENV}`);
   if (!backupDir) throw new Error("Pilot update refused: no backup folder (deploy/pilot/update.sh passes --backup-dir)");
   await client.query(limitSql(limits)); // before any check reads the database (review Q1 A13.8)
   await takeLock(client, limits.lockWaitMs);
+  let frozen = false, holding = false;
   try {
     const { rows: [target] } = await client.query("SELECT current_database() AS name");
     if (target.name !== database) throw new Error(`Pilot update requires ${database}`);
@@ -685,6 +708,11 @@ export async function updatePilot(client, targets, { backupDir, databaseUrl, ope
       }
     }
     for (const entry of pending.filter(e => e.kind === "v2")) openTransaction(entry); // every shape is refused before anything runs
+    // Review Q9 A13.6: from here no app login can connect (only this superuser), so nothing can be committed after the
+    // dump below that a recovery would take away. Lifted only when the update is done, or nothing needed doing, or it
+    // refused before changing anything; a failed update keeps it until the recovery has finished.
+    await freezeWrites(client, database);
+    frozen = true;
     // A13.5/A13.6/A13.8 (Q8): the backup is taken, restored and checked here, now the lock is held, against the live
     // data as it is now.
     const backup = await checkedBackup(client, { backupDir, databaseUrl, openCopy, tools, toolLimits, limits });
@@ -701,8 +729,12 @@ export async function updatePilot(client, targets, { backupDir, databaseUrl, ope
 
     const release = sha256(releasePlan.map(entry => `${keyOf(entry)}:${entry.sha256}`).join("\n"));
     // The row names the dump and what restoring it must give, so the recovery takes only this file (review Q8).
+    // What the recovery must find on the restored database besides the recorded rows and objects (review Q9 A13.3): no
+    // structural or pending firm-separation finding the database didn't already have now.
+    const separation = { structural: baseline.structural, pending: baseline.crossPending, pendingTotal: baseline.pendingTotal };
+    holding = true;
     const { rows: [run] } = await client.query(`INSERT INTO ${UPDATE_STATE}(release_sha256, backup_sha256, backup_file, recovery, state)
-      VALUES ($1,$2,$3,$4,'running') RETURNING id`, [release, backup.sha256, backup.name, JSON.stringify(backup.recovery)]);
+      VALUES ($1,$2,$3,$4,'running') RETURNING id`, [release, backup.sha256, backup.name, JSON.stringify({ ...backup.recovery, separation })]);
     try {
       // A new V2 file in packages/db/migrations is also on the shared runner's list (pendingMigrations checked it is the
       // same file): record it there too, in the same transaction, as the shared runner would have.
@@ -722,7 +754,11 @@ export async function updatePilot(client, targets, { backupDir, databaseUrl, ope
         // Review Q7 A13.8: graphile-worker gets a pool the update made, so its connecting is bounded too (a server
         // that never answers fails after limits.connectMs instead of waiting for ever), and the pool is closed after.
         const { Pool } = await import("../../packages/db/node_modules/pg/esm/index.mjs");
-        const pgPool = new Pool({ connectionString: withLimits(targets.graphileUrl, limits), max: 1, connectionTimeoutMillis: limits.connectMs });
+        // Review Q9: the queue login can't connect during the write freeze, so the update's own superuser login runs
+        // graphile-worker's migrations as that role (role= at connection start), and what they make is the queue's.
+        const queueUrl = new URL(withLimits(queueAt ?? databaseUrl, limits)); // queueAt: tests only (main never passes it)
+        queueUrl.searchParams.set("options", `${queueUrl.searchParams.get("options")} -c role=jobguard_v2_queue`);
+        const pgPool = new Pool({ connectionString: queueUrl.href, max: 1, connectionTimeoutMillis: limits.connectMs });
         pgPool.on("error", () => undefined);
         try { await runMigrations({ pgPool }); }
         finally {
@@ -736,8 +772,9 @@ export async function updatePilot(client, targets, { backupDir, databaseUrl, ope
       if (await deploymentMode(client) !== "pilot") throw new Error("Pilot update: the pilot marker changed");
       await client.query("BEGIN");
       const problems = await newFirmProblems(client, baseline).finally(() => client.query("ROLLBACK"));
-      if (problems.length) throw new Error(`Pilot update: firm-separation check failed: ${problems.join(" | ")}`);
+      if (problems.length) throw new Error(`Pilot update: firm-separation check failed: ${shown(problems)}`);
       await client.query(`UPDATE ${UPDATE_STATE} SET state = 'done', finished_at = clock_timestamp() WHERE id = $1`, [run.id]);
+      holding = false;
       return pending.map(keyOf);
     } catch (error) {
       await client.query("ROLLBACK").catch(() => undefined);
@@ -746,6 +783,7 @@ export async function updatePilot(client, targets, { backupDir, databaseUrl, ope
       throw new Error(`${error.message}. The update is marked failed: keep the apps stopped and run the recovery (deploy/pilot/recover.sh, runbook section 5)`);
     }
   } finally {
+    if (frozen && !holding) await openWrites(client, database).catch(error => console.warn(`Pilot update: could not lift the write freeze (${error.message}); run it again`));
     await client.query(`SELECT pg_advisory_unlock(${LOCK_KEY})`).catch(() => undefined);
     await client.query("RESET lock_timeout; RESET statement_timeout").catch(() => undefined);
   }
@@ -777,7 +815,7 @@ async function applyChecked(client, entry, twin, reviewed, baseline) {
     throw new Error(`Pilot update refused: ${entry.name} changes security objects nobody reviewed for it (role, membership and role-setting changes are never allowed here: restoring the database can't undo them): ${unreviewed.map(({ key, hash }) => `${key} -> ${hash ?? "removed"}`).join(", ")} (rolled back; add them to tools/v2/pilot-security-changes.json under its sha-256 only after review)`);
   }
   const problems = await newFirmProblems(client, baseline);
-  if (problems.length) throw new Error(`Pilot update refused: ${entry.name} breaks firm separation: ${problems.join(" | ")} (rolled back)`);
+  if (problems.length) throw new Error(`Pilot update refused: ${entry.name} breaks firm separation: ${shown(problems)} (rolled back)`);
   await client.query("COMMIT");
 }
 

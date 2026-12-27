@@ -85,18 +85,62 @@ export async function takeDump(dir, connectionString, { tools = {}, limits = TOO
   return { file, name, sha256: await fileSha256(file) };
 }
 
+/** The comment that marks a database this tooling made as a throwaway copy (review Q9): only such a one is replaced. */
+export const DISPOSABLE = "jobguard-pilot-disposable-copy";
+
 /**
- * Replaces database `name` on the same server with a whole restore of `file`: dropped (ending any session in it),
- * created from template0 with `owner`, then pg_restore --exit-on-error --single-transaction, so a dump that is cut
- * short, corrupt or doesn't restore leaves an empty database and an error, never half a copy that looks whole.
- * `control` is a connection to another database on the server.
+ * Replaces database `name` on the same server with a whole restore of `file`: created from template0 with `owner`,
+ * marked DISPOSABLE and closed to every login but the superuser (CONNECTION LIMIT 0, review Q9 write freeze), then
+ * pg_restore --exit-on-error --single-transaction, so a dump that is cut short, corrupt or doesn't restore leaves an
+ * empty database and an error, never half a copy that looks whole. An existing database of that name is dropped only
+ * when it carries the DISPOSABLE mark and nothing is connected to it (review Q9): anything else is refused, never
+ * destroyed. `control` is a connection to another database on the server.
  */
 export async function restoreInto(control, name, file, connectionString, { owner, tools = {}, limits = TOOL_LIMITS, application } = {}) {
   if (!/^[a-z_][a-z0-9_]*$/u.test(name)) throw new Error(`not a plain database name: ${name}`);
-  await control.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
-  await control.query(`CREATE DATABASE ${name} TEMPLATE template0${owner ? ` OWNER ${quoteIdent(owner)}` : ""}`);
+  await dropDisposable(control, name);
+  await control.query(`CREATE DATABASE ${name} TEMPLATE template0 CONNECTION LIMIT 0${owner ? ` OWNER ${quoteIdent(owner)}` : ""}`);
+  await control.query(`COMMENT ON DATABASE ${name} IS '${DISPOSABLE}'`);
   await runTool(tools.pgRestore ?? "pg_restore", ["--exit-on-error", "--single-transaction", `--dbname=${name}`, file],
     { env: pgEnv(connectionString, { database: name, application }), timeoutMs: limits.restoreMs });
+}
+
+/** Drops database `name` if it exists, only when it is a DISPOSABLE copy with nothing connected; else refuses. */
+export async function dropDisposable(control, name) {
+  const { rows: [found] } = await control.query(`SELECT shobj_description(d.oid, 'pg_database') AS mark,
+      (SELECT count(*)::int FROM pg_stat_activity a WHERE a.datid = d.oid AND a.pid <> pg_backend_pid()) AS sessions
+    FROM pg_database d WHERE d.datname = $1`, [name]);
+  if (!found) return;
+  if (found.mark !== DISPOSABLE) throw new Error(`a database named ${name} already exists and is not a copy this tooling made: refused, nothing dropped (look into it, then drop or rename it by hand)`);
+  if (found.sessions) throw new Error(`${found.sessions} session(s) are connected to the earlier copy ${name}: refused, nothing dropped`);
+  await control.query(`DROP DATABASE ${name}`);
+}
+
+/**
+ * Review Q9 A13.6: the write freeze. No login but the superuser (the updater's own) can connect to database `name`
+ * from now on (CONNECTION LIMIT 0: PostgreSQL exempts only superusers), and every session of another login in it is
+ * ended and confirmed gone. Taken before the pre-update dump, so no work can be committed after the dump that a
+ * recovery would take away; lifted (openWrites) only when the update is done, or the recovery has finished.
+ */
+export async function freezeWrites(control, name, { waitMs = 30_000 } = {}) {
+  const { rows: [me] } = await control.query("SELECT rolsuper FROM pg_roles WHERE rolname = current_user");
+  if (!me?.rolsuper) throw new Error("Pilot update refused: the update login must be the database superuser (the write freeze lets only it in)");
+  await control.query(`ALTER DATABASE ${quoteIdent(name)} CONNECTION LIMIT 0`);
+  const others = `FROM pg_stat_activity a JOIN pg_roles r ON r.rolname = a.usename
+    WHERE a.datname = $1 AND a.pid <> pg_backend_pid() AND NOT r.rolsuper`;
+  await control.query(`SELECT pg_terminate_backend(a.pid) ${others}`, [name]);
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const { rows: [left] } = await control.query(`SELECT count(*)::int AS n ${others}`, [name]);
+    if (!left.n) return;
+    if (Date.now() >= deadline) throw new Error(`Pilot update refused: ${left.n} app session(s) in ${name} did not end`);
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+}
+
+/** Lifts the write freeze: the app logins can connect again (the start gate still decides whether the apps start). */
+export async function openWrites(control, name) {
+  await control.query(`ALTER DATABASE ${quoteIdent(name)} CONNECTION LIMIT -1`);
 }
 
 export const quoteIdent = name => `"${String(name).replaceAll('"', '""')}"`;

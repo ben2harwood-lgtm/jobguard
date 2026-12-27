@@ -28,9 +28,11 @@
 // probed: inside the savepoint its newest credential's sessions are made current for the probe and rolled back with
 // everything else (review Q7). A firm that owns jobs and can't be bound, or has no credential, is a problem.
 //
-// Against a baseline (recordProbeBaseline, review Q8): every row key that had an owning firm must still trace to the
-// same firm, and every firm that could be bound must still be bound. That is compared row by row and firm by firm,
-// by identity, not by totals, so one job losing its owner while another gains one is still seen.
+// Against a baseline (recordProbeBaseline, review Q8 and Q9): every row is followed by its own identity (its primary
+// key), and every row that had an owning firm must still be there, on the same job, owned by the same firm; every
+// firm that could be bound must still be bound. A row that is gone, no longer names a job, or moved to another job
+// or firm is refused. That is compared row by row and firm by firm, by identity, not by totals, so one job losing
+// its owner while another gains one, or one firm's row moved onto another firm's job, is still seen.
 //
 // Returns { problems, pending, coverage, totals }. problems empty means every job has an owning firm, every firm with
 // jobs was bound and none could reach another firm's rows. pending holds the same findings for tables a
@@ -63,23 +65,25 @@ class Findings {
 }
 
 /**
- * Which job a row of this table belongs to, as SQL over alias t: the row's job key, the FROM clause that reaches the
- * job's owner (jo, a row of the probe's job-owner table), the condition for a row that names no job at all, and a
- * column the write probe can assign to itself. null when the table has no path to a job.
+ * Which job a row of this table belongs to, as SQL over alias t: the row's own identity (row: its primary key
+ * columns, review Q9), the FROM clause that reaches the job's owner (jo, a row of the probe's job-owner table), the
+ * condition for a row that names no job at all, and a column the write probe can assign to itself. null when the
+ * table has no path to a job.
  */
-export function ownership(row, catalog) {
+export function ownership(row, catalog, identity) {
   const byName = new Map(catalog.map(entry => [entry.relation, entry]));
   const keyOf = columns => columns.map(column => `coalesce(t.${quote(column)}::text, '')`).join(` || '/' || `);
   const table = `${relationSql(row.relation)} t`;
-  if (row.kind === "root") return { key: keyOf(["id"]), from: `${table} LEFT JOIN ${JOBS} jo ON jo.id = t.id`, none: "false", set: "id" };
+  const own = keyOf(identity);
+  if (row.kind === "root") return { row: own, from: `${table} LEFT JOIN ${JOBS} jo ON jo.id = t.id`, none: "false", set: "id" };
   if (row.kind === "direct") {
-    return { key: keyOf(["job_id"]), from: `${table} LEFT JOIN ${JOBS} jo ON jo.id = t.job_id`, none: "t.job_id IS NULL", set: "job_id" };
+    return { row: own, from: `${table} LEFT JOIN ${JOBS} jo ON jo.id = t.job_id`, none: "t.job_id IS NULL", set: "job_id" };
   }
   for (const link of row.foreign_keys ?? []) {
     const parent = byName.get(link.parent);
     if (!parent || parent.kind === "indirect") continue;
     const on = link.pairs.map(([child, column]) => `p.${quote(column)} = t.${quote(child)}`).join(" AND ");
-    return { key: keyOf(link.pairs.map(([child]) => child)),
+    return { row: own,
       from: `${table} LEFT JOIN ${relationSql(link.parent)} p ON ${on} LEFT JOIN ${JOBS} jo ON jo.id = ${parent.kind === "root" ? "p.id" : "p.job_id"}`,
       none: link.pairs.map(([child]) => `t.${quote(child)} IS NULL`).join(" AND "), set: link.pairs[0][0] };
   }
@@ -192,28 +196,34 @@ async function probe(client) {
   const problems = new Findings();
   const tables = [];
   for (const row of catalog.filter(entry => entry.runtime_access)) {
-    const own = ownership(row, catalog);
+    // Review Q9: each row is followed by its primary key, so a row moved between jobs or firms keeps its identity.
+    const { rows: [pk] } = await client.query(`SELECT array_agg(a.attname::text ORDER BY k.n) AS columns
+      FROM pg_index i CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY k(att, n)
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.att
+      WHERE i.indrelid = $1::regclass AND i.indisprimary`, [row.relation]);
+    if (!pk.columns?.length) { problems.add(`${row.relation}: no primary key, so its rows can't be followed by identity`); continue; }
+    const own = ownership(row, catalog, pk.columns);
     if (own) tables.push({ relation: row.relation, ...own });
     else problems.add(`${row.relation}: no job key to probe`);
   }
 
   // 1. Who owns what, read as the admin login and kept inside PostgreSQL.
   await traceJobs(client);
-  await client.query("CREATE TEMP TABLE cross_firm_owner (rel text NOT NULL, key text NOT NULL, owner text, owners int NOT NULL, PRIMARY KEY (rel, key))");
+  await client.query("CREATE TEMP TABLE cross_firm_owner (rel text NOT NULL, row text NOT NULL, job text, owner text, owners int NOT NULL, PRIMARY KEY (rel, row))");
   for (const table of tables) {
-    await client.query(`INSERT INTO ${OWNERS} (rel, key, owner, owners)
-      SELECT $1, k, min(o), greatest(count(DISTINCT o), max(n))::int
-      FROM (SELECT ${table.key} AS k, jo.owner AS o, coalesce(jo.owners, 0) AS n FROM ${table.from} WHERE NOT (${table.none})) x GROUP BY k`,
+    await client.query(`INSERT INTO ${OWNERS} (rel, row, job, owner, owners)
+      SELECT $1, r, min(j), min(o), greatest(count(DISTINCT o), count(DISTINCT j), max(n))::int
+      FROM (SELECT ${table.row} AS r, jo.id::text AS j, jo.owner AS o, coalesce(jo.owners, 0) AS n FROM ${table.from} WHERE NOT (${table.none})) x GROUP BY r`,
     [table.relation]);
   }
   const { rows: split } = await client.query(`SELECT rel, count(*)::int AS n FROM ${OWNERS} WHERE owners > 1 GROUP BY rel ORDER BY rel`);
-  for (const row of split) problems.add(`${row.rel}: ${row.n} row key(s) trace to more than one firm`);
+  for (const row of split) problems.add(`${row.rel}: ${row.n} row(s) trace to more than one job or firm`);
   // Review Q8: a row whose job traces to no firm can't be judged, so it is a problem, not left out.
   const { rows: orphans } = await client.query(`SELECT rel, count(*)::int AS n FROM ${OWNERS} WHERE owner IS NULL GROUP BY rel ORDER BY rel`);
   for (const row of orphans) {
     problems.add(row.rel === "app.job"
       ? `app.job: ${row.n} job(s) trace to no firm (no owner digest, and no import chain to one), so their separation can't be shown`
-      : `${row.rel}: ${row.n} row key(s) belong to no job with an owning firm, so their separation can't be shown`);
+      : `${row.rel}: ${row.n} row(s) belong to no job with an owning firm, so their separation can't be shown`);
   }
   await client.query(`GRANT SELECT ON ${OWNERS}, ${JOBS} TO jobguard_runtime`);
 
@@ -235,7 +245,7 @@ async function probe(client) {
       const look = await asFirm(client, firm, async () => {
         const found = [];
         for (const table of tables) {
-          const where = `EXISTS (SELECT FROM ${OWNERS} o WHERE o.rel = $1 AND o.key = (${table.key}) AND o.owner <> $2)`;
+          const where = `EXISTS (SELECT FROM ${OWNERS} o WHERE o.rel = $1 AND o.row = (${table.row}) AND o.owner <> $2)`;
           const { rows: [read] } = await client.query(`SELECT count(*)::int AS n FROM ${relationSql(table.relation)} t WHERE ${where}`,
             [table.relation, firm.owner]);
           if (read.n > 0) found.push(`${table.relation}: ${name} reads ${read.n} row(s) another firm owns`);
@@ -278,13 +288,25 @@ async function probe(client) {
 
   // 3. Against the baseline, by identity (review Q8).
   if ((await client.query(`SELECT to_regclass('${BASE_OWNERS}') IS NOT NULL AS present`)).rows[0].present) {
-    const { rows: moved } = await client.query(`SELECT b.rel, count(*)::int AS n FROM ${BASE_OWNERS} b JOIN ${OWNERS} o USING (rel, key)
-      WHERE b.owner IS NOT NULL AND o.owner IS DISTINCT FROM b.owner GROUP BY b.rel ORDER BY b.rel`);
-    for (const row of moved) problems.add(`${row.rel}: ${row.n} row key(s) no longer trace to the firm that owned them before`);
-    const { rows: [lost] } = await client.query(`SELECT count(*)::int AS n, (array_agg(left(b.owner, 8) ORDER BY b.owner))[1:3] AS first
-      FROM ${BASE_FIRMS} b LEFT JOIN ${FIRMS} f USING (owner) WHERE b.bound AND f.bound IS NOT TRUE`);
+    // Review Q9: a left join, so a row that is gone (or no longer names a job) is seen, not skipped.
+    const { rows: moved } = await client.query(`SELECT b.rel,
+        count(*) FILTER (WHERE o.row IS NULL)::int AS gone,
+        count(*) FILTER (WHERE o.row IS NOT NULL AND o.owner IS DISTINCT FROM b.owner)::int AS firm,
+        count(*) FILTER (WHERE o.row IS NOT NULL AND o.owner IS NOT DISTINCT FROM b.owner AND o.job IS DISTINCT FROM b.job)::int AS job
+      FROM ${BASE_OWNERS} b LEFT JOIN ${OWNERS} o USING (rel, row) WHERE b.owner IS NOT NULL
+      GROUP BY b.rel HAVING count(*) FILTER (WHERE o.row IS NULL OR o.owner IS DISTINCT FROM b.owner OR o.job IS DISTINCT FROM b.job) > 0
+      ORDER BY b.rel`);
+    for (const row of moved) {
+      if (row.gone) problems.add(`${row.rel}: ${row.gone} row(s) a firm owned before are gone or no longer name a job`);
+      if (row.firm) problems.add(`${row.rel}: ${row.firm} row(s) no longer trace to the firm that owned them before`);
+      if (row.job) problems.add(`${row.rel}: ${row.job} row(s) moved to another job`);
+    }
+    // Counted, then three named (review Q9: no aggregate that grows with the number of firms).
+    const lostFrom = `FROM ${BASE_FIRMS} b LEFT JOIN ${FIRMS} f USING (owner) WHERE b.bound AND f.bound IS NOT TRUE`;
+    const { rows: [lost] } = await client.query(`SELECT count(*)::int AS n ${lostFrom}`);
     if (lost.n) {
-      problems.add(`cross-firm probe: ${lost.n} firm(s) that could be probed before can no longer be (${lost.first.map(prefix => `firm ${prefix}`).join(", ")}${lost.n > 3 ? ", ..." : ""})`);
+      const { rows: first } = await client.query(`SELECT left(b.owner, 8) AS prefix ${lostFrom} ORDER BY b.owner LIMIT 3`);
+      problems.add(`cross-firm probe: ${lost.n} firm(s) that could be probed before can no longer be (${first.map(row => `firm ${row.prefix}`).join(", ")}${lost.n > 3 ? ", ..." : ""})`);
     }
   }
 

@@ -19,9 +19,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 # end_updater (review Q8 A13.8): removes the updater container and ends its database sessions, every step time-limited.
 source ./update-cleanup.sh
-dc() { docker compose -f compose.yml --env-file .env "$@"; }
 # The same with a time limit (timeout runs programs, not shell functions): tdc <limit> <compose arguments>.
-tdc() { local limit=$1; shift; timeout "$limit" docker compose -f compose.yml --env-file .env "$@"; }
+tdc() { local limit=$1; shift; timeout -k 10 "$limit" docker compose -f compose.yml --env-file .env "$@"; }
 admin=(-U jobguard_v2_admin)
 mkdir -p backups && chmod 700 backups
 # One update or recovery at a time on this host (review A13.8); the lock goes when this script exits, however it exits.
@@ -37,14 +36,14 @@ if (( free_bytes < 3 * db_bytes + 2 * 1024 * 1024 * 1024 )); then
   exit 1
 fi
 
-timeout 120 bash next-api-routes.sh
+timeout -k 5 120 bash next-api-routes.sh
 # Keep the image the running api uses as jobguard-pilot:previous (review A13.14). When api isn't running (an earlier
 # update failed and the apps were left stopped), previous already holds the last good image: leave it.
 # Going back when the update refuses before applying anything:
 #   docker image tag jobguard-pilot:previous jobguard-pilot:current && docker compose ... up -d
 # (if it applied migrations, run deploy/pilot/recover.sh instead: runbook section 5).
-running=$(dc ps -q api)
-if [[ -n "$running" ]]; then docker image tag "$(docker inspect --format '{{.Image}}' "$running")" jobguard-pilot:previous
+running=$(timeout -k 5 60 docker compose -f compose.yml --env-file .env ps -q api)
+if [[ -n "$running" ]]; then timeout -k 5 60 docker image tag "$(timeout -k 5 60 docker inspect --format '{{.Image}}' "$running")" jobguard-pilot:previous
 else echo "api is not running: keeping jobguard-pilot:previous as it is"; fi
 tdc 45m build api
 # Review Q8 A13.5/A13.6: the updater dumps and restores with the image's own PostgreSQL 16 client tools. Checked

@@ -1,29 +1,33 @@
-// PH-3 review Q8 A13.5/A13.6: the recovery after a failed or interrupted pilot update (runbook section 5), run by
-// deploy/pilot/recover.sh in the pilot image. It puts back the live database exactly as it was before that update,
+// PH-3 review Q8 A13.5/A13.6 and Q9: the recovery after a failed or interrupted pilot update (runbook section 5), run
+// by deploy/pilot/recover.sh in the pilot image. It puts back the live database exactly as it was before that update,
 // and nothing else:
 // - only when the live database is the pilot one and its latest update is "running" or "failed" (nothing else to
 //   recover from), and only from the dump that update itself took and restored (its state row names the file and its
-//   sha-256): no file can be chosen, so an older backup can't be put back over later work. The apps' start gate has
-//   held them stopped since before that dump was taken, so no work was done after it;
+//   sha-256): no file can be chosen, so an older backup can't be put back over later work. The update's write freeze
+//   has kept every app login out of the database since before that dump was taken, so no work was done after it;
 // - the server's roles, memberships and server-wide settings must be exactly what they were when that dump was
 //   checked (a database restore can't bring them back, so a change to them is refused here, not carried over);
-// - the dump is restored whole into a new database (jobguard_v2_recovering), given the live database's owner, grants
-//   and settings as recorded, and then must hold exactly the rows and the security objects (every policy, grant,
-//   routine, table setting) the update recorded from its own restore of the same file, must carry the pilot marker
-//   and no update hold;
-// - only then, with nothing connected, the live database is renamed jobguard_v2_failed_<time> and the recovered one
-//   takes the name jobguard_v2_local (the target is never a name anyone types: both names are fixed here). Under that
-//   name (a firm's sign-in binds only there) it must pass the firm-lock guard and the cross-firm probe, or the names
-//   are swapped back. The failed database is kept for looking into, with every grant but its owner's taken away, and
-//   a "recovered" row opens the start gate.
+// - the dump is restored whole into a new database (jobguard_v2_recovering; an existing one is replaced only if it is
+//   an earlier copy this tooling made with nothing connected), closed to app logins, given the live database's owner,
+//   grants and settings as recorded, and then must hold exactly the rows and the security objects (every policy,
+//   grant, routine, table setting) the update recorded from its own restore of the same file, must carry the pilot
+//   marker and no update hold;
+// - a "recovering" row then holds its start gate, and only then, with nothing connected, the live database is renamed
+//   jobguard_v2_failed_<time> and the recovered one takes the name jobguard_v2_local (the target is never a name
+//   anyone types: both names are fixed here). Under that name (a firm's sign-in binds only there) it must pass the
+//   security-object and marker checks again, the firm-lock guard and the cross-firm probe, with no structural or
+//   pending finding the database didn't have when the update recorded it, or the names are swapped back. A recovery
+//   stopped after the swap finds its "recovering" row and finishes these checks when run again. The failed database
+//   is kept for looking into, closed, with every grant but its owner's taken away; a "recovered" row opens the start
+//   gate and the write freeze is lifted.
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { database } from "./settings.mjs";
 import { assertPostgresTarget } from "./local-targets.mjs";
 import { PILOT_ENV, deploymentMode, pilotSettings } from "./pilot-bootstrap.mjs";
 import { UPDATE_BLOCKED, UPDATE_STATE, createUpdateState } from "./pilot-ledger.mjs";
-import { CLUSTER_WIDE, LIMITS, UPDATE_APPLICATION, contentDigest, firmSeparationProblems, securitySnapshot, withLimits } from "./pilot-update.mjs";
-import { BACKUP_NAME, TOOL_LIMITS, applyDatabaseSettings, databaseSettings, fileSha256, mapSha256, quoteIdent, restoreInto } from "./pilot-backup.mjs";
+import { CLUSTER_WIDE, LIMITS, UPDATE_APPLICATION, contentDigest, firmSeparationProblems, securitySnapshot, separationLost, shown, withLimits } from "./pilot-update.mjs";
+import { BACKUP_NAME, DISPOSABLE, TOOL_LIMITS, applyDatabaseSettings, databaseSettings, dropDisposable, fileSha256, mapSha256, openWrites, quoteIdent, restoreInto } from "./pilot-backup.mjs";
 
 export const RECOVERING = "jobguard_v2_recovering";
 export const failedName = (when = new Date()) => `jobguard_v2_failed_${when.toISOString().replace(/[-:]/gu, "").replace(/\.\d+Z$/u, "Z").toLowerCase()}`;
@@ -52,13 +56,59 @@ async function clusterNow(client) {
   return cluster;
 }
 
+/** Ends a check that fails after the swap: the names go back and the failed database holds everything again. */
+async function swapBack(control, failed, text) {
+  const { rows } = await control.query("SELECT datname FROM pg_database WHERE datname = ANY($1)", [[failed, RECOVERING]]);
+  const names = new Set(rows.map(row => row.datname));
+  if (!names.has(failed) || names.has(RECOVERING)) refuse(`${text}; the restored database stays in place, held (its "recovering" row keeps the apps stopped), because ${failed} ${names.has(failed) ? `can't take the name back while ${RECOVERING} exists` : "is missing"}`);
+  await control.query(`ALTER DATABASE ${database} RENAME TO ${RECOVERING}`);
+  await control.query(`COMMENT ON DATABASE ${RECOVERING} IS '${DISPOSABLE}'`);
+  await control.query(`ALTER DATABASE ${quoteIdent(failed)} RENAME TO ${database}`);
+  refuse(`${text}; the names were swapped back, nothing was changed`);
+}
+
+/**
+ * The checks on the restored database that need its real name, then the start gate (review Q9): the recorded
+ * security objects and the pilot marker again, and firm separation: the firm-lock guard and the cross-firm probe
+ * must find nothing, and no structural or pending finding the database didn't have when the update recorded it.
+ * Until all of that passes, its "recovering" row holds the apps and the write freeze holds every app login.
+ */
+async function finish(control, openDatabase, { record, want, failed, update }) {
+  let problems;
+  try {
+    const placed = await openDatabase(database);
+    try {
+      const objects = {};
+      for (const [key, hash] of await securitySnapshot(placed)) if (!CLUSTER_WIDE.test(key) && !/^(?:database|role-setting):/u.test(key)) objects[key] = hash;
+      const changed = differences(want.objects, objects);
+      if (await deploymentMode(placed) !== "pilot") problems = ["the restored database is not marked pilot"];
+      else if (changed.length) problems = [`its security objects are not the ones update ${update} recorded: ${list(changed)}`];
+      else problems = separationLost(await firmSeparationProblems(placed), want.separation ?? {});
+    } finally { await placed.end(); }
+  } catch (error) { problems = [`the check could not run: ${error.message}`]; }
+  if (problems.length) await swapBack(control, failed, `the restored database fails its checks under the live name: ${shown(problems)}`);
+  const { rows: grants } = await control.query(`SELECT DISTINCT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(x.grantee::regrole::text) END AS grantee
+    FROM pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) x WHERE d.datname = $1 AND x.grantee <> d.datdba`, [failed]);
+  for (const row of grants) await control.query(`REVOKE ALL ON DATABASE ${quoteIdent(failed)} FROM ${row.grantee}`);
+  const now = await openDatabase(database);
+  try {
+    await now.query(`INSERT INTO ${UPDATE_STATE}(release_sha256, backup_sha256, backup_file, state, detail, finished_at)
+      VALUES ($1, $2, $3, 'recovered', $4, clock_timestamp())`, [record.release_sha256, record.backup_sha256, record.backup_file,
+      `recovered from update ${update}'s pre-update dump; the database as that update left it is kept as ${failed}`]);
+    const { rows: [held] } = await now.query(`SELECT ${UPDATE_BLOCKED} AS blocked`);
+    if (held.blocked) throw new Error(`Pilot recovery: the recovered database is still held (${held.blocked})`);
+  } finally { await now.end(); }
+  await openWrites(control, database);
+}
+
 /**
  * @param control  the admin login connected to the server's maintenance database (postgres), never to the live one
  * @param {{ backupDir: string, databaseUrl: string, openDatabase: (name: string) => Promise<{ query: Function, end: Function }>,
- *   tools?: object, toolLimits?: object, when?: Date }} options  databaseUrl: the admin login's address (any database)
- * @returns {Promise<{ update: number, failed: string, file: string }>}
+ *   tools?: object, toolLimits?: object, when?: Date, onSwapped?: () => unknown }} options  databaseUrl: the admin login's
+ *   address (any database); onSwapped is for tests only (main never passes it)
+ * @returns {Promise<{ update: number, failed: string, file: string, resumed: boolean }>}
  */
-export async function recoverPilot(control, { backupDir, databaseUrl, openDatabase, tools, toolLimits = TOOL_LIMITS, when = new Date() } = {}, env = process.env) {
+export async function recoverPilot(control, { backupDir, databaseUrl, openDatabase, tools, toolLimits = TOOL_LIMITS, when = new Date(), onSwapped } = {}, env = process.env) {
   if (env.JOBGUARD_ENV !== PILOT_ENV) refuse(`it requires JOBGUARD_ENV=${PILOT_ENV}`);
   if (!backupDir) refuse("no backup folder (deploy/pilot/recover.sh passes --backup-dir)");
   if ((await control.query("SELECT current_database() AS name")).rows[0].name === database) refuse(`connect it to the maintenance database, not ${database}`);
@@ -71,6 +121,15 @@ export async function recoverPilot(control, { backupDir, databaseUrl, openDataba
     if (!(await live.query("SELECT to_regclass($1) IS NOT NULL AS present", [UPDATE_STATE])).rows[0].present) refuse("this database has no update state, so no update to recover from");
     ({ rows: [record] } = await live.query(`SELECT id, state, release_sha256, backup_sha256, backup_file, recovery FROM ${UPDATE_STATE} ORDER BY id DESC LIMIT 1`));
   } finally { await live.end(); }
+
+  // Review Q9: a recovery stopped after the swap left its "recovering" row (written before the swap) holding the
+  // restored database; finish its checks now.
+  if (record?.state === "recovering") {
+    const resume = record.recovery?.resume;
+    if (!resume?.failed || !resume.update) refuse(`the "recovering" row ${record.id} doesn't say what it recovered from`);
+    await finish(control, openDatabase, { record, want: record.recovery, failed: resume.failed, update: resume.update });
+    return { update: Number(resume.update), failed: resume.failed, file: record.backup_file, resumed: true };
+  }
   if (!record || !["running", "failed"].includes(record.state)) refuse(`the latest update is ${record ? `"${record.state}"` : "missing"}: there is nothing to recover from (the apps' start gate is not held by an update)`);
   if (!record.backup_file || !record.recovery) refuse(`update ${record.id} recorded no pre-update dump to recover from`);
   if (!BACKUP_NAME.test(record.backup_file)) refuse(`update ${record.id} names an unexpected dump file`);
@@ -86,10 +145,16 @@ export async function recoverPilot(control, { backupDir, databaseUrl, openDataba
   const roles = differences(want.cluster, await clusterNow(control));
   if (roles.length) refuse(`the server's roles or memberships changed since update ${record.id} took its dump, and restoring the database can't undo that: ${list(roles)}`);
 
-  // 4. Restore into the fixed recovery name, give it the live database's own settings, and check it whole.
+  // 4. Restore into the fixed recovery name (an existing database there is replaced only if it is an earlier copy of
+  // ours with nothing connected, review Q9), closed to every app login, with the live database's own settings, and
+  // check it whole.
   const options = { tools, limits: toolLimits, application: UPDATE_APPLICATION };
+  try {
+    await dropDisposable(control, RECOVERING);
+  } catch (error) { refuse(error.message); }
   await restoreInto(control, RECOVERING, file, databaseUrl, { ...options, owner: want.database.owner });
   await applyDatabaseSettings(control, RECOVERING, want.database);
+  const failed = failedName(when);
   const copy = await openDatabase(RECOVERING);
   try {
     if (mapSha256(await contentDigest(copy)) !== want.content) refuse(`the restored dump does not hold the rows update ${record.id} recorded`);
@@ -104,53 +169,42 @@ export async function recoverPilot(control, { backupDir, databaseUrl, openDataba
       refuse("the restored database's owner, grants or settings are not the live database's");
     }
     if (await deploymentMode(copy) !== "pilot") refuse("the restored database is not marked pilot");
-    if ((await copy.query("SELECT to_regclass($1) IS NOT NULL AS present", [UPDATE_STATE])).rows[0].present) {
-      const { rows: [held] } = await copy.query(`SELECT ${UPDATE_BLOCKED} AS blocked`);
-      if (held.blocked) refuse(`the restored database is itself held (${held.blocked})`);
-    }
+    if (!(await copy.query("SELECT to_regclass($1) IS NOT NULL AS present", [UPDATE_STATE])).rows[0].present) await createUpdateState(copy);
+    const { rows: [held] } = await copy.query(`SELECT ${UPDATE_BLOCKED} AS blocked`);
+    if (held.blocked) refuse(`the restored database is itself held (${held.blocked})`);
+    // Review Q9: the hold goes on before the restored database takes the live name, and stays until finish() has
+    // passed every check under that name.
+    await copy.query(`INSERT INTO ${UPDATE_STATE}(release_sha256, backup_sha256, backup_file, recovery, state, detail)
+      VALUES ($1, $2, $3, $4, 'recovering', $5)`, [record.release_sha256, record.backup_sha256, record.backup_file,
+      JSON.stringify({ ...want, resume: { update: Number(record.id), failed } }),
+      `recovery from update ${record.id}'s pre-update dump: checks under the live name not finished; run deploy/pilot/recover.sh again`]);
   } finally { await copy.end(); }
 
-  // 5. Swap the names, with nothing connected to either (the apps are stopped). The firm checks run on the recovered
-  // database under its real name (a firm's sign-in binds only in jobguard_v2_local), before the start gate opens;
-  // if they fail, the names are swapped back and nothing is changed.
-  const failed = failedName(when);
-  const { rows: [busy] } = await control.query(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname IN ($1, $2) AND pid <> pg_backend_pid()`, [database, RECOVERING]);
-  if (busy.n) refuse(`${busy.n} session(s) are still connected to ${database} or ${RECOVERING}: stop the apps first`);
+  // 5. Swap the names, with nothing connected to either (the apps are stopped, and the write freeze lets only the
+  // superuser in). The failed database stays closed to app logins.
+  // A session that is just ending (a refused connection attempt, a stopped app) gets up to 10 s to go.
+  for (const deadline = Date.now() + 10_000; ;) {
+    const { rows: [busy] } = await control.query(`SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE datname IN ($1, $2) AND pid <> pg_backend_pid() AND backend_type = 'client backend'`, [database, RECOVERING]);
+    if (!busy.n) break;
+    if (Date.now() >= deadline) refuse(`${busy.n} session(s) are still connected to ${database} or ${RECOVERING}: stop the apps first`);
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  await control.query(`ALTER DATABASE ${database} CONNECTION LIMIT 0`);
+  await control.query(`COMMENT ON DATABASE ${RECOVERING} IS NULL`);
   await control.query(`ALTER DATABASE ${database} RENAME TO ${failed}`);
   try {
     await control.query(`ALTER DATABASE ${RECOVERING} RENAME TO ${database}`);
   } catch (error) {
     await control.query(`ALTER DATABASE ${failed} RENAME TO ${database}`);
+    await control.query(`COMMENT ON DATABASE ${RECOVERING} IS '${DISPOSABLE}'`).catch(() => undefined);
     refuse(`could not move the recovered database into place (${error.message}); nothing was changed`);
   }
-  let problems;
-  try {
-    const placed = await openDatabase(database);
-    try {
-      const firms = await firmSeparationProblems(placed);
-      problems = [...firms.locks, ...firms.cross];
-    } finally { await placed.end(); }
-  } catch (error) { problems = [`the check could not run: ${error.message}`]; }
-  if (problems.length) {
-    await control.query(`ALTER DATABASE ${database} RENAME TO ${RECOVERING}`);
-    await control.query(`ALTER DATABASE ${failed} RENAME TO ${database}`);
-    refuse(`the restored database fails firm separation: ${problems.slice(0, 8).join(" | ")}; nothing was changed`);
-  }
-  const { rows: grants } = await control.query(`SELECT DISTINCT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(x.grantee::regrole::text) END AS grantee
-    FROM pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) x WHERE d.datname = $1 AND x.grantee <> d.datdba`, [failed]);
-  for (const row of grants) await control.query(`REVOKE ALL ON DATABASE ${quoteIdent(failed)} FROM ${row.grantee}`);
 
-  // 6. Open the start gate with a record of what happened.
-  const now = await openDatabase(database);
-  try {
-    if (!(await now.query("SELECT to_regclass($1) IS NOT NULL AS present", [UPDATE_STATE])).rows[0].present) await createUpdateState(now);
-    await now.query(`INSERT INTO ${UPDATE_STATE}(release_sha256, backup_sha256, backup_file, state, detail, finished_at)
-      VALUES ($1, $2, $3, 'recovered', $4, clock_timestamp())`, [record.release_sha256, record.backup_sha256, record.backup_file,
-      `recovered from update ${record.id}'s pre-update dump; the database as that update left it is kept as ${failed}`]);
-    const { rows: [held] } = await now.query(`SELECT ${UPDATE_BLOCKED} AS blocked`);
-    if (held.blocked) throw new Error(`Pilot recovery: the recovered database is still held (${held.blocked})`);
-  } finally { await now.end(); }
-  return { update: Number(record.id), failed, file: record.backup_file };
+  await onSwapped?.(); // tests only: a recovery stopped here, or the database changed under it
+  // 6. Under the live name: the checks, then the start gate and the write freeze open.
+  await finish(control, openDatabase, { record, want, failed, update: record.id });
+  return { update: Number(record.id), failed, file: record.backup_file, resumed: false };
 }
 
 async function main() {
@@ -170,7 +224,7 @@ async function main() {
   try {
     await assertPostgresTarget(control, expectedSystemId, false, "postgres");
     const done = await recoverPilot(control, { backupDir, databaseUrl: settings.migrationUrl, openDatabase });
-    console.log(`V2 pilot recovered from update ${done.update}'s pre-update dump ${done.file}; the database as that update left it is kept as ${done.failed}`);
+    console.log(`V2 pilot recovered${done.resumed ? " (an interrupted recovery, finished)" : ""} from update ${done.update}'s pre-update dump ${done.file}; the database as that update left it is kept as ${done.failed}`);
   } finally { await control.end(); }
 }
 
