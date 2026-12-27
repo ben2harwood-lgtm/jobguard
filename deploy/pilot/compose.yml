@@ -43,7 +43,10 @@ services:
     volumes: ["pgdata:/var/lib/postgresql/data"]
     # JIT off: the pilot-scale read timings (packets/pilot-scale-reads-2026-12-23.md, slowest of 229 reads 1.2 s with
     # 20,000 other firms' jobs) were measured with jit=off; JIT compile time only adds latency to these short reads.
-    command: ["postgres", "-c", "jit=off"]
+    # wal_level=logical: the pilot update's write watch (review Q12, tools/v2/pilot-backup.mjs) records any work committed
+    # after its pre-update dump by a session the write freeze can't keep out; max_slot_wal_keep_size caps the WAL a
+    # watch left behind can hold (beyond it the watch reads as lost, and the recovery refuses until a person accepts).
+    command: ["postgres", "-c", "jit=off", "-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=2GB"]
     shm_size: 256mb
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "jobguard_v2_admin", "-d", "jobguard_v2_local"]

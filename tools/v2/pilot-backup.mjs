@@ -71,7 +71,7 @@ export async function fileSha256(path) {
  * A pg_dump -Fc of the live database into a new file in `dir`, written only by this process (created here, mode
  * 600, refused if the name exists). Returns { file, name, sha256 }.
  */
-export async function takeDump(dir, connectionString, { tools = {}, limits = TOOL_LIMITS, application, when, lockTimeout = "30s" } = {}) {
+export async function takeDump(dir, connectionString, { tools = {}, limits = TOOL_LIMITS, application, when, lockTimeout = "30s", snapshot } = {}) {
   const name = backupName(when);
   const file = join(dir, name);
   let fd;
@@ -80,7 +80,10 @@ export async function takeDump(dir, connectionString, { tools = {}, limits = TOO
   }
   try {
     // A table lock held elsewhere stops the dump at the update's lock limit, not after the whole dump limit.
-    await runTool(tools.pgDump ?? "pg_dump", ["--format=custom", `--lock-wait-timeout=${lockTimeout}`], { env: pgEnv(connectionString, { application }), timeoutMs: limits.dumpMs, out: fd });
+    // snapshot (review Q12): the write watch's own starting point, so the dump holds exactly what was committed before
+    // the watch began and the watch sees exactly what was committed after.
+    const args = ["--format=custom", `--lock-wait-timeout=${lockTimeout}`, ...(snapshot ? [`--snapshot=${snapshot}`] : [])];
+    await runTool(tools.pgDump ?? "pg_dump", args, { env: pgEnv(connectionString, { application }), timeoutMs: limits.dumpMs, out: fd });
   } finally { closeSync(fd); }
   return { file, name, sha256: await fileSha256(file) };
 }
@@ -126,7 +129,9 @@ export async function dropDisposable(control, name) {
  * other login can bypass row security, so the only login the freeze can't keep out is the updater's own: in the pilot
  * that is jobguard_v2_admin, whose password only the host scripts use, and every one of them that writes takes the
  * same host lock as update.sh and recover.sh (backup.sh too), so none can run during an update or a recovery. A
- * person typing psql as that login by hand during an update is the one case left, and the runbook says not to.
+ * person (or anything else) using that login during an update is the one case the freeze can't stop: the write watch
+ * (startWriteWatch, review Q12) records whatever such a session commits, and the recovery refuses to replace the
+ * database while it holds any, so nothing it did can be lost unnoticed.
  */
 export async function freezeWrites(control, name, { waitMs = 30_000 } = {}) {
   const { rows: [me] } = await control.query("SELECT rolsuper FROM pg_roles WHERE rolname = current_user");
@@ -145,6 +150,76 @@ export async function freezeWrites(control, name, { waitMs = 30_000 } = {}) {
     if (Date.now() >= deadline) throw new Error(`Pilot update refused: ${left.n} app session(s) in ${name} did not end`);
     await new Promise(resolve => setTimeout(resolve, 200));
   }
+}
+
+/**
+ * Review Q12 A13.6: the write watch. The freeze can't keep out the updater's own superuser login, so a person (or a
+ * script) using it could still commit work after the pre-update dump, which a recovery would take away. Rather than
+ * rely on nobody doing so, every such commit is recorded: a logical replication slot (WRITE_WATCH, test_decoding) is
+ * made on the live database just before the dump, and the dump is taken from the slot's own snapshot, so every row
+ * change committed after the dump is in the slot and nothing in the slot is in the dump. The update's own sessions
+ * mark their work with a replication origin (markOwnWrites), which the watch leaves out (only-local), so what it shows
+ * is exactly the work a recovery would lose. The recovery reads it (laterWrites) before it lets the restored database
+ * stand, and refuses while there is any, unless a person has looked at that exact list and accepted losing it.
+ * The slot follows the database (by oid) through the recovery's rename, so after the swap it still watches the
+ * database the recovery replaced. Needs wal_level=logical (deploy/pilot/compose.yml); max_slot_wal_keep_size there
+ * caps the WAL a forgotten slot can keep, and a slot that lost WAL reads as a lost watch (refused the same way).
+ */
+export const WRITE_WATCH = "jobguard_pilot_write_watch";
+/** The replication origins the update's own sessions mark their commits with (one per session: an origin is held by one at a time). */
+export const UPDATE_ORIGINS = Object.freeze({ main: "jobguard_pilot_update", queue: "jobguard_pilot_update_queue" });
+
+/** Marks every commit of this session as the update's own (so the write watch leaves it out). Superuser only. */
+export async function markOwnWrites(client, origin = UPDATE_ORIGINS.main) {
+  await client.query("SELECT pg_replication_origin_session_reset() WHERE pg_replication_origin_session_is_setup()");
+  await client.query("SELECT pg_replication_origin_create($1) WHERE NOT EXISTS (SELECT 1 FROM pg_replication_origin WHERE roname = $1)", [origin]);
+  await client.query("SELECT pg_replication_origin_session_setup($1)", [origin]);
+}
+
+/** Stops marking this session's commits (the connection may be reused by the caller). */
+export async function unmarkOwnWrites(client) {
+  await client.query("SELECT pg_replication_origin_session_reset() WHERE pg_replication_origin_session_is_setup()");
+}
+
+/**
+ * Starts the write watch: drops a slot an earlier update or recovery left (only called when no update holds, so it
+ * watches nothing worth keeping), then makes it over `replication` (a replication=database connection to the live
+ * database) and returns the snapshot name to dump from. The replication connection must stay open, idle, until the
+ * dump has started (release() closes it).
+ */
+export async function startWriteWatch(control, openReplication) {
+  const { rows: [level] } = await control.query("SELECT current_setting('wal_level') AS value");
+  if (level.value !== "logical") throw new Error(`Pilot update refused: the database server runs with wal_level=${level.value}, not logical, so the write watch can't run (restart postgres with deploy/pilot/compose.yml of this release)`);
+  await dropWriteWatch(control);
+  const replication = await openReplication();
+  try {
+    const { rows: [slot] } = await replication.query(`CREATE_REPLICATION_SLOT ${WRITE_WATCH} LOGICAL test_decoding EXPORT_SNAPSHOT`);
+    let ended;
+    return { snapshot: slot.snapshot_name, release: () => (ended ??= replication.end().catch(() => undefined)) };
+  } catch (error) { await replication.end().catch(() => undefined); throw error; }
+}
+
+/** Drops the write watch if there is one (from any database on the server). */
+export async function dropWriteWatch(control) {
+  await control.query(`SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = $1`, [WRITE_WATCH]);
+}
+
+/**
+ * What the write watch holds, read without using it up (peek), from a connection to the database it watches: the
+ * row changes other sessions committed since it began (the update's own, marked by origin, are left out), as text
+ * lines (BEGIN/table .../COMMIT), at most `limit` changes. { lost } when there is no watch on this database or it
+ * can no longer be read (WAL past max_slot_wal_keep_size): then nothing can be ruled out.
+ */
+export async function laterWrites(client, { limit = 2000 } = {}) {
+  const { rows: [slot] } = await client.query(`SELECT wal_status FROM pg_replication_slots
+    WHERE slot_name = $1 AND database = current_database()`, [WRITE_WATCH]);
+  if (!slot) return { lost: "there is no write watch on this database" };
+  if (slot.wal_status === "lost") return { lost: "the write watch lost the WAL it needed (more than max_slot_wal_keep_size was written)" };
+  try {
+    const { rows } = await client.query(`SELECT data FROM pg_logical_slot_peek_changes($1, NULL, $2,
+      'only-local', '1', 'skip-empty-xacts', '1', 'include-xids', '1')`, [WRITE_WATCH, limit]);
+    return { changes: rows.map(row => row.data), more: rows.length >= limit };
+  } catch (error) { return { lost: `the write watch could not be read (${error.message})` }; }
 }
 
 /** Lifts the write freeze: the app logins can connect again (the start gate still decides whether the apps start). */

@@ -29,7 +29,7 @@ import { PILOT_ENV, deploymentMode, pilotLogins, pilotSettings } from "./pilot-b
 import { LEDGER, UPDATE_BLOCKED, UPDATE_STATE, createUpdateState, keyOf, pilotMigrationPlan, sha256 } from "./pilot-ledger.mjs";
 import { firmLockFailures } from "./firm-lock/guard.mjs";
 import { crossFirmProblems, recordProbeBaseline } from "./firm-lock/cross-firm-probe.mjs";
-import { databaseSettings, dropDisposable, freezeWrites, mapSha256, openWrites, restoreInto, takeDump } from "./pilot-backup.mjs";
+import { UPDATE_ORIGINS, WRITE_WATCH, databaseSettings, dropDisposable, dropWriteWatch, freezeWrites, mapSha256, markOwnWrites, openWrites, restoreInto, startWriteWatch, takeDump, unmarkOwnWrites } from "./pilot-backup.mjs";
 
 export { LEDGER, pilotMigrationPlan, recordPilotLedger } from "./pilot-ledger.mjs";
 /** The copy the updater restores its pre-update dump into, on the same server, to check it (checkedBackup). */
@@ -286,7 +286,7 @@ export async function shapeDifferences(liveRows, copyRows, copy) {
  * file, restored it and compared the result. What this can't do is stop the database superuser, whose password the
  * updater needs anyway: whoever holds it can change the live database outright.
  */
-export async function checkedBackup(client, { backupDir, databaseUrl, openCopy, tools, toolLimits, limits = LIMITS, when }) {
+export async function checkedBackup(client, { backupDir, databaseUrl, openCopy, tools, toolLimits, limits = LIMITS, when, watch }) {
   if (!backupDir) throw new Error("Pilot update refused: no backup folder (deploy/pilot/update.sh passes --backup-dir)");
   if (!databaseUrl) throw new Error("Pilot update refused: no database address for the pre-update dump");
   if (typeof openCopy !== "function") throw new Error(`Pilot update refused: no way to read the restored backup copy ${BACKUP_COPY}`);
@@ -294,7 +294,12 @@ export async function checkedBackup(client, { backupDir, databaseUrl, openCopy, 
   // Review Q9: a database already under the copy's name is replaced only if it is an earlier copy of ours; checked
   // before the dump, so a refusal costs nothing.
   await dropDisposable(client, BACKUP_COPY);
-  const dump = await takeDump(backupDir, databaseUrl, { ...options, when, lockTimeout: limits.lockTimeout });
+  // Review Q12: from the write watch's snapshot when there is one; its replication connection is closed once the dump
+  // has finished (the snapshot is only needed until pg_dump has taken it).
+  let dump;
+  try {
+    dump = await takeDump(backupDir, databaseUrl, { ...options, when, lockTimeout: limits.lockTimeout, snapshot: watch?.snapshot });
+  } finally { await watch?.release(); }
   try {
     await restoreInto(client, BACKUP_COPY, dump.file, databaseUrl, options);
   } catch (error) {
@@ -672,12 +677,18 @@ export function refuseSharedMigrations(pending, plan) {
  *   live database, for pg_dump and pg_restore; openCopy connects the admin login to BACKUP_COPY on the same server.
  * @returns {Promise<string[]>} the migrations applied ("kind:name"), empty when the database was already current
  */
-export async function updatePilot(client, targets, { backupDir, databaseUrl, openCopy, plan, allowlist, tools, toolLimits, limits = LIMITS, onBackup, queueUrl: queueAt } = {}, env = process.env) {
+export async function updatePilot(client, targets, { backupDir, databaseUrl, openCopy, openLive, openReplication, plan, allowlist, tools, toolLimits, limits = LIMITS, onBackup, queueUrl: queueAt } = {}, env = process.env) {
   if (env.JOBGUARD_ENV !== PILOT_ENV) throw new Error(`Pilot update requires JOBGUARD_ENV=${PILOT_ENV}`);
   if (!backupDir) throw new Error("Pilot update refused: no backup folder (deploy/pilot/update.sh passes --backup-dir)");
+  if (!databaseUrl) throw new Error("Pilot update refused: no database address for the pre-update dump");
+  // Review Q12: a second connection to the live database, for when this one is lost (reading back an insert whose
+  // outcome is unknown, lifting the freeze), and the replication connection that starts the write watch.
+  const connectLive = openLive ?? (() => connectTo(databaseUrl, limits));
+  const connectReplication = openReplication ?? (() => connectTo(databaseUrl, limits, { replication: "database" }));
   await client.query(limitSql(limits)); // before any check reads the database (review Q1 A13.8)
+  const { rows: [{ pid: ownPid }] } = await client.query("SELECT pg_backend_pid() AS pid");
   await takeLock(client, limits.lockWaitMs);
-  let frozen = false, holding = false, failure;
+  let frozen = false, holding = false, failure, watch;
   try {
     const { rows: [target] } = await client.query("SELECT current_database() AS name");
     if (target.name !== database) throw new Error(`Pilot update requires ${database}`);
@@ -713,9 +724,14 @@ export async function updatePilot(client, targets, { backupDir, databaseUrl, ope
     // refused before changing anything; a failed update keeps it until the recovery has finished.
     frozen = true; // set first (review Q11): a freeze that stops part-way is lifted again below
     await freezeWrites(client, database);
+    // Review Q12 A13.6: what the freeze can't keep out (the updater's own superuser login, used by anyone else) is
+    // watched instead: this session's commits are marked as the update's own, and the write watch starts from the
+    // snapshot the dump is taken from, so a recovery can see any other commit after the dump (pilot-backup.mjs).
+    await markOwnWrites(client);
+    watch = await startWriteWatch(client, connectReplication);
     // A13.5/A13.6/A13.8 (Q8): the backup is taken, restored and checked here, now the lock is held, against the live
     // data as it is now.
-    const backup = await checkedBackup(client, { backupDir, databaseUrl, openCopy, tools, toolLimits, limits });
+    const backup = await checkedBackup(client, { backupDir, databaseUrl, openCopy, tools, toolLimits, limits, watch });
     onBackup?.(backup.name);
     if (!present.state) {
       await createUpdateState(client);
@@ -737,11 +753,13 @@ export async function updatePilot(client, targets, { backupDir, databaseUrl, ope
       ({ rows: [run] } = await client.query(`INSERT INTO ${UPDATE_STATE}(release_sha256, backup_sha256, backup_file, recovery, state)
         VALUES ($1,$2,$3,$4,'running') RETURNING id`, [release, backup.sha256, backup.name, JSON.stringify({ ...backup.recovery, separation })]));
     } catch (error) {
-      // Review Q11: an insert whose outcome is unknown (the connection dropped) is read back. If the row is there, it
-      // holds the apps and the freeze stays for the recovery; if not, nothing changed and the freeze is lifted below.
-      const { rows: [found] } = await client.query(`SELECT id FROM ${UPDATE_STATE} WHERE backup_file = $1 AND state = 'running'`, [backup.name])
-        .catch(() => ({ rows: [{ id: "unknown" }] }));
-      holding = Boolean(found);
+      // Review Q11/Q12: an insert that failed is read back. On this connection if it still answers (then the insert
+      // was rolled back for certain); if it was lost, on a new one, only after this session is confirmed ended (so an
+      // insert still running can't commit after the read). The row there: it holds the apps and the freeze stays for
+      // the recovery. Not there: nothing changed and the freeze is lifted below. No answer at all: the freeze stays,
+      // and the recovery command either recovers (the row is there) or only lifts the freeze (it isn't).
+      holding = await runningRowWritten(client, backup.name, { connectLive, ownPid }).catch(() => true);
+      if (holding) throw new Error(`${error.message}. Whether the update's "running" row was written could not be ruled out, so the write freeze stays: run deploy/pilot/recover.sh (it recovers if the row is there, or only lifts the freeze if not)`);
       throw error;
     }
     holding = true;
@@ -766,10 +784,16 @@ export async function updatePilot(client, targets, { backupDir, databaseUrl, ope
         const { Pool } = await import("../../packages/db/node_modules/pg/esm/index.mjs");
         // Review Q9: the queue login can't connect during the write freeze, so the update's own superuser login runs
         // graphile-worker's migrations as that role (role= at connection start), and what they make is the queue's.
+        // Review Q12: each connection first marks its commits as the update's own (write watch), then takes the role
+        // (a role set at connection start couldn't mark them: that needs the superuser).
         const queueUrl = new URL(withLimits(queueAt ?? databaseUrl, limits)); // queueAt: tests only (main never passes it)
-        queueUrl.searchParams.set("options", `${queueUrl.searchParams.get("options")} -c role=jobguard_v2_queue`);
         const pgPool = new Pool({ connectionString: queueUrl.href, max: 1, connectionTimeoutMillis: limits.connectMs });
         pgPool.on("error", () => undefined);
+        pgPool.on("connect", queue => {
+          queue.query("SELECT pg_replication_origin_create($1) WHERE NOT EXISTS (SELECT 1 FROM pg_replication_origin WHERE roname = $1)", [UPDATE_ORIGINS.queue]).catch(() => undefined);
+          queue.query("SELECT pg_replication_origin_session_setup($1)", [UPDATE_ORIGINS.queue]).catch(() => undefined);
+          queue.query("SET ROLE jobguard_v2_queue").catch(() => undefined);
+        });
         try { await runMigrations({ pgPool }); }
         finally {
           await pgPool.end().catch(() => undefined);
@@ -793,17 +817,66 @@ export async function updatePilot(client, targets, { backupDir, databaseUrl, ope
       throw new Error(`${error.message}. The update is marked failed: keep the apps stopped and run the recovery (deploy/pilot/recover.sh, runbook section 5)`);
     }
   } catch (error) { failure = error; throw error; } finally {
+    await watch?.release(); // its replication connection, if a refusal came before the dump closed it
     // Review Q11: lifting the freeze must work, or the update fails saying so (app logins would stay out); running
     // deploy/pilot/update.sh again lifts it (with nothing to apply it freezes, checks and lifts).
+    // Review Q12: when this connection was lost, the freeze is lifted over a new one (after this session is confirmed
+    // ended), and the write watch, which watched nothing a recovery needs, is dropped with it.
     if (frozen && !holding) {
-      try { await openWrites(client, database); } catch (error) {
+      try { await liftFreeze(client, { connectLive, ownPid }); } catch (error) {
         // eslint-disable-next-line no-unsafe-finally
-        throw new Error(`${failure ? `${failure.message}. Then ` : ""}Pilot update: the write freeze could not be lifted (${error.message}): app logins are still kept out; run deploy/pilot/update.sh again`);
+        throw new Error(`${failure ? `${failure.message}. Then ` : ""}Pilot update: the write freeze could not be lifted (${error.message}): app logins are still kept out; run deploy/pilot/recover.sh (with no update holding, it only lifts the freeze)`);
       }
     }
+    await unmarkOwnWrites(client).catch(() => undefined);
     await client.query(`SELECT pg_advisory_unlock(${LOCK_KEY})`).catch(() => undefined);
     await client.query("RESET lock_timeout; RESET statement_timeout").catch(() => undefined);
   }
+}
+
+/** A new connection with the update's limits and name (replication: "database" for the write watch). */
+async function connectTo(connectionString, limits, extra = {}) {
+  const { Client } = await import("../../packages/db/node_modules/pg/esm/index.mjs");
+  const other = new Client({ connectionString: withLimits(connectionString, limits), connectionTimeoutMillis: limits.connectMs, ...extra });
+  other.on("error", () => undefined);
+  await other.connect();
+  return other;
+}
+
+/**
+ * Review Q12: a second connection to the live database once the update's own may be lost. The update's own session
+ * (ownPid) is ended first and confirmed gone, so nothing it was still running can commit after what is read or
+ * changed here.
+ */
+async function replacingSession(connectLive, ownPid, waitMs = 10_000) {
+  const other = await connectLive();
+  try {
+    await other.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid = $1", [ownPid]);
+    for (const deadline = Date.now() + waitMs; ;) {
+      const { rows: [left] } = await other.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE pid = $1", [ownPid]);
+      if (!left.n) return other;
+      if (Date.now() >= deadline) throw new Error(`the update's lost session ${ownPid} did not end`);
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+  } catch (error) { await other.end().catch(() => undefined); throw error; }
+}
+
+/** Whether the "running" row for this dump is in the update state (see the insert above). Rejects when it can't tell. */
+async function runningRowWritten(client, backupFile, { connectLive, ownPid }) {
+  const sql = `SELECT id FROM ${UPDATE_STATE} WHERE backup_file = $1 AND state = 'running'`;
+  try { return (await client.query(sql, [backupFile])).rows.length > 0; } catch { /* this connection is lost */ }
+  const other = await replacingSession(connectLive, ownPid);
+  try { return (await other.query(sql, [backupFile])).rows.length > 0; } finally { await other.end().catch(() => undefined); }
+}
+
+/** Lifts the freeze and drops the write watch, on this connection or, if it is lost, on a replacing one. */
+async function liftFreeze(client, { connectLive, ownPid }) {
+  let on = client, other;
+  try { await client.query("SELECT 1"); } catch { on = other = await replacingSession(connectLive, ownPid); }
+  try {
+    await openWrites(on, database);
+    await dropWriteWatch(on).catch(error => console.warn(`Pilot update: the write watch ${WRITE_WATCH} could not be dropped (${error.message}); the next update drops it, and max_slot_wal_keep_size caps what it keeps`));
+  } finally { await other?.end().catch(() => undefined); }
 }
 
 /**

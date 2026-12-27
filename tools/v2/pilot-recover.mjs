@@ -19,7 +19,16 @@
 //   pending finding the database didn't have when the update recorded it, or the names are swapped back. A recovery
 //   stopped after the swap finds its "recovering" row and finishes these checks when run again. The failed database
 //   is kept for looking into, closed, with every grant but its owner's taken away; a "recovered" row opens the start
-//   gate and the write freeze is lifted.
+//   gate and the write freeze is lifted;
+// - review Q12 A13.6: before any of that is let stand, the update's write watch (pilot-backup.mjs) must show that no
+//   session but the update's own committed anything in the replaced database after the dump (the freeze can't keep
+//   out the updater's own superuser login). If one did, or the watch is gone, the names are swapped back and the
+//   recovery refuses, writing what it found to a file beside the dumps; it goes ahead only when run again with that
+//   exact list's sha-256 (--accept-later-writes), by a person who has looked and accepts losing it.
+// A frozen database whose latest update finished, or that has no update recorded (an update stopped before its
+// "running" row was written, review Q12), changed nothing: the freeze is only lifted.
+import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { database } from "./settings.mjs";
@@ -27,7 +36,7 @@ import { assertPostgresTarget } from "./local-targets.mjs";
 import { PILOT_ENV, deploymentMode, pilotSettings } from "./pilot-bootstrap.mjs";
 import { UPDATE_BLOCKED, UPDATE_STATE, createUpdateState } from "./pilot-ledger.mjs";
 import { CLUSTER_WIDE, LIMITS, UPDATE_APPLICATION, contentDigest, firmSeparationProblems, securitySnapshot, separationLost, shown, withLimits } from "./pilot-update.mjs";
-import { BACKUP_NAME, DISPOSABLE, TOOL_LIMITS, applyDatabaseSettings, databaseSettings, dropDisposable, fileSha256, mapSha256, openWrites, quoteIdent, restoreInto } from "./pilot-backup.mjs";
+import { BACKUP_NAME, DISPOSABLE, TOOL_LIMITS, applyDatabaseSettings, databaseSettings, dropDisposable, dropWriteWatch, fileSha256, laterWrites, mapSha256, openWrites, quoteIdent, restoreInto } from "./pilot-backup.mjs";
 
 export const RECOVERING = "jobguard_v2_recovering";
 export const failedName = (when = new Date()) => `jobguard_v2_failed_${when.toISOString().replace(/[-:]/gu, "").replace(/\.\d+Z$/u, "Z").toLowerCase()}`;
@@ -73,7 +82,8 @@ async function swapBack(control, failed, text) {
  * must find nothing, and no structural or pending finding the database didn't have when the update recorded it.
  * Until all of that passes, its "recovering" row holds the apps and the write freeze holds every app login.
  */
-async function finish(control, openDatabase, { record, want, failed, update }) {
+async function finish(control, openDatabase, { record, want, failed, update, backupDir, acceptLaterWrites }) {
+  if (!want.watched) await checkLaterWrites(control, openDatabase, { failed, update, backupDir, acceptLaterWrites });
   let problems;
   try {
     const placed = await openDatabase(database);
@@ -90,6 +100,14 @@ async function finish(control, openDatabase, { record, want, failed, update }) {
   const { rows: grants } = await control.query(`SELECT DISTINCT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(x.grantee::regrole::text) END AS grantee
     FROM pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) x WHERE d.datname = $1 AND x.grantee <> d.datdba`, [failed]);
   for (const row of grants) await control.query(`REVOKE ALL ON DATABASE ${quoteIdent(failed)} FROM ${row.grantee}`);
+  // Review Q12: the watch has done its work; its result is noted on the "recovering" row first, so a recovery stopped
+  // after the slot is dropped doesn't find it missing when it resumes.
+  const noted = await openDatabase(database);
+  try {
+    await noted.query(`UPDATE ${UPDATE_STATE} SET recovery = recovery || '{"watched": true}'::jsonb
+      WHERE id = (SELECT max(id) FROM ${UPDATE_STATE}) AND state = 'recovering'`);
+  } finally { await noted.end(); }
+  await dropWriteWatch(control);
   // Review Q11: the freeze is lifted first, while the "recovering" row still holds the start gate, then "recovered" is
   // written. A stop between the two leaves "recovering" (the next run finishes it); a stop after leaves both done.
   await openWrites(control, database);
@@ -104,24 +122,52 @@ async function finish(control, openDatabase, { record, want, failed, update }) {
 }
 
 /**
+ * Review Q12 A13.6: what the write watch holds for the database the recovery replaced (now named `failed`; the watch
+ * follows it through the rename, so nothing committed up to the swap is missed). Anything another session committed
+ * after the update's dump, or a watch that is gone, swaps the names back and refuses, writing the list to
+ * later-writes-update-<id>-<sha>.txt in the backup folder, unless acceptLaterWrites is that exact list's sha-256.
+ */
+async function checkLaterWrites(control, openDatabase, { failed, update, backupDir, acceptLaterWrites }) {
+  let seen;
+  try {
+    const replaced = await openDatabase(failed);
+    try { seen = await laterWrites(replaced); } finally { await replaced.end(); }
+  } catch (error) { seen = { lost: `the write watch could not be read (${error.message})` }; }
+  if (!seen.lost && !seen.changes.length) return;
+  const text = seen.lost
+    ? `update ${update}: ${seen.lost}, so work committed after its pre-update dump can't be ruled out\n`
+    : `update ${update}: row changes committed in ${database} after its pre-update dump by sessions other than the update's own${seen.more ? " (the first ones only; there are more)" : ""}:\n${seen.changes.join("\n")}\n`;
+  const sha = createHash("sha256").update(text).digest("hex");
+  if (acceptLaterWrites === sha) {
+    console.warn(`Pilot recovery: going ahead although ${seen.lost ? "the write watch is gone" : "later work is lost"} (accepted: ${sha})`);
+    return;
+  }
+  const file = `later-writes-update-${update}-${sha.slice(0, 12)}.txt`;
+  let saved = "";
+  try { writeFileSync(join(backupDir, file), text, { mode: 0o600 }); saved = ` (written to ${file} in the backup folder)`; } catch (error) { saved = ` (it could not be written to the backup folder: ${error.message})`; }
+  const what = seen.lost ? seen.lost : `${seen.changes.filter(line => line.startsWith("COMMIT")).length} transaction(s) another session committed after update ${update}'s dump would be lost`;
+  await swapBack(control, failed, `${what}${saved}. Look into it; to recover anyway, accepting that loss, run deploy/pilot/recover.sh --accept-later-writes ${sha}`);
+}
+
+/**
  * @param control  the admin login connected to the server's maintenance database (postgres), never to the live one
  * @param {{ backupDir: string, databaseUrl: string, openDatabase: (name: string) => Promise<{ query: Function, end: Function }>,
  *   tools?: object, toolLimits?: object, when?: Date, onSwapped?: () => unknown }} options  databaseUrl: the admin login's
  *   address (any database); onSwapped is for tests only (main never passes it)
  * @returns {Promise<{ update: number, failed: string, file: string, resumed: boolean }>}
  */
-export async function recoverPilot(control, { backupDir, databaseUrl, openDatabase, tools, toolLimits = TOOL_LIMITS, when = new Date(), onSwapped } = {}, env = process.env) {
+export async function recoverPilot(control, { backupDir, databaseUrl, openDatabase, tools, toolLimits = TOOL_LIMITS, when = new Date(), onSwapped, acceptLaterWrites } = {}, env = process.env) {
   if (env.JOBGUARD_ENV !== PILOT_ENV) refuse(`it requires JOBGUARD_ENV=${PILOT_ENV}`);
   if (!backupDir) refuse("no backup folder (deploy/pilot/recover.sh passes --backup-dir)");
   if ((await control.query("SELECT current_database() AS name")).rows[0].name === database) refuse(`connect it to the maintenance database, not ${database}`);
 
   // 1. What the failed update recorded, read from the live database as it is now.
   const live = await openDatabase(database);
-  let record;
+  let record, present;
   try {
     if (await deploymentMode(live) !== "pilot") refuse(`${database} is not marked pilot`);
-    if (!(await live.query("SELECT to_regclass($1) IS NOT NULL AS present", [UPDATE_STATE])).rows[0].present) refuse("this database has no update state, so no update to recover from");
-    ({ rows: [record] } = await live.query(`SELECT id, state, release_sha256, backup_sha256, backup_file, recovery FROM ${UPDATE_STATE} ORDER BY id DESC LIMIT 1`));
+    present = (await live.query("SELECT to_regclass($1) IS NOT NULL AS present", [UPDATE_STATE])).rows[0].present;
+    if (present) ({ rows: [record] } = await live.query(`SELECT id, state, release_sha256, backup_sha256, backup_file, recovery FROM ${UPDATE_STATE} ORDER BY id DESC LIMIT 1`));
   } finally { await live.end(); }
 
   // Review Q9: a recovery stopped after the swap left its "recovering" row (written before the swap) holding the
@@ -129,18 +175,21 @@ export async function recoverPilot(control, { backupDir, databaseUrl, openDataba
   if (record?.state === "recovering") {
     const resume = record.recovery?.resume;
     if (!resume?.failed || !resume.update) refuse(`the "recovering" row ${record.id} doesn't say what it recovered from`);
-    await finish(control, openDatabase, { record, want: record.recovery, failed: resume.failed, update: resume.update });
+    await finish(control, openDatabase, { record, want: record.recovery, failed: resume.failed, update: resume.update, backupDir, acceptLaterWrites });
     return { update: Number(resume.update), failed: resume.failed, file: record.backup_file, resumed: true };
   }
-  // Review Q11: a database whose latest update finished (done or recovered) but is still frozen was left by an update
-  // or recovery stopped after its last change and before the freeze was lifted (an update stops before it writes its
-  // "running" row only before changing anything): nothing to put back, so the freeze is lifted and that is all.
-  if (record && ["done", "recovered"].includes(record.state)) {
+  // Review Q11/Q12: a frozen database whose latest update finished (done or recovered), or with no update recorded at
+  // all, was left by an update or recovery stopped after its last change, or by an update stopped before its
+  // "running" row was written (it changes nothing before that row is committed), and before the freeze was lifted:
+  // nothing to put back, so the freeze is lifted, the write watch dropped, and that is all.
+  if (!record || ["done", "recovered"].includes(record.state)) {
     const { rows: [db] } = await control.query("SELECT datconnlimit FROM pg_database WHERE datname = $1", [database]);
     if (db?.datconnlimit === 0) {
       await openWrites(control, database);
-      return { update: Number(record.id), failed: null, file: null, resumed: true, unfrozen: true };
+      await dropWriteWatch(control);
+      return { update: record ? Number(record.id) : null, failed: null, file: null, resumed: true, unfrozen: true };
     }
+    if (!present) refuse("this database has no update state, so no update to recover from");
   }
   if (!record || !["running", "failed"].includes(record.state)) refuse(`the latest update is ${record ? `"${record.state}"` : "missing"}: there is nothing to recover from (the apps' start gate is not held by an update)`);
   if (!record.backup_file || !record.recovery) refuse(`update ${record.id} recorded no pre-update dump to recover from`);
@@ -197,7 +246,7 @@ export async function recoverPilot(control, { backupDir, databaseUrl, openDataba
   // A session that is just ending (a refused connection attempt, a stopped app) gets up to 10 s to go.
   for (const deadline = Date.now() + 10_000; ;) {
     const { rows: [busy] } = await control.query(`SELECT count(*)::int AS n FROM pg_stat_activity
-      WHERE datname IN ($1, $2) AND pid <> pg_backend_pid() AND backend_type = 'client backend'`, [database, RECOVERING]);
+      WHERE datname IN ($1, $2) AND pid <> pg_backend_pid() AND backend_type IN ('client backend', 'walsender')`, [database, RECOVERING]);
     if (!busy.n) break;
     if (Date.now() >= deadline) refuse(`${busy.n} session(s) are still connected to ${database} or ${RECOVERING}: stop the apps first`);
     await new Promise(resolve => setTimeout(resolve, 250));
@@ -215,15 +264,20 @@ export async function recoverPilot(control, { backupDir, databaseUrl, openDataba
 
   await onSwapped?.(); // tests only: a recovery stopped here, or the database changed under it
   // 6. Under the live name: the checks, then the start gate and the write freeze open.
-  await finish(control, openDatabase, { record, want, failed, update: record.id });
+  await finish(control, openDatabase, { record, want, failed, update: record.id, backupDir, acceptLaterWrites });
   return { update: Number(record.id), failed, file: record.backup_file, resumed: false };
 }
 
 async function main() {
   const settings = pilotSettings(process.env);
-  const [expectedSystemId, flag, backupDir] = process.argv.slice(2);
+  const [expectedSystemId, flag, backupDir, ...rest] = process.argv.slice(2);
   if (!/^\d+$/u.test(expectedSystemId ?? "")) throw new Error("Pilot recovery requires the PostgreSQL server identity");
   if (flag !== "--backup-dir" || !backupDir) throw new Error("Pilot recovery requires --backup-dir <folder holding the pre-update dumps>");
+  // Review Q12: only the sha-256 of the exact list of later work a refusal wrote, which a person has looked at.
+  if (rest.length && (rest.length !== 2 || rest[0] !== "--accept-later-writes" || !/^[0-9a-f]{64}$/u.test(rest[1]))) {
+    throw new Error("Pilot recovery: the only other option is --accept-later-writes <the sha-256 a refusal printed>");
+  }
+  const acceptLaterWrites = rest[1];
   const { Client } = await import("../../packages/db/node_modules/pg/esm/index.mjs");
   const openDatabase = async name => {
     const url = new URL(withLimits(settings.migrationUrl));
@@ -235,8 +289,8 @@ async function main() {
   const control = await openDatabase("postgres");
   try {
     await assertPostgresTarget(control, expectedSystemId, false, "postgres");
-    const done = await recoverPilot(control, { backupDir, databaseUrl: settings.migrationUrl, openDatabase });
-    if (done.unfrozen) { console.log(`V2 pilot: nothing to recover (update ${done.update} finished); the write freeze it left was lifted`); return; }
+    const done = await recoverPilot(control, { backupDir, databaseUrl: settings.migrationUrl, openDatabase, acceptLaterWrites });
+    if (done.unfrozen) { console.log(`V2 pilot: nothing to recover (${done.update ? `update ${done.update} finished` : "no update was recorded"}); the write freeze left was lifted`); return; }
     console.log(`V2 pilot recovered${done.resumed ? " (an interrupted recovery, finished)" : ""} from update ${done.update}'s pre-update dump ${done.file}; the database as that update left it is kept as ${done.failed}`);
   } finally { await control.end(); }
 }

@@ -7,6 +7,12 @@
 # security objects the update recorded and passes the firm-separation checks, and only then swaps it in as
 # jobguard_v2_local, keeping the failed database as jobguard_v2_failed_<time>. Then the apps start again on the image
 # they ran before the update (jobguard-pilot:previous). If it refuses, nothing was swapped: read the message.
+# Review Q12: if work was committed after the update's dump by a session other than the update's own, it refuses and
+# writes that work to backups/later-writes-update-<id>-<sha>.txt; run it again with --accept-later-writes <sha> only
+# once a person has looked at that file and accepts losing it (runbook section 5).
+if (( $# )) && ! [[ $# -eq 2 && "$1" == --accept-later-writes && "$2" =~ ^[0-9a-f]{64}$ ]]; then
+  echo "usage: recover.sh [--accept-later-writes <the sha-256 a refusal printed>]" >&2; exit 2
+fi
 set -euo pipefail
 cd "$(dirname "$0")"
 source ./update-cleanup.sh
@@ -27,7 +33,7 @@ tdc 5m stop front web worker api
 sysid=$(tdc 60 exec -T postgres psql "${admin[@]}" -d postgres -tAc "SELECT system_identifier FROM pg_control_system()")
 updater="jobguard-pilot-recover-$(date -u +%Y%m%dT%H%M%SZ)"
 trap 'end_updater "$updater" || true' EXIT
-tdc 120m --profile bootstrap run --rm --name "$updater" --user "$(id -u):$(id -g)" bootstrap node tools/v2/pilot-recover.mjs "$sysid" --backup-dir /backups
+tdc 120m --profile bootstrap run --rm --name "$updater" --user "$(id -u):$(id -g)" bootstrap node tools/v2/pilot-recover.mjs "$sysid" --backup-dir /backups "$@"
 end_updater "$updater" || { echo "not starting the apps: the recovery's container or database sessions could not be confirmed gone (see above)" >&2; exit 1; }
 trap - EXIT
 # The database is as it was before the update, so the apps go back to the image they ran then.

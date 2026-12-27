@@ -195,7 +195,9 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
   const superPassword = "ph3-isolated-test-only";
   const postgres = new EmbeddedPostgres({ databaseDir: directory, port: v2Port, user: "postgres", password: superPassword,
     persistent: false, createPostgresUser: process.getuid?.() === 0,
-    initdbFlags: ["--lc-messages=C", "--encoding=UTF8"], onLog: () => undefined });
+    initdbFlags: ["--lc-messages=C", "--encoding=UTF8"], onLog: () => undefined,
+    // As deploy/pilot/compose.yml (review Q12): the update's write watch is a logical replication slot.
+    postgresFlags: ["-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=2GB"] });
   let control, admin, client, identityPool;
   const savedMode = process.env.JOBGUARD_ENV;
   const connection = { host: "127.0.0.1", port: v2Port, user: "postgres", password: superPassword };
@@ -244,7 +246,8 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
     const update = async (plan, options = {}) => {
       const dir = await mkdtemp(join(root, "backups-"));
       await chmod(dir, 0o700);
-      return updatePilot(client, targets, { backupDir: dir, databaseUrl: liveUrl, openCopy, plan, allowlist: reviews, onBackup: () => { dumpDir = dir; }, ...options });
+      return updatePilot(client, targets, { backupDir: dir, databaseUrl: liveUrl, openCopy, plan, allowlist: reviews, ...options,
+        onBackup: name => { dumpDir = dir; options.onBackup?.(name); } });
     };
     const exists = async relation => (await client.query("SELECT to_regclass($1) IS NOT NULL AS present", [relation])).rows[0].present;
     const ledgerCount = async () => (await client.query(`SELECT count(*)::int AS n FROM ${LEDGER}`)).rows[0].n;
@@ -279,8 +282,16 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
         client = await admin.connect();
       }
     };
+    // Review Q12: the update's write watch (a logical slot) exists only while an update holds.
+    const watchSlots = async () => (await control.query("SELECT count(*)::int AS n FROM pg_replication_slots WHERE slot_name = 'jobguard_pilot_write_watch'")).rows[0].n;
+    // The update's own connection, once a test has had it ended: a new one in its place.
+    const replaceClient = async () => { client?.release(true); client = await admin.connect(); };
     // A recovery whose kept failed database isn't needed by the test (dropped to save disk).
     const restore = async () => { const done = await recover(); await control.query(`DROP DATABASE ${done.failed}`); return done; };
+    const restoreAccepting = async refusal => {
+      const done = await recover({ acceptLaterWrites: refusal.message.match(/--accept-later-writes ([0-9a-f]{64})/u)[1] });
+      await control.query(`DROP DATABASE ${done.failed}`); return done;
+    };
 
     await t.test("the bootstrap records every migration, checks the ledger exactly, and opens the start gate", async () => {
       await provisionPilot(client, targets);
@@ -774,6 +785,99 @@ execFileSync("pg_dump", args, { stdio: ["ignore", "inherit", "inherit"] });`);
       assert.equal(lifted.unfrozen, true);
       assert.equal(await lastState(), "recovered");
       assert.equal(await runtimeConnects(), true);
+      assert.deepEqual(await firmRows(client), before);
+    });
+
+    await t.test("Q12: a connection lost while the running row is written is read back on a new one and the freeze lifted; with no answer the recovery lifts it, also with no update recorded", async () => {
+      const lost = migration("2998_ph3_lost.sql", "BEGIN;\nCREATE TABLE app.ph3_lost (id int);\nCOMMIT;\n");
+      await review(lost);
+      const states = async () => (await client.query(`SELECT count(*)::int AS n FROM ${UPDATE_STATE}`)).rows[0].n;
+      const had = await states();
+      // The state insert ends its own session part-way: the update's connection is lost and the insert never commits.
+      await client.query(`CREATE FUNCTION public.ph3_lose() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_terminate_backend(pg_backend_pid()); PERFORM pg_sleep(5); RETURN NEW; END $$;
+        CREATE TRIGGER ph3_lose BEFORE INSERT ON ${UPDATE_STATE} FOR EACH ROW EXECUTE FUNCTION public.ph3_lose()`);
+      try {
+        client.on("error", () => undefined);
+        await assert.rejects(update([...applied, lost]));
+        await replaceClient();
+        assert.equal(await states(), had, "nothing recorded");
+        assert.equal(await exists("app.ph3_lost"), false, "nothing applied");
+        assert.equal(await runtimeConnects(), true, "read back on a new connection: no row, so the freeze was lifted over it");
+        assert.equal(await watchSlots(), 0, "and the write watch dropped");
+        // No second connection either (the server went away): it can't tell, so the freeze stays, and says so.
+        client.on("error", () => undefined);
+        await assert.rejects(update([...applied, lost], { openLive: () => { throw new Error("ph3: no second connection"); } }),
+          /could not be ruled out, so the write freeze stays: run deploy\/pilot\/recover\.sh/u);
+        await replaceClient();
+        assert.equal(await runtimeConnects(), false, "kept out");
+        assert.equal(await states(), had);
+        const unfrozen = await recover();
+        assert.equal(unfrozen.unfrozen, true, "the recovery only lifts the freeze (the latest update finished)");
+        assert.equal(await runtimeConnects(), true);
+        assert.equal(await watchSlots(), 0);
+        // The same on a pilot whose first update this is (no update recorded at all).
+        await client.query(`CREATE TABLE public.ph3_saved_state AS SELECT * FROM ${UPDATE_STATE}; DELETE FROM ${UPDATE_STATE}`);
+        try {
+          client.on("error", () => undefined);
+          await assert.rejects(update([...applied, lost], { openLive: () => { throw new Error("ph3: no second connection"); } }), /write freeze stays/u);
+          await replaceClient();
+          assert.equal(await runtimeConnects(), false);
+          const first = await recover();
+          assert.deepEqual([first.unfrozen, first.update], [true, null], "no update recorded: only the freeze is lifted");
+          assert.equal(await runtimeConnects(), true);
+          assert.equal(await exists("app.ph3_lost"), false);
+        } finally {
+          await client.query("SELECT 1").catch(replaceClient);
+          await client.query(`DROP TRIGGER ph3_lose ON ${UPDATE_STATE}`); // before the rows go back, or it ends this session too
+          await client.query(`INSERT INTO ${UPDATE_STATE} OVERRIDING SYSTEM VALUE SELECT * FROM public.ph3_saved_state; DROP TABLE public.ph3_saved_state`);
+        }
+      } finally {
+        await client.query("SELECT 1").catch(replaceClient);
+        await client.query(`DROP TRIGGER IF EXISTS ph3_lose ON ${UPDATE_STATE}; DROP FUNCTION IF EXISTS public.ph3_lose()`);
+      }
+      assert.deepEqual(await firmRows(client), before);
+    });
+
+    await t.test("Q12 A13.6: work the updater's own login commits after the dump is caught by the write watch; the recovery refuses until a person accepts that exact list", async () => {
+      await client.query("CREATE TABLE public.ph3_watch_note (id int PRIMARY KEY, note text)");
+      assert.deepEqual(await update(applied), [], "nothing to apply");
+      assert.equal(await watchSlots(), 0, "a finished update drops its watch");
+      // Another session using the same superuser login as the update (the freeze can't keep it out) commits a row
+      // after the dump and leaves; then the update fails.
+      const asSuperuser = sql => execFileSync("psql", ["-v", "ON_ERROR_STOP=1", "-qd", liveUrl, "-c", sql], { stdio: "pipe" });
+      const bad = migration("2998_ph3_watch.sql", "BEGIN;\nSELECT 1 / 0;\nCOMMIT;\n");
+      await assert.rejects(update([...applied, bad], { onBackup: () => asSuperuser("INSERT INTO public.ph3_watch_note VALUES (1, 'typed after the dump')") }),
+        /division by zero.*marked failed/su);
+      assert.equal(await watchSlots(), 1, "a failed update keeps its watch for the recovery");
+      const refused = await recover().then(() => null, error => error);
+      assert.match(refused?.message ?? "", /1 transaction\(s\) another session committed after update \d+'s dump would be lost \(written to later-writes-update-\d+-[0-9a-f]{12}\.txt in the backup folder\).*--accept-later-writes [0-9a-f]{64}.*swapped back, nothing was changed/su);
+      const first = refused.message.match(/--accept-later-writes ([0-9a-f]{64})/u)[1];
+      assert.equal(await lastState(), "failed", "the failed database has its name back");
+      assert.deepEqual((await client.query("SELECT id, note FROM public.ph3_watch_note")).rows, [{ id: 1, note: "typed after the dump" }], "the later work is still there");
+      assert.equal(await runtimeConnects(), false, "still frozen");
+      const saved = await readFile(join(dumpDir, refused.message.match(/later-writes-update-\d+-[0-9a-f]{12}\.txt/u)[0]), "utf8");
+      assert.match(saved, /table public\.ph3_watch_note: INSERT: id\[integer\]:1 note\[text\]:'typed after the dump'/u, "the file shows the work");
+      assert.doesNotMatch(saved, new RegExp(`${UPDATE_STATE.split(".").at(-1)}|jobguard_v2_pilot_migration`, "u"), "the update's own work (its state row, its ledger) is not in it");
+      // More work after the refusal: the accepted list no longer matches, so it refuses again with the new one.
+      asSuperuser("UPDATE public.ph3_watch_note SET note = 'and changed after the refusal'");
+      const again = await recover({ acceptLaterWrites: first }).then(() => null, error => error);
+      assert.match(again?.message ?? "", /2 transaction\(s\)/u);
+      const second = again.message.match(/--accept-later-writes ([0-9a-f]{64})/u)[1];
+      assert.notEqual(second, first);
+      // Accepted, it recovers: the database is as the dump had it, without that work, and the watch is gone.
+      const done = await recover({ acceptLaterWrites: second });
+      assert.equal(await lastState(), "recovered");
+      assert.deepEqual((await client.query("SELECT count(*)::int AS n FROM public.ph3_watch_note")).rows[0].n, 0, "accepted as lost");
+      assert.equal(await watchSlots(), 0);
+      assert.equal(await runtimeHold(), null);
+      await control.query(`DROP DATABASE ${done.failed}`);
+      // A watch that is gone (dropped by hand) can't rule anything out: refused the same way.
+      await assert.rejects(update([...applied, bad]), /division by zero/u);
+      await control.query("SELECT pg_drop_replication_slot('jobguard_pilot_write_watch')");
+      const gone = await recover().then(() => null, error => error);
+      assert.match(gone?.message ?? "", /there is no write watch on this database.*--accept-later-writes [0-9a-f]{64}.*swapped back/su);
+      await restoreAccepting(gone);
+      await client.query("DROP TABLE public.ph3_watch_note");
       assert.deepEqual(await firmRows(client), before);
     });
 
