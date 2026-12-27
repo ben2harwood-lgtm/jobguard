@@ -42,9 +42,9 @@ export async function recovery18800(page: Page, matchingCustomer = false, feeTer
   for (const input of await page.getByLabel(/Unit rate/u).all()) await input.fill("1.00");
   const clean = page.getByLabel("Unit rate Clean site", { exact: true });
   await clean.fill("0.00");
-  const otherLines = parsePoundsToPence((await page.getByTestId("quote-net").innerText()).replace("GBP ", "").replaceAll(",", ""));
+  const otherLines = parsePoundsToPence((await page.getByTestId("quote-net").innerText()).replace("£", "").replaceAll(",", ""));
   await clean.fill(pounds(1880000 - otherLines).slice(1).replaceAll(",", ""));
-  await expect(page.getByTestId("quote-net")).toHaveText("GBP 18,800.00");
+  await expect(page.getByTestId("quote-net")).toHaveText("£18,800.00");
   for (const name of ["Save draft revision", "Preview this quote", "Simulate sending this quote", "Continue fake worker", "Record practice acceptance", "Start this practice job"]) {
     if (matchingCustomer && name === "Record practice acceptance") await page.getByLabel("Stated customer", { exact: true }).fill("Fictional customer");
     await page.getByRole("button", { name, exact: true }).click();

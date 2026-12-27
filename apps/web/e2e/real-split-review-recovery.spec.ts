@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openLineMore, openAllLineMores } from "./helpers/line-more";
 
 test.setTimeout(180_000);
 test.beforeEach(async ({ page }, info) => {
@@ -54,6 +55,7 @@ test("walk 2 Split reaches confirmed scope without guessing quantity", async ({ 
   const initialCount = await cards(page).count();
   const parent = cards(page).filter({ has: page.locator('input[aria-label^="Description Paint"]') }).first();
   const originalDescription = await parent.locator('input[aria-label^="Description "]').inputValue();
+  await openLineMore(page, originalDescription);
   await parent.getByRole("button", { name: `Split ${originalDescription}`, exact: true }).click();
   const childA = page.getByLabel(`Description ${originalDescription} — part A`, { exact: true });
   await expect(childA).toBeFocused();
@@ -69,12 +71,14 @@ test("walk 2 Split reaches confirmed scope without guessing quantity", async ({ 
     await expect(child.locator("strong")).toHaveText("proposed");
     await expect(child).toContainText("Price needed");
     await expect(page.getByLabel(`Quantity ${description}`, { exact: true })).toHaveValue("1");
+    await openAllLineMores(page);
     await expect(page.getByLabel(`Unit ${description}`, { exact: true })).toHaveValue("item");
   }
   await answers(page);
   await click(page, "Confirm scope");
   await expect(reviewAlert(page)).toContainText(`Choose Accept, Split, Merge or Dismiss for ‘${hall}’`);
   await expect(reviewAlert(page)).toContainText(woodwork);
+  await openAllLineMores(page);
   await expect(page.getByLabel(`Description ${hall}`, { exact: true })).toBeFocused();
   await noOverflow(page);
   await acceptRemaining(page);
@@ -96,6 +100,7 @@ for (const field of ["Quantity", "Unit"]) {
     const jobId = await capture(page, painting);
     const parent = cards(page).first();
     const original = await parent.locator('input[aria-label^="Description "]').inputValue();
+    await openLineMore(page, original);
     await click(page, `Split ${original}`);
     await page.getByLabel(`Description ${original} — part A`, { exact: true }).fill(hall);
     await page.getByLabel(`Description ${original} — part B`, { exact: true }).fill(woodwork);
@@ -157,14 +162,18 @@ test("unsupported one-line capture retains repeated Split history and live add/m
   const jobId = await capture(page, "Please inspect this fictional room");
   await expect(cards(page)).toHaveCount(1);
   const original = await cards(page).first().locator('input[aria-label^="Description "]').inputValue();
+  await openLineMore(page, original);
   await click(page, `Split ${original}`);
   await page.getByLabel(`Description ${original} — part A`, { exact: true }).fill("Inspect fictional ceiling");
+  await openLineMore(page, "Inspect fictional ceiling");
   await click(page, "Split Inspect fictional ceiling");
   await expect(cards(page)).toHaveCount(5);
   await expect(page.getByTestId("proposal-line-count")).toHaveText("5");
   await click(page, "Add omitted line");
   await expect(page.getByTestId("proposal-line-count")).toHaveText("6");
+  await openLineMore(page, "Inspect fictional ceiling — part A");
   await page.getByLabel("Select Inspect fictional ceiling — part A for merge", { exact: true }).check();
+  await openLineMore(page, "Omitted item");
   await page.getByLabel("Select Omitted item for merge", { exact: true }).check();
   await click(page, "Merge selected (2)");
   await expect(page.getByTestId("proposal-line-count")).toHaveText("7");

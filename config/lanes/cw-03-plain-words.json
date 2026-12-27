@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "cw-03-plain-words": {
+      "branches": [
+        "claude/project-thread-trp08u-cw03"
+      ],
+      "note": "CW-03 display strings only: plain words, technical IDs behind a closed Technical details, no JobGuard on screen, \u00a3 not GBP. Tests that asserted the old words are updated. No API, stored strings or fixture names change.",
+      "allow": [
+        "apps/web/app/**",
+        "apps/web/e2e/**",
+        "apps/web/e2e/CH-5.spec.ts",
+        "apps/web/e2e/UIWIRE-2.spec.ts",
+        "apps/web/e2e/WALK-stress.spec.ts",
+        "apps/web/e2e/real-diary-extra-link.spec.ts",
+        "apps/web/e2e/real-own-job-promise.spec.ts",
+        "apps/web/e2e/switch-live.spec.ts",
+        "tools/v2/quote-to-paid.browser.test.mjs"
+      ]
+    }
+  }
+}

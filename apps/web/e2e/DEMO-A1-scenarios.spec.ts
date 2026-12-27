@@ -7,6 +7,7 @@ import { openLiveWatchdogJob, startWatchdogJob } from "./helpers/capture-journey
 import { finishDispositionsAndTerms, prepareLockJob, withBoundShadowJob, withSyntheticShadow } from "./helpers/final-account-lock-journey";
 import { get, post } from "./helpers/recovery-sources";
 import { E2E_ADMIN_DATABASE_URL, E2E_RUNTIME_URL } from "./global-setup";
+import { openLineMore } from "./helpers/line-more";
 
 // Dedicated DEMO-S refusal journeys. All business state comes from real app
 // commands; no seeded invoice, settlement, lock, signal or completed check.
@@ -206,6 +207,7 @@ test("DEMO-S tenant isolation: foreign session and same-session foreign job cann
     for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) {
       await page.getByRole("main").getByRole("button", { name: `Accept ${name}`, exact: true }).click();
     }
+    await openLineMore(page, "Replace shelves");
     await page.getByRole("main").getByRole("button", { name: "Dismiss Replace shelves", exact: true }).click();
     await page.getByLabel("Dismissal reason Replace shelves").fill("Outside this second fictional job");
     await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");
@@ -248,7 +250,7 @@ test("DEMO-S stale authority: a superseded approval target cannot be replayed on
   await form.getByLabel("Description", { exact: true }).fill("Fictional extra");
   await form.getByLabel("Change type").selectOption("addition");
   await form.getByLabel("Variation price (£, optional)").fill("100.00");
-  await form.getByRole("button", { name: "Add proposed variation", exact: true }).click();
+  await form.getByRole("button", { name: "Add extra", exact: true }).click();
   await expect(form.getByLabel("Description", { exact: true })).toHaveValue("");
   const added = (await get(page, url)).variations[0], variationId = added.id as string, first = { revisionId: added.currentRevisionId as string };
   const second = { version: "variation-command.v1", action: "revise", variationId, revisionId: randomUUID(), expectedRevisionId: first.revisionId,

@@ -8,6 +8,7 @@ async function enterQuote(page:Page){const button=B(page,"Price the work"),headi
 await Promise.race([button.waitFor({state:"visible",timeout:30_000}),heading.waitFor({state:"visible",timeout:30_000})]);if(await button.isVisible())await click(page,"Price the work");
 await expect(heading).toBeVisible({timeout:30_000})}
 async function enterLive(page:Page){await openReview(page);for(const n of["Protect room","Prepare walls","Paint walls","Finish trim","Clean site"])await click(page,`Accept ${n}`);
+await openLineMore(page, "Replace shelves");
 await click(page,"Dismiss Replace shelves");
 await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this practice quote");
 await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes waste");
@@ -16,10 +17,10 @@ await enterQuote(page);
 await click(page,"Save draft revision");
 await expect(page.getByText("Rate confirmations are recorded once; nothing was sent or billed.",{exact:false})).toBeVisible();
 await page.getByLabel("Unit rate Clean site").fill("200.00");
-await expect(page.getByTestId("quote-net")).toHaveText("GBP 1,000.00");
+await expect(page.getByTestId("quote-net")).toHaveText("£1,000.00");
 await click(page,"Save draft revision");
 await expect(page.getByText("Rate confirmations are recorded once; nothing was sent or billed.",{exact:false})).toBeVisible();
-await expect(page.getByTestId("quote-net")).toHaveText("GBP 1,000.00");
+await expect(page.getByTestId("quote-net")).toHaveText("£1,000.00");
 await click(page,"Preview this quote");
 await click(page,"Simulate sending this quote");
 await click(page,"Continue fake worker");
@@ -32,9 +33,10 @@ async function add(page:Page,description:string,amount:string,direction:"additio
 await expect(form).toBeVisible();
 await form.getByLabel("Description",{exact:true}).fill(description);
 await form.getByLabel("Change type").selectOption(direction);
-await form.getByLabel("Variation price (£, optional)").fill(amount);const button=form.getByRole("button",{name:"Add proposed variation",exact:true});for(let attempt=0;attempt<4;attempt++){await expect(button).toBeEnabled({timeout:45_000});
+await form.getByLabel("Variation price (£, optional)").fill(amount);const button=form.getByRole("button",{name:"Add extra",exact:true});for(let attempt=0;attempt<4;attempt++){await expect(button).toBeEnabled({timeout:45_000});
 await button.click();try{await expect(form.getByLabel("Description",{exact:true})).toHaveValue("",{timeout:5_000});return}catch{if(attempt===3)throw new Error("variation proposal did not persist after poll-retry")}}}
 import type { Route } from "@playwright/test";
+import { openLineMore } from "./helpers/line-more";
 async function recoveryAccess(page:Page){
  const journey=page.getByRole("main").getByTestId("uiwire15-journey");
  await expect(page.getByRole("note",{name:"Practice sandbox notice",exact:true})).toHaveText("Practice sandbox — synthetic data; nothing is sent or charged");
@@ -145,9 +147,9 @@ test("refresh failure hides a previously completed real practice job and recover
 await add(page,"Extra preparation","125.00","addition");
 await add(page,"Omit cabinet painting","25.00","omission");
 await add(page,"Pending trim repair","50.00","addition");
-await B(page,"Approve exact revision").nth(0).click();
+await B(page,"Approve this price").nth(0).click();
 await expect(page.getByTestId("approved-additions")).toHaveText("£125.00");
-await B(page,"Approve exact revision").nth(0).click();
+await B(page,"Approve this price").nth(0).click();
 await expect(page.getByTestId("approved-omissions")).toHaveText("−£25.00");
 await page.request.post("/api/decisions",{data:{version:"finding-evaluation-command.v1",commandId:crypto.randomUUID(),tenantId:tenant,jobId}});
 await click(page,"Build final account");
@@ -158,13 +160,13 @@ await expect(page.getByTestId("final-net")).toHaveText("£1,100.00");
 await expect(page.getByTestId("final-vat")).toHaveText("£220.00");
 await expect(page.getByTestId("final-gross")).toHaveText("£1,320.00");
 await expect(page.getByRole("region",{name:"Not included — approval needed"}).getByText("Pending trim repair · £50.00",{exact:true})).toBeVisible();const firstHash=await page.getByTestId("final-source-hash").textContent();
-await click(page,"Rebuild from approved sources");
+await click(page,"Update with approved extras");
 await expect(page.getByTestId("final-source-hash")).toHaveText(firstHash!);const proofPost=(body:Record<string,unknown>)=>page.request.post(`/api/jobs/${jobId}/proof`,{data:{version:"practice-proof-command.v1",commandId:crypto.randomUUID(),...body}});const proofGet=async()=>(await page.request.get(`/api/jobs/${jobId}/proof`)).json();const pv1=await proofGet();
 await proofPost({action:"select_generated",scopeItemId:pv1.scopeItemId,fixture:"completion-photo"});const pv2=await proofGet();
 await proofPost({action:"finalize",uploadId:pv2.upload.id,objectVersionId:pv2.upload.objectVersionId});
 await expect.poll(async()=>(await proofGet()).upload?.state,{timeout:45_000,message:"proof upload verified"}).toBe("verified");
 await expect.poll(async()=>{const pv=await proofGet();if(pv.completion?.id)return pv.completion.id;if(pv.upload?.evidenceId){const r=await proofPost({action:"complete",evidenceId:pv.upload.evidenceId,scopeItemId:pv.scopeItemId});if(!r.ok())return null;}return null;},{timeout:45_000,message:"proof completion committed"}).not.toBeNull();
-await click(page,"Rebuild from approved sources");
+await click(page,"Update with approved extras");
 await expect(page.getByText("Finish the required proof before issuing this bill",{exact:true})).toHaveCount(0);
 await expect(page.getByTestId("final-source-hash")).not.toHaveText(firstHash!);
 await expect(B(page,"Issue and simulate this invoice")).toBeVisible();
@@ -253,6 +255,7 @@ test("late background and abandoned requested checks preserve workbench focus",a
  });
  await openReview(page);
  for(const name of ["Protect room","Prepare walls","Paint walls","Finish trim","Clean site"])await click(page,`Accept ${name}`);
+ await openLineMore(page, "Replace shelves");
  await click(page,"Dismiss Replace shelves");await page.getByLabel("Dismissal reason Replace shelves").fill("Not needed");
  await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes waste");await click(page,"Confirm scope");
  await expect(page.getByTestId("job-status")).toHaveText("Quote being prepared");

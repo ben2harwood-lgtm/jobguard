@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DesignedStages } from "./stages-designed";
 type Stage = { snapshot: {completionId: string; stage: string; scopeItemId: string; completedAt: string; evidenceLinkId: string; evidenceId: string; evidenceType: string; evidenceHash: string; objectVersionId: string; statement: string}; hash: string; reviewRequired: boolean; acknowledgement: {id: string} | null };
 const labels: Record<string,string> = {completionId:"Completion reference",scopeItemId:"Work item reference",completedAt:"Recorded completion time",evidenceLinkId:"Evidence link reference",evidenceId:"Evidence reference",evidenceType:"Evidence type",evidenceHash:"Evidence fingerprint",objectVersionId:"Original file version"};
-export default function CustomerStages({jobId}: {jobId: string}) {
+export default function CustomerStages({jobId, designed = false, practice = true}: {jobId: string; designed?: boolean; practice?: boolean}) {
   const [stages,setStages] = useState<Stage[]>([]), [message,setMessage] = useState("Loading recorded stages…"), [busy,setBusy] = useState(false);
   const pending = useRef(false), commands = useRef(new Map<string,string>());
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -26,6 +27,7 @@ export default function CustomerStages({jobId}: {jobId: string}) {
     } catch { setStages([]); setMessage("Acknowledgement could not be confirmed. Refresh and review the current stage before trying again."); }
     finally { pending.current = false; setBusy(false); }
   }
+  if (designed) return <DesignedStages practice={practice} stages={stages} message={message} busy={busy} acknowledge={s => void acknowledge(s as Stage)}/>;
   return <section><h1>Recorded stages — synthetic practice</h1><p role="status">{message}</p>{stages.map(s => <article key={s.snapshot.completionId}>
     <h2>{s.snapshot.stage}</h2><p>{s.snapshot.statement}</p>
     <dl>{Object.entries(s.snapshot).filter(([key]) => labels[key]).map(([key,value]) => <div key={key}><dt>{labels[key]}</dt><dd style={{overflowWrap:"anywhere"}}>{value}</dd></div>)}<dt>Snapshot fingerprint</dt><dd style={{overflowWrap:"anywhere"}}>{s.hash}</dd></dl>

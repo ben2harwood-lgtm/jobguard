@@ -15,6 +15,9 @@ export const handoverReleaseCommandV1 = z.strictObject({ version: z.literal("v2-
   handoverVersion: z.number().int().min(1).max(100000), expiresInDays: z.number().int().min(1).max(90).default(30) });
 export const handoverAcknowledgeV1 = z.strictObject({ version: z.literal("v2-handover-acknowledge.v1"), token: z.string().min(1).max(200) });
 export type HandoverReleaseCommand = z.input<typeof handoverReleaseCommandV1>;
+/** HO-PHOTOS: one photo of the link's released version. The token travels in the body, as for the receipt. */
+export const handoverPhotoV1 = z.strictObject({ version: z.literal("v2-handover-photo.v1"), token: z.string().min(1).max(200), photoId: z.guid() });
+export type HandoverLinkPhoto = { contentType: "image/png" | "image/jpeg" | "image/webp"; bytes: Buffer };
 
 export class HandoverReleaseError extends Error {
   constructor(readonly code: "HANDOVER_RELEASE_INVALID_COMMAND" | "HANDOVER_RELEASE_NOT_FOUND" | "HANDOVER_SITE_NOT_COMPLETE" |
@@ -137,6 +140,25 @@ export class HandoverReleaseRepository {
       await client.query("COMMIT");
       if (view.status !== "open") throw new HandoverReleaseError("HANDOVER_LINK_REFUSED");
       return view;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally { client.release(); }
+  }
+
+  /** HO-PHOTOS: a photo listed in the link's own version, as stored. One refusal for everything else. Reads only. */
+  async photo(raw: unknown): Promise<HandoverLinkPhoto> {
+    const parsed = handoverPhotoV1.safeParse(raw);
+    if (!parsed.success) throw new HandoverReleaseError("HANDOVER_RELEASE_INVALID_COMMAND");
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const row = (await client.query<{ content_type: string; bytes: Buffer }>(
+        "SELECT content_type, bytes FROM app.v2_handover_link_photo($1, $2)",
+        [handoverLinkTokenHash(parsed.data.token), parsed.data.photoId])).rows[0];
+      await client.query("COMMIT");
+      if (!row || !["image/png", "image/jpeg", "image/webp"].includes(row.content_type)) throw new HandoverReleaseError("HANDOVER_LINK_REFUSED");
+      return { contentType: row.content_type as HandoverLinkPhoto["contentType"], bytes: row.bytes };
     } catch (error) {
       await client.query("ROLLBACK").catch(() => undefined);
       throw error;

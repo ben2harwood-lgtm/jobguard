@@ -4,9 +4,11 @@ import { browserLocalDictationAcquisitionV1, deepgramTranscriptSourceV1, jobReco
 import { SpeechAudioError } from "./speech-audio.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
+import { PracticeJobError, isPracticeJobIn, markPracticeJobIn } from "./v2-practice-job-repository.js";
 
 export class CaptureConflictError extends Error { readonly code = "CAPTURE_ID_REUSED"; }
-export type PersistCapture = { practiceSessionDigest?: string; captureId: string; text: string; sourceKind?: "text"|"browser_local_transcript"; acquisition?: Record<string,unknown>|null; proposal: JobRecordProposal; promptVersion: string; schemaVersion: string; model: string };
+/** practiceJobCredentialDigest (CW-22): mark the new draft as the firm's practice job in the same transaction. */
+export type PersistCapture = { practiceSessionDigest?: string; practiceJobCredentialDigest?: string; captureId: string; text: string; sourceKind?: "text"|"browser_local_transcript"; acquisition?: Record<string,unknown>|null; proposal: JobRecordProposal; promptVersion: string; schemaVersion: string; model: string };
 
 export class CaptureRepository {
   constructor(private readonly pool: Pool) {}
@@ -70,6 +72,8 @@ export class CaptureRepository {
           existing.schema_version !== input.schemaVersion || existing.model !== input.model) {
           throw new CaptureConflictError("A capture id cannot be reused for different source data");
         }
+        // CW-22: a practice retry replays only a draft that was made and marked as the practice job.
+        if (input.practiceJobCredentialDigest && !await isPracticeJobIn(db.$client as never, existing.job_id)) throw new PracticeJobError("PRACTICE_JOB_REFUSED");
         return existing;
       }
       const jobId=randomUUID(), proposalId=randomUUID();
@@ -81,6 +85,8 @@ export class CaptureRepository {
         await db.$client.query(`INSERT INTO app.scope_identity(id,tenant_id,job_id) VALUES($1,$2,$3)`,[scopeId,context.tenantId,jobId]);
         await db.$client.query(`INSERT INTO app.proposal_line(id,tenant_id,job_id,scope_item_id,source_hash,source_reference,proposal_id,ordinal,proposed_data) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[randomUUID(),context.tenantId,jobId,scopeId,hash,`${input.captureId}:v1`,proposalId,index+1,line]);
       }
+      // CW-22: marked in this transaction, so a refused mark leaves no ordinary draft behind.
+      if (input.practiceJobCredentialDigest) await markPracticeJobIn(db.$client as never, input.practiceJobCredentialDigest, jobId);
       return { id:proposalId, capture_id:input.captureId, job_id:jobId, source_id:input.captureId, source_version:1, source_sha256:hash, proposal, content_text:input.text };
     });
   }
