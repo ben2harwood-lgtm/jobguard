@@ -21,40 +21,52 @@ export function sourceRefusal(code: unknown): string {
   };
   return typeof code === "string" ? `${messages[code] ?? "The server refused this request."} (${code})` : "The server is unavailable. Try the same request again.";
 }
-export function MaterialsIssues({ jobId }: { jobId: string }) {
-  const [busy, setBusy] = useState(false);
-  const [answer, setAnswer] = useState("");
-  const [refused, setRefused] = useState(false);
-  // Preserve a command on an uncertain network outcome; changed details use a new command.
+export type StoresResult = { ok: boolean; result: Record<string, unknown> };
+/** Sends a stores record or a check. An uncertain answer is retried with the same command; changed details use a new one. */
+export function useStoresSend(jobId: string) {
   const pending = useRef<{ signature: string; commandId: string } | null>(null);
-  async function send(action: "materials" | "evaluate", fields: Record<string, string>) {
+  return async function send(action: "materials" | "evaluate", fields: Record<string, string>): Promise<StoresResult> {
     const signature = JSON.stringify({ action, fields });
     if (pending.current?.signature !== signature) pending.current = { signature, commandId: crypto.randomUUID() };
-    setBusy(true); setAnswer(""); setRefused(false);
     try {
       const response = await fetch(`/api/contractor/jobs/${encodeURIComponent(jobId)}/possible-extras/${action}`, {
         method: "POST", headers: { "content-type": "application/json" }, cache: "no-store",
         body: JSON.stringify({ version: action === "materials" ? "materials-issue.v1" : "evaluate-live-prompts.v1", commandId: pending.current.commandId, ...fields }),
       });
       const result = await response.json();
-      setRefused(!response.ok);
-      setAnswer(response.ok ? sourceAnswer(action, result) : sourceRefusal(result.code));
       // A completed evaluation can be requested afresh. Imports retain their command for double submits.
       if (response.ok && action === "evaluate") pending.current = null;
-    } catch { setRefused(true); setAnswer(sourceRefusal(undefined)); }
-    finally { setBusy(false); }
+      return { ok: response.ok, result };
+    } catch { return { ok: false, result: {} }; }
+  };
+}
+/** The fields the stores command takes; null when the date can't be used. */
+export function storesFields(form: FormData): Record<string, string> | null {
+  const millis = Date.parse(`${String(form.get("date"))}T00:00:00Z`);
+  if (!Number.isSafeInteger(millis) || millis < 0) return null;
+  return {
+    sourceId: String(form.get("sourceId")), eventId: String(form.get("eventId")),
+    workIdentity: String(form.get("workIdentity")), unit: String(form.get("unit")),
+    quantity: String(form.get("quantity")), occurredAtMicros: (BigInt(millis) * 1000n).toString(), kind: String(form.get("kind")),
+  };
+}
+export function MaterialsIssues({ jobId }: { jobId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState("");
+  const [refused, setRefused] = useState(false);
+  const post = useStoresSend(jobId);
+  async function send(action: "materials" | "evaluate", fields: Record<string, string>) {
+    setBusy(true); setAnswer(""); setRefused(false);
+    const { ok, result } = await post(action, fields);
+    setRefused(!ok);
+    setAnswer(ok ? sourceAnswer(action, result) : sourceRefusal(result.code));
+    setBusy(false);
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const date = String(form.get("date"));
-    const millis = Date.parse(`${date}T00:00:00Z`);
-    if (!Number.isSafeInteger(millis) || millis < 0) { setRefused(true); setAnswer("Choose a date from 1970 onwards."); return; }
-    void send("materials", {
-      sourceId: String(form.get("sourceId")), eventId: String(form.get("eventId")),
-      workIdentity: String(form.get("workIdentity")), unit: String(form.get("unit")),
-      quantity: String(form.get("quantity")), occurredAtMicros: (BigInt(millis) * 1000n).toString(), kind: String(form.get("kind")),
-    });
+    const fields = storesFields(new FormData(event.currentTarget));
+    if (!fields) { setRefused(true); setAnswer("Choose a date from 1970 onwards."); return; }
+    void send("materials", fields);
   }
   const target = { minHeight: 44, width: "100%", boxSizing: "border-box" as const };
   const button = { ...target, color: "#0f172a", backgroundColor: busy ? "#e2e8f0" : "#ffffff", opacity: 1 };
