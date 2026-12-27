@@ -29,7 +29,8 @@ A watchdog command id belongs to one job for the whole tenant, and `watchdog.ts`
 the stores as runtime. With another firm's rows hidden, a stored row that never got its claim
 (one from before the claim table) would no longer hold its id. `app.v2_watchdog_command_elsewhere`
 reads the stores as their owner and answers one thing: whether a row on another job holds this id.
-It names no job and no firm. `stage_completion` is left out: its owner can't read it, and
+It names no job and no firm, and says no to
+a question about another firm's job, so it can't confirm which job holds an id. `stage_completion` is left out: its owner can't read it, and
 `proof.complete` claims its id before it writes.
 
 The slice's pending file goes, so the firm-lock guard now fails if any table loses its lock.

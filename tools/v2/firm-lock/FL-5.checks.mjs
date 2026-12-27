@@ -80,7 +80,7 @@ function registerCommandProof({ test, assert, admin, runtime, withTenant, contex
     const jobA = await jobOf(firmA), jobB = await jobOf(firmB), tenantId = firmA.tenantId;
     // Firm A's row is put in without its claim, as a row from before the claim table would be, and rolled
     // back after. Triggers stay off, so the claim meets the look-up and the keys only, not the live-job rules.
-    const claim = async (scope, jobId, table, { fresh = false, answered = true } = {}) => {
+    const claim = async (scope, jobId, table, { fresh = false, answered = true, asked } = {}) => {
       const rolledBack = new Error("FL-5 rollback"), commandId = randomUUID(), [kind, values] = stores[table];
       const { [table]: made } = await build(admin, { [table]: values }, tenantId, jobA);
       const row = { ...made, ...(table === "evidence_upload" ? { id: commandId } : { command_id: commandId }),
@@ -93,9 +93,11 @@ function registerCommandProof({ test, assert, admin, runtime, withTenant, contex
         if (!answered) await client.query("DROP FUNCTION app.v2_watchdog_command_elsewhere(uuid, uuid)");
         await client.query("SET LOCAL ROLE jobguard_runtime");
         const seen = (await client.query(`SELECT count(*)::int AS n FROM app.${table} WHERE tenant_id = $1 AND ${table === "evidence_upload" ? "id" : "command_id"} = $2`, [tenantId, commandId])).rows[0].n;
+        const told = asked && (await client.query(`SELECT array_agg(app.v2_watchdog_command_elsewhere($1, j) ORDER BY n) AS told
+          FROM unnest($2::uuid[]) WITH ORDINALITY u(j, n)`, [commandId, asked])).rows[0].told;
         const outcome = await claimCommandIdentity(db, { tenantId, commandId: fresh ? randomUUID() : commandId, jobId, kind, requestHash: "a".repeat(64) })
           .catch(error => { if (error.code !== "IDEMPOTENCY_CONFLICT") throw error; return error.code; });
-        answer = { seen, outcome };
+        answer = { seen, outcome, ...(told && { told }) };
         throw rolledBack;
       }).catch(error => { if (error !== rolledBack) throw error; });
       return answer;
@@ -110,6 +112,11 @@ function registerCommandProof({ test, assert, admin, runtime, withTenant, contex
       assert.deepEqual(await claim(firmB, jobB, table), { seen, outcome: "IDEMPOTENCY_CONFLICT" }, `${table}: firm A's id is refused to firm B`);
       assert.deepEqual(await claim(firmB, jobB, table, { fresh: true }), { seen, outcome: "new" }, `${table}: a fresh id is free`);
       assert.equal((await claim(firmA, jobA, table)).outcome, "new", `${table}: firm A's own command may claim its id`);
+    }
+    // Asked about a job of another firm, it says the same whether that job holds the id, another job does, or nobody.
+    for (const table of ["supplier_match_revision", "job_diary_entry"]) {
+      assert.deepEqual((await claim(firmB, jobB, table, { asked: [jobB, jobA, randomUUID()] })).told, [true, false, false], `${table}: firm B learns only that the id is taken`);
+      assert.deepEqual((await claim(firmA, jobA, table, { asked: [jobA, jobB] })).told, [false, false]);
     }
     // The gap this closes: with the firm lock and no such answer, firm B took firm A's id.
     assert.deepEqual(await claim(firmB, jobB, "supplier_match_revision", { answered: false }), { seen: 0, outcome: "new" });

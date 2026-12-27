@@ -90,10 +90,17 @@ BEGIN
 
   -- Whether a store row on another job already took this command id. watchdog.ts reads the stores as runtime, so a firm
   -- lock hides another firm's row from it; this reads them as the owner, in the bound tenant only, and names nothing.
+  -- It answers only about a job of the caller's own firm (app.job's own rule, 2229): any other job id gets false, as an id
+  -- nobody holds does, so it can't say which job holds a command. claimCommandIdentity can't claim for such a job anyway.
   -- stage_completion is left out: its owner can't read it, and proof.complete always claims its id first.
   CREATE OR REPLACE FUNCTION app.v2_watchdog_command_elsewhere(cid uuid, jid uuid) RETURNS boolean
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
     SELECT EXISTS (
+      SELECT FROM app.job j WHERE j.tenant_id = (SELECT app.lp11_policy_tenant()) AND j.id = jid AND CASE
+        WHEN j.practice_session_digest IS NOT NULL THEN app.current_firm_profile_key() = 'practice:' || j.practice_session_digest
+        WHEN j.provenance = 'imported' AND j.tenant_id = '11111111-1111-4111-8111-111111111111'::uuid THEN app.v2_firm_owns_imported_job(j.tenant_id, j.id)
+        ELSE true END
+    ) AND EXISTS (
       SELECT FROM (SELECT app.lp11_policy_tenant() AS id) t CROSS JOIN LATERAL (
         SELECT job_id FROM app.planned_work_revision WHERE tenant_id = t.id AND command_id = cid
         UNION ALL SELECT job_id FROM app.readiness_decision WHERE tenant_id = t.id AND command_id = cid
