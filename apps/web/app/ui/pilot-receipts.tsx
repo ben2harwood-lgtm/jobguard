@@ -51,36 +51,84 @@ export const pendingWords = (entry: PilotReceiptEntry) =>
 // settled only by sending that same command again: the server's reply to that id says what happened. Nothing on screen
 // (a re-read that doesn't list it, a reload, another panel) can drop it or put a new command in its place.
 // A command is kept in session storage BEFORE it is sent; if the browser can't keep it, it isn't sent.
-type Kept<T extends { commandId: string }> = { read(): T | null; put(entry: T): "kept" | "taken" | "failed"; clear(commandId: string): void };
+// Round 4 (R2 A8.1): each send of a command (the first and every resend, from any panel) stamps the note with its own
+// attempt id. A refusal clears the note only if the note still carries that attempt, so a late refusal of an old panel's
+// first send can't clear a command another panel has since sent again. A note the browser can't read is never written
+// over: nothing new is sent until it can be read.
+type Kept<T extends { commandId: string }> = {
+  read(): { state: "empty" } | { state: "held"; entry: T; attempt: string } | { state: "unreadable" };
+  held(): T | null;
+  put(entry: T, attempt: string): "kept" | "taken" | "failed";
+  /** A reply that the command is saved clears it whatever attempt sent it; a refusal clears only its own attempt. */
+  clear(commandId: string, attempt?: string): void;
+};
 function keptStore<T extends { commandId: string }>(name: string, valid: (value: Record<string, unknown>) => boolean): Kept<T> {
   const store = typeof window === "undefined" ? null : (() => { try { return window.sessionStorage; } catch { return null; } })();
-  const read = (): T | null => {
-    try { const raw = store?.getItem(name); const value = raw ? JSON.parse(raw) as Record<string, unknown> : null;
-      return value && typeof value.commandId === "string" && valid(value) ? value as T : null; } catch { return null; }
+  const read: Kept<T>["read"] = () => {
+    if (!store) return { state: "unreadable" };
+    let raw: string | null;
+    try { raw = store.getItem(name); } catch { return { state: "unreadable" }; }
+    if (raw === null) return { state: "empty" };
+    try {
+      const value = JSON.parse(raw) as { entry?: Record<string, unknown>; attempt?: unknown };
+      const entry = value?.entry;
+      return entry && typeof entry.commandId === "string" && valid(entry) && typeof value.attempt === "string"
+        ? { state: "held", entry: entry as T, attempt: value.attempt } : { state: "unreadable" };
+    } catch { return { state: "unreadable" }; }
   };
   return {
     read,
+    held() { const kept = read(); return kept.state === "held" ? kept.entry : null; },
     /** taken: another command (from an earlier panel or a reload) is still waiting for its answer, so this one isn't kept. */
-    put(entry) {
-      if (!store) return "failed";
-      const held = read();
-      if (held && held.commandId !== entry.commandId) return "taken";
-      try { store.setItem(name, JSON.stringify(entry)); return read()?.commandId === entry.commandId ? "kept" : "failed"; } catch { return "failed"; }
+    put(entry, attempt) {
+      const kept = read();
+      if (kept.state === "unreadable" || !store) return "failed";
+      if (kept.state === "held" && kept.entry.commandId !== entry.commandId) return "taken";
+      try { store.setItem(name, JSON.stringify({ entry, attempt })); } catch { return "failed"; }
+      const back = read();
+      return back.state === "held" && back.entry.commandId === entry.commandId && back.attempt === attempt ? "kept" : "failed";
     },
-    /** Only the command that is kept can clear itself, so an old panel finishing late can't wipe a newer one. */
-    clear(commandId) { try { if (read()?.commandId === commandId) store?.removeItem(name); } catch { /* left kept: safe */ } },
+    clear(commandId, attempt) {
+      const kept = read();
+      if (kept.state !== "held" || kept.entry.commandId !== commandId || (attempt !== undefined && kept.attempt !== attempt)) return;
+      try { store?.removeItem(name); } catch { /* left kept: safe */ }
+    },
   };
 }
+
+// Round 4 (R2 A8.2): payments and undos still on their way, for each invoice, across every panel of this page (a panel
+// that closes and opens again included). The wrapper notes the count when each list read starts; a list read while a
+// command was on its way, or before one that has finished since, doesn't count as the balance. A reload ends every
+// request of the old page, and a payment or undo it may have saved is still held in its note, so only this page's count
+// matters.
+export type ReceiptWriteMark = { seq: number; inflight: number };
+const receiptWrites = new Map<string, ReceiptWriteMark>();
+const receiptWriteListeners = new Set<() => void>();
+export function receiptWriteMark(key: string): ReceiptWriteMark { const w = receiptWrites.get(key); return { seq: w?.seq ?? 0, inflight: w?.inflight ?? 0 }; }
+function bumpReceiptWrites(key: string, inflight: 1 | -1) {
+  const w = receiptWriteMark(key);
+  receiptWrites.set(key, { seq: w.seq + 1, inflight: Math.max(0, w.inflight + inflight) });
+  receiptWriteListeners.forEach(listener => listener());
+}
+/** The wrappers call these around each command's request, so its end is counted even when its panel has closed. */
+export const beginReceiptWrite = (key: string) => bumpReceiptWrites(key, 1);
+export const endReceiptWrite = (key: string) => bumpReceiptWrites(key, -1);
+/** Unit tests only: a request left hanging by one test must not hold the next test's panel. */
+export function forgetReceiptWrites() { receiptWrites.clear(); }
+
 const isEntry = (v: Record<string, unknown>) => typeof v.amountPence === "number" && typeof v.paidOn === "string" && typeof v.method === "string" && typeof v.reference === "string";
 const isUndo = (v: Record<string, unknown>) => typeof v.paymentId === "string" && typeof v.reason === "string";
 
 /** listVersion: goes up each time the wrapper takes a fresh payments list from the server (a read, or a readable reply to a
  *  command). After any payment or undo that may have changed something, every money action waits until the list has been
  *  read again, so each decision (the overpayment question included) is made against the server's balance. */
-export function PilotReceiptPanel({ balancePence, receipts, busy, error, designed, onRecord, onUndo, onCheckAgain, testId, pendingKey, refreshing = false, listVersion = 0 }: {
+export function PilotReceiptPanel({ balancePence, receipts, busy, error, designed, onRecord, onUndo, onCheckAgain, testId, pendingKey, refreshing = false, listVersion = 0, listMark }: {
   balancePence: number; receipts: PilotReceipt[]; busy: boolean; error: string; designed?: boolean | undefined; refreshing?: boolean | undefined;
   onRecord: (entry: PilotReceiptEntry) => Promise<PilotRecordOutcome>; onUndo: (entry: PilotUndoEntry) => Promise<PilotRecordOutcome>;
   onCheckAgain: () => Promise<boolean>; testId?: string | undefined; pendingKey?: string | undefined; listVersion?: number | undefined;
+  /** The page's command count when the list on screen was read (receiptWriteMark). Without one, only this panel's own
+   *  commands are counted. */
+  listMark?: ReceiptWriteMark | undefined;
 }) {
   const [amount, setAmount] = React.useState(() => amountText(balancePence));
   const [paidOn, setPaidOn] = React.useState(today);
@@ -96,8 +144,11 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
   const [over, setOver] = React.useState<PilotReceiptEntry | null>(null);
   const store = keptStore<PilotReceiptEntry>(`pilot-receipt-pending:${pendingKey ?? ""}`, isEntry);
   const undoStore = keptStore<PilotUndoEntry>(`pilot-receipt-undo:${pendingKey ?? ""}`, isUndo);
-  const [pending, setPending] = React.useState<PilotReceiptEntry | null>(() => store.read());
-  const [undoPending, setUndoPending] = React.useState<PilotUndoEntry | null>(() => undoStore.read());
+  const [pending, setPending] = React.useState<PilotReceiptEntry | null>(() => store.held());
+  const [undoPending, setUndoPending] = React.useState<PilotUndoEntry | null>(() => undoStore.held());
+  // Redraw when any panel's command for this invoice starts or ends, so the freshness below is current.
+  const [, redraw] = React.useState(0);
+  React.useEffect(() => { const listener = () => redraw(n => n + 1); receiptWriteListeners.add(listener); return () => { receiptWriteListeners.delete(listener); }; }, []);
   // The list version at the start of the last command that may have changed the balance: until a newer list arrives,
   // nothing that depends on the balance can be pressed.
   const [writeVersion, setWriteVersion] = React.useState<number | null>(null);
@@ -118,25 +169,34 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
   React.useEffect(() => { if (undoneNow && undoPending) { undoStore.clear(undoPending.commandId); setUndoPending(null); } });
   const balance = React.useRef(balancePence);
   React.useEffect(() => { if (balance.current !== balancePence) { balance.current = balancePence; setOver(null); } }, [balancePence]);
-  const stale = refreshing || (writeVersion !== null && listVersion <= writeVersion);
+  const writeKey = pendingKey ?? "";
+  const liveStale = () => {
+    if (!listMark) return false;
+    const now = receiptWriteMark(writeKey);
+    return listMark.inflight > 0 || now.seq !== listMark.seq;
+  };
+  const stale = refreshing || (writeVersion !== null && listVersion <= writeVersion) || liveStale();
   const disabled = busy || stale;
   const held = pending !== null || undoPending !== null;
   async function send(entry: PilotReceiptEntry) {
     if (closed.current || sending.current || disabled || undoPending) return;
+    if (liveStale()) { void onCheckAgain(); return; }
     const wasPending = pending?.commandId === entry.commandId;
-    if (!wasPending) {
-      if (pending) return;
-      const kept = store.put(entry);
-      if (kept === "taken") { setOver(null); setPending(store.read()); return; }
-      if (kept === "failed") { setOver(null); setProblem(PILOT_RECEIPT_WORDS.cantKeep); return; }
-    }
+    if (!wasPending && pending) return;
+    // Every send, a resend too, stamps the note with this attempt (round 4).
+    const attempt = crypto.randomUUID();
+    const kept = store.put(entry, attempt);
+    if (kept === "taken") { setOver(null); setPending(store.held()); return; }
+    if (kept === "failed") { setOver(null); setProblem(PILOT_RECEIPT_WORDS.cantKeep); return; }
     sending.current = true; setOver(null); setProblem("");
     const version = listVersion;
     try {
       const outcome = await onRecord(entry);
-      // A reply to this command id clears only this command's note, even when this panel has since closed.
+      // "Saved" settles the command whoever sent it. A refusal settles only this attempt, and only of a first send: a
+      // refused resend (a lapsed sign-in, say) doesn't prove the first send saved nothing. Both hold when this panel
+      // has since closed.
       if (outcome === "saved") store.clear(entry.commandId);
-      else if (outcome === "refused" && !wasPending) store.clear(entry.commandId);
+      else if (outcome === "refused" && !wasPending) store.clear(entry.commandId, attempt);
       if (!mounted.current) return;
       if (outcome === "saved") { setPending(null); closed.current = true; setDone({ amountPence: entry.amountPence, version }); setWriteVersion(version); }
       // A refusal of a resend (a lapsed sign-in, say) doesn't prove the first send saved nothing, so it stays kept.
@@ -163,15 +223,20 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
     if (disabled || entry.amountPence <= balancePence || over !== entry) { setOver(null); return; }
     void send(entry);
   }
-  function another() { if (disabled || held) return; closed.current = false; setDone(null); setProblem(""); }
+  function another() { if (disabled || held) return; if (liveStale()) { void onCheckAgain(); return; } closed.current = false; setDone(null); setProblem(""); }
   async function sendUndo(entry: PilotUndoEntry, wasPending: boolean) {
     if (sending.current) return;
+    const attempt = crypto.randomUUID();
+    const kept = undoStore.put(entry, attempt);
+    if (kept === "taken") { setUndoing(null); setUndoPending(undoStore.held()); return; }
+    if (kept === "failed") { setProblem(PILOT_RECEIPT_WORDS.cantKeep); return; }
     // Any undo can change what is owed, so the "Recorded" message (and the balance it shows) goes at once.
     sending.current = true; setProblem(""); setUndoing(null); closed.current = false; setDone(null);
     const version = listVersion;
     try {
       const outcome = await onUndo(entry);
-      if (outcome === "saved" || (outcome === "refused" && !wasPending)) undoStore.clear(entry.commandId);
+      if (outcome === "saved") undoStore.clear(entry.commandId);
+      else if (outcome === "refused" && !wasPending) undoStore.clear(entry.commandId, attempt);
       if (!mounted.current) return;
       if (outcome === "saved") { setUndoPending(null); setWriteVersion(version); }
       else if (outcome === "unknown") { setUndoPending(entry); setWriteVersion(version); }
@@ -180,11 +245,8 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
   function undo(paymentId: string) {
     if (disabled || held) return;
     if (reason.trim().length < 3 || reason.trim().length > 240) { setProblem(PILOT_RECEIPT_WORDS.reasonInvalid); return; }
-    const entry = { commandId: crypto.randomUUID(), paymentId, reason: reason.trim() };
-    const kept = undoStore.put(entry);
-    if (kept === "taken") { setUndoing(null); setUndoPending(undoStore.read()); return; }
-    if (kept === "failed") { setProblem(PILOT_RECEIPT_WORDS.cantKeep); return; }
-    void sendUndo(entry, false);
+    if (liveStale()) { void onCheckAgain(); return; }
+    void sendUndo({ commandId: crypto.randomUUID(), paymentId, reason: reason.trim() }, false);
   }
   const checkButton = <button className={designed ? "btn" : undefined} type="button" disabled={busy || refreshing} onClick={() => void onCheckAgain()}>Check the payments again</button>;
   const overGroup = over && <div role="group" aria-label="More than is owed" data-testid="pilot-receipt-overpayment">
@@ -207,7 +269,7 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
       {overGroup}
     </div> : done !== null ? <div data-testid="pilot-receipt-recorded">
       {/* Round 2 (A8.2): the amount still owed shows only once the list has been read after this payment was saved. */}
-      <p role="status"><strong>{`Recorded ${pounds(done.amountPence)}.`}</strong> {listVersion <= done.version ? PILOT_RECEIPT_WORDS.balanceUpdating
+      <p role="status"><strong>{`Recorded ${pounds(done.amountPence)}.`}</strong> {listVersion <= done.version || stale ? PILOT_RECEIPT_WORDS.balanceUpdating
         : balancePence > 0 ? `${pounds(balancePence)} is still owed on this invoice.` : "Nothing more is owed on this invoice."}</p>
       <button className={designed ? "btn" : undefined} type="button" disabled={disabled} onClick={another}>{PILOT_RECEIPT_WORDS.another}</button>
       {stale && checkButton}
@@ -244,8 +306,9 @@ export function PilotStageReceipts({ jobId, stageInvoiceId, designed, onChanged 
   // Round 2 P2: a command's refusal and a read's failure are kept apart, so the re-read after a refusal doesn't wipe it.
   const [busy, setBusy] = React.useState(false), [error, setError] = React.useState(""), [readError, setReadError] = React.useState(""), [failed, setFailed] = React.useState(false), [refreshing, setRefreshing] = React.useState(false);
   const [listVersion, setListVersion] = React.useState(0);
+  const [listMark, setListMark] = React.useState<ReceiptWriteMark | undefined>(undefined);
   const writing = React.useRef(false), sequence = React.useRef(0), active = React.useRef(true);
-  const base = `/api/jobs/${jobId}/stage-invoices`;
+  const base = `/api/jobs/${jobId}/stage-invoices`, writeKey = `${jobId}:${stageInvoiceId}`;
   const take = React.useCallback((raw: unknown) => {
     const found = pilotStageReceiptsViewV1.parse(raw).stageInvoices.find(s => s.id === stageInvoiceId);
     if (!found) throw new Error("STAGE_INVOICE_MISSING");
@@ -255,16 +318,18 @@ export function PilotStageReceipts({ jobId, stageInvoiceId, designed, onChanged 
     if (writing.current) return false;
     const current = ++sequence.current;
     setRefreshing(true);
+    // Round 4: the page's command count as this read starts (see receiptWriteMark).
+    const mark = receiptWriteMark(writeKey);
     try {
       const response = await fetch(base, { cache: "no-store" });
       if (!response.ok) throw new Error("UNAVAILABLE");
       const next = take(await response.json());
       if (!active.current || current !== sequence.current) return false;
-      setStage(next); setListVersion(v => v + 1); setFailed(false); setReadError("");
+      setStage(next); setListVersion(v => v + 1); setListMark(mark); setFailed(false); setReadError("");
       return true;
     } catch { if (active.current && current === sequence.current) { setFailed(true); setReadError(PILOT_RECEIPT_WORDS.loadFailed); } return false; }
     finally { if (active.current && current === sequence.current) setRefreshing(false); }
-  }, [base, take]);
+  }, [base, take, writeKey]);
   React.useEffect(() => { active.current = true; void load(); return () => { active.current = false; sequence.current++; }; }, [load]);
   // The answer to this exact command: a 2xx reply (first time or the server's replay of the same command id) means it is saved;
   // a 4xx means it was not; anything else is unknown, and the panel keeps the payment to send again unchanged.
@@ -275,23 +340,38 @@ export function PilotStageReceipts({ jobId, stageInvoiceId, designed, onChanged 
     const current = ++sequence.current;
     // An undo whose answer is lost says so; undoing it again is safe (an undone payment can't be undone twice).
     const unknown = (): PilotRecordOutcome => { if (active.current && String(body.version).includes("reverse")) setError(PILOT_RECEIPT_WORDS.unknown); return "unknown"; };
+    // Counted for the whole page until its answer is in, even if this panel closes meanwhile (round 4).
+    let ended = false;
+    const end = () => { if (!ended) { ended = true; endReceiptWrite(writeKey); } };
+    const before = receiptWriteMark(writeKey);
+    beginReceiptWrite(writeKey);
     try {
       const response = await fetch(base, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (response.status >= 500) return unknown();
-      if (!response.ok) { if (active.current) setError(response.status === 409 ? PILOT_RECEIPT_WORDS.conflict : PILOT_RECEIPT_WORDS.refused); return "refused"; }
+      if (!response.ok) {
+        // Refused: nothing was saved, so the list on screen still holds if no other command ran meanwhile.
+        end(); const now = receiptWriteMark(writeKey);
+        if (active.current) {
+          if (now.seq === before.seq + 2 && now.inflight === before.inflight) setListMark(m => m && m.seq === before.seq ? now : m);
+          setError(response.status === 409 ? PILOT_RECEIPT_WORDS.conflict : PILOT_RECEIPT_WORDS.refused);
+        }
+        return "refused";
+      }
       let next: { balancePence: number; receipts: PilotReceipt[] } | null = null;
       try { next = take(await response.json()); } catch { /* saved; the list is re-read below */ }
-      if (active.current && current === sequence.current && next) { setStage(next); setListVersion(v => v + 1); }
+      end();
+      const mark = receiptWriteMark(writeKey);
+      if (active.current && current === sequence.current && next) { setStage(next); setListVersion(v => v + 1); setListMark(mark); }
       notifyInvoiceChanged(jobId); onChanged();
       return "saved";
     } catch { return unknown(); }
-    finally { writing.current = false; if (active.current) { setBusy(false); if (current === sequence.current) void load(); } }
+    finally { end(); writing.current = false; if (active.current) { setBusy(false); if (current === sequence.current) void load(); } }
   }
   if (!stage) return failed ? <section role="alert"><h4>{PILOT_RECEIPT_WORDS.heading}</h4><p>{readError}</p>
     <button className={designed ? "btn" : undefined} type="button" onClick={() => void load()}>Try again</button></section>
     : <section aria-live="polite"><h4>{PILOT_RECEIPT_WORDS.heading}</h4><p>Loading payments…</p></section>;
   return <PilotReceiptPanel testId="pilot-stage-receipts" pendingKey={`${jobId}:${stageInvoiceId}`} balancePence={stage.balancePence} receipts={stage.receipts}
-    busy={busy} refreshing={refreshing} error={error || readError} designed={designed} listVersion={listVersion}
+    busy={busy} refreshing={refreshing} error={error || readError} designed={designed} listVersion={listVersion} listMark={listMark}
     onRecord={entry => send({ version: "v2-stage-receipt.record.v1", stageInvoiceId, ...entry })}
     onUndo={entry => send({ version: "v2-stage-receipt.reverse.v1", ...entry })}
     onCheckAgain={load} />;
