@@ -12,12 +12,14 @@ const job = sub => `/jobs/${id}/${sub}`;
 // Pilot pages that work: a 2xx page, or a redirect (sign-in).
 const works = ["/", "/sign-in", "/today", "/check", "/money", "/more", "/prices", "/firm-details", "/start", "/value", "/jobs",
   "/jobs/new", `/jobs/${id}`, ...["overview", "work", "money", "records", "review", "finish", "value"].map(job),
-  "/customer/sign-in", "/customer/quote", "/customer/extras", "/design/assets/logo-mark.png", "/local-speech/manifest.json"];
+  "/customer/sign-in", "/customer/quote", "/customer/extras", "/design/assets/logo-mark.png", "/local-speech/manifest.json",
+  // PILOT-PAGES (#1793): opens in pilot only to say forwarding isn't switched on; reads and receives nothing.
+  "/inbound-mail"];
 // Open at the front door, but Next answers its own 404 in pilot today: the page is still synthetic_demo-only (crew,
-// accounts, inbound mail, customer import, RAMS, snags, walk, handover), behind its own switch (Friday update), not
+// accounts, customer import, RAMS, snags, walk, handover), behind its own switch (Friday update), not
 // built yet (customer Friday), a made-up handover token, or a file the app doesn't ship. Each may work or be Next's
 // 404; never the front's refusal and never a server error. Move a path to `works` once its page opens in pilot.
-const openNextNotFound = ["/crew", "/customers/import", "/accounts", "/inbound-mail",
+const openNextNotFound = ["/crew", "/customers/import", "/accounts",
   ...["rams", "snags", "walk", "friday-update", "handover"].map(job), "/customer/friday", `/handover/${id}`, "/favicon.ico", "/robots.txt"];
 // API entries the pilot pages use, with what each answers a request with no session or token.
 const api = [["GET", "/api/customer-portal/read", [405]], ["GET", "/api/v2-backend/auth/session", [401]]];
