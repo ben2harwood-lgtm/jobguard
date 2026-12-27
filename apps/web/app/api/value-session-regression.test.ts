@@ -63,7 +63,7 @@ for (const kind of ["job", "business"] as const) {
     memberships: failure === "missing-tenant" ? [] : [{ tenantId: "tenant" }] }, { status: failure === "refused" ? 503 : 200 });
   });
   vi.stubGlobal("fetch", fetch); mount();
-  await vi.waitFor(() => expect(f.set).toHaveBeenCalledWith(expect.stringContaining("unavailable")));
+  await vi.waitFor(() => expect(f.set).toHaveBeenCalledWith(expect.stringContaining(kind === "job" ? "couldn’t be loaded" : "unavailable")));
   expect(fetch.mock.calls.map(call => call[0])).toEqual(["/api/session", "/api/auth/session"]);
  });
  it(`${kind} signed-out visitors read without company headers so the server answers UNAUTHENTICATED`, async () => {

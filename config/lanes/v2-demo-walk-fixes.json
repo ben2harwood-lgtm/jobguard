@@ -13,6 +13,7 @@
         "apps/web/app/(designed)/home-screens.tsx",
         "apps/web/app/(designed)/jobs-screens.tsx",
         "apps/web/app/(designed)/real-designed-screens.test.tsx",
+        "apps/web/app/api/value-session-regression.test.ts",
         "apps/web/app/ui/business-value-v3.tsx",
         "apps/web/app/ui/job-variations-settle.test.tsx",
         "apps/web/app/ui/job-variations.tsx",
