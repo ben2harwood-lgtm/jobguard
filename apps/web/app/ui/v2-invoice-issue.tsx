@@ -36,6 +36,7 @@ const REGISTRATION = "/api/v2-backend/firm/vat-registration";
 const RUN = "/api/v2-backend/firm/invoice-number-run";
 const tap = { minHeight: 44, minWidth: 44 } as const;
 const today = () => new Date().toISOString().slice(0, 10);
+export const V2_ISSUED_NUMBER_PENDING = "The invoice was issued, but its number isn't showing yet. Check again in a moment.";
 export const V2_ISSUE_UNCONFIRMED = "Complete Works couldn't tell whether the invoice was issued. Press Issue again: it won't issue it twice.";
 
 /** The issue command for the locked account and these answers. The VAT number shown is the firm's own, as saved:
@@ -75,6 +76,9 @@ function V2InvoiceIssuePanel({ jobId, locked, blocked, onV2 }: IssueProps) {
   const [draft, setDraft] = useState<DraftAnswers>(UNANSWERED);
   const [vatText, setVatText] = useState(""), [prefix, setPrefix] = useState(""), [next, setNext] = useState("1");
   const [message, setMessage] = useState(""), [busy, setBusy] = useState(false), [addNumber, setAddNumber] = useState(false);
+  // Outside review V9: once an issue is accepted the form never comes back. Until the saved history shows its number,
+  // the panel says it was issued and offers to check again.
+  const [confirming, setConfirming] = useState(false);
   // One command per issue, kept until its answer is read, so a retry after a lost answer replays instead of issuing twice.
   const pending = useRef<{ commandId: string; body: string } | null>(null);
   // Only the latest read may set the panel, so a slow earlier one can't replace it. Once an issue is accepted, no second
@@ -94,6 +98,7 @@ function V2InvoiceIssuePanel({ jobId, locked, blocked, onV2 }: IssueProps) {
       if (!latest()) return;
       if (!history.ok) { setState("failed"); return; }
       const saved = practiceInvoiceResponseV1.parse(await history.json());
+      if (!latest()) return;
       if (saved.jobId !== jobId) { setState("failed"); return; }
       const first = saved.invoices[0];
       const next = { registration: (await registration.json()).registration ?? null, run: (await run.json()).run ?? null,
@@ -152,7 +157,7 @@ function V2InvoiceIssuePanel({ jobId, locked, blocked, onV2 }: IssueProps) {
     const commandId = pending.current?.body === fingerprint ? pending.current.commandId : crypto.randomUUID();
     pending.current = { commandId, body: fingerprint };
     const answer = await post(`/api/jobs/${encodeURIComponent(jobId)}/close-out/account`, v2IssueCommand(commandId, locked, shownNumber, answers, draft.issue.issuedOn));
-    if (answer.ok) { pending.current = null; accepted.current = true; setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
+    if (answer.ok) { pending.current = null; accepted.current = true; setConfirming(true); setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
     if (answer.status === 0 || answer.status >= 500) { setMessage(V2_ISSUE_UNCONFIRMED); return; }
     pending.current = null;
     setMessage(v2IssueRefusal(answer.data));
@@ -163,6 +168,8 @@ function V2InvoiceIssuePanel({ jobId, locked, blocked, onV2 }: IssueProps) {
   return <section data-testid="v2-invoice-issue" aria-label="Issue the final invoice">
     <h3>Issue the final invoice</h3>
     {issued ? <p role="status" data-testid="v2-invoice-issued">Issued. Invoice number <strong>{issued.number}</strong>.</p>
+    : confirming ? <div role="status" data-testid="v2-invoice-confirming"><p>{V2_ISSUED_NUMBER_PENDING}</p>
+      <button className="btn" style={tap} type="button" disabled={busy} onClick={() => void load()}>Check again</button></div>
     : !registration && !addNumber ? <div className="form" data-testid="v2-vat-registered-question">
       <p>Are you VAT-registered? Complete Works asks once. Invoices show 20% VAT only if you are.</p>
       <button className="btn" style={tap} type="button" disabled={busy} onClick={() => setAddNumber(true)}>Yes, add my VAT number</button>
