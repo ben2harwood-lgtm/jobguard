@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "nb-pc-01": {
+      "branches": ["nb/pc-01"],
+      "note": "PC-01 (follow-up to PR #1342): same-customer proposals match on phone or email even without a saved site or at another postcode, label the button 'Yes, same customer and place' when reusing the saved site, and never overwrite a typed town or postcode. No migration, repository, auth or money change.",
+      "allow": [
+        "packages/core/src/job-parties.ts",
+        "packages/core/src/job-parties.test.ts",
+        "apps/web/app/ui/job-parties.tsx",
+        "apps/web/app/ui/job-parties.test.tsx"
+      ]
+    }
+  }
+}

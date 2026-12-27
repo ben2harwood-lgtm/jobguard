@@ -90,36 +90,63 @@ export function partyMatchName(value: string): string {
   return value.normalize("NFKC").toLowerCase().replace(/[.,'’]/gu, "").trim().replace(/\s+/gu, " ").replace(/^(?:mr|mrs|ms|miss|dr) /u, "");
 }
 const matchPostcode = (value: string) => value.normalize("NFKC").toUpperCase().replace(/\s+/gu, "");
+const matchEmail = (value: string | undefined) => (value ?? "").normalize("NFKC").trim().toLowerCase();
+function matchPhone(value: string | undefined): string {
+  const trimmed = (value ?? "").normalize("NFKC").trim();
+  if (!trimmed) return "";
+  const plus = /^\(?\+/u.test(trimmed);
+  const digits = trimmed.replace(/\D/gu, "");
+  const local = plus && digits.startsWith("440") ? `0${digits.slice(3)}`
+    : plus && digits.startsWith("44") ? `0${digits.slice(2)}`
+    : !plus && digits.startsWith("00440") ? `0${digits.slice(5)}`
+    : !plus && digits.startsWith("0044") ? `0${digits.slice(4)}`
+    : digits;
+  return local.length >= 3 ? local : "";
+}
 /**
- * DF-9 "same customer?": customers the firm already saved whose name matches the draft and whose saved site has the
- * draft's postcode (or, while no postcode is typed yet, the same first address line). It only proposes; the builder
- * must say yes before anything is reused. The job's own saved customer is never proposed again.
+ * DF-9 "same customer?": customers the firm already saved whose phone or email matches the draft (with or without a
+ * saved site), or whose name matches the draft and whose saved site has the draft's postcode (or, while no postcode is
+ * typed yet, the same first address line). It only proposes; the builder must say yes before anything is reused. The
+ * job's own saved customer is never proposed again.
  */
 export function sameCustomerProposals(view: Pick<PartiesWorkspace, "customers" | "sites" | "pairs" | "currentIds">,
-  draft: { name: string; postcode: string; addressLine: string; unit: string; moreLines?: readonly string[]; town?: string; uprn?: string }) {
+  draft: { name: string; postcode: string; addressLine: string; unit: string; moreLines?: readonly string[]; town?: string; uprn?: string; email?: string; phone?: string }) {
   const name = partyMatchName(draft.name), postcode = matchPostcode(draft.postcode), line = normalized(draft.addressLine);
-  if (!name || (!postcode && !line)) return [];
-  const out: Array<{ customer: PartiesWorkspace["customers"][number]; site: PartiesWorkspace["sites"][number]; sameUnit: boolean }> = [];
-  const seen = new Set<string>();
+  const email = matchEmail(draft.email), phone = matchPhone(draft.phone);
+  if ((!name || (!postcode && !line)) && !email && !phone) return [];
+  const contactMatches = (customer: PartiesWorkspace["customers"][number]) =>
+    (!!email && matchEmail(customer.customer.email) === email) || (!!phone && matchPhone(customer.customer.phone) === phone);
+  const out: Array<{ customer: PartiesWorkspace["customers"][number]; site: PartiesWorkspace["sites"][number] | null; sameUnit: boolean }> = [];
+  const seen = new Set<string>(), matchedCustomers = new Set<string>();
+  const lines = (list: readonly string[]) => list.map(normalized).filter(Boolean).join("\n");
   for (const pair of view.pairs) {
     const customer = view.customers.find(c => c.id === pair.customerId), site = view.sites.find(s => s.id === pair.siteId);
     if (!customer || !site || customer.id === view.currentIds?.customerId || seen.has(`${customer.id}|${site.id}`)) continue;
-    if (partyMatchName(customer.customer.name) !== name) continue;
-    const placeMatches = postcode ? matchPostcode(site.site.postcode) === postcode : normalized(site.site.addressLines[0] ?? "") === line;
+    const byName = !!name && partyMatchName(customer.customer.name) === name;
+    const byContact = contactMatches(customer);
+    if (!byName && !byContact) continue;
+    const placeMatches = postcode ? matchPostcode(site.site.postcode) === postcode : !!line && normalized(site.site.addressLines[0] ?? "") === line;
     if (!placeMatches) continue;
     seen.add(`${customer.id}|${site.id}`);
+    matchedCustomers.add(customer.id);
     // The saved place is offered for reuse only when every address field matches exactly once normalised: flat or
     // unit, every address line, town, postcode and property reference. Otherwise a yes reuses the customer only and the
     // typed place is saved as a new one, so a yes never replaces anything the builder typed.
     // The first address line is compared on its own and must not be blank, so a street typed only under "more lines"
     // never lines up with a saved first line (Q151 follow-up P3-5).
-    const lines = (list: readonly string[]) => list.map(normalized).filter(Boolean).join("\n");
     const first = normalized(draft.addressLine);
     const samePlace = first !== "" && first === normalized(site.site.addressLines[0] ?? "")
       && lines(draft.moreLines ?? []) === lines(site.site.addressLines.slice(1))
       && normalized(draft.town ?? "") === normalized(site.site.town) && matchPostcode(draft.postcode) === matchPostcode(site.site.postcode)
       && normalized(draft.uprn ?? "") === normalized(site.site.uprn ?? "");
     out.push({ customer, site, sameUnit: samePlace && normalized(site.site.unit ?? "") === normalized(draft.unit) });
+  }
+  if (email || phone) {
+    for (const customer of view.customers) {
+      if (customer.id === view.currentIds?.customerId || matchedCustomers.has(customer.id) || !contactMatches(customer)) continue;
+      matchedCustomers.add(customer.id);
+      out.push({ customer, site: null, sameUnit: false });
+    }
   }
   return out;
 }
