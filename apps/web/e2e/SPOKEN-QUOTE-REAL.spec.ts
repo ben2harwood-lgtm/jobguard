@@ -13,7 +13,8 @@ test.setTimeout(900_000);
 // Pinned from local runs of this recording (fixtures README). Money and quantity words are strict: any drift
 // there fails. A description may only differ by a variant named here; anything else fails too, never absorbed.
 const DESCRIPTION_VARIANTS = {
-  first: ["remove the old kitchen", "removed the old kitchen"],
+  // "remove your kitchen": heard once on #1775 (26 Dec, run 51978716194). Description words only.
+  first: ["remove the old kitchen", "removed the old kitchen", "remove your kitchen"],
   // "bathroom fly": heard on the 360px run of #1005 (27 Nov). Only the description words; the money words never vary.
   // "new board": heard on two CI runs of #1217 (5 Dec). The count word "six" and both money phrases are still strict.
   second: ["fit six new doors", "fit six new board"],
@@ -33,12 +34,16 @@ test("a recorded spoken job goes through the real on-device recogniser to a save
   expect(await page.evaluate(() => (window as any).__JOBGUARD_SPEECH_ADAPTER__)).toBeUndefined();
   const words = page.getByLabel("Words to review");
   // The fake microphone loops the file from when it opens. If the model came up mid-sentence, the first words are
-  // partial: cancel and press again, as a builder would. The recognised words are never edited.
+  // partial; and the small model sometimes mishears a word ("fits six new doors", heard on #1722 and #1619, 25-26 Dec,
+  // which the reader does not take as a work row). Either way: cancel and press again, as a builder would, up to three
+  // listens. The recognised words are never edited, and the last listen must still be an accepted variant below.
   for (let attempt = 1; ; attempt++) {
     await page.getByRole("button", { name: "Talk through a quote", exact: true }).click();
     await expect(page.getByText("Listening on this device", { exact: true })).toBeVisible({ timeout: 180_000 });
     await expect(words).toHaveValue(/two hundred pounds$/u, { timeout: 120_000 });
-    if (/^removed? /u.test(await words.inputValue()) || attempt === 2) break;
+    const listened = await words.inputValue();
+    if (accepted.some(variant => variant.words === listened) || attempt === 3) break;
+    test.info().annotations.push({ type: "listen-again", description: `listen ${attempt}: "${listened}"` });
     await page.getByRole("button", { name: "Cancel dictation", exact: true }).click();
   }
   await page.getByRole("button", { name: "Stop listening", exact: true }).click();

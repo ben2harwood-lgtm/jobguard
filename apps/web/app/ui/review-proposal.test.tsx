@@ -740,6 +740,60 @@ it("SQ-29 narrowed: a bare-amount question has a confirm button, and only its an
   expect(answer.props.value).toBe("Yes, £600 is right");
   expect(p.button(p.render(), "Yes, £600 is right").props["aria-pressed"]).toBe(true);
 });
+it("#1570 review: the Scope confirmed shortcuts use section navigation, so the mounted editor and its unsaved text stay", () => {
+  const result = { ...validFixture(), status: "live" as const };
+  const onSection = vi.fn();
+  const tree = panel(result).render({ onSection });
+  for (const [testId, target] of [["open-extras", "#variations-title"], ["open-final-account", "#final-account-title"]] as const) {
+    const link = all(tree, n => n.props["data-testid"] === testId)[0]!;
+    const preventDefault = vi.fn();
+    link.props.onClick({ preventDefault });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(onSection).toHaveBeenLastCalledWith(target);
+  }
+  // Without the workspace's navigation (a plain page), the link keeps its ordinary anchor behaviour.
+  const plain = all(panel(result).render(), n => n.props["data-testid"] === "open-extras")[0]!;
+  const preventDefault = vi.fn();
+  plain.props.onClick({ preventDefault });
+  expect(preventDefault).not.toHaveBeenCalled();
+});
+describe("CW-02 LATER (b): only a press marks the answer; the button's words typed by hand are not a press", () => {
+  const question = "You said “six hundred” with no pounds. Is that £600 for “Fit the vanity unit”?";
+  function quote() {
+    const result = validFixture();
+    result.review!.lines[0] = { ...result.review!.lines[0]!, description: "Fit the vanity unit", unitPricePence: 60000 };
+    result.proposal.lines[0] = { ...result.proposal.lines[0]!, description: { value: "Fit the vanity unit" }, unitPricePence: { value: 60000 } } as typeof result.proposal.lines[0];
+    result.review!.questions = [{ id: crypto.randomUUID(), question, blocking: true, disposition: "unresolved", answer: null }];
+    return result;
+  }
+  const type = (p: ReturnType<typeof panel>) => all(p.render(), n => n.props["aria-label"] === `Answer ${question}`)[0]!.props.onChange({ target: { value: "Yes, £600 is right" } });
+  const saved = async (result: ReviewCaptureResult, p: ReturnType<typeof panel>) => {
+    const fetch = server(result); vi.stubGlobal("fetch", fetch);
+    await p.button(p.render(), "Save review").props.onClick();
+    return JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).review.questions[0];
+  };
+  it("typed: not shown as pressed, and saved without the mark (so the server keeps the £600 blocked)", async () => {
+    const result = quote(), p = panel(result);
+    type(p);
+    expect(p.button(p.render(), "Yes, £600 is right").props["aria-pressed"]).toBe(false);
+    const question = await saved(result, p);
+    expect(question).toMatchObject({ answer: "Yes, £600 is right", disposition: "answered" });
+    expect(question).not.toHaveProperty("confirmedBy");
+  });
+  it("pressed: the same words carry the button's own mark", async () => {
+    const result = quote(), p = panel(result);
+    p.button(p.render(), "Yes, £600 is right").props.onClick();
+    expect(p.button(p.render(), "Yes, £600 is right").props["aria-pressed"]).toBe(true);
+    expect(await saved(result, p)).toMatchObject({ answer: "Yes, £600 is right", disposition: "answered", confirmedBy: "button" });
+  });
+  it("typing after the press takes the mark away again", async () => {
+    const result = quote(), p = panel(result);
+    p.button(p.render(), "Yes, £600 is right").props.onClick();
+    type(p);
+    expect(p.button(p.render(), "Yes, £600 is right").props["aria-pressed"]).toBe(false);
+    expect(await saved(result, p)).not.toHaveProperty("confirmedBy");
+  });
+});
 describe("CW-02 confirm all the prices I said", () => {
   const said = [["Strip the wallpaper", 30000, "three hundred"], ["Paint the walls", 45000, "four hundred and fifty"], ["Gloss the skirting", 12000, "one hundred and twenty"], ["Replace the rotten joists", 50000, "five hundred"]] as const;
   function quote() {

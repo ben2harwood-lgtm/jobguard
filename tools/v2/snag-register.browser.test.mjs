@@ -5,6 +5,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { loopbackState } from "./test/browser-session.mjs";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { validateSettings } from "./settings.mjs";
@@ -28,7 +29,7 @@ before(async () => {
     await page.getByLabel("Eight-digit code").fill(await code.textContent());
     await page.getByRole("button", { name: "Verify code", exact: true }).click();
     await expect(page).toHaveURL(origin + "/practice-company");
-    ownerState = await owner.storageState();
+    ownerState = loopbackState(await owner.storageState());
   } finally { await owner.close(); }
 });
 after(async () => { await browser?.close(); await pool?.end(); });
