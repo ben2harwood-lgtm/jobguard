@@ -86,8 +86,24 @@ function fill(type, column) {
   if (type.startsWith("timestamp")) return at;
   if (type === "jsonb") return {};
   if (type === "bytea") return Buffer.from("fl3b");
-  return column === "sha256" || /hash$/u.test(column) ? hex(randomUUID()) : "Fictional FL-3B";
+  return column === "sha256" || /hash$/u.test(column) ? hex(randomUUID()) : `Fictional FL-3B ${randomUUID().slice(0, 8)}`;
 }
+
+/**
+ * One made-up row of each table on a job, given each table's NOT NULL columns with no default ([name, type] pairs):
+ * every such column filled by type, then each table's CHECK-pinned values. The work order's revision, line and import
+ * receipt name that job's work order (and revision), so the indirect locks have a parent to follow.
+ */
+export function fixtureRows(shape, job, tenant) {
+  const linked = { workOrder: randomUUID(), revision: randomUUID() };
+  const pinned = overrides(job, tenant, linked);
+  return Object.fromEntries(tables.map(table => {
+    const row = Object.fromEntries((shape[table] ?? []).filter(([name]) => name !== "tenant_id").map(([name, type]) => [name, fill(type, name)]));
+    if (direct.includes(table)) row.job_id = job;
+    return [table, { ...row, ...pinned[table] }];
+  }));
+}
+export { tables as fl3bTables, keyOf as fl3bKeyOf };
 
 export function register(helpers) {
   const { test, assert, admin, runtime, withTenant, contexts } = helpers;
@@ -102,16 +118,7 @@ export function register(helpers) {
       AND NOT EXISTS (SELECT FROM pg_attrdef d WHERE d.adrelid = a.attrelid AND d.adnum = a.attnum)
     GROUP BY c.relname`, [tables])).rows.map(row => [row.table, row.names.map((name, i) => [name, row.types[i]])]));
 
-  // One made-up row of each table on a job; the work order's children name that job's work order and revision.
-  async function rowsFor(job, tenant) {
-    const linked = { workOrder: randomUUID(), revision: randomUUID() };
-    const pinned = overrides(job, tenant, linked), shape = await columns();
-    return Object.fromEntries(tables.map(table => {
-      const row = Object.fromEntries((shape[table] ?? []).filter(([name]) => name !== "tenant_id").map(([name, type]) => [name, fill(type, name)]));
-      if (direct.includes(table)) row.job_id = job;
-      return [table, { ...row, ...pinned[table] }];
-    }));
-  }
+  const rowsFor = async (job, tenant) => fixtureRows(await columns(), job, tenant);
   const insert = (client, tenant, table, row) => {
     const entries = Object.entries({ tenant_id: tenant, ...row }).map(([key, value]) =>
       [key, value !== null && typeof value === "object" && !Buffer.isBuffer(value) ? JSON.stringify(value) : value]);
@@ -173,7 +180,7 @@ export function register(helpers) {
     for (const holder of [...firms, nobody]) holder.rows = await rowsFor(holder.job, tenant);
     await adminTransaction(async client => {
       const { rowCount } = await client.query(`INSERT INTO app.job SELECT r.* FROM app.job j,
-        LATERAL jsonb_populate_record(j, jsonb_build_object('id', $1::uuid, 'practice_session_digest', NULL)) r
+        LATERAL jsonb_populate_record(j, jsonb_build_object('id', $1::uuid, 'practice_session_digest', NULL, 'practice_scenario', NULL)) r
         WHERE (j.tenant_id, j.id) = ($2, $3) AND j.provenance::text <> 'imported'`, [nobody.job, tenant, firms[0].job]);
       assert.equal(rowCount, 1, "a copy of firm A's job with no practice owner");
       for (const holder of [...firms, nobody]) for (const table of tables) await insert(client, tenant, table, holder.rows[table]);
@@ -200,15 +207,16 @@ export function register(helpers) {
         for (const firm of firms) {
           assert.deepEqual(await seen(firm.scope, table, ids(table)), [own(firm, table), own(nobody, table)].sort(), `${table}: ${firm.name} reads its own row and the no-firm row`);
         }
-        assert.deepEqual(await seen(context.firmBReal, table, ids(table)), [own(nobody, table)], `${table}: firm B's real company reads neither firm's row`);
+        assert.deepEqual(await seen(context.firmBReal, table, ids(table)), [], `${table}: firm B's real company, in its own tenant, reads none of them`);
       }
     });
   });
 
-  test("FL-3B: a reader that is no firm's loses nothing app.job doesn't already hide from it, and other roles lose nothing", async () => {
-    await withRows(async ({ tenant, nobody, holders, ids }) => {
+  test("FL-3B: a reader that is no firm's loses nothing app.job doesn't already hide from it, and other roles lose nothing", async t => {
+    await withRows(async ({ context, tenant, holders, ids }) => {
       const jobIds = holders.map(holder => holder.job);
       // Every session that is not a firm's: the lock may hide a row only if app.job hides that row's job from it too.
+      // (In the V2 database an unbound runtime connection reads no row of the practice tenant at all, lock or not.)
       const unbound = await asRole("jobguard_runtime", tenant, async client => {
         const jobs = new Set((await client.query("SELECT id::text FROM app.job WHERE id = ANY($1::uuid[])", [jobIds])).rows.map(row => row.id));
         const out = {};
@@ -220,19 +228,54 @@ export function register(helpers) {
         // A work order's revision and import receipt follow the work order's job, which is the holder's job.
         const expected = holders.filter(holder => jobs.has(holder.job)).map(holder => own(holder, table)).sort();
         assert.deepEqual(rows, expected, `${table}: an unbound runtime session reads exactly the rows whose job it can see`);
-        assert.ok(rows.includes(own(nobody, table)), `${table}: the no-firm row stays visible to it`);
       }
-      // Definers run as jobguard_migration (or jobguard_command_writer); neither is inside jobguard_runtime, so the
-      // lock never reaches them: they still read all three rows.
+      // Definers run as jobguard_migration (or jobguard_command_writer), and a worker or tool on the runtime login with
+      // no firm is an unbound runtime session. For each, every row it reads is the same with the lock and without it.
+      for (const role of ["jobguard_runtime", "jobguard_migration", "jobguard_command_writer"]) {
+        const readable = (await admin.query(`SELECT coalesce(array_agg(t ORDER BY t), '{}') AS t FROM unnest($1::text[]) t
+          WHERE has_table_privilege($2, 'app.' || t, 'SELECT')`, [tables, role])).rows[0].t;
+        const client = await admin.connect();
+        try {
+          await client.query("BEGIN");
+          const readAll = async () => {
+            await client.query(`SET LOCAL ROLE ${role}`);
+            await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenant]);
+            const out = {};
+            for (const table of readable) out[table] = (await client.query(`SELECT to_jsonb(r)::text AS row FROM app.${table} r ORDER BY 1`)).rows.map(row => row.row);
+            await client.query("RESET ROLE");
+            return out;
+          };
+          const locked = await readAll();
+          for (const table of tables) await client.query(`DROP POLICY v2_practice_firm ON app.${table}`);
+          assert.deepEqual(await readAll(), locked, `${role} with no firm reads the same rows with and without 2386's lock`);
+        } finally {
+          await client.query("ROLLBACK");
+          client.release();
+        }
+      }
+      // A definer called from firm A's own request runs as its owner with firm A's binding in place: what it reads of
+      // the three fixture rows is the same with the lock and without it (the lock is not what decides for it).
       for (const role of ["jobguard_migration", "jobguard_command_writer"]) {
-        const readable = (await admin.query(`SELECT array_agg(t ORDER BY t) AS t FROM unnest($1::text[]) t
-          WHERE has_table_privilege($2, 'app.' || t, 'SELECT')`, [tables, role])).rows[0].t ?? [];
-        await asRole(role, tenant, async client => {
-          for (const table of readable) {
-            const visible = (await client.query(keysQuery(table), [ids(table)])).rows.map(row => row.id);
-            assert.deepEqual(visible, ids(table).sort(), `${table}: ${role} still reads every firm's row`);
-          }
-        });
+        const readable = (await admin.query(`SELECT coalesce(array_agg(t ORDER BY t), '{}') AS t FROM unnest($1::text[]) t
+          WHERE has_table_privilege($2, 'app.' || t, 'SELECT')`, [tables, role])).rows[0].t;
+        const unlocked = new Error("FL-3B definer rollback");
+        let locked, open;
+        await assert.rejects(withTenant(admin, context.firmA, async db => {
+          const readAll = async () => {
+            await db.$client.query(`SET LOCAL ROLE ${role}`);
+            const out = {};
+            for (const table of readable) out[table] = (await db.$client.query(keysQuery(table), [ids(table)])).rows.map(row => row.id);
+            await db.$client.query("RESET ROLE");
+            return out;
+          };
+          locked = await readAll();
+          for (const table of tables) await db.$client.query(`DROP POLICY v2_practice_firm ON app.${table}`);
+          open = await readAll();
+          throw unlocked;
+        }), error => error === unlocked);
+        assert.deepEqual(locked, open, `a ${role} definer in firm A's request reads the same rows with and without 2386's lock`);
+        const across = readable.filter(table => locked[table].length === 3);
+        t.diagnostic(`${role} definer in firm A's request reads all three firms' rows of ${across.length} of ${readable.length} readable tables`);
       }
       const { rows: [{ inside }] } = await admin.query(`WITH RECURSIVE m(r) AS (SELECT 'jobguard_runtime'::regrole::oid
           UNION SELECT a.member FROM pg_auth_members a JOIN m ON a.roleid = m.r)
