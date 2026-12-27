@@ -57,15 +57,20 @@ export function HandoverReleases({ jobId, versions }: { jobId: string; versions:
   }
 
   /** Pilot, second tap: release and email once. A retry of the same tap reuses its command id and sends nothing more. */
-  async function send(version: number) {
+  async function send(version: number, recipient: string) {
     if (pending.current?.version !== version) pending.current = { version, commandId: crypto.randomUUID() };
     setBusy(true); setNotice("");
     try {
       const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/handover/pilot-send`, { method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ version: "pilot-handover-send.v1", commandId: pending.current.commandId, handoverVersion: version }) });
+        body: JSON.stringify({ version: "pilot-handover-send.v1", commandId: pending.current.commandId, handoverVersion: version, recipient }) });
       const result = await response.json().catch(() => ({})) as { code?: string; outcome?: string; to?: string };
-      if (!response.ok) { if (response.status !== 503) pending.current = null; setNotice(emailPackProblemText(result.code)); return; }
+      if (!response.ok) {
+        if (response.status !== 503) pending.current = null;
+        // The address changed since the builder checked it: the old preview goes, so the next tap shows the new one first.
+        if (result.code === "HANDOVER_RECIPIENT_CHANGED") setConfirm(null);
+        setNotice(emailPackProblemText(result.code)); return;
+      }
       pending.current = null; setConfirm(null);
       setNotice(emailPackResult(result.outcome, result.to));
       await load().catch(() => undefined);
@@ -95,7 +100,7 @@ export function HandoverReleases({ jobId, versions }: { jobId: string; versions:
           <button type="button" className="btn" style={{ minHeight: 48 }} disabled={busy} onClick={() => { setConfirm(null); pending.current = null; }}>
             {emailPackCancel}</button>
           <button type="button" className="btn primary" style={{ minHeight: 48 }} disabled={busy || !view.siteComplete}
-            onClick={() => void send(latest)}>{emailPackConfirm}</button>
+            onClick={() => void send(latest, confirm.send.customer?.email ?? "")}>{emailPackConfirm}</button>
         </>
         : <button type="button" className="btn primary" style={{ minHeight: 48 }} disabled={busy || !view.siteComplete}
           onClick={() => void prepare(latest)}>{emailPackButton(latest)}</button>}

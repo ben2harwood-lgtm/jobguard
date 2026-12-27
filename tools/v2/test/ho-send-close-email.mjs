@@ -139,6 +139,24 @@ export function registerHoSendCloseEmailTests(test, admin) {
     });
   });
 
+  test("HO-SEND 2374 U7: a corrected customer email gets its own link for the same version; the same address still waits", async () => {
+    await rolledBack({}, async () => {
+      await fixtures();
+      // The first email went to a mistyped address, and the provider took it.
+      const typo = await release(firmA.job, "sam@exmaple.com");
+      assert.equal(await claim(firmA.job, typo, "sam@exmaple.com"), "admitted");
+      await client.query(`INSERT INTO app.v2_pilot_close_email_outcome (tenant_id, job_id, email_id, outcome, detail)
+        VALUES ($1,$2,$3,'sent','brevo:1')`, [t1, firmA.job, await emailId(typo)]);
+      const corrected = await release(firmA.job, "sam@example.com");
+      assert.equal(await claim(firmA.job, corrected, "sam@example.com"), "admitted", "the corrected address is a different email");
+      // The corrected address's own email is now live, so a third tap to it waits as before.
+      await client.query(`INSERT INTO app.v2_pilot_close_email_outcome (tenant_id, job_id, email_id, outcome, detail)
+        VALUES ($1,$2,$3,'sent','brevo:2')`, [t1, firmA.job, await emailId(corrected)]);
+      const again = await release(firmA.job, " Sam@Example.com");
+      assert.match(await claim(firmA.job, again, " Sam@Example.com"), /V2_PILOT_CLOSE_EMAIL_ALREADY_SENT/u, "case and spaces don't make a new address");
+    });
+  });
+
   test("HO-SEND 2374 refused outside the pilot database: rehearsal never writes a claim or an outcome", async () => {
     await rolledBack({ pilot: false }, async () => {
       await fixtures();

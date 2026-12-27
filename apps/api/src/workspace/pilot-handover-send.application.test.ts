@@ -32,7 +32,7 @@ vi.mock("../practice-access.js", () => ({ PracticeAccess: class { async job() { 
 const { PilotHandoverSendApplication, pilotHandoverSendFailure, handoverLinkUntil } = await import("./pilot-handover-send.application.js");
 const { HandoverReleaseError } = await import("@jobguard/db");
 const job = "5cc8d134-3b1f-41be-91f2-0f5b2a70cb6d";
-const command = { version: "pilot-handover-send.v1", commandId, handoverVersion: 2 };
+const command = { version: "pilot-handover-send.v1", commandId, handoverVersion: 2, recipient: "sam@example.com" };
 const saved = { customer: { customerId: "c1", name: "Sam Lee", email: "sam@example.com" }, firm: { name: "Lee & Sons", email: "office@lee.example.com" } };
 const email = (answer: unknown = { kind: "succeeded", providerReference: "brevo:21 January 2027" }) => ({ deliver: vi.fn(async () => answer) });
 const app = (mail: { deliver: ReturnType<typeof vi.fn> } = email(), origin = "https://pilot.completeworkshq.co.uk") =>
@@ -66,7 +66,7 @@ describe("HO-SEND pilot handover email", () => {
     await expect(send.send(job, { ...command, to: "someone@else.example.com" })).rejects.toMatchObject({ code: "INVALID_PILOT_SEND" });
     await expect(send.send(job, command)).resolves.toMatchObject({ outcome: "sent", to: "sam@example.com", release: { emailed: "sent" } });
     expect(h.calls).toEqual(["details", "release", `outcome:${releaseId}`]);
-    expect(h.released[0]).toEqual({ jobId: job, session: "session", options: { pilot: true },
+    expect(h.released[0]).toEqual({ jobId: job, session: "session", options: { pilot: true, expectedRecipient: "sam@example.com" },
       raw: { version: "v2-handover-release-command.v1", commandId, handoverVersion: 2, expiresInDays: 30 } });
     expect(mail.deliver).toHaveBeenCalledTimes(1);
     expect(mail.deliver).toHaveBeenCalledWith({ version: "pilot-customer-email.v1", category: "handover_link", environment: "pilot_no_charge",
@@ -114,6 +114,21 @@ describe("HO-SEND pilot handover email", () => {
     h.details = saved;
     await expect(app(email(), "http://127.0.0.1:3400").app.send(job, command)).rejects.toMatchObject({ code: "PILOT_SEND_UNAVAILABLE" });
     expect(h.calls).not.toContain("release");
+  });
+
+  it("U7-P1-1: the release is bound to the address the builder was shown, and a tap without one sends nothing", async () => {
+    const { app: send, mail } = app();
+    await send.send(job, { ...command, recipient: "Sam@Example.com" });
+    expect(h.released).toMatchObject([{ options: { pilot: true, expectedRecipient: "Sam@Example.com" } }]);
+    h.calls = [];
+    const { version, commandId: id, handoverVersion } = command;
+    await expect(send.send(job, { version, commandId: id, handoverVersion })).rejects.toMatchObject({ code: "INVALID_PILOT_SEND" });
+    expect(h.calls).toEqual([]);
+    expect(mail.deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it("U7-P1-1: a customer email changed since the builder checked it is a plain 409 the screen explains", () => {
+    expect(pilotHandoverSendFailure(new HandoverReleaseError("HANDOVER_RECIPIENT_CHANGED"))).toEqual({ status: 409, code: "HANDOVER_RECIPIENT_CHANGED" });
   });
 
   it("maps G3's refusals and the CW-47 list; anything else is a plain 503", async () => {

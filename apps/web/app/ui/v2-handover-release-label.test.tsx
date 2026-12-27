@@ -54,6 +54,7 @@ describe("HO-SEND pilot wording", () => {
     expect(labels.emailPackResult("not_confirmed", "x")).toContain("couldn’t confirm");
     expect(labels.emailPackProblemText("CUSTOMER_EMAIL_REQUIRED")).toContain("no customer email");
     expect(labels.emailPackProblemText("HANDOVER_SITE_NOT_COMPLETE")).toBe("Not sent: press “Finished on site” on the job first.");
+    expect(labels.emailPackProblemText("HANDOVER_RECIPIENT_CHANGED")).toBe("Not sent: your customer’s email changed since you checked it. Press the button again to see the new address.");
   });
   it("a real pilot customer is never told the pack is practice", async () => {
     const { packIntro } = labels;

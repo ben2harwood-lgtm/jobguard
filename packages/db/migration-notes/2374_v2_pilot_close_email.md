@@ -8,3 +8,5 @@ V2 only (gated on `jobguard_v2_local`, 2106's `v2_practice_firm` policy, 2296's 
 - Both tables are insert-only (`app.reject_immutable_authorization_record`), job-bound like 2296 (runtime policy on `lp11_policy_tenant()` + job EXISTS, plus the restrictive `v2_practice_firm` lock). Runtime has SELECT and INSERT only.
 
 Rehearsal and practice never write here (the guard refuses outside the pilot database; the app only claims in pilot). Main's databases are untouched.
+
+One email per version, per address: while a version's latest live link has an email that went (or a claim under 10 minutes old with no answer), a new claim for that version is refused, unless the new release's recipient differs (case and spaces ignored). So a corrected customer email gets its own link, and the earlier link shows that a newer pack is available.

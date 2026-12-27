@@ -71,6 +71,8 @@ BEGIN
         JOIN app.v2_handover_release r1 ON (r1.tenant_id, r1.job_id, r1.id) = (NEW.tenant_id, NEW.job_id, NEW.subject_id)
         WHERE c.kind = 'handover_link' AND (c.tenant_id, c.job_id) = (NEW.tenant_id, NEW.job_id) AND r0.version = r1.version
           AND r0.id <> r1.id AND r0.expires_at > clock_timestamp()
+          -- A corrected customer email is a different email: only a link that went to the same address holds the version.
+          AND lower(btrim(r0.recipient_email)) = lower(btrim(r1.recipient_email))
           AND (EXISTS (SELECT FROM app.v2_pilot_close_email_outcome o
               WHERE (o.tenant_id, o.job_id, o.email_id) = (c.tenant_id, c.job_id, c.id) AND o.outcome = 'sent')
             OR (NOT EXISTS (SELECT FROM app.v2_pilot_close_email_outcome o WHERE (o.tenant_id, o.job_id, o.email_id) = (c.tenant_id, c.job_id, c.id))

@@ -19,6 +19,8 @@ import { PilotQuoteSendError, pilotQuoteSendFailure, type PilotQuoteSendDeps } f
  */
 export const pilotHandoverSendCommandV1 = z.object({
   version: z.literal("pilot-handover-send.v1"), commandId: z.guid(), handoverVersion: z.number().int().min(1).max(100000),
+  /** U7: the address the builder was shown before the tap. The release refuses if the saved one is now different. */
+  recipient: z.string().trim().min(3).max(320),
 }).strict();
 
 const LINK_PLACEHOLDER = "https://link-made-when-you-tap-send";
@@ -76,7 +78,7 @@ export class PilotHandoverSendApplication {
 
     // 1. Release (G3's guards) and claim the one email, in one transaction.
     const released = await releases.release(auth.context, jobId, this.sessionId, { version: "v2-handover-release-command.v1",
-      commandId: input.data.commandId, handoverVersion: input.data.handoverVersion, expiresInDays: LINK_DAYS }, { pilot: true });
+      commandId: input.data.commandId, handoverVersion: input.data.handoverVersion, expiresInDays: LINK_DAYS }, { pilot: true, expectedRecipient: input.data.recipient });
     // A repeat of the same tap: nothing more is sent. It reports what happened to the first one's email.
     if (!released.token) return { version: "pilot-handover-sent.v1" as const,
       outcome: released.release.emailed === "sent" ? "already_sent" as const
@@ -104,7 +106,7 @@ export class PilotHandoverSendApplication {
 
 const handoverStatuses: Partial<Record<HandoverReleaseError["code"], number>> = { HANDOVER_RELEASE_INVALID_COMMAND: 400,
   HANDOVER_RELEASE_NOT_FOUND: 404, HANDOVER_SITE_NOT_COMPLETE: 409, HANDOVER_NO_RECIPIENT: 409, HANDOVER_RELEASE_COMMAND_CONFLICT: 409,
-  HANDOVER_RELEASE_STALE: 409 };
+  HANDOVER_RELEASE_STALE: 409, HANDOVER_RECIPIENT_CHANGED: 409 };
 /** Closed list: G3's own refusals, then CW-47's. SQL diagnostics never reach the page. */
 export function pilotHandoverSendFailure(error: unknown): { status: number; code: string } {
   if (error instanceof HandoverReleaseError && handoverStatuses[error.code]) {

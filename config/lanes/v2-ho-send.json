@@ -22,6 +22,7 @@
         "apps/web/app/api/jobs/[id]/handover/releases/route.ts",
         "apps/web/app/api/jobs/[id]/handover/route.test.ts",
         "apps/web/app/api/jobs/[id]/handover/route.ts",
+        "apps/web/app/api/v2/handover/photo/route.test.ts",
         "apps/web/app/api/v2/handover/route.test.ts",
         "apps/web/app/handover/[token]/page.tsx",
         "apps/web/app/handover/[token]/view.tsx",
@@ -31,14 +32,14 @@
         "apps/web/app/ui/v2-handover-release.tsx",
         "apps/web/app/ui/v2-handover.tsx",
         "docs/decisions/d04-providers-residency.md",
+        "packages/core/src/watchdog.ts",
         "packages/db/migration-notes/2374_v2_pilot_close_email.md",
         "packages/db/migrations/2374_v2_pilot_close_email.sql",
+        "packages/db/src/v2-handover-release-repository.pilot.test.ts",
         "packages/db/src/v2-handover-release-repository.ts",
         "packages/db/test/migration-proofs/2374_v2_pilot_close_email.proof.json",
         "tools/v2/seed.integration.test.mjs",
-        "tools/v2/test/ho-send-close-email.mjs",
-        "apps/web/app/api/v2/handover/photo/route.test.ts",
-        "packages/core/src/watchdog.ts"
+        "tools/v2/test/ho-send-close-email.mjs"
       ]
     }
   }

@@ -45,6 +45,7 @@ export function emailPackProblemText(code: string | undefined) {
   if (code === "FIRM_DETAILS_REQUIRED") return "Not sent: add your firm’s email in Firm details first. Your customer’s replies go there.";
   if (code === "CUSTOMER_LINK_RATE_LIMITED") return "Not sent: too many emails just now. Try again in a few minutes.";
   if (code === "PILOT_SEND_UNAVAILABLE") return "Sending isn’t available right now. Nothing was sent.";
+  if (code === "HANDOVER_RECIPIENT_CHANGED") return "Not sent: your customer’s email changed since you checked it. Press the button again to see the new address.";
   return releaseProblemText(code).replace("Not released", "Not sent");
 }
 export function releaseProblemText(code: string | undefined) {
