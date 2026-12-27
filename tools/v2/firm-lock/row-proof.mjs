@@ -2,7 +2,6 @@
 // of each firm, read back through runtime, then the lock dropped to show the leak and put back by its own migration.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { verifiedTenantContextForQueuedJob } from "../../../packages/db/dist/index.js";
 
 const hex = () => randomUUID().replaceAll("-", "").repeat(2);
 
@@ -69,6 +68,18 @@ export function registerRowProof({ test, assert, admin, runtime, withTenant, con
   // Which of the two fixture rows a session reads, by physical row: these tables share no key shape.
   const seen = async (scope, table, at) => (await withTenant(runtime, scope, db => db.$client.query(
     `SELECT ctid::text AS at FROM app.${table} WHERE ctid = ANY($1::tid[]) ORDER BY 1`, [at]))).rows.map(row => row.at);
+  // The same as a queued worker job, which holds the tenant and no sign-in: all it sets is app.tenant_id.
+  const seenQueued = async (tenant, table, at) => {
+    const client = await runtime.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenant]);
+      return (await client.query(`SELECT ctid::text AS at FROM app.${table} WHERE ctid = ANY($1::tid[])`, [at])).rows.map(row => row.at);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  };
   // The rows every other database role reads: owner routines, the worker's writers, the pilot's counters and reports.
   const others = async (scope, both) => {
     const { rows: readers } = await admin.query(`SELECT r.rolname AS role, t AS table FROM pg_roles r, unnest($1::text[]) t
@@ -138,10 +149,9 @@ export function registerRowProof({ test, assert, admin, runtime, withTenant, con
       try {
         for (const table of names) await admin.query(`DROP POLICY v2_practice_firm ON app.${table}`);
         assert.deepEqual(await others(firmA, both), locked);
-        // A queued worker job holds the tenant and no sign-in. It read none of these through runtime before the lock
-        // either, so the lock empties no worker: they reach these tables only through owner routines.
-        const queued = verifiedTenantContextForQueuedJob(tenant);
-        for (const table of names) assert.deepEqual(await seen(queued, table, both(table)), [], `${table}: without a sign-in nothing is read`);
+        // A queued worker job read none of these through runtime before the lock either, so the lock empties no worker:
+        // they reach these tables only through owner routines.
+        for (const table of names) assert.deepEqual(await seenQueued(tenant, table, both(table)), [], `${table}: without a sign-in nothing is read`);
       } finally {
         await admin.query(sql);
       }
