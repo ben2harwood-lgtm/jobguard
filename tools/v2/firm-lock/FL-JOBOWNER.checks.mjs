@@ -1,8 +1,8 @@
 // JOB-OWNER (migration 2389): in the shared practice tenant a job must belong to a firm for every runtime read and
 // write, so a job (and with it every firm-locked row on it) can never be readable by every firm.
 import { randomUUID } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
-import { JobRepository } from "../../../packages/db/dist/index.js";
+import { readFileSync } from "node:fs";
+import { CaptureRepository, JobRepository } from "../../../packages/db/dist/index.js";
 
 export const families = {};
 const migration = new URL("../../../packages/db/migrations/2389_v2_job_owner.sql", import.meta.url);
@@ -87,27 +87,43 @@ export function register(helpers) {
       [["v2_practice_job_owner", "*", false, ["jobguard_runtime"], null]], "one restrictive rule for every runtime read and write");
   });
 
-  // Codex S7-P1-1: the two job writers that can name no owner. JobRepository.create has no caller in either app, and
-  // capture always passes the session's own practice owner and is held to the shared tenant.
-  test("JOB-OWNER: no app code calls JobRepository.create, and capture always passes the session's practice owner", () => {
-    const uses = [];
-    const walk = dir => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const path = `${dir}/${entry.name}`;
-        if (entry.isDirectory()) { if (!["node_modules", ".next", "dist", "e2e"].includes(entry.name)) walk(path); continue; }
-        if (!/\.(ts|tsx)$/u.test(entry.name) || /\.(test|spec)\.tsx?$/u.test(entry.name)) continue;
-        const text = readFileSync(path, "utf8").replace(/import[^;]*from\s*"@jobguard\/db";/gu, "");
-        for (const match of text.matchAll(/\bJobRepository\b(.{0,40})/gu)) uses.push(`${path.slice(repo.pathname.length)}: ${match[1]}`);
-      }
+  // Codex S7-P1-1 / S9-P1-1: the two job writers that can name no owner. The database refuses them whoever calls them
+  // (alias, injected instance, worker, tool or script), so no caller can make a job that is no firm's here; a caller
+  // that tried would get a loud 42501, never a silent leak. Capture with the session's owner still works end to end.
+  test("JOB-OWNER: capture with no practice owner is refused in the shared tenant; with the owner it makes a job only that firm reads", async () => {
+    const { firmA, firmB } = await contexts();
+    const mine = await firmJob(firmA);
+    const capture = (captureId, extra) => {
+      const text = `Fit fictional cabinets ${captureId}`;
+      const provenance = { kind: "extracted", span: { sourceId: captureId, sourceVersion: 1, start: 0, end: text.length } };
+      return new CaptureRepository(runtime).persist(firmA, { ...extra, captureId, text, sourceKind: "text",
+        promptVersion: "job-owner.v1", schemaVersion: "job-owner.v1", model: "fixture-only",
+        proposal: { title: { value: text, provenance }, lines: [{ description: { value: text, provenance },
+          quantity: { value: "1", provenance }, unit: { value: "item", provenance },
+          unitPricePence: { value: null, provenance: { kind: "defaulted", note: "Builder prices the quote" } } }], materials: [], questions: [] } });
     };
-    walk(new URL("apps/api/src", repo).pathname);
-    walk(new URL("apps/web/app", repo).pathname);
-    assert.ok(uses.length > 0, "the scan finds the app's JobRepository uses");
-    assert.deepEqual(uses.filter(use => !/^[^:]+: \([^)]*\)\s*\.readWorkspace\(/u.test(use) && !/: Error\b/u.test(use)), [],
-      "every app use of JobRepository only reads a job");
-    const capture = readFileSync(new URL("apps/api/src/capture/capture.application.ts", repo), "utf8");
-    assert.match(capture, /requested_tenant_id!==DEMO_TENANT_ID\)throw/u, "capture is held to the shared tenant");
-    assert.match(capture, /practiceSessionDigest:practice\.digest/u, "and always passes the session's practice owner");
+    const kept = async id => (await admin.query("SELECT (SELECT count(*)::int FROM app.capture_source WHERE id = $1) AS sources, (SELECT count(*)::int FROM app.job_record_proposal WHERE capture_id = $1) AS proposals", [id])).rows[0];
+    const bare = randomUUID();
+    await refused(capture(bare, {}), "capture that names no practice owner is refused in the shared tenant");
+    assert.deepEqual(await kept(bare), { sources: 0, proposals: 0 }, "and leaves nothing behind");
+    const owned = await capture(randomUUID(), { practiceSessionDigest: mine.digest });
+    const back = (await withTenant(runtime, firmA, db => db.$client.query(
+      "SELECT practice_session_digest AS digest, practice_scenario AS scenario, provenance::text AS provenance FROM app.job WHERE id = $1", [owned.job_id]))).rows;
+    assert.deepEqual(back, [{ digest: mine.digest, scenario: "capture", provenance: back[0]?.provenance }], "firm A reads back the captured job, owned by firm A");
+    assert.equal(await sees(firmB, owned.job_id), false, "firm B can't read it");
+  });
+
+  // Codex S9-P2-3: no stored job loses its readers. The demo jobs with no owner are seeded only into the synthetic-demo
+  // database, where 2389 does nothing, and the seeded V2 database holds no job of that kind at all.
+  test("JOB-OWNER: the V2 database holds no stored job that 2389 hides, and the demo seed never writes here", async () => {
+    assert.equal((await admin.query("SELECT current_database() AS db")).rows[0].db, "jobguard_v2_local");
+    const { rows } = await admin.query(`SELECT id, title, provenance::text AS provenance FROM app.job
+      WHERE tenant_id = '11111111-1111-4111-8111-111111111111' AND practice_session_digest IS NULL AND provenance::text <> 'imported'`);
+    assert.deepEqual(rows, [], "every stored job in the shared tenant has a practice owner or is an import");
+    const demo = readFileSync(new URL("packages/db/src/demo-bootstrap.ts", repo), "utf8");
+    assert.match(demo, /SYNTHETIC_DATABASE_NAME = "jobguard_synthetic_demo"/u, "the demo seed's database");
+    assert.match(demo, /pathname\.slice\(1\) !== SYNTHETIC_DATABASE_NAME\)/u, "the demo seed refuses any other database");
+    assert.match(readFileSync(migration, "utf8"), /current_database\(\) <> 'jobguard_v2_local' THEN\s+RETURN/u, "2389 applies only in the V2 database");
   });
 
   test("JOB-OWNER: 2389 closes a real read and write, and runs twice", async () => {
