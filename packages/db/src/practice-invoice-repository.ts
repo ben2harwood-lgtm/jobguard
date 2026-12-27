@@ -26,7 +26,9 @@ export async function finalInvoiceDeductedColumn(client: Querier, alias = "i"): 
  * Stage invoices live in their own V2 tables (2322), so every job-level total and payment label adds them here:
  * each stage invoice with its unreversed receipts. Main's databases have no such table, so there it is empty.
  */
-export type StageInvoiceFact = { id: string; number: string; totalPence: number; paidPence: number; creditedPence: 0; balancePence: number; customerCreditPence: number };
+export type StageInvoiceFact = { id: string; number: string; totalPence: number; paidPence: number; creditedPence: 0; balancePence: number; customerCreditPence: number;
+ /** CW-34: the latest unreversed receipt day (YYYY-MM-DD), absent while nothing is paid. */
+ lastPaidOn?: string };
 export async function stageInvoiceFacts(client: Querier, tenantId: string, jobIds: readonly string[]): Promise<Map<string, StageInvoiceFact[]>> {
  const facts = new Map<string, StageInvoiceFact[]>();
  if (jobIds.length === 0) return facts;
@@ -34,12 +36,14 @@ export async function stageInvoiceFacts(client: Querier, tenantId: string, jobId
  if (!present) return facts;
  const rows = (await client.query<any>(`SELECT s.job_id,s.id,s.invoice_number,s.total_pence,
    COALESCE((SELECT sum(p.amount_pence) FROM app.v2_stage_invoice_payment p WHERE(p.tenant_id,p.job_id,p.stage_invoice_id)=(s.tenant_id,s.job_id,s.id)
-    AND NOT EXISTS(SELECT 1 FROM app.v2_stage_invoice_payment_reversal x WHERE(x.tenant_id,x.payment_id)=(p.tenant_id,p.id))),0) paid_pence
+    AND NOT EXISTS(SELECT 1 FROM app.v2_stage_invoice_payment_reversal x WHERE(x.tenant_id,x.payment_id)=(p.tenant_id,p.id))),0) paid_pence,
+   (SELECT to_char(max(p.paid_on),'YYYY-MM-DD') FROM app.v2_stage_invoice_payment p WHERE(p.tenant_id,p.job_id,p.stage_invoice_id)=(s.tenant_id,s.job_id,s.id)
+    AND NOT EXISTS(SELECT 1 FROM app.v2_stage_invoice_payment_reversal x WHERE(x.tenant_id,x.payment_id)=(p.tenant_id,p.id))) last_paid_on
   FROM app.v2_stage_invoice s WHERE s.tenant_id=$1 AND s.job_id=ANY($2::uuid[]) ORDER BY s.job_id,s.created_at,s.id`, [tenantId, jobIds])).rows;
  for (const row of rows) {
   const total = checkedPence(row.total_pence), paid = checkedPence(row.paid_pence);
   const list = facts.get(row.job_id) ?? [];
-  list.push({ id: row.id, number: row.invoice_number, totalPence: total, paidPence: paid, creditedPence: 0, balancePence: Math.max(0, total - paid), customerCreditPence: Math.max(0, paid - total) });
+  list.push({ id: row.id, number: row.invoice_number, totalPence: total, paidPence: paid, creditedPence: 0, balancePence: Math.max(0, total - paid), customerCreditPence: Math.max(0, paid - total), ...(row.last_paid_on ? { lastPaidOn: row.last_paid_on } : {}) });
   facts.set(row.job_id, list);
  }
  return facts;
