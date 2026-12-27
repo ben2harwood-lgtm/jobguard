@@ -2,6 +2,7 @@ import { expect, test, type Locator } from "@playwright/test";
 import type { QuoteWorkspaceResponse } from "@jobguard/api/quote-contracts";
 import { openNewJob } from "./helpers/spoken-quote-journey";
 import { expectDesigned, expectNoSideScroll, expectResponsiveGrid, expectTallButtons } from "./helpers/designed-v2";
+import { openLineMore } from "./helpers/line-more";
 
 // V2-SQ-I-1 / V2-DUI-1b (ported from #918's DUI-1b): on V2, a typed job is priced, previewed and sent through the
 // designed quote editor. Money and behaviour are SQ-E's; only the look is new. Desktop (1280) and mobile-360 projects.
@@ -11,9 +12,9 @@ const capture = ["JOB: Practice decorating", ...Object.entries(prices).map(([ite
 
 async function expectTotals(editor: Locator, revision: string) {
   await expect(editor.getByTestId("quote-revision")).toHaveText(revision);
-  await expect(editor.getByTestId("quote-net")).toHaveText("GBP 900.00");
-  await expect(editor.getByTestId("quote-vat")).toHaveText("GBP 180.00");
-  await expect(editor.getByTestId("quote-gross")).toHaveText("GBP 1,080.00");
+  await expect(editor.getByTestId("quote-net")).toHaveText("£900.00");
+  await expect(editor.getByTestId("quote-vat")).toHaveText("£180.00");
+  await expect(editor.getByTestId("quote-gross")).toHaveText("£1,080.00");
 }
 
 test("V2-DUI-1b: a typed job is priced, previewed and sent through the designed quote editor", async ({ page }) => {
@@ -34,6 +35,7 @@ test("V2-DUI-1b: a typed job is priced, previewed and sent through the designed 
   await expect(page.getByTestId("party-customer")).toHaveText("DUI Practice Customer");
   await expect(page.getByRole("form", { name: "Customer and site details" }).locator("fieldset")).toBeEnabled();
   for (const item of Object.keys(prices)) await click(`Accept ${item}`);
+  await openLineMore(page, "Replace shelves");
   await click("Dismiss Replace shelves");
   await page.getByLabel("Dismissal reason Replace shelves").fill("Outside this fictional job");
   await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");
@@ -46,7 +48,7 @@ test("V2-DUI-1b: a typed job is priced, previewed and sent through the designed 
   await expect(editor).toHaveAttribute("data-job-id", jobId);
   await expect(editor.getByRole("heading", { name: "Price the work", exact: true })).toBeVisible();
   await expect(editor.getByLabel("Tax policy", { exact: true })).toBeDisabled();
-  await expect(editor.getByLabel("Coverage diff")).toContainText("Blocking questions: 0");
+  await expect(editor.getByLabel("What’s priced")).toContainText("Blocking questions: 0");
   await expectResponsiveGrid(page, editor.locator(".quote-layout"));
 
   const save = editor.getByRole("button", { name: "Save draft revision", exact: true });

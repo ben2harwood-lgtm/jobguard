@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-e2e-keepalive": {
+      "note": "Opus: test setup only. The browser tests' web server keeps idle connections open for two minutes, so a test never reuses one the server is just closing.",
+      "branches": [
+        "claude/project-thread-fwjnnb-e2e-keepalive",
+        "claude/e2e-keepalive-local"
+      ],
+      "allow": [
+        "apps/web/playwright.config.ts"
+      ]
+    }
+  }
+}

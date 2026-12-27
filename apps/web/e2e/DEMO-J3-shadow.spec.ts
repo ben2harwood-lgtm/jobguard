@@ -39,7 +39,7 @@ async function completeJ3(page: Page, browser: Browser, testInfo: TestInfo) {
   const form = page.locator(".variation-entry"); await expect(form).toBeVisible();
   await form.getByLabel("Description", { exact: true }).fill(description);
   await form.getByLabel("Variation price (£, optional)").fill(amount);
-  await clickOn("Add proposed variation");
+  await clickOn("Add extra");
   await expect(form.getByLabel("Description", { exact: true })).toHaveValue("");
  };
  const variationNamed = async (description: string) => {
@@ -48,7 +48,7 @@ async function completeJ3(page: Page, browser: Browser, testInfo: TestInfo) {
  };
  const approveOnJob = async (id: string) => {
   const row = page.getByTestId(`variation-${id}`);
-  await row.getByRole("button", { name: "Approve exact revision", exact: true }).click();
+  await row.getByRole("button", { name: "Approve this price", exact: true }).click();
   await expect(row.getByText("Approved and saved", { exact: true })).toBeVisible();
  };
  await addExtra("Fictional builder logged extras", "3200.00");
@@ -112,7 +112,7 @@ async function completeJ3(page: Page, browser: Browser, testInfo: TestInfo) {
  const reviewId = (await variationNamed("Fictional extra at final review")).id;
  await page.reload();
  await approveOnJob(reviewId);
- await clickOn("Rebuild from approved sources");
+ await clickOn("Update with approved extras");
  await expect.poll(async () => (await read("final-account")).account.totals.net.pence).toBe(3360000);
  const final = await read("final-account");
  const before = await read("shadow-demo"); expect(before.account.captures.map((c: { netPence: number }) => c.netPence).sort()).toEqual([320000, 40000]);
@@ -154,7 +154,7 @@ async function completeJ3(page: Page, browser: Browser, testInfo: TestInfo) {
   await row.getByRole("button", { name: "Change price", exact: true }).click();
   await row.getByLabel(`New price ${item.description}`).fill(prices[item.description]!);
   await row.getByRole("button", { name: "Save new proposed revision", exact: true }).click();
-  await expect(row.getByRole("button", { name: "Approve exact revision", exact: true })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Approve this price", exact: true })).toBeVisible();
   await page.goto(`/jobs/${jobId}#final-check`); await page.reload();
  }
  const variations = (await read("variations")).variations;

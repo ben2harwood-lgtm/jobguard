@@ -9,7 +9,7 @@ const reply = (body: unknown, status = 200) => NextResponse.json(body, { status,
 const enabled = () => process.env.JOBGUARD_LOCAL_V2 === "1";
 function failure(error: unknown) {
   if (error instanceof InvoiceNumberRunError) return reply({ code: error.code },
-    error.code === "INVOICE_NUMBER_EDITOR_REQUIRED" ? 403 : error.code.endsWith("CONFLICT") || error.code === "PREFIX_TAKEN" ? 409 : 400);
+    error.code === "INVOICE_NUMBER_EDITOR_REQUIRED" ? 403 : error.code.endsWith("CONFLICT") || error.code === "PREFIX_UNAVAILABLE" ? 409 : 400);
   return practiceFailure(error) ?? reply({ code: "INVOICE_NUMBER_RUN_UNAVAILABLE" }, 503);
 }
 

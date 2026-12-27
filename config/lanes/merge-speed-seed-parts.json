@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "merge-speed-seed-parts": {
+      "branches": [
+        "claude/project-thread-h9rz7l-seed-shard"
+      ],
+      "note": "T2, test and CI only. Seed parts (Ben 15 Dec 2026, \"yes lets go\"): the V2 seed suite runs as four parts on four runners, each on a fresh stack. seedPart markers in the suite say which part keeps each test; catalog and firm-lock checks run in every part; each FL firm A row check runs in the part that writes its rows. No product code or migration. No assertion changes; Q98 records one firm A rate when its part has none.",
+      "test": "tools/v2-seed-parts.test.mjs",
+      "allow": [
+        ".github/workflows/ci.yml",
+        "tools/ci-workflow.test.mjs",
+        "tools/v2-seed-parts.test.mjs",
+        "tools/v2/test/seed-parts.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

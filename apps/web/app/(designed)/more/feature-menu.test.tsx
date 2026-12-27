@@ -72,6 +72,10 @@ describe("CW-27 everything on, in job order", () => {
       label: "Customer choices and allowances", href: `/jobs/${jobId}/money#choice-allowances-heading`,
     }));
   });
+  it("opens the chosen job’s crew briefs from Plan", () => {
+    const plan = featureMenu(jobId).find(stage => stage.stage === "plan");
+    expect(plan?.items.find(item => item.label === "Crew briefs")?.href).toBe(`/jobs/${jobId}/work#work-briefs`);
+  });
   it("every entry opens a screen that exists, and every job section it names is a real heading", () => {
     const known = ids();
     for (const { items } of featureMenu(jobId)) for (const item of items) {

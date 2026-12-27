@@ -10,7 +10,7 @@ test("CH-5 previews, attests and reloads an invoiced v3 import without a count o
     response.request().method() === "POST");
   await main.getByRole("button", { name: "Save customer and site", exact: true }).click();
   expect((await partiesSaved).ok()).toBe(true);
-  await main.getByText("Technical details", { exact: true }).click();
+  await main.getByLabel("Customer and site", { exact: true }).getByText("Technical details", { exact: true }).click();
   await expect(main.getByTestId("party-binding-id")).toBeVisible();
   await main.getByRole("link", { name: "Bring in a job that's already under way", exact: true }).click();
   await expect(main.getByRole("heading", { name: "Import a fictional job under v3 terms" })).toBeVisible();

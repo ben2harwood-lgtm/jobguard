@@ -94,6 +94,50 @@ describe("K5A-2 frozen due stages", () => {
   const frozen = (index: number, minute: number, counted: string[], amountPence?: number) =>
     ({ index, at: t(minute), countedApprovalIds: counted, amountPence });
 
+  it("BL-04 attributes each penny only to the stage that got it, even when both counted both approvals", () => {
+    const split = ["50", "50", "0"].map(value => ({ ...quarters[0]!, split: { kind: "percentage" as const, value } }));
+    const rows = split.map((_, index) => frozen(index, 4, ["first", "second"]));
+    const result = replayPaymentSchedule(10000, split, [approval("first", 1, t(2)), approval("second", 1, t(3))], t(5), rows);
+    expect(result.amounts).toEqual([5001, 5001, 0]);
+    expect(result.allocations).toEqual([new Map([["second", 1]]), new Map([["first", 1]]), new Map()]);
+  });
+
+  it("BL-04 excludes a zero-value approval even if the remaining stages re-round after a freeze", () => {
+    const result = replayPaymentSchedule(10000, quarters, [approval("added", 2, t(1)), approval("free", 0, t(3))],
+      t(4), [frozen(0, 2, ["added"], 2500)]);
+    expect(result.allocations.some(stage => stage.has("free"))).toBe(false);
+  });
+
+  it("BL-04 drops a revised-away share and excludes an addition absorbed by an earlier omission", () => {
+    const facts = [approval("added", 400, t(1)), { ...approval("revision", 0, t(2)), variationId: "added" },
+      approval("omit", -11000, t(3)), approval("offset", 500, t(4))];
+    const result = replayPaymentSchedule(10000, quarters, facts, t(5));
+    expect(result.unscheduledExtras).toBe(-500);
+    expect(result.allocations).toEqual(quarters.map(() => new Map([["omit", -2500]])));
+  });
+
+  it("PS-06: a revision that changes no money moves no pennies between planned stages", () => {
+    // Desktop Codex P2 at 45f4d78c: four planned £25 stages get a 2p extra; after stage 0 is due, a description-only
+    // revision of that extra re-shared the remaining stages' pennies (25.01/25.00/25.01 for 25.01/25.01/25.00).
+    const extra = { kind: "extra" as const, variationId: "v", approvalId: "a1", pence: 2, at: t(1) };
+    const before = replayPaymentSchedule(10000, quarters, [extra, due(0, t(2))], t(5));
+    const revised = { ...extra, approvalId: "a2", at: t(3) };
+    const after = replayPaymentSchedule(10000, quarters, [extra, due(0, t(2)), revised], t(5));
+    expect(after.amounts).toEqual(before.amounts);
+    expect(after.amounts.reduce((total, pence) => total + pence, 0)).toBe(10002);
+    // A real change still moves money, and only by its own amount in total.
+    const grown = replayPaymentSchedule(10000, quarters, [extra, due(0, t(2)), { ...revised, pence: 5 }], t(5));
+    expect(grown.amounts[0]).toBe(before.amounts[0]);
+    expect(grown.amounts.reduce((total, pence) => total + pence, 0)).toBe(10005);
+    // An extra that only clears a carried shortfall changes nothing on the planned stages either.
+    const omission = { kind: "extra" as const, variationId: "o", approvalId: "o1", pence: -10000, at: t(3) };
+    const carried = replayPaymentSchedule(10000, quarters, [extra, due(0, t(2)), omission], t(5));
+    const cleared = replayPaymentSchedule(10000, quarters, [extra, due(0, t(2)), omission,
+      { kind: "extra" as const, variationId: "p", approvalId: "p1", pence: -carried.unscheduledExtras, at: t(4) }], t(5));
+    expect(cleared.amounts).toEqual(carried.amounts);
+    expect(cleared.unscheduledExtras).toBe(0);
+  });
+
   it("an omission larger than what is planned is offset by later additions and revisions", () => {
     const halves = quarters.slice(0, 2).map(stage => ({ ...stage, split: { kind: "percentage" as const, value: "50" } }));
     const rows = [frozen(0, 1, [], 5000)];

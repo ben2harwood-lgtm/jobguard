@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { loopbackState } from "./test/browser-session.mjs";
 
 // Copied from V2-BH1 browser-session.mjs at 3e9fad3b until that helper merges.
 function v2Origin() {
   const origin = process.env.V2_TEST_ORIGIN;
   assert.ok(origin, "V2_TEST_ORIGIN must name the launcher's HTTPS phone origin");
   const url = new URL(origin);
-  assert.equal(url.protocol, "https:", "V2_TEST_ORIGIN must use HTTPS for Secure session cookies");
+  // As browser-session.mjs: plain HTTP only on loopback with V2_TEST_LOOPBACK=1 (the CI browser jobs).
+  const loopback = process.env.V2_TEST_LOOPBACK === "1" && url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname);
+  assert.ok(url.protocol === "https:" || loopback, "V2_TEST_ORIGIN must use HTTPS for Secure session cookies, or plain HTTP on loopback");
   return url.origin;
 }
 
@@ -61,7 +64,7 @@ async function signInOnce(browser, { jobTitle = "Occupied-home kitchen splashbac
     const jobId = jobs.find(job => job.title.includes(jobTitle))?.id;
     assert.ok(jobId, `The seeded job must appear in Jobs: ${jobTitle}`);
     step = "save session";
-    return { origin, storageState: await context.storageState(), csrfToken, jobId };
+    return { origin, storageState: loopbackState(await context.storageState()), csrfToken, jobId };
   } catch (cause) {
     const error = new Error(`V2 browser session failed at ${step}`, { cause });
     error.name = "V2BrowserSessionError";
@@ -81,7 +84,7 @@ async function makePlanOnce(browser, storageState, jobId) {
   const context = await v2Context(browser, storageState, 1280);
   try {
     const page = await context.newPage();
-    await page.goto(`${v2Origin()}/jobs/${jobId}/work`);
+    await page.goto(`${v2Origin()}/jobs/${jobId}/work#work-briefs`);
     const status = await page.evaluate(async path => (await fetch(path, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ version: "work-plan-make-command.v1" }),
@@ -127,7 +130,7 @@ for (const width of [360, 1280]) {
         }
         return route.continue();
       });
-      await page.goto(`${origin}/jobs/${jobId}/work`);
+      await page.goto(`${origin}/jobs/${jobId}/work#work-briefs`);
       const section = page.getByRole("main").getByRole("region", { name: "Crew briefs", exact: true });
       const tiler = section.getByRole("article", { name: "tiler brief", exact: true });
       const access = tiler.getByLabel("Access window");
@@ -197,7 +200,7 @@ for (const width of [360, 1280]) {
       await page.route(`**/api/v2-backend/jobs/${jobId}/crew-briefs`, route => route.fulfill({
         status, contentType: "application/json", body: JSON.stringify(body),
       }));
-      await page.goto(`${origin}/jobs/${jobId}/work`);
+      await page.goto(`${origin}/jobs/${jobId}/work#work-briefs`);
       const section = page.getByRole("main").getByRole("region", { name: "Crew briefs", exact: true });
       await expect(section).toContainText("Accept a quote to plan the work first");
       body = { trades: ["tiler", "decorator"], briefs: [] };
