@@ -1,6 +1,7 @@
 import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CustomerReceipts } from "./customer-receipts";
+import { forgetReceiptWrites } from "./pilot-receipts";
 import type { PracticeReceiptView } from "../../../api/src/customer-invoice.contracts";
 
 vi.mock("@jobguard/api/customer-invoice-contracts", () => import("../../../api/src/customer-invoice.contracts.js"));
@@ -55,7 +56,7 @@ function deferred() { let resolve!: (value: ReturnType<typeof response>) => void
 async function mount(balance = 108000) { fetch.mockResolvedValueOnce(response(saved(balance))); render(); await tick(); }
 // A browser tab's session storage (round 3: a pilot payment is sent only once the tab has kept a note of it).
 const tabStorage = () => { const store = new Map<string, string>(); vi.stubGlobal("window", { sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } } }); return store; };
-beforeEach(() => { props = { jobId, invoiceId, onChanged }; identity = ""; fetch.mockReset(); onChanged.mockReset(); vi.stubGlobal("React", React); vi.stubGlobal("fetch", fetch); tabStorage(); });
+beforeEach(() => { props = { jobId, invoiceId, onChanged }; identity = ""; fetch.mockReset(); onChanged.mockReset(); vi.stubGlobal("React", React); vi.stubGlobal("fetch", fetch); tabStorage(); forgetReceiptWrites(); });
 afterEach(() => { hooks.reset(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it("receipt amount starts at the saved balance and preserves a typed partial payment", async () => {
@@ -339,7 +340,8 @@ it("pilot round 2 (A8.1): a payment is kept before it is sent, so a reload while
  fetch.mockReturnValueOnce(new Promise(() => {})); click("Record payment"); await tick();
  expect(store.size).toBe(1);
  const first = posts()[0];
- hooks.reset(); identity = ""; await mount(58000);
+ // A reload: the old page and every request it was waiting on are gone.
+ hooks.reset(); identity = ""; forgetReceiptWrites(); await mount(58000);
  expect(button("Record payment")).toBeUndefined();
  fetch.mockResolvedValueOnce(response({ ...saved(38000), receipts: [receipt(20000)] })); click("Send the same payment again"); await tick();
  expect(posts()[1]).toEqual(first);
@@ -419,22 +421,55 @@ it("pilot round 3 (A8.1): nothing is sent when the browser can't keep a note of 
  expect(posts()).toHaveLength(0);
  expect(text()).toContain("This browser can't keep a note of the payment while it is sent");
 });
-it("pilot round 3 (A8.1): an old panel's late answer can't wipe or replace a newer panel's kept payment", async () => {
+it("pilot round 3/4 (A8.1): a reopened panel can't send the held payment again while the first send is on its way; the first send's late answer settles it", async () => {
  const store = sessionStore();
  props = { ...props, pilot: true } as typeof props; await mount(58000); fill();
  const first = deferred();
  fetch.mockReturnValueOnce(first.promise); click("Record payment"); await tick();
- // The panel closes and opens again while the first send is still on its way; the new panel settles it by sending it again.
+ // The panel closes and opens again on the same page while the first send is still on its way.
  hooks.reset(); identity = ""; await mount(58000);
- fetch.mockResolvedValueOnce(response({ ...saved(38000), receipts: [receipt(20000)] })); click("Send the same payment again"); await tick();
- click("Record another payment"); fill("100.00");
- fetch.mockRejectedValueOnce(new Error("lost reply")); click("Record payment"); await tick();
- const kept = JSON.parse([...store.values()][0]!) as { commandId: string };
- expect(kept.commandId).toBe(posts()[2].commandId);
- // The first panel's request answers now. The newer panel's kept payment must still be there.
+ expect(button("Send the same payment again").props.disabled).toBe(true);
+ fetch.mockResolvedValueOnce(response(saved(58000)));
+ click("Send the same payment again"); await tick();
+ expect(posts()).toHaveLength(1);
+ // The first send's answer comes back to the closed panel: saved. The note goes, and a fresh read shows the payment.
  first.resolve(response({ ...saved(38000), receipts: [receipt(20000)] })); await tick(); await tick();
- expect(store.size).toBe(1);
- expect((JSON.parse([...store.values()][0]!) as { commandId: string }).commandId).toBe(posts()[2].commandId);
+ expect(store.size).toBe(0);
+});
+it("pilot round 4 (A8.1): a note the browser can't read is never written over; nothing is sent", async () => {
+ // A note is there but can't be read (damaged); the browser would let it be written over.
+ const store = tabStorage(); store.set(`pilot-receipt-pending:${jobId}:${invoiceId}`, "{not json");
+ props = { ...props, pilot: true } as typeof props; await mount(58000); fill();
+ click("Record payment"); await tick();
+ expect(posts()).toHaveLength(0);
+ expect(text()).toContain("This browser can't keep a note of the payment while it is sent");
+ expect(store.get(`pilot-receipt-pending:${jobId}:${invoiceId}`)).toBe("{not json");
+ vi.stubGlobal("window", { sessionStorage: { getItem: () => { throw new Error("SecurityError"); }, setItem: () => {}, removeItem: () => {} } });
+ click("Record payment"); await tick();
+ expect(posts()).toHaveLength(0);
+});
+it("pilot round 4 (A8.2): a reopened panel doesn't take a list read before the closed panel's payment was saved as the balance", async () => {
+ props = { ...props, pilot: true } as typeof props; await mount(58000); fill();
+ const first = deferred();
+ fetch.mockReturnValueOnce(first.promise); click("Record payment"); await tick();
+ // The panel closes; the new one starts reading while the £200 is still on its way.
+ hooks.reset(); identity = "";
+ const early = deferred();
+ fetch.mockReturnValueOnce(early.promise); render(); await tick();
+ // The £200 is saved (its answer reaches the closed panel and clears its note), then the early read lands with £580.
+ first.resolve(response({ ...saved(38000), receipts: [receipt(20000)] })); await tick();
+ early.resolve(response(saved(58000))); await tick(); await tick();
+ fill("500.00");
+ expect(button("Record payment").props.disabled).toBe(true);
+ click("Record payment"); await tick();
+ expect(posts()).toHaveLength(1);
+ // The panel offers to read the list again; the balance it then shows is the server's after the £200.
+ fetch.mockResolvedValueOnce(response({ ...saved(38000), receipts: [receipt(20000)] }));
+ click("Check the payments again"); await tick(); await tick();
+ // Now the balance is the server's £380, and £500 asks first.
+ fill("500.00"); click("Record payment"); await tick();
+ expect(posts()).toHaveLength(1);
+ expect(text()).toContain("£500.00 is more than the £380.00 still owed");
 });
 it("pilot round 3 (A8.2): after a saved payment whose reply can't be read, no other payment can start until the balance is read again", async () => {
  props = { ...props, pilot: true } as typeof props; await mount(58000); fill();
