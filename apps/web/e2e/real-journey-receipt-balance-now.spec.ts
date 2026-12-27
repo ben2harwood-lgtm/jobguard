@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { click, jsonResult } from "./helpers/customer-invoice-journey";
+import { openLineMore } from "./helpers/line-more";
 
 test("own-job receipt defaults to its balance and reaches Paid", async ({ page }, testInfo) => {
  test.setTimeout(360_000);
@@ -22,12 +23,13 @@ ITEM: Replace shelves`);
  await click(page, "Save customer and site");
  await expect(page.getByTestId("party-customer")).toHaveText("Practice Customer");
  for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) await click(page, `Accept ${name}`);
+ await openLineMore(page, "Replace shelves");
  await click(page, "Dismiss Replace shelves");
  await page.getByLabel("Dismissal reason Replace shelves").fill("Outside this fictional job");
  await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");
  await click(page, "Confirm scope"); await click(page, "Price the work");
  await expect(page.locator(".quote-editor")).toHaveAttribute("data-quote-ready", "true");
- await expect(page.getByTestId("quote-net")).toHaveText("GBP 900.00");
+ await expect(page.getByTestId("quote-net")).toHaveText("£900.00");
  await click(page, "Save draft revision"); await expect(page.getByTestId("quote-revision")).toHaveText("1");
  await click(page, "Preview this quote"); await click(page, "Simulate sending this quote");
  await expect(page.getByTestId("quote-delivery")).toHaveText("Simulated delivery — nothing sent");
@@ -45,12 +47,12 @@ ITEM: Replace shelves`);
  const terms = panel.getByRole("button", { name: "Accept final check terms", exact: true });
  if (await terms.isEnabled()) await terms.click();
  await expect(panel.getByText("Final check terms accepted.", { exact: true })).toBeVisible();
- await click(page, "Rebuild from approved sources");
+ await click(page, "Update with approved extras");
  await expect(panel.getByRole("button", { name: "Complete final account", exact: true })).toBeEnabled();
  await click(page, "Complete final account"); await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
  const checkPanel = page.getByTestId("final-check-reveal");
  const readCheck = async () => {
-  await click(page, "Load the saved final check"); await expect(checkPanel).toHaveAttribute("aria-busy", "false");
+  await click(page, "Check again"); await expect(checkPanel).toHaveAttribute("aria-busy", "false");
   return (await jsonResult(page.request.get(`/api/jobs/${jobId}/final-check`), "Read own-job final check")).state as string;
  };
  const initial = await readCheck(); expect(initial).not.toBe("failed");

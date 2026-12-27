@@ -91,7 +91,7 @@ function Logo(){return <span className="logo" aria-hidden="true">JG</span>} func
 
 const referenceWalk=`Practice decorating. Protect room £200.00. Prepare walls £200.00. Paint walls £200.00. Finish trim £200.00. Clean site £100.00. Replace shelves`;
 type CaptureResult=ReviewCaptureResult;
-export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id:string)=>`/jobs/${id}`,onCaptured,designed=false,hostedSpeech=false}:{designed?:boolean;hostedSpeech?:boolean;tenantId:string;close:()=>void;initialText?:string;mode?:"own"|"example";reviewHref?:(id:string)=>string;onCaptured?:(result:ReviewCaptureResult)=>void}) {
+export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id:string)=>`/jobs/${id}`,onCaptured,designed=false,hostedSpeech=false,practiceJob=false,pageSession}:{designed?:boolean;hostedSpeech?:boolean;practiceJob?:boolean;/** CW-22: the page's sign-in binding, sent with a practice draft so the server can refuse one from an older tab. */pageSession?:string|undefined;tenantId:string;close:()=>void;initialText?:string;mode?:"own"|"example";reviewHref?:(id:string)=>string;onCaptured?:(result:ReviewCaptureResult)=>void}) {
   const [reviewing,setReviewing]=useState(false),
     [textValue,setTextValue]=useState(initialText ?? (mode==="own"?"":referenceWalk)),
     [dictation,setDictation]=useState<{raw:string;method:"local"|"hosted";text:string;unsure:{start:number;end:number}[]}|null>(null),
@@ -121,7 +121,9 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
       }:{kind:"text",text:textValue,
         // Q134: unsure figure spans index exactly the words "Use these words" gave; after any edit here they are not sent.
         ...(dictation&&dictation.method==="hosted"&&dictation.unsure.length&&textValue===dictation.text?{unsureSpans:dictation.unsure}:{})},
-      fixtureId:"deterministic-local-v1"
+      fixtureId:"deterministic-local-v1",
+      // CW-22: the guided first job's draft is made and marked as the firm's practice job in one step.
+      ...(practiceJob?{practiceJob:true}:{})
     };
     const snapshot=JSON.stringify(input);
     // The ref closes the same-tick double-click window before React renders disabled controls.
@@ -137,7 +139,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
       // Fail before sending if retry identity cannot be retained for a reload.
       sessionStorage.setItem(key,captureId);
       captureIds.current.set(key,captureId);
-      const send=()=>fetch("/api/jobs/capture",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...input,captureId})});
+      const send=()=>fetch("/api/jobs/capture",{method:"POST",headers:{"content-type":"application/json",...(practiceJob&&pageSession?{"x-jobguard-page-session":pageSession}:{})},body:JSON.stringify({...input,captureId})});
       let response=await send();
       if(!response.ok){
         const {code}=await response.json() as {code?:string};

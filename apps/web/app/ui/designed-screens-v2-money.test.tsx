@@ -46,7 +46,7 @@ it.each(screens)("%s: designed=false is today's markup and designed carries the 
 const BASE: Record<string, string> = {
  "JobFinalAccount": "ae5bbc23ed91e4555f46e76871c1aa6332b8e3d2d5a8d01470e1e8d0d0f527b1",
  "FinalAccountLock": "aeb1f638a2a08ad3b5bddb429cefcecb87cc5f0f51e11db192ffb9e31aeb0eab",
- "FinalCheckReveal": "34548c972b94209f2b55849837e618f6805471b0b1000bddcb6d378dfa271b3c",
+ "FinalCheckReveal": "be913264b9a5c314f120c61468b96b688bfa5b6e64971d39e652f60ffc9b366b", // CW-12: "Load the saved final check" is now "Check again"
  "CustomerInvoices lock-bound": "a47cf5eea244fc6bc18dadbc5748afd2144e58368f33cda8767f0cf5a55eb703",
  "CustomerInvoices": "777126f332d15009163edbc5c293843b9fce2a1d112eb31011f08c66e08cac27",
  "CustomerReceipts": "a3470ee971073e66d129c90d71795ee9e1bb30f3ee7fa9b7fb607c5497fd6bc6",

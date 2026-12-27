@@ -85,7 +85,9 @@ export function correctedReading(sourceId: string, text: string, numbers: Spoken
   read: (id: string, text: string) => Reading): VoiceReading | null {
   const edit = instruction(text);
   if (!edit) return null;
-  const job = read(sourceId, edit.rest);
+  // FV-01 (#1435 review 2, finding 6): a failed re-read falls back to the ordinary reading instead of throwing here.
+  let job: Reading;
+  try { job = read(sourceId, edit.rest); } catch { return null; }
   const room = edit.room ?? job.timeline.findLast(entry => entry.start < edit.start)?.name;
   const area = job.areas.find(a => a.name.value.toLowerCase() === room?.toLowerCase());
   if (!area || area.kind === "whole_job" || area.name.provenance.kind !== "extracted"

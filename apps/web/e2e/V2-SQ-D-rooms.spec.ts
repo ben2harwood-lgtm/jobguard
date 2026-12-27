@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { openCapture } from "./helpers/capture-journey";
+import { openLineMore } from "./helpers/line-more";
 
 // V2-SQ-D: three rooms said aloud (typed here), a row moved and back, one room quoted as one price, saved, reloaded
 // and reopened. Runs in the desktop (1280) and mobile-360 projects. Per plan-check condition 3, only `room` and
@@ -21,12 +22,15 @@ test("rooms: headings, a move and back, one price for the bathroom, and the same
   await expect(subtotals).toHaveText(["£2,000.00", "£590.00", "£600.00"]);
   await expect(total).toHaveText("Total so far £3,190.00 · complete");
 
+  await openLineMore(page, sockets);
   await page.getByRole("button", { name: `Move ${sockets}` }).click();
   const sheet = page.getByRole("dialog", { name: `Move ${sockets}` });
   await sheet.getByRole("button", { name: "Kitchen", exact: true }).click();
   await expect(subtotals).toHaveText(["£2,090.00", "£500.00", "£600.00"]);
   await expect(total).toHaveText("Total so far £3,190.00 · complete");
+  await openLineMore(page, sockets);
   await page.getByRole("button", { name: `Move ${sockets}` }).click();
+  await openLineMore(page, sockets);
   await page.getByRole("dialog", { name: `Move ${sockets}` }).getByRole("button", { name: "Bathroom", exact: true }).click();
   await expect(subtotals).toHaveText(["£2,000.00", "£590.00", "£600.00"]);
 

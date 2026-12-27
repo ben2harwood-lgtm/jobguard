@@ -98,6 +98,16 @@ describe("saved practice next step", () => {
     expect(derivePracticeNextStep(locked({ invoices: { jobId: "job-1", invoices: [paid, { ...paid, id: "invoice-2" }] } })))
       .toMatchObject({ nextStep: "complete", completion: "paid" });
   });
+  it("Q149B: a stage invoice still owed keeps payment open after the final is paid; stages alone never skip issuing the final", () => {
+    const paid = invoice({ balancePence: 0, paidPence: 108000 });
+    const stage = { id: "stage-1", totalPence: 12000, paidPence: 6000, creditedPence: 0 as const, balancePence: 6000, customerCreditPence: 0 };
+    expect(derivePracticeNextStep(locked({ invoices: { jobId: "job-1", invoices: [paid], stageInvoices: [stage] } })))
+      .toMatchObject({ nextStep: "record_payment", completion: "incomplete", payment: { state: "part_paid" } });
+    expect(next(locked({ invoices: { jobId: "job-1", invoices: [paid], stageInvoices: [{ ...stage, paidPence: 12000, balancePence: 0 }] } }))).toBe("complete");
+    expect(derivePracticeNextStep(locked({ invoices: { jobId: "job-1", invoices: [], stageInvoices: [{ ...stage, paidPence: 12000, balancePence: 0 }] } })))
+      .toMatchObject({ nextStep: "issue_invoice", payment: { state: "not_invoiced" } });
+    expect(next(locked({ invoices: { jobId: "job-1", invoices: [], stageInvoices: [stage] } }))).toBe("issue_invoice");
+  });
   it("considers every invoice and reopens payment after reversal, regardless of job status", () => {
     const paid = invoice({ balancePence: 0, paidPence: 108000 });
     expect(next(locked({ invoices: { jobId: "job-1", invoices: [invoice(), { ...paid, id: "invoice-2" }] } }))).toBe("record_payment");

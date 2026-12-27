@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-flfx-definer-firm-check": {
+      "branches": [
+        "claude/project-thread-kzttow-fx"
+      ],
+      "note": "RED firm separation. V2-FL-FX rebuilt from #981 (replaces #981; report #978): migration 2352 redefines app.require_current_job_parties and app.require_watchdog_live in the V2 database only, with main's latest bodies plus app.job's firm rule (app.v2_job_hidden) on the job lookup. Firm A/B checks in tools/v2/firm-lock/FL-FX.checks.mjs.",
+      "allow": [
+        "packages/db/migrations/2352_v2_definer_firm_check.sql",
+        "packages/db/migration-notes/2352_v2_definer_firm_check.md",
+        "packages/db/test/migration-proofs/2352_v2_definer_firm_check.proof.json",
+        "tools/v2/firm-lock/FL-FX.checks.mjs"
+      ]
+    }
+  }
+}

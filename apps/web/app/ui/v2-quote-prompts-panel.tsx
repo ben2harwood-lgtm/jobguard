@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { openPrompts, readDismissed, writeDismissed, type PromptLine, type QuotePrompt } from "./v2-quote-prompts";
+import { UndoBar, useUndo } from "./undo";
 
 // V2 only: outside the local V2 rehearsal the panel makes no request and
 // renders nothing (the route also answers 404 there). It never blocks sending and never saves a line.
@@ -13,6 +14,7 @@ export function V2QuotePrompts({ jobId, lines, onAdd }: { jobId: string; lines: 
   const [templateKey, setTemplateKey] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
+  const undo = useUndo();
   useEffect(() => {
     let current = true;
     setTemplateKey(null);
@@ -35,9 +37,14 @@ export function V2QuotePrompts({ jobId, lines, onAdd }: { jobId: string; lines: 
   function dismiss(key: string, label: string) {
     const next = [...dismissed, key];
     setDismissed(next);
-    setNotice(writeDismissed(jobId, templateKey!, next)
+    const key0 = templateKey!;
+    const saved = writeDismissed(jobId, key0, next);
+    setNotice("");
+    // CW-35: "Not needed" offers Undo for 10 seconds, which brings the reminder back.
+    undo.offer({ message: saved
       ? `${label} dismissed. It stays dismissed on this device.`
-      : `${label} dismissed for now. This browser could not save it, so it may come back after a reload.`);
+      : `${label} dismissed for now. This browser could not save it, so it may come back after a reload. If it does, tap Not needed again.`,
+    restore: () => setDismissed(current => { const back = current.filter(value => value !== key); writeDismissed(jobId, key0, back); return back; }) });
   }
   return (
     <section className="quote-prompts" aria-labelledby="quote-prompts-title" data-testid="v2-quote-prompts">
@@ -62,6 +69,7 @@ export function V2QuotePrompts({ jobId, lines, onAdd }: { jobId: string; lines: 
           </ul>
           {!onAdd && <small>Lines are added in Scope review, before the scope is confirmed.</small>}
         </>}
+      <UndoBar undo={undo}/>
       {notice && <p role="status">{notice}</p>}
     </section>
   );

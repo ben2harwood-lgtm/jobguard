@@ -1,0 +1,45 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw12-final-check": {
+      "branches": [
+        "claude/project-thread-qd5g8m-cw12"
+      ],
+      "note": "CW-12 (plan to 10, RED money, Ben signs the words): Final Check reads itself every 2 s for 2 minutes then every 15 s up to 30 minutes, says what it is doing while it runs, and the manual read is renamed 'Check again'. Today counts a finished check's unanswered items (authorised /final-check read, counts only, after the lock and check are complete; a failed read changes nothing else). Found-money words sit above the versioned Final Check terms: terms text, terms version, fee and maths unchanged. e2e specs only rename the button they click.",
+      "allow": [
+        "apps/web/app/(designed)/designed-ui.tsx",
+        "apps/web/app/(designed)/real-designed-screens.test.tsx",
+        "apps/web/app/practice-company/walkthrough/voice-journey.test.tsx",
+        "apps/web/app/practice-company/walkthrough/voice-journey.tsx",
+        "apps/web/app/ui/designed-screens-v2-money.test.tsx",
+        "apps/web/app/ui/final-account-lock.test.tsx",
+        "apps/web/app/ui/final-account-lock.tsx",
+        "apps/web/app/ui/final-check-reveal-view.ts",
+        "apps/web/app/ui/final-check-reveal.test.tsx",
+        "apps/web/app/ui/final-check-reveal.tsx",
+        "apps/web/e2e/DEMO-J1-core-1000.spec.ts",
+        "apps/web/e2e/DEMO-J2.spec.ts",
+        "apps/web/e2e/TOMMY-money-gaps.spec.ts",
+        "apps/web/e2e/V2-DUI-4-found-extra-to-paid.spec.ts",
+        "apps/web/e2e/V2-DUI-4-own-job-to-paid.spec.ts",
+        "apps/web/e2e/WALK-stress.spec.ts",
+        "apps/web/e2e/later-safety-140.spec.ts",
+        "apps/web/e2e/real-fc-ordinary-words-saved-estimate.spec.ts",
+        "apps/web/e2e/real-fc-ordinary-words.spec.ts",
+        "apps/web/e2e/real-fc-typed-recovery.spec.ts",
+        "apps/web/e2e/real-fc-typed-sources.spec.ts",
+        "apps/web/e2e/real-found-extra-to-paid.spec.ts",
+        "apps/web/e2e/real-found-money-attention.spec.ts",
+        "apps/web/e2e/real-gap-proof-by-trade.spec.ts",
+        "apps/web/e2e/real-journey-money-status.spec.ts",
+        "apps/web/e2e/real-journey-next-state.spec.ts",
+        "apps/web/e2e/real-journey-next-to-paid.spec.ts",
+        "apps/web/e2e/real-journey-receipt-balance-now.spec.ts",
+        "apps/web/e2e/real-overview-paid-status.spec.ts",
+        "apps/web/e2e/real-own-job-promise.spec.ts",
+        "apps/web/e2e/real-own-job-to-paid.spec.ts",
+        "apps/web/e2e/real-practice-firm-name-invoice.spec.ts"
+      ]
+    }
+  }
+}

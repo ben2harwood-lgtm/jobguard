@@ -58,6 +58,12 @@ export function catchCommand(read: FinalCheckRead, revealed: RevealItem, command
 
 /** Job-scoped invalidation only. Consumers reread their own authorised endpoints. */
 export const FINAL_CHECK_CHANGED_EVENT = "jobguard:final-check-changed";
+/** CW-12 found-money words shown above the versioned Final Check terms. Ben signs these words; the terms text,
+ * its version and the fee maths are unchanged. */
+export const FOUND_MONEY_TITLE = "Final Check: money you might be missing";
+export const FOUND_MONEY_LEAD = "We look for work you did and didn't bill. You pay only if it's recovered.";
+/** Today's line for a finished check with items still to answer. Counts only; nothing about what was found. */
+export const foundOnToday = (open: number) => `Final Check found ${open === 1 ? "1 thing" : `${open} things`} that may be missing from your bill. Answer ${open === 1 ? "it" : "them"} before you send the bill.`;
 
 /** Only an authorised completed reveal may associate a proposal with a saved draft. */
 export function catchPriceProposals(read: FinalCheckRead): Map<string, number | null> {

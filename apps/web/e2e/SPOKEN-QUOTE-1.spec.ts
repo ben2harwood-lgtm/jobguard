@@ -12,24 +12,24 @@ const cases: { file: string; sha256: string; rows: Row[]; before: string; after:
     { description: "fit six base units", quantity: "6", unit: "base units", price: "", fill: "50" },
     { description: "hang the new doors", quantity: "1", unit: "item", price: "", fill: "120" },
     { description: "paint the walls", quantity: "1", unit: "item", price: "", fill: "200" }],
-    before: "Total so far £0.00 · incomplete: 4 rows need a price", after: "Total so far £920.00 · complete", net: "GBP 920.00" },
+    before: "Total so far £0.00 · incomplete: 4 rows need a price", after: "Total so far £920.00 · complete", net: "£920.00" },
   { file: "2-two-prices-one-open.txt", sha256: "40a1da7b238172c465adb0914e96d37ac67db5adea627d2e86e7d921e6cc5e4b", rows: [
     { description: "strip out the old kitchen", quantity: "1", unit: "item", price: "200.00" },
     { description: "fit the new units", quantity: "1", unit: "item", price: "600.00" },
     { description: "paint the walls", quantity: "1", unit: "item", price: "", fill: "250" }],
-    before: "Total so far £800.00 · incomplete: 1 row needs a price", after: "Total so far £1,050.00 · complete", net: "GBP 1,050.00" },
+    before: "Total so far £800.00 · incomplete: 1 row needs a price", after: "Total so far £1,050.00 · complete", net: "£1,050.00" },
   { file: "3-two-sixty.txt", sha256: "1df2615f2c0296a46164bc4a32fe89725c7641670f60510d33dfbe2bf9b3c6f5", rows: [
     { description: "paint the walls", quantity: "1", unit: "item", price: "200.00" },
     { description: "fit the door", quantity: "1", unit: "item", price: "60.00" }],
-    before: "Total so far £260.00 · complete", after: "Total so far £260.00 · complete", net: "GBP 260.00" },
+    before: "Total so far £260.00 · complete", after: "Total so far £260.00 · complete", net: "£260.00" },
   { file: "4-supply-and-fit.txt", sha256: "d237bee0a956e362f4b6cb24516e46e4ef7e6897c01f8aff898e01c3796fe08f", rows: [
     { description: "supply and fit one door", quantity: "1", unit: "door", price: "300.00" }],
-    before: "Total so far £300.00 · complete", after: "Total so far £300.00 · complete", net: "GBP 300.00" },
+    before: "Total so far £300.00 · complete", after: "Total so far £300.00 · complete", net: "£300.00" },
   { file: "5-whole-job.txt", sha256: "f26ab24db1fd5b5a25963665d42356aa9af01ebc6271181ac5ee3ee9327f8fbb", rows: [
     { description: "strip out the old kitchen", quantity: "1", unit: "item", price: "", fill: "200" },
     { description: "fit the new units", quantity: "1", unit: "item", price: "", fill: "400" },
     { description: "paint the walls", quantity: "1", unit: "item", price: "", fill: "200" }],
-    before: "Total so far £0.00 · incomplete: 3 rows need a price", after: "Total so far £800.00 · complete", net: "GBP 800.00",
+    before: "Total so far £0.00 · incomplete: 3 rows need a price", after: "Total so far £800.00 · complete", net: "£800.00",
     wholeJob: "You said “eight hundred pounds for the whole job”. It isn't added to any row." },
 ];
 

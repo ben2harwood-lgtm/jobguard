@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CrewBrief, CrewBriefCommand } from "./brief-types";
 import { Card, Empty, Note, Tag } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
-import { PLAN_SAVED_EVENT, taskTime } from "./work-plan";
+import { PLAN_SAVED_EVENT } from "./work-plan";
+import { BriefLanguage } from "./brief-language";
 
 type Brief = CrewBrief & { current?: boolean };
 type View = { trades: string[]; briefs: Brief[]; code?: "QUOTE_REVISION_NOT_FOUND" | "WORK_PLAN_NOT_MADE" | "QUOTE_NOT_ACCEPTED" | "JOB_CLOSED" };
@@ -76,24 +77,12 @@ function TradeBrief({ path, trade, brief, planned, saved }: {
     {!planned && <p className="card-body">No longer in the plan</p>}
     {brief?.regenerationRequired && <div className="card-body"><Note tone="warning">Make again · This brief was made under older brief rules{planned ? ". Make a new version before using it." : "."}</Note></div>}
     {brief?.current === false && !brief.regenerationRequired && planned && <div className="card-body"><Note tone="warning">Out of date · The plan changed. Make a new version before using this brief.</Note></div>}
-    {content && <div className="card-body form">
-      <p><strong>Access</strong> · {content.accessWindow}</p>
-      <ol>{content.tasks.map(task => <li key={`${task.scopeItemId}/${task.taskKey}`}>
-        <h4>{task.title}</h4>
-        {/* D4 (#1139): a brief carries no quote wording, only a quantity in an allowed unit. */}
-        {task.scope.quantity !== null && <p><strong>Quantity</strong> · {task.scope.quantity} {task.scope.unit ?? ""}</p>}
-        <p><strong>Duration</strong> · {taskTime(task.durationMinutes)}</p>
-        <p><strong>When</strong> · {task.visit ?? "To be agreed"}{task.owner && ` · ${task.owner}`}</p>
-        <p><strong>Proof needed</strong> · {task.proofNeeded.join("; ") || "None recorded"}</p>
-      </li>)}</ol>
-      <p>Photos: {content.photos.length} attached</p>
-      <p><strong>Proof needed</strong> · {content.proofNeeded.join("; ") || "None recorded"}</p>
-    </div>}
+    {content && brief && <BriefLanguage key={brief.version} path={`${path}/translation`} brief={{ ...brief, content }}/>}
     <div className="card-body form">
       {planned && <form className="form" onSubmit={event => void generate(event)}>
         <label>Access window<input required maxLength={200} value={accessWindow} disabled={busy || stale}
           placeholder={ACCESS_EXAMPLE} onChange={event => setAccessWindow(event.target.value)}/></label>
-        <div><button type="submit" className="btn primary" disabled={busy || stale || !accessWindow.trim()}>
+        <div><button type="submit" className="btn primary" style={{ minHeight: 48 }} disabled={busy || stale || !accessWindow.trim()}>
           {busy ? "Working…" : brief ? "Make a new version" : "Make brief"}</button></div>
       </form>}
       {/* D4 (#1139) refuses to export an out-of-date brief, so the copy is offered only for a current one. */}
@@ -154,7 +143,7 @@ export function Briefs({ jobId }: { jobId: string }) {
   const trades = [...new Set([...(view?.trades ?? []), ...(view?.briefs.map(brief => brief.trade) ?? [])])];
   return <section aria-label="Crew briefs" id="work-briefs">
     <Card title="Briefs" sub="One brief per trade" action={<Tag tone="blue">Internal · Unsent</Tag>}>
-      {problem ? <div className="card-body" role="alert"><Note tone="warning"><strong>Briefs could not open.</strong> The job is unchanged.</Note>
+      {problem ? <div className="card-body" role="alert"><Note tone="warning"><strong>Briefs could not open.</strong> The job is unchanged. Reload the page to try again.</Note>
         <button type="button" className="btn" onClick={() => setReload(value => value + 1)}>Try again</button></div>
         : !view ? <p className="card-body" role="status">Loading briefs…</p>
         : !trades.length ? <Empty title="No briefs yet" text={view.code === "QUOTE_REVISION_NOT_FOUND"

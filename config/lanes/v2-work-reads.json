@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-work-reads": {
+      "branches": [
+        "claude/project-thread-qd5g8m-work-reads"
+      ],
+      "note": "Routine (Opus): fewer Work page reads. The job status poll runs every 15 s instead of every 1.5 s and pauses while the page is hidden; Final Check doesn't announce the state it reads on open, so the panels beside it don't all read again.",
+      "allow": [
+        "apps/web/app/ui/watchdog-panel.tsx",
+        "apps/web/app/ui/watchdog-panel.test.tsx",
+        "apps/web/app/ui/final-check-reveal.tsx",
+        "apps/web/app/ui/final-check-reveal.test.tsx"
+      ]
+    }
+  }
+}
