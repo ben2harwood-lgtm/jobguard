@@ -107,6 +107,21 @@ describe("ONE-ITEM: one item and one clear price", () => {
     "Skip hire for -£280",
     "Skip hire -280 pounds",
     "Skip hire -1,200 quid",
+    // Repair round 2: a word that makes the amount negative, money back or a reduction never becomes a positive price.
+    "Skip hire negative £280",
+    "Negative £280",
+    "Skip hire deduct £280",
+    "Skip hire deduction £280",
+    "Skip hire subtracted £280",
+    "Skip hire refunded £280",
+    "Skip hire reimbursed £280",
+    "Skip hire credited £280",
+    "Skip hire rebated £280",
+    "Skip hire overpaid £280",
+    "Skip hire take away £280",
+    "Skip hire owed £280",
+    "Skip hire discounted £280",
+    "£280 for skip hire refunded",
   ]) {
     it(`“${text.replace(/\n/gu, "\\n")}” keeps asking as before`, async () => {
       expect(oneItemPrice(text)).toBeNull();

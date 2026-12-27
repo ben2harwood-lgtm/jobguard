@@ -24,6 +24,8 @@ const before = new RegExp(String.raw`^(?<price>${FIGURE})\s+for\s+(?<words>[^\dÂ
 const notOnePrice = new RegExp([
   // payments, discounts, totals
   String.raw`or|either|vs|versus|option|options|alternative|no|without|except|omit|omitted|exclude|excluded|due|advance|remaining|rest|left|rebate|voucher|goodwill|subtotal|sub-total|contingency|contingencies|retention|retain|retained|minus|saving|savings|back|tax|taxes|invoice|invoiced|bill|billed|stage|interim|final|instalment|installment|day|days|week|weeks|hour|hours|month|months|deposit|paid|pay|paying|payment|upfront|up front|balance|owed|owing|outstanding|refund|credit|cash|discount|off|less|reduced?|knock|deducted?|total|totals|altogether|overall|all in|all-in|in total|whole job|whole lot|the lot|everything|quote|quoted|price|priced|cost|costs|costing|comes to|come to|works out|budget|deal|free`,
+  // repair round 2: negative amounts, money back and reductions (never a positive line price)
+  String.raw`negative|neg|minus|less|off|deduct|deducts|deducted|deducting|deduction|deductions|subtract|subtracts|subtracted|subtracting|refund|refunds|refunded|refunding|reimburse|reimburses|reimbursed|reimbursing|reimbursement|credit|credits|credited|crediting|rebate|rebates|rebated|overpaid|overpay|overpayment|overcharge|overcharged|discount|discounts|discounted|knock|knocked|take away|taken away|takeaway|owe|owed|owing|give back|money back|cashback|cash back`,
   // rates
   String.raw`per|each|every|apiece|daily|weekly|monthly|hourly|rate|a (?:day|week|month|hour|metre|meter|m|sqm|square|linear|room|visit|door|window|item|unit|roll|sheet|bag|tonne|ton|load|go|time|piece|panel|socket|light|radiator|tile|course|run)`,
   // VAT
