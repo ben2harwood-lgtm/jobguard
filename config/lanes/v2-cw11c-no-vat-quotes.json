@@ -10,6 +10,7 @@
         "apps/api/src/quote/contracts.ts",
         "apps/web/app/api/jobs/[id]/quotes/delivery/route.ts",
         "apps/web/app/customer/quote/quote.tsx",
+        "apps/web/app/ui/cw11c-issued-terms.test.tsx",
         "apps/web/app/ui/quote-editor.tsx",
         "apps/web/app/ui/quote-vat-mode.test.ts",
         "apps/web/app/ui/quote-vat-mode.ts",
