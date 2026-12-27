@@ -15,22 +15,31 @@
 // - it never seeds, never writes a firm, user, job or money row itself, never touches the marker; with nothing new
 //   it changes nothing, so running it twice is safe.
 import { createHash } from "node:crypto";
-import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, createReadStream, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { database } from "./settings.mjs";
 import { assertPostgresTarget } from "./local-targets.mjs";
 import { LISTED_V2_MIGRATIONS, definedObjects } from "./migration-order.mjs";
 import { PILOT_ENV, deploymentMode, pilotLogins, pilotSettings } from "./pilot-bootstrap.mjs";
-import { LEDGER, UPDATE_BLOCKED, UPDATE_STATE, keyOf, pilotMigrationPlan, sha256 } from "./pilot-ledger.mjs";
+import { LEDGER, UPDATE_BLOCKED, UPDATE_STATE, createUpdateState, keyOf, pilotMigrationPlan, sha256 } from "./pilot-ledger.mjs";
 import { firmLockFailures } from "./firm-lock/guard.mjs";
+import { crossFirmProblems, linkedFirms } from "./firm-lock/cross-firm-probe.mjs";
 
 export { LEDGER, pilotMigrationPlan, recordPilotLedger } from "./pilot-ledger.mjs";
 /** The copy update.sh restores the pre-update dump into, on the same server, before the update runs. */
 export const BACKUP_COPY = "jobguard_v2_update_check";
 const LOCK_KEY = "hashtext('jobguard_v2_local_bootstrap')";
 const BACKUP_MAX_AGE_MS = 6 * 3600_000;
-// Bounds (review A13.8): nothing may wait for ever once the apps are stopped.
-const LIMITS = Object.freeze({ lockWaitMs: 60_000, lockTimeout: "30s", statementTimeout: "15min" });
+// Bounds (review A13.8): nothing may wait for ever once the apps are stopped. Every connection the update uses (its
+// own, the restored copy's, graphile-worker's) runs under these from its first statement.
+export const LIMITS = Object.freeze({ lockWaitMs: 60_000, lockTimeout: "30s", statementTimeout: "15min", connectMs: 30_000 });
+const limitSql = limits => `SET lock_timeout = '${limits.lockTimeout}'; SET statement_timeout = '${limits.statementTimeout}'`;
+/** A connection string carrying the limits as server options (for connections the update doesn't open itself). */
+export function withLimits(connectionString, limits = LIMITS) {
+  const url = new URL(connectionString);
+  url.searchParams.set("options", `-c lock_timeout=${limits.lockTimeout} -c statement_timeout=${limits.statementTimeout}`);
+  return url.href;
+}
 
 /**
  * Compares the ledger with this release. Refuses (throws) on a migration the release doesn't have, on a changed one,
@@ -77,9 +86,10 @@ export function pendingMigrations(ledgerRows, plan) {
 
 /**
  * The dump file's own checks: a pg_dump custom-format file of jobguard_v2_local, written in the last 6 hours.
- * Returns its sha-256. The proof that it is whole and current is the restored copy (verifyBackupCopy).
+ * Resolves to its sha-256, read as a stream (review Q1: a dump is never held in memory whole). The proof that it is
+ * whole and current is the restored copy (verifyBackupCopy).
  */
-export function checkBackupFile(path, now = Date.now(), maxAgeMs = BACKUP_MAX_AGE_MS) {
+export async function checkBackupFile(path, now = Date.now(), maxAgeMs = BACKUP_MAX_AGE_MS) {
   if (!path) throw new Error("Pilot update refused: no backup (pass --backup <pg_dump file>)");
   let stat;
   try { stat = statSync(path); } catch { throw new Error("Pilot update refused: the backup file does not exist"); }
@@ -91,7 +101,9 @@ export function checkBackupFile(path, now = Date.now(), maxAgeMs = BACKUP_MAX_AG
   if (head.subarray(0, 5).toString("latin1") !== "PGDMP" || !head.includes(Buffer.from(database))) {
     throw new Error(`Pilot update refused: the backup is not a pg_dump -Fc of ${database}`);
   }
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path, { highWaterMark: 1 << 20 })) hash.update(chunk);
+  return hash.digest("hex");
 }
 
 /** The stamp update.sh writes on the restored copy (COMMENT ON DATABASE), binding it to one dump of one server. */
@@ -100,7 +112,9 @@ const STAMP = new RegExp(`^pilot pre-update copy of ${database} sha256=([0-9a-f]
 
 /**
  * Every table's rows and every sequence's position in a database, as one digest each. Read by the admin login,
- * which reads every row whatever the row security.
+ * which reads every row whatever the row security. Review Q1: each row is hashed on its own and the hashes are
+ * summed (count, then two 64-bit sums), so a table of any size streams through in constant memory and never builds
+ * one large value; the sums don't depend on row order.
  */
 export async function contentDigest(client) {
   await client.query("SET TimeZone = 'UTC'; SET DateStyle = 'ISO, YMD'; SET IntervalStyle = 'postgres'; SET extra_float_digits = 1; SET bytea_output = 'hex'");
@@ -112,19 +126,56 @@ export async function contentDigest(client) {
   for (const { name, relkind } of relations) {
     const sql = relkind === "S"
       ? `SELECT last_value::text || '/' || is_called::text AS d FROM ${name}`
-      : `SELECT count(*)::text || '/' || md5(coalesce(string_agg(t::text, E'\\n' ORDER BY t::text), '')) AS d FROM ONLY ${name} t`;
+      : `SELECT count(*)::text || '/' || coalesce(sum(('x' || substr(h, 1, 16))::bit(64)::bigint::numeric), 0)::text || '/' ||
+           coalesce(sum(('x' || substr(h, 17, 16))::bit(64)::bigint::numeric), 0)::text AS d
+         FROM (SELECT md5(t::text) AS h FROM ONLY ${name} t) rows`;
     digest.set(name, (await client.query(sql)).rows[0].d);
   }
   return digest;
 }
 
 /**
+ * The database's structure, as key -> hash: every column (type, nullability, default, identity, generation), every
+ * constraint, index and sequence definition, plus the security objects (securitySnapshot) that belong to the
+ * database itself. Used to show a restored copy has the live database's structure, not only its rows (review Q1
+ * A13.6). Roles and memberships are the server's, shared by both, and the database's own grants and name differ.
+ */
+export async function structureSnapshot(client) {
+  const user = "n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_%'";
+  const { rows } = await client.query(`
+    SELECT 'columns:' || c.oid::regclass::text AS key,
+      (string_agg(concat_ws('|', a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attidentity, a.attgenerated,
+        coalesce(pg_get_expr(d.adbin, d.adrelid), '')), ',' ORDER BY a.attnum)) AS body
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+    LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
+    WHERE ${user} AND c.relkind IN ('r', 'p', 'v', 'm', 'f') GROUP BY c.oid
+    UNION ALL
+    SELECT 'constraint:' || c.oid::regclass::text || '.' || k.conname, (pg_get_constraintdef(k.oid) || '|' || k.convalidated::text)
+    FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${user}
+    UNION ALL
+    SELECT 'index:' || i.indexrelid::regclass::text, (pg_get_indexdef(i.indexrelid))
+    FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${user}
+    UNION ALL
+    SELECT 'sequence:' || s.seqrelid::regclass::text, (concat_ws('|', format_type(s.seqtypid, NULL), s.seqstart, s.seqincrement, s.seqmax, s.seqmin, s.seqcycle))
+    FROM pg_sequence s JOIN pg_class c ON c.oid = s.seqrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${user}`);
+  const structure = new Map(rows.map(row => [row.key, md5Of(row.body, true)]));
+  for (const [key, hash] of await securitySnapshot(client, { restored: true })) if (!CLUSTER_WIDE.test(key) && !key.startsWith("database:")) structure.set(key, hash);
+  return structure;
+}
+
+/**
  * Review A13.5/A13.6: the backup counts only when update.sh has restored it, whole (pg_restore --exit-on-error
  * --single-transaction), into BACKUP_COPY on this same server, and stamped the copy with the dump's checksum, the
  * server identity and when the dump was taken. Run after the update lock is held: the copy must match the live
- * database row for row now, so a dump of another server, an old dump or a cut-short one is refused. Drops the copy.
+ * database row for row, and in its whole structure and security objects, now, so a dump of another server, an old
+ * dump or a cut-short one is refused. Drops the copy.
+ *
+ * Trust boundary (review Q1 A13.5/A13.6): the stamp is written by update.sh, which is the supported way to run an
+ * update. Running this file directly needs the database superuser's password (MIGRATION_DATABASE_URL); whoever holds
+ * that can change the live database outright, so the stamp and the comparison guard against mistakes (wrong file,
+ * stale or cut-short dump, another server), not against the superuser.
  */
-export async function verifyBackupCopy(client, openCopy, { sha, now = Date.now(), maxAgeMs = BACKUP_MAX_AGE_MS }) {
+export async function verifyBackupCopy(client, openCopy, { sha, now = Date.now(), maxAgeMs = BACKUP_MAX_AGE_MS, limits = LIMITS }) {
   const { rows: [copy] } = await client.query("SELECT shobj_description(oid, 'pg_database') AS stamp FROM pg_database WHERE datname = $1", [BACKUP_COPY]);
   if (!copy) throw new Error(`Pilot update refused: the backup has not been restored into ${BACKUP_COPY} (deploy/pilot/update.sh does this)`);
   const stamp = STAMP.exec(copy.stamp ?? "");
@@ -135,16 +186,22 @@ export async function verifyBackupCopy(client, openCopy, { sha, now = Date.now()
   const taken = Date.parse(stamp[3]);
   if (!Number.isFinite(taken) || taken > now + 60_000 || now - taken > maxAgeMs) throw new Error("Pilot update refused: the backup is older than 6 hours");
   const other = await openCopy();
-  let restored;
+  let restored, restoredStructure;
   try {
+    await other.query(limitSql(limits));
     const { rows: [copyServer] } = await other.query("SELECT current_database() AS name, system_identifier::text AS id FROM pg_control_system()");
     if (copyServer.name !== BACKUP_COPY || copyServer.id !== server.id) throw new Error(`Pilot update refused: ${BACKUP_COPY} is not on this server`);
     restored = await contentDigest(other);
+    restoredStructure = await structureSnapshot(other);
   } finally { await other.end(); }
   const live = await contentDigest(client);
   const differ = [...new Set([...live.keys(), ...restored.keys()])].filter(name => live.get(name) !== restored.get(name));
   if (differ.length) {
     throw new Error(`Pilot update refused: the restored backup does not hold the live data (${differ.slice(0, 5).join(", ")}${differ.length > 5 ? ", ..." : ""}); take a new one`);
+  }
+  const shape = securityChanges(await structureSnapshot(client), restoredStructure).map(({ key }) => key);
+  if (shape.length) {
+    throw new Error(`Pilot update refused: the restored backup does not have the live database's structure (${shape.slice(0, 5).join(", ")}${shape.length > 5 ? ", ..." : ""}); take a new one`);
   }
   await client.query(`DROP DATABASE ${BACKUP_COPY}`);
 }
@@ -161,7 +218,8 @@ export function splitStatements(sql) {
   const push = end => { if (code.trim()) statements.push({ start, end, code: code.trim() }); code = ""; };
   while (i < sql.length) {
     const c = sql[i], next = sql[i + 1];
-    if (c === "-" && next === "-") { const end = sql.indexOf("\n", i); code += " "; i = end < 0 ? sql.length : end + 1; continue; }
+    // A line comment ends at a newline or a carriage return, as PostgreSQL's own reader has it (review Q1 A13.4).
+    if (c === "-" && next === "-") { const end = sql.slice(i).search(/[\n\r]/u); code += " "; i = end < 0 ? sql.length : i + end + 1; continue; }
     if (c === "/" && next === "*") {
       let depth = 1; i += 2;
       while (i < sql.length && depth) {
@@ -231,9 +289,29 @@ export function openTransaction(entry, extra = "") {
   return `${entry.sql.slice(0, last.start)}${ledger}`;
 }
 
+/**
+ * The statements one V2 file runs, each exactly as written, without the BEGIN and COMMIT openTransaction allows
+ * around it (same shape checks). The update sends them one at a time with the extended protocol, where PostgreSQL
+ * itself refuses more than one command per message, so a statement this reader split wrongly can't carry a hidden
+ * second command (review Q1 A13.4).
+ */
+export function migrationStatements(entry) {
+  openTransaction(entry);
+  const statements = splitStatements(entry.sql);
+  const body = statements.length && CONTROL.test(statements[0].code) ? statements.slice(1, -1) : statements;
+  return body.map(statement => entry.sql.slice(statement.start, statement.end));
+}
+
 /** The whole transaction (openTransaction, committed): what one V2 file and its ledger row amount to. */
 export const v2Transaction = (entry, extra = "") => `${openTransaction(entry, extra)}COMMIT;\n`;
 const literal = value => `'${String(value).replaceAll("'", "''")}'`;
+
+/**
+ * Security objects that belong to the whole PostgreSQL server, not to one database: roles (their powers and
+ * passwords), role memberships (the predefined pg_* roles included) and per-role settings. Restoring the database
+ * from its dump can't undo a change to them, so the update never allows one, reviewed or not (review Q1).
+ */
+export const CLUSTER_WIDE = /^(?:role|member|role-setting):/u;
 
 /**
  * Review A13.2/A13.3: every security-relevant object, as key -> hash of what it is now. Routines (definition, owner,
@@ -241,49 +319,64 @@ const literal = value => `'${String(value).replaceAll("'", "''")}'`;
  * switches, view definitions and options), column grants, schemas, triggers, roles' powers, role memberships,
  * default privileges and this database's grants. graphile-worker's own schema is left to its versioned migrations.
  */
-export async function securitySnapshot(client) {
+export async function securitySnapshot(client, { restored = false } = {}) {
+  // Grants as a sorted list, with an unset list read as the owner's defaults (what it means), so a list a dump
+  // restores in another order, or leaves unset because it only held the defaults, reads the same.
+  const acl = (column, kind, owner) => `coalesce(array_to_string(ARRAY(SELECT x::text FROM unnest(${kind ? `coalesce(${column}, acldefault(${kind}, ${owner}))` : column}) x ORDER BY 1), ','), '')`;
   const user = "n.nspname NOT IN ('pg_catalog', 'information_schema', 'graphile_worker') AND n.nspname NOT LIKE 'pg\\_%'";
   const { rows } = await client.query(`
     SELECT 'function:' || p.oid::regprocedure::text AS key,
-      md5(pg_get_functiondef(p.oid) || '|' || p.proowner::regrole::text || '|' || coalesce(p.proacl::text, '') || '|' ||
-          p.prosecdef::text || '|' || coalesce(p.proconfig::text, '')) AS hash
+      (pg_get_functiondef(p.oid) || '|' || p.proowner::regrole::text || '|' || ${acl("p.proacl", "'f'", "p.proowner")} || '|' ||
+          p.prosecdef::text || '|' || coalesce(p.proconfig::text, '')) AS body
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE ${user} AND p.prokind IN ('f', 'p')
     UNION ALL
     SELECT 'policy:' || c.oid::regclass::text || '.' || pol.polname,
-      md5(coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') || '|' || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '') ||
+      (coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') || '|' || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '') ||
           '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|' ||
           array_to_string(ARRAY(SELECT r::regrole::text FROM unnest(pol.polroles) r ORDER BY 1), ','))
     FROM pg_policy pol JOIN pg_class c ON c.oid = pol.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${user}
     UNION ALL
     SELECT 'relation:' || c.oid::regclass::text,
-      md5(c.relkind::text || '|' || c.relowner::regrole::text || '|' || coalesce(c.relacl::text, '') || '|' ||
+      (c.relkind::text || '|' || c.relowner::regrole::text || '|' || ${acl("c.relacl", "CASE WHEN c.relkind = 'S' THEN 's'::\"char\" ELSE 'r'::\"char\" END", "c.relowner")} || '|' ||
           c.relrowsecurity::text || c.relforcerowsecurity::text || '|' || coalesce(c.reloptions::text, '') || '|' ||
           CASE WHEN c.relkind IN ('v', 'm') THEN coalesce(pg_get_viewdef(c.oid), '') ELSE '' END)
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${user} AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
     UNION ALL
-    SELECT 'column:' || c.oid::regclass::text || '.' || a.attname, md5(a.attacl::text)
+    SELECT 'column:' || c.oid::regclass::text || '.' || a.attname, (${acl("a.attacl")})
     FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE ${user} AND a.attacl IS NOT NULL AND NOT a.attisdropped
     UNION ALL
-    SELECT 'schema:' || n.nspname, md5(n.nspowner::regrole::text || '|' || coalesce(n.nspacl::text, '')) FROM pg_namespace n WHERE ${user}
+    SELECT 'schema:' || n.nspname, (n.nspowner::regrole::text || '|' || ${acl("n.nspacl", "'n'", "n.nspowner")}) FROM pg_namespace n WHERE ${user}
     UNION ALL
-    SELECT 'trigger:' || c.oid::regclass::text || '.' || t.tgname, md5(pg_get_triggerdef(t.oid) || '|' || t.tgenabled::text)
+    SELECT 'trigger:' || c.oid::regclass::text || '.' || t.tgname, (pg_get_triggerdef(t.oid) || '|' || t.tgenabled::text)
     FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${user} AND NOT t.tgisinternal
     UNION ALL
-    SELECT 'role:' || r.rolname, md5(concat_ws('|', r.rolsuper, r.rolinherit, r.rolcreaterole, r.rolcreatedb, r.rolcanlogin,
-      r.rolreplication, r.rolbypassrls, r.rolconnlimit, coalesce(r.rolconfig::text, '')))
-    FROM pg_roles r WHERE r.rolname NOT LIKE 'pg\\_%'
+    SELECT 'role:' || r.rolname, (concat_ws('|', r.rolsuper, r.rolinherit, r.rolcreaterole, r.rolcreatedb, r.rolcanlogin,
+      r.rolreplication, r.rolbypassrls, r.rolconnlimit, coalesce(r.rolpassword, ''), coalesce(r.rolvaliduntil::text, '')))
+    FROM pg_authid r WHERE r.rolname NOT LIKE 'pg\\_%'
     UNION ALL
     SELECT 'member:' || m.roleid::regrole::text || '>' || m.member::regrole::text,
-      md5(concat_ws('|', m.admin_option, m.inherit_option, m.set_option))
-    FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid WHERE r.rolname NOT LIKE 'pg\\_%'
+      (concat_ws('|', m.admin_option, m.inherit_option, m.set_option))
+    FROM pg_auth_members m
+    UNION ALL
+    SELECT 'role-setting:' || coalesce(nullif(s.setrole, 0)::regrole::text, '*') || ':' || coalesce(d.datname, '*'), (s.setconfig::text)
+    FROM pg_db_role_setting s LEFT JOIN pg_database d ON d.oid = s.setdatabase
     UNION ALL
     SELECT 'default-acl:' || d.defaclrole::regrole::text || ':' || coalesce(d.defaclnamespace::regnamespace::text, '*') || ':' || d.defaclobjtype::text,
-      md5(d.defaclacl::text) FROM pg_default_acl d
+      (${acl("d.defaclacl")}) FROM pg_default_acl d
     UNION ALL
-    SELECT 'database:' || d.datname, md5(coalesce(d.datacl::text, '')) FROM pg_database d WHERE d.datname = current_database()`);
-  return new Map(rows.map(row => [row.key, row.hash]));
+    SELECT 'database:' || d.datname, (${acl("d.datacl", "'d'", "d.datdba")}) FROM pg_database d WHERE d.datname = current_database()`);
+  return new Map(rows.map(row => [row.key, md5Of(row.body, restored)]));
 }
+
+/**
+ * Expressions (CHECK constraints, policies, index and view definitions, defaults) are printed by PostgreSQL from
+ * their parsed form, and a dump re-parses that print, so a restored copy can spell the same rule with different
+ * casts and brackets (`x = ANY ((ARRAY['a'::varchar])::text[])` against `x = ANY (ARRAY[('a'::varchar)::text])`).
+ * For a restored copy compared with its source, casts, brackets and spaces are taken out before hashing.
+ */
+const CASTS = /::(?:character varying|timestamp with(?:out)? time zone|time with(?:out)? time zone|double precision|bit varying|[\w."]+)(?:\(\d+(?:,\s*\d+)?\))?(?:\[\])?/gu;
+const md5Of = (text, restored) => createHash("md5").update(restored ? String(text).replace(CASTS, "").replace(/[()\s]/gu, "") : String(text)).digest("hex");
 
 /** Every difference between two snapshots, both ways: { key, hash } where hash is the new value (null = removed). */
 export function securityChanges(before, after) {
@@ -301,20 +394,28 @@ export function loadSecurityAllowlist(url = new URL("./pilot-security-changes.js
   return JSON.parse(readFileSync(url, "utf8")).migrations ?? {};
 }
 
-/** The changes one migration made that its reviewed entry doesn't name with exactly that result. */
+/**
+ * The changes one migration made that its reviewed entry doesn't name with exactly that result, plus every change to
+ * a server-wide object (CLUSTER_WIDE), which no review can allow.
+ */
 export function unreviewedChanges(changes, reviewed = {}) {
-  return changes.filter(({ key, hash }) => !Object.hasOwn(reviewed, key) || reviewed[key] !== hash);
+  return changes.filter(({ key, hash }) => CLUSTER_WIDE.test(key) || !Object.hasOwn(reviewed, key) || reviewed[key] !== hash);
 }
 
 /**
- * Firm separation, read only (review A13.3), on top of the security comparison. locks: the plan-to-10 guard's
+ * Firm separation, read only (review A13.3), on top of the security comparison. cross: the cross-firm probe
+ * (firm-lock/cross-firm-probe.mjs, review Q1 A13.3): through the runtime login, bound to each signed-in firm in turn
+ * as the app binds a request, no firm can read, change or remove another firm's rows; it needs an open transaction
+ * and leaves nothing behind. crossPending: the same for tables a firm-lock pending slice still names (compared, not
+ * required empty). unbound: firms with no live sign-in to bind with (reported, not a pass). locks: the plan-to-10 guard's
  * job-bound firm locks (tools/v2/firm-lock/guard.mjs firmLockFailures: every job-bound table the runtime login can
  * touch has a working v2_practice_firm lock); must always be empty. structural: tenant tables an app login can touch
  * without forced row security, table grants to PUBLIC in the app schemas, app logins above row security; an update
  * may add none (newFirmProblems), whatever the database already had.
  */
-export async function firmSeparationProblems(client) {
+export async function firmSeparationProblems(client, firms = []) {
   const locks = (await firmLockFailures(client)).map(row => `${row.relation}: ${row.problems.join("; ")}`);
+  const probe = firms.length ? await crossFirmProblems(client, firms) : { problems: [], pending: [], unbound: [] };
   const logins = Object.values(pilotLogins).filter(role => role !== "jobguard_v2_admin");
   const { rows } = await client.query(`
     SELECT c.oid::regclass::text || ': tenant table an app login can use without forced row security' AS problem
@@ -331,14 +432,21 @@ export async function firmSeparationProblems(client) {
     SELECT r.rolname || ': login above row security' FROM pg_roles r
     WHERE r.rolname = ANY($1::text[]) AND (r.rolsuper OR r.rolbypassrls)
     ORDER BY 1`, [logins]);
-  return { locks, structural: rows.map(row => row.problem) };
+  return { locks, structural: rows.map(row => row.problem), cross: probe.problems, crossPending: probe.pending, unbound: probe.unbound };
+}
+
+/** firmSeparationProblems outside a transaction: run in one that is rolled back (the probe needs savepoints). */
+async function firmSeparationNow(client, firms) {
+  await client.query("BEGIN");
+  try { return await firmSeparationProblems(client, firms); } finally { await client.query("ROLLBACK"); }
 }
 
 /** What firm separation lost since `baseline` (a firmSeparationProblems result from before the update). */
-export async function newFirmProblems(client, baseline) {
-  const now = await firmSeparationProblems(client);
-  const had = new Set(baseline.structural);
-  return [...now.locks, ...now.structural.filter(problem => !had.has(problem))];
+export async function newFirmProblems(client, baseline, firms = []) {
+  const now = await firmSeparationProblems(client, firms);
+  const had = new Set([...baseline.structural, ...(baseline.crossPending ?? [])]);
+  return [...now.locks, ...now.structural.filter(problem => !had.has(problem)), ...now.cross,
+    ...now.crossPending.filter(problem => !had.has(problem))];
 }
 
 /**
@@ -392,25 +500,30 @@ export function refuseSharedMigrations(pending, plan) {
  *   openCopy connects the admin login to BACKUP_COPY on the same server.
  * @returns {Promise<string[]>} the migrations applied ("kind:name"), empty when the database was already current
  */
-export async function updatePilot(client, targets, { backup, openCopy, plan, now, allowlist, lockWaitMs = LIMITS.lockWaitMs } = {}, env = process.env) {
+export async function updatePilot(client, targets, { backup, openCopy, plan, now, allowlist, limits = LIMITS } = {}, env = process.env) {
   if (env.JOBGUARD_ENV !== PILOT_ENV) throw new Error(`Pilot update requires JOBGUARD_ENV=${PILOT_ENV}`);
-  const backupSha = checkBackupFile(backup, now);
-  await takeLock(client, lockWaitMs);
+  const backupSha = await checkBackupFile(backup, now);
+  await client.query(limitSql(limits)); // before any check reads the database (review Q1 A13.8)
+  await takeLock(client, limits.lockWaitMs);
   try {
     const { rows: [target] } = await client.query("SELECT current_database() AS name");
     if (target.name !== database) throw new Error(`Pilot update requires ${database}`);
     if (await deploymentMode(client) !== "pilot") throw new Error("Pilot update refused: this database is not marked pilot");
     const { rows: [present] } = await client.query("SELECT to_regclass($1) IS NOT NULL AS ledger, to_regclass($2) IS NOT NULL AS state", [LEDGER, UPDATE_STATE]);
     if (!present.ledger) throw new Error("Pilot update refused: no migration ledger (bootstrapped before PH-3)");
-    if (!present.state) throw new Error("Pilot update refused: no update state (bootstrapped before the PH-3 review fixes)");
-    const { rows: [held] } = await client.query(`SELECT ${UPDATE_BLOCKED} AS blocked`);
-    if (held.blocked) {
-      throw new Error(`Pilot update refused: an earlier ${held.blocked}. Keep the apps stopped and restore that update's pre-update backup (runbook section 7) first`);
-    }
-    // A13.12: an updater killed between GRANT and REVOKE leaves the queue login able to create schemas. Put it back.
+    // A13.12: an updater killed between GRANT and REVOKE leaves the queue login able to create schemas. Put it back
+    // first, whatever else holds the update (taking a power away is always safe).
     if (await queueCanCreate(client)) {
       await client.query(`REVOKE CREATE ON DATABASE "${database}" FROM jobguard_v2_queue`);
       console.warn("Pilot update: the queue login still had CREATE from an interrupted update; revoked");
+    }
+    // A database bootstrapped by the first PH-3 has the ledger but no update state yet (review Q1): no update can
+    // have run under the hold, so there is nothing to hold; the state is added once the backup is checked, below.
+    if (present.state) {
+      const { rows: [held] } = await client.query(`SELECT ${UPDATE_BLOCKED} AS blocked`);
+      if (held.blocked) {
+        throw new Error(`Pilot update refused: an earlier ${held.blocked}. Keep the apps stopped and restore that update's pre-update backup (runbook section 7) first`);
+      }
     }
     const releasePlan = plan ?? await pilotMigrationPlan();
     const pending = pendingMigrations((await client.query(`SELECT kind,name,sha256 FROM ${LEDGER}`)).rows, releasePlan);
@@ -424,17 +537,23 @@ export async function updatePilot(client, targets, { backup, openCopy, plan, now
     for (const entry of pending.filter(e => e.kind === "v2")) openTransaction(entry); // every shape is refused before anything runs
     // A13.5/A13.6/A13.8: the backup is checked now the lock is held, against the live data as it is now.
     if (typeof openCopy !== "function") throw new Error(`Pilot update refused: no way to read the restored backup copy ${BACKUP_COPY}`);
-    await verifyBackupCopy(client, openCopy, { sha: backupSha, now });
+    await verifyBackupCopy(client, openCopy, { sha: backupSha, now, limits });
+    if (!present.state) {
+      await createUpdateState(client);
+      console.warn("Pilot update: added the update state and the apps' start gate (bootstrapped before they existed)");
+    }
     const queue = await graphileStatus(client);
-    const baseline = await firmSeparationProblems(client);
+    const firms = await linkedFirms(client);
+    const baseline = await firmSeparationNow(client, firms);
     if (baseline.locks.length) throw new Error(`Pilot update refused: the firm-lock guard fails on the current database: ${baseline.locks.join(" | ")}`);
+    if (baseline.cross.length) throw new Error(`Pilot update refused: one firm can reach another's rows on the current database: ${baseline.cross.join(" | ")}`);
+    if (baseline.unbound.length) console.warn(`Pilot update: ${baseline.unbound.length} firm(s) have no live sign-in, so the cross-firm probe can't act as them`);
     if (!pending.length && queue.ready) return [];
 
     const release = sha256(releasePlan.map(entry => `${keyOf(entry)}:${entry.sha256}`).join("\n"));
     const { rows: [run] } = await client.query(`INSERT INTO ${UPDATE_STATE}(release_sha256, backup_sha256, state) VALUES ($1,$2,'running') RETURNING id`,
       [release, backupSha]);
     try {
-      await client.query(`SET lock_timeout = '${LIMITS.lockTimeout}'; SET statement_timeout = '${LIMITS.statementTimeout}'`);
       // A new V2 file in packages/db/migrations is also on the shared runner's list (pendingMigrations checked it is the
       // same file): record it there too, in the same transaction, as the shared runner would have.
       const commonAlso = new Set(pending.filter(entry => entry.kind === "common").map(entry => entry.name));
@@ -443,21 +562,22 @@ export async function updatePilot(client, targets, { backup, openCopy, plan, now
           ? `\nINSERT INTO ${LEDGER}(kind,name,sha256) VALUES ('common',${literal(entry.name)},${literal(entry.sha256)});` +
             `\nINSERT INTO public.jobguard_schema_migration(migration_name) VALUES (${literal(entry.name)}) ON CONFLICT DO NOTHING;`
           : "";
-        await applyChecked(client, entry, twin, reviewed[entry.name]?.objects ?? {}, baseline);
+        await applyChecked(client, entry, twin, reviewed[entry.name]?.objects ?? {}, baseline, firms);
       }
       if (commonAlso.size) throw new Error(`Pilot update refused: ${[...commonAlso].join(", ")} pending on the shared list without its V2 entry`);
       // graphile-worker's own tables (A13.7): run whenever its migrations are behind, then require them complete.
       if (!queue.ready) {
         const { runMigrations } = await import("../../apps/api/node_modules/graphile-worker/dist/index.js");
         await client.query(`GRANT CREATE ON DATABASE "${database}" TO jobguard_v2_queue`);
-        try { await runMigrations({ connectionString: targets.graphileUrl }); }
+        try { await runMigrations({ connectionString: withLimits(targets.graphileUrl, limits) }); }
         finally { await client.query(`REVOKE CREATE ON DATABASE "${database}" FROM jobguard_v2_queue`); }
         const after = await graphileStatus(client);
         if (!after.ready) throw new Error(`Pilot update: the queue schema is at ${after.applied}, not ${after.latest}`);
       }
       if (await queueCanCreate(client)) throw new Error("Pilot update: the queue login kept CREATE on the database");
       if (await deploymentMode(client) !== "pilot") throw new Error("Pilot update: the pilot marker changed");
-      const problems = await newFirmProblems(client, baseline);
+      await client.query("BEGIN");
+      const problems = await newFirmProblems(client, baseline, firms).finally(() => client.query("ROLLBACK"));
       if (problems.length) throw new Error(`Pilot update: firm-separation check failed: ${problems.join(" | ")}`);
       await client.query(`UPDATE ${UPDATE_STATE} SET state = 'done', finished_at = clock_timestamp() WHERE id = $1`, [run.id]);
       return pending.map(keyOf);
@@ -466,29 +586,39 @@ export async function updatePilot(client, targets, { backup, openCopy, plan, now
       await client.query(`UPDATE ${UPDATE_STATE} SET state = 'failed', detail = $2, finished_at = clock_timestamp() WHERE id = $1`,
         [run.id, String(error.message).slice(0, 2000)]).catch(() => undefined);
       throw new Error(`${error.message}. The update is marked failed: keep the apps stopped and restore the pre-update backup (runbook section 7)`);
-    } finally {
-      await client.query("RESET lock_timeout; RESET statement_timeout").catch(() => undefined);
     }
   } finally {
     await client.query(`SELECT pg_advisory_unlock(${LOCK_KEY})`).catch(() => undefined);
+    await client.query("RESET lock_timeout; RESET statement_timeout").catch(() => undefined);
   }
 }
 
 /**
- * One V2 file: its transaction is opened (file + ledger row), then, still inside it, the security comparison and the
- * firm-separation checks run; only if both pass does it commit. Anything else rolls the whole file back.
+ * One V2 file: in one transaction, its statements one by one (migrationStatements), then its ledger row; still
+ * inside it, the security comparison and the firm-separation checks run; only if both pass does it commit. Anything
+ * else rolls the whole file back. After every statement the transaction must still be the one that began here
+ * (same transaction id), so a commit the reader missed is caught at once and the update stops, marked failed.
  */
-async function applyChecked(client, entry, twin, reviewed, baseline) {
-  const sql = openTransaction(entry, twin);
+async function applyChecked(client, entry, twin, reviewed, baseline, firms) {
+  const statements = migrationStatements(entry);
   const before = await securitySnapshot(client);
-  await client.query(sql);
+  await client.query("BEGIN");
+  const xact = async () => (await client.query("SELECT pg_current_xact_id()::text AS id")).rows[0].id;
+  const id = await xact();
+  for (const text of statements) {
+    await client.query({ text, queryMode: "extended" });
+    if (await xact() !== id) throw new Error(`Pilot update: ${entry.name} ended its transaction part-way (a statement committed)`);
+  }
+  await client.query(`INSERT INTO ${LEDGER}(kind,name,sha256) VALUES ($1,$2,$3)`, ["v2", entry.name, entry.sha256]);
+  if (twin) await client.query({ text: twin, queryMode: "simple" });
   // Proves the transaction is still open (a SAVEPOINT outside one is an error), so nothing has committed yet.
   await client.query("SAVEPOINT pilot_update_checks; RELEASE SAVEPOINT pilot_update_checks");
+  if (await xact() !== id) throw new Error(`Pilot update: ${entry.name} ended its transaction part-way (a statement committed)`);
   const unreviewed = unreviewedChanges(securityChanges(before, await securitySnapshot(client)), reviewed);
   if (unreviewed.length) {
-    throw new Error(`Pilot update refused: ${entry.name} changes security objects nobody reviewed for it: ${unreviewed.map(({ key, hash }) => `${key} -> ${hash ?? "removed"}`).join(", ")} (rolled back; add them to tools/v2/pilot-security-changes.json under its sha-256 only after review)`);
+    throw new Error(`Pilot update refused: ${entry.name} changes security objects nobody reviewed for it (role, membership and role-setting changes are never allowed here: restoring the database can't undo them): ${unreviewed.map(({ key, hash }) => `${key} -> ${hash ?? "removed"}`).join(", ")} (rolled back; add them to tools/v2/pilot-security-changes.json under its sha-256 only after review)`);
   }
-  const problems = await newFirmProblems(client, baseline);
+  const problems = await newFirmProblems(client, baseline, firms);
   if (problems.length) throw new Error(`Pilot update refused: ${entry.name} breaks firm separation: ${problems.join(" | ")} (rolled back)`);
   await client.query("COMMIT");
 }
@@ -499,10 +629,14 @@ async function main() {
   if (!/^\d+$/u.test(expectedSystemId ?? "")) throw new Error("Pilot update requires the PostgreSQL server identity");
   if (flag !== "--backup") throw new Error("Pilot update requires --backup <pg_dump file>");
   const { Pool, Client } = await import("../../packages/db/node_modules/pg/esm/index.mjs");
-  const pool = new Pool({ connectionString: settings.migrationUrl, max: 1 });
-  const copyUrl = new URL(settings.migrationUrl);
+  const pool = new Pool({ connectionString: withLimits(settings.migrationUrl), max: 1, connectionTimeoutMillis: LIMITS.connectMs });
+  const copyUrl = new URL(withLimits(settings.migrationUrl));
   copyUrl.pathname = `/${BACKUP_COPY}`;
-  const openCopy = async () => { const other = new Client({ connectionString: copyUrl.href }); await other.connect(); return other; };
+  const openCopy = async () => {
+    const other = new Client({ connectionString: copyUrl.href, connectionTimeoutMillis: LIMITS.connectMs });
+    await other.connect();
+    return other;
+  };
   const client = await pool.connect();
   try {
     await assertPostgresTarget(client, expectedSystemId, false);

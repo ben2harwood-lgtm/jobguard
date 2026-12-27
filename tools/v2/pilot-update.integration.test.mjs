@@ -2,7 +2,7 @@
 // directory ending /.jobguard/v2/postgres). Like pilot.integration.test.mjs it skips while a V2 launcher holds the
 // port, and CI runs it after stopping the launcher (V2_PILOT_ISOLATED=1), where a busy port fails.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,12 +13,16 @@ import { Client, Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { freePort } from "../../packages/db/test/pool-test-utils.ts";
 import { deploymentMode, provisionPilot } from "./pilot-bootstrap.mjs";
 import {
-  BACKUP_COPY, LEDGER, checkBackupFile, firmSeparationProblems, copyStamp, openTransaction, pendingMigrations, pilotMigrationPlan, refuseSharedMigrations,
-  securityChanges, securitySnapshot, splitStatements, unreviewedChanges, updatePilot, v2Transaction,
+  BACKUP_COPY, LEDGER, LIMITS, checkBackupFile, firmSeparationProblems, copyStamp, migrationStatements, openTransaction, pendingMigrations, pilotMigrationPlan,
+  refuseSharedMigrations, securityChanges, securitySnapshot, splitStatements, unreviewedChanges, updatePilot, v2Transaction, withLimits,
 } from "./pilot-update.mjs";
 import { UPDATE_STATE, sha256, verifyPilotLedger } from "./pilot-ledger.mjs";
 import { updateHold } from "./pilot-update-gate.mjs";
 import { endPools } from "./test/end-pools.mjs";
+import { inviteFirstOwner } from "./pilot-operator.mjs";
+import { crossFirmProblems, linkedFirms } from "./firm-lock/cross-firm-probe.mjs";
+import { IdentityRepository } from "../../packages/db/dist/index.js";
+import { PersistedAuthProvider } from "../../apps/api/dist/auth/index.js";
 
 const v2Port = 56432;
 const password = name => `ph3-${name}-isolated-test-only-0123456789`;
@@ -64,21 +68,26 @@ test("PH-3 unit: the ledger comparison refuses unknown, changed, out-of-order an
 test("PH-3 unit: the backup file must be a fresh pg_dump -Fc of jobguard_v2_local; there is no header-only pass", async () => {
   const dir = await mkdtemp(join(tmpdir(), "jobguard-ph3-backup-"));
   try {
-    assert.throws(() => checkBackupFile(undefined), /no backup/u);
-    assert.throws(() => checkBackupFile(join(dir, "missing.dump")), /does not exist/u);
+    await assert.rejects(checkBackupFile(undefined), /no backup/u);
+    await assert.rejects(checkBackupFile(join(dir, "missing.dump")), /does not exist/u);
     const text = join(dir, "text.sql");
     await writeFile(text, `-- PostgreSQL database dump\n${"x".repeat(100)}jobguard_v2_local`);
-    assert.throws(() => checkBackupFile(text), /not a pg_dump -Fc/u);
+    await assert.rejects(checkBackupFile(text), /not a pg_dump -Fc/u);
     const other = join(dir, "other.dump");
     await writeFile(other, `PGDMP${"\0".repeat(80)}jobguard_synthetic_demo`);
-    assert.throws(() => checkBackupFile(other), /not a pg_dump -Fc of jobguard_v2_local/u);
+    await assert.rejects(checkBackupFile(other), /not a pg_dump -Fc of jobguard_v2_local/u);
     // A header that looks right is only the start: it returns the checksum the restored copy must carry.
     const good = join(dir, "good.dump");
     await writeFile(good, `PGDMP${"\0".repeat(80)}jobguard_v2_local`);
-    assert.equal(checkBackupFile(good), createHash("sha256").update(await readFile(good)).digest("hex"));
+    assert.equal(await checkBackupFile(good), createHash("sha256").update(await readFile(good)).digest("hex"));
+    // Q1: the checksum is read as a stream, so a dump bigger than one read is hashed whole.
+    const big = join(dir, "big.dump");
+    const bytes = Buffer.concat([Buffer.from(`PGDMP${"\0".repeat(80)}jobguard_v2_local`), Buffer.alloc(3 << 20, 7)]);
+    await writeFile(big, bytes);
+    assert.equal(await checkBackupFile(big), createHash("sha256").update(bytes).digest("hex"));
     const old = new Date(Date.now() - 7 * 3600_000);
     await utimes(good, old, old);
-    assert.throws(() => checkBackupFile(good), /older than 6 hours/u);
+    await assert.rejects(checkBackupFile(good), /older than 6 hours/u);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -118,6 +127,15 @@ test("PH-3 unit: transaction control is read like SQL; exactly one BEGIN first a
     "BEGIN;\nCREATE FUNCTION app.f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; END;\nCOMMIT;\n",
     "SELECT 1;\nEND;\n",
   ]) assert.throws(() => openTransaction(entry(sql)), /controls its own transaction/u, sql);
+  // Q1 A13.4: a line comment ends at a carriage return too, as in PostgreSQL, so a COMMIT after one is seen.
+  for (const sql of ["BEGIN;\nCREATE TABLE app.a (id int);\n-- note\rCOMMIT;\nCREATE TABLE app.b (id int);\nCOMMIT;\n",
+    "CREATE TABLE app.a (id int); -- note\rCOMMIT;\nCREATE TABLE app.b (id int);\n"]) {
+    assert.throws(() => openTransaction(entry(sql)), /controls its own transaction/u, JSON.stringify(sql));
+  }
+  // The statements run one at a time, exactly as written, without the file's own BEGIN and COMMIT.
+  assert.deepEqual(migrationStatements(entry("-- head\nBEGIN;\nSELECT 1; -- one\r\nSELECT $$;$$;\nCOMMIT;\n")).map(t => t.trim()),
+    ["SELECT 1", "-- one\r\nSELECT $$;$$"]);
+  assert.deepEqual(migrationStatements(entry("SELECT 1;\nSELECT 2;")).map(t => t.trim()), ["SELECT 1", "SELECT 2"]);
   assert.throws(() => openTransaction(entry("SELECT $x$ never closed;\n")), /can't be read safely \(unterminated dollar-quoted body\)/u);
   assert.throws(() => openTransaction(entry("SELECT 'open;\nCOMMIT;\n")), /unterminated string/u);
   const plan = await pilotMigrationPlan();
@@ -135,6 +153,15 @@ test("PH-3 unit: the security comparison sees additions, changes and removals, a
     "policy:app.job.ph3_open": "d", "policy:app.job.v2_practice_firm": null }), []);
   assert.deepEqual(unreviewedChanges(changes, { "function:app.lp6_session_authority(text,text,uuid)": "other",
     "policy:app.job.ph3_open": "d", "policy:app.job.v2_practice_firm": null }).map(c => c.key), ["function:app.lp6_session_authority(text,text,uuid)"]);
+  // Q1: server-wide objects (roles, memberships, per-role settings) are never allowed, even with an exact review.
+  const cluster = [{ key: "role:jobguard_runtime", hash: "e" }, { key: "member:pg_read_all_data>jobguard_runtime", hash: "f" },
+    { key: "role-setting:jobguard_runtime:*", hash: "g" }];
+  assert.deepEqual(unreviewedChanges(cluster, Object.fromEntries(cluster.map(({ key, hash }) => [key, hash]))), cluster);
+});
+
+test("PH-3 unit: connections the update doesn't open itself carry the lock and statement limits", async () => {
+  const parsed = new Client({ connectionString: withLimits("postgresql://q:p@127.0.0.1:5432/jobguard_v2_local") }).connectionParameters;
+  assert.equal(parsed.options, "-c lock_timeout=30s -c statement_timeout=15min");
 });
 
 test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; failures hold until the backup is restored", { timeout: 1_500_000 }, async t => {
@@ -157,7 +184,7 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
   const postgres = new EmbeddedPostgres({ databaseDir: directory, port: v2Port, user: "postgres", password: superPassword,
     persistent: false, createPostgresUser: process.getuid?.() === 0,
     initdbFlags: ["--lc-messages=C", "--encoding=UTF8"], onLog: () => undefined });
-  let control, admin, client;
+  let control, admin, client, identityPool;
   const savedMode = process.env.JOBGUARD_ENV;
   const connection = { host: "127.0.0.1", port: v2Port, user: "postgres", password: superPassword };
   const url = name => `postgresql://postgres:${superPassword}@127.0.0.1:${v2Port}/${name}`;
@@ -242,6 +269,45 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
       assert.deepEqual(Object.keys(reviews[probe().name].objects), ["relation:app.ph3_update_probe"], "a new table is a reviewed security change");
     });
 
+    await t.test("Q1 A13.3: two pilot firms, each signed in with a job, can't reach each other through the runtime login", async () => {
+      // P1b's own path: the operator invites each first owner, the owner signs in with the emailed code (captured
+      // here), and the session enters linked practice, which gives the firm the credential the app binds with.
+      identityPool = new Pool({ ...connection, database: "jobguard_v2_local", max: 2, options: "-c role=jobguard_identity" });
+      const codes = new Map();
+      let clock = Date.now();
+      const email = { assertRecipient() {}, async deliver(message) { codes.set(message.email, message.code); return { environment: message.environment, externalActions: 1 }; } };
+      const provider = new PersistedAuthProvider(new IdentityRepository(identityPool), "ph3-isolated-code-key-0123456789abcdef", email, "pilot_no_charge", () => clock);
+      for (const [name, address] of [["Ph3 Builders A", "owner@ph3-a.example"], ["Ph3 Builders B", "owner@ph3-b.example"]]) {
+        const { invitationId } = await inviteFirstOwner(client, name, address);
+        clock += 61_000;
+        await provider.requestCode({ email: address, purpose: "invitation", invitationId, ip: "198.51.100.7" });
+        const session = await provider.verifyCode(address, "invitation", codes.get(address), invitationId);
+        const credential = randomBytes(32).toString("hex");
+        await identityPool.query("SELECT identity.enter_linked_practice($1,$2,$3,$4)",
+          [provider.digest(`session:${session.sessionToken}`), credential, { version: "linked-practice-company.v1", action: "enter" }, null]);
+        // The job row is a fixture: written with triggers off (the app's job doors need a command permit), it is
+        // only there for each firm to see through its own binding.
+        // A linked firm's jobs carry its owner digest (app.current_firm_profile_key() is 'practice:' || it).
+        const { rows: [link] } = await client.query("SELECT owner_digest FROM control_plane.identity_practice_credential WHERE token_digest = $1", [credential]);
+        await client.query("BEGIN; SET LOCAL session_replication_role = replica");
+        await client.query(`INSERT INTO app.job(id, tenant_id, title, practice_session_digest, practice_scenario)
+          VALUES ($1, '11111111-1111-4111-8111-111111111111', $2, $3, 'home')`, [randomUUID(), `${name} kitchen`, link.owner_digest]);
+        await client.query("COMMIT");
+      }
+      const firms = await linkedFirms(client);
+      assert.equal(firms.length, 2, "both firms have a live sign-in to bind with");
+      await client.query("BEGIN");
+      try {
+        const clean = await crossFirmProblems(client, firms);
+        assert.deepEqual([clean.problems, clean.unbound], [[], []]);
+        assert.ok(!clean.unproven.includes("app.job"), "each firm sees its own job");
+        // The probe is not blind: with app.job's firm lock gone, firm A reads firm B's job.
+        await client.query("DROP POLICY v2_practice_firm ON app.job");
+        const open = await crossFirmProblems(client, firms);
+        assert.ok(open.problems.some(problem => problem.startsWith("app.job: ")), open.problems.join(" | "));
+      } finally { await client.query("ROLLBACK"); }
+    });
+
     // Firm data the update must not touch (as P1b's first firm would add).
     await client.query("INSERT INTO control_plane.tenant(id) VALUES ('22222222-2222-4222-8222-222222222222'), ('33333333-3333-4333-8333-333333333333')");
     const before = await firmRows(client);
@@ -271,6 +337,12 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
       await client.query("INSERT INTO control_plane.tenant(id) VALUES ('44444444-4444-4444-8444-444444444444')");
       await assert.rejects(update([...release, probe()]), /restored backup does not hold the live data \(control_plane\.tenant/u);
       await client.query("DELETE FROM control_plane.tenant WHERE id = '44444444-4444-4444-8444-444444444444'");
+      // Q1 A13.6: the same rows are not enough; the copy must have the live database's structure and security too.
+      backup();
+      await makeCopy(dump);
+      const copyAdmin = await openCopy();
+      try { await copyAdmin.query("CREATE POLICY ph3_copy_only ON app.job FOR SELECT TO jobguard_runtime USING (false)"); } finally { await copyAdmin.end(); }
+      await assert.rejects(update([...release, probe()]), /does not have the live database's structure \(policy:app\.job\.ph3_copy_only\)/u);
       assert.equal(await exists("app.ph3_update_probe"), false);
       assert.equal(await lastState(), null);
     });
@@ -295,8 +367,24 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
       assert.deepEqual(await firmRows(client), before);
     });
 
+    await t.test("Q1: a pilot bootstrapped before the update state gets it from the update, keeping ledger, marker and data", async () => {
+      const ledger = (await client.query(`SELECT kind,name,sha256,applied_at FROM ${LEDGER} ORDER BY kind,name`)).rows;
+      await client.query(`DROP FUNCTION public.jobguard_v2_pilot_update_blocked(); DROP TABLE ${UPDATE_STATE}`);
+      assert.match(await runtimeHold(), /no update state yet \(deploy\/pilot\/update\.sh adds it/u, "the start gate holds the apps meanwhile");
+      await fresh();
+      assert.deepEqual(await update([...release, probe()]), []);
+      assert.equal(await runtimeHold(), null, "the gate opens once the update has added the state");
+      assert.deepEqual((await client.query(`SELECT kind,name,sha256,applied_at FROM ${LEDGER} ORDER BY kind,name`)).rows, ledger);
+      assert.deepEqual(await firmRows(client), before);
+      assert.equal(await deploymentMode(client), "pilot");
+      for (const role of ["jobguard_runtime", "jobguard_worker"]) {
+        assert.equal((await client.query("SELECT has_table_privilege($1,$2,'SELECT') AS allowed", [role, UPDATE_STATE])).rows[0].allowed, false);
+      }
+    });
+
     await t.test("refuses a changed (drifted) migration, an unknown one and an out-of-order one, applying nothing", async () => {
       const ledger = await ledgerCount();
+      const runs = (await client.query(`SELECT count(*)::int AS n FROM ${UPDATE_STATE}`)).rows[0].n;
       const extra = migration("2998_ph3_late_insert.sql", "CREATE TABLE app.ph3_must_not_exist (id int);");
       await assert.rejects(update([...release, probe("BEGIN;\nCREATE TABLE app.ph3_update_probe (id bigint PRIMARY KEY);\nCOMMIT;\n")]), /drift/u);
       await assert.rejects(update(release), /unknown migration/u);
@@ -314,7 +402,7 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
       assert.equal(await exists("app.ph3_must_not_exist"), false);
       assert.equal(await ledgerCount(), ledger);
       assert.deepEqual(await firmRows(client), before);
-      assert.equal(await lastState(), "done");
+      assert.equal((await client.query(`SELECT count(*)::int AS n FROM ${UPDATE_STATE}`)).rows[0].n, runs, "no update recorded");
     });
 
     await t.test("refuses a new shared-schema migration that would replace a V2-patched routine, before any change", async () => {
@@ -343,13 +431,66 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
       await makeCopy(afterFailure);
       await assert.rejects(update([...release, probe(), fixed], { backup: afterFailure }), /an earlier update \d+ is failed/u);
       await restore();
-      assert.equal(await lastState(), "done");
+      assert.notEqual(await lastState(), "failed", "the restore took the failed record back");
       assert.equal(await runtimeHold(), null);
       await fresh();
       assert.deepEqual(await update([...release, probe(), fixed]), ["v2:2996_ph3_half.sql"]);
       assert.deepEqual(await firmRows(client), before);
     });
     const applied = [...release, probe(), fixed];
+
+    await t.test("Q1 A13.16: when the first of two new migrations commits and the second fails, the restore takes both back", async () => {
+      await fresh();
+      const first = migration("2997_ph3_two_a.sql", "BEGIN;\nCREATE TABLE app.ph3_two_a (id int);\nCOMMIT;\n");
+      const second = migration("2998_ph3_two_b.sql", "BEGIN;\nCREATE TABLE app.ph3_two_b (id int);\nSELECT 1 / 0;\nCOMMIT;\n");
+      await review(first);
+      await assert.rejects(update([...applied, first, second]), /2998|division by zero.*marked failed/su);
+      assert.equal(await exists("app.ph3_two_a"), true, "the first file committed on its own");
+      assert.equal(await exists("app.ph3_two_b"), false);
+      assert.equal(await lastState(), "failed");
+      assert.match(await runtimeHold(), /is failed/u);
+      await restore();
+      assert.equal(await exists("app.ph3_two_a"), false, "the pre-update backup takes the committed file back too");
+      assert.equal(await ledgerCount(), release.length + 2);
+      assert.equal(await runtimeHold(), null);
+    });
+
+    await t.test("Q1: a role, membership or per-role setting change is refused even when reviewed (a restore can't undo it)", async () => {
+      await fresh();
+      const cluster = migration("2997_ph3_cluster.sql", `BEGIN;
+ALTER ROLE jobguard_v2_shadow CONNECTION LIMIT 5;
+GRANT pg_read_all_data TO jobguard_runtime;
+ALTER ROLE jobguard_runtime SET search_path = public;
+COMMIT;
+`);
+      await review(cluster);
+      const error = await update([...applied, cluster]).then(() => null, caught => caught);
+      assert.ok(error, "refused although reviewed");
+      for (const key of ["role:jobguard_v2_shadow", "member:pg_read_all_data>jobguard_runtime", "role-setting:jobguard_runtime:*"]) {
+        assert.ok(error.message.includes(key), `${key} in: ${error.message}`);
+      }
+      assert.match(error.message, /never allowed here/u);
+      assert.equal((await client.query("SELECT rolconnlimit FROM pg_roles WHERE rolname = 'jobguard_v2_shadow'")).rows[0].rolconnlimit, -1, "rolled back");
+      assert.equal((await client.query("SELECT pg_has_role('jobguard_runtime', 'pg_read_all_data', 'MEMBER') AS m")).rows[0].m, false);
+      assert.equal((await client.query("SELECT count(*)::int AS n FROM pg_db_role_setting WHERE setrole = 'jobguard_runtime'::regrole")).rows[0].n, 0);
+      await restore();
+    });
+
+    await t.test("Q1 A13.12/A13.16: an updater killed mid-run holds everything, and its CREATE grant is still taken back", async () => {
+      backup();
+      // What a killed updater leaves: a 'running' row and the queue login's temporary CREATE.
+      await client.query(`INSERT INTO ${UPDATE_STATE}(release_sha256, backup_sha256, state) VALUES ($1, $1, 'running')`, ["a".repeat(64)]);
+      await client.query("GRANT CREATE ON DATABASE jobguard_v2_local TO jobguard_v2_queue");
+      assert.match(await runtimeHold(), /is running since/u);
+      await makeCopy(dump);
+      await assert.rejects(update(applied), /an earlier update \d+ is running/u);
+      assert.equal((await client.query("SELECT has_database_privilege('jobguard_v2_queue', 'jobguard_v2_local', 'CREATE') AS c")).rows[0].c, false,
+        "revoked although the update was refused");
+      await restore();
+      assert.equal(await runtimeHold(), null);
+      await fresh();
+      assert.deepEqual(await update(applied), []);
+    });
 
     await t.test("A13.1/A13.2: a routine change nobody reviewed is rolled back, even when a comment names it, and holds", async () => {
       await fresh();
@@ -362,7 +503,7 @@ COMMIT;
       const routine = async () => (await client.query("SELECT proconfig::text AS c FROM pg_proc WHERE oid = 'app.v2_is_pilot()'::regprocedure")).rows[0].c;
       const was = await routine();
       await assert.rejects(update([...applied, sneaky]),
-        /2997_ph3_sneaky\.sql changes security objects nobody reviewed for it: function:app\.v2_is_pilot\(\) -> [0-9a-f]{32} \(rolled back/u);
+        /2997_ph3_sneaky\.sql changes security objects nobody reviewed for it \(.*?\): function:app\.v2_is_pilot\(\) -> [0-9a-f]{32} \(rolled back/u);
       assert.equal(await routine(), was, "rolled back");
       assert.equal(await ledgerCount(), release.length + 2);
       assert.equal(await lastState(), "failed");
@@ -419,11 +560,30 @@ COMMIT;
         await other.query("SELECT pg_advisory_lock(hashtext('jobguard_v2_local_bootstrap'))");
         await fresh();
         const started = Date.now();
-        await assert.rejects(update(all, { lockWaitMs: 500 }), /another bootstrap or update holds the database lock/u);
+        await assert.rejects(update(all, { limits: { ...LIMITS, lockWaitMs: 500 } }), /another bootstrap or update holds the database lock/u);
         assert.ok(Date.now() - started < 10_000);
         await other.query("SELECT pg_advisory_unlock(hashtext('jobguard_v2_local_bootstrap'))");
       } finally { await endPools(other); }
+      // Q1 A13.8: a table lock held elsewhere stops the backup check (live side, then the copy's side) within the
+      // limit, before anything is recorded or changed.
+      const short = { ...LIMITS, lockTimeout: "1s" };
+      const states = async () => (await client.query(`SELECT count(*)::int AS n FROM ${UPDATE_STATE}`)).rows[0].n;
+      const had = await states();
+      for (const side of ["jobguard_v2_local", BACKUP_COPY]) {
+        await fresh();
+        const blocker = new Client({ ...connection, database: side });
+        await blocker.connect();
+        try {
+          await blocker.query("BEGIN; LOCK TABLE control_plane.tenant IN ACCESS EXCLUSIVE MODE");
+          const started = Date.now();
+          await assert.rejects(update(all, { limits: short }), /lock timeout/u, side);
+          assert.ok(Date.now() - started < 20_000, `${side} stopped within the limit`);
+        } finally { await blocker.query("ROLLBACK").catch(() => undefined); await blocker.end(); }
+        assert.equal(await states(), had, "nothing recorded");
+      }
+      await control.query(`DROP DATABASE IF EXISTS ${BACKUP_COPY}`);
       await client.query("GRANT CREATE ON DATABASE jobguard_v2_local TO jobguard_v2_queue");
+      await fresh();
       assert.deepEqual(await update(all), []);
       assert.equal((await client.query("SELECT has_database_privilege('jobguard_v2_queue', 'jobguard_v2_local', 'CREATE') AS c")).rows[0].c, false);
     });
@@ -436,10 +596,16 @@ COMMIT;
       await assert.rejects(updatePilot(client, targets, { backup: dump, openCopy, plan: all }, { JOBGUARD_ENV: "synthetic_demo" }), /requires JOBGUARD_ENV=pilot_no_charge/u);
     });
 
-    await t.test("A13.7: a queue schema step that fails is not skipped on the next run", async () => {
-      // The queue schema is behind (as when a release moves graphile-worker) and its step fails (here: a wrong password).
-      await client.query("DELETE FROM graphile_worker.migrations WHERE id = (SELECT max(id) FROM graphile_worker.migrations)");
+    await t.test("A13.7/Q1 A13.16: a queue schema step that fails is not skipped; after the restore it completes", async () => {
+      // The queue schema is behind (as when a release moves graphile-worker): graphile-worker's last migration (000018)
+      // undone for real, its dropped trigger and function put back, so running it again works.
+      await client.query(`DELETE FROM graphile_worker.migrations WHERE id = 18;
+        CREATE FUNCTION graphile_worker.tg_jobs__after_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
+        ALTER FUNCTION graphile_worker.tg_jobs__after_insert() OWNER TO jobguard_v2_queue;
+        CREATE TRIGGER _900_after_insert AFTER INSERT ON graphile_worker._private_jobs FOR EACH ROW EXECUTE FUNCTION graphile_worker.tg_jobs__after_insert()`);
       await fresh();
+      const behind = join(root, "queue-behind.dump");
+      backup(behind);
       const broken = { ...targets, graphileUrl: targets.graphileUrl.replace(password("queue"), "wrong-password") };
       await assert.rejects(updatePilot(client, broken, { backup: dump, openCopy, plan: all, allowlist: reviews }), /password authentication failed.*marked failed/su);
       assert.equal(await lastState(), "failed");
@@ -447,11 +613,18 @@ COMMIT;
       backup(afterFailure);
       await makeCopy(afterFailure);
       await assert.rejects(update(all, { backup: afterFailure }), /an earlier update \d+ is failed/u);
+      await restore(behind);
+      assert.equal(await runtimeHold(), null);
+      await fresh();
+      assert.deepEqual(await update(all), []);
+      assert.equal((await client.query("SELECT max(id)::int AS id FROM graphile_worker.migrations")).rows[0].id, 18, "the queue schema step ran");
+      assert.equal(await lastState(), "done");
+      assert.equal((await client.query("SELECT has_database_privilege('jobguard_v2_queue', 'jobguard_v2_local', 'CREATE') AS c")).rows[0].c, false);
     });
   } finally {
     if (savedMode === undefined) delete process.env.JOBGUARD_ENV; else process.env.JOBGUARD_ENV = savedMode;
     if (client) { await client.query("ROLLBACK").catch(() => undefined); client.release(); }
-    await endPools(admin, control);
+    await endPools(identityPool, admin, control);
     await postgres.stop();
     await rm(root, { recursive: true, force: true });
   }

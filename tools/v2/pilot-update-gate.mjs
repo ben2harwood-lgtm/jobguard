@@ -8,7 +8,7 @@ export async function updateHold(client) {
   try {
     return (await client.query(`SELECT ${UPDATE_BLOCKED} AS blocked`)).rows[0].blocked;
   } catch (error) {
-    if (error.code === "42883") return "this database has no update state (bootstrap it with pilot-bootstrap.mjs first)";
+    if (error.code === "42883") return "this database has no update state yet (deploy/pilot/update.sh adds it; run that before starting the apps)";
     throw error;
   }
 }

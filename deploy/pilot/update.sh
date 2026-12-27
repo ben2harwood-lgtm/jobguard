@@ -59,7 +59,11 @@ tdc 60m exec -T postgres pg_restore "${admin[@]}" --exit-on-error --single-trans
 tdc 60 exec -T postgres psql "${admin[@]}" -d "$copy" -v ON_ERROR_STOP=1 \
   -c "COMMENT ON DATABASE $copy IS 'pilot pre-update copy of jobguard_v2_local sha256=$sha sysid=$sysid taken=$taken'"
 # As the host user who owns backups/ (mode 700), so the container can read the dump whoever runs this.
-tdc 90m --profile bootstrap run --rm --user "$(id -u):$(id -g)" bootstrap node tools/v2/pilot-update.mjs "$sysid" --backup "/backups/$(basename "$dump")"
+# The updater runs in a named container, removed on any exit (a timeout included), so its database work can't
+# outlive this script; its own connections also carry lock and statement limits (review A13.8).
+updater="jobguard-pilot-update-$stamp"
+trap 'docker rm -f "$updater" >/dev/null 2>&1 || true' EXIT
+tdc 90m --profile bootstrap run --rm --name "$updater" --user "$(id -u):$(id -g)" bootstrap node tools/v2/pilot-update.mjs "$sysid" --backup "/backups/$(basename "$dump")"
 tdc 10m up -d
 echo "pilot updated; pre-update dump kept at deploy/pilot/$dump"
 echo "pre-update dumps on this host (delete old ones by hand once the release has run for a week):"
