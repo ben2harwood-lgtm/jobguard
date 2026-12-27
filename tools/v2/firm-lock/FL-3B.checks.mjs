@@ -1,0 +1,297 @@
+// FL-3B (migration 2386): firm A/B proof for the other 26 FL-3 tables. Each firm reads and adds only its own rows;
+// a session that is no firm's (an unbound runtime connection) and every role outside jobguard_runtime (definers,
+// workers, the operator's tools) read exactly what they read before, so the lock hides only rows whose job app.job
+// already hides from the same session.
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { registerFirmChecks } from "./checks-lib.mjs";
+
+const direct = [
+  "late_source_import", "planned_work_revision", "property_constraint_fact", "readiness_decision", "readiness_snapshot",
+  "scheduled_readiness_plan", "scheduled_readiness_proposal", "site_visit", "commercial_integrity_activity_fact",
+  "commercial_integrity_value_fact", "contractor_party_binding", "counterparty_check", "discrepancy_finding_revision",
+  "discrepancy_review_outcome", "goods_receipt", "landing_allocation", "landing_reversal", "purchase_order_draft",
+  "purchase_order_manual_attestation", "purchase_order_placement", "purchase_order_revision", "receipt_line_allocation",
+  "work_order", "work_order_line",
+];
+const indirect = ["work_order_revision", "import_row_receipt"];
+const tables = [...direct, ...indirect];
+// The column that names one fixture row; the rest of its key is the tenant (and job).
+const keyOf = Object.fromEntries(tables.map(table => [table, "id"]));
+Object.assign(keyOf, { late_source_import: "command_id", scheduled_readiness_plan: "task_id",
+  scheduled_readiness_proposal: "proposal_key", import_row_receipt: "batch_id" });
+export const families = {
+  "planning and readiness": ["planned_work_revision", "readiness_decision", "readiness_snapshot", "scheduled_readiness_plan",
+    "scheduled_readiness_proposal", "late_source_import"].map(table => [`app.${table}`, "job_id"]),
+  "property and counterparty checks": ["property_constraint_fact", "counterparty_check"].map(table => [`app.${table}`, "job_id"]),
+  "commercial integrity, discrepancies and landings": ["commercial_integrity_activity_fact", "commercial_integrity_value_fact",
+    "discrepancy_finding_revision", "discrepancy_review_outcome", "landing_allocation", "landing_reversal", "receipt_line_allocation"]
+    .map(table => [`app.${table}`, "job_id"]),
+  "orders and goods receipts": ["purchase_order_draft", "purchase_order_revision", "purchase_order_manual_attestation",
+    "purchase_order_placement", "goods_receipt"].map(table => [`app.${table}`, "job_id"]),
+  "site visits and contractor work orders": [["app.site_visit", "job_id"], ["app.contractor_party_binding", "job_id"],
+    ["app.work_order", "job_id"], ["app.work_order_line", "job_id"], ["app.work_order_revision", "work_order_id"],
+    ["app.import_row_receipt", "work_order_id"]],
+};
+const migration = new URL("../../../packages/db/migrations/2386_v2_fl3_rest_firm_lock.sql", import.meta.url);
+
+const hex = seed => createHash("sha256").update(String(seed)).digest("hex");
+// A fixed past moment, so time checks (sent before received, retrieved equals the result's own time) hold.
+const at = "2026-12-01T10:00:00.000Z", earlier = "2026-12-01T09:00:00.000Z";
+
+// Only what each table's CHECKs pin; every other NOT NULL column with no default is filled by type (see fill below).
+function overrides(job, tenant, linked) {
+  const bytes = Buffer.from(`Fictional FL-3B late source ${linked.workOrder}`);
+  const flood = { id: "synthetic-flood.v1", name: "Generated flood register (synthetic)" };
+  const task = randomUUID(), planHash = hex(`plan:${task}`), proposalKey = hex(`proposal:${task}`);
+  const scope = { tenantId: tenant, jobId: job, taskId: task };
+  return {
+    late_source_import: { bytes, sha256: createHash("sha256").update(bytes).digest("hex"), stated_sent_at: earlier, source_received_at: at, receipt: {} },
+    property_constraint_fact: { kind: "flood", source_id: flood.id, source_name: flood.name, retrieved_at: at,
+      result: { kind: "flood", source: flood, retrievedAt: at, observedAt: null, fact: null, evaluatedAt: at, version: "prevention-result.v1",
+        environment: "synthetic_demo", policyVersion: "prevention-staleness-reference.v1", referenceOnly: true, maximumAgeMinutes: 180,
+        status: "unknown", reason: "missing" } },
+    readiness_decision: { decision_kind: "due_review" },
+    readiness_snapshot: { weather_state: "unknown", reasons: [] },
+    scheduled_readiness_plan: { task_id: task, fact_revision: 1, plan_hash: planHash,
+      payload: { version: "readiness-scheduled-plan.v1", synthetic: true, scope, factRevision: 1, status: "confirmed" } },
+    scheduled_readiness_proposal: { task_id: task, proposal_key: proposalKey, plan_hash: planHash,
+      payload: { version: "readiness-prevention-proposal.v1", scope, key: proposalKey, planHash, classification: "prevention",
+        status: "proposal", feeEligible: false, programmeChanged: false, recoveryFeePence: 0 } },
+    commercial_integrity_activity_fact: { activity_kind: "site_activity", synthetic: true, occurred_at: new Date(Date.parse(at) - Math.floor(Math.random() * 1e9)).toISOString() },
+    commercial_integrity_value_fact: { value_kind: "quoted", synthetic: true },
+    counterparty_check: { kind: "watch_start", watch_revision: 1, source_id: "synthetic-watch-command.v1", source_name: "Builder command (synthetic)" },
+    discrepancy_finding_revision: { state: "none" },
+    discrepancy_review_outcome: { outcome: "dismissed" },
+    goods_receipt: { ordered_quantity: "0", delivered_quantity: "0", accepted_quantity: "0", rejected_quantity: "0", missing_quantity: "0" },
+    landing_allocation: { gross_pence: 2, eligible_net_pence: 1 },
+    purchase_order_placement: { status: "simulated" },
+    purchase_order_revision: { recipient: "orders@fl3b.invalid", quantity_decimal: "1" },
+    receipt_line_allocation: { rule: "explicit", gross_numerator: "1", gross_denominator: "1", net_numerator: "1", net_denominator: "1" },
+    work_order: { id: linked.workOrder, reference: `FL3B-${linked.workOrder.slice(0, 8)}` },
+    work_order_line: { work_order_id: linked.workOrder, revision_id: linked.revision, position: 0, quantity: "1", origin: "client_instruction" },
+    work_order_revision: { id: linked.revision, work_order_id: linked.workOrder, status: "ordered", priority: "routine", diff: {},
+      adjustment_numerator: 1, adjustment_denominator: 1, row_number: 2 },
+    import_row_receipt: { work_order_id: linked.workOrder, revision_id: linked.revision, outcome: "created", row_number: 2 },
+  };
+}
+
+function fill(type, column) {
+  if (type === "uuid") return randomUUID();
+  if (type === "character(64)") return hex(randomUUID());
+  if (type === "character(3)") return "GBP";
+  if (/^(integer|bigint|smallint|numeric)/u.test(type)) return 1;
+  if (type === "boolean") return true;
+  if (type === "date") return at.slice(0, 10);
+  if (type.startsWith("timestamp")) return at;
+  if (type === "jsonb") return {};
+  if (type === "bytea") return Buffer.from("fl3b");
+  return column === "sha256" || /hash$/u.test(column) ? hex(randomUUID()) : "Fictional FL-3B";
+}
+
+export function register(helpers) {
+  const { test, assert, admin, runtime, withTenant, contexts } = helpers;
+  registerFirmChecks(helpers, "FL-3B", families);
+
+  let required;
+  // Each table's NOT NULL columns that have no default, from the live catalog.
+  const columns = async () => required ??= Object.fromEntries((await admin.query(`SELECT c.relname AS table,
+      array_agg(a.attname::text ORDER BY a.attnum) AS names, array_agg(format_type(a.atttypid, a.atttypmod) ORDER BY a.attnum) AS types
+    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'app' AND c.relname = ANY($1) AND a.attnum > 0 AND NOT a.attisdropped AND a.attnotnull AND a.attgenerated = ''
+      AND NOT EXISTS (SELECT FROM pg_attrdef d WHERE d.adrelid = a.attrelid AND d.adnum = a.attnum)
+    GROUP BY c.relname`, [tables])).rows.map(row => [row.table, row.names.map((name, i) => [name, row.types[i]])]));
+
+  // One made-up row of each table on a job; the work order's children name that job's work order and revision.
+  async function rowsFor(job, tenant) {
+    const linked = { workOrder: randomUUID(), revision: randomUUID() };
+    const pinned = overrides(job, tenant, linked), shape = await columns();
+    return Object.fromEntries(tables.map(table => {
+      const row = Object.fromEntries((shape[table] ?? []).filter(([name]) => name !== "tenant_id").map(([name, type]) => [name, fill(type, name)]));
+      if (direct.includes(table)) row.job_id = job;
+      return [table, { ...row, ...pinned[table] }];
+    }));
+  }
+  const insert = (client, tenant, table, row) => {
+    const entries = Object.entries({ tenant_id: tenant, ...row }).map(([key, value]) =>
+      [key, value !== null && typeof value === "object" && !Buffer.isBuffer(value) ? JSON.stringify(value) : value]);
+    return client.query(`INSERT INTO app.${table} (${entries.map(([key]) => key).join(",")}) VALUES (${entries.map((_, i) => `$${i + 1}`).join(",")})`,
+      entries.map(([, value]) => value));
+  };
+  // Set-up and clean-up only: triggers are off so made-up parents are accepted.
+  const adminTransaction = async work => {
+    const client = await admin.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      const result = await work(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  };
+  const keysQuery = table => `SELECT ${keyOf[table]}::text AS id FROM app.${table} WHERE ${keyOf[table]}::text = ANY($1::text[]) ORDER BY 1`;
+  const seen = async (scope, table, ids) => (await withTenant(runtime, scope, db => db.$client.query(keysQuery(table), [ids])))
+    .rows.map(row => row.id);
+  // A runtime connection bound to no firm, or running as another role: what a worker, export or tool would use.
+  const asRole = async (role, tenant, work) => {
+    const client = await admin.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(`SET LOCAL ROLE ${role}`);
+      await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenant]);
+      return await work(client);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  };
+  const policies = async () => (await admin.query(`SELECT c.relname AS table, p.polcmd AS command, p.polpermissive AS permissive,
+      p.polroles::regrole[]::text[] AS roles, pg_get_expr(p.polqual, p.polrelid) AS using, pg_get_expr(p.polwithcheck, p.polrelid) AS check
+    FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'app' AND p.polname = 'v2_practice_firm' AND c.relname = ANY($1) ORDER BY c.relname`, [tables])).rows;
+
+  // Firm A, firm B and a job that is no firm's (no practice owner, not imported: app.job shows it to every session)
+  // each hold a row of every table, so no zero below rests on an empty table.
+  async function withRows(work) {
+    const context = await contexts();
+    await helpers.acceptedJob("second-builder");
+    const tenant = context.firmA.tenantId;
+    assert.equal(context.firmB.tenantId, tenant, "both firms share one tenant, so only the firm lock parts them");
+    const firms = [];
+    for (const [name, scope] of [["firm A", context.firmA], ["firm B", context.firmB]]) {
+      const { rows: [job] } = await withTenant(runtime, scope, db => db.$client.query(
+        "SELECT id FROM app.job WHERE practice_session_digest IS NOT NULL ORDER BY id LIMIT 1"));
+      assert.ok(job, `${name} has a job of its own`);
+      firms.push({ name, scope, job: job.id });
+    }
+    const nobody = { name: "no firm", job: randomUUID() };
+    for (const holder of [...firms, nobody]) holder.rows = await rowsFor(holder.job, tenant);
+    await adminTransaction(async client => {
+      const { rowCount } = await client.query(`INSERT INTO app.job SELECT r.* FROM app.job j,
+        LATERAL jsonb_populate_record(j, jsonb_build_object('id', $1::uuid, 'practice_session_digest', NULL)) r
+        WHERE (j.tenant_id, j.id) = ($2, $3) AND j.provenance::text <> 'imported'`, [nobody.job, tenant, firms[0].job]);
+      assert.equal(rowCount, 1, "a copy of firm A's job with no practice owner");
+      for (const holder of [...firms, nobody]) for (const table of tables) await insert(client, tenant, table, holder.rows[table]);
+    });
+    const holders = [...firms, nobody];
+    try {
+      return await work({ context, tenant, firms, nobody, holders, ids: table => holders.map(holder => String(holder.rows[table][keyOf[table]])) });
+    } finally {
+      await adminTransaction(async client => {
+        for (const holder of holders) for (const table of [...tables].reverse()) {
+          const { rowCount } = await client.query(`DELETE FROM app.${table} WHERE tenant_id = $1 AND ${keyOf[table]}::text = $2`,
+            [tenant, String(holder.rows[table][keyOf[table]])]);
+          assert.equal(rowCount, 1, `${table}: exactly the fixture row is taken out`);
+        }
+        await client.query("DELETE FROM app.job WHERE (tenant_id, id) = ($1, $2)", [tenant, nobody.job]);
+      });
+    }
+  }
+  const own = (holder, table) => String(holder.rows[table][keyOf[table]]);
+
+  test("FL-3B: with a row in both firms, each firm reads only its own rows of all 26 tables", async () => {
+    await withRows(async ({ context, firms, nobody, ids }) => {
+      for (const table of tables) {
+        for (const firm of firms) {
+          assert.deepEqual(await seen(firm.scope, table, ids(table)), [own(firm, table), own(nobody, table)].sort(), `${table}: ${firm.name} reads its own row and the no-firm row`);
+        }
+        assert.deepEqual(await seen(context.firmBReal, table, ids(table)), [own(nobody, table)], `${table}: firm B's real company reads neither firm's row`);
+      }
+    });
+  });
+
+  test("FL-3B: a reader that is no firm's loses nothing app.job doesn't already hide from it, and other roles lose nothing", async () => {
+    await withRows(async ({ tenant, nobody, holders, ids }) => {
+      const jobIds = holders.map(holder => holder.job);
+      // Every session that is not a firm's: the lock may hide a row only if app.job hides that row's job from it too.
+      const unbound = await asRole("jobguard_runtime", tenant, async client => {
+        const jobs = new Set((await client.query("SELECT id::text FROM app.job WHERE id = ANY($1::uuid[])", [jobIds])).rows.map(row => row.id));
+        const out = {};
+        for (const table of tables) out[table] = { jobs, rows: (await client.query(keysQuery(table), [ids(table)])).rows.map(row => row.id) };
+        return out;
+      });
+      for (const table of tables) {
+        const { jobs, rows } = unbound[table];
+        // A work order's revision and import receipt follow the work order's job, which is the holder's job.
+        const expected = holders.filter(holder => jobs.has(holder.job)).map(holder => own(holder, table)).sort();
+        assert.deepEqual(rows, expected, `${table}: an unbound runtime session reads exactly the rows whose job it can see`);
+        assert.ok(rows.includes(own(nobody, table)), `${table}: the no-firm row stays visible to it`);
+      }
+      // Definers run as jobguard_migration (or jobguard_command_writer); neither is inside jobguard_runtime, so the
+      // lock never reaches them: they still read all three rows.
+      for (const role of ["jobguard_migration", "jobguard_command_writer"]) {
+        const readable = (await admin.query(`SELECT array_agg(t ORDER BY t) AS t FROM unnest($1::text[]) t
+          WHERE has_table_privilege($2, 'app.' || t, 'SELECT')`, [tables, role])).rows[0].t ?? [];
+        await asRole(role, tenant, async client => {
+          for (const table of readable) {
+            const visible = (await client.query(keysQuery(table), [ids(table)])).rows.map(row => row.id);
+            assert.deepEqual(visible, ids(table).sort(), `${table}: ${role} still reads every firm's row`);
+          }
+        });
+      }
+      const { rows: [{ inside }] } = await admin.query(`WITH RECURSIVE m(r) AS (SELECT 'jobguard_runtime'::regrole::oid
+          UNION SELECT a.member FROM pg_auth_members a JOIN m ON a.roleid = m.r)
+        SELECT coalesce(array_agg(DISTINCT p.oid::regprocedure::text ORDER BY p.oid::regprocedure::text), '{}') AS inside
+        FROM pg_proc p JOIN pg_roles o ON o.oid = p.proowner
+        WHERE p.prosecdef AND NOT o.rolsuper AND p.proowner IN (SELECT r FROM m) AND p.prosrc ~ $1`, [`\\m(${tables.join("|")})\\M`]);
+      assert.deepEqual(inside, [], "no definer that names one of these tables runs as a role the lock applies to");
+      for (const row of await policies()) assert.deepEqual(row.roles, ["jobguard_runtime"], `${row.table}: the lock names jobguard_runtime only`);
+    });
+  });
+
+  test("FL-3B: runtime keeps its grants, and a firm can add rows to its own job, never to another firm's (42501)", async () => {
+    await withRows(async ({ context, tenant, firms: [firmA] }) => {
+      const { rows: grants } = await admin.query(`SELECT t AS table, string_agg(p, ',' ORDER BY p) AS privileges FROM unnest($1::text[]) t
+        CROSS JOIN unnest(ARRAY['DELETE','INSERT','SELECT','UPDATE']) p WHERE has_table_privilege('jobguard_runtime', 'app.' || t, p)
+        GROUP BY t ORDER BY t`, [tables]);
+      const insertable = ["commercial_integrity_activity_fact", "commercial_integrity_value_fact", "counterparty_check",
+        "discrepancy_finding_revision", "discrepancy_review_outcome", "goods_receipt", "planned_work_revision", "property_constraint_fact",
+        "purchase_order_draft", "purchase_order_manual_attestation", "purchase_order_placement", "purchase_order_revision",
+        "readiness_decision", "readiness_snapshot", "scheduled_readiness_plan", "scheduled_readiness_proposal"];
+      assert.deepEqual(grants, [...tables].sort().map(table => ({ table, privileges: insertable.includes(table) ? "INSERT,SELECT" : "SELECT" })),
+        "2386 changes no grant");
+      // Triggers and foreign keys are off for the write, so the firm lock is the only thing that can refuse it.
+      const rolledBack = new Error("FL-3B rollback");
+      const writeAs = (scope, table, row) => withTenant(admin, scope, async db => {
+        await db.$client.query("SET LOCAL session_replication_role = replica");
+        await db.$client.query("SET LOCAL ROLE jobguard_runtime");
+        await insert(db.$client, tenant, table, row);
+        throw rolledBack;
+      });
+      for (const table of insertable) {
+        const row = (await rowsFor(firmA.job, tenant))[table];
+        await assert.rejects(writeAs(context.firmA, table, row), error => error === rolledBack, `${table}: firm A writes on its own job`);
+        for (const other of [context.firmB, context.firmBReal]) {
+          await assert.rejects(writeAs(other, table, row), error => error.code === "42501" && /row-level security/u.test(error.message),
+            `${table}: another firm's write onto firm A's job is refused`);
+        }
+      }
+    });
+  });
+
+  test("FL-3B: 2386 closes a real read over stored rows, changes none of them, and runs twice", async () => {
+    await withRows(async ({ context, firms: [firmA], ids }) => {
+      const stored = async () => Object.fromEntries(await Promise.all(tables.map(async table => [table, (await admin.query(
+        `SELECT count(*)::int AS n, md5(coalesce(string_agg(to_jsonb(r)::text, '' ORDER BY r::text), '')) AS digest FROM app.${table} r`)).rows[0]])));
+      const sql = readFileSync(migration, "utf8"), before = await stored(), locked = await policies();
+      assert.equal(locked.length, tables.length);
+      try {
+        for (const table of tables) await admin.query(`DROP POLICY v2_practice_firm ON app.${table}`);
+        for (const table of tables) {
+          assert.ok((await seen(context.firmB, table, ids(table))).includes(own(firmA, table)), `${table}: without the lock firm B reads firm A's row`);
+        }
+      } finally {
+        await admin.query(sql);
+      }
+      for (const table of tables) assert.ok(!(await seen(context.firmB, table, ids(table))).includes(own(firmA, table)), `${table}: locked again`);
+      await admin.query(sql);
+      assert.deepEqual(await policies(), locked);
+      assert.deepEqual(await stored(), before);
+    });
+  });
+}

@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-fl3b-firm-lock": {
+      "branches": [
+        "claude/project-thread-kzttow-fl3b"
+      ],
+      "note": "FL-3B (RED firm, migration 2386): the restrictive firm lock on the other 26 FL-3 tables. Lock and proofs only.",
+      "allow": [
+        "packages/db/migration-notes/2386_v2_fl3_rest_firm_lock.md",
+        "packages/db/migrations/2386_v2_fl3_rest_firm_lock.sql",
+        "packages/db/test/migration-proofs/2386_v2_fl3_rest_firm_lock.proof.json",
+        "tools/v2/firm-lock/FL-3B.checks.mjs",
+        "tools/v2/firm-lock/pending/FL-3.json"
+      ]
+    }
+  }
+}
