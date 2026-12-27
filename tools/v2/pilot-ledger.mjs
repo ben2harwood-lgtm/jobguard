@@ -60,18 +60,24 @@ export async function verifyPilotLedger(client, plan) {
  * PH-3 (review A13.1): one row per update that got as far as changing anything. "running" is written and committed
  * before the first change; only a run that passes every check marks it "done". A row left "running" (the updater
  * died) or "failed" holds every later update and the apps' start gate (tools/v2/pilot-update-gate.mjs, which only
- * the runtime login runs, through the definer function below) until the pre-update backup is restored: that dump was
- * taken before the row was written, so restoring it clears the hold.
+ * the runtime login runs, through the definer function below) until the recovery (tools/v2/pilot-recover.mjs) has
+ * put back the database as it was before that update and added a "recovered" row.
+ *
+ * Review Q8 A13.5/A13.6: the row also names the pre-update dump the updater itself took and restored (backup_file,
+ * backup_sha256) and what that restore produced (recovery: the restored copy's row digest, its security objects, the
+ * server's roles and the database's own grants and settings), so the recovery takes only that file and can prove it
+ * rebuilt exactly that database.
  */
 export async function createUpdateState(client) {
   await client.query(`CREATE TABLE IF NOT EXISTS ${UPDATE_STATE} (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     release_sha256 text NOT NULL, backup_sha256 text NOT NULL,
-    state text NOT NULL CHECK (state IN ('running','failed','done')), detail text, finished_at timestamptz)`);
+    state text NOT NULL CHECK (state IN ('running','failed','done','recovered')), detail text, finished_at timestamptz,
+    backup_file text CHECK (backup_file ~ '^pre-update-[0-9]{8}T[0-9]{6}Z\\.dump$'), recovery jsonb)`);
   await client.query(`REVOKE ALL ON ${UPDATE_STATE} FROM PUBLIC`);
   await client.query(`CREATE OR REPLACE FUNCTION ${UPDATE_BLOCKED} RETURNS text LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path = pg_catalog AS $f$
-      SELECT CASE WHEN u.state = 'done' THEN NULL
+      SELECT CASE WHEN u.state IN ('done', 'recovered') THEN NULL
         ELSE 'update ' || u.id || ' is ' || u.state || ' since ' || u.started_at || coalesce(': ' || u.detail, '') END
       FROM ${UPDATE_STATE} u ORDER BY u.id DESC LIMIT 1 $f$`);
   await client.query(`REVOKE ALL ON FUNCTION ${UPDATE_BLOCKED} FROM PUBLIC`);

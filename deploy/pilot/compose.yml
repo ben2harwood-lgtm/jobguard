@@ -152,7 +152,7 @@ services:
     # Updates after that go through deploy/pilot/update.sh (PH-3: pilot-update.mjs, restored backup first, only new
     # migrations, each checked before it commits).
     profiles: ["bootstrap"]
-    volumes: ["./backups:/backups:ro"]  # the update's pre-update pg_dump, read-only
+    volumes: ["./backups:/backups"]  # the update writes its pre-update pg_dump here; the recovery reads it back
     image: jobguard-pilot:current
     restart: "no"
     depends_on:

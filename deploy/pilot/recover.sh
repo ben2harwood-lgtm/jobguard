@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# PH-3 (review Q8 A13.5/A13.6): put the live pilot back exactly as it was before a failed or interrupted update
+# (runbook section 5). Run on the HOST from the repository checkout, with the apps stopped (the start gate keeps them
+# stopped after a failed update anyway). It takes no file name: tools/v2/pilot-recover.mjs reads which pre-update
+# dump the failed update took from that update's own record, checks the file is that one byte for byte and that the
+# server's roles haven't changed, restores it whole into a new database, checks it holds exactly the rows and the
+# security objects the update recorded and passes the firm-separation checks, and only then swaps it in as
+# jobguard_v2_local, keeping the failed database as jobguard_v2_failed_<time>. Then the apps start again on the image
+# they ran before the update (jobguard-pilot:previous). If it refuses, nothing was swapped: read the message.
+set -euo pipefail
+cd "$(dirname "$0")"
+source ./update-cleanup.sh
+dc() { docker compose -f compose.yml --env-file .env "$@"; }
+tdc() { local limit=$1; shift; timeout "$limit" docker compose -f compose.yml --env-file .env "$@"; }
+admin=(-U jobguard_v2_admin)
+mkdir -p backups && chmod 700 backups
+exec 9>backups/.update.lock
+flock -n 9 || { echo "another pilot update or recovery is running on this host" >&2; exit 1; }
+
+# The restore needs about the database's size again: refuse unless twice that, plus 2 GB, is free.
+db_bytes=$(tdc 60 exec -T postgres psql "${admin[@]}" -d jobguard_v2_local -tAc "SELECT pg_database_size(current_database())")
+free_bytes=$(( $(df --output=avail -k . | tail -1) * 1024 ))
+if (( free_bytes < 2 * db_bytes + 2 * 1024 * 1024 * 1024 )); then
+  echo "not enough free disk to restore the pre-update dump (free ${free_bytes} bytes, database ${db_bytes} bytes)" >&2
+  exit 1
+fi
+tdc 5m stop front web worker api
+sysid=$(tdc 60 exec -T postgres psql "${admin[@]}" -d postgres -tAc "SELECT system_identifier FROM pg_control_system()")
+updater="jobguard-pilot-recover-$(date -u +%Y%m%dT%H%M%SZ)"
+trap 'end_updater "$updater" || true' EXIT
+tdc 120m --profile bootstrap run --rm --name "$updater" --user "$(id -u):$(id -g)" bootstrap node tools/v2/pilot-recover.mjs "$sysid" --backup-dir /backups
+end_updater "$updater" || { echo "not starting the apps: the recovery's container or database sessions could not be confirmed gone (see above)" >&2; exit 1; }
+trap - EXIT
+# The database is as it was before the update, so the apps go back to the image they ran then.
+if docker image inspect jobguard-pilot:previous >/dev/null 2>&1; then docker image tag jobguard-pilot:previous jobguard-pilot:current
+else echo "no jobguard-pilot:previous image: starting the apps on jobguard-pilot:current" >&2; fi
+tdc 10m up -d
+echo "pilot recovered; the database as the failed update left it is kept (see the line above), delete it by hand once looked into"
