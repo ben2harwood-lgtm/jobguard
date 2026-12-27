@@ -56,6 +56,12 @@ describe("legacy command ownership across source-schema upgrades", () => {
     f.present.add("app.job_diary_entry"); f.owned.add("app.job_diary_entry");
     await expect(claimCommandIdentity(f.db, { ...f.input, commandId: randomUUID() })).rejects.toEqual(new WatchdogError("IDEMPOTENCY_CONFLICT"));
   });
+  it("refuses an id a row of another job holds, once the database can say so", async () => {
+    const f = fixture([]);
+    f.query.mockImplementationOnce(async () => ({ rows: [{ name: "elsewhere" }] })).mockImplementationOnce(async () => ({ rows: [{ held: true }] }) as never);
+    await expect(claimCommandIdentity(f.db, f.input)).rejects.toEqual(new WatchdogError("IDEMPOTENCY_CONFLICT"));
+    expect(f.query).toHaveBeenLastCalledWith("SELECT app.v2_watchdog_command_elsewhere($1,$2) AS held", [f.input.commandId, f.input.jobId]);
+  });
   it("propagates catalog errors instead of bypassing ownership checks", async () => {
     const f = fixture([]), error = new Error("catalog unavailable");
     f.query.mockImplementationOnce(async () => ({ rows: [] })).mockRejectedValueOnce(error);

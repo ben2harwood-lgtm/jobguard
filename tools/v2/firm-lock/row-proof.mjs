@@ -19,6 +19,27 @@ function plain(name, type, now) {
   return name === "environment" ? "synthetic_demo" : "fictional";
 }
 
+export const insert = async (client, table, row) => (await client.query(
+  `INSERT INTO app.${table} (${Object.keys(row).join(",")}) SELECT ${Object.keys(row).join(",")}
+     FROM jsonb_populate_record(NULL::app.${table}, $1::jsonb) RETURNING ctid::text AS at`, [JSON.stringify(row)])).rows[0].at;
+
+/** One made-up row of each table on this job, parents first. See tables below. */
+export async function build(admin, tables, tenant, job) {
+  const names = Object.keys(tables);
+  const { rows: columns } = await admin.query(`SELECT c.relname AS table, a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type
+    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+    WHERE c.relnamespace = 'app'::regnamespace AND c.relname = ANY($1) AND a.attnum > 0 AND a.attnotnull AND NOT a.attisdropped
+    ORDER BY a.attnum`, [names]);
+  const made = {}, now = new Date().toISOString();
+  for (const table of names) {
+    const row = Object.fromEntries(columns.filter(column => column.table === table).map(({ name, type }) =>
+      [name, name === "tenant_id" ? tenant : name === "job_id" ? job : plain(name, type, now)]));
+    const own = tables[table];
+    made[table] = { ...row, ...(typeof own === "function" ? await own(row, made, admin.query.bind(admin)) : own) };
+  }
+  return made;
+}
+
 /**
  * tables: { name: overrides }, parents first. overrides is an object or (row, made, query) => object, where row holds
  * tenant_id and job_id and made the rows already built for this firm. A column left out is filled in by its type.
@@ -29,9 +50,6 @@ export function registerRowProof({ test, assert, admin, runtime, withTenant, con
   const names = Object.keys(tables);
   const sql = readFileSync(new URL(`../../../packages/db/migrations/${migration}`, import.meta.url), "utf8");
 
-  const insert = async (client, table, row) => (await client.query(
-    `INSERT INTO app.${table} (${Object.keys(row).join(",")}) SELECT ${Object.keys(row).join(",")}
-       FROM jsonb_populate_record(NULL::app.${table}, $1::jsonb) RETURNING ctid::text AS at`, [JSON.stringify(row)])).rows[0].at;
   // Set-up and clean-up only: with triggers (and so foreign keys) off, a row's made-up parents are accepted.
   const setUp = async work => {
     const client = await admin.connect();
@@ -46,20 +64,6 @@ export function registerRowProof({ test, assert, admin, runtime, withTenant, con
     } finally {
       client.release();
     }
-  };
-  const build = async (tenant, job) => {
-    const { rows: columns } = await admin.query(`SELECT c.relname AS table, a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type
-      FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
-      WHERE c.relnamespace = 'app'::regnamespace AND c.relname = ANY($1) AND a.attnum > 0 AND a.attnotnull AND NOT a.attisdropped
-      ORDER BY a.attnum`, [names]);
-    const made = {}, now = new Date().toISOString();
-    for (const table of names) {
-      const row = Object.fromEntries(columns.filter(column => column.table === table).map(({ name, type }) =>
-        [name, name === "tenant_id" ? tenant : name === "job_id" ? job : plain(name, type, now)]));
-      const own = tables[table];
-      made[table] = { ...row, ...(typeof own === "function" ? await own(row, made, admin.query.bind(admin)) : own) };
-    }
-    return made;
   };
   // Which of the two fixture rows a session reads, by physical row: these tables share no key shape.
   const seen = async (scope, table, at) => (await withTenant(runtime, scope, db => db.$client.query(
@@ -93,7 +97,7 @@ export function registerRowProof({ test, assert, admin, runtime, withTenant, con
       const { rows: [job] } = await withTenant(runtime, scope, db => db.$client.query(
         "SELECT id FROM app.job WHERE practice_session_digest IS NOT NULL ORDER BY id LIMIT 1"));
       assert.ok(job, "each firm has a job of its own");
-      firms.push({ scope, job: job.id, rows: await build(tenant, job.id), at: {} });
+      firms.push({ scope, job: job.id, rows: await build(admin, tables, tenant, job.id), at: {} });
     }
     await setUp(async client => {
       for (const firm of firms) for (const table of names) firm.at[table] = await insert(client, table, firm.rows[table]);

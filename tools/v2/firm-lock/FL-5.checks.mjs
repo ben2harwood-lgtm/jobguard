@@ -1,7 +1,9 @@
 // FL-5 (migration 2388): firm A/B proof for the last 30 job-bound tables: supplier matching, the bank feed, the
 // things-to-check inbox, practice runs, made-up charges and evidence holds, one made-up row of each in each firm.
+import { randomUUID } from "node:crypto";
 import { registerFirmChecks } from "./checks-lib.mjs";
-import { registerRowProof } from "./row-proof.mjs";
+import { claimCommandIdentity } from "../../../packages/db/dist/index.js";
+import { build, insert, registerRowProof } from "./row-proof.mjs";
 
 const movement = { movement_key: "receipt-384" };
 
@@ -46,5 +48,69 @@ export const families = { "supplier, bank feed, inbox and hold records": Object.
 export function register(helpers) {
   registerFirmChecks(helpers, "FL-5", families);
   // northside_action_attribution holds Enterprise practice runs only: 0167 refuses to write one in this database.
+  registerCommandProof(helpers);
   registerRowProof(helpers, "FL-5", { migration: "2388_v2_fl5_supplier_inbox_worm_firm_lock.sql", tables, hidden: ["northside_action_attribution"] });
+}
+
+// Every store whose rows carry a watchdog command id: the row that holds it, and the command kind it belongs to.
+const stores = {
+  planned_work_revision: ["readiness.record"],
+  readiness_decision: ["readiness.advance", { decision_kind: "due_review" }],
+  discrepancy_finding_revision: ["things_to_check.evaluate", { state: "actionable" }],
+  discrepancy_review_outcome: ["things_to_check.review", { outcome: "dismissed" }],
+  supplier_bill_supersession: ["things_to_check.supersede"],
+  supplier_match_revision: ["supplier_match.create"],
+  supplier_fact_revision: ["supplier_document.confirm", { document_type: "invoice", origin: "source" }],
+  inbox_outcome_event: ["inbox.dismiss", { event_kind: "dismissed" }],
+  command_receipt: ["inbox.seed", { command_type: "inbox.seed", status: "processing" }],
+  purchase_order_placement: ["purchase_order.place", { status: "simulated" }],
+  evidence_upload: ["evidence.begin_upload", { state: "pending", retention_class: "transient_upload" }],
+  job_work_state_event: ["WorkState.finish", { kind: "finished_on_site", version: "job-work-state-event.v1", actor_membership_id: randomUUID() }],
+  job_link: ["WorkState.link", { link_kind: "post_lock_continuation" }],
+  job_diary_entry: ["JobSource.diary", { entry_mode: "typed", notice_version: "job-diary-notice.v1", source_kind: "diary" }],
+  customer_message_source: ["JobSource.customer_message", { source_kind: "customer_message" }],
+};
+
+function registerCommandProof({ test, assert, admin, runtime, withTenant, contexts, acceptedJob }) {
+  test("FL-5: a command id held by one firm's stored row is refused to another firm, which can't see the row", async () => {
+    const { firmA, firmB } = await contexts();
+    await acceptedJob("second-builder");
+    const jobOf = async scope => (await withTenant(runtime, scope, db => db.$client.query(
+      "SELECT id FROM app.job WHERE practice_session_digest IS NOT NULL ORDER BY id LIMIT 1"))).rows[0].id;
+    const jobA = await jobOf(firmA), jobB = await jobOf(firmB), tenantId = firmA.tenantId;
+    // Firm A's row is put in without its claim, as a row from before the claim table would be, and rolled back after.
+    const claim = async (scope, jobId, table, { fresh = false, answered = true } = {}) => {
+      const rolledBack = new Error("FL-5 rollback"), commandId = randomUUID(), [kind, values] = stores[table];
+      const { [table]: made } = await build(admin, { [table]: values }, tenantId, jobA);
+      const row = { ...made, ...(table === "evidence_upload" ? { id: commandId } : { command_id: commandId }),
+        ...(table === "command_receipt" && { semantic_key: `inbox.seed:${jobA}` }), ...(table === "job_link" && { predecessor_job_id: jobA }) };
+      let answer;
+      await withTenant(admin, scope, async db => {
+        const client = db.$client;
+        await client.query("SET LOCAL session_replication_role = replica");
+        await insert(client, table, row);
+        if (!answered) await client.query("DROP FUNCTION app.v2_watchdog_command_elsewhere(uuid, uuid)");
+        await client.query("SET LOCAL session_replication_role = origin");
+        await client.query("SET LOCAL ROLE jobguard_runtime");
+        const seen = (await client.query(`SELECT count(*)::int AS n FROM app.${table} WHERE tenant_id = $1 AND ${table === "evidence_upload" ? "id" : "command_id"} = $2`, [tenantId, commandId])).rows[0].n;
+        const outcome = await claimCommandIdentity(db, { tenantId, commandId: fresh ? randomUUID() : commandId, jobId, kind, requestHash: "a".repeat(64) })
+          .catch(error => { if (error.code !== "IDEMPOTENCY_CONFLICT") throw error; return error.code; });
+        answer = { seen, outcome };
+        throw rolledBack;
+      }).catch(error => { if (error !== rolledBack) throw error; });
+      return answer;
+    };
+    for (const table of Object.keys(stores)) {
+      assert.deepEqual(await claim(firmB, jobB, table), { seen: 0, outcome: "IDEMPOTENCY_CONFLICT" }, `${table}: firm A's id is refused to firm B`);
+      assert.deepEqual(await claim(firmB, jobB, table, { fresh: true }), { seen: 0, outcome: "new" }, `${table}: a fresh id is free`);
+      assert.deepEqual(await claim(firmA, jobA, table), { seen: 1, outcome: "new" }, `${table}: firm A's own command may claim its id`);
+    }
+    // The gap this closes: with the firm lock and no such answer, firm B took firm A's id.
+    assert.deepEqual(await claim(firmB, jobB, "supplier_match_revision", { answered: false }), { seen: 0, outcome: "new" });
+    // It answers yes or no for the bound tenant, and only runtime may ask.
+    const { rows: [routine] } = await admin.query(`SELECT prosecdef, prorettype::regtype::text AS returns, pg_get_userbyid(proowner) AS owner, proacl::text AS acl
+      FROM pg_proc WHERE oid = 'app.v2_watchdog_command_elsewhere(uuid,uuid)'::regprocedure`);
+    assert.deepEqual([routine.prosecdef, routine.returns, routine.owner], [true, "boolean", "jobguard_migration"]);
+    assert.ok(routine.acl.includes("jobguard_runtime=X/") && !/(^|[{,])=X\//u.test(routine.acl), "runtime may ask; PUBLIC may not");
+  });
 }

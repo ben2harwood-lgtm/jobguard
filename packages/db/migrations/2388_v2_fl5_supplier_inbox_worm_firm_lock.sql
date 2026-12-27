@@ -4,7 +4,9 @@
 -- rows. Each takes the restrictive v2_practice_firm lock every V2 job table carries (2047, 2189, 2356, 2385): a row is
 -- visible, and may be inserted, only when its job is visible through app.job's own firm policy. USING also checks new
 -- rows, so there is no WITH CHECK.
--- No table, grant, routine, other policy or stored row changes. A no-op outside the V2 database. Safe to run twice.
+-- A watchdog command id belongs to one job for the whole practice tenant, and these stores hold some of those ids. So
+-- that hiding another firm's row doesn't free its id, app.v2_watchdog_command_elsewhere answers yes or no, as 2328 does.
+-- No table, grant on a table, other policy or stored row changes. A no-op outside the V2 database. Safe to run twice.
 BEGIN;
 
 DO $v2$
@@ -85,6 +87,34 @@ BEGIN
         WHERE (p.tenant_id, p.id) = (northside_action_attribution.tenant_id, northside_action_attribution.upload_id))
       AND EXISTS (SELECT FROM app.evidence_object p
         WHERE (p.tenant_id, p.id) = (northside_action_attribution.tenant_id, northside_action_attribution.evidence_id)));
+
+  -- Whether a store row on another job already took this command id. watchdog.ts reads the stores as runtime, so a firm
+  -- lock hides another firm's row from it; this reads them as the owner, in the bound tenant only, and names nothing.
+  -- stage_completion is left out: its owner can't read it, and proof.complete always claims its id first.
+  CREATE OR REPLACE FUNCTION app.v2_watchdog_command_elsewhere(cid uuid, jid uuid) RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+    SELECT EXISTS (
+      SELECT FROM (SELECT app.lp11_policy_tenant() AS id) t CROSS JOIN LATERAL (
+        SELECT job_id FROM app.planned_work_revision WHERE tenant_id = t.id AND command_id = cid
+        UNION ALL SELECT job_id FROM app.readiness_decision WHERE tenant_id = t.id AND command_id = cid
+        UNION ALL SELECT job_id FROM app.discrepancy_finding_revision WHERE tenant_id = t.id AND command_id = cid
+        UNION ALL SELECT job_id FROM app.discrepancy_review_outcome WHERE tenant_id = t.id AND command_id = cid
+        UNION ALL SELECT job_id FROM app.supplier_bill_supersession WHERE tenant_id = t.id AND command_id = cid
+        UNION ALL SELECT job_id FROM app.supplier_match_revision WHERE tenant_id = t.id AND command_id = cid
+        UNION ALL SELECT job_id FROM app.supplier_fact_revision WHERE tenant_id = t.id AND command_id = cid
+        UNION ALL SELECT job_id FROM app.inbox_outcome_event WHERE tenant_id = t.id AND command_id = cid AND event_kind = 'dismissed'
+        UNION ALL SELECT nullif(split_part(semantic_key, ':', 2), '')::uuid FROM app.command_receipt
+          WHERE tenant_id = t.id AND command_id = cid AND command_type = 'inbox.seed'
+        UNION ALL SELECT job_id FROM app.purchase_order_placement WHERE tenant_id = t.id AND command_id = cid
+        UNION ALL SELECT job_id FROM app.evidence_upload WHERE tenant_id = t.id AND id = cid
+        UNION ALL SELECT job_id FROM app.job_work_state_event WHERE tenant_id = t.id AND command_id = cid AND source_receipt_id IS NULL
+        UNION ALL SELECT predecessor_job_id FROM app.job_link WHERE tenant_id = t.id AND command_id = cid
+        UNION ALL SELECT job_id FROM app.job_diary_entry WHERE tenant_id = t.id AND command_id = cid
+        UNION ALL SELECT job_id FROM app.customer_message_source WHERE tenant_id = t.id AND command_id = cid
+      ) held WHERE held.job_id <> jid)
+  $f$;
+  REVOKE ALL ON FUNCTION app.v2_watchdog_command_elsewhere(uuid, uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_watchdog_command_elsewhere(uuid, uuid) TO jobguard_runtime;
 END
 $v2$;
 

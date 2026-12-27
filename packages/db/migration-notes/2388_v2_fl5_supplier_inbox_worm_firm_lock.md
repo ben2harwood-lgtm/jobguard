@@ -25,13 +25,20 @@ runtime's policies, so none loses a row. The worker's queued jobs hold a tenant 
 sign-in: the tenant policy already gave them no row here, and they reach these tables only
 through owner routines. Backup and restore run as the superuser.
 
+A watchdog command id belongs to one job for the whole tenant, and `watchdog.ts` looks it up in
+the stores as runtime. With another firm's rows hidden, a stored row that never got its claim
+(one from before the claim table) would no longer hold its id. `app.v2_watchdog_command_elsewhere`
+reads the stores as their owner and answers one thing: whether a row on another job holds this id.
+It names no job and no firm. `stage_completion` is left out: its owner can't read it, and
+`proof.complete` claims its id before it writes.
+
 The slice's pending file goes, so the firm-lock guard now fails if any table loses its lock.
 
 Applied only in the V2 database, once `app.job` has its firm policy; a no-op elsewhere. On a
 fresh database the shared runner passes it by and the bootstrap applies it after its closed
-list. Safe to run twice. It changes no table, grant, routine, other policy or stored row.
+list. Safe to run twice. It changes no table, table grant, existing routine, other policy or stored row.
 
 Recovery: forward fix preferred. To undo, a later migration drops the 30 `v2_practice_firm`
-policies and puts the tables back in a pending list. No data to restore.
+policies and the function, and puts the tables back in a pending list. No data to restore.
 
 Tests: `tools/v2/firm-lock/FL-5.checks.mjs`, run by the V2 seed suite.

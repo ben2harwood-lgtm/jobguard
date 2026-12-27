@@ -6,12 +6,14 @@
         "claude/fl45-local",
         "claude/project-thread-fwjnnb-firm-locks"
       ],
-      "note": "FL-4 and FL-5 (RED firm, migrations 2387 and 2388): the restrictive firm lock on the last 65 waiting tables outside FL-3. Locks and proofs only.",
+      "note": "FL-4 and FL-5 (RED firm, migrations 2387 and 2388): the restrictive firm lock on the last 65 waiting tables outside FL-3. A command id another firm's stored row holds stays refused (watchdog.ts).",
       "allow": [
         "packages/db/migration-notes/2387_v2_fl4_recovery_firm_lock.md",
         "packages/db/migration-notes/2388_v2_fl5_supplier_inbox_worm_firm_lock.md",
         "packages/db/migrations/2387_v2_fl4_recovery_firm_lock.sql",
         "packages/db/migrations/2388_v2_fl5_supplier_inbox_worm_firm_lock.sql",
+        "packages/db/src/watchdog.test.ts",
+        "packages/db/src/watchdog.ts",
         "packages/db/test/migration-proofs/2387_v2_fl4_recovery_firm_lock.proof.json",
         "packages/db/test/migration-proofs/2388_v2_fl5_supplier_inbox_worm_firm_lock.proof.json",
         "tools/v2/firm-lock/FL-4.checks.mjs",
