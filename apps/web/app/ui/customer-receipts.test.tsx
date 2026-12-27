@@ -448,6 +448,34 @@ it("pilot round 4 (A8.1): a note the browser can't read is never written over; n
  click("Record payment"); await tick();
  expect(posts()).toHaveLength(0);
 });
+it("pilot round 5 (A8.1): a damaged undo note also stops a new payment being recorded", async () => {
+ const store = tabStorage(); store.set(`pilot-receipt-undo:${jobId}:${invoiceId}`, "{not json");
+ props = { ...props, pilot: true } as typeof props; await mount(58000); fill();
+ click("Record payment"); await tick();
+ expect(posts()).toHaveLength(0);
+ expect(text()).toContain("This browser can't keep a note of the payment while it is sent");
+ expect(store.get(`pilot-receipt-undo:${jobId}:${invoiceId}`)).toBe("{not json");
+});
+it("pilot round 5 (A8.1): a payment or undo kept in the earlier note format is still held and sent again with its own command id", async () => {
+ const store = tabStorage();
+ store.set(`pilot-receipt-pending:${jobId}:${invoiceId}`, JSON.stringify({ commandId: "kept-payment", amountPence: 20000, paidOn: "2024-02-29", method: "bank_transfer", reference: "Fictional receipt" }));
+ props = { ...props, pilot: true } as typeof props; await mount(58000);
+ expect(text()).toContain("We couldn't confirm whether £200.00");
+ expect(button("Record payment")).toBeUndefined();
+ fetch.mockResolvedValueOnce(response({ ...saved(38000), receipts: [receipt(20000)] })); click("Send the same payment again"); await tick(); await tick();
+ expect(posts()).toHaveLength(1);
+ expect(posts()[0]).toMatchObject({ commandId: "kept-payment", amountPence: 20000 });
+ expect(store.has(`pilot-receipt-pending:${jobId}:${invoiceId}`)).toBe(false);
+ // An undo kept the same way.
+ hooks.reset(); identity = ""; forgetReceiptWrites(); fetch.mockReset();
+ store.set(`pilot-receipt-undo:${jobId}:${invoiceId}`, JSON.stringify({ commandId: "kept-undo", paymentId: otherId, reason: "Entered twice" }));
+ await mount(58000);
+ expect(button("Send the same undo again")).toBeDefined();
+ fetch.mockResolvedValueOnce(response({ ...saved(58000), receipts: [] })); click("Send the same undo again"); await tick(); await tick();
+ expect(posts()).toHaveLength(1);
+ expect(posts()[0]).toMatchObject({ commandId: "kept-undo", paymentId: otherId });
+ expect(store.has(`pilot-receipt-undo:${jobId}:${invoiceId}`)).toBe(false);
+});
 it("pilot round 4 (A8.2): a reopened panel doesn't take a list read before the closed panel's payment was saved as the balance", async () => {
  props = { ...props, pilot: true } as typeof props; await mount(58000); fill();
  const first = deferred();
