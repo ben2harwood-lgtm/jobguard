@@ -5,7 +5,7 @@
 -- Each takes the restrictive v2_practice_firm lock every V2 job table carries (2047, 2189, 2356, 2385): a row is
 -- visible, and may be inserted, only when its job is visible through app.job's own firm policy. work_order_revision and
 -- import_row_receipt hold no job_id; they follow their work order (and revision) instead, on each foreign key's full
--- key. USING also checks new rows, so there is no WITH CHECK. The lock applies to jobguard_runtime only, so definers,
+-- key, except a refused import row, which names no revision (see below). USING also checks new rows, so there is no WITH CHECK. The lock applies to jobguard_runtime only, so definers,
 -- workers and the operator's tools, which run as other roles, read exactly what they read before.
 -- No table, grant, routine, other policy or stored row changes. A no-op outside the V2 database. Safe to run twice.
 BEGIN;
@@ -62,15 +62,19 @@ BEGIN
     USING (EXISTS (SELECT FROM app.work_order w
       WHERE (w.tenant_id,w.id)=(work_order_revision.tenant_id,work_order_revision.work_order_id)));
 
-  -- An import row's receipt follows its work order and its revision, each on its full key. A rejected row names no
-  -- work order and so is visible to no runtime session; work order imports are contractor work and hold no row in the
-  -- shared practice tenant (practice-catalog.json: app.import_batch is practiceEmpty).
+  -- An import row's receipt follows its work order and its revision, each on its full key. A refused row names no
+  -- revision (and often no work order): it is a contractor import's, and the repository shows it to tenant-wide importers
+  -- and the member who recorded the batch. Outside the shared practice tenant the tenant policy still decides for it, as
+  -- before; in the shared practice tenant, which holds no import batch (practice-catalog.json: practiceEmpty), it is no
+  -- firm's and so hidden from every firm.
   DROP POLICY IF EXISTS v2_practice_firm ON app.import_row_receipt;
   CREATE POLICY v2_practice_firm ON app.import_row_receipt AS RESTRICTIVE FOR ALL TO jobguard_runtime
-    USING (EXISTS (SELECT FROM app.work_order w
-        WHERE (w.tenant_id,w.id)=(import_row_receipt.tenant_id,import_row_receipt.work_order_id))
-      AND EXISTS (SELECT FROM app.work_order_revision r
-        WHERE (r.tenant_id,r.work_order_id,r.id)=(import_row_receipt.tenant_id,import_row_receipt.work_order_id,import_row_receipt.revision_id)));
+    USING (CASE WHEN revision_id IS NULL THEN tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid
+      ELSE EXISTS (SELECT FROM app.work_order w
+          WHERE (w.tenant_id,w.id)=(import_row_receipt.tenant_id,import_row_receipt.work_order_id))
+        AND EXISTS (SELECT FROM app.work_order_revision r
+          WHERE (r.tenant_id,r.work_order_id,r.id)=(import_row_receipt.tenant_id,import_row_receipt.work_order_id,import_row_receipt.revision_id))
+      END);
 END
 $v2$;
 

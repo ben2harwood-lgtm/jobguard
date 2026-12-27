@@ -5,6 +5,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { registerFirmChecks } from "./checks-lib.mjs";
+import { firmLockCatalog, lockProblems } from "./guard.mjs";
 
 const direct = [
   "late_source_import", "planned_work_revision", "property_constraint_fact", "readiness_decision", "readiness_snapshot",
@@ -336,5 +337,82 @@ export function register(helpers) {
       assert.deepEqual(await policies(), locked);
       assert.deepEqual(await stored(), before);
     });
+  });
+
+  // Codex S3-P1-1: a refused import row names no revision, and often no work order. The repository shows it to
+  // tenant-wide importers and to the member who recorded the batch, and builds the batch counts from it.
+  test("FL-3B: refused import rows keep their readers outside the shared tenant, and no firm reads one inside it", async () => {
+    const { firmA, firmB, firmBReal } = await contexts();
+    const shared = firmA.tenantId, own = firmBReal.tenantId;
+    assert.notEqual(own, shared, "firm B's real company has a tenant of its own");
+    const shape = await columns();
+    const { rows: [{ id: sourceJob }] } = await withTenant(runtime, firmA, db => db.$client.query(
+      "SELECT id FROM app.job WHERE practice_session_digest IS NOT NULL ORDER BY id LIMIT 1"));
+    // A contractor-style job in the company's own tenant, with a work order, a revision and three receipts:
+    // created, refused with no work order, refused naming the work order.
+    const plant = async tenant => {
+      const job = randomUUID(), rows = fixtureRows(shape, job, tenant), batch = rows.import_row_receipt.batch_id;
+      const receipts = [
+        { ...rows.import_row_receipt, row_number: 2 },
+        { batch_id: batch, row_number: 3, outcome: "rejected", error_code: "FL_THREE_B_REFUSED", work_order_id: null, revision_id: null },
+        { batch_id: batch, row_number: 4, outcome: "rejected", error_code: "FL_THREE_B_REFUSED", work_order_id: rows.work_order.id, revision_id: null },
+      ];
+      await adminTransaction(async client => {
+        const { rowCount } = await client.query(`INSERT INTO app.job SELECT r.* FROM app.job j,
+          LATERAL jsonb_populate_record(j, jsonb_build_object('id', $1::uuid, 'tenant_id', $2::uuid, 'practice_session_digest', NULL, 'practice_scenario', NULL)) r
+          WHERE j.id = $3`, [job, tenant, sourceJob]);
+        assert.equal(rowCount, 1);
+        for (const table of ["work_order", "work_order_revision"]) await insert(client, tenant, table, rows[table]);
+        for (const receipt of receipts) await insert(client, tenant, "import_row_receipt", receipt);
+      });
+      return { job, batch, rows };
+    };
+    const remove = ({ job, batch, rows }, tenant) => adminTransaction(async client => {
+      await client.query("DELETE FROM app.import_row_receipt WHERE tenant_id = $1 AND batch_id = $2", [tenant, batch]);
+      await client.query("DELETE FROM app.work_order_revision WHERE tenant_id = $1 AND id = $2", [tenant, rows.work_order_revision.id]);
+      await client.query("DELETE FROM app.work_order WHERE tenant_id = $1 AND id = $2", [tenant, rows.work_order.id]);
+      await client.query("DELETE FROM app.job WHERE tenant_id = $1 AND id = $2", [tenant, job]);
+    });
+    const receiptsSeen = async (scope, batch) => (await withTenant(runtime, scope, db => db.$client.query(
+      "SELECT row_number, outcome FROM app.import_row_receipt WHERE batch_id = $1 ORDER BY row_number", [batch]))).rows
+      .map(row => `${row.row_number}:${row.outcome}`);
+    const elsewhere = await plant(own), inside = await plant(shared);
+    try {
+      const all = ["2:created", "3:rejected", "4:rejected"];
+      assert.deepEqual(await receiptsSeen(firmBReal, elsewhere.batch), all, "a company's own tenant reads all three receipts, so its batch counts hold");
+      for (const scope of [firmA, firmB]) assert.deepEqual(await receiptsSeen(scope, inside.batch), [], "no firm reads an import row in the shared tenant, its job being no firm's");
+      // The same rows with and without the lock, in the company's own tenant.
+      const unlocked = new Error("FL-3B rollback");
+      let open;
+      await assert.rejects(withTenant(admin, firmBReal, async db => {
+        await db.$client.query("DROP POLICY v2_practice_firm ON app.import_row_receipt");
+        await db.$client.query("SET LOCAL ROLE jobguard_runtime");
+        open = (await db.$client.query("SELECT row_number, outcome FROM app.import_row_receipt WHERE batch_id = $1 ORDER BY row_number",
+          [elsewhere.batch])).rows.map(row => `${row.row_number}:${row.outcome}`);
+        throw unlocked;
+      }), error => error === unlocked);
+      assert.deepEqual(open, all);
+    } finally {
+      await remove(elsewhere, own);
+      await remove(inside, shared);
+    }
+  });
+
+  test("FL guard: an indirect lock may leave an empty nullable parent key to its tenant, outside the shared tenant only", async () => {
+    const catalog = await firmLockCatalog(admin);
+    const locked = new Set(catalog.filter(row => row.firm_policy).map(row => row.relation));
+    const jobBound = new Set(catalog.map(row => row.relation));
+    const row = catalog.find(entry => entry.relation === "app.import_row_receipt");
+    const check = using => lockProblems({ ...row, firm_policy: { ...row.firm_policy, using } }, locked, jobBound);
+    assert.deepEqual(lockProblems(row, locked, jobBound), [], "the real 2386 policy passes");
+    assert.deepEqual(row.key_not_null, { batch_id: true, revision_id: false, tenant_id: true, work_order_id: false });
+    const real = row.firm_policy.using;
+    const shared = "'11111111-1111-4111-8111-111111111111'::uuid";
+    assert.ok(check(real.replace("(revision_id IS NULL)", "(batch_id IS NULL)")).some(text => /batch_id is not one/u.test(text)), "only a nullable key");
+    assert.ok(check(real.replace(`(tenant_id <> ${shared})`, "true")).some(text => /not only mandatory/u.test(text)), "the empty arm must be the tenant test, not true");
+    assert.ok(check(real.replace(`<> ${shared}`, `= ${shared}`)).some(text => /not only mandatory/u.test(text)), "and must exclude the shared tenant");
+    const revisionJoin = real.slice(real.indexOf(" AND (EXISTS ( SELECT\n       FROM app.work_order_revision"), real.lastIndexOf(")))") + 1);
+    assert.ok(revisionJoin.length > 0 && check(real.replace(revisionJoin, "")).some(text => /work_order_revision\(tenant_id, work_order_id, revision_id\)/u.test(text)),
+      "every other row must still join every job-bound parent");
   });
 }
