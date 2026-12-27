@@ -751,7 +751,9 @@ export async function updatePilot(client, targets, { backupDir, databaseUrl, ope
     let run;
     try {
       ({ rows: [run] } = await client.query(`INSERT INTO ${UPDATE_STATE}(release_sha256, backup_sha256, backup_file, recovery, state)
-        VALUES ($1,$2,$3,$4,'running') RETURNING id`, [release, backup.sha256, backup.name, JSON.stringify({ ...backup.recovery, separation })]));
+        VALUES ($1,$2,$3,$4,'running') RETURNING id`, [release, backup.sha256, backup.name,
+        // Review Q13: where the write watch starts, so the recovery can require the same, unconsumed watch.
+        JSON.stringify({ ...backup.recovery, separation, watch: { from: watch.consistentPoint } })]));
     } catch (error) {
       // Review Q11/Q12: an insert that failed is read back. On this connection if it still answers (then the insert
       // was rolled back for certain); if it was lost, on a new one, only after this session is confirmed ended (so an

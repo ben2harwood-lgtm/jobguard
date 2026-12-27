@@ -24,7 +24,9 @@
 //   session but the update's own committed anything in the replaced database after the dump (the freeze can't keep
 //   out the updater's own superuser login). If one did, or the watch is gone, the names are swapped back and the
 //   recovery refuses, writing what it found to a file beside the dumps; it goes ahead only when run again with that
-//   exact list's sha-256 (--accept-later-writes), by a person who has looked and accepts losing it.
+//   exact list's sha-256 (--accept-later-writes), by a person who has looked and accepts losing it. Review Q13: the
+//   watch must still start where the update recorded it (not replaced, never read past); a list cut off at its limit
+//   or a watch that fails that is never accepted.
 // A frozen database whose latest update finished, or that has no update recorded (an update stopped before its
 // "running" row was written, review Q12), changed nothing: the freeze is only lifted.
 import { createHash } from "node:crypto";
@@ -82,8 +84,8 @@ async function swapBack(control, failed, text) {
  * must find nothing, and no structural or pending finding the database didn't have when the update recorded it.
  * Until all of that passes, its "recovering" row holds the apps and the write freeze holds every app login.
  */
-async function finish(control, openDatabase, { record, want, failed, update, backupDir, acceptLaterWrites }) {
-  if (!want.watched) await checkLaterWrites(control, openDatabase, { failed, update, backupDir, acceptLaterWrites });
+async function finish(control, openDatabase, { record, want, failed, update, backupDir, acceptLaterWrites, laterWritesLimit }) {
+  if (!want.watched) await checkLaterWrites(control, openDatabase, { failed, update, backupDir, acceptLaterWrites, from: want.watch?.from, limit: laterWritesLimit });
   let problems;
   try {
     const placed = await openDatabase(database);
@@ -127,26 +129,32 @@ async function finish(control, openDatabase, { record, want, failed, update, bac
  * after the update's dump, or a watch that is gone, swaps the names back and refuses, writing the list to
  * later-writes-update-<id>-<sha>.txt in the backup folder, unless acceptLaterWrites is that exact list's sha-256.
  */
-async function checkLaterWrites(control, openDatabase, { failed, update, backupDir, acceptLaterWrites }) {
+async function checkLaterWrites(control, openDatabase, { failed, update, backupDir, acceptLaterWrites, from, limit }) {
   let seen;
   try {
     const replaced = await openDatabase(failed);
-    try { seen = await laterWrites(replaced); } finally { await replaced.end(); }
+    try { seen = await laterWrites(replaced, { from, limit }); } finally { await replaced.end(); }
   } catch (error) { seen = { lost: `the write watch could not be read (${error.message})` }; }
   if (!seen.lost && !seen.changes.length) return;
   const text = seen.lost
     ? `update ${update}: ${seen.lost}, so work committed after its pre-update dump can't be ruled out\n`
     : `update ${update}: row changes committed in ${database} after its pre-update dump by sessions other than the update's own${seen.more ? " (the first ones only; there are more)" : ""}:\n${seen.changes.join("\n")}\n`;
   const sha = createHash("sha256").update(text).digest("hex");
-  if (acceptLaterWrites === sha) {
+  // Review Q13: only a whole list, from a watch that runs unbroken from the dump, can be accepted. A list cut off at
+  // the limit, or a watch that is gone, replaced or read past, can hide work nobody saw, so it is never accepted.
+  const acceptable = !seen.lost && !seen.more;
+  if (acceptable && acceptLaterWrites === sha) {
     console.warn(`Pilot recovery: going ahead although ${seen.lost ? "the write watch is gone" : "later work is lost"} (accepted: ${sha})`);
     return;
   }
   const file = `later-writes-update-${update}-${sha.slice(0, 12)}.txt`;
   let saved = "";
   try { writeFileSync(join(backupDir, file), text, { mode: 0o600 }); saved = ` (written to ${file} in the backup folder)`; } catch (error) { saved = ` (it could not be written to the backup folder: ${error.message})`; }
-  const what = seen.lost ? seen.lost : `${seen.changes.filter(line => line.startsWith("COMMIT")).length} transaction(s) another session committed after update ${update}'s dump would be lost`;
-  await swapBack(control, failed, `${what}${saved}. Look into it; to recover anyway, accepting that loss, run deploy/pilot/recover.sh --accept-later-writes ${sha}`);
+  const what = seen.lost ? seen.lost : `${seen.more ? "more than " : ""}${seen.changes.filter(line => line.startsWith("COMMIT")).length} transaction(s) another session committed after update ${update}'s dump would be lost`;
+  const next = acceptable
+    ? `Look into it; to recover anyway, accepting that loss, run deploy/pilot/recover.sh --accept-later-writes ${sha}`
+    : `This can't be accepted (${seen.lost ? "nothing after the dump can be ruled out" : "the list is cut off, so it may not show all of it"}): keep the apps stopped and the failed update's database as it is, and follow runbook section 5 (later work the recovery can't account for)`;
+  await swapBack(control, failed, `${what}${saved}. ${next}`);
 }
 
 /**
@@ -156,7 +164,7 @@ async function checkLaterWrites(control, openDatabase, { failed, update, backupD
  *   address (any database); onSwapped is for tests only (main never passes it)
  * @returns {Promise<{ update: number, failed: string, file: string, resumed: boolean }>}
  */
-export async function recoverPilot(control, { backupDir, databaseUrl, openDatabase, tools, toolLimits = TOOL_LIMITS, when = new Date(), onSwapped, acceptLaterWrites } = {}, env = process.env) {
+export async function recoverPilot(control, { backupDir, databaseUrl, openDatabase, tools, toolLimits = TOOL_LIMITS, when = new Date(), onSwapped, acceptLaterWrites, laterWritesLimit } = {}, env = process.env) {
   if (env.JOBGUARD_ENV !== PILOT_ENV) refuse(`it requires JOBGUARD_ENV=${PILOT_ENV}`);
   if (!backupDir) refuse("no backup folder (deploy/pilot/recover.sh passes --backup-dir)");
   if ((await control.query("SELECT current_database() AS name")).rows[0].name === database) refuse(`connect it to the maintenance database, not ${database}`);
@@ -175,7 +183,7 @@ export async function recoverPilot(control, { backupDir, databaseUrl, openDataba
   if (record?.state === "recovering") {
     const resume = record.recovery?.resume;
     if (!resume?.failed || !resume.update) refuse(`the "recovering" row ${record.id} doesn't say what it recovered from`);
-    await finish(control, openDatabase, { record, want: record.recovery, failed: resume.failed, update: resume.update, backupDir, acceptLaterWrites });
+    await finish(control, openDatabase, { record, want: record.recovery, failed: resume.failed, update: resume.update, backupDir, acceptLaterWrites, laterWritesLimit });
     return { update: Number(resume.update), failed: resume.failed, file: record.backup_file, resumed: true };
   }
   // Review Q11/Q12: a frozen database whose latest update finished (done or recovered), or with no update recorded at
@@ -264,7 +272,7 @@ export async function recoverPilot(control, { backupDir, databaseUrl, openDataba
 
   await onSwapped?.(); // tests only: a recovery stopped here, or the database changed under it
   // 6. Under the live name: the checks, then the start gate and the write freeze open.
-  await finish(control, openDatabase, { record, want, failed, update: record.id, backupDir, acceptLaterWrites });
+  await finish(control, openDatabase, { record, want, failed, update: record.id, backupDir, acceptLaterWrites, laterWritesLimit });
   return { update: Number(record.id), failed, file: record.backup_file, resumed: false };
 }
 

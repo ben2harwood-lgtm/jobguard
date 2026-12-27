@@ -195,7 +195,9 @@ export async function startWriteWatch(control, openReplication) {
   try {
     const { rows: [slot] } = await replication.query(`CREATE_REPLICATION_SLOT ${WRITE_WATCH} LOGICAL test_decoding EXPORT_SNAPSHOT`);
     let ended;
-    return { snapshot: slot.snapshot_name, release: () => (ended ??= replication.end().catch(() => undefined)) };
+    // consistentPoint (review Q13): where the watch starts; the update records it, and the recovery requires the slot
+    // to still start there, unconsumed (watchContinuous).
+    return { snapshot: slot.snapshot_name, consistentPoint: slot.consistent_point, release: () => (ended ??= replication.end().catch(() => undefined)) };
   } catch (error) { await replication.end().catch(() => undefined); throw error; }
 }
 
@@ -207,14 +209,22 @@ export async function dropWriteWatch(control) {
 /**
  * What the write watch holds, read without using it up (peek), from a connection to the database it watches: the
  * row changes other sessions committed since it began (the update's own, marked by origin, are left out), as text
- * lines (BEGIN/table .../COMMIT), at most `limit` changes. { lost } when there is no watch on this database or it
- * can no longer be read (WAL past max_slot_wal_keep_size): then nothing can be ruled out.
+ * lines (BEGIN/table .../COMMIT), at most `limit` changes (more: true when cut off there). { lost } when nothing can
+ * be ruled out: no watch on this database, one that can no longer be read (WAL past max_slot_wal_keep_size), or
+ * (review Q13) one that doesn't still start at `from`, the point the update recorded when it made the watch.
  */
-export async function laterWrites(client, { limit = 2000 } = {}) {
-  const { rows: [slot] } = await client.query(`SELECT wal_status FROM pg_replication_slots
-    WHERE slot_name = $1 AND database = current_database()`, [WRITE_WATCH]);
+export async function laterWrites(client, { limit = 2000, from } = {}) {
+  const { rows: [slot] } = await client.query(`SELECT wal_status, plugin, confirmed_flush_lsn::text AS flushed,
+      (restart_lsn <= $2::pg_lsn) AS covers, (confirmed_flush_lsn = $2::pg_lsn) AS unread
+    FROM pg_replication_slots WHERE slot_name = $1 AND database = current_database() AND slot_type = 'logical'`, [WRITE_WATCH, from ?? "0/0"]);
   if (!slot) return { lost: "there is no write watch on this database" };
   if (slot.wal_status === "lost") return { lost: "the write watch lost the WAL it needed (more than max_slot_wal_keep_size was written)" };
+  // Review Q13: it must be the update's own watch, never read past (consumed) and never replaced: one made later, or
+  // one whose changes were taken, starts after the point the update recorded, and could look clean when it isn't.
+  if (!from) return { lost: "the update recorded no starting point for its write watch" };
+  if (slot.plugin !== "test_decoding" || !slot.covers || !slot.unread) {
+    return { lost: `the write watch does not run unbroken from the update's dump (it was recorded at ${from}, it now reads from ${slot.flushed}: replaced, or its changes were taken)` };
+  }
   try {
     const { rows } = await client.query(`SELECT data FROM pg_logical_slot_peek_changes($1, NULL, $2,
       'only-local', '1', 'skip-empty-xacts', '1', 'include-xids', '1')`, [WRITE_WATCH, limit]);

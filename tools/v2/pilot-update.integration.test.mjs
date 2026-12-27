@@ -288,10 +288,6 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
     const replaceClient = async () => { client?.release(true); client = await admin.connect(); };
     // A recovery whose kept failed database isn't needed by the test (dropped to save disk).
     const restore = async () => { const done = await recover(); await control.query(`DROP DATABASE ${done.failed}`); return done; };
-    const restoreAccepting = async refusal => {
-      const done = await recover({ acceptLaterWrites: refusal.message.match(/--accept-later-writes ([0-9a-f]{64})/u)[1] });
-      await control.query(`DROP DATABASE ${done.failed}`); return done;
-    };
 
     await t.test("the bootstrap records every migration, checks the ledger exactly, and opens the start gate", async () => {
       await provisionPilot(client, targets);
@@ -864,6 +860,12 @@ execFileSync("pg_dump", args, { stdio: ["ignore", "inherit", "inherit"] });`);
       assert.match(again?.message ?? "", /2 transaction\(s\)/u);
       const second = again.message.match(/--accept-later-writes ([0-9a-f]{64})/u)[1];
       assert.notEqual(second, first);
+      // Review Q13: a list cut off at its limit (here 3 changes: the first transaction only) is never accepted, even
+      // with the sha of the whole list: work nobody saw could be beyond it.
+      const cut = await recover({ acceptLaterWrites: second, laterWritesLimit: 3 }).then(() => null, error => error);
+      assert.match(cut?.message ?? "", /more than 1 transaction\(s\).*This can't be accepted \(the list is cut off, so it may not show all of it\).*swapped back/su);
+      assert.doesNotMatch(cut.message, /--accept-later-writes/u, "no sha to accept");
+      assert.equal(await lastState(), "failed");
       // Accepted, it recovers: the database is as the dump had it, without that work, and the watch is gone.
       const done = await recover({ acceptLaterWrites: second });
       assert.equal(await lastState(), "recovered");
@@ -871,12 +873,40 @@ execFileSync("pg_dump", args, { stdio: ["ignore", "inherit", "inherit"] });`);
       assert.equal(await watchSlots(), 0);
       assert.equal(await runtimeHold(), null);
       await control.query(`DROP DATABASE ${done.failed}`);
-      // A watch that is gone (dropped by hand) can't rule anything out: refused the same way.
+      // Review Q13: a watch that is gone, replaced or read past can't rule anything out, and can't be accepted.
+      const unacceptable = async pattern => {
+        const refusal = await recover().then(() => null, error => error);
+        assert.match(refusal?.message ?? "", new RegExp(`${pattern}.*This can't be accepted \\(nothing after the dump can be ruled out\\).*swapped back`, "su"));
+        assert.doesNotMatch(refusal.message, /--accept-later-writes/u);
+        assert.equal(await lastState(), "failed");
+        assert.equal(await runtimeConnects(), false, "still frozen");
+      };
+      // Test-only stand-in for the reviewed procedure a person would follow: point the failed update's record at the
+      // watch as it now is (never something the tooling does), marked like the update's own work so the watch leaves
+      // this fix-up itself out.
+      const pointRecordAtWatch = async () => {
+        await client.query("SELECT pg_replication_origin_session_setup('jobguard_pilot_update')");
+        try {
+          await client.query(`UPDATE ${UPDATE_STATE} SET recovery = jsonb_set(recovery, '{watch,from}',
+            to_jsonb((SELECT confirmed_flush_lsn::text FROM pg_replication_slots WHERE slot_name = 'jobguard_pilot_write_watch')))
+            WHERE id = (SELECT max(id) FROM ${UPDATE_STATE})`);
+        } finally { await client.query("SELECT pg_replication_origin_session_reset()"); }
+      };
       await assert.rejects(update([...applied, bad]), /division by zero/u);
       await control.query("SELECT pg_drop_replication_slot('jobguard_pilot_write_watch')");
-      const gone = await recover().then(() => null, error => error);
-      assert.match(gone?.message ?? "", /there is no write watch on this database.*--accept-later-writes [0-9a-f]{64}.*swapped back/su);
-      await restoreAccepting(gone);
+      await unacceptable("there is no write watch on this database");
+      // Replaced: work committed, then a new, empty watch made under the same name.
+      asSuperuser("INSERT INTO public.ph3_watch_note VALUES (2, 'hidden by a new watch')");
+      await client.query("SELECT pg_create_logical_replication_slot('jobguard_pilot_write_watch', 'test_decoding')");
+      await unacceptable("the write watch does not run unbroken from the update's dump \\(it was recorded at [0-9A-F/]+, it now reads from [0-9A-F/]+");
+      // Read past: the watch is the update's own, but its changes were taken, so it now looks empty.
+      await pointRecordAtWatch();
+      asSuperuser("INSERT INTO public.ph3_watch_note VALUES (3, 'taken from the watch')");
+      await client.query("SELECT count(*) FROM pg_logical_slot_get_changes('jobguard_pilot_write_watch', NULL, NULL)");
+      await unacceptable("the write watch does not run unbroken from the update's dump");
+      await pointRecordAtWatch();
+      const settled = await recover();
+      await control.query(`DROP DATABASE ${settled.failed}`);
       await client.query("DROP TABLE public.ph3_watch_note");
       assert.deepEqual(await firmRows(client), before);
     });
