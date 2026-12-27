@@ -41,11 +41,13 @@ describe("ONE-ITEM: one item and one clear price", () => {
       // Blocked until the builder presses the confirm: no typed reply is a yes.
       const row = { scopeItemId: "r1", description, unitPricePence: pence, disposition: "accepted" };
       const proposed = [{ scopeItemId: "r1", description, unitPricePence: pence }];
-      const ask = (answer: string | null, disposition: string) => [{ question: proposal.questions[0]!.question.value, answer, disposition }];
+      const ask = (answer: string | null, disposition: string, confirmedBy?: string) => [{ question: proposal.questions[0]!.question.value, answer, disposition, confirmedBy }];
       expect(unconfirmedBareRows([row], ask("yes", "answered"), proposed)).toEqual([row]);
       expect(unconfirmedBareRows([row], ask(`£${pence / 100}`, "answered"), proposed)).toEqual([row]);
       expect(confirmsBareAmount("yes", pence)).toBe(false);
-      expect(unconfirmedBareRows([row], ask(bareAmountConfirmation(pence), "answered"), proposed)).toEqual([]);
+      // Since CW-02 LATER (b) on v2/main, typing the button's exact words is not a press either; only the button clears it.
+      expect(unconfirmedBareRows([row], ask(bareAmountConfirmation(pence), "answered"), proposed)).toEqual([row]);
+      expect(unconfirmedBareRows([row], ask(bareAmountConfirmation(pence), "answered", "button"), proposed)).toEqual([]);
     });
   }
 
