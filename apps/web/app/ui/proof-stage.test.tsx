@@ -417,14 +417,93 @@ it("a stage needing review with an unsuitable or unidentified file offers Add, n
       requiredEvidenceType: "electrical_certificate", upload: { state: "verified", objectVersionId: "o2", ...upload }, completion });
     try { await panel.open(); return panel.html(); } finally { panel.done(); }
   };
+  // Round 3: suitability must be stated (an absent flag is not "suitable"), and a file with no identity is never offered.
   for (const [upload, completion] of [
     [{ id: "u2", evidenceId: "e2", matchesRequirement: false }, { id: "c", reviewRequired: true, evidenceId: "e1" }],
-    [{ id: "u2", evidenceId: "e2", matchesRequirement: true }, { id: "c", reviewRequired: true, evidenceId: null }],
+    [{ id: "u2", evidenceId: "e2" }, { id: "c", reviewRequired: true, evidenceId: "e1" }],
+    [{ id: "u2", evidenceId: null, matchesRequirement: true }, { id: "c", reviewRequired: true, evidenceId: null }],
   ] as const) {
     const html = await shown(upload, completion);
     expect(html).not.toContain("Use it for this job");
     expect(html).toMatch(/data-testid="proof-add"(?![^>]*disabled)[^>]*>Add the electrical certificate</u);
   }
+});
+
+// Outside review A7.1 round 3: a reviewed completion whose own file can't be identified must not block replacement for
+// good. A checked, suitable, identified new file is offered, and using it completes the stage (the server refuses a
+// further attachment once suitable proof is checked, so Add alone would leave the builder stuck).
+it("a reviewed completion with no file identity still lets a checked suitable file complete the stage", async () => {
+  const panel = proofPanel(async (body, view) => {
+    if (body.action === "complete") view.completion = { id: "c2", reviewRequired: false, evidenceId: body.evidenceId };
+    return ok(view);
+  });
+  Object.assign(panel.view, { pilotProof: true, statement: { includesElectricalWork: true, membershipId: "m", recordedAt: "2026-12-26T10:00:00.000Z" },
+    requiredEvidenceType: "electrical_certificate", upload: { id: "u2", state: "verified", objectVersionId: "o2", evidenceId: "e2", matchesRequirement: true },
+    completion: { id: "c", reviewRequired: true, evidenceId: null } });
+  try {
+    await panel.open();
+    let html = panel.html();
+    expect(html).toContain("Use it for this job");
+    expect(html).toMatch(/data-testid="proof-add"[^>]*disabled/u);
+    await panel.press("Use it for this job");
+    expect(panel.posts().at(-1)).toMatchObject({ action: "complete", evidenceId: "e2" });
+    html = panel.html();
+    expect(html).toContain('data-testid="stage-status">Proof added.<');
+    expect(html).not.toContain("Use it for this job");
+    expect(html).not.toContain('data-testid="proof-add"');
+  } finally { panel.done(); }
+});
+
+// Outside review A7.7 round 3: the wrong-file lines don't know who added the file either.
+it("the pilot wrong-file lines never say who added the file", async () => {
+  for (const requiredEvidenceType of ["electrical_certificate", "completion_photo"]) {
+    const panel = proofPanel(async () => ok({}));
+    Object.assign(panel.view, { pilotProof: true, statement: { includesElectricalWork: requiredEvidenceType === "electrical_certificate", membershipId: "m", recordedAt: "2026-12-26T10:00:00.000Z" },
+      requiredEvidenceType, upload: { id: "u", state: "verified", objectVersionId: "o", evidenceId: "e", matchesRequirement: false } });
+    try {
+      await panel.open();
+      const html = panel.html();
+      expect(html).toContain('data-testid="proof-wrong-file"');
+      expect(html).not.toMatch(/\byou added\b/u);
+    } finally { panel.done(); }
+  }
+});
+
+// Outside review A7.8 round 3: the lost answer's own read of the saved answer never replaces a newer read of the same job,
+// and "the saved answer is shown" is said only when one is saved.
+it("a lost answer's slow recovery read never replaces a newer read, and says so plainly when nothing is saved", async () => {
+  const events = new EventTarget();
+  vi.stubGlobal("window", events);
+  let hold: ((value: unknown) => void) | undefined, holding = false;
+  const newer = { includesElectricalWork: true, membershipId: "m", recordedAt: "2026-12-26T11:00:00.000Z" };
+  const panel = proofPanel(async () => { throw new TypeError("network"); }, async () => {
+    if (holding) { holding = false; return new Promise(resolve => { hold = resolve; }); }
+    return ok({ ...panel.view, statement: newer, mandatoryDecisionCount: 0 });
+  });
+  try {
+    await panel.open();
+    holding = true;
+    await panel.press("No");
+    // Another panel saved meanwhile: this one reads again and shows the newer state.
+    events.dispatchEvent(new CustomEvent(PROOF_CHANGED, { detail: { jobId: "11111111-1111-4111-8111-111111111111", source: {} } }));
+    await panel.tick();
+    expect(panel.html()).toContain("Builder’s statement: Yes.");
+    // The held recovery read now answers with the older state (no answer saved): it must not replace the newer one.
+    hold!(ok({ ...panel.view, statement: null, mandatoryDecisionCount: 1 }));
+    await panel.tick();
+    expect(panel.html()).toContain("Builder’s statement: Yes.");
+    expect(panel.counts.at(-1)).toBe(0);
+  } finally { panel.done(); }
+  // With nothing saved, the message doesn't claim a saved answer is shown.
+  const lost = proofPanel(async () => { throw new TypeError("network"); });
+  try {
+    await lost.open();
+    await lost.press("Yes");
+    await new Promise(resolve => setTimeout(resolve, 50)); await lost.tick();
+    const html = lost.html();
+    expect(html).toContain("Complete Works couldn’t confirm your answer.");
+    expect(html).not.toContain("The saved answer is shown");
+  } finally { lost.done(); }
 });
 
 // Outside review A7.1: a completed stage whose proof needs review must not leave a pilot builder stuck. They can add new
