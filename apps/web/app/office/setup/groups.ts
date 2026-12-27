@@ -9,7 +9,7 @@ export const setupGroups: readonly Group[] = [
     { name: "Single sign-on", line: "Sign in with your company account." },
   ] },
   { title: "What comes in", rows: [
-    { name: "Work orders", line: "Import orders and see what changed.", href: "/contractor/work-orders" },
+    { name: "Work orders", line: "Import orders and see what changed.", href: "/office/work-orders" },
     { name: "Bring in a file", line: "Add work orders from a file.", href: "/office/work-orders/bring-in" },
     { name: "Rate lists", line: "The prices your contracts use." },
     { name: "Records that didn't come through", line: "Each one says why.", href: "/contractor/connector-exceptions" },

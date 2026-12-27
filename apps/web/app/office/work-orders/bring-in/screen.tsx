@@ -8,7 +8,7 @@ import { fileWords, headline, rowWords, sampleWords, unknownAnswer, whoCan } fro
 
 type Overview = ReturnType<typeof workOrderOverviewV1.parse>;
 export type Read = { samples: Overview["samples"] } | { refused: string } | null;
-const list = "/contractor/work-orders";
+const list = "/office/work-orders";
 const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
 export function BringInView({ read, chosen, busy, problem, result, onChoose, onSend, onRetry, onAnother, heading }: {

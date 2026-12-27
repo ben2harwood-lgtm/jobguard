@@ -143,7 +143,7 @@ export function OfficeWorkOrder({ workOrderId }: { workOrderId: string }) {
   }, [workOrderId]);
   useEffect(() => { void load(); }, [load]);
   return <>
-    <p className={styles.backRow}><Link className={styles.back} href="/contractor/work-orders" prefetch={false}>‹ Work orders</Link></p>
+    <p className={styles.backRow}><Link className={styles.back} href="/office/work-orders" prefetch={false}>‹ Work orders</Link></p>
     {problem === "missing" ? <p role="alert">This order is not available to you.</p>
       : problem ? <><p role="alert">This didn’t load. Nothing has changed.</p><button type="button" className={office.quiet} onClick={() => void load()}>Try again</button></>
       : view ? <WorkOrderView view={view} client={client} names={names}/> : <p role="status">Getting the order…</p>}
