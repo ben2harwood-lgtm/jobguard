@@ -62,6 +62,7 @@ type Kept<T extends { commandId: string }> = {
   /** A reply that the command is saved clears it whatever attempt sent it; a refusal clears only its own attempt. */
   clear(commandId: string, attempt?: string): void;
 };
+const LEGACY_ATTEMPT = "kept-before-attempt-ids";
 function keptStore<T extends { commandId: string }>(name: string, valid: (value: Record<string, unknown>) => boolean): Kept<T> {
   const store = typeof window === "undefined" ? null : (() => { try { return window.sessionStorage; } catch { return null; } })();
   const read: Kept<T>["read"] = () => {
@@ -70,10 +71,15 @@ function keptStore<T extends { commandId: string }>(name: string, valid: (value:
     try { raw = store.getItem(name); } catch { return { state: "unreadable" }; }
     if (raw === null) return { state: "empty" };
     try {
-      const value = JSON.parse(raw) as { entry?: Record<string, unknown>; attempt?: unknown };
+      const value = JSON.parse(raw) as { entry?: Record<string, unknown>; attempt?: unknown } & Record<string, unknown>;
       const entry = value?.entry;
-      return entry && typeof entry.commandId === "string" && valid(entry) && typeof value.attempt === "string"
-        ? { state: "held", entry: entry as T, attempt: value.attempt } : { state: "unreadable" };
+      if (entry && typeof entry.commandId === "string" && valid(entry) && typeof value.attempt === "string")
+        return { state: "held", entry: entry as T, attempt: value.attempt };
+      // A note kept before attempt ids (round 3 kept the command itself) is still held: it is sent again with its own
+      // command id, so the server replays it. No send of this page carries this attempt, so only "saved" clears it.
+      if (value && typeof value === "object" && !("entry" in value) && typeof value.commandId === "string" && valid(value))
+        return { state: "held", entry: value as unknown as T, attempt: LEGACY_ATTEMPT };
+      return { state: "unreadable" };
     } catch { return { state: "unreadable" }; }
   };
   return {
@@ -184,6 +190,8 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
     const wasPending = pending?.commandId === entry.commandId;
     if (!wasPending && pending) return;
     // Every send, a resend too, stamps the note with this attempt (round 4).
+    // An undo note that can't be read may be an undo whose outcome is unknown, so nothing new is recorded either.
+    if (undoStore.read().state === "unreadable") { setOver(null); setProblem(PILOT_RECEIPT_WORDS.cantKeep); return; }
     const attempt = crypto.randomUUID();
     const kept = store.put(entry, attempt);
     if (kept === "taken") { setOver(null); setPending(store.held()); return; }
@@ -226,6 +234,7 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
   function another() { if (disabled || held) return; if (liveStale()) { void onCheckAgain(); return; } closed.current = false; setDone(null); setProblem(""); }
   async function sendUndo(entry: PilotUndoEntry, wasPending: boolean) {
     if (sending.current) return;
+    if (store.read().state === "unreadable") { setProblem(PILOT_RECEIPT_WORDS.cantKeep); return; }
     const attempt = crypto.randomUUID();
     const kept = undoStore.put(entry, attempt);
     if (kept === "taken") { setUndoing(null); setUndoPending(undoStore.held()); return; }
