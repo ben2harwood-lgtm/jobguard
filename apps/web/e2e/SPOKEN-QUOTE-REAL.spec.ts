@@ -35,14 +35,14 @@ test("a recorded spoken job goes through the real on-device recogniser to a save
   // The fake microphone loops the file from when it opens. If the model came up mid-sentence, the first words are
   // partial: cancel and press again, as a builder would. The recognised words are never edited.
   for (let attempt = 1; ; attempt++) {
-    await page.getByRole("button", { name: "Talk through a quote", exact: true }).click();
+    await page.getByRole("button", { name: "Say the work", exact: true }).click();
     await expect(page.getByText("Listening on this device", { exact: true })).toBeVisible({ timeout: 180_000 });
     await expect(words).toHaveValue(/two hundred pounds$/u, { timeout: 120_000 });
     if (/^removed? /u.test(await words.inputValue()) || attempt === 2) break;
     await page.getByRole("button", { name: "Cancel dictation", exact: true }).click();
   }
-  await page.getByRole("button", { name: "Stop listening", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Stop listening", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Finish and show my words", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Finish and show my words", exact: true })).toHaveCount(0);
   const recognised = await words.inputValue();
   const match = accepted.find(variant => variant.words === recognised);
   expect(match, `recogniser drift: "${recognised}"`).toBeDefined();
