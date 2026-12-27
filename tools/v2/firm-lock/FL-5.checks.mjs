@@ -84,6 +84,8 @@ function registerCommandProof({ test, assert, admin, runtime, withTenant, contex
       const rolledBack = new Error("FL-5 rollback"), commandId = randomUUID(), [kind, values] = stores[table];
       const { [table]: made } = await build(admin, { [table]: values }, tenantId, jobA);
       const row = { ...made, ...(table === "evidence_upload" ? { id: commandId } : { command_id: commandId }),
+        // Clear of the job's real rows, which count from 1.
+        ...Object.fromEntries(["revision", "sequence"].filter(column => column in made).map(column => [column, 2_000_000])),
         ...(table === "command_receipt" && { semantic_key: `inbox.seed:${jobA}` }), ...(table === "job_link" && { predecessor_job_id: jobA }) };
       let answer;
       await withTenant(admin, scope, async db => {
