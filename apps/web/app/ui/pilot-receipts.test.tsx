@@ -37,11 +37,13 @@ describe("PILOT-RECEIPTS: recording a payment the builder has already received",
     expect(html).not.toContain(id2);
   });
 
-  it("says when it is saving or re-reading the list, so a tap is never silently lost", () => {
+  // Round 3 (R1 A8.4): nothing that depends on the balance can be pressed while the server's list is being read, and the
+  // screen says why, so a tap is never silently lost.
+  it("says when it is re-reading the list, and holds the form until the server's balance is back", () => {
     const html = renderToStaticMarkup(<PilotReceiptPanel balancePence={100} receipts={[]} busy={false} refreshing error=""
       onRecord={outcome} onUndo={outcome} onCheckAgain={async () => false}/>);
     expect(html).toContain("Updating the payments list…");
-    expect(html).not.toMatch(/<fieldset disabled=""/u);
+    expect(html).toMatch(/<fieldset disabled=""/u);
   });
 
   it("names the unconfirmed payment and offers only to send that same payment again", () => {
