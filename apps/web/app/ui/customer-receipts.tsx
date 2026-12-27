@@ -104,7 +104,7 @@ function ReceiptForm({jobId,invoiceId,onChanged,designed,pilot}:ReceiptProps) {
  if(pilot)return <PilotReceiptPanel pendingKey={`${jobId}:${invoiceId}`} balancePence={view.invoice.balancePence} designed={designed} busy={busy} refreshing={loading} error={error} listVersion={listVersion}
   receipts={view.receipts.map(p=>({id:p.id,paidOn:p.paidOn,amountPence:p.amountPence,method:p.method,reference:p.reference,reversed:p.reversal!==null,reversalReason:p.reversal?.reason}))}
   onRecord={entry=>submit(base,{version:"practice-customer-receipt.record.v1",...entry})}
-  onUndo={(paymentId,why)=>submit(`${base}/reversals`,{version:"practice-customer-receipt.reverse.v1",commandId:crypto.randomUUID(),paymentId,reason:why})}
+  onUndo={entry=>submit(`${base}/reversals`,{version:"practice-customer-receipt.reverse.v1",...entry})}
   onCheckAgain={load}/>;
  const status=deriveJobPaymentState([view.invoice]);
  const disabled=busy||loading||unconfirmed;
