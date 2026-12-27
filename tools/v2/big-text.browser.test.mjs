@@ -1,7 +1,8 @@
 // CW-36a: the key builder screens at 360 px with every text size doubled, as on a phone set to large text. For each
 // screen it records sideways scrolling, whether the main button is fully visible and at least 48 px high, and any text
 // that is cut off, off the side of the screen or overlapping other text. It is a baseline: it fails only when a screen
-// gets worse than tools/v2/big-text-baseline.json. It fixes nothing and is not part of CI.
+// gets worse than tools/v2/big-text-baseline.json. It fixes nothing and is not part of CI. A screen that
+// should have a main button fails without one, whatever the baseline says.
 //
 // The app sets text in px, so doubling the root font size alone would change nothing: every element's computed font
 // size (and px line height) is doubled instead.
@@ -13,25 +14,13 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
+import { missingButton, onScreen, SCREENS } from "./big-text.mjs";
 import { launchV2Browser, signInOnce, v2Context } from "./test/browser-session.mjs";
 
 const baselineFile = new URL("./big-text-baseline.json", import.meta.url);
 const writeBaseline = process.env.BIG_TEXT_WRITE_BASELINE === "1";
 const baseline = writeBaseline ? {} : JSON.parse(await readFile(baselineFile, "utf8"));
 const results = [];
-
-const SCREENS = [
-  { name: "Today", path: () => "/today" },
-  { name: "New quote", path: () => "/jobs/new" },
-  // On the seeded job (accepted), Check my draft moves on to the saved quote on Work.
-  { name: "Check my draft", path: job => `/jobs/${job}/review`, at: /^\/jobs\/[^/]+\/(?:review|work)$/u },
-  { name: "Job overview", path: job => `/jobs/${job}/overview` },
-  { name: "Work", path: job => `/jobs/${job}/work` },
-  { name: "Money", path: job => `/jobs/${job}/money` },
-  { name: "Friday update", path: job => `/jobs/${job}/friday-update` },
-  { name: "More", path: () => "/more" },
-  { name: "Your prices", path: () => "/prices" },
-];
 
 let browser, session, context;
 before(async () => {
@@ -69,6 +58,16 @@ function report(list) {
       lines.push(`| ${name} | ${sideways ? "yes" : "no"} | ${cell(button)} | ${cell(problem)} | ${cell(element)} |`);
   }
   return `${lines.join("\n")}\n`;
+}
+
+/** Makes a draft job from a typed note, so there is a check screen to open, and returns its id. */
+async function draftJob(page) {
+  await page.goto(`${session.origin}/jobs/new`, { timeout: 120_000 });
+  await page.getByLabel("Work details").fill("JOB: Big text check\nITEM: Fit a new shelf | £80.00");
+  await page.getByRole("button", { name: "Make my draft" }).click({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Check and edit my draft" }).click({ timeout: 60_000 });
+  await page.waitForURL(url => /^\/jobs\/[0-9a-f-]{36}\/review$/u.test(url.pathname), { timeout: 120_000 });
+  return new URL(page.url()).pathname.split("/")[2];
 }
 
 /** Waits until the screen stops changing and shows no "Loading…" placeholder. */
@@ -159,9 +158,13 @@ function textProblems() {
 }
 
 /** The main button is the screen's primary button: visible, whole after scrolling to it, not covered, 48 px or more. */
-async function mainButton(page) {
+async function mainButton(page, screen) {
   const buttons = page.locator("main .btn.primary:visible, main .rr-say-new-job:visible");
-  if (!(await buttons.count())) return { text: "no primary button", problems: [] };
+  // A screen that should have a main button fails outright without one: no baseline can record it away.
+  const count = await buttons.count();
+  const missing = missingButton(screen, count);
+  assert.equal(missing, null, missing ?? "");
+  if (!count) return { text: "no primary button", problems: [] };
   const button = buttons.first();
   await button.evaluate(element => element.scrollIntoView({ block: "center", inline: "nearest" }));
   const state = await button.evaluate(element => {
@@ -182,13 +185,14 @@ for (const screen of SCREENS) {
   test(`CW-36a ${screen.name} is no worse with text doubled`, { timeout: 300_000 }, async () => {
     const page = await context.newPage();
     try {
-      const path = screen.path(session.jobId);
+      const job = screen.draft ? await draftJob(page) : session.jobId;
+      const path = screen.path(job);
       await page.goto(`${session.origin}${path}`, { timeout: 120_000 });
       await page.getByRole("main").first().waitFor({ timeout: 60_000 });
       await settle(page);
       const pathname = new URL(page.url()).pathname;
       // A sign-in page or another screen could pass for the wrong reason.
-      assert.ok(screen.at ? screen.at.test(pathname) : pathname === path, `on ${pathname}, not ${path}`);
+      assert.ok(onScreen(screen, job, pathname), `on ${pathname}, not ${path}`);
       const heading = () => page.locator("h1").first().evaluate(element => parseFloat(getComputedStyle(element).fontSize));
       const size = await heading();
       await page.evaluate(doubleText);
@@ -202,7 +206,7 @@ for (const screen of SCREENS) {
         await mkdir(process.env.BIG_TEXT_SCREENSHOTS, { recursive: true });
         await page.screenshot({ path: join(process.env.BIG_TEXT_SCREENSHOTS, `${screen.name.toLowerCase().replace(/\s+/gu, "-")}.png`), fullPage: true });
       }
-      const button = await mainButton(page);
+      const button = await mainButton(page, screen);
       problems.push(...button.problems);
       results.push({ name: screen.name, sideways, button: button.text, problems });
       if (writeBaseline) return;

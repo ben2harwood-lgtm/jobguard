@@ -31,15 +31,8 @@
   },
   "Check my draft": {
     "cut button.rr-search>span": 1,
-    "cut div.card-head>span.tag.blue": 1,
     "overlap button.rr-search>span + div.rr-header-tools>button.rr-round": 1,
-    "side aside.quote-side>p.fineprint": 1,
-    "side div.grand>dd": 1,
-    "side div>dd": 4,
-    "side li>small": 4,
-    "side section.quote-add-line>small": 1,
-    "side section.quote-prompts>p": 1,
-    "sideways scroll": 1
+    "overlap div.slim-row>label + div.slim-row>label": 1
   },
   "Job overview": {
     "cut button.rr-search>span": 1,
