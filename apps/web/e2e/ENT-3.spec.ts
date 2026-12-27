@@ -46,7 +46,7 @@ test("visit completion requires an answer and retries the exact command", async 
     return route.fulfill({ json: { version: "site-visit-completed.v1", ...head, jobId, visitId, completedAt: "2026-11-03T10:00:00Z", closeoutAnswer: "no" } });
   });
   await page.goto("/site/extra");
-  await expect(page.getByRole("note", { name: "Practice sandbox notice", exact: true })).toHaveText("Practice sandbox — synthetic data; nothing is sent or charged");
+  await expect(page.getByRole("note", { name: "Practice sandbox notice", exact: true })).toHaveText("Practice: nothing is sent or charged");
   await page.getByRole("region", { name: "Site visit" }).locator("summary").click(); // closed until asked
   const complete = page.getByRole("button", { name: "Complete visit", exact: true });
   await expect(complete).toBeDisabled();

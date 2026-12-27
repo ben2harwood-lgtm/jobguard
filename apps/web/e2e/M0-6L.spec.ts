@@ -14,7 +14,7 @@ const api=(page:Page,path:string,init:{method?:string;headers?:Record<string,str
 test("entered code persists a server-owned tenant, rejects replay and real email, and resumes in another context",async({page,browser})=>{
  const email=`builder-${crypto.randomUUID()}@practice.invalid`;
  await page.goto("/sign-in");
- await expect(page.getByRole("note",{name:"Practice sandbox notice"})).toContainText("Practice sandbox — synthetic data; nothing is sent or charged");
+ await expect(page.getByRole("note",{name:"Practice sandbox notice"})).toContainText("Practice: nothing is sent or charged");
  await page.getByLabel("Fictional email address").fill(email);
  const request=page.getByRole("button",{name:"Request code",exact:true});await request.focus();await expect(request).toBeFocused();
  const bounds=await request.boundingBox();expect(bounds!.height).toBeGreaterThanOrEqual(44);expect(bounds!.width).toBeGreaterThanOrEqual(44);
@@ -133,7 +133,7 @@ test("invitation joins only its stored tenant and role, and the page says plainl
   // Someone who is not signed in opens the other invitation link: the form is prefilled and no account-switch warning applies.
   // (Nothing is requested or verified here, so this spends no identity requests.)
   const preview=await recipientContext.newPage();await preview.goto(`/sign-in?invitationId=${invited.ids[1]}`);
-  await expect(preview.getByRole("note",{name:"Practice sandbox notice"})).toContainText("Practice sandbox — synthetic data; nothing is sent or charged");
+  await expect(preview.getByRole("note",{name:"Practice sandbox notice"})).toContainText("Practice: nothing is sent or charged");
   await expect(preview.getByLabel("What do you want to do?")).toHaveValue("invitation");await expect(preview.getByLabel("Invitation reference")).toHaveValue(invited.ids[1]!);
   await expect(preview.getByText("switches to that other account")).toHaveCount(0);await expect(preview.getByRole("heading",{name:"You're signed in.",exact:true})).toHaveCount(0);
 
@@ -143,7 +143,7 @@ test("invitation joins only its stored tenant and role, and the page says plainl
   await expect(memberPage.getByRole("heading",{name:"You're signed in.",exact:true})).toBeVisible();
   await expect(memberPage.getByTestId("identity-tenant")).toHaveText(ownTenant);
   await expect(memberPage.getByLabel("Invitation reference")).toHaveValue(invited.ids[0]!);
-  await expect(memberPage.getByRole("note",{name:"Practice sandbox notice"})).toContainText("Practice sandbox — synthetic data; nothing is sent or charged");
+  await expect(memberPage.getByRole("note",{name:"Practice sandbox notice"})).toContainText("Practice: nothing is sent or charged");
   const guidance=memberPage.getByRole("region",{name:"Accept an invitation"});
   await expect(guidance).toContainText("signs this browser in as the address the invitation was sent to");
   await expect(guidance).toContainText("If that is the address you are signed in with, the invited business is added to this account");

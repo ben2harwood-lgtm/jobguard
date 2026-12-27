@@ -6,7 +6,7 @@ import type { StatementView } from "../app/lib/enterprise-statement-types";
 import { recordAdditional } from "./entitlement-step.js";
 test.setTimeout(600_000);
 const baseURL = "http://127.0.0.1:3000";
-const banner = "Practice sandbox — synthetic data; nothing is sent or charged";
+const banner = "Practice: nothing is sent or charged";
 const admin = () => new Pool({ host: "127.0.0.1", port: 55432, user: "postgres", password: "sbox-e2e-owner", database: "jobguard_synthetic_demo" });
 const pounds = (pence: number) => `£${Math.floor(pence / 100).toLocaleString("en-GB")}.${String(pence % 100).padStart(2, "0")}`;
 const exactPounds = (value: { numerator: string; denominator: string }) => BigInt(value.numerator) % BigInt(value.denominator) === 0n

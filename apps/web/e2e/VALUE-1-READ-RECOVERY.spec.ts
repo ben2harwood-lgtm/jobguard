@@ -4,7 +4,7 @@ import { openLiveWatchdogJob } from "./helpers/capture-journey";
 import { button, click, jsonResult } from "./helpers/customer-invoice-journey";
 
 test.setTimeout(240_000);
-const notice = "Practice sandbox — synthetic data; nothing is sent or charged";
+const notice = "Practice: nothing is sent or charged";
 const failure = "Your job value could not load";
 const loading = "Loading your persisted money position…";
 const valuePath = (jobId: string) => `/api/jobs/${jobId}/value`;

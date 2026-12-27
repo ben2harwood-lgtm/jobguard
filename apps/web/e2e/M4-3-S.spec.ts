@@ -8,7 +8,7 @@ const loadVerifier = () => (new Function("specifier", "return import(specifier)"
 import { openReview } from "./helpers/capture-journey";
 
 test.setTimeout(360_000);
-const banner = "Practice sandbox — synthetic data; nothing is sent or charged";
+const banner = "Practice: nothing is sent or charged";
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 async function click(page: Page, name: string) { await expect(button(page, name)).toBeEnabled(); await button(page, name).click(); }
 async function get(page: Page, path: string) { const response = await page.request.get(path); expect(response.ok(), await response.text()).toBe(true); return response.json(); }
@@ -122,7 +122,7 @@ test("maps immutable customer sources, verifies exports server-side and invalida
   const downloading = page.waitForEvent("download"); await page.getByRole("link", { name: "Download evidence pack (.txt)", exact: true }).click();
   const download = await downloading; expect(download.suggestedFilename()).toMatch(/\.txt$/u);
   const artifact = await readFile((await download.path())!, "utf8"), bundle = parseStandalonePack(artifact);
-  expect(bundle.banner).toContain(banner); expect(bundle.manifest).toEqual(rebuilt.manifest);
+  expect(bundle.banner).toContain("Practice sandbox — synthetic data; nothing is sent or charged"); expect(bundle.manifest).toEqual(rebuilt.manifest);
   expect(verifyStandalonePack(artifact).findings).toEqual(rebuilt.findings);
   expect(artifact).toContain("Content mapping does not establish the truth of a claim.");
   await click(page, "Approve this pack for attachment");

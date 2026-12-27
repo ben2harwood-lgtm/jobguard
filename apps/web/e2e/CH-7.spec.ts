@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { confirmCapturedScope, openLiveWatchdogJob } from "./helpers/capture-journey";
 import { get, post } from "./helpers/recovery-sources";
-const banner="Practice sandbox — synthetic data; nothing is sent or charged";
+const banner="Practice: nothing is sent or charged";
 for(const [name,button,movement,q,reason] of [
  ["F15","Open materials-320 overcharge",null,"£0.00","Credit note below the £250 minimum"],
  ["F17","Open duplicate supplier payment","supplier-refund-540","£450.00",null],

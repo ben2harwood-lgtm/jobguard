@@ -7,7 +7,7 @@ import { E2E_ADMIN_DATABASE_URL, E2E_RUNTIME_URL } from "./global-setup";
 import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
 import { get, persistedRecoverySources, post, recordedProof } from "./helpers/recovery-sources";
 
-const banner = "Practice sandbox — synthetic data; nothing is sent or charged";
+const banner = "Practice: nothing is sent or charged";
 // Capture the completed scenario as a separate test artifact.
 const screenshots = new WeakMap<TestInfo, string>();
 test.afterEach(async ({ page }, testInfo) => {

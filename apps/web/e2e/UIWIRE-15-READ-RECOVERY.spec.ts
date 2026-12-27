@@ -37,7 +37,7 @@ await button.click();try{await expect(form.getByLabel("Description",{exact:true}
 import type { Route } from "@playwright/test";
 async function recoveryAccess(page:Page){
  const journey=page.getByRole("main").getByTestId("uiwire15-journey");
- await expect(page.getByRole("note",{name:"Practice sandbox notice",exact:true})).toHaveText("Practice sandbox — synthetic data; nothing is sent or charged");
+ await expect(page.getByRole("note",{name:"Practice sandbox notice",exact:true})).toHaveText("Practice: nothing is sent or charged");
  await expect(page.getByRole("note",{name:"Practice sandbox notice",exact:true})).toBeVisible();
  const retry=journey.getByRole("button",{name:"Try checking saved progress again",exact:true});
  await expect(retry).toBeVisible();
@@ -180,7 +180,7 @@ await expect(page.getByRole("heading",{name:"Final account",exact:true})).toBeVi
 await expect(page.getByTestId("final-gross")).toHaveText("£1,320.00");
 await expect(page.getByTestId("invoice-artifact-hash")).toHaveText(artifactHash!);
 await expect(page.getByTestId("customer-invoice-number")).toHaveText(invoiceNumber!);
-await expect(page.getByRole("note",{name:"Practice sandbox notice",exact:true})).toHaveText("Practice sandbox — synthetic data; nothing is sent or charged");
+await expect(page.getByRole("note",{name:"Practice sandbox notice",exact:true})).toHaveText("Practice: nothing is sent or charged");
  await expect(page.getByRole("note",{name:"Practice sandbox notice",exact:true})).toBeVisible();
 // The receipt UI records exact component-format GBP values: partial £500 then the £820 remainder.
 await page.getByTestId("uiwire12-receipt-amount").fill("500.00");

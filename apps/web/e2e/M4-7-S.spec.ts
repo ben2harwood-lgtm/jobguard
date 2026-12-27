@@ -5,7 +5,7 @@ import { issueInvoice, recordThroughUi } from "./helpers/customer-invoice-journe
 // M4-7-S synthetic settled movement facts. The browser tests run the production Next build against the real PostgreSQL
 // database through the same application services as the deployment. Fault injection below only aborts transport.
 test.setTimeout(360_000);
-const BANNER = "Practice sandbox — synthetic data; nothing is sent or charged";
+const BANNER = "Practice: nothing is sent or charged";
 const MISSING = "No practice movement of this amount has arrived yet.";
 const V = (page: Page, id: string, value: string) => expect(page.getByTestId(id)).toHaveText(value);
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });

@@ -181,7 +181,7 @@ function SingleSignOnRequired({session,tenantId}:{session:Session;tenantId:strin
   const blocked=pending||stale||!state||reason.length<20||reason.length>500;
   return <section aria-label="Single sign-on required">
     <h2>Single sign-on required</h2>
-    <p role="note">Practice sandbox — synthetic data; nothing is sent or charged</p>
+    <p role="note">Practice: nothing is sent or charged</p>
     <p>Current state: <span data-testid="sso-required-state">{pending?"Pending":stale?(state?"Stale":"Unknown"):state?.required?"On":"Off"}</span></p>
     <p>Revision: <span data-testid="sso-required-revision">{state?.revision??"Unknown"}</span>{stale&&state?" (out-of-date)":""}</p>
     <p>Members without a linked identity: {state?.unlinkedMembers??"Unknown"}{stale&&state?" (out-of-date)":""}</p>

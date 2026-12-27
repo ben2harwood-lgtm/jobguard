@@ -54,7 +54,7 @@ test("DW2/DW4/DW9: persisted completion survives reload, Jobs and a second brows
   await page.locator(`a[href='/jobs/${fixture.jobId}']`).click();
   await page.getByRole("link", { name: "Final account and invoices", exact: true }).click();
   await V('lock-state','Final account completed');
-  await expect(page.getByText("Practice sandbox — synthetic data; nothing is sent or charged", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Practice: nothing is sent or charged", { exact: true }).first()).toBeVisible();
   await expect(page.getByTestId("final-net")).toHaveText(/^£\d[\d,]*\.\d{2}$/u);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
