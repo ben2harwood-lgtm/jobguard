@@ -75,7 +75,7 @@ export async function loadOrder(jobId: string, read: typeof fetch = fetch): Prom
     if (!list.ok) return fallback();
     const order = workOrderOverviewV1.parse(await list.json()).orders.find(item => item.jobId === jobId);
     if (!order) return fallback();
-    const detail = await read(`/api/office/work-orders/${order.id}/revisions`, { cache: "no-store" });
+    const detail = await read(`/api/contractor/work-orders/${order.id}/revisions`, { cache: "no-store" });
     if (!detail.ok) return fallback(order);
     const found = workOrderRevisionsV1.parse(await detail.json());
     return { id: order.id, reference: order.reference, lines: orderLines(found.revisions.find(item => item.revision === found.currentRevision)?.lines ?? []) };
