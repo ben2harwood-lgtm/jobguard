@@ -204,9 +204,15 @@ export function register(helpers) {
 
   test("FL-3B: with a row in both firms, each firm reads only its own rows of all 26 tables", async () => {
     await withRows(async ({ context, firms, nobody, ids }) => {
+      // A job that is no firm's: today app.job shows it to every firm, and 2389 (#1794) hides it from all of them. Either
+      // way a firm reads its row exactly when it can read that job.
+      const seesNobody = {};
+      for (const firm of firms) seesNobody[firm.name] = (await withTenant(runtime, firm.scope, db => db.$client.query(
+        "SELECT count(*)::int AS n FROM app.job WHERE id = $1", [nobody.job]))).rows[0].n === 1;
       for (const table of tables) {
         for (const firm of firms) {
-          assert.deepEqual(await seen(firm.scope, table, ids(table)), [own(firm, table), own(nobody, table)].sort(), `${table}: ${firm.name} reads its own row and the no-firm row`);
+          const expected = [own(firm, table), ...(seesNobody[firm.name] ? [own(nobody, table)] : [])].sort();
+          assert.deepEqual(await seen(firm.scope, table, ids(table)), expected, `${table}: ${firm.name} reads its own row, and the no-firm row only if it reads that job`);
         }
         assert.deepEqual(await seen(context.firmBReal, table, ids(table)), [], `${table}: firm B's real company, in its own tenant, reads none of them`);
       }
