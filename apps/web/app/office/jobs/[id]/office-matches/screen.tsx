@@ -39,7 +39,7 @@ export function MatchesView({ jobId, found, onMore, onRetry }: { jobId: string; 
     {found === "problem" && <><p role="alert" className={styles.problem}>That didn&apos;t load.</p>
       <button type="button" className={`${frame.quiet} ${styles.other}`} onClick={onRetry}>Try again</button></>}
     {!!list?.items.length && <ul className={frame.card}>{list.items.map(item => <li key={`${item.promptId}:${item.variationId}`}>
-      <Link className={frame.row} href={`/contractor/jobs/${jobId}/possible-extras`} prefetch={false}>
+      <Link className={frame.row} href={`/office/jobs/${jobId}/possible-extras`} prefetch={false}>
         <span><strong>Office note, {day(item.recordedAt)}</strong><span className={frame.line}>See the possible extra</span></span>
         <span aria-hidden="true" className={frame.chevron}>›</span></Link>
     </li>)}</ul>}

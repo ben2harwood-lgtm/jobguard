@@ -73,7 +73,7 @@ export function Completion({ jobId }: { jobId: string }) {
   }
   return <div className={styles.page}>
     <p className={styles.backRow}>{order
-      ? <Link className={styles.back} href={`/contractor/work-orders/${order.id}`} prefetch={false}>‹ {order.reference}</Link>
+      ? <Link className={styles.back} href={`/office/work-orders/${order.id}`} prefetch={false}>‹ {order.reference}</Link>
       : <Link className={styles.back} href="/office/setup/checks" prefetch={false}>‹ This job</Link>}</p>
     <h1 className={frame.heading}>{items && !items.length ? "No finishing photos yet." : note ? "What does this note say?" : "What does this photo show?"}</h1>
     {!(items && !items.length) && <p className={frame.under}>This records what the {note ? "note says" : "photo shows"}. It doesn&apos;t sign the work off.</p>}

@@ -61,11 +61,11 @@ export function changes(view: View) {
 
 /** The screens that belong to one job. No counts: none is read here, so none is claimed. */
 const checks = (jobId: string) => [
-  { title: "Possible extras", line: "Work that may be extra", href: `/contractor/jobs/${jobId}/possible-extras` },
-  { title: "Materials", line: "What moved to and from this job", href: `/contractor/jobs/${jobId}/materials-issues` },
-  { title: "Is the pack complete?", line: "What the agreement asks for", href: `/contractor/jobs/${jobId}/bundle-check` },
-  { title: "Office notes that match", line: "Notes that look like a possible extra", href: `/contractor/jobs/${jobId}/office-signals` },
-  { title: "Finishing photos", line: "What each photo shows", href: `/contractor/jobs/${jobId}/completion-observations` },
+  { title: "Possible extras", line: "Work that may be extra", href: `/office/jobs/${jobId}/possible-extras` },
+  { title: "Materials", line: "What moved to and from this job", href: `/office/jobs/${jobId}/materials` },
+  { title: "Is the pack complete?", line: "What the agreement asks for", href: `/office/jobs/${jobId}/order-check` },
+  { title: "Office notes that match", line: "Notes that look like a possible extra", href: `/office/jobs/${jobId}/office-matches` },
+  { title: "Finishing photos", line: "What each photo shows", href: `/office/jobs/${jobId}/completion` },
 ];
 
 const Row = ({ href, title, line }: { href: string; title: string; line: string }) => <li>
