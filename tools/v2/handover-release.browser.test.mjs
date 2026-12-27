@@ -6,6 +6,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { loopbackState } from "./test/browser-session.mjs";
 
 const origin = process.env.V2_TEST_ORIGIN;
 assert.ok(origin, "Set V2_TEST_ORIGIN to the V2 launcher's web or HTTPS phone origin");
@@ -25,7 +26,7 @@ before(async () => {
     await page.getByLabel("Eight-digit code").fill(await code.textContent());
     await page.getByRole("button", { name: "Verify code", exact: true }).click();
     await expect(page).toHaveURL(origin + "/practice-company");
-    ownerState = await owner.storageState();
+    ownerState = loopbackState(await owner.storageState());
   } finally { await owner.close(); }
 });
 after(async () => { await browser?.close(); });

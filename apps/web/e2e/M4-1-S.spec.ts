@@ -1,4 +1,5 @@
 import { bindPracticeRequest } from "./helpers/bind-practice-request";
+import { openLineMore } from "./helpers/line-more";
 import{expect,test,type Locator,type Page}from"@playwright/test";import{openReview}from"./helpers/capture-journey";
 test.setTimeout(180_000);
 const V=async(page:Page,id:string,value:string)=>expect.poll(async()=>page.getByTestId(id).textContent(),{timeout:45_000}).toBe(value);
@@ -21,6 +22,7 @@ test("opens and manages evidence-linked recovery cases without inventing recover
  });
  await openReview(page);
  for(const n of["Protect room","Prepare walls","Paint walls","Finish trim","Clean site"])await page.getByRole("button",{name:`Accept ${n}`,exact:true}).click();
+ await openLineMore(page, "Replace shelves");
  await page.getByRole("button",{name:"Dismiss Replace shelves",exact:true}).click();await page.getByLabel("Dismissal reason Replace shelves").fill("Not needed");await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes waste");
  await page.getByRole("button",{name:"Confirm scope",exact:true}).click();
  const jobId=(await page.locator("#captured-job-workspace").getAttribute("data-job-id"))!;
@@ -102,6 +104,7 @@ test("opens and manages evidence-linked recovery cases without inventing recover
 test("amends a claim to what was received, closes it as recovered and reverses it to reopen, always on the case the user chose",async({page,browser},testInfo)=>{
  await openReview(page);
  for(const n of["Protect room","Prepare walls","Paint walls","Finish trim","Clean site"])await page.getByRole("button",{name:`Accept ${n}`,exact:true}).click();
+ await openLineMore(page, "Replace shelves");
  await page.getByRole("button",{name:"Dismiss Replace shelves",exact:true}).click();await page.getByLabel("Dismissal reason Replace shelves").fill("Not needed");await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes waste");
  await page.getByRole("button",{name:"Confirm scope",exact:true}).click();
  // This is the sequential amendment journey. Wait for its prerequisite commit;
@@ -171,6 +174,7 @@ test("amends a claim to what was received, closes it as recovered and reverses i
 const confirmedJob=async(page:Page)=>{
  await openReview(page);
  for(const n of["Protect room","Prepare walls","Paint walls","Finish trim","Clean site"])await page.getByRole("button",{name:`Accept ${n}`,exact:true}).click();
+ await openLineMore(page, "Replace shelves");
  await page.getByRole("button",{name:"Dismiss Replace shelves",exact:true}).click();await page.getByLabel("Dismissal reason Replace shelves").fill("Not needed");await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes waste");
  await page.getByRole("button",{name:"Confirm scope",exact:true}).click();
  return(await page.locator("#captured-job-workspace").getAttribute("data-job-id"))!

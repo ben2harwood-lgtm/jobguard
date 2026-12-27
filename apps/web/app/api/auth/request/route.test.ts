@@ -2,9 +2,11 @@ import { afterEach, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 const stub = vi.hoisted(() => ({ request: vi.fn(async (_raw: unknown, _ip: string, _origin: string | undefined) => ({ accepted: true })) }));
-vi.mock("@jobguard/api/identity", () => ({
+vi.mock("@jobguard/api/identity", async () => ({
   createIdentityApplication: () => ({ request: stub.request }),
   identityStatus: () => ({ code: "RATE_LIMITED", status: 429 }),
+  // The real address rule (PH-2: shared by the web route and the Nest controller).
+  trustedClientAddress: (await import("../../../../../api/src/auth/client-address.js")).trustedClientAddress,
 }));
 import { POST } from "./route";
 const body = { version: "identity-request.v1", email: "builder@practice.invalid", purpose: "signin" };
@@ -41,6 +43,22 @@ it("ignores spoofed forwarded addresses and canonicalizes IPv6 bucket spelling",
     await request({ "cf-connecting-ip": address, "x-forwarded-for": crypto.randomUUID() });
   }
   for (const call of stub.request.mock.calls) expect(call[1]).toBe("2001:db8::1");
+});
+it("PH-2: trusts the tunnel's address on the pilot stack only with the exact setting", async () => {
+  const pilot = { JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "pilot_no_charge" };
+  for (const [name, value] of Object.entries(pilot)) vi.stubEnv(name, value);
+  vi.stubEnv("JOBGUARD_CLIENT_IP_HEADER", "cf-connecting-ip");
+  await request({ "cf-connecting-ip": "192.0.2.7" });
+  await request({ "cf-connecting-ip": "192.0.2.1, 192.0.2.2" });
+  expect(stub.request.mock.calls.map(call => call[1])).toEqual(["192.0.2.7", "web-bootstrap"]);
+  stub.request.mockClear();
+  for (const [name, value] of [["JOBGUARD_CLIENT_IP_HEADER", "x-forwarded-for"], ["JOBGUARD_CLIENT_IP_HEADER", ""], ["JOBGUARD_ENV", "synthetic_demo"]]) {
+    vi.stubEnv("JOBGUARD_CLIENT_IP_HEADER", "cf-connecting-ip");
+    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+    vi.stubEnv(name!, value!);
+    await request({ "cf-connecting-ip": "192.0.2.7" });
+  }
+  expect(stub.request.mock.calls.map(call => call[1])).toEqual(["web-bootstrap", "web-bootstrap", "web-bootstrap"]);
 });
 it("preserves typed rate refusals and no-store responses", async () => {
   stub.request.mockRejectedValueOnce(new Error("RATE_LIMITED"));

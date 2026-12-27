@@ -1,5 +1,5 @@
 import { PracticeAccess } from "../practice-access.js";
-import { DEMO_TENANT_ID, JobRepository, JobRepositoryError, PracticeAccessError, RequestBindingRefusedError } from "@jobguard/db";
+import { DEMO_TENANT_ID, JobRepository, JobRepositoryError, PracticeAccessError, RequestBindingRefusedError, recordPilotEvent } from "@jobguard/db";
 import { Pool } from "pg";
 import { jobWorkspaceResponseV1, workspaceJobIdV1, type JobWorkspaceResponse } from "./contracts.js";
 
@@ -19,6 +19,9 @@ export class WorkspaceService {
       const principalJob = await new PracticeAccess(this.pool,principal.sessionId).job(parsed.data);
       if (principalJob.context.tenantId !== DEMO_TENANT_ID) throw new JobRepositoryError("NOT_FOUND");
       const job = await new JobRepository(this.pool).readWorkspace(principalJob.context, ["job:view"], parsed.data);
+      // FM-M1: opening a job in a later session than the one that started it counts as a reopen in the pilot. Its own
+      // transaction, after the read; a failed count never fails the read.
+      await recordPilotEvent(this.pool, principalJob.context, principal.sessionId, "job_opened", parsed.data);
       return jobWorkspaceResponseV1.parse({ version: 1, environment: "synthetic_demo", job: { id: job.id, tenantId: DEMO_TENANT_ID, title: job.title, status: job.status, revision: job.revision, updatedAt: job.updatedAt.toISOString(), scopeIdentityIds: job.scopeIdentityIds } });
     } catch (error) {
       if(error instanceof PracticeAccessError && (error.code==="UNAUTHENTICATED"||error.code==="NOT_FOUND"))throw new WorkspaceServiceError(error.code);

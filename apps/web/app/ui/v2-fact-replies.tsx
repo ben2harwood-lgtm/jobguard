@@ -69,7 +69,7 @@ export function V2FactReplies({ jobId }: { jobId: string }) {
     try {
       const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ version, ...("replyId" in body ? {} : { commandId: pending.current.commandId }), ...body }) });
-      const result = await response.json() as { code?: string; replyPath?: string };
+      const result = await response.json() as { code?: string; replyPath?: string; replayed?: boolean };
       if (!response.ok) {
         setError(result.code === "REPLY_OUT_OF_DATE" ? "That reply is out of date: the question or recipient changed. It was not applied."
           : result.code?.includes("VERSION_CONFLICT") ? "This question changed in the meantime. Check it and try again." : failure);
@@ -127,9 +127,12 @@ export function V2FactReplies({ jobId }: { jobId: string }) {
   </section>;
 }
 
+/** H1 OF-04: a retried "Send link" whose link was already made. Only the link's hash is kept, so it can't be shown again. */
+export const REPLAYED_LINK = "#link-already-made";
+
 export function FactAsk({ fact, view, reminders, busy, link, send, shown }: { fact: Fact; view: FactReplyView;
   reminders: (ReminderRow & { requestId: string })[]; busy: boolean; link: string | null;
-  send: (body: Record<string, unknown>, failure: string) => Promise<{ replyPath?: string } | null>; shown: (path: string | null) => void }) {
+  send: (body: Record<string, unknown>, failure: string) => Promise<{ replyPath?: string; replayed?: boolean } | null>; shown: (path: string | null) => void }) {
   const [options, setOptions] = useState("");
   const [allowOther, setAllowOther] = useState(false);
   const [email, setEmail] = useState("");
@@ -147,7 +150,7 @@ export function FactAsk({ fact, view, reminders, busy, link, send, shown }: { fa
     const result = await send({ action: "request", factId: fact.id, expectedFactVersion: fact.version,
       recipient: role === "customer" ? { kind: "customer" } : { kind: "recorded", recipientId: recipient!.id },
       options: choice ? labels : null, allowOther: choice && allowOther, expiresInDays: 14 }, "Could not send the link. Check the options and try again.");
-    shown(result?.replyPath ?? null);
+    shown(result?.replyPath ?? (result?.replayed ? REPLAYED_LINK : null));
   }
   function paste() {
     const answer = pastedAnswer(fact.kind, pasted);
@@ -161,12 +164,14 @@ export function FactAsk({ fact, view, reminders, busy, link, send, shown }: { fa
       {reminders.filter(row => row.requestId === request.id).map(row => <span key={row.kind}> · {reminderLabel(row)}</span>)}
       {request.status === "open" && <> <button type="button" disabled={busy} onClick={() => void send({ action: "cancel", requestId: request.id },
         "Could not cancel the link. Reload and check it.")}>Cancel link</button></>}</p>)}
-    {link && <p role="status">Link sent to the local catcher. Practice only: <a href={link} target="_blank" rel="noreferrer">open the reply page</a>.</p>}
+    {link === REPLAYED_LINK ? <p role="status">This link was already made, but it can't be shown again. If you didn't open or copy it,
+      press Cancel link and send a new one.</p>
+    : link && <p role="status">Link sent to the local catcher. Practice only: <a href={link} target="_blank" rel="noreferrer">open the reply page</a>.</p>}
     {(role === "merchant" || role === "crew_member") && (recipient
       ? <p>Contact: {recipient.contactEmail} · Recorded by you</p>
       : <form onSubmit={event => { event.preventDefault(); void send({ action: "record_recipient", role, merchantId: null,
           displayName: "name" in fact.owner ? fact.owner.name : null, contactEmail: email.trim().toLowerCase(), correctsId: null },
-        "Could not record the contact. Practice uses invented .invalid addresses only.").then(saved => { if (saved) setEmail(""); }); }}>
+        "Could not record the contact. Practice uses invented .invalid addresses only. Check the address and try again.").then(saved => { if (saved) setEmail(""); }); }}>
         <label>Practice email for {ownerLabel(fact)} <input type="email" required value={email} onChange={event => setEmail(event.target.value)}
           placeholder="name@jobguard-v2.invalid"/></label> <button type="submit" disabled={busy}>Record contact</button>
       </form>)}

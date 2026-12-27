@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-party-name-race": {
+      "note": "Builder D (Opus), routine, test only. Two browser specs wait for the customer form's suggested name and address (from the job note) before filling, so the suggestion can't be drawn between fill()'s select and insert and double the name.",
+      "branches": [
+        "claude/project-thread-qd5g8m-party-name-race"
+      ],
+      "allow": [
+        "apps/web/e2e/real-found-extra-to-paid.spec.ts",
+        "apps/web/e2e/real-fc-typed-recovery.spec.ts"
+      ]
+    }
+  }
+}

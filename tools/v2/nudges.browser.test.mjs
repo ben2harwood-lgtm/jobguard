@@ -77,6 +77,12 @@ async function todayAt(context, at) {
   const page = await context.newPage();
   page.setDefaultNavigationTimeout(120_000); // next dev compiles each page on first use
   await page.clock.setFixedTime(at);
+  // Keep the real reads and commands, but select this run's job even when the stack retains older live jobs.
+  await page.route("**/api/jobs?*", async route => {
+    const url = new URL(route.request().url());
+    url.searchParams.set("jobId", jobId);
+    await route.continue({ url: url.href });
+  });
   const reads = [];
   page.on("request", request => {
     if (new URL(request.url()).pathname.includes("/friday-update"))

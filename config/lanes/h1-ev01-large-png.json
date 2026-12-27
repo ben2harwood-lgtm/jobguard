@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "h1-ev01-large-png": {
+      "branches": [
+        "claude/h1-ev01-large-png-1797720000"
+      ],
+      "note": "H1 EV-01 (#1220 re-check LATER): the PNG decompression cap on evidence finalize follows the decoded size the PNG header declares (at least 64 MiB, at most 512 MiB), counted while streaming so memory stays small; data past the declared size is still refused. No migration.",
+      "allow": [
+        "packages/db/src/evidence.ts",
+        "packages/db/src/evidence-png.test.ts",
+        "packages/db/test/evidence.integration.test.ts",
+        "apps/api/src/proof/proof.application.test.ts"
+      ]
+    }
+  }
+}

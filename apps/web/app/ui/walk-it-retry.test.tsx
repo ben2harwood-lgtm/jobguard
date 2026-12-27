@@ -242,7 +242,9 @@ it("does not loop when NOT_FOUND also rejects the one fresh retry", async () => 
   expect(requests[1]!.captureId).not.toBe(requests[0]!.captureId);
   expect(p.captured).not.toHaveBeenCalled();
   expect(p.source(p.render()).props.value).toBe(firstSource);
-  expect(text(p.render())).toContain("NOT_FOUND");
+  // CW-35: the refusal is said in plain words; the server code is never shown.
+  expect(text(p.render())).toContain("We could not make the draft. Your original text is still here; change it or try again.");
+  expect(text(p.render())).not.toContain("NOT_FOUND");
 });
 
 it("does not retry NOT_FOUND for a newly minted capture ID", async () => {
@@ -412,6 +414,8 @@ it("does not install a speech model while a capture is pending", async () => {
   expect(button.props.disabled).toBe(true);
   button.props.onClick(); await flush();
   expect(install).not.toHaveBeenCalled();
+  // The capture is sent only after its words are hashed on another thread, which one tick doesn't cover on a busy machine.
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
   release(new Response(JSON.stringify({ code: "DATABASE_UNAVAILABLE" }), { status: 503 })); await flush();
   const enabled = all(dictation(), node => node.type === "button" && text(node.props.children) === "Talk through a quote")[0]!;
   expect(enabled.props.disabled).toBe(false);

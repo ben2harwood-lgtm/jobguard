@@ -43,18 +43,22 @@ export function loggedOn(day: string, receivedAt: readonly string[]) {
 const prefsKey = (scope: string) => `cw33.nudges.v1:${scope}`;
 const dismissKey = (scope: string) => `cw33.nudges.dismissed.v1:${scope}`;
 /** The switches for this firm on this phone. Anything unreadable counts as both on. */
-export function readPrefs(scope: string): NudgePrefs {
+export function readPrefs(scope: string | null): NudgePrefs {
+  if (!scope) return DEFAULT_PREFS;
   try {
     const raw = JSON.parse(localStorage.getItem(prefsKey(scope)) ?? "null") as Partial<NudgePrefs> | null;
     return { daily: raw?.daily !== false, friday: raw?.friday !== false };
   } catch { return DEFAULT_PREFS; }
 }
-export function writePrefs(scope: string, prefs: NudgePrefs) {
+export function writePrefs(scope: string | null, prefs: NudgePrefs) {
+  if (!scope) return;
   try { localStorage.setItem(prefsKey(scope), JSON.stringify(prefs)); } catch { /* The switch shows as it was. */ }
 }
-export function readDismissed(scope: string): string | null {
+export function readDismissed(scope: string | null): string | null {
+  if (!scope) return null;
   try { return localStorage.getItem(dismissKey(scope)); } catch { return null; }
 }
-export function dismissToday(scope: string, now: Date) {
+export function dismissToday(scope: string | null, now: Date) {
+  if (!scope) return;
   try { localStorage.setItem(dismissKey(scope), londonClock(now).day); } catch { /* It shows again on the next visit. */ }
 }

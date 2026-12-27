@@ -79,17 +79,17 @@ for (const scenario of scenarios) test(scenario.name, async ({ page }) => {
   if (await terms.isEnabled()) await terms.click();
   await expect(panel).toHaveAttribute("aria-busy", "false");
   // Known stale account state belongs to REAL-OWN-JOB-TO-PAID.
-  if (!(await complete.isEnabled())) await click(page, "Rebuild from approved sources");
+  if (!(await complete.isEnabled())) await click(page, "Update with approved extras");
   await expect(complete).toBeEnabled(); await complete.click();
   await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
-  await click(page, "Load the saved final check");
+  await click(page, "Check again");
   const checkPanel = page.getByTestId("final-check-reveal");
   await expect(checkPanel).toHaveAttribute("aria-busy", "false");
   const initial = await (await page.request.get(`/api/jobs/${jobId}/final-check`)).json();
   expect(initial.state).not.toBe("failed");
   if (initial.state !== "completed") await click(page, "Run the final check (practice)");
   await expect.poll(async () => {
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     await expect(checkPanel).toHaveAttribute("aria-busy", "false");
     const saved = await (await page.request.get(`/api/jobs/${jobId}/final-check`)).json();
     expect(saved.state).not.toBe("failed");
@@ -97,7 +97,7 @@ for (const scenario of scenarios) test(scenario.name, async ({ page }) => {
   }, { timeout: 180_000, intervals: [1000, 3000, 5000] }).toBe("completed");
   // Reload the saved job after persisted completion to refresh the existing invoice guard.
   await page.goto(`/jobs/${jobId}#quote`);
-  await click(page, "Load the saved final check");
+  await click(page, "Check again");
   await expect(page.getByTestId("final-check-status")).toContainText(scenario.found ? "found 1 thing" : "didn't spot anything missing");
   const items = page.getByTestId("final-check-item");
   await expect(items).toHaveCount(scenario.found ? 1 : 0);
@@ -111,7 +111,7 @@ for (const scenario of scenarios) test(scenario.name, async ({ page }) => {
     await row.getByRole("button", { name: "Change price", exact: true }).click();
     await row.getByLabel(`New price ${label}`).fill("95.00");
     await row.getByRole("button", { name: "Save new proposed revision", exact: true }).click();
-    await row.getByRole("button", { name: "Approve exact revision", exact: true }).click();
+    await row.getByRole("button", { name: "Approve this price", exact: true }).click();
     await expect(row).toContainText("Approved and saved");
   } else if (scenario.found) {
     await expect(items).toContainText("hallway ceiling");
@@ -136,7 +136,7 @@ for (const scenario of scenarios) test(scenario.name, async ({ page }) => {
   expect(invoices.ok()).toBe(true);
   expect((await invoices.json()).invoices).toHaveLength(1);
   if (scenario.look) {
-    await click(page, "Rebuild from approved sources");
+    await click(page, "Update with approved extras");
     await expect(page.getByTestId("final-variation-net")).toHaveText("£95.00");
     await click(page, "Issue supplementary invoice");
     const extraInvoice = page.locator("article[id^=invoice-]").filter({ has: page.getByTestId("invoice-balance").filter({ hasText: "GBP 114.00" }) });

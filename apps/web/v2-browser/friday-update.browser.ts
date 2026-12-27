@@ -3,7 +3,10 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 const origin = process.env.V2_TEST_ORIGIN!;
-if (!origin || new URL(origin).protocol !== "https:") throw new Error("V2_TEST_ORIGIN must name the launcher's HTTPS phone origin");
+// As tools/v2/test/browser-session.mjs: plain HTTP only on loopback with V2_TEST_LOOPBACK=1 (the CI browser jobs), where
+// Chromium treats the page as a secure context, so Secure session cookies still hold.
+const loopback = (url: URL) => process.env.V2_TEST_LOOPBACK === "1" && url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname);
+if (!origin || (new URL(origin).protocol !== "https:" && !loopback(new URL(origin)))) throw new Error("V2_TEST_ORIGIN must name the launcher's HTTPS phone origin, or plain HTTP on loopback");
 const screenshots = process.env.V2_TEST_SCREENSHOTS ?? "test-results";
 let storageState: Awaited<ReturnType<BrowserContext["storageState"]>>;
 let jobId: string;

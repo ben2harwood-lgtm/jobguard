@@ -119,6 +119,16 @@ function wholeFigure(note: string, span: Span): boolean {
   return true;
 }
 
+/** A hedge just before or after a count ("about sixty square metres", "twelve metres or so"). */
+function countUnsure(note: string, span: Span): boolean {
+  const sentence = sentenceBounds(note, span);
+  const before = note.slice(Math.max(sentence.start, span.start - 40), span.start).split(/,/u).at(-1)!;
+  const after = note.slice(span.end, Math.min(sentence.end, span.end + 40)).split(/,/u)[0]!;
+  return HEDGE.test(note.slice(span.start, span.end)) || HEDGE.test(before) || HEDGE.test(after);
+}
+/** Words that say a figure again ("so the patio on its own is", "that comes to", "in total"), just before it. */
+const RESTATED = /(?<![\p{L}])(?:so|that['’]?s|that is|which is|on its own|comes? to|in total|altogether|total|making|makes|works? out)(?![\p{L}])/iu;
+
 function overlaps(a: Span, b: Span): boolean { return a.start < b.end && b.start < a.end; }
 
 /** The occurrence of `words` this line means: the first unused one at or after its work words, else the only unused one. */
@@ -157,6 +167,12 @@ function netTotal(quantity: string, unitPence: number): number | null {
 }
 
 const inferred = (note: string) => ({ kind: "inferred" as const, note });
+type Line = JobRecordProposal["lines"][number];
+/** A line with no price, quantity or unit: left for the builder. */
+const unpricedLine = (description: Line["description"]): Line => ({ description,
+  quantity: { value: null, provenance: inferred("SQ-AIREAD: no checked quantity.") },
+  unit: { value: null, provenance: inferred("SQ-AIREAD: no checked unit.") },
+  unitPricePence: { value: null, provenance: inferred("SQ-AIREAD: price left for the builder.") } });
 
 const MATERIALS_EXTRA = /(?<![\p{L}])(?:materials?|parts)(?![\p{L}])[^.!?\n]{0,25}(?<![\p{L}])(?:extra|on top|at cost|not included|separate(?:ly)?|to be added)(?![\p{L}])|(?<![\p{L}])plus (?:the )?(?:materials?|parts)(?![\p{L}])/iu;
 const MONEY_WORD = /£|(?<![\p{L}])(?:pounds?|quid|nicker|grand|thousand|ton|k)(?![\p{L}])|\dk(?![\p{L}])/iu;
@@ -197,6 +213,7 @@ export function aiReadProposal(fallback: JobRecordProposal, sourceId: string, no
   const lines: JobRecordProposal["lines"] = [];
   const questions: string[] = [];
   let saved = 0, open = 0, savedTotal = 0, bareAsks = 0;
+  const meta: { total: number | null; rate: boolean; said?: string; restated?: boolean }[] = [];
   const gross = allPricesGross.test(note);
   for (const entry of parsed.data.lines) {
     const workSpan = entry.work_words ? (findSaid(note, entry.work_words)[0] ?? null) : null;
@@ -206,9 +223,8 @@ export function aiReadProposal(fallback: JobRecordProposal, sourceId: string, no
     const openLine = (why: string, said: Span | null, question?: string) => {
       open++;
       questions.push(question ?? aiReadQuestion(description.value, why, quote(note, said)));
-      lines.push({ description, quantity: { value: null, provenance: inferred("SQ-AIREAD: no checked quantity.") },
-        unit: { value: null, provenance: inferred("SQ-AIREAD: no checked unit.") },
-        unitPricePence: { value: null, provenance: inferred("SQ-AIREAD: price left for the builder.") } });
+      meta.push({ total: null, rate: false });
+      lines.push(unpricedLine(description));
     };
     if (entry.open_reason !== null || entry.price_words === null || entry.pence === null || entry.pence === 0 || entry.per_unit === null) {
       const said = entry.price_words ? pick(note, entry.price_words, used, workSpan) : null;
@@ -241,6 +257,8 @@ export function aiReadProposal(fallback: JobRecordProposal, sourceId: string, no
       const qSpan = entry.quantity_words && entry.quantity !== null ? pick(note, entry.quantity_words, [...used, priceSpan], workSpan ?? priceSpan) : null;
       const countSpan = qSpan && entry.quantity !== null ? narrowSaid(note, qSpan, spokenCount, entry.quantity) : null;
       if (!countSpan || overlaps(countSpan, priceSpan)) { openLine("a rate with no count or size that could be checked", priceSpan); continue; }
+      // SQ-36 (pinned 20 Dec): "about sixty square metres, six pound a metre" is an estimate; a hedged count is asked.
+      if (countUnsure(note, countSpan)) { openLine("the count or size was not firm", priceSpan); continue; }
       // Unseen run 13 Dec: "scaffold tower for 3 days, £150" was multiplied. A rate must be said as one: "£35 a metre",
       // "eighty quid each", "£12 per metre", or "3 doors at £100". Otherwise the line is asked, never multiplied.
       if (!saidAsRate(note, priceSpan, countSpan)) { openLine("it was not clear whether the price was per item or for the lot", priceSpan); continue; }
@@ -252,9 +270,21 @@ export function aiReadProposal(fallback: JobRecordProposal, sourceId: string, no
     if (total === null) { openLine("the line total could not be worked out", priceSpan); continue; }
     used.push(...claimed);
     saved++; savedTotal += total;
+    const lead = note.slice(Math.max(sentenceBounds(note, priceSpan).start, priceSpan.start - 60), priceSpan.start);
+    meta.push({ total, rate: entry.per_unit === true, said: note.slice(priceSpan.start, priceSpan.end), restated: RESTATED.test(lead) });
     lines.push({ description, quantity, unit, unitPricePence: { value: entry.pence, provenance: at(priceSpan) } });
     if (bare) { bareAsks++; questions.push(bareQuestion(note.slice(priceSpan.start, priceSpan.end), entry.pence, description.value)); }
   }
+  // SQ-36: "22 square metres at £95 a metre. So the patio on its own is £2,090" restates the rate line's total. A single
+  // price equal to a rate line's worked total is asked, never saved as a second line.
+  meta.forEach((m, i) => {
+    // Only when it is said as a restatement ("so … is", "that comes to"); "Paint the hallway £300" stays its own price.
+    if (m.total === null || m.rate || !m.restated || !meta.some((o, j) => j !== i && o.rate && o.total === m.total)) return;
+    const line = lines[i]!;
+    lines[i] = unpricedLine(line.description);
+    questions.push(aiReadQuestion(line.description.value, "this looks like the total of another line said again", m.said ?? null));
+    saved--; open++; savedTotal -= m.total; m.total = null;
+  });
   let wholeJobPrice: JobRecordProposal["wholeJobPrice"];
   const whole = parsed.data.whole_job;
   if (whole) {

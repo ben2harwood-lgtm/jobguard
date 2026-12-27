@@ -119,7 +119,7 @@ it("records, sends on Stop, and puts the returned words in the review box withou
 
 it("Q144: tells the form when words are waiting unused, and stops once they are used", async () => {
   const onUse = vi.fn(), onPending = vi.fn();
-  const render = () => { hooks.render("pending"); return LocalDictation({ onUse, submitLabel: "Add proposed variation", hostedSpeech: true, onPending }); };
+  const render = () => { hooks.render("pending"); return LocalDictation({ onUse, submitLabel: "Add extra", hostedSpeech: true, onPending }); };
   const button = (label: string) => all(render(), node => node.type === "button" && text(node.props.children) === label)[0];
   render(); await flush();
   expect(onPending).toHaveBeenLastCalledWith(false);

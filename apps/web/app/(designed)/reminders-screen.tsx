@@ -3,6 +3,7 @@
 // CW-33: the two switches for Today's prompts. Kept on this phone, per firm; nothing is sent to anyone either way.
 import { useEffect, useState } from "react";
 import { Card, Head, Screen, Shell, type Workspace } from "./designed-ui";
+import { guideScope } from "./guide-state";
 import { DEFAULT_PREFS, readPrefs, writePrefs, type NudgePrefs } from "./nudges";
 
 const SWITCHES: [keyof NudgePrefs, string, string][] = [
@@ -11,7 +12,7 @@ const SWITCHES: [keyof NudgePrefs, string, string][] = [
 ];
 
 export function Reminders({ workspace }: { workspace: Workspace }) {
-  const scope = workspace.tenantId;
+  const scope = guideScope(workspace);
   const [prefs, setPrefs] = useState<NudgePrefs>(DEFAULT_PREFS);
   useEffect(() => { setPrefs(readPrefs(scope)); }, [scope]);
   const flip = (key: keyof NudgePrefs) => { const next = { ...prefs, [key]: !prefs[key] }; setPrefs(next); writePrefs(scope, next); };

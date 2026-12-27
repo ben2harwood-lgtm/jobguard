@@ -1,6 +1,34 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as React from "react";
 import { dismissToday, londonClock, londonMonday, loggedOn, nudgeWindow, readDismissed, readPrefs, writePrefs } from "./nudges";
-import { findNudge } from "./nudge-card";
+import { findNudge, NudgeCard } from "./nudge-card";
+import { Reminders } from "./reminders-screen";
+import { guideScope } from "./guide-state";
+import type { Workspace } from "./designed-ui";
+
+// Drive the two small components' real effects and cleanups, as in jobs-page-session.test.ts.
+const hooks = vi.hoisted(() => ({
+  cursor: 0, states: [] as unknown[], effects: [] as (() => (() => void) | void)[],
+  reset() { this.cursor = 0; this.states.length = 0; this.effects.length = 0; },
+}));
+vi.mock("react", async original => ({ ...await original<typeof import("react")>(),
+  useState: (initial: unknown) => {
+    const index = hooks.cursor++;
+    if (!(index in hooks.states)) hooks.states[index] = initial;
+    return [hooks.states[index], (value: unknown) => { hooks.states[index] = value; }];
+  },
+  useEffect: (effect: () => (() => void) | void) => { hooks.effects.push(effect); },
+}));
+vi.mock("./designed-ui", () => ({ Card: () => null, Head: () => null, Screen: () => null, Shell: () => null }));
+
+function elementWith(node: React.ReactNode, prop: string, value: string): React.ReactElement<Record<string, unknown>> | undefined {
+  for (const child of React.Children.toArray(node)) {
+    if (!React.isValidElement<Record<string, unknown>>(child)) continue;
+    if (child.props[prop] === value) return child;
+    const found = elementWith(child.props.children as React.ReactNode, prop, value);
+    if (found) return found;
+  }
+}
 
 const on = { daily: true, friday: true };
 // 18 Dec 2026 is a Friday; UK time is GMT in December.
@@ -52,6 +80,27 @@ describe("CW-33 switches and dismissal, kept on this phone", () => {
     expect(readDismissed("a")).toBe("2026-12-16");
     expect(readDismissed("b")).toBeNull();
   });
+  it("keeps the real reminder switches and dismissal separate for firms sharing a practice tenant", () => {
+    vi.stubGlobal("React", React);
+    const workspace = (pageSession: string) => ({ tenantId: "shared-practice", session: { pageSession } }) as Workspace;
+    const a = workspace("firm-a"), b = workspace("firm-b");
+    hooks.reset(); Reminders({ workspace: a }); hooks.effects.shift()!();
+    hooks.cursor = 0;
+    const screen = Reminders({ workspace: a });
+    (elementWith(screen, "aria-label", "End-of-day check")!.props.onChange as () => void)();
+    expect(readPrefs(guideScope(a))).toEqual({ daily: false, friday: true });
+    hooks.reset(); Reminders({ workspace: b }); hooks.effects.shift()!();
+    expect(hooks.states[0]).toEqual(on);
+    dismissToday(guideScope(a), at("2026-12-16T19:00:00Z"));
+    expect(nudgeWindow(at("2026-12-16T19:00:00Z"), readPrefs(guideScope(b)), readDismissed(guideScope(b)))).toBe("daily");
+  });
+  it("does not read or write a shared fallback key without a verified page session", () => {
+    writePrefs(null, { daily: false, friday: false });
+    dismissToday(null, at("2026-12-16T19:00:00Z"));
+    expect(readPrefs(null)).toEqual(on);
+    expect(readDismissed(null)).toBeNull();
+    expect(store.size).toBe(0);
+  });
 });
 
 describe("CW-33 which job to prompt about", () => {
@@ -85,5 +134,33 @@ describe("CW-33 which job to prompt about", () => {
   it("friday: nothing when the update can't be read (for example off the full app)", async () => {
     request.mockImplementation(async () => new Response("", { status: 404 }));
     expect(await findNudge("friday", jobs, at("2026-12-18T15:30:00Z"), signal)).toBeNull();
+  });
+  it("friday: malformed replies fail closed instead of claiming an update is unsent", async () => {
+    for (const body of [{}, { snapshot: {} }, { snapshot: { sentAt: false } }, { snapshot: { sentAt: "invalid" } }, { snapshot: [] }, null]) {
+      request.mockImplementation(async () => Response.json(body));
+      expect(await findNudge("friday", jobs, at("2026-12-18T15:30:00Z"), signal)).toBeNull();
+    }
+    request.mockImplementation(async () => Response.json({ snapshot: { sentAt: null } }));
+    expect(await findNudge("friday", jobs, at("2026-12-18T15:30:00Z"), signal)).toEqual({ kind: "friday", job: jobs[0] });
+  });
+  it("an aborted effect cannot erase the prompt found by the newer effect", async () => {
+    vi.stubGlobal("React", React);
+    hooks.reset();
+    let rejectOld!: (error: Error) => void;
+    request.mockImplementationOnce(() => new Promise<Response>((_resolve, reject) => { rejectOld = reject; }))
+      .mockResolvedValueOnce(Response.json({ entries: [] }));
+    const now = () => at("2026-12-16T19:00:00Z");
+    NudgeCard({ scope: "firm-a", jobs: [jobs[0]!], now });
+    const cleanupOld = hooks.effects.shift()!()!;
+    cleanupOld();
+    hooks.cursor = 0;
+    NudgeCard({ scope: "firm-a", jobs: [jobs[1]!], now });
+    const cleanupNew = hooks.effects.shift()!()!;
+    try {
+      await vi.waitFor(() => expect(hooks.states[0]).toEqual({ kind: "daily", job: jobs[1] }));
+      rejectOld(new DOMException("Aborted", "AbortError"));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(hooks.states[0]).toEqual({ kind: "daily", job: jobs[1] });
+    } finally { cleanupNew(); }
   });
 });

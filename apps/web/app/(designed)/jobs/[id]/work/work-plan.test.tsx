@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Empty } from "../../../designed-ui";
 import { jobPageFetch } from "../../../../ui/job-page-fetch";
 import { renderToStaticMarkup } from "react-dom/server";
-import { editCommand, editFields, notPlannedReason, PLAN_SAVED_EVENT, WorkPlan } from "./work-plan";
+import { editCommand, editFields, nextWeekday, notPlannedReason, PLAN_SAVED_EVENT, suggestedNotice, WorkPlan } from "./work-plan";
 
 // Exercise the Plan card's real read handlers with persistent hook slots.
 const hooks = vi.hoisted(() => ({ values: [] as unknown[], slot: 0, effects: [] as Array<() => void | (() => void)>, collecting: true }));
@@ -26,7 +26,7 @@ const jobId = "00000000-0000-4000-8000-000000000001";
 const planPath = `/api/v2-backend/jobs/${jobId}/work-plan`;
 const scopeItemId = "00000000-0000-4000-8000-000000000010";
 const task = (key: string, title: string) => ({ key, title, scopeItemId, trade: "Joinery", position: 1,
-  durationMinutes: 60, scheduledDate: null, assignee: null, needsReview: false });
+  durationMinutes: 60, scheduledDate: null as string | null, assignee: null, needsReview: false });
 const view = (quoteRevisionId: string, state: "draft" | "accepted" | "live", tasks: ReturnType<typeof task>[]) => ({
   state, tasks, quoteRevisionId, version: 1, acceptanceCancelled: false, unplanned: [],
   changes: { added: [], changed: [], removed: [] },
@@ -280,5 +280,58 @@ describe("V2-WP-FIX extras the plan can't place", () => {
     expect(shown().some(node => node.type === "h4" && node.props.children === "Leave the old shed")).toBe(true);
     expect(shown().some(node => node.type === "p" && node.props.children === notPlannedReason({ reason: "direction_unknown", planningDropped: false }))).toBe(true);
     expect(empty()).toBe(false);
+  });
+});
+
+describe("CW-23 Suggest days", () => {
+  const suggestForm = () => shown().find(node => typeof node.props.suggest === "function");
+  const status = () => shown().filter(node => node.props.role === "status").map(node => String(node.props.children));
+
+  it("is offered while a task has no day, sends the plan the builder saw, and shows the saved days", async () => {
+    const heard: unknown[] = [];
+    window.addEventListener(PLAN_SAVED_EVENT, event => heard.push((event as CustomEvent).detail));
+    request.mockResolvedValueOnce(Response.json(view("rev-1", "draft", [task("fit", "Fit doors"), task("hang", "Hang doors")])));
+    await mount();
+    await vi.waitFor(() => expect(suggestForm()).toBeDefined());
+    const dated = (date: string) => ({ ...task("fit", "Fit doors"), scheduledDate: date });
+    request.mockResolvedValueOnce(Response.json({ suggested: 2, bankHolidaysChecked: true, bankHolidaysCheckedThrough: "2027-12-31", plan: { ...view("rev-1", "draft",
+      [dated("2027-01-05"), { ...task("hang", "Hang doors"), scheduledDate: "2027-01-05" }]), version: 3 } }));
+    (suggestForm()!.props.suggest as (start: string) => void)("2027-01-05");
+    await vi.waitFor(() => expect(suggestForm()).toBeUndefined());
+    const [url, init] = request.mock.calls.at(-1)!;
+    expect(url).toBe(`${planPath}/suggest-days`);
+    expect(JSON.parse(String(init!.body))).toEqual({ version: "work-plan-suggest-days.v1", quoteRevisionId: "rev-1",
+      expectedVersion: 1, startDate: "2027-01-05" });
+    expect(status()).toContain("2 tasks have a suggested day. Change any day with Edit task. Nothing was sent.");
+    expect(heard).toEqual([{ jobId }]);
+  });
+
+  it("says the plan changed, and saves nothing, when it moved on since it was shown", async () => {
+    request.mockResolvedValueOnce(Response.json(view("rev-1", "draft", [task("fit", "Fit doors")])));
+    await mount();
+    await vi.waitFor(() => expect(suggestForm()).toBeDefined());
+    request.mockResolvedValueOnce(Response.json({ code: "WORK_PLAN_VERSION_CONFLICT" }, { status: 409 }));
+    (suggestForm()!.props.suggest as (start: string) => void)("2027-01-05");
+    await vi.waitFor(() => expect(shown().some(node => node.props.role === "alert")).toBe(true));
+    expect(JSON.stringify(shown().find(node => node.props.role === "alert")!.props.children)).toContain("No days were saved.");
+    expect(suggestForm()).toBeUndefined(); // hidden until the plan is reloaded
+  });
+
+  it("is not offered once every task has a day", async () => {
+    request.mockResolvedValueOnce(Response.json(view("rev-1", "draft", [{ ...task("fit", "Fit doors"), scheduledDate: "2027-01-05" }])));
+    await mount();
+    await vi.waitFor(() => expect(taskKeys()).toEqual([`${scopeItemId}/fit`]));
+    expect(suggestForm()).toBeUndefined();
+  });
+
+  it("starts on the next weekday in London, and words the result plainly", () => {
+    expect(nextWeekday(new Date("2027-01-08T10:00:00Z"))).toBe("2027-01-11"); // Friday -> Monday
+    expect(nextWeekday(new Date("2027-01-04T23:30:00Z"))).toBe("2027-01-05"); // late Monday in London is still Monday
+    expect(nextWeekday(new Date("2027-06-07T23:30:00Z"))).toBe("2027-06-09"); // 00:30 BST Tuesday -> Wednesday
+    expect(suggestedNotice(1)).toBe("1 task has a suggested day. Change any day with Edit task. Nothing was sent.");
+    expect(suggestedNotice(0)).toBe("Every task already has a day. Nothing was changed.");
+    expect(suggestedNotice(2, { checked: false, through: "2027-12-31" })).toBe("2 tasks have a suggested day. Change any day with Edit task. "
+      + "Nothing was sent. Bank holidays are only known up to 31 Dec, so check any day after that.");
+    expect(suggestedNotice(2, { checked: false, through: null })).toContain("Bank holidays could not be checked, so check the days.");
   });
 });

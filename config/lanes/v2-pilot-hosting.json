@@ -5,8 +5,8 @@
       "branches": [
         "claude/project-thread-u395xb"
       ],
-      "note": "RED P1c (after #1411 deploy config): one V2 schema step shared by the rehearsal and pilot bootstraps; the pilot bootstrap builds the whole V2 schema with the deployment's own login passwords on the compose postgres, minus 2001's fixed practice principal, and never seeds. Pilot mode value is pilot_no_charge. No new migration.",
-      "test": "tools/v2-pilot.test.mjs; tools/v2/pilot.integration.test.mjs (real PostgreSQL on port 56432; CI runs it after stopping the seed launcher, V2_PILOT_ISOLATED=1); tools/v2-migration-order.test.mjs",
+      "note": "RED PH-1 (pilot-server packets 21 Dec 2026): the pilot compose runs api, worker and web in V2 pilot feature mode (JOBGUARD_LOCAL_V2=1 + pilot_no_charge, also at image build). The API listen address is a setting (JOBGUARD_API_HOST, 0.0.0.0 allowed only in pilot mode; rehearsal stays 127.0.0.1) so the front reaches api:3401 on the compose network; no published port. Web preloads the practice gate. The pilot worker skips shadow detection's start (synthetic only). Earlier: P1c schema step + pilot bootstrap. Review fixes: JOBGUARD_ENV written literally in compose; /v2-mock* pages and the Swagger schema page off in pilot.",
+      "test": "apps/api/src/listen-host.test.ts; apps/api/src/shadow-detection.worker.test.ts; deploy/pilot/smoke.sh (PH-4, CI job pilot-stack); tools/v2-pilot.test.mjs; tools/v2/pilot.integration.test.mjs (real PostgreSQL on port 56432; CI runs it after stopping the seed launcher, V2_PILOT_ISOLATED=1); tools/v2-migration-order.test.mjs",
       "allow": [
         "deploy/pilot/**",
         "docs/operations/pilot-hosting.md",
@@ -24,7 +24,21 @@
         ".github/workflows/ci.yml",
         "tools/v2/p4-pilot-linked-practice.integration.test.mjs",
         "packages/db/migrations/2343_v2_pilot_linked_practice_redeemed.sql",
-        "packages/db/migration-notes/2343_v2_pilot_linked_practice_redeemed.md"
+        "packages/db/migration-notes/2343_v2_pilot_linked_practice_redeemed.md",
+        "apps/api/src/main.ts",
+        "apps/api/src/listen-host.ts",
+        "apps/api/src/listen-host.test.ts",
+        "apps/api/src/worker.ts",
+        "apps/api/src/shadow-detection.worker.ts",
+        "apps/api/src/shadow-detection.worker.test.ts",
+        "apps/web/next.config.mjs",
+        "apps/api/src/bootstrap.ts",
+        "deploy/pilot/env.example",
+        "apps/web/app/(designed)/v2-mock/page.tsx",
+        "apps/web/app/(designed)/v2-mock-walk/page.tsx",
+        "apps/web/app/(designed)/v2-mock-prices/page.tsx",
+        "apps/web/app/(designed)/v2-mock-pages/page.tsx",
+        "apps/web/app/(designed)/v2-mock-prices/page.test.tsx"
       ]
     }
   }

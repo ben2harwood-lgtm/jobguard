@@ -135,6 +135,8 @@ class BillingSql {
         if (sql.includes("transaction_timestamp()")) return rows([{ approved_at: new Date() }]);
         if (sql.includes("AS tenant_id")) return rows([{ tenant_id: this.fixture.tenantId }]);
         if (sql.includes("lock_audit_head")) return rows([]);
+        // Q149B: the invoice reads ask whether V2's stage tables exist; this double models main's database, which has none.
+        if (sql.startsWith("SELECT to_regclass(")) return rows([{ present: false }]);
         if (sql.includes("clock_timestamp() AS occurred_at")) return rows([{ occurred_at: new Date() }]);
         if (/^(BEGIN|SELECT set_config|INSERT INTO app\.|SELECT app.advance_audit_head)/u.test(sql)) return rows([]);
         throw new Error(`Unexpected SQL: ${sql}`);

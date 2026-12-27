@@ -95,7 +95,7 @@ for (const width of [360, 1280]) {
       const saved = () => page.waitForResponse(response => response.url().endsWith(`/jobs/${job.jobId}/task-progress`)
         && response.request().method() === "POST", { timeout: 60_000 }); // the first save compiles the route
 
-      await page.goto(`${origin}/jobs/${job.jobId}/work`);
+      await page.goto(`${origin}/jobs/${job.jobId}/work#task-progress`);
       await expect(rows).toHaveCount(2, { timeout: 30_000 });
       await expect(card).toContainText("never marks proof, completion or payment");
       const prepareRow = rows.filter({ hasText: job.prepare.title });
