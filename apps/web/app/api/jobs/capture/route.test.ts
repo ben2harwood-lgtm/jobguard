@@ -96,3 +96,17 @@ it("refuses a practice draft from a page loaded under another sign-in, or with n
   stub.create.mockResolvedValueOnce({ jobId: "job" });
   expect((await POST(request())).status).toBe(201);
 });
+it("refuses a practice draft in the V2 pilot before calling capture, and still makes an ordinary draft there", async () => {
+  vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+  try {
+    const practice = new Request("http://capture.test/api/jobs/capture", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...body, practiceJob: true }) });
+    const refused = await POST(practice);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ code: "PRACTICE_JOB_REFUSED", originalInputRetained: true });
+    expect(stub.create).not.toHaveBeenCalled();
+    stub.create.mockResolvedValueOnce({ jobId: "job" });
+    expect((await POST(request())).status).toBe(201);
+    expect(stub.create).toHaveBeenCalledTimes(1);
+  } finally { vi.unstubAllEnvs(); }
+});

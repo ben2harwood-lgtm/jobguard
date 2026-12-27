@@ -43,6 +43,9 @@ vi.mock("react", async original => {
   };
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => "/" }));
+// The hook stand-in above keeps one slot list for the whole tree, so a subtree that appears once data loads shifts
+// every later slot. CW-22's practice guide bar renders after the page; none of these tests is about it.
+vi.mock("./guide-bar", () => ({ GuideBar: () => null }));
 vi.mock("./designed-ui", async original => {
   const actual = await original<typeof import("./designed-ui")>();
   return { ...actual, Screen: ({ children }: { children: (workspace: Workspace) => React.ReactNode }) => children(workspace),
@@ -52,6 +55,7 @@ vi.mock("./designed-ui", async original => {
 import { StateScreen, shortDate, quoteLine, agreedLine, attentionJobs, projectBillCheck, readJobFacts, unavailableFacts, jobValueV1, catchLabel, type JobFacts, type Decisions, type Workspace } from "./designed-ui";
 import { DesignedNewJob, DesignedJob, JobsList, Overview, MoneyTab, useJobDetail } from "./jobs-screens";
 import { Today } from "./home-screens";
+import MoneyPage from "./money/page";
 vi.stubGlobal("React", React);
 const job: JobSummary = { id: "10000000-0000-4000-8000-000000000001", tenantId: "20000000-0000-4000-8000-000000000001", title: "Practice extension", status: "draft", customerLabel: "Customer", siteLabel: "Site", updatedLabel: "", document: { kind: "none", reference: null, delivery: "not_sent" }, customerPayment: "unknown", pilotNoCharge: true, practice: false };
 const workspace = { tenantId: job.tenantId, pending: 0, decisions: null, session: { principal: { displayName: "Builder" }, tenants: [{ id: job.tenantId, name: "Firm A" }] } } as Workspace;
@@ -608,3 +612,12 @@ it.each(["draft", "quoting", "accepted", "live", "invoiced", "paid", "lost"] as 
   expect(html.includes("Discard this draft")).toBe(status === "draft");
   expect(html).not.toContain("Yes, discard it");
 });
+it.each([["1", "pilot_no_charge", false], ["1", "synthetic_demo", true], ["", "synthetic_demo", true]] as const)(
+  "Money with switch %s in %s links to Business value: %s", (local, env, shown) => {
+    vi.stubEnv("JOBGUARD_LOCAL_V2", local); vi.stubEnv("JOBGUARD_ENV", env);
+    try {
+      const html = renderToStaticMarkup(<MoneyPage/>);
+      expect(html).toContain("What should I trust?");
+      expect(html.includes('href="/value"')).toBe(shown);
+    } finally { vi.unstubAllEnvs(); }
+  });

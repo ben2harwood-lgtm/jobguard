@@ -20,7 +20,8 @@ export const RUNNING_DETAIL = "We're looking through this job's notes, messages,
 const elapsed = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 /** Reveal and non-confirming answers after the lock. "Yes, extra work" waits on SV-5 Q2. */
-export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; designed?: boolean }) {
+/** `practice` false (the V2 pilot): the fictional old-evidence import is a practice tool, so it is not mounted at all. */
+export function FinalCheckReveal({ jobId, designed = false, practice = true }: { jobId: string; designed?: boolean; practice?: boolean }) {
  const [savedRead, setRead] = useState<FinalCheckRead | null>(null), [disputes, setDisputes] = useState(0), [busy, setBusy] = useState(true), [error, setError] = useState(""), [requested, setRequested] = useState(false);
  const v2 = useV2CloseOut();
  const savedJob = useRef(jobId);
@@ -29,6 +30,9 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
  const currentJob = useRef(jobId), epoch = useRef(0), active = useRef<AbortController | null>(null);
  const reread = useRef(false), controllers = useRef(new Set<AbortController>()), timers = useRef(new Set<ReturnType<typeof setTimeout>>());
  const writing = useRef(false), uncertain = useRef(false), state = useRef<FinalCheckRead["state"] | null>(null);
+ // Work page reads: the first saved state this panel reads after it opens is not a change. Every panel beside it read
+ // the same saved state as it opened, so announcing it only made each of them read again.
+ const opened = useRef(false);
  currentJob.current = jobId;
  const load = useCallback(async () => {
   if (currentJob.current !== jobId) return;
@@ -69,15 +73,18 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
    if (currentJob.current === jobId && epoch.current === requestEpoch && !controller.signal.aborted) {
     savedJob.current = jobId; setRead(saved); setDisputes(open); setError("");
     if (saved.state === "failed" || saved.state === "unlocked" || saved.state === "completed") uncertain.current = false;
+    const first = !opened.current; opened.current = true;
     if (state.current !== saved.state) {
      state.current = saved.state;
-     window.dispatchEvent(new CustomEvent(FINAL_CHECK_CHANGED_EVENT, { detail: { jobId } }));
+     if (!first) window.dispatchEvent(new CustomEvent(FINAL_CHECK_CHANGED_EVENT, { detail: { jobId } }));
     }
    }
   } catch {
    if (currentJob.current === jobId && epoch.current === requestEpoch) {
     if (savedJob.current === jobId && state.current === "pending") { setError(current => current === SLOW_TEXT ? current : pendingReadNotice); return; }
     setRead(null); setDisputes(0);
+    // #1751 review: a failed first read is announced, so the next good read counts as a change and is announced too.
+    opened.current = true;
     state.current = null; window.dispatchEvent(new CustomEvent(FINAL_CHECK_CHANGED_EVENT, { detail: { jobId } }));
     setError(UNAVAILABLE_TEXT);
    }
@@ -90,7 +97,7 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
   }
  }, [jobId]);
  useEffect(() => {
-  setRead(null); setError(""); setRequested(false); state.current = null; uncertain.current = false; writing.current = false;
+  setRead(null); setError(""); setRequested(false); state.current = null; opened.current = false; uncertain.current = false; writing.current = false;
   const changed = (event: Event) => { if ((event as CustomEvent<{jobId?: string}>).detail?.jobId === jobId && !writing.current) void load(); };
   const focus = () => { void load(); };
   const visible = () => { if (document.visibilityState === "visible") void load(); };
@@ -161,7 +168,7 @@ export function FinalCheckReveal({ jobId, designed = false }: { jobId: string; d
     {read.state === "failed" && <button className={designed ? "btn" : undefined} type="button" disabled={busy || uncertain.current} onClick={() => void requestRun()}>Try again</button>}
     {requested && <span data-testid="final-check-run-requested"> Asked for. The saved final check will update here.</span>}
    </p>}
-   {read.lockId && <HistoricalEvidence key={jobId} jobId={jobId} onSaved={load} designed={designed}/>}
+   {practice && read.lockId && <HistoricalEvidence key={jobId} jobId={jobId} onSaved={load} designed={designed}/>}
    {read.state === "completed" && read.items.map(revealed => <Item key={revealed.signalId} revealed={revealed} read={read} busy={busy} onAnswer={answer} designed={designed}/>)}
    {(read.postLockItems ?? []).length > 0 && <>
     <h3>Found after the lock</h3>

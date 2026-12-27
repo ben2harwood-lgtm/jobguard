@@ -1,0 +1,6 @@
+{
+  "migration": "2352_v2_definer_firm_check.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

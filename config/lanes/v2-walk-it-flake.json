@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-walk-it-flake": {
+      "note": "Opus: test only. The walk-the-job speech test waits for the capture to be sent before it answers it, so a busy machine no longer fails it.",
+      "branches": [
+        "claude/project-thread-fwjnnb-walk-it-flake",
+        "claude/walk-it-flake-local"
+      ],
+      "allow": [
+        "apps/web/app/ui/walk-it-retry.test.tsx"
+      ]
+    }
+  }
+}

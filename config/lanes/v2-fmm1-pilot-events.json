@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-fmm1-pilot-events": {
+      "branches": [
+        "claude/project-thread-kzttow-fmm1"
+      ],
+      "note": "FM-M1 pilot usage counters: insert-only app.v2_pilot_event (mig 2350), the runtime record door, start/open hooks that never block, the nightly abandoned-quote count, the operator report, and the isolated pilot-DB test wired into CI.",
+      "allow": [
+        ".github/workflows/ci.yml",
+        "packages/db/migrations/2350_v2_pilot_event.sql",
+        "packages/db/migration-notes/2350_v2_pilot_event.md",
+        "packages/db/test/migration-proofs/2350_v2_pilot_event.proof.json",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-pilot-event-repository.ts",
+        "packages/db/src/v2-pilot-event-repository.test.ts",
+        "apps/api/src/capture/capture.application.ts",
+        "apps/api/src/capture/pilot-job-started.test.ts",
+        "apps/api/src/workspace/workspace.service.ts",
+        "tools/v2/pilot-report.mjs",
+        "tools/v2/fm-m1-pilot-event.integration.test.mjs"
+      ]
+    }
+  }
+}
