@@ -23,7 +23,7 @@ import { LISTED_V2_MIGRATIONS, definedObjects } from "./migration-order.mjs";
 import { PILOT_ENV, deploymentMode, pilotLogins, pilotSettings } from "./pilot-bootstrap.mjs";
 import { LEDGER, UPDATE_BLOCKED, UPDATE_STATE, createUpdateState, keyOf, pilotMigrationPlan, sha256 } from "./pilot-ledger.mjs";
 import { firmLockFailures } from "./firm-lock/guard.mjs";
-import { crossFirmProblems, linkedFirms } from "./firm-lock/cross-firm-probe.mjs";
+import { crossFirmProblems, pilotFirms } from "./firm-lock/cross-firm-probe.mjs";
 
 export { LEDGER, pilotMigrationPlan, recordPilotLedger } from "./pilot-ledger.mjs";
 /** The copy update.sh restores the pre-update dump into, on the same server, before the update runs. */
@@ -34,10 +34,13 @@ const BACKUP_MAX_AGE_MS = 6 * 3600_000;
 // own, the restored copy's, graphile-worker's) runs under these from its first statement.
 export const LIMITS = Object.freeze({ lockWaitMs: 60_000, lockTimeout: "30s", statementTimeout: "15min", connectMs: 30_000 });
 const limitSql = limits => `SET lock_timeout = '${limits.lockTimeout}'; SET statement_timeout = '${limits.statementTimeout}'`;
-/** A connection string carrying the limits as server options (for connections the update doesn't open itself). */
+/** Every connection the update opens carries this name, so update.sh can end any it leaves behind (review Q7 A13.8). */
+export const UPDATE_APPLICATION = "jobguard-pilot-update";
+/** A connection string carrying the limits as server options, and the update's connection name. */
 export function withLimits(connectionString, limits = LIMITS) {
   const url = new URL(connectionString);
   url.searchParams.set("options", `-c lock_timeout=${limits.lockTimeout} -c statement_timeout=${limits.statementTimeout}`);
+  url.searchParams.set("application_name", UPDATE_APPLICATION);
   return url.href;
 }
 
@@ -107,8 +110,10 @@ export async function checkBackupFile(path, now = Date.now(), maxAgeMs = BACKUP_
 }
 
 /** The stamp update.sh writes on the restored copy (COMMENT ON DATABASE), binding it to one dump of one server. */
-export const copyStamp = ({ sha, systemId, taken }) => `pilot pre-update copy of ${database} sha256=${sha} sysid=${systemId} taken=${taken}`;
-const STAMP = new RegExp(`^pilot pre-update copy of ${database} sha256=([0-9a-f]{64}) sysid=(\\d+) taken=(\\S+)$`, "u");
+export const copyStamp = ({ sha, systemId, taken, run }) => `pilot pre-update copy of ${database} sha256=${sha} sysid=${systemId} taken=${taken} run=${run}`;
+const STAMP = new RegExp(`^pilot pre-update copy of ${database} sha256=([0-9a-f]{64}) sysid=(\\d+) taken=(\\S+) run=([0-9a-f]{32})$`, "u");
+/** The one-time code update.sh makes for each run and gives both the copy's stamp and the updater (review Q7). */
+export const RUN = /^[0-9a-f]{32}$/u;
 
 /**
  * Every table's rows and every sequence's position in a database, as one digest each. Read by the admin login,
@@ -135,32 +140,159 @@ export async function contentDigest(client) {
 }
 
 /**
- * The database's structure, as key -> hash: every column (type, nullability, default, identity, generation), every
- * constraint, index and sequence definition, plus the security objects (securitySnapshot) that belong to the
- * database itself. Used to show a restored copy has the live database's structure, not only its rows (review Q1
- * A13.6). Roles and memberships are the server's, shared by both, and the database's own grants and name differ.
+ * The database's structure and its own security objects, for comparing a restored copy with its source (review Q1
+ * A13.6, Q7). One row per object: key, `rest` (fields compared exactly) and `exprs` (PostgreSQL's print of an
+ * expression or definition). Roles and memberships are the server's, shared by both, and the database's own grants
+ * and name differ, so they are left out. Read with search_path empty, as pg_dump prints, so every name is qualified.
+ *
+ * PostgreSQL prints expressions from their parsed form and a restore re-parses that print, so a restored copy can
+ * print the same rule with different casts and brackets. Nothing is stripped or rewritten here (review Q7: that
+ * also hid real differences): where a print differs, shapeDifferences asks the copy's own parser whether the live
+ * print means what the copy holds.
  */
-export async function structureSnapshot(client) {
-  const user = "n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_%'";
-  const { rows } = await client.query(`
-    SELECT 'columns:' || c.oid::regclass::text AS key,
-      (string_agg(concat_ws('|', a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attidentity, a.attgenerated,
-        coalesce(pg_get_expr(d.adbin, d.adrelid), '')), ',' ORDER BY a.attnum)) AS body
-    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
-    LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
-    WHERE ${user} AND c.relkind IN ('r', 'p', 'v', 'm', 'f') GROUP BY c.oid
-    UNION ALL
-    SELECT 'constraint:' || c.oid::regclass::text || '.' || k.conname, (pg_get_constraintdef(k.oid) || '|' || k.convalidated::text)
-    FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${user}
-    UNION ALL
-    SELECT 'index:' || i.indexrelid::regclass::text, (pg_get_indexdef(i.indexrelid))
-    FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${user}
-    UNION ALL
-    SELECT 'sequence:' || s.seqrelid::regclass::text, (concat_ws('|', format_type(s.seqtypid, NULL), s.seqstart, s.seqincrement, s.seqmax, s.seqmin, s.seqcycle))
-    FROM pg_sequence s JOIN pg_class c ON c.oid = s.seqrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${user}`);
-  const structure = new Map(rows.map(row => [row.key, md5Of(row.body, true)]));
-  for (const [key, hash] of await securitySnapshot(client, { restored: true })) if (!CLUSTER_WIDE.test(key) && !key.startsWith("database:")) structure.set(key, hash);
-  return structure;
+export async function shapeRows(client) {
+  const user = "n.nspname NOT IN ('pg_catalog', 'information_schema', 'graphile_worker') AND n.nspname NOT LIKE 'pg\\_%'";
+  const acl = (column, kind, owner) => `coalesce(array_to_string(ARRAY(SELECT x::text FROM unnest(${kind ? `coalesce(${column}, acldefault(${kind}, ${owner}))` : column}) x ORDER BY 1), ','), '')`;
+  await client.query("SET search_path = ''");
+  try {
+    const { rows } = await client.query(`
+      SELECT 'column:' || c.oid::regclass::text || '.' || quote_ident(a.attname) AS key, 'default' AS kind, c.oid::regclass::text AS rel,
+        quote_ident(a.attname) AS name, concat_ws('|', format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attidentity, a.attgenerated, a.attnum) AS rest,
+        ARRAY[coalesce(pg_get_expr(d.adbin, d.adrelid), '')] AS exprs
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+      LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
+      WHERE ${user} AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+      UNION ALL
+      SELECT 'constraint:' || c.oid::regclass::text || '.' || quote_ident(k.conname), CASE WHEN k.contype = 'c' THEN 'check' ELSE 'exact' END,
+        c.oid::regclass::text, quote_ident(k.conname), concat_ws('|', k.contype, k.convalidated), ARRAY[pg_get_constraintdef(k.oid)]
+      FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${user}
+      UNION ALL
+      SELECT 'index:' || i.indexrelid::regclass::text, 'index', c.oid::regclass::text, quote_ident(ic.relname), '', ARRAY[pg_get_indexdef(i.indexrelid)]
+      FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid JOIN pg_class c ON c.oid = i.indrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${user}
+      UNION ALL
+      SELECT 'sequence:' || s.seqrelid::regclass::text, 'exact', '', '',
+        concat_ws('|', format_type(s.seqtypid, NULL), s.seqstart, s.seqincrement, s.seqmax, s.seqmin, s.seqcycle), ARRAY[]::text[]
+      FROM pg_sequence s JOIN pg_class c ON c.oid = s.seqrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${user}
+      UNION ALL
+      SELECT 'function:' || p.oid::regprocedure::text, 'exact', '', '',
+        concat_ws('|', p.proowner::regrole::text, ${acl("p.proacl", "'f'", "p.proowner")}, p.prosecdef, coalesce(p.proconfig::text, '')),
+        ARRAY[pg_get_functiondef(p.oid)]
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE ${user} AND p.prokind IN ('f', 'p')
+      UNION ALL
+      SELECT 'policy:' || c.oid::regclass::text || '.' || quote_ident(pol.polname), 'policy', c.oid::regclass::text, quote_ident(pol.polname),
+        concat_ws('|', pol.polcmd, pol.polpermissive, array_to_string(ARRAY(SELECT r::regrole::text FROM unnest(pol.polroles) r ORDER BY 1), ',')),
+        ARRAY[coalesce(pg_get_expr(pol.polqual, pol.polrelid), ''), coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '')]
+      FROM pg_policy pol JOIN pg_class c ON c.oid = pol.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${user}
+      UNION ALL
+      SELECT 'relation:' || c.oid::regclass::text, CASE WHEN c.relkind = 'v' THEN 'view' ELSE 'exact' END, c.oid::regclass::text, '',
+        concat_ws('|', c.relkind, c.relowner::regrole::text, ${acl("c.relacl", "CASE WHEN c.relkind = 'S' THEN 's'::\"char\" ELSE 'r'::\"char\" END", "c.relowner")},
+          c.relrowsecurity, c.relforcerowsecurity, coalesce(c.reloptions::text, '')),
+        ARRAY[CASE WHEN c.relkind IN ('v', 'm') THEN coalesce(pg_get_viewdef(c.oid), '') ELSE '' END]
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${user} AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+      UNION ALL
+      SELECT 'column-grant:' || c.oid::regclass::text || '.' || quote_ident(a.attname), 'exact', '', '', ${acl("a.attacl")}, ARRAY[]::text[]
+      FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE ${user} AND a.attacl IS NOT NULL AND NOT a.attisdropped
+      UNION ALL
+      SELECT 'schema:' || quote_ident(n.nspname), 'exact', '', '', concat_ws('|', n.nspowner::regrole::text, ${acl("n.nspacl", "'n'", "n.nspowner")}), ARRAY[]::text[]
+      FROM pg_namespace n WHERE ${user}
+      UNION ALL
+      SELECT 'trigger:' || c.oid::regclass::text || '.' || quote_ident(t.tgname), 'trigger', c.oid::regclass::text, quote_ident(t.tgname),
+        t.tgenabled::text, ARRAY[pg_get_triggerdef(t.oid)]
+      FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${user} AND NOT t.tgisinternal
+      UNION ALL
+      SELECT 'default-acl:' || d.defaclrole::regrole::text || ':' || coalesce(d.defaclnamespace::regnamespace::text, '*') || ':' || d.defaclobjtype::text,
+        'exact', '', '', ${acl("d.defaclacl")}, ARRAY[]::text[] FROM pg_default_acl d`);
+    keyed(rows, () => true); // refuses two rows under one key
+    return rows;
+  } finally { await client.query("RESET search_path"); }
+}
+
+const REPRINT = '"__pilot_reprint"';
+const POLICY_COMMAND = { r: "SELECT", a: "INSERT", w: "UPDATE", d: "DELETE", "*": "ALL" };
+/**
+ * How the copy's own parser prints the live print of one object: the same thing pg_restore did with the dump, so an
+ * object that means the same prints the same. Run on the copy, inside its open transaction, in a savepoint that is
+ * rolled back. Returns the exprs array, or null when the live print doesn't parse there (then they differ).
+ */
+async function reprint(copy, live) {
+  const { kind, rel, name, rest } = live;
+  const [first, second] = live.exprs;
+  const swap = (text, pattern) => text.replace(pattern, `$1${REPRINT}$3`);
+  await copy.query("SAVEPOINT pilot_reprint");
+  try {
+    if (kind === "check") {
+      const def = first.endsWith(" NOT VALID") ? first : `${first} NOT VALID`;
+      await copy.query(`ALTER TABLE ${rel} ADD CONSTRAINT ${REPRINT} ${def}`);
+      const { rows: [row] } = await copy.query(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conrelid = $1::regclass AND conname = '__pilot_reprint'`, [rel]);
+      return [first.endsWith(" NOT VALID") ? row.d : row.d.replace(/ NOT VALID$/u, "")];
+    }
+    if (kind === "default") {
+      if (rest.split("|")[3]) return null; // a generated column's expression can't be set again in place
+      await copy.query(first ? `ALTER TABLE ${rel} ALTER COLUMN ${name} SET DEFAULT ${first}` : `ALTER TABLE ${rel} ALTER COLUMN ${name} DROP DEFAULT`);
+      const { rows: [row] } = await copy.query(`SELECT coalesce(pg_get_expr(d.adbin, d.adrelid), '') AS d FROM pg_attribute a
+        LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE a.attrelid = $1::regclass AND quote_ident(a.attname) = $2`, [rel, name]);
+      return [row.d];
+    }
+    if (kind === "index") {
+      const pattern = /^(CREATE (?:UNIQUE )?INDEX )(\S+)( ON )/u;
+      await copy.query(swap(first, pattern));
+      const { rows: [row] } = await copy.query(`SELECT pg_get_indexdef(i.indexrelid) AS d FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE i.indrelid = $1::regclass AND c.relname = '__pilot_reprint'`, [rel]);
+      return [row.d.replace(/"?__pilot_reprint"?/u, first.match(pattern)[2])];
+    }
+    if (kind === "trigger") {
+      const pattern = /^(CREATE (?:CONSTRAINT )?TRIGGER )(\S+)( )/u;
+      await copy.query(swap(first, pattern));
+      const { rows: [row] } = await copy.query(`SELECT pg_get_triggerdef(oid) AS d FROM pg_trigger WHERE tgrelid = $1::regclass AND tgname = '__pilot_reprint'`, [rel]);
+      return [row.d.replace(/"?__pilot_reprint"?/u, first.match(pattern)[2])];
+    }
+    if (kind === "policy") {
+      const [cmd, permissive] = rest.split("|");
+      await copy.query(`CREATE POLICY ${REPRINT} ON ${rel} AS ${permissive === "true" ? "PERMISSIVE" : "RESTRICTIVE"} FOR ${POLICY_COMMAND[cmd]}` +
+        `${first ? ` USING (${first})` : ""}${second ? ` WITH CHECK (${second})` : ""}`);
+      const { rows: [row] } = await copy.query(`SELECT coalesce(pg_get_expr(polqual, polrelid), '') AS q, coalesce(pg_get_expr(polwithcheck, polrelid), '') AS c
+        FROM pg_policy WHERE polrelid = $1::regclass AND polname = '__pilot_reprint'`, [rel]);
+      return [row.q, row.c];
+    }
+    if (kind === "view") {
+      await copy.query(`CREATE OR REPLACE VIEW ${rel} AS ${first.replace(/;\s*$/u, "")}`);
+      const { rows: [row] } = await copy.query("SELECT pg_get_viewdef($1::regclass) AS d", [rel]);
+      return [row.d];
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    await copy.query("ROLLBACK TO SAVEPOINT pilot_reprint");
+    await copy.query("RELEASE SAVEPOINT pilot_reprint");
+  }
+}
+
+/**
+ * Keys where the copy's shape is not the live shape (review Q1 A13.6, Q7): missing on either side, any exact field
+ * different, or an expression whose live print, parsed by the copy, doesn't print as the copy's own.
+ */
+export async function shapeDifferences(liveRows, copyRows, copy) {
+  const live = new Map(liveRows.map(row => [row.key, row]));
+  const held = new Map(copyRows.map(row => [row.key, row]));
+  const differ = [];
+  const same = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
+  await copy.query("SET search_path = ''");
+  await copy.query("BEGIN");
+  try {
+    for (const key of [...new Set([...live.keys(), ...held.keys()])].sort()) {
+      const mine = live.get(key), theirs = held.get(key);
+      if (!mine || !theirs || mine.kind !== theirs.kind || mine.rest !== theirs.rest) { differ.push(key); continue; }
+      if (same(mine.exprs, theirs.exprs)) continue;
+      const parsed = await reprint(copy, mine);
+      if (!parsed || !same(parsed, theirs.exprs)) differ.push(key);
+    }
+  } finally {
+    await copy.query("ROLLBACK");
+    await copy.query("RESET search_path");
+  }
+  return differ;
 }
 
 /**
@@ -170,36 +302,39 @@ export async function structureSnapshot(client) {
  * database row for row, and in its whole structure and security objects, now, so a dump of another server, an old
  * dump or a cut-short one is refused. Drops the copy.
  *
- * Trust boundary (review Q1 A13.5/A13.6): the stamp is written by update.sh, which is the supported way to run an
- * update. Running this file directly needs the database superuser's password (MIGRATION_DATABASE_URL); whoever holds
- * that can change the live database outright, so the stamp and the comparison guard against mistakes (wrong file,
- * stale or cut-short dump, another server), not against the superuser.
+ * Restore boundary (review Q1 A13.5/A13.6, Q7): the copy counts only when it was restored in this same run. update.sh
+ * makes a fresh one-time code for each run, writes it into the copy's stamp only after pg_restore has finished
+ * whole, and hands the same code to the updater (--run); a copy restored or stamped by any other run, earlier or by
+ * hand, carries another code and is refused. The checks below then prove the copy is this server's live data, rows,
+ * structure and security, now. What this can't do is stop the database superuser, whose password the updater needs
+ * anyway: whoever holds it can change the live database outright.
  */
-export async function verifyBackupCopy(client, openCopy, { sha, now = Date.now(), maxAgeMs = BACKUP_MAX_AGE_MS, limits = LIMITS }) {
+export async function verifyBackupCopy(client, openCopy, { sha, run, now = Date.now(), maxAgeMs = BACKUP_MAX_AGE_MS, limits = LIMITS }) {
+  if (!RUN.test(run ?? "")) throw new Error("Pilot update refused: no run code (deploy/pilot/update.sh passes --run)");
   const { rows: [copy] } = await client.query("SELECT shobj_description(oid, 'pg_database') AS stamp FROM pg_database WHERE datname = $1", [BACKUP_COPY]);
   if (!copy) throw new Error(`Pilot update refused: the backup has not been restored into ${BACKUP_COPY} (deploy/pilot/update.sh does this)`);
   const stamp = STAMP.exec(copy.stamp ?? "");
   if (!stamp) throw new Error(`Pilot update refused: ${BACKUP_COPY} carries no backup stamp`);
   const { rows: [server] } = await client.query("SELECT system_identifier::text AS id FROM pg_control_system()");
+  if (stamp[4] !== run) throw new Error(`Pilot update refused: ${BACKUP_COPY} was restored by another update run, not this one`);
   if (stamp[1] !== sha) throw new Error(`Pilot update refused: ${BACKUP_COPY} was restored from a different file than the backup given`);
   if (stamp[2] !== server.id) throw new Error("Pilot update refused: the backup was taken on a different PostgreSQL server");
   const taken = Date.parse(stamp[3]);
   if (!Number.isFinite(taken) || taken > now + 60_000 || now - taken > maxAgeMs) throw new Error("Pilot update refused: the backup is older than 6 hours");
   const other = await openCopy();
-  let restored, restoredStructure;
+  let restored, shape;
   try {
     await other.query(limitSql(limits));
     const { rows: [copyServer] } = await other.query("SELECT current_database() AS name, system_identifier::text AS id FROM pg_control_system()");
     if (copyServer.name !== BACKUP_COPY || copyServer.id !== server.id) throw new Error(`Pilot update refused: ${BACKUP_COPY} is not on this server`);
     restored = await contentDigest(other);
-    restoredStructure = await structureSnapshot(other);
+    const live = await contentDigest(client);
+    const differ = [...new Set([...live.keys(), ...restored.keys()])].filter(name => live.get(name) !== restored.get(name));
+    if (differ.length) {
+      throw new Error(`Pilot update refused: the restored backup does not hold the live data (${differ.slice(0, 5).join(", ")}${differ.length > 5 ? ", ..." : ""}); take a new one`);
+    }
+    shape = await shapeDifferences(await shapeRows(client), await shapeRows(other), other);
   } finally { await other.end(); }
-  const live = await contentDigest(client);
-  const differ = [...new Set([...live.keys(), ...restored.keys()])].filter(name => live.get(name) !== restored.get(name));
-  if (differ.length) {
-    throw new Error(`Pilot update refused: the restored backup does not hold the live data (${differ.slice(0, 5).join(", ")}${differ.length > 5 ? ", ..." : ""}); take a new one`);
-  }
-  const shape = securityChanges(await structureSnapshot(client), restoredStructure).map(({ key }) => key);
   if (shape.length) {
     throw new Error(`Pilot update refused: the restored backup does not have the live database's structure (${shape.slice(0, 5).join(", ")}${shape.length > 5 ? ", ..." : ""}); take a new one`);
   }
@@ -319,7 +454,7 @@ export const CLUSTER_WIDE = /^(?:role|member|role-setting):/u;
  * switches, view definitions and options), column grants, schemas, triggers, roles' powers, role memberships,
  * default privileges and this database's grants. graphile-worker's own schema is left to its versioned migrations.
  */
-export async function securitySnapshot(client, { restored = false } = {}) {
+export async function securitySnapshot(client) {
   // Grants as a sorted list, with an unset list read as the owner's defaults (what it means), so a list a dump
   // restores in another order, or leaves unset because it only held the defaults, reads the same.
   const acl = (column, kind, owner) => `coalesce(array_to_string(ARRAY(SELECT x::text FROM unnest(${kind ? `coalesce(${column}, acldefault(${kind}, ${owner}))` : column}) x ORDER BY 1), ','), '')`;
@@ -355,7 +490,7 @@ export async function securitySnapshot(client, { restored = false } = {}) {
       r.rolreplication, r.rolbypassrls, r.rolconnlimit, coalesce(r.rolpassword, ''), coalesce(r.rolvaliduntil::text, '')))
     FROM pg_authid r WHERE r.rolname NOT LIKE 'pg\\_%'
     UNION ALL
-    SELECT 'member:' || m.roleid::regrole::text || '>' || m.member::regrole::text,
+    SELECT 'member:' || m.roleid::regrole::text || '>' || m.member::regrole::text || ' by ' || m.grantor::regrole::text,
       (concat_ws('|', m.admin_option, m.inherit_option, m.set_option))
     FROM pg_auth_members m
     UNION ALL
@@ -366,17 +501,23 @@ export async function securitySnapshot(client, { restored = false } = {}) {
       (${acl("d.defaclacl")}) FROM pg_default_acl d
     UNION ALL
     SELECT 'database:' || d.datname, (${acl("d.datacl", "'d'", "d.datdba")}) FROM pg_database d WHERE d.datname = current_database()`);
-  return new Map(rows.map(row => [row.key, md5Of(row.body, restored)]));
+  return keyed(rows, md5Of);
 }
 
 /**
- * Expressions (CHECK constraints, policies, index and view definitions, defaults) are printed by PostgreSQL from
- * their parsed form, and a dump re-parses that print, so a restored copy can spell the same rule with different
- * casts and brackets (`x = ANY ((ARRAY['a'::varchar])::text[])` against `x = ANY (ARRAY[('a'::varchar)::text])`).
- * For a restored copy compared with its source, casts, brackets and spaces are taken out before hashing.
+ * key -> value, refusing two rows with one key (review Q7): a Map keeps only the last, so a second object under the
+ * same key (a second grant of one membership by another grantor, say) would hide a change to the first.
  */
-const CASTS = /::(?:character varying|timestamp with(?:out)? time zone|time with(?:out)? time zone|double precision|bit varying|[\w."]+)(?:\(\d+(?:,\s*\d+)?\))?(?:\[\])?/gu;
-const md5Of = (text, restored) => createHash("md5").update(restored ? String(text).replace(CASTS, "").replace(/[()\s]/gu, "") : String(text)).digest("hex");
+function keyed(rows, value) {
+  const map = new Map();
+  for (const row of rows) {
+    if (map.has(row.key)) throw new Error(`Pilot update refused: two security objects share the key ${row.key}, so a change to one could hide behind the other`);
+    map.set(row.key, value(row.body));
+  }
+  return map;
+}
+
+const md5Of = text => createHash("md5").update(String(text)).digest("hex");
 
 /** Every difference between two snapshots, both ways: { key, hash } where hash is the new value (null = removed). */
 export function securityChanges(before, after) {
@@ -407,7 +548,7 @@ export function unreviewedChanges(changes, reviewed = {}) {
  * (firm-lock/cross-firm-probe.mjs, review Q1 A13.3): through the runtime login, bound to each signed-in firm in turn
  * as the app binds a request, no firm can read, change or remove another firm's rows; it needs an open transaction
  * and leaves nothing behind. crossPending: the same for tables a firm-lock pending slice still names (compared, not
- * required empty). unbound: firms with no live sign-in to bind with (reported, not a pass). locks: the plan-to-10 guard's
+ * required empty). coverage: firms probed and jobs with no owning firm (a step may not lose any, newFirmProblems). locks: the plan-to-10 guard's
  * job-bound firm locks (tools/v2/firm-lock/guard.mjs firmLockFailures: every job-bound table the runtime login can
  * touch has a working v2_practice_firm lock); must always be empty. structural: tenant tables an app login can touch
  * without forced row security, table grants to PUBLIC in the app schemas, app logins above row security; an update
@@ -415,7 +556,7 @@ export function unreviewedChanges(changes, reviewed = {}) {
  */
 export async function firmSeparationProblems(client, firms = []) {
   const locks = (await firmLockFailures(client)).map(row => `${row.relation}: ${row.problems.join("; ")}`);
-  const probe = firms.length ? await crossFirmProblems(client, firms) : { problems: [], pending: [], unbound: [] };
+  const probe = await crossFirmProblems(client, firms);
   const logins = Object.values(pilotLogins).filter(role => role !== "jobguard_v2_admin");
   const { rows } = await client.query(`
     SELECT c.oid::regclass::text || ': tenant table an app login can use without forced row security' AS problem
@@ -432,7 +573,7 @@ export async function firmSeparationProblems(client, firms = []) {
     SELECT r.rolname || ': login above row security' FROM pg_roles r
     WHERE r.rolname = ANY($1::text[]) AND (r.rolsuper OR r.rolbypassrls)
     ORDER BY 1`, [logins]);
-  return { locks, structural: rows.map(row => row.problem), cross: probe.problems, crossPending: probe.pending, unbound: probe.unbound };
+  return { locks, structural: rows.map(row => row.problem), cross: probe.problems, crossPending: probe.pending, coverage: probe.coverage };
 }
 
 /** firmSeparationProblems outside a transaction: run in one that is rolled back (the probe needs savepoints). */
@@ -445,8 +586,15 @@ async function firmSeparationNow(client, firms) {
 export async function newFirmProblems(client, baseline, firms = []) {
   const now = await firmSeparationProblems(client, firms);
   const had = new Set([...baseline.structural, ...(baseline.crossPending ?? [])]);
+  // Review Q7: a step may not lose what the probe could show before it: fewer firms bound, or more jobs that no
+  // longer trace to a firm, is a failure even when no leak is seen (a leak can't be seen where nothing is probed).
+  const lost = [];
+  if (now.coverage.bound < baseline.coverage.bound) lost.push(`cross-firm probe: ${baseline.coverage.bound - now.coverage.bound} firm(s) can no longer be probed`);
+  if (now.coverage.unattributedJobs > baseline.coverage.unattributedJobs) {
+    lost.push(`cross-firm probe: ${now.coverage.unattributedJobs - baseline.coverage.unattributedJobs} more job(s) no longer trace to a firm`);
+  }
   return [...now.locks, ...now.structural.filter(problem => !had.has(problem)), ...now.cross,
-    ...now.crossPending.filter(problem => !had.has(problem))];
+    ...now.crossPending.filter(problem => !had.has(problem)), ...lost];
 }
 
 /**
@@ -500,7 +648,7 @@ export function refuseSharedMigrations(pending, plan) {
  *   openCopy connects the admin login to BACKUP_COPY on the same server.
  * @returns {Promise<string[]>} the migrations applied ("kind:name"), empty when the database was already current
  */
-export async function updatePilot(client, targets, { backup, openCopy, plan, now, allowlist, limits = LIMITS } = {}, env = process.env) {
+export async function updatePilot(client, targets, { backup, run: runCode, openCopy, plan, now, allowlist, limits = LIMITS } = {}, env = process.env) {
   if (env.JOBGUARD_ENV !== PILOT_ENV) throw new Error(`Pilot update requires JOBGUARD_ENV=${PILOT_ENV}`);
   const backupSha = await checkBackupFile(backup, now);
   await client.query(limitSql(limits)); // before any check reads the database (review Q1 A13.8)
@@ -537,17 +685,16 @@ export async function updatePilot(client, targets, { backup, openCopy, plan, now
     for (const entry of pending.filter(e => e.kind === "v2")) openTransaction(entry); // every shape is refused before anything runs
     // A13.5/A13.6/A13.8: the backup is checked now the lock is held, against the live data as it is now.
     if (typeof openCopy !== "function") throw new Error(`Pilot update refused: no way to read the restored backup copy ${BACKUP_COPY}`);
-    await verifyBackupCopy(client, openCopy, { sha: backupSha, now, limits });
+    await verifyBackupCopy(client, openCopy, { sha: backupSha, run: runCode, now, limits });
     if (!present.state) {
       await createUpdateState(client);
       console.warn("Pilot update: added the update state and the apps' start gate (bootstrapped before they existed)");
     }
     const queue = await graphileStatus(client);
-    const firms = await linkedFirms(client);
+    const firms = await pilotFirms(client);
     const baseline = await firmSeparationNow(client, firms);
     if (baseline.locks.length) throw new Error(`Pilot update refused: the firm-lock guard fails on the current database: ${baseline.locks.join(" | ")}`);
     if (baseline.cross.length) throw new Error(`Pilot update refused: one firm can reach another's rows on the current database: ${baseline.cross.join(" | ")}`);
-    if (baseline.unbound.length) console.warn(`Pilot update: ${baseline.unbound.length} firm(s) have no live sign-in, so the cross-firm probe can't act as them`);
     if (!pending.length && queue.ready) return [];
 
     const release = sha256(releasePlan.map(entry => `${keyOf(entry)}:${entry.sha256}`).join("\n"));
@@ -569,8 +716,16 @@ export async function updatePilot(client, targets, { backup, openCopy, plan, now
       if (!queue.ready) {
         const { runMigrations } = await import("../../apps/api/node_modules/graphile-worker/dist/index.js");
         await client.query(`GRANT CREATE ON DATABASE "${database}" TO jobguard_v2_queue`);
-        try { await runMigrations({ connectionString: withLimits(targets.graphileUrl, limits) }); }
-        finally { await client.query(`REVOKE CREATE ON DATABASE "${database}" FROM jobguard_v2_queue`); }
+        // Review Q7 A13.8: graphile-worker gets a pool the update made, so its connecting is bounded too (a server
+        // that never answers fails after limits.connectMs instead of waiting for ever), and the pool is closed after.
+        const { Pool } = await import("../../packages/db/node_modules/pg/esm/index.mjs");
+        const pgPool = new Pool({ connectionString: withLimits(targets.graphileUrl, limits), max: 1, connectionTimeoutMillis: limits.connectMs });
+        pgPool.on("error", () => undefined);
+        try { await runMigrations({ pgPool }); }
+        finally {
+          await pgPool.end().catch(() => undefined);
+          await client.query(`REVOKE CREATE ON DATABASE "${database}" FROM jobguard_v2_queue`);
+        }
         const after = await graphileStatus(client);
         if (!after.ready) throw new Error(`Pilot update: the queue schema is at ${after.applied}, not ${after.latest}`);
       }
@@ -625,9 +780,10 @@ async function applyChecked(client, entry, twin, reviewed, baseline, firms) {
 
 async function main() {
   const settings = pilotSettings(process.env);
-  const [expectedSystemId, flag, backup] = process.argv.slice(2);
+  const [expectedSystemId, flag, backup, runFlag, run] = process.argv.slice(2);
   if (!/^\d+$/u.test(expectedSystemId ?? "")) throw new Error("Pilot update requires the PostgreSQL server identity");
   if (flag !== "--backup") throw new Error("Pilot update requires --backup <pg_dump file>");
+  if (runFlag !== "--run" || !RUN.test(run ?? "")) throw new Error("Pilot update requires --run <this run's code> (deploy/pilot/update.sh passes it)");
   const { Pool, Client } = await import("../../packages/db/node_modules/pg/esm/index.mjs");
   const pool = new Pool({ connectionString: withLimits(settings.migrationUrl), max: 1, connectionTimeoutMillis: LIMITS.connectMs });
   const copyUrl = new URL(withLimits(settings.migrationUrl));
@@ -640,7 +796,7 @@ async function main() {
   const client = await pool.connect();
   try {
     await assertPostgresTarget(client, expectedSystemId, false);
-    const applied = await updatePilot(client, settings, { backup, openCopy });
+    const applied = await updatePilot(client, settings, { backup, run, openCopy });
     console.log(applied.length ? `V2 pilot updated: ${applied.join(", ")}` : "V2 pilot already current: nothing applied");
   } finally {
     client.release();

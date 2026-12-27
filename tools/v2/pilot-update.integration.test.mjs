@@ -3,7 +3,8 @@
 // port, and CI runs it after stopping the launcher (V2_PILOT_ISOLATED=1), where a busy port fails.
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { createServer } from "node:net";
 import { chmod, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,14 +14,14 @@ import { Client, Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { freePort } from "../../packages/db/test/pool-test-utils.ts";
 import { deploymentMode, provisionPilot } from "./pilot-bootstrap.mjs";
 import {
-  BACKUP_COPY, LEDGER, LIMITS, checkBackupFile, firmSeparationProblems, copyStamp, migrationStatements, openTransaction, pendingMigrations, pilotMigrationPlan,
+  BACKUP_COPY, LEDGER, LIMITS, checkBackupFile, firmSeparationProblems, newFirmProblems, copyStamp, migrationStatements, openTransaction, pendingMigrations, pilotMigrationPlan,
   refuseSharedMigrations, securityChanges, securitySnapshot, splitStatements, unreviewedChanges, updatePilot, v2Transaction, withLimits,
 } from "./pilot-update.mjs";
 import { UPDATE_STATE, sha256, verifyPilotLedger } from "./pilot-ledger.mjs";
 import { updateHold } from "./pilot-update-gate.mjs";
 import { endPools } from "./test/end-pools.mjs";
 import { inviteFirstOwner } from "./pilot-operator.mjs";
-import { crossFirmProblems, linkedFirms } from "./firm-lock/cross-firm-probe.mjs";
+import { crossFirmProblems, pilotFirms } from "./firm-lock/cross-firm-probe.mjs";
 import { IdentityRepository } from "../../packages/db/dist/index.js";
 import { PersistedAuthProvider } from "../../apps/api/dist/auth/index.js";
 
@@ -162,6 +163,7 @@ test("PH-3 unit: the security comparison sees additions, changes and removals, a
 test("PH-3 unit: connections the update doesn't open itself carry the lock and statement limits", async () => {
   const parsed = new Client({ connectionString: withLimits("postgresql://q:p@127.0.0.1:5432/jobguard_v2_local") }).connectionParameters;
   assert.equal(parsed.options, "-c lock_timeout=30s -c statement_timeout=15min");
+  assert.equal(parsed.application_name, "jobguard-pilot-update", "named, so update.sh can end what a stopped updater leaves");
 });
 
 test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; failures hold until the backup is restored", { timeout: 1_500_000 }, async t => {
@@ -204,11 +206,12 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
     const dump = join(root, "pre-update.dump");
     const backup = (file = dump) => execFileSync("pg_dump", ["--format=custom", `--file=${file}`, `--dbname=${url("jobguard_v2_local")}`], { stdio: "pipe" });
     const now = () => new Date().toISOString().replace(/\.\d+Z$/u, "Z");
-    const makeCopy = async (file = dump, { sha, sysid = systemId, taken = now() } = {}) => {
+    const RUN_CODE = "0123456789abcdef0123456789abcdef";
+    const makeCopy = async (file = dump, { sha, sysid = systemId, taken = now(), run = RUN_CODE } = {}) => {
       await control.query(`DROP DATABASE IF EXISTS ${BACKUP_COPY}`);
       await control.query(`CREATE DATABASE ${BACKUP_COPY} TEMPLATE template0`);
       execFileSync("pg_restore", ["--exit-on-error", "--single-transaction", `--dbname=${url(BACKUP_COPY)}`, file], { stdio: "pipe" });
-      const stamp = copyStamp({ sha: sha ?? createHash("sha256").update(await readFile(file)).digest("hex"), systemId: sysid, taken });
+      const stamp = copyStamp({ sha: sha ?? createHash("sha256").update(await readFile(file)).digest("hex"), systemId: sysid, taken, run });
       await control.query(`COMMENT ON DATABASE ${BACKUP_COPY} IS '${stamp}'`);
     };
     const openCopy = async () => { const other = new Client({ ...connection, database: BACKUP_COPY }); await other.connect(); return other; };
@@ -225,7 +228,7 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
         reviews[entry.name] = { sha256: entry.sha256, objects };
       } finally { await client.query("ROLLBACK"); }
     };
-    const update = (plan, options = {}) => updatePilot(client, targets, { backup: dump, openCopy, plan, allowlist: reviews, ...options });
+    const update = (plan, options = {}) => updatePilot(client, targets, { backup: dump, run: RUN_CODE, openCopy, plan, allowlist: reviews, ...options });
     const exists = async relation => (await client.query("SELECT to_regclass($1) IS NOT NULL AS present", [relation])).rows[0].present;
     const ledgerCount = async () => (await client.query(`SELECT count(*)::int AS n FROM ${LEDGER}`)).rows[0].n;
     const lastState = async () => (await client.query(`SELECT state FROM ${UPDATE_STATE} ORDER BY id DESC LIMIT 1`)).rows[0]?.state ?? null;
@@ -294,17 +297,64 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
           VALUES ($1, '11111111-1111-4111-8111-111111111111', $2, $3, 'home')`, [randomUUID(), `${name} kitchen`, link.owner_digest]);
         await client.query("COMMIT");
       }
-      const firms = await linkedFirms(client);
-      assert.equal(firms.length, 2, "both firms have a live sign-in to bind with");
+      const firms = await pilotFirms(client);
+      assert.equal(firms.length, 2, "both firms are found");
+      const [a, b] = firms;
+      const policy = async using => client.query(`DROP POLICY v2_practice_firm ON app.job;
+        CREATE POLICY v2_practice_firm ON app.job AS RESTRICTIVE FOR ALL TO jobguard_runtime USING (${using})`);
+      // Every result the probe reads, to show its memory doesn't grow with the data (review Q7).
+      let largest = 0;
+      const counted = { query: async (...args) => { const result = await client.query(...args); largest = Math.max(largest, result.rows?.length ?? 0); return result; } };
       await client.query("BEGIN");
       try {
         const clean = await crossFirmProblems(client, firms);
-        assert.deepEqual([clean.problems, clean.unbound], [[], []]);
-        assert.ok(!clean.unproven.includes("app.job"), "each firm sees its own job");
-        // The probe is not blind: with app.job's firm lock gone, firm A reads firm B's job.
+        assert.deepEqual(clean.problems, []);
+        assert.deepEqual(clean.coverage, { firms: 2, bound: 2, unattributedJobs: 0 }, "both firms bound, each sees exactly its own job");
+        // Review Q7: a firm whose sign-in has expired or was revoked is still probed (its data still needs separating).
+        await client.query("SAVEPOINT expired");
+        await client.query("UPDATE control_plane.practice_session SET expires_at = clock_timestamp() - interval '1 day', revoked_at = clock_timestamp()");
+        await client.query("UPDATE identity.session SET revoked_at = clock_timestamp()");
+        assert.deepEqual((await crossFirmProblems(client, firms)).coverage, { firms: 2, bound: 2, unattributedJobs: 0 });
+        assert.equal((await pilotFirms(client)).length, 2, "firms with expired sign-ins are still listed");
+        await client.query("ROLLBACK TO SAVEPOINT expired");
+        // The probe is not blind: with app.job's firm lock gone, each firm reads the other's job.
+        await client.query("SAVEPOINT open");
         await client.query("DROP POLICY v2_practice_firm ON app.job");
         const open = await crossFirmProblems(client, firms);
-        assert.ok(open.problems.some(problem => problem.startsWith("app.job: ")), open.problems.join(" | "));
+        assert.ok(open.problems.includes(`app.job: ${a.name} reads 1 row(s) another firm owns`), open.problems.join(" | "));
+        await client.query("ROLLBACK TO SAVEPOINT open");
+        // Review Q7: one-way access is caught too. Firm A sees every job, firm B none: no row is seen by two firms
+        // (the old overlap check passed this), but A reads a job B owns, and B can't see its own.
+        await client.query("SAVEPOINT oneway");
+        await policy(`app.current_firm_profile_key() = 'practice:${a.owner}'`);
+        const oneWay = await crossFirmProblems(client, firms);
+        assert.ok(oneWay.problems.includes(`app.job: ${a.name} reads 1 row(s) another firm owns`), oneWay.problems.join(" | "));
+        assert.ok(oneWay.problems.includes(`app.job: ${b.name} sees 0 of the 1 job(s) it owns`), oneWay.problems.join(" | "));
+        await client.query("ROLLBACK TO SAVEPOINT oneway");
+        // Review Q7: losing coverage fails a step even with no leak seen: a job that no longer traces to a firm, and a
+        // firm that owns jobs but can no longer be probed.
+        const baseline = await firmSeparationProblems(client, firms);
+        await client.query("SAVEPOINT lost");
+        await client.query("SET LOCAL session_replication_role = replica");
+        await client.query("UPDATE app.job SET practice_session_digest = NULL, practice_scenario = NULL WHERE practice_session_digest = $1", [a.owner]);
+        await client.query("DELETE FROM control_plane.identity_practice_credential WHERE owner_digest = $1", [b.owner]);
+        await client.query("SET LOCAL session_replication_role = origin");
+        const lost = await newFirmProblems(client, baseline, await pilotFirms(client));
+        assert.ok(lost.includes("cross-firm probe: 1 more job(s) no longer trace to a firm"), lost.join(" | "));
+        assert.ok(lost.includes("cross-firm probe: 1 firm(s) can no longer be probed"), lost.join(" | "));
+        assert.ok(lost.includes(`firm ${b.owner.slice(0, 8)}: owns 1 job(s) but has no linked sign-in to probe as`), lost.join(" | "));
+        await client.query("ROLLBACK TO SAVEPOINT lost");
+        // Review Q7: bounded memory. 3,000 more jobs for firm A: no result the probe reads grows with them.
+        await client.query("SAVEPOINT many");
+        await client.query("SET LOCAL session_replication_role = replica");
+        await client.query(`INSERT INTO app.job(id, tenant_id, title, practice_session_digest, practice_scenario)
+          SELECT gen_random_uuid(), '11111111-1111-4111-8111-111111111111', 'bulk ' || g, $1, 'home' FROM generate_series(1, 3000) g`, [a.owner]);
+        await client.query("SET LOCAL session_replication_role = origin");
+        const { rows: [{ tables }] } = await client.query("SELECT count(*)::int AS tables FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'app'");
+        const many = await crossFirmProblems(counted, firms);
+        assert.deepEqual(many.problems, []);
+        assert.ok(largest <= tables, `the probe read a result of ${largest} rows (more than the ${tables} app relations)`);
+        await client.query("ROLLBACK TO SAVEPOINT many");
       } finally { await client.query("ROLLBACK"); }
     });
 
@@ -328,6 +378,10 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
       await assert.rejects(makeCopy(cut), /pg_restore|Command failed/u, "a cut-short dump can't be restored whole");
       await makeCopy(dump);
       await assert.rejects(update([...release, probe()], { backup: cut }), /restored from a different file than the backup given/u);
+      // Q7: a copy restored and stamped by another run (an earlier one, or by hand) is refused.
+      await makeCopy(dump, { run: "f".repeat(32) });
+      await assert.rejects(update([...release, probe()]), /restored by another update run, not this one/u);
+      await assert.rejects(update([...release, probe()], { run: undefined }), /no run code/u);
       await makeCopy(dump, { sysid: "1234567890" });
       await assert.rejects(update([...release, probe()]), /taken on a different PostgreSQL server/u);
       await makeCopy(dump, { taken: new Date(Date.now() - 7 * 3600_000).toISOString().replace(/\.\d+Z$/u, "Z") });
@@ -343,6 +397,19 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
       const copyAdmin = await openCopy();
       try { await copyAdmin.query("CREATE POLICY ph3_copy_only ON app.job FOR SELECT TO jobguard_runtime USING (false)"); } finally { await copyAdmin.end(); }
       await assert.rejects(update([...release, probe()]), /does not have the live database's structure \(policy:app\.job\.ph3_copy_only\)/u);
+      // Q7: a copy whose rule means something else is refused even when only its brackets differ (stripping brackets
+      // and casts before comparing made these two the same).
+      await client.query("CREATE POLICY ph3_grouped ON app.job AS RESTRICTIVE FOR SELECT TO jobguard_runtime USING ((practice_scenario = 'home' OR title = 'x') AND id IS NULL)");
+      try {
+        backup();
+        await makeCopy(dump);
+        const regrouped = await openCopy();
+        try {
+          await regrouped.query(`DROP POLICY ph3_grouped ON app.job;
+            CREATE POLICY ph3_grouped ON app.job AS RESTRICTIVE FOR SELECT TO jobguard_runtime USING (practice_scenario = 'home' OR (title = 'x' AND id IS NULL))`);
+        } finally { await regrouped.end(); }
+        await assert.rejects(update([...release, probe()]), /does not have the live database's structure \(policy:app\.job\.ph3_grouped\)/u);
+      } finally { await client.query("DROP POLICY ph3_grouped ON app.job"); }
       assert.equal(await exists("app.ph3_update_probe"), false);
       assert.equal(await lastState(), null);
     });
@@ -396,6 +463,12 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
       // A13.4: a transaction shape that could commit work without its ledger row is refused before anything runs.
       const split = migration("2998_ph3_split.sql", "CREATE TABLE app.ph3_must_not_exist (id int);\nCOMMIT;\nSELECT 1;\n");
       await assert.rejects(update([...release, probe(), split]), /controls its own transaction/u);
+      // Q7 P2: the carriage-return case on real PostgreSQL: refused with the database, ledger and security unchanged.
+      const security = await securitySnapshot(client);
+      const hidden = migration("2998_ph3_cr.sql", "BEGIN;\nCREATE TABLE app.ph3_cr_committed (id int);\n-- note\rCOMMIT;\nCREATE TABLE app.ph3_must_not_exist (id int);\nCOMMIT;\n");
+      await assert.rejects(update([...release, probe(), hidden]), /controls its own transaction/u);
+      assert.equal(await exists("app.ph3_cr_committed"), false);
+      assert.deepEqual(securityChanges(security, await securitySnapshot(client)), [], "no security object changed");
       // A13.2: a reviewed entry for other bytes is refused before anything runs.
       await assert.rejects(update([...release, probe(), extra], { allowlist: { [extra.name]: { sha256: "0".repeat(64), objects: {} } } }),
         /reviewed security changes for 2998_ph3_late_insert\.sql were for different file contents/u);
@@ -474,6 +547,24 @@ COMMIT;
       assert.equal((await client.query("SELECT pg_has_role('jobguard_runtime', 'pg_read_all_data', 'MEMBER') AS m")).rows[0].m, false);
       assert.equal((await client.query("SELECT count(*)::int AS n FROM pg_db_role_setting WHERE setrole = 'jobguard_runtime'::regrole")).rows[0].n, 0);
       await restore();
+    });
+
+    await t.test("Q7: a second grant of a membership by another grantor is its own security object", async () => {
+      await client.query("BEGIN");
+      try {
+        const { rows: [m] } = await client.query(`SELECT m.roleid::regrole::text AS role, m.member::regrole::text AS member, m.grantor::regrole::text AS grantor,
+            m.inherit_option, m.set_option FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid
+          WHERE r.rolname NOT LIKE 'pg\\_%' AND NOT m.admin_option ORDER BY 1, 2 LIMIT 1`);
+        assert.ok(m, "the pilot has a membership to copy");
+        await client.query("CREATE ROLE ph3_other_grantor");
+        await client.query(`GRANT ${m.role} TO ph3_other_grantor WITH ADMIN OPTION`);
+        const before = await securitySnapshot(client);
+        // Same options as the existing grant: under a key without the grantor the two rows were one, and this was hidden.
+        await client.query(`GRANT ${m.role} TO ${m.member} WITH INHERIT ${m.inherit_option}, SET ${m.set_option} GRANTED BY ph3_other_grantor`);
+        const changes = securityChanges(before, await securitySnapshot(client)).map(({ key }) => key);
+        assert.ok(changes.includes(`member:${m.role}>${m.member} by ph3_other_grantor`), changes.join(", "));
+        assert.ok(unreviewedChanges(securityChanges(before, await securitySnapshot(client)), {}).length > 0, "and it is refused");
+      } finally { await client.query("ROLLBACK"); }
     });
 
     await t.test("Q1 A13.12/A13.16: an updater killed mid-run holds everything, and its CREATE grant is still taken back", async () => {
@@ -593,7 +684,7 @@ COMMIT;
       await client.query(`DROP TABLE ${LEDGER}`);
       await assert.rejects(update(all), /no migration ledger/u);
       await client.query("ROLLBACK");
-      await assert.rejects(updatePilot(client, targets, { backup: dump, openCopy, plan: all }, { JOBGUARD_ENV: "synthetic_demo" }), /requires JOBGUARD_ENV=pilot_no_charge/u);
+      await assert.rejects(updatePilot(client, targets, { backup: dump, run: RUN_CODE, openCopy, plan: all }, { JOBGUARD_ENV: "synthetic_demo" }), /requires JOBGUARD_ENV=pilot_no_charge/u);
     });
 
     await t.test("A13.7/Q1 A13.16: a queue schema step that fails is not skipped; after the restore it completes", async () => {
@@ -606,8 +697,26 @@ COMMIT;
       await fresh();
       const behind = join(root, "queue-behind.dump");
       backup(behind);
+      // Q7 A13.8: a queue server that accepts the connection and never answers fails within the connect limit,
+      // not for ever, and the update is marked failed like any other failure.
+      const held = [];
+      const silent = createServer(socket => { held.push(socket); });
+      await new Promise(resolve => silent.listen(0, "127.0.0.1", resolve));
+      try {
+        const stalled = { ...targets, graphileUrl: `postgresql://jobguard_v2_queue:x@127.0.0.1:${silent.address().port}/jobguard_v2_local` };
+        const started = Date.now();
+        let timer;
+        const unbounded = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("still waiting after 120 s: not bounded")), 120_000); });
+        await assert.rejects(Promise.race([updatePilot(client, stalled,
+          { backup: dump, run: RUN_CODE, openCopy, plan: all, allowlist: reviews, limits: { ...LIMITS, connectMs: 2_000 } }), unbounded])
+          .finally(() => clearTimeout(timer)), /timeout.*marked failed/isu);
+        assert.ok(Date.now() - started < 120_000, "bounded");
+        assert.equal(await lastState(), "failed");
+      } finally { for (const socket of held) socket.destroy(); silent.close(); }
+      await restore(behind);
+      await fresh();
       const broken = { ...targets, graphileUrl: targets.graphileUrl.replace(password("queue"), "wrong-password") };
-      await assert.rejects(updatePilot(client, broken, { backup: dump, openCopy, plan: all, allowlist: reviews }), /password authentication failed.*marked failed/su);
+      await assert.rejects(updatePilot(client, broken, { backup: dump, run: RUN_CODE, openCopy, plan: all, allowlist: reviews }), /password authentication failed.*marked failed/su);
       assert.equal(await lastState(), "failed");
       assert.equal((await client.query("SELECT has_database_privilege('jobguard_v2_queue', 'jobguard_v2_local', 'CREATE') AS c")).rows[0].c, false);
       backup(afterFailure);
@@ -620,6 +729,50 @@ COMMIT;
       assert.equal((await client.query("SELECT max(id)::int AS id FROM graphile_worker.migrations")).rows[0].id, 18, "the queue schema step ran");
       assert.equal(await lastState(), "done");
       assert.equal((await client.query("SELECT has_database_privilege('jobguard_v2_queue', 'jobguard_v2_local', 'CREATE') AS c")).rows[0].c, false);
+    });
+
+    await t.test("Q7 A13.8: an updater killed mid-migration (as a time limit does) leaves nothing running; the hold and the restore recover", async () => {
+      await fresh();
+      const sleepy = migration("2996_ph3_sleep.sql", "BEGIN;\nCREATE TABLE app.ph3_sleep (id int);\nSELECT pg_sleep(120);\nCOMMIT;\n");
+      const planFile = join(root, "kill-plan.json");
+      await writeFile(planFile, JSON.stringify([...all, sleepy]));
+      const child = join(root, "kill-updater.mjs");
+      await writeFile(child, `
+        import { readFileSync } from "node:fs";
+        import { updatePilot, withLimits } from ${JSON.stringify(new URL("./pilot-update.mjs", import.meta.url).href)};
+        import { Client, Pool } from ${JSON.stringify(new URL("../../packages/db/node_modules/pg/esm/index.mjs", import.meta.url).href)};
+        const [live, copy, backup, run, plan] = process.argv.slice(2);
+        const pool = new Pool({ connectionString: withLimits(live), max: 1 });
+        const client = await pool.connect();
+        const openCopy = async () => { const other = new Client({ connectionString: withLimits(copy) }); await other.connect(); return other; };
+        await updatePilot(client, ${JSON.stringify(targets)}, { backup, run, openCopy, plan: JSON.parse(readFileSync(plan, "utf8")), allowlist: {} },
+          { JOBGUARD_ENV: "pilot_no_charge" });`);
+      const updater = spawn(process.execPath, [child, url("jobguard_v2_local"), url(BACKUP_COPY), dump, RUN_CODE, planFile], { stdio: "ignore" });
+      try {
+        const sleeping = async () => (await control.query(`SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE application_name = 'jobguard-pilot-update' AND query LIKE '%pg_sleep%' AND state = 'active'`)).rows[0].n;
+        for (let i = 0; i < 240 && await sleeping() === 0; i += 1) await new Promise(resolve => setTimeout(resolve, 500));
+        assert.equal(await sleeping(), 1, "the updater is part-way through the migration");
+      } finally { updater.kill("SIGKILL"); }
+      await new Promise(resolve => updater.once("exit", resolve));
+      // What update.sh does on any exit: end every session the updater left (by its connection name).
+      await control.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'jobguard-pilot-update'");
+      let left = 1;
+      for (let i = 0; i < 40 && left > 0; i += 1) {
+        left = (await control.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE application_name = 'jobguard-pilot-update'")).rows[0].n;
+        if (left) await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      assert.equal(left, 0, "no database session of the killed updater is left");
+      assert.equal(await exists("app.ph3_sleep"), false, "its half-run migration rolled back");
+      assert.equal(await lastState(), "running", "the killed run is still recorded as running");
+      // The hold: no update, and no app start, until the pre-update backup is restored.
+      backup(afterFailure);
+      await makeCopy(afterFailure);
+      await assert.rejects(update(all, { backup: afterFailure }), /an earlier update \d+ is running/u);
+      await restore(dump);
+      await fresh();
+      assert.deepEqual(await update(all), [], "after the restore the next update runs (nothing pending)");
+      assert.equal(await lastState(), "done");
     });
   } finally {
     if (savedMode === undefined) delete process.env.JOBGUARD_ENV; else process.env.JOBGUARD_ENV = savedMode;

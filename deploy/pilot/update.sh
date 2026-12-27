@@ -46,6 +46,10 @@ else echo "api is not running: keeping jobguard-pilot:previous as it is"; fi
 tdc 45m build api
 tdc 5m stop front web worker api
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
+# A one-time code for this run (review Q7): written into the copy's stamp only after the restore below finished
+# whole, and given to the updater, which refuses a copy carrying any other run's code.
+run=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
+[[ "$run" =~ ^[0-9a-f]{32}$ ]] || { echo "could not make a run code" >&2; exit 1; }
 taken=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 dump="backups/pre-update-$stamp.dump"
 ( umask 077; tdc 60m exec -T postgres pg_dump "${admin[@]}" -d jobguard_v2_local -Fc > "$dump" )
@@ -57,13 +61,25 @@ tdc 5m exec -T postgres dropdb "${admin[@]}" --if-exists "$copy"
 tdc 5m exec -T postgres createdb "${admin[@]}" -T template0 "$copy"
 tdc 60m exec -T postgres pg_restore "${admin[@]}" --exit-on-error --single-transaction -d "$copy" < "$dump"
 tdc 60 exec -T postgres psql "${admin[@]}" -d "$copy" -v ON_ERROR_STOP=1 \
-  -c "COMMENT ON DATABASE $copy IS 'pilot pre-update copy of jobguard_v2_local sha256=$sha sysid=$sysid taken=$taken'"
+  -c "COMMENT ON DATABASE $copy IS 'pilot pre-update copy of jobguard_v2_local sha256=$sha sysid=$sysid taken=$taken run=$run'"
 # As the host user who owns backups/ (mode 700), so the container can read the dump whoever runs this.
 # The updater runs in a named container, removed on any exit (a timeout included), so its database work can't
 # outlive this script; its own connections also carry lock and statement limits (review A13.8).
 updater="jobguard-pilot-update-$stamp"
-trap 'docker rm -f "$updater" >/dev/null 2>&1 || true' EXIT
-tdc 90m --profile bootstrap run --rm --name "$updater" --user "$(id -u):$(id -g)" bootstrap node tools/v2/pilot-update.mjs "$sysid" --backup "/backups/$(basename "$dump")"
+# Review Q7 A13.8: if the updater is stopped (time limit or anything else), its container is removed and any database
+# session it left is ended (its connections are named jobguard-pilot-update), and a failure to do either is said
+# out loud rather than hidden.
+end_updater() {
+  if docker ps -a -q --filter "name=^${updater}$" | grep -q .; then
+    docker rm -f "$updater" >/dev/null 2>&1 || echo "WARNING: could not remove the updater container $updater: check 'docker ps -a'" >&2
+  fi
+  left=$(timeout 60 docker compose -f compose.yml --env-file .env exec -T postgres psql -U jobguard_v2_admin -d postgres -tAc \
+    "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name = 'jobguard-pilot-update' AND pid <> pg_backend_pid()" 2>/dev/null) \
+    || { echo "WARNING: could not check for database sessions left by the updater: check pg_stat_activity" >&2; return; }
+  [[ "${left:-0}" == 0 ]] || echo "ended ${left} database session(s) the updater left" >&2
+}
+trap end_updater EXIT
+tdc 90m --profile bootstrap run --rm --name "$updater" --user "$(id -u):$(id -g)" bootstrap node tools/v2/pilot-update.mjs "$sysid" --backup "/backups/$(basename "$dump")" --run "$run"
 tdc 10m up -d
 echo "pilot updated; pre-update dump kept at deploy/pilot/$dump"
 echo "pre-update dumps on this host (delete old ones by hand once the release has run for a week):"
