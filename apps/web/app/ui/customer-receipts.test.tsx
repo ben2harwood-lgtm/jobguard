@@ -476,6 +476,27 @@ it("pilot round 5 (A8.1): a payment or undo kept in the earlier note format is s
  expect(posts()[0]).toMatchObject({ commandId: "kept-undo", paymentId: otherId });
  expect(store.has(`pilot-receipt-undo:${jobId}:${invoiceId}`)).toBe(false);
 });
+it("pilot round 6 (A8.1): a held payment or undo is still sent again when the other note is damaged", async () => {
+ const store = tabStorage();
+ store.set(`pilot-receipt-pending:${jobId}:${invoiceId}`, JSON.stringify({ entry: { commandId: "held-payment", amountPence: 20000, paidOn: "2024-02-29", method: "bank_transfer", reference: "Fictional receipt" }, attempt: "a1" }));
+ store.set(`pilot-receipt-undo:${jobId}:${invoiceId}`, "{not json");
+ props = { ...props, pilot: true } as typeof props; await mount(58000);
+ fetch.mockResolvedValueOnce(response({ ...saved(38000), receipts: [receipt(20000)] })); click("Send the same payment again"); await tick(); await tick();
+ expect(posts()).toHaveLength(1);
+ expect(posts()[0]).toMatchObject({ commandId: "held-payment" });
+ expect(store.has(`pilot-receipt-pending:${jobId}:${invoiceId}`)).toBe(false);
+ expect(store.get(`pilot-receipt-undo:${jobId}:${invoiceId}`)).toBe("{not json");
+ // The other way round: a held undo with a damaged payment note.
+ hooks.reset(); identity = ""; forgetReceiptWrites(); fetch.mockReset(); store.clear();
+ store.set(`pilot-receipt-undo:${jobId}:${invoiceId}`, JSON.stringify({ entry: { commandId: "held-undo", paymentId: otherId, reason: "Entered twice" }, attempt: "a2" }));
+ store.set(`pilot-receipt-pending:${jobId}:${invoiceId}`, "{not json");
+ await mount(58000);
+ fetch.mockResolvedValueOnce(response({ ...saved(58000), receipts: [] })); click("Send the same undo again"); await tick(); await tick();
+ expect(posts()).toHaveLength(1);
+ expect(posts()[0]).toMatchObject({ commandId: "held-undo", paymentId: otherId });
+ expect(store.has(`pilot-receipt-undo:${jobId}:${invoiceId}`)).toBe(false);
+ expect(store.get(`pilot-receipt-pending:${jobId}:${invoiceId}`)).toBe("{not json");
+});
 it("pilot round 4 (A8.2): a reopened panel doesn't take a list read before the closed panel's payment was saved as the balance", async () => {
  props = { ...props, pilot: true } as typeof props; await mount(58000); fill();
  const first = deferred();
