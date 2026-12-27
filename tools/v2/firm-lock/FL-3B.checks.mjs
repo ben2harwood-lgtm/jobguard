@@ -350,18 +350,21 @@ export function register(helpers) {
       "SELECT id FROM app.job WHERE practice_session_digest IS NOT NULL ORDER BY id LIMIT 1"));
     // A contractor-style job in the company's own tenant, with a work order, a revision and three receipts:
     // created, refused with no work order, refused naming the work order.
-    const plant = async tenant => {
-      const job = randomUUID(), rows = fixtureRows(shape, job, tenant), batch = rows.import_row_receipt.batch_id;
+    // In the shared tenant the receipts sit on firm A's own job; in the company's tenant on a job planted there.
+    const plant = async (tenant, existing) => {
+      const job = existing ?? randomUUID(), rows = fixtureRows(shape, job, tenant), batch = rows.import_row_receipt.batch_id;
       const receipts = [
         { ...rows.import_row_receipt, row_number: 2 },
         { batch_id: batch, row_number: 3, outcome: "rejected", error_code: "FL_THREE_B_REFUSED", work_order_id: null, revision_id: null },
         { batch_id: batch, row_number: 4, outcome: "rejected", error_code: "FL_THREE_B_REFUSED", work_order_id: rows.work_order.id, revision_id: null },
       ];
       await adminTransaction(async client => {
-        const { rowCount } = await client.query(`INSERT INTO app.job SELECT r.* FROM app.job j,
-          LATERAL jsonb_populate_record(j, jsonb_build_object('id', $1::uuid, 'tenant_id', $2::uuid, 'practice_session_digest', NULL, 'practice_scenario', NULL)) r
-          WHERE j.id = $3`, [job, tenant, sourceJob]);
-        assert.equal(rowCount, 1);
+        if (!existing) {
+          const { rowCount } = await client.query(`INSERT INTO app.job SELECT r.* FROM app.job j,
+            LATERAL jsonb_populate_record(j, jsonb_build_object('id', $1::uuid, 'tenant_id', $2::uuid, 'practice_session_digest', NULL, 'practice_scenario', NULL)) r
+            WHERE j.id = $3`, [job, tenant, sourceJob]);
+          assert.equal(rowCount, 1);
+        }
         for (const table of ["work_order", "work_order_revision"]) await insert(client, tenant, table, rows[table]);
         for (const receipt of receipts) await insert(client, tenant, "import_row_receipt", receipt);
       });
@@ -371,16 +374,17 @@ export function register(helpers) {
       await client.query("DELETE FROM app.import_row_receipt WHERE tenant_id = $1 AND batch_id = $2", [tenant, batch]);
       await client.query("DELETE FROM app.work_order_revision WHERE tenant_id = $1 AND id = $2", [tenant, rows.work_order_revision.id]);
       await client.query("DELETE FROM app.work_order WHERE tenant_id = $1 AND id = $2", [tenant, rows.work_order.id]);
-      await client.query("DELETE FROM app.job WHERE tenant_id = $1 AND id = $2", [tenant, job]);
+      if (job !== sourceJob) await client.query("DELETE FROM app.job WHERE tenant_id = $1 AND id = $2", [tenant, job]);
     });
     const receiptsSeen = async (scope, batch) => (await withTenant(runtime, scope, db => db.$client.query(
       "SELECT row_number, outcome FROM app.import_row_receipt WHERE batch_id = $1 ORDER BY row_number", [batch]))).rows
       .map(row => `${row.row_number}:${row.outcome}`);
-    const elsewhere = await plant(own), inside = await plant(shared);
+    const elsewhere = await plant(own), inside = await plant(shared, sourceJob);
     try {
       const all = ["2:created", "3:rejected", "4:rejected"];
       assert.deepEqual(await receiptsSeen(firmBReal, elsewhere.batch), all, "a company's own tenant reads all three receipts, so its batch counts hold");
-      for (const scope of [firmA, firmB]) assert.deepEqual(await receiptsSeen(scope, inside.batch), [], "no firm reads an import row in the shared tenant, its job being no firm's");
+      assert.deepEqual(await receiptsSeen(firmA, inside.batch), ["2:created"], "in the shared tenant firm A reads the receipt of its own work order, and no refused row");
+      assert.deepEqual(await receiptsSeen(firmB, inside.batch), [], "firm B reads none of firm A's");
       // The same rows with and without the lock, in the company's own tenant.
       const unlocked = new Error("FL-3B rollback");
       let open;
@@ -411,8 +415,9 @@ export function register(helpers) {
     assert.ok(check(real.replace("(revision_id IS NULL)", "(batch_id IS NULL)")).some(text => /batch_id is not one/u.test(text)), "only a nullable key");
     assert.ok(check(real.replace(`(tenant_id <> ${shared})`, "true")).some(text => /not only mandatory/u.test(text)), "the empty arm must be the tenant test, not true");
     assert.ok(check(real.replace(`<> ${shared}`, `= ${shared}`)).some(text => /not only mandatory/u.test(text)), "and must exclude the shared tenant");
-    const revisionJoin = real.slice(real.indexOf(" AND (EXISTS ( SELECT\n       FROM app.work_order_revision"), real.lastIndexOf(")))") + 1);
-    assert.ok(revisionJoin.length > 0 && check(real.replace(revisionJoin, "")).some(text => /work_order_revision\(tenant_id, work_order_id, revision_id\)/u.test(text)),
+    const orderOnly = `CASE WHEN (revision_id IS NULL) THEN (tenant_id <> ${shared}) ELSE (EXISTS ( SELECT FROM app.work_order w
+      WHERE ((w.tenant_id = import_row_receipt.tenant_id) AND (w.id = import_row_receipt.work_order_id)))) END`;
+    assert.ok(check(orderOnly).some(text => /work_order_revision\(tenant_id, work_order_id, revision_id\)/u.test(text)),
       "every other row must still join every job-bound parent");
   });
 }

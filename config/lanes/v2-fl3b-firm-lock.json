@@ -11,6 +11,7 @@
         "packages/db/migrations/2386_v2_fl3_rest_firm_lock.sql",
         "packages/db/test/migration-proofs/2386_v2_fl3_rest_firm_lock.proof.json",
         "tools/v2/firm-lock/FL-3B.checks.mjs",
+        "tools/v2/firm-lock/guard.mjs",
         "tools/v2/firm-lock/pending/FL-3.json"
       ]
     }

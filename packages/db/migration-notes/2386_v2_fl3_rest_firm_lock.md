@@ -19,7 +19,7 @@ policy: planning and readiness (`planned_work_revision`, `readiness_snapshot`,
 `job_id` is NOT NULL on all 24. `app.job`'s own firm rule (2001, 2106) then decides,
 imported jobs included. `work_order_revision` has no `job_id` and follows its work order;
 `import_row_receipt` follows its work order and its revision, each on the foreign key's
-full key, as the guard requires. The `USING` expression also checks inserted rows.
+full key, as the guard requires, except a refused row (below). The `USING` expression also checks inserted rows.
 
 Who reads these tables, and what changes for them:
 
@@ -34,10 +34,13 @@ Who reads these tables, and what changes for them:
   definer naming one of these tables is ever owned by a runtime role.
 - The seed, restore and operator tools connect as the database owner or the migration
   role, and are not covered.
-- A rejected work order import row names no work order, so a runtime session no longer
-  sees its receipt in the V2 database. Work order imports are contractor work and hold no
-  row in the shared practice tenant (`app.import_batch` is `practiceEmpty` in
-  `practice-catalog.json`).
+- A refused work order import row names no revision (and often no work order). Outside the
+  shared practice tenant the tenant policy still decides for it, as before, so tenant-wide
+  importers and the member who recorded the batch keep it, and the batch counts hold. In the
+  shared practice tenant, which holds no import batch (`app.import_batch` is `practiceEmpty`),
+  it is no firm's and is hidden from every firm. The firm-lock guard accepts this one extra
+  form for an indirect table: `CASE WHEN (<nullable parent key> IS NULL) THEN (tenant_id <>
+  <shared tenant>) ELSE <every job-bound parent joined on its full key> END`.
 
 The tables leave `tools/v2/firm-lock/pending/FL-3.json`, so the firm-lock guard now fails
 if any of them loses its lock. The three tables left there are 2385's.
