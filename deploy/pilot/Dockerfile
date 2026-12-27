@@ -19,8 +19,10 @@ RUN corepack enable && apt-get update && apt-get install -y --no-install-recomme
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY . .
-# Review B7.3: no secret or backup may reach a layer. Dockerfile.dockerignore keeps them out of the context; this
-# refuses the build if one gets through anyway (the server's deploy/pilot/.env sits in the checkout).
+# Review B7.3: Dockerfile.dockerignore is what keeps secrets and backups out of the build context (smoke check 0
+# proves it through compose's own build path). This later check only refuses to finish a build if one got through
+# anyway: COPY has already made its layer by then, so it is a tripwire, not the protection. The server builds
+# locally and pushes no image anywhere, so such a layer would stay in the server's own build cache.
 RUN found=$(find . -path ./node_modules -prune -o -type f \( -name .env -o \( -name '.env.*' ! -name '*.example' \) \
       -o -name '*.age' -o -name '*.dump' -o -name '*.pem' -o -name '*.key' -o -name 'id_ed25519*' -o -name secrets.txt \) -print | head -5) \
   && [ -z "$found" ] || { echo "secret-looking files reached the build context: $found" >&2; exit 1; }

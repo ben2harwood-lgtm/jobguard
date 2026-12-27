@@ -56,6 +56,23 @@ fail() { echo "PILOT SMOKE FAILED: $*" >&2; exit 1; }
 bash deploy/pilot/next-api-routes.sh
 git diff --quiet -- deploy/pilot/next-routes.caddy ||
   fail "deploy/pilot/next-routes.caddy is out of date: run deploy/pilot/next-api-routes.sh and commit it"
+# Review Q4 B7.3: prove Dockerfile.dockerignore keeps secrets and backups out of the build context, through the same
+# compose build path (context ../.., dockerfile deploy/pilot/Dockerfile) as the pilot image, before any real build.
+# A failing in-image guard runs after COPY has made its layer; this proves the files never reach the context at all.
+probe=$(mktemp -d)
+mkdir -p "$probe/deploy/pilot/backups" "$probe/apps/x"
+cp deploy/pilot/Dockerfile.dockerignore "$probe/deploy/pilot/"
+printf 'FROM postgres:16.10-alpine\nCOPY . /c\nRUN cd /c && find . -type f | sort\n' > "$probe/deploy/pilot/Dockerfile"
+printf 'services:\n  p:\n    build:\n      context: ../..\n      dockerfile: deploy/pilot/Dockerfile\n' > "$probe/deploy/pilot/compose.yml"
+for f in deploy/pilot/.env .env apps/x/.env.local a.dump.age b.dump x.pem y.key id_ed25519_jobguard_pilot secrets.txt \
+  deploy/pilot/backups/n.tar apps/x/.env.example; do echo planted > "$probe/$f"; done
+seen=$(docker compose -p "$project-ctx" --project-directory "$probe/deploy/pilot" -f "$probe/deploy/pilot/compose.yml" \
+  build --no-cache --progress plain p 2>&1 | sed -n 's/^#[0-9]* [0-9.]* \.\//\.\//p' | sort | tr '\n' ' ')
+docker image rm "$project-ctx-p" >/dev/null 2>&1 || true
+rm -rf "$probe"
+[[ "$seen" == "./apps/x/.env.example ./deploy/pilot/Dockerfile ./deploy/pilot/Dockerfile.dockerignore ./deploy/pilot/compose.yml " ]] ||
+  fail "the pilot build context is not what Dockerfile.dockerignore should leave: $seen"
+echo "ok 0 secrets and backups stay out of the pilot build context"
 if [[ "${SMOKE_SKIP_BUILD:-}" != 1 ]]; then compose build api; fi
 compose up -d --wait postgres objects
 sysid=$(compose exec -T postgres psql -U jobguard_v2_admin -d jobguard_v2_local -tAc "SELECT system_identifier FROM pg_control_system()")
@@ -89,6 +106,13 @@ flags=$(compose exec -T web node -e '
 [[ "$flags" == "NEXT_PUBLIC_JOBGUARD_V2_PROFIT=1 NEXT_PUBLIC_JOBGUARD_V2_QUOTE_PROMPTS=1" ]] ||
   fail "the web image was not built with both V2 screen flags (JOBGUARD_LOCAL_V2 did not reach next build): $flags"
 # The page next build rendered ahead of time is the proof JOBGUARD_ENV=pilot_no_charge reached the build itself.
+# Review Q4 B7.6: that proof needs /sign-in to be prerendered. The build's own prerender manifest says so; if a
+# change makes the page dynamic, this says exactly that (instead of a misleading "not the pilot one").
+render=$(compose exec -T web node -e '
+  const r = require("/app/apps/web/.next/prerender-manifest.json").routes["/sign-in"];
+  console.log(r && r.compute === "static" ? "static" : "dynamic")' 2>&1 || true)
+[[ "$render" == static ]] ||
+  fail "/sign-in is no longer prerendered ($render): the build-time pilot check below needs another proof"
 built=$(compose exec -T web cat /app/apps/web/.next/server/app/sign-in.html 2>/dev/null || true)
 grep -q 'aria-label="Pilot notice"' <<<"$built" && ! grep -q 'aria-label="Practice sandbox notice"' <<<"$built" ||
   fail "the sign-in page built into the image is not the pilot one (JOBGUARD_ENV did not reach next build)"

@@ -4,7 +4,8 @@
 # the night's three files in /srv/restore to exactly these names (section 7 uses them as they are):
 #   /srv/restore/db-<stamp>.dump   /srv/restore/objects-<stamp>.tar   /srv/restore/check-<stamp>.txt
 # The key is never in argv, a file, a log, shell history or this script's output. It does pass through the
-# server's memory while age runs (it is never saved there).
+# server's memory while age runs (it is never saved there). The decrypted files are root's, mode 600 (review Q4
+# B7.1): on the server only deploy/pilot/restore-verify.sh, run with sudo, reads them, for every check and load.
 # Usage: restore-decrypt.sh <stamp>   (e.g. 20261231T0230Z; files already fetched to /srv/restore by rclone)
 set -euo pipefail
 set +x
@@ -36,7 +37,7 @@ done
 status=0
 for f in "${files[@]}"; do
   printf '%s\n' "$key" | ssh -i "$sshkey" -o BatchMode=yes "$host" \
-    "sudo age -d -i - -o /srv/restore/$f /srv/restore/$f.age && sudo test -s /srv/restore/$f && sudo ls -l /srv/restore/$f" || status=1
+    "sudo sh -c 'umask 077 && age -d -i - -o /srv/restore/$f /srv/restore/$f.age' && sudo test -s /srv/restore/$f && sudo ls -l /srv/restore/$f" || status=1
 done
 unset key
 [ "$status" = 0 ] || { echo "a file did not decrypt; do not go on with the restore"; exit 1; }

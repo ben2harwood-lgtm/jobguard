@@ -21,10 +21,15 @@ dc exec -T postgres pg_dump -U "$PG_ADMIN_USER" -d "$PG_DATABASE" -Fc --no-passw
   | age -r "$BACKUP_AGE_RECIPIENT" > "$work/db-$stamp.dump.age"
 # 1b. What a restore must bring back, taken while nothing writes, so runbook section 7 can prove a restored copy is
 #     this backup, whole: row counts and row hashes per table and the sequences (restore-check.sql), then every
-#     stored file of the stopped object store with its sha256 (objects-list.sh).
-{ dc exec -T postgres psql -X -q -A -t -v ON_ERROR_STOP=1 -U "$PG_ADMIN_USER" -d "$PG_DATABASE" < restore-check.sql
-  dc run --rm --no-deps -T --entrypoint sh objects -s < objects-list.sh; } \
-  | age -r "$BACKUP_AGE_RECIPIENT" > "$work/check-$stamp.txt.age"
+#     stored file of the stopped object store with its sha256 (objects-list.sh). Review Q4 B7.11b: each half is
+#     its own checked command (a failed query or listing stops the backup), and each must end with its count line,
+#     before the list is encrypted. The plain list is hashes and counts only, in this run's mode-700 work folder.
+dc exec -T postgres psql -X -q -A -t -v ON_ERROR_STOP=1 -U "$PG_ADMIN_USER" -d "$PG_DATABASE" < restore-check.sql > "$work/check.db"
+dc run --rm --no-deps -T --entrypoint sh objects -s < objects-list.sh > "$work/check.objects"
+tail -1 "$work/check.db" | grep -Eq '^tables-total [1-9][0-9]*$' || { echo "restore check list: database half incomplete" >&2; exit 1; }
+tail -1 "$work/check.objects" | grep -Eq '^objects-total [1-9][0-9]*$' || { echo "restore check list: objects half incomplete" >&2; exit 1; }
+cat "$work/check.db" "$work/check.objects" | age -r "$BACKUP_AGE_RECIPIENT" > "$work/check-$stamp.txt.age"
+rm -f "$work/check.db" "$work/check.objects"
 # 2. Object store: the stopped MinIO volume, read by a throwaway container.
 dc run --rm --no-deps -T --entrypoint tar objects -C /bitnami/minio/data -cf - . \
   | age -r "$BACKUP_AGE_RECIPIENT" > "$work/objects-$stamp.tar.age"
