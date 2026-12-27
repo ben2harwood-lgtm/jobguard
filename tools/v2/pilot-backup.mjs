@@ -117,17 +117,26 @@ export async function dropDisposable(control, name) {
 }
 
 /**
- * Review Q9 A13.6: the write freeze. No login but the superuser (the updater's own) can connect to database `name`
- * from now on (CONNECTION LIMIT 0: PostgreSQL exempts only superusers), and every session of another login in it is
- * ended and confirmed gone. Taken before the pre-update dump, so no work can be committed after the dump that a
- * recovery would take away; lifted (openWrites) only when the update is done, or the recovery has finished.
+ * Review Q9/Q11 A13.6: the write freeze. No login but the superuser (the updater's own) can connect to database `name`
+ * from now on (CONNECTION LIMIT 0: PostgreSQL exempts only superusers), and every other session in it, a superuser's
+ * included, is ended and confirmed gone. Taken before the pre-update dump, so no work can be committed after the dump
+ * that a recovery would take away; lifted (openWrites) only when the update is done, or the recovery has finished.
+ *
+ * Privileged writers (review Q11): it refuses unless the updater's login is the server's only superuser login and no
+ * other login can bypass row security, so the only login the freeze can't keep out is the updater's own: in the pilot
+ * that is jobguard_v2_admin, whose password only the host scripts use, and every one of them that writes takes the
+ * same host lock as update.sh and recover.sh (backup.sh too), so none can run during an update or a recovery. A
+ * person typing psql as that login by hand during an update is the one case left, and the runbook says not to.
  */
 export async function freezeWrites(control, name, { waitMs = 30_000 } = {}) {
   const { rows: [me] } = await control.query("SELECT rolsuper FROM pg_roles WHERE rolname = current_user");
   if (!me?.rolsuper) throw new Error("Pilot update refused: the update login must be the database superuser (the write freeze lets only it in)");
+  const { rows: others0 } = await control.query(`SELECT rolname FROM pg_roles
+    WHERE rolcanlogin AND (rolsuper OR rolbypassrls) AND rolname <> current_user ORDER BY 1`);
+  if (others0.length) throw new Error(`Pilot update refused: other logins can write past the write freeze (${others0.map(row => row.rolname).join(", ")}: superuser or above row security); the updater's must be the only one`);
   await control.query(`ALTER DATABASE ${quoteIdent(name)} CONNECTION LIMIT 0`);
-  const others = `FROM pg_stat_activity a JOIN pg_roles r ON r.rolname = a.usename
-    WHERE a.datname = $1 AND a.pid <> pg_backend_pid() AND NOT r.rolsuper`;
+  const others = `FROM pg_stat_activity a
+    WHERE a.datname = $1 AND a.pid <> pg_backend_pid() AND a.backend_type = 'client backend'`;
   await control.query(`SELECT pg_terminate_backend(a.pid) ${others}`, [name]);
   const deadline = Date.now() + waitMs;
   for (;;) {

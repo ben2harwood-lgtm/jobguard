@@ -6,6 +6,11 @@
 # encrypted with age and copied to Cloudflare R2. Needs: docker, age, rclone.
 set -euo pipefail
 cd "$(dirname "$0")"
+# PH-3 (review Q11 A13.6): never during a pilot update or recovery. They hold this lock, and the update's write freeze
+# counts on no other script writing as the admin login (and this one stops and starts the apps).
+mkdir -p backups && chmod 700 backups
+exec 9>backups/.update.lock
+flock -w 1800 9 || { echo "a pilot update or recovery has held the host lock for 30 minutes: no backup this time" >&2; exit 1; }
 set -a; . ./.env; set +a
 stamp=$(date -u +%Y%m%dT%H%MZ)
 work=$(mktemp -d)

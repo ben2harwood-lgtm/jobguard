@@ -21,7 +21,7 @@ import { UPDATE_BLOCKED, UPDATE_STATE, sha256, verifyPilotLedger } from "./pilot
 import { updateHold } from "./pilot-update-gate.mjs";
 import { endPools } from "./test/end-pools.mjs";
 import { inviteFirstOwner } from "./pilot-operator.mjs";
-import { DIAGNOSTICS, FIRM_BATCH, crossFirmProblems, pilotFirms, recordProbeBaseline } from "./firm-lock/cross-firm-probe.mjs";
+import { DIAGNOSTICS, FIRM_BATCH, crossFirmProblems, pilotFirms, recordProbeBaseline, splitPending } from "./firm-lock/cross-firm-probe.mjs";
 import { BACKUP_NAME, backupName, pgEnv, runTool } from "./pilot-backup.mjs";
 import { recoverPilot } from "./pilot-recover.mjs";
 import { IdentityRepository } from "../../packages/db/dist/index.js";
@@ -159,6 +159,15 @@ test("PH-3 unit (Q9): firm separation is compared in full: every lock and cross 
     ["app.q: y (pending FL-9)", "cross-firm probe: 2 pending finding(s), 1 before"]);
   assert.deepEqual(separationLost(now({ locks: ["app.job: no lock"], cross: ["app.job: firm a reads 1 row(s) another firm owns"] }), had),
     ["app.job: no lock", "app.job: firm a reads 1 row(s) another firm owns"]);
+});
+
+test("PH-3 unit (Q11): a firm reading, changing or removing another firm's rows is never pending, whatever slice names the table", () => {
+  const waiting = new Map([["app.slow", "FL-9"]]);
+  const { real, pending } = splitPending(["app.slow: firm aaaa reads 2 row(s) another firm owns", "app.slow: firm aaaa could update 1 row(s) another firm owns",
+    "app.slow: firm aaaa could delete 1 row(s) another firm owns", "app.slow: update probe failed for firm aaaa: x", "app.fast: firm aaaa reads 1 row(s) another firm owns"], waiting);
+  assert.deepEqual(real.done(), ["app.slow: firm aaaa reads 2 row(s) another firm owns", "app.slow: firm aaaa could update 1 row(s) another firm owns",
+    "app.slow: firm aaaa could delete 1 row(s) another firm owns", "app.fast: firm aaaa reads 1 row(s) another firm owns"]);
+  assert.deepEqual(pending.done(), ["app.slow: update probe failed for firm aaaa: x (pending FL-9)"]);
 });
 
 test("PH-3 unit: connections the update doesn't open itself carry the lock and statement limits", async () => {
@@ -301,6 +310,7 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
       // P1b's own path: the operator invites each first owner, the owner signs in with the emailed code (captured
       // here), and the session enters linked practice, which gives the firm the credential the app binds with.
       identityPool = new Pool({ ...connection, database: "jobguard_v2_local", max: 2, options: "-c role=jobguard_identity" });
+      identityPool.on("error", () => undefined); // its idle sessions are ended by the next update's write freeze
       const codes = new Map();
       let clock = Date.now();
       const email = { assertRecipient() {}, async deliver(message) { codes.set(message.email, message.code); return { environment: message.environment, externalActions: 1 }; } };
@@ -426,6 +436,12 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
         ALTER TABLE app.ph3_child ENABLE ROW LEVEL SECURITY; ALTER TABLE app.ph3_child FORCE ROW LEVEL SECURITY;
         CREATE POLICY ph3_child_job ON app.ph3_child TO jobguard_runtime USING (EXISTS (SELECT FROM app.job j WHERE j.id = job_id));
         GRANT SELECT, INSERT, UPDATE, DELETE ON app.ph3_child TO jobguard_runtime`);
+      // Review Q11: a composite key whose parts hold the old separator ('a/b' + 'c' and 'a' + 'b/c').
+      await client.query(`CREATE TABLE app.ph3_pair (k1 text, k2 text, tenant_id uuid NOT NULL, job_id uuid, PRIMARY KEY (k1, k2));
+        ALTER TABLE app.ph3_pair ENABLE ROW LEVEL SECURITY; ALTER TABLE app.ph3_pair FORCE ROW LEVEL SECURITY;
+        CREATE POLICY ph3_pair_job ON app.ph3_pair TO jobguard_runtime USING (EXISTS (SELECT FROM app.job j WHERE j.id = job_id));
+        GRANT SELECT, INSERT, UPDATE, DELETE ON app.ph3_pair TO jobguard_runtime`);
+      await client.query(`INSERT INTO app.ph3_pair VALUES ('a/b', 'c', '11111111-1111-4111-8111-111111111111', $1), ('a', 'b/c', '11111111-1111-4111-8111-111111111111', $1)`, [ja]);
       const [ca, cb] = [randomUUID(), randomUUID()];
       await client.query(`INSERT INTO app.ph3_child VALUES ($1, '11111111-1111-4111-8111-111111111111', $2), ($3, '11111111-1111-4111-8111-111111111111', $4)`, [ca, ja, cb, jb]);
       await client.query("COMMIT");
@@ -448,7 +464,7 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
           assert.ok(unbound.problems.includes(`cross-firm probe: 1 firm(s) that could be probed before can no longer be (firm ${b.owner.slice(0, 8)})`), unbound.problems.join(" | "));
           assert.ok(unbound.problems.includes(`firm ${b.owner.slice(0, 8)}: owns 2 job(s) but has no linked sign-in to probe as`), unbound.problems.join(" | "));
         } finally { await client.query("ROLLBACK"); }
-        assert.deepEqual((await crossFirmProblems(client)).problems.filter(text => text.startsWith("app.ph3_child")), [], "the child rows start clean");
+        assert.deepEqual((await crossFirmProblems(client)).problems.filter(text => text.startsWith("app.ph3_")), [], "the child rows start clean");
         // Review Q9: B's child row moved onto A's job. Both job keys are still there with their owners, and A now
         // reads the row as its own, so only following the row itself shows it changed firm (the round 4 probe keyed
         // child rows by their job, so it passed this).
@@ -465,11 +481,13 @@ test("PH-3 real PostgreSQL: update applies only reviewed, checked migrations; fa
         // A row that disappears (or stops naming a job) can't drop out of the comparison: the round 4 inner join did.
         await changed("DELETE FROM app.ph3_child WHERE id = $1", [cb], "app.ph3_child: 1 row(s) a firm owned before are gone or no longer name a job");
         await changed("UPDATE app.ph3_child SET job_id = NULL WHERE id = $1", [ca], "app.ph3_child: 1 row(s) a firm owned before are gone or no longer name a job");
+        // Review Q11: two composite keys that joined text would read the same; one deleted is still seen.
+        await changed("DELETE FROM app.ph3_pair WHERE k1 = 'a' AND k2 = 'b/c'", undefined, "app.ph3_pair: 1 row(s) a firm owned before are gone or no longer name a job");
         await changed(`SET LOCAL session_replication_role = replica; DELETE FROM app.job WHERE id = '${jb2}'`, undefined, "app.job: 1 row(s) a firm owned before are gone or no longer name a job");
       } finally {
         await client.query("DROP TABLE IF EXISTS pg_temp.cross_firm_base_owner, pg_temp.cross_firm_base_firm");
         await client.query("BEGIN; SET LOCAL session_replication_role = replica");
-        await client.query("DROP TABLE app.ph3_child");
+        await client.query("DROP TABLE app.ph3_child, app.ph3_pair");
         await client.query("DELETE FROM app.job WHERE id = ANY($1)", [[x, jb2]]);
         await client.query("COMMIT");
       }
@@ -721,6 +739,26 @@ execFileSync("pg_dump", args, { stdio: ["ignore", "inherit", "inherit"] });`);
       const broken = await tool("restore-fails.mjs", "process.exit(3);");
       await assert.rejects(update(applied, { tools: { pgRestore: broken } }), /does not restore whole/u);
       assert.equal(await runtimeConnects(), true, "lifted after a refusal that changed nothing");
+      // Review Q11: another login the freeze can't keep out (superuser, or above row security) is refused before it.
+      await control.query("CREATE ROLE ph3_other LOGIN BYPASSRLS PASSWORD 'ph3-other-test-only'");
+      try {
+        await assert.rejects(update(applied), /other logins can write past the write freeze \(ph3_other: superuser or above row security\)/u);
+        assert.equal(await runtimeConnects(), true, "refused before freezing");
+      } finally { await control.query("DROP ROLE ph3_other"); }
+      // Review Q11: a state row that can't be written (here a trigger refuses it) means nothing holds: the freeze is
+      // lifted and nothing is recorded.
+      const states = async () => (await client.query(`SELECT count(*)::int AS n FROM ${UPDATE_STATE}`)).rows[0].n;
+      const had = await states();
+      const late = migration("2998_ph3_late.sql", "BEGIN;\nCREATE TABLE app.ph3_late (id int);\nCOMMIT;\n");
+      await review(late);
+      await client.query(`CREATE FUNCTION public.ph3_no_state() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'ph3 state write refused'; END $$;
+        CREATE TRIGGER ph3_no_state BEFORE INSERT ON ${UPDATE_STATE} FOR EACH ROW EXECUTE FUNCTION public.ph3_no_state()`);
+      try {
+        await assert.rejects(update([...applied, late]), /ph3 state write refused/u);
+        assert.equal(await states(), had, "nothing recorded");
+        assert.equal(await exists("app.ph3_late"), false, "nothing applied");
+        assert.equal(await runtimeConnects(), true, "no hold, so the freeze is lifted");
+      } finally { await client.query(`DROP TRIGGER ph3_no_state ON ${UPDATE_STATE}; DROP FUNCTION public.ph3_no_state()`); }
       // A failed update keeps it, with the hold, until the recovery has finished.
       const bad = migration("2998_ph3_freeze.sql", "BEGIN;\nSELECT 1 / 0;\nCOMMIT;\n");
       await assert.rejects(update([...applied, bad]), /division by zero.*marked failed/su);
@@ -729,6 +767,14 @@ execFileSync("pg_dump", args, { stdio: ["ignore", "inherit", "inherit"] });`);
       await restore();
       assert.equal(await runtimeConnects(), true, "the recovery lifts it at the end");
       assert.equal(await runtimeHold(), null);
+      // Review Q11: a finished update or recovery that stopped before lifting the freeze: the recovery command lifts it
+      // and changes nothing else.
+      await control.query("ALTER DATABASE jobguard_v2_local CONNECTION LIMIT 0");
+      const lifted = await recover();
+      assert.equal(lifted.unfrozen, true);
+      assert.equal(await lastState(), "recovered");
+      assert.equal(await runtimeConnects(), true);
+      assert.deepEqual(await firmRows(client), before);
     });
 
     await t.test("Q9: the recovery never drops a database it didn't make, holds the restored one until its checks pass under the live name, swaps back on a failed check and finishes after a stop", async () => {
@@ -897,16 +943,36 @@ COMMIT;
       const short = { ...LIMITS, lockTimeout: "1s" };
       const states = async () => (await client.query(`SELECT count(*)::int AS n FROM ${UPDATE_STATE}`)).rows[0].n;
       const had = await states();
+      // Review Q11: a session already open when the update starts, an admin one included, is ended by the write freeze,
+      // so its lock goes with it and the update carries on.
       const blocker = new Client({ ...connection, database: "jobguard_v2_local" });
+      blocker.on("error", () => undefined);
       await blocker.connect();
       try {
         await blocker.query("BEGIN; LOCK TABLE control_plane.tenant IN ACCESS EXCLUSIVE MODE");
+        assert.deepEqual(await update(all, { limits: short }), [], "the freeze ended the session holding the lock");
+        await assert.rejects(blocker.query("SELECT 1"), "the admin session open before the update was ended");
+      } finally { await blocker.end().catch(() => undefined); }
+      // A lock taken after the freeze (only a superuser can still connect) stops the dump within the limit: pg_dump's
+      // --lock-wait-timeout ends its LOCK TABLE with a statement time limit. Live side: a stand-in pg_dump that first
+      // leaves a session holding the lock.
+      const lockingDump = await tool("lock-then-dump.mjs", `const { spawn } = await import("node:child_process");
+const live = process.env.PGDATABASE;
+const held = spawn("psql", ["-qd", live, "-c", "BEGIN; LOCK TABLE control_plane.tenant IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(30);"], { detached: true, stdio: "ignore" });
+held.unref();
+for (let i = 0; i < 100; i += 1) {
+  const granted = execFileSync("psql", ["-tAqd", live, "-c", "SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE c.relname = 'tenant' AND l.mode = 'AccessExclusiveLock' AND l.granted"]).toString().trim();
+  if (granted !== "0") break;
+  await new Promise(resolve => setTimeout(resolve, 100));
+}
+try { execFileSync("pg_dump", args, { stdio: ["ignore", "inherit", "inherit"] }); } finally { process.kill(-held.pid); }`);
+      {
         const started = Date.now();
-        // pg_dump's --lock-wait-timeout ends its LOCK TABLE with a statement time limit.
-        await assert.rejects(update(all, { limits: short }), /pg_dump failed .*canceling statement due to statement timeout/u, "live side");
+        await assert.rejects(update(all, { limits: short, tools: { pgDump: lockingDump } }), /lock-then-dump.mjs failed .*pg_dump: error: .*canceling statement due to statement timeout/u, "live side");
         assert.ok(Date.now() - started < 20_000, "live side stopped within the limit");
-      } finally { await blocker.query("ROLLBACK").catch(() => undefined); await blocker.end(); }
+      }
       assert.equal(await states(), had, "nothing recorded");
+      assert.equal(await runtimeConnects(), true, "and the freeze was lifted");
       const locking = await tool("restore-then-lock.mjs", `execFileSync("pg_restore", args, { stdio: "inherit" });
 const { spawn } = await import("node:child_process");
 const held = spawn("psql", ["-qd", db, "-c", "BEGIN; LOCK TABLE control_plane.tenant IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(60);"], { detached: true, stdio: "ignore" });
@@ -1025,6 +1091,10 @@ exit 2
       const left = async () => (await control.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE application_name = 'jobguard-pilot-update'")).rows[0].n;
 
       const backupDir = await newDumpDir();
+      // This process's own session in the live database is closed first (the updater's write freeze would end it,
+      // review Q11), and opened again once the updater is gone.
+      client.release(); client = undefined;
+      await endPools(admin); admin = undefined;
       const updater = spawn(process.execPath, [child, liveUrl, url(BACKUP_COPY), backupDir, planFile], { stdio: "ignore" });
       await writeFile(pidFile, String(updater.pid));
       try {
@@ -1038,7 +1108,11 @@ exit 2
         assert.equal(cleaned.code, 0, cleaned.err);
         assert.match(cleaned.err, /ended 1 database session\(s\) the updater left/u);
         assert.equal(await left(), 0, "no database session of the stopped updater is left");
-      } finally { updater.kill("SIGKILL"); }
+      } finally {
+        updater.kill("SIGKILL");
+        admin = new Pool({ ...connection, database: "jobguard_v2_local", max: 1 });
+        client = await admin.connect();
+      }
       assert.equal(await exists("app.ph3_sleep"), false, "its half-run migration rolled back");
       assert.equal(await lastState(), "running", "the stopped run is still recorded as running");
 

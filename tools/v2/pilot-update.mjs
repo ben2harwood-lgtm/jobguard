@@ -677,7 +677,7 @@ export async function updatePilot(client, targets, { backupDir, databaseUrl, ope
   if (!backupDir) throw new Error("Pilot update refused: no backup folder (deploy/pilot/update.sh passes --backup-dir)");
   await client.query(limitSql(limits)); // before any check reads the database (review Q1 A13.8)
   await takeLock(client, limits.lockWaitMs);
-  let frozen = false, holding = false;
+  let frozen = false, holding = false, failure;
   try {
     const { rows: [target] } = await client.query("SELECT current_database() AS name");
     if (target.name !== database) throw new Error(`Pilot update requires ${database}`);
@@ -711,8 +711,8 @@ export async function updatePilot(client, targets, { backupDir, databaseUrl, ope
     // Review Q9 A13.6: from here no app login can connect (only this superuser), so nothing can be committed after the
     // dump below that a recovery would take away. Lifted only when the update is done, or nothing needed doing, or it
     // refused before changing anything; a failed update keeps it until the recovery has finished.
+    frozen = true; // set first (review Q11): a freeze that stops part-way is lifted again below
     await freezeWrites(client, database);
-    frozen = true;
     // A13.5/A13.6/A13.8 (Q8): the backup is taken, restored and checked here, now the lock is held, against the live
     // data as it is now.
     const backup = await checkedBackup(client, { backupDir, databaseUrl, openCopy, tools, toolLimits, limits });
@@ -732,9 +732,19 @@ export async function updatePilot(client, targets, { backupDir, databaseUrl, ope
     // What the recovery must find on the restored database besides the recorded rows and objects (review Q9 A13.3): no
     // structural or pending firm-separation finding the database didn't already have now.
     const separation = { structural: baseline.structural, pending: baseline.crossPending, pendingTotal: baseline.pendingTotal };
+    let run;
+    try {
+      ({ rows: [run] } = await client.query(`INSERT INTO ${UPDATE_STATE}(release_sha256, backup_sha256, backup_file, recovery, state)
+        VALUES ($1,$2,$3,$4,'running') RETURNING id`, [release, backup.sha256, backup.name, JSON.stringify({ ...backup.recovery, separation })]));
+    } catch (error) {
+      // Review Q11: an insert whose outcome is unknown (the connection dropped) is read back. If the row is there, it
+      // holds the apps and the freeze stays for the recovery; if not, nothing changed and the freeze is lifted below.
+      const { rows: [found] } = await client.query(`SELECT id FROM ${UPDATE_STATE} WHERE backup_file = $1 AND state = 'running'`, [backup.name])
+        .catch(() => ({ rows: [{ id: "unknown" }] }));
+      holding = Boolean(found);
+      throw error;
+    }
     holding = true;
-    const { rows: [run] } = await client.query(`INSERT INTO ${UPDATE_STATE}(release_sha256, backup_sha256, backup_file, recovery, state)
-      VALUES ($1,$2,$3,$4,'running') RETURNING id`, [release, backup.sha256, backup.name, JSON.stringify({ ...backup.recovery, separation })]);
     try {
       // A new V2 file in packages/db/migrations is also on the shared runner's list (pendingMigrations checked it is the
       // same file): record it there too, in the same transaction, as the shared runner would have.
@@ -782,8 +792,15 @@ export async function updatePilot(client, targets, { backupDir, databaseUrl, ope
         [run.id, String(error.message).slice(0, 2000)]).catch(() => undefined);
       throw new Error(`${error.message}. The update is marked failed: keep the apps stopped and run the recovery (deploy/pilot/recover.sh, runbook section 5)`);
     }
-  } finally {
-    if (frozen && !holding) await openWrites(client, database).catch(error => console.warn(`Pilot update: could not lift the write freeze (${error.message}); run it again`));
+  } catch (error) { failure = error; throw error; } finally {
+    // Review Q11: lifting the freeze must work, or the update fails saying so (app logins would stay out); running
+    // deploy/pilot/update.sh again lifts it (with nothing to apply it freezes, checks and lifts).
+    if (frozen && !holding) {
+      try { await openWrites(client, database); } catch (error) {
+        // eslint-disable-next-line no-unsafe-finally
+        throw new Error(`${failure ? `${failure.message}. Then ` : ""}Pilot update: the write freeze could not be lifted (${error.message}): app logins are still kept out; run deploy/pilot/update.sh again`);
+      }
+    }
     await client.query(`SELECT pg_advisory_unlock(${LOCK_KEY})`).catch(() => undefined);
     await client.query("RESET lock_timeout; RESET statement_timeout").catch(() => undefined);
   }

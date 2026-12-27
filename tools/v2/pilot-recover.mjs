@@ -90,6 +90,9 @@ async function finish(control, openDatabase, { record, want, failed, update }) {
   const { rows: grants } = await control.query(`SELECT DISTINCT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(x.grantee::regrole::text) END AS grantee
     FROM pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) x WHERE d.datname = $1 AND x.grantee <> d.datdba`, [failed]);
   for (const row of grants) await control.query(`REVOKE ALL ON DATABASE ${quoteIdent(failed)} FROM ${row.grantee}`);
+  // Review Q11: the freeze is lifted first, while the "recovering" row still holds the start gate, then "recovered" is
+  // written. A stop between the two leaves "recovering" (the next run finishes it); a stop after leaves both done.
+  await openWrites(control, database);
   const now = await openDatabase(database);
   try {
     await now.query(`INSERT INTO ${UPDATE_STATE}(release_sha256, backup_sha256, backup_file, state, detail, finished_at)
@@ -98,7 +101,6 @@ async function finish(control, openDatabase, { record, want, failed, update }) {
     const { rows: [held] } = await now.query(`SELECT ${UPDATE_BLOCKED} AS blocked`);
     if (held.blocked) throw new Error(`Pilot recovery: the recovered database is still held (${held.blocked})`);
   } finally { await now.end(); }
-  await openWrites(control, database);
 }
 
 /**
@@ -129,6 +131,16 @@ export async function recoverPilot(control, { backupDir, databaseUrl, openDataba
     if (!resume?.failed || !resume.update) refuse(`the "recovering" row ${record.id} doesn't say what it recovered from`);
     await finish(control, openDatabase, { record, want: record.recovery, failed: resume.failed, update: resume.update });
     return { update: Number(resume.update), failed: resume.failed, file: record.backup_file, resumed: true };
+  }
+  // Review Q11: a database whose latest update finished (done or recovered) but is still frozen was left by an update
+  // or recovery stopped after its last change and before the freeze was lifted (an update stops before it writes its
+  // "running" row only before changing anything): nothing to put back, so the freeze is lifted and that is all.
+  if (record && ["done", "recovered"].includes(record.state)) {
+    const { rows: [db] } = await control.query("SELECT datconnlimit FROM pg_database WHERE datname = $1", [database]);
+    if (db?.datconnlimit === 0) {
+      await openWrites(control, database);
+      return { update: Number(record.id), failed: null, file: null, resumed: true, unfrozen: true };
+    }
   }
   if (!record || !["running", "failed"].includes(record.state)) refuse(`the latest update is ${record ? `"${record.state}"` : "missing"}: there is nothing to recover from (the apps' start gate is not held by an update)`);
   if (!record.backup_file || !record.recovery) refuse(`update ${record.id} recorded no pre-update dump to recover from`);
@@ -224,6 +236,7 @@ async function main() {
   try {
     await assertPostgresTarget(control, expectedSystemId, false, "postgres");
     const done = await recoverPilot(control, { backupDir, databaseUrl: settings.migrationUrl, openDatabase });
+    if (done.unfrozen) { console.log(`V2 pilot: nothing to recover (update ${done.update} finished); the write freeze it left was lifted`); return; }
     console.log(`V2 pilot recovered${done.resumed ? " (an interrupted recovery, finished)" : ""} from update ${done.update}'s pre-update dump ${done.file}; the database as that update left it is kept as ${done.failed}`);
   } finally { await control.end(); }
 }

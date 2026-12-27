@@ -35,9 +35,10 @@
 // its owner while another gains one, or one firm's row moved onto another firm's job, is still seen.
 //
 // Returns { problems, pending, coverage, totals }. problems empty means every job has an owning firm, every firm with
-// jobs was bound and none could reach another firm's rows. pending holds the same findings for tables a
+// jobs was bound and none could reach another firm's rows. pending holds the other findings for tables a
 // tools/v2/firm-lock/pending/*.json slice still names (known, not yet locked): compare it before and after a step
-// rather than require it empty. coverage is { firms, bound, unattributedJobs }. Each list holds at most DIAGNOSTICS
+// rather than require it empty. A firm reading, changing or removing another firm's rows is never pending (review
+// Q11): it is in problems whatever slice names the table. coverage is { firms, bound, unattributedJobs }. Each list holds at most DIAGNOSTICS
 // messages; when there were more, its last message says how many in all, and totals has the full counts.
 import { firmLockCatalog, pendingTables } from "./guard.mjs";
 
@@ -72,9 +73,10 @@ class Findings {
  */
 export function ownership(row, catalog, identity) {
   const byName = new Map(catalog.map(entry => [entry.relation, entry]));
-  const keyOf = columns => columns.map(column => `coalesce(t.${quote(column)}::text, '')`).join(` || '/' || `);
   const table = `${relationSql(row.relation)} t`;
-  const own = keyOf(identity);
+  // Review Q11: the row's key as a JSON array of its columns' text, so no two keys can read the same (a joined text
+  // like 'a/b' + 'c' and 'a' + 'b/c' could).
+  const own = `jsonb_build_array(${identity.map(column => `t.${quote(column)}::text`).join(", ")})::text`;
   if (row.kind === "root") return { row: own, from: `${table} LEFT JOIN ${JOBS} jo ON jo.id = t.id`, none: "false", set: "id" };
   if (row.kind === "direct") {
     return { row: own, from: `${table} LEFT JOIN ${JOBS} jo ON jo.id = t.job_id`, none: "t.job_id IS NULL", set: "job_id" };
@@ -312,13 +314,7 @@ async function probe(client) {
 
   const { rows: [coverage] } = await client.query(`SELECT (SELECT count(*)::int FROM ${FIRMS}) AS firms,
     (SELECT count(*)::int FROM ${FIRMS} WHERE bound) AS bound, (SELECT count(*)::int FROM ${JOBS} WHERE owner IS NULL) AS "unattributedJobs"`);
-  const waiting = pendingTables();
-  const relationOf = text => text.slice(0, text.indexOf(":"));
-  const real = new Findings(), pending = new Findings();
-  for (const text of problems.list) {
-    if (waiting.has(relationOf(text))) pending.add(`${text} (pending ${waiting.get(relationOf(text))})`);
-    else real.add(text);
-  }
+  const { real, pending } = splitPending(problems.list, pendingTables());
   // Findings past the cap have no message to sort by table, so they count as real ones: a step can't pass on them.
   const unseen = problems.total - problems.list.length;
   if (unseen) { real.add(`cross-firm probe: ${unseen} more finding(s) not listed`); real.count(unseen - 1); }
@@ -326,6 +322,23 @@ async function probe(client) {
 }
 
 const firmName = owner => `firm ${owner.slice(0, 8)}`;
+
+/** A firm reading, changing or removing another firm's rows: never pending, whatever slice names the table (review Q11). */
+export const ACCESS = / (?:reads|could update|could delete) \d+ row\(s\) another firm owns$/u;
+
+/**
+ * Findings sorted into real and pending (review Q11 A13.3): a finding on a table a pending slice still names is
+ * pending, except a demonstrated cross-firm read, update or delete, which is always real.
+ */
+export function splitPending(list, waiting) {
+  const relationOf = text => text.slice(0, text.indexOf(":"));
+  const real = new Findings(), pending = new Findings();
+  for (const text of list) {
+    if (waiting.has(relationOf(text)) && !ACCESS.test(text)) pending.add(`${text} (pending ${waiting.get(relationOf(text))})`);
+    else real.add(text);
+  }
+  return { real, pending };
+}
 
 /**
  * Pilot firms: each owner digest with a linked sign-in credential (its newest, whether or not its session is still
