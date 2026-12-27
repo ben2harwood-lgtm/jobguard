@@ -22,6 +22,6 @@ beforeEach(() => vi.stubGlobal("React", React));
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 it("the Work page leaves the practice tools out in the pilot only", async () => {
-  expect(await render({ JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "pilot_no_charge" })).toEqual([{ designed: true, jobId: "11111111-1111-4111-8111-111111111111", practiceTools: false }]);
+  expect(await render({ JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "pilot_no_charge" })).toEqual([{ designed: true, pilot: true, jobId: "11111111-1111-4111-8111-111111111111", practiceTools: false }]);
   expect(await render({ JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "synthetic_demo" })).toEqual([{ designed: true, jobId: "11111111-1111-4111-8111-111111111111" }]);
 });
