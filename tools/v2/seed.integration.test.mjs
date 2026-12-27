@@ -19338,6 +19338,75 @@ test("CW-11c: a draft quote saved before the builder answered \"not VAT-register
   }
 });
 
+// CW-11c second outside review (V11-P1-2): a sent quote still in play is the customer's copy. A changed VAT answer stops a
+// new or remade preview, never the reopening of that copy.
+test("CW-11c: a sent quote still reopens as the customer's copy after the builder changes their VAT answer; a new preview waits for a save", async () => {
+  const fixture = await draftForPlan();
+  const app = createWorkspaceApplication({ pool: runtime, sessionId: fixture.sessionId });
+  await cw11cParties(app, fixture.sessionId, fixture.draftJob);
+  const documents = async () => (await admin.query("SELECT count(*)::int AS n FROM app.quote_document_version WHERE job_id = $1",
+    [fixture.draftJob])).rows[0].n;
+  try {
+    const { view } = await app.quote.preview(fixture.draftJob, cw11cPreview);
+    await app.quote.issue(fixture.draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
+      documentId: view.documentId, contentHash: view.contentHash, recipient: "customer@jobguard-v2.invalid" });
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.quote_send WHERE job_id = $1", [fixture.draftJob])).rows[0].n, 1);
+    const before = await documents();
+    await q133Register(app, false);
+    // Reopened: the same sent document at £456 including VAT, nothing new written.
+    const reopened = await app.quote.preview(fixture.draftJob, cw11cPreview);
+    assert.deepEqual([reopened.view.documentId, reopened.view.contentHash], [view.documentId, view.contentHash]);
+    const sent = (await cw11cDocument(view.documentId)).snapshot;
+    assert.deepEqual([sent.netPence, sent.taxPence, sent.totalPence, Boolean(sent.noVat)], [38000, 7600, 45600, false]);
+    assert.equal(await documents(), before);
+    // Saved again, the quote is priced without VAT and its new preview says so.
+    await fixture.save(1);
+    const fresh = await app.quote.preview(fixture.draftJob, cw11cPreview);
+    assert.notEqual(fresh.view.documentId, view.documentId);
+    assert.deepEqual([(await cw11cDocument(fresh.view.documentId)).snapshot.totalPence, (await cw11cDocument(fresh.view.documentId)).snapshot.noVat], [38000, true]);
+  } finally {
+    await q133Register(app);
+  }
+});
+
+// CW-11c second outside review (V11-P1-3): a job that issued net-only invoices under Q152, before CW-11c, has an accepted
+// quote with no "No VAT" mark. Its invoices set its mode (2324's one mode per job), so it finishes net only.
+test("CW-11c: a job that issued net-only invoices before CW-11c (its accepted quote has no No VAT mark) finishes net only, and VAT is still refused", async () => {
+  const { app, draftJob, account, drafts } = await q152Checked({ noVat: true });
+  try {
+    const deposit = (await app.stageInvoices.command(draftJob, q149Issue(drafts[0], { checklist: q152None() }))).invoice;
+    assert.equal(deposit.taxPence, "0");
+    // Such a job's accepted document was made before CW-11c, so it carries no noVat mark: take it off this one.
+    const { rows: [accepted] } = await admin.query("SELECT document_id AS id FROM app.quote_acceptance WHERE job_id = $1", [draftJob]);
+    await admin.query("BEGIN");
+    try {
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("UPDATE app.quote_document_version SET snapshot = snapshot - 'noVat' WHERE id = $1", [accepted.id]);
+      await admin.query("COMMIT");
+    } catch (error) {
+      await admin.query("ROLLBACK");
+      throw error;
+    }
+    assert.equal((await app.quote.get(draftJob)).taxTreatment, "standard_rate_20", "the quote alone would now read as priced with VAT");
+    // The next stage invoice is net only, as the job's first one was.
+    const stage = (await app.stageInvoices.command(draftJob, q149Issue(drafts[1], { checklist: q152None() }))).invoice;
+    assert.deepEqual([stage.taxPence, stage.vatNumber], ["0", null]);
+    // Registered now, an invoice with VAT on this job is still refused with the plain reason, and nothing is written.
+    await q133Register(app);
+    const rows = await q149Rows(draftJob);
+    await assert.rejects(app.stageInvoices.command(draftJob, q149Issue(drafts[2])), { code: "JOB_VAT_MODE_CHANGED" });
+    assert.deepEqual(await q149Rows(draftJob), rows);
+    // Not registered again: the final invoice is net only too.
+    await q133Register(app, false);
+    await app.closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue: q152Final(account), checklist: q152None() });
+    const { rows: [final] } = await admin.query(`SELECT net_pence::text AS net, tax_pence::text AS tax FROM app.customer_invoice
+      WHERE job_id = $1`, [draftJob]);
+    assert.deepEqual([final.net, final.tax], ["62000", "0"]);
+  } finally {
+    await q133Register(app);
+  }
+});
+
 // CW-11c outside review (P1): with no VAT answer on record the job's mode falls back to the standard rate, so in pilot a
 // real firm could send a customer a price with 20% VAT it may not charge. In pilot nothing is previewed or first sent until
 // the builder has answered; once they answer "not VAT-registered" and save, the quote shows No VAT. Rehearsal is unchanged.
