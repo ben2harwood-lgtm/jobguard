@@ -82,6 +82,18 @@ export function registerVoiceMethodProof(getSession) {
       assert.equal(proposal.source.text, quoteWords);
       assert.equal(proposal.source.kind, saved.source.kind);
 
+      // Outside review (Neon, fbed64fe): the seeded job stops at acceptance, and extras open only on a live job. Plan it
+      // and switch it live first, as the journey does. The second width finds it live already.
+      await page.goto(`${v2Origin()}/jobs/${session.jobId}/work#work-plan`);
+      const plan = page.locator("#work-plan");
+      const makePlan = plan.getByRole("button", { name: "Make the plan", exact: true });
+      const accepted = plan.getByText("Accepted plan", { exact: true }), live = plan.getByText("Live plan", { exact: true });
+      await expect(makePlan.or(accepted).or(live)).toBeVisible();
+      if (await makePlan.isVisible()) { await makePlan.click(); await expect(accepted).toBeVisible(); }
+      if (!await live.isVisible()) {
+        await plan.getByRole("button", { name: "Switch live", exact: true }).click();
+        await expect(live).toBeVisible();
+      }
       await page.goto(`${v2Origin()}/jobs/${session.jobId}/work#variations-title`);
       const extras = page.getByRole("main").getByRole("region", { name: "Extra work and omissions", exact: true });
       const extraVoice = extras.locator(".dictation");
