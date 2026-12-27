@@ -217,7 +217,7 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
     pending.current = { commandId, body: fingerprint };
     const issuedOn = (JSON.parse(fingerprint) as { issuedOn: string }).issuedOn;
     const answer = await post(`/api/jobs/${encodeURIComponent(jobId)}/stage-invoices`, v2StageIssueCommand(commandId, target, shownNumber, answers, issuedOn, billing, adaptationAnswer));
-    if (answer.ok) { pending.current = null; accepted.current = true; setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
+    if (answer.ok) { pending.current = null; accepted.current = true; setConfirming(true); setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
     if (answer.status === 0 || answer.status >= 500) { setMessage(V2_ISSUE_UNCONFIRMED); return; }
     pending.current = null;
     setMessage(v2IssueRefusal(answer.data));
