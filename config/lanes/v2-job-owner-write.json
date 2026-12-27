@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-job-owner-write": {
+      "branches": [
+        "claude/project-thread-kzttow-jobowner"
+      ],
+      "note": "JOB-OWNER-WRITE (RED firm, migration 2389): a runtime write into the shared practice tenant must give the job a practice owner or be an import. Rule and proofs only.",
+      "allow": [
+        "packages/db/migration-notes/2389_v2_job_owner_write.md",
+        "packages/db/migrations/2389_v2_job_owner_write.sql",
+        "packages/db/test/migration-proofs/2389_v2_job_owner_write.proof.json",
+        "tools/v2/firm-lock/FL-JOBOWNER.checks.mjs"
+      ]
+    }
+  }
+}
