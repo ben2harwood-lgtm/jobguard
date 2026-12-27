@@ -29,7 +29,7 @@ test("the list, a search with nothing, the next page and a failed read", async (
   await page.goto("/office/work-orders");
   await expect(page.getByRole("heading", { level: 1, name: "Work orders" })).toBeVisible();
   const first = page.getByRole("link", { name: /FICTIONAL-1001/ });
-  await expect(first).toHaveAttribute("href", `/contractor/work-orders/${id(1)}`);
+  await expect(first).toHaveAttribute("href", `/office/work-orders/${id(1)}`);
   expect((await first.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expect(page.getByRole("search")).toHaveCount(1); // the frame's own box steps aside here
   await audit(page, "orders"); await shot(page, "orders");

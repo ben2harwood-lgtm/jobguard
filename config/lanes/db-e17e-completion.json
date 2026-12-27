@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e17e-completion": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe17e"
+      ],
+      "allow": [
+        "apps/web/app/office/**",
+        "apps/web/e2e/DB-E17e-completion.spec.ts"
+      ],
+      "note": "DB-E17e: what a finishing photo or note shows, in the Enterprise office."
+    }
+  }
+}

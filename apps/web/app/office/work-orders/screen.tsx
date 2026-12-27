@@ -31,7 +31,7 @@ export function OrdersView({ loaded, onPage, onRetry, onClear }: { loaded: Loade
     {orders.length === 0 ? (q ? null : <p>{page > 1 ? "No more orders." : "No orders yet. Bring in a file to start."}</p>)
       : <div className={`${frame.card} ${styles.list}`}>
         <div className={`${styles.cells} ${styles.titles}`} aria-hidden="true"><span>Order</span><span>Client</span><span>Status</span><span>Issued</span><span>Net</span><span/></div>
-        <ul>{orders.map(order => <li key={order.id}><Link className={`${styles.cells} ${styles.order}${order.status === "cancelled" ? ` ${styles.cancelled}` : ""}`} href={`/contractor/work-orders/${order.id}`} prefetch={false}>
+        <ul>{orders.map(order => <li key={order.id}><Link className={`${styles.cells} ${styles.order}${order.status === "cancelled" ? ` ${styles.cancelled}` : ""}`} href={`/office/work-orders/${order.id}`} prefetch={false}>
           <span className={styles.reference}><strong>{order.reference}</strong>{order.priority !== "routine" && <em>{order.priority === "urgent" ? "Urgent" : "Emergency"}</em>}{order.revision > 1 && <small>Version {order.revision}</small>}</span>
           <span className={styles.client}>{order.clientName}</span>
           <span className={styles.when}><span className={styles.status}>{statusOf(order)}</span><span className={styles.issued}>{day(order.issuedOn)}</span>{order.revision > 1 && <span className={styles.version}>Version {order.revision}</span>}</span>

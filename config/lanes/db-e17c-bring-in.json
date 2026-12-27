@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e17c-bring-in": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe17c"
+      ],
+      "allow": [
+        "apps/web/app/office/**",
+        "apps/web/e2e/DB-E17c-bring-in.spec.ts"
+      ],
+      "note": "DB-E17c: bringing in work orders, in the Enterprise office."
+    }
+  }
+}

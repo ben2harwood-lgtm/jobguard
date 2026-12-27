@@ -15,7 +15,8 @@ it("keeps every link the placeholder had, and links only screens that exist", ()
 });
 it("gives every one-job screen a way in, bar billing which the work order opens", () => {
   const screens = readdirSync(join(app, "contractor/jobs/[id]")).filter(name => name !== "billing").sort();
-  expect(jobChecks("j").map(row => row.href.split("/").at(-1)).sort()).toEqual(screens);
+  // The office address for materials-issues is the shorter "materials".
+  expect(jobChecks("j").map(row => row.href.split("/").at(-1)!.replace(/^materials$/, "materials-issues")).sort()).toEqual(screens);
 });
 it("asks which job first, and says so when the jobs can't be read", async () => {
   const view = (orders: Parameters<typeof ChecksView>[0]["orders"], chosen = "") => renderToStaticMarkup(<ChecksView orders={orders} chosen={chosen} onChoose={() => {}} onRetry={() => {}}/>);

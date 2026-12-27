@@ -122,3 +122,24 @@ test('without a generated contractor practice the register asks you to start one
   expect((await page.request.get(`/api/contractor/work-orders/${crypto.randomUUID()}/revisions`)).status()).toBe(401);
   expect(await noSideScroll(page)).toBe(true);
 });
+
+test('the office view of one order shows what changed and fits 360, 390 and 1280', async ({ page }, testInfo) => {
+  await startPractice(page);
+  await page.goto('/contractor/work-orders');
+  await importSample(page, /Starter orders/, '5 created · 0 revised · 0 unchanged · 0 refused (of 5 rows)');
+  await importSample(page, /Revised orders/, '0 created · 3 revised · 1 unchanged · 0 refused (of 4 rows)');
+  await page.getByRole('link', { name: 'Revisions of WO-DEMO-0002', exact: true }).click();
+  await page.getByRole('link', { name: 'See this order in the new office', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Order WO-DEMO-0002', level: 1, exact: true })).toBeVisible();
+  const lines = page.getByRole('list', { name: 'Order lines' });
+  await expect(lines.getByText(/^Added in version 2$/)).toHaveCount(1);
+  await expect(lines.getByText(/^Changed in version 2/)).toHaveCount(1);
+  expect(await noSideScroll(page)).toBe(true);
+  const shots = process.env.DB_E17B_SCREENSHOTS;
+  if (shots && testInfo.project.name) await page.screenshot({ path: `${shots}/order-changed-${page.viewportSize()!.width}.png`, fullPage: true });
+  await page.goto('/contractor/work-orders');
+  await page.getByRole('link', { name: 'Revisions of WO-DEMO-0003', exact: true }).click();
+  await page.getByRole('link', { name: 'See this order in the new office', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Order WO-DEMO-0003 is cancelled.' })).toBeVisible();
+  if (shots && testInfo.project.name) await page.screenshot({ path: `${shots}/order-cancelled-${page.viewportSize()!.width}.png`, fullPage: true });
+});
