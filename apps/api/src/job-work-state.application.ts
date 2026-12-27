@@ -9,9 +9,9 @@ import { PracticeAccess } from "./practice-access.js";
 export class JobWorkStateApplication {
  private readonly access:PracticeAccess;
  private readonly repository:JobWorkStateRepository;
- constructor(pool:Pool,sessionId?:string) {
+ constructor(pool:Pool,sessionId?:string,access?:PracticeAccess) {
   if(process.env.JOBGUARD_ENV!=="synthetic_demo")throw new JobWorkStateError("SYNTHETIC_MODE_REQUIRED");
-  this.access=new PracticeAccess(pool,sessionId);this.repository=new JobWorkStateRepository(pool);
+  this.access=access??new PracticeAccess(pool,sessionId);this.repository=new JobWorkStateRepository(pool);
  }
  async get(jobId:string,rawQuery:unknown={}) {
   if(process.env.JOBGUARD_ENV!=="synthetic_demo")throw new JobWorkStateError("SYNTHETIC_MODE_REQUIRED");

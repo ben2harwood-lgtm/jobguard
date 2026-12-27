@@ -92,6 +92,7 @@ import { ThingsToCheckApplication } from "../things-to-check.application.js";
 import { ReadinessApplication } from "../readiness.application.js";
 import { InboxRelevanceApplication } from "../inbox-relevance.application.js";
 import { EvidencePackApplication } from "../evidence-pack.application.js";
+import { JobReadsApplication } from "./job-reads.application.js";
 import { JobPartiesApplication } from "../job-parties.application.js";
 import { RecoveryAllocationApplication } from "../recovery-allocation.application.js";
 import { PracticeFeedApplication } from "../practice-feed.application.js";
@@ -171,6 +172,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     // V2-K5A
     paymentSchedule: new PaymentScheduleApplication(dependencies.pool, dependencies.sessionId),
     closeOut: new V2CloseOutApplication(dependencies.pool, dependencies.sessionId),
+    // V2: the reads Today, To check, Money and Jobs need, for many jobs in one request.
+    jobReads: new JobReadsApplication(dependencies.pool, dependencies.sessionId),
     // V2-K2A: builder calendar link; no outbound actions.
     calendarFeeds: new CalendarFeedApplication(dependencies.pool, dependencies.sessionId),
     measurements: new MeasurementApplication(dependencies.pool, dependencies.sessionId),

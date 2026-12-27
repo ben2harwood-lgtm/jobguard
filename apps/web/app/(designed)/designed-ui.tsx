@@ -6,6 +6,7 @@
 // hosted inside <Legacy>, which keeps the app's own styles (see tools/scope-reference-css.mjs).
 import { GuideBar } from "./guide-bar";
 import { guideScope } from "./guide-state";
+import { batchJobReader, readFailure, type JobReader } from "./job-reads";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
@@ -107,10 +108,7 @@ export const siteOrTitle = (job: JobSummary) => known(job.siteLabel) || job.titl
 /** `pageSession`, when given, binds the read to the session the page was loaded under (see /api/session). */
 export async function readJson(url: string, signal?: AbortSignal, pageSession?: string) {
   const response = await fetch(url, { cache: "no-store", ...(signal ? { signal } : {}), ...(pageSession ? { headers: { "x-jobguard-page-session": pageSession } } : {}) });
-  if (response.status === 401) throw new Error("UNAUTHENTICATED");
-  if (response.status === 409) throw new Error("SESSION_CHANGED");
-  if (response.status === 403 || response.status === 404) throw new Error("FORBIDDEN");
-  if (!response.ok) throw new Error("UNAVAILABLE");
+  if (!response.ok) throw readFailure(response.status);
   return response.json() as Promise<unknown>;
 }
 
@@ -228,12 +226,24 @@ export function projectBillCheck(raw: unknown, jobId: string, tenantId: string) 
   if (view.checkStatus !== "completed" || view.invoiceGuard) return "Waiting for the Final Check — this bill stays locked. No invoice can be issued yet.";
   return null;
 }
+/** One job at a time, each read from the job's own route. */
+function jobRoutes(signal?: AbortSignal): JobReader {
+  const path = (jobId: string) => `/api/jobs/${encodeURIComponent(jobId)}`;
+  return {
+    async tenant(jobId) {
+      const { job } = jobWorkspaceResponseV1.parse(await readJson(path(jobId), signal));
+      if (job.id !== jobId) throw new Error("WRONG_JOB_RESPONSE");
+      return job.tenantId;
+    },
+    read: (jobId, name) => readJson(`${path(jobId)}/${name}`, signal),
+  };
+}
+const LIST_FACTS = ["quotes/acceptance", "customer-invoices", "value", "close-out/account", "final-check"] as const;
 // v2: on JobGuard Ultimate the bill check reads V2's close-out read (the same lock view); main's read refuses a V2 session.
-export async function readJobFacts(jobId: string, tenantId: string, signal?: AbortSignal, v2 = false): Promise<JobFacts> {
-  const path = `/api/jobs/${encodeURIComponent(jobId)}`;
+// `reader` brings the same reads for many jobs at once (V2 lists); without it each comes from the job's own route.
+export async function readJobFacts(jobId: string, tenantId: string, signal?: AbortSignal, v2 = false, reader: JobReader = jobRoutes(signal)): Promise<JobFacts> {
   // Establish workspace membership before reading private facts; UUIDs alone are not authority.
-  const { job } = jobWorkspaceResponseV1.parse(await readJson(path, signal));
-  if (job.id !== jobId || job.tenantId !== tenantId) throw new Error("WRONG_JOB_RESPONSE");
+  if (await reader.tenant(jobId) !== tenantId) throw new Error("WRONG_JOB_RESPONSE");
   signal?.throwIfAborted();
   let revoked = false, finished = false, checking = false;
   async function optional<T>(read: () => Promise<T>): Promise<T | undefined> {
@@ -242,17 +252,17 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
       return undefined;
     }
   }
-  async function readBound(suffix: string) {
-    const raw = await readJson(`${path}${suffix}`, signal);
+  async function readBound(name: Parameters<JobReader["read"]>[1]) {
+    const raw = await reader.read(jobId, name);
     const identity = z.object({ jobId: z.guid(), tenantId: z.guid().optional() }).parse(raw);
     if (identity.jobId !== jobId || (identity.tenantId !== undefined && identity.tenantId !== tenantId)) throw new Error("WRONG_JOB_RESPONSE");
     return raw;
   }
   const [acceptance, payment, value, blocker] = await Promise.all([
-    optional(async () => acceptanceReadV1.parse(await readBound("/quotes/acceptance")).activeAcceptance),
-    optional(async () => deriveJobPaymentState(jobPaymentFacts(practiceInvoiceResponseV1.parse(await readBound("/customer-invoices"))))),
+    optional(async () => acceptanceReadV1.parse(await readBound("quotes/acceptance")).activeAcceptance),
+    optional(async () => deriveJobPaymentState(jobPaymentFacts(practiceInvoiceResponseV1.parse(await readBound("customer-invoices"))))),
     optional(async () => {
-      const value = jobValueV1.parse(await readBound("/value"));
+      const value = jobValueV1.parse(await readBound("value"));
       for (const row of [...value.foundAfterLock, ...value.catchAttention]) {
         const suffix = `#variation-${row.id}`;
         if (row.href !== `/jobs/${jobId}${suffix}` && row.href !== `/jobs/${jobId}/work${suffix}`) throw new Error("WRONG_CATCH_RESPONSE");
@@ -260,7 +270,7 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
       return value;
     }),
     optional(async () => {
-      const raw = await readBound(v2 ? "/close-out/account" : "/final-account/lock");
+      const raw = await readBound(v2 ? "close-out/account" : "final-account/lock");
       const blocker = projectBillCheck(raw, jobId, tenantId), view = lockReadV1.parse(raw);
       finished = Boolean(view.lock) && blocker === null && view.checkStatus === "completed";
       checking = Boolean(view.lock) && view.checkStatus !== "completed" && view.checkStatus !== "failed" && view.invoiceGuard !== "FINAL_CHECK_FAILED";
@@ -274,7 +284,7 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
   let found: number | null = null, foundAvailable = true;
   if (finished) {
     try {
-      const check = finalCheckReadV1.parse(await readJson(`${path}/final-check`, signal));
+      const check = finalCheckReadV1.parse(await reader.read(jobId, "final-check"));
       if (check.state === "completed") found = check.items.filter(item => !item.disposition).length;
       else foundAvailable = false;
     } catch { signal?.throwIfAborted(); foundAvailable = false; }
@@ -323,7 +333,9 @@ export function useJobFacts(tenantId: string, jobIds: readonly string[]) {
       controller?.abort(); controller = new AbortController();
       const signal = controller.signal;
       if (!quiet) setSaved(null);
-      void Promise.all(requested.map(async id => [id, await readJobFacts(id, tenantId, signal, v2).catch(() => unavailableFacts)] as const))
+      // V2: a list's jobs come many to a request. One at a time, 100 jobs were over 500 requests and about 30 s.
+      const reader = v2 && requested.length > 1 ? batchJobReader(requested, LIST_FACTS, signal) : undefined;
+      void Promise.all(requested.map(async id => [id, await readJobFacts(id, tenantId, signal, v2, reader).catch(() => unavailableFacts)] as const))
         .then(entries => {
           if (!current || run !== generation) return;
           setSaved({ key, facts: Object.fromEntries(entries) });

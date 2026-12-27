@@ -35,7 +35,7 @@ export function practiceCookie(cookie: string | undefined): string | undefined {
 }
 
 // Translate only the authenticated practice bind refusal, after withTenant rolls back.
-function practiceBindingFailure(error: unknown): never {
+export function practiceBindingFailure(error: unknown): never {
  if(error instanceof RequestBindingRefusedError && error.sessionKind==="practice")throw new PracticeAccessError("UNAUTHENTICATED");
  throw error;
 }
