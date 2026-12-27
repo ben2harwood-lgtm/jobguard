@@ -51,6 +51,9 @@ export function oneItemPrice(text: string): { words: { start: number; end: numbe
   const match = after.exec(body) ?? before.exec(body);
   if (!match?.groups) return null;
   const words = match.groups.words!, price = match.groups.price!;
+  // Outside review (P1): a sign touching the figure ("Skip hire -£280", "Skip hire, −280 pounds") is a negative amount,
+  // never a price; the separator must not swallow it. A spaced dash ("Skip hire - £280") is still a separator.
+  if (/[-‐‑‒–—―−﹣－]$/u.test(body.slice(0, match.indices!.groups!.price![0]))) return null;
   // The words: one plain item. No other number of any kind, no sentence break, no other sign, nothing that makes
   // the figure a rate, a payment, a total, a VAT-inclusive or rough figure, or a correction.
   if (/[\d.!£$€%#@&+*/=()[\]{}"“”]/u.test(words) || /,/u.test(words) || notOnePrice.test(words)) return null;

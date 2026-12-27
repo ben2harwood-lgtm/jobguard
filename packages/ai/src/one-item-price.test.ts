@@ -96,6 +96,17 @@ describe("ONE-ITEM: one item and one clear price", () => {
     "Skip hire an hour £50",
     "Retention £500",
     "Remaining balance £500",
+    // Outside review (P1): a negative amount never becomes a positive price.
+    "Skip hire -£280",
+    "Skip hire -£280.",
+    "Skip hire −£280",
+    "Skip hire –£280",
+    "Skip hire —£280",
+    "Skip hire, -£280",
+    "Skip hire: -£280",
+    "Skip hire for -£280",
+    "Skip hire -280 pounds",
+    "Skip hire -1,200 quid",
   ]) {
     it(`“${text.replace(/\n/gu, "\\n")}” keeps asking as before`, async () => {
       expect(oneItemPrice(text)).toBeNull();
