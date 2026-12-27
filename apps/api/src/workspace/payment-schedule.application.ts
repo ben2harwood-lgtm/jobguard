@@ -5,8 +5,8 @@ import { PracticeAccess } from "../practice-access.js";
 export class PaymentScheduleApplication {
   private readonly access: PracticeAccess;
   private readonly schedules: PaymentScheduleRepository;
-  constructor(pool: Pool, private readonly sessionId?: string) {
-    this.access = new PracticeAccess(pool, sessionId);
+  constructor(pool: Pool, private readonly sessionId?: string, access?: PracticeAccess) {
+    this.access = access ?? new PracticeAccess(pool, sessionId);
     this.schedules = new PaymentScheduleRepository(pool);
   }
   private async authorize(jobId: string) {

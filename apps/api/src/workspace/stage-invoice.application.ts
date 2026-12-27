@@ -10,8 +10,8 @@ export class StageInvoiceApplication {
   private readonly access: PracticeAccess;
   private readonly repo: StageInvoiceRepository;
 
-  constructor(pool: Pool, private readonly sessionId?: string) {
-    this.access = new PracticeAccess(pool, sessionId);
+  constructor(pool: Pool, private readonly sessionId?: string, access?: PracticeAccess) {
+    this.access = access ?? new PracticeAccess(pool, sessionId);
     this.repo = new StageInvoiceRepository(pool);
   }
 

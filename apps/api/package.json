@@ -16,6 +16,10 @@
       "types": "./src/workspace/contracts.ts",
       "import": "./dist/workspace/contracts.js"
     },
+    "./job-reads-contracts": {
+      "types": "./src/workspace/job-reads.contracts.ts",
+      "import": "./dist/workspace/job-reads.contracts.js"
+    },
     "./sandbox-contracts": {
       "types": "./src/sandbox/contracts.ts",
       "import": "./dist/sandbox/contracts.js"

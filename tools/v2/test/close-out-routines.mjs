@@ -36,6 +36,20 @@ export const finalCheckRoutines = {
 export const proofAuthority = { name: "app.job_proof_authority",
   pair: ["app.job_proof_session_digest()", "app.v2_job_proof_session_digest()"], count: 2 };
 
+/** 2390's one change to two "is this the firm's own job?" rules: they look at the one job before walking every job the
+ * firm has. The walk itself, and every other line, stay as they were. */
+export const ownerFirst = [
+  { signature: "app.job_proof_authority(uuid,boolean)", walk: "WITH RECURSIVE owned_job(id) AS (",
+    answer: "SELECT EXISTS(SELECT 1 FROM owned_job WHERE id=j) INTO owned;" },
+  { signature: "app.final_check_read_authority(uuid,uuid,text,boolean)", walk: "WITH RECURSIVE owned_jobs AS (",
+    answer: "SELECT EXISTS(SELECT 1 FROM owned_jobs WHERE id=j) INTO owned;" },
+];
+export function ownerFirstBody(body, { signature, walk, answer }) {
+  if (body.split(walk).length !== 2 || body.split(answer).length !== 2) throw new Error(`${signature}: the walk must appear exactly once`);
+  return body.replace(walk, () => `owned:=EXISTS(SELECT 1 FROM app.job WHERE tenant_id=t AND id=j AND practice_session_digest=d);\n IF NOT owned THEN\n ${walk}`)
+    .replace(answer, () => `${answer}\n END IF;`);
+}
+
 /** What the V2 body must be: main's latest body with only `pair` swapped, `count` times. */
 export function expectedCloseOutBody(name, [from, to], count = 1) {
   const { body } = mainDefinition(name);

@@ -25,9 +25,9 @@ export class V2CloseOutError extends Error {
  */
 // Main's access object with only its job() replaced, not a subclass: the watchdog route scanner refuses class
 // inheritance it can't classify. Main's subject() and command() call this.job(), so they get V2's check too.
-function v2CloseOutAccess(v2Pool: Pool, v2SessionId?: string): PracticeAccess {
+function v2CloseOutAccess(v2Pool: Pool, v2SessionId?: string, main = new PracticeAccess(v2Pool, v2SessionId)): PracticeAccess {
   const access = new PracticeAccess(v2Pool, v2SessionId);
-  const mainJob = access.job.bind(access);
+  const mainJob = (id: unknown) => main.job(id);
   access.job = async (id: unknown) => {
     if (!localV2() || !v2SessionId) throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
     const auth = await mainJob(id);
@@ -54,8 +54,8 @@ export class V2CloseOutApplication {
   private readonly access: PracticeAccess;
   private readonly vat: VatGateRepository;
 
-  constructor(basePool: Pool, private readonly sessionId?: string) {
-    const access = v2CloseOutAccess(basePool, sessionId);
+  constructor(basePool: Pool, private readonly sessionId?: string, mainAccess?: PracticeAccess) {
+    const access = v2CloseOutAccess(basePool, sessionId, mainAccess);
     this.access = access;
     this.vat = new VatGateRepository(basePool);
     // Main's applications run on a pool whose transactions also carry this person's own linked credential, which

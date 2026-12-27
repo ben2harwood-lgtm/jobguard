@@ -1,0 +1,6 @@
+{
+  "migration": "2390_v2_job_owner_quick.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

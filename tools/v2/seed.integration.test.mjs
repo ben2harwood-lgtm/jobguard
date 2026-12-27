@@ -30,7 +30,7 @@ import { FactReminderRepository } from "../../packages/db/dist/index.js";
 import { daysBefore, londonEight } from "../../packages/db/dist/v2-fact-reminder-policy.js";
 import { FactReminderApplication } from "../../apps/api/dist/workspace/index.js";
 // V2-G1
-import { SnagRepository, practiceMaterialPool } from "../../packages/db/dist/index.js";
+import { SnagRepository, practiceMaterialPool, v2CloseOutPool } from "../../packages/db/dist/index.js";
 import { embeddedSystemId, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { migrationUrl, validateSettings } from "./settings.mjs";
 
@@ -16328,7 +16328,7 @@ test("K10-R the job profit route refuses no session, an invalid session, a signe
 
 // Q74 V2-G6A (2222): a V2 builder closes the account through main's own final account, proof statement, terms,
 // dispositions, lock and Final Check request, reached through V2's close-out route with V2's own authority.
-const { finalCheckRoutines: q74Routines, proofAuthority: q74Proof, expectedCloseOutBody, expectedV2Body: expectedCloseOutV2Body } = await import("./test/close-out-routines.mjs");
+const { finalCheckRoutines: q74Routines, proofAuthority: q74Proof, expectedCloseOutBody, expectedV2Body: expectedCloseOutV2Body, ownerFirst, ownerFirstBody } = await import("./test/close-out-routines.mjs");
 // Q133 (2307): a V2 invoice is issued only through the VAT gate, with the builder's standard-rated answers.
 const Q133_VAT = "GB123456789";
 const q133Yes = (changes = {}) => ({ version: "v2-vat-checklist.v1", vatNumberShown: "GB 123 4567 89", customer: "private",
@@ -16354,6 +16354,7 @@ async function q133Issue(app, jobId, issue, checklist = q133Yes()) {
   return app.closeOut.command(jobId, { version: "v2-final-invoice.issue.v1", issue, checklist });
 }
 const q74Sql = readFileSync(new URL("../../packages/db/migrations/2222_v2_close_out_authority.sql", import.meta.url), "utf8");
+const jobOwnerQuickSql = readFileSync(new URL("../../packages/db/migrations/2390_v2_job_owner_quick.sql", import.meta.url), "utf8");
 const q149bSql = readFileSync(new URL("../../packages/db/migrations/2323_v2_final_invoice_deductions_pdf.sql", import.meta.url), "utf8");
 // Main's owner, SECURITY DEFINER, config and grants for the seven, read from the live catalog before 2222 (7 Dec).
 const q74Authority = {
@@ -16425,7 +16426,8 @@ test("Q74 parity: the live V2 catalog holds main's bodies with only the predicat
     assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], q74Authority[name], name);
   }
   const proof = await q74Catalog(q74Proof.name);
-  assert.equal(proof.prosrc, expectedCloseOutBody(q74Proof.name, q74Proof.pair, q74Proof.count));
+  // 2390 then puts one look at the job itself ahead of the walk.
+  assert.equal(proof.prosrc, ownerFirstBody(expectedCloseOutBody(q74Proof.name, q74Proof.pair, q74Proof.count), ownerFirst[0]));
   assert.deepEqual([proof.owner, proof.prosecdef, proof.proconfig, proof.acl], q74Authority[q74Proof.name]);
   // Main's own resolver is untouched; V2's runs for its owner only.
   assert.equal((await q74Catalog("app.job_proof_session_digest")).prosrc, mainDefinition("app.job_proof_session_digest").body);
@@ -16451,6 +16453,8 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   await admin.query(q149bSql);
   // H1 IV-01b: 2344 replaces 2308's run setter and makes 2322's stage numbers per firm; it runs last every time.
   await admin.query(iv01bSql);
+  // 2390 puts the one look at the job back on 2222's proof authority.
+  await admin.query(jobOwnerQuickSql);
   assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
   const probe = `jobguard_q74_outside_${randomUUID().slice(0, 8)}`;
   await admin.query(`CREATE DATABASE ${probe}`);
@@ -19585,6 +19589,97 @@ test("H1 FI-01: another firm can't add a revision to a firm's crew contact or pr
     ORDER BY n DESC LIMIT 1`)).rows[0]?.n ?? 1;
   assert.equal(await firms("v2_price_book_rate", "rate_id"), 1, "every rate id has one firm");
   assert.equal(await firms("v2_crew_contact", "crew_id"), 1, "every crew id has one firm");
+});
+
+// 2390: the final account's and Final Check's "is this the firm's own job?" look at the one job before listing every job
+// the firm has. The same jobs are let in and the same ones refused, imported jobs included.
+test("Job owner: the close-out and Final Check rules let in and refuse the same jobs as before, one look first", async () => {
+  const { draftJob: checkedJob } = await q74bIssued();
+  const { sourceJob, importedJob, orphanJob, sessionId } = await flJobFixture();
+  const outsider = await signIn("second-builder");
+  const jobs = { checked: checkedJob, source: sourceJob, imported: importedJob, orphan: orphanJob, unknown: randomUUID() };
+  const catalog = async () => (await admin.query(`SELECT p.oid::regprocedure::text AS name, p.prosrc, p.proowner::regrole::text AS owner, p.prosecdef,
+    p.proconfig, p.proacl::text AS acl FROM pg_proc p WHERE p.oid = ANY($1::regprocedure[]) ORDER BY 1`, [ownerFirst.map(rule => rule.signature)])).rows;
+  const now = await catalog();
+  // Each rule through the read that asks it, in a real signed-in transaction: its answer, or the refusal it raises.
+  const asks = {
+    proof: ["app.job_proof_requirement($1, NULL)", job => [job]],
+    check: ["app.read_final_check_reveal($1, $2, $3)", (job, digest) => [DEMO_TENANT_ID, job, digest]],
+  };
+  const answers = async () => {
+    const seen = {};
+    for (const [firm, session] of [["own", sessionId], ["other", outsider.sessionId]]) {
+      const { context, digest } = await authenticatePracticeSession(runtime, session);
+      const pool = v2CloseOutPool(runtime, createHash("sha256").update(session).digest("hex"));
+      for (const [kind, job] of Object.entries(jobs)) for (const [name, [call, values]] of Object.entries(asks)) {
+        seen[`${firm} ${kind} ${name}`] = await withTenant(pool, context, async db =>
+          (await db.$client.query(`SELECT ${call} AS answer`, values(job, digest))).rows[0])
+          .catch(error => ({ refused: (error.cause ?? error).message }));
+      }
+    }
+    return seen;
+  };
+  const after = await answers();
+  for (const allowed of ["own checked proof", "own checked check", "own source proof", "own imported proof"]) assert.ok(after[allowed].answer, `${allowed}: ${JSON.stringify(after[allowed])}`);
+  for (const refused of ["own orphan proof", "own unknown proof", "own orphan check", "own unknown check",
+    ...Object.keys(jobs).flatMap(kind => [`other ${kind} proof`, `other ${kind} check`])]) assert.ok(after[refused].refused, refused);
+  // Put the walk-only rules back, ask again, then run 2390 twice.
+  try {
+    for (const rule of ownerFirst) {
+      const { rows: [{ definition, live }] } = await admin.query("SELECT pg_get_functiondef(oid) AS definition, prosrc AS live FROM pg_proc WHERE oid = $1::regprocedure", [rule.signature]);
+      const walkOnly = rule.signature.startsWith(q74Proof.name) ? expectedCloseOutBody(q74Proof.name, q74Proof.pair, q74Proof.count)
+        : mainDefinition("app.final_check_read_authority").body;
+      assert.equal(live, ownerFirstBody(walkOnly, rule), `${rule.signature}: only the one look was added`);
+      await admin.query(definition.replace(live, () => walkOnly));
+    }
+    assert.deepEqual(await answers(), after);
+  } finally {
+    await admin.query(jobOwnerQuickSql);
+    await admin.query(jobOwnerQuickSql);
+  }
+  assert.deepEqual(await catalog(), now, "safe to run twice, and the owner, settings and grants are unchanged");
+});
+
+// Today, To check, Money and Jobs ask for every job's facts in one request per 25 jobs. Each answer must be the one the
+// job's own route gives, and nothing about another firm's job may come back.
+test("Job reads: many jobs in one request, each with its own route's answer, and never another firm's", async () => {
+  const finished = await q74bIssued(), { sourceJob, importedJob, orphanJob } = await flJobFixture();
+  const { cookies } = finished, names = ["quotes/acceptance", "customer-invoices", "value", "close-out/account", "final-check",
+    "work-state", "payment-schedule", "stage-invoices"];
+  const get = async (path, as = cookies) => {
+    const response = await fetch(`${origin}${path}`, { headers: as ? { cookie: as } : {} });
+    return { status: response.status, body: await response.json().catch(() => null) };
+  };
+  const batch = (jobs, as, reads = names) => get(`/api/job-reads?reads=${reads.join(",")}&jobs=${jobs.join(",")}`, as);
+  // What the screens act on: not allowed and not there are one answer to them (readFailure in job-reads.ts).
+  const meaning = status => status === 200 ? "answered" : status === 401 ? "signed out" : status === 409 ? "changed" : [403, 404].includes(status) ? "not yours" : "unavailable";
+  const mine = [finished.draftJob, sourceJob, importedJob];
+  const { status, body } = await batch([...mine, orphanJob]);
+  assert.equal(status, 200);
+  assert.deepEqual(body.jobs.map(job => job.jobId), [...mine, orphanJob]);
+  let same = 0;
+  for (const job of body.jobs.slice(0, 3)) {
+    assert.equal(job.tenantId, (await get(`/api/jobs/${job.jobId}`)).body.job.tenantId);
+    for (const name of names) {
+      if (name === "final-check" && job.jobId !== finished.draftJob) { assert.equal(job.reads[name], undefined, "no finished check, no read"); continue; }
+      const alone = await get(`/api/jobs/${job.jobId}/${name}`);
+      assert.equal(meaning(job.reads[name].status), meaning(alone.status), `${name} status`);
+      assert.deepEqual(job.reads[name].body, alone.status === 200 ? alone.body : null, `${name} body`);
+      if (alone.status === 200) same += 1;
+      else assert.ok(job.jobId !== finished.draftJob, `${name} answers for a finished job`);
+    }
+  }
+  assert.ok(same >= names.length);
+  const nothing = jobId => ({ jobId, tenantId: null, reads: {} });
+  assert.deepEqual(body.jobs[3], nothing(orphanJob), "a job nobody owns");
+  // Another firm asking for these jobs gets nothing.
+  const outsider = await signIn("second-builder");
+  assert.deepEqual((await batch(mine, outsider.cookies)).body.jobs, mine.map(nothing));
+
+  assert.equal((await batch(mine, null)).status, 401);
+  assert.equal((await batch(mine, `jg_session=${"0".repeat(64)}`)).status, 401);
+  assert.deepEqual(await batch(Array.from({ length: 26 }, () => randomUUID())), { status: 400, body: { code: "INVALID_JOB_READS" } });
+  for (const [jobs, reads] of [[[], names], [["not-a-job"], names], [mine, []], [mine, ["parties"]]]) assert.equal((await batch(jobs, cookies, reads)).status, 400);
 });
 
 // must stay the last test: it signs the cached builder out

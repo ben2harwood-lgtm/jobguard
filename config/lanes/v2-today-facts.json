@@ -1,0 +1,38 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-today-facts": {
+      "branches": [
+        "claude/today-facts-main-local",
+        "claude/project-thread-fwjnnb-today-facts"
+      ],
+      "note": "Today, To check, Money and Jobs with many jobs (RED: migration 2390, firm separation).",
+      "allow": [
+        "apps/api/package.json",
+        "apps/api/src/customer-invoice.application.ts",
+        "apps/api/src/job-work-state.application.ts",
+        "apps/api/src/practice-access.ts",
+        "apps/api/src/quote/quote.application.ts",
+        "apps/api/src/value/value.application.ts",
+        "apps/api/src/workspace/application.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/api/src/workspace/job-reads.application.test.ts",
+        "apps/api/src/workspace/job-reads.application.ts",
+        "apps/api/src/workspace/job-reads.contracts.ts",
+        "apps/api/src/workspace/payment-schedule.application.ts",
+        "apps/api/src/workspace/stage-invoice.application.ts",
+        "apps/api/src/workspace/v2-close-out.application.ts",
+        "apps/web/app/(designed)/designed-ui.tsx",
+        "apps/web/app/(designed)/job-reads.test.ts",
+        "apps/web/app/(designed)/job-reads.ts",
+        "apps/web/app/(designed)/money-at-risk.tsx",
+        "apps/web/app/api/job-reads/route.ts",
+        "packages/db/migration-notes/2390_v2_job_owner_quick.md",
+        "packages/db/migrations/2390_v2_job_owner_quick.sql",
+        "packages/db/test/migration-proofs/2390_v2_job_owner_quick.proof.json",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/close-out-routines.mjs"
+      ]
+    }
+  }
+}
