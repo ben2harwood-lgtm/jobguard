@@ -16,6 +16,7 @@
         "packages/core/src/pilot-invoice.ts",
         "packages/db/migration-notes/2372_v2_pilot_credit_note.md",
         "packages/db/migrations/2372_v2_pilot_credit_note.sql",
+        "packages/db/src/practice-invoice-repository.test.ts",
         "packages/db/src/practice-invoice-repository.ts",
         "packages/db/src/v2-pilot-invoice-repository.ts",
         "packages/db/test/migration-proofs/2372_v2_pilot_credit_note.proof.json",

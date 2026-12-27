@@ -17,6 +17,22 @@ type Querier = { query<R extends Record<string, unknown> = any>(sql: string, val
  * are paid on the stage invoices, so they are not owed on the final invoice: they come off its balance, and a receipt
  * for the amount now due clears it. Main's databases have no such table, so there the column is always 0.
  */
+/**
+ * A credit's VAT and total, the same way as app.issue_practice_customer_credit_note after 2372: half-up 20% on the
+ * cumulative credited net, and the credit that reaches the full net takes exactly the VAT that is left. On a V2 final
+ * invoice every figure is what the invoice charged, after its stage deductions (outside review R2, A8.37: working it
+ * out on the whole account could be a penny off at the end). An invoice with no deductions keeps its own figures.
+ */
+export function creditFigures(row:{net_pence:unknown;tax_pence:unknown;total_pence:unknown;credited:unknown;credited_net:unknown;credited_tax:unknown;deducted_net?:unknown;deducted_tax?:unknown},netPence:number) {
+ const dNet=Number(row.deducted_net??0),dTax=Number(row.deducted_tax??0);
+ const net=Number(row.net_pence)-dNet,vat=Number(row.tax_pence)-dTax,total=Number(row.total_pence)-dNet-dTax;
+ const creditedNet=Number(row.credited_net),creditedTax=Number(row.credited_tax),credited=Number(row.credited);
+ if(creditedNet+netPence>net)throw new Error("CREDIT_EXCEEDS_AVAILABLE_AMOUNT");
+ const cumulativeNet=creditedNet+netPence,cumulativeTax=cumulativeNet===net?vat:Math.min(Math.floor((cumulativeNet+2)/5),vat);
+ const tax=Math.max(0,Math.min(cumulativeTax-creditedTax,vat-creditedTax)),gross=netPence+tax;
+ if(gross>total-credited)throw new Error("CREDIT_EXCEEDS_AVAILABLE_AMOUNT");
+ return {tax,gross,available:total-credited};
+}
 /** CREDIT-NOTE A: a final invoice's deducted net and VAT, apart (0 when there are none, or off V2). */
 export async function finalInvoiceDeductionColumns(client: Querier, alias = "i"): Promise<string> {
  const present = (await client.query<{ present: boolean }>("SELECT to_regclass('app.v2_final_invoice_deduction') IS NOT NULL AS present")).rows[0]?.present === true;
@@ -182,11 +198,8 @@ export class PracticeInvoiceRepository {
   return withTenant(this.pool,context,async db=>{
    await this.lockCredits(db,context,input.invoiceId);
    const row=await this.creditAmounts(db,context,input);
-   // Same cumulative whole-invoice VAT rule as app.issue_practice_customer_credit_note (0156): half-up on cumulative net; the credit reaching full net takes exactly the original VAT.
-   const cumulativeNet=Number(row.credited_net)+input.netPence,cumulativeTax=cumulativeNet===Number(row.net_pence)?Number(row.tax_pence):Math.min(Math.floor((cumulativeNet+2)/5),Number(row.tax_pence)),tax=Math.max(0,Math.min(cumulativeTax-Number(row.credited_tax),Number(row.tax_pence)-Number(row.credited_tax))),gross=input.netPence+tax;
-   const deducted=Number(row.deducted_net??0)+Number(row.deducted_tax??0);
-   if(gross>Number(row.total_pence)-Number(row.credited)-deducted||Number(row.credited_tax)+tax>Number(row.tax_pence)-Number(row.deducted_tax??0))throw new Error("CREDIT_EXCEEDS_AVAILABLE_AMOUNT");
-   return {previewHash:createHash("sha256").update(`${input.jobId}${input.invoiceId}${input.netPence}${row.credited}${row.pdf_sha256.trim()}`).digest("hex"),invoiceNumber:row.invoice_number,netPence:-input.netPence,taxPence:-tax,totalPence:-gross,reason:input.reason,availablePence:Number(row.total_pence)-Number(row.credited)-deducted};
+   const amounts=creditFigures(row,input.netPence);
+   return {previewHash:createHash("sha256").update(`${input.jobId}${input.invoiceId}${input.netPence}${row.credited}${row.pdf_sha256.trim()}`).digest("hex"),invoiceNumber:row.invoice_number,netPence:-input.netPence,taxPence:-amounts.tax,totalPence:-amounts.gross,reason:input.reason,availablePence:amounts.available};
   });
  }
  async issueCredit(context:VerifiedTenantContext,input:{jobId:string;invoiceId:string;actorMembershipId:string;commandId:string;netPence:number;reason:string;previewHash:string}) {

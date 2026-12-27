@@ -20780,6 +20780,9 @@ test("CREDIT-NOTE A: 2372 is safe to run twice, keeps the credit routine's owner
   const credit = before[0].find(row => row.proname === "issue_practice_customer_credit_note");
   assert.equal(credit.prosrc.split("number:=app.v2_allocate_invoice_number(p_tenant,'credit',new_id);").length, 2);
   assert.doesNotMatch(credit.prosrc, /DEMO-CN|customer_credit_note_sequence/u);
+  // Outside review R2 (A8.37): the routine works out a credit on what the final invoice charged, once, right after it reads it.
+  assert.equal(credit.prosrc.split("INTO inv.net_pence,inv.tax_pence,inv.total_pence FROM app.v2_final_invoice_deduction x").length, 2);
+  assert.ok(credit.prosrc.indexOf("INTO inv.net_pence,inv.tax_pence,inv.total_pence") < credit.prosrc.indexOf("cumulative_tax:="));
   assert.deepEqual([credit.owner, credit.definer], ["jobguard_migration", true]);
   assert.match(before[0].find(row => row.proname === "v2_pilot_invoice_document_guard").prosrc, /'credit'/u);
   assert.match(before[1].find(row => row.conname === "v2_pilot_invoice_document_kind").def, /'credit'/u);

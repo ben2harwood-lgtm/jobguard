@@ -20,6 +20,14 @@ DECLARE
   body text;
   old_lines constant text := E'INSERT INTO app.customer_credit_note_sequence(id,tenant_id,next_number)VALUES(gen_random_uuid(),p_tenant,2)\n ON CONFLICT(tenant_id) DO UPDATE SET next_number=app.customer_credit_note_sequence.next_number+1 RETURNING next_number-1 INTO n;\n number:=''DEMO-CN-''||lpad(n::text,6,''0'');';
   new_line constant text := E'number:=app.v2_allocate_invoice_number(p_tenant,''credit'',new_id);';
+  -- Outside review R2 (A8.37): main works out a credit's VAT (half-up on the cumulative credited net, and exactly the
+  -- invoice's VAT for the credit that reaches its full net) against the invoice row. A V2 final invoice's row is the
+  -- whole account BEFORE its stage deductions, so near the end that VAT could be a penny off what the invoice charged:
+  -- the exact remaining credit was refused, or a VAT penny was left that no credit could take. Right after the routine
+  -- reads the invoice, its net, VAT and total become what the invoice charged (less its deductions), so every check
+  -- and the VAT rule work on those. An invoice with no deductions keeps its own figures.
+  old_inv constant text := E'IF NOT FOUND THEN RAISE EXCEPTION ''INVOICE_NOT_FOUND''; END IF;';
+  new_inv constant text := E'IF NOT FOUND THEN RAISE EXCEPTION ''INVOICE_NOT_FOUND''; END IF;\n -- 2372: credits are worked out on what a V2 final invoice charged, after its stage deductions.\n SELECT inv.net_pence-COALESCE(sum(x.net_pence),0),inv.tax_pence-COALESCE(sum(x.tax_pence),0),inv.total_pence-COALESCE(sum(x.net_pence+x.tax_pence),0)\n INTO inv.net_pence,inv.tax_pence,inv.total_pence FROM app.v2_final_invoice_deduction x WHERE(x.tenant_id,x.final_invoice_id)=(p_tenant,p_invoice);';
 BEGIN
   -- Only the V2 bootstrap's administrator pass applies it, after 2368 (and so after 2308, 2344 and 2366).
   IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
@@ -59,7 +67,8 @@ BEGIN
     FOR EACH ROW EXECUTE FUNCTION app.v2_customer_credit_note_firm();
   ALTER TABLE app.customer_credit_note DROP CONSTRAINT IF EXISTS customer_credit_note_tenant_id_credit_number_key;
 
-  -- The credit routine numbers a credit note from the firm's run (one substitution; nothing else in the body changes).
+  -- The credit routine numbers a credit note from the firm's run, and works out a credit on what the invoice charged
+  -- (two substitutions; nothing else in the body changes).
   SELECT pg_get_functiondef('app.issue_practice_customer_credit_note(uuid,uuid,uuid,uuid,uuid,bigint,text,text)'::regprocedure)
     INTO body;
   IF position(new_line IN body) = 0 THEN
@@ -67,6 +76,14 @@ BEGIN
       RAISE EXCEPTION '2372: main''s credit number lines must appear exactly once in the credit routine';
     END IF;
     EXECUTE replace(body, old_lines, new_line);
+  END IF;
+  SELECT pg_get_functiondef('app.issue_practice_customer_credit_note(uuid,uuid,uuid,uuid,uuid,bigint,text,text)'::regprocedure)
+    INTO body;
+  IF position(new_inv IN body) = 0 THEN
+    IF array_length(string_to_array(body, old_inv), 1) <> 2 THEN
+      RAISE EXCEPTION '2372: main''s invoice lookup line must appear exactly once in the credit routine';
+    END IF;
+    EXECUTE replace(body, old_inv, new_inv);
   END IF;
 
   -- Review P1 (both Claude reviews): a V2 final invoice's own row holds the whole account before its stage deductions
