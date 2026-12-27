@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { commandKey, newestOnly, PROOF_CHANGED, ProofStage, proofUploadControls, wrongProofFile } from "./proof-stage";
+import { commandKey, newestOnly, PROOF_CHANGED, PROOF_NOT_STARTED_HEADER, ProofStage, proofUploadControls, wrongProofFile } from "./proof-stage";
 vi.mock("./watchdog-panel", () => ({ useWatchdogActive: () => true }));
 afterEach(() => vi.unstubAllGlobals());
 it("names the work proof honestly as a practice certificate and preserves the journey controls and identities", () => {
@@ -265,7 +265,7 @@ it("#1383: when the answer is lost and the recovery read fails too, the panel sa
 
 // Invite-to-paid walk, 23 Dec: before the scope is confirmed there is no proof record (404 NOT_FOUND). That is not a failed read.
 it("a job with no proof record yet says so calmly, with no alert, while a real failed read still alerts", async () => {
-  const notYet = proofPanel(async () => ok({}), async () => ({ ok: false, status: 404, json: async () => ({ code: "PROOF_NOT_STARTED" }) }));
+  const notYet = proofPanel(async () => ok({}), async () => ({ ok: false, status: 404, headers: new Headers({ [PROOF_NOT_STARTED_HEADER]: "1" }), json: async () => ({ code: "NOT_FOUND" }) }));
   try {
     await notYet.open();
     const html = notYet.html();
@@ -283,7 +283,9 @@ it("a job with no proof record yet says so calmly, with no alert, while a real f
     expect(html).toContain("This proof record could not load. Try again.");
     expect(html).not.toContain("once the job has started");
   } finally { failed.done(); }
-  // Outside review B1.2: any other "not found" is a failed read, not "not yet", and tells the page no decision count.
+  // Outside review B1.2: any other "not found" (no not-started mark) is a failed read, not "not yet", and tells the page no
+  // decision count. The body stays {code:"NOT_FOUND"} for every caller (CI web-shards 6 at f504b4b38: UIWIRE-15 and the
+  // practice journey read it as the calm pre-start answer), so the mark rides in a response header.
   const missing = proofPanel(async () => ok({}), async () => ({ ok: false, status: 404, json: async () => ({ code: "NOT_FOUND" }) }));
   try {
     await missing.open();

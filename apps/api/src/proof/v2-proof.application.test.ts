@@ -82,7 +82,9 @@ describe("PILOT-PROOF: a proof record that doesn't exist yet", () => {
     expect(project.match(/throw proofNotStarted\(\)/gu)?.length).toBe(2);
     const route = readFileSync(new URL("../../../web/app/api/jobs/[id]/proof/route.ts", import.meta.url), "utf8");
     const get = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST"));
-    expect(get).toContain('notStarted===true)return NextResponse.json({code:"PROOF_NOT_STARTED"},{status:404');
-    expect(route.slice(route.indexOf("export async function POST"))).not.toContain("PROOF_NOT_STARTED");
+    // The body stays NOT_FOUND for every caller; only the header marks "not started".
+    expect(get).toContain('notStarted===true)return NextResponse.json({code:"NOT_FOUND"},{status:404,headers:{"Cache-Control":"no-store","X-Proof-Not-Started":"1"}})');
+    expect(route.slice(route.indexOf("export async function POST"))).not.toContain("X-Proof-Not-Started");
+    expect(route).not.toContain("PROOF_NOT_STARTED");
   });
 });
