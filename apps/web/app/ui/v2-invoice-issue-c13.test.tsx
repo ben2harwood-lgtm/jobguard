@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { UNANSWERED, V2InvoiceIssue, answered } from "./v2-invoice-issue";
+import { UNANSWERED, V2InvoiceIssue, V2_ISSUED_NUMBER_PENDING, answered } from "./v2-invoice-issue";
 
 // C13: the V2 issue panel's VAT answers start unanswered, and "issued" comes from the saved invoice history.
 vi.mock("@jobguard/api/customer-invoice-contracts", () => import("../../../api/src/customer-invoice.contracts.js"));
@@ -214,5 +214,28 @@ describe("CW-11b: a builder who isn't VAT-registered can issue a final invoice",
     expect(markup).toContain("GB123456789");
     expect(markup).not.toContain("Are you VAT-registered?");
     expect(markup).not.toContain("shows no VAT");
+  });
+});
+
+describe("C13 outside review V9: an accepted issue never leaves the builder at a dead form", () => {
+  it("when the history read after the issue doesn't show the invoice yet, the form goes and Check again finds the number", async () => {
+    const saved: { invoices: unknown[] } = { invoices: [] }, posts: unknown[] = [];
+    vi.stubGlobal("fetch", server(saved, body => posts.push(body)));
+    render(); await tick();
+    for (const [index, value] of ["private", "existing_home", "no", "no"].entries()) choose(selects(render())[index]!, value);
+    const form = children(render()).find(node => node.type === "form")!;
+    (form.props.onSubmit as (event: unknown) => void)({ preventDefault() {} }); await tick(); await tick();
+    expect(posts).toHaveLength(1);
+    let tree = render();
+    expect(issueButton(tree)).toBeUndefined();
+    expect(children(tree).some(node => node.type === "form")).toBe(false);
+    expect(children(tree).find(node => node.props["data-testid"] === "v2-invoice-confirming")).toBeDefined();
+    expect(children(tree).some(node => node.props.children === V2_ISSUED_NUMBER_PENDING)).toBe(true);
+    saved.invoices = [invoice];
+    const check = children(tree).find(node => node.type === "button" && node.props.children === "Check again")!;
+    (check.props.onClick as () => void)(); await tick(); await tick();
+    tree = render();
+    expect(renderToStaticMarkup(tree as React.ReactElement)).toContain("Invoice number <strong>INV-7</strong>");
+    expect(posts).toHaveLength(1);
   });
 });
