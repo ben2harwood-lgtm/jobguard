@@ -1,7 +1,8 @@
 // CW-36a: the key builder screens at 360 px with every text size doubled, as on a phone set to large text. For each
 // screen it records sideways scrolling, whether the main button is fully visible and at least 48 px high, and any text
 // that is cut off, off the side of the screen or overlapping other text. It is a baseline: it fails only when a screen
-// gets worse than tools/v2/big-text-baseline.json. It fixes nothing and is not part of CI. A screen that
+// gets worse than tools/v2/big-text-baseline.json. It fixes nothing and never gates a pull request: it runs in the report-only browser
+// tests job (tools/v2/browser-shards.mjs). A screen that
 // should have a main button fails without one, whatever the baseline says.
 //
 // The app sets text in px, so doubling the root font size alone would change nothing: every element's computed font

@@ -5,11 +5,12 @@
       "branches": [
         "claude/project-thread-pu6cq8-cw36a"
       ],
-      "note": "CW-36a (planner batch 1, 21 Dec 2026): a browser check of nine key builder screens at 360 px with every text size doubled, with a recorded baseline. The browser check is test only and not in CI; a small unit test of its screen list runs with the other tools tests. Fixes nothing.",
+      "note": "CW-36a (planner batch 1, 21 Dec 2026): a browser check of nine key builder screens at 360 px with every text size doubled, with a recorded baseline. The browser check is test only and runs in the report-only browser job, never gating; a small unit test of its screen list runs with the other tools tests. Fixes nothing.",
       "allow": [
         "tools/v2/big-text.browser.test.mjs",
         "tools/v2/big-text.mjs",
         "tools/big-text.test.mjs",
+        "tools/v2/browser-shards.mjs",
         "tools/v2/big-text-baseline.json"
       ]
     }
