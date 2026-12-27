@@ -13,6 +13,7 @@ function plain(name, type, now) {
   if (type === "jsonb") return {};
   if (type === "boolean") return true;
   if (type.startsWith("timestamp")) return now;
+  if (type === "date") return now.slice(0, 10);
   if (type === "character(3)") return "GBP";
   if (/hash|digest|fingerprint/u.test(name)) return hex();
   if (/^(integer|bigint|numeric)/u.test(type)) return 1;

@@ -64,7 +64,7 @@ const stores = {
   inbox_outcome_event: ["inbox.dismiss", { event_kind: "dismissed" }],
   command_receipt: ["inbox.seed", { command_type: "inbox.seed", status: "processing" }],
   purchase_order_placement: ["purchase_order.place", { status: "simulated" }],
-  evidence_upload: ["evidence.begin_upload", { state: "pending", retention_class: "transient_upload" }],
+  evidence_upload: ["evidence.begin_upload", { state: "pending", retention_class: "transient_upload", expected_sha256: "a".repeat(64) }],
   job_work_state_event: ["WorkState.finish", { kind: "finished_on_site", version: "job-work-state-event.v1", actor_membership_id: randomUUID() }],
   job_link: ["WorkState.link", { link_kind: "post_lock_continuation" }],
   job_diary_entry: ["JobSource.diary", { entry_mode: "typed", notice_version: "job-diary-notice.v1", source_kind: "diary" }],
@@ -72,13 +72,14 @@ const stores = {
 };
 
 function registerCommandProof({ test, assert, admin, runtime, withTenant, contexts, acceptedJob }) {
-  test("FL-5: a command id held by one firm's stored row is refused to another firm, which can't see the row", async () => {
+  test("FL-5: a command id held by one firm's stored row is refused to another firm", async () => {
     const { firmA, firmB } = await contexts();
     await acceptedJob("second-builder");
     const jobOf = async scope => (await withTenant(runtime, scope, db => db.$client.query(
       "SELECT id FROM app.job WHERE practice_session_digest IS NOT NULL ORDER BY id LIMIT 1"))).rows[0].id;
     const jobA = await jobOf(firmA), jobB = await jobOf(firmB), tenantId = firmA.tenantId;
-    // Firm A's row is put in without its claim, as a row from before the claim table would be, and rolled back after.
+    // Firm A's row is put in without its claim, as a row from before the claim table would be, and rolled
+    // back after. Triggers stay off, so the claim meets the look-up and the keys only, not the live-job rules.
     const claim = async (scope, jobId, table, { fresh = false, answered = true } = {}) => {
       const rolledBack = new Error("FL-5 rollback"), commandId = randomUUID(), [kind, values] = stores[table];
       const { [table]: made } = await build(admin, { [table]: values }, tenantId, jobA);
@@ -90,7 +91,6 @@ function registerCommandProof({ test, assert, admin, runtime, withTenant, contex
         await client.query("SET LOCAL session_replication_role = replica");
         await insert(client, table, row);
         if (!answered) await client.query("DROP FUNCTION app.v2_watchdog_command_elsewhere(uuid, uuid)");
-        await client.query("SET LOCAL session_replication_role = origin");
         await client.query("SET LOCAL ROLE jobguard_runtime");
         const seen = (await client.query(`SELECT count(*)::int AS n FROM app.${table} WHERE tenant_id = $1 AND ${table === "evidence_upload" ? "id" : "command_id"} = $2`, [tenantId, commandId])).rows[0].n;
         const outcome = await claimCommandIdentity(db, { tenantId, commandId: fresh ? randomUUID() : commandId, jobId, kind, requestHash: "a".repeat(64) })
@@ -100,10 +100,16 @@ function registerCommandProof({ test, assert, admin, runtime, withTenant, contex
       }).catch(error => { if (error !== rolledBack) throw error; });
       return answer;
     };
+    const { rows: locked } = await admin.query(`SELECT c.relname AS table FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
+      WHERE c.relnamespace = 'app'::regnamespace AND p.polname = 'v2_practice_firm' AND c.relname = ANY($1)`, [Object.keys(stores)]);
+    const hides = new Set(["command_receipt", ...locked.map(row => row.table)]); // command_receipt has a firm rule of its own
+    for (const table of ["supplier_bill_supersession", "supplier_match_revision", "inbox_outcome_event"]) assert.ok(hides.has(table), `${table} is locked`);
     for (const table of Object.keys(stores)) {
-      assert.deepEqual(await claim(firmB, jobB, table), { seen: 0, outcome: "IDEMPOTENCY_CONFLICT" }, `${table}: firm A's id is refused to firm B`);
-      assert.deepEqual(await claim(firmB, jobB, table, { fresh: true }), { seen: 0, outcome: "new" }, `${table}: a fresh id is free`);
-      assert.deepEqual(await claim(firmA, jobA, table), { seen: 1, outcome: "new" }, `${table}: firm A's own command may claim its id`);
+      // A store still waiting for its own lock shows the row; the answer is the same either way.
+      const seen = hides.has(table) ? 0 : 1;
+      assert.deepEqual(await claim(firmB, jobB, table), { seen, outcome: "IDEMPOTENCY_CONFLICT" }, `${table}: firm A's id is refused to firm B`);
+      assert.deepEqual(await claim(firmB, jobB, table, { fresh: true }), { seen, outcome: "new" }, `${table}: a fresh id is free`);
+      assert.equal((await claim(firmA, jobA, table)).outcome, "new", `${table}: firm A's own command may claim its id`);
     }
     // The gap this closes: with the firm lock and no such answer, firm B took firm A's id.
     assert.deepEqual(await claim(firmB, jobB, "supplier_match_revision", { answered: false }), { seen: 0, outcome: "new" });

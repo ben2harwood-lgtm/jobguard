@@ -58,7 +58,7 @@ describe("legacy command ownership across source-schema upgrades", () => {
   });
   it("refuses an id a row of another job holds, once the database can say so", async () => {
     const f = fixture([]);
-    f.query.mockImplementationOnce(async () => ({ rows: [{ name: "elsewhere" }] })).mockImplementationOnce(async () => ({ rows: [{ held: true }] }) as never);
+    f.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ name: "elsewhere" }] } as never).mockResolvedValueOnce({ rows: [{ held: true }] } as never);
     await expect(claimCommandIdentity(f.db, f.input)).rejects.toEqual(new WatchdogError("IDEMPOTENCY_CONFLICT"));
     expect(f.query).toHaveBeenLastCalledWith("SELECT app.v2_watchdog_command_elsewhere($1,$2) AS held", [f.input.commandId, f.input.jobId]);
   });
