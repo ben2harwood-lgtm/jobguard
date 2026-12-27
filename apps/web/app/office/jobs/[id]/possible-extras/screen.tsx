@@ -142,7 +142,7 @@ export function OfficePossibleExtras({ jobId, canFinish }: { jobId: string; canF
   // The list is read again, so an item just answered doesn't come back as waiting.
   const back = () => { close(); void load(); };
   return <div className={detail ? styles.opened : undefined}>
-    <p className={styles.backRow}><Link className={styles.back} href="/contractor/work-orders" prefetch={false}>‹ Work orders</Link>
+    <p className={styles.backRow}><Link className={styles.back} href="/office/work-orders" prefetch={false}>‹ Work orders</Link>
       {detail && <button type="button" className={styles.all} onClick={back}>‹ Possible extras</button>}</p>
     <h1 className={`${office.heading} ${styles.lead}`}><span className={styles.wide}>{heading}</span>{detail && <span className={styles.narrow}>{found[detail.rule]}</span>}</h1>
     {job && <p className={office.under}>{job}</p>}

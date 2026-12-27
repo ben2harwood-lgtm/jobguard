@@ -33,7 +33,7 @@ export function AnswerCard({ answer, jobId }: { answer: Answer; jobId: string })
     {answer.kind === "hold" && <p><strong>We can&apos;t compare this yet,</strong> because something was brought back or put right. The record is kept.</p>}
     {answer.kind === "nothing" && <><p><strong>Nothing above the order was found.</strong></p>
       <p className={styles.quiet}>A record can only be compared when its work code and unit match the order.</p></>}
-    {answer.kind === "found" && <Link className={frame.row} href={`/contractor/jobs/${jobId}/possible-extras`} prefetch={false}>
+    {answer.kind === "found" && <Link className={frame.row} href={`/office/jobs/${jobId}/possible-extras`} prefetch={false}>
       <span><strong>{answer.count === 1 ? "One possible extra found." : `${answer.count} possible extras found.`}</strong><span className={frame.line}>A supervisor looks at it next.</span></span>
       <span aria-hidden="true" className={frame.chevron}>›</span></Link>}
   </div>;
@@ -75,7 +75,7 @@ export async function loadOrder(jobId: string, read: typeof fetch = fetch): Prom
     if (!list.ok) return fallback();
     const order = workOrderOverviewV1.parse(await list.json()).orders.find(item => item.jobId === jobId);
     if (!order) return fallback();
-    const detail = await read(`/api/contractor/work-orders/${order.id}/revisions`, { cache: "no-store" });
+    const detail = await read(`/api/office/work-orders/${order.id}/revisions`, { cache: "no-store" });
     if (!detail.ok) return fallback(order);
     const found = workOrderRevisionsV1.parse(await detail.json());
     return { id: order.id, reference: order.reference, lines: orderLines(found.revisions.find(item => item.revision === found.currentRevision)?.lines ?? []) };
@@ -150,7 +150,7 @@ export function Materials({ jobId }: { jobId: string }) {
   const look = (which: "add" | "check") => lead === which ? `${frame.button} ${styles.main}` : `${frame.quiet} ${styles.other}`;
   return <div className={styles.page}>
     <p className={styles.backRow}>{order?.id
-      ? <Link className={styles.back} href={`/contractor/work-orders/${order.id}`} prefetch={false}>‹ {order.reference}</Link>
+      ? <Link className={styles.back} href={`/office/work-orders/${order.id}`} prefetch={false}>‹ {order.reference}</Link>
       : <Link className={styles.back} href="/office/setup/checks" prefetch={false}>‹ This job</Link>}</p>
     <h1 className={frame.heading}>Did stores send more than the order?</h1>
     <p className={frame.under}>Add what stores recorded, then check it.</p>

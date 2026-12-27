@@ -17,6 +17,6 @@ test("Setup, then the checks on one job", async ({ page }) => {
   await audit(page, "setup");
   await page.getByRole("link", { name: /Choose a job to check/ }).click();
   await page.getByLabel("Which job?").selectOption("j");
-  await expect(page.getByRole("link", { name: /Office signals/ })).toHaveAttribute("href", "/contractor/jobs/j/office-signals");
+  await expect(page.getByRole("link", { name: /Office signals/ })).toHaveAttribute("href", "/office/jobs/j/office-matches");
   await audit(page, "checks");
 });

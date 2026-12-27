@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e17i-job-check-links": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe17i"
+      ],
+      "allow": [
+        "apps/web/app/office/jobs/[id]/completion/screen.tsx",
+        "apps/web/app/office/jobs/[id]/materials/screen.tsx",
+        "apps/web/app/office/jobs/[id]/office-matches/screen.tsx",
+        "apps/web/app/office/jobs/[id]/possible-extras/screen.tsx",
+        "apps/web/app/office/setup/checks/checks.tsx",
+        "apps/web/app/office/setup/setup.test.tsx",
+        "apps/web/app/office/work-orders/[workOrderId]/screen.tsx",
+        "apps/web/e2e/DB-E9-setup.spec.ts",
+        "config/lanes/db-e17i-job-check-links.json"
+      ],
+      "note": "DB-E17i the order page and checks page open the new job screens"
+    }
+  }
+}

@@ -9,11 +9,11 @@ export type Order = Readonly<{ id: string; jobId: string; reference: string; cli
 
 /** The five screens that belong to one job. This page is their home in the new office. */
 export const jobChecks = (jobId: string) => [
-  { name: "Order check", line: "Check the evidence bundle for one approval.", href: `/contractor/jobs/${jobId}/bundle-check` },
+  { name: "Order check", line: "Check the evidence bundle for one approval.", href: `/office/jobs/${jobId}/order-check` },
   { name: "Materials", line: "What moved to and from this job.", href: `/office/jobs/${jobId}/materials` },
-  { name: "Office signals", line: "Things the office may want to look at.", href: `/contractor/jobs/${jobId}/office-signals` },
+  { name: "Office signals", line: "Things the office may want to look at.", href: `/office/jobs/${jobId}/office-matches` },
   { name: "Possible extras", line: "Work that may be extra.", href: `/office/jobs/${jobId}/possible-extras` },
-  { name: "Completion", line: "What was seen when the job finished.", href: `/contractor/jobs/${jobId}/completion-observations` },
+  { name: "Completion", line: "What was seen when the job finished.", href: `/office/jobs/${jobId}/completion` },
 ];
 
 /** The work orders screen's own read; it lists only the orders this person may see. */
