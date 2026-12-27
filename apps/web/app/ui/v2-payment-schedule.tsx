@@ -32,6 +32,11 @@ export function defaultsOutcome(status: number, body: unknown): { depositBasisPo
   const { defaults } = body as { defaults: { depositBasisPoints?: number | null } | null };
   return { depositBasisPoints: defaults?.depositBasisPoints ?? null };
 }
+/** Q147 outside review (V6): the firm's default deposit is used only when it was read for the same session as the schedule. */
+export function sameSession(schedule: unknown, defaults: unknown): boolean {
+  return typeof schedule === "string" && schedule.length > 0 && schedule === defaults;
+}
+export const DEFAULTS_SWITCHED_MESSAGE = "You're signed in as another account in another tab, so your firm's default deposit wasn't used. Reload this page before you set the schedule.";
 export const DEFAULTS_FAILED_MESSAGE = "JobGuard couldn't read your default deposit, so these are the usual stages (30% deposit). Check them before you save.";
 /** A date stage's amount is fixed when the stage becomes due (the first read on or after the date), not when it is invoiced. */
 export function DateStageLine({ label, amount, date }: { label: string; amount: string; date: string }) {
@@ -60,20 +65,35 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   // Q147: the firm's default deposit, once, for the owner only (anyone else gets no defaults and the usual stages).
   // Save waits for the answer (at most 5 seconds), and a failed lookup is said, not hidden (Codex #1376 P2).
   const start = useRef(startingStages(null)), touched = useRef(false);
-  const [defaults, setDefaults] = useState<"loading" | "ready" | "failed">("loading");
+  const [defaults, setDefaults] = useState<"loading" | "ready" | "failed" | "switched">("loading");
+  // Outside review (V6): the defaults answer and the schedule read each name their session. The deposit is used only
+  // once both are in and name the same one; a mismatch (another account signed in elsewhere) is said and blocks Save.
+  const bound = useRef<{ schedule?: string | null; defaults?: { session: unknown; depositBasisPoints: number | null } }>({});
+  const settle = () => {
+    const { schedule, defaults: read } = bound.current;
+    if (schedule === undefined || read === undefined) return;
+    if (read.depositBasisPoints !== null && !sameSession(schedule, read.session)) {
+      start.current = startingStages(null);
+      if (!touched.current) setStages(start.current);
+      setDefaults("switched"); return;
+    }
+    if (read.depositBasisPoints !== null) {
+      start.current = startingStages(read.depositBasisPoints);
+      if (!touched.current) setStages(start.current);
+    }
+    setDefaults("ready");
+  };
   const path = `/api/jobs/${jobId}/payment-schedule`;
   useEffect(() => {
     let active = true;
     const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 5_000);
     void fetch("/api/v2-backend/firm/defaults", { cache: "no-store", signal: abort.signal }).then(async response => {
-      const outcome = defaultsOutcome(response.status, await response.json().catch(() => null));
+      const body = await response.json().catch(() => null);
+      const outcome = defaultsOutcome(response.status, body);
       if (!active) return;
       if (outcome === "failed") { setDefaults("failed"); return; }
-      if (outcome.depositBasisPoints !== null) {
-        start.current = startingStages(outcome.depositBasisPoints);
-        if (!touched.current) setStages(start.current);
-      }
-      setDefaults("ready");
+      bound.current.defaults = { session: (body as { session?: unknown } | null)?.session, depositBasisPoints: outcome.depositBasisPoints };
+      settle();
     }).catch(() => { if (active) setDefaults("failed"); }).finally(() => clearTimeout(timer));
     return () => { active = false; clearTimeout(timer); abort.abort(); };
   }, []);
@@ -87,6 +107,8 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         if (!response.ok) { setError(data.code === "SCHEDULE_ACCEPTANCE_REQUIRED" ? "Accept the quote before setting a payment schedule." : "Payment schedule unavailable. Try again."); return; }
         const form = formForRevision(formRevision.current, data.quoteRevisionId, [], start.current);
         formRevision.current = data.quoteRevisionId;
+        bound.current.schedule = typeof data.session === "string" ? data.session : null;
+        settle();
         if (form.changed) { setStages(form.stages); pending.current = null; }
         setView(data); setError(form.changed ? QUOTE_CHANGED_MESSAGE : "");
       } catch { if (active) setError("Payment schedule unavailable. Try again."); }
@@ -203,7 +225,8 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
       <button type="button" disabled={stages.length >= 20 || busy} onClick={() => { touched.current = true; setStages(current => [...current, blank(current.length)]); }}>Add stage</button>{" "}
       <button type="button" disabled={stages.length <= 1 || busy} onClick={() => { touched.current = true; setStages(current => current.slice(0, -1)); }}>Remove last stage</button>{" "}
       {defaults === "failed" && <p role="status">{DEFAULTS_FAILED_MESSAGE}</p>}
-      <button type="submit" disabled={busy || defaults === "loading"}>{busy ? "Saving…" : defaults === "loading" ? "Loading your defaults…" : "Set payment schedule"}</button>
+      {defaults === "switched" && <p role="alert">{DEFAULTS_SWITCHED_MESSAGE}</p>}
+      <button type="submit" disabled={busy || defaults === "loading" || defaults === "switched"}>{busy ? "Saving…" : defaults === "loading" ? "Loading your defaults…" : "Set payment schedule"}</button>
     </form>}
   </section>;
 }
