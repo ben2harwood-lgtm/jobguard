@@ -190,8 +190,9 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
     const wasPending = pending?.commandId === entry.commandId;
     if (!wasPending && pending) return;
     // Every send, a resend too, stamps the note with this attempt (round 4).
-    // An undo note that can't be read may be an undo whose outcome is unknown, so nothing new is recorded either.
-    if (undoStore.read().state === "unreadable") { setOver(null); setProblem(PILOT_RECEIPT_WORDS.cantKeep); return; }
+    // An undo note that can't be read may be an undo whose outcome is unknown, so nothing new is recorded either. A held
+    // payment is still sent again: that only replays its own command (round 6).
+    if (!wasPending && undoStore.read().state === "unreadable") { setOver(null); setProblem(PILOT_RECEIPT_WORDS.cantKeep); return; }
     const attempt = crypto.randomUUID();
     const kept = store.put(entry, attempt);
     if (kept === "taken") { setOver(null); setPending(store.held()); return; }
@@ -234,7 +235,7 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
   function another() { if (disabled || held) return; if (liveStale()) { void onCheckAgain(); return; } closed.current = false; setDone(null); setProblem(""); }
   async function sendUndo(entry: PilotUndoEntry, wasPending: boolean) {
     if (sending.current) return;
-    if (store.read().state === "unreadable") { setProblem(PILOT_RECEIPT_WORDS.cantKeep); return; }
+    if (!wasPending && store.read().state === "unreadable") { setProblem(PILOT_RECEIPT_WORDS.cantKeep); return; }
     const attempt = crypto.randomUUID();
     const kept = undoStore.put(entry, attempt);
     if (kept === "taken") { setUndoing(null); setUndoPending(undoStore.held()); return; }
