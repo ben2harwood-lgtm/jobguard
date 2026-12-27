@@ -8,7 +8,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { get, persistedRecoverySources, post } from "./helpers/recovery-sources";
 
 test.setTimeout(150_000);
-const banner = "Practice sandbox — synthetic data; nothing is sent or charged";
+const banner = "Practice: nothing is sent or charged";
 const customerBody = "Practice message — not sent. Our practice records show £320.00 net remains in this case. Please review the attached example records.";
 const changed = "Review the changed message before approving";
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });

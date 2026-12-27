@@ -81,7 +81,7 @@ test("DW1 persists exact approved allocations and source identities across reloa
   for (const control of await allocationPanel(page).locator("button:visible,select:visible,input:visible,summary:visible").all()) {
     const box = await control.boundingBox(); expect(box).not.toBeNull(); expect(box!.width).toBeGreaterThanOrEqual(44); expect(box!.height).toBeGreaterThanOrEqual(44);
   }
-  await expect(page.getByText("Practice sandbox — synthetic data; nothing is sent or charged", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Practice: nothing is sent or charged", { exact: true })).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await page.screenshot({ path: `test-results/M4-8-S-${testInfo.project.name}.png`, fullPage: true });
 });

@@ -100,7 +100,7 @@ function ImportWorkspace({ sourceJobId, selected }: { sourceJobId: string; selec
   }
   return <main className="workspace-page">
     <a href={`/jobs/${sourceJobId}`}>← Source job</a><h1>Import a fictional job under v3 terms</h1>
-    <p>Practice sandbox — synthetic data; nothing is sent or charged</p>
+    <p>Practice: nothing is sent or charged</p>
     <p>Uses this job’s saved customer and site. The supplied £3,000 baseline is builder-attested, with weaker lineage than a customer-accepted quote.</p>
     {!bindingId && <p>Save the source job’s customer and site first.</p>}
     {!loading && !result && <><label>Import stage<select value={stage} disabled={busy} onChange={e => { setStage(e.target.value as typeof stage); setPreview(null); setAttest(false); }}>

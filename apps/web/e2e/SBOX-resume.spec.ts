@@ -97,7 +97,7 @@ test("reopens accepted and active work without rewriting lifecycle or scope", as
   await expect(button(page, "Confirm scope")).toHaveCount(0);
   await expect(button(page, "Save review")).toHaveCount(0);
   await expect(page.locator(".confirmed-scope")).toBeVisible();
-  await expect(page.getByRole("note", { name: "Practice sandbox notice", exact: true })).toHaveText("Practice sandbox — synthetic data; nothing is sent or charged");
+  await expect(page.getByRole("note", { name: "Practice sandbox notice", exact: true })).toHaveText("Practice: nothing is sent or charged");
   expect((await get(page, `/api/jobs/${jobId}/proof`)).scopeItemId).toBe(proof.scopeItemId);
   expect(jobWorkspaceResponseV1.parse(await get(page, `/api/jobs/${jobId}`))).toEqual(workspace);
   await noOverflow(page);

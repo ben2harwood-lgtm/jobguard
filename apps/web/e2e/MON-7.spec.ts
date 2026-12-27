@@ -37,7 +37,7 @@ test("MON-7a cited property facts persist for a homeowner across reload, Jobs an
     expect((await missing.request.get(`/api/jobs/${id}/prevention-checks`)).status()).toBe(401);
     expect((await missing.request.post(`/api/jobs/${id}/prevention-checks/property`,{data:{}})).status()).toBe(401);
   }finally{await returning.close();await stranger.close();await missing.close();}
-  await expect(page.getByText("Practice sandbox — synthetic data; nothing is sent or charged",{exact:true})).toBeVisible();
+  await expect(page.getByText("Practice: nothing is sent or charged",{exact:true})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
 });
 test("MON-7a free company and opted-in feeds remain advisory, stale and missing remain unknown",async({page})=>{

@@ -3,7 +3,7 @@ import { openQuotingWatchdogJob } from "./helpers/capture-journey";
 import { openQuote as openV1Quote } from "./helpers/v1-sample-job";
 import { issueInvoice } from "./helpers/customer-invoice-journey";
 const forbidden=/£79|\bcap\b|plan credit/iu;
-const banner="Practice sandbox — synthetic data; nothing is sent or charged";
+const banner="Practice: nothing is sent or charged";
 async function click(page:Page,name:string){const b=page.getByRole("button",{name,exact:true});await expect(b).toBeEnabled();await b.click();}
 async function audit(page:Page){await expect(page.getByRole("heading",{name:"Extra work and omissions",exact:true})).toBeVisible();await expect(page.getByTestId("activation-policy")).toHaveText("reference_fee_policy_v3");expect(await page.locator("body").innerText()).not.toMatch(forbidden);await expect(page.getByText(banner,{exact:true})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);}
 test("CH-1 new job persists v3 terms across reload, Jobs and a second context",async({page,browser})=>{

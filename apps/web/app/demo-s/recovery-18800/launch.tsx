@@ -40,7 +40,7 @@ export function Recovery18800Launch({ requestedJobId }: { requestedJobId?: strin
   return <>
     <section className="workspace-page" aria-label="Recovery £18,800 start">
       <a href="/demo-s">Practice chooser</a><h1>Recovery £18,800 job</h1>
-      <p>Practice sandbox — synthetic data; nothing is sent or charged</p>
+      <p>Practice: nothing is sent or charged</p>
       {jobId?.success && <p><a href={`/jobs/${jobId.data}/recovery-journey`}>Open the recovery practice guide</a></p>}
     </section>
     {jobId !== undefined && !jobId.success ? <p role="alert">Invalid saved job reference.</p> : jobId?.success ? <WorkspaceShell jobId={jobId.data} /> :

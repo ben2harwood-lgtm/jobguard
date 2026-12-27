@@ -5,7 +5,7 @@ import { recordAdditional } from "./entitlement-step.js";
 
 test.setTimeout(600_000);
 const pounds = (pence: number) => `£${Math.floor(pence / 100).toLocaleString("en-GB")}.${String(pence % 100).padStart(2, "0")}`;
-const banner = "Practice sandbox — synthetic data; nothing is sent or charged";
+const banner = "Practice: nothing is sent or charged";
 
 test("ENT-11b Northside presenter path", async ({ page, browser }, info) => {
   const startedAt = Date.now();

@@ -5,7 +5,7 @@ test.setTimeout(300_000);
 const beforeLive = "Switch this job live to use the watchdog — it's free until work starts on site.";
 const primaryActions = ["Preview proposed order", "Import generated document", "Match recorded sources", "Check confirmed supplier facts", "Record generated readiness scenario", "Seed relevance scenario", "Attach generated practice image"];
 async function assertSandbox(page: Page) {
-  await expect(page.getByText("Practice sandbox — synthetic data; nothing is sent or charged", { exact: true })).toBeVisible();
+  await expect(page.getByText("Practice: nothing is sent or charged", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 }
 async function assertReadable(page: Page) {

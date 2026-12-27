@@ -1,5 +1,5 @@
 import{expect,test,type Page}from"@playwright/test";
-test.setTimeout(120_000);const banner="Practice sandbox — synthetic data; nothing is sent or charged";
+test.setTimeout(120_000);const banner="Practice: nothing is sent or charged";
 async function signIn(page:Page){await page.goto("/classic");const start=page.getByRole("button",{name:"Start the demo"});await start.waitFor({state:"visible"});await start.click();const skip=page.getByRole("button",{name:"Skip tour"});await skip.waitFor({state:"visible"});await skip.click();await expect(page.getByText(banner,{exact:true})).toBeVisible()}
 async function capture(page:Page,text?:string){await signIn(page);await page.getByRole("button",{name:"＋ Start a new job"}).click();if(text)await page.getByLabel("Work details").fill(text);await page.getByRole("button",{name:"Make my draft"}).click();await expect(page.getByRole("button",{name:"Check and edit my draft"})).toBeVisible();await page.getByRole("button",{name:"Check and edit my draft"}).click();await page.waitForURL(/\/jobs\//u);return page.url()}
 const noOverflow=async(page:Page)=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);

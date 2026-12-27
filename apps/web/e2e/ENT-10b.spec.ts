@@ -57,7 +57,7 @@ test("signed one-tenant exports persist, download, survive two browsers and refu
     expect((await page.request.post(endpoint, { data: { version: "audit-export-request.v1", commandId: crypto.randomUUID() } })).status()).toBe(403);
     const forged = await page.request.post(endpoint, { headers: { origin: "http://127.0.0.1:3000" }, data: { version: "audit-export-request.v1", commandId: crypto.randomUUID(), tenantId: otherMember.tenantId } }); expect(forged.status()).toBe(400);
     await otherContext.close();
-    await expect(page.getByText("Practice sandbox — synthetic data; nothing is sent or charged", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("Practice: nothing is sent or charged", { exact: true })).toHaveCount(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     const button = page.getByRole("button", { name: "Create signed audit export", exact: true }); await page.keyboard.press("Tab"); await button.focus(); await expect(button).toBeFocused();
     expect(await button.evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe("none"); const box = await button.boundingBox(); expect(box!.width).toBeGreaterThanOrEqual(44); expect(box!.height).toBeGreaterThanOrEqual(44);
