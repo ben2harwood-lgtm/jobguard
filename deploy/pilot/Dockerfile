@@ -1,5 +1,19 @@
 # One image for the JobGuard Ultimate pilot: web, API and worker run from it
 # with different commands (see compose.yml). Build on the server itself.
+#
+# PostgreSQL 16 client tools (review A13.5/A13.6 on #1652): the update takes the pre-update dump and restores it
+# into its check copy itself, and the recovery after a failed update restores that same dump, so both need pg_dump,
+# pg_restore and psql of the server's major version (compose runs postgres:16.10). They come from the official image
+# of that exact release, which is Debian bookworm like this one, with only the shared libraries they load (not the C
+# library, which this image has already), and live in /opt/pg16 so nothing else in the image loads those libraries.
+FROM postgres:16.10-bookworm AS pgclient
+RUN set -eu; mkdir -p /out/bin /out/lib; \
+  for tool in pg_dump pg_restore psql; do cp /usr/lib/postgresql/16/bin/$tool /out/bin/; done; \
+  ldd /out/bin/* | awk '$3 ~ /^\// { print $3 }' | sort -u | while read -r lib; do \
+    case "${lib##*/}" in libc.so.*|libm.so.*|libpthread.so.*|libdl.so.*|librt.so.*|ld-linux*) continue ;; esac; \
+    cp -L "$lib" /out/lib/; \
+  done
+
 FROM node:24.15.0-bookworm-slim
 # Baked into the browser bundle at build time: the browser calls the API on
 # the same origin, and the front proxy forwards it.
@@ -17,6 +31,15 @@ RUN [ "$JOBGUARD_LOCAL_V2" = 1 ] && [ "$JOBGUARD_ENV" = pilot_no_charge ] \
   || { echo "the pilot image is built only with JOBGUARD_LOCAL_V2=1 and JOBGUARD_ENV=pilot_no_charge" >&2; exit 1; }
 RUN corepack enable && apt-get update && apt-get install -y --no-install-recommends ca-certificates \
   && rm -rf /var/lib/apt/lists/*
+# The client tools, each on PATH through a two-line wrapper that points it at its own libraries. The build fails
+# unless each one runs and reports PostgreSQL 16, with every library it needs found.
+COPY --from=pgclient /out /opt/pg16
+RUN set -eu; for tool in pg_dump pg_restore psql; do \
+    printf '#!/bin/sh\nLD_LIBRARY_PATH=/opt/pg16/lib exec /opt/pg16/bin/%s "$@"\n' "$tool" > "/usr/local/bin/$tool"; \
+    chmod 755 "/usr/local/bin/$tool"; \
+    "$tool" --version | grep -Eq "^$tool \(PostgreSQL\) 16\." || { echo "$tool is not PostgreSQL 16" >&2; exit 1; }; \
+  done; \
+  if LD_LIBRARY_PATH=/opt/pg16/lib ldd /opt/pg16/bin/* | grep -q 'not found'; then echo "a PostgreSQL client library is missing" >&2; exit 1; fi
 WORKDIR /app
 COPY . .
 # Review B7.3: Dockerfile.dockerignore is what keeps secrets and backups out of the build context (smoke check 0

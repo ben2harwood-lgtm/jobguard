@@ -5,6 +5,7 @@
 #   KEEP=1 bash deploy/pilot/smoke.sh     # leave the stack running afterwards
 #   SMOKE_SKIP_BUILD=1 bash deploy/pilot/smoke.sh  # reuse an already built jobguard-pilot:current image
 # Checks:
+#   0b. the image's PostgreSQL 16 client tools dump the bootstrapped database and read the dump whole;
 #   1. the sign-in page loads through the front proxy;
 #   1c. it shows the pilot notice, not the practice banner, and the web image was built with the V2 flags;
 #   2. the Nest API answers through the front (/api/v2-backend/healthz);
@@ -77,6 +78,15 @@ if [[ "${SMOKE_SKIP_BUILD:-}" != 1 ]]; then compose build api; fi
 compose up -d --wait postgres objects
 sysid=$(compose exec -T postgres psql -U jobguard_v2_admin -d jobguard_v2_local -tAc "SELECT system_identifier FROM pg_control_system()")
 compose --profile bootstrap run --rm bootstrap node tools/v2/pilot-bootstrap.mjs "$sysid"
+# The update and its recovery dump and restore with the image's own PostgreSQL 16 client tools (#1652, review
+# A13.5/A13.6): they run, are version 16, and dump the bootstrapped database in a form pg_restore reads whole.
+tools=$(compose --profile bootstrap run --rm --no-deps -T bootstrap sh -c \
+  'pg_dump --version && pg_restore --version && psql --version && pg_dump -Fc -d "$MIGRATION_DATABASE_URL" | pg_restore --list | grep -c "TABLE DATA"' 2>&1) ||
+  fail "the image's PostgreSQL client tools could not dump and read the database: $tools"
+grep -Eq '^pg_dump \(PostgreSQL\) 16\.' <<<"$tools" && grep -Eq '^pg_restore \(PostgreSQL\) 16\.' <<<"$tools" ||
+  fail "the image's PostgreSQL client tools are not version 16: $tools"
+(( $(tail -1 <<<"$tools") > 0 )) || fail "the image's pg_dump wrote no table data: $tools"
+echo "ok 0b the image's PostgreSQL 16 client tools dump the database and read the dump whole"
 compose up -d api worker web front
 
 # Every check runs from inside the compose network (the front container's busybox wget); nothing is published.
